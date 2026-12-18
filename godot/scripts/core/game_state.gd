@@ -1,4 +1,3 @@
-class_name GameState
 extends Node
 ## BeAloneReborn 핵심 런타임 상태(AP, 일차, 카드 인벤토리, 생존 수치)를 관리한다.
 ##

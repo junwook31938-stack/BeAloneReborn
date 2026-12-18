@@ -11,8 +11,13 @@ config_version=5
 [application]
 
 config/name="BeAloneReborn"
+run/main_scene="uid://dg220uq2wqqxf"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"
+
+[autoload]
+
+GameState="*uid://baaa5s0vpq0vi"
 
 [display]
 
