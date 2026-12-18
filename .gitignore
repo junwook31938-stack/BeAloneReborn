@@ -1,0 +1,8 @@
+.godot/
+*.import
+Temp/
+Library/
+Obj/
+*.user
+.DS_Store
+Thumbs.db
