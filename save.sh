@@ -1,16 +1,11 @@
+cat << 'EOF' > quick-push.sh
 #!/usr/bin/env bash
 set -e
-
-msg="${1:-chore: update project}"
-
+stamp=$(date "+%Y-%m-%d %H:%M")
 git status -s
 git add -A
-
-if git diff --cached --quiet; then
-  echo "변경된 내용이 없어 커밋을 건너뜁니다."
-  exit 0
-fi
-
-git commit -m "$msg"
+git diff --cached --quiet && { echo "변경사항 없음"; exit 0; }
+git commit -m "wip: auto save ($stamp)"
 git push
-echo "완료: $msg"
+EOF
+chmod +x quick-push.sh
