@@ -26,6 +26,8 @@ const TEST_ENEMY_PRESETS: Array[StringName] = [
 	&"feral_dog",
 	&"infected_brute",
 	&"scavenger",
+	&"armored_stalker",
+	&"pack_alpha",
 ]
 const TEST_CARD_POOL: Array[String] = [
 	"branch",
@@ -1394,13 +1396,15 @@ func _display_combat_summary(
 			pass
 
 	var turns: int = int(result.get("turns", 0))
+	var threat_label: String = str(summary.get("enemy_threat_label", result.get("enemy_threat_label", "")))
+	var enemy_display: String = "%s(위협:%s)" % [enemy_name, threat_label] if not threat_label.is_empty() else enemy_name
 	var deltas: Dictionary = summary.get("vital_deltas", result.get("vital_deltas", {})) as Dictionary
 	var hp_d: int = int(deltas.get("hp", 0))
 	var str_d: int = int(deltas.get("stress", 0))
 	var hun_d: int = int(deltas.get("hunger", 0))
 	var thi_d: int = int(deltas.get("thirst", 0))
 
-	var title_line: String = "[%s] %s · %d턴" % [outcome_text, enemy_name, turns]
+	var title_line: String = "[%s] %s · %d턴" % [outcome_text, enemy_display, turns]
 	var source_text: String = "소음 인카운터!" if triggered_by_noise else "일반 전투"
 	var source_color: Color = COLOR_WARN if triggered_by_noise else COLOR_MUTED
 	var deltas_line: String = "HP %s | STR %s | HUN %s | THI %s" % [
@@ -1410,12 +1414,22 @@ func _display_combat_summary(
 		_format_signed(thi_d),
 	]
 
-	var reward_ids: PackedStringArray = PackedStringArray()
+	var reward_short_labels: PackedStringArray = PackedStringArray()
+	var reward_detail_labels: PackedStringArray = PackedStringArray()
 	var added_variant: Variant = summary.get("added_cards", [])
 	if added_variant is Array:
 		for item: Variant in (added_variant as Array):
 			if item is Dictionary:
-				reward_ids.append(str((item as Dictionary).get("id", "?")))
+				var card_dict: Dictionary = item as Dictionary
+				reward_short_labels.append(_format_card_reward_label(card_dict, false))
+				reward_detail_labels.append(_format_card_reward_label(card_dict, true))
+
+	var skipped_labels: PackedStringArray = PackedStringArray()
+	var skipped_variant: Variant = summary.get("skipped_cards", [])
+	if skipped_variant is Array:
+		for item: Variant in (skipped_variant as Array):
+			if item is Dictionary:
+				skipped_labels.append(str((item as Dictionary).get("id", "?")))
 
 	var consumed_ids: PackedStringArray = PackedStringArray()
 	var consumed_variant: Variant = summary.get("consumed_card_ids", [])
@@ -1423,13 +1437,25 @@ func _display_combat_summary(
 		for card_id: Variant in (consumed_variant as Array):
 			consumed_ids.append(str(card_id))
 
-	var loot_parts: PackedStringArray = PackedStringArray([
-		"획득: %s" % (", ".join(reward_ids) if not reward_ids.is_empty() else "없음"),
+	var banner_loot_parts: PackedStringArray = PackedStringArray([
+		"획득: %s" % (", ".join(reward_short_labels) if not reward_short_labels.is_empty() else "없음"),
 		"소모: %s" % (", ".join(consumed_ids) if not consumed_ids.is_empty() else "없음"),
 	])
+	if not skipped_labels.is_empty():
+		banner_loot_parts.append("상한보류: %s" % ",".join(skipped_labels))
 	if noise_before >= 0 and noise_after >= 0 and noise_before != noise_after:
-		loot_parts.append("소음 %d→%d" % [noise_before, noise_after])
-	var loot_line: String = " · ".join(loot_parts)
+		banner_loot_parts.append("소음 %d→%d" % [noise_before, noise_after])
+	var loot_line: String = " · ".join(banner_loot_parts)
+
+	var popup_loot_parts: PackedStringArray = PackedStringArray([
+		"획득: %s" % (", ".join(reward_detail_labels) if not reward_detail_labels.is_empty() else "없음"),
+		"소모: %s" % (", ".join(consumed_ids) if not consumed_ids.is_empty() else "없음"),
+	])
+	if not skipped_labels.is_empty():
+		popup_loot_parts.append("40장 상한 보류: %s" % ", ".join(skipped_labels))
+	if noise_before >= 0 and noise_after >= 0 and noise_before != noise_after:
+		popup_loot_parts.append("소음 %d→%d" % [noise_before, noise_after])
+	var popup_loot_line: String = "\n".join(popup_loot_parts)
 
 	if _combat_box != null:
 		_combat_box.add_theme_stylebox_override("panel", _create_banner_style(color))
@@ -1446,13 +1472,13 @@ func _display_combat_summary(
 		_combat_loot_label.text = loot_line
 		_combat_loot_label.add_theme_color_override(
 			"font_color",
-			COLOR_OK if not reward_ids.is_empty() else COLOR_MUTED
+			COLOR_OK if not reward_short_labels.is_empty() else COLOR_MUTED
 		)
 
 	var log_prefix: String = "소음전투" if triggered_by_noise else "전투"
 	_append_log(
 		log_prefix,
-		"[%s] %s HP%s STR%s" % [outcome_text, enemy_name, _format_signed(hp_d), _format_signed(str_d)],
+		"[%s] %s HP%s STR%s" % [outcome_text, enemy_display, _format_signed(hp_d), _format_signed(str_d)],
 		color
 	)
 
@@ -1460,13 +1486,29 @@ func _display_combat_summary(
 		outcome,
 		outcome_text,
 		color,
-		enemy_name,
+		enemy_display,
 		turns,
 		triggered_by_noise,
 		deltas_line,
-		loot_line,
+		popup_loot_line,
 		result
 	)
+
+
+func _format_card_reward_label(card: Dictionary, include_kind: bool) -> String:
+	var card_id: String = str(card.get("id", "?"))
+	var effect_variant: Variant = card.get("effect", null)
+	if not (effect_variant is Dictionary):
+		return card_id
+	var effect: Dictionary = effect_variant as Dictionary
+	var label_str: String = str(effect.get("label", card_id))
+	var kind_str: String = str(effect.get("kind", ""))
+	var delta_str: String = _format_effect_deltas(effect.get("delta", {}) as Dictionary)
+	if include_kind and not kind_str.is_empty():
+		return "%s[%s %s]" % [label_str, kind_str, delta_str]
+	if delta_str != "효과 없음":
+		return "%s(%s)" % [label_str, delta_str]
+	return label_str
 
 
 func _ensure_combat_popup() -> void:

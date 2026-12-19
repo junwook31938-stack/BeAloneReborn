@@ -257,6 +257,32 @@ func _initialize() -> void:
 	assert(not bool(blocked_dead_use.get("ok", false)) and blocked_dead_use.get("reason", &"") == &"player_dead", "게임오버 상태에서 카드 사용은 차단되어야 함")
 	print("[PASS] 7. HUD 카드 선택 사용·바이탈 반영·세이브 왕복·종료 잠금 확인")
 
+	# 8) 고위협 전투 보상 카드(med_kit: kind/delta 메타) 세이브·로드 왕복 및 즉시 사용 확인
+	var combat_script := load("res://scripts/core/dice_combat.gd")
+	assert(combat_script != null, "dice_combat.gd 로드 실패")
+	gs_loaded.reset_state(false)
+	gs_loaded.set_hp(40)
+	gs_loaded.set_stress(20)
+	var stalker_preset: Dictionary = combat_script.get_enemy_preset(&"armored_stalker")
+	var stalker_rewards: Array = stalker_preset.get("reward_cards", []) as Array
+	assert(not stalker_rewards.is_empty(), "armored_stalker 보상 카드가 존재해야 함")
+	gs_loaded.add_card(stalker_rewards[0] as Dictionary, true) # med_kit (HP+30, STR-6)
+
+	hud.set_game_state(gs_loaded)
+	hud.set_foraging_system(forage_sys)
+	var reward_save: Dictionary = hud.trigger_save(TEST_SAVE_PATH)
+	assert(bool(reward_save.get("ok", false)), "보상 카드 세이브 실패")
+	gs_loaded.reset_state(false)
+	var reward_load: Dictionary = hud.trigger_load(TEST_SAVE_PATH)
+	assert(bool(reward_load.get("ok", false)), "보상 카드 로드 실패")
+
+	var loaded_med: Dictionary = gs_loaded.get_cards()[0] as Dictionary
+	var med_effect: Dictionary = loaded_med.get("effect", {}) as Dictionary
+	assert(str(loaded_med.get("id", "")) == "med_kit" and str(med_effect.get("kind", "")) == "medicine", "보상 카드 kind 메타 왕복 실패")
+	var med_use: Dictionary = hud.trigger_use_card(0)
+	assert(bool(med_use.get("ok", false)) and gs_loaded.hp == 70 and gs_loaded.stress == 14 and gs_loaded.get_card_count() == 0, "로드된 med_kit 사용 시 HP 40->70, STR 20->14, 소모 반영되어야 함")
+	print("[PASS] 8. 전투 보상 카드 메타 세이브·로드 왕복 및 사용 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()
