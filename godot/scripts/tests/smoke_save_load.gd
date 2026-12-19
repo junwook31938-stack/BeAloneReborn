@@ -283,6 +283,34 @@ func _initialize() -> void:
 	assert(bool(med_use.get("ok", false)) and gs_loaded.hp == 70 and gs_loaded.stress == 14 and gs_loaded.get_card_count() == 0, "로드된 med_kit 사용 시 HP 40->70, STR 20->14, 소모 반영되어야 함")
 	print("[PASS] 8. 전투 보상 카드 메타 세이브·로드 왕복 및 사용 확인")
 
+	# 9) HUD 2지선다 맵 이벤트 분기 적용 -> 세이브·로드 왕복 및 종료 상태 잠금 확인
+	gs_loaded.reset_state(false)
+	gs_loaded.set_stress(30)
+	forage_sys.reset_noise()
+	hud.set_game_state(gs_loaded)
+	hud.set_foraging_system(forage_sys)
+
+	var ev_offer: Dictionary = forage_sys.roll_map_event_offer(Vector2i.ZERO, &"move", &"radio_clue", 1.0)
+	assert(hud.present_map_event(ev_offer) and hud.has_pending_map_event(), "HUD 이벤트 오퍼 등록 실패")
+	var ev_resolved: Dictionary = hud.trigger_resolve_map_event(&"risky")
+	assert(bool(ev_resolved.get("ok", false)) and not hud.has_pending_map_event(), "HUD 이벤트 risky 분기 실행 실패")
+	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 2 and forage_sys.accumulated_noise == 2, "이벤트 분기 결과(STR 18, 카드 2장, 소음 2) 불일치")
+
+	var ev_save: Dictionary = hud.trigger_save(TEST_SAVE_PATH)
+	assert(bool(ev_save.get("ok", false)), "이벤트 분기 후 세이브 실패")
+	gs_loaded.reset_state(false)
+	forage_sys.reset_noise()
+	var ev_load: Dictionary = hud.trigger_load(TEST_SAVE_PATH)
+	assert(bool(ev_load.get("ok", false)), "이벤트 분기 후 로드 실패")
+	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 2 and forage_sys.accumulated_noise == 2, "이벤트 분기 결과 세이브·로드 왕복 불일치")
+
+	# 게임오버 상태에서는 이벤트 선택 실행 차단 확인
+	gs_loaded.set_hp(0)
+	assert(not hud.present_map_event(ev_offer), "게임오버 상태에서는 신규 이벤트 오퍼가 차단되어야 함")
+	var blocked_ev_dead: Dictionary = hud.trigger_resolve_map_event(&"safe")
+	assert(not bool(blocked_ev_dead.get("ok", false)) and blocked_ev_dead.get("reason", &"") == &"player_dead", "게임오버 상태에서 이벤트 선택은 player_dead로 차단되어야 함")
+	print("[PASS] 9. HUD 맵 이벤트 분기 세이브·로드 왕복 및 게임오버 잠금 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()

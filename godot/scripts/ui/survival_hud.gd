@@ -528,28 +528,31 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	var deltas: Dictionary = ev.get("vital_deltas", {}) as Dictionary
 	var parts: PackedStringArray = PackedStringArray()
 
-	var card_ids: PackedStringArray = PackedStringArray()
+	var card_labels: PackedStringArray = PackedStringArray()
+	var card_detail_labels: PackedStringArray = PackedStringArray()
 	var added_cards_variant: Variant = ev.get("added_cards", [])
 	if added_cards_variant is Array:
 		for item: Variant in (added_cards_variant as Array):
 			if item is Dictionary:
-				card_ids.append(str((item as Dictionary).get("id", "card")))
-	if not card_ids.is_empty():
-		parts.append("+%s" % ",".join(card_ids))
+				var card_dict: Dictionary = item as Dictionary
+				card_labels.append(_format_card_reward_label(card_dict, false))
+				card_detail_labels.append(_format_card_reward_label(card_dict, true))
+	if not card_labels.is_empty():
+		parts.append("+%s" % ",".join(card_labels))
 
-	var noise_added: int = int(ev.get("noise_added", 0))
-	if noise_added > 0:
-		parts.append("소음+%d" % noise_added)
+	var noise_delta: int = int(ev.get("noise_delta", ev.get("noise_added", 0)))
+	if noise_delta != 0:
+		parts.append("소음%s" % _format_signed(noise_delta))
 
 	var delta_summary: String = _format_effect_deltas(deltas)
 	if delta_summary != "효과 없음":
 		parts.append(delta_summary)
 
-	var ev_color: Color = COLOR_WARN if noise_added > 0 else COLOR_OK
+	var ev_color: Color = COLOR_WARN if noise_delta > 0 or int(deltas.get("hp", 0)) < 0 else COLOR_OK
 	_append_log("이벤트", "%s(%s): %s" % [title, choice_label, " · ".join(parts)], ev_color)
 
 	if not bool(ev.get("encounter_triggered", false)):
-		_show_event_result_popup(ev, card_ids, delta_summary, ev_color)
+		_show_event_result_popup(ev, card_detail_labels, delta_summary, ev_color)
 	return ev
 
 
@@ -1693,7 +1696,7 @@ func _show_event_result_popup(
 	var title: String = str(ev.get("title", "맵 이벤트"))
 	var choice_label: String = str(ev.get("choice_label", ""))
 	var choice_key: StringName = StringName(ev.get("choice", &"safe"))
-	var noise_added: int = int(ev.get("noise_added", 0))
+	var noise_delta: int = int(ev.get("noise_delta", ev.get("noise_added", 0)))
 
 	_combat_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(accent_color))
 	_popup_outcome_label.text = "맵 이벤트: %s" % title
@@ -1701,9 +1704,19 @@ func _show_event_result_popup(
 	_popup_source_label.text = "위험 분기" if choice_key == &"risky" else "안전 분기"
 	_popup_source_label.add_theme_color_override("font_color", COLOR_WARN if choice_key == &"risky" else COLOR_OK)
 	_popup_subtitle_label.text = "선택: %s" % choice_label
-	_popup_rolls_label.text = "소음 변화: +%d" % noise_added if noise_added > 0 else "소음 변화: 없음"
+	if noise_delta > 0:
+		_popup_rolls_label.text = "소음 변화: +%d (경계 상승)" % noise_delta
+	elif noise_delta < 0:
+		_popup_rolls_label.text = "소음 변화: %d (소음 감쇠)" % noise_delta
+	else:
+		_popup_rolls_label.text = "소음 변화: 없음"
 	_popup_deltas_label.text = "생존 변화: %s" % delta_summary
-	_popup_loot_label.text = "획득 카드: %s" % (", ".join(card_ids) if not card_ids.is_empty() else "없음")
+	var skipped_variant: Variant = ev.get("skipped_cards", [])
+	var skipped_count: int = (skipped_variant as Array).size() if skipped_variant is Array else 0
+	var loot_msg: String = "획득 카드: %s" % (", ".join(card_ids) if not card_ids.is_empty() else "없음")
+	if skipped_count > 0:
+		loot_msg += " (40장 상한 보류 %d장)" % skipped_count
+	_popup_loot_label.text = loot_msg
 	_popup_gameover_hint_label.visible = not _is_player_alive()
 
 	_combat_popup_layer.visible = true

@@ -6,3 +6,5 @@ Obj/
 *.user
 .DS_Store
 Thumbs.db
+
+*.uid
