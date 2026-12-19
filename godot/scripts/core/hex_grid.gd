@@ -33,6 +33,16 @@ const TERRAIN_HILL: StringName = &"hill"
 const TERRAIN_MOUNTAIN: StringName = &"mountain"
 const TERRAIN_WATER: StringName = &"water"
 
+const RISK_SAFE: StringName = &"safe"
+const RISK_MEDIUM: StringName = &"medium"
+const RISK_HIGH: StringName = &"high"
+
+const RISK_LABELS: Dictionary = {
+	RISK_SAFE: "안전",
+	RISK_MEDIUM: "보통",
+	RISK_HIGH: "위험",
+}
+
 # 확정 지형 테이블:
 # - plain: 1 AP, passable = true
 # - forest: 2 AP, passable = true
@@ -40,11 +50,11 @@ const TERRAIN_WATER: StringName = &"water"
 # - mountain: passable = false (시야 차단)
 # - water: passable = false
 const TERRAIN_TABLE: Dictionary = {
-	TERRAIN_PLAIN: {"move_cost": 1, "passable": true, "blocks_vision": false},
-	TERRAIN_FOREST: {"move_cost": 2, "passable": true, "blocks_vision": false},
-	TERRAIN_HILL: {"move_cost": 2, "passable": true, "blocks_vision": false},
-	TERRAIN_MOUNTAIN: {"move_cost": -1, "passable": false, "blocks_vision": true},
-	TERRAIN_WATER: {"move_cost": -1, "passable": false, "blocks_vision": false},
+	TERRAIN_PLAIN: {"label": "평지", "move_cost": 1, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_SAFE},
+	TERRAIN_FOREST: {"label": "숲", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM},
+	TERRAIN_HILL: {"label": "언덕", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_HIGH},
+	TERRAIN_MOUNTAIN: {"label": "산", "move_cost": -1, "passable": false, "blocks_vision": true, "forageable": false, "risk_level": RISK_HIGH},
+	TERRAIN_WATER: {"label": "물", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE},
 }
 
 const VISIBILITY_NAMES: Dictionary = {
@@ -191,6 +201,101 @@ func get_visibility_name(coord: Vector2i) -> StringName:
 	return StringName(VISIBILITY_NAMES.get(state, &"unexplored"))
 
 
+func get_terrain_label(coord: Vector2i) -> String:
+	var terrain: StringName = get_terrain(coord)
+	if terrain.is_empty() or not TERRAIN_TABLE.has(terrain):
+		return "알 수 없음"
+	return str((TERRAIN_TABLE[terrain] as Dictionary).get("label", String(terrain)))
+
+
+func is_forageable(coord: Vector2i) -> bool:
+	var terrain: StringName = get_terrain(coord)
+	if terrain.is_empty() or not TERRAIN_TABLE.has(terrain):
+		return false
+	return bool((TERRAIN_TABLE[terrain] as Dictionary).get("forageable", false))
+
+
+func get_risk_level(coord: Vector2i) -> StringName:
+	if not _tiles.has(coord):
+		return &""
+	var tile: Dictionary = _tiles[coord] as Dictionary
+	if tile.has("risk_level"):
+		var custom_risk: StringName = StringName(tile["risk_level"])
+		if RISK_LABELS.has(custom_risk):
+			return custom_risk
+	var terrain: StringName = get_terrain(coord)
+	if terrain.is_empty() or not TERRAIN_TABLE.has(terrain):
+		return RISK_SAFE
+	return StringName((TERRAIN_TABLE[terrain] as Dictionary).get("risk_level", RISK_SAFE))
+
+
+func get_risk_label(coord: Vector2i) -> String:
+	var level: StringName = get_risk_level(coord)
+	return str(RISK_LABELS.get(level, "보통"))
+
+
+func has_event_hint(coord: Vector2i) -> bool:
+	if not _tiles.has(coord):
+		return false
+	return bool((_tiles[coord] as Dictionary).get("has_event_hint", false))
+
+
+func set_tile_event_hint(coord: Vector2i, enabled: bool) -> bool:
+	if not _tiles.has(coord):
+		return false
+	var tile: Dictionary = _tiles[coord] as Dictionary
+	tile["has_event_hint"] = enabled
+	return true
+
+
+## HUD/렌더러 표시용 타일 요약을 반환한다 (UNEXPLORED 타일은 지형/위험도 정보를 누출하지 않는다).
+func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dictionary:
+	if not _tiles.has(coord):
+		return {"valid": false, "coord": coord}
+
+	var vis: VisibilityState = get_visibility(coord)
+	var is_player_tile: bool = (coord == player_coord)
+	if vis == VisibilityState.UNEXPLORED:
+		return {
+			"valid": true,
+			"coord": coord,
+			"visibility": vis,
+			"visibility_name": &"unexplored",
+			"terrain": &"",
+			"terrain_label": "미탐사",
+			"risk_level": &"",
+			"risk_label": "미확인",
+			"passable": false,
+			"move_cost": -1,
+			"can_move": false,
+			"move_block_reason": &"unexplored",
+			"forageable": false,
+			"has_event_hint": false,
+			"is_player_tile": is_player_tile,
+		}
+
+	var terrain: StringName = get_terrain(coord)
+	var risk_level: StringName = get_risk_level(coord)
+	var block_reason: StringName = get_move_block_reason(coord, game_state_override)
+	return {
+		"valid": true,
+		"coord": coord,
+		"visibility": vis,
+		"visibility_name": get_visibility_name(coord),
+		"terrain": terrain,
+		"terrain_label": get_terrain_label(coord),
+		"risk_level": risk_level,
+		"risk_label": str(RISK_LABELS.get(risk_level, "보통")),
+		"passable": is_passable(coord),
+		"move_cost": get_move_cost(coord),
+		"can_move": block_reason == &"",
+		"move_block_reason": block_reason,
+		"forageable": is_forageable(coord),
+		"has_event_hint": has_event_hint(coord) if vis == VisibilityState.VISIBLE else false,
+		"is_player_tile": is_player_tile,
+	}
+
+
 ## 테스트 및 초기 프로토타입용 결정적 헥스 클러스터 맵을 생성한다.
 func generate_demo_map(map_radius: int = 3, map_seed: int = 2026) -> void:
 	_tiles.clear()
@@ -217,6 +322,8 @@ func generate_demo_map(map_radius: int = 3, map_seed: int = 2026) -> void:
 				else:
 					terrain = TERRAIN_WATER
 			set_tile(coord, terrain, VisibilityState.UNEXPLORED)
+			if coord != Vector2i.ZERO and is_passable(coord) and rng.randf() < 0.22:
+				set_tile_event_hint(coord, true)
 
 	# 시작 지점(0, 0)과 최소 1개 인접 타일은 이동 가능하도록 보장한다.
 	set_tile(Vector2i.ZERO, TERRAIN_PLAIN, VisibilityState.UNEXPLORED)
@@ -301,6 +408,10 @@ func get_move_block_reason(target_coord: Vector2i, game_state_override: Node = n
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
 		return &"missing_game_state"
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		return &"player_dead"
+	if state.has_method("is_victory") and bool(state.call("is_victory")):
+		return &"already_victory"
 	if not state.has_method("can_move_with_inventory") or not state.has_method("consume_ap"):
 		return &"invalid_game_state"
 	if not bool(state.call("can_move_with_inventory")):
@@ -345,6 +456,12 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 	if state == null:
 		push_warning("HexGrid.try_move_to: GameState를 찾을 수 없어 이동을 중단합니다.")
 		move_rejected.emit(target_coord, &"missing_game_state")
+		return false
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		move_rejected.emit(target_coord, &"player_dead")
+		return false
+	if state.has_method("is_victory") and bool(state.call("is_victory")):
+		move_rejected.emit(target_coord, &"already_victory")
 		return false
 	if not state.has_method("can_move_with_inventory") or not state.has_method("consume_ap"):
 		push_warning("HexGrid.try_move_to: GameState에 필수 이동 메서드가 없습니다.")

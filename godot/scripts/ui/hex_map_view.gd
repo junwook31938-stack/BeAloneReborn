@@ -7,6 +7,8 @@ extends Node2D
 ## - Autoload GameState가 없어도 파싱/씬 실행/테스트에서 크래시 나지 않도록 방어적으로 연결한다.
 
 signal tile_clicked(coord: Vector2i)
+signal tile_hovered(summary: Dictionary)
+signal tile_selected(summary: Dictionary)
 signal player_moved(coord: Vector2i)
 signal move_rejected(coord: Vector2i, reason: StringName)
 
@@ -27,11 +29,24 @@ const TERRAIN_SHORT_LABELS: Dictionary = {
 }
 
 const COLOR_UNEXPLORED: Color = Color(0.11, 0.12, 0.15, 1.0)
+const COLOR_FOG_OVERLAY: Color = Color(0.08, 0.10, 0.14, 0.28)
 const COLOR_BORDER_DEFAULT: Color = Color(0.18, 0.20, 0.24, 0.9)
+const COLOR_BORDER_IMPASSABLE: Color = Color(0.12, 0.13, 0.16, 0.95)
+const COLOR_IMPASSABLE_HATCH: Color = Color(0.08, 0.09, 0.12, 0.46)
 const COLOR_BORDER_MOVABLE: Color = Color(0.95, 0.86, 0.42, 0.95)
+const COLOR_BORDER_BLOCKED: Color = Color(0.92, 0.44, 0.30, 0.80)
+const COLOR_BORDER_SELECTED: Color = Color(0.38, 0.84, 0.98, 0.95)
 const COLOR_BORDER_HOVER: Color = Color(1.0, 1.0, 1.0, 1.0)
+const COLOR_TEXT_SHADOW: Color = Color(0.04, 0.05, 0.07, 0.88)
+const COLOR_PLAYER_HALO: Color = Color(0.07, 0.08, 0.10, 0.92)
 const COLOR_PLAYER_OUTER: Color = Color(0.96, 0.36, 0.28, 1.0)
 const COLOR_PLAYER_INNER: Color = Color(1.0, 0.95, 0.90, 1.0)
+
+const COLOR_RISK_SAFE: Color = Color(0.45, 0.88, 0.55, 0.95)
+const COLOR_RISK_MEDIUM: Color = Color(0.96, 0.76, 0.32, 0.95)
+const COLOR_RISK_HIGH: Color = Color(0.96, 0.38, 0.34, 0.95)
+const COLOR_FORAGE_MARK: Color = Color(0.68, 0.95, 0.62, 0.95)
+const COLOR_EVENT_HINT: Color = Color(1.0, 0.82, 0.32, 0.98)
 
 @export var hex_size: float = 48.0:
 	set(value):
@@ -43,11 +58,14 @@ const COLOR_PLAYER_INNER: Color = Color(1.0, 0.95, 0.90, 1.0)
 @export var auto_generate_demo_map: bool = true
 @export var center_on_viewport: bool = true
 @export var show_tile_labels: bool = true
+@export var show_legend: bool = true
 
 var grid: HexGrid = null
 var _game_state: Node = null
 var _has_hovered_coord: bool = false
 var _hovered_coord: Vector2i = Vector2i.ZERO
+var _has_selected_coord: bool = false
+var _selected_coord: Vector2i = Vector2i.ZERO
 
 
 func _ready() -> void:
@@ -90,7 +108,92 @@ func set_grid(new_grid: HexGrid) -> void:
 	if not grid.grid_changed.is_connected(queue_redraw):
 		grid.grid_changed.connect(queue_redraw)
 
+	_has_selected_coord = grid.has_tile(grid.player_coord)
+	_selected_coord = grid.player_coord
+	if _has_selected_coord:
+		tile_selected.emit(get_tile_summary(_selected_coord))
+
 	queue_redraw()
+
+
+func get_tile_summary(coord: Vector2i) -> Dictionary:
+	if grid == null:
+		return {"valid": false, "coord": coord}
+	return grid.get_tile_summary(coord, _game_state)
+
+
+func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
+	if grid == null or not grid.has_tile(coord):
+		return {"valid": false, "coord": coord}
+
+	var visibility: HexGrid.VisibilityState = grid.get_visibility(coord)
+	var is_unexplored: bool = visibility == HexGrid.VisibilityState.UNEXPLORED
+	var is_visible: bool = visibility == HexGrid.VisibilityState.VISIBLE
+	var passable: bool = grid.is_passable(coord)
+	var block_reason: StringName = grid.get_move_block_reason(coord, _game_state)
+	var can_move: bool = block_reason == &""
+	var is_adjacent_blocked: bool = (
+		not is_unexplored
+		and passable
+		and not can_move
+		and (block_reason == &"insufficient_ap" or block_reason == &"inventory_over_limit")
+	)
+
+	var border_role: StringName = &"default"
+	var border_color: Color = COLOR_BORDER_DEFAULT
+	var border_width: float = 1.5
+	if not is_unexplored and not passable:
+		border_role = &"impassable"
+		border_color = COLOR_BORDER_IMPASSABLE
+	elif can_move:
+		border_role = &"movable"
+		border_color = COLOR_BORDER_MOVABLE
+		border_width = 2.8
+	elif is_adjacent_blocked:
+		border_role = &"blocked"
+		border_color = COLOR_BORDER_BLOCKED
+		border_width = 2.1
+
+	var risk_level: StringName = &"" if is_unexplored else grid.get_risk_level(coord)
+	var risk_color: Color = _get_risk_color(risk_level)
+	var label_text: String = "?"
+	if not is_unexplored:
+		var terrain: StringName = grid.get_terrain(coord)
+		var short_code: String = str(TERRAIN_SHORT_LABELS.get(terrain, "?"))
+		var cost: int = grid.get_move_cost(coord)
+		label_text = "%s %d" % [short_code, cost] if cost >= 0 else "%s X" % short_code
+
+	return {
+		"valid": true,
+		"coord": coord,
+		"visibility": visibility,
+		"visibility_name": grid.get_visibility_name(coord),
+		"fill_color": _get_tile_fill_color(coord, visibility),
+		"border_role": border_role,
+		"border_color": border_color,
+		"border_width": border_width,
+		"risk_level": risk_level,
+		"risk_color": risk_color,
+		"show_impassable_hatch": (not is_unexplored) and (not passable),
+		"show_forage_marker": (not is_unexplored) and grid.is_forageable(coord),
+		"show_event_marker": is_visible and grid.has_event_hint(coord),
+		"label_text": label_text,
+		"is_player_tile": coord == grid.player_coord,
+		"is_selected": _has_selected_coord and coord == _selected_coord,
+		"is_hovered": _has_hovered_coord and coord == _hovered_coord,
+	}
+
+
+func get_focused_tile_summary() -> Dictionary:
+	if grid == null:
+		return {"valid": false}
+	if _has_hovered_coord and grid.has_tile(_hovered_coord):
+		return get_tile_summary(_hovered_coord)
+	if _has_selected_coord and grid.has_tile(_selected_coord):
+		return get_tile_summary(_selected_coord)
+	if grid.has_tile(grid.player_coord):
+		return get_tile_summary(grid.player_coord)
+	return {"valid": false}
 
 
 func set_game_state(game_state: Node) -> void:
@@ -124,6 +227,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if next_has_hover != _has_hovered_coord or (next_has_hover and coord != _hovered_coord):
 			_has_hovered_coord = next_has_hover
 			_hovered_coord = coord
+			tile_hovered.emit(get_tile_summary(_hovered_coord) if _has_hovered_coord else get_focused_tile_summary())
 			queue_redraw()
 		return
 
@@ -133,8 +237,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			var clicked_coord: Vector2i = pixel_to_coord(get_local_mouse_position())
 			if not grid.has_tile(clicked_coord):
 				return
+			_has_selected_coord = true
+			_selected_coord = clicked_coord
 			tile_clicked.emit(clicked_coord)
 			grid.try_move_to(clicked_coord, _game_state)
+			tile_selected.emit(get_tile_summary(_selected_coord))
 			queue_redraw()
 
 
@@ -144,60 +251,198 @@ func _draw() -> void:
 
 	var origin: Vector2 = get_map_origin()
 	var coords: Array[Vector2i] = grid.get_all_coords()
-	var movable_set: Dictionary = {}
-	for movable: Vector2i in grid.get_movable_neighbors(_game_state):
-		movable_set[movable] = true
 
 	var font: Font = ThemeDB.fallback_font
 	var font_size: int = maxi(10, int(roundf(hex_size * 0.28)))
 
 	for coord: Vector2i in coords:
+		var spec: Dictionary = get_tile_visual_spec(coord)
 		var center: Vector2 = origin + HexGrid.axial_to_pixel(coord, hex_size)
 		var corners: PackedVector2Array = HexGrid.get_hex_corners(center, hex_size - 1.5)
-		var visibility: HexGrid.VisibilityState = grid.get_visibility(coord)
-		var fill_color: Color = _get_tile_fill_color(coord, visibility)
+		var visibility: HexGrid.VisibilityState = int(spec.get("visibility", HexGrid.VisibilityState.UNEXPLORED)) as HexGrid.VisibilityState
+		var fill_color: Color = Color(spec.get("fill_color", COLOR_UNEXPLORED))
 
 		draw_colored_polygon(corners, fill_color)
 
+		if visibility == HexGrid.VisibilityState.EXPLORED:
+			draw_colored_polygon(corners, COLOR_FOG_OVERLAY)
+		elif visibility == HexGrid.VisibilityState.UNEXPLORED:
+			if show_tile_labels and font != null:
+				_draw_shadowed_string(
+					font,
+					center + Vector2(-hex_size * 0.35, font_size * 0.35),
+					"?",
+					HORIZONTAL_ALIGNMENT_CENTER,
+					hex_size * 0.7,
+					font_size,
+					Color(0.42, 0.46, 0.54, 0.62)
+				)
+
+		# 통행 불가 지형 사선 해치 표시 (탐사/가시 상태에서만)
+		if bool(spec.get("show_impassable_hatch", false)):
+			_draw_impassable_hatch(center, visibility == HexGrid.VisibilityState.VISIBLE)
+
 		var outline: PackedVector2Array = _close_polygon(corners)
-		var border_color: Color = COLOR_BORDER_DEFAULT
-		var border_width: float = 1.5
-		if movable_set.has(coord):
-			border_color = COLOR_BORDER_MOVABLE
-			border_width = 2.5
+		var border_color: Color = Color(spec.get("border_color", COLOR_BORDER_DEFAULT))
+		var border_width: float = float(spec.get("border_width", 1.5))
 		draw_polyline(outline, border_color, border_width, true)
 
+		# 위험도·채집 가능·이벤트 징후 마커 (가시/탐사 구분, Fog 시 은은하게 감쇠)
+		if visibility != HexGrid.VisibilityState.UNEXPLORED:
+			var marker_alpha: float = 1.0 if visibility == HexGrid.VisibilityState.VISIBLE else 0.48
+			_draw_tile_markers(coord, center, visibility, marker_alpha, font, font_size)
+
 		if show_tile_labels and font != null and visibility != HexGrid.VisibilityState.UNEXPLORED:
-			var terrain: StringName = grid.get_terrain(coord)
-			var short_code: String = str(TERRAIN_SHORT_LABELS.get(terrain, "?"))
-			var cost: int = grid.get_move_cost(coord)
-			var label: String = "%s %d" % [short_code, cost] if cost >= 0 else "%s X" % short_code
+			var label: String = str(spec.get("label_text", "?"))
 			var text_color: Color = (
-				Color(0.96, 0.97, 0.98, 0.95)
+				Color(0.97, 0.98, 0.99, 0.96)
 				if visibility == HexGrid.VisibilityState.VISIBLE
-				else Color(0.75, 0.78, 0.82, 0.65)
+				else Color(0.80, 0.83, 0.88, 0.68)
 			)
-			draw_string(
+			# 플레이어 타일에서는 중앙 마커와 겹치지 않게 라벨을 하단 중앙으로 배치
+			var is_player_tile: bool = bool(spec.get("is_player_tile", false))
+			var label_y_offset: float = hex_size * 0.58 if is_player_tile else font_size * 0.35
+			_draw_shadowed_string(
 				font,
-				center + Vector2(-hex_size * 0.45, font_size * 0.35),
+				center + Vector2(-hex_size * 0.45, label_y_offset),
 				label,
 				HORIZONTAL_ALIGNMENT_CENTER,
 				hex_size * 0.9,
-				font_size,
+				maxi(9, font_size - (1 if is_player_tile else 0)),
 				text_color
 			)
 
-	# 호버 타일 강조 테두리
+	# 선택 타일 내부 링 강조 (이동 가능 노란 테두리·호버 흰 테두리와 분리)
+	if _has_selected_coord and grid.has_tile(_selected_coord):
+		var sel_center: Vector2 = origin + HexGrid.axial_to_pixel(_selected_coord, hex_size)
+		var sel_corners: PackedVector2Array = HexGrid.get_hex_corners(sel_center, hex_size - 5.2)
+		draw_polyline(_close_polygon(sel_corners), COLOR_BORDER_SELECTED, 2.4, true)
+
+	# 호버 타일 외곽 강조 테두리
 	if _has_hovered_coord and grid.has_tile(_hovered_coord):
 		var hover_center: Vector2 = origin + HexGrid.axial_to_pixel(_hovered_coord, hex_size)
 		var hover_corners: PackedVector2Array = HexGrid.get_hex_corners(hover_center, hex_size - 1.5)
 		draw_polyline(_close_polygon(hover_corners), COLOR_BORDER_HOVER, 3.0, true)
 
-	# 플레이어 위치 마커
+	# 플레이어 위치 마커 (배경 대비용 어두운 후광 링 포함)
 	if grid.has_tile(grid.player_coord):
 		var player_pos: Vector2 = origin + HexGrid.axial_to_pixel(grid.player_coord, hex_size)
-		draw_circle(player_pos, hex_size * 0.28, COLOR_PLAYER_OUTER)
-		draw_circle(player_pos, hex_size * 0.13, COLOR_PLAYER_INNER)
+		draw_circle(player_pos, hex_size * 0.30, COLOR_PLAYER_HALO)
+		draw_circle(player_pos, hex_size * 0.24, COLOR_PLAYER_OUTER)
+		draw_circle(player_pos, hex_size * 0.10, COLOR_PLAYER_INNER)
+
+	if show_legend and font != null and is_inside_tree():
+		_draw_compact_legend(font)
+
+
+func _draw_impassable_hatch(center: Vector2, is_visible_tile: bool) -> void:
+	var hatch_color: Color = COLOR_IMPASSABLE_HATCH if is_visible_tile else Color(0.06, 0.07, 0.10, 0.30)
+	var span: float = hex_size * 0.36
+	var offsets: Array[float] = [-hex_size * 0.18, 0.0, hex_size * 0.18]
+	for off: float in offsets:
+		draw_line(
+			center + Vector2(-span + off * 0.5, span * 0.6 + off * 0.4),
+			center + Vector2(span + off * 0.5, -span * 0.6 + off * 0.4),
+			hatch_color,
+			1.4,
+			true
+		)
+
+
+func _draw_tile_markers(
+	coord: Vector2i,
+	center: Vector2,
+	visibility: HexGrid.VisibilityState,
+	alpha: float,
+	font: Font,
+	font_size: int
+) -> void:
+	# 우상단 위험도 배지 (안전 초록 / 보통 노랑 / 위험 빨강 + 고위험 경고 링)
+	var risk: StringName = grid.get_risk_level(coord)
+	var risk_color: Color = _get_risk_color(risk)
+	risk_color.a *= alpha
+	var risk_pos: Vector2 = center + Vector2(hex_size * 0.36, -hex_size * 0.34)
+	var badge_r: float = maxf(3.6, hex_size * 0.11)
+	draw_circle(risk_pos, badge_r, Color(0.05, 0.06, 0.08, 0.90 * alpha))
+	draw_circle(risk_pos, maxf(2.4, hex_size * 0.078), risk_color)
+	if risk == HexGrid.RISK_HIGH:
+		draw_arc(risk_pos, badge_r + 1.4, 0.0, TAU, 16, risk_color, 1.3, true)
+
+	# 좌하단 채집 가능 다이아몬드 마커 (배경 대비 외곽선 포함)
+	if grid.is_forageable(coord):
+		var f_pos: Vector2 = center + Vector2(-hex_size * 0.38, hex_size * 0.32)
+		var r_bg: float = maxf(3.8, hex_size * 0.105)
+		var bg_diamond: PackedVector2Array = PackedVector2Array([
+			f_pos + Vector2(0.0, -r_bg),
+			f_pos + Vector2(r_bg, 0.0),
+			f_pos + Vector2(0.0, r_bg),
+			f_pos + Vector2(-r_bg, 0.0),
+		])
+		draw_colored_polygon(bg_diamond, Color(0.05, 0.06, 0.08, 0.85 * alpha))
+		var r: float = maxf(2.8, hex_size * 0.078)
+		var diamond: PackedVector2Array = PackedVector2Array([
+			f_pos + Vector2(0.0, -r),
+			f_pos + Vector2(r, 0.0),
+			f_pos + Vector2(0.0, r),
+			f_pos + Vector2(-r, 0.0),
+		])
+		var forage_color: Color = COLOR_FORAGE_MARK
+		forage_color.a *= alpha
+		draw_colored_polygon(diamond, forage_color)
+
+	# 좌상단 이벤트 징후 마커 (현재 가시 타일에서만 노출)
+	if visibility == HexGrid.VisibilityState.VISIBLE and grid.has_event_hint(coord) and font != null:
+		var ev_pos: Vector2 = center + Vector2(-hex_size * 0.42, -hex_size * 0.24)
+		_draw_shadowed_string(
+			font,
+			ev_pos,
+			"!",
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1.0,
+			maxi(10, font_size - 1),
+			COLOR_EVENT_HINT
+		)
+
+
+func _get_risk_color(risk_level: StringName) -> Color:
+	if risk_level == HexGrid.RISK_MEDIUM:
+		return COLOR_RISK_MEDIUM
+	if risk_level == HexGrid.RISK_HIGH:
+		return COLOR_RISK_HIGH
+	return COLOR_RISK_SAFE
+
+
+func _draw_shadowed_string(
+	font: Font,
+	pos: Vector2,
+	text: String,
+	alignment: HorizontalAlignment,
+	width: float,
+	font_size: int,
+	color: Color
+) -> void:
+	var shadow_color: Color = COLOR_TEXT_SHADOW
+	shadow_color.a *= color.a
+	draw_string(font, pos + Vector2(1.0, 1.0), text, alignment, width, font_size, shadow_color)
+	draw_string(font, pos, text, alignment, width, font_size, color)
+
+
+func _draw_compact_legend(font: Font) -> void:
+	var vp_size: Vector2 = get_viewport_rect().size
+	if vp_size.x < 320.0 or vp_size.y < 180.0:
+		return
+	var legend_rect: Rect2 = Rect2(14.0, vp_size.y - 34.0, minf(470.0, vp_size.x - 28.0), 22.0)
+	draw_rect(legend_rect, Color(0.07, 0.08, 0.11, 0.82), true)
+	draw_rect(legend_rect, Color(0.28, 0.32, 0.40, 0.85), false, 1.0)
+	_draw_shadowed_string(
+		font,
+		legend_rect.position + Vector2(8.0, 15.0),
+		"범례: [노란테]이동가능  [주황테]차단  [사선]불가  [◆]채집  [●]위험(초/노/빨)  [!]이벤트",
+		HORIZONTAL_ALIGNMENT_LEFT,
+		legend_rect.size.x - 16.0,
+		11,
+		Color(0.86, 0.89, 0.94, 0.92)
+	)
 
 
 func _get_tile_fill_color(coord: Vector2i, visibility: HexGrid.VisibilityState) -> Color:
@@ -236,6 +481,10 @@ func _bind_game_state(state: Node) -> void:
 		_game_state.connect("inventory_changed", _on_game_state_changed)
 	if _game_state.has_signal("day_advanced") and not _game_state.is_connected("day_advanced", _on_game_state_changed):
 		_game_state.connect("day_advanced", _on_game_state_changed)
+	if _game_state.has_signal("vitals_changed") and not _game_state.is_connected("vitals_changed", _on_game_state_changed):
+		_game_state.connect("vitals_changed", _on_game_state_changed)
+	if _game_state.has_signal("victory_achieved") and not _game_state.is_connected("victory_achieved", _on_game_state_changed):
+		_game_state.connect("victory_achieved", _on_game_state_changed)
 
 
 func _unbind_game_state() -> void:
@@ -249,6 +498,10 @@ func _unbind_game_state() -> void:
 		_game_state.disconnect("inventory_changed", _on_game_state_changed)
 	if _game_state.has_signal("day_advanced") and _game_state.is_connected("day_advanced", _on_game_state_changed):
 		_game_state.disconnect("day_advanced", _on_game_state_changed)
+	if _game_state.has_signal("vitals_changed") and _game_state.is_connected("vitals_changed", _on_game_state_changed):
+		_game_state.disconnect("vitals_changed", _on_game_state_changed)
+	if _game_state.has_signal("victory_achieved") and _game_state.is_connected("victory_achieved", _on_game_state_changed):
+		_game_state.disconnect("victory_achieved", _on_game_state_changed)
 	_game_state = null
 
 
@@ -266,7 +519,10 @@ func _unbind_grid_signals() -> void:
 
 
 func _on_grid_player_moved(coord: Vector2i) -> void:
+	_has_selected_coord = true
+	_selected_coord = coord
 	player_moved.emit(coord)
+	tile_selected.emit(get_tile_summary(coord))
 	queue_redraw()
 
 

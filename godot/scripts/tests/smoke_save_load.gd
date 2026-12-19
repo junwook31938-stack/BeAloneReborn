@@ -311,6 +311,111 @@ func _initialize() -> void:
 	assert(not bool(blocked_ev_dead.get("ok", false)) and blocked_ev_dead.get("reason", &"") == &"player_dead", "게임오버 상태에서 이벤트 선택은 player_dead로 차단되어야 함")
 	print("[PASS] 9. HUD 맵 이벤트 분기 세이브·로드 왕복 및 게임오버 잠금 확인")
 
+	# 10) 런 종료/승리 요약 패널(생존 일수/집계/카드/마지막 활동/종료 사유), 버튼 잠금, 리셋 초기화 확인
+	var hex_grid_script := load("res://scripts/core/hex_grid.gd")
+	assert(hex_grid_script != null, "hex_grid.gd 로드 실패")
+	var gs_run = gs_script.new()
+	gs_run.reset_state(false)
+	var grid_run = hex_grid_script.new()
+	grid_run.generate_demo_map(2, 101)
+	var forage_run = forage_script.new(grid_run, gs_run, 101)
+	forage_run.set_noise_encounter_threshold(0)
+
+	var hud_run = hud_script.new()
+	hud_run.auto_bind_sibling_map_view = false
+	hud_run._build_ui()
+	hud_run.set_game_state(gs_run)
+	hud_run.set_foraging_system(forage_run)
+
+	var forage_ok: Dictionary = hud_run.trigger_forage()
+	assert(bool(forage_ok.get("ok", false)), "요약 테스트용 채집 실행 실패")
+	var run_ev_offer: Dictionary = forage_run.roll_map_event_offer(Vector2i.ZERO, &"move", &"radio_clue", 1.0)
+	assert(hud_run.present_map_event(run_ev_offer), "요약 테스트용 이벤트 등록 실패")
+	var run_ev_res: Dictionary = hud_run.trigger_resolve_map_event(&"safe")
+	assert(bool(run_ev_res.get("ok", false)), "요약 테스트용 이벤트 해결 실패")
+	var run_combat_res: Dictionary = hud_run.trigger_test_combat(false)
+	assert(bool(run_combat_res.get("ok", false)), "요약 테스트용 전투 실행 실패: " + str(run_combat_res))
+	if not gs_run.is_alive():
+		gs_run.set_hp(60)
+
+	var mid_summary: Dictionary = hud_run.get_run_summary()
+	assert(int(mid_summary.get("forage_count", 0)) == 1, "누적 채집 카운트는 1이어야 함")
+	assert(int(mid_summary.get("event_count", 0)) == 1, "누적 이벤트 카운트는 1이어야 함")
+	assert(int(mid_summary.get("combat_count", 0)) == 1, "누적 전투 카운트는 1이어야 함")
+	assert(str(mid_summary.get("last_combat_summary", "없음")) != "없음", "마지막 전투 요약이 기록되어야 함")
+	assert(str(mid_summary.get("last_event_summary", "없음")) != "없음", "마지막 이벤트 요약이 기록되어야 함")
+
+	# 세이브 -> 리셋 초기화 -> 로드 왕복 시 런 집계 복원 확인
+	assert(bool(hud_run.trigger_save(TEST_SAVE_PATH).get("ok", false)), "런 집계 포함 세이브 실패")
+	assert(hud_run.trigger_reset_retry(), "리셋 실행 실패")
+	var after_reset_mid: Dictionary = hud_run.get_run_summary()
+	assert(
+		int(after_reset_mid.get("forage_count", -1)) == 0
+		and int(after_reset_mid.get("combat_count", -1)) == 0
+		and int(after_reset_mid.get("combat_wins", -1)) == 0
+		and int(after_reset_mid.get("event_count", -1)) == 0
+		and str(after_reset_mid.get("last_combat_summary", "")) == "없음"
+		and str(after_reset_mid.get("last_event_summary", "")) == "없음",
+		"리셋 후 런 집계와 마지막 요약이 모두 초기화되어야 함"
+	)
+	assert(bool(hud_run.trigger_load(TEST_SAVE_PATH).get("ok", false)), "런 집계 포함 로드 실패")
+	var restored_summary: Dictionary = hud_run.get_run_summary()
+	assert(
+		int(restored_summary.get("forage_count", 0)) == 1
+		and int(restored_summary.get("combat_count", 0)) == 1
+		and int(restored_summary.get("event_count", 0)) == 1,
+		"로드 후 런 집계가 복원되어야 함"
+	)
+
+	# N일 생존 승리 도달 시 요약 패널 표시 및 Reset/Retry 외 버튼 잠금 확인
+	while not gs_run.is_victory():
+		assert(hud_run.trigger_next_day() > 0, "승리 일차 진행 실패")
+	var win_summary: Dictionary = hud_run.get_run_summary()
+	assert(win_summary.get("state", &"") == &"victory", "승리 요약 state는 victory여야 함")
+	assert(str(win_summary.get("end_reason", "")).contains("생존 달성"), "승리 종료 사유 문구 누락")
+	assert(hud_run._game_over_box.visible, "승리 시 요약 패널이 표시되어야 함")
+	assert(hud_run._game_over_summary_label.text.contains("생존 일수"), "승리 요약에 생존 일수가 표시되어야 함")
+	assert(hud_run._game_over_summary_label.text.contains("채집 1회"), "승리 요약에 채집 카운트가 표시되어야 함")
+	assert(hud_run._game_over_summary_label.text.contains("전투 1회"), "승리 요약에 전투 카운트가 표시되어야 함")
+	assert(hud_run._game_over_summary_label.text.contains("남은 카드:"), "승리 요약에 남은 카드 수가 표시되어야 함")
+	assert(not hud_run._retry_button.disabled, "승리 시 Reset/Retry 버튼은 활성화되어야 함")
+	assert(
+		hud_run._forage_button.disabled
+		and hud_run._next_day_button.disabled
+		and hud_run._test_combat_button.disabled
+		and hud_run._use_item_button.disabled
+		and hud_run._add_one_button.disabled
+		and hud_run._event_safe_button.disabled
+		and hud_run._event_risky_button.disabled,
+		"승리 시 Reset/Retry 외 행동·카드·이벤트 버튼은 모두 잠겨야 함"
+	)
+
+	# 게임오버(HP 0 + 탈수) 요약 패널 및 버튼 잠금 확인
+	gs_run.set_thirst(0)
+	gs_run.set_hp(0)
+	var dead_summary: Dictionary = hud_run.get_run_summary()
+	assert(dead_summary.get("state", &"") == &"game_over", "사망 요약 state는 game_over여야 함")
+	assert(str(dead_summary.get("end_reason", "")).contains("HP 소진") and str(dead_summary.get("end_reason", "")).contains("탈수"), "사망 종료 사유에 HP 소진/탈수가 포함되어야 함")
+	assert(hud_run._game_over_box.visible and not hud_run._retry_button.disabled, "게임오버 시 요약 패널과 Reset/Retry 버튼이 활성화되어야 함")
+	assert(hud_run._forage_button.disabled and hud_run._use_item_button.disabled and hud_run._event_safe_button.disabled, "게임오버 시 행동·카드·이벤트 버튼은 잠겨야 함")
+
+	# 최종 Reset / Retry 후 상태·요약·패널·버튼 복구 확인
+	assert(hud_run.trigger_reset_retry(), "종료 후 Reset/Retry 실행 실패")
+	var final_summary: Dictionary = hud_run.get_run_summary()
+	assert(
+		final_summary.get("state", &"") == &"ongoing"
+		and int(final_summary.get("day", 0)) == 1
+		and int(final_summary.get("forage_count", -1)) == 0
+		and int(final_summary.get("combat_count", -1)) == 0
+		and int(final_summary.get("card_count", -1)) == 0
+		and not hud_run._game_over_box.visible
+		and not hud_run._forage_button.disabled,
+		"Reset/Retry 후 종료 요약 패널 숨김, 집계 초기화 및 행동 버튼 복구가 되어야 함"
+	)
+	hud_run.free()
+	gs_run.free()
+	print("[PASS] 10. 런 종료/승리 요약 패널·집계·버튼 잠금·리셋 초기화 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()
