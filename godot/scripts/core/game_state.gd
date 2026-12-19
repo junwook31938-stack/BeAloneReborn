@@ -237,6 +237,36 @@ func is_victory() -> bool:
 func has_won() -> bool:
 	return is_victory()
 
+func get_end_reason() -> String:
+	if is_victory():
+		return "%d일 생존 달성" % target_survival_days
+	if not is_alive():
+		var causes: PackedStringArray = PackedStringArray(["HP 소진"])
+		if hunger <= MIN_VITAL:
+			causes.append("굶주림")
+		if thirst <= MIN_VITAL:
+			causes.append("탈수")
+		if stress >= max_stress:
+			causes.append("스트레스 한계")
+		return " · ".join(causes)
+	return "진행 중"
+
+func get_run_status_snapshot() -> Dictionary:
+	var state_name: StringName = &"ongoing"
+	if not is_alive():
+		state_name = &"game_over"
+	elif is_victory():
+		state_name = &"victory"
+	return {
+		"state": state_name,
+		"end_reason": get_end_reason(),
+		"day": day,
+		"target_survival_days": target_survival_days,
+		"card_count": get_card_count(),
+		"card_limit": get_card_limit(),
+		"vitals": get_vitals(),
+	}
+
 func set_target_survival_days(days: int) -> void:
 	target_survival_days = maxi(1, days)
 

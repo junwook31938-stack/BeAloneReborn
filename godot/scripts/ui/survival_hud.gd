@@ -53,6 +53,14 @@ var _next_test_card_seq: int = 1
 var _next_encounter_seq: int = 0
 var _encounter_fired_during_forage: bool = false
 
+# 런 종료/승리 요약용 누적 집계
+var _run_forage_count: int = 0
+var _run_combat_count: int = 0
+var _run_combat_wins: int = 0
+var _run_event_count: int = 0
+var _last_combat_summary: String = "없음"
+var _last_event_summary: String = "없음"
+
 # 최근 로그 링 버퍼 (최대 MAX_LOG_LINES 유지): [{"text": String, "color": Color}]
 var _log_entries: Array[Dictionary] = []
 
@@ -69,8 +77,13 @@ var _stress_label: Label = null
 var _hunger_label: Label = null
 var _thirst_label: Label = null
 var _noise_label: Label = null
+var _tile_info_box: PanelContainer = null
+var _tile_title_label: Label = null
+var _tile_status_label: Label = null
+var _focused_tile_summary: Dictionary = {}
 var _game_over_box: PanelContainer = null
 var _game_over_label: Label = null
+var _game_over_summary_label: Label = null
 var _retry_button: Button = null
 
 var _cards_label: Label = null
@@ -156,6 +169,7 @@ func get_game_state() -> Node:
 func bind_hex_map_view(map_view: Node) -> void:
 	_bind_hex_map_view(map_view)
 	_ensure_foraging_system()
+	_sync_tile_info_from_map_view()
 
 
 func set_foraging_system(foraging_system: RefCounted) -> void:
@@ -213,6 +227,7 @@ func refresh_from_state() -> void:
 		is_over_limit = card_count > max_cards
 	_update_inventory_display(card_count, max_cards, is_over_limit)
 	_update_noise_display()
+	_sync_tile_info_from_map_view()
 	_update_alive_display(_is_player_alive(), true)
 
 
@@ -344,6 +359,8 @@ func trigger_forage() -> Dictionary:
 		return {"ok": false, "reason": &"invalid_forage_result"}
 
 	var res: Dictionary = res_variant as Dictionary
+	if bool(res.get("ok", false)):
+		_run_forage_count += 1
 	refresh_from_state()
 
 	if not bool(res.get("ok", false)):
@@ -519,8 +536,8 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 		return {"ok": false, "reason": &"invalid_event_result"}
 
 	var ev: Dictionary = res_variant as Dictionary
-	refresh_from_state()
 	if not bool(ev.get("ok", false)):
+		refresh_from_state()
 		return ev
 
 	var title: String = str(ev.get("title", "맵 이벤트"))
@@ -548,8 +565,13 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	if delta_summary != "효과 없음":
 		parts.append(delta_summary)
 
+	_run_event_count += 1
+	var detail_text: String = " · ".join(parts) if not parts.is_empty() else "변화 없음"
+	_last_event_summary = "%s(%s): %s" % [title, choice_label, detail_text]
+	refresh_from_state()
+
 	var ev_color: Color = COLOR_WARN if noise_delta > 0 or int(deltas.get("hp", 0)) < 0 else COLOR_OK
-	_append_log("이벤트", "%s(%s): %s" % [title, choice_label, " · ".join(parts)], ev_color)
+	_append_log("이벤트", "%s(%s): %s" % [title, choice_label, detail_text], ev_color)
 
 	if not bool(ev.get("encounter_triggered", false)):
 		_show_event_result_popup(ev, card_detail_labels, delta_summary, ev_color)
@@ -646,10 +668,11 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 			var outcome_val: StringName = StringName(result.get("outcome", &"ongoing"))
 			noise_after = int(_foraging_system.call("resolve_noise_after_combat", outcome_val))
 
-	refresh_from_state()
-
 	var enemy_dict: Dictionary = combat.get("enemy") as Dictionary
 	var enemy_name: String = str(enemy_dict.get("name", String(preset_id)))
+	_record_combat_run_stat(result, summary, enemy_name)
+
+	refresh_from_state()
 	_display_combat_summary(result, summary, enemy_name, triggered_by_noise, noise_before, noise_after)
 	return summary
 
@@ -683,6 +706,7 @@ func trigger_reset_retry() -> bool:
 		_next_test_card_seq = 1
 		_next_encounter_seq = 0
 		_selected_usable_inventory_index = -1
+		_reset_run_stats()
 		_clear_pending_map_event()
 		_hide_combat_popup()
 		_clear_combat_summary()
@@ -704,7 +728,16 @@ func trigger_save(path: String = "") -> Dictionary:
 	if target_path.is_empty():
 		target_path = DEFAULT_SAVE_PATH
 
-	var extra: Dictionary = {}
+	var extra: Dictionary = {
+		"run_stats": {
+			"forage_count": _run_forage_count,
+			"combat_count": _run_combat_count,
+			"combat_wins": _run_combat_wins,
+			"event_count": _run_event_count,
+			"last_combat_summary": _last_combat_summary,
+			"last_event_summary": _last_event_summary,
+		},
+	}
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
 	if foraging != null:
 		var noise_val: Variant = foraging.get("accumulated_noise")
@@ -760,6 +793,7 @@ func trigger_load(path: String = "") -> Dictionary:
 
 	var extra: Dictionary = res.get("extra", {}) as Dictionary
 	_sync_foraging_noise_from_extra(extra)
+	_sync_run_stats_from_extra(extra)
 	_clear_pending_map_event()
 	_hide_combat_popup()
 	_clear_combat_summary()
@@ -787,6 +821,116 @@ func _sync_foraging_noise_from_extra(extra: Dictionary) -> void:
 		foraging.call("reset_noise")
 
 	_update_noise_display(saved_noise)
+
+
+func get_run_summary() -> Dictionary:
+	var state_name: StringName = &"ongoing"
+	var end_reason: String = "진행 중"
+	var current_day: int = 1
+	var target_days: int = _get_target_survival_days()
+	var card_count: int = 0
+	var card_limit: int = 40
+
+	if _game_state != null and is_instance_valid(_game_state):
+		if _game_state.has_method("get_run_status_snapshot"):
+			var snap_variant: Variant = _game_state.call("get_run_status_snapshot")
+			if snap_variant is Dictionary:
+				var snap: Dictionary = snap_variant as Dictionary
+				state_name = StringName(snap.get("state", &"ongoing"))
+				end_reason = str(snap.get("end_reason", "진행 중"))
+				current_day = int(snap.get("day", 1))
+				target_days = int(snap.get("target_survival_days", target_days))
+				card_count = int(snap.get("card_count", 0))
+				card_limit = int(snap.get("card_limit", 40))
+		else:
+			current_day = int(_game_state.get("day"))
+			if _game_state.has_method("get_card_count"):
+				card_count = int(_game_state.call("get_card_count"))
+			if _game_state.has_method("get_card_limit"):
+				card_limit = int(_game_state.call("get_card_limit"))
+			if not _is_player_alive():
+				state_name = &"game_over"
+				end_reason = "HP 소진"
+			elif _is_player_victory():
+				state_name = &"victory"
+				end_reason = "%d일 생존 달성" % target_days
+
+	return {
+		"state": state_name,
+		"end_reason": end_reason,
+		"day": current_day,
+		"target_days": target_days,
+		"forage_count": _run_forage_count,
+		"combat_count": _run_combat_count,
+		"combat_wins": _run_combat_wins,
+		"event_count": _run_event_count,
+		"card_count": card_count,
+		"card_limit": card_limit,
+		"last_combat_summary": _last_combat_summary,
+		"last_event_summary": _last_event_summary,
+	}
+
+
+func _reset_run_stats() -> void:
+	_run_forage_count = 0
+	_run_combat_count = 0
+	_run_combat_wins = 0
+	_run_event_count = 0
+	_last_combat_summary = "없음"
+	_last_event_summary = "없음"
+
+
+func _sync_run_stats_from_extra(extra: Dictionary) -> void:
+	var raw_stats: Variant = extra.get("run_stats", null)
+	if not (raw_stats is Dictionary):
+		_reset_run_stats()
+		return
+	var stats: Dictionary = raw_stats as Dictionary
+	_run_forage_count = maxi(0, int(stats.get("forage_count", 0)))
+	_run_combat_count = maxi(0, int(stats.get("combat_count", 0)))
+	_run_combat_wins = clampi(int(stats.get("combat_wins", 0)), 0, _run_combat_count)
+	_run_event_count = maxi(0, int(stats.get("event_count", 0)))
+	var saved_combat: String = str(stats.get("last_combat_summary", "")).strip_edges()
+	var saved_event: String = str(stats.get("last_event_summary", "")).strip_edges()
+	_last_combat_summary = saved_combat if not saved_combat.is_empty() else "없음"
+	_last_event_summary = saved_event if not saved_event.is_empty() else "없음"
+
+
+func _record_combat_run_stat(result: Dictionary, summary: Dictionary, enemy_name: String) -> void:
+	var outcome: StringName = StringName(result.get("outcome", &"ongoing"))
+	var outcome_text: String = "종료"
+	match outcome:
+		&"victory":
+			outcome_text = "승리"
+			_run_combat_wins += 1
+		&"fled":
+			outcome_text = "도주"
+		&"defeat":
+			outcome_text = "패배"
+		_:
+			pass
+	_run_combat_count += 1
+	var turns: int = int(result.get("turns", 0))
+	var deltas: Dictionary = summary.get("vital_deltas", result.get("vital_deltas", {})) as Dictionary
+	var hp_d: int = int(deltas.get("hp", 0))
+	_last_combat_summary = "[%s] %s (%d턴, HP%s)" % [outcome_text, enemy_name, turns, _format_signed(hp_d)]
+
+
+func _format_run_summary_lines(summary: Dictionary) -> String:
+	var lines: PackedStringArray = PackedStringArray([
+		"종료 사유: %s" % str(summary.get("end_reason", "진행 중")),
+		"생존 일수: Day %d / %d" % [int(summary.get("day", 1)), int(summary.get("target_days", 5))],
+		"채집 %d회 · 전투 %d회(처치 %d) · 이벤트 %d회" % [
+			int(summary.get("forage_count", 0)),
+			int(summary.get("combat_count", 0)),
+			int(summary.get("combat_wins", 0)),
+			int(summary.get("event_count", 0)),
+		],
+		"남은 카드: %d / %d장" % [int(summary.get("card_count", 0)), int(summary.get("card_limit", 40))],
+		"마지막 전투: %s" % str(summary.get("last_combat_summary", "없음")),
+		"마지막 이벤트: %s" % str(summary.get("last_event_summary", "없음")),
+	])
+	return "\n".join(lines)
 
 
 # ==============================================================================
@@ -869,7 +1013,25 @@ func _build_left_status_panel() -> void:
 	_noise_label = _create_label("Noise 0 / 6", 13, COLOR_MUTED)
 	content.add_child(_noise_label)
 
-	# 게임오버 전용 강조 박스 (평소 숨김, HP 0 시 노출)
+	# 호버/선택 타일 지형·위험도·이동/채집 요약 박스
+	_tile_info_box = PanelContainer.new()
+	_tile_info_box.add_theme_stylebox_override("panel", _create_inset_style())
+	content.add_child(_tile_info_box)
+
+	var tile_vbox: VBoxContainer = VBoxContainer.new()
+	tile_vbox.add_theme_constant_override("separation", 2)
+	_tile_info_box.add_child(tile_vbox)
+
+	_tile_title_label = _create_label("타일: -", 12, COLOR_MUTED)
+	_tile_title_label.clip_text = true
+	_tile_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	tile_vbox.add_child(_tile_title_label)
+
+	_tile_status_label = _create_label("이동/채집 정보 대기", 11, COLOR_MUTED)
+	_tile_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tile_vbox.add_child(_tile_status_label)
+
+	# 런 종료/승리 요약 박스 (평소 숨김, HP 0 또는 N일 생존 승리 시 노출)
 	_game_over_box = PanelContainer.new()
 	_game_over_box.visible = false
 	_game_over_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_WARN))
@@ -879,9 +1041,13 @@ func _build_left_status_panel() -> void:
 	game_over_vbox.add_theme_constant_override("separation", 6)
 	_game_over_box.add_child(game_over_vbox)
 
-	_game_over_label = _create_label("GAME OVER · HP 0\n아래 버튼으로 초기화하세요.", 13, COLOR_WARN)
+	_game_over_label = _create_label("GAME OVER · HP 소진", 13, COLOR_WARN)
 	_game_over_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	game_over_vbox.add_child(_game_over_label)
+
+	_game_over_summary_label = _create_label("", 11, COLOR_TEXT)
+	_game_over_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	game_over_vbox.add_child(_game_over_summary_label)
 
 	_retry_button = _create_button("Reset / Retry (재시작)", _on_retry_pressed)
 	_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.68, 0.20, 0.18, 1.0)))
@@ -1252,9 +1418,14 @@ func _update_alive_display(is_alive: bool, has_state: bool) -> void:
 	_retry_button.disabled = not show_banner
 
 	if show_game_over:
+		var run_summary: Dictionary = get_run_summary()
+		var end_reason: String = str(run_summary.get("end_reason", "HP 소진"))
 		_game_over_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_WARN))
-		_game_over_label.text = "GAME OVER · HP 0\n아래 버튼으로 초기화하세요."
+		_game_over_label.text = "GAME OVER · %s" % end_reason
 		_game_over_label.add_theme_color_override("font_color", COLOR_WARN)
+		if _game_over_summary_label != null:
+			_game_over_summary_label.text = _format_run_summary_lines(run_summary)
+			_game_over_summary_label.add_theme_color_override("font_color", COLOR_TEXT)
 		_retry_button.text = "Reset / Retry (재시작)"
 		_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.68, 0.20, 0.18, 1.0)))
 		_retry_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.80, 0.26, 0.24, 1.0)))
@@ -1262,11 +1433,15 @@ func _update_alive_display(is_alive: bool, has_state: bool) -> void:
 		if _left_panel != null:
 			_left_panel.add_theme_stylebox_override("panel", _panel_style_gameover)
 	elif show_victory:
-		var cur_day: int = int(_game_state.get("day")) if _game_state != null else 7
-		var target_days: int = _get_target_survival_days()
+		var run_summary: Dictionary = get_run_summary()
+		var cur_day: int = int(run_summary.get("day", 5))
+		var target_days: int = int(run_summary.get("target_days", _get_target_survival_days()))
 		_game_over_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
-		_game_over_label.text = "SURVIVAL CLEAR! (%d/%d일)\n목표 일수 생존 완료!" % [cur_day, target_days]
+		_game_over_label.text = "SURVIVAL CLEAR! (%d/%d일)" % [cur_day, target_days]
 		_game_over_label.add_theme_color_override("font_color", COLOR_OK)
+		if _game_over_summary_label != null:
+			_game_over_summary_label.text = _format_run_summary_lines(run_summary)
+			_game_over_summary_label.add_theme_color_override("font_color", COLOR_TEXT)
 		_retry_button.text = "Reset / Retry (새 회차)"
 		_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.18, 0.56, 0.30, 1.0)))
 		_retry_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.24, 0.68, 0.38, 1.0)))
@@ -1274,6 +1449,8 @@ func _update_alive_display(is_alive: bool, has_state: bool) -> void:
 		if _left_panel != null:
 			_left_panel.add_theme_stylebox_override("panel", _panel_style_victory)
 	else:
+		if _game_over_summary_label != null:
+			_game_over_summary_label.text = ""
 		if _left_panel != null:
 			_left_panel.add_theme_stylebox_override("panel", _panel_style_normal)
 
@@ -1335,6 +1512,99 @@ func _has_weapon_card() -> bool:
 		if tags_variant is Array and (tags_variant as Array).has("무기"):
 			return true
 	return false
+
+
+func get_focused_tile_summary() -> Dictionary:
+	return _focused_tile_summary.duplicate(true)
+
+
+func update_tile_info(summary: Dictionary) -> void:
+	_focused_tile_summary = summary.duplicate(true)
+	if not _ui_built or _tile_title_label == null or _tile_status_label == null:
+		return
+
+	if not bool(summary.get("valid", false)):
+		if _tile_info_box != null:
+			_tile_info_box.add_theme_stylebox_override("panel", _create_inset_style())
+		_tile_title_label.text = "타일: -"
+		_tile_title_label.add_theme_color_override("font_color", COLOR_MUTED)
+		_tile_status_label.text = "맵 타일에 마우스를 올리거나 클릭하세요."
+		_tile_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+		return
+
+	var coord: Vector2i = summary.get("coord", Vector2i.ZERO) as Vector2i
+	var vis_name: StringName = StringName(summary.get("visibility_name", &"unexplored"))
+	var terrain_label: String = str(summary.get("terrain_label", "미탐사"))
+	var risk_level: StringName = StringName(summary.get("risk_level", &""))
+	var risk_label: String = str(summary.get("risk_label", "미확인"))
+
+	if vis_name == &"unexplored":
+		if _tile_info_box != null:
+			_tile_info_box.add_theme_stylebox_override("panel", _create_inset_style())
+		_tile_title_label.text = "타일 (%d,%d) · 미탐사" % [coord.x, coord.y]
+		_tile_title_label.add_theme_color_override("font_color", COLOR_MUTED)
+		_tile_status_label.text = "시야 밖 · 이동/채집 정보 미확인"
+		_tile_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+		return
+
+	var risk_color: Color = COLOR_OK
+	if risk_level == &"medium":
+		risk_color = COLOR_CAUTION
+	elif risk_level == &"high":
+		risk_color = COLOR_WARN
+
+	if _tile_info_box != null:
+		_tile_info_box.add_theme_stylebox_override(
+			"panel",
+			_create_banner_style(risk_color) if vis_name == &"visible" else _create_inset_style()
+		)
+
+	var fog_suffix: String = " (안개)" if vis_name == &"explored" else ""
+	_tile_title_label.text = "(%d,%d) %s [%s]%s" % [coord.x, coord.y, terrain_label, risk_label, fog_suffix]
+	_tile_title_label.add_theme_color_override("font_color", risk_color if vis_name == &"visible" else risk_color.darkened(0.25))
+
+	var is_player_tile: bool = bool(summary.get("is_player_tile", false))
+	var passable: bool = bool(summary.get("passable", false))
+	var can_move: bool = bool(summary.get("can_move", false))
+	var block_reason: StringName = StringName(summary.get("move_block_reason", &""))
+	var move_cost: int = int(summary.get("move_cost", -1))
+	var forageable: bool = bool(summary.get("forageable", false))
+	var has_event: bool = bool(summary.get("has_event_hint", false))
+
+	var move_text: String = "이동: 불가(통행 불가)"
+	if is_player_tile:
+		move_text = "현재 위치"
+	elif can_move:
+		move_text = "이동: 가능(%dAP)" % move_cost
+	elif passable:
+		match block_reason:
+			&"insufficient_ap":
+				move_text = "이동: 차단(AP 부족 · %dAP)" % move_cost
+			&"inventory_over_limit":
+				move_text = "이동: 차단(40장 초과)"
+			&"player_dead", &"already_victory":
+				move_text = "이동: 잠금(런 종료)"
+			_:
+				move_text = "이동: 비인접(%dAP)" % move_cost
+
+	var status_parts: PackedStringArray = PackedStringArray([
+		move_text,
+		"채집: %s" % ("가능" if forageable else "불가"),
+	])
+	if has_event:
+		status_parts.append("이벤트 징후!")
+
+	_tile_status_label.text = " · ".join(status_parts)
+	_tile_status_label.add_theme_color_override("font_color", COLOR_TEXT if vis_name == &"visible" else COLOR_MUTED)
+
+
+func _sync_tile_info_from_map_view() -> void:
+	if _hex_map_view == null or not is_instance_valid(_hex_map_view):
+		return
+	if _hex_map_view.has_method("get_focused_tile_summary"):
+		var summary_variant: Variant = _hex_map_view.call("get_focused_tile_summary")
+		if summary_variant is Dictionary:
+			update_tile_info(summary_variant as Dictionary)
 
 
 func _update_noise_display(noise_override: int = -1, threshold_override: int = -1) -> void:
@@ -1631,7 +1901,20 @@ func _show_combat_popup(
 	_popup_rolls_label.text = _format_dice_rolls_summary(result)
 	_popup_deltas_label.text = "생존 변화: %s" % deltas_line
 	_popup_loot_label.text = loot_line
-	_popup_gameover_hint_label.visible = not _is_player_alive()
+	var is_dead: bool = not _is_player_alive()
+	_popup_gameover_hint_label.visible = is_dead
+	if is_dead:
+		var run_summary: Dictionary = get_run_summary()
+		_popup_gameover_hint_label.text = "종료 사유: %s · Day %d/%d · 채집 %d · 전투 %d(처치 %d) · 카드 %d/%d\n닫기 후 좌상단 Reset / Retry로 재시작하세요." % [
+			str(run_summary.get("end_reason", "HP 소진")),
+			int(run_summary.get("day", 1)),
+			int(run_summary.get("target_days", 5)),
+			int(run_summary.get("forage_count", 0)),
+			int(run_summary.get("combat_count", 0)),
+			int(run_summary.get("combat_wins", 0)),
+			int(run_summary.get("card_count", 0)),
+			int(run_summary.get("card_limit", 40)),
+		]
 
 	_combat_popup_layer.visible = true
 	if _popup_tween != null and _popup_tween.is_valid():
@@ -1717,7 +2000,20 @@ func _show_event_result_popup(
 	if skipped_count > 0:
 		loot_msg += " (40장 상한 보류 %d장)" % skipped_count
 	_popup_loot_label.text = loot_msg
-	_popup_gameover_hint_label.visible = not _is_player_alive()
+	var is_dead: bool = not _is_player_alive()
+	_popup_gameover_hint_label.visible = is_dead
+	if is_dead:
+		var run_summary: Dictionary = get_run_summary()
+		_popup_gameover_hint_label.text = "종료 사유: %s · Day %d/%d · 채집 %d · 전투 %d(처치 %d) · 카드 %d/%d\n닫기 후 좌상단 Reset / Retry로 재시작하세요." % [
+			str(run_summary.get("end_reason", "HP 소진")),
+			int(run_summary.get("day", 1)),
+			int(run_summary.get("target_days", 5)),
+			int(run_summary.get("forage_count", 0)),
+			int(run_summary.get("combat_count", 0)),
+			int(run_summary.get("combat_wins", 0)),
+			int(run_summary.get("card_count", 0)),
+			int(run_summary.get("card_limit", 40)),
+		]
 
 	_combat_popup_layer.visible = true
 	if _popup_tween != null and _popup_tween.is_valid():
@@ -1743,16 +2039,25 @@ func _show_victory_popup(current_day: int, target_days: int) -> void:
 	var str_val: int = int(_game_state.get("stress")) if _game_state != null else 0
 	var hun_val: int = int(_game_state.get("hunger")) if _game_state != null else 0
 	var thi_val: int = int(_game_state.get("thirst")) if _game_state != null else 0
-	var cards_val: int = int(_game_state.call("get_card_count")) if (_game_state != null and _game_state.has_method("get_card_count")) else 0
+	var run_summary: Dictionary = get_run_summary()
 
 	_combat_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_OK))
 	_popup_outcome_label.text = "SURVIVAL CLEAR!"
 	_popup_outcome_label.add_theme_color_override("font_color", COLOR_OK)
 	_popup_source_label.text = "%d / %d일 생존" % [current_day, target_days]
 	_popup_source_label.add_theme_color_override("font_color", COLOR_OK)
-	_popup_subtitle_label.text = "목표 생존 일수(%d일)에 도달했습니다." % target_days
-	_popup_rolls_label.text = "최종 생존 상태: HP %d | STR %d | HUN %d | THI %d" % [hp_val, str_val, hun_val, thi_val]
-	_popup_deltas_label.text = "보유 카드: %d장" % cards_val
+	_popup_subtitle_label.text = "종료 사유: %s" % str(run_summary.get("end_reason", "%d일 생존 달성" % target_days))
+	_popup_rolls_label.text = "%s\n최종 바이탈: HP %d | STR %d | HUN %d | THI %d" % [
+		_format_run_summary_lines(run_summary),
+		hp_val,
+		str_val,
+		hun_val,
+		thi_val,
+	]
+	_popup_deltas_label.text = "남은 카드: %d / %d장" % [
+		int(run_summary.get("card_count", 0)),
+		int(run_summary.get("card_limit", 40)),
+	]
 	_popup_loot_label.text = "축하합니다! 닫기 후 좌상단 Reset / Retry로 새 회차를 시작할 수 있습니다."
 	_popup_gameover_hint_label.visible = false
 
@@ -2062,6 +2367,10 @@ func _bind_hex_map_view(map_view: Node) -> void:
 		_hex_map_view.connect("player_moved", _on_map_player_moved)
 	if _hex_map_view.has_signal("move_rejected") and not _hex_map_view.is_connected("move_rejected", _on_map_move_rejected):
 		_hex_map_view.connect("move_rejected", _on_map_move_rejected)
+	if _hex_map_view.has_signal("tile_hovered") and not _hex_map_view.is_connected("tile_hovered", _on_map_tile_focused):
+		_hex_map_view.connect("tile_hovered", _on_map_tile_focused)
+	if _hex_map_view.has_signal("tile_selected") and not _hex_map_view.is_connected("tile_selected", _on_map_tile_focused):
+		_hex_map_view.connect("tile_selected", _on_map_tile_focused)
 
 
 func _unbind_hex_map_view() -> void:
@@ -2073,6 +2382,10 @@ func _unbind_hex_map_view() -> void:
 		_hex_map_view.disconnect("player_moved", _on_map_player_moved)
 	if _hex_map_view.has_signal("move_rejected") and _hex_map_view.is_connected("move_rejected", _on_map_move_rejected):
 		_hex_map_view.disconnect("move_rejected", _on_map_move_rejected)
+	if _hex_map_view.has_signal("tile_hovered") and _hex_map_view.is_connected("tile_hovered", _on_map_tile_focused):
+		_hex_map_view.disconnect("tile_hovered", _on_map_tile_focused)
+	if _hex_map_view.has_signal("tile_selected") and _hex_map_view.is_connected("tile_selected", _on_map_tile_focused):
+		_hex_map_view.disconnect("tile_selected", _on_map_tile_focused)
 	_hex_map_view = null
 
 
@@ -2102,7 +2415,12 @@ func _on_day_advanced(new_day: int) -> void:
 
 func _on_map_player_moved(coord: Vector2i) -> void:
 	_append_log("이동", "(%d, %d) 도착" % [coord.x, coord.y], COLOR_OK)
+	_sync_tile_info_from_map_view()
 	_try_run_map_event(coord, &"move")
+
+
+func _on_map_tile_focused(summary: Dictionary) -> void:
+	update_tile_info(summary)
 
 
 func _on_map_move_rejected(_coord: Vector2i, reason: StringName) -> void:
