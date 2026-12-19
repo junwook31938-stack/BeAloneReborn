@@ -18,3 +18,13 @@
 
 ## 4. Git 안전 규칙
 - `main`에서 대규모 자동 수정을 바로 진행하지 않는다. 가능하면 작업 브랜치(`feat/...`, `docs/...`)를 사용하고 커밋 단위를 작게 유지한다.
+
+## Godot 4.8 CLI 검증 규칙 (Windows PowerShell 기준)
+- 셸 `PATH`에 `godot`이 등록되어 있지 않으므로, 검증 명령을 제시할 때는 반드시 아래 기본 변수 세팅과 `&` 호출 연산자를 포함해 안내한다.
+- `cd /e/...`, `export ...`, `"$GODOT_BIN"` 같은 Bash 문법을 PowerShell 명령에 섞지 않는다.
+- 기본 검증 블록:
+```powershell
+Set-Location "E:\BeAlone_Project\BeAloneReborn\godot"
+$GODOT_BIN = "E:\BeAlone_Project\Install Files\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64.exe"
+& $GODOT_BIN --headless --path . --quit-after 1
+& $GODOT_BIN --headless --path . --script res://scripts/tests/smoke_hex_grid.gd
