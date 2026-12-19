@@ -79,6 +79,12 @@ var _usable_card_selector: OptionButton = null
 var _usable_card_hint_label: Label = null
 var _usable_card_entries: Array[Dictionary] = []
 var _selected_usable_inventory_index: int = -1
+var _pending_map_event: Dictionary = {}
+var _event_choice_box: PanelContainer = null
+var _event_title_label: Label = null
+var _event_desc_label: Label = null
+var _event_safe_button: Button = null
+var _event_risky_button: Button = null
 var _combat_box: PanelContainer = null
 var _combat_title_label: Label = null
 var _combat_source_label: Label = null
@@ -462,39 +468,110 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 	return res
 
 
+func has_pending_map_event() -> bool:
+	return not _pending_map_event.is_empty()
+
+
+func present_map_event(event_offer: Dictionary) -> bool:
+	if not bool(event_offer.get("triggered", false)):
+		return false
+	if not _is_player_alive() or _is_player_victory():
+		return false
+
+	_pending_map_event = event_offer.duplicate(true)
+	_refresh_event_choice_ui()
+	var title: String = str(_pending_map_event.get("title", "맵 이벤트"))
+	_append_log("이벤트", "%s 발생 — 선택 대기" % title, COLOR_CAUTION)
+	return true
+
+
+func trigger_resolve_map_event(choice: StringName) -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_append_log("이벤트", "GameState 없음", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _is_player_alive():
+		_append_log("이벤트", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		return {"ok": false, "reason": &"player_dead"}
+	if _is_player_victory():
+		_append_log("이벤트", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		return {"ok": false, "reason": &"already_victory"}
+	if _pending_map_event.is_empty():
+		return {"ok": false, "reason": &"no_pending_event"}
+
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	if foraging == null:
+		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+		if foraging_script != null:
+			foraging = foraging_script.new(null, _game_state, -1) as RefCounted
+	if foraging == null or not foraging.has_method("resolve_map_event"):
+		return {"ok": false, "reason": &"missing_foraging_system"}
+
+	var pending: Dictionary = _pending_map_event.duplicate(true)
+	_clear_pending_map_event()
+
+	var event_id: StringName = StringName(pending.get("event_id", &""))
+	var coord: Vector2i = pending.get("coord", Vector2i.ZERO) as Vector2i
+	var source: StringName = StringName(pending.get("source", &"move"))
+	var res_variant: Variant = foraging.call("resolve_map_event", event_id, choice, coord, source, _game_state)
+	if not (res_variant is Dictionary):
+		return {"ok": false, "reason": &"invalid_event_result"}
+
+	var ev: Dictionary = res_variant as Dictionary
+	refresh_from_state()
+	if not bool(ev.get("ok", false)):
+		return ev
+
+	var title: String = str(ev.get("title", "맵 이벤트"))
+	var choice_label: String = str(ev.get("choice_label", String(choice)))
+	var deltas: Dictionary = ev.get("vital_deltas", {}) as Dictionary
+	var parts: PackedStringArray = PackedStringArray()
+
+	var card_ids: PackedStringArray = PackedStringArray()
+	var added_cards_variant: Variant = ev.get("added_cards", [])
+	if added_cards_variant is Array:
+		for item: Variant in (added_cards_variant as Array):
+			if item is Dictionary:
+				card_ids.append(str((item as Dictionary).get("id", "card")))
+	if not card_ids.is_empty():
+		parts.append("+%s" % ",".join(card_ids))
+
+	var noise_added: int = int(ev.get("noise_added", 0))
+	if noise_added > 0:
+		parts.append("소음+%d" % noise_added)
+
+	var delta_summary: String = _format_effect_deltas(deltas)
+	if delta_summary != "효과 없음":
+		parts.append(delta_summary)
+
+	var ev_color: Color = COLOR_WARN if noise_added > 0 else COLOR_OK
+	_append_log("이벤트", "%s(%s): %s" % [title, choice_label, " · ".join(parts)], ev_color)
+
+	if not bool(ev.get("encounter_triggered", false)):
+		_show_event_result_popup(ev, card_ids, delta_summary, ev_color)
+	return ev
+
+
 func _try_run_map_event(coord: Vector2i, source: StringName) -> Dictionary:
 	if _game_state == null or not is_instance_valid(_game_state):
 		return {"triggered": false}
 	if not _is_player_alive() or _is_player_victory():
 		return {"triggered": false}
+	if has_pending_map_event():
+		return {"triggered": false, "reason": &"event_already_pending"}
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
-	if foraging == null or not foraging.has_method("try_trigger_map_event"):
+	if foraging == null or not foraging.has_method("roll_map_event_offer"):
 		return {"triggered": false}
 
-	var ev_variant: Variant = foraging.call("try_trigger_map_event", coord, source, &"", _game_state)
-	if not (ev_variant is Dictionary):
+	var offer_variant: Variant = foraging.call("roll_map_event_offer", coord, source, &"")
+	if not (offer_variant is Dictionary):
 		return {"triggered": false}
 
-	var ev: Dictionary = ev_variant as Dictionary
-	if not bool(ev.get("triggered", false)):
-		return ev
+	var offer: Dictionary = offer_variant as Dictionary
+	if not bool(offer.get("triggered", false)):
+		return offer
 
-	var title: String = str(ev.get("title", "맵 이벤트"))
-	var parts: PackedStringArray = PackedStringArray()
-	var added_card: Dictionary = ev.get("added_card", {}) as Dictionary
-	if not added_card.is_empty():
-		parts.append("+%s" % str(added_card.get("id", "card")))
-	var noise_added: int = int(ev.get("noise_added", 0))
-	if noise_added > 0:
-		parts.append("소음+%d" % noise_added)
-	var stress_d: int = int(ev.get("stress_delta", 0))
-	if stress_d != 0:
-		parts.append("STR%s" % _format_signed(stress_d))
-
-	var ev_color: Color = COLOR_WARN if noise_added > 0 else COLOR_OK
-	_append_log("이벤트", "%s: %s" % [title, " ".join(parts)], ev_color)
-	refresh_from_state()
-	return ev
+	present_map_event(offer)
+	return offer
 
 
 func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
@@ -601,6 +678,7 @@ func trigger_reset_retry() -> bool:
 		_next_test_card_seq = 1
 		_next_encounter_seq = 0
 		_selected_usable_inventory_index = -1
+		_clear_pending_map_event()
 		_hide_combat_popup()
 		_clear_combat_summary()
 		_log_entries.clear()
@@ -677,6 +755,7 @@ func trigger_load(path: String = "") -> Dictionary:
 
 	var extra: Dictionary = res.get("extra", {}) as Dictionary
 	_sync_foraging_noise_from_extra(extra)
+	_clear_pending_map_event()
 	_hide_combat_popup()
 	_clear_combat_summary()
 	refresh_from_state()
@@ -912,6 +991,34 @@ func _build_right_control_panel() -> void:
 	save_load_row.add_child(_save_button)
 	save_load_row.add_child(_load_button)
 
+	# 맵 이벤트 2지선다 분기 선택 박스 (발생 시에만 노출)
+	_event_choice_box = PanelContainer.new()
+	_event_choice_box.visible = false
+	_event_choice_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_CAUTION))
+	content.add_child(_event_choice_box)
+
+	var event_vbox: VBoxContainer = VBoxContainer.new()
+	event_vbox.add_theme_constant_override("separation", 4)
+	_event_choice_box.add_child(event_vbox)
+
+	_event_title_label = _create_label("[이벤트] 선택 대기", 12, COLOR_CAUTION)
+	_event_title_label.clip_text = true
+	_event_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	event_vbox.add_child(_event_title_label)
+
+	_event_desc_label = _create_label("", 11, COLOR_TEXT)
+	_event_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	event_vbox.add_child(_event_desc_label)
+
+	var event_btn_row: HBoxContainer = HBoxContainer.new()
+	event_btn_row.add_theme_constant_override("separation", 6)
+	event_vbox.add_child(event_btn_row)
+
+	_event_safe_button = _create_button("안전 선택", _on_event_safe_pressed)
+	_event_risky_button = _create_button("위험 선택", _on_event_risky_pressed)
+	event_btn_row.add_child(_event_safe_button)
+	event_btn_row.add_child(_event_risky_button)
+
 	# 전투 결과 강조 배너 섹션 (결과·소음 인카운터 여부 / 생존 델타 / 카드·소음 변화)
 	_combat_box = PanelContainer.new()
 	_combat_box.add_theme_stylebox_override("panel", _create_inset_style())
@@ -1053,6 +1160,11 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 	_test_combat_button.disabled = not interactive
 	_save_button.disabled = not interactive
 	_load_button.disabled = not interactive
+	var can_choose_event: bool = interactive and has_pending_map_event()
+	if _event_safe_button != null:
+		_event_safe_button.disabled = not can_choose_event
+	if _event_risky_button != null:
+		_event_risky_button.disabled = not can_choose_event
 
 
 # ==============================================================================
@@ -1474,6 +1586,82 @@ func _show_combat_popup(
 	_popup_rolls_label.text = _format_dice_rolls_summary(result)
 	_popup_deltas_label.text = "생존 변화: %s" % deltas_line
 	_popup_loot_label.text = loot_line
+	_popup_gameover_hint_label.visible = not _is_player_alive()
+
+	_combat_popup_layer.visible = true
+	if _popup_tween != null and _popup_tween.is_valid():
+		_popup_tween.kill()
+		_popup_tween = null
+
+	if is_inside_tree():
+		_combat_popup_panel.modulate = Color(1.0, 1.0, 1.0, 0.0)
+		_popup_tween = create_tween()
+		_popup_tween.tween_property(_combat_popup_panel, "modulate:a", 1.0, POPUP_FADE_DURATION)
+	else:
+		_combat_popup_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
+
+
+func _clear_pending_map_event() -> void:
+	_pending_map_event.clear()
+	_refresh_event_choice_ui()
+
+
+func _refresh_event_choice_ui() -> void:
+	if not _ui_built or _event_choice_box == null:
+		return
+	if _pending_map_event.is_empty():
+		_event_choice_box.visible = false
+		return
+
+	var title: String = str(_pending_map_event.get("title", "맵 이벤트"))
+	var desc: String = str(_pending_map_event.get("description", ""))
+	var choices: Dictionary = _pending_map_event.get("choices", {}) as Dictionary
+	var safe_meta: Dictionary = choices.get(&"safe", {}) as Dictionary
+	var risky_meta: Dictionary = choices.get(&"risky", {}) as Dictionary
+
+	_event_title_label.text = "[이벤트] %s" % title
+	var hint_text: String = "%s\nA: %s / B: %s" % [
+		desc,
+		str(safe_meta.get("hint", "안전")),
+		str(risky_meta.get("hint", "위험")),
+	]
+	_event_desc_label.text = hint_text
+	_event_safe_button.text = str(safe_meta.get("label", "안전 선택"))
+	_event_risky_button.text = str(risky_meta.get("label", "위험 선택"))
+	_event_choice_box.visible = true
+
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
+	var interactive: bool = has_state and _is_player_alive() and not _is_player_victory()
+	_event_safe_button.disabled = not interactive
+	_event_risky_button.disabled = not interactive
+
+
+func _show_event_result_popup(
+	ev: Dictionary,
+	card_ids: PackedStringArray,
+	delta_summary: String,
+	accent_color: Color
+) -> void:
+	if not _ui_built:
+		return
+	_ensure_combat_popup()
+	if _combat_popup_layer == null or _combat_popup_panel == null:
+		return
+
+	var title: String = str(ev.get("title", "맵 이벤트"))
+	var choice_label: String = str(ev.get("choice_label", ""))
+	var choice_key: StringName = StringName(ev.get("choice", &"safe"))
+	var noise_added: int = int(ev.get("noise_added", 0))
+
+	_combat_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(accent_color))
+	_popup_outcome_label.text = "맵 이벤트: %s" % title
+	_popup_outcome_label.add_theme_color_override("font_color", accent_color)
+	_popup_source_label.text = "위험 분기" if choice_key == &"risky" else "안전 분기"
+	_popup_source_label.add_theme_color_override("font_color", COLOR_WARN if choice_key == &"risky" else COLOR_OK)
+	_popup_subtitle_label.text = "선택: %s" % choice_label
+	_popup_rolls_label.text = "소음 변화: +%d" % noise_added if noise_added > 0 else "소음 변화: 없음"
+	_popup_deltas_label.text = "생존 변화: %s" % delta_summary
+	_popup_loot_label.text = "획득 카드: %s" % (", ".join(card_ids) if not card_ids.is_empty() else "없음")
 	_popup_gameover_hint_label.visible = not _is_player_alive()
 
 	_combat_popup_layer.visible = true
@@ -1994,3 +2182,11 @@ func _on_load_pressed() -> void:
 
 func _on_combat_popup_close_pressed() -> void:
 	_hide_combat_popup()
+
+
+func _on_event_safe_pressed() -> void:
+	trigger_resolve_map_event(&"safe")
+
+
+func _on_event_risky_pressed() -> void:
+	trigger_resolve_map_event(&"risky")
