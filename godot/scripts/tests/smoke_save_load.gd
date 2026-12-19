@@ -854,6 +854,78 @@ func _initialize() -> void:
 	gs_bak.free()
 	print("[PASS] 17. 세이브 메타(saved_at)·백업(.bak.json) 생성·손상 시 백업 폴백·HUD 메타 표시 확인")
 
+	# 18) 배낭 모달 [사용]/[조합]/[분해] 탭·확정 미리보기·내구도 상속·근력 한도 연동·i18n·잠금 확인
+	var gs_bp = gs_script.new()
+	gs_bp.reset_state(false)
+	gs_bp.set_hp(60)
+	gs_bp.set_hunger(50)
+	gs_bp.add_card({"id": "canned_food", "tags": ["식량", "일회용"]}, true) # index 0
+	gs_bp.add_card({"id": "branch", "tags": ["재료"]}, true)
+	gs_bp.add_card({"id": "knife", "tags": ["무기"], "durability": 8}, true)
+	gs_bp.add_card({"id": "rope", "tags": ["재료"]}, true)
+
+	var hud_bp = hud_script.new()
+	hud_bp.auto_bind_sibling_map_view = false
+	hud_bp._build_ui()
+	hud_bp.set_game_state(gs_bp)
+	hud_bp.set_foraging_system(forage_sys)
+
+	# [사용] 탭 미리보기 및 실행
+	assert(hud_bp.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud_bp.is_backpack_modal_open(), "배낭 [사용] 탭 열기 실패")
+	assert(hud_bp.select_backpack_card(0), "배낭 카드 #0(canned_food) 선택 실패")
+	var use_prev: Dictionary = hud_bp.get_backpack_action_preview()
+	assert(bool(use_prev.get("can_execute", false)) and bool(use_prev.get("can_use", false)), "[사용] 탭 미리보기 활성화 불일치")
+	var bp_use_res: Dictionary = hud_bp.trigger_backpack_primary_action()
+	assert(bool(bp_use_res.get("ok", false)) and gs_bp.hp == 64 and gs_bp.hunger == 72 and gs_bp.get_card_count() == 3, "배낭 [사용] 실행 결과(HP 64, HUN 72, 3장) 불일치")
+
+	# [조합] 탭 미리보기(확정·AP 1·내구도 8 상속) 및 실행
+	assert(hud_bp.set_backpack_tab(hud_script.BACKPACK_TAB_CRAFT) and hud_bp.select_backpack_recipe(&"spear"), "배낭 [조합] 탭 및 spear 레시피 선택 실패")
+	var craft_prev: Dictionary = hud_bp.get_backpack_action_preview()
+	assert(bool(craft_prev.get("can_execute", false)) and bool(craft_prev.get("deterministic", false)) and int(craft_prev.get("inherited_durability", -1)) == 8, "[조합] 미리보기(확정·내구도 8) 불일치")
+	assert(hud_bp._backpack_preview_body_label.text.contains("내구도 상속: 8") and hud_bp._backpack_preview_body_label.text.contains("AP 1"), "[조합] 미리보기 UI 문구 불일치")
+	var bp_craft_res: Dictionary = hud_bp.trigger_backpack_primary_action()
+	assert(bool(bp_craft_res.get("ok", false)) and gs_bp.current_ap == 3 and gs_bp.get_card_count() == 1, "배낭 [조합] 실행(AP 3, 창 1장) 불일치")
+
+	# [분해] 탭 미리보기(내구도 8 상속) 및 실행
+	assert(hud_bp.set_backpack_tab(hud_script.BACKPACK_TAB_DISMANTLE) and hud_bp.select_backpack_card(0), "배낭 [분해] 탭 및 창 선택 실패")
+	var dis_prev: Dictionary = hud_bp.get_backpack_action_preview()
+	assert(bool(dis_prev.get("can_execute", false)) and bool(dis_prev.get("inherits_durability", false)) and int(dis_prev.get("inherited_durability", -1)) == 8, "[분해] 미리보기(내구도 8 상속) 불일치")
+	var bp_dis_res: Dictionary = hud_bp.trigger_backpack_primary_action()
+	assert(bool(bp_dis_res.get("ok", false)) and gs_bp.get_card_count() == 2, "배낭 [분해] 실행 후 2장(branch, knife)이어야 함")
+	var bp_knife_dur: int = -1
+	for c_bp: Dictionary in gs_bp.get_cards():
+		if str(c_bp.get("id", "")) == "knife":
+			bp_knife_dur = int(c_bp.get("durability", -1))
+	assert(bp_knife_dur == 8, "배낭 [분해] 후 knife 내구도(8)가 그대로 상속되어야 함")
+
+	# 근력 보정 카드 한도(44장) 경계 분해 시 초과 경고 미리보기 확인
+	gs_bp.apply_stat_modifier("strength", 2) # 한도 44
+	gs_bp.clear_cards()
+	gs_bp.add_card({"id": "spear", "tags": ["무기"], "durability": 5}, true)
+	for fill_bp: int in range(43):
+		gs_bp.add_card({"id": "bp_fill_%d" % fill_bp}, true) # 총 44/44
+	assert(hud_bp.select_backpack_card(0), "44/44 경계 창 선택 실패")
+	var limit_prev: Dictionary = hud_bp.get_backpack_action_preview()
+	assert(bool(limit_prev.get("would_exceed_limit", false)) and int(limit_prev.get("predicted_card_count", 0)) == 45 and int(limit_prev.get("card_limit", 0)) == 44, "분해 후 45/44 초과 예상이 감지되어야 함")
+	assert(hud_bp._backpack_preview_body_label.text.contains("45/44"), "미리보기 UI에 45/44 한도 초과 경고가 표시되어야 함")
+
+	# i18n 키 조회 확인 (en 전환 시 탭 라벨 갱신)
+	gs_bp.set_locale("en")
+	hud_bp.set_backpack_tab(hud_script.BACKPACK_TAB_CRAFT)
+	assert(hud_bp._backpack_tab_use_button.text == "Use" and hud_bp._backpack_tab_craft_button.text == "Craft" and hud_bp._backpack_tab_dismantle_button.text == "Dismantle", "배낭 탭 라벨이 i18n 키 헬퍼를 경유해야 함")
+
+	# 이벤트 강제 모달 잠금 및 게임오버 잠금 확인
+	var bp_ev: Dictionary = forage_sys.roll_map_event_offer(Vector2i.ZERO, &"move", &"radio_clue", 1.0)
+	assert(hud_bp.present_map_event(bp_ev) and hud_bp._backpack_action_button.disabled, "이벤트 강제 모달 대기 중 배낭 실행 버튼이 잠겨야 함")
+	assert(not bool(hud_bp.trigger_backpack_primary_action().get("ok", true)), "이벤트 대기 중 배낭 실행 호출은 차단되어야 함")
+	hud_bp.trigger_resolve_map_event(&"safe")
+	gs_bp.set_hp(0)
+	assert(hud_bp._backpack_action_button.disabled and not bool(hud_bp.trigger_backpack_primary_action().get("ok", true)), "게임오버 상태에서는 배낭 실행이 차단되어야 함")
+
+	hud_bp.free()
+	gs_bp.free()
+	print("[PASS] 18. 배낭 [사용]/[조합]/[분해] 탭·확정 미리보기·내구도 상속·근력 한도·i18n·잠금 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()

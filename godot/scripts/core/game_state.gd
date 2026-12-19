@@ -64,6 +64,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.summary.actions": "행동 기록: 공격 %d회 · 도망 %d회 · 식량 %d · 수분 %d",
 		"ui.warning.death_ahead": "죽음 앞에 있다",
 		"ui.warning.event_locked": "이벤트 선택 완료 전까지 행동 잠금",
+		"ui.backpack.title": "배낭 인벤토리",
+		"ui.backpack.tab.use": "사용",
+		"ui.backpack.tab.craft": "조합",
+		"ui.backpack.tab.dismantle": "분해",
+		"ui.backpack.execute.use": "선택 카드 사용",
+		"ui.backpack.execute.craft": "확정 조합 실행",
+		"ui.backpack.execute.dismantle": "확정 분해 실행",
+		"ui.backpack.preview.header": "결과 미리보기 (확정 · RNG 없음)",
+		"ui.backpack.preview.empty": "대상 카드 또는 레시피를 선택하세요.",
+		"ui.backpack.preview.durability_inherit": "핵심 재료 내구도 상속: %d",
+		"ui.backpack.preview.limit_warn": "[!] 완료 후 %d/%d장 (이동 차단)",
 	},
 	"en": {
 		"ui.mode.normal": "Mode: Normal",
@@ -79,6 +90,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.summary.actions": "Actions: Attacks %d · Flees %d · Food %d · Water %d",
 		"ui.warning.death_ahead": "On the Brink of Death",
 		"ui.warning.event_locked": "Actions locked until event resolved",
+		"ui.backpack.title": "Backpack Inventory",
+		"ui.backpack.tab.use": "Use",
+		"ui.backpack.tab.craft": "Craft",
+		"ui.backpack.tab.dismantle": "Dismantle",
+		"ui.backpack.execute.use": "Use Selected",
+		"ui.backpack.execute.craft": "Craft (Guaranteed)",
+		"ui.backpack.execute.dismantle": "Dismantle (Guaranteed)",
+		"ui.backpack.preview.header": "Result Preview (Deterministic)",
+		"ui.backpack.preview.empty": "Select a card or recipe.",
+		"ui.backpack.preview.durability_inherit": "Core durability inherited: %d",
+		"ui.backpack.preview.limit_warn": "[!] After: %d/%d (Move blocked)",
 	},
 }
 
@@ -365,6 +387,67 @@ func get_cards() -> Array[Dictionary]:
 	for card: Dictionary in _cards:
 		snapshot.append(card.duplicate(true))
 	return snapshot
+
+
+## 배낭 탭용 읽기·검증 헬퍼 (확정 조합/분해 재료 검증, RNG 없음)
+func get_card_at(index: int) -> Dictionary:
+	if index < 0 or index >= _cards.size():
+		return {}
+	return _cards[index].duplicate(true)
+
+
+func count_cards_by_id(card_id: String) -> int:
+	var target: String = card_id.strip_edges()
+	if target.is_empty():
+		return 0
+	var total: int = 0
+	for card: Dictionary in _cards:
+		if str(card.get("id", "")) == target:
+			total += 1
+	return total
+
+
+func has_required_cards(required_ids: Array) -> Dictionary:
+	var needed: Dictionary = {}
+	for raw_id: Variant in required_ids:
+		var cid: String = str(raw_id).strip_edges()
+		if cid.is_empty():
+			continue
+		needed[cid] = int(needed.get(cid, 0)) + 1
+
+	var available: Dictionary = {}
+	for card: Dictionary in _cards:
+		var cid: String = str(card.get("id", ""))
+		available[cid] = int(available.get(cid, 0)) + 1
+
+	var missing: Array[String] = []
+	for req_key: Variant in needed.keys():
+		var cid: String = str(req_key)
+		var req_cnt: int = int(needed[req_key])
+		var have_cnt: int = int(available.get(cid, 0))
+		if have_cnt < req_cnt:
+			for _m: int in range(req_cnt - have_cnt):
+				missing.append(cid)
+
+	return {
+		"ok": missing.is_empty(),
+		"needed": needed,
+		"available": available,
+		"missing": missing,
+	}
+
+
+func can_apply_card_delta(net_delta: int) -> Dictionary:
+	var cur_count: int = _cards.size()
+	var limit: int = get_card_limit()
+	var predicted: int = maxi(0, cur_count + net_delta)
+	return {
+		"current_count": cur_count,
+		"predicted_count": predicted,
+		"card_limit": limit,
+		"within_limit": predicted <= limit,
+		"excess": maxi(0, predicted - limit),
+	}
 
 func add_card(card: Dictionary, allow_overflow: bool = true) -> bool:
 	if card.is_empty():

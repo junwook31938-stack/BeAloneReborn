@@ -1107,6 +1107,249 @@ func wash_near_water(
 	}
 
 
+# ==============================================================================
+# 확정 조합/분해 조회·미리보기·실행 (RNG 완전 배제, 핵심 재료 내구도 상속 유지)
+# ==============================================================================
+static func get_craft_recipe_ids() -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for key: Variant in DETERMINISTIC_CRAFT_RECIPES.keys():
+		ids.append(StringName(key))
+	return ids
+
+
+static func get_craft_recipe(recipe_id: StringName) -> Dictionary:
+	if not DETERMINISTIC_CRAFT_RECIPES.has(recipe_id):
+		return {}
+	return (DETERMINISTIC_CRAFT_RECIPES[recipe_id] as Dictionary).duplicate(true)
+
+
+static func is_card_dismantlable(card_id: String) -> bool:
+	return DETERMINISTIC_DISMANTLE_RECIPES.has(card_id.strip_edges())
+
+
+## 확정 조합 미리보기(RNG 배제): 소모 재료, AP 비용, 결과 카드, 내구도 상속 및 한도 예상치를 반환한다.
+func preview_craft_deterministic(recipe_id: StringName, game_state_override: Node = null) -> Dictionary:
+	if not DETERMINISTIC_CRAFT_RECIPES.has(recipe_id):
+		return {
+			"ok": false,
+			"can_craft": false,
+			"deterministic": true,
+			"reason": &"unknown_recipe",
+			"recipe_id": recipe_id,
+		}
+
+	var recipe: Dictionary = DETERMINISTIC_CRAFT_RECIPES[recipe_id] as Dictionary
+	var ingredients: Array = (recipe.get("ingredients", []) as Array).duplicate()
+	var ap_cost: int = maxi(0, int(recipe.get("ap_cost", 1)))
+	var inherit_from: String = str(recipe.get("inherit_durability_from", ""))
+	var inherited_durability: int = int(recipe.get("default_durability", 10))
+	var has_inherited_source: bool = false
+	var label: String = str(recipe.get("label", String(recipe_id)))
+
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return {
+			"ok": true,
+			"can_craft": false,
+			"deterministic": true,
+			"reason": &"missing_game_state",
+			"recipe_id": recipe_id,
+			"label": label,
+			"ap_cost": ap_cost,
+			"ingredients": ingredients,
+			"missing_ids": ingredients.duplicate(),
+			"output_card": {
+				"id": str(recipe.get("id", String(recipe_id))),
+				"tags": (recipe.get("tags", []) as Array).duplicate(),
+				"durability": inherited_durability,
+			},
+			"inherits_durability": not inherit_from.is_empty(),
+			"inherited_durability": inherited_durability,
+			"net_card_delta": 1 - ingredients.size(),
+			"predicted_card_count": 0,
+			"card_limit": 40,
+			"would_exceed_limit": false,
+		}
+
+	var cards: Array = state.call("get_cards") as Array if state.has_method("get_cards") else []
+	var missing_ids: Array[String] = []
+	if state.has_method("has_required_cards"):
+		var req_res: Dictionary = state.call("has_required_cards", ingredients) as Dictionary
+		for m_id: Variant in (req_res.get("missing", []) as Array):
+			missing_ids.append(str(m_id))
+	else:
+		var needed_counts: Dictionary = {}
+		for raw_id: Variant in ingredients:
+			var cid: String = str(raw_id)
+			needed_counts[cid] = int(needed_counts.get(cid, 0)) + 1
+		var available_counts: Dictionary = {}
+		for raw_card: Variant in cards:
+			if raw_card is Dictionary:
+				var cid: String = str((raw_card as Dictionary).get("id", ""))
+				available_counts[cid] = int(available_counts.get(cid, 0)) + 1
+		for req_key: Variant in needed_counts.keys():
+			var need_n: int = int(needed_counts[req_key])
+			var have_n: int = int(available_counts.get(req_key, 0))
+			if have_n < need_n:
+				for _i: int in range(need_n - have_n):
+					missing_ids.append(str(req_key))
+
+	if not inherit_from.is_empty():
+		for raw_card: Variant in cards:
+			if not (raw_card is Dictionary):
+				continue
+			var c: Dictionary = raw_card as Dictionary
+			if str(c.get("id", "")) == inherit_from and c.has("durability"):
+				inherited_durability = maxi(0, int(c.get("durability", inherited_durability)))
+				has_inherited_source = true
+				break
+
+	var block_reason: StringName = &""
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		block_reason = &"player_dead"
+	elif state.has_method("is_victory") and bool(state.call("is_victory")):
+		block_reason = &"already_victory"
+	elif not missing_ids.is_empty():
+		block_reason = &"missing_ingredients"
+	elif ap_cost > 0 and state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", ap_cost)):
+		block_reason = &"insufficient_ap"
+
+	var net_delta: int = 1 - ingredients.size()
+	var card_count: int = int(state.call("get_card_count")) if state.has_method("get_card_count") else cards.size()
+	var card_limit: int = int(state.call("get_card_limit")) if state.has_method("get_card_limit") else 40
+	var predicted_count: int = maxi(0, card_count + net_delta)
+	if state.has_method("can_apply_card_delta"):
+		var delta_info: Dictionary = state.call("can_apply_card_delta", net_delta) as Dictionary
+		predicted_count = int(delta_info.get("predicted_count", predicted_count))
+		card_limit = int(delta_info.get("card_limit", card_limit))
+
+	var output_card: Dictionary = {
+		"id": str(recipe.get("id", String(recipe_id))),
+		"tags": (recipe.get("tags", []) as Array).duplicate(),
+		"durability": inherited_durability,
+	}
+	return {
+		"ok": true,
+		"can_craft": block_reason.is_empty(),
+		"deterministic": true,
+		"reason": block_reason,
+		"recipe_id": recipe_id,
+		"label": label,
+		"ap_cost": ap_cost,
+		"ingredients": ingredients,
+		"missing_ids": missing_ids,
+		"output_card": output_card,
+		"inherits_durability": (not inherit_from.is_empty()) and has_inherited_source,
+		"inherit_source_id": inherit_from,
+		"inherited_durability": inherited_durability,
+		"net_card_delta": net_delta,
+		"predicted_card_count": predicted_count,
+		"card_limit": card_limit,
+		"would_exceed_limit": predicted_count > card_limit,
+	}
+
+
+## 확정 분해 미리보기(RNG 배제): 카드 인덱스 또는 ID를 받아 결과 카드 및 핵심 재료 내구도 상속값을 반환한다.
+func preview_dismantle_deterministic(card_index_or_id: Variant, game_state_override: Node = null) -> Dictionary:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return {"ok": false, "can_dismantle": false, "deterministic": true, "reason": &"missing_game_state"}
+	if not state.has_method("get_cards"):
+		return {"ok": false, "can_dismantle": false, "deterministic": true, "reason": &"invalid_game_state"}
+
+	var cards: Array = state.call("get_cards") as Array
+	var target_index: int = -1
+	var target_card: Dictionary = {}
+	if card_index_or_id is int:
+		var idx: int = int(card_index_or_id)
+		if idx >= 0 and idx < cards.size() and cards[idx] is Dictionary:
+			target_index = idx
+			target_card = (cards[idx] as Dictionary).duplicate(true)
+	else:
+		var wanted_id: String = str(card_index_or_id).strip_edges()
+		for i: int in range(cards.size()):
+			if cards[i] is Dictionary and str((cards[i] as Dictionary).get("id", "")) == wanted_id:
+				target_index = i
+				target_card = (cards[i] as Dictionary).duplicate(true)
+				break
+
+	if target_card.is_empty():
+		return {"ok": false, "can_dismantle": false, "deterministic": true, "reason": &"card_not_found"}
+
+	var key: String = str(target_card.get("id", "")).strip_edges()
+	if not DETERMINISTIC_DISMANTLE_RECIPES.has(key):
+		return {
+			"ok": true,
+			"can_dismantle": false,
+			"deterministic": true,
+			"reason": &"unknown_dismantle_recipe",
+			"card_index": target_index,
+			"card_id": key,
+			"consumed_card": target_card,
+			"ap_cost": 0,
+			"outputs": [],
+			"inherits_durability": false,
+			"inherited_durability": -1,
+			"net_card_delta": 0,
+			"predicted_card_count": cards.size(),
+			"card_limit": int(state.call("get_card_limit")) if state.has_method("get_card_limit") else 40,
+			"would_exceed_limit": false,
+		}
+
+	var recipe: Dictionary = DETERMINISTIC_DISMANTLE_RECIPES[key] as Dictionary
+	var outputs_spec: Array = recipe.get("outputs", []) as Array
+	var preview_outputs: Array[Dictionary] = []
+	var inherits_durability: bool = false
+	var inherited_durability: int = -1
+	for raw_out: Variant in outputs_spec:
+		if not (raw_out is Dictionary):
+			continue
+		var spec: Dictionary = raw_out as Dictionary
+		var out_card: Dictionary = {
+			"id": str(spec.get("id", "")),
+			"tags": (spec.get("tags", []) as Array).duplicate(),
+		}
+		if bool(spec.get("inherit_durability", false)) and target_card.has("durability"):
+			var dur: int = maxi(0, int(target_card.get("durability", 0)))
+			out_card["durability"] = dur
+			inherits_durability = true
+			inherited_durability = dur
+		preview_outputs.append(out_card)
+
+	var block_reason: StringName = &""
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		block_reason = &"player_dead"
+	elif state.has_method("is_victory") and bool(state.call("is_victory")):
+		block_reason = &"already_victory"
+
+	var net_delta: int = preview_outputs.size() - 1
+	var card_count: int = int(state.call("get_card_count")) if state.has_method("get_card_count") else cards.size()
+	var card_limit: int = int(state.call("get_card_limit")) if state.has_method("get_card_limit") else 40
+	var predicted_count: int = maxi(0, card_count + net_delta)
+	if state.has_method("can_apply_card_delta"):
+		var delta_info: Dictionary = state.call("can_apply_card_delta", net_delta) as Dictionary
+		predicted_count = int(delta_info.get("predicted_count", predicted_count))
+		card_limit = int(delta_info.get("card_limit", card_limit))
+
+	return {
+		"ok": true,
+		"can_dismantle": block_reason.is_empty(),
+		"deterministic": true,
+		"reason": block_reason,
+		"card_index": target_index,
+		"card_id": key,
+		"consumed_card": target_card,
+		"ap_cost": 0,
+		"outputs": preview_outputs,
+		"inherits_durability": inherits_durability,
+		"inherited_durability": inherited_durability,
+		"net_card_delta": net_delta,
+		"predicted_card_count": predicted_count,
+		"card_limit": card_limit,
+		"would_exceed_limit": predicted_count > card_limit,
+	}
+
+
 ## 확정 조합(RNG 완전 배제): 재료 보유 및 AP 소모 후 결과 카드를 확정 생성한다.
 func craft_deterministic(recipe_id: StringName, game_state_override: Node = null) -> Dictionary:
 	if not DETERMINISTIC_CRAFT_RECIPES.has(recipe_id):
@@ -1114,6 +1357,10 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
 		return {"ok": false, "reason": &"missing_game_state", "recipe_id": recipe_id}
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		return {"ok": false, "reason": &"player_dead", "recipe_id": recipe_id}
+	if state.has_method("is_victory") and bool(state.call("is_victory")):
+		return {"ok": false, "reason": &"already_victory", "recipe_id": recipe_id}
 	if not state.has_method("get_cards") or not state.has_method("remove_card_by_id") or not state.has_method("add_card"):
 		return {"ok": false, "reason": &"invalid_game_state", "recipe_id": recipe_id}
 
@@ -1171,6 +1418,43 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 	}
 
 
+## 확정 분해(RNG 완전 배제, 인덱스 지정): 선택 슬롯 카드를 분해하고 핵심 재료 내구도를 상속한다.
+func dismantle_deterministic_at(card_index: int, game_state_override: Node = null) -> Dictionary:
+	var preview: Dictionary = preview_dismantle_deterministic(card_index, game_state_override)
+	if not bool(preview.get("can_dismantle", false)):
+		return {
+			"ok": false,
+			"reason": StringName(preview.get("reason", &"cannot_dismantle")),
+			"deterministic": true,
+			"card_index": card_index,
+		}
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null or not state.has_method("remove_card_at") or not state.has_method("add_card"):
+		return {"ok": false, "reason": &"invalid_game_state", "deterministic": true, "card_index": card_index}
+
+	var removed: Variant = state.call("remove_card_at", int(preview.get("card_index", card_index)))
+	if not (removed is Dictionary) or (removed as Dictionary).is_empty():
+		return {"ok": false, "reason": &"remove_failed", "deterministic": true, "card_index": card_index}
+
+	var added_outputs: Array[Dictionary] = []
+	for out_item: Variant in (preview.get("outputs", []) as Array):
+		if out_item is Dictionary:
+			var out_copy: Dictionary = (out_item as Dictionary).duplicate(true)
+			if bool(state.call("add_card", out_copy, true)):
+				added_outputs.append(out_copy)
+
+	return {
+		"ok": true,
+		"reason": &"",
+		"deterministic": true,
+		"card_index": int(preview.get("card_index", card_index)),
+		"card_id": str(preview.get("card_id", "")),
+		"outputs": added_outputs,
+		"inherits_durability": bool(preview.get("inherits_durability", false)),
+		"inherited_durability": int(preview.get("inherited_durability", -1)),
+	}
+
+
 ## 확정 분해(RNG 완전 배제): 대상 카드를 분해하고 핵심 재료에 내구도를 그대로 상속한다.
 func dismantle_deterministic(card_id: String, game_state_override: Node = null) -> Dictionary:
 	var key: String = card_id.strip_edges()
@@ -1179,6 +1463,10 @@ func dismantle_deterministic(card_id: String, game_state_override: Node = null) 
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
 		return {"ok": false, "reason": &"missing_game_state", "card_id": key}
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		return {"ok": false, "reason": &"player_dead", "card_id": key}
+	if state.has_method("is_victory") and bool(state.call("is_victory")):
+		return {"ok": false, "reason": &"already_victory", "card_id": key}
 	if not state.has_method("get_cards") or not state.has_method("remove_card_by_id") or not state.has_method("add_card"):
 		return {"ok": false, "reason": &"invalid_game_state", "card_id": key}
 

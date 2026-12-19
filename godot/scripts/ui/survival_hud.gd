@@ -21,6 +21,9 @@ const DESKTOP_MIN_BUTTON_HEIGHT: float = 28.0
 const MAX_LOG_LINES: int = 6
 const MAX_POPUP_ROLL_LINES: int = 4
 const POPUP_FADE_DURATION: float = 0.16
+const BACKPACK_TAB_USE: StringName = &"use"
+const BACKPACK_TAB_CRAFT: StringName = &"craft"
+const BACKPACK_TAB_DISMANTLE: StringName = &"dismantle"
 
 # GDD [UI-05] 치명 경고 임계치
 const CRITICAL_HP_RATIO: float = 0.20
@@ -169,7 +172,7 @@ var _popup_gameover_hint_label: Label = null
 var _popup_close_button: Button = null
 var _popup_tween: Tween = null
 
-# GDD [UI-03] 배낭 행렬 인벤토리 모달
+# GDD [UI-03] 배낭 행렬 인벤토리 모달 ([사용] / [조합] / [분해] 탭 + 확정 미리보기)
 var _backpack_button: Button = null
 var _backpack_modal_layer: CenterContainer = null
 var _backpack_popup_panel: PanelContainer = null
@@ -177,9 +180,22 @@ var _backpack_title_label: Label = null
 var _backpack_count_label: Label = null
 var _backpack_warning_box: PanelContainer = null
 var _backpack_warning_label: Label = null
+var _backpack_tab_use_button: Button = null
+var _backpack_tab_craft_button: Button = null
+var _backpack_tab_dismantle_button: Button = null
+var _backpack_recipe_row: HBoxContainer = null
+var _backpack_recipe_selector: OptionButton = null
 var _backpack_scroll: ScrollContainer = null
 var _backpack_grid: GridContainer = null
+var _backpack_preview_box: PanelContainer = null
+var _backpack_preview_title_label: Label = null
+var _backpack_preview_body_label: Label = null
+var _backpack_action_button: Button = null
 var _backpack_close_button: Button = null
+var _backpack_active_tab: StringName = BACKPACK_TAB_USE
+var _backpack_selected_card_index: int = -1
+var _backpack_selected_recipe_id: StringName = &"spear"
+var _backpack_recipe_ids: Array[StringName] = []
 
 # GDD [UI-05] 치명 경고 팝업 ("죽음 앞에 있다")
 var _death_warning_layer: CenterContainer = null
@@ -923,6 +939,8 @@ func trigger_reset_retry() -> bool:
 		_next_test_card_seq = 1
 		_next_encounter_seq = 0
 		_selected_usable_inventory_index = -1
+		_backpack_selected_card_index = -1
+		_backpack_active_tab = BACKPACK_TAB_USE
 		_death_warning_ack_signature = ""
 		_reset_run_stats()
 		_clear_pending_map_event()
@@ -2054,6 +2072,8 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 		_event_risky_button.disabled = not can_choose_event
 	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("set_interaction_locked"):
 		_hex_map_view.call("set_interaction_locked", event_locked)
+	if is_backpack_modal_open():
+		_refresh_backpack_preview_and_action()
 
 
 func _get_current_player_coord() -> Vector2i:
@@ -3548,15 +3568,57 @@ func _on_event_risky_pressed() -> void:
 
 
 # ==============================================================================
-# GDD [UI-03] 배낭 카드 행렬 인벤토리 모달
+# GDD [UI-03] 배낭 카드 행렬 인벤토리 모달 ([사용] / [조합] / [분해] 탭 + 확정 미리보기)
 # ==============================================================================
 func is_backpack_modal_open() -> bool:
 	return _backpack_modal_layer != null and is_instance_valid(_backpack_modal_layer) and _backpack_modal_layer.visible
 
 
-func open_backpack_modal() -> bool:
+func get_backpack_tab() -> StringName:
+	return _backpack_active_tab
+
+
+func set_backpack_tab(tab: StringName) -> bool:
+	if tab != BACKPACK_TAB_USE and tab != BACKPACK_TAB_CRAFT and tab != BACKPACK_TAB_DISMANTLE:
+		return false
+	_backpack_active_tab = tab
+	if is_backpack_modal_open():
+		_refresh_backpack_modal()
+	return true
+
+
+func select_backpack_card(index: int) -> bool:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("get_card_count"):
+		return false
+	var total: int = int(_game_state.call("get_card_count"))
+	if index < 0 or index >= total:
+		return false
+	_backpack_selected_card_index = index
+	if is_backpack_modal_open():
+		_refresh_backpack_modal()
+	return true
+
+
+func select_backpack_recipe(recipe_id: StringName) -> bool:
+	if _backpack_recipe_ids.is_empty():
+		_load_backpack_recipe_ids()
+	if not _backpack_recipe_ids.has(recipe_id):
+		return false
+	_backpack_selected_recipe_id = recipe_id
+	if _backpack_recipe_selector != null and is_instance_valid(_backpack_recipe_selector):
+		var pos: int = _backpack_recipe_ids.find(recipe_id)
+		if pos >= 0 and pos < _backpack_recipe_selector.item_count:
+			_backpack_recipe_selector.select(pos)
+	if is_backpack_modal_open():
+		_refresh_backpack_preview_and_action()
+	return true
+
+
+func open_backpack_modal(initial_tab: StringName = &"") -> bool:
 	if not _ui_built or _root_control == null:
 		return false
+	if initial_tab == BACKPACK_TAB_USE or initial_tab == BACKPACK_TAB_CRAFT or initial_tab == BACKPACK_TAB_DISMANTLE:
+		_backpack_active_tab = initial_tab
 	_ensure_backpack_modal()
 	if _backpack_modal_layer == null:
 		return false
@@ -3577,9 +3639,217 @@ func toggle_backpack_modal() -> bool:
 	return open_backpack_modal()
 
 
+func _load_backpack_recipe_ids() -> void:
+	_backpack_recipe_ids.clear()
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	if foraging_script != null and foraging_script.has_method("get_craft_recipe_ids"):
+		var raw_ids: Variant = foraging_script.get_craft_recipe_ids()
+		if raw_ids is Array:
+			for rid: Variant in (raw_ids as Array):
+				_backpack_recipe_ids.append(StringName(rid))
+	if _backpack_recipe_ids.is_empty():
+		_backpack_recipe_ids = [&"spear", &"campfire"]
+	if not _backpack_recipe_ids.has(_backpack_selected_recipe_id):
+		_backpack_selected_recipe_id = _backpack_recipe_ids[0]
+
+
+func _resolve_backpack_foraging() -> RefCounted:
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	if foraging == null:
+		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+		if foraging_script != null:
+			foraging = foraging_script.new(null, _game_state, -1) as RefCounted
+	return foraging
+
+
+func get_backpack_action_preview() -> Dictionary:
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
+	var card_count: int = int(_game_state.call("get_card_count")) if (has_state and _game_state.has_method("get_card_count")) else 0
+	var card_limit: int = int(_game_state.call("get_card_limit")) if (has_state and _game_state.has_method("get_card_limit")) else 40
+	var run_interactive: bool = has_state and _is_player_alive() and not _is_player_victory() and not has_pending_map_event()
+
+	if _backpack_active_tab == BACKPACK_TAB_CRAFT:
+		if _backpack_recipe_ids.is_empty():
+			_load_backpack_recipe_ids()
+		var foraging: RefCounted = _resolve_backpack_foraging()
+		if foraging == null or not foraging.has_method("preview_craft_deterministic"):
+			return {"tab": BACKPACK_TAB_CRAFT, "can_execute": false, "deterministic": true, "reason": &"missing_foraging_system"}
+		var preview: Dictionary = (foraging.call("preview_craft_deterministic", _backpack_selected_recipe_id, _game_state) as Dictionary).duplicate(true)
+		preview["tab"] = BACKPACK_TAB_CRAFT
+		preview["can_execute"] = run_interactive and bool(preview.get("can_craft", false))
+		return preview
+
+	if _backpack_active_tab == BACKPACK_TAB_DISMANTLE:
+		var foraging: RefCounted = _resolve_backpack_foraging()
+		if foraging == null or not foraging.has_method("preview_dismantle_deterministic"):
+			return {"tab": BACKPACK_TAB_DISMANTLE, "can_execute": false, "deterministic": true, "reason": &"missing_foraging_system"}
+		var target_idx: int = _resolve_selected_dismantle_index()
+		if target_idx < 0:
+			return {
+				"tab": BACKPACK_TAB_DISMANTLE,
+				"ok": true,
+				"can_dismantle": false,
+				"can_execute": false,
+				"deterministic": true,
+				"reason": &"card_not_found",
+				"predicted_card_count": card_count,
+				"card_limit": card_limit,
+				"would_exceed_limit": card_count > card_limit,
+			}
+		var preview: Dictionary = (foraging.call("preview_dismantle_deterministic", target_idx, _game_state) as Dictionary).duplicate(true)
+		preview["tab"] = BACKPACK_TAB_DISMANTLE
+		preview["can_execute"] = run_interactive and bool(preview.get("can_dismantle", false))
+		return preview
+
+	# [사용] 탭
+	var use_entry: Dictionary = _resolve_selected_usable_entry()
+	if use_entry.is_empty():
+		return {
+			"tab": BACKPACK_TAB_USE,
+			"ok": true,
+			"can_use": false,
+			"can_execute": false,
+			"deterministic": true,
+			"reason": &"no_usable_card",
+			"ap_cost": 0,
+			"predicted_card_count": card_count,
+			"card_limit": card_limit,
+			"would_exceed_limit": card_count > card_limit,
+		}
+	var predicted_after_use: int = maxi(0, card_count - 1)
+	return {
+		"tab": BACKPACK_TAB_USE,
+		"ok": true,
+		"can_use": true,
+		"can_execute": run_interactive,
+		"deterministic": true,
+		"reason": &"",
+		"card_index": int(use_entry.get("index", -1)),
+		"card": (use_entry.get("card", {}) as Dictionary).duplicate(true),
+		"effect": (use_entry.get("effect", {}) as Dictionary).duplicate(true),
+		"ap_cost": 0,
+		"predicted_card_count": predicted_after_use,
+		"card_limit": card_limit,
+		"would_exceed_limit": predicted_after_use > card_limit,
+	}
+
+
+func _resolve_selected_usable_entry() -> Dictionary:
+	var entries: Array[Dictionary] = get_usable_card_entries()
+	if entries.is_empty():
+		return {}
+	if _backpack_selected_card_index >= 0:
+		for e: Dictionary in entries:
+			if int(e.get("index", -1)) == _backpack_selected_card_index:
+				return e
+		return {}
+	return entries[0]
+
+
+func _resolve_selected_dismantle_index() -> int:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("get_cards"):
+		return -1
+	var cards: Array = _game_state.call("get_cards") as Array
+	if _backpack_selected_card_index >= 0 and _backpack_selected_card_index < cards.size():
+		return _backpack_selected_card_index
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	if foraging_script != null and foraging_script.has_method("is_card_dismantlable"):
+		for i: int in range(cards.size()):
+			if cards[i] is Dictionary and bool(foraging_script.is_card_dismantlable(str((cards[i] as Dictionary).get("id", "")))):
+				return i
+	return -1
+
+
+func trigger_backpack_primary_action() -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _is_player_alive():
+		return {"ok": false, "reason": &"player_dead"}
+	if _is_player_victory():
+		return {"ok": false, "reason": &"already_victory"}
+	if has_pending_map_event():
+		return {"ok": false, "reason": &"pending_map_event"}
+
+	if _backpack_active_tab == BACKPACK_TAB_USE:
+		var preview: Dictionary = get_backpack_action_preview()
+		if not bool(preview.get("can_use", false)):
+			return {"ok": false, "reason": &"no_usable_card"}
+		var res: Dictionary = trigger_use_card(int(preview.get("card_index", -1)))
+		_backpack_selected_card_index = -1
+		if is_backpack_modal_open():
+			_refresh_backpack_modal()
+		return res
+
+	var foraging: RefCounted = _resolve_backpack_foraging()
+	if foraging == null:
+		return {"ok": false, "reason": &"missing_foraging_system"}
+
+	if _backpack_active_tab == BACKPACK_TAB_CRAFT:
+		if not foraging.has_method("craft_deterministic"):
+			return {"ok": false, "reason": &"unsupported_foraging"}
+		var craft_res: Dictionary = foraging.call("craft_deterministic", _backpack_selected_recipe_id, _game_state) as Dictionary
+		refresh_from_state()
+		if bool(craft_res.get("ok", false)):
+			var out_c: Dictionary = craft_res.get("output_card", {}) as Dictionary
+			var dur_str: String = " (내구 %d)" % int(out_c.get("durability", 0)) if out_c.has("durability") else ""
+			_append_log("조합", "%s%s 확정 제작 (AP-%d)" % [str(out_c.get("id", "")), dur_str, int(craft_res.get("ap_cost", 1))], COLOR_OK)
+			_handle_ironman_autosave(&"craft")
+		else:
+			_append_log("조합", "불가: %s" % _format_backpack_block_reason(StringName(craft_res.get("reason", &""))), COLOR_WARN)
+		if is_backpack_modal_open():
+			_refresh_backpack_modal()
+		return craft_res
+
+	# [분해] 탭
+	var target_idx: int = _resolve_selected_dismantle_index()
+	if target_idx < 0:
+		return {"ok": false, "reason": &"card_not_found"}
+	if not foraging.has_method("dismantle_deterministic_at"):
+		return {"ok": false, "reason": &"unsupported_foraging"}
+	var dis_res: Dictionary = foraging.call("dismantle_deterministic_at", target_idx, _game_state) as Dictionary
+	_backpack_selected_card_index = -1
+	refresh_from_state()
+	if bool(dis_res.get("ok", false)):
+		var out_labels: PackedStringArray = PackedStringArray()
+		for item: Variant in (dis_res.get("outputs", []) as Array):
+			if item is Dictionary:
+				var d: Dictionary = item as Dictionary
+				var tag_dur: String = "(내구%d)" % int(d.get("durability", 0)) if d.has("durability") else ""
+				out_labels.append("%s%s" % [str(d.get("id", "?")), tag_dur])
+		_append_log("분해", "%s → %s 확정 분해" % [str(dis_res.get("card_id", "")), ", ".join(out_labels)], COLOR_OK)
+		_handle_ironman_autosave(&"dismantle")
+	else:
+		_append_log("분해", "불가: %s" % _format_backpack_block_reason(StringName(dis_res.get("reason", &""))), COLOR_WARN)
+	if is_backpack_modal_open():
+		_refresh_backpack_modal()
+	return dis_res
+
+
+func _format_backpack_block_reason(reason: StringName) -> String:
+	match reason:
+		&"missing_ingredients":
+			return "재료 부족"
+		&"insufficient_ap":
+			return "AP 부족"
+		&"unknown_dismantle_recipe":
+			return "분해 불가 카드"
+		&"no_usable_card":
+			return "사용 불가 카드"
+		&"card_not_found":
+			return "대상 카드 없음"
+		&"player_dead", &"already_victory":
+			return "런 종료"
+		&"pending_map_event":
+			return "이벤트 대기"
+		_:
+			return String(reason)
+
+
 func _ensure_backpack_modal() -> void:
 	if _backpack_popup_panel != null or not _ui_built or _root_control == null:
 		return
+
+	_load_backpack_recipe_ids()
 
 	_backpack_modal_layer = CenterContainer.new()
 	_backpack_modal_layer.name = "BackpackModalLayer"
@@ -3605,7 +3875,7 @@ func _ensure_backpack_modal() -> void:
 	header.add_theme_constant_override("separation", 8)
 	vbox.add_child(header)
 
-	_backpack_title_label = _create_label("배낭 인벤토리", 15, COLOR_TEXT)
+	_backpack_title_label = _create_label(_tr("ui.backpack.title", "배낭 인벤토리"), 15, COLOR_TEXT)
 	_backpack_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_backpack_title_label)
 
@@ -3621,8 +3891,41 @@ func _ensure_backpack_modal() -> void:
 	_backpack_warning_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_backpack_warning_box.add_child(_backpack_warning_label)
 
+	# [사용] / [조합] / [분해] 탭 버튼 행
+	var tab_row: HBoxContainer = HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(tab_row)
+
+	_backpack_tab_use_button = _create_button(_tr("ui.backpack.tab.use", "사용"), _on_backpack_tab_use_pressed)
+	_backpack_tab_craft_button = _create_button(_tr("ui.backpack.tab.craft", "조합"), _on_backpack_tab_craft_pressed)
+	_backpack_tab_dismantle_button = _create_button(_tr("ui.backpack.tab.dismantle", "분해"), _on_backpack_tab_dismantle_pressed)
+	tab_row.add_child(_backpack_tab_use_button)
+	tab_row.add_child(_backpack_tab_craft_button)
+	tab_row.add_child(_backpack_tab_dismantle_button)
+
+	# 조합 탭 레시피 선택 행
+	_backpack_recipe_row = HBoxContainer.new()
+	_backpack_recipe_row.add_theme_constant_override("separation", 6)
+	_backpack_recipe_row.visible = false
+	vbox.add_child(_backpack_recipe_row)
+
+	var recipe_lbl: Label = _create_label("레시피:", 11, COLOR_MUTED)
+	_backpack_recipe_row.add_child(recipe_lbl)
+
+	_backpack_recipe_selector = OptionButton.new()
+	_backpack_recipe_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	for rid: StringName in _backpack_recipe_ids:
+		var r_label: String = String(rid)
+		if foraging_script != null and foraging_script.has_method("get_craft_recipe"):
+			var r_dict: Dictionary = foraging_script.get_craft_recipe(rid) as Dictionary
+			r_label = "%s (%s)" % [str(r_dict.get("label", String(rid))), String(rid)]
+		_backpack_recipe_selector.add_item(r_label)
+	_backpack_recipe_selector.item_selected.connect(_on_backpack_recipe_selected)
+	_backpack_recipe_row.add_child(_backpack_recipe_selector)
+
 	_backpack_scroll = ScrollContainer.new()
-	_backpack_scroll.custom_minimum_size = Vector2(0.0, 220.0)
+	_backpack_scroll.custom_minimum_size = Vector2(0.0, 180.0)
 	_backpack_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(_backpack_scroll)
 
@@ -3633,14 +3936,50 @@ func _ensure_backpack_modal() -> void:
 	_backpack_grid.add_theme_constant_override("v_separation", 6)
 	_backpack_scroll.add_child(_backpack_grid)
 
+	# 결과 미리보기 패널
+	_backpack_preview_box = PanelContainer.new()
+	_backpack_preview_box.add_theme_stylebox_override("panel", _create_inset_style())
+	vbox.add_child(_backpack_preview_box)
+
+	var preview_vbox: VBoxContainer = VBoxContainer.new()
+	preview_vbox.add_theme_constant_override("separation", 3)
+	_backpack_preview_box.add_child(preview_vbox)
+
+	_backpack_preview_title_label = _create_label(_tr("ui.backpack.preview.header", "결과 미리보기 (확정 · RNG 없음)"), 11, COLOR_CAUTION)
+	preview_vbox.add_child(_backpack_preview_title_label)
+
+	_backpack_preview_body_label = _create_label(_tr("ui.backpack.preview.empty", "대상 카드 또는 레시피를 선택하세요."), 11, COLOR_TEXT)
+	_backpack_preview_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	preview_vbox.add_child(_backpack_preview_body_label)
+
+	var footer_row: HBoxContainer = HBoxContainer.new()
+	footer_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(footer_row)
+
+	_backpack_action_button = _create_button(_tr("ui.backpack.execute.use", "선택 카드 사용"), _on_backpack_action_pressed)
 	_backpack_close_button = _create_button("닫기", _on_backpack_close_pressed)
-	vbox.add_child(_backpack_close_button)
+	footer_row.add_child(_backpack_action_button)
+	footer_row.add_child(_backpack_close_button)
 	apply_responsive_layout()
 
 
 func _refresh_backpack_modal() -> void:
 	if _backpack_grid == null or not is_instance_valid(_backpack_grid):
 		return
+
+	if _backpack_title_label != null:
+		_backpack_title_label.text = _tr("ui.backpack.title", "배낭 인벤토리")
+	if _backpack_tab_use_button != null:
+		_backpack_tab_use_button.text = _tr("ui.backpack.tab.use", "사용")
+		_backpack_tab_use_button.add_theme_color_override("font_color", COLOR_OK if _backpack_active_tab == BACKPACK_TAB_USE else COLOR_TEXT)
+	if _backpack_tab_craft_button != null:
+		_backpack_tab_craft_button.text = _tr("ui.backpack.tab.craft", "조합")
+		_backpack_tab_craft_button.add_theme_color_override("font_color", COLOR_OK if _backpack_active_tab == BACKPACK_TAB_CRAFT else COLOR_TEXT)
+	if _backpack_tab_dismantle_button != null:
+		_backpack_tab_dismantle_button.text = _tr("ui.backpack.tab.dismantle", "분해")
+		_backpack_tab_dismantle_button.add_theme_color_override("font_color", COLOR_OK if _backpack_active_tab == BACKPACK_TAB_DISMANTLE else COLOR_TEXT)
+	if _backpack_recipe_row != null:
+		_backpack_recipe_row.visible = (_backpack_active_tab == BACKPACK_TAB_CRAFT)
 
 	var children: Array[Node] = _backpack_grid.get_children()
 	for child: Node in children:
@@ -3662,6 +4001,9 @@ func _refresh_backpack_modal() -> void:
 		card_count = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else cards.size()
 		card_limit = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40
 		can_move = bool(_game_state.call("can_move_with_inventory")) if _game_state.has_method("can_move_with_inventory") else (card_count <= card_limit)
+
+	if _backpack_selected_card_index >= cards.size():
+		_backpack_selected_card_index = -1
 
 	_backpack_count_label.text = "Cards %d / %d" % [card_count, card_limit]
 	if can_move:
@@ -3685,6 +4027,7 @@ func _refresh_backpack_modal() -> void:
 		empty_lbl.add_theme_font_size_override("font_size", font_sz)
 		empty_lbl.add_theme_color_override("font_color", COLOR_MUTED)
 		_backpack_grid.add_child(empty_lbl)
+		_refresh_backpack_preview_and_action()
 		return
 
 	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
@@ -3697,18 +4040,25 @@ func _refresh_backpack_modal() -> void:
 		tile_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tile_panel.custom_minimum_size = Vector2(88.0, 56.0)
 		var is_overflow_slot: bool = i >= card_limit
-		tile_panel.add_theme_stylebox_override(
-			"panel",
-			_create_banner_style(COLOR_WARN) if is_overflow_slot else _create_inset_style()
+		var is_selected_slot: bool = (i == _backpack_selected_card_index)
+		var tile_style: StyleBoxFlat = (
+			_create_banner_style(COLOR_OK)
+			if is_selected_slot
+			else (_create_banner_style(COLOR_WARN) if is_overflow_slot else _create_inset_style())
 		)
+		tile_panel.add_theme_stylebox_override("panel", tile_style)
+		tile_panel.gui_input.connect(_on_backpack_tile_gui_input.bind(i))
+
 		var tile_vbox: VBoxContainer = VBoxContainer.new()
 		tile_vbox.add_theme_constant_override("separation", 2)
+		tile_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tile_panel.add_child(tile_vbox)
 
 		var title_lbl: Label = Label.new()
 		title_lbl.text = "#%d %s" % [i + 1, card_id]
 		title_lbl.clip_text = true
 		title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		title_lbl.add_theme_font_size_override("font_size", font_sz)
 		title_lbl.add_theme_color_override("font_color", COLOR_WARN if is_overflow_slot else COLOR_TEXT)
 		tile_vbox.add_child(title_lbl)
@@ -3721,17 +4071,110 @@ func _refresh_backpack_modal() -> void:
 			var eff_v: Variant = foraging_script.get_card_effect(card)
 			if eff_v is Dictionary:
 				effect_dict = eff_v as Dictionary
+			if foraging_script.has_method("is_card_dismantlable") and bool(foraging_script.is_card_dismantlable(card_id)):
+				meta_parts.append("분해가능")
 		if not effect_dict.is_empty():
 			meta_parts.append(str(effect_dict.get("label", card_id)))
 		var meta_lbl: Label = Label.new()
 		meta_lbl.text = " · ".join(meta_parts) if not meta_parts.is_empty() else "일반"
 		meta_lbl.clip_text = true
 		meta_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		meta_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		meta_lbl.add_theme_font_size_override("font_size", font_sz)
 		meta_lbl.add_theme_color_override("font_color", COLOR_OK if not effect_dict.is_empty() else COLOR_MUTED)
 		tile_vbox.add_child(meta_lbl)
 
 		_backpack_grid.add_child(tile_panel)
+
+	_refresh_backpack_preview_and_action()
+
+
+func _refresh_backpack_preview_and_action() -> void:
+	if _backpack_preview_body_label == null or _backpack_action_button == null:
+		return
+
+	_backpack_preview_title_label.text = _tr("ui.backpack.preview.header", "결과 미리보기 (확정 · RNG 없음)")
+	var preview: Dictionary = get_backpack_action_preview()
+	var can_exec: bool = bool(preview.get("can_execute", false))
+	var lines: PackedStringArray = PackedStringArray()
+
+	if _backpack_active_tab == BACKPACK_TAB_CRAFT:
+		_backpack_action_button.text = _tr("ui.backpack.execute.craft", "확정 조합 실행")
+		var ing_arr: Array = preview.get("ingredients", []) as Array
+		var ing_strs: PackedStringArray = PackedStringArray()
+		for item: Variant in ing_arr:
+			ing_strs.append(str(item))
+		var out_card: Dictionary = preview.get("output_card", {}) as Dictionary
+		var out_dur: String = " (내구 %d)" % int(out_card.get("durability", 0)) if out_card.has("durability") else ""
+		lines.append("소모: %s · AP %d" % [", ".join(ing_strs), int(preview.get("ap_cost", 1))])
+		lines.append("결과: %s%s" % [str(out_card.get("id", "?")), out_dur])
+		if bool(preview.get("inherits_durability", false)):
+			lines.append(_tr("ui.backpack.preview.durability_inherit", "핵심 재료 내구도 상속: %d", [int(preview.get("inherited_durability", 0))]))
+		var reason: StringName = StringName(preview.get("reason", &""))
+		if not reason.is_empty():
+			lines.append("상태: %s" % _format_backpack_block_reason(reason))
+	elif _backpack_active_tab == BACKPACK_TAB_DISMANTLE:
+		_backpack_action_button.text = _tr("ui.backpack.execute.dismantle", "확정 분해 실행")
+		if bool(preview.get("can_dismantle", false)):
+			var out_strs: PackedStringArray = PackedStringArray()
+			for out_v: Variant in (preview.get("outputs", []) as Array):
+				if out_v is Dictionary:
+					var d: Dictionary = out_v as Dictionary
+					var dur_s: String = "(내구 %d)" % int(d.get("durability", 0)) if d.has("durability") else ""
+					out_strs.append("%s%s" % [str(d.get("id", "?")), dur_s])
+			lines.append("소모: #%d %s · AP 0" % [int(preview.get("card_index", 0)) + 1, str(preview.get("card_id", "?"))])
+			lines.append("결과: %s" % ", ".join(out_strs))
+			if bool(preview.get("inherits_durability", false)):
+				lines.append(_tr("ui.backpack.preview.durability_inherit", "핵심 재료 내구도 상속: %d", [int(preview.get("inherited_durability", 0))]))
+		else:
+			lines.append("상태: %s" % _format_backpack_block_reason(StringName(preview.get("reason", &"card_not_found"))))
+	else:
+		_backpack_action_button.text = _tr("ui.backpack.execute.use", "선택 카드 사용")
+		if bool(preview.get("can_use", false)):
+			var c_dict: Dictionary = preview.get("card", {}) as Dictionary
+			var e_dict: Dictionary = preview.get("effect", {}) as Dictionary
+			var d_str: String = _format_effect_deltas(e_dict.get("delta", {}) as Dictionary)
+			lines.append("소모: #%d %s (1장) · AP 0" % [int(preview.get("card_index", 0)) + 1, str(e_dict.get("label", c_dict.get("id", "?")))])
+			lines.append("효과: [%s] %s" % [str(e_dict.get("kind", "item")), d_str])
+		else:
+			lines.append(_tr("ui.backpack.preview.empty", "대상 카드 또는 레시피를 선택하세요."))
+
+	if bool(preview.get("would_exceed_limit", false)):
+		lines.append(_tr("ui.backpack.preview.limit_warn", "[!] 완료 후 %d/%d장 (이동 차단)", [
+			int(preview.get("predicted_card_count", 0)),
+			int(preview.get("card_limit", 40)),
+		]))
+
+	_backpack_preview_body_label.text = "\n".join(lines)
+	_backpack_action_button.disabled = not can_exec
+
+
+func _on_backpack_tile_gui_input(event: InputEvent, card_index: int) -> void:
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			select_backpack_card(card_index)
+
+
+func _on_backpack_tab_use_pressed() -> void:
+	set_backpack_tab(BACKPACK_TAB_USE)
+
+
+func _on_backpack_tab_craft_pressed() -> void:
+	set_backpack_tab(BACKPACK_TAB_CRAFT)
+
+
+func _on_backpack_tab_dismantle_pressed() -> void:
+	set_backpack_tab(BACKPACK_TAB_DISMANTLE)
+
+
+func _on_backpack_recipe_selected(index: int) -> void:
+	if index >= 0 and index < _backpack_recipe_ids.size():
+		select_backpack_recipe(_backpack_recipe_ids[index])
+
+
+func _on_backpack_action_pressed() -> void:
+	trigger_backpack_primary_action()
 
 
 func _on_backpack_button_pressed() -> void:

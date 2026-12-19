@@ -293,5 +293,41 @@ func _initialize() -> void:
     assert(gs.current_ap == ap_before_depleted, "고갈 차단 시 AP가 소모되면 안 됨")
     print("[PASS] 11. 재방문 확률 감소 및 1회성 POI 고갈 차단 확인")
 
+    # 12) 확정 조합/분해 미리보기(RNG 배제) 및 인덱스 지정 분해 내구도 상속 회귀 확인
+    gs.reset_state(false)
+    var miss_preview: Dictionary = sys.preview_craft_deterministic(&"spear", gs)
+    assert(bool(miss_preview.get("deterministic", false)) and not bool(miss_preview.get("can_craft", true)) and miss_preview.get("reason", &"") == &"missing_ingredients", "재료 부족 시 확정 조합 미리보기는 missing_ingredients여야 함")
+
+    gs.add_card({"id": "branch", "tags": ["재료"]}, true)
+    gs.add_card({"id": "knife", "tags": ["무기"], "durability": 6}, true)
+    gs.add_card({"id": "rope", "tags": ["재료"]}, true)
+    var ok_preview: Dictionary = sys.preview_craft_deterministic(&"spear", gs)
+    assert(
+        bool(ok_preview.get("can_craft", false))
+        and bool(ok_preview.get("deterministic", false))
+        and int(ok_preview.get("ap_cost", 0)) == 1
+        and bool(ok_preview.get("inherits_durability", false))
+        and int(ok_preview.get("inherited_durability", -1)) == 6,
+        "창 확정 조합 미리보기(AP 1, 내구도 6 상속) 불일치"
+    )
+    assert(bool(sys.craft_deterministic(&"spear", gs).get("ok", false)), "창 확정 조합 실행 실패")
+
+    var dis_preview: Dictionary = sys.preview_dismantle_deterministic(0, gs)
+    assert(
+        bool(dis_preview.get("can_dismantle", false))
+        and bool(dis_preview.get("deterministic", false))
+        and bool(dis_preview.get("inherits_durability", false))
+        and int(dis_preview.get("inherited_durability", -1)) == 6,
+        "창 확정 분해 미리보기(내구도 6 상속) 불일치"
+    )
+    var dis_exec: Dictionary = sys.dismantle_deterministic_at(0, gs)
+    assert(bool(dis_exec.get("ok", false)) and int(dis_exec.get("inherited_durability", -1)) == 6, "인덱스 지정 확정 분해 실행 실패")
+    var restored_knife_dur: int = -1
+    for card: Dictionary in gs.get_cards():
+        if str(card.get("id", "")) == "knife":
+            restored_knife_dur = int(card.get("durability", -1))
+    assert(restored_knife_dur == 6, "인덱스 지정 분해 후 knife 내구도(6)가 상속되어야 함")
+    print("[PASS] 12. 확정 조합/분해 미리보기·인덱스 분해 내구도 상속 확인")
+
     gs.free()
     quit(0)
