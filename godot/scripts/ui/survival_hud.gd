@@ -11,6 +11,9 @@ extends CanvasLayer
 const PANEL_MARGIN: float = 14.0
 const LEFT_PANEL_WIDTH: float = 240.0
 const RIGHT_PANEL_WIDTH: float = 280.0
+const DICE_COMBAT_SCRIPT_PATH: String = "res://scripts/core/dice_combat.gd"
+const MAX_AUTO_COMBAT_TURNS: int = 20
+const TEST_ENEMY_PRESETS: Array[StringName] = [&"zombie", &"raider"]
 const TEST_CARD_POOL: Array[String] = [
 	"branch",
 	"water_bottle",
@@ -29,6 +32,7 @@ var _game_state: Node = null
 var _hex_map_view: Node = null
 var _ui_built: bool = false
 var _next_test_card_seq: int = 1
+var _next_encounter_seq: int = 0
 
 var _root_control: Control = null
 var _day_label: Label = null
@@ -37,6 +41,8 @@ var _hp_label: Label = null
 var _stress_label: Label = null
 var _hunger_label: Label = null
 var _thirst_label: Label = null
+var _game_over_label: Label = null
+var _retry_button: Button = null
 
 var _cards_label: Label = null
 var _move_warning_label: Label = null
@@ -49,6 +55,7 @@ var _add_five_button: Button = null
 var _fill_over_limit_button: Button = null
 var _clear_cards_button: Button = null
 var _next_day_button: Button = null
+var _test_combat_button: Button = null
 
 
 func _ready() -> void:
@@ -96,7 +103,8 @@ func refresh_from_state() -> void:
 		_move_warning_label.text = "경고: GameState 미연결"
 		_move_warning_label.add_theme_color_override("font_color", COLOR_WARN)
 		_recent_cards_label.text = "최근 카드: 없음"
-		_set_controls_enabled(false, 0)
+		_update_alive_display(true, false)
+		_set_controls_enabled(false, 0, false)
 		return
 
 	var current_day: int = int(_game_state.get("day"))
@@ -122,6 +130,7 @@ func refresh_from_state() -> void:
 	else:
 		is_over_limit = card_count > max_cards
 	_update_inventory_display(card_count, max_cards, is_over_limit)
+	_update_alive_display(_is_player_alive(), true)
 
 
 # ==============================================================================
@@ -209,6 +218,9 @@ func trigger_next_day() -> int:
 	if _game_state == null or not is_instance_valid(_game_state):
 		_set_feedback("GameState가 없어 일차를 넘길 수 없습니다.", COLOR_WARN)
 		return -1
+	if not _is_player_alive():
+		_set_feedback("게임오버 상태입니다. Reset / Retry를 눌러 재시작하세요.", COLOR_WARN)
+		return -1
 	if not _game_state.has_method("advance_day"):
 		return -1
 
@@ -216,6 +228,93 @@ func trigger_next_day() -> int:
 	refresh_from_state()
 	_set_feedback("Day %d 시작 (AP 회복)" % next_day, COLOR_OK)
 	return next_day
+
+
+func trigger_test_combat() -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_set_feedback("GameState가 없어 전투를 실행할 수 없습니다.", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _is_player_alive():
+		_set_feedback("게임오버 상태입니다. Reset / Retry로 재시작하세요.", COLOR_WARN)
+		return {"ok": false, "reason": &"player_dead"}
+
+	var combat_script: Variant = load(DICE_COMBAT_SCRIPT_PATH)
+	if combat_script == null:
+		_set_feedback("dice_combat.gd 로드 실패", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_combat_script"}
+
+	var preset_id: StringName = TEST_ENEMY_PRESETS[_next_encounter_seq % TEST_ENEMY_PRESETS.size()]
+	_next_encounter_seq += 1
+
+	var weapon_bonus: int = 2 if _has_weapon_card() else 0
+	var combat: Variant = combat_script.new(
+		{"weapon_bonus": weapon_bonus},
+		{"preset": preset_id},
+		_game_state,
+		-1
+	)
+	if combat == null:
+		_set_feedback("DiceCombat 인스턴스 생성 실패", COLOR_WARN)
+		return {"ok": false, "reason": &"combat_init_failed"}
+
+	var turns_run: int = 0
+	while not bool(combat.call("is_finished")) and turns_run < MAX_AUTO_COMBAT_TURNS:
+		turns_run += 1
+		var player_dict: Dictionary = combat.get("player") as Dictionary
+		var p_hp: int = int(player_dict.get("hp", 0))
+		var p_max_hp: int = maxi(1, int(player_dict.get("max_hp", 100)))
+		var intent: StringName = StringName(combat.get("enemy_next_intent"))
+
+		var chosen_action: StringName = &"weapon_attack" if weapon_bonus > 0 else &"unarmed_attack"
+		if p_hp * 4 <= p_max_hp:
+			chosen_action = &"flee"
+		elif intent == &"heavy_strike" and p_hp * 2 <= p_max_hp:
+			chosen_action = &"defend"
+
+		combat.call("execute_turn", chosen_action)
+
+	if not bool(combat.call("is_finished")):
+		_set_feedback("전투가 %d턴 내에 종료되지 않았습니다." % MAX_AUTO_COMBAT_TURNS, COLOR_MUTED)
+		return {"ok": false, "reason": &"combat_not_finished"}
+
+	var result: Dictionary = combat.call("get_result") as Dictionary
+	var summary: Dictionary = combat.call("apply_to_game_state", _game_state, true) as Dictionary
+	refresh_from_state()
+
+	var enemy_dict: Dictionary = combat.get("enemy") as Dictionary
+	var enemy_name: String = str(enemy_dict.get("name", String(preset_id)))
+	_display_combat_summary(result, summary, enemy_name)
+	return summary
+
+
+func trigger_reset_retry() -> bool:
+	if _game_state == null or not is_instance_valid(_game_state):
+		return false
+
+	var did_reset: bool = false
+	if _game_state.has_method("reset_state"):
+		_game_state.call("reset_state", true)
+		did_reset = true
+	elif _game_state.has_method("reset"):
+		_game_state.call("reset")
+		did_reset = true
+
+	if did_reset and _hex_map_view != null and is_instance_valid(_hex_map_view):
+		var grid_variant: Variant = _hex_map_view.get("grid")
+		if grid_variant != null:
+			if bool(_hex_map_view.get("auto_generate_demo_map")) and grid_variant.has_method("generate_demo_map"):
+				var radius_val: int = int(_hex_map_view.get("map_radius"))
+				var seed_val: int = int(_hex_map_view.get("map_seed"))
+				grid_variant.call("generate_demo_map", radius_val, seed_val)
+			elif grid_variant.has_method("set_player_coord"):
+				grid_variant.call("set_player_coord", Vector2i.ZERO, true)
+
+	if did_reset:
+		_next_test_card_seq = 1
+		_next_encounter_seq = 0
+		refresh_from_state()
+		_set_feedback("생존 상태 초기화 완료 (Day 1)", COLOR_OK)
+	return did_reset
 
 
 # ==============================================================================
@@ -284,6 +383,16 @@ func _build_left_status_panel() -> void:
 	vitals_grid.add_child(_hunger_label)
 	vitals_grid.add_child(_thirst_label)
 
+	_game_over_label = _create_label("GAME OVER: HP가 0이 되었습니다.")
+	_game_over_label.add_theme_color_override("font_color", COLOR_WARN)
+	_game_over_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_game_over_label.visible = false
+	content.add_child(_game_over_label)
+
+	_retry_button = _create_button("Reset / Retry", _on_retry_pressed)
+	_retry_button.visible = false
+	content.add_child(_retry_button)
+
 
 func _build_right_control_panel() -> void:
 	var right_panel: PanelContainer = PanelContainer.new()
@@ -339,8 +448,14 @@ func _build_right_control_panel() -> void:
 
 	content.add_child(HSeparator.new())
 
+	var loop_actions_row: HBoxContainer = HBoxContainer.new()
+	loop_actions_row.add_theme_constant_override("separation", 6)
+	content.add_child(loop_actions_row)
+
 	_next_day_button = _create_button("Next Day", _on_next_day_pressed)
-	content.add_child(_next_day_button)
+	_test_combat_button = _create_button("Test Combat", _on_test_combat_pressed)
+	loop_actions_row.add_child(_next_day_button)
+	loop_actions_row.add_child(_test_combat_button)
 
 	_feedback_label = _create_label("인접 노란 타일을 클릭해 이동하세요.")
 	_feedback_label.add_theme_color_override("font_color", COLOR_MUTED)
@@ -375,15 +490,17 @@ func _create_button(text: String, handler: Callable) -> Button:
 	return button
 
 
-func _set_controls_enabled(has_state: bool, card_count: int) -> void:
+func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = true) -> void:
 	if not _ui_built:
 		return
-	_add_one_button.disabled = not has_state
-	_add_five_button.disabled = not has_state
-	_fill_over_limit_button.disabled = not has_state
-	_remove_one_button.disabled = (not has_state) or (card_count <= 0)
-	_clear_cards_button.disabled = (not has_state) or (card_count <= 0)
-	_next_day_button.disabled = not has_state
+	var interactive: bool = has_state and is_alive
+	_add_one_button.disabled = not interactive
+	_add_five_button.disabled = not interactive
+	_fill_over_limit_button.disabled = not interactive
+	_remove_one_button.disabled = (not interactive) or (card_count <= 0)
+	_clear_cards_button.disabled = (not interactive) or (card_count <= 0)
+	_next_day_button.disabled = not interactive
+	_test_combat_button.disabled = not interactive
 
 
 # ==============================================================================
@@ -408,6 +525,104 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	_stress_label.text = "Stress: %d / %d" % [int(vitals.get("stress", 0)), int(vitals.get("max_stress", 100))]
 	_hunger_label.text = "Hunger: %d / %d" % [int(vitals.get("hunger", 0)), int(vitals.get("max_hunger", 100))]
 	_thirst_label.text = "Thirst: %d / %d" % [int(vitals.get("thirst", 0)), int(vitals.get("max_thirst", 100))]
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
+	var alive: bool = _is_player_alive() if has_state else true
+	_update_alive_display(alive, has_state)
+	var card_count: int = int(_game_state.call("get_card_count")) if (has_state and _game_state.has_method("get_card_count")) else 0
+	_set_controls_enabled(has_state, card_count, alive)
+
+
+func _update_alive_display(is_alive: bool, has_state: bool) -> void:
+	if not _ui_built:
+		return
+	var show_game_over: bool = has_state and not is_alive
+	_game_over_label.visible = show_game_over
+	_retry_button.visible = show_game_over
+	_retry_button.disabled = not show_game_over
+	if _hp_label != null:
+		_hp_label.add_theme_color_override("font_color", COLOR_WARN if show_game_over else Color.WHITE)
+
+
+func _is_player_alive() -> bool:
+	if _game_state == null or not is_instance_valid(_game_state):
+		return false
+	if _game_state.has_method("is_alive"):
+		return bool(_game_state.call("is_alive"))
+	return int(_game_state.get("hp")) > 0
+
+
+func _has_weapon_card() -> bool:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("get_cards"):
+		return false
+	var cards_variant: Variant = _game_state.call("get_cards")
+	if not (cards_variant is Array):
+		return false
+	for item: Variant in (cards_variant as Array):
+		if not (item is Dictionary):
+			continue
+		var card: Dictionary = item as Dictionary
+		var card_id: String = str(card.get("id", "")).to_lower()
+		if card_id.contains("knife") or card_id.contains("spear"):
+			return true
+		var tags_variant: Variant = card.get("tags", [])
+		if tags_variant is Array and (tags_variant as Array).has("무기"):
+			return true
+	return false
+
+
+func _display_combat_summary(result: Dictionary, summary: Dictionary, enemy_name: String) -> void:
+	var outcome: StringName = StringName(result.get("outcome", &"ongoing"))
+	var outcome_text: String = "종료"
+	var color: Color = COLOR_MUTED
+	match outcome:
+		&"victory":
+			outcome_text = "승리"
+			color = COLOR_OK
+		&"fled":
+			outcome_text = "도주"
+			color = COLOR_MUTED
+		&"defeat":
+			outcome_text = "패배"
+			color = COLOR_WARN
+		_:
+			pass
+
+	var turns: int = int(result.get("turns", 0))
+	var deltas: Dictionary = summary.get("vital_deltas", result.get("vital_deltas", {})) as Dictionary
+	var delta_text: String = "HP %s, Stress %s, Hunger %s, Thirst %s" % [
+		_format_signed(int(deltas.get("hp", 0))),
+		_format_signed(int(deltas.get("stress", 0))),
+		_format_signed(int(deltas.get("hunger", 0))),
+		_format_signed(int(deltas.get("thirst", 0))),
+	]
+
+	var parts: PackedStringArray = PackedStringArray([
+		"전투 [%s] (%s, %d턴)" % [outcome_text, enemy_name, turns],
+		delta_text,
+	])
+
+	var added_variant: Variant = summary.get("added_cards", [])
+	if added_variant is Array and not (added_variant as Array).is_empty():
+		var reward_ids: PackedStringArray = PackedStringArray()
+		for item: Variant in (added_variant as Array):
+			if item is Dictionary:
+				reward_ids.append(str((item as Dictionary).get("id", "?")))
+		parts.append("보상: %s" % ", ".join(reward_ids))
+
+	var consumed_variant: Variant = summary.get("consumed_card_ids", [])
+	if consumed_variant is Array and not (consumed_variant as Array).is_empty():
+		var consumed_ids: PackedStringArray = PackedStringArray()
+		for card_id: Variant in (consumed_variant as Array):
+			consumed_ids.append(str(card_id))
+		parts.append("소모: %s" % ", ".join(consumed_ids))
+
+	_set_feedback(" | ".join(parts), color)
+
+
+func _format_signed(value: int) -> String:
+	if value > 0:
+		return "+%d" % value
+	return str(value)
 
 
 func _update_inventory_display(card_count: int, max_cards: int, is_over_limit: bool) -> void:
@@ -429,7 +644,8 @@ func _update_inventory_display(card_count: int, max_cards: int, is_over_limit: b
 		_move_warning_label.add_theme_color_override("font_color", COLOR_WARN)
 
 	_update_recent_cards_preview()
-	_set_controls_enabled(_game_state != null and is_instance_valid(_game_state), card_count)
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
+	_set_controls_enabled(has_state, card_count, _is_player_alive() if has_state else true)
 
 
 func _update_recent_cards_preview() -> void:
@@ -547,6 +763,7 @@ func _on_ap_changed(current_ap: int, max_ap: int) -> void:
 
 func _on_inventory_changed(card_count: int, max_cards: int, is_over_limit: bool) -> void:
 	_update_inventory_display(card_count, max_cards, is_over_limit)
+	_update_alive_display(_is_player_alive(), true)
 
 
 func _on_vitals_changed(vitals: Dictionary) -> void:
@@ -597,3 +814,11 @@ func _on_clear_cards_pressed() -> void:
 
 func _on_next_day_pressed() -> void:
 	trigger_next_day()
+
+
+func _on_test_combat_pressed() -> void:
+	trigger_test_combat()
+
+
+func _on_retry_pressed() -> void:
+	trigger_reset_retry()
