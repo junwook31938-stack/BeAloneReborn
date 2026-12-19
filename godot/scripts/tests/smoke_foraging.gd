@@ -329,5 +329,45 @@ func _initialize() -> void:
     assert(restored_knife_dur == 6, "인덱스 지정 분해 후 knife 내구도(6)가 상속되어야 함")
     print("[PASS] 12. 확정 조합/분해 미리보기·인덱스 분해 내구도 상속 확인")
 
+    # 13) 일차별 난이도 스케일링(소음·도주 감쇠·이벤트 확률/상한 클램프·함정 가중치) 및 기존 규칙 비회귀 확인
+    gs.reset_state(false)
+    var s1: Dictionary = sys.get_current_day_scaling(gs)
+    assert(s1.get("tier", &"") == forage_script.SCALING_TIER_CALM and int(s1.get("noise_bonus", -1)) == 0, "Day 1 스케일링은 calm / noise_bonus=0이어야 함")
+    assert(sys.get_forage_noise(&"plain", 1) == 2 and sys.get_forage_noise(&"plain", 2) == 3 and sys.get_forage_noise(&"plain", 4) == 4, "일차별 채집 소음 보너스(2/3/4) 불일치")
+    assert(sys.get_forage_noise(&"water", 4) == 0, "불가 지형 소음은 Day 4에서도 0이어야 함")
+
+    var ch1: float = sys.get_effective_map_event_chance(0.25, 1, gs)
+    var ch2: float = sys.get_effective_map_event_chance(0.25, 2, gs)
+    var ch4: float = sys.get_effective_map_event_chance(0.25, 4, gs)
+    var ch_clamp: float = sys.get_effective_map_event_chance(0.95, 4, gs)
+    var ch_zero: float = sys.get_effective_map_event_chance(0.0, 4, gs)
+    assert(is_equal_approx(ch1, 0.25) and is_equal_approx(ch2, 0.35) and is_equal_approx(ch4, 0.45), "일차별 이벤트 확률(0.25/0.35/0.45) 불일치")
+    assert(is_equal_approx(ch_clamp, 1.0) and is_equal_approx(ch_zero, 0.0), "이벤트 확률 상한 클램프(1.0) 및 0.0 비활성 보존 불일치")
+
+    var w1: Dictionary = forage_script.get_event_weights_for_day(1)
+    var w4: Dictionary = forage_script.get_event_weights_for_day(4)
+    assert(int(w4.get(&"noise_trap", 0)) > int(w1.get(&"noise_trap", 0)), "Day 4 소음 함정 가중치는 Day 1보다 높아야 함")
+
+    # Day 4 진행 시 get_current_day_scaling 및 도주 감쇠(일차 페널티 + 민첩 보정 공존) 확인
+    gs.advance_day() # Day 2
+    assert(sys.get_current_day_scaling(gs).get("tier", &"") == forage_script.SCALING_TIER_ALERT, "Day 2는 alert 티어여야 함")
+    gs.advance_day() # Day 3
+    gs.advance_day() # Day 4
+    var s4: Dictionary = sys.get_current_day_scaling(gs)
+    assert(s4.get("tier", &"") == forage_script.SCALING_TIER_CRISIS and int(s4.get("noise_bonus", 0)) == 2, "Day 4는 crisis / noise_bonus=2여야 함")
+
+    sys.set_noise_encounter_threshold(6)
+    sys.reset_noise()
+    sys.add_noise(6, Vector2i.ZERO)
+    var rem_day4_base: int = sys.resolve_noise_after_combat(&"fled", gs, 4) # base 3 + agi 0 - penalty 1 = 2 감쇠 -> 4
+    assert(rem_day4_base == 4, "Day 4 기본 민첩 도주 감쇠 후 잔여 소음은 4여야 함")
+
+    gs.apply_stat_modifier("agility", 2)
+    sys.reset_noise()
+    sys.add_noise(6, Vector2i.ZERO)
+    var rem_day4_agi: int = sys.resolve_noise_after_combat(&"fled", gs, 4) # base 3 + agi 2 - penalty 1 = 4 감쇠 -> 2
+    assert(rem_day4_agi == 2 and rem_day4_agi < rem_day4_base, "Day 4에서도 민첩 버프가 도주 감쇠에 추가 반영되어야 함")
+    print("[PASS] 13. 일차별 난이도 스케일링(소음·이벤트 확률 클램프·함정 가중치·도주 감쇠) 확인")
+
     gs.free()
     quit(0)

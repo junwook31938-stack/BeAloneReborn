@@ -37,6 +37,10 @@ const MIN_REVISIT_FORAGE_CHANCE: float = 0.25
 const EVENT_CHOICE_SAFE: StringName = &"safe"
 const EVENT_CHOICE_RISKY: StringName = &"risky"
 
+const SCALING_TIER_CALM: StringName = &"calm"
+const SCALING_TIER_ALERT: StringName = &"alert"
+const SCALING_TIER_CRISIS: StringName = &"crisis"
+
 # GDD v0.3: 확정 조합/분해 레시피 (RNG 완전 배제, 핵심 재료 내구도 상속 유지)
 const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"spear": {
@@ -297,10 +301,89 @@ func get_forage_cost(coord: Vector2i) -> int:
 	return int((FORAGE_TABLE[terrain] as Dictionary).get("ap_cost", -1))
 
 
-func get_forage_noise(terrain: StringName) -> int:
+func get_forage_noise(terrain: StringName, day_override: int = -1) -> int:
 	if not FORAGE_TABLE.has(terrain):
 		return 0
-	return maxi(0, int((FORAGE_TABLE[terrain] as Dictionary).get("noise", 0)))
+	var base_noise: int = maxi(0, int((FORAGE_TABLE[terrain] as Dictionary).get("noise", 0)))
+	if base_noise <= 0:
+		return 0
+	var current_day: int = day_override if day_override > 0 else _resolve_current_day(null)
+	var scaling: Dictionary = get_day_scaling(current_day)
+	return base_noise + int(scaling.get("noise_bonus", 0))
+
+
+## 일차 진행에 따른 채집 소음/도주 감쇠/맵 이벤트 스케일링 테이블을 반환한다.
+static func get_day_scaling(day: int) -> Dictionary:
+	var d: int = maxi(1, day)
+	if d >= 4:
+		return {
+			"day": d,
+			"tier": SCALING_TIER_CRISIS,
+			"tier_label": "위기",
+			"noise_bonus": 2,
+			"flee_decay_penalty": 1,
+			"event_chance_bonus": 0.20,
+			"noise_trap_weight_bonus": 30,
+		}
+	if d >= 2:
+		return {
+			"day": d,
+			"tier": SCALING_TIER_ALERT,
+			"tier_label": "경계",
+			"noise_bonus": 1,
+			"flee_decay_penalty": 1,
+			"event_chance_bonus": 0.10,
+			"noise_trap_weight_bonus": 15,
+		}
+	return {
+		"day": d,
+		"tier": SCALING_TIER_CALM,
+		"tier_label": "평온",
+		"noise_bonus": 0,
+		"flee_decay_penalty": 0,
+		"event_chance_bonus": 0.0,
+		"noise_trap_weight_bonus": 0,
+	}
+
+
+func get_current_day_scaling(game_state_override: Node = null) -> Dictionary:
+	return get_day_scaling(_resolve_current_day(game_state_override))
+
+
+## 일차 진행 보정을 반영한 맵 이벤트 발생 확률을 반환한다 (0.0~1.0 클램프).
+func get_effective_map_event_chance(
+	base_chance: float = DEFAULT_MAP_EVENT_CHANCE,
+	day_override: int = -1,
+	game_state_override: Node = null
+) -> float:
+	if base_chance <= 0.0:
+		return 0.0
+	var current_day: int = day_override if day_override > 0 else _resolve_current_day(game_state_override)
+	var scaling: Dictionary = get_day_scaling(current_day)
+	var bonus: float = float(scaling.get("event_chance_bonus", 0.0))
+	return clampf(base_chance + bonus, 0.0, 1.0)
+
+
+static func get_event_weights_for_day(day: int) -> Dictionary:
+	var scaling: Dictionary = get_day_scaling(day)
+	var trap_bonus: int = int(scaling.get("noise_trap_weight_bonus", 0))
+	var weights: Dictionary = {}
+	for key: Variant in MAP_EVENTS.keys():
+		var ev_id: StringName = StringName(key)
+		var base_w: int = maxi(0, int((MAP_EVENTS[key] as Dictionary).get("weight", 0)))
+		if ev_id == &"noise_trap":
+			base_w += trap_bonus
+		weights[ev_id] = base_w
+	return weights
+
+
+func _resolve_current_day(game_state_override: Node = null) -> int:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state != null:
+		var day_val: Variant = state.get("day")
+		if day_val != null:
+			return maxi(1, int(day_val))
+	return 1
 
 
 func get_drop_table(terrain: StringName) -> Array[Dictionary]:
@@ -431,9 +514,10 @@ func forage_at(
 		forage_rejected.emit(coord, &"insufficient_ap")
 		return _make_result(false, &"insufficient_ap", coord, terrain, ap_cost, {}, 0)
 
+	var current_day: int = _resolve_current_day(state)
 	var visit_count: int = int(_hex_grid.call("get_visit_count", coord)) if _hex_grid.has_method("get_visit_count") else 1
 	var success_chance: float = get_forage_success_chance_for_visits(visit_count)
-	var noise_gain: int = get_forage_noise(terrain)
+	var noise_gain: int = get_forage_noise(terrain, current_day)
 
 	# 재방문 타일 채집 확률 판정 실패 시 AP·소음은 소모되지만 드롭 없음
 	if success_chance < 1.0 and _rng.randf() > success_chance:
@@ -447,6 +531,7 @@ func forage_at(
 		var miss_result: Dictionary = _make_result(false, &"nothing_found", coord, terrain, ap_cost, {}, noise_gain)
 		miss_result["encounter_triggered"] = triggered_fail_enc
 		miss_result["card_deferred"] = false
+		miss_result["day"] = current_day
 		miss_result["visit_count"] = visit_count
 		miss_result["success_chance"] = success_chance
 		miss_result["remaining_drops"] = int(_hex_grid.call("get_remaining_drop_count", coord)) if _hex_grid.has_method("get_remaining_drop_count") else -1
@@ -481,6 +566,7 @@ func forage_at(
 	var result: Dictionary = _make_result(true, &"", coord, terrain, ap_cost, rolled_card, noise_gain)
 	result["encounter_triggered"] = triggered_encounter
 	result["card_deferred"] = defer_card_add
+	result["day"] = current_day
 	result["visit_count"] = visit_count
 	result["success_chance"] = success_chance
 	result["remaining_drops"] = remaining_drops
@@ -594,13 +680,19 @@ func reset_noise() -> void:
 	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
 
 
-## 전투 종료 결과에 따라 누적 소음을 정리한다 (승리/패배 시 0 리셋, 도주 시 임계치 절반 + 민첩 보정 감쇠).
-func resolve_noise_after_combat(outcome: StringName, game_state_override: Node = null) -> int:
+## 전투 종료 결과에 따라 누적 소음을 정리한다 (승리/패배 시 0 리셋, 도주 시 임계치 절반 + 민첩 보정 - 일차 페널티 감쇠).
+func resolve_noise_after_combat(
+	outcome: StringName,
+	game_state_override: Node = null,
+	day_override: int = -1
+) -> int:
 	if outcome == &"fled":
 		var half_threshold: int = noise_encounter_threshold >> 1
 		var base_decay: int = maxi(FLEE_NOISE_DECAY_MIN, half_threshold) if noise_encounter_threshold > 0 else 1
 		var agility_bonus: int = _get_agility_noise_decay_bonus(game_state_override)
-		var decay_amount: int = maxi(1, base_decay + agility_bonus)
+		var current_day: int = day_override if day_override > 0 else _resolve_current_day(game_state_override)
+		var day_penalty: int = int(get_day_scaling(current_day).get("flee_decay_penalty", 0))
+		var decay_amount: int = maxi(1, base_decay + agility_bonus - day_penalty)
 		return decay_noise(decay_amount)
 	reset_noise()
 	return accumulated_noise
@@ -750,12 +842,13 @@ func roll_map_event_offer(
 	forced_event_id: StringName = &"",
 	chance: float = DEFAULT_MAP_EVENT_CHANCE
 ) -> Dictionary:
+	var current_day: int = _resolve_current_day(null)
 	var chosen_id: StringName = forced_event_id
 	if chosen_id.is_empty():
-		var clamped_chance: float = clampf(chance, 0.0, 1.0)
+		var clamped_chance: float = get_effective_map_event_chance(chance, current_day)
 		if clamped_chance <= 0.0 or _rng.randf() > clamped_chance:
 			return {"triggered": false, "reason": &"not_rolled", "event_id": &""}
-		chosen_id = _roll_map_event_id()
+		chosen_id = _roll_map_event_id(current_day)
 
 	if not MAP_EVENTS.has(chosen_id):
 		return {"triggered": false, "reason": &"unknown_event", "event_id": chosen_id}
@@ -913,12 +1006,13 @@ func try_trigger_map_event(
 	if state == null:
 		return {"triggered": false, "reason": &"missing_game_state", "event_id": &""}
 
+	var current_day: int = _resolve_current_day(state)
 	var chosen_id: StringName = forced_event_id
 	if chosen_id.is_empty():
-		var clamped_chance: float = clampf(chance, 0.0, 1.0)
+		var clamped_chance: float = get_effective_map_event_chance(chance, current_day, state)
 		if clamped_chance <= 0.0 or _rng.randf() > clamped_chance:
 			return {"triggered": false, "reason": &"not_rolled", "event_id": &""}
-		chosen_id = _roll_map_event_id()
+		chosen_id = _roll_map_event_id(current_day)
 
 	if not MAP_EVENTS.has(chosen_id):
 		return {"triggered": false, "reason": &"unknown_event", "event_id": chosen_id}
@@ -983,17 +1077,19 @@ func try_trigger_map_event(
 	return event_result
 
 
-func _roll_map_event_id() -> StringName:
+func _roll_map_event_id(day_override: int = -1) -> StringName:
+	var current_day: int = day_override if day_override > 0 else _resolve_current_day(null)
+	var weights: Dictionary = get_event_weights_for_day(current_day)
 	var total_weight: int = 0
-	for key: Variant in MAP_EVENTS.keys():
-		total_weight += maxi(0, int((MAP_EVENTS[key] as Dictionary).get("weight", 0)))
+	for key: Variant in weights.keys():
+		total_weight += maxi(0, int(weights[key]))
 	if total_weight <= 0:
 		return &"supply_cache"
 
 	var roll: int = _rng.randi_range(1, total_weight)
 	var cursor: int = 0
-	for key: Variant in MAP_EVENTS.keys():
-		cursor += maxi(0, int((MAP_EVENTS[key] as Dictionary).get("weight", 0)))
+	for key: Variant in weights.keys():
+		cursor += maxi(0, int(weights[key]))
 		if roll <= cursor:
 			return StringName(key)
 	return &"supply_cache"

@@ -358,6 +358,60 @@ static func get_enemy_preset_ids() -> Array[StringName]:
 	return ids
 
 
+## 일차 진행에 따른 적 출현 풀 및 위협도/스탯 스케일링 테이블을 반환한다.
+static func get_day_combat_scaling(day: int) -> Dictionary:
+	var d: int = maxi(1, day)
+	if d >= 4:
+		var high_pool: Array[StringName] = [&"armored_stalker", &"pack_alpha", &"infected_brute", &"raider"]
+		return {
+			"day": d,
+			"threat_level": THREAT_HIGH,
+			"threat_label": str(THREAT_LABELS[THREAT_HIGH]),
+			"hp_bonus": 6,
+			"attack_bonus": 1,
+			"preset_pool": high_pool,
+		}
+	if d >= 2:
+		var mid_pool: Array[StringName] = [&"raider", &"scavenger", &"feral_dog", &"zombie"]
+		return {
+			"day": d,
+			"threat_level": THREAT_MEDIUM,
+			"threat_label": str(THREAT_LABELS[THREAT_MEDIUM]),
+			"hp_bonus": 3,
+			"attack_bonus": 0,
+			"preset_pool": mid_pool,
+		}
+	var low_pool: Array[StringName] = [&"zombie", &"feral_dog", &"scavenger"]
+	return {
+		"day": d,
+		"threat_level": THREAT_LOW,
+		"threat_label": str(THREAT_LABELS[THREAT_LOW]),
+		"hp_bonus": 0,
+		"attack_bonus": 0,
+		"preset_pool": low_pool,
+	}
+
+
+static func get_preset_pool_for_day(day: int) -> Array[StringName]:
+	var scaling: Dictionary = get_day_combat_scaling(day)
+	var pool_variant: Variant = scaling.get("preset_pool", [])
+	var result: Array[StringName] = []
+	if pool_variant is Array:
+		for item: Variant in (pool_variant as Array):
+			var pid: StringName = StringName(item)
+			if ENEMY_PRESETS.has(pid):
+				result.append(pid)
+	if result.is_empty():
+		result.append(&"zombie")
+	return result
+
+
+static func pick_enemy_preset_for_day(day: int, seq_index: int = 0) -> StringName:
+	var pool: Array[StringName] = get_preset_pool_for_day(day)
+	var idx: int = posmod(seq_index, pool.size())
+	return pool[idx]
+
+
 # ==============================================================================
 # 설정 및 테스트 헬퍼
 # ==============================================================================
@@ -418,9 +472,20 @@ func _setup_enemy(enemy_config: Dictionary) -> void:
 	if enemy_config.has("preset") and ENEMY_PRESETS.has(StringName(enemy_config["preset"])):
 		base = get_enemy_preset(StringName(enemy_config["preset"]))
 
+	var scale_day: int = 1
+	if enemy_config.has("day"):
+		scale_day = maxi(1, int(enemy_config["day"]))
+	else:
+		var state: Node = _resolve_game_state(null)
+		if state != null:
+			var day_val: Variant = state.get("day")
+			if day_val != null:
+				scale_day = maxi(1, int(day_val))
+	var apply_day_scaling: bool = bool(enemy_config.get("apply_day_scaling", true))
+
 	enemy = base
 	for key: Variant in enemy_config.keys():
-		if key == "preset":
+		if key == "preset" or key == "day" or key == "apply_day_scaling":
 			continue
 		var val: Variant = enemy_config[key]
 		if val is Array:
@@ -430,6 +495,24 @@ func _setup_enemy(enemy_config: Dictionary) -> void:
 		else:
 			enemy[key] = val
 
+	if apply_day_scaling and scale_day > 1:
+		var scaling: Dictionary = get_day_combat_scaling(scale_day)
+		var hp_bonus: int = int(scaling.get("hp_bonus", 0))
+		var attack_bonus: int = int(scaling.get("attack_bonus", 0))
+		if hp_bonus > 0 and not enemy_config.has("hp") and not enemy_config.has("max_hp"):
+			enemy["max_hp"] = int(enemy.get("max_hp", 14)) + hp_bonus
+			enemy["hp"] = int(enemy["max_hp"])
+		if attack_bonus > 0 and not enemy_config.has("attack"):
+			enemy["attack"] = int(enemy.get("attack", 3)) + attack_bonus
+		if scale_day >= 4 and not enemy_config.has("threat_level"):
+			var cur_threat: StringName = StringName(enemy.get("threat_level", THREAT_LOW))
+			if cur_threat == THREAT_LOW:
+				enemy["threat_level"] = THREAT_MEDIUM
+			elif cur_threat == THREAT_MEDIUM:
+				enemy["threat_level"] = THREAT_HIGH
+			enemy["threat_label"] = str(THREAT_LABELS.get(enemy["threat_level"], "높음"))
+
+	enemy["scaled_day"] = scale_day
 	enemy["max_hp"] = maxi(1, int(enemy.get("max_hp", 14)))
 	enemy["hp"] = clampi(int(enemy.get("hp", enemy["max_hp"])), 0, int(enemy["max_hp"]))
 	enemy["attack"] = maxi(0, int(enemy.get("attack", 3)))
