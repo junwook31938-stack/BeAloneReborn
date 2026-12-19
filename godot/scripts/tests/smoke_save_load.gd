@@ -107,6 +107,29 @@ func _initialize() -> void:
 	assert(forage_sys.accumulated_noise == 3, "ForagingSystem 누적 소음(3)이 동기화되어야 함")
 	print("[PASS] 4. 사망 상태 복원 및 HUD·ForagingSystem 소음 동기화 확인")
 
+	# 5) N일 생존 클리어(is_victory) 도달, 저장/로드 호환, 사망 시 미승리, 리셋 초기화 확인
+	gs.reset_state(false)
+	assert(gs.target_survival_days == 7, "기본 목표 일수는 7일이어야 함")
+	assert(not gs.is_victory() and not gs.has_won(), "1일차는 승리 상태가 아니어야 함")
+	for _d: int in range(5):
+		gs.advance_day(false)
+	assert(gs.day == 6 and not gs.is_victory(), "6일차는 아직 클리어 전이어야 함")
+	gs.advance_day(false)
+	assert(gs.day == 7 and gs.is_victory() and gs.has_won(), "7일차 생존 도달 시 is_victory()는 true여야 함")
+
+	var win_save: Dictionary = gs.save_to_file(TEST_SAVE_PATH)
+	assert(bool(win_save.get("ok", false)), "승리 상태 저장 실패")
+	gs_loaded.reset_state(false)
+	var win_load: Dictionary = gs_loaded.load_from_file(TEST_SAVE_PATH, false)
+	assert(bool(win_load.get("ok", false)) and gs_loaded.is_victory(), "승리 상태 복원 실패")
+
+	gs.set_hp(0)
+	assert(not gs.is_victory(), "HP 0 사망 상태에서는 목표 일수여도 승리하면 안 됨")
+
+	gs.reset_state(false)
+	assert(gs.day == 1 and gs.target_survival_days == 7 and gs.is_alive() and not gs.is_victory(), "reset_state() 후 승리/일차 상태가 초기화되어야 함")
+	print("[PASS] 5. N일 생존 클리어(is_victory) 및 리셋 초기화 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()

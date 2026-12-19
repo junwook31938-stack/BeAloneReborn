@@ -11,7 +11,10 @@ extends CanvasLayer
 const PANEL_MARGIN: float = 14.0
 const LEFT_PANEL_WIDTH: float = 250.0
 const RIGHT_PANEL_WIDTH: float = 310.0
+const COMBAT_POPUP_WIDTH: float = 360.0
 const MAX_LOG_LINES: int = 6
+const MAX_POPUP_ROLL_LINES: int = 4
+const POPUP_FADE_DURATION: float = 0.16
 
 const FORAGING_SYSTEM_SCRIPT_PATH: String = "res://scripts/core/foraging_system.gd"
 const DICE_COMBAT_SCRIPT_PATH: String = "res://scripts/core/dice_combat.gd"
@@ -49,6 +52,7 @@ var _root_control: Control = null
 var _left_panel: PanelContainer = null
 var _panel_style_normal: StyleBoxFlat = null
 var _panel_style_gameover: StyleBoxFlat = null
+var _panel_style_victory: StyleBoxFlat = null
 
 var _day_label: Label = null
 var _ap_label: Label = null
@@ -65,9 +69,24 @@ var _cards_label: Label = null
 var _move_warning_box: PanelContainer = null
 var _move_warning_label: Label = null
 var _recent_cards_label: Label = null
+var _combat_box: PanelContainer = null
 var _combat_title_label: Label = null
-var _combat_detail_label: Label = null
+var _combat_source_label: Label = null
+var _combat_deltas_label: Label = null
+var _combat_loot_label: Label = null
 var _log_line_labels: Array[Label] = []
+
+var _combat_popup_layer: CenterContainer = null
+var _combat_popup_panel: PanelContainer = null
+var _popup_outcome_label: Label = null
+var _popup_source_label: Label = null
+var _popup_subtitle_label: Label = null
+var _popup_rolls_label: Label = null
+var _popup_deltas_label: Label = null
+var _popup_loot_label: Label = null
+var _popup_gameover_hint_label: Label = null
+var _popup_close_button: Button = null
+var _popup_tween: Tween = null
 
 var _add_one_button: Button = null
 var _remove_one_button: Button = null
@@ -93,6 +112,9 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if _popup_tween != null and _popup_tween.is_valid():
+		_popup_tween.kill()
+		_popup_tween = null
 	_unbind_foraging_system()
 	_unbind_game_state()
 	_unbind_hex_map_view()
@@ -131,7 +153,7 @@ func refresh_from_state() -> void:
 		return
 
 	if _game_state == null or not is_instance_valid(_game_state):
-		_day_label.text = "DAY -"
+		_day_label.text = "DAY - / -"
 		_ap_label.text = "AP - / -"
 		_hp_label.text = "HP -/-"
 		_stress_label.text = "STR -/-"
@@ -263,12 +285,20 @@ func trigger_next_day() -> int:
 	if not _is_player_alive():
 		_append_log("일차", "게임오버: Reset/Retry 필요", COLOR_WARN)
 		return -1
+	if _is_player_victory():
+		_append_log("일차", "이미 클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		return -1
 	if not _game_state.has_method("advance_day"):
 		return -1
 
 	var next_day: int = int(_game_state.call("advance_day"))
 	refresh_from_state()
-	_append_log("일차", "Day %d 시작 (AP 회복)" % next_day, COLOR_OK)
+	if _is_player_victory():
+		var target_days: int = _get_target_survival_days()
+		_append_log("클리어", "%d/%d일 생존 달성! (SURVIVAL CLEAR)" % [next_day, target_days], COLOR_OK)
+		_show_victory_popup(next_day, target_days)
+	else:
+		_append_log("일차", "Day %d 시작 (AP 회복)" % next_day, COLOR_OK)
 	return next_day
 
 
@@ -279,6 +309,9 @@ func trigger_forage() -> Dictionary:
 	if not _is_player_alive():
 		_append_log("채집", "게임오버: Reset/Retry 필요", COLOR_WARN)
 		return {"ok": false, "reason": &"player_dead"}
+	if _is_player_victory():
+		_append_log("채집", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		return {"ok": false, "reason": &"already_victory"}
 
 	var foraging: RefCounted = _ensure_foraging_system()
 	if foraging == null or not foraging.has_method("forage_current_tile"):
@@ -330,6 +363,9 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 	if not _is_player_alive():
 		_append_log("전투", "게임오버: Reset/Retry 필요", COLOR_WARN)
 		return {"ok": false, "reason": &"player_dead"}
+	if _is_player_victory():
+		_append_log("전투", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		return {"ok": false, "reason": &"already_victory"}
 
 	var combat_script: Variant = load(DICE_COMBAT_SCRIPT_PATH)
 	if combat_script == null:
@@ -417,6 +453,7 @@ func trigger_reset_retry() -> bool:
 	if did_reset:
 		_next_test_card_seq = 1
 		_next_encounter_seq = 0
+		_hide_combat_popup()
 		_clear_combat_summary()
 		_log_entries.clear()
 		_append_log("초기화", "Day 1 생존 상태 재시작", COLOR_OK)
@@ -492,6 +529,7 @@ func trigger_load(path: String = "") -> Dictionary:
 
 	var extra: Dictionary = res.get("extra", {}) as Dictionary
 	_sync_foraging_noise_from_extra(extra)
+	_hide_combat_popup()
 	_clear_combat_summary()
 	refresh_from_state()
 
@@ -528,6 +566,7 @@ func _build_ui() -> void:
 
 	_panel_style_normal = _create_panel_style(Color(0.09, 0.10, 0.13, 0.90), Color(0.32, 0.36, 0.44, 0.95))
 	_panel_style_gameover = _create_panel_style(Color(0.16, 0.08, 0.09, 0.94), COLOR_WARN)
+	_panel_style_victory = _create_panel_style(Color(0.08, 0.15, 0.10, 0.94), COLOR_OK)
 
 	_root_control = Control.new()
 	_root_control.name = "HudRoot"
@@ -564,7 +603,7 @@ func _build_left_status_panel() -> void:
 	header_row.add_theme_constant_override("separation", 8)
 	content.add_child(header_row)
 
-	_day_label = _create_label("DAY 1", 15, COLOR_TEXT)
+	_day_label = _create_label("DAY 1 / 7", 15, COLOR_TEXT)
 	_day_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_row.add_child(_day_label)
 
@@ -704,24 +743,38 @@ func _build_right_control_panel() -> void:
 	save_load_row.add_child(_save_button)
 	save_load_row.add_child(_load_button)
 
-	# 전투 결과 요약 전용 박스
-	var combat_box: PanelContainer = PanelContainer.new()
-	combat_box.add_theme_stylebox_override("panel", _create_inset_style())
-	content.add_child(combat_box)
+	# 전투 결과 강조 배너 섹션 (결과·소음 인카운터 여부 / 생존 델타 / 카드·소음 변화)
+	_combat_box = PanelContainer.new()
+	_combat_box.add_theme_stylebox_override("panel", _create_inset_style())
+	content.add_child(_combat_box)
 
 	var combat_vbox: VBoxContainer = VBoxContainer.new()
-	combat_vbox.add_theme_constant_override("separation", 2)
-	combat_box.add_child(combat_vbox)
+	combat_vbox.add_theme_constant_override("separation", 3)
+	_combat_box.add_child(combat_vbox)
+
+	var combat_header_row: HBoxContainer = HBoxContainer.new()
+	combat_header_row.add_theme_constant_override("separation", 6)
+	combat_vbox.add_child(combat_header_row)
 
 	_combat_title_label = _create_label("최근 전투: 없음", 12, COLOR_MUTED)
+	_combat_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_combat_title_label.clip_text = true
 	_combat_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	combat_vbox.add_child(_combat_title_label)
+	combat_header_row.add_child(_combat_title_label)
 
-	_combat_detail_label = _create_label("HP 0 | STR 0 | HUN 0 | THI 0", 11, COLOR_MUTED)
-	_combat_detail_label.clip_text = true
-	_combat_detail_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	combat_vbox.add_child(_combat_detail_label)
+	_combat_source_label = _create_label("대기", 11, COLOR_MUTED)
+	_combat_source_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	combat_header_row.add_child(_combat_source_label)
+
+	_combat_deltas_label = _create_label("HP 0 | STR 0 | HUN 0 | THI 0", 11, COLOR_MUTED)
+	_combat_deltas_label.clip_text = true
+	_combat_deltas_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	combat_vbox.add_child(_combat_deltas_label)
+
+	_combat_loot_label = _create_label("획득: 없음 · 소모: 없음", 11, COLOR_MUTED)
+	_combat_loot_label.clip_text = true
+	_combat_loot_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	combat_vbox.add_child(_combat_loot_label)
 
 	# 최근 로그 고정 6줄 영역 (패널 크기 팽창 방지)
 	var log_box: PanelContainer = PanelContainer.new()
@@ -815,7 +868,8 @@ func _create_button(text: String, handler: Callable) -> Button:
 func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = true) -> void:
 	if not _ui_built:
 		return
-	var interactive: bool = has_state and is_alive
+	var is_victory: bool = _is_player_victory() if has_state else false
+	var interactive: bool = has_state and is_alive and not is_victory
 	_add_one_button.disabled = not interactive
 	_add_five_button.disabled = not interactive
 	_fill_over_limit_button.disabled = not interactive
@@ -825,15 +879,18 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 	_next_day_button.disabled = not interactive
 	_test_combat_button.disabled = not interactive
 	_save_button.disabled = not interactive
-	_load_button.disabled = not has_state
+	_load_button.disabled = not interactive
 
 
 # ==============================================================================
 # 표시 갱신
 # ==============================================================================
 func _update_day_display(day_value: int) -> void:
-	if _day_label != null:
-		_day_label.text = "DAY %d" % day_value
+	if _day_label == null:
+		return
+	var target_days: int = _get_target_survival_days()
+	_day_label.text = "DAY %d / %d" % [day_value, target_days]
+	_day_label.add_theme_color_override("font_color", COLOR_OK if _is_player_victory() else COLOR_TEXT)
 
 
 func _update_ap_display(current_ap: int, max_ap: int) -> void:
@@ -898,13 +955,37 @@ func _update_alive_display(is_alive: bool, has_state: bool) -> void:
 	if not _ui_built:
 		return
 	var show_game_over: bool = has_state and not is_alive
-	_game_over_box.visible = show_game_over
-	_retry_button.disabled = not show_game_over
-	if _left_panel != null:
-		_left_panel.add_theme_stylebox_override(
-			"panel",
-			_panel_style_gameover if show_game_over else _panel_style_normal
-		)
+	var show_victory: bool = has_state and is_alive and _is_player_victory()
+	var show_banner: bool = show_game_over or show_victory
+
+	_game_over_box.visible = show_banner
+	_retry_button.disabled = not show_banner
+
+	if show_game_over:
+		_game_over_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_WARN))
+		_game_over_label.text = "GAME OVER · HP 0\n아래 버튼으로 초기화하세요."
+		_game_over_label.add_theme_color_override("font_color", COLOR_WARN)
+		_retry_button.text = "Reset / Retry (재시작)"
+		_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.68, 0.20, 0.18, 1.0)))
+		_retry_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.80, 0.26, 0.24, 1.0)))
+		_retry_button.add_theme_stylebox_override("pressed", _create_accent_button_style(Color(0.54, 0.15, 0.14, 1.0)))
+		if _left_panel != null:
+			_left_panel.add_theme_stylebox_override("panel", _panel_style_gameover)
+	elif show_victory:
+		var cur_day: int = int(_game_state.get("day")) if _game_state != null else 7
+		var target_days: int = _get_target_survival_days()
+		_game_over_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
+		_game_over_label.text = "SURVIVAL CLEAR! (%d/%d일)\n목표 일수 생존 완료!" % [cur_day, target_days]
+		_game_over_label.add_theme_color_override("font_color", COLOR_OK)
+		_retry_button.text = "Reset / Retry (새 회차)"
+		_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.18, 0.56, 0.30, 1.0)))
+		_retry_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.24, 0.68, 0.38, 1.0)))
+		_retry_button.add_theme_stylebox_override("pressed", _create_accent_button_style(Color(0.14, 0.44, 0.24, 1.0)))
+		if _left_panel != null:
+			_left_panel.add_theme_stylebox_override("panel", _panel_style_victory)
+	else:
+		if _left_panel != null:
+			_left_panel.add_theme_stylebox_override("panel", _panel_style_normal)
 
 
 func _is_player_alive() -> bool:
@@ -913,6 +994,24 @@ func _is_player_alive() -> bool:
 	if _game_state.has_method("is_alive"):
 		return bool(_game_state.call("is_alive"))
 	return int(_game_state.get("hp")) > 0
+
+
+func _is_player_victory() -> bool:
+	if _game_state == null or not is_instance_valid(_game_state):
+		return false
+	if _game_state.has_method("is_victory"):
+		return bool(_game_state.call("is_victory"))
+	if _game_state.has_method("has_won"):
+		return bool(_game_state.call("has_won"))
+	return false
+
+
+func _get_target_survival_days() -> int:
+	if _game_state != null and is_instance_valid(_game_state):
+		var target_val: Variant = _game_state.get("target_survival_days")
+		if target_val != null and int(target_val) > 0:
+			return int(target_val)
+	return 7
 
 
 func _has_weapon_card() -> bool:
@@ -959,10 +1058,16 @@ func _update_noise_display(noise_override: int = -1, threshold_override: int = -
 func _clear_combat_summary() -> void:
 	if not _ui_built:
 		return
+	if _combat_box != null:
+		_combat_box.add_theme_stylebox_override("panel", _create_inset_style())
 	_combat_title_label.text = "최근 전투: 없음"
 	_combat_title_label.add_theme_color_override("font_color", COLOR_MUTED)
-	_combat_detail_label.text = "HP 0 | STR 0 | HUN 0 | THI 0"
-	_combat_detail_label.add_theme_color_override("font_color", COLOR_MUTED)
+	_combat_source_label.text = "대기"
+	_combat_source_label.add_theme_color_override("font_color", COLOR_MUTED)
+	_combat_deltas_label.text = "HP 0 | STR 0 | HUN 0 | THI 0"
+	_combat_deltas_label.add_theme_color_override("font_color", COLOR_MUTED)
+	_combat_loot_label.text = "획득: 없음 · 소모: 없음"
+	_combat_loot_label.add_theme_color_override("font_color", COLOR_MUTED)
 
 
 func _display_combat_summary(
@@ -996,49 +1101,313 @@ func _display_combat_summary(
 	var hun_d: int = int(deltas.get("hunger", 0))
 	var thi_d: int = int(deltas.get("thirst", 0))
 
-	var title_prefix: String = "소음 인카운터" if triggered_by_noise else "전투"
-	var title_line: String = "%s [%s] %s (%d턴)" % [title_prefix, outcome_text, enemy_name, turns]
-	var detail_parts: PackedStringArray = PackedStringArray([
-		"HP%s STR%s HUN%s THI%s" % [
-			_format_signed(hp_d),
-			_format_signed(str_d),
-			_format_signed(hun_d),
-			_format_signed(thi_d),
-		],
-	])
+	var title_line: String = "[%s] %s · %d턴" % [outcome_text, enemy_name, turns]
+	var source_text: String = "소음 인카운터!" if triggered_by_noise else "일반 전투"
+	var source_color: Color = COLOR_WARN if triggered_by_noise else COLOR_MUTED
+	var deltas_line: String = "HP %s | STR %s | HUN %s | THI %s" % [
+		_format_signed(hp_d),
+		_format_signed(str_d),
+		_format_signed(hun_d),
+		_format_signed(thi_d),
+	]
 
-	if noise_before >= 0 and noise_after >= 0 and noise_before != noise_after:
-		detail_parts.append("소음 %d→%d" % [noise_before, noise_after])
-
+	var reward_ids: PackedStringArray = PackedStringArray()
 	var added_variant: Variant = summary.get("added_cards", [])
-	if added_variant is Array and not (added_variant as Array).is_empty():
-		var reward_ids: PackedStringArray = PackedStringArray()
+	if added_variant is Array:
 		for item: Variant in (added_variant as Array):
 			if item is Dictionary:
 				reward_ids.append(str((item as Dictionary).get("id", "?")))
-		detail_parts.append("+%s" % ",".join(reward_ids))
 
+	var consumed_ids: PackedStringArray = PackedStringArray()
 	var consumed_variant: Variant = summary.get("consumed_card_ids", [])
-	if consumed_variant is Array and not (consumed_variant as Array).is_empty():
-		var consumed_ids: PackedStringArray = PackedStringArray()
+	if consumed_variant is Array:
 		for card_id: Variant in (consumed_variant as Array):
 			consumed_ids.append(str(card_id))
-		detail_parts.append("-%s" % ",".join(consumed_ids))
 
-	var detail_line: String = " · ".join(detail_parts)
+	var loot_parts: PackedStringArray = PackedStringArray([
+		"획득: %s" % (", ".join(reward_ids) if not reward_ids.is_empty() else "없음"),
+		"소모: %s" % (", ".join(consumed_ids) if not consumed_ids.is_empty() else "없음"),
+	])
+	if noise_before >= 0 and noise_after >= 0 and noise_before != noise_after:
+		loot_parts.append("소음 %d→%d" % [noise_before, noise_after])
+	var loot_line: String = " · ".join(loot_parts)
 
+	if _combat_box != null:
+		_combat_box.add_theme_stylebox_override("panel", _create_banner_style(color))
 	if _combat_title_label != null:
 		_combat_title_label.text = title_line
 		_combat_title_label.add_theme_color_override("font_color", color)
-	if _combat_detail_label != null:
-		_combat_detail_label.text = detail_line
-		_combat_detail_label.add_theme_color_override("font_color", COLOR_TEXT)
+	if _combat_source_label != null:
+		_combat_source_label.text = source_text
+		_combat_source_label.add_theme_color_override("font_color", source_color)
+	if _combat_deltas_label != null:
+		_combat_deltas_label.text = deltas_line
+		_combat_deltas_label.add_theme_color_override("font_color", COLOR_TEXT)
+	if _combat_loot_label != null:
+		_combat_loot_label.text = loot_line
+		_combat_loot_label.add_theme_color_override(
+			"font_color",
+			COLOR_OK if not reward_ids.is_empty() else COLOR_MUTED
+		)
 
+	var log_prefix: String = "소음전투" if triggered_by_noise else "전투"
 	_append_log(
-		"전투",
+		log_prefix,
 		"[%s] %s HP%s STR%s" % [outcome_text, enemy_name, _format_signed(hp_d), _format_signed(str_d)],
 		color
 	)
+
+	_show_combat_popup(
+		outcome,
+		outcome_text,
+		color,
+		enemy_name,
+		turns,
+		triggered_by_noise,
+		deltas_line,
+		loot_line,
+		result
+	)
+
+
+func _ensure_combat_popup() -> void:
+	if _combat_popup_panel != null or not _ui_built or _root_control == null:
+		return
+
+	_combat_popup_layer = CenterContainer.new()
+	_combat_popup_layer.name = "CombatPopupLayer"
+	_combat_popup_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_combat_popup_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_combat_popup_layer.visible = false
+	_root_control.add_child(_combat_popup_layer)
+
+	_combat_popup_panel = PanelContainer.new()
+	_combat_popup_panel.name = "CombatPopupPanel"
+	_combat_popup_panel.custom_minimum_size = Vector2(COMBAT_POPUP_WIDTH, 0.0)
+	_combat_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_combat_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_MUTED))
+	_combat_popup_layer.add_child(_combat_popup_panel)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 7)
+	_combat_popup_panel.add_child(vbox)
+
+	var header_row: HBoxContainer = HBoxContainer.new()
+	header_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(header_row)
+
+	_popup_outcome_label = _create_label("전투 결과", 16, COLOR_TEXT)
+	_popup_outcome_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_row.add_child(_popup_outcome_label)
+
+	_popup_source_label = _create_label("일반 조우", 12, COLOR_MUTED)
+	_popup_source_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	header_row.add_child(_popup_source_label)
+
+	_popup_subtitle_label = _create_label("상대: - · 0턴", 12, COLOR_MUTED)
+	vbox.add_child(_popup_subtitle_label)
+
+	vbox.add_child(HSeparator.new())
+
+	var rolls_box: PanelContainer = PanelContainer.new()
+	rolls_box.add_theme_stylebox_override("panel", _create_inset_style())
+	vbox.add_child(rolls_box)
+
+	var rolls_vbox: VBoxContainer = VBoxContainer.new()
+	rolls_vbox.add_theme_constant_override("separation", 3)
+	rolls_box.add_child(rolls_vbox)
+
+	rolls_vbox.add_child(_create_label("주사위 굴림 요약", 11, COLOR_MUTED))
+
+	_popup_rolls_label = _create_label("주사위 기록 없음", 11, COLOR_TEXT)
+	_popup_rolls_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rolls_vbox.add_child(_popup_rolls_label)
+
+	_popup_deltas_label = _create_label("생존 변화: HP 0 | STR 0 | HUN 0 | THI 0", 12, COLOR_TEXT)
+	_popup_deltas_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_popup_deltas_label)
+
+	_popup_loot_label = _create_label("획득: 없음 · 소모: 없음", 12, COLOR_MUTED)
+	_popup_loot_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_popup_loot_label)
+
+	_popup_gameover_hint_label = _create_label("HP가 0입니다. 닫기 후 좌상단 Reset / Retry로 재시작하세요.", 11, COLOR_WARN)
+	_popup_gameover_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_popup_gameover_hint_label.visible = false
+	vbox.add_child(_popup_gameover_hint_label)
+
+	_popup_close_button = _create_button("닫기", _on_combat_popup_close_pressed)
+	vbox.add_child(_popup_close_button)
+
+
+func _create_popup_style(accent: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.07, 0.08, 0.11, 0.93)
+	style.border_color = Color(accent.r, accent.g, accent.b, 0.95)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 14.0
+	style.content_margin_top = 12.0
+	style.content_margin_right = 14.0
+	style.content_margin_bottom = 12.0
+	return style
+
+
+func _show_combat_popup(
+	outcome: StringName,
+	outcome_text: String,
+	color: Color,
+	enemy_name: String,
+	turns: int,
+	triggered_by_noise: bool,
+	deltas_line: String,
+	loot_line: String,
+	result: Dictionary
+) -> void:
+	if not _ui_built:
+		return
+	_ensure_combat_popup()
+	if _combat_popup_layer == null or _combat_popup_panel == null:
+		return
+
+	var headline: String = "전투 %s" % outcome_text
+	if outcome == &"victory":
+		headline = "전투 승리!"
+	elif outcome == &"fled":
+		headline = "전투 도주"
+	elif outcome == &"defeat":
+		headline = "전투 패배"
+
+	_combat_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(color))
+	_popup_outcome_label.text = headline
+	_popup_outcome_label.add_theme_color_override("font_color", color)
+	_popup_source_label.text = "[!] 소음 인카운터" if triggered_by_noise else "일반 조우"
+	_popup_source_label.add_theme_color_override("font_color", COLOR_WARN if triggered_by_noise else COLOR_MUTED)
+	_popup_subtitle_label.text = "상대: %s · 총 %d턴" % [enemy_name, turns]
+	_popup_rolls_label.text = _format_dice_rolls_summary(result)
+	_popup_deltas_label.text = "생존 변화: %s" % deltas_line
+	_popup_loot_label.text = loot_line
+	_popup_gameover_hint_label.visible = not _is_player_alive()
+
+	_combat_popup_layer.visible = true
+	if _popup_tween != null and _popup_tween.is_valid():
+		_popup_tween.kill()
+		_popup_tween = null
+
+	if is_inside_tree():
+		_combat_popup_panel.modulate = Color(1.0, 1.0, 1.0, 0.0)
+		_popup_tween = create_tween()
+		_popup_tween.tween_property(_combat_popup_panel, "modulate:a", 1.0, POPUP_FADE_DURATION)
+	else:
+		_combat_popup_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
+
+
+func _show_victory_popup(current_day: int, target_days: int) -> void:
+	if not _ui_built:
+		return
+	_ensure_combat_popup()
+	if _combat_popup_layer == null or _combat_popup_panel == null:
+		return
+
+	var hp_val: int = int(_game_state.get("hp")) if _game_state != null else 0
+	var str_val: int = int(_game_state.get("stress")) if _game_state != null else 0
+	var hun_val: int = int(_game_state.get("hunger")) if _game_state != null else 0
+	var thi_val: int = int(_game_state.get("thirst")) if _game_state != null else 0
+	var cards_val: int = int(_game_state.call("get_card_count")) if (_game_state != null and _game_state.has_method("get_card_count")) else 0
+
+	_combat_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_OK))
+	_popup_outcome_label.text = "SURVIVAL CLEAR!"
+	_popup_outcome_label.add_theme_color_override("font_color", COLOR_OK)
+	_popup_source_label.text = "%d / %d일 생존" % [current_day, target_days]
+	_popup_source_label.add_theme_color_override("font_color", COLOR_OK)
+	_popup_subtitle_label.text = "목표 생존 일수(%d일)에 도달했습니다." % target_days
+	_popup_rolls_label.text = "최종 생존 상태: HP %d | STR %d | HUN %d | THI %d" % [hp_val, str_val, hun_val, thi_val]
+	_popup_deltas_label.text = "보유 카드: %d장" % cards_val
+	_popup_loot_label.text = "축하합니다! 닫기 후 좌상단 Reset / Retry로 새 회차를 시작할 수 있습니다."
+	_popup_gameover_hint_label.visible = false
+
+	_combat_popup_layer.visible = true
+	if _popup_tween != null and _popup_tween.is_valid():
+		_popup_tween.kill()
+		_popup_tween = null
+
+	if is_inside_tree():
+		_combat_popup_panel.modulate = Color(1.0, 1.0, 1.0, 0.0)
+		_popup_tween = create_tween()
+		_popup_tween.tween_property(_combat_popup_panel, "modulate:a", 1.0, POPUP_FADE_DURATION)
+	else:
+		_combat_popup_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
+
+
+func _hide_combat_popup() -> void:
+	if _popup_tween != null and _popup_tween.is_valid():
+		_popup_tween.kill()
+		_popup_tween = null
+	if _combat_popup_layer != null:
+		_combat_popup_layer.visible = false
+
+
+func _format_dice_rolls_summary(result: Dictionary) -> String:
+	var log_variant: Variant = result.get("log", [])
+	if not (log_variant is Array):
+		return "주사위 기록 없음"
+
+	var lines: PackedStringArray = PackedStringArray()
+	for turn_item: Variant in (log_variant as Array):
+		if not (turn_item is Dictionary):
+			continue
+		var turn_dict: Dictionary = turn_item as Dictionary
+		var turn_num: int = int(turn_dict.get("turn", 0))
+		var events_variant: Variant = turn_dict.get("events", [])
+		if not (events_variant is Array):
+			continue
+		for ev_item: Variant in (events_variant as Array):
+			if not (ev_item is Dictionary):
+				continue
+			var formatted: String = _format_combat_event_line(turn_num, ev_item as Dictionary)
+			if not formatted.is_empty():
+				lines.append(formatted)
+
+	if lines.is_empty():
+		return "주사위 기록 없음"
+
+	var start_idx: int = maxi(0, lines.size() - MAX_POPUP_ROLL_LINES)
+	var trimmed: PackedStringArray = PackedStringArray()
+	if start_idx > 0:
+		trimmed.append("... (이전 기록 %d건 생략)" % start_idx)
+	for i: int in range(start_idx, lines.size()):
+		trimmed.append(lines[i])
+	return "\n".join(trimmed)
+
+
+func _format_combat_event_line(turn_num: int, ev: Dictionary) -> String:
+	var actor: StringName = StringName(ev.get("actor", &""))
+	var action: StringName = StringName(ev.get("action", &""))
+	var prefix: String = "T%d %s" % [turn_num, "아군" if actor == &"player" else "적"]
+
+	if action == &"flee":
+		var flee_die: int = int(ev.get("flee_die", 0))
+		var pursuit_die: int = int(ev.get("pursuit_die", 0))
+		var escaped: bool = bool(ev.get("escaped", false))
+		return "%s 도주: d6(%d) vs d6(%d) → %s" % [prefix, flee_die, pursuit_die, "성공" if escaped else "실패"]
+
+	if action == &"defend":
+		return "%s 방어 태세 (회피+2, 피해-2)" % prefix
+
+	if action == &"guard":
+		return "%s 방어 태세" % prefix
+
+	if ev.has("hit_die") or ev.has("hit"):
+		var hit_die: int = int(ev.get("hit_die", 0))
+		var evade_die: int = int(ev.get("evade_die", 0))
+		var hit: bool = bool(ev.get("hit", false))
+		if hit:
+			var dmg_die: int = int(ev.get("damage_die", 0))
+			var dmg: int = int(ev.get("damage", 0))
+			return "%s 공격: d6(%d) vs d6(%d) → 명중 (피해 d6(%d)=%d)" % [prefix, hit_die, evade_die, dmg_die, dmg]
+		return "%s 공격: d6(%d) vs d6(%d) → 빗나감" % [prefix, hit_die, evade_die]
+
+	return ""
 
 
 func _format_signed(value: int) -> String:
@@ -1221,6 +1590,11 @@ func _on_vitals_changed(vitals: Dictionary) -> void:
 
 func _on_day_advanced(new_day: int) -> void:
 	_update_day_display(new_day)
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
+	var alive: bool = _is_player_alive() if has_state else true
+	_update_alive_display(alive, has_state)
+	var card_count: int = int(_game_state.call("get_card_count")) if (has_state and _game_state.has_method("get_card_count")) else 0
+	_set_controls_enabled(has_state, card_count, alive)
 
 
 func _on_map_player_moved(coord: Vector2i) -> void:
@@ -1343,3 +1717,7 @@ func _on_save_pressed() -> void:
 
 func _on_load_pressed() -> void:
 	trigger_load()
+
+
+func _on_combat_popup_close_pressed() -> void:
+	_hide_combat_popup()

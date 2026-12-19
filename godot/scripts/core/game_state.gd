@@ -15,11 +15,13 @@ signal ap_changed(current_ap: int, max_ap: int)
 signal inventory_changed(card_count: int, max_cards: int, is_over_limit: bool)
 signal vitals_changed(vitals: Dictionary)
 signal day_advanced(new_day: int)
+signal victory_achieved(day: int, target_days: int)
 
 # ==============================================================================
 # 상수
 # ==============================================================================
 const DEFAULT_START_DAY: int = 1
+const DEFAULT_TARGET_SURVIVAL_DAYS: int = 7
 const DEFAULT_MAX_AP: int = 4          # GDD [T-01] 확정: 일일 행동력 4
 const MAX_CARDS: int = 40              # GDD [T-02] 확정: 이동 시 40장 이하 필수
 const SAVE_SCHEMA_VERSION: int = 1
@@ -37,6 +39,7 @@ const DEFAULT_MAX_THIRST: int = 100    # 100 = 수분 충분, 0 = 탈수
 # 상태 필드
 # ==============================================================================
 var day: int = DEFAULT_START_DAY
+var target_survival_days: int = DEFAULT_TARGET_SURVIVAL_DAYS
 var max_ap: int = DEFAULT_MAX_AP
 var current_ap: int = DEFAULT_MAX_AP
 var max_hp: int = DEFAULT_MAX_HP
@@ -62,6 +65,7 @@ var _cards: Array[Dictionary] = []
 # ==============================================================================
 func reset_state(emit_signals: bool = true) -> void:
 	day = DEFAULT_START_DAY
+	target_survival_days = DEFAULT_TARGET_SURVIVAL_DAYS
 	max_ap = DEFAULT_MAX_AP
 	current_ap = max_ap
 	max_hp = DEFAULT_MAX_HP
@@ -123,6 +127,8 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	# - 소음 누적에 따른 추적자 전진 판정 (GDD [T-03])
 	refill_ap(emit_ap_on_day_start)
 	day_advanced.emit(day)
+	if is_victory():
+		victory_achieved.emit(day, target_survival_days)
 	return day
 
 # ==============================================================================
@@ -221,6 +227,15 @@ func get_vitals() -> Dictionary:
 func is_alive() -> bool:
 	return hp > MIN_VITAL
 
+func is_victory() -> bool:
+	return target_survival_days > 0 and is_alive() and day >= target_survival_days
+
+func has_won() -> bool:
+	return is_victory()
+
+func set_target_survival_days(days: int) -> void:
+	target_survival_days = maxi(1, days)
+
 func set_hp(value: int) -> void:
 	var next_hp: int = clampi(value, MIN_VITAL, max_hp)
 	if next_hp != hp:
@@ -293,10 +308,12 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 	var payload: Dictionary = {
 		"schema_version": SAVE_SCHEMA_VERSION,
 		"day": day,
+		"target_survival_days": target_survival_days,
 		"max_ap": max_ap,
 		"current_ap": current_ap,
 		"vitals": get_vitals(),
 		"is_alive": is_alive(),
+		"is_victory": is_victory(),
 		"cards": get_cards(),
 	}
 	if not extra.is_empty():
@@ -313,6 +330,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 		return false
 
 	var next_day: int = maxi(DEFAULT_START_DAY, int(data.get("day", DEFAULT_START_DAY)))
+	var next_target_days: int = maxi(1, int(data.get("target_survival_days", DEFAULT_TARGET_SURVIVAL_DAYS)))
 	var next_max_ap: int = maxi(1, int(data.get("max_ap", DEFAULT_MAX_AP)))
 	var next_current_ap: int = clampi(int(data.get("current_ap", next_max_ap)), 0, next_max_ap)
 
@@ -356,6 +374,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 			next_cards.append(normalized)
 
 	day = next_day
+	target_survival_days = next_target_days
 	max_ap = next_max_ap
 	current_ap = next_current_ap
 	max_hp = next_max_hp
@@ -373,6 +392,8 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 		_emit_inventory_changed()
 		_emit_vitals_changed()
 		day_advanced.emit(day)
+		if is_victory():
+			victory_achieved.emit(day, target_survival_days)
 	return true
 
 
