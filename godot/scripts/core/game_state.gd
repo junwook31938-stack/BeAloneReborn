@@ -22,6 +22,8 @@ signal day_advanced(new_day: int)
 const DEFAULT_START_DAY: int = 1
 const DEFAULT_MAX_AP: int = 4          # GDD [T-01] 확정: 일일 행동력 4
 const MAX_CARDS: int = 40              # GDD [T-02] 확정: 이동 시 40장 이하 필수
+const SAVE_SCHEMA_VERSION: int = 1
+const DEFAULT_SAVE_PATH: String = "user://save_mvp.json"
 
 # NOTE(placeholder): 아래 생존 수치 최대치·초기치는 MVP 초안 기본값이며
 # 세부 밸런스 확정 후 데이터 테이블/리소스로 분리한다.
@@ -282,3 +284,142 @@ func apply_vital_deltas(
 
 func _emit_vitals_changed() -> void:
 	vitals_changed.emit(get_vitals())
+
+
+# ==============================================================================
+# 최소 저장/로드 직렬화 (user://save_mvp.json)
+# ==============================================================================
+func to_save_dict(extra: Dictionary = {}) -> Dictionary:
+	var payload: Dictionary = {
+		"schema_version": SAVE_SCHEMA_VERSION,
+		"day": day,
+		"max_ap": max_ap,
+		"current_ap": current_ap,
+		"vitals": get_vitals(),
+		"is_alive": is_alive(),
+		"cards": get_cards(),
+	}
+	if not extra.is_empty():
+		payload["extra"] = extra.duplicate(true)
+	return payload
+
+
+func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
+	if data.is_empty():
+		push_warning("GameState.from_save_dict: 빈 저장 데이터입니다.")
+		return false
+	if not data.has("day") and not data.has("vitals"):
+		push_warning("GameState.from_save_dict: 필수 필드(day/vitals)가 누락되었습니다.")
+		return false
+
+	var next_day: int = maxi(DEFAULT_START_DAY, int(data.get("day", DEFAULT_START_DAY)))
+	var next_max_ap: int = maxi(1, int(data.get("max_ap", DEFAULT_MAX_AP)))
+	var next_current_ap: int = clampi(int(data.get("current_ap", next_max_ap)), 0, next_max_ap)
+
+	var vitals_src: Dictionary = data
+	if data.has("vitals"):
+		if not (data["vitals"] is Dictionary):
+			push_warning("GameState.from_save_dict: vitals 필드가 Dictionary가 아닙니다.")
+			return false
+		vitals_src = data["vitals"] as Dictionary
+
+	var next_max_hp: int = maxi(1, int(vitals_src.get("max_hp", DEFAULT_MAX_HP)))
+	var next_hp: int = clampi(int(vitals_src.get("hp", next_max_hp)), MIN_VITAL, next_max_hp)
+	if data.has("is_alive") and not bool(data["is_alive"]):
+		next_hp = MIN_VITAL
+
+	var next_max_stress: int = maxi(1, int(vitals_src.get("max_stress", DEFAULT_MAX_STRESS)))
+	var next_stress: int = clampi(int(vitals_src.get("stress", MIN_VITAL)), MIN_VITAL, next_max_stress)
+	var next_max_hunger: int = maxi(1, int(vitals_src.get("max_hunger", DEFAULT_MAX_HUNGER)))
+	var next_hunger: int = clampi(int(vitals_src.get("hunger", next_max_hunger)), MIN_VITAL, next_max_hunger)
+	var next_max_thirst: int = maxi(1, int(vitals_src.get("max_thirst", DEFAULT_MAX_THIRST)))
+	var next_thirst: int = clampi(int(vitals_src.get("thirst", next_max_thirst)), MIN_VITAL, next_max_thirst)
+
+	var next_cards: Array[Dictionary] = []
+	if data.has("cards"):
+		if not (data["cards"] is Array):
+			push_warning("GameState.from_save_dict: cards 필드가 Array가 아닙니다.")
+			return false
+		for raw_card: Variant in (data["cards"] as Array):
+			if not (raw_card is Dictionary):
+				continue
+			var card_dict: Dictionary = raw_card as Dictionary
+			var card_id: String = str(card_dict.get("id", "")).strip_edges()
+			if card_id.is_empty():
+				continue
+			if card_dict.has("durability") and int(card_dict.get("durability", 0)) < 0:
+				continue
+			var normalized: Dictionary = card_dict.duplicate(true)
+			normalized["id"] = card_id
+			if normalized.has("durability"):
+				normalized["durability"] = int(normalized["durability"])
+			next_cards.append(normalized)
+
+	day = next_day
+	max_ap = next_max_ap
+	current_ap = next_current_ap
+	max_hp = next_max_hp
+	hp = next_hp
+	max_stress = next_max_stress
+	stress = next_stress
+	max_hunger = next_max_hunger
+	hunger = next_hunger
+	max_thirst = next_max_thirst
+	thirst = next_thirst
+	_cards = next_cards
+
+	if emit_signals:
+		ap_changed.emit(current_ap, max_ap)
+		_emit_inventory_changed()
+		_emit_vitals_changed()
+		day_advanced.emit(day)
+	return true
+
+
+func save_to_file(path: String = DEFAULT_SAVE_PATH, extra: Dictionary = {}) -> Dictionary:
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+
+	var payload: Dictionary = to_save_dict(extra)
+	var file: FileAccess = FileAccess.open(target_path, FileAccess.WRITE)
+	if file == null:
+		push_warning("GameState.save_to_file: 저장 파일을 열 수 없습니다 (%s)." % target_path)
+		return {"ok": false, "reason": &"file_open_failed", "path": target_path}
+
+	file.store_string(JSON.stringify(payload, "\t"))
+	file.close()
+	return {"ok": true, "reason": &"", "path": target_path, "data": payload}
+
+
+func load_from_file(path: String = DEFAULT_SAVE_PATH, emit_signals: bool = true) -> Dictionary:
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+
+	if not FileAccess.file_exists(target_path):
+		return {"ok": false, "reason": &"file_not_found", "path": target_path, "extra": {}}
+
+	var file: FileAccess = FileAccess.open(target_path, FileAccess.READ)
+	if file == null:
+		push_warning("GameState.load_from_file: 저장 파일을 열 수 없습니다 (%s)." % target_path)
+		return {"ok": false, "reason": &"file_open_failed", "path": target_path, "extra": {}}
+
+	var raw_text: String = file.get_as_text()
+	file.close()
+
+	var json: JSON = JSON.new()
+	var parse_err: Error = json.parse(raw_text)
+	if parse_err != OK or not (json.data is Dictionary):
+		push_warning("GameState.load_from_file: JSON 파싱 실패 (%s)." % target_path)
+		return {"ok": false, "reason": &"parse_failed", "path": target_path, "extra": {}}
+
+	var parsed: Dictionary = json.data as Dictionary
+	if not from_save_dict(parsed, emit_signals):
+		return {"ok": false, "reason": &"invalid_save_data", "path": target_path, "extra": {}}
+
+	var extra_data: Dictionary = {}
+	if parsed.has("extra") and parsed["extra"] is Dictionary:
+		extra_data = (parsed["extra"] as Dictionary).duplicate(true)
+
+	return {"ok": true, "reason": &"", "path": target_path, "extra": extra_data}
