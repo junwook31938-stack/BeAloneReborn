@@ -32,6 +32,7 @@ const TERRAIN_FOREST: StringName = &"forest"
 const TERRAIN_HILL: StringName = &"hill"
 const TERRAIN_MOUNTAIN: StringName = &"mountain"
 const TERRAIN_WATER: StringName = &"water"
+const TERRAIN_RIVER: StringName = &"river"
 
 const RISK_SAFE: StringName = &"safe"
 const RISK_MEDIUM: StringName = &"medium"
@@ -55,6 +56,7 @@ const TERRAIN_TABLE: Dictionary = {
 	TERRAIN_HILL: {"label": "언덕", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_HIGH},
 	TERRAIN_MOUNTAIN: {"label": "산", "move_cost": -1, "passable": false, "blocks_vision": true, "forageable": false, "risk_level": RISK_HIGH},
 	TERRAIN_WATER: {"label": "물", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE},
+	TERRAIN_RIVER: {"label": "강", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE},
 }
 
 const VISIBILITY_NAMES: Dictionary = {
@@ -81,6 +83,8 @@ var player_coord: Vector2i = Vector2i.ZERO
 
 # key: Vector2i(q, r) -> value: {"coord": Vector2i, "terrain": StringName, "visibility": VisibilityState}
 var _tiles: Dictionary = {}
+# GDD [UI-01]: 타일별 방문 횟수 기록 (방문 후 이탈 또는 재진입 시 "이미 지나간 타일")
+var _visit_counts: Dictionary = {}
 var _game_state: Node = null
 
 
@@ -117,6 +121,7 @@ func _resolve_game_state(override_state: Node) -> Node:
 # ==============================================================================
 func clear() -> void:
 	_tiles.clear()
+	_visit_counts.clear()
 	player_coord = Vector2i.ZERO
 	grid_changed.emit()
 
@@ -248,6 +253,45 @@ func set_tile_event_hint(coord: Vector2i, enabled: bool) -> bool:
 	return true
 
 
+# ==============================================================================
+# GDD [UI-01] 방문 이력 및 강물(river/water) 인접 판별 헬퍼
+# ==============================================================================
+func get_visit_count(coord: Vector2i) -> int:
+	return int(_visit_counts.get(coord, 0))
+
+
+func has_visited(coord: Vector2i) -> bool:
+	return get_visit_count(coord) > 0
+
+
+## 이미 지나간 타일 여부:
+## - 한 번 이상 방문한 뒤 떠난 타일(visit_count >= 1 && coord != player_coord)
+## - 이미 지나갔던 타일에 재진입한 경우(visit_count >= 2)
+func is_already_passed(coord: Vector2i) -> bool:
+	var count: int = get_visit_count(coord)
+	return count >= 2 or (count >= 1 and coord != player_coord)
+
+
+func reset_visit_history(mark_current: bool = true) -> void:
+	_visit_counts.clear()
+	if mark_current and has_tile(player_coord):
+		_visit_counts[player_coord] = 1
+
+
+static func is_river_terrain(terrain: StringName) -> bool:
+	return terrain == TERRAIN_RIVER or terrain == TERRAIN_WATER
+
+
+## 현재 타일 또는 6방향 인접 타일이 강물(river/water)인지 판별한다.
+func is_near_river(coord: Vector2i) -> bool:
+	if has_tile(coord) and is_river_terrain(get_terrain(coord)):
+		return true
+	for neighbor: Vector2i in get_neighbors(coord):
+		if has_tile(neighbor) and is_river_terrain(get_terrain(neighbor)):
+			return true
+	return false
+
+
 ## HUD/렌더러 표시용 타일 요약을 반환한다 (UNEXPLORED 타일은 지형/위험도 정보를 누출하지 않는다).
 func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dictionary:
 	if not _tiles.has(coord):
@@ -277,6 +321,8 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 	var terrain: StringName = get_terrain(coord)
 	var risk_level: StringName = get_risk_level(coord)
 	var block_reason: StringName = get_move_block_reason(coord, game_state_override)
+	var visit_count: int = get_visit_count(coord)
+	var already_passed: bool = is_already_passed(coord)
 	return {
 		"valid": true,
 		"coord": coord,
@@ -293,6 +339,11 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"forageable": is_forageable(coord),
 		"has_event_hint": has_event_hint(coord) if vis == VisibilityState.VISIBLE else false,
 		"is_player_tile": is_player_tile,
+		"visit_count": visit_count,
+		"visited": visit_count > 0,
+		"already_passed": already_passed,
+		"passed_label": "이미 지나간 타일" if already_passed else "",
+		"near_river": is_near_river(coord),
 	}
 
 
@@ -336,6 +387,8 @@ func generate_demo_map(map_radius: int = 3, map_seed: int = 2026) -> void:
 		set_tile(Vector2i(1, 0), TERRAIN_PLAIN, VisibilityState.UNEXPLORED)
 
 	player_coord = Vector2i.ZERO
+	_visit_counts.clear()
+	_visit_counts[player_coord] = 1
 	update_visibility()
 	grid_changed.emit()
 
@@ -390,6 +443,7 @@ func set_player_coord(coord: Vector2i, refresh_visibility: bool = true) -> bool:
 	if not has_tile(coord):
 		return false
 	player_coord = coord
+	_visit_counts[player_coord] = int(_visit_counts.get(player_coord, 0)) + 1
 	if refresh_visibility:
 		update_visibility()
 	return true
@@ -481,6 +535,7 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 		return false
 
 	player_coord = target_coord
+	_visit_counts[player_coord] = int(_visit_counts.get(player_coord, 0)) + 1
 	update_visibility()
 	player_moved.emit(player_coord)
 	return true

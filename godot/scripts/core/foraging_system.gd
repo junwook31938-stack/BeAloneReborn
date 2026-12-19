@@ -46,6 +46,14 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"default_durability": 10,
 		"tags": ["무기"],
 	},
+	&"campfire": {
+		"id": "campfire",
+		"label": "모닥불",
+		"ap_cost": 1,
+		"ingredients": ["branch", "branch"],
+		"default_durability": 3,
+		"tags": ["시설", "불"],
+	},
 }
 const DETERMINISTIC_DISMANTLE_RECIPES: Dictionary = {
 	"spear": {
@@ -183,6 +191,12 @@ const FORAGE_TABLE: Dictionary = {
 		"drops": [],
 	},
 	&"water": {
+		"forageable": false,
+		"ap_cost": -1,
+		"noise": 0,
+		"drops": [],
+	},
+	&"river": {
 		"forageable": false,
 		"ap_cost": -1,
 		"noise": 0,
@@ -354,19 +368,21 @@ func can_forage_at(
 
 func forage_current_tile(
 	allow_overflow: bool = true,
-	game_state_override: Node = null
+	game_state_override: Node = null,
+	defer_card_add: bool = false
 ) -> Dictionary:
 	if _hex_grid == null:
 		forage_rejected.emit(Vector2i.ZERO, &"missing_hex_grid")
 		return _make_result(false, &"missing_hex_grid", Vector2i.ZERO, &"", -1, {}, 0)
-	return forage_at(_hex_grid.player_coord, allow_overflow, true, game_state_override)
+	return forage_at(_hex_grid.player_coord, allow_overflow, true, game_state_override, defer_card_add)
 
 
 func forage_at(
 	coord: Vector2i,
 	allow_overflow: bool = true,
 	require_player_on_tile: bool = true,
-	game_state_override: Node = null
+	game_state_override: Node = null,
+	defer_card_add: bool = false
 ) -> Dictionary:
 	var terrain: StringName = _hex_grid.get_terrain(coord) if (_hex_grid != null and _hex_grid.has_tile(coord)) else &""
 	var ap_cost: int = get_forage_cost(coord)
@@ -395,11 +411,12 @@ func forage_at(
 		forage_rejected.emit(coord, &"insufficient_ap")
 		return _make_result(false, &"insufficient_ap", coord, terrain, ap_cost, {}, 0)
 
-	if not bool(state.call("add_card", rolled_card, allow_overflow)):
-		if ap_cost > 0 and state.has_method("restore_ap"):
-			state.call("restore_ap", ap_cost)
-		forage_rejected.emit(coord, &"add_card_failed")
-		return _make_result(false, &"add_card_failed", coord, terrain, ap_cost, {}, 0)
+	if not defer_card_add:
+		if not bool(state.call("add_card", rolled_card, allow_overflow)):
+			if ap_cost > 0 and state.has_method("restore_ap"):
+				state.call("restore_ap", ap_cost)
+			forage_rejected.emit(coord, &"add_card_failed")
+			return _make_result(false, &"add_card_failed", coord, terrain, ap_cost, {}, 0)
 
 	var noise_gain: int = get_forage_noise(terrain)
 	var triggered_encounter: bool = (
@@ -413,6 +430,7 @@ func forage_at(
 	forage_succeeded.emit(coord, terrain, rolled_card.duplicate(true), ap_cost, noise_gain)
 	var result: Dictionary = _make_result(true, &"", coord, terrain, ap_cost, rolled_card, noise_gain)
 	result["encounter_triggered"] = triggered_encounter
+	result["card_deferred"] = defer_card_add
 	return result
 
 
@@ -941,16 +959,56 @@ func _build_item_card(card_id: String, tags: Array) -> Dictionary:
 # ==============================================================================
 # GDD v0.3: 강물 근처 씻기(오염 전용 감소) 및 확정 조합/분해(RNG 배제)
 # ==============================================================================
-func is_near_water(coord: Vector2i) -> bool:
+func is_near_river(coord: Vector2i) -> bool:
 	if _hex_grid == null:
 		return false
-	if _hex_grid.has_tile(coord) and _hex_grid.get_terrain(coord) == &"water":
-		return true
+	if _hex_grid.has_method("is_near_river"):
+		return bool(_hex_grid.call("is_near_river", coord))
+	if _hex_grid.has_tile(coord):
+		var t: StringName = _hex_grid.get_terrain(coord)
+		if t == &"river" or t == &"water":
+			return true
 	for dir: Vector2i in HexGrid.AXIAL_DIRECTIONS:
 		var neighbor: Vector2i = coord + dir
-		if _hex_grid.has_tile(neighbor) and _hex_grid.get_terrain(neighbor) == &"water":
-			return true
+		if _hex_grid.has_tile(neighbor):
+			var nt: StringName = _hex_grid.get_terrain(neighbor)
+			if nt == &"river" or nt == &"water":
+				return true
 	return false
+
+
+func is_near_water(coord: Vector2i) -> bool:
+	return is_near_river(coord)
+
+
+func get_wash_block_reason(
+	coord: Vector2i,
+	game_state_override: Node = null,
+	ap_cost: int = 1
+) -> StringName:
+	if _hex_grid == null:
+		return &"missing_hex_grid"
+	if not _hex_grid.has_tile(coord):
+		return &"out_of_bounds"
+	if not is_near_river(coord):
+		return &"not_near_water"
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return &"missing_game_state"
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		return &"player_dead"
+	if state.has_method("is_victory") and bool(state.call("is_victory")):
+		return &"already_victory"
+	if not state.has_method("wash_pollution"):
+		return &"invalid_game_state"
+	var cost: int = maxi(0, ap_cost)
+	if cost > 0 and state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", cost)):
+		return &"insufficient_ap"
+	return &""
+
+
+func can_wash_at(coord: Vector2i, game_state_override: Node = null, ap_cost: int = 1) -> bool:
+	return get_wash_block_reason(coord, game_state_override, ap_cost) == &""
 
 
 ## 강물(water) 인접 타일에서 '씻기'를 실행한다.
@@ -1103,4 +1161,65 @@ func dismantle_deterministic(card_id: String, game_state_override: Node = null) 
 		"deterministic": true,
 		"card_id": key,
 		"outputs": added_outputs,
+	}
+
+
+# ==============================================================================
+# GDD v0.3: 거점 미보유 시 모닥불(AP 1) 체온 회복 액션
+# ==============================================================================
+func get_campfire_block_reason(game_state_override: Node = null, ap_cost: int = 1) -> StringName:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return &"missing_game_state"
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		return &"player_dead"
+	if state.has_method("is_victory") and bool(state.call("is_victory")):
+		return &"already_victory"
+	if state.has_method("has_active_shelter") and bool(state.call("has_active_shelter")):
+		return &"has_shelter"
+	if not state.has_method("get_cards") or not state.has_method("warm_body_temp"):
+		return &"invalid_game_state"
+
+	var has_campfire: bool = false
+	for raw_card: Variant in (state.call("get_cards") as Array):
+		if raw_card is Dictionary and str((raw_card as Dictionary).get("id", "")) == "campfire":
+			has_campfire = true
+			break
+	if not has_campfire:
+		return &"missing_campfire"
+
+	var cost: int = maxi(0, ap_cost)
+	if cost > 0 and state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", cost)):
+		return &"insufficient_ap"
+	return &""
+
+
+func can_use_campfire(game_state_override: Node = null, ap_cost: int = 1) -> bool:
+	return get_campfire_block_reason(game_state_override, ap_cost) == &""
+
+
+## 거점(주택/텐트)이 없을 때 나뭇가지 조합으로 만든 모닥불을 이용해 AP 1을 소모하고 body_temp를 회복한다.
+func use_campfire(
+	game_state_override: Node = null,
+	ap_cost: int = 1,
+	temp_gain: float = 1.5
+) -> Dictionary:
+	var block_reason: StringName = get_campfire_block_reason(game_state_override, ap_cost)
+	if not block_reason.is_empty():
+		return {"ok": false, "reason": block_reason}
+
+	var state: Node = _resolve_game_state(game_state_override)
+	var cost: int = maxi(0, ap_cost)
+	if cost > 0:
+		if not state.has_method("consume_ap") or not bool(state.call("consume_ap", cost)):
+			return {"ok": false, "reason": &"insufficient_ap"}
+
+	var warm_res: Dictionary = state.call("warm_body_temp", maxf(0.0, temp_gain)) as Dictionary
+	return {
+		"ok": bool(warm_res.get("ok", false)),
+		"reason": &"",
+		"ap_cost": cost,
+		"body_temp_before": float(warm_res.get("body_temp_before", 36.5)),
+		"body_temp_after": float(warm_res.get("body_temp_after", 36.5)),
+		"temp_gained": float(warm_res.get("temp_gained", 0.0)),
 	}

@@ -869,7 +869,8 @@ func get_result() -> Dictionary:
 func apply_to_game_state(
 	game_state: Node = null,
 	allow_overflow: bool = true,
-	use_autoload_fallback: bool = true
+	use_autoload_fallback: bool = true,
+	defer_rewards: bool = false
 ) -> Dictionary:
 	if not is_finished():
 		return _make_apply_summary(false, &"combat_not_finished", true, [], [])
@@ -900,12 +901,17 @@ func apply_to_game_state(
 
 	var added_cards: Array[Dictionary] = []
 	var skipped_cards: Array[Dictionary] = []
-	if outcome == OUTCOME_VICTORY and state.has_method("add_card"):
-		for card: Dictionary in _reward_cards:
-			if bool(state.call("add_card", card, allow_overflow)):
-				added_cards.append(card.duplicate(true))
-			else:
-				skipped_cards.append(card.duplicate(true))
+	var deferred_rewards: Array[Dictionary] = []
+	if outcome == OUTCOME_VICTORY:
+		if defer_rewards:
+			for card: Dictionary in _reward_cards:
+				deferred_rewards.append(card.duplicate(true))
+		elif state.has_method("add_card"):
+			for card: Dictionary in _reward_cards:
+				if bool(state.call("add_card", card, allow_overflow)):
+					added_cards.append(card.duplicate(true))
+				else:
+					skipped_cards.append(card.duplicate(true))
 
 	var alive: bool = true
 	if state.has_method("is_alive"):
@@ -925,6 +931,7 @@ func apply_to_game_state(
 		skipped_cards,
 		over_card_limit
 	)
+	summary["deferred_reward_cards"] = deferred_rewards
 	result_applied.emit(summary)
 	return summary
 

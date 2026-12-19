@@ -18,6 +18,7 @@ const TERRAIN_COLORS: Dictionary = {
 	&"hill": Color(0.67, 0.56, 0.37, 1.0),
 	&"mountain": Color(0.45, 0.46, 0.50, 1.0),
 	&"water": Color(0.24, 0.45, 0.64, 1.0),
+	&"river": Color(0.18, 0.50, 0.74, 1.0),
 }
 
 const TERRAIN_SHORT_LABELS: Dictionary = {
@@ -26,6 +27,7 @@ const TERRAIN_SHORT_LABELS: Dictionary = {
 	&"hill": "H",
 	&"mountain": "M",
 	&"water": "W",
+	&"river": "R",
 }
 
 const COLOR_UNEXPLORED: Color = Color(0.11, 0.12, 0.15, 1.0)
@@ -68,6 +70,7 @@ var _has_selected_coord: bool = false
 var _selected_coord: Vector2i = Vector2i.ZERO
 # GDD [UI-01]: 플레이어가 한 번 이상 밟았던 타일 기록 (현재 위치 제외 시 "이미 지나간 타일")
 var _visited_coords: Dictionary = {}
+var _interaction_locked: bool = false
 
 
 func _ready() -> void:
@@ -121,17 +124,40 @@ func set_grid(new_grid: HexGrid) -> void:
 
 
 func is_tile_visited(coord: Vector2i) -> bool:
+	if grid != null and grid.has_method("has_visited") and bool(grid.call("has_visited", coord)):
+		return true
 	return _visited_coords.has(coord)
 
 
 func is_tile_passed(coord: Vector2i) -> bool:
+	if grid != null and grid.has_method("is_already_passed"):
+		return bool(grid.call("is_already_passed", coord))
 	return grid != null and _visited_coords.has(coord) and coord != grid.player_coord
+
+
+func is_near_river(coord: Vector2i) -> bool:
+	if grid == null:
+		return false
+	if grid.has_method("is_near_river"):
+		return bool(grid.call("is_near_river", coord))
+	return false
+
+
+func set_interaction_locked(locked: bool) -> void:
+	_interaction_locked = locked
+
+
+func is_interaction_locked() -> bool:
+	return _interaction_locked
 
 
 func reset_visited_tiles() -> void:
 	_visited_coords.clear()
-	if grid != null and grid.has_tile(grid.player_coord):
-		_visited_coords[grid.player_coord] = true
+	if grid != null:
+		if grid.has_method("reset_visit_history"):
+			grid.call("reset_visit_history", true)
+		if grid.has_tile(grid.player_coord):
+			_visited_coords[grid.player_coord] = true
 	queue_redraw()
 
 
@@ -144,6 +170,7 @@ func get_tile_summary(coord: Vector2i) -> Dictionary:
 	summary["visited"] = visited
 	summary["already_passed"] = passed
 	summary["passed_label"] = "이미 지나간 타일" if passed else ""
+	summary["near_river"] = is_near_river(coord)
 	return summary
 
 
@@ -260,6 +287,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mouse_event: InputEventMouseButton = event as InputEventMouseButton
 		if mouse_event.button_index == MOUSE_BUTTON_LEFT and mouse_event.pressed:
+			if _interaction_locked:
+				move_rejected.emit(grid.player_coord, &"modal_locked")
+				return
 			var clicked_coord: Vector2i = pixel_to_coord(get_local_mouse_position())
 			if not grid.has_tile(clicked_coord):
 				return

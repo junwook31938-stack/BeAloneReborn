@@ -95,14 +95,28 @@ func _initialize() -> void:
     hud.update_tile_info(passed_summary)
     assert(hud._tile_status_label.text.contains("이미 지나간 타일"), "HUD 타일 요약에 '이미 지나간 타일' 문구가 연동되어야 함")
 
+    # 재진입 시에도 "이미 지나간 타일" 노출 및 강물(river) 인접 판별 헬퍼 확인
+    assert(grid.try_move_to(Vector2i(0, 0), gs), "이전 타일 (0,0) 재진입은 성공해야 함")
+    var reentry_summary: Dictionary = map_view.get_tile_summary(Vector2i(0, 0))
+    assert(int(reentry_summary.get("visit_count", 0)) >= 2 and bool(reentry_summary.get("already_passed", false)) and reentry_summary.get("passed_label", "") == "이미 지나간 타일", "방문 이력 있는 타일 재진입 시에도 '이미 지나간 타일' 상태가 유지되어야 함")
+    hud.update_tile_info(reentry_summary)
+    assert(hud._tile_status_label.text.contains("이미 지나간 타일"), "재진입 후 HUD 타일 요약에 '이미 지나간 타일'이 표시되어야 함")
+
+    var river_grid = hex_script.new(gs)
+    river_grid.set_tile(Vector2i(0, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    river_grid.set_tile(Vector2i(1, 0), &"river", hex_script.VisibilityState.VISIBLE)
+    river_grid.set_tile(Vector2i(-2, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    assert(river_grid.is_near_river(Vector2i(0, 0)) and not river_grid.is_near_river(Vector2i(-2, 0)), "강물(river) 인접/비인접 판별이 정확해야 함")
+    assert(bool(river_grid.get_tile_summary(Vector2i(0, 0), gs).get("near_river", false)), "타일 요약에 near_river 플래그가 포함되어야 함")
+
     # 게임오버 시 이동 차단 및 HUD 요약 반영 확인
     gs.set_hp(0)
-    assert(not grid.try_move_to(Vector2i(0, 0), gs), "게임오버 상태에서는 타일 이동이 차단되어야 함")
-    hud.update_tile_info(map_view.get_tile_summary(Vector2i(0, 0)))
+    assert(not grid.try_move_to(Vector2i(1, 0), gs), "게임오버 상태에서는 타일 이동이 차단되어야 함")
+    hud.update_tile_info(map_view.get_tile_summary(Vector2i(1, 0)))
     assert(hud._tile_status_label.text.contains("런 종료"), "게임오버 시 타일 요약에 런 종료 잠금이 표시되어야 함")
 
     hud.free()
     map_view.free()
     gs.free()
-    print("[PASS] 지형·위험도·Fog 타일 요약 및 HexMapView·HUD 연동 확인")
+    print("[PASS] 지형·위험도·Fog·방문 타일·강물 인접 요약 및 HexMapView·HUD 연동 확인")
     quit(0)

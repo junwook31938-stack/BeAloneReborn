@@ -67,6 +67,7 @@ const STAT_DISPLAY_ORDER: Array[Dictionary] = [
 ]
 
 @export var auto_bind_sibling_map_view: bool = true
+@export var use_loot_confirm_dialog: bool = true
 
 var _game_state: Node = null
 var _hex_map_view: Node = null
@@ -132,11 +133,22 @@ var _usable_card_hint_label: Label = null
 var _usable_card_entries: Array[Dictionary] = []
 var _selected_usable_inventory_index: int = -1
 var _pending_map_event: Dictionary = {}
+var _event_modal_layer: ColorRect = null
 var _event_choice_box: PanelContainer = null
 var _event_title_label: Label = null
 var _event_desc_label: Label = null
 var _event_safe_button: Button = null
 var _event_risky_button: Button = null
+
+# GDD v0.3: 전리품 [획득] / [취소] 다이얼로그 (40장 + 근력 보정 한도 제어)
+var _pending_loot_offer: Dictionary = {}
+var _loot_modal_layer: CenterContainer = null
+var _loot_popup_panel: PanelContainer = null
+var _loot_title_label: Label = null
+var _loot_body_label: Label = null
+var _loot_capacity_label: Label = null
+var _loot_accept_button: Button = null
+var _loot_cancel_button: Button = null
 var _combat_box: PanelContainer = null
 var _combat_title_label: Label = null
 var _combat_source_label: Label = null
@@ -183,6 +195,9 @@ var _fill_over_limit_button: Button = null
 var _clear_cards_button: Button = null
 var _use_item_button: Button = null
 var _forage_button: Button = null
+var _wash_button: Button = null
+var _campfire_button: Button = null
+var _survival_action_hint_label: Label = null
 var _next_day_button: Button = null
 var _test_combat_button: Button = null
 var _save_button: Button = null
@@ -395,6 +410,9 @@ func trigger_next_day() -> int:
 	if _is_player_victory():
 		_append_log("일차", "이미 클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
 		return -1
+	if has_pending_map_event():
+		_append_log("일차", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
+		return -1
 	if not _game_state.has_method("advance_day"):
 		return -1
 
@@ -419,6 +437,9 @@ func trigger_forage() -> Dictionary:
 	if _is_player_victory():
 		_append_log("채집", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
+	if has_pending_map_event():
+		_append_log("채집", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
+		return {"ok": false, "reason": &"pending_map_event"}
 
 	var foraging: RefCounted = _ensure_foraging_system()
 	if foraging == null or not foraging.has_method("forage_current_tile"):
@@ -426,7 +447,7 @@ func trigger_forage() -> Dictionary:
 		return {"ok": false, "reason": &"missing_foraging_system"}
 
 	_encounter_fired_during_forage = false
-	var res_variant: Variant = foraging.call("forage_current_tile", true, _game_state)
+	var res_variant: Variant = foraging.call("forage_current_tile", true, _game_state, use_loot_confirm_dialog)
 	if not (res_variant is Dictionary):
 		return {"ok": false, "reason": &"invalid_forage_result"}
 
@@ -449,12 +470,15 @@ func trigger_forage() -> Dictionary:
 	var card_dict: Dictionary = res.get("card", {}) as Dictionary
 	var card_id: String = str(card_dict.get("id", "card"))
 	var ap_cost: int = int(res.get("ap_cost", 0))
+	if bool(res.get("card_deferred", false)) and not card_dict.is_empty():
+		present_loot_offer([card_dict], "채집 전리품")
 	if _encounter_fired_during_forage:
-		_append_log("채집", "+%s (AP-%d, 인카운터 완료)" % [card_id, ap_cost], COLOR_MUTED)
+		_append_log("채집", "발견:%s (AP-%d, 인카운터 완료)" % [card_id, ap_cost], COLOR_MUTED)
 	else:
 		_append_log(
 			"채집",
-			"+%s (AP-%d, 소음 %d/%d)" % [
+			"%s%s (AP-%d, 소음 %d/%d)" % [
+				"발견:" if bool(res.get("card_deferred", false)) else "+",
 				card_id,
 				ap_cost,
 				int(res.get("total_noise", 0)),
@@ -464,6 +488,94 @@ func trigger_forage() -> Dictionary:
 		)
 		var coord_val: Vector2i = res.get("coord", Vector2i.ZERO) as Vector2i
 		_try_run_map_event(coord_val, &"forage")
+	return res
+
+
+func trigger_wash() -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_append_log("씻기", "GameState 없음", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _is_player_alive():
+		_append_log("씻기", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		return {"ok": false, "reason": &"player_dead"}
+	if _is_player_victory():
+		_append_log("씻기", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		return {"ok": false, "reason": &"already_victory"}
+	if has_pending_map_event():
+		_append_log("씻기", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
+		return {"ok": false, "reason": &"pending_map_event"}
+
+	var foraging: RefCounted = _ensure_foraging_system()
+	if foraging == null or not foraging.has_method("wash_near_water"):
+		_append_log("씻기", "맵 미연결", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_foraging_system"}
+
+	var coord: Vector2i = _get_current_player_coord()
+	var res_variant: Variant = foraging.call("wash_near_water", coord, _game_state, 1)
+	if not (res_variant is Dictionary):
+		return {"ok": false, "reason": &"invalid_wash_result"}
+	var res: Dictionary = res_variant as Dictionary
+	refresh_from_state()
+	if not bool(res.get("ok", false)):
+		var reason: StringName = StringName(res.get("reason", &""))
+		_append_log("씻기", "불가: %s" % _format_survival_block_reason(reason), COLOR_WARN)
+		return res
+
+	_append_log(
+		"씻기",
+		"오염 %d→%d (감염 %d 유지, AP-%d)" % [
+			int(res.get("pollution_before", 0)),
+			int(res.get("pollution_after", 0)),
+			int(res.get("infection_after", 0)),
+			int(res.get("ap_cost", 1)),
+		],
+		COLOR_OK
+	)
+	return res
+
+
+func trigger_use_campfire() -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_append_log("모닥불", "GameState 없음", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _is_player_alive():
+		_append_log("모닥불", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		return {"ok": false, "reason": &"player_dead"}
+	if _is_player_victory():
+		_append_log("모닥불", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		return {"ok": false, "reason": &"already_victory"}
+	if has_pending_map_event():
+		_append_log("모닥불", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
+		return {"ok": false, "reason": &"pending_map_event"}
+
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	if foraging == null:
+		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+		if foraging_script != null:
+			foraging = foraging_script.new(null, _game_state, -1) as RefCounted
+	if foraging == null or not foraging.has_method("use_campfire"):
+		_append_log("모닥불", "생존 시스템 미연결", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_foraging_system"}
+
+	var res_variant: Variant = foraging.call("use_campfire", _game_state, 1)
+	if not (res_variant is Dictionary):
+		return {"ok": false, "reason": &"invalid_campfire_result"}
+	var res: Dictionary = res_variant as Dictionary
+	refresh_from_state()
+	if not bool(res.get("ok", false)):
+		var reason: StringName = StringName(res.get("reason", &""))
+		_append_log("모닥불", "불가: %s" % _format_survival_block_reason(reason), COLOR_WARN)
+		return res
+
+	_append_log(
+		"모닥불",
+		"체온 %.1f→%.1f℃ (AP-%d)" % [
+			float(res.get("body_temp_before", 36.5)),
+			float(res.get("body_temp_after", 36.5)),
+			int(res.get("ap_cost", 1)),
+		],
+		COLOR_OK
+	)
 	return res
 
 
@@ -515,6 +627,9 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 	if _is_player_victory():
 		_append_log("사용", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
+	if has_pending_map_event():
+		_append_log("사용", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
+		return {"ok": false, "reason": &"pending_map_event"}
 
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
 	if foraging == null:
@@ -571,6 +686,7 @@ func present_map_event(event_offer: Dictionary) -> bool:
 
 	_pending_map_event = event_offer.duplicate(true)
 	_refresh_event_choice_ui()
+	refresh_from_state()
 	var title: String = str(_pending_map_event.get("title", "맵 이벤트"))
 	_append_log("이벤트", "%s 발생 — 선택 대기" % title, COLOR_CAUTION)
 	return true
@@ -683,6 +799,9 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 	if _is_player_victory():
 		_append_log("전투", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
+	if not triggered_by_noise and has_pending_map_event():
+		_append_log("전투", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
+		return {"ok": false, "reason": &"pending_map_event"}
 
 	var combat_script: Variant = load(DICE_COMBAT_SCRIPT_PATH)
 	if combat_script == null:
@@ -730,7 +849,10 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 		return {"ok": false, "reason": &"combat_not_finished"}
 
 	var result: Dictionary = combat.call("get_result") as Dictionary
-	var summary: Dictionary = combat.call("apply_to_game_state", _game_state, true) as Dictionary
+	var summary: Dictionary = combat.call("apply_to_game_state", _game_state, true, true, use_loot_confirm_dialog) as Dictionary
+	var deferred_rewards: Variant = summary.get("deferred_reward_cards", [])
+	if use_loot_confirm_dialog and deferred_rewards is Array and not (deferred_rewards as Array).is_empty():
+		present_loot_offer(deferred_rewards as Array, "전투 보상")
 
 	var noise_before: int = -1
 	var noise_after: int = -1
@@ -783,6 +905,7 @@ func trigger_reset_retry() -> bool:
 		_death_warning_ack_signature = ""
 		_reset_run_stats()
 		_clear_pending_map_event()
+		_clear_pending_loot_offer()
 		_hide_combat_popup()
 		close_backpack_modal()
 		dismiss_death_warning(false)
@@ -872,6 +995,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	_sync_foraging_noise_from_extra(extra)
 	_sync_run_stats_from_extra(extra)
 	_clear_pending_map_event()
+	_clear_pending_loot_offer()
 	_hide_combat_popup()
 	close_backpack_modal()
 	_death_warning_ack_signature = ""
@@ -1114,6 +1238,10 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_backpack_grid.columns = int(m["grid_columns"])
 	if _death_warning_panel != null and is_instance_valid(_death_warning_panel):
 		_death_warning_panel.custom_minimum_size = Vector2(float(m["death_warning_width"]), 0.0)
+	if _event_choice_box != null and is_instance_valid(_event_choice_box):
+		_event_choice_box.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
+	if _loot_popup_panel != null and is_instance_valid(_loot_popup_panel):
+		_loot_popup_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
 
 	for entry: Dictionary in _responsive_labels:
 		var lbl: Label = entry.get("label", null) as Label
@@ -1378,6 +1506,21 @@ func _build_right_control_panel() -> void:
 	loop_actions_row.add_child(_next_day_button)
 	loop_actions_row.add_child(_test_combat_button)
 
+	# GDD v0.3: 강물 근처 씻기(오염 전용 감소) 및 거점 미보유 시 모닥불(AP 1) 체온 회복 버튼
+	var survival_actions_row: HBoxContainer = HBoxContainer.new()
+	survival_actions_row.add_theme_constant_override("separation", 6)
+	content.add_child(survival_actions_row)
+
+	_wash_button = _create_button("씻기 (AP1)", _on_wash_pressed)
+	_campfire_button = _create_button("모닥불 (AP1)", _on_campfire_pressed)
+	survival_actions_row.add_child(_wash_button)
+	survival_actions_row.add_child(_campfire_button)
+
+	_survival_action_hint_label = _create_label("씻기: 강물 필요 · 모닥불: 모닥불 필요", 11, COLOR_MUTED)
+	_survival_action_hint_label.clip_text = true
+	_survival_action_hint_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	content.add_child(_survival_action_hint_label)
+
 	var save_load_row: HBoxContainer = HBoxContainer.new()
 	save_load_row.add_theme_constant_override("separation", 6)
 	content.add_child(save_load_row)
@@ -1387,22 +1530,38 @@ func _build_right_control_panel() -> void:
 	save_load_row.add_child(_save_button)
 	save_load_row.add_child(_load_button)
 
-	# 맵 이벤트 2지선다 분기 선택 박스 (발생 시에만 노출)
+	# 맵 이벤트 2지선다 강제 모달 (발생 시 중앙에 노출하고 선택 완료 전까지 다른 입력/행동을 잠금)
+	_event_modal_layer = ColorRect.new()
+	_event_modal_layer.name = "EventModalLayer"
+	_event_modal_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_event_modal_layer.color = Color(0.02, 0.03, 0.05, 0.56)
+	_event_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_event_modal_layer.visible = false
+	_root_control.add_child(_event_modal_layer)
+
+	var event_center: CenterContainer = CenterContainer.new()
+	event_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	event_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_event_modal_layer.add_child(event_center)
+
 	_event_choice_box = PanelContainer.new()
+	_event_choice_box.name = "EventModalPanel"
+	_event_choice_box.custom_minimum_size = Vector2(COMBAT_POPUP_WIDTH, 0.0)
+	_event_choice_box.mouse_filter = Control.MOUSE_FILTER_STOP
 	_event_choice_box.visible = false
-	_event_choice_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_CAUTION))
-	content.add_child(_event_choice_box)
+	_event_choice_box.add_theme_stylebox_override("panel", _create_popup_style(COLOR_CAUTION))
+	event_center.add_child(_event_choice_box)
 
 	var event_vbox: VBoxContainer = VBoxContainer.new()
-	event_vbox.add_theme_constant_override("separation", 4)
+	event_vbox.add_theme_constant_override("separation", 6)
 	_event_choice_box.add_child(event_vbox)
 
-	_event_title_label = _create_label("[이벤트] 선택 대기", 12, COLOR_CAUTION)
+	_event_title_label = _create_label("[이벤트] 선택 대기", 14, COLOR_CAUTION)
 	_event_title_label.clip_text = true
 	_event_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	event_vbox.add_child(_event_title_label)
 
-	_event_desc_label = _create_label("", 11, COLOR_TEXT)
+	_event_desc_label = _create_label("", 12, COLOR_TEXT)
 	_event_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	event_vbox.add_child(_event_desc_label)
 
@@ -1595,27 +1754,113 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 		return
 	var is_victory: bool = _is_player_victory() if has_state else false
 	var interactive: bool = has_state and is_alive and not is_victory
-	_add_one_button.disabled = not interactive
-	_add_five_button.disabled = not interactive
-	_fill_over_limit_button.disabled = not interactive
-	_remove_one_button.disabled = (not interactive) or (card_count <= 0)
-	_clear_cards_button.disabled = (not interactive) or (card_count <= 0)
+	var event_locked: bool = has_pending_map_event()
+	var action_interactive: bool = interactive and not event_locked
+	_add_one_button.disabled = not action_interactive
+	_add_five_button.disabled = not action_interactive
+	_fill_over_limit_button.disabled = not action_interactive
+	_remove_one_button.disabled = (not action_interactive) or (card_count <= 0)
+	_clear_cards_button.disabled = (not action_interactive) or (card_count <= 0)
 	var has_usable: bool = not _usable_card_entries.is_empty() if _ui_built else _has_usable_card()
 	if _usable_card_selector != null:
-		_usable_card_selector.disabled = (not interactive) or (not has_usable)
-	_use_item_button.disabled = (not interactive) or (not has_usable)
+		_usable_card_selector.disabled = (not action_interactive) or (not has_usable)
+	_use_item_button.disabled = (not action_interactive) or (not has_usable)
 	if _backpack_button != null:
-		_backpack_button.disabled = not interactive
-	_forage_button.disabled = not interactive
-	_next_day_button.disabled = not interactive
-	_test_combat_button.disabled = not interactive
-	_save_button.disabled = not interactive
-	_load_button.disabled = not interactive
-	var can_choose_event: bool = interactive and has_pending_map_event()
+		_backpack_button.disabled = not action_interactive
+	_forage_button.disabled = not action_interactive
+	_next_day_button.disabled = not action_interactive
+	_test_combat_button.disabled = not action_interactive
+	_save_button.disabled = not action_interactive
+	_load_button.disabled = not action_interactive
+	_refresh_survival_action_buttons(action_interactive)
+	var can_choose_event: bool = interactive and event_locked
 	if _event_safe_button != null:
 		_event_safe_button.disabled = not can_choose_event
 	if _event_risky_button != null:
 		_event_risky_button.disabled = not can_choose_event
+	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("set_interaction_locked"):
+		_hex_map_view.call("set_interaction_locked", event_locked)
+
+
+func _get_current_player_coord() -> Vector2i:
+	if _foraging_system != null and _foraging_system.has_method("get_hex_grid"):
+		var g: Variant = _foraging_system.call("get_hex_grid")
+		if g != null:
+			var p: Variant = g.get("player_coord")
+			if p is Vector2i:
+				return p as Vector2i
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		var g2: Variant = _hex_map_view.get("grid")
+		if g2 != null:
+			var p2: Variant = g2.get("player_coord")
+			if p2 is Vector2i:
+				return p2 as Vector2i
+	return Vector2i.ZERO
+
+
+func _format_survival_block_reason(reason: StringName) -> String:
+	match reason:
+		&"":
+			return "가능"
+		&"not_near_water":
+			return "강물 인접 필요"
+		&"has_shelter":
+			return "거점 보유 중"
+		&"missing_campfire":
+			return "모닥불 카드 필요"
+		&"insufficient_ap":
+			return "AP 부족"
+		&"missing_hex_grid", &"missing_foraging_system":
+			return "맵 미연결"
+		&"player_dead", &"already_victory":
+			return "런 종료"
+		&"pending_map_event":
+			return "이벤트 선택 대기"
+		_:
+			return String(reason)
+
+
+func _refresh_survival_action_buttons(action_interactive: bool) -> void:
+	if not _ui_built or _wash_button == null or _campfire_button == null:
+		return
+	if not action_interactive:
+		_wash_button.disabled = true
+		_campfire_button.disabled = true
+		if _survival_action_hint_label != null:
+			if has_pending_map_event():
+				_survival_action_hint_label.text = "이벤트 선택 완료 전까지 행동 잠금"
+				_survival_action_hint_label.add_theme_color_override("font_color", COLOR_CAUTION)
+			else:
+				_survival_action_hint_label.text = "씻기/모닥불: 비활성"
+				_survival_action_hint_label.add_theme_color_override("font_color", COLOR_MUTED)
+		return
+
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	var wash_reason: StringName = &"missing_foraging_system"
+	var camp_reason: StringName = &"missing_foraging_system"
+	var coord: Vector2i = _get_current_player_coord()
+	if foraging != null:
+		if foraging.has_method("get_wash_block_reason"):
+			wash_reason = StringName(foraging.call("get_wash_block_reason", coord, _game_state, 1))
+		if foraging.has_method("get_campfire_block_reason"):
+			camp_reason = StringName(foraging.call("get_campfire_block_reason", _game_state, 1))
+	elif _game_state != null and is_instance_valid(_game_state):
+		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+		if foraging_script != null:
+			var temp_f: RefCounted = foraging_script.new(null, _game_state, -1) as RefCounted
+			if temp_f != null and temp_f.has_method("get_campfire_block_reason"):
+				camp_reason = StringName(temp_f.call("get_campfire_block_reason", _game_state, 1))
+
+	_wash_button.disabled = not wash_reason.is_empty()
+	_campfire_button.disabled = not camp_reason.is_empty()
+	var wash_hint: String = _format_survival_block_reason(wash_reason)
+	var camp_hint: String = _format_survival_block_reason(camp_reason)
+	_wash_button.tooltip_text = "강물 근처 오염 제거(감염 불변): %s" % wash_hint
+	_campfire_button.tooltip_text = "거점 없을 때 체온 회복(AP 1): %s" % camp_hint
+	if _survival_action_hint_label != null:
+		_survival_action_hint_label.text = "씻기:%s · 모닥불:%s" % [wash_hint, camp_hint]
+		var any_ready: bool = wash_reason.is_empty() or camp_reason.is_empty()
+		_survival_action_hint_label.add_theme_color_override("font_color", COLOR_OK if any_ready else COLOR_MUTED)
 
 
 # ==============================================================================
@@ -2354,6 +2599,10 @@ func _refresh_event_choice_ui() -> void:
 		return
 	if _pending_map_event.is_empty():
 		_event_choice_box.visible = false
+		if _event_modal_layer != null:
+			_event_modal_layer.visible = false
+		if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("set_interaction_locked"):
+			_hex_map_view.call("set_interaction_locked", false)
 		return
 
 	var title: String = str(_pending_map_event.get("title", "맵 이벤트"))
@@ -2372,6 +2621,10 @@ func _refresh_event_choice_ui() -> void:
 	_event_safe_button.text = str(safe_meta.get("label", "안전 선택"))
 	_event_risky_button.text = str(risky_meta.get("label", "위험 선택"))
 	_event_choice_box.visible = true
+	if _event_modal_layer != null:
+		_event_modal_layer.visible = true
+	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("set_interaction_locked"):
+		_hex_map_view.call("set_interaction_locked", true)
 
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	var interactive: bool = has_state and _is_player_alive() and not _is_player_victory()
@@ -2812,6 +3065,9 @@ func _unbind_hex_map_view() -> void:
 
 func _on_ap_changed(current_ap: int, max_ap: int) -> void:
 	_update_ap_display(current_ap, max_ap)
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
+	var interactive: bool = has_state and _is_player_alive() and not _is_player_victory() and not has_pending_map_event()
+	_refresh_survival_action_buttons(interactive)
 
 
 func _on_inventory_changed(card_count: int, max_cards: int, is_over_limit: bool) -> void:
@@ -2842,6 +3098,8 @@ func _on_day_advanced(new_day: int) -> void:
 func _on_map_player_moved(coord: Vector2i) -> void:
 	_append_log("이동", "(%d, %d) 도착" % [coord.x, coord.y], COLOR_OK)
 	_sync_tile_info_from_map_view()
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
+	_refresh_survival_action_buttons(has_state and _is_player_alive() and not _is_player_victory() and not has_pending_map_event())
 	_try_run_map_event(coord, &"move")
 
 
@@ -2859,6 +3117,8 @@ func _on_map_move_rejected(_coord: Vector2i, reason: StringName) -> void:
 			_append_log("이동", "불가: 통행 불가 지형", COLOR_WARN)
 		&"not_adjacent":
 			_append_log("이동", "불가: 인접 헥스만 이동 가능", COLOR_MUTED)
+		&"modal_locked":
+			_append_log("이동", "잠금: 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
 		_:
 			pass
 
@@ -3315,3 +3575,193 @@ func _ensure_death_warning_popup() -> void:
 
 func _on_death_warning_confirm_pressed() -> void:
 	dismiss_death_warning(true)
+
+
+func _on_wash_pressed() -> void:
+	trigger_wash()
+
+
+func _on_campfire_pressed() -> void:
+	trigger_use_campfire()
+
+
+# ==============================================================================
+# GDD v0.3: 전리품 [획득] / [취소] 다이얼로그 (get_card_limit() 한도 제어)
+# ==============================================================================
+func has_pending_loot_offer() -> bool:
+	return not _pending_loot_offer.is_empty()
+
+
+func is_loot_dialog_visible() -> bool:
+	return _loot_modal_layer != null and is_instance_valid(_loot_modal_layer) and _loot_modal_layer.visible
+
+
+func present_loot_offer(cards: Array, source_label: String = "전리품") -> bool:
+	var valid_cards: Array[Dictionary] = []
+	for item: Variant in cards:
+		if item is Dictionary and not (item as Dictionary).is_empty():
+			valid_cards.append((item as Dictionary).duplicate(true))
+	if valid_cards.is_empty():
+		return false
+	if not _is_player_alive() or _is_player_victory():
+		return false
+
+	_pending_loot_offer = {
+		"source": source_label,
+		"cards": valid_cards,
+	}
+	if not _ui_built:
+		return true
+	_ensure_loot_dialog()
+	_refresh_loot_dialog()
+	if _loot_modal_layer != null:
+		_loot_modal_layer.visible = true
+	return true
+
+
+func accept_loot_offer(allow_overflow: bool = false) -> Dictionary:
+	if _pending_loot_offer.is_empty():
+		return {"ok": false, "reason": &"no_pending_loot", "added_cards": [], "rejected_cards": []}
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("add_card"):
+		return {"ok": false, "reason": &"missing_game_state", "added_cards": [], "rejected_cards": []}
+
+	var source_label: String = str(_pending_loot_offer.get("source", "전리품"))
+	var cards_arr: Array = _pending_loot_offer.get("cards", []) as Array
+	var added: Array[Dictionary] = []
+	var rejected: Array[Dictionary] = []
+
+	for item: Variant in cards_arr:
+		if not (item is Dictionary):
+			continue
+		var card: Dictionary = (item as Dictionary).duplicate(true)
+		if bool(_game_state.call("add_card", card, allow_overflow)):
+			added.append(card)
+		else:
+			rejected.append(card)
+
+	if added.is_empty() and not rejected.is_empty():
+		var card_limit: int = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40
+		_append_log("전리품", "획득 보류: 카드 한도(%d장) 초과 — 정리 후 획득 또는 취소" % card_limit, COLOR_WARN)
+		_refresh_loot_dialog()
+		return {
+			"ok": false,
+			"reason": &"card_limit_exceeded",
+			"source": source_label,
+			"added_cards": added,
+			"rejected_cards": rejected,
+			"card_limit": card_limit,
+		}
+
+	_clear_pending_loot_offer()
+	refresh_from_state()
+	var added_names: PackedStringArray = PackedStringArray()
+	for c: Dictionary in added:
+		added_names.append(_format_card_reward_label(c, false))
+	var msg: String = "획득: %s" % ", ".join(added_names)
+	if not rejected.is_empty():
+		msg += " (한도 초과 %d장 제외)" % rejected.size()
+	_append_log("전리품", msg, COLOR_OK if rejected.is_empty() else COLOR_CAUTION)
+	return {
+		"ok": true,
+		"reason": &"",
+		"source": source_label,
+		"added_cards": added,
+		"rejected_cards": rejected,
+	}
+
+
+func cancel_loot_offer() -> Dictionary:
+	if _pending_loot_offer.is_empty():
+		return {"ok": false, "reason": &"no_pending_loot"}
+	var source_label: String = str(_pending_loot_offer.get("source", "전리품"))
+	var count: int = (_pending_loot_offer.get("cards", []) as Array).size()
+	_clear_pending_loot_offer()
+	_append_log("전리품", "%s %d장 획득 취소" % [source_label, count], COLOR_MUTED)
+	return {"ok": true, "reason": &"", "cancelled_count": count}
+
+
+func _clear_pending_loot_offer() -> void:
+	_pending_loot_offer.clear()
+	if _loot_modal_layer != null and is_instance_valid(_loot_modal_layer):
+		_loot_modal_layer.visible = false
+
+
+func _ensure_loot_dialog() -> void:
+	if _loot_popup_panel != null or not _ui_built or _root_control == null:
+		return
+
+	_loot_modal_layer = CenterContainer.new()
+	_loot_modal_layer.name = "LootDialogLayer"
+	_loot_modal_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_loot_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_loot_modal_layer.visible = false
+	_root_control.add_child(_loot_modal_layer)
+
+	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
+
+	_loot_popup_panel = PanelContainer.new()
+	_loot_popup_panel.name = "LootDialogPanel"
+	_loot_popup_panel.custom_minimum_size = Vector2(float(m.get("popup_width", COMBAT_POPUP_WIDTH)), 0.0)
+	_loot_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_loot_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_OK))
+	_loot_modal_layer.add_child(_loot_popup_panel)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 7)
+	_loot_popup_panel.add_child(vbox)
+
+	_loot_title_label = _create_label("전리품 획득 확인", 15, COLOR_OK)
+	vbox.add_child(_loot_title_label)
+
+	_loot_body_label = _create_label("", 12, COLOR_TEXT)
+	_loot_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_loot_body_label)
+
+	_loot_capacity_label = _create_label("인벤토리: 0 / 40", 11, COLOR_MUTED)
+	_loot_capacity_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_loot_capacity_label)
+
+	var btn_row: HBoxContainer = HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(btn_row)
+
+	_loot_accept_button = _create_button("획득", _on_loot_accept_pressed)
+	_loot_cancel_button = _create_button("취소", _on_loot_cancel_pressed)
+	btn_row.add_child(_loot_accept_button)
+	btn_row.add_child(_loot_cancel_button)
+	apply_responsive_layout()
+
+
+func _refresh_loot_dialog() -> void:
+	if _loot_popup_panel == null or _pending_loot_offer.is_empty():
+		return
+	var source_label: String = str(_pending_loot_offer.get("source", "전리품"))
+	var cards_arr: Array = _pending_loot_offer.get("cards", []) as Array
+	var lines: PackedStringArray = PackedStringArray()
+	for item: Variant in cards_arr:
+		if item is Dictionary:
+			lines.append("• %s" % _format_card_reward_label(item as Dictionary, true))
+
+	var cur_count: int = int(_game_state.call("get_card_count")) if (_game_state != null and _game_state.has_method("get_card_count")) else 0
+	var card_limit: int = int(_game_state.call("get_card_limit")) if (_game_state != null and _game_state.has_method("get_card_limit")) else 40
+	var after_count: int = cur_count + cards_arr.size()
+	var would_exceed: bool = after_count > card_limit
+
+	_loot_title_label.text = "[%s] 획득 확인" % source_label
+	_loot_body_label.text = "\n".join(lines)
+	if would_exceed:
+		_loot_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_WARN))
+		_loot_capacity_label.text = "[!] 한도 초과 예상 (%d + %d > %d장) — 한도 내 카드만 획득 가능" % [cur_count, cards_arr.size(), card_limit]
+		_loot_capacity_label.add_theme_color_override("font_color", COLOR_WARN)
+	else:
+		_loot_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_OK))
+		_loot_capacity_label.text = "인벤토리: %d → %d / %d장 (근력 보정 반영)" % [cur_count, after_count, card_limit]
+		_loot_capacity_label.add_theme_color_override("font_color", COLOR_OK)
+
+
+func _on_loot_accept_pressed() -> void:
+	accept_loot_offer(false)
+
+
+func _on_loot_cancel_pressed() -> void:
+	cancel_loot_offer()

@@ -101,6 +101,8 @@ const MIN_INFECTION: int = 0
 const MAX_INFECTION: int = 100
 const DEFAULT_START_INFECTION: int = 0
 const DAILY_INFECTION_GROWTH: int = 5
+const DEFAULT_CAMPFIRE_TEMP_GAIN: float = 1.5
+const CAMPFIRE_MAX_BODY_TEMP: float = 37.0
 
 # ==============================================================================
 # 상태 필드
@@ -121,6 +123,8 @@ var outdoor_temp: float = DEFAULT_OUTDOOR_TEMP
 var body_temp: float = DEFAULT_BODY_TEMP
 var pollution: int = DEFAULT_START_POLLUTION
 var infection: int = DEFAULT_START_INFECTION
+# 거점(주택/텐트) 보유 여부: 거점이 없을 때만 모닥불(AP 1) 체온 회복 사용 가능
+var has_shelter: bool = false
 
 # GDD [STAT-01]: 기본 스탯과 버프/디버프 오프셋 분리 관리
 var base_stats: Dictionary = DEFAULT_BASE_STATS.duplicate(true)
@@ -162,6 +166,7 @@ func reset_state(emit_signals: bool = true) -> void:
 	body_temp = DEFAULT_BODY_TEMP
 	pollution = DEFAULT_START_POLLUTION
 	infection = DEFAULT_START_INFECTION
+	has_shelter = false
 	base_stats = DEFAULT_BASE_STATS.duplicate(true)
 	stat_modifiers = {}
 	for key: String in CORE_STAT_KEYS:
@@ -614,6 +619,32 @@ func wash_pollution(amount: int = WASH_POLLUTION_REDUCTION) -> Dictionary:
 		"infection_after": infection,
 	}
 
+func set_has_shelter(enabled: bool) -> void:
+	if has_shelter != enabled:
+		has_shelter = enabled
+		_emit_vitals_changed()
+
+func has_active_shelter() -> bool:
+	return has_shelter
+
+func warm_body_temp(amount: float = DEFAULT_CAMPFIRE_TEMP_GAIN) -> Dictionary:
+	var gain: float = maxf(0.0, amount)
+	var before_temp: float = body_temp
+	var target_temp: float = body_temp
+	if body_temp < CAMPFIRE_MAX_BODY_TEMP:
+		target_temp = minf(CAMPFIRE_MAX_BODY_TEMP, body_temp + gain)
+	target_temp = clampf(target_temp, MIN_BODY_TEMP, MAX_BODY_TEMP)
+	var actual_gain: float = maxf(0.0, target_temp - before_temp)
+	if not is_equal_approx(target_temp, body_temp):
+		body_temp = target_temp
+		_emit_vitals_changed()
+	return {
+		"ok": true,
+		"body_temp_before": before_temp,
+		"body_temp_after": body_temp,
+		"temp_gained": actual_gain,
+	}
+
 func apply_vital_deltas(
 	hp_delta: int = 0,
 	stress_delta: int = 0,
@@ -657,6 +688,7 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"body_temp": body_temp,
 		"pollution": pollution,
 		"infection": infection,
+		"has_shelter": has_shelter,
 		"is_alive": is_alive(),
 		"is_victory": is_victory(),
 		"base_stats": get_base_stats(),
@@ -708,6 +740,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	var next_pollution: int = clampi(int(raw_pollution), MIN_POLLUTION, MAX_POLLUTION)
 	var raw_infection: Variant = data.get("infection", vitals_src.get("infection", DEFAULT_START_INFECTION))
 	var next_infection: int = clampi(int(raw_infection), MIN_INFECTION, MAX_INFECTION)
+	var next_has_shelter: bool = bool(data.get("has_shelter", false))
 
 	var next_cards: Array[Dictionary] = []
 	if data.has("cards"):
@@ -745,6 +778,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	body_temp = next_body_temp
 	pollution = next_pollution
 	infection = next_infection
+	has_shelter = next_has_shelter
 	_cards = next_cards
 	base_stats = DEFAULT_BASE_STATS.duplicate(true)
 	if data.has("base_stats") and data["base_stats"] is Dictionary:

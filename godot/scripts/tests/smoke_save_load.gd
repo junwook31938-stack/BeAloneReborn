@@ -567,6 +567,94 @@ func _initialize() -> void:
 	gs_ui.free()
 	print("[PASS] 13. 반응형 HUD·배낭 행렬 모달·생존 막대/온도·치명 경고 팝업·6대 스탯 확인")
 
+	# 14) GDD v0.3 3단계: 씻기/모닥불 버튼 조건 사유, 이벤트 강제 모달 잠금, 전리품 [획득]/[취소] 한도 제어, has_shelter 세이브 호환
+	var gs_s3 = gs_script.new()
+	gs_s3.reset_state(false)
+	var grid_s3 = hex_grid_script.new(gs_s3)
+	grid_s3.set_tile(Vector2i(0, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_s3.set_tile(Vector2i(1, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_s3.set_tile(Vector2i(2, 0), &"river", hex_grid_script.VisibilityState.VISIBLE)
+	grid_s3.set_player_coord(Vector2i(0, 0), true)
+
+	var view_script := load("res://scripts/ui/hex_map_view.gd")
+	assert(view_script != null, "hex_map_view.gd 로드 실패")
+	var map_s3 = view_script.new()
+	map_s3.set_game_state(gs_s3)
+	map_s3.set_grid(grid_s3)
+	var forage_s3 = forage_script.new(grid_s3, gs_s3, 303)
+	forage_s3.set_noise_encounter_threshold(0)
+
+	var hud_s3 = hud_script.new()
+	hud_s3.auto_bind_sibling_map_view = false
+	hud_s3._build_ui()
+	hud_s3.set_game_state(gs_s3)
+	hud_s3.bind_hex_map_view(map_s3)
+	hud_s3.set_foraging_system(forage_s3)
+
+	# 조건 미충족 시 씻기/모닥불 버튼 비활성화 및 사유 라벨 표시 확인
+	assert(hud_s3._wash_button.disabled and hud_s3._campfire_button.disabled, "강물 비인접·모닥불 미보유 시 두 버튼 모두 비활성화되어야 함")
+	assert(hud_s3._survival_action_hint_label.text.contains("강물 인접 필요") and hud_s3._survival_action_hint_label.text.contains("모닥불 카드 필요"), "비활성화 사유가 힌트 라벨에 표시되어야 함")
+
+	# 강물 인접 타일 (1,0) 이동 + 모닥불 카드 보유 -> 두 버튼 활성화 및 실행(감염 불변 / AP 1 체온 회복)
+	assert(grid_s3.try_move_to(Vector2i(1, 0), gs_s3), "강물 인접 타일 (1,0) 이동 실패")
+	gs_s3.set_pollution(50)
+	gs_s3.set_infection(25)
+	gs_s3.set_body_temp(34.8)
+	gs_s3.add_card({"id": "campfire", "tags": ["시설", "불"], "durability": 3}, true)
+	hud_s3.refresh_from_state()
+	assert(not hud_s3._wash_button.disabled and not hud_s3._campfire_button.disabled, "강물 인접 및 모닥불 보유 시 두 버튼이 활성화되어야 함")
+
+	var hud_wash_res: Dictionary = hud_s3.trigger_wash()
+	assert(bool(hud_wash_res.get("ok", false)) and gs_s3.pollution == 15 and gs_s3.infection == 25, "HUD 씻기 실행 시 pollution만 감소(50->15)하고 infection(25)은 불변이어야 함")
+	var hud_camp_res: Dictionary = hud_s3.trigger_use_campfire()
+	assert(bool(hud_camp_res.get("ok", false)) and is_equal_approx(gs_s3.body_temp, 36.3), "HUD 모닥불 실행 시 AP 1 소모 및 체온 회복(34.8->36.3)되어야 함")
+
+	# 이벤트 발생 시 모달 강제 노출 및 이동/채집/전투/일차 버튼 잠금 확인
+	var s3_ev: Dictionary = forage_s3.roll_map_event_offer(Vector2i(1, 0), &"move", &"radio_clue", 1.0)
+	assert(hud_s3.present_map_event(s3_ev) and hud_s3._event_modal_layer.visible, "이벤트 발생 시 강제 모달 레이어가 표시되어야 함")
+	assert(
+		hud_s3._forage_button.disabled
+		and hud_s3._next_day_button.disabled
+		and hud_s3._test_combat_button.disabled
+		and hud_s3._wash_button.disabled
+		and hud_s3._campfire_button.disabled
+		and map_s3.is_interaction_locked(),
+		"이벤트 모달 대기 중에는 이동·채집·전투·일차·씻기·모닥불 입력이 모두 잠겨야 함"
+	)
+	assert(not bool(hud_s3.trigger_forage().get("ok", true)) and hud_s3.trigger_forage().get("reason", &"") == &"pending_map_event", "이벤트 대기 중 채집 호출은 pending_map_event로 차단되어야 함")
+	assert(hud_s3.trigger_next_day() == -1, "이벤트 대기 중 Next Day는 차단되어야 함")
+	assert(bool(hud_s3.trigger_resolve_map_event(&"safe").get("ok", false)), "이벤트 선택 완료 실패")
+	assert(not hud_s3._event_modal_layer.visible and not map_s3.is_interaction_locked() and not hud_s3._forage_button.disabled, "이벤트 완료 후 모달 숨김 및 행동 잠금이 해제되어야 함")
+
+	# 전리품 [획득]/[취소] 다이얼로그 및 근력 보정 카드 한도(get_card_limit) 제어 확인
+	gs_s3.reset_state(false)
+	gs_s3.apply_stat_modifier("strength", 2) # 한도 44
+	for idx_s3: int in range(44):
+		gs_s3.add_card({"id": "loot_fill_%d" % idx_s3}, true)
+	assert(hud_s3.present_loot_offer([{"id": "canned_food", "tags": ["식량"]}], "채집 전리품") and hud_s3.is_loot_dialog_visible(), "전리품 획득 다이얼로그가 표시되어야 함")
+	var loot_blocked: Dictionary = hud_s3.accept_loot_offer(false)
+	assert(not bool(loot_blocked.get("ok", true)) and loot_blocked.get("reason", &"") == &"card_limit_exceeded" and gs_s3.get_card_count() == 44, "한도(44장) 가득 찬 상태에서 [획득]은 card_limit_exceeded로 제어되어야 함")
+	assert(bool(hud_s3.cancel_loot_offer().get("ok", false)) and not hud_s3.is_loot_dialog_visible(), "[취소] 시 다이얼로그가 닫히고 카드 수가 유지되어야 함")
+
+	gs_s3.remove_card_at(43) # 43/44
+	assert(hud_s3.present_loot_offer([{"id": "canned_food", "tags": ["식량"]}], "채집 전리품"), "재시도 전리품 다이얼로그 열기 실패")
+	var loot_ok: Dictionary = hud_s3.accept_loot_offer(false)
+	assert(bool(loot_ok.get("ok", false)) and gs_s3.get_card_count() == 44 and not hud_s3.is_loot_dialog_visible(), "여유 슬롯 확보 후 [획득] 시 카드가 추가(44/44)되고 다이얼로그가 닫혀야 함")
+
+	# has_shelter 세이브/로드 왕복 및 구버전 폴백(false) 확인
+	gs_s3.set_has_shelter(true)
+	assert(bool(gs_s3.save_to_file(TEST_SAVE_PATH).get("ok", false)), "has_shelter 포함 세이브 실패")
+	gs_s3.reset_state(false)
+	assert(not gs_s3.has_active_shelter(), "리셋 후 has_shelter는 false여야 함")
+	assert(bool(gs_s3.load_from_file(TEST_SAVE_PATH, true).get("ok", false)) and gs_s3.has_active_shelter(), "세이브/로드 왕복 후 has_shelter 복원 불일치")
+	assert(gs_s3.from_save_dict({"day": 2, "vitals": {"hp": 90}}, false) and not gs_s3.has_active_shelter(), "구버전 세이브(has_shelter 누락) 로드 시 false로 폴백해야 함")
+	assert(hud_s3._log_entries.size() <= hud_script.MAX_LOG_LINES, "최근 로그는 최대 줄 수 이내로 유지되어야 함")
+
+	hud_s3.free()
+	map_s3.free()
+	gs_s3.free()
+	print("[PASS] 14. 강물 씻기·모닥불(AP 1) 버튼, 이벤트 강제 모달 잠금, 전리품 [획득]/[취소] 한도 제어 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()

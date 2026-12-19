@@ -237,5 +237,36 @@ func _initialize() -> void:
     assert(found_knife_dur == 7, "창 확정 분해 시 칼 내구도(7)가 그대로 유지되어야 함")
     print("[PASS] 9. 강물 씻기(오염 감소·감염 불변)·감염 보정·확정 조합/분해 확인")
 
+    # 10) 강물(river) 인접 씻기 + 나뭇가지 확정 조합 모닥불(AP 1) 체온 회복 및 거점 보유 차단 확인
+    gs.reset_state(false)
+    var river_grid = grid_script.new(gs)
+    river_grid.set_tile(Vector2i(0, 0), &"plain", grid_script.VisibilityState.VISIBLE)
+    river_grid.set_tile(Vector2i(1, 0), &"river", grid_script.VisibilityState.VISIBLE)
+    var river_sys = forage_script.new(river_grid, gs, 99)
+    assert(river_sys.is_near_river(Vector2i(0, 0)), "river 인접 타일은 is_near_river가 true여야 함")
+    gs.set_pollution(70)
+    gs.set_infection(50)
+    var river_wash: Dictionary = river_sys.wash_near_water(Vector2i(0, 0), gs, 1)
+    assert(bool(river_wash.get("ok", false)) and gs.pollution == 35 and gs.infection == 50, "river 인접 씻기는 pollution만 감소(70->35)하고 infection(50)은 불변이어야 함")
+
+    # 나뭇가지 2개로 모닥불 확정 조합 (RNG 배제) -> 저체온 상태에서 거점 없을 때 AP 1 체온 회복
+    gs.reset_state(false)
+    gs.set_body_temp(34.5)
+    gs.add_card({"id": "branch", "tags": ["재료"]}, true)
+    gs.add_card({"id": "branch", "tags": ["재료"]}, true)
+    var camp_craft: Dictionary = river_sys.craft_deterministic(&"campfire", gs)
+    assert(bool(camp_craft.get("ok", false)) and bool(camp_craft.get("deterministic", false)), "나뭇가지 모닥불 조합은 확정 성공해야 함")
+    assert(gs.current_ap == 3, "모닥불 조합 시 AP 1이 소모되어야 함")
+
+    var camp_use: Dictionary = river_sys.use_campfire(gs, 1, 1.5)
+    assert(bool(camp_use.get("ok", false)) and gs.current_ap == 2 and is_equal_approx(gs.body_temp, 36.0), "거점 미보유 시 모닥불 사용으로 AP 1 소모 및 body_temp 회복(34.5->36.0)되어야 함")
+
+    # 거점(주택/텐트) 보유 시 모닥불 사용 거절 확인
+    gs.set_has_shelter(true)
+    var camp_blocked: Dictionary = river_sys.use_campfire(gs, 1, 1.5)
+    assert(not bool(camp_blocked.get("ok", true)) and camp_blocked.get("reason", &"") == &"has_shelter", "거점 보유 중에는 모닥불 사용이 has_shelter로 거절되어야 함")
+    assert(gs.current_ap == 2 and is_equal_approx(gs.body_temp, 36.0), "모닥불 거절 시 AP와 체온이 변하면 안 됨")
+    print("[PASS] 10. river 씻기(감염 불변)·나뭇가지 모닥불 확정 조합 및 AP 1 체온 회복·거점 차단 확인")
+
     gs.free()
     quit(0)
