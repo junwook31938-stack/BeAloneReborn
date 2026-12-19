@@ -1,0 +1,119 @@
+extends SceneTree
+
+func _initialize() -> void:
+	var gs_script := load("res://scripts/core/game_state.gd")
+	var combat_script := load("res://scripts/core/dice_combat.gd")
+	if gs_script == null or combat_script == null:
+		push_error("필수 스크립트(game_state.gd / dice_combat.gd) 로드 실패")
+		quit(1)
+		return
+
+	# 1) GameState 부재 방어 (종료된 전투라도 GameState 없으면 크래시 없이 실패 반환)
+	var combat_no_gs = combat_script.new(
+		{"hp": 20, "max_hp": 20, "attack": 10, "agility": 5},
+		{"hp": 5, "max_hp": 5, "attack": 1, "defense": 0, "agility": 1},
+		null,
+		100
+	)
+	combat_no_gs.set_forced_rolls([6, 1, 6]) # 명중(16>=2), 피해(6+10=16) -> 즉사 승리
+	var no_gs_turn: Dictionary = combat_no_gs.execute_turn(&"unarmed_attack")
+	assert(bool(no_gs_turn.get("ok", false)), "단독 전투 턴 실행 실패")
+	assert(combat_no_gs.outcome == &"victory", "승리 상태여야 함")
+	var no_gs_apply: Dictionary = combat_no_gs.apply_to_game_state(null, true, false)
+	assert(not bool(no_gs_apply.get("ok", false)), "GameState 부재 시 apply는 실패해야 함")
+	assert(no_gs_apply.get("reason", &"") == &"missing_game_state", "사유는 missing_game_state여야 함")
+	var dummy_node := Node.new()
+	var invalid_apply: Dictionary = combat_no_gs.apply_to_game_state(dummy_node, true, false)
+	dummy_node.free()
+	assert(not bool(invalid_apply.get("ok", false)) and invalid_apply.get("reason", &"") == &"invalid_game_state", "필수 메서드 없는 Node는 invalid_game_state여야 함")
+	print("[PASS] 1. GameState 부재/무효 방어")
+
+	# 2) 승리 시나리오: 무기 공격(카드 소모) -> 보상 카드 획득 + vital 델타 반영 + 중복 반영 차단
+	var gs = gs_script.new()
+	gs.reset_state(false)
+	gs.add_card({"id": "molotov", "tags": ["무기", "일회용"]}, true)
+	assert(gs.get_card_count() == 1, "초기 카드 1장이어야 함")
+
+	var win_combat = combat_script.new(
+		{"attack": 4, "defense": 1, "agility": 4, "weapon_bonus": 3},
+		{
+			"id": "zombie",
+			"hp": 8,
+			"max_hp": 8,
+			"attack": 2,
+			"defense": 1,
+			"agility": 1,
+			"reward_cards": [{"id": "canned_food", "tags": ["식량", "일회용"]}],
+		},
+		gs,
+		2026
+	)
+	win_combat.set_forced_rolls([6, 1, 5]) # 명중(6+4+3=13 >= 2), 피해(5+4+3-1=11 >= 8) -> 승리
+	var win_turn: Dictionary = win_combat.execute_turn(
+		&"weapon_attack",
+		{"weapon_bonus": 3, "consume_card_id": "molotov"}
+	)
+	assert(bool(win_turn.get("ok", false)), "무기 공격 턴 실패")
+	assert(win_combat.outcome == &"victory", "승리해야 함")
+
+	var win_result: Dictionary = win_combat.get_result()
+	assert(bool(win_result.get("finished", false)), "전투 종료 상태여야 함")
+	assert((win_result.get("reward_cards", []) as Array).size() == 1, "보상 카드 1장이어야 함")
+
+	var win_apply: Dictionary = win_combat.apply_to_game_state(gs)
+	assert(bool(win_apply.get("ok", false)), "승리 결과 반영 실패: " + str(win_apply))
+	assert(bool(win_apply.get("is_alive", false)), "승리 후 생존 상태여야 함")
+	assert(gs.get_card_count() == 1, "molotov 소모(-1) + canned_food 보상(+1) = 1장이어야 함")
+	assert(str((gs.get_cards()[0] as Dictionary).get("id", "")) == "canned_food", "보상 카드가 반영되어야 함")
+	assert(gs.hunger < gs.max_hunger and gs.thirst < gs.max_thirst, "전투 턴 허기/갈증 델타 반영되어야 함")
+
+	var dup_apply: Dictionary = win_combat.apply_to_game_state(gs)
+	assert(not bool(dup_apply.get("ok", false)) and dup_apply.get("reason", &"") == &"already_applied", "중복 반영은 차단되어야 함")
+	print("[PASS] 2. 승리/카드 소모·보상/중복 반영 차단 확인")
+
+	# 3) 방어 + 도주 성공 시나리오
+	gs.reset_state(false)
+	var flee_combat = combat_script.new(
+		{"attack": 2, "defense": 2, "agility": 3},
+		{"preset": &"raider"},
+		gs,
+		77
+	)
+	# 1턴 방어: 적 공격(intent가 guard가 아니면 굴림 소모) 후 생존 확인
+	flee_combat.enemy_next_intent = &"strike"
+	flee_combat.set_forced_rolls([1, 6, 6, 1]) # 1턴 적 빗나감(1+4 < 6+3+2), 2턴 도주 성공(6+3+1 >= 1+3)
+	var defend_turn: Dictionary = flee_combat.execute_turn(&"defend")
+	assert(bool(defend_turn.get("ok", false)) and not flee_combat.is_finished(), "방어 턴 후 전투 지속되어야 함")
+	var flee_turn: Dictionary = flee_combat.execute_turn(&"flee")
+	assert(bool(flee_turn.get("ok", false)) and flee_combat.outcome == &"fled", "도주 성공해야 함")
+	var flee_apply: Dictionary = flee_combat.apply_to_game_state(gs)
+	assert(bool(flee_apply.get("ok", false)) and gs.get_card_count() == 0, "도주 시 보상 카드가 없어야 함")
+	assert(gs.stress > 0, "도주 시 스트레스 델타 반영되어야 함")
+	print("[PASS] 3. 방어 + 도주 성공 시나리오 확인")
+
+	# 4) 도주 실패 반격 + 패배 -> GameState.is_alive() == false 전이 확인
+	gs.reset_state(false)
+	gs.set_hp(6)
+	var defeat_combat = combat_script.new(
+		{"attack": 1, "defense": 0, "agility": 1},
+		{"id": "brute", "hp": 30, "max_hp": 30, "attack": 8, "defense": 2, "agility": 4, "stress_on_hit": 10},
+		gs,
+		99
+	)
+	defeat_combat.enemy_next_intent = &"heavy_strike"
+	# 도주 실패(1+1+1=3 < 6+4=10) -> 적 반격 명중(6+8-1=13 >= 1+1+1=3), 피해(6+8+2-0=16 >= 6) -> 패배
+	defeat_combat.set_forced_rolls([1, 6, 6, 1, 6])
+	var defeat_turn: Dictionary = defeat_combat.execute_turn(&"flee")
+	assert(bool(defeat_turn.get("ok", false)), "패배 턴 실행 실패")
+	assert(defeat_combat.outcome == &"defeat", "HP 0 도달 시 defeat여야 함")
+	assert(int(defeat_combat.player["hp"]) == 0, "전투 플레이어 HP는 0이어야 함")
+
+	var defeat_apply: Dictionary = defeat_combat.apply_to_game_state(gs)
+	assert(bool(defeat_apply.get("ok", false)), "패배 결과 반영 실패")
+	assert(gs.hp == 0, "GameState HP는 0이어야 함")
+	assert(not gs.is_alive(), "hp <= 0 시 GameState.is_alive()는 false여야 함")
+	assert(not bool(defeat_apply.get("is_alive", true)), "apply 요약의 is_alive도 false여야 함")
+	print("[PASS] 4. 도주 실패 반격 + 패배(is_alive == false) 전이 확인")
+
+	gs.free()
+	quit(0)
