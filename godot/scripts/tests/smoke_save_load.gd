@@ -219,6 +219,44 @@ func _initialize() -> void:
 	assert(gs_loaded.add_card({"id": "overflow_allowed"}, true) and not gs_loaded.can_move_with_inventory(), "41장 초과 적재 시 이동 차단 상태여야 함")
 	print("[PASS] 6. 구버전 스키마 폴백·카드 메타 왕복·40장 상한 유지 확인")
 
+	# 7) HUD 카드 선택 사용(소모/바이탈 반영/세이브 왕복) + 승리·사망 시 사용 차단 확인
+	gs_loaded.reset_state(false)
+	gs_loaded.set_hp(50)
+	gs_loaded.set_stress(30)
+	gs_loaded.add_card({"id": "branch", "tags": ["재료"]}, true)
+	gs_loaded.add_card({"id": "canned_food", "tags": ["식량", "일회용"]}, true)
+	gs_loaded.add_card(meta_card, true) # index 2: bandage (HP+18, STR-3)
+
+	hud.set_game_state(gs_loaded)
+	hud.set_foraging_system(forage_sys)
+	var usable_entries: Array = hud.get_usable_card_entries()
+	assert(usable_entries.size() == 2, "사용 가능 카드는 canned_food, bandage 2장이어야 함")
+	assert(hud.select_usable_card_by_inventory_index(2), "bandage(index 2) 선택 성공해야 함")
+
+	var hud_use_res: Dictionary = hud.trigger_use_card()
+	assert(bool(hud_use_res.get("ok", false)), "HUD 선택 카드 사용 실패")
+	assert(gs_loaded.hp == 68 and gs_loaded.stress == 27, "붕대 사용 바이탈 델타(HP 50->68, STR 30->27) 불일치")
+	assert(gs_loaded.get_card_count() == 2, "카드 1장 소모 후 2장 남아야 함")
+
+	var post_use_save: Dictionary = hud.trigger_save(TEST_SAVE_PATH)
+	assert(bool(post_use_save.get("ok", false)), "카드 사용 후 HUD 저장 실패")
+	gs_loaded.reset_state(false)
+	var post_use_load: Dictionary = hud.trigger_load(TEST_SAVE_PATH)
+	assert(bool(post_use_load.get("ok", false)), "카드 사용 후 HUD 로드 실패")
+	assert(gs_loaded.hp == 68 and gs_loaded.stress == 27 and gs_loaded.get_card_count() == 2, "세이브/로드 왕복 후 카드 사용 결과 유지 불일치")
+
+	# 승리 상태 및 게임오버 상태에서는 카드 사용이 차단되어야 함
+	for _d2: int in range(default_target - 1):
+		gs_loaded.advance_day(false)
+	assert(gs_loaded.is_victory(), "목표 일수 도달 시 승리 상태여야 함")
+	var blocked_win_use: Dictionary = hud.trigger_use_card()
+	assert(not bool(blocked_win_use.get("ok", false)) and blocked_win_use.get("reason", &"") == &"already_victory", "승리 상태에서 카드 사용은 차단되어야 함")
+
+	gs_loaded.set_hp(0)
+	var blocked_dead_use: Dictionary = hud.trigger_use_card()
+	assert(not bool(blocked_dead_use.get("ok", false)) and blocked_dead_use.get("reason", &"") == &"player_dead", "게임오버 상태에서 카드 사용은 차단되어야 함")
+	print("[PASS] 7. HUD 카드 선택 사용·바이탈 반영·세이브 왕복·종료 잠금 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()
