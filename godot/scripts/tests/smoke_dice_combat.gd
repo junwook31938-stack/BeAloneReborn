@@ -179,5 +179,57 @@ func _initialize() -> void:
 	assert(not bool(scav_dup.get("ok", false)) and scav_dup.get("reason", &"") == &"already_applied" and gs.get_card_count() == 1, "방랑 약탈꾼 중복 반영 차단되어야 함")
 	print("[PASS] 5. 확장 적 프리셋 피해·보상·도주 보정·중복 반영 차단 확인")
 
+	# 6) 고위협 적 프리셋(장갑 추적자 / 무리 우두머리), 보상 kind/delta 메타, 40장 상한 안전 처리 확인
+	assert(preset_ids.has(&"armored_stalker") and preset_ids.has(&"pack_alpha"), "고위협 적 2종이 등록되어야 함")
+
+	gs.reset_state(false)
+	for filler_i: int in range(39):
+		gs.add_card({"id": "scrap_%d" % filler_i, "tags": ["재료"]}, false)
+	assert(gs.get_card_count() == 39, "39장 세팅 확인")
+
+	var stalker_combat = combat_script.new(
+		{"attack": 22, "defense": 2, "agility": 6},
+		{"preset": &"armored_stalker"},
+		gs,
+		606
+	)
+	assert(str(stalker_combat.enemy.get("name", "")) == "장갑 추적자", "장갑 추적자 이름 불일치")
+	assert(stalker_combat.enemy.get("threat_level", &"") == &"high", "장갑 추적자는 high 위협도여야 함")
+	stalker_combat.enemy_next_intent = &"strike"
+	stalker_combat.set_forced_rolls([6, 1, 6]) # 명중(28>=4), 피해(6+22-3=25>=22) 1턴 승리
+	var stalker_turn: Dictionary = stalker_combat.execute_turn(&"unarmed_attack")
+	assert(bool(stalker_turn.get("ok", false)) and stalker_combat.outcome == &"victory", "장갑 추적자 승리해야 함")
+
+	var stalker_res: Dictionary = stalker_combat.get_result()
+	var stalker_rewards: Array = stalker_res.get("reward_cards", []) as Array
+	assert(stalker_rewards.size() == 2, "장갑 추적자 보상은 2장(med_kit, canned_food)이어야 함")
+	var first_effect: Dictionary = (stalker_rewards[0] as Dictionary).get("effect", {}) as Dictionary
+	assert(first_effect.get("kind", &"") == &"medicine" and int((first_effect.get("delta", {}) as Dictionary).get("hp", 0)) == 30, "보상 카드 kind/delta 메타 확인")
+
+	# allow_overflow = false(엄격 40장 상한): 39장 -> 1장 추가(40장), 2번째 보상은 skipped_cards로 안전 보류
+	var stalker_apply: Dictionary = stalker_combat.apply_to_game_state(gs, false)
+	assert(bool(stalker_apply.get("ok", false)), "40장 경계 반영은 크래시 없이 성공해야 함")
+	assert(gs.get_card_count() == 40 and gs.can_move_with_inventory(), "엄격 상한에서는 40장을 넘지 않아야 함")
+	assert((stalker_apply.get("added_cards", []) as Array).size() == 1, "1장은 추가되어야 함")
+	assert((stalker_apply.get("skipped_cards", []) as Array).size() == 1, "상한 초과 보상 1장은 skipped_cards에 기록되어야 함")
+	var stalker_dup: Dictionary = stalker_combat.apply_to_game_state(gs, false)
+	assert(not bool(stalker_dup.get("ok", false)) and stalker_dup.get("reason", &"") == &"already_applied", "고위협 적 중복 반영 차단 확인")
+
+	# pack_alpha(무리 우두머리): flee_modifier(-2)로 도주 난이도 상승 확인
+	gs.reset_state(false)
+	var alpha_combat = combat_script.new(
+		{"attack": 2, "defense": 1, "agility": 2},
+		{"preset": &"pack_alpha"},
+		gs,
+		707
+	)
+	assert(str(alpha_combat.enemy.get("name", "")) == "무리 우두머리" and alpha_combat.enemy.get("threat_level", &"") == &"high", "무리 우두머리 메타 불일치")
+	alpha_combat.enemy_next_intent = &"guard"
+	# flee_total = 4 + 2 + 1 + (-2) = 5 < pursuit 2 + 4 = 6 -> 도주 실패 후 반격
+	alpha_combat.set_forced_rolls([4, 2, 1, 6])
+	var alpha_flee: Dictionary = alpha_combat.execute_turn(&"flee")
+	assert(bool(alpha_flee.get("ok", false)) and alpha_combat.outcome == &"ongoing", "무리 우두머리 도주 보정(-2)으로 도주 실패해야 함")
+	print("[PASS] 6. 고위협 적·보상 kind/delta 메타·40장 상한 안전 처리 확인")
+
 	gs.free()
 	quit(0)

@@ -33,6 +33,16 @@ const OUTCOME_VICTORY: StringName = &"victory"
 const OUTCOME_FLED: StringName = &"fled"
 const OUTCOME_DEFEAT: StringName = &"defeat"
 
+const THREAT_LOW: StringName = &"low"
+const THREAT_MEDIUM: StringName = &"medium"
+const THREAT_HIGH: StringName = &"high"
+
+const THREAT_LABELS: Dictionary = {
+	THREAT_LOW: "낮음",
+	THREAT_MEDIUM: "보통",
+	THREAT_HIGH: "높음",
+}
+
 const DEFAULT_DIE_SIDES: int = 6
 
 # NOTE(placeholder): 세부 전투 공식/밸런스 확정 후 data/ 테이블로 분리한다. (GDD [B-03])
@@ -49,6 +59,7 @@ const ENEMY_PRESETS: Dictionary = {
 	&"zombie": {
 		"id": "zombie",
 		"name": "좀비",
+		"threat_level": THREAT_LOW,
 		"hp": 14,
 		"max_hp": 14,
 		"attack": 3,
@@ -63,6 +74,7 @@ const ENEMY_PRESETS: Dictionary = {
 	&"raider": {
 		"id": "raider",
 		"name": "약탈자",
+		"threat_level": THREAT_MEDIUM,
 		"hp": 18,
 		"max_hp": 18,
 		"attack": 4,
@@ -71,13 +83,30 @@ const ENEMY_PRESETS: Dictionary = {
 		"flee_modifier": 0,
 		"stress_on_hit": 8,
 		"reward_cards": [
-			{"id": "canned_food", "tags": ["식량", "일회용"]},
-			{"id": "bandage", "tags": ["의약품", "일회용"]},
+			{
+				"id": "canned_food",
+				"tags": ["식량", "일회용"],
+				"effect": {
+					"kind": &"consumable",
+					"label": "통조림",
+					"delta": {"hp": 4, "stress": -2, "hunger": 22, "thirst": 4},
+				},
+			},
+			{
+				"id": "bandage",
+				"tags": ["의약품", "일회용"],
+				"effect": {
+					"kind": &"medicine",
+					"label": "붕대",
+					"delta": {"hp": 18, "stress": -3, "hunger": 0, "thirst": 0},
+				},
+			},
 		],
 	},
 	&"feral_dog": {
 		"id": "feral_dog",
 		"name": "야생 들개",
+		"threat_level": THREAT_LOW,
 		"hp": 12,
 		"max_hp": 12,
 		"attack": 3,
@@ -86,12 +115,21 @@ const ENEMY_PRESETS: Dictionary = {
 		"flee_modifier": -1,
 		"stress_on_hit": 5,
 		"reward_cards": [
-			{"id": "wild_herb", "tags": ["식량", "의약품"]},
+			{
+				"id": "wild_herb",
+				"tags": ["식량", "의약품"],
+				"effect": {
+					"kind": &"medicine",
+					"label": "야생 약초",
+					"delta": {"hp": 8, "stress": -4, "hunger": 2, "thirst": 0},
+				},
+			},
 		],
 	},
 	&"infected_brute": {
 		"id": "infected_brute",
 		"name": "감염된 거구",
+		"threat_level": THREAT_HIGH,
 		"hp": 24,
 		"max_hp": 24,
 		"attack": 5,
@@ -100,13 +138,30 @@ const ENEMY_PRESETS: Dictionary = {
 		"flee_modifier": 2,
 		"stress_on_hit": 10,
 		"reward_cards": [
-			{"id": "chocolate", "tags": ["식량", "일회용"]},
-			{"id": "bandage", "tags": ["의약품", "일회용"]},
+			{
+				"id": "chocolate",
+				"tags": ["식량", "일회용"],
+				"effect": {
+					"kind": &"luxury",
+					"label": "초콜릿",
+					"delta": {"hp": 0, "stress": -15, "hunger": 8, "thirst": -2},
+				},
+			},
+			{
+				"id": "bandage",
+				"tags": ["의약품", "일회용"],
+				"effect": {
+					"kind": &"medicine",
+					"label": "붕대",
+					"delta": {"hp": 18, "stress": -3, "hunger": 0, "thirst": 0},
+				},
+			},
 		],
 	},
 	&"scavenger": {
 		"id": "scavenger",
 		"name": "방랑 약탈꾼",
+		"threat_level": THREAT_MEDIUM,
 		"hp": 16,
 		"max_hp": 16,
 		"attack": 3,
@@ -115,7 +170,79 @@ const ENEMY_PRESETS: Dictionary = {
 		"flee_modifier": 0,
 		"stress_on_hit": 6,
 		"reward_cards": [
-			{"id": "water_bottle", "tags": ["식량", "일회용"]},
+			{
+				"id": "water_bottle",
+				"tags": ["식량", "일회용"],
+				"effect": {
+					"kind": &"consumable",
+					"label": "생수병",
+					"delta": {"hp": 0, "stress": -2, "hunger": 0, "thirst": 25},
+				},
+			},
+		],
+	},
+	&"armored_stalker": {
+		"id": "armored_stalker",
+		"name": "장갑 추적자",
+		"threat_level": THREAT_HIGH,
+		"hp": 22,
+		"max_hp": 22,
+		"attack": 4,
+		"defense": 3,
+		"agility": 3,
+		"flee_modifier": -1,
+		"stress_on_hit": 9,
+		"reward_cards": [
+			{
+				"id": "med_kit",
+				"tags": ["의약품", "일회용"],
+				"effect": {
+					"kind": &"medicine",
+					"label": "구급상자",
+					"delta": {"hp": 30, "stress": -6, "hunger": 0, "thirst": 0},
+				},
+			},
+			{
+				"id": "canned_food",
+				"tags": ["식량", "일회용"],
+				"effect": {
+					"kind": &"consumable",
+					"label": "통조림",
+					"delta": {"hp": 4, "stress": -2, "hunger": 22, "thirst": 4},
+				},
+			},
+		],
+	},
+	&"pack_alpha": {
+		"id": "pack_alpha",
+		"name": "무리 우두머리",
+		"threat_level": THREAT_HIGH,
+		"hp": 20,
+		"max_hp": 20,
+		"attack": 5,
+		"defense": 1,
+		"agility": 4,
+		"flee_modifier": -2,
+		"stress_on_hit": 8,
+		"reward_cards": [
+			{
+				"id": "chocolate",
+				"tags": ["식량", "일회용"],
+				"effect": {
+					"kind": &"luxury",
+					"label": "초콜릿",
+					"delta": {"hp": 0, "stress": -15, "hunger": 8, "thirst": -2},
+				},
+			},
+			{
+				"id": "wild_herb",
+				"tags": ["식량", "의약품"],
+				"effect": {
+					"kind": &"medicine",
+					"label": "야생 약초",
+					"delta": {"hp": 8, "stress": -4, "hunger": 2, "thirst": 0},
+				},
+			},
 		],
 	},
 }
@@ -259,6 +386,11 @@ func _setup_enemy(enemy_config: Dictionary) -> void:
 	enemy["agility"] = maxi(0, int(enemy.get("agility", 1)))
 	enemy["flee_modifier"] = int(enemy.get("flee_modifier", 0))
 	enemy["stress_on_hit"] = maxi(0, int(enemy.get("stress_on_hit", 5)))
+	var threat_level: StringName = StringName(enemy.get("threat_level", THREAT_LOW))
+	if not THREAT_LABELS.has(threat_level):
+		threat_level = THREAT_LOW
+	enemy["threat_level"] = threat_level
+	enemy["threat_label"] = str(enemy.get("threat_label", THREAT_LABELS[threat_level]))
 
 
 # ==============================================================================
@@ -535,6 +667,10 @@ func get_result() -> Dictionary:
 		"finished": is_finished(),
 		"outcome": outcome,
 		"turns": turn_count,
+		"enemy_id": str(enemy.get("id", "")),
+		"enemy_name": str(enemy.get("name", "적")),
+		"enemy_threat_level": StringName(enemy.get("threat_level", THREAT_LOW)),
+		"enemy_threat_label": str(enemy.get("threat_label", THREAT_LABELS[THREAT_LOW])),
 		"player_hp": int(player["hp"]),
 		"enemy_hp": int(enemy["hp"]),
 		"vital_deltas": _vital_deltas.duplicate(),
@@ -580,17 +716,32 @@ func apply_to_game_state(
 				actually_consumed.append(card_id)
 
 	var added_cards: Array[Dictionary] = []
+	var skipped_cards: Array[Dictionary] = []
 	if outcome == OUTCOME_VICTORY and state.has_method("add_card"):
 		for card: Dictionary in _reward_cards:
 			if bool(state.call("add_card", card, allow_overflow)):
 				added_cards.append(card.duplicate(true))
+			else:
+				skipped_cards.append(card.duplicate(true))
 
 	var alive: bool = true
 	if state.has_method("is_alive"):
 		alive = bool(state.call("is_alive"))
 
+	var over_card_limit: bool = false
+	if state.has_method("is_over_card_limit"):
+		over_card_limit = bool(state.call("is_over_card_limit"))
+
 	_result_applied = true
-	var summary: Dictionary = _make_apply_summary(true, &"", alive, added_cards, actually_consumed)
+	var summary: Dictionary = _make_apply_summary(
+		true,
+		&"",
+		alive,
+		added_cards,
+		actually_consumed,
+		skipped_cards,
+		over_card_limit
+	)
 	result_applied.emit(summary)
 	return summary
 
@@ -600,15 +751,22 @@ func _make_apply_summary(
 	reason: StringName,
 	alive: bool,
 	added_cards: Array,
-	consumed_ids: Array
+	consumed_ids: Array,
+	skipped_cards: Array = [],
+	is_over_card_limit: bool = false
 ) -> Dictionary:
 	return {
 		"ok": ok,
 		"reason": reason,
 		"outcome": outcome,
 		"is_alive": alive,
+		"enemy_name": str(enemy.get("name", "적")),
+		"enemy_threat_level": StringName(enemy.get("threat_level", THREAT_LOW)),
+		"enemy_threat_label": str(enemy.get("threat_label", THREAT_LABELS[THREAT_LOW])),
 		"vital_deltas": _vital_deltas.duplicate(),
 		"added_cards": added_cards,
+		"skipped_cards": skipped_cards,
+		"is_over_card_limit": is_over_card_limit,
 		"consumed_card_ids": consumed_ids,
 	}
 

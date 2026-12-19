@@ -32,6 +32,9 @@ const DEFAULT_NOISE_ENCOUNTER_THRESHOLD: int = NOISE_ENCOUNTER_THRESHOLD
 const FLEE_NOISE_DECAY_MIN: int = 2
 const DEFAULT_MAP_EVENT_CHANCE: float = 0.25
 
+const EVENT_CHOICE_SAFE: StringName = &"safe"
+const EVENT_CHOICE_RISKY: StringName = &"risky"
+
 # 카드/아이템 최소 효과 메타 (기존 card Dictionary 구조와 하위 호환 유지)
 const ITEM_EFFECTS: Dictionary = {
 	"canned_food": {
@@ -71,27 +74,42 @@ const ITEM_EFFECTS: Dictionary = {
 	},
 }
 
-# 이동/채집 훅에서 발동 가능한 최소 맵 이벤트 3종
+# 이동/채집 훅에서 발동 가능한 최소 맵 이벤트 3종 (2지선다 분기 지원)
 const MAP_EVENTS: Dictionary = {
 	&"supply_cache": {
 		"id": &"supply_cache",
 		"title": "보급품 캐시",
+		"description": "무너진 창고 틈에 보급 상자가 보입니다.",
 		"weight": 40,
 		"reward_pool": ["canned_food", "water_bottle", "chocolate"],
+		"choices": {
+			&"safe": {"label": "신중히 수색", "hint": "보급 1장 · 소음 없음"},
+			&"risky": {"label": "깊숙이 뒤지기", "hint": "보급 2장 · 소음+2 STR+2"},
+		},
 	},
 	&"noise_trap": {
 		"id": &"noise_trap",
 		"title": "소음 함정",
+		"description": "발밑에 녹슨 깡통과 철사 함정이 걸려 있습니다.",
 		"weight": 35,
 		"noise": 2,
 		"stress_delta": 4,
+		"choices": {
+			&"safe": {"label": "조심히 우회", "hint": "소음 없음 · HUN-2 STR+1"},
+			&"risky": {"label": "강행 수거", "hint": "재료 1장 · 소음+3 STR+5"},
+		},
 	},
 	&"radio_clue": {
 		"id": &"radio_clue",
 		"title": "무전 단서",
+		"description": "잡음 섞인 비상 무전 신호가 잡힙니다.",
 		"weight": 25,
 		"stress_delta": -6,
 		"reward_card_id": "radio_clue",
+		"choices": {
+			&"safe": {"label": "신호만 기록", "hint": "STR-6 · 단서 1장"},
+			&"risky": {"label": "응답 송신", "hint": "STR-12 · 카드 2장 · 소음+2"},
+		},
 	},
 }
 
@@ -582,7 +600,7 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 
 
 # ==============================================================================
-# 최소 맵 이벤트 훅 (보급품 캐시 / 소음 함정 / 무전 단서)
+# 최소 맵 이벤트 훅 (보급품 캐시 / 소음 함정 / 무전 단서 + 2지선다 분기)
 # ==============================================================================
 static func get_map_event_ids() -> Array[StringName]:
 	var ids: Array[StringName] = []
@@ -591,13 +609,161 @@ static func get_map_event_ids() -> Array[StringName]:
 	return ids
 
 
+static func normalize_event_choice(choice: StringName) -> StringName:
+	match choice:
+		&"safe", &"choice_a":
+			return EVENT_CHOICE_SAFE
+		&"risky", &"choice_b":
+			return EVENT_CHOICE_RISKY
+		_:
+			return &""
+
+
+## 이동/채집 후 상태를 변경하지 않고 2지선다 맵 이벤트 발생 여부만 추첨한다.
+func roll_map_event_offer(
+	coord: Vector2i,
+	trigger_source: StringName = &"move",
+	forced_event_id: StringName = &"",
+	chance: float = DEFAULT_MAP_EVENT_CHANCE
+) -> Dictionary:
+	var chosen_id: StringName = forced_event_id
+	if chosen_id.is_empty():
+		var clamped_chance: float = clampf(chance, 0.0, 1.0)
+		if clamped_chance <= 0.0 or _rng.randf() > clamped_chance:
+			return {"triggered": false, "reason": &"not_rolled", "event_id": &""}
+		chosen_id = _roll_map_event_id()
+
+	if not MAP_EVENTS.has(chosen_id):
+		return {"triggered": false, "reason": &"unknown_event", "event_id": chosen_id}
+
+	var def: Dictionary = MAP_EVENTS[chosen_id] as Dictionary
+	var raw_choices: Dictionary = def.get("choices", {}) as Dictionary
+	return {
+		"triggered": true,
+		"reason": &"",
+		"source": trigger_source,
+		"coord": coord,
+		"event_id": chosen_id,
+		"title": str(def.get("title", String(chosen_id))),
+		"description": str(def.get("description", "")),
+		"choices": raw_choices.duplicate(true),
+	}
+
+
+## 선택된 분기(safe/risky 또는 choice_a/choice_b)에 따라 맵 이벤트 결과를 적용한다.
+func resolve_map_event(
+	event_id: StringName,
+	choice: StringName,
+	coord: Vector2i,
+	trigger_source: StringName = &"move",
+	game_state_override: Node = null
+) -> Dictionary:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return {"triggered": false, "ok": false, "reason": &"missing_game_state", "event_id": event_id}
+	if not MAP_EVENTS.has(event_id):
+		return {"triggered": false, "ok": false, "reason": &"unknown_event", "event_id": event_id}
+
+	var normalized_choice: StringName = normalize_event_choice(choice)
+	if normalized_choice.is_empty():
+		normalized_choice = EVENT_CHOICE_SAFE
+
+	var def: Dictionary = MAP_EVENTS[event_id] as Dictionary
+	var title: String = str(def.get("title", String(event_id)))
+	var choices_dict: Dictionary = def.get("choices", {}) as Dictionary
+	var choice_meta: Dictionary = choices_dict.get(normalized_choice, {}) as Dictionary
+	var choice_label: String = str(choice_meta.get("label", String(normalized_choice)))
+
+	var added_cards: Array[Dictionary] = []
+	var noise_added: int = 0
+	var hp_delta: int = 0
+	var stress_delta: int = 0
+	var hunger_delta: int = 0
+	var thirst_delta: int = 0
+	var triggered_encounter: bool = false
+
+	match event_id:
+		&"supply_cache":
+			var pool: Array = def.get("reward_pool", ["canned_food"]) as Array
+			var pick_one: String = str(pool[_rng.randi_range(0, pool.size() - 1)]) if not pool.is_empty() else "canned_food"
+			var card_one: Dictionary = _build_item_card(pick_one, ["식량", "일회용"])
+			added_cards.append(card_one)
+			if normalized_choice == EVENT_CHOICE_RISKY:
+				var pick_two: String = "bandage" if pick_one != "bandage" else "water_bottle"
+				var card_two: Dictionary = _build_item_card(pick_two, ["의약품", "일회용"])
+				added_cards.append(card_two)
+				noise_added = 2
+				stress_delta = 2
+				hunger_delta = -2
+		&"noise_trap":
+			if normalized_choice == EVENT_CHOICE_SAFE:
+				stress_delta = 1
+				hunger_delta = -2
+				thirst_delta = -1
+			else:
+				noise_added = 3
+				stress_delta = 5
+				added_cards.append(_build_item_card("scrap_cloth", ["재료"]))
+		&"radio_clue":
+			var clue_id: String = str(def.get("reward_card_id", "radio_clue"))
+			added_cards.append(_build_item_card(clue_id, ["단서", "일회용"]))
+			if normalized_choice == EVENT_CHOICE_SAFE:
+				stress_delta = int(def.get("stress_delta", -6))
+			else:
+				stress_delta = -12
+				noise_added = 2
+				added_cards.append(_build_item_card("chocolate", ["식량", "일회용"]))
+		_:
+			pass
+
+	if (hp_delta != 0 or stress_delta != 0 or hunger_delta != 0 or thirst_delta != 0) and state.has_method("apply_vital_deltas"):
+		state.call("apply_vital_deltas", hp_delta, stress_delta, hunger_delta, thirst_delta)
+
+	if state.has_method("add_card"):
+		for card_item: Dictionary in added_cards:
+			state.call("add_card", card_item, true)
+
+	if noise_added > 0:
+		triggered_encounter = noise_encounter_threshold > 0 and (accumulated_noise + noise_added) >= noise_encounter_threshold
+		add_noise(noise_added, coord)
+
+	var first_card: Dictionary = added_cards[0].duplicate(true) if not added_cards.is_empty() else {}
+	var event_result: Dictionary = {
+		"triggered": true,
+		"ok": true,
+		"reason": &"",
+		"source": trigger_source,
+		"coord": coord,
+		"event_id": event_id,
+		"choice": normalized_choice,
+		"choice_label": choice_label,
+		"title": title,
+		"added_card": first_card,
+		"added_cards": added_cards.duplicate(true),
+		"noise_added": noise_added,
+		"stress_delta": stress_delta,
+		"vital_deltas": {
+			"hp": hp_delta,
+			"stress": stress_delta,
+			"hunger": hunger_delta,
+			"thirst": thirst_delta,
+		},
+		"encounter_triggered": triggered_encounter,
+	}
+	map_event_triggered.emit(event_result.duplicate(true))
+	return event_result
+
+
 ## 이동/채집 후 확률 또는 강제 ID로 맵 이벤트를 1회 발동한다.
+## choice가 비어 있으면 기존 호출 경로와 동일한 기본 결과를 유지하고,
+## safe/risky(또는 choice_a/choice_b)를 넘기면 해당 분기 결과를 적용한다.
 func try_trigger_map_event(
 	coord: Vector2i,
 	trigger_source: StringName = &"move",
 	forced_event_id: StringName = &"",
 	game_state_override: Node = null,
-	chance: float = DEFAULT_MAP_EVENT_CHANCE
+	chance: float = DEFAULT_MAP_EVENT_CHANCE,
+	choice: StringName = &""
 ) -> Dictionary:
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
@@ -612,6 +778,10 @@ func try_trigger_map_event(
 
 	if not MAP_EVENTS.has(chosen_id):
 		return {"triggered": false, "reason": &"unknown_event", "event_id": chosen_id}
+
+	var normalized_choice: StringName = normalize_event_choice(choice)
+	if not normalized_choice.is_empty():
+		return resolve_map_event(chosen_id, normalized_choice, coord, trigger_source, state)
 
 	var def: Dictionary = MAP_EVENTS[chosen_id] as Dictionary
 	var title: String = str(def.get("title", String(chosen_id)))
@@ -654,8 +824,15 @@ func try_trigger_map_event(
 		"event_id": chosen_id,
 		"title": title,
 		"added_card": added_card,
+		"added_cards": [added_card] if not added_card.is_empty() else [],
 		"noise_added": noise_added,
 		"stress_delta": stress_delta,
+		"vital_deltas": {
+			"hp": 0,
+			"stress": stress_delta,
+			"hunger": 0,
+			"thirst": 0,
+		},
 		"encounter_triggered": triggered_encounter,
 	}
 	map_event_triggered.emit(event_result.duplicate(true))

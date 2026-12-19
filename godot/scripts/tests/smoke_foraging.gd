@@ -110,5 +110,35 @@ func _initialize() -> void:
     assert(not bool(unusable_res.get("ok", false)) and unusable_res.get("reason", &"") == &"not_usable" and gs.get_card_count() == 1, "재료 카드는 사용 거절되고 소모되지 않아야 함")
     print("[PASS] 6. 카드 효과 사용 및 맵 이벤트 3종 확인")
 
+    # 7) 맵 이벤트 2지선다 분기(safe/risky, choice_a/choice_b 별칭) 결과 차이 회귀 확인
+    gs.reset_state(false)
+    sys.reset_noise()
+    var offer: Dictionary = sys.roll_map_event_offer(forage_coord, &"move", &"supply_cache", 1.0)
+    assert(bool(offer.get("triggered", false)) and (offer.get("choices", {}) as Dictionary).has(&"safe") and (offer.get("choices", {}) as Dictionary).has(&"risky"), "맵 이벤트 오퍼는 safe/risky 2지선다를 제공해야 함")
+    assert(gs.get_card_count() == 0 and sys.accumulated_noise == 0, "오퍼 추첨만으로는 GameState/소음이 변하면 안 됨")
+
+    var sc_safe: Dictionary = sys.resolve_map_event(&"supply_cache", &"safe", forage_coord, &"move", gs)
+    assert(bool(sc_safe.get("ok", false)) and gs.get_card_count() == 1 and sys.accumulated_noise == 0, "보급품 캐시 safe 분기는 카드 1장·소음 0이어야 함")
+
+    gs.reset_state(false)
+    sys.reset_noise()
+    var stress_before_risky: int = gs.stress
+    var sc_risky: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs)
+    assert(bool(sc_risky.get("ok", false)) and gs.get_card_count() == 2 and sys.accumulated_noise == 2 and gs.stress > stress_before_risky, "보급품 캐시 risky 분기는 카드 2장·소음+2·스트레스 증가여야 함")
+
+    gs.reset_state(false)
+    sys.reset_noise()
+    var trap_safe: Dictionary = sys.resolve_map_event(&"noise_trap", &"safe", forage_coord, &"move", gs)
+    assert(bool(trap_safe.get("ok", false)) and sys.accumulated_noise == 0 and gs.get_card_count() == 0, "소음 함정 safe 분기는 소음 0이어야 함")
+    var trap_risky: Dictionary = sys.resolve_map_event(&"noise_trap", &"risky", forage_coord, &"move", gs)
+    assert(bool(trap_risky.get("ok", false)) and sys.accumulated_noise == 3 and gs.get_card_count() == 1, "소음 함정 risky 분기는 소음+3 및 재료 카드 1장이어야 함")
+
+    gs.reset_state(false)
+    sys.reset_noise()
+    gs.set_stress(30)
+    var clue_b: Dictionary = sys.try_trigger_map_event(forage_coord, &"forage", &"radio_clue", gs, 1.0, &"choice_b")
+    assert(bool(clue_b.get("ok", false)) and gs.stress == 18 and gs.get_card_count() == 2 and sys.accumulated_noise == 2, "무전 단서 choice_b(risky) 분기는 STR-12·카드 2장·소음+2여야 함")
+    print("[PASS] 7. 맵 이벤트 2지선다 분기(safe/risky) 결과 차이 확인")
+
     gs.free()
     quit(0)
