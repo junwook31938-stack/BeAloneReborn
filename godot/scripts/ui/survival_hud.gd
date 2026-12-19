@@ -468,6 +468,11 @@ func trigger_forage() -> Dictionary:
 				_append_log("채집", "실패: AP 부족 (Next Day 필요)", COLOR_WARN)
 			&"not_forageable":
 				_append_log("채집", "실패: 채집 불가 지형", COLOR_WARN)
+			&"tile_depleted":
+				_append_log("채집", "고갈된 시설 — 추가 파밍 불가", COLOR_WARN)
+			&"nothing_found":
+				_append_log("채집", "재방문 수색: 소득 없음 (AP-%d)" % int(res.get("ap_cost", 0)), COLOR_CAUTION)
+				_handle_ironman_autosave(&"forage")
 			_:
 				_append_log("채집", "거절: %s" % String(reason), COLOR_MUTED)
 		return res
@@ -974,6 +979,33 @@ func _tr(key: String, fallback: String = "", args: Array = []) -> String:
 	return template % args
 
 
+func _resolve_active_hex_grid() -> Variant:
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		var view_grid: Variant = _hex_map_view.get("grid")
+		if view_grid != null:
+			return view_grid
+	if _foraging_system != null and _foraging_system.has_method("get_hex_grid"):
+		return _foraging_system.call("get_hex_grid")
+	return null
+
+
+func _sync_tile_progress_after_load(extra: Dictionary) -> void:
+	var map_grid: Variant = _resolve_active_hex_grid()
+	if map_grid == null or not map_grid.has_method("import_tile_progress"):
+		return
+	var tile_prog: Dictionary = {}
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_tile_progress"):
+		var state_prog: Variant = _game_state.call("get_tile_progress")
+		if state_prog is Dictionary and not (state_prog as Dictionary).is_empty():
+			tile_prog = state_prog as Dictionary
+	if tile_prog.is_empty() and extra.has("tile_progress") and extra["tile_progress"] is Dictionary:
+		tile_prog = extra["tile_progress"] as Dictionary
+	if not tile_prog.is_empty():
+		map_grid.call("import_tile_progress", tile_prog)
+		if _hex_map_view != null and is_instance_valid(_hex_map_view):
+			_hex_map_view.call("queue_redraw")
+
+
 func _build_save_extra() -> Dictionary:
 	var extra: Dictionary = {
 		"run_stats": {
@@ -993,6 +1025,13 @@ func _build_save_extra() -> Dictionary:
 		var threshold_val: Variant = foraging.get("noise_encounter_threshold")
 		if threshold_val != null:
 			extra["noise_encounter_threshold"] = maxi(0, int(threshold_val))
+	var map_grid: Variant = _resolve_active_hex_grid()
+	if map_grid != null and map_grid.has_method("export_tile_progress"):
+		var exported: Variant = map_grid.call("export_tile_progress")
+		if exported is Dictionary and not (exported as Dictionary).is_empty():
+			extra["tile_progress"] = (exported as Dictionary).duplicate(true)
+			if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("set_tile_progress"):
+				_game_state.call("set_tile_progress", exported as Dictionary)
 	return extra
 
 
@@ -1022,13 +1061,11 @@ func _restore_saved_coord_to_map() -> bool:
 	if not bool(_game_state.get("has_saved_coord")):
 		return false
 	var target_coord: Vector2i = _game_state.call("get_saved_coord") if _game_state.has_method("get_saved_coord") else Vector2i.ZERO
-	var grid_obj: Variant = null
-	if _hex_map_view != null and is_instance_valid(_hex_map_view):
-		grid_obj = _hex_map_view.get("grid")
-	if grid_obj == null and _foraging_system != null and _foraging_system.has_method("get_hex_grid"):
-		grid_obj = _foraging_system.call("get_hex_grid")
+	var grid_obj: Variant = _resolve_active_hex_grid()
 	if grid_obj != null and grid_obj.has_method("set_player_coord") and bool(grid_obj.call("has_tile", target_coord)):
-		grid_obj.call("set_player_coord", target_coord, true)
+		var cur_p: Variant = grid_obj.get("player_coord")
+		if not (cur_p is Vector2i) or (cur_p as Vector2i) != target_coord:
+			grid_obj.call("set_player_coord", target_coord, true)
 		if _hex_map_view != null and is_instance_valid(_hex_map_view):
 			_hex_map_view.call("queue_redraw")
 		return true
@@ -1103,6 +1140,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	var extra: Dictionary = res.get("extra", {}) as Dictionary
 	_sync_foraging_noise_from_extra(extra)
 	_sync_run_stats_from_extra(extra)
+	_sync_tile_progress_after_load(extra)
 	var coord_restored: bool = _restore_saved_coord_to_map()
 	_clear_pending_map_event()
 	_clear_pending_loot_offer()
@@ -2388,7 +2426,9 @@ func update_tile_info(summary: Dictionary) -> void:
 		)
 
 	var fog_suffix: String = " (안개)" if vis_name == &"explored" else ""
-	_tile_title_label.text = "(%d,%d) %s [%s]%s" % [coord.x, coord.y, terrain_label, risk_label, fog_suffix]
+	var poi_label: String = str(summary.get("poi_label", ""))
+	var poi_suffix: String = " · %s" % poi_label if not poi_label.is_empty() else ""
+	_tile_title_label.text = "(%d,%d) %s%s [%s]%s" % [coord.x, coord.y, terrain_label, poi_suffix, risk_label, fog_suffix]
 	_tile_title_label.add_theme_color_override("font_color", risk_color if vis_name == &"visible" else risk_color.darkened(0.25))
 
 	var is_player_tile: bool = bool(summary.get("is_player_tile", false))
@@ -2398,6 +2438,9 @@ func update_tile_info(summary: Dictionary) -> void:
 	var move_cost: int = int(summary.get("move_cost", -1))
 	var forageable: bool = bool(summary.get("forageable", false))
 	var has_event: bool = bool(summary.get("has_event_hint", false))
+	var visit_count: int = int(summary.get("visit_count", 0))
+	var drop_count: int = int(summary.get("drop_count", -1))
+	var depleted: bool = bool(summary.get("depleted", false))
 
 	var move_text: String = "이동: 불가(통행 불가)"
 	if is_player_tile:
@@ -2415,13 +2458,25 @@ func update_tile_info(summary: Dictionary) -> void:
 			_:
 				move_text = "이동: 비인접(%dAP)" % move_cost
 
+	var forage_text: String = "채집: 가능" if forageable else "채집: 불가"
+	if depleted:
+		forage_text = "채집: 고갈(불가)"
+	elif drop_count > 0:
+		forage_text = "파밍: %d회 남음" % drop_count
+
 	var status_parts: PackedStringArray = PackedStringArray([
 		move_text,
-		"채집: %s" % ("가능" if forageable else "불가"),
+		forage_text,
 	])
 	if bool(summary.get("already_passed", false)):
 		var passed_text: String = str(summary.get("passed_label", "이미 지나간 타일")).strip_edges()
 		status_parts.append(passed_text if not passed_text.is_empty() else "이미 지나간 타일")
+	if visit_count >= 2:
+		var pct: int = 100
+		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+		if foraging_script != null and foraging_script.has_method("get_forage_success_chance_for_visits"):
+			pct = int(roundf(float(foraging_script.get_forage_success_chance_for_visits(visit_count)) * 100.0))
+		status_parts.append("방문 %d회(%d%%)" % [visit_count, pct])
 	if has_event:
 		status_parts.append("이벤트 징후!")
 

@@ -31,6 +31,8 @@ const NOISE_ENCOUNTER_THRESHOLD: int = 6
 const DEFAULT_NOISE_ENCOUNTER_THRESHOLD: int = NOISE_ENCOUNTER_THRESHOLD
 const FLEE_NOISE_DECAY_MIN: int = 2
 const DEFAULT_MAP_EVENT_CHANCE: float = 0.25
+const REVISIT_CHANCE_PENALTY_PER_VISIT: float = 0.22
+const MIN_REVISIT_FORAGE_CHANCE: float = 0.25
 
 const EVENT_CHOICE_SAFE: StringName = &"safe"
 const EVENT_CHOICE_RISKY: StringName = &"risky"
@@ -333,6 +335,8 @@ func get_forage_block_reason(
 	var terrain: StringName = _hex_grid.get_terrain(coord)
 	if not is_terrain_forageable(terrain):
 		return &"not_forageable"
+	if _hex_grid.has_method("is_tile_depleted") and bool(_hex_grid.call("is_tile_depleted", coord)):
+		return &"tile_depleted"
 
 	var ap_cost: int = get_forage_cost(coord)
 	if ap_cost < 0:
@@ -364,6 +368,22 @@ func can_forage_at(
 		require_player_on_tile,
 		game_state_override
 	) == &""
+
+
+## 타일 방문 횟수에 따른 채집 성공 확률을 반환한다 (최초 방문 1.0, 재방문마다 단조 감소, 최소 0.25).
+static func get_forage_success_chance_for_visits(visit_count: int) -> float:
+	if visit_count <= 1:
+		return 1.0
+	return clampf(1.0 - REVISIT_CHANCE_PENALTY_PER_VISIT * float(visit_count - 1), MIN_REVISIT_FORAGE_CHANCE, 1.0)
+
+
+func get_forage_success_chance(coord: Vector2i) -> float:
+	if _hex_grid == null or not _hex_grid.has_tile(coord):
+		return 0.0
+	if _hex_grid.has_method("is_tile_depleted") and bool(_hex_grid.call("is_tile_depleted", coord)):
+		return 0.0
+	var visits: int = int(_hex_grid.call("get_visit_count", coord)) if _hex_grid.has_method("get_visit_count") else 1
+	return get_forage_success_chance_for_visits(visits)
 
 
 func forage_current_tile(
@@ -411,6 +431,29 @@ func forage_at(
 		forage_rejected.emit(coord, &"insufficient_ap")
 		return _make_result(false, &"insufficient_ap", coord, terrain, ap_cost, {}, 0)
 
+	var visit_count: int = int(_hex_grid.call("get_visit_count", coord)) if _hex_grid.has_method("get_visit_count") else 1
+	var success_chance: float = get_forage_success_chance_for_visits(visit_count)
+	var noise_gain: int = get_forage_noise(terrain)
+
+	# 재방문 타일 채집 확률 판정 실패 시 AP·소음은 소모되지만 드롭 없음
+	if success_chance < 1.0 and _rng.randf() > success_chance:
+		var triggered_fail_enc: bool = (
+			noise_gain > 0
+			and noise_encounter_threshold > 0
+			and (accumulated_noise + noise_gain) >= noise_encounter_threshold
+		)
+		if noise_gain > 0:
+			add_noise(noise_gain, coord)
+		var miss_result: Dictionary = _make_result(false, &"nothing_found", coord, terrain, ap_cost, {}, noise_gain)
+		miss_result["encounter_triggered"] = triggered_fail_enc
+		miss_result["card_deferred"] = false
+		miss_result["visit_count"] = visit_count
+		miss_result["success_chance"] = success_chance
+		miss_result["remaining_drops"] = int(_hex_grid.call("get_remaining_drop_count", coord)) if _hex_grid.has_method("get_remaining_drop_count") else -1
+		miss_result["depleted"] = false
+		forage_rejected.emit(coord, &"nothing_found")
+		return miss_result
+
 	if not defer_card_add:
 		if not bool(state.call("add_card", rolled_card, allow_overflow)):
 			if ap_cost > 0 and state.has_method("restore_ap"):
@@ -418,7 +461,14 @@ func forage_at(
 			forage_rejected.emit(coord, &"add_card_failed")
 			return _make_result(false, &"add_card_failed", coord, terrain, ap_cost, {}, 0)
 
-	var noise_gain: int = get_forage_noise(terrain)
+	var remaining_drops: int = -1
+	var tile_depleted: bool = false
+	if _hex_grid.has_method("consume_tile_drop"):
+		var drop_state: Variant = _hex_grid.call("consume_tile_drop", coord)
+		if drop_state is Dictionary:
+			remaining_drops = int((drop_state as Dictionary).get("remaining_drops", -1))
+			tile_depleted = bool((drop_state as Dictionary).get("depleted", false))
+
 	var triggered_encounter: bool = (
 		noise_gain > 0
 		and noise_encounter_threshold > 0
@@ -431,6 +481,10 @@ func forage_at(
 	var result: Dictionary = _make_result(true, &"", coord, terrain, ap_cost, rolled_card, noise_gain)
 	result["encounter_triggered"] = triggered_encounter
 	result["card_deferred"] = defer_card_add
+	result["visit_count"] = visit_count
+	result["success_chance"] = success_chance
+	result["remaining_drops"] = remaining_drops
+	result["depleted"] = tile_depleted
 	return result
 
 

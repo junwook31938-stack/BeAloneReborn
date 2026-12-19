@@ -181,6 +181,8 @@ var saved_coord: Vector2i = Vector2i.ZERO
 var has_saved_coord: bool = false
 var run_records: Dictionary = DEFAULT_RUN_RECORDS.duplicate(true)
 var locale: String = "ko"
+# Phase 2 동적 확장·방문·POI 고갈 진행도 스냅샷 (save_mvp.json 직렬화용)
+var _tile_progress: Dictionary = {}
 
 # GDD [STAT-01]: 기본 스탯과 버프/디버프 오프셋 분리 관리
 var base_stats: Dictionary = DEFAULT_BASE_STATS.duplicate(true)
@@ -226,6 +228,7 @@ func reset_state(emit_signals: bool = true) -> void:
 	saved_coord = Vector2i.ZERO
 	has_saved_coord = false
 	run_records = DEFAULT_RUN_RECORDS.duplicate(true)
+	_tile_progress.clear()
 	base_stats = DEFAULT_BASE_STATS.duplicate(true)
 	stat_modifiers = {}
 	for key: String in CORE_STAT_KEYS:
@@ -767,6 +770,14 @@ func get_saved_coord() -> Vector2i:
 	return saved_coord
 
 
+func set_tile_progress(progress: Dictionary) -> void:
+	_tile_progress = progress.duplicate(true)
+
+
+func get_tile_progress() -> Dictionary:
+	return _tile_progress.duplicate(true)
+
+
 ## 수면/휴식 종료 체크포인트: 일반·철인 모드 모두 저장 좌표를 갱신하고 필요 시 파일로 자동 저장한다.
 func record_sleep_checkpoint(
 	coord: Vector2i,
@@ -946,6 +957,8 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"stat_modifiers": get_stat_modifiers(),
 		"cards": get_cards(),
 	}
+	if not _tile_progress.is_empty():
+		payload["tile_progress"] = _tile_progress.duplicate(true)
 	if not extra.is_empty():
 		payload["extra"] = extra.duplicate(true)
 	return payload
@@ -1022,6 +1035,10 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	if next_locale.is_empty():
 		next_locale = "ko"
 
+	var next_tile_progress: Dictionary = {}
+	if data.has("tile_progress") and data["tile_progress"] is Dictionary:
+		next_tile_progress = (data["tile_progress"] as Dictionary).duplicate(true)
+
 	var next_cards: Array[Dictionary] = []
 	if data.has("cards"):
 		if not (data["cards"] is Array):
@@ -1064,6 +1081,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	has_saved_coord = next_has_saved_coord
 	run_records = next_run_records
 	locale = next_locale
+	_tile_progress = next_tile_progress
 	_cards = next_cards
 	base_stats = DEFAULT_BASE_STATS.duplicate(true)
 	if data.has("base_stats") and data["base_stats"] is Dictionary:

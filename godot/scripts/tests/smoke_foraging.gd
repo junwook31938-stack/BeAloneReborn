@@ -268,5 +268,30 @@ func _initialize() -> void:
     assert(gs.current_ap == 2 and is_equal_approx(gs.body_temp, 36.0), "모닥불 거절 시 AP와 체온이 변하면 안 됨")
     print("[PASS] 10. river 씻기(감염 불변)·나뭇가지 모닥불 확정 조합 및 AP 1 체온 회복·거점 차단 확인")
 
+    # 11) 재방문 채집 확률 감소 및 1회성 POI 고갈 차단 회귀 확인
+    gs.reset_state(false)
+    var poi_grid = grid_script.new(gs)
+    poi_grid.set_tile(Vector2i.ZERO, &"plain", grid_script.VisibilityState.VISIBLE)
+    poi_grid.set_visit_count(Vector2i.ZERO, 1)
+    poi_grid.set_tile_poi(Vector2i.ZERO, grid_script.POI_HOUSE, 1)
+    var poi_sys = forage_script.new(poi_grid, gs, 77)
+    poi_sys.set_noise_encounter_threshold(0)
+
+    var p1: float = forage_script.get_forage_success_chance_for_visits(1)
+    var p2: float = forage_script.get_forage_success_chance_for_visits(2)
+    var p3: float = forage_script.get_forage_success_chance_for_visits(3)
+    var p10: float = forage_script.get_forage_success_chance_for_visits(10)
+    assert(is_equal_approx(p1, 1.0) and p2 < p1 and p3 < p2 and p10 >= 0.25, "재방문 횟수 증가 시 채집 확률이 단조 감소하고 하한 0.25를 유지해야 함")
+
+    var first_poi_forage: Dictionary = poi_sys.forage_at(Vector2i.ZERO, true, true, gs)
+    assert(bool(first_poi_forage.get("ok", false)) and bool(first_poi_forage.get("depleted", false)) and int(first_poi_forage.get("remaining_drops", -1)) == 0, "1회성 POI 채집 1회 후 고갈 상태가 되어야 함")
+    assert(is_equal_approx(poi_sys.get_forage_success_chance(Vector2i.ZERO), 0.0), "고갈된 타일의 채집 확률은 0.0이어야 함")
+
+    var ap_before_depleted: int = gs.current_ap
+    var second_poi_forage: Dictionary = poi_sys.forage_at(Vector2i.ZERO, true, true, gs)
+    assert(not bool(second_poi_forage.get("ok", true)) and second_poi_forage.get("reason", &"") == &"tile_depleted", "고갈된 POI 재채집은 tile_depleted로 차단되어야 함")
+    assert(gs.current_ap == ap_before_depleted, "고갈 차단 시 AP가 소모되면 안 됨")
+    print("[PASS] 11. 재방문 확률 감소 및 1회성 POI 고갈 차단 확인")
+
     gs.free()
     quit(0)

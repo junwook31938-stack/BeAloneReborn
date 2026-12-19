@@ -44,6 +44,17 @@ const RISK_LABELS: Dictionary = {
 	RISK_HIGH: "위험",
 }
 
+const POI_NONE: StringName = &""
+const POI_HOUSE: StringName = &"house"
+const POI_TENT: StringName = &"tent"
+const POI_SUPPLY_POST: StringName = &"supply_post"
+
+const POI_TABLE: Dictionary = {
+	POI_HOUSE: {"label": "폐가", "short": "집", "default_drops": 1},
+	POI_TENT: {"label": "야영 텐트", "short": "텐", "default_drops": 1},
+	POI_SUPPLY_POST: {"label": "보급 초소", "short": "초", "default_drops": 2},
+}
+
 # 확정 지형 테이블:
 # - plain: 1 AP, passable = true
 # - forest: 2 AP, passable = true
@@ -80,8 +91,10 @@ const AXIAL_DIRECTIONS: Array[Vector2i] = [
 # ==============================================================================
 var vision_radius: int = DEFAULT_VISION_RADIUS
 var player_coord: Vector2i = Vector2i.ZERO
+var map_seed: int = 2026
+var dynamic_expansion_enabled: bool = true
 
-# key: Vector2i(q, r) -> value: {"coord": Vector2i, "terrain": StringName, "visibility": VisibilityState}
+# key: Vector2i(q, r) -> value: {"coord", "terrain", "visibility", "visit_count", "poi_type", "drop_count", "depleted", ...}
 var _tiles: Dictionary = {}
 # GDD [UI-01]: 타일별 방문 횟수 기록 (방문 후 이탈 또는 재진입 시 "이미 지나간 타일")
 var _visit_counts: Dictionary = {}
@@ -135,10 +148,15 @@ func set_tile(
 		push_warning("HexGrid.set_tile: 알 수 없는 지형(%s)입니다." % String(terrain))
 		return false
 
+	var prev_visits: int = maxi(0, int(_visit_counts.get(coord, 0)))
 	_tiles[coord] = {
 		"coord": coord,
 		"terrain": terrain,
 		"visibility": visibility,
+		"visit_count": prev_visits,
+		"poi_type": POI_NONE,
+		"drop_count": -1,
+		"depleted": false,
 	}
 	return true
 
@@ -217,6 +235,8 @@ func is_forageable(coord: Vector2i) -> bool:
 	var terrain: StringName = get_terrain(coord)
 	if terrain.is_empty() or not TERRAIN_TABLE.has(terrain):
 		return false
+	if is_tile_depleted(coord):
+		return false
 	return bool((TERRAIN_TABLE[terrain] as Dictionary).get("forageable", false))
 
 
@@ -254,10 +274,31 @@ func set_tile_event_hint(coord: Vector2i, enabled: bool) -> bool:
 
 
 # ==============================================================================
-# GDD [UI-01] 방문 이력 및 강물(river/water) 인접 판별 헬퍼
+# GDD [UI-01] 방문 이력, POI·고갈 추적 및 강물(river/water) 인접 판별 헬퍼
 # ==============================================================================
 func get_visit_count(coord: Vector2i) -> int:
-	return int(_visit_counts.get(coord, 0))
+	if _tiles.has(coord):
+		var tile: Dictionary = _tiles[coord] as Dictionary
+		if tile.has("visit_count"):
+			return maxi(0, int(tile.get("visit_count", 0)))
+	return maxi(0, int(_visit_counts.get(coord, 0)))
+
+
+func set_visit_count(coord: Vector2i, count: int) -> bool:
+	if not _tiles.has(coord):
+		return false
+	var clamped: int = maxi(0, count)
+	_visit_counts[coord] = clamped
+	(_tiles[coord] as Dictionary)["visit_count"] = clamped
+	return true
+
+
+func increment_visit_count(coord: Vector2i) -> int:
+	var next_count: int = get_visit_count(coord) + 1
+	_visit_counts[coord] = next_count
+	if _tiles.has(coord):
+		(_tiles[coord] as Dictionary)["visit_count"] = next_count
+	return next_count
 
 
 func has_visited(coord: Vector2i) -> bool:
@@ -274,8 +315,83 @@ func is_already_passed(coord: Vector2i) -> bool:
 
 func reset_visit_history(mark_current: bool = true) -> void:
 	_visit_counts.clear()
+	for key: Variant in _tiles.keys():
+		if _tiles[key] is Dictionary:
+			(_tiles[key] as Dictionary)["visit_count"] = 0
 	if mark_current and has_tile(player_coord):
-		_visit_counts[player_coord] = 1
+		set_visit_count(player_coord, 1)
+
+
+func set_tile_poi(coord: Vector2i, poi_type: StringName, drop_count: int = -1) -> bool:
+	if not _tiles.has(coord):
+		return false
+	var tile: Dictionary = _tiles[coord] as Dictionary
+	if poi_type == POI_NONE or not POI_TABLE.has(poi_type):
+		tile["poi_type"] = POI_NONE
+		tile["drop_count"] = -1
+		tile["depleted"] = false
+		return true
+	var def: Dictionary = POI_TABLE[poi_type] as Dictionary
+	var effective_drops: int = drop_count if drop_count >= 0 else int(def.get("default_drops", 1))
+	tile["poi_type"] = poi_type
+	tile["drop_count"] = effective_drops
+	tile["depleted"] = (effective_drops <= 0)
+	return true
+
+
+func get_poi_type(coord: Vector2i) -> StringName:
+	if not _tiles.has(coord):
+		return POI_NONE
+	return StringName((_tiles[coord] as Dictionary).get("poi_type", POI_NONE))
+
+
+func get_poi_label(coord: Vector2i) -> String:
+	var poi: StringName = get_poi_type(coord)
+	if poi == POI_NONE or not POI_TABLE.has(poi):
+		return ""
+	return str((POI_TABLE[poi] as Dictionary).get("label", String(poi)))
+
+
+func get_poi_short_label(coord: Vector2i) -> String:
+	var poi: StringName = get_poi_type(coord)
+	if poi == POI_NONE or not POI_TABLE.has(poi):
+		return ""
+	return str((POI_TABLE[poi] as Dictionary).get("short", ""))
+
+
+func get_remaining_drop_count(coord: Vector2i) -> int:
+	if not _tiles.has(coord):
+		return -1
+	return int((_tiles[coord] as Dictionary).get("drop_count", -1))
+
+
+func is_tile_depleted(coord: Vector2i) -> bool:
+	if not _tiles.has(coord):
+		return false
+	var tile: Dictionary = _tiles[coord] as Dictionary
+	if bool(tile.get("depleted", false)):
+		return true
+	var poi: StringName = StringName(tile.get("poi_type", POI_NONE))
+	var drops: int = int(tile.get("drop_count", -1))
+	return poi != POI_NONE and drops == 0
+
+
+func consume_tile_drop(coord: Vector2i) -> Dictionary:
+	if not _tiles.has(coord):
+		return {"ok": false, "depleted": false, "remaining_drops": -1}
+	var tile: Dictionary = _tiles[coord] as Dictionary
+	var poi: StringName = StringName(tile.get("poi_type", POI_NONE))
+	var drops: int = int(tile.get("drop_count", -1))
+	if poi == POI_NONE or drops < 0:
+		return {"ok": true, "depleted": false, "remaining_drops": -1}
+	if drops <= 0:
+		tile["depleted"] = true
+		return {"ok": false, "depleted": true, "remaining_drops": 0}
+	var next_drops: int = maxi(0, drops - 1)
+	tile["drop_count"] = next_drops
+	tile["depleted"] = (next_drops <= 0)
+	grid_changed.emit()
+	return {"ok": true, "depleted": bool(tile["depleted"]), "remaining_drops": next_drops}
 
 
 static func is_river_terrain(terrain: StringName) -> bool:
@@ -316,6 +432,16 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"forageable": false,
 			"has_event_hint": false,
 			"is_player_tile": is_player_tile,
+			"visit_count": 0,
+			"visited": false,
+			"already_passed": false,
+			"passed_label": "",
+			"near_river": false,
+			"poi_type": POI_NONE,
+			"poi_label": "",
+			"poi_short_label": "",
+			"drop_count": -1,
+			"depleted": false,
 		}
 
 	var terrain: StringName = get_terrain(coord)
@@ -344,12 +470,19 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"already_passed": already_passed,
 		"passed_label": "이미 지나간 타일" if already_passed else "",
 		"near_river": is_near_river(coord),
+		"poi_type": get_poi_type(coord),
+		"poi_label": get_poi_label(coord),
+		"poi_short_label": get_poi_short_label(coord),
+		"drop_count": get_remaining_drop_count(coord),
+		"depleted": is_tile_depleted(coord),
 	}
 
 
 ## 테스트 및 초기 프로토타입용 결정적 헥스 클러스터 맵을 생성한다.
-func generate_demo_map(map_radius: int = 3, map_seed: int = 2026) -> void:
+func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	_tiles.clear()
+	_visit_counts.clear()
+	map_seed = seed_value
 	var effective_radius: int = maxi(1, map_radius)
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = map_seed
@@ -387,10 +520,131 @@ func generate_demo_map(map_radius: int = 3, map_seed: int = 2026) -> void:
 		set_tile(Vector2i(1, 0), TERRAIN_PLAIN, VisibilityState.UNEXPLORED)
 
 	player_coord = Vector2i.ZERO
-	_visit_counts.clear()
-	_visit_counts[player_coord] = 1
+	set_visit_count(player_coord, 1)
 	update_visibility()
 	grid_changed.emit()
+
+
+## 시야 경계 도달/이동 시 center 주변 반경(기본 vision_radius + 1)의 미생성 타일을 동적으로 확장한다.
+func expand_around(center: Vector2i, expand_radius: int = -1) -> int:
+	var effective_radius: int = (vision_radius + 1) if expand_radius < 0 else maxi(1, expand_radius)
+	var created_count: int = 0
+	for dq: int in range(-effective_radius, effective_radius + 1):
+		var r_min: int = maxi(-effective_radius, -dq - effective_radius)
+		var r_max: int = mini(effective_radius, -dq + effective_radius)
+		for dr: int in range(r_min, r_max + 1):
+			var coord: Vector2i = Vector2i(center.x + dq, center.y + dr)
+			if not _tiles.has(coord):
+				_generate_tile_at(coord)
+				created_count += 1
+	if created_count > 0:
+		grid_changed.emit()
+	return created_count
+
+
+func _generate_tile_at(coord: Vector2i) -> void:
+	if _tiles.has(coord):
+		return
+	if coord == Vector2i.ZERO:
+		set_tile(coord, TERRAIN_PLAIN, VisibilityState.UNEXPLORED)
+		return
+
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	var coord_hash: int = (map_seed * 73856093) ^ (coord.x * 19349663) ^ (coord.y * 83492791)
+	rng.seed = absi(coord_hash) + 1
+
+	var roll: float = rng.randf()
+	var terrain: StringName = TERRAIN_PLAIN
+	if roll < 0.42:
+		terrain = TERRAIN_PLAIN
+	elif roll < 0.66:
+		terrain = TERRAIN_FOREST
+	elif roll < 0.82:
+		terrain = TERRAIN_HILL
+	elif roll < 0.92:
+		terrain = TERRAIN_MOUNTAIN
+	elif roll < 0.96:
+		terrain = TERRAIN_RIVER
+	else:
+		terrain = TERRAIN_WATER
+
+	set_tile(coord, terrain, VisibilityState.UNEXPLORED)
+	if is_passable(coord):
+		if rng.randf() < 0.22:
+			set_tile_event_hint(coord, true)
+		var poi_roll: float = rng.randf()
+		if poi_roll < 0.08:
+			set_tile_poi(coord, POI_HOUSE)
+		elif poi_roll < 0.14:
+			set_tile_poi(coord, POI_TENT)
+		elif poi_roll < 0.17:
+			set_tile_poi(coord, POI_SUPPLY_POST)
+
+
+func export_tile_progress() -> Dictionary:
+	var tiles_payload: Dictionary = {}
+	for key: Variant in _tiles.keys():
+		if not (key is Vector2i):
+			continue
+		var coord: Vector2i = key as Vector2i
+		var tile: Dictionary = _tiles[coord] as Dictionary
+		var coord_key: String = "%d,%d" % [coord.x, coord.y]
+		tiles_payload[coord_key] = {
+			"terrain": String(tile.get("terrain", TERRAIN_PLAIN)),
+			"visibility": int(tile.get("visibility", VisibilityState.UNEXPLORED)),
+			"visit_count": get_visit_count(coord),
+			"poi_type": String(tile.get("poi_type", POI_NONE)),
+			"drop_count": int(tile.get("drop_count", -1)),
+			"depleted": bool(tile.get("depleted", false)),
+			"has_event_hint": bool(tile.get("has_event_hint", false)),
+		}
+	return {
+		"map_seed": map_seed,
+		"player_coord": [player_coord.x, player_coord.y],
+		"tiles": tiles_payload,
+	}
+
+
+func import_tile_progress(data: Dictionary) -> bool:
+	if data.is_empty():
+		return false
+	if data.has("map_seed"):
+		map_seed = int(data.get("map_seed", map_seed))
+	var tiles_variant: Variant = data.get("tiles", null)
+	if tiles_variant is Dictionary:
+		for raw_key: Variant in (tiles_variant as Dictionary).keys():
+			var parts: PackedStringArray = str(raw_key).split(",")
+			if parts.size() != 2:
+				continue
+			var coord: Vector2i = Vector2i(int(parts[0]), int(parts[1]))
+			var raw_tile: Variant = (tiles_variant as Dictionary)[raw_key]
+			if not (raw_tile is Dictionary):
+				continue
+			var t_dict: Dictionary = raw_tile as Dictionary
+			var terrain: StringName = StringName(str(t_dict.get("terrain", "plain")))
+			if not TERRAIN_TABLE.has(terrain):
+				terrain = TERRAIN_PLAIN
+			var vis_int: int = clampi(int(t_dict.get("visibility", VisibilityState.UNEXPLORED)), 0, 2)
+			set_tile(coord, terrain, vis_int as VisibilityState)
+			set_visit_count(coord, int(t_dict.get("visit_count", 0)))
+			var poi_name: StringName = StringName(str(t_dict.get("poi_type", "")))
+			var drop_val: int = int(t_dict.get("drop_count", -1))
+			if poi_name != POI_NONE and POI_TABLE.has(poi_name):
+				set_tile_poi(coord, poi_name, maxi(0, drop_val))
+			if bool(t_dict.get("depleted", false)):
+				(_tiles[coord] as Dictionary)["depleted"] = true
+				if poi_name != POI_NONE:
+					(_tiles[coord] as Dictionary)["drop_count"] = 0
+			set_tile_event_hint(coord, bool(t_dict.get("has_event_hint", false)))
+
+	var p_variant: Variant = data.get("player_coord", null)
+	if p_variant is Array and (p_variant as Array).size() >= 2:
+		var loaded_coord: Vector2i = Vector2i(int((p_variant as Array)[0]), int((p_variant as Array)[1]))
+		if has_tile(loaded_coord):
+			player_coord = loaded_coord
+	update_visibility()
+	grid_changed.emit()
+	return true
 
 
 # ==============================================================================
@@ -443,7 +697,7 @@ func set_player_coord(coord: Vector2i, refresh_visibility: bool = true) -> bool:
 	if not has_tile(coord):
 		return false
 	player_coord = coord
-	_visit_counts[player_coord] = int(_visit_counts.get(player_coord, 0)) + 1
+	increment_visit_count(player_coord)
 	if refresh_visibility:
 		update_visibility()
 	return true
@@ -535,7 +789,9 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 		return false
 
 	player_coord = target_coord
-	_visit_counts[player_coord] = int(_visit_counts.get(player_coord, 0)) + 1
+	increment_visit_count(player_coord)
+	if dynamic_expansion_enabled:
+		expand_around(player_coord, vision_radius + 1)
 	update_visibility()
 	player_moved.emit(player_coord)
 	return true

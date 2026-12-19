@@ -745,6 +745,57 @@ func _initialize() -> void:
 	gs_s4.free()
 	print("[PASS] 15. 일반/철인 저장 모드, 수면 좌표 복원, 기록 로그 집계·요약 표시, i18n 폴백 확인")
 
+	# 16) 동적 타일 확장·재방문·POI 고갈 tile_progress 세이브 왕복 및 구버전 폴백 확인
+	var gs_exp = gs_script.new()
+	gs_exp.reset_state(false)
+	var grid_exp = hex_grid_script.new(gs_exp)
+	grid_exp.generate_demo_map(2, 505)
+	grid_exp.set_tile(Vector2i(1, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_exp.set_tile(Vector2i(2, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_exp.set_tile_poi(Vector2i(1, 0), hex_grid_script.POI_TENT, 1)
+
+	var map_exp = view_script.new()
+	map_exp.set_game_state(gs_exp)
+	map_exp.set_grid(grid_exp)
+	var forage_exp = forage_script.new(grid_exp, gs_exp, 505)
+	forage_exp.set_noise_encounter_threshold(0)
+
+	var hud_exp = hud_script.new()
+	hud_exp.auto_bind_sibling_map_view = false
+	hud_exp.use_loot_confirm_dialog = false
+	hud_exp._build_ui()
+	hud_exp.set_game_state(gs_exp)
+	hud_exp.bind_hex_map_view(map_exp)
+	hud_exp.set_foraging_system(forage_exp)
+
+	assert(not grid_exp.has_tile(Vector2i(4, 0)), "이동 전 초기 반경 2 밖 (4,0) 타일은 미생성이어야 함")
+	assert(grid_exp.try_move_to(Vector2i(1, 0), gs_exp), "(1,0) 이동 실패")
+	if hud_exp.has_pending_map_event():
+		hud_exp.trigger_resolve_map_event(&"safe")
+	assert(grid_exp.has_tile(Vector2i(4, 0)), "(1,0) 이동 시 (4,0) 타일이 동적 확장 생성되어야 함")
+	var tent_forage: Dictionary = hud_exp.trigger_forage()
+	assert(bool(tent_forage.get("ok", false)) and grid_exp.is_tile_depleted(Vector2i(1, 0)), "야영 텐트 1회 채집 후 고갈되어야 함")
+	grid_exp.set_visit_count(Vector2i(0, 0), 3)
+
+	assert(bool(hud_exp.trigger_save(TEST_SAVE_PATH).get("ok", false)), "tile_progress 포함 세이브 실패")
+	grid_exp.generate_demo_map(2, 505)
+	assert(not grid_exp.has_tile(Vector2i(4, 0)) and not grid_exp.is_tile_depleted(Vector2i(1, 0)), "초기화 직후 동적 확장/고갈 상태가 리셋되어야 함")
+
+	assert(bool(hud_exp.trigger_load(TEST_SAVE_PATH).get("ok", false)), "tile_progress 포함 로드 실패")
+	assert(grid_exp.has_tile(Vector2i(4, 0)), "로드 후 동적 확장된 (4,0) 타일이 복원되어야 함")
+	assert(grid_exp.is_tile_depleted(Vector2i(1, 0)) and grid_exp.get_poi_type(Vector2i(1, 0)) == hex_grid_script.POI_TENT, "로드 후 야영 텐트 POI 고갈 상태가 복원되어야 함")
+	assert(grid_exp.get_visit_count(Vector2i(0, 0)) == 3, "로드 후 타일 방문 횟수(3)가 복원되어야 함")
+	hud_exp.update_tile_info(map_exp.get_tile_summary(Vector2i(1, 0)))
+	assert(hud_exp._tile_title_label.text.contains("야영 텐트") and hud_exp._tile_status_label.text.contains("고갈"), "로드 후 HUD 타일 요약에 POI·고갈이 반영되어야 함")
+
+	# 구버전 세이브(tile_progress 누락) 폴백 확인
+	assert(gs_exp.from_save_dict({"day": 2, "vitals": {"hp": 80}}, false) and gs_exp.get_tile_progress().is_empty(), "구버전 세이브(tile_progress 누락) 로드 시 빈 Dictionary로 안전 폴백해야 함")
+
+	hud_exp.free()
+	map_exp.free()
+	gs_exp.free()
+	print("[PASS] 16. 동적 타일 확장·재방문·POI 고갈 tile_progress 세이브 왕복 및 구버전 폴백 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()

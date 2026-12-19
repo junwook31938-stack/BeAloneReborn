@@ -59,6 +59,7 @@ const COLOR_EVENT_HINT: Color = Color(1.0, 0.82, 0.32, 0.98)
 @export var map_seed: int = 2026
 @export var auto_generate_demo_map: bool = true
 @export var center_on_viewport: bool = true
+@export var follow_player: bool = true
 @export var show_tile_labels: bool = true
 @export var show_legend: bool = true
 
@@ -234,6 +235,11 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"already_passed": is_tile_passed(coord),
 		"is_selected": _has_selected_coord and coord == _selected_coord,
 		"is_hovered": _has_hovered_coord and coord == _hovered_coord,
+		"visit_count": 0 if is_unexplored else grid.get_visit_count(coord),
+		"poi_type": HexGrid.POI_NONE if is_unexplored else grid.get_poi_type(coord),
+		"poi_label": "" if is_unexplored else grid.get_poi_label(coord),
+		"drop_count": -1 if is_unexplored else grid.get_remaining_drop_count(coord),
+		"depleted": false if is_unexplored else grid.is_tile_depleted(coord),
 	}
 
 
@@ -258,7 +264,10 @@ func set_game_state(game_state: Node) -> void:
 
 func get_map_origin() -> Vector2:
 	if center_on_viewport and is_inside_tree():
-		return get_viewport_rect().size * 0.5
+		var base_origin: Vector2 = get_viewport_rect().size * 0.5
+		if follow_player and grid != null:
+			return base_origin - HexGrid.axial_to_pixel(grid.player_coord, hex_size)
+		return base_origin
 	return Vector2.ZERO
 
 
@@ -457,6 +466,36 @@ func _draw_tile_markers(
 			-1.0,
 			maxi(10, font_size - 1),
 			COLOR_EVENT_HINT
+		)
+
+	# 상단 중앙 POI 시설 / 고갈 배지
+	var poi_short: String = grid.get_poi_short_label(coord)
+	var is_depleted: bool = grid.is_tile_depleted(coord)
+	if (not poi_short.is_empty() or is_depleted) and font != null:
+		var badge_text: String = "고갈" if is_depleted else poi_short
+		var badge_color: Color = Color(0.68, 0.70, 0.74, 0.80 * alpha) if is_depleted else Color(0.56, 0.90, 0.98, 0.96 * alpha)
+		_draw_shadowed_string(
+			font,
+			center + Vector2(-hex_size * 0.30, -hex_size * 0.38),
+			badge_text,
+			HORIZONTAL_ALIGNMENT_CENTER,
+			hex_size * 0.60,
+			maxi(9, font_size - 2),
+			badge_color
+		)
+
+	# 우하단 재방문 카운터 (2회 이상 방문 타일)
+	var visits: int = grid.get_visit_count(coord)
+	if visits >= 2 and font != null:
+		var visit_color: Color = Color(0.84, 0.86, 0.90, 0.82 * alpha)
+		_draw_shadowed_string(
+			font,
+			center + Vector2(hex_size * 0.14, hex_size * 0.44),
+			"v%d" % visits,
+			HORIZONTAL_ALIGNMENT_RIGHT,
+			hex_size * 0.34,
+			maxi(8, font_size - 3),
+			visit_color
 		)
 
 
