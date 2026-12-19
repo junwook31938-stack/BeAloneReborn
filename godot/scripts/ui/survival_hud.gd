@@ -11,6 +11,7 @@ extends CanvasLayer
 const PANEL_MARGIN: float = 14.0
 const LEFT_PANEL_WIDTH: float = 240.0
 const RIGHT_PANEL_WIDTH: float = 280.0
+const FORAGING_SYSTEM_SCRIPT_PATH: String = "res://scripts/core/foraging_system.gd"
 const DICE_COMBAT_SCRIPT_PATH: String = "res://scripts/core/dice_combat.gd"
 const MAX_AUTO_COMBAT_TURNS: int = 20
 const TEST_ENEMY_PRESETS: Array[StringName] = [&"zombie", &"raider"]
@@ -30,9 +31,11 @@ const COLOR_MUTED: Color = Color(0.75, 0.78, 0.84, 1.0)
 
 var _game_state: Node = null
 var _hex_map_view: Node = null
+var _foraging_system: RefCounted = null
 var _ui_built: bool = false
 var _next_test_card_seq: int = 1
 var _next_encounter_seq: int = 0
+var _encounter_fired_during_forage: bool = false
 
 var _root_control: Control = null
 var _day_label: Label = null
@@ -41,6 +44,7 @@ var _hp_label: Label = null
 var _stress_label: Label = null
 var _hunger_label: Label = null
 var _thirst_label: Label = null
+var _noise_label: Label = null
 var _game_over_label: Label = null
 var _retry_button: Button = null
 
@@ -54,6 +58,7 @@ var _remove_one_button: Button = null
 var _add_five_button: Button = null
 var _fill_over_limit_button: Button = null
 var _clear_cards_button: Button = null
+var _forage_button: Button = null
 var _next_day_button: Button = null
 var _test_combat_button: Button = null
 
@@ -64,10 +69,12 @@ func _ready() -> void:
 		_bind_game_state(_find_autoload_game_state())
 	if auto_bind_sibling_map_view and _hex_map_view == null:
 		_bind_hex_map_view(_find_sibling_hex_map_view())
+	call_deferred("_ensure_foraging_system")
 	refresh_from_state()
 
 
 func _exit_tree() -> void:
+	_unbind_foraging_system()
 	_unbind_game_state()
 	_unbind_hex_map_view()
 
@@ -77,6 +84,8 @@ func _exit_tree() -> void:
 # ==============================================================================
 func set_game_state(game_state: Node) -> void:
 	_bind_game_state(game_state)
+	if _foraging_system != null and _foraging_system.has_method("set_game_state"):
+		_foraging_system.call("set_game_state", _game_state)
 	refresh_from_state()
 
 
@@ -86,6 +95,16 @@ func get_game_state() -> Node:
 
 func bind_hex_map_view(map_view: Node) -> void:
 	_bind_hex_map_view(map_view)
+	_ensure_foraging_system()
+
+
+func set_foraging_system(foraging_system: RefCounted) -> void:
+	_bind_foraging_system(foraging_system)
+	refresh_from_state()
+
+
+func get_foraging_system() -> RefCounted:
+	return _foraging_system
 
 
 func refresh_from_state() -> void:
@@ -130,6 +149,7 @@ func refresh_from_state() -> void:
 	else:
 		is_over_limit = card_count > max_cards
 	_update_inventory_display(card_count, max_cards, is_over_limit)
+	_update_noise_display()
 	_update_alive_display(_is_player_alive(), true)
 
 
@@ -230,7 +250,56 @@ func trigger_next_day() -> int:
 	return next_day
 
 
-func trigger_test_combat() -> Dictionary:
+func trigger_forage() -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_set_feedback("GameState가 없어 채집할 수 없습니다.", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _is_player_alive():
+		_set_feedback("게임오버 상태입니다. Reset / Retry로 재시작하세요.", COLOR_WARN)
+		return {"ok": false, "reason": &"player_dead"}
+
+	var foraging: RefCounted = _ensure_foraging_system()
+	if foraging == null or not foraging.has_method("forage_current_tile"):
+		_set_feedback("HexMapView/ForagingSystem 연결이 없어 채집할 수 없습니다.", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_foraging_system"}
+
+	_encounter_fired_during_forage = false
+	var res_variant: Variant = foraging.call("forage_current_tile", true, _game_state)
+	if not (res_variant is Dictionary):
+		return {"ok": false, "reason": &"invalid_forage_result"}
+
+	var res: Dictionary = res_variant as Dictionary
+	refresh_from_state()
+
+	if not bool(res.get("ok", false)):
+		var reason: StringName = StringName(res.get("reason", &""))
+		match reason:
+			&"insufficient_ap":
+				_set_feedback("채집 불가: AP 부족 (Next Day 필요)", COLOR_WARN)
+			&"not_forageable":
+				_set_feedback("채집 불가: 현재 지형에서는 채집할 수 없습니다.", COLOR_WARN)
+			_:
+				_set_feedback("채집 거절: %s" % String(reason), COLOR_MUTED)
+		return res
+
+	var card_dict: Dictionary = res.get("card", {}) as Dictionary
+	var card_id: String = str(card_dict.get("id", "card"))
+	if _encounter_fired_during_forage:
+		_set_feedback("채집(+%s) → %s" % [card_id, _feedback_label.text], _feedback_label.get_theme_color("font_color"))
+	else:
+		_set_feedback(
+			"채집 완료: +%s (AP -%d, 소음 %d/%d)" % [
+				card_id,
+				int(res.get("ap_cost", 0)),
+				int(res.get("total_noise", 0)),
+				int(res.get("noise_threshold", 4)),
+			],
+			COLOR_OK
+		)
+	return res
+
+
+func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 	if _game_state == null or not is_instance_valid(_game_state):
 		_set_feedback("GameState가 없어 전투를 실행할 수 없습니다.", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_game_state"}
@@ -279,11 +348,20 @@ func trigger_test_combat() -> Dictionary:
 
 	var result: Dictionary = combat.call("get_result") as Dictionary
 	var summary: Dictionary = combat.call("apply_to_game_state", _game_state, true) as Dictionary
+
+	var noise_before: int = -1
+	var noise_after: int = -1
+	if _foraging_system != null and _foraging_system.has_method("resolve_noise_after_combat"):
+		noise_before = int(_foraging_system.get("accumulated_noise"))
+		if triggered_by_noise or noise_before > 0:
+			var outcome_val: StringName = StringName(result.get("outcome", &"ongoing"))
+			noise_after = int(_foraging_system.call("resolve_noise_after_combat", outcome_val))
+
 	refresh_from_state()
 
 	var enemy_dict: Dictionary = combat.get("enemy") as Dictionary
 	var enemy_name: String = str(enemy_dict.get("name", String(preset_id)))
-	_display_combat_summary(result, summary, enemy_name)
+	_display_combat_summary(result, summary, enemy_name, triggered_by_noise, noise_before, noise_after)
 	return summary
 
 
@@ -308,6 +386,9 @@ func trigger_reset_retry() -> bool:
 				grid_variant.call("generate_demo_map", radius_val, seed_val)
 			elif grid_variant.has_method("set_player_coord"):
 				grid_variant.call("set_player_coord", Vector2i.ZERO, true)
+
+	if did_reset and _foraging_system != null and _foraging_system.has_method("reset_noise"):
+		_foraging_system.call("reset_noise")
 
 	if did_reset:
 		_next_test_card_seq = 1
@@ -383,6 +464,10 @@ func _build_left_status_panel() -> void:
 	vitals_grid.add_child(_hunger_label)
 	vitals_grid.add_child(_thirst_label)
 
+	_noise_label = _create_label("Noise: 0 / 4")
+	_noise_label.add_theme_color_override("font_color", COLOR_MUTED)
+	content.add_child(_noise_label)
+
 	_game_over_label = _create_label("GAME OVER: HP가 0이 되었습니다.")
 	_game_over_label.add_theme_color_override("font_color", COLOR_WARN)
 	_game_over_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -452,8 +537,10 @@ func _build_right_control_panel() -> void:
 	loop_actions_row.add_theme_constant_override("separation", 6)
 	content.add_child(loop_actions_row)
 
+	_forage_button = _create_button("Forage", _on_forage_pressed)
 	_next_day_button = _create_button("Next Day", _on_next_day_pressed)
 	_test_combat_button = _create_button("Test Combat", _on_test_combat_pressed)
+	loop_actions_row.add_child(_forage_button)
 	loop_actions_row.add_child(_next_day_button)
 	loop_actions_row.add_child(_test_combat_button)
 
@@ -499,6 +586,7 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 	_fill_over_limit_button.disabled = not interactive
 	_remove_one_button.disabled = (not interactive) or (card_count <= 0)
 	_clear_cards_button.disabled = (not interactive) or (card_count <= 0)
+	_forage_button.disabled = not interactive
 	_next_day_button.disabled = not interactive
 	_test_combat_button.disabled = not interactive
 
@@ -570,7 +658,32 @@ func _has_weapon_card() -> bool:
 	return false
 
 
-func _display_combat_summary(result: Dictionary, summary: Dictionary, enemy_name: String) -> void:
+func _update_noise_display(noise_override: int = -1, threshold_override: int = -1) -> void:
+	if _noise_label == null:
+		return
+	var current_noise: int = noise_override
+	var threshold: int = threshold_override
+	if current_noise < 0:
+		current_noise = int(_foraging_system.get("accumulated_noise")) if _foraging_system != null else 0
+	if threshold < 0:
+		threshold = int(_foraging_system.get("noise_encounter_threshold")) if _foraging_system != null else 4
+	_noise_label.text = "Noise: %d / %d" % [current_noise, threshold]
+	if threshold > 0 and current_noise >= threshold:
+		_noise_label.add_theme_color_override("font_color", COLOR_WARN)
+	elif current_noise > 0:
+		_noise_label.add_theme_color_override("font_color", Color(0.96, 0.80, 0.42, 1.0))
+	else:
+		_noise_label.add_theme_color_override("font_color", COLOR_MUTED)
+
+
+func _display_combat_summary(
+	result: Dictionary,
+	summary: Dictionary,
+	enemy_name: String,
+	triggered_by_noise: bool = false,
+	noise_before: int = -1,
+	noise_after: int = -1
+) -> void:
 	var outcome: StringName = StringName(result.get("outcome", &"ongoing"))
 	var outcome_text: String = "종료"
 	var color: Color = COLOR_MUTED
@@ -596,10 +709,15 @@ func _display_combat_summary(result: Dictionary, summary: Dictionary, enemy_name
 		_format_signed(int(deltas.get("thirst", 0))),
 	]
 
-	var parts: PackedStringArray = PackedStringArray([
-		"전투 [%s] (%s, %d턴)" % [outcome_text, enemy_name, turns],
-		delta_text,
-	])
+	var header: String = (
+		"소음 인카운터 [%s] (%s, %d턴)" % [outcome_text, enemy_name, turns]
+		if triggered_by_noise
+		else "전투 [%s] (%s, %d턴)" % [outcome_text, enemy_name, turns]
+	)
+	var parts: PackedStringArray = PackedStringArray([header, delta_text])
+
+	if noise_before >= 0 and noise_after >= 0 and noise_before != noise_after:
+		parts.append("소음 %d→%d" % [noise_before, noise_after])
 
 	var added_variant: Variant = summary.get("added_cards", [])
 	if added_variant is Array and not (added_variant as Array).is_empty():
@@ -763,6 +881,7 @@ func _on_ap_changed(current_ap: int, max_ap: int) -> void:
 
 func _on_inventory_changed(card_count: int, max_cards: int, is_over_limit: bool) -> void:
 	_update_inventory_display(card_count, max_cards, is_over_limit)
+	_update_noise_display()
 	_update_alive_display(_is_player_alive(), true)
 
 
@@ -810,6 +929,69 @@ func _on_fill_over_limit_pressed() -> void:
 
 func _on_clear_cards_pressed() -> void:
 	clear_cards()
+
+
+func _ensure_foraging_system() -> RefCounted:
+	if _foraging_system != null:
+		if _hex_map_view != null and is_instance_valid(_hex_map_view) and _foraging_system.has_method("set_hex_grid"):
+			var current_grid: Variant = _hex_map_view.get("grid")
+			if current_grid != null:
+				_foraging_system.call("set_hex_grid", current_grid)
+		return _foraging_system
+
+	if _hex_map_view == null and auto_bind_sibling_map_view:
+		_bind_hex_map_view(_find_sibling_hex_map_view())
+	if _hex_map_view == null or not is_instance_valid(_hex_map_view):
+		return null
+
+	var grid_variant: Variant = _hex_map_view.get("grid")
+	if grid_variant == null:
+		return null
+
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	if foraging_script == null:
+		return null
+
+	var created: Variant = foraging_script.new(grid_variant, _game_state, -1)
+	if created is RefCounted:
+		_bind_foraging_system(created as RefCounted)
+		_update_noise_display()
+	return _foraging_system
+
+
+func _bind_foraging_system(foraging_system: RefCounted) -> void:
+	_unbind_foraging_system()
+	_foraging_system = foraging_system
+	if _foraging_system == null:
+		return
+
+	if _foraging_system.has_signal("noise_changed") and not _foraging_system.is_connected("noise_changed", _on_noise_changed):
+		_foraging_system.connect("noise_changed", _on_noise_changed)
+	if _foraging_system.has_signal("encounter_triggered") and not _foraging_system.is_connected("encounter_triggered", _on_foraging_encounter_triggered):
+		_foraging_system.connect("encounter_triggered", _on_foraging_encounter_triggered)
+
+
+func _unbind_foraging_system() -> void:
+	if _foraging_system == null:
+		return
+	if _foraging_system.has_signal("noise_changed") and _foraging_system.is_connected("noise_changed", _on_noise_changed):
+		_foraging_system.disconnect("noise_changed", _on_noise_changed)
+	if _foraging_system.has_signal("encounter_triggered") and _foraging_system.is_connected("encounter_triggered", _on_foraging_encounter_triggered):
+		_foraging_system.disconnect("encounter_triggered", _on_foraging_encounter_triggered)
+	_foraging_system = null
+
+
+func _on_noise_changed(current_noise: int, threshold: int) -> void:
+	_update_noise_display(current_noise, threshold)
+
+
+func _on_foraging_encounter_triggered(_coord: Vector2i, _total_noise: int, _threshold: int) -> void:
+	_encounter_fired_during_forage = true
+	trigger_test_combat(true)
+
+
+func _on_forage_pressed() -> void:
+	trigger_forage()
 
 
 func _on_next_day_pressed() -> void:
