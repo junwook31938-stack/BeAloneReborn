@@ -1,3 +1,8 @@
 [gd_scene format=3 uid="uid://dg220uq2wqqxf"]
 
+[ext_resource type="Script" uid="uid://b5em00ar0e1af" path="res://scripts/ui/hex_map_view.gd" id="1_o5qli"]
+
 [node name="Main" type="Node2D" unique_id=101090313]
+
+[node name="HexMapView" type="Node2D" parent="." unique_id=2025475109]
+script = ExtResource("1_o5qli")
