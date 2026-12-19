@@ -15,6 +15,7 @@ const MAX_LOG_LINES: int = 6
 
 const FORAGING_SYSTEM_SCRIPT_PATH: String = "res://scripts/core/foraging_system.gd"
 const DICE_COMBAT_SCRIPT_PATH: String = "res://scripts/core/dice_combat.gd"
+const DEFAULT_SAVE_PATH: String = "user://save_mvp.json"
 const MAX_AUTO_COMBAT_TURNS: int = 20
 const TEST_ENEMY_PRESETS: Array[StringName] = [&"zombie", &"raider"]
 const TEST_CARD_POOL: Array[String] = [
@@ -76,6 +77,8 @@ var _clear_cards_button: Button = null
 var _forage_button: Button = null
 var _next_day_button: Button = null
 var _test_combat_button: Button = null
+var _save_button: Button = null
+var _load_button: Button = null
 
 
 func _ready() -> void:
@@ -421,6 +424,101 @@ func trigger_reset_retry() -> bool:
 	return did_reset
 
 
+func trigger_save(path: String = "") -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_append_log("저장", "실패: GameState 없음", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _game_state.has_method("save_to_file"):
+		_append_log("저장", "실패: save_to_file 미지원", COLOR_WARN)
+		return {"ok": false, "reason": &"unsupported_game_state"}
+
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+
+	var extra: Dictionary = {}
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	if foraging != null:
+		var noise_val: Variant = foraging.get("accumulated_noise")
+		if noise_val != null:
+			extra["accumulated_noise"] = maxi(0, int(noise_val))
+		var threshold_val: Variant = foraging.get("noise_encounter_threshold")
+		if threshold_val != null:
+			extra["noise_encounter_threshold"] = maxi(0, int(threshold_val))
+
+	var res_variant: Variant = _game_state.call("save_to_file", target_path, extra)
+	if not (res_variant is Dictionary):
+		_append_log("저장", "실패: 잘못된 반환값", COLOR_WARN)
+		return {"ok": false, "reason": &"invalid_save_result"}
+
+	var res: Dictionary = res_variant as Dictionary
+	if bool(res.get("ok", false)):
+		var cur_day: int = int(_game_state.get("day"))
+		var cur_cards: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
+		_append_log("저장", "완료 (Day %d, 카드 %d장)" % [cur_day, cur_cards], COLOR_OK)
+	else:
+		_append_log("저장", "실패 (%s)" % String(res.get("reason", &"unknown")), COLOR_WARN)
+	return res
+
+
+func trigger_load(path: String = "") -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_append_log("로드", "실패: GameState 없음", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _game_state.has_method("load_from_file"):
+		_append_log("로드", "실패: load_from_file 미지원", COLOR_WARN)
+		return {"ok": false, "reason": &"unsupported_game_state"}
+
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+
+	var res_variant: Variant = _game_state.call("load_from_file", target_path, true)
+	if not (res_variant is Dictionary):
+		_append_log("로드", "실패: 잘못된 반환값", COLOR_WARN)
+		return {"ok": false, "reason": &"invalid_load_result"}
+
+	var res: Dictionary = res_variant as Dictionary
+	if not bool(res.get("ok", false)):
+		var reason: StringName = StringName(res.get("reason", &""))
+		match reason:
+			&"file_not_found":
+				_append_log("로드", "저장 파일 없음", COLOR_CAUTION)
+			&"parse_failed", &"invalid_save_data":
+				_append_log("로드", "실패: 저장 파일 손상", COLOR_WARN)
+			_:
+				_append_log("로드", "실패 (%s)" % String(reason), COLOR_WARN)
+		return res
+
+	var extra: Dictionary = res.get("extra", {}) as Dictionary
+	_sync_foraging_noise_from_extra(extra)
+	_clear_combat_summary()
+	refresh_from_state()
+
+	var loaded_day: int = int(_game_state.get("day"))
+	var loaded_hp: int = int(_game_state.get("hp"))
+	var loaded_cards: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
+	_append_log("로드", "복원 (Day %d, HP %d, 카드 %d장)" % [loaded_day, loaded_hp, loaded_cards], COLOR_OK)
+	return res
+
+
+func _sync_foraging_noise_from_extra(extra: Dictionary) -> void:
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	if foraging == null:
+		return
+
+	if extra.has("noise_encounter_threshold") and foraging.has_method("set_noise_encounter_threshold"):
+		foraging.call("set_noise_encounter_threshold", int(extra.get("noise_encounter_threshold", 4)))
+
+	var saved_noise: int = maxi(0, int(extra.get("accumulated_noise", 0)))
+	if foraging.get("accumulated_noise") != null:
+		foraging.set("accumulated_noise", saved_noise)
+	elif saved_noise == 0 and foraging.has_method("reset_noise"):
+		foraging.call("reset_noise")
+
+	_update_noise_display(saved_noise)
+
+
 # ==============================================================================
 # UI 구성 (좌상단 상태 패널 + 우상단 인벤토리/조작/최근 로그 패널)
 # ==============================================================================
@@ -597,6 +695,15 @@ func _build_right_control_panel() -> void:
 	loop_actions_row.add_child(_next_day_button)
 	loop_actions_row.add_child(_test_combat_button)
 
+	var save_load_row: HBoxContainer = HBoxContainer.new()
+	save_load_row.add_theme_constant_override("separation", 6)
+	content.add_child(save_load_row)
+
+	_save_button = _create_button("Save", _on_save_pressed)
+	_load_button = _create_button("Load", _on_load_pressed)
+	save_load_row.add_child(_save_button)
+	save_load_row.add_child(_load_button)
+
 	# 전투 결과 요약 전용 박스
 	var combat_box: PanelContainer = PanelContainer.new()
 	combat_box.add_theme_stylebox_override("panel", _create_inset_style())
@@ -717,6 +824,8 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 	_forage_button.disabled = not interactive
 	_next_day_button.disabled = not interactive
 	_test_combat_button.disabled = not interactive
+	_save_button.disabled = not interactive
+	_load_button.disabled = not has_state
 
 
 # ==============================================================================
@@ -1226,3 +1335,11 @@ func _on_test_combat_pressed() -> void:
 
 func _on_retry_pressed() -> void:
 	trigger_reset_retry()
+
+
+func _on_save_pressed() -> void:
+	trigger_save()
+
+
+func _on_load_pressed() -> void:
+	trigger_load()
