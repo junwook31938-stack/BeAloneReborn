@@ -16,6 +16,8 @@ signal inventory_changed(card_count: int, max_cards: int, is_over_limit: bool)
 signal vitals_changed(vitals: Dictionary)
 signal day_advanced(new_day: int)
 signal victory_achieved(day: int, target_days: int)
+signal stats_changed(stat_details: Array)
+signal save_mode_changed(mode: StringName)
 
 # ==============================================================================
 # 상수
@@ -23,9 +25,126 @@ signal victory_achieved(day: int, target_days: int)
 const DEFAULT_START_DAY: int = 1
 const DEFAULT_TARGET_SURVIVAL_DAYS: int = 5  # MVP 플레이테스트 기준 5일 단기 생존 런
 const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동력 4
+const COMBAT_ENTRY_AP_COST: int = 1          # 전투 진입/반영 시 AP 1 강제 소모
+const COMBAT_ZERO_AP_HP_PENALTY: int = 20    # AP 0 이하 상태에서 전투 시 HP 20 차감
 const MAX_CARDS: int = 40                    # GDD [T-02] 확정: 이동 시 40장 이하 필수
+const CARD_LIMIT_PER_STRENGTH: int = 2       # GDD [STAT-02]: 근력 1당 카드 한도 ±2 보정
+const MIN_CARD_LIMIT: int = 20               # 음수/과소 한도 방어 하한
+const MAX_CARD_LIMIT_CAP: int = 60           # 과도 상한 방어 상한
 const SAVE_SCHEMA_VERSION: int = 1
 const DEFAULT_SAVE_PATH: String = "user://save_mvp.json"
+const SAVE_MODE_NORMAL: StringName = &"normal"
+const SAVE_MODE_IRONMAN: StringName = &"ironman"
+
+# GDD v0.3 4단계: 런 종료 기록 로그 집계 기본 키
+const DEFAULT_RUN_RECORDS: Dictionary = {
+	"days_survived": 1,
+	"survivors_met": 0,
+	"zombies_met": 0,
+	"raiders_met": 0,
+	"attacks_count": 0,
+	"flees_count": 0,
+	"food_consumed": 0,
+	"water_consumed": 0,
+}
+
+# 다국어화(i18n) 최소 키 사전 (누락 시 기본 문자열 폴백)
+const I18N_TABLE: Dictionary = {
+	"ko": {
+		"ui.mode.normal": "모드: 일반",
+		"ui.mode.ironman": "모드: 철인",
+		"ui.mode.normal_desc": "수면 시 자동 저장 · 로드 시 수면 좌표 복귀",
+		"ui.mode.ironman_desc": "행동·이벤트 완료마다 자동 저장",
+		"ui.mode.switched": "저장 모드 전환: %s (%s)",
+		"ui.autosave.sleep": "수면 자동 저장 완료 (%d,%d)",
+		"ui.autosave.ironman": "철인 자동 저장 (%s · %d,%d)",
+		"ui.load.coord_restored": "좌표 복귀 (%d,%d)",
+		"ui.summary.mode": "저장 모드: %s",
+		"ui.summary.encounters": "조우 기록: 생존자 %d · 좀비 %d · 약탈자 %d",
+		"ui.summary.actions": "행동 기록: 공격 %d회 · 도망 %d회 · 식량 %d · 수분 %d",
+		"ui.warning.death_ahead": "죽음 앞에 있다",
+		"ui.warning.event_locked": "이벤트 선택 완료 전까지 행동 잠금",
+		"ui.backpack.title": "배낭 인벤토리",
+		"ui.backpack.tab.use": "사용",
+		"ui.backpack.tab.craft": "조합",
+		"ui.backpack.tab.dismantle": "분해",
+		"ui.backpack.execute.use": "선택 카드 사용",
+		"ui.backpack.execute.craft": "확정 조합 실행",
+		"ui.backpack.execute.dismantle": "확정 분해 실행",
+		"ui.backpack.preview.header": "결과 미리보기 (확정 · RNG 없음)",
+		"ui.backpack.preview.empty": "대상 카드 또는 레시피를 선택하세요.",
+		"ui.backpack.preview.durability_inherit": "핵심 재료 내구도 상속: %d",
+		"ui.backpack.preview.limit_warn": "[!] 완료 후 %d/%d장 (이동 차단)",
+	},
+	"en": {
+		"ui.mode.normal": "Mode: Normal",
+		"ui.mode.ironman": "Mode: Ironman",
+		"ui.mode.normal_desc": "Auto-save on sleep · restore sleep coord on load",
+		"ui.mode.ironman_desc": "Auto-save after every action/event",
+		"ui.mode.switched": "Save mode switched: %s (%s)",
+		"ui.autosave.sleep": "Sleep autosave complete (%d,%d)",
+		"ui.autosave.ironman": "Ironman autosave (%s · %d,%d)",
+		"ui.load.coord_restored": "Restored coord (%d,%d)",
+		"ui.summary.mode": "Save Mode: %s",
+		"ui.summary.encounters": "Encounters: Survivors %d · Zombies %d · Raiders %d",
+		"ui.summary.actions": "Actions: Attacks %d · Flees %d · Food %d · Water %d",
+		"ui.warning.death_ahead": "On the Brink of Death",
+		"ui.warning.event_locked": "Actions locked until event resolved",
+		"ui.backpack.title": "Backpack Inventory",
+		"ui.backpack.tab.use": "Use",
+		"ui.backpack.tab.craft": "Craft",
+		"ui.backpack.tab.dismantle": "Dismantle",
+		"ui.backpack.execute.use": "Use Selected",
+		"ui.backpack.execute.craft": "Craft (Guaranteed)",
+		"ui.backpack.execute.dismantle": "Dismantle (Guaranteed)",
+		"ui.backpack.preview.header": "Result Preview (Deterministic)",
+		"ui.backpack.preview.empty": "Select a card or recipe.",
+		"ui.backpack.preview.durability_inherit": "Core durability inherited: %d",
+		"ui.backpack.preview.limit_warn": "[!] After: %d/%d (Move blocked)",
+	},
+}
+
+# GDD [STAT-01] 핵심 6대 스탯 (은신/기만 미채택)
+const CORE_STAT_KEYS: Array[String] = [
+	"strength",
+	"agility",
+	"investigation",
+	"medicine",
+	"finesse",
+	"willpower",
+]
+const DEFAULT_BASE_STATS: Dictionary = {
+	"strength": 2,
+	"agility": 2,
+	"investigation": 2,
+	"medicine": 2,
+	"finesse": 2,
+	"willpower": 2,
+}
+const STAT_BUFF_CAP: Dictionary = {
+	"strength": 3,
+	"agility": 3,
+	"investigation": 3,
+	"medicine": 3,
+	"finesse": 3,
+	"willpower": 3,
+}
+const STAT_DEBUFF_FLOOR: Dictionary = {
+	"strength": -2,
+	"agility": -2,
+	"investigation": -2,
+	"medicine": -2,
+	"finesse": -2,
+	"willpower": -2,
+}
+const STAT_TOTAL_CAP: Dictionary = {
+	"strength": 7,
+	"agility": 7,
+	"investigation": 7,
+	"medicine": 7,
+	"finesse": 7,
+	"willpower": 7,
+}
 
 # NOTE(placeholder): 아래 생존 수치 최대치·초기치는 MVP 플레이테스트 기준 기본값이며
 # 세부 밸런스 확정 후 데이터 테이블/리소스로 분리한다.
@@ -38,6 +157,25 @@ const DEFAULT_MAX_HUNGER: int = 100    # 100 = 포만, 0 = 굶주림
 const DEFAULT_START_HUNGER: int = 85   # 식량 사용 여지 확보
 const DEFAULT_MAX_THIRST: int = 100    # 100 = 수분 충분, 0 = 탈수
 const DEFAULT_START_THIRST: int = 85   # 수분 보충 여지 확보
+
+# GDD v0.3 환경·체온·오염·감염 상태
+const DEFAULT_OUTDOOR_TEMP: float = 20.0
+const MIN_OUTDOOR_TEMP: float = -20.0
+const MAX_OUTDOOR_TEMP: float = 40.0
+const DAILY_OUTDOOR_TEMP_DROP: float = 2.5
+const DEFAULT_BODY_TEMP: float = 36.5
+const MIN_BODY_TEMP: float = 30.0
+const MAX_BODY_TEMP: float = 42.0
+const MIN_POLLUTION: int = 0
+const MAX_POLLUTION: int = 100
+const DEFAULT_START_POLLUTION: int = 0
+const WASH_POLLUTION_REDUCTION: int = 35
+const MIN_INFECTION: int = 0
+const MAX_INFECTION: int = 100
+const DEFAULT_START_INFECTION: int = 0
+const DAILY_INFECTION_GROWTH: int = 5
+const DEFAULT_CAMPFIRE_TEMP_GAIN: float = 1.5
+const CAMPFIRE_MAX_BODY_TEMP: float = 37.0
 
 # ==============================================================================
 # 상태 필드
@@ -54,6 +192,32 @@ var max_hunger: int = DEFAULT_MAX_HUNGER
 var hunger: int = DEFAULT_START_HUNGER
 var max_thirst: int = DEFAULT_MAX_THIRST
 var thirst: int = DEFAULT_START_THIRST
+var outdoor_temp: float = DEFAULT_OUTDOOR_TEMP
+var body_temp: float = DEFAULT_BODY_TEMP
+var pollution: int = DEFAULT_START_POLLUTION
+var infection: int = DEFAULT_START_INFECTION
+# 거점(주택/텐트) 보유 여부: 거점이 없을 때만 모닥불(AP 1) 체온 회복 사용 가능
+var has_shelter: bool = false
+
+# GDD v0.3 4단계: 저장 모드(normal / ironman), 저장 당시 좌표, 기록 로그, 로케일
+var save_mode: StringName = SAVE_MODE_NORMAL
+var saved_coord: Vector2i = Vector2i.ZERO
+var has_saved_coord: bool = false
+var run_records: Dictionary = DEFAULT_RUN_RECORDS.duplicate(true)
+var locale: String = "ko"
+# Phase 2 동적 확장·방문·POI 고갈 진행도 스냅샷 (save_mvp.json 직렬화용)
+var _tile_progress: Dictionary = {}
+
+# GDD [STAT-01]: 기본 스탯과 버프/디버프 오프셋 분리 관리
+var base_stats: Dictionary = DEFAULT_BASE_STATS.duplicate(true)
+var stat_modifiers: Dictionary = {
+	"strength": 0,
+	"agility": 0,
+	"investigation": 0,
+	"medicine": 0,
+	"finesse": 0,
+	"willpower": 0,
+}
 
 # items.json 단일 스키마 기반 카드 인스턴스 목록 (예: {"id": "knife", "durability": 10})
 var _cards: Array[Dictionary] = []
@@ -80,11 +244,25 @@ func reset_state(emit_signals: bool = true) -> void:
 	hunger = DEFAULT_START_HUNGER
 	max_thirst = DEFAULT_MAX_THIRST
 	thirst = DEFAULT_START_THIRST
+	outdoor_temp = DEFAULT_OUTDOOR_TEMP
+	body_temp = DEFAULT_BODY_TEMP
+	pollution = DEFAULT_START_POLLUTION
+	infection = DEFAULT_START_INFECTION
+	has_shelter = false
+	saved_coord = Vector2i.ZERO
+	has_saved_coord = false
+	run_records = DEFAULT_RUN_RECORDS.duplicate(true)
+	_tile_progress.clear()
+	base_stats = DEFAULT_BASE_STATS.duplicate(true)
+	stat_modifiers = {}
+	for key: String in CORE_STAT_KEYS:
+		stat_modifiers[key] = 0
 	_cards.clear()
 	if emit_signals:
 		ap_changed.emit(current_ap, max_ap)
 		_emit_inventory_changed()
 		_emit_vitals_changed()
+		stats_changed.emit(get_core_stat_details())
 		day_advanced.emit(day)
 
 # ==============================================================================
@@ -123,13 +301,51 @@ func refill_ap(force_emit: bool = false) -> void:
 		current_ap = max_ap
 		ap_changed.emit(current_ap, max_ap)
 
+## 전투 진입/반영 시 AP 1을 강제 소모하고, AP가 0 이하이면 대신 HP 20을 차감(0 하한 클램프)한다.
+func consume_combat_entry_cost() -> Dictionary:
+	if current_ap >= COMBAT_ENTRY_AP_COST:
+		consume_ap(COMBAT_ENTRY_AP_COST)
+		return {
+			"ap_spent": COMBAT_ENTRY_AP_COST,
+			"hp_penalty": 0,
+			"is_alive": is_alive(),
+		}
+	var before_hp: int = hp
+	apply_vital_deltas(-COMBAT_ZERO_AP_HP_PENALTY, 0, 0, 0)
+	return {
+		"ap_spent": 0,
+		"hp_penalty": maxi(0, before_hp - hp),
+		"requested_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY,
+		"is_alive": is_alive(),
+	}
+
 func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	day += 1
+	run_records["days_survived"] = maxi(int(run_records.get("days_survived", 1)), day)
+	# GDD v0.3: 일차 진행에 따라 외기온(outdoor_temp)이 점차 하강하며,
+	# 저온 노출 시 체온이 소폭 내려가고 감염은 활성 상태(> 0)일 때 백그라운드로 진행한다.
+	var vitals_dirty: bool = false
+	var next_outdoor: float = clampf(outdoor_temp - DAILY_OUTDOOR_TEMP_DROP, MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
+	if not is_equal_approx(next_outdoor, outdoor_temp):
+		outdoor_temp = next_outdoor
+		vitals_dirty = true
+	if outdoor_temp <= 5.0:
+		var next_body: float = clampf(body_temp - 0.5, MIN_BODY_TEMP, MAX_BODY_TEMP)
+		if not is_equal_approx(next_body, body_temp):
+			body_temp = next_body
+			vitals_dirty = true
+	if infection > MIN_INFECTION:
+		var next_infection: int = clampi(infection + DAILY_INFECTION_GROWTH, MIN_INFECTION, MAX_INFECTION)
+		if next_infection != infection:
+			infection = next_infection
+			vitals_dirty = true
 	# TODO(밸런스 미확정 placeholder):
 	# - 일차 전환 시 허기/갈증 자연 감소량 및 수면 부족 패널티 (GDD [C-03])
 	# - 야외 캠핑 기습/AP 회복 감소 규칙 (GDD [T-04])
 	# - 소음 누적에 따른 추적자 전진 판정 (GDD [T-03])
 	refill_ap(emit_ap_on_day_start)
+	if vitals_dirty:
+		_emit_vitals_changed()
 	day_advanced.emit(day)
 	if is_victory():
 		victory_achieved.emit(day, target_survival_days)
@@ -141,9 +357,15 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 func get_card_count() -> int:
 	return _cards.size()
 
+func get_strength_card_limit_bonus() -> int:
+	var eff_str: int = get_effective_stat("strength")
+	var default_str: int = int(DEFAULT_BASE_STATS.get("strength", 2))
+	return (eff_str - default_str) * CARD_LIMIT_PER_STRENGTH
+
 func get_card_limit() -> int:
-	# TODO(GDD [C-05] 검토): 배낭 확장 패시브 유물 확정 시 확장 용량 합산
-	return MAX_CARDS
+	# GDD [T-02][STAT-02]: 기본 MAX_CARDS(40) + 근력 보정 (하한 20 ~ 상한 60 안전 클램프)
+	var adjusted: int = MAX_CARDS + get_strength_card_limit_bonus()
+	return clampi(adjusted, MIN_CARD_LIMIT, MAX_CARD_LIMIT_CAP)
 
 func get_remaining_card_capacity() -> int:
 	return maxi(0, get_card_limit() - _cards.size())
@@ -165,6 +387,67 @@ func get_cards() -> Array[Dictionary]:
 	for card: Dictionary in _cards:
 		snapshot.append(card.duplicate(true))
 	return snapshot
+
+
+## 배낭 탭용 읽기·검증 헬퍼 (확정 조합/분해 재료 검증, RNG 없음)
+func get_card_at(index: int) -> Dictionary:
+	if index < 0 or index >= _cards.size():
+		return {}
+	return _cards[index].duplicate(true)
+
+
+func count_cards_by_id(card_id: String) -> int:
+	var target: String = card_id.strip_edges()
+	if target.is_empty():
+		return 0
+	var total: int = 0
+	for card: Dictionary in _cards:
+		if str(card.get("id", "")) == target:
+			total += 1
+	return total
+
+
+func has_required_cards(required_ids: Array) -> Dictionary:
+	var needed: Dictionary = {}
+	for raw_id: Variant in required_ids:
+		var cid: String = str(raw_id).strip_edges()
+		if cid.is_empty():
+			continue
+		needed[cid] = int(needed.get(cid, 0)) + 1
+
+	var available: Dictionary = {}
+	for card: Dictionary in _cards:
+		var cid: String = str(card.get("id", ""))
+		available[cid] = int(available.get(cid, 0)) + 1
+
+	var missing: Array[String] = []
+	for req_key: Variant in needed.keys():
+		var cid: String = str(req_key)
+		var req_cnt: int = int(needed[req_key])
+		var have_cnt: int = int(available.get(cid, 0))
+		if have_cnt < req_cnt:
+			for _m: int in range(req_cnt - have_cnt):
+				missing.append(cid)
+
+	return {
+		"ok": missing.is_empty(),
+		"needed": needed,
+		"available": available,
+		"missing": missing,
+	}
+
+
+func can_apply_card_delta(net_delta: int) -> Dictionary:
+	var cur_count: int = _cards.size()
+	var limit: int = get_card_limit()
+	var predicted: int = maxi(0, cur_count + net_delta)
+	return {
+		"current_count": cur_count,
+		"predicted_count": predicted,
+		"card_limit": limit,
+		"within_limit": predicted <= limit,
+		"excess": maxi(0, predicted - limit),
+	}
 
 func add_card(card: Dictionary, allow_overflow: bool = true) -> bool:
 	if card.is_empty():
@@ -213,6 +496,134 @@ func clear_cards() -> void:
 func _emit_inventory_changed() -> void:
 	inventory_changed.emit(_cards.size(), get_card_limit(), is_over_card_limit())
 
+
+# ==============================================================================
+# 핵심 6대 스탯 및 버프/디버프 오프셋 관리 (GDD [STAT-01]~[STAT-03])
+# ==============================================================================
+func get_core_stat_keys() -> Array[String]:
+	return CORE_STAT_KEYS.duplicate()
+
+
+func get_base_stats() -> Dictionary:
+	return base_stats.duplicate(true)
+
+
+func get_base_stat(stat_name: String) -> int:
+	var key: String = stat_name.strip_edges().to_lower()
+	if not DEFAULT_BASE_STATS.has(key):
+		return 0
+	return maxi(0, int(base_stats.get(key, DEFAULT_BASE_STATS[key])))
+
+
+func set_base_stat(stat_name: String, value: int) -> bool:
+	var key: String = stat_name.strip_edges().to_lower()
+	if not DEFAULT_BASE_STATS.has(key):
+		return false
+	var total_cap: int = int(STAT_TOTAL_CAP.get(key, 7))
+	var next_val: int = clampi(value, 0, total_cap)
+	if int(base_stats.get(key, DEFAULT_BASE_STATS[key])) == next_val:
+		return true
+	base_stats[key] = next_val
+	if key == "strength":
+		_emit_inventory_changed()
+	stats_changed.emit(get_core_stat_details())
+	return true
+
+
+func get_stat_modifiers() -> Dictionary:
+	return stat_modifiers.duplicate(true)
+
+
+func get_stat_modifier(stat_name: String) -> int:
+	var key: String = stat_name.strip_edges().to_lower()
+	if not DEFAULT_BASE_STATS.has(key):
+		return 0
+	return int(stat_modifiers.get(key, 0))
+
+
+func get_effective_stat(stat_name: String) -> int:
+	var key: String = stat_name.strip_edges().to_lower()
+	if not DEFAULT_BASE_STATS.has(key):
+		return 0
+	var base_val: int = get_base_stat(key)
+	var mod_val: int = get_stat_modifier(key)
+	var total_cap: int = int(STAT_TOTAL_CAP.get(key, 7))
+	return clampi(base_val + mod_val, 0, total_cap)
+
+
+func get_effective_stats() -> Dictionary:
+	var result: Dictionary = {}
+	for key: String in CORE_STAT_KEYS:
+		result[key] = get_effective_stat(key)
+	return result
+
+
+func get_stat_offset_from_default(stat_name: String) -> int:
+	var key: String = stat_name.strip_edges().to_lower()
+	if not DEFAULT_BASE_STATS.has(key):
+		return 0
+	return get_effective_stat(key) - int(DEFAULT_BASE_STATS[key])
+
+
+func get_stat_detail(stat_name: String) -> Dictionary:
+	var key: String = stat_name.strip_edges().to_lower()
+	var base_val: int = get_base_stat(key)
+	var mod_val: int = get_stat_modifier(key)
+	var eff_val: int = get_effective_stat(key)
+	var state_name: StringName = &"normal"
+	if mod_val > 0:
+		state_name = &"buff"
+	elif mod_val < 0:
+		state_name = &"debuff"
+	return {
+		"stat": key,
+		"base": base_val,
+		"modifier": mod_val,
+		"effective": eff_val,
+		"state": state_name,
+	}
+
+
+func get_core_stat_details() -> Array[Dictionary]:
+	var list: Array[Dictionary] = []
+	for key: String in CORE_STAT_KEYS:
+		list.append(get_stat_detail(key))
+	return list
+
+
+func apply_stat_modifier(stat_name: String, delta: int) -> Dictionary:
+	var key: String = stat_name.strip_edges().to_lower()
+	if not DEFAULT_BASE_STATS.has(key):
+		return {"ok": false, "reason": &"unknown_stat", "stat": key}
+	var cur_mod: int = get_stat_modifier(key)
+	var min_mod: int = int(STAT_DEBUFF_FLOOR.get(key, -2))
+	var max_mod: int = int(STAT_BUFF_CAP.get(key, 3))
+	var next_mod: int = clampi(cur_mod + delta, min_mod, max_mod)
+	var capped: bool = (cur_mod + delta) != next_mod
+	stat_modifiers[key] = next_mod
+	if next_mod != cur_mod:
+		if key == "strength":
+			_emit_inventory_changed()
+		stats_changed.emit(get_core_stat_details())
+	return {
+		"ok": true,
+		"stat": key,
+		"before_mod": cur_mod,
+		"after_mod": next_mod,
+		"capped": capped,
+		"effective_value": get_effective_stat(key),
+	}
+
+
+func clear_stat_modifiers() -> void:
+	var prev_str: int = get_stat_modifier("strength")
+	stat_modifiers = {}
+	for key: String in CORE_STAT_KEYS:
+		stat_modifiers[key] = 0
+	if prev_str != 0:
+		_emit_inventory_changed()
+	stats_changed.emit(get_core_stat_details())
+
 # ==============================================================================
 # 생존 상태 값 (HP, 스트레스, 허기, 갈증)
 # ==============================================================================
@@ -226,6 +637,10 @@ func get_vitals() -> Dictionary:
 		"max_hunger": max_hunger,
 		"thirst": thirst,
 		"max_thirst": max_thirst,
+		"outdoor_temp": outdoor_temp,
+		"body_temp": body_temp,
+		"pollution": pollution,
+		"infection": infection,
 	}
 
 func is_alive() -> bool:
@@ -307,6 +722,95 @@ func set_thirst(value: int) -> void:
 func modify_thirst(delta: int) -> void:
 	set_thirst(thirst + delta)
 
+func set_outdoor_temp(value: float) -> void:
+	var next_temp: float = clampf(value, MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
+	if not is_equal_approx(next_temp, outdoor_temp):
+		outdoor_temp = next_temp
+		_emit_vitals_changed()
+
+func modify_outdoor_temp(delta: float) -> void:
+	set_outdoor_temp(outdoor_temp + delta)
+
+func set_body_temp(value: float) -> void:
+	var next_temp: float = clampf(value, MIN_BODY_TEMP, MAX_BODY_TEMP)
+	if not is_equal_approx(next_temp, body_temp):
+		body_temp = next_temp
+		_emit_vitals_changed()
+
+func modify_body_temp(delta: float) -> void:
+	set_body_temp(body_temp + delta)
+
+func set_pollution(value: int) -> void:
+	var next_pollution: int = clampi(value, MIN_POLLUTION, MAX_POLLUTION)
+	if next_pollution != pollution:
+		pollution = next_pollution
+		_emit_vitals_changed()
+
+func modify_pollution(delta: int) -> void:
+	set_pollution(pollution + delta)
+
+func set_infection(value: int) -> void:
+	var next_infection: int = clampi(value, MIN_INFECTION, MAX_INFECTION)
+	if next_infection != infection:
+		infection = next_infection
+		_emit_vitals_changed()
+
+func modify_infection(delta: int) -> void:
+	set_infection(infection + delta)
+
+func get_infection_penalty() -> int:
+	# 감염(infection)은 백그라운드 보정/디버프로만 작용하며 씻기로 직접 감소하지 않는다.
+	if infection >= 70:
+		return -2
+	if infection >= 30:
+		return -1
+	return 0
+
+func wash_pollution(amount: int = WASH_POLLUTION_REDUCTION) -> Dictionary:
+	# 강물 근처 '씻기' 전용: pollution만 감소시키고 infection은 절대 건드리지 않는다.
+	var reduction: int = maxi(0, amount)
+	var before_pollution: int = pollution
+	var before_infection: int = infection
+	var after_pollution: int = clampi(pollution - reduction, MIN_POLLUTION, MAX_POLLUTION)
+	var actual_reduced: int = before_pollution - after_pollution
+	if after_pollution != pollution:
+		pollution = after_pollution
+		_emit_vitals_changed()
+	return {
+		"ok": true,
+		"pollution_before": before_pollution,
+		"pollution_after": pollution,
+		"pollution_reduced": actual_reduced,
+		"infection_before": before_infection,
+		"infection_after": infection,
+	}
+
+func set_has_shelter(enabled: bool) -> void:
+	if has_shelter != enabled:
+		has_shelter = enabled
+		_emit_vitals_changed()
+
+func has_active_shelter() -> bool:
+	return has_shelter
+
+func warm_body_temp(amount: float = DEFAULT_CAMPFIRE_TEMP_GAIN) -> Dictionary:
+	var gain: float = maxf(0.0, amount)
+	var before_temp: float = body_temp
+	var target_temp: float = body_temp
+	if body_temp < CAMPFIRE_MAX_BODY_TEMP:
+		target_temp = minf(CAMPFIRE_MAX_BODY_TEMP, body_temp + gain)
+	target_temp = clampf(target_temp, MIN_BODY_TEMP, MAX_BODY_TEMP)
+	var actual_gain: float = maxf(0.0, target_temp - before_temp)
+	if not is_equal_approx(target_temp, body_temp):
+		body_temp = target_temp
+		_emit_vitals_changed()
+	return {
+		"ok": true,
+		"body_temp_before": before_temp,
+		"body_temp_after": body_temp,
+		"temp_gained": actual_gain,
+	}
+
 func apply_vital_deltas(
 	hp_delta: int = 0,
 	stress_delta: int = 0,
@@ -336,20 +840,274 @@ func _emit_vitals_changed() -> void:
 
 
 # ==============================================================================
-# 최소 저장/로드 직렬화 (user://save_mvp.json)
+# GDD v0.3 4단계: 저장 모드(normal / ironman), 기록 로그 집계, 다국어화(i18n)
 # ==============================================================================
+func set_save_mode(mode: StringName) -> bool:
+	var normalized: StringName = StringName(String(mode).strip_edges().to_lower())
+	if normalized != SAVE_MODE_NORMAL and normalized != SAVE_MODE_IRONMAN:
+		return false
+	if save_mode != normalized:
+		save_mode = normalized
+		save_mode_changed.emit(save_mode)
+	return true
+
+
+func get_save_mode() -> StringName:
+	return save_mode
+
+
+func is_ironman_mode() -> bool:
+	return save_mode == SAVE_MODE_IRONMAN
+
+
+func is_normal_mode() -> bool:
+	return save_mode == SAVE_MODE_NORMAL
+
+
+func set_saved_coord(coord: Vector2i) -> void:
+	saved_coord = coord
+	has_saved_coord = true
+
+
+func get_saved_coord() -> Vector2i:
+	return saved_coord
+
+
+func set_tile_progress(progress: Dictionary) -> void:
+	_tile_progress = progress.duplicate(true)
+
+
+func get_tile_progress() -> Dictionary:
+	return _tile_progress.duplicate(true)
+
+
+## 수면/휴식 종료 체크포인트: 일반·철인 모드 모두 저장 좌표를 갱신하고 필요 시 파일로 자동 저장한다.
+func record_sleep_checkpoint(
+	coord: Vector2i,
+	save_path: String = "",
+	extra: Dictionary = {}
+) -> Dictionary:
+	set_saved_coord(coord)
+	var target_path: String = save_path.strip_edges()
+	if target_path.is_empty():
+		return {
+			"ok": true,
+			"saved": false,
+			"mode": save_mode,
+			"coord": saved_coord,
+			"reason": &"no_save_path",
+		}
+	var save_res: Dictionary = save_to_file(target_path, extra)
+	save_res["saved"] = bool(save_res.get("ok", false))
+	save_res["mode"] = save_mode
+	save_res["coord"] = saved_coord
+	return save_res
+
+
+## 주요 액션·이벤트 완료 체크포인트:
+## - 철인 모드: 현재 좌표를 갱신하고 자동 저장 수행
+## - 일반 모드: 수면 당시 저장 좌표를 덮어쓰지 않고 자동 저장 생략
+func record_action_checkpoint(
+	action_name: StringName,
+	coord: Vector2i,
+	save_path: String = "",
+	extra: Dictionary = {}
+) -> Dictionary:
+	if not is_ironman_mode():
+		return {
+			"ok": true,
+			"saved": false,
+			"mode": save_mode,
+			"action": action_name,
+			"coord": saved_coord,
+			"reason": &"normal_mode_skip",
+		}
+	set_saved_coord(coord)
+	var target_path: String = save_path.strip_edges()
+	if target_path.is_empty():
+		return {
+			"ok": true,
+			"saved": false,
+			"mode": save_mode,
+			"action": action_name,
+			"coord": saved_coord,
+			"reason": &"no_save_path",
+		}
+	var save_res: Dictionary = save_to_file(target_path, extra)
+	save_res["saved"] = bool(save_res.get("ok", false))
+	save_res["mode"] = save_mode
+	save_res["action"] = action_name
+	save_res["coord"] = saved_coord
+	return save_res
+
+
+func increment_run_record(key: String, amount: int = 1) -> int:
+	if amount <= 0:
+		return get_run_record(key)
+	var k: String = key.strip_edges()
+	if not DEFAULT_RUN_RECORDS.has(k):
+		return 0
+	var next_val: int = maxi(0, int(run_records.get(k, DEFAULT_RUN_RECORDS[k])) + amount)
+	run_records[k] = next_val
+	return next_val
+
+
+func get_run_record(key: String) -> int:
+	var k: String = key.strip_edges()
+	if k == "days_survived":
+		return maxi(day, int(run_records.get("days_survived", day)))
+	if not DEFAULT_RUN_RECORDS.has(k):
+		return 0
+	return maxi(0, int(run_records.get(k, DEFAULT_RUN_RECORDS[k])))
+
+
+func get_run_records() -> Dictionary:
+	var copy: Dictionary = DEFAULT_RUN_RECORDS.duplicate(true)
+	for key: Variant in DEFAULT_RUN_RECORDS.keys():
+		var k: String = str(key)
+		copy[k] = get_run_record(k)
+	copy["days_survived"] = maxi(day, int(copy.get("days_survived", day)))
+	return copy
+
+
+func record_encounter_by_preset(enemy_id_or_name: String) -> String:
+	var lower: String = enemy_id_or_name.strip_edges().to_lower()
+	if lower.contains("zombie") or lower.contains("infected") or lower.contains("stalker") or lower.contains("좀비") or lower.contains("감염"):
+		increment_run_record("zombies_met", 1)
+		return "zombies_met"
+	if lower.contains("raider") or lower.contains("scavenger") or lower.contains("약탈"):
+		increment_run_record("raiders_met", 1)
+		return "raiders_met"
+	if lower.contains("survivor") or lower.contains("human") or lower.contains("npc") or lower.contains("생존자"):
+		increment_run_record("survivors_met", 1)
+		return "survivors_met"
+	return ""
+
+
+func record_consumable_use(card: Dictionary, effect: Dictionary) -> void:
+	var delta_variant: Variant = effect.get("delta", {})
+	var delta: Dictionary = delta_variant as Dictionary if delta_variant is Dictionary else {}
+	var hunger_gain: int = int(delta.get("hunger", 0))
+	var thirst_gain: int = int(delta.get("thirst", 0))
+	var card_id: String = str(card.get("id", "")).to_lower()
+	if hunger_gain > 0 or card_id.contains("food") or card_id.contains("berry") or card_id.contains("chocolate"):
+		increment_run_record("food_consumed", 1)
+	if thirst_gain > 0 or card_id.contains("water"):
+		increment_run_record("water_consumed", 1)
+
+
+func set_locale(next_locale: String) -> void:
+	var code: String = next_locale.strip_edges().to_lower()
+	if not code.is_empty():
+		locale = code
+
+
+func get_locale() -> String:
+	return locale
+
+
+func t(key: String, default_text: String = "", args: Array = []) -> String:
+	return translate_key(key, locale, default_text, args)
+
+
+static func translate_key(
+	key: String,
+	locale_code: String = "ko",
+	default_text: String = "",
+	args: Array = []
+) -> String:
+	var template: String = ""
+	var code: String = locale_code.strip_edges().to_lower()
+	if I18N_TABLE.has(code):
+		var loc_dict: Dictionary = I18N_TABLE[code] as Dictionary
+		if loc_dict.has(key):
+			template = str(loc_dict[key])
+	if template.is_empty() and I18N_TABLE.has("ko"):
+		var ko_dict: Dictionary = I18N_TABLE["ko"] as Dictionary
+		if ko_dict.has(key):
+			template = str(ko_dict[key])
+	if template.is_empty():
+		template = default_text if not default_text.is_empty() else key
+	if args.is_empty():
+		return template
+	return template % args
+
+
+# ==============================================================================
+# 최소 저장/로드 직렬화 + 메타·안전 백업 폴백 (user://save_mvp.json / .bak.json)
+# ==============================================================================
+static func get_backup_path(path: String = DEFAULT_SAVE_PATH) -> String:
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+	if target_path.to_lower().ends_with(".json"):
+		return target_path.substr(0, target_path.length() - 5) + ".bak.json"
+	return target_path + ".bak"
+
+
+static func extract_save_meta(parsed: Dictionary) -> Dictionary:
+	var raw_meta: Dictionary = parsed.get("meta", {}) as Dictionary if parsed.get("meta", null) is Dictionary else {}
+	var vitals_src: Dictionary = parsed.get("vitals", {}) as Dictionary if parsed.get("vitals", null) is Dictionary else parsed
+	var cards_arr: Array = parsed.get("cards", []) as Array if parsed.get("cards", null) is Array else []
+
+	var meta_day: int = maxi(DEFAULT_START_DAY, int(raw_meta.get("day", parsed.get("day", DEFAULT_START_DAY))))
+	var meta_hp: int = maxi(MIN_VITAL, int(raw_meta.get("hp", vitals_src.get("hp", DEFAULT_START_HP))))
+	var meta_cards: int = maxi(0, int(raw_meta.get("card_count", cards_arr.size())))
+	var meta_alive: bool = bool(raw_meta.get("is_alive", parsed.get("is_alive", meta_hp > MIN_VITAL)))
+	var meta_victory: bool = bool(raw_meta.get("victory", parsed.get("is_victory", false)))
+	var saved_at: String = str(parsed.get("saved_at", raw_meta.get("saved_at", ""))).strip_edges()
+	var schema_ver: int = maxi(1, int(parsed.get("schema_version", SAVE_SCHEMA_VERSION)))
+
+	return {
+		"saved_at": saved_at,
+		"schema_version": schema_ver,
+		"day": meta_day,
+		"hp": meta_hp,
+		"card_count": meta_cards,
+		"is_alive": meta_alive,
+		"victory": meta_victory,
+	}
+
+
 func to_save_dict(extra: Dictionary = {}) -> Dictionary:
+	var saved_at: String = Time.get_datetime_string_from_system(false, false)
+	var alive_now: bool = is_alive()
+	var victory_now: bool = is_victory()
 	var payload: Dictionary = {
 		"schema_version": SAVE_SCHEMA_VERSION,
+		"saved_at": saved_at,
+		"meta": {
+			"saved_at": saved_at,
+			"schema_version": SAVE_SCHEMA_VERSION,
+			"day": day,
+			"hp": hp,
+			"card_count": _cards.size(),
+			"is_alive": alive_now,
+			"victory": victory_now,
+		},
 		"day": day,
 		"target_survival_days": target_survival_days,
 		"max_ap": max_ap,
 		"current_ap": current_ap,
 		"vitals": get_vitals(),
-		"is_alive": is_alive(),
-		"is_victory": is_victory(),
+		"outdoor_temp": outdoor_temp,
+		"body_temp": body_temp,
+		"pollution": pollution,
+		"infection": infection,
+		"has_shelter": has_shelter,
+		"save_mode": String(save_mode),
+		"saved_coord": {"x": saved_coord.x, "y": saved_coord.y},
+		"has_saved_coord": has_saved_coord,
+		"run_records": get_run_records(),
+		"locale": locale,
+		"is_alive": alive_now,
+		"is_victory": victory_now,
+		"base_stats": get_base_stats(),
+		"stat_modifiers": get_stat_modifiers(),
 		"cards": get_cards(),
 	}
+	if not _tile_progress.is_empty():
+		payload["tile_progress"] = _tile_progress.duplicate(true)
 	if not extra.is_empty():
 		payload["extra"] = extra.duplicate(true)
 	return payload
@@ -387,6 +1145,49 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	var next_max_thirst: int = maxi(1, int(vitals_src.get("max_thirst", DEFAULT_MAX_THIRST)))
 	var next_thirst: int = clampi(int(vitals_src.get("thirst", next_max_thirst)), MIN_VITAL, next_max_thirst)
 
+	var raw_outdoor: Variant = data.get("outdoor_temp", vitals_src.get("outdoor_temp", DEFAULT_OUTDOOR_TEMP))
+	var next_outdoor_temp: float = clampf(float(raw_outdoor), MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
+	var raw_body: Variant = data.get("body_temp", vitals_src.get("body_temp", DEFAULT_BODY_TEMP))
+	var next_body_temp: float = clampf(float(raw_body), MIN_BODY_TEMP, MAX_BODY_TEMP)
+	var raw_pollution: Variant = data.get("pollution", vitals_src.get("pollution", DEFAULT_START_POLLUTION))
+	var next_pollution: int = clampi(int(raw_pollution), MIN_POLLUTION, MAX_POLLUTION)
+	var raw_infection: Variant = data.get("infection", vitals_src.get("infection", DEFAULT_START_INFECTION))
+	var next_infection: int = clampi(int(raw_infection), MIN_INFECTION, MAX_INFECTION)
+	var next_has_shelter: bool = bool(data.get("has_shelter", false))
+
+	var raw_mode: StringName = StringName(str(data.get("save_mode", String(SAVE_MODE_NORMAL))).strip_edges().to_lower())
+	var next_save_mode: StringName = raw_mode if (raw_mode == SAVE_MODE_NORMAL or raw_mode == SAVE_MODE_IRONMAN) else SAVE_MODE_NORMAL
+	var next_saved_coord: Vector2i = Vector2i.ZERO
+	var next_has_saved_coord: bool = bool(data.get("has_saved_coord", false))
+	var raw_coord: Variant = data.get("saved_coord", null)
+	if raw_coord is Dictionary:
+		var cd: Dictionary = raw_coord as Dictionary
+		next_saved_coord = Vector2i(int(cd.get("x", 0)), int(cd.get("y", 0)))
+		if not data.has("has_saved_coord"):
+			next_has_saved_coord = true
+	elif raw_coord is Vector2i:
+		next_saved_coord = raw_coord as Vector2i
+		if not data.has("has_saved_coord"):
+			next_has_saved_coord = true
+
+	var next_run_records: Dictionary = DEFAULT_RUN_RECORDS.duplicate(true)
+	next_run_records["days_survived"] = next_day
+	if data.has("run_records") and data["run_records"] is Dictionary:
+		var saved_recs: Dictionary = data["run_records"] as Dictionary
+		for key: Variant in DEFAULT_RUN_RECORDS.keys():
+			var k: String = str(key)
+			if saved_recs.has(k):
+				next_run_records[k] = maxi(0, int(saved_recs[k]))
+		next_run_records["days_survived"] = maxi(next_day, int(next_run_records.get("days_survived", next_day)))
+
+	var next_locale: String = str(data.get("locale", locale)).strip_edges().to_lower()
+	if next_locale.is_empty():
+		next_locale = "ko"
+
+	var next_tile_progress: Dictionary = {}
+	if data.has("tile_progress") and data["tile_progress"] is Dictionary:
+		next_tile_progress = (data["tile_progress"] as Dictionary).duplicate(true)
+
 	var next_cards: Array[Dictionary] = []
 	if data.has("cards"):
 		if not (data["cards"] is Array):
@@ -419,46 +1220,70 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	hunger = next_hunger
 	max_thirst = next_max_thirst
 	thirst = next_thirst
+	outdoor_temp = next_outdoor_temp
+	body_temp = next_body_temp
+	pollution = next_pollution
+	infection = next_infection
+	has_shelter = next_has_shelter
+	save_mode = next_save_mode
+	saved_coord = next_saved_coord
+	has_saved_coord = next_has_saved_coord
+	run_records = next_run_records
+	locale = next_locale
+	_tile_progress = next_tile_progress
 	_cards = next_cards
+	base_stats = DEFAULT_BASE_STATS.duplicate(true)
+	if data.has("base_stats") and data["base_stats"] is Dictionary:
+		var saved_base: Dictionary = data["base_stats"] as Dictionary
+		for key: String in CORE_STAT_KEYS:
+			if saved_base.has(key):
+				base_stats[key] = clampi(int(saved_base[key]), 0, int(STAT_TOTAL_CAP.get(key, 7)))
+	stat_modifiers = {}
+	for key: String in CORE_STAT_KEYS:
+		stat_modifiers[key] = 0
+	if data.has("stat_modifiers") and data["stat_modifiers"] is Dictionary:
+		var saved_mods: Dictionary = data["stat_modifiers"] as Dictionary
+		for key: String in CORE_STAT_KEYS:
+			if saved_mods.has(key):
+				stat_modifiers[key] = clampi(
+					int(saved_mods[key]),
+					int(STAT_DEBUFF_FLOOR.get(key, -2)),
+					int(STAT_BUFF_CAP.get(key, 3))
+				)
 
 	if emit_signals:
 		ap_changed.emit(current_ap, max_ap)
 		_emit_inventory_changed()
 		_emit_vitals_changed()
+		stats_changed.emit(get_core_stat_details())
+		save_mode_changed.emit(save_mode)
 		day_advanced.emit(day)
 		if is_victory():
 			victory_achieved.emit(day, target_survival_days)
 	return true
 
 
-func save_to_file(path: String = DEFAULT_SAVE_PATH, extra: Dictionary = {}) -> Dictionary:
-	var target_path: String = path.strip_edges()
-	if target_path.is_empty():
-		target_path = DEFAULT_SAVE_PATH
-
-	var payload: Dictionary = to_save_dict(extra)
-	var file: FileAccess = FileAccess.open(target_path, FileAccess.WRITE)
-	if file == null:
-		push_warning("GameState.save_to_file: 저장 파일을 열 수 없습니다 (%s)." % target_path)
-		return {"ok": false, "reason": &"file_open_failed", "path": target_path}
-
-	file.store_string(JSON.stringify(payload, "\t"))
-	file.close()
-	return {"ok": true, "reason": &"", "path": target_path, "data": payload}
+func _is_valid_save_payload(data: Dictionary) -> bool:
+	if data.is_empty():
+		return false
+	if not data.has("day") and not data.has("vitals"):
+		return false
+	if data.has("vitals") and not (data["vitals"] is Dictionary):
+		return false
+	if data.has("cards") and not (data["cards"] is Array):
+		return false
+	return true
 
 
-func load_from_file(path: String = DEFAULT_SAVE_PATH, emit_signals: bool = true) -> Dictionary:
-	var target_path: String = path.strip_edges()
-	if target_path.is_empty():
-		target_path = DEFAULT_SAVE_PATH
-
+func _read_save_file_dict(target_path: String, warn_on_error: bool = true) -> Dictionary:
 	if not FileAccess.file_exists(target_path):
-		return {"ok": false, "reason": &"file_not_found", "path": target_path, "extra": {}}
+		return {"ok": false, "reason": &"file_not_found", "data": {}}
 
 	var file: FileAccess = FileAccess.open(target_path, FileAccess.READ)
 	if file == null:
-		push_warning("GameState.load_from_file: 저장 파일을 열 수 없습니다 (%s)." % target_path)
-		return {"ok": false, "reason": &"file_open_failed", "path": target_path, "extra": {}}
+		if warn_on_error:
+			push_warning("GameState.load_from_file: 저장 파일을 열 수 없습니다 (%s)." % target_path)
+		return {"ok": false, "reason": &"file_open_failed", "data": {}}
 
 	var raw_text: String = file.get_as_text()
 	file.close()
@@ -466,15 +1291,157 @@ func load_from_file(path: String = DEFAULT_SAVE_PATH, emit_signals: bool = true)
 	var json: JSON = JSON.new()
 	var parse_err: Error = json.parse(raw_text)
 	if parse_err != OK or not (json.data is Dictionary):
-		push_warning("GameState.load_from_file: JSON 파싱 실패 (%s)." % target_path)
-		return {"ok": false, "reason": &"parse_failed", "path": target_path, "extra": {}}
+		if warn_on_error:
+			push_warning("GameState.load_from_file: JSON 파싱 실패 (%s)." % target_path)
+		return {"ok": false, "reason": &"parse_failed", "data": {}}
 
-	var parsed: Dictionary = json.data as Dictionary
-	if not from_save_dict(parsed, emit_signals):
-		return {"ok": false, "reason": &"invalid_save_data", "path": target_path, "extra": {}}
+	return {"ok": true, "reason": &"", "data": json.data as Dictionary, "raw_text": raw_text}
 
-	var extra_data: Dictionary = {}
-	if parsed.has("extra") and parsed["extra"] is Dictionary:
-		extra_data = (parsed["extra"] as Dictionary).duplicate(true)
 
-	return {"ok": true, "reason": &"", "path": target_path, "extra": extra_data}
+func get_save_metadata(path: String = DEFAULT_SAVE_PATH) -> Dictionary:
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+	var backup_path: String = get_backup_path(target_path)
+	var has_backup: bool = FileAccess.file_exists(backup_path)
+
+	var primary_read: Dictionary = _read_save_file_dict(target_path, false)
+	if bool(primary_read.get("ok", false)):
+		var primary_data: Dictionary = primary_read.get("data", {}) as Dictionary
+		if _is_valid_save_payload(primary_data):
+			var meta: Dictionary = extract_save_meta(primary_data)
+			meta["exists"] = true
+			meta["valid"] = true
+			meta["has_backup"] = has_backup
+			meta["from_backup"] = false
+			meta["path"] = target_path
+			return meta
+
+	if has_backup:
+		var backup_read: Dictionary = _read_save_file_dict(backup_path, false)
+		if bool(backup_read.get("ok", false)):
+			var backup_data: Dictionary = backup_read.get("data", {}) as Dictionary
+			if _is_valid_save_payload(backup_data):
+				var b_meta: Dictionary = extract_save_meta(backup_data)
+				b_meta["exists"] = true
+				b_meta["valid"] = true
+				b_meta["has_backup"] = true
+				b_meta["from_backup"] = true
+				b_meta["path"] = backup_path
+				return b_meta
+
+	return {
+		"exists": FileAccess.file_exists(target_path) or has_backup,
+		"valid": false,
+		"saved_at": "",
+		"schema_version": SAVE_SCHEMA_VERSION,
+		"day": 0,
+		"hp": 0,
+		"card_count": 0,
+		"is_alive": false,
+		"victory": false,
+		"has_backup": has_backup,
+		"from_backup": false,
+		"path": target_path,
+	}
+
+
+func save_to_file(path: String = DEFAULT_SAVE_PATH, extra: Dictionary = {}) -> Dictionary:
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+	var backup_path: String = get_backup_path(target_path)
+	var backup_created: bool = false
+
+	# 덮어쓰기 전 직전 정상 세이브만 안전 백업으로 보존 (손상 파일로 정상 백업을 덮어쓰지 않음)
+	if FileAccess.file_exists(target_path):
+		var prev_read: Dictionary = _read_save_file_dict(target_path, false)
+		if bool(prev_read.get("ok", false)):
+			var prev_data: Dictionary = prev_read.get("data", {}) as Dictionary
+			if _is_valid_save_payload(prev_data):
+				var bak_file: FileAccess = FileAccess.open(backup_path, FileAccess.WRITE)
+				if bak_file != null:
+					bak_file.store_string(str(prev_read.get("raw_text", "")))
+					bak_file.close()
+					backup_created = true
+
+	var payload: Dictionary = to_save_dict(extra)
+	var file: FileAccess = FileAccess.open(target_path, FileAccess.WRITE)
+	if file == null:
+		push_warning("GameState.save_to_file: 저장 파일을 열 수 없습니다 (%s)." % target_path)
+		return {
+			"ok": false,
+			"reason": &"file_open_failed",
+			"path": target_path,
+			"backup_path": backup_path,
+			"backup_created": backup_created,
+		}
+
+	file.store_string(JSON.stringify(payload, "\t"))
+	file.close()
+	return {
+		"ok": true,
+		"reason": &"",
+		"path": target_path,
+		"backup_path": backup_path,
+		"backup_created": backup_created,
+		"meta": extract_save_meta(payload),
+		"data": payload,
+	}
+
+
+func load_from_file(path: String = DEFAULT_SAVE_PATH, emit_signals: bool = true) -> Dictionary:
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+	var backup_path: String = get_backup_path(target_path)
+
+	var primary_read: Dictionary = _read_save_file_dict(target_path, true)
+	var primary_reason: StringName = StringName(primary_read.get("reason", &""))
+	if bool(primary_read.get("ok", false)):
+		var parsed: Dictionary = primary_read.get("data", {}) as Dictionary
+		if from_save_dict(parsed, emit_signals):
+			var extra_data: Dictionary = {}
+			if parsed.has("extra") and parsed["extra"] is Dictionary:
+				extra_data = (parsed["extra"] as Dictionary).duplicate(true)
+			return {
+				"ok": true,
+				"reason": &"",
+				"path": target_path,
+				"backup_path": backup_path,
+				"recovered_from_backup": false,
+				"meta": extract_save_meta(parsed),
+				"extra": extra_data,
+			}
+		primary_reason = &"invalid_save_data"
+
+	# 주 세이브 손상·파싱 실패·부재 시 유효한 백업이 있으면 자동 폴백 복구
+	if FileAccess.file_exists(backup_path):
+		var backup_read: Dictionary = _read_save_file_dict(backup_path, false)
+		if bool(backup_read.get("ok", false)):
+			var backup_parsed: Dictionary = backup_read.get("data", {}) as Dictionary
+			if from_save_dict(backup_parsed, emit_signals):
+				var backup_extra: Dictionary = {}
+				if backup_parsed.has("extra") and backup_parsed["extra"] is Dictionary:
+					backup_extra = (backup_parsed["extra"] as Dictionary).duplicate(true)
+				push_warning("GameState.load_from_file: 주 세이브(%s) 손상으로 백업(%s)에서 복구했습니다." % [target_path, backup_path])
+				return {
+					"ok": true,
+					"reason": &"",
+					"path": backup_path,
+					"primary_path": target_path,
+					"backup_path": backup_path,
+					"recovered_from_backup": true,
+					"meta": extract_save_meta(backup_parsed),
+					"extra": backup_extra,
+				}
+
+	return {
+		"ok": false,
+		"reason": primary_reason,
+		"path": target_path,
+		"backup_path": backup_path,
+		"recovered_from_backup": false,
+		"meta": {},
+		"extra": {},
+	}

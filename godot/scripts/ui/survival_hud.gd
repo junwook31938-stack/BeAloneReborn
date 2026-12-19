@@ -12,9 +12,26 @@ const PANEL_MARGIN: float = 14.0
 const LEFT_PANEL_WIDTH: float = 250.0
 const RIGHT_PANEL_WIDTH: float = 310.0
 const COMBAT_POPUP_WIDTH: float = 360.0
+const BACKPACK_POPUP_WIDTH: float = 460.0
+const DEATH_WARNING_POPUP_WIDTH: float = 340.0
+const REFERENCE_VIEWPORT_SIZE: Vector2 = Vector2(1280.0, 720.0)
+const MIN_FONT_SIZE: int = 11
+const MIN_TOUCH_TARGET_HEIGHT: float = 44.0
+const DESKTOP_MIN_BUTTON_HEIGHT: float = 28.0
 const MAX_LOG_LINES: int = 6
 const MAX_POPUP_ROLL_LINES: int = 4
 const POPUP_FADE_DURATION: float = 0.16
+const BACKPACK_TAB_USE: StringName = &"use"
+const BACKPACK_TAB_CRAFT: StringName = &"craft"
+const BACKPACK_TAB_DISMANTLE: StringName = &"dismantle"
+
+# GDD [UI-05] 치명 경고 임계치
+const CRITICAL_HP_RATIO: float = 0.20
+const CRITICAL_HUNGER_THRESHOLD: int = 15
+const CRITICAL_THIRST_THRESHOLD: int = 15
+const CRITICAL_STRESS_THRESHOLD: int = 85
+const CRITICAL_BODY_TEMP_LOW: float = 34.5
+const CRITICAL_BODY_TEMP_HIGH: float = 39.0
 
 const FORAGING_SYSTEM_SCRIPT_PATH: String = "res://scripts/core/foraging_system.gd"
 const DICE_COMBAT_SCRIPT_PATH: String = "res://scripts/core/dice_combat.gd"
@@ -43,7 +60,18 @@ const COLOR_CAUTION: Color = Color(0.97, 0.80, 0.40, 1.0)
 const COLOR_WARN: Color = Color(0.98, 0.45, 0.38, 1.0)
 const COLOR_MUTED: Color = Color(0.72, 0.76, 0.82, 1.0)
 
+const STAT_DISPLAY_ORDER: Array[Dictionary] = [
+	{"key": "strength", "label": "근력"},
+	{"key": "agility", "label": "민첩"},
+	{"key": "investigation", "label": "조사"},
+	{"key": "medicine", "label": "의술"},
+	{"key": "finesse", "label": "손재주"},
+	{"key": "willpower", "label": "정신력"},
+]
+
 @export var auto_bind_sibling_map_view: bool = true
+@export var use_loot_confirm_dialog: bool = true
+@export var auto_save_enabled: bool = false
 
 var _game_state: Node = null
 var _hex_map_view: Node = null
@@ -66,16 +94,30 @@ var _log_entries: Array[Dictionary] = []
 
 var _root_control: Control = null
 var _left_panel: PanelContainer = null
+var _right_panel: PanelContainer = null
 var _panel_style_normal: StyleBoxFlat = null
 var _panel_style_gameover: StyleBoxFlat = null
 var _panel_style_victory: StyleBoxFlat = null
+var _responsive_labels: Array[Dictionary] = []
+var _responsive_buttons: Array[Button] = []
+var _last_responsive_metrics: Dictionary = {}
 
 var _day_label: Label = null
 var _ap_label: Label = null
+var _hp_bar: ProgressBar = null
 var _hp_label: Label = null
+var _stress_bar: ProgressBar = null
 var _stress_label: Label = null
+var _hunger_bar: ProgressBar = null
 var _hunger_label: Label = null
+var _thirst_bar: ProgressBar = null
 var _thirst_label: Label = null
+var _pollution_bar: ProgressBar = null
+var _pollution_label: Label = null
+var _body_temp_bar: ProgressBar = null
+var _body_temp_label: Label = null
+var _outdoor_temp_label: Label = null
+var _stat_labels: Dictionary = {}
 var _noise_label: Label = null
 var _tile_info_box: PanelContainer = null
 var _tile_title_label: Label = null
@@ -95,11 +137,22 @@ var _usable_card_hint_label: Label = null
 var _usable_card_entries: Array[Dictionary] = []
 var _selected_usable_inventory_index: int = -1
 var _pending_map_event: Dictionary = {}
+var _event_modal_layer: ColorRect = null
 var _event_choice_box: PanelContainer = null
 var _event_title_label: Label = null
 var _event_desc_label: Label = null
 var _event_safe_button: Button = null
 var _event_risky_button: Button = null
+
+# GDD v0.3: 전리품 [획득] / [취소] 다이얼로그 (40장 + 근력 보정 한도 제어)
+var _pending_loot_offer: Dictionary = {}
+var _loot_modal_layer: CenterContainer = null
+var _loot_popup_panel: PanelContainer = null
+var _loot_title_label: Label = null
+var _loot_body_label: Label = null
+var _loot_capacity_label: Label = null
+var _loot_accept_button: Button = null
+var _loot_cancel_button: Button = null
 var _combat_box: PanelContainer = null
 var _combat_title_label: Label = null
 var _combat_source_label: Label = null
@@ -119,6 +172,39 @@ var _popup_gameover_hint_label: Label = null
 var _popup_close_button: Button = null
 var _popup_tween: Tween = null
 
+# GDD [UI-03] 배낭 행렬 인벤토리 모달 ([사용] / [조합] / [분해] 탭 + 확정 미리보기)
+var _backpack_button: Button = null
+var _backpack_modal_layer: CenterContainer = null
+var _backpack_popup_panel: PanelContainer = null
+var _backpack_title_label: Label = null
+var _backpack_count_label: Label = null
+var _backpack_warning_box: PanelContainer = null
+var _backpack_warning_label: Label = null
+var _backpack_tab_use_button: Button = null
+var _backpack_tab_craft_button: Button = null
+var _backpack_tab_dismantle_button: Button = null
+var _backpack_recipe_row: HBoxContainer = null
+var _backpack_recipe_selector: OptionButton = null
+var _backpack_scroll: ScrollContainer = null
+var _backpack_grid: GridContainer = null
+var _backpack_preview_box: PanelContainer = null
+var _backpack_preview_title_label: Label = null
+var _backpack_preview_body_label: Label = null
+var _backpack_action_button: Button = null
+var _backpack_close_button: Button = null
+var _backpack_active_tab: StringName = BACKPACK_TAB_USE
+var _backpack_selected_card_index: int = -1
+var _backpack_selected_recipe_id: StringName = &"spear"
+var _backpack_recipe_ids: Array[StringName] = []
+
+# GDD [UI-05] 치명 경고 팝업 ("죽음 앞에 있다")
+var _death_warning_layer: CenterContainer = null
+var _death_warning_panel: PanelContainer = null
+var _death_warning_title_label: Label = null
+var _death_warning_body_label: Label = null
+var _death_warning_confirm_button: Button = null
+var _death_warning_ack_signature: String = ""
+
 var _add_one_button: Button = null
 var _remove_one_button: Button = null
 var _add_five_button: Button = null
@@ -126,14 +212,25 @@ var _fill_over_limit_button: Button = null
 var _clear_cards_button: Button = null
 var _use_item_button: Button = null
 var _forage_button: Button = null
+var _wash_button: Button = null
+var _campfire_button: Button = null
+var _survival_action_hint_label: Label = null
 var _next_day_button: Button = null
 var _test_combat_button: Button = null
 var _save_button: Button = null
 var _load_button: Button = null
+var _save_mode_button: Button = null
+var _save_meta_label: Label = null
+var _last_save_meta: Dictionary = {}
+var _auto_save_path: String = DEFAULT_SAVE_PATH
 
 
 func _ready() -> void:
 	_build_ui()
+	var vp: Viewport = get_viewport()
+	if vp != null and not vp.size_changed.is_connected(_on_viewport_size_changed):
+		vp.size_changed.connect(_on_viewport_size_changed)
+	apply_responsive_layout()
 	if _game_state == null:
 		_bind_game_state(_find_autoload_game_state())
 	if auto_bind_sibling_map_view and _hex_map_view == null:
@@ -144,6 +241,9 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	var vp: Viewport = get_viewport()
+	if vp != null and vp.size_changed.is_connected(_on_viewport_size_changed):
+		vp.size_changed.disconnect(_on_viewport_size_changed)
 	if _popup_tween != null and _popup_tween.is_valid():
 		_popup_tween.kill()
 		_popup_tween = null
@@ -192,12 +292,19 @@ func refresh_from_state() -> void:
 		_stress_label.text = "STR -/-"
 		_hunger_label.text = "HUN -/-"
 		_thirst_label.text = "THI -/-"
+		if _pollution_label != null:
+			_pollution_label.text = "오염 -/-"
+		if _body_temp_label != null:
+			_body_temp_label.text = "체온 -.-℃"
+		if _outdoor_temp_label != null:
+			_outdoor_temp_label.text = "외기 -.-℃"
 		_cards_label.text = "Cards - / 40"
 		_move_warning_label.text = "[!] GameState 미연결"
 		_move_warning_label.add_theme_color_override("font_color", COLOR_WARN)
 		_move_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_WARN))
 		_recent_cards_label.text = "최근 카드: 없음"
 		_refresh_usable_cards_ui()
+		_update_stats_display()
 		_update_noise_display(0, 6)
 		_update_alive_display(true, false)
 		_set_controls_enabled(false, 0, false)
@@ -226,7 +333,10 @@ func refresh_from_state() -> void:
 	else:
 		is_over_limit = card_count > max_cards
 	_update_inventory_display(card_count, max_cards, is_over_limit)
+	_update_stats_display()
 	_update_noise_display()
+	_update_save_mode_display()
+	_update_save_meta_display()
 	_sync_tile_info_from_map_view()
 	_update_alive_display(_is_player_alive(), true)
 
@@ -323,10 +433,14 @@ func trigger_next_day() -> int:
 	if _is_player_victory():
 		_append_log("일차", "이미 클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
 		return -1
+	if has_pending_map_event():
+		_append_log("일차", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
+		return -1
 	if not _game_state.has_method("advance_day"):
 		return -1
 
 	var next_day: int = int(_game_state.call("advance_day"))
+	_handle_sleep_autosave()
 	refresh_from_state()
 	if _is_player_victory():
 		var target_days: int = _get_target_survival_days()
@@ -347,6 +461,9 @@ func trigger_forage() -> Dictionary:
 	if _is_player_victory():
 		_append_log("채집", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
+	if has_pending_map_event():
+		_append_log("채집", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
+		return {"ok": false, "reason": &"pending_map_event"}
 
 	var foraging: RefCounted = _ensure_foraging_system()
 	if foraging == null or not foraging.has_method("forage_current_tile"):
@@ -354,7 +471,7 @@ func trigger_forage() -> Dictionary:
 		return {"ok": false, "reason": &"missing_foraging_system"}
 
 	_encounter_fired_during_forage = false
-	var res_variant: Variant = foraging.call("forage_current_tile", true, _game_state)
+	var res_variant: Variant = foraging.call("forage_current_tile", true, _game_state, use_loot_confirm_dialog)
 	if not (res_variant is Dictionary):
 		return {"ok": false, "reason": &"invalid_forage_result"}
 
@@ -370,6 +487,11 @@ func trigger_forage() -> Dictionary:
 				_append_log("채집", "실패: AP 부족 (Next Day 필요)", COLOR_WARN)
 			&"not_forageable":
 				_append_log("채집", "실패: 채집 불가 지형", COLOR_WARN)
+			&"tile_depleted":
+				_append_log("채집", "고갈된 시설 — 추가 파밍 불가", COLOR_WARN)
+			&"nothing_found":
+				_append_log("채집", "재방문 수색: 소득 없음 (AP-%d)" % int(res.get("ap_cost", 0)), COLOR_CAUTION)
+				_handle_ironman_autosave(&"forage")
 			_:
 				_append_log("채집", "거절: %s" % String(reason), COLOR_MUTED)
 		return res
@@ -377,12 +499,15 @@ func trigger_forage() -> Dictionary:
 	var card_dict: Dictionary = res.get("card", {}) as Dictionary
 	var card_id: String = str(card_dict.get("id", "card"))
 	var ap_cost: int = int(res.get("ap_cost", 0))
+	if bool(res.get("card_deferred", false)) and not card_dict.is_empty():
+		present_loot_offer([card_dict], "채집 전리품")
 	if _encounter_fired_during_forage:
-		_append_log("채집", "+%s (AP-%d, 인카운터 완료)" % [card_id, ap_cost], COLOR_MUTED)
+		_append_log("채집", "발견:%s (AP-%d, 인카운터 완료)" % [card_id, ap_cost], COLOR_MUTED)
 	else:
 		_append_log(
 			"채집",
-			"+%s (AP-%d, 소음 %d/%d)" % [
+			"%s%s (AP-%d, 소음 %d/%d)" % [
+				"발견:" if bool(res.get("card_deferred", false)) else "+",
 				card_id,
 				ap_cost,
 				int(res.get("total_noise", 0)),
@@ -392,6 +517,97 @@ func trigger_forage() -> Dictionary:
 		)
 		var coord_val: Vector2i = res.get("coord", Vector2i.ZERO) as Vector2i
 		_try_run_map_event(coord_val, &"forage")
+	_handle_ironman_autosave(&"forage")
+	return res
+
+
+func trigger_wash() -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_append_log("씻기", "GameState 없음", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _is_player_alive():
+		_append_log("씻기", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		return {"ok": false, "reason": &"player_dead"}
+	if _is_player_victory():
+		_append_log("씻기", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		return {"ok": false, "reason": &"already_victory"}
+	if has_pending_map_event():
+		_append_log("씻기", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
+		return {"ok": false, "reason": &"pending_map_event"}
+
+	var foraging: RefCounted = _ensure_foraging_system()
+	if foraging == null or not foraging.has_method("wash_near_water"):
+		_append_log("씻기", "맵 미연결", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_foraging_system"}
+
+	var coord: Vector2i = _get_current_player_coord()
+	var res_variant: Variant = foraging.call("wash_near_water", coord, _game_state, 1)
+	if not (res_variant is Dictionary):
+		return {"ok": false, "reason": &"invalid_wash_result"}
+	var res: Dictionary = res_variant as Dictionary
+	refresh_from_state()
+	if not bool(res.get("ok", false)):
+		var reason: StringName = StringName(res.get("reason", &""))
+		_append_log("씻기", "불가: %s" % _format_survival_block_reason(reason), COLOR_WARN)
+		return res
+
+	_append_log(
+		"씻기",
+		"오염 %d→%d (감염 %d 유지, AP-%d)" % [
+			int(res.get("pollution_before", 0)),
+			int(res.get("pollution_after", 0)),
+			int(res.get("infection_after", 0)),
+			int(res.get("ap_cost", 1)),
+		],
+		COLOR_OK
+	)
+	_handle_ironman_autosave(&"wash")
+	return res
+
+
+func trigger_use_campfire() -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_append_log("모닥불", "GameState 없음", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _is_player_alive():
+		_append_log("모닥불", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		return {"ok": false, "reason": &"player_dead"}
+	if _is_player_victory():
+		_append_log("모닥불", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		return {"ok": false, "reason": &"already_victory"}
+	if has_pending_map_event():
+		_append_log("모닥불", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
+		return {"ok": false, "reason": &"pending_map_event"}
+
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	if foraging == null:
+		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+		if foraging_script != null:
+			foraging = foraging_script.new(null, _game_state, -1) as RefCounted
+	if foraging == null or not foraging.has_method("use_campfire"):
+		_append_log("모닥불", "생존 시스템 미연결", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_foraging_system"}
+
+	var res_variant: Variant = foraging.call("use_campfire", _game_state, 1)
+	if not (res_variant is Dictionary):
+		return {"ok": false, "reason": &"invalid_campfire_result"}
+	var res: Dictionary = res_variant as Dictionary
+	refresh_from_state()
+	if not bool(res.get("ok", false)):
+		var reason: StringName = StringName(res.get("reason", &""))
+		_append_log("모닥불", "불가: %s" % _format_survival_block_reason(reason), COLOR_WARN)
+		return res
+
+	_append_log(
+		"모닥불",
+		"체온 %.1f→%.1f℃ (AP-%d)" % [
+			float(res.get("body_temp_before", 36.5)),
+			float(res.get("body_temp_after", 36.5)),
+			int(res.get("ap_cost", 1)),
+		],
+		COLOR_OK
+	)
+	_handle_ironman_autosave(&"campfire")
 	return res
 
 
@@ -443,6 +659,9 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 	if _is_player_victory():
 		_append_log("사용", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
+	if has_pending_map_event():
+		_append_log("사용", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
+		return {"ok": false, "reason": &"pending_map_event"}
 
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
 	if foraging == null:
@@ -482,8 +701,11 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 	var delta_dict: Dictionary = effect_dict.get("delta", {}) as Dictionary
 	var item_label: String = str(effect_dict.get("label", card_dict.get("id", "item")))
 	var delta_summary: String = _format_effect_deltas(delta_dict)
+	if _game_state.has_method("record_consumable_use"):
+		_game_state.call("record_consumable_use", card_dict, effect_dict)
 
 	_append_log("사용", "%s (%s)" % [item_label, delta_summary], COLOR_OK)
+	_handle_ironman_autosave(&"use_card")
 	return res
 
 
@@ -499,6 +721,7 @@ func present_map_event(event_offer: Dictionary) -> bool:
 
 	_pending_map_event = event_offer.duplicate(true)
 	_refresh_event_choice_ui()
+	refresh_from_state()
 	var title: String = str(_pending_map_event.get("title", "맵 이벤트"))
 	_append_log("이벤트", "%s 발생 — 선택 대기" % title, COLOR_CAUTION)
 	return true
@@ -575,6 +798,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 
 	if not bool(ev.get("encounter_triggered", false)):
 		_show_event_result_popup(ev, card_detail_labels, delta_summary, ev_color)
+	_handle_ironman_autosave(&"map_event")
 	return ev
 
 
@@ -611,6 +835,9 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 	if _is_player_victory():
 		_append_log("전투", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
+	if not triggered_by_noise and has_pending_map_event():
+		_append_log("전투", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
+		return {"ok": false, "reason": &"pending_map_event"}
 
 	var combat_script: Variant = load(DICE_COMBAT_SCRIPT_PATH)
 	if combat_script == null:
@@ -658,7 +885,10 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 		return {"ok": false, "reason": &"combat_not_finished"}
 
 	var result: Dictionary = combat.call("get_result") as Dictionary
-	var summary: Dictionary = combat.call("apply_to_game_state", _game_state, true) as Dictionary
+	var summary: Dictionary = combat.call("apply_to_game_state", _game_state, true, true, use_loot_confirm_dialog) as Dictionary
+	var deferred_rewards: Variant = summary.get("deferred_reward_cards", [])
+	if use_loot_confirm_dialog and deferred_rewards is Array and not (deferred_rewards as Array).is_empty():
+		present_loot_offer(deferred_rewards as Array, "전투 보상")
 
 	var noise_before: int = -1
 	var noise_after: int = -1
@@ -670,10 +900,11 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 
 	var enemy_dict: Dictionary = combat.get("enemy") as Dictionary
 	var enemy_name: String = str(enemy_dict.get("name", String(preset_id)))
-	_record_combat_run_stat(result, summary, enemy_name)
+	_record_combat_run_stat(result, summary, enemy_name, String(preset_id))
 
 	refresh_from_state()
 	_display_combat_summary(result, summary, enemy_name, triggered_by_noise, noise_before, noise_after)
+	_handle_ironman_autosave(&"combat")
 	return summary
 
 
@@ -698,6 +929,8 @@ func trigger_reset_retry() -> bool:
 				grid_variant.call("generate_demo_map", radius_val, seed_val)
 			elif grid_variant.has_method("set_player_coord"):
 				grid_variant.call("set_player_coord", Vector2i.ZERO, true)
+		if _hex_map_view.has_method("reset_visited_tiles"):
+			_hex_map_view.call("reset_visited_tiles")
 
 	if did_reset and _foraging_system != null and _foraging_system.has_method("reset_noise"):
 		_foraging_system.call("reset_noise")
@@ -706,9 +939,15 @@ func trigger_reset_retry() -> bool:
 		_next_test_card_seq = 1
 		_next_encounter_seq = 0
 		_selected_usable_inventory_index = -1
+		_backpack_selected_card_index = -1
+		_backpack_active_tab = BACKPACK_TAB_USE
+		_death_warning_ack_signature = ""
 		_reset_run_stats()
 		_clear_pending_map_event()
+		_clear_pending_loot_offer()
 		_hide_combat_popup()
+		close_backpack_modal()
+		dismiss_death_warning(false)
 		_clear_combat_summary()
 		_log_entries.clear()
 		_append_log("초기화", "Day 1 생존 상태 재시작", COLOR_OK)
@@ -716,18 +955,79 @@ func trigger_reset_retry() -> bool:
 	return did_reset
 
 
-func trigger_save(path: String = "") -> Dictionary:
-	if _game_state == null or not is_instance_valid(_game_state):
-		_append_log("저장", "실패: GameState 없음", COLOR_WARN)
-		return {"ok": false, "reason": &"missing_game_state"}
-	if not _game_state.has_method("save_to_file"):
-		_append_log("저장", "실패: save_to_file 미지원", COLOR_WARN)
-		return {"ok": false, "reason": &"unsupported_game_state"}
+func enable_auto_save(enabled: bool, path: String = "") -> void:
+	auto_save_enabled = enabled
+	var cleaned: String = path.strip_edges()
+	if not cleaned.is_empty():
+		_auto_save_path = cleaned
 
-	var target_path: String = path.strip_edges()
-	if target_path.is_empty():
-		target_path = DEFAULT_SAVE_PATH
 
+func set_save_mode(mode: StringName) -> bool:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("set_save_mode"):
+		return false
+	var ok: bool = bool(_game_state.call("set_save_mode", mode))
+	if ok:
+		_update_save_mode_display()
+	return ok
+
+
+func trigger_toggle_save_mode() -> StringName:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("set_save_mode"):
+		return &"normal"
+	if not _is_player_alive() or _is_player_victory() or has_pending_map_event():
+		return _get_current_save_mode()
+	var next_mode: StringName = &"ironman" if _get_current_save_mode() == &"normal" else &"normal"
+	if bool(_game_state.call("set_save_mode", next_mode)):
+		_update_save_mode_display()
+		var mode_label: String = _tr("ui.mode.ironman", "모드: 철인") if next_mode == &"ironman" else _tr("ui.mode.normal", "모드: 일반")
+		var mode_desc: String = _tr("ui.mode.ironman_desc", "행동·이벤트 완료마다 자동 저장") if next_mode == &"ironman" else _tr("ui.mode.normal_desc", "수면 시 자동 저장 · 로드 시 수면 좌표 복귀")
+		_append_log("모드", _tr("ui.mode.switched", "저장 모드 전환: %s (%s)", [mode_label, mode_desc]), COLOR_CAUTION if next_mode == &"ironman" else COLOR_OK)
+	return _get_current_save_mode()
+
+
+func _get_current_save_mode() -> StringName:
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_mode"):
+		return StringName(_game_state.call("get_save_mode"))
+	return &"normal"
+
+
+func _tr(key: String, fallback: String = "", args: Array = []) -> String:
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("t"):
+		return str(_game_state.call("t", key, fallback, args))
+	var template: String = fallback if not fallback.is_empty() else key
+	if args.is_empty():
+		return template
+	return template % args
+
+
+func _resolve_active_hex_grid() -> Variant:
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		var view_grid: Variant = _hex_map_view.get("grid")
+		if view_grid != null:
+			return view_grid
+	if _foraging_system != null and _foraging_system.has_method("get_hex_grid"):
+		return _foraging_system.call("get_hex_grid")
+	return null
+
+
+func _sync_tile_progress_after_load(extra: Dictionary) -> void:
+	var map_grid: Variant = _resolve_active_hex_grid()
+	if map_grid == null or not map_grid.has_method("import_tile_progress"):
+		return
+	var tile_prog: Dictionary = {}
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_tile_progress"):
+		var state_prog: Variant = _game_state.call("get_tile_progress")
+		if state_prog is Dictionary and not (state_prog as Dictionary).is_empty():
+			tile_prog = state_prog as Dictionary
+	if tile_prog.is_empty() and extra.has("tile_progress") and extra["tile_progress"] is Dictionary:
+		tile_prog = extra["tile_progress"] as Dictionary
+	if not tile_prog.is_empty():
+		map_grid.call("import_tile_progress", tile_prog)
+		if _hex_map_view != null and is_instance_valid(_hex_map_view):
+			_hex_map_view.call("queue_redraw")
+
+
+func _build_save_extra() -> Dictionary:
 	var extra: Dictionary = {
 		"run_stats": {
 			"forage_count": _run_forage_count,
@@ -746,7 +1046,74 @@ func trigger_save(path: String = "") -> Dictionary:
 		var threshold_val: Variant = foraging.get("noise_encounter_threshold")
 		if threshold_val != null:
 			extra["noise_encounter_threshold"] = maxi(0, int(threshold_val))
+	var map_grid: Variant = _resolve_active_hex_grid()
+	if map_grid != null and map_grid.has_method("export_tile_progress"):
+		var exported: Variant = map_grid.call("export_tile_progress")
+		if exported is Dictionary and not (exported as Dictionary).is_empty():
+			extra["tile_progress"] = (exported as Dictionary).duplicate(true)
+			if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("set_tile_progress"):
+				_game_state.call("set_tile_progress", exported as Dictionary)
+	return extra
 
+
+func _handle_sleep_autosave() -> void:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("record_sleep_checkpoint"):
+		return
+	var coord: Vector2i = _get_current_player_coord()
+	var save_path: String = _auto_save_path if auto_save_enabled else ""
+	var res: Dictionary = _game_state.call("record_sleep_checkpoint", coord, save_path, _build_save_extra()) as Dictionary
+	if bool(res.get("saved", false)):
+		_append_log("자동저장", _tr("ui.autosave.sleep", "수면 자동 저장 완료 (%d,%d)", [coord.x, coord.y]), COLOR_OK)
+
+
+func _handle_ironman_autosave(action_name: StringName) -> void:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("record_action_checkpoint"):
+		return
+	var coord: Vector2i = _get_current_player_coord()
+	var save_path: String = _auto_save_path if auto_save_enabled else ""
+	var res: Dictionary = _game_state.call("record_action_checkpoint", action_name, coord, save_path, _build_save_extra()) as Dictionary
+	if bool(res.get("saved", false)):
+		_append_log("철인저장", _tr("ui.autosave.ironman", "철인 자동 저장 (%s · %d,%d)", [String(action_name), coord.x, coord.y]), COLOR_CAUTION)
+
+
+func _restore_saved_coord_to_map() -> bool:
+	if _game_state == null or not is_instance_valid(_game_state):
+		return false
+	if not bool(_game_state.get("has_saved_coord")):
+		return false
+	var target_coord: Vector2i = _game_state.call("get_saved_coord") if _game_state.has_method("get_saved_coord") else Vector2i.ZERO
+	var grid_obj: Variant = _resolve_active_hex_grid()
+	if grid_obj != null and grid_obj.has_method("set_player_coord") and bool(grid_obj.call("has_tile", target_coord)):
+		var cur_p: Variant = grid_obj.get("player_coord")
+		if not (cur_p is Vector2i) or (cur_p as Vector2i) != target_coord:
+			grid_obj.call("set_player_coord", target_coord, true)
+		if _hex_map_view != null and is_instance_valid(_hex_map_view):
+			_hex_map_view.call("queue_redraw")
+		return true
+	return false
+
+
+func trigger_save(path: String = "") -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_append_log("저장", "실패: GameState 없음", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _game_state.has_method("save_to_file"):
+		_append_log("저장", "실패: save_to_file 미지원", COLOR_WARN)
+		return {"ok": false, "reason": &"unsupported_game_state"}
+
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+
+	# 철인 모드거나 일반 모드에서 수면 좌표가 아직 없을 때만 현재 좌표를 기록해
+	# 일반 모드의 수면 당시 좌표 복귀 규칙을 보존한다.
+	if _game_state.has_method("set_saved_coord"):
+		var is_iron: bool = _game_state.has_method("is_ironman_mode") and bool(_game_state.call("is_ironman_mode"))
+		var already_has_coord: bool = bool(_game_state.get("has_saved_coord"))
+		if is_iron or not already_has_coord:
+			_game_state.call("set_saved_coord", _get_current_player_coord())
+
+	var extra: Dictionary = _build_save_extra()
 	var res_variant: Variant = _game_state.call("save_to_file", target_path, extra)
 	if not (res_variant is Dictionary):
 		_append_log("저장", "실패: 잘못된 반환값", COLOR_WARN)
@@ -754,9 +1121,16 @@ func trigger_save(path: String = "") -> Dictionary:
 
 	var res: Dictionary = res_variant as Dictionary
 	if bool(res.get("ok", false)):
+		var meta_v: Variant = res.get("meta", {})
+		if meta_v is Dictionary and not (meta_v as Dictionary).is_empty():
+			_last_save_meta = (meta_v as Dictionary).duplicate(true)
+			_last_save_meta["recovered_from_backup"] = false
+			_last_save_meta["backup_created"] = bool(res.get("backup_created", false))
+		_update_save_meta_display()
 		var cur_day: int = int(_game_state.get("day"))
 		var cur_cards: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
-		_append_log("저장", "완료 (Day %d, 카드 %d장)" % [cur_day, cur_cards], COLOR_OK)
+		var bak_suffix: String = " · 백업 생성" if bool(res.get("backup_created", false)) else ""
+		_append_log("저장", "완료 (Day %d, 카드 %d장%s)" % [cur_day, cur_cards, bak_suffix], COLOR_OK)
 	else:
 		_append_log("저장", "실패 (%s)" % String(res.get("reason", &"unknown")), COLOR_WARN)
 	return res
@@ -791,18 +1165,39 @@ func trigger_load(path: String = "") -> Dictionary:
 				_append_log("로드", "실패 (%s)" % String(reason), COLOR_WARN)
 		return res
 
+	var recovered_from_backup: bool = bool(res.get("recovered_from_backup", false))
+	var load_meta_v: Variant = res.get("meta", {})
+	if load_meta_v is Dictionary and not (load_meta_v as Dictionary).is_empty():
+		_last_save_meta = (load_meta_v as Dictionary).duplicate(true)
+		_last_save_meta["recovered_from_backup"] = recovered_from_backup
+
 	var extra: Dictionary = res.get("extra", {}) as Dictionary
 	_sync_foraging_noise_from_extra(extra)
 	_sync_run_stats_from_extra(extra)
+	_sync_tile_progress_after_load(extra)
+	var coord_restored: bool = _restore_saved_coord_to_map()
 	_clear_pending_map_event()
+	_clear_pending_loot_offer()
 	_hide_combat_popup()
+	close_backpack_modal()
+	_death_warning_ack_signature = ""
+	dismiss_death_warning(false)
 	_clear_combat_summary()
 	refresh_from_state()
 
 	var loaded_day: int = int(_game_state.get("day"))
 	var loaded_hp: int = int(_game_state.get("hp"))
 	var loaded_cards: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
-	_append_log("로드", "복원 (Day %d, HP %d, 카드 %d장)" % [loaded_day, loaded_hp, loaded_cards], COLOR_OK)
+	var coord_msg: String = ""
+	if coord_restored:
+		var restored_c: Vector2i = _game_state.call("get_saved_coord") if _game_state.has_method("get_saved_coord") else Vector2i.ZERO
+		coord_msg = ", %s" % _tr("ui.load.coord_restored", "좌표 복귀 (%d,%d)", [restored_c.x, restored_c.y])
+	var bak_msg: String = " [백업복구]" if recovered_from_backup else ""
+	_append_log(
+		"로드",
+		"복원%s (Day %d, HP %d, 카드 %d장%s)" % [bak_msg, loaded_day, loaded_hp, loaded_cards, coord_msg],
+		COLOR_CAUTION if recovered_from_backup else COLOR_OK
+	)
 	return res
 
 
@@ -855,11 +1250,19 @@ func get_run_summary() -> Dictionary:
 				state_name = &"victory"
 				end_reason = "%d일 생존 달성" % target_days
 
+	var run_records_dict: Dictionary = {}
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_run_records"):
+		var rec_v: Variant = _game_state.call("get_run_records")
+		if rec_v is Dictionary:
+			run_records_dict = (rec_v as Dictionary).duplicate(true)
+
 	return {
 		"state": state_name,
 		"end_reason": end_reason,
 		"day": current_day,
 		"target_days": target_days,
+		"save_mode": _get_current_save_mode(),
+		"run_records": run_records_dict,
 		"forage_count": _run_forage_count,
 		"combat_count": _run_combat_count,
 		"combat_wins": _run_combat_wins,
@@ -896,7 +1299,12 @@ func _sync_run_stats_from_extra(extra: Dictionary) -> void:
 	_last_event_summary = saved_event if not saved_event.is_empty() else "없음"
 
 
-func _record_combat_run_stat(result: Dictionary, summary: Dictionary, enemy_name: String) -> void:
+func _record_combat_run_stat(
+	result: Dictionary,
+	summary: Dictionary,
+	enemy_name: String,
+	enemy_preset_id: String = ""
+) -> void:
 	var outcome: StringName = StringName(result.get("outcome", &"ongoing"))
 	var outcome_text: String = "종료"
 	match outcome:
@@ -910,6 +1318,30 @@ func _record_combat_run_stat(result: Dictionary, summary: Dictionary, enemy_name
 		_:
 			pass
 	_run_combat_count += 1
+	if _game_state != null and is_instance_valid(_game_state):
+		if _game_state.has_method("record_encounter_by_preset"):
+			var encounter_key: String = enemy_preset_id if not enemy_preset_id.is_empty() else enemy_name
+			_game_state.call("record_encounter_by_preset", encounter_key)
+		if _game_state.has_method("increment_run_record"):
+			var log_v: Variant = result.get("log", [])
+			if log_v is Array:
+				for turn_item: Variant in (log_v as Array):
+					if not (turn_item is Dictionary):
+						continue
+					var evs: Variant = (turn_item as Dictionary).get("events", [])
+					if not (evs is Array):
+						continue
+					for ev_item: Variant in (evs as Array):
+						if not (ev_item is Dictionary):
+							continue
+						var evd: Dictionary = ev_item as Dictionary
+						if StringName(evd.get("actor", &"")) != &"player":
+							continue
+						var act: StringName = StringName(evd.get("action", &""))
+						if act == &"flee":
+							_game_state.call("increment_run_record", "flees_count", 1)
+						elif act == &"weapon_attack" or act == &"unarmed_attack" or evd.has("hit_die"):
+							_game_state.call("increment_run_record", "attacks_count", 1)
 	var turns: int = int(result.get("turns", 0))
 	var deltas: Dictionary = summary.get("vital_deltas", result.get("vital_deltas", {})) as Dictionary
 	var hp_d: int = int(deltas.get("hp", 0))
@@ -917,8 +1349,13 @@ func _record_combat_run_stat(result: Dictionary, summary: Dictionary, enemy_name
 
 
 func _format_run_summary_lines(summary: Dictionary) -> String:
+	var rec_v: Variant = summary.get("run_records", {})
+	var rec: Dictionary = rec_v as Dictionary if rec_v is Dictionary else {}
+	var mode_name: StringName = StringName(summary.get("save_mode", &"normal"))
+	var mode_label: String = _tr("ui.mode.ironman", "모드: 철인") if mode_name == &"ironman" else _tr("ui.mode.normal", "모드: 일반")
 	var lines: PackedStringArray = PackedStringArray([
 		"종료 사유: %s" % str(summary.get("end_reason", "진행 중")),
+		_tr("ui.summary.mode", "저장 모드: %s", [mode_label]),
 		"생존 일수: Day %d / %d" % [int(summary.get("day", 1)), int(summary.get("target_days", 5))],
 		"채집 %d회 · 전투 %d회(처치 %d) · 이벤트 %d회" % [
 			int(summary.get("forage_count", 0)),
@@ -926,11 +1363,61 @@ func _format_run_summary_lines(summary: Dictionary) -> String:
 			int(summary.get("combat_wins", 0)),
 			int(summary.get("event_count", 0)),
 		],
+		_tr("ui.summary.encounters", "조우 기록: 생존자 %d · 좀비 %d · 약탈자 %d", [
+			int(rec.get("survivors_met", 0)),
+			int(rec.get("zombies_met", 0)),
+			int(rec.get("raiders_met", 0)),
+		]),
+		_tr("ui.summary.actions", "행동 기록: 공격 %d회 · 도망 %d회 · 식량 %d · 수분 %d", [
+			int(rec.get("attacks_count", 0)),
+			int(rec.get("flees_count", 0)),
+			int(rec.get("food_consumed", 0)),
+			int(rec.get("water_consumed", 0)),
+		]),
 		"남은 카드: %d / %d장" % [int(summary.get("card_count", 0)), int(summary.get("card_limit", 40))],
 		"마지막 전투: %s" % str(summary.get("last_combat_summary", "없음")),
 		"마지막 이벤트: %s" % str(summary.get("last_event_summary", "없음")),
 	])
+	var save_brief: String = _format_save_meta_brief()
+	if not save_brief.is_empty():
+		lines.append(save_brief)
 	return "\n".join(lines)
+
+
+func get_last_save_meta() -> Dictionary:
+	return _last_save_meta.duplicate(true)
+
+
+func _format_save_meta_brief() -> String:
+	var meta: Dictionary = _last_save_meta
+	if meta.is_empty() and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
+		var disk_meta: Variant = _game_state.call("get_save_metadata", DEFAULT_SAVE_PATH)
+		if disk_meta is Dictionary and bool((disk_meta as Dictionary).get("valid", false)):
+			meta = disk_meta as Dictionary
+	if meta.is_empty() or int(meta.get("day", 0)) <= 0:
+		return ""
+	var saved_at: String = str(meta.get("saved_at", "")).strip_edges()
+	var time_part: String = saved_at.substr(11, 8) if saved_at.length() >= 19 else (saved_at if not saved_at.is_empty() else "시각 미기록")
+	var bak_tag: String = " [백업복구]" if bool(meta.get("recovered_from_backup", meta.get("from_backup", false))) else ""
+	return "최근 저장: Day %d · %d장 · %s%s" % [
+		int(meta.get("day", 1)),
+		int(meta.get("card_count", 0)),
+		time_part,
+		bak_tag,
+	]
+
+
+func _update_save_meta_display() -> void:
+	if not _ui_built or _save_meta_label == null:
+		return
+	var brief: String = _format_save_meta_brief()
+	if brief.is_empty():
+		_save_meta_label.text = "저장 기록: 없음"
+		_save_meta_label.add_theme_color_override("font_color", COLOR_MUTED)
+		return
+	_save_meta_label.text = brief
+	var is_backup: bool = bool(_last_save_meta.get("recovered_from_backup", false))
+	_save_meta_label.add_theme_color_override("font_color", COLOR_CAUTION if is_backup else COLOR_MUTED)
 
 
 # ==============================================================================
@@ -954,6 +1441,107 @@ func _build_ui() -> void:
 	_build_right_control_panel()
 
 	_ui_built = true
+	apply_responsive_layout()
+
+
+# ==============================================================================
+# GDD [UI-02] 동적 해상도 스케일링 (모바일 세로/소형 화면 하한선 보장)
+# ==============================================================================
+static func compute_responsive_metrics(viewport_size: Vector2) -> Dictionary:
+	var w: float = maxf(320.0, viewport_size.x)
+	var h: float = maxf(240.0, viewport_size.y)
+	var scale_factor: float = clampf(minf(w / REFERENCE_VIEWPORT_SIZE.x, h / REFERENCE_VIEWPORT_SIZE.y), 0.72, 1.35)
+	var is_compact: bool = (w <= 720.0) or (h > w)
+	var margin: float = maxf(6.0, roundf(PANEL_MARGIN * scale_factor))
+	var left_w: float = clampf(w * 0.45, 168.0, 240.0) if is_compact else roundf(LEFT_PANEL_WIDTH * scale_factor)
+	var right_w: float = clampf(w * 0.48, 176.0, 290.0) if is_compact else roundf(RIGHT_PANEL_WIDTH * scale_factor)
+	var popup_w: float = clampf(COMBAT_POPUP_WIDTH * scale_factor, 260.0, maxf(260.0, w - margin * 2.0))
+	var backpack_w: float = clampf(BACKPACK_POPUP_WIDTH * scale_factor, 280.0, maxf(280.0, w - margin * 2.0))
+	var death_w: float = clampf(DEATH_WARNING_POPUP_WIDTH * scale_factor, 260.0, maxf(260.0, w - margin * 2.0))
+	var min_btn_h: float = maxf(MIN_TOUCH_TARGET_HEIGHT, roundf(MIN_TOUCH_TARGET_HEIGHT * scale_factor)) if is_compact else maxf(DESKTOP_MIN_BUTTON_HEIGHT, roundf(30.0 * scale_factor))
+	var min_font: int = maxi(MIN_FONT_SIZE, int(roundf(float(MIN_FONT_SIZE) * scale_factor)))
+	var grid_cols: int = 3 if is_compact else 4
+	return {
+		"viewport_size": Vector2(w, h),
+		"scale_factor": scale_factor,
+		"is_compact": is_compact,
+		"margin": margin,
+		"left_panel_width": left_w,
+		"right_panel_width": right_w,
+		"popup_width": popup_w,
+		"backpack_width": backpack_w,
+		"death_warning_width": death_w,
+		"min_button_height": min_btn_h,
+		"min_font_size": min_font,
+		"grid_columns": grid_cols,
+	}
+
+
+func get_responsive_metrics() -> Dictionary:
+	return _last_responsive_metrics.duplicate(true)
+
+
+func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> Dictionary:
+	var vp_size: Vector2 = viewport_size_override
+	if vp_size.x <= 0.0 or vp_size.y <= 0.0:
+		var vp: Viewport = get_viewport() if is_inside_tree() else null
+		if vp != null:
+			vp_size = vp.get_visible_rect().size
+		if vp_size.x <= 0.0 or vp_size.y <= 0.0:
+			vp_size = REFERENCE_VIEWPORT_SIZE
+
+	var m: Dictionary = compute_responsive_metrics(vp_size)
+	_last_responsive_metrics = m
+	if not _ui_built:
+		return m
+
+	var margin: float = float(m["margin"])
+	var left_w: float = float(m["left_panel_width"])
+	var right_w: float = float(m["right_panel_width"])
+	var scale_factor: float = float(m["scale_factor"])
+	var min_btn_h: float = float(m["min_button_height"])
+
+	if _left_panel != null and is_instance_valid(_left_panel):
+		_left_panel.offset_left = margin
+		_left_panel.offset_top = margin
+		_left_panel.offset_right = margin + left_w
+		_left_panel.custom_minimum_size = Vector2(left_w, 0.0)
+
+	if _right_panel != null and is_instance_valid(_right_panel):
+		_right_panel.offset_left = -(right_w + margin)
+		_right_panel.offset_top = margin
+		_right_panel.offset_right = -margin
+		_right_panel.custom_minimum_size = Vector2(right_w, 0.0)
+
+	if _combat_popup_panel != null and is_instance_valid(_combat_popup_panel):
+		_combat_popup_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
+	if _backpack_popup_panel != null and is_instance_valid(_backpack_popup_panel):
+		_backpack_popup_panel.custom_minimum_size = Vector2(float(m["backpack_width"]), 0.0)
+	if _backpack_grid != null and is_instance_valid(_backpack_grid):
+		_backpack_grid.columns = int(m["grid_columns"])
+	if _death_warning_panel != null and is_instance_valid(_death_warning_panel):
+		_death_warning_panel.custom_minimum_size = Vector2(float(m["death_warning_width"]), 0.0)
+	if _event_choice_box != null and is_instance_valid(_event_choice_box):
+		_event_choice_box.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
+	if _loot_popup_panel != null and is_instance_valid(_loot_popup_panel):
+		_loot_popup_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
+
+	for entry: Dictionary in _responsive_labels:
+		var lbl: Label = entry.get("label", null) as Label
+		if lbl != null and is_instance_valid(lbl):
+			var base_sz: int = int(entry.get("base_size", 12))
+			var scaled_sz: int = maxi(MIN_FONT_SIZE, int(roundf(float(base_sz) * scale_factor)))
+			lbl.add_theme_font_size_override("font_size", scaled_sz)
+
+	for btn: Button in _responsive_buttons:
+		if btn != null and is_instance_valid(btn):
+			btn.custom_minimum_size = Vector2(btn.custom_minimum_size.x, min_btn_h)
+
+	return m
+
+
+func _on_viewport_size_changed() -> void:
+	apply_responsive_layout()
 
 
 func _build_left_status_panel() -> void:
@@ -989,24 +1577,67 @@ func _build_left_status_panel() -> void:
 
 	content.add_child(HSeparator.new())
 
-	var vitals_grid: GridContainer = GridContainer.new()
-	vitals_grid.columns = 2
-	vitals_grid.add_theme_constant_override("h_separation", 12)
-	vitals_grid.add_theme_constant_override("v_separation", 4)
-	content.add_child(vitals_grid)
+	# GDD [UI-04] 생존 막대 HUD (막대 그래프 + 중앙 수치 오버레이 + 외부/체온 표시)
+	var vitals_box: VBoxContainer = VBoxContainer.new()
+	vitals_box.add_theme_constant_override("separation", 4)
+	content.add_child(vitals_box)
 
-	_hp_label = _create_label("HP 100/100", 13, COLOR_TEXT)
-	_stress_label = _create_label("STR 0/100", 13, COLOR_TEXT)
-	_hunger_label = _create_label("HUN 100/100", 13, COLOR_TEXT)
-	_thirst_label = _create_label("THI 100/100", 13, COLOR_TEXT)
-	_hp_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_stress_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hunger_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_thirst_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vitals_grid.add_child(_hp_label)
-	vitals_grid.add_child(_stress_label)
-	vitals_grid.add_child(_hunger_label)
-	vitals_grid.add_child(_thirst_label)
+	var hp_row: Dictionary = _create_vital_bar_row("HP 100/100", 100.0, 100.0)
+	_hp_bar = hp_row["bar"] as ProgressBar
+	_hp_label = hp_row["label"] as Label
+	vitals_box.add_child(hp_row["container"] as Control)
+
+	var hunger_row: Dictionary = _create_vital_bar_row("HUN 85/100", 85.0, 100.0)
+	_hunger_bar = hunger_row["bar"] as ProgressBar
+	_hunger_label = hunger_row["label"] as Label
+	vitals_box.add_child(hunger_row["container"] as Control)
+
+	var thirst_row: Dictionary = _create_vital_bar_row("THI 85/100", 85.0, 100.0)
+	_thirst_bar = thirst_row["bar"] as ProgressBar
+	_thirst_label = thirst_row["label"] as Label
+	vitals_box.add_child(thirst_row["container"] as Control)
+
+	var stress_row: Dictionary = _create_vital_bar_row("STR 10/100", 10.0, 100.0)
+	_stress_bar = stress_row["bar"] as ProgressBar
+	_stress_label = stress_row["label"] as Label
+	vitals_box.add_child(stress_row["container"] as Control)
+
+	var pollution_row: Dictionary = _create_vital_bar_row("오염 0/100", 0.0, 100.0)
+	_pollution_bar = pollution_row["bar"] as ProgressBar
+	_pollution_label = pollution_row["label"] as Label
+	vitals_box.add_child(pollution_row["container"] as Control)
+
+	var temp_row: HBoxContainer = HBoxContainer.new()
+	temp_row.add_theme_constant_override("separation", 6)
+	vitals_box.add_child(temp_row)
+
+	var body_temp_bar_row: Dictionary = _create_vital_bar_row("체온 36.5℃", 36.5, 42.0, 30.0)
+	_body_temp_bar = body_temp_bar_row["bar"] as ProgressBar
+	_body_temp_label = body_temp_bar_row["label"] as Label
+	var body_temp_ctrl: Control = body_temp_bar_row["container"] as Control
+	body_temp_ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	temp_row.add_child(body_temp_ctrl)
+
+	_outdoor_temp_label = _create_label("외기 20.0℃", 11, COLOR_OK)
+	_outdoor_temp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	temp_row.add_child(_outdoor_temp_label)
+
+	content.add_child(HSeparator.new())
+
+	# 핵심 6대 스탯 표시 (GDD [STAT-01][STAT-03]: 기본=기본색, 버프=▲+초록, 디버프=▼+빨강)
+	var stats_grid: GridContainer = GridContainer.new()
+	stats_grid.columns = 2
+	stats_grid.add_theme_constant_override("h_separation", 10)
+	stats_grid.add_theme_constant_override("v_separation", 3)
+	content.add_child(stats_grid)
+
+	_stat_labels.clear()
+	for entry: Dictionary in STAT_DISPLAY_ORDER:
+		var stat_key: String = str(entry["key"])
+		var stat_label: Label = _create_label("%s 2" % str(entry["label"]), 12, COLOR_TEXT)
+		stat_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stats_grid.add_child(stat_label)
+		_stat_labels[stat_key] = stat_label
 
 	content.add_child(HSeparator.new())
 
@@ -1058,24 +1689,24 @@ func _build_left_status_panel() -> void:
 
 
 func _build_right_control_panel() -> void:
-	var right_panel: PanelContainer = PanelContainer.new()
-	right_panel.name = "InventoryActionPanel"
-	right_panel.anchor_left = 1.0
-	right_panel.anchor_top = 0.0
-	right_panel.anchor_right = 1.0
-	right_panel.anchor_bottom = 0.0
-	right_panel.offset_left = -(RIGHT_PANEL_WIDTH + PANEL_MARGIN)
-	right_panel.offset_top = PANEL_MARGIN
-	right_panel.offset_right = -PANEL_MARGIN
-	right_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	right_panel.custom_minimum_size = Vector2(RIGHT_PANEL_WIDTH, 0.0)
-	right_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	right_panel.add_theme_stylebox_override("panel", _panel_style_normal)
-	_root_control.add_child(right_panel)
+	_right_panel = PanelContainer.new()
+	_right_panel.name = "InventoryActionPanel"
+	_right_panel.anchor_left = 1.0
+	_right_panel.anchor_top = 0.0
+	_right_panel.anchor_right = 1.0
+	_right_panel.anchor_bottom = 0.0
+	_right_panel.offset_left = -(RIGHT_PANEL_WIDTH + PANEL_MARGIN)
+	_right_panel.offset_top = PANEL_MARGIN
+	_right_panel.offset_right = -PANEL_MARGIN
+	_right_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_right_panel.custom_minimum_size = Vector2(RIGHT_PANEL_WIDTH, 0.0)
+	_right_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_right_panel.add_theme_stylebox_override("panel", _panel_style_normal)
+	_root_control.add_child(_right_panel)
 
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 6)
-	right_panel.add_child(content)
+	_right_panel.add_child(content)
 
 	var inv_header: HBoxContainer = HBoxContainer.new()
 	inv_header.add_theme_constant_override("separation", 8)
@@ -1084,6 +1715,11 @@ func _build_right_control_panel() -> void:
 	_cards_label = _create_label("Cards 0 / 40", 14, COLOR_TEXT)
 	_cards_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inv_header.add_child(_cards_label)
+
+	_backpack_button = _create_button("배낭", _on_backpack_button_pressed)
+	_backpack_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_backpack_button.custom_minimum_size = Vector2(64.0, 0.0)
+	inv_header.add_child(_backpack_button)
 
 	_move_warning_box = PanelContainer.new()
 	_move_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
@@ -1153,31 +1789,69 @@ func _build_right_control_panel() -> void:
 	loop_actions_row.add_child(_next_day_button)
 	loop_actions_row.add_child(_test_combat_button)
 
+	# GDD v0.3: 강물 근처 씻기(오염 전용 감소) 및 거점 미보유 시 모닥불(AP 1) 체온 회복 버튼
+	var survival_actions_row: HBoxContainer = HBoxContainer.new()
+	survival_actions_row.add_theme_constant_override("separation", 6)
+	content.add_child(survival_actions_row)
+
+	_wash_button = _create_button("씻기 (AP1)", _on_wash_pressed)
+	_campfire_button = _create_button("모닥불 (AP1)", _on_campfire_pressed)
+	survival_actions_row.add_child(_wash_button)
+	survival_actions_row.add_child(_campfire_button)
+
+	_survival_action_hint_label = _create_label("씻기: 강물 필요 · 모닥불: 모닥불 필요", 11, COLOR_MUTED)
+	_survival_action_hint_label.clip_text = true
+	_survival_action_hint_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	content.add_child(_survival_action_hint_label)
+
 	var save_load_row: HBoxContainer = HBoxContainer.new()
 	save_load_row.add_theme_constant_override("separation", 6)
 	content.add_child(save_load_row)
 
 	_save_button = _create_button("Save", _on_save_pressed)
 	_load_button = _create_button("Load", _on_load_pressed)
+	_save_mode_button = _create_button("모드: 일반", _on_save_mode_pressed)
 	save_load_row.add_child(_save_button)
 	save_load_row.add_child(_load_button)
+	save_load_row.add_child(_save_mode_button)
 
-	# 맵 이벤트 2지선다 분기 선택 박스 (발생 시에만 노출)
+	_save_meta_label = _create_label("저장 기록: 없음", 11, COLOR_MUTED)
+	_save_meta_label.clip_text = true
+	_save_meta_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	content.add_child(_save_meta_label)
+
+	# 맵 이벤트 2지선다 강제 모달 (발생 시 중앙에 노출하고 선택 완료 전까지 다른 입력/행동을 잠금)
+	_event_modal_layer = ColorRect.new()
+	_event_modal_layer.name = "EventModalLayer"
+	_event_modal_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_event_modal_layer.color = Color(0.02, 0.03, 0.05, 0.56)
+	_event_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_event_modal_layer.visible = false
+	_root_control.add_child(_event_modal_layer)
+
+	var event_center: CenterContainer = CenterContainer.new()
+	event_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	event_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_event_modal_layer.add_child(event_center)
+
 	_event_choice_box = PanelContainer.new()
+	_event_choice_box.name = "EventModalPanel"
+	_event_choice_box.custom_minimum_size = Vector2(COMBAT_POPUP_WIDTH, 0.0)
+	_event_choice_box.mouse_filter = Control.MOUSE_FILTER_STOP
 	_event_choice_box.visible = false
-	_event_choice_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_CAUTION))
-	content.add_child(_event_choice_box)
+	_event_choice_box.add_theme_stylebox_override("panel", _create_popup_style(COLOR_CAUTION))
+	event_center.add_child(_event_choice_box)
 
 	var event_vbox: VBoxContainer = VBoxContainer.new()
-	event_vbox.add_theme_constant_override("separation", 4)
+	event_vbox.add_theme_constant_override("separation", 6)
 	_event_choice_box.add_child(event_vbox)
 
-	_event_title_label = _create_label("[이벤트] 선택 대기", 12, COLOR_CAUTION)
+	_event_title_label = _create_label("[이벤트] 선택 대기", 14, COLOR_CAUTION)
 	_event_title_label.clip_text = true
 	_event_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	event_vbox.add_child(_event_title_label)
 
-	_event_desc_label = _create_label("", 11, COLOR_TEXT)
+	_event_desc_label = _create_label("", 12, COLOR_TEXT)
 	_event_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	event_vbox.add_child(_event_desc_label)
 
@@ -1299,8 +1973,10 @@ func _create_accent_button_style(bg_color: Color) -> StyleBoxFlat:
 func _create_label(initial_text: String, font_size: int = 13, color: Color = COLOR_TEXT) -> Label:
 	var label: Label = Label.new()
 	label.text = initial_text
-	label.add_theme_font_size_override("font_size", font_size)
+	var clamped_size: int = maxi(MIN_FONT_SIZE, font_size)
+	label.add_theme_font_size_override("font_size", clamped_size)
 	label.add_theme_color_override("font_color", color)
+	_responsive_labels.append({"label": label, "base_size": clamped_size})
 	return label
 
 
@@ -1309,7 +1985,58 @@ func _create_button(text: String, handler: Callable) -> Button:
 	button.text = text
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.pressed.connect(handler)
+	_responsive_buttons.append(button)
 	return button
+
+
+func _create_vital_bar_row(
+	initial_text: String,
+	initial_value: float,
+	max_value: float,
+	min_value: float = 0.0
+) -> Dictionary:
+	var holder: Control = Control.new()
+	holder.custom_minimum_size = Vector2(0.0, 20.0)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var bar: ProgressBar = ProgressBar.new()
+	bar.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bar.min_value = min_value
+	bar.max_value = max_value
+	bar.value = clampf(initial_value, min_value, max_value)
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("background", _create_bar_bg_style())
+	bar.add_theme_stylebox_override("fill", _create_bar_fill_style(COLOR_OK))
+	holder.add_child(bar)
+
+	var overlay_label: Label = _create_label(initial_text, 11, COLOR_TEXT)
+	overlay_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	overlay_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	overlay_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay_label.add_theme_color_override("font_shadow_color", Color(0.03, 0.04, 0.06, 0.92))
+	overlay_label.add_theme_constant_override("shadow_offset_x", 1)
+	overlay_label.add_theme_constant_override("shadow_offset_y", 1)
+	holder.add_child(overlay_label)
+
+	return {"container": holder, "bar": bar, "label": overlay_label}
+
+
+func _create_bar_bg_style() -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.06, 0.09, 0.92)
+	style.border_color = Color(0.24, 0.28, 0.36, 0.90)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(3)
+	return style
+
+
+func _create_bar_fill_style(fill_color: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(fill_color.r * 0.72, fill_color.g * 0.72, fill_color.b * 0.72, 0.88)
+	style.set_corner_radius_all(3)
+	return style
 
 
 func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = true) -> void:
@@ -1317,25 +2044,117 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 		return
 	var is_victory: bool = _is_player_victory() if has_state else false
 	var interactive: bool = has_state and is_alive and not is_victory
-	_add_one_button.disabled = not interactive
-	_add_five_button.disabled = not interactive
-	_fill_over_limit_button.disabled = not interactive
-	_remove_one_button.disabled = (not interactive) or (card_count <= 0)
-	_clear_cards_button.disabled = (not interactive) or (card_count <= 0)
+	var event_locked: bool = has_pending_map_event()
+	var action_interactive: bool = interactive and not event_locked
+	_add_one_button.disabled = not action_interactive
+	_add_five_button.disabled = not action_interactive
+	_fill_over_limit_button.disabled = not action_interactive
+	_remove_one_button.disabled = (not action_interactive) or (card_count <= 0)
+	_clear_cards_button.disabled = (not action_interactive) or (card_count <= 0)
 	var has_usable: bool = not _usable_card_entries.is_empty() if _ui_built else _has_usable_card()
 	if _usable_card_selector != null:
-		_usable_card_selector.disabled = (not interactive) or (not has_usable)
-	_use_item_button.disabled = (not interactive) or (not has_usable)
-	_forage_button.disabled = not interactive
-	_next_day_button.disabled = not interactive
-	_test_combat_button.disabled = not interactive
-	_save_button.disabled = not interactive
-	_load_button.disabled = not interactive
-	var can_choose_event: bool = interactive and has_pending_map_event()
+		_usable_card_selector.disabled = (not action_interactive) or (not has_usable)
+	_use_item_button.disabled = (not action_interactive) or (not has_usable)
+	if _backpack_button != null:
+		_backpack_button.disabled = not action_interactive
+	_forage_button.disabled = not action_interactive
+	_next_day_button.disabled = not action_interactive
+	_test_combat_button.disabled = not action_interactive
+	_save_button.disabled = not action_interactive
+	_load_button.disabled = not action_interactive
+	if _save_mode_button != null:
+		_save_mode_button.disabled = not action_interactive
+	_refresh_survival_action_buttons(action_interactive)
+	var can_choose_event: bool = interactive and event_locked
 	if _event_safe_button != null:
 		_event_safe_button.disabled = not can_choose_event
 	if _event_risky_button != null:
 		_event_risky_button.disabled = not can_choose_event
+	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("set_interaction_locked"):
+		_hex_map_view.call("set_interaction_locked", event_locked)
+	if is_backpack_modal_open():
+		_refresh_backpack_preview_and_action()
+
+
+func _get_current_player_coord() -> Vector2i:
+	if _foraging_system != null and _foraging_system.has_method("get_hex_grid"):
+		var g: Variant = _foraging_system.call("get_hex_grid")
+		if g != null:
+			var p: Variant = g.get("player_coord")
+			if p is Vector2i:
+				return p as Vector2i
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		var g2: Variant = _hex_map_view.get("grid")
+		if g2 != null:
+			var p2: Variant = g2.get("player_coord")
+			if p2 is Vector2i:
+				return p2 as Vector2i
+	return Vector2i.ZERO
+
+
+func _format_survival_block_reason(reason: StringName) -> String:
+	match reason:
+		&"":
+			return "가능"
+		&"not_near_water":
+			return "강물 인접 필요"
+		&"has_shelter":
+			return "거점 보유 중"
+		&"missing_campfire":
+			return "모닥불 카드 필요"
+		&"insufficient_ap":
+			return "AP 부족"
+		&"missing_hex_grid", &"missing_foraging_system":
+			return "맵 미연결"
+		&"player_dead", &"already_victory":
+			return "런 종료"
+		&"pending_map_event":
+			return "이벤트 선택 대기"
+		_:
+			return String(reason)
+
+
+func _refresh_survival_action_buttons(action_interactive: bool) -> void:
+	if not _ui_built or _wash_button == null or _campfire_button == null:
+		return
+	if not action_interactive:
+		_wash_button.disabled = true
+		_campfire_button.disabled = true
+		if _survival_action_hint_label != null:
+			if has_pending_map_event():
+				_survival_action_hint_label.text = _tr("ui.warning.event_locked", "이벤트 선택 완료 전까지 행동 잠금")
+				_survival_action_hint_label.add_theme_color_override("font_color", COLOR_CAUTION)
+			else:
+				_survival_action_hint_label.text = "씻기/모닥불: 비활성"
+				_survival_action_hint_label.add_theme_color_override("font_color", COLOR_MUTED)
+		return
+
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	var wash_reason: StringName = &"missing_foraging_system"
+	var camp_reason: StringName = &"missing_foraging_system"
+	var coord: Vector2i = _get_current_player_coord()
+	if foraging != null:
+		if foraging.has_method("get_wash_block_reason"):
+			wash_reason = StringName(foraging.call("get_wash_block_reason", coord, _game_state, 1))
+		if foraging.has_method("get_campfire_block_reason"):
+			camp_reason = StringName(foraging.call("get_campfire_block_reason", _game_state, 1))
+	elif _game_state != null and is_instance_valid(_game_state):
+		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+		if foraging_script != null:
+			var temp_f: RefCounted = foraging_script.new(null, _game_state, -1) as RefCounted
+			if temp_f != null and temp_f.has_method("get_campfire_block_reason"):
+				camp_reason = StringName(temp_f.call("get_campfire_block_reason", _game_state, 1))
+
+	_wash_button.disabled = not wash_reason.is_empty()
+	_campfire_button.disabled = not camp_reason.is_empty()
+	var wash_hint: String = _format_survival_block_reason(wash_reason)
+	var camp_hint: String = _format_survival_block_reason(camp_reason)
+	_wash_button.tooltip_text = "강물 근처 오염 제거(감염 불변): %s" % wash_hint
+	_campfire_button.tooltip_text = "거점 없을 때 체온 회복(AP 1): %s" % camp_hint
+	if _survival_action_hint_label != null:
+		_survival_action_hint_label.text = "씻기:%s · 모닥불:%s" % [wash_hint, camp_hint]
+		var any_ready: bool = wash_reason.is_empty() or camp_reason.is_empty()
+		_survival_action_hint_label.add_theme_color_override("font_color", COLOR_OK if any_ready else COLOR_MUTED)
 
 
 # ==============================================================================
@@ -1373,16 +2192,28 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	var max_hunger_val: int = maxi(1, int(vitals.get("max_hunger", 100)))
 	var thirst_val: int = int(vitals.get("thirst", 0))
 	var max_thirst_val: int = maxi(1, int(vitals.get("max_thirst", 100)))
+	var pollution_val: int = int(vitals.get("pollution", 0))
+	var outdoor_temp_val: float = float(vitals.get("outdoor_temp", 20.0))
+	var body_temp_val: float = float(vitals.get("body_temp", 36.5))
 
-	_hp_label.text = "HP %d/%d" % [hp_val, max_hp_val]
-	_stress_label.text = "STR %d/%d" % [stress_val, max_stress_val]
-	_hunger_label.text = "HUN %d/%d" % [hunger_val, max_hunger_val]
-	_thirst_label.text = "THI %d/%d" % [thirst_val, max_thirst_val]
+	var hp_color: Color = get_vital_bar_color(float(hp_val), float(max_hp_val), false)
+	var hunger_color: Color = get_vital_bar_color(float(hunger_val), float(max_hunger_val), false)
+	var thirst_color: Color = get_vital_bar_color(float(thirst_val), float(max_thirst_val), false)
+	var stress_color: Color = get_vital_bar_color(float(stress_val), float(max_stress_val), true)
+	var pollution_color: Color = get_vital_bar_color(float(pollution_val), 100.0, true)
+	var body_temp_color: Color = get_body_temp_color(body_temp_val)
+	var outdoor_color: Color = COLOR_WARN if outdoor_temp_val <= 0.0 else (COLOR_CAUTION if outdoor_temp_val <= 10.0 else COLOR_OK)
 
-	_hp_label.add_theme_color_override("font_color", _color_for_low_bad(hp_val, max_hp_val))
-	_stress_label.add_theme_color_override("font_color", _color_for_high_bad(stress_val, max_stress_val))
-	_hunger_label.add_theme_color_override("font_color", _color_for_low_bad(hunger_val, max_hunger_val))
-	_thirst_label.add_theme_color_override("font_color", _color_for_low_bad(thirst_val, max_thirst_val))
+	_apply_vital_bar(_hp_bar, _hp_label, "HP %d/%d" % [hp_val, max_hp_val], float(hp_val), float(max_hp_val), hp_color)
+	_apply_vital_bar(_hunger_bar, _hunger_label, "HUN %d/%d" % [hunger_val, max_hunger_val], float(hunger_val), float(max_hunger_val), hunger_color)
+	_apply_vital_bar(_thirst_bar, _thirst_label, "THI %d/%d" % [thirst_val, max_thirst_val], float(thirst_val), float(max_thirst_val), thirst_color)
+	_apply_vital_bar(_stress_bar, _stress_label, "STR %d/%d" % [stress_val, max_stress_val], float(stress_val), float(max_stress_val), stress_color)
+	_apply_vital_bar(_pollution_bar, _pollution_label, "오염 %d/100" % pollution_val, float(pollution_val), 100.0, pollution_color)
+	_apply_vital_bar(_body_temp_bar, _body_temp_label, "체온 %.1f℃" % body_temp_val, body_temp_val, 42.0, body_temp_color, 30.0)
+
+	if _outdoor_temp_label != null:
+		_outdoor_temp_label.text = "외기 %.1f℃" % outdoor_temp_val
+		_outdoor_temp_label.add_theme_color_override("font_color", outdoor_color)
 
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	var alive: bool = _is_player_alive() if has_state else true
@@ -1390,21 +2221,141 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	var card_count: int = int(_game_state.call("get_card_count")) if (has_state and _game_state.has_method("get_card_count")) else 0
 	_set_controls_enabled(has_state, card_count, alive)
 
+	if has_state and alive and not _is_player_victory():
+		check_and_show_death_warning(false)
+	else:
+		dismiss_death_warning(false)
+
+
+func _apply_vital_bar(
+	bar: ProgressBar,
+	label: Label,
+	text: String,
+	value: float,
+	max_value: float,
+	bar_color: Color,
+	min_value: float = 0.0
+) -> void:
+	if bar != null:
+		bar.min_value = min_value
+		bar.max_value = max_value
+		bar.value = clampf(value, min_value, max_value)
+		bar.add_theme_stylebox_override("fill", _create_bar_fill_style(bar_color))
+	if label != null:
+		label.text = text
+		label.add_theme_color_override("font_color", COLOR_TEXT if bar_color == COLOR_OK else bar_color)
+
+
+static func get_vital_bar_color(current: float, maximum: float, inverse: bool = false) -> Color:
+	var denom: float = maxf(1.0, maximum)
+	var ratio: float = clampf(current / denom, 0.0, 1.0)
+	if inverse:
+		if ratio >= 0.75:
+			return COLOR_WARN
+		if ratio >= 0.50:
+			return COLOR_CAUTION
+		return COLOR_OK
+	if ratio <= 0.25:
+		return COLOR_WARN
+	if ratio <= 0.50:
+		return COLOR_CAUTION
+	return COLOR_OK
+
+
+static func get_body_temp_color(body_temp: float) -> Color:
+	if body_temp <= CRITICAL_BODY_TEMP_LOW or body_temp >= 38.5:
+		return COLOR_WARN
+	if body_temp < 35.5 or body_temp > 37.5:
+		return COLOR_CAUTION
+	return COLOR_OK
+
 
 func _color_for_low_bad(current: int, maximum: int) -> Color:
-	if current * 4 <= maximum:
-		return COLOR_WARN
-	if current * 2 <= maximum:
-		return COLOR_CAUTION
-	return COLOR_TEXT
+	return get_vital_bar_color(float(current), float(maximum), false)
 
 
 func _color_for_high_bad(current: int, maximum: int) -> Color:
-	if current * 4 >= maximum * 3:
-		return COLOR_WARN
-	if current * 2 >= maximum:
-		return COLOR_CAUTION
-	return COLOR_TEXT
+	return get_vital_bar_color(float(current), float(maximum), true)
+
+
+func format_stat_badge(stat_label: String, detail: Dictionary) -> Dictionary:
+	var eff: int = int(detail.get("effective", 2))
+	var mod: int = int(detail.get("modifier", 0))
+	if mod > 0:
+		return {"text": "%s %d▲" % [stat_label, eff], "color": COLOR_OK}
+	if mod < 0:
+		return {"text": "%s %d▼" % [stat_label, eff], "color": COLOR_WARN}
+	return {"text": "%s %d" % [stat_label, eff], "color": COLOR_TEXT}
+
+
+func _update_stats_display() -> void:
+	if not _ui_built or _stat_labels.is_empty():
+		return
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_stat_detail")
+	for entry: Dictionary in STAT_DISPLAY_ORDER:
+		var stat_key: String = str(entry["key"])
+		var stat_name_ko: String = str(entry["label"])
+		var label_node: Label = _stat_labels.get(stat_key, null) as Label
+		if label_node == null:
+			continue
+		if not has_state:
+			label_node.text = "%s -" % stat_name_ko
+			label_node.add_theme_color_override("font_color", COLOR_MUTED)
+			continue
+		var detail_variant: Variant = _game_state.call("get_stat_detail", stat_key)
+		var detail: Dictionary = detail_variant as Dictionary if detail_variant is Dictionary else {}
+		var badge: Dictionary = format_stat_badge(stat_name_ko, detail)
+		label_node.text = str(badge.get("text", stat_name_ko))
+		label_node.add_theme_color_override("font_color", Color(badge.get("color", COLOR_TEXT)))
+
+
+## 독립 판정 분해 결과를 최근 로그(최대 6줄 유지)에 한 줄 요약으로 기록한다.
+func log_check_result(check_res: Dictionary) -> String:
+	var summary_line: String = str(check_res.get("summary_line", "")).strip_edges()
+	if summary_line.is_empty():
+		var bd: Dictionary = check_res.get("breakdown", {}) as Dictionary
+		summary_line = "%s [%s] %d/%d (주사위 %d + %s %d + 도구 %d + 아이템 %d)" % [
+			str(check_res.get("label", "판정")),
+			"성공" if bool(check_res.get("success", false)) else "실패",
+			int(check_res.get("total", 0)),
+			int(check_res.get("dc", 0)),
+			int(bd.get("die", check_res.get("die", 0))),
+			str(bd.get("stat_label", check_res.get("stat", "스탯"))),
+			int(bd.get("stat_bonus", check_res.get("stat_bonus", 0))),
+			int(bd.get("tool_bonus", check_res.get("tool_bonus", 0))),
+			int(bd.get("item_bonus", check_res.get("item_bonus", 0))),
+		]
+	var success: bool = bool(check_res.get("success", false))
+	_append_log("판정", summary_line, COLOR_OK if success else COLOR_WARN)
+	return summary_line
+
+
+func trigger_skill_check(check_type: StringName, options: Dictionary = {}) -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_append_log("판정", "GameState 없음", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _is_player_alive():
+		_append_log("판정", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		return {"ok": false, "reason": &"player_dead"}
+	if _is_player_victory():
+		_append_log("판정", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		return {"ok": false, "reason": &"already_victory"}
+
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	if foraging == null:
+		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+		if foraging_script != null:
+			foraging = foraging_script.new(null, _game_state, -1) as RefCounted
+	if foraging == null or not foraging.has_method("roll_check"):
+		return {"ok": false, "reason": &"missing_foraging_system"}
+
+	var res_variant: Variant = foraging.call("roll_check", check_type, options, _game_state)
+	if not (res_variant is Dictionary):
+		return {"ok": false, "reason": &"invalid_check_result"}
+	var res: Dictionary = res_variant as Dictionary
+	if bool(res.get("ok", false)):
+		log_check_result(res)
+	return res
 
 
 func _update_alive_display(is_alive: bool, has_state: bool) -> void:
@@ -1560,7 +2511,9 @@ func update_tile_info(summary: Dictionary) -> void:
 		)
 
 	var fog_suffix: String = " (안개)" if vis_name == &"explored" else ""
-	_tile_title_label.text = "(%d,%d) %s [%s]%s" % [coord.x, coord.y, terrain_label, risk_label, fog_suffix]
+	var poi_label: String = str(summary.get("poi_label", ""))
+	var poi_suffix: String = " · %s" % poi_label if not poi_label.is_empty() else ""
+	_tile_title_label.text = "(%d,%d) %s%s [%s]%s" % [coord.x, coord.y, terrain_label, poi_suffix, risk_label, fog_suffix]
 	_tile_title_label.add_theme_color_override("font_color", risk_color if vis_name == &"visible" else risk_color.darkened(0.25))
 
 	var is_player_tile: bool = bool(summary.get("is_player_tile", false))
@@ -1570,6 +2523,9 @@ func update_tile_info(summary: Dictionary) -> void:
 	var move_cost: int = int(summary.get("move_cost", -1))
 	var forageable: bool = bool(summary.get("forageable", false))
 	var has_event: bool = bool(summary.get("has_event_hint", false))
+	var visit_count: int = int(summary.get("visit_count", 0))
+	var drop_count: int = int(summary.get("drop_count", -1))
+	var depleted: bool = bool(summary.get("depleted", false))
 
 	var move_text: String = "이동: 불가(통행 불가)"
 	if is_player_tile:
@@ -1587,10 +2543,25 @@ func update_tile_info(summary: Dictionary) -> void:
 			_:
 				move_text = "이동: 비인접(%dAP)" % move_cost
 
+	var forage_text: String = "채집: 가능" if forageable else "채집: 불가"
+	if depleted:
+		forage_text = "채집: 고갈(불가)"
+	elif drop_count > 0:
+		forage_text = "파밍: %d회 남음" % drop_count
+
 	var status_parts: PackedStringArray = PackedStringArray([
 		move_text,
-		"채집: %s" % ("가능" if forageable else "불가"),
+		forage_text,
 	])
+	if bool(summary.get("already_passed", false)):
+		var passed_text: String = str(summary.get("passed_label", "이미 지나간 타일")).strip_edges()
+		status_parts.append(passed_text if not passed_text.is_empty() else "이미 지나간 타일")
+	if visit_count >= 2:
+		var pct: int = 100
+		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+		if foraging_script != null and foraging_script.has_method("get_forage_success_chance_for_visits"):
+			pct = int(roundf(float(foraging_script.get_forage_success_chance_for_visits(visit_count)) * 100.0))
+		status_parts.append("방문 %d회(%d%%)" % [visit_count, pct])
 	if has_event:
 		status_parts.append("이벤트 징후!")
 
@@ -1939,6 +2910,10 @@ func _refresh_event_choice_ui() -> void:
 		return
 	if _pending_map_event.is_empty():
 		_event_choice_box.visible = false
+		if _event_modal_layer != null:
+			_event_modal_layer.visible = false
+		if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("set_interaction_locked"):
+			_hex_map_view.call("set_interaction_locked", false)
 		return
 
 	var title: String = str(_pending_map_event.get("title", "맵 이벤트"))
@@ -1957,6 +2932,10 @@ func _refresh_event_choice_ui() -> void:
 	_event_safe_button.text = str(safe_meta.get("label", "안전 선택"))
 	_event_risky_button.text = str(risky_meta.get("label", "위험 선택"))
 	_event_choice_box.visible = true
+	if _event_modal_layer != null:
+		_event_modal_layer.visible = true
+	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("set_interaction_locked"):
+		_hex_map_view.call("set_interaction_locked", true)
 
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	var interactive: bool = has_state and _is_player_alive() and not _is_player_victory()
@@ -2174,6 +3153,8 @@ func _update_inventory_display(card_count: int, max_cards: int, is_over_limit: b
 
 	_update_recent_cards_preview()
 	_refresh_usable_cards_ui()
+	if is_backpack_modal_open():
+		_refresh_backpack_modal()
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	_set_controls_enabled(has_state, card_count, _is_player_alive() if has_state else true)
 
@@ -2339,6 +3320,10 @@ func _bind_game_state(state: Node) -> void:
 		_game_state.connect("vitals_changed", _on_vitals_changed)
 	if _game_state.has_signal("day_advanced") and not _game_state.is_connected("day_advanced", _on_day_advanced):
 		_game_state.connect("day_advanced", _on_day_advanced)
+	if _game_state.has_signal("stats_changed") and not _game_state.is_connected("stats_changed", _on_stats_changed):
+		_game_state.connect("stats_changed", _on_stats_changed)
+	if _game_state.has_signal("save_mode_changed") and not _game_state.is_connected("save_mode_changed", _on_save_mode_changed):
+		_game_state.connect("save_mode_changed", _on_save_mode_changed)
 
 
 func _unbind_game_state() -> void:
@@ -2354,6 +3339,10 @@ func _unbind_game_state() -> void:
 		_game_state.disconnect("vitals_changed", _on_vitals_changed)
 	if _game_state.has_signal("day_advanced") and _game_state.is_connected("day_advanced", _on_day_advanced):
 		_game_state.disconnect("day_advanced", _on_day_advanced)
+	if _game_state.has_signal("stats_changed") and _game_state.is_connected("stats_changed", _on_stats_changed):
+		_game_state.disconnect("stats_changed", _on_stats_changed)
+	if _game_state.has_signal("save_mode_changed") and _game_state.is_connected("save_mode_changed", _on_save_mode_changed):
+		_game_state.disconnect("save_mode_changed", _on_save_mode_changed)
 	_game_state = null
 
 
@@ -2391,10 +3380,14 @@ func _unbind_hex_map_view() -> void:
 
 func _on_ap_changed(current_ap: int, max_ap: int) -> void:
 	_update_ap_display(current_ap, max_ap)
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
+	var interactive: bool = has_state and _is_player_alive() and not _is_player_victory() and not has_pending_map_event()
+	_refresh_survival_action_buttons(interactive)
 
 
 func _on_inventory_changed(card_count: int, max_cards: int, is_over_limit: bool) -> void:
 	_update_inventory_display(card_count, max_cards, is_over_limit)
+	_update_stats_display()
 	_update_noise_display()
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	_update_alive_display(_is_player_alive() if has_state else true, has_state)
@@ -2402,6 +3395,10 @@ func _on_inventory_changed(card_count: int, max_cards: int, is_over_limit: bool)
 
 func _on_vitals_changed(vitals: Dictionary) -> void:
 	_update_vitals_display(vitals)
+
+
+func _on_stats_changed(_details: Array) -> void:
+	_update_stats_display()
 
 
 func _on_day_advanced(new_day: int) -> void:
@@ -2416,6 +3413,9 @@ func _on_day_advanced(new_day: int) -> void:
 func _on_map_player_moved(coord: Vector2i) -> void:
 	_append_log("이동", "(%d, %d) 도착" % [coord.x, coord.y], COLOR_OK)
 	_sync_tile_info_from_map_view()
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
+	_refresh_survival_action_buttons(has_state and _is_player_alive() and not _is_player_victory() and not has_pending_map_event())
+	_handle_ironman_autosave(&"move")
 	_try_run_map_event(coord, &"move")
 
 
@@ -2433,6 +3433,8 @@ func _on_map_move_rejected(_coord: Vector2i, reason: StringName) -> void:
 			_append_log("이동", "불가: 통행 불가 지형", COLOR_WARN)
 		&"not_adjacent":
 			_append_log("이동", "불가: 인접 헥스만 이동 가능", COLOR_MUTED)
+		&"modal_locked":
+			_append_log("이동", "잠금: 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
 		_:
 			pass
 
@@ -2563,3 +3565,964 @@ func _on_event_safe_pressed() -> void:
 
 func _on_event_risky_pressed() -> void:
 	trigger_resolve_map_event(&"risky")
+
+
+# ==============================================================================
+# GDD [UI-03] 배낭 카드 행렬 인벤토리 모달 ([사용] / [조합] / [분해] 탭 + 확정 미리보기)
+# ==============================================================================
+func is_backpack_modal_open() -> bool:
+	return _backpack_modal_layer != null and is_instance_valid(_backpack_modal_layer) and _backpack_modal_layer.visible
+
+
+func get_backpack_tab() -> StringName:
+	return _backpack_active_tab
+
+
+func set_backpack_tab(tab: StringName) -> bool:
+	if tab != BACKPACK_TAB_USE and tab != BACKPACK_TAB_CRAFT and tab != BACKPACK_TAB_DISMANTLE:
+		return false
+	_backpack_active_tab = tab
+	if is_backpack_modal_open():
+		_refresh_backpack_modal()
+	return true
+
+
+func select_backpack_card(index: int) -> bool:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("get_card_count"):
+		return false
+	var total: int = int(_game_state.call("get_card_count"))
+	if index < 0 or index >= total:
+		return false
+	_backpack_selected_card_index = index
+	if is_backpack_modal_open():
+		_refresh_backpack_modal()
+	return true
+
+
+func select_backpack_recipe(recipe_id: StringName) -> bool:
+	if _backpack_recipe_ids.is_empty():
+		_load_backpack_recipe_ids()
+	if not _backpack_recipe_ids.has(recipe_id):
+		return false
+	_backpack_selected_recipe_id = recipe_id
+	if _backpack_recipe_selector != null and is_instance_valid(_backpack_recipe_selector):
+		var pos: int = _backpack_recipe_ids.find(recipe_id)
+		if pos >= 0 and pos < _backpack_recipe_selector.item_count:
+			_backpack_recipe_selector.select(pos)
+	if is_backpack_modal_open():
+		_refresh_backpack_preview_and_action()
+	return true
+
+
+func open_backpack_modal(initial_tab: StringName = &"") -> bool:
+	if not _ui_built or _root_control == null:
+		return false
+	if initial_tab == BACKPACK_TAB_USE or initial_tab == BACKPACK_TAB_CRAFT or initial_tab == BACKPACK_TAB_DISMANTLE:
+		_backpack_active_tab = initial_tab
+	_ensure_backpack_modal()
+	if _backpack_modal_layer == null:
+		return false
+	_refresh_backpack_modal()
+	_backpack_modal_layer.visible = true
+	return true
+
+
+func close_backpack_modal() -> void:
+	if _backpack_modal_layer != null and is_instance_valid(_backpack_modal_layer):
+		_backpack_modal_layer.visible = false
+
+
+func toggle_backpack_modal() -> bool:
+	if is_backpack_modal_open():
+		close_backpack_modal()
+		return false
+	return open_backpack_modal()
+
+
+func _load_backpack_recipe_ids() -> void:
+	_backpack_recipe_ids.clear()
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	if foraging_script != null and foraging_script.has_method("get_craft_recipe_ids"):
+		var raw_ids: Variant = foraging_script.get_craft_recipe_ids()
+		if raw_ids is Array:
+			for rid: Variant in (raw_ids as Array):
+				_backpack_recipe_ids.append(StringName(rid))
+	if _backpack_recipe_ids.is_empty():
+		_backpack_recipe_ids = [&"spear", &"campfire"]
+	if not _backpack_recipe_ids.has(_backpack_selected_recipe_id):
+		_backpack_selected_recipe_id = _backpack_recipe_ids[0]
+
+
+func _resolve_backpack_foraging() -> RefCounted:
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	if foraging == null:
+		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+		if foraging_script != null:
+			foraging = foraging_script.new(null, _game_state, -1) as RefCounted
+	return foraging
+
+
+func get_backpack_action_preview() -> Dictionary:
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
+	var card_count: int = int(_game_state.call("get_card_count")) if (has_state and _game_state.has_method("get_card_count")) else 0
+	var card_limit: int = int(_game_state.call("get_card_limit")) if (has_state and _game_state.has_method("get_card_limit")) else 40
+	var run_interactive: bool = has_state and _is_player_alive() and not _is_player_victory() and not has_pending_map_event()
+
+	if _backpack_active_tab == BACKPACK_TAB_CRAFT:
+		if _backpack_recipe_ids.is_empty():
+			_load_backpack_recipe_ids()
+		var foraging: RefCounted = _resolve_backpack_foraging()
+		if foraging == null or not foraging.has_method("preview_craft_deterministic"):
+			return {"tab": BACKPACK_TAB_CRAFT, "can_execute": false, "deterministic": true, "reason": &"missing_foraging_system"}
+		var preview: Dictionary = (foraging.call("preview_craft_deterministic", _backpack_selected_recipe_id, _game_state) as Dictionary).duplicate(true)
+		preview["tab"] = BACKPACK_TAB_CRAFT
+		preview["can_execute"] = run_interactive and bool(preview.get("can_craft", false))
+		return preview
+
+	if _backpack_active_tab == BACKPACK_TAB_DISMANTLE:
+		var foraging: RefCounted = _resolve_backpack_foraging()
+		if foraging == null or not foraging.has_method("preview_dismantle_deterministic"):
+			return {"tab": BACKPACK_TAB_DISMANTLE, "can_execute": false, "deterministic": true, "reason": &"missing_foraging_system"}
+		var target_idx: int = _resolve_selected_dismantle_index()
+		if target_idx < 0:
+			return {
+				"tab": BACKPACK_TAB_DISMANTLE,
+				"ok": true,
+				"can_dismantle": false,
+				"can_execute": false,
+				"deterministic": true,
+				"reason": &"card_not_found",
+				"predicted_card_count": card_count,
+				"card_limit": card_limit,
+				"would_exceed_limit": card_count > card_limit,
+			}
+		var preview: Dictionary = (foraging.call("preview_dismantle_deterministic", target_idx, _game_state) as Dictionary).duplicate(true)
+		preview["tab"] = BACKPACK_TAB_DISMANTLE
+		preview["can_execute"] = run_interactive and bool(preview.get("can_dismantle", false))
+		return preview
+
+	# [사용] 탭
+	var use_entry: Dictionary = _resolve_selected_usable_entry()
+	if use_entry.is_empty():
+		return {
+			"tab": BACKPACK_TAB_USE,
+			"ok": true,
+			"can_use": false,
+			"can_execute": false,
+			"deterministic": true,
+			"reason": &"no_usable_card",
+			"ap_cost": 0,
+			"predicted_card_count": card_count,
+			"card_limit": card_limit,
+			"would_exceed_limit": card_count > card_limit,
+		}
+	var predicted_after_use: int = maxi(0, card_count - 1)
+	return {
+		"tab": BACKPACK_TAB_USE,
+		"ok": true,
+		"can_use": true,
+		"can_execute": run_interactive,
+		"deterministic": true,
+		"reason": &"",
+		"card_index": int(use_entry.get("index", -1)),
+		"card": (use_entry.get("card", {}) as Dictionary).duplicate(true),
+		"effect": (use_entry.get("effect", {}) as Dictionary).duplicate(true),
+		"ap_cost": 0,
+		"predicted_card_count": predicted_after_use,
+		"card_limit": card_limit,
+		"would_exceed_limit": predicted_after_use > card_limit,
+	}
+
+
+func _resolve_selected_usable_entry() -> Dictionary:
+	var entries: Array[Dictionary] = get_usable_card_entries()
+	if entries.is_empty():
+		return {}
+	if _backpack_selected_card_index >= 0:
+		for e: Dictionary in entries:
+			if int(e.get("index", -1)) == _backpack_selected_card_index:
+				return e
+		return {}
+	return entries[0]
+
+
+func _resolve_selected_dismantle_index() -> int:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("get_cards"):
+		return -1
+	var cards: Array = _game_state.call("get_cards") as Array
+	if _backpack_selected_card_index >= 0 and _backpack_selected_card_index < cards.size():
+		return _backpack_selected_card_index
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	if foraging_script != null and foraging_script.has_method("is_card_dismantlable"):
+		for i: int in range(cards.size()):
+			if cards[i] is Dictionary and bool(foraging_script.is_card_dismantlable(str((cards[i] as Dictionary).get("id", "")))):
+				return i
+	return -1
+
+
+func trigger_backpack_primary_action() -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _is_player_alive():
+		return {"ok": false, "reason": &"player_dead"}
+	if _is_player_victory():
+		return {"ok": false, "reason": &"already_victory"}
+	if has_pending_map_event():
+		return {"ok": false, "reason": &"pending_map_event"}
+
+	if _backpack_active_tab == BACKPACK_TAB_USE:
+		var preview: Dictionary = get_backpack_action_preview()
+		if not bool(preview.get("can_use", false)):
+			return {"ok": false, "reason": &"no_usable_card"}
+		var res: Dictionary = trigger_use_card(int(preview.get("card_index", -1)))
+		_backpack_selected_card_index = -1
+		if is_backpack_modal_open():
+			_refresh_backpack_modal()
+		return res
+
+	var foraging: RefCounted = _resolve_backpack_foraging()
+	if foraging == null:
+		return {"ok": false, "reason": &"missing_foraging_system"}
+
+	if _backpack_active_tab == BACKPACK_TAB_CRAFT:
+		if not foraging.has_method("craft_deterministic"):
+			return {"ok": false, "reason": &"unsupported_foraging"}
+		var craft_res: Dictionary = foraging.call("craft_deterministic", _backpack_selected_recipe_id, _game_state) as Dictionary
+		refresh_from_state()
+		if bool(craft_res.get("ok", false)):
+			var out_c: Dictionary = craft_res.get("output_card", {}) as Dictionary
+			var dur_str: String = " (내구 %d)" % int(out_c.get("durability", 0)) if out_c.has("durability") else ""
+			_append_log("조합", "%s%s 확정 제작 (AP-%d)" % [str(out_c.get("id", "")), dur_str, int(craft_res.get("ap_cost", 1))], COLOR_OK)
+			_handle_ironman_autosave(&"craft")
+		else:
+			_append_log("조합", "불가: %s" % _format_backpack_block_reason(StringName(craft_res.get("reason", &""))), COLOR_WARN)
+		if is_backpack_modal_open():
+			_refresh_backpack_modal()
+		return craft_res
+
+	# [분해] 탭
+	var target_idx: int = _resolve_selected_dismantle_index()
+	if target_idx < 0:
+		return {"ok": false, "reason": &"card_not_found"}
+	if not foraging.has_method("dismantle_deterministic_at"):
+		return {"ok": false, "reason": &"unsupported_foraging"}
+	var dis_res: Dictionary = foraging.call("dismantle_deterministic_at", target_idx, _game_state) as Dictionary
+	_backpack_selected_card_index = -1
+	refresh_from_state()
+	if bool(dis_res.get("ok", false)):
+		var out_labels: PackedStringArray = PackedStringArray()
+		for item: Variant in (dis_res.get("outputs", []) as Array):
+			if item is Dictionary:
+				var d: Dictionary = item as Dictionary
+				var tag_dur: String = "(내구%d)" % int(d.get("durability", 0)) if d.has("durability") else ""
+				out_labels.append("%s%s" % [str(d.get("id", "?")), tag_dur])
+		_append_log("분해", "%s → %s 확정 분해" % [str(dis_res.get("card_id", "")), ", ".join(out_labels)], COLOR_OK)
+		_handle_ironman_autosave(&"dismantle")
+	else:
+		_append_log("분해", "불가: %s" % _format_backpack_block_reason(StringName(dis_res.get("reason", &""))), COLOR_WARN)
+	if is_backpack_modal_open():
+		_refresh_backpack_modal()
+	return dis_res
+
+
+func _format_backpack_block_reason(reason: StringName) -> String:
+	match reason:
+		&"missing_ingredients":
+			return "재료 부족"
+		&"insufficient_ap":
+			return "AP 부족"
+		&"unknown_dismantle_recipe":
+			return "분해 불가 카드"
+		&"no_usable_card":
+			return "사용 불가 카드"
+		&"card_not_found":
+			return "대상 카드 없음"
+		&"player_dead", &"already_victory":
+			return "런 종료"
+		&"pending_map_event":
+			return "이벤트 대기"
+		_:
+			return String(reason)
+
+
+func _ensure_backpack_modal() -> void:
+	if _backpack_popup_panel != null or not _ui_built or _root_control == null:
+		return
+
+	_load_backpack_recipe_ids()
+
+	_backpack_modal_layer = CenterContainer.new()
+	_backpack_modal_layer.name = "BackpackModalLayer"
+	_backpack_modal_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_backpack_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_backpack_modal_layer.visible = false
+	_root_control.add_child(_backpack_modal_layer)
+
+	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
+
+	_backpack_popup_panel = PanelContainer.new()
+	_backpack_popup_panel.name = "BackpackPopupPanel"
+	_backpack_popup_panel.custom_minimum_size = Vector2(float(m.get("backpack_width", BACKPACK_POPUP_WIDTH)), 0.0)
+	_backpack_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_backpack_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_MUTED))
+	_backpack_modal_layer.add_child(_backpack_popup_panel)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	_backpack_popup_panel.add_child(vbox)
+
+	var header: HBoxContainer = HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	vbox.add_child(header)
+
+	_backpack_title_label = _create_label(_tr("ui.backpack.title", "배낭 인벤토리"), 15, COLOR_TEXT)
+	_backpack_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_backpack_title_label)
+
+	_backpack_count_label = _create_label("Cards 0 / 40", 13, COLOR_TEXT)
+	_backpack_count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	header.add_child(_backpack_count_label)
+
+	_backpack_warning_box = PanelContainer.new()
+	_backpack_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
+	vbox.add_child(_backpack_warning_box)
+
+	_backpack_warning_label = _create_label("이동 가능 (40장 이하)", 12, COLOR_OK)
+	_backpack_warning_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backpack_warning_box.add_child(_backpack_warning_label)
+
+	# [사용] / [조합] / [분해] 탭 버튼 행
+	var tab_row: HBoxContainer = HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(tab_row)
+
+	_backpack_tab_use_button = _create_button(_tr("ui.backpack.tab.use", "사용"), _on_backpack_tab_use_pressed)
+	_backpack_tab_craft_button = _create_button(_tr("ui.backpack.tab.craft", "조합"), _on_backpack_tab_craft_pressed)
+	_backpack_tab_dismantle_button = _create_button(_tr("ui.backpack.tab.dismantle", "분해"), _on_backpack_tab_dismantle_pressed)
+	tab_row.add_child(_backpack_tab_use_button)
+	tab_row.add_child(_backpack_tab_craft_button)
+	tab_row.add_child(_backpack_tab_dismantle_button)
+
+	# 조합 탭 레시피 선택 행
+	_backpack_recipe_row = HBoxContainer.new()
+	_backpack_recipe_row.add_theme_constant_override("separation", 6)
+	_backpack_recipe_row.visible = false
+	vbox.add_child(_backpack_recipe_row)
+
+	var recipe_lbl: Label = _create_label("레시피:", 11, COLOR_MUTED)
+	_backpack_recipe_row.add_child(recipe_lbl)
+
+	_backpack_recipe_selector = OptionButton.new()
+	_backpack_recipe_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	for rid: StringName in _backpack_recipe_ids:
+		var r_label: String = String(rid)
+		if foraging_script != null and foraging_script.has_method("get_craft_recipe"):
+			var r_dict: Dictionary = foraging_script.get_craft_recipe(rid) as Dictionary
+			r_label = "%s (%s)" % [str(r_dict.get("label", String(rid))), String(rid)]
+		_backpack_recipe_selector.add_item(r_label)
+	_backpack_recipe_selector.item_selected.connect(_on_backpack_recipe_selected)
+	_backpack_recipe_row.add_child(_backpack_recipe_selector)
+
+	_backpack_scroll = ScrollContainer.new()
+	_backpack_scroll.custom_minimum_size = Vector2(0.0, 180.0)
+	_backpack_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(_backpack_scroll)
+
+	_backpack_grid = GridContainer.new()
+	_backpack_grid.columns = int(m.get("grid_columns", 4))
+	_backpack_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_backpack_grid.add_theme_constant_override("h_separation", 6)
+	_backpack_grid.add_theme_constant_override("v_separation", 6)
+	_backpack_scroll.add_child(_backpack_grid)
+
+	# 결과 미리보기 패널
+	_backpack_preview_box = PanelContainer.new()
+	_backpack_preview_box.add_theme_stylebox_override("panel", _create_inset_style())
+	vbox.add_child(_backpack_preview_box)
+
+	var preview_vbox: VBoxContainer = VBoxContainer.new()
+	preview_vbox.add_theme_constant_override("separation", 3)
+	_backpack_preview_box.add_child(preview_vbox)
+
+	_backpack_preview_title_label = _create_label(_tr("ui.backpack.preview.header", "결과 미리보기 (확정 · RNG 없음)"), 11, COLOR_CAUTION)
+	preview_vbox.add_child(_backpack_preview_title_label)
+
+	_backpack_preview_body_label = _create_label(_tr("ui.backpack.preview.empty", "대상 카드 또는 레시피를 선택하세요."), 11, COLOR_TEXT)
+	_backpack_preview_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	preview_vbox.add_child(_backpack_preview_body_label)
+
+	var footer_row: HBoxContainer = HBoxContainer.new()
+	footer_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(footer_row)
+
+	_backpack_action_button = _create_button(_tr("ui.backpack.execute.use", "선택 카드 사용"), _on_backpack_action_pressed)
+	_backpack_close_button = _create_button("닫기", _on_backpack_close_pressed)
+	footer_row.add_child(_backpack_action_button)
+	footer_row.add_child(_backpack_close_button)
+	apply_responsive_layout()
+
+
+func _refresh_backpack_modal() -> void:
+	if _backpack_grid == null or not is_instance_valid(_backpack_grid):
+		return
+
+	if _backpack_title_label != null:
+		_backpack_title_label.text = _tr("ui.backpack.title", "배낭 인벤토리")
+	if _backpack_tab_use_button != null:
+		_backpack_tab_use_button.text = _tr("ui.backpack.tab.use", "사용")
+		_backpack_tab_use_button.add_theme_color_override("font_color", COLOR_OK if _backpack_active_tab == BACKPACK_TAB_USE else COLOR_TEXT)
+	if _backpack_tab_craft_button != null:
+		_backpack_tab_craft_button.text = _tr("ui.backpack.tab.craft", "조합")
+		_backpack_tab_craft_button.add_theme_color_override("font_color", COLOR_OK if _backpack_active_tab == BACKPACK_TAB_CRAFT else COLOR_TEXT)
+	if _backpack_tab_dismantle_button != null:
+		_backpack_tab_dismantle_button.text = _tr("ui.backpack.tab.dismantle", "분해")
+		_backpack_tab_dismantle_button.add_theme_color_override("font_color", COLOR_OK if _backpack_active_tab == BACKPACK_TAB_DISMANTLE else COLOR_TEXT)
+	if _backpack_recipe_row != null:
+		_backpack_recipe_row.visible = (_backpack_active_tab == BACKPACK_TAB_CRAFT)
+
+	var children: Array[Node] = _backpack_grid.get_children()
+	for child: Node in children:
+		_backpack_grid.remove_child(child)
+		if is_inside_tree():
+			child.queue_free()
+		else:
+			child.free()
+
+	var cards: Array = []
+	var card_count: int = 0
+	var card_limit: int = 40
+	var can_move: bool = true
+	if _game_state != null and is_instance_valid(_game_state):
+		if _game_state.has_method("get_cards"):
+			var raw_cards: Variant = _game_state.call("get_cards")
+			if raw_cards is Array:
+				cards = raw_cards as Array
+		card_count = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else cards.size()
+		card_limit = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40
+		can_move = bool(_game_state.call("can_move_with_inventory")) if _game_state.has_method("can_move_with_inventory") else (card_count <= card_limit)
+
+	if _backpack_selected_card_index >= cards.size():
+		_backpack_selected_card_index = -1
+
+	_backpack_count_label.text = "Cards %d / %d" % [card_count, card_limit]
+	if can_move:
+		_backpack_count_label.add_theme_color_override("font_color", COLOR_TEXT)
+		_backpack_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
+		_backpack_warning_label.text = "이동 가능 (%d장 이하 · 근력 보정 반영)" % card_limit
+		_backpack_warning_label.add_theme_color_override("font_color", COLOR_OK)
+		_backpack_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_MUTED))
+	else:
+		var excess: int = maxi(1, card_count - card_limit)
+		_backpack_count_label.add_theme_color_override("font_color", COLOR_WARN)
+		_backpack_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_WARN))
+		_backpack_warning_label.text = "[!] 한도 초과 배지: %d/%d (+%d장) — 이동 차단" % [card_count, card_limit, excess]
+		_backpack_warning_label.add_theme_color_override("font_color", COLOR_WARN)
+		_backpack_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_WARN))
+
+	var font_sz: int = maxi(MIN_FONT_SIZE, int(_last_responsive_metrics.get("min_font_size", MIN_FONT_SIZE)))
+	if cards.is_empty():
+		var empty_lbl: Label = Label.new()
+		empty_lbl.text = "보유 카드가 없습니다."
+		empty_lbl.add_theme_font_size_override("font_size", font_sz)
+		empty_lbl.add_theme_color_override("font_color", COLOR_MUTED)
+		_backpack_grid.add_child(empty_lbl)
+		_refresh_backpack_preview_and_action()
+		return
+
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	for i: int in range(cards.size()):
+		if not (cards[i] is Dictionary):
+			continue
+		var card: Dictionary = cards[i] as Dictionary
+		var card_id: String = str(card.get("id", "?"))
+		var tile_panel: PanelContainer = PanelContainer.new()
+		tile_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tile_panel.custom_minimum_size = Vector2(88.0, 56.0)
+		var is_overflow_slot: bool = i >= card_limit
+		var is_selected_slot: bool = (i == _backpack_selected_card_index)
+		var tile_style: StyleBoxFlat = (
+			_create_banner_style(COLOR_OK)
+			if is_selected_slot
+			else (_create_banner_style(COLOR_WARN) if is_overflow_slot else _create_inset_style())
+		)
+		tile_panel.add_theme_stylebox_override("panel", tile_style)
+		tile_panel.gui_input.connect(_on_backpack_tile_gui_input.bind(i))
+
+		var tile_vbox: VBoxContainer = VBoxContainer.new()
+		tile_vbox.add_theme_constant_override("separation", 2)
+		tile_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile_panel.add_child(tile_vbox)
+
+		var title_lbl: Label = Label.new()
+		title_lbl.text = "#%d %s" % [i + 1, card_id]
+		title_lbl.clip_text = true
+		title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		title_lbl.add_theme_font_size_override("font_size", font_sz)
+		title_lbl.add_theme_color_override("font_color", COLOR_WARN if is_overflow_slot else COLOR_TEXT)
+		tile_vbox.add_child(title_lbl)
+
+		var meta_parts: PackedStringArray = PackedStringArray()
+		if card.has("durability"):
+			meta_parts.append("내구 %d" % int(card.get("durability", 0)))
+		var effect_dict: Dictionary = {}
+		if foraging_script != null:
+			var eff_v: Variant = foraging_script.get_card_effect(card)
+			if eff_v is Dictionary:
+				effect_dict = eff_v as Dictionary
+			if foraging_script.has_method("is_card_dismantlable") and bool(foraging_script.is_card_dismantlable(card_id)):
+				meta_parts.append("분해가능")
+		if not effect_dict.is_empty():
+			meta_parts.append(str(effect_dict.get("label", card_id)))
+		var meta_lbl: Label = Label.new()
+		meta_lbl.text = " · ".join(meta_parts) if not meta_parts.is_empty() else "일반"
+		meta_lbl.clip_text = true
+		meta_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		meta_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		meta_lbl.add_theme_font_size_override("font_size", font_sz)
+		meta_lbl.add_theme_color_override("font_color", COLOR_OK if not effect_dict.is_empty() else COLOR_MUTED)
+		tile_vbox.add_child(meta_lbl)
+
+		_backpack_grid.add_child(tile_panel)
+
+	_refresh_backpack_preview_and_action()
+
+
+func _refresh_backpack_preview_and_action() -> void:
+	if _backpack_preview_body_label == null or _backpack_action_button == null:
+		return
+
+	_backpack_preview_title_label.text = _tr("ui.backpack.preview.header", "결과 미리보기 (확정 · RNG 없음)")
+	var preview: Dictionary = get_backpack_action_preview()
+	var can_exec: bool = bool(preview.get("can_execute", false))
+	var lines: PackedStringArray = PackedStringArray()
+
+	if _backpack_active_tab == BACKPACK_TAB_CRAFT:
+		_backpack_action_button.text = _tr("ui.backpack.execute.craft", "확정 조합 실행")
+		var ing_arr: Array = preview.get("ingredients", []) as Array
+		var ing_strs: PackedStringArray = PackedStringArray()
+		for item: Variant in ing_arr:
+			ing_strs.append(str(item))
+		var out_card: Dictionary = preview.get("output_card", {}) as Dictionary
+		var out_dur: String = " (내구 %d)" % int(out_card.get("durability", 0)) if out_card.has("durability") else ""
+		lines.append("소모: %s · AP %d" % [", ".join(ing_strs), int(preview.get("ap_cost", 1))])
+		lines.append("결과: %s%s" % [str(out_card.get("id", "?")), out_dur])
+		if bool(preview.get("inherits_durability", false)):
+			lines.append(_tr("ui.backpack.preview.durability_inherit", "핵심 재료 내구도 상속: %d", [int(preview.get("inherited_durability", 0))]))
+		var reason: StringName = StringName(preview.get("reason", &""))
+		if not reason.is_empty():
+			lines.append("상태: %s" % _format_backpack_block_reason(reason))
+	elif _backpack_active_tab == BACKPACK_TAB_DISMANTLE:
+		_backpack_action_button.text = _tr("ui.backpack.execute.dismantle", "확정 분해 실행")
+		if bool(preview.get("can_dismantle", false)):
+			var out_strs: PackedStringArray = PackedStringArray()
+			for out_v: Variant in (preview.get("outputs", []) as Array):
+				if out_v is Dictionary:
+					var d: Dictionary = out_v as Dictionary
+					var dur_s: String = "(내구 %d)" % int(d.get("durability", 0)) if d.has("durability") else ""
+					out_strs.append("%s%s" % [str(d.get("id", "?")), dur_s])
+			lines.append("소모: #%d %s · AP 0" % [int(preview.get("card_index", 0)) + 1, str(preview.get("card_id", "?"))])
+			lines.append("결과: %s" % ", ".join(out_strs))
+			if bool(preview.get("inherits_durability", false)):
+				lines.append(_tr("ui.backpack.preview.durability_inherit", "핵심 재료 내구도 상속: %d", [int(preview.get("inherited_durability", 0))]))
+		else:
+			lines.append("상태: %s" % _format_backpack_block_reason(StringName(preview.get("reason", &"card_not_found"))))
+	else:
+		_backpack_action_button.text = _tr("ui.backpack.execute.use", "선택 카드 사용")
+		if bool(preview.get("can_use", false)):
+			var c_dict: Dictionary = preview.get("card", {}) as Dictionary
+			var e_dict: Dictionary = preview.get("effect", {}) as Dictionary
+			var d_str: String = _format_effect_deltas(e_dict.get("delta", {}) as Dictionary)
+			lines.append("소모: #%d %s (1장) · AP 0" % [int(preview.get("card_index", 0)) + 1, str(e_dict.get("label", c_dict.get("id", "?")))])
+			lines.append("효과: [%s] %s" % [str(e_dict.get("kind", "item")), d_str])
+		else:
+			lines.append(_tr("ui.backpack.preview.empty", "대상 카드 또는 레시피를 선택하세요."))
+
+	if bool(preview.get("would_exceed_limit", false)):
+		lines.append(_tr("ui.backpack.preview.limit_warn", "[!] 완료 후 %d/%d장 (이동 차단)", [
+			int(preview.get("predicted_card_count", 0)),
+			int(preview.get("card_limit", 40)),
+		]))
+
+	_backpack_preview_body_label.text = "\n".join(lines)
+	_backpack_action_button.disabled = not can_exec
+
+
+func _on_backpack_tile_gui_input(event: InputEvent, card_index: int) -> void:
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			select_backpack_card(card_index)
+
+
+func _on_backpack_tab_use_pressed() -> void:
+	set_backpack_tab(BACKPACK_TAB_USE)
+
+
+func _on_backpack_tab_craft_pressed() -> void:
+	set_backpack_tab(BACKPACK_TAB_CRAFT)
+
+
+func _on_backpack_tab_dismantle_pressed() -> void:
+	set_backpack_tab(BACKPACK_TAB_DISMANTLE)
+
+
+func _on_backpack_recipe_selected(index: int) -> void:
+	if index >= 0 and index < _backpack_recipe_ids.size():
+		select_backpack_recipe(_backpack_recipe_ids[index])
+
+
+func _on_backpack_action_pressed() -> void:
+	trigger_backpack_primary_action()
+
+
+func _on_backpack_button_pressed() -> void:
+	toggle_backpack_modal()
+
+
+func _on_backpack_close_pressed() -> void:
+	close_backpack_modal()
+
+
+# ==============================================================================
+# GDD [UI-05] 치명 경고 팝업 ("죽음 앞에 있다")
+# ==============================================================================
+func evaluate_critical_danger(vitals_override: Dictionary = {}) -> Dictionary:
+	var vitals: Dictionary = vitals_override
+	if vitals.is_empty() and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_vitals"):
+		var v: Variant = _game_state.call("get_vitals")
+		if v is Dictionary:
+			vitals = v as Dictionary
+
+	var hp_val: int = int(vitals.get("hp", 100))
+	var max_hp_val: int = maxi(1, int(vitals.get("max_hp", 100)))
+	var hunger_val: int = int(vitals.get("hunger", 100))
+	var thirst_val: int = int(vitals.get("thirst", 100))
+	var stress_val: int = int(vitals.get("stress", 0))
+	var body_temp_val: float = float(vitals.get("body_temp", 36.5))
+
+	var reasons: Array[String] = []
+	if hp_val <= 0:
+		return {"is_critical": false, "reasons": reasons, "headline": "죽음 앞에 있다", "message": "", "signature": ""}
+
+	if float(hp_val) / float(max_hp_val) <= CRITICAL_HP_RATIO:
+		reasons.append("체력 위독 (%d/%d)" % [hp_val, max_hp_val])
+	if hunger_val <= CRITICAL_HUNGER_THRESHOLD:
+		reasons.append("극심한 굶주림 (%d)" % hunger_val)
+	if thirst_val <= CRITICAL_THIRST_THRESHOLD:
+		reasons.append("극심한 탈수 (%d)" % thirst_val)
+	if stress_val >= CRITICAL_STRESS_THRESHOLD:
+		reasons.append("정신 한계 임박 (%d)" % stress_val)
+	if body_temp_val <= CRITICAL_BODY_TEMP_LOW:
+		reasons.append("저체온 위험 (%.1f℃)" % body_temp_val)
+	elif body_temp_val >= CRITICAL_BODY_TEMP_HIGH:
+		reasons.append("고열 위험 (%.1f℃)" % body_temp_val)
+
+	var is_crit: bool = not reasons.is_empty()
+	var reason_str: String = ", ".join(PackedStringArray(reasons))
+	var message: String = (
+		"다음 행동 또는 턴 정산으로 사망할 수 있습니다.\n위험 지표: %s" % reason_str
+		if is_crit
+		else ""
+	)
+	return {
+		"is_critical": is_crit,
+		"reasons": reasons,
+		"headline": "죽음 앞에 있다",
+		"message": message,
+		"signature": reason_str,
+	}
+
+
+func is_death_warning_visible() -> bool:
+	return _death_warning_layer != null and is_instance_valid(_death_warning_layer) and _death_warning_layer.visible
+
+
+func check_and_show_death_warning(force: bool = false) -> bool:
+	if not _ui_built or _root_control == null:
+		return false
+	var eval_res: Dictionary = evaluate_critical_danger()
+	if not bool(eval_res.get("is_critical", false)):
+		_death_warning_ack_signature = ""
+		dismiss_death_warning(false)
+		return false
+
+	var sig: String = str(eval_res.get("signature", ""))
+	if not force and not _death_warning_ack_signature.is_empty() and _death_warning_ack_signature == sig:
+		return false
+
+	_ensure_death_warning_popup()
+	if _death_warning_layer == null:
+		return false
+
+	_death_warning_title_label.text = "[!] %s" % _tr("ui.warning.death_ahead", str(eval_res.get("headline", "죽음 앞에 있다")))
+	_death_warning_body_label.text = str(eval_res.get("message", ""))
+	_death_warning_layer.visible = true
+	return true
+
+
+func dismiss_death_warning(acknowledge: bool = true) -> void:
+	if acknowledge:
+		var eval_res: Dictionary = evaluate_critical_danger()
+		if bool(eval_res.get("is_critical", false)):
+			_death_warning_ack_signature = str(eval_res.get("signature", ""))
+	if _death_warning_layer != null and is_instance_valid(_death_warning_layer):
+		_death_warning_layer.visible = false
+
+
+func _ensure_death_warning_popup() -> void:
+	if _death_warning_panel != null or not _ui_built or _root_control == null:
+		return
+
+	_death_warning_layer = CenterContainer.new()
+	_death_warning_layer.name = "DeathWarningLayer"
+	_death_warning_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_death_warning_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_death_warning_layer.visible = false
+	_root_control.add_child(_death_warning_layer)
+
+	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
+
+	_death_warning_panel = PanelContainer.new()
+	_death_warning_panel.name = "DeathWarningPanel"
+	_death_warning_panel.custom_minimum_size = Vector2(float(m.get("death_warning_width", DEATH_WARNING_POPUP_WIDTH)), 0.0)
+	_death_warning_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_death_warning_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_WARN))
+	_death_warning_layer.add_child(_death_warning_panel)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	_death_warning_panel.add_child(vbox)
+
+	_death_warning_title_label = _create_label("[!] 죽음 앞에 있다", 16, COLOR_WARN)
+	_death_warning_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(_death_warning_title_label)
+
+	_death_warning_body_label = _create_label("", 12, COLOR_TEXT)
+	_death_warning_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_death_warning_body_label)
+
+	_death_warning_confirm_button = _create_button("위험 인지 후 계속", _on_death_warning_confirm_pressed)
+	_death_warning_confirm_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.68, 0.20, 0.18, 1.0)))
+	_death_warning_confirm_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.80, 0.26, 0.24, 1.0)))
+	_death_warning_confirm_button.add_theme_stylebox_override("pressed", _create_accent_button_style(Color(0.54, 0.15, 0.14, 1.0)))
+	_death_warning_confirm_button.add_theme_color_override("font_color", Color.WHITE)
+	vbox.add_child(_death_warning_confirm_button)
+	apply_responsive_layout()
+
+
+func _on_death_warning_confirm_pressed() -> void:
+	dismiss_death_warning(true)
+
+
+func _on_wash_pressed() -> void:
+	trigger_wash()
+
+
+func _on_campfire_pressed() -> void:
+	trigger_use_campfire()
+
+
+# ==============================================================================
+# GDD v0.3: 전리품 [획득] / [취소] 다이얼로그 (get_card_limit() 한도 제어)
+# ==============================================================================
+func has_pending_loot_offer() -> bool:
+	return not _pending_loot_offer.is_empty()
+
+
+func is_loot_dialog_visible() -> bool:
+	return _loot_modal_layer != null and is_instance_valid(_loot_modal_layer) and _loot_modal_layer.visible
+
+
+func present_loot_offer(cards: Array, source_label: String = "전리품") -> bool:
+	var valid_cards: Array[Dictionary] = []
+	for item: Variant in cards:
+		if item is Dictionary and not (item as Dictionary).is_empty():
+			valid_cards.append((item as Dictionary).duplicate(true))
+	if valid_cards.is_empty():
+		return false
+	if not _is_player_alive() or _is_player_victory():
+		return false
+
+	_pending_loot_offer = {
+		"source": source_label,
+		"cards": valid_cards,
+	}
+	if not _ui_built:
+		return true
+	_ensure_loot_dialog()
+	_refresh_loot_dialog()
+	if _loot_modal_layer != null:
+		_loot_modal_layer.visible = true
+	return true
+
+
+func accept_loot_offer(allow_overflow: bool = false) -> Dictionary:
+	if _pending_loot_offer.is_empty():
+		return {"ok": false, "reason": &"no_pending_loot", "added_cards": [], "rejected_cards": []}
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("add_card"):
+		return {"ok": false, "reason": &"missing_game_state", "added_cards": [], "rejected_cards": []}
+
+	var source_label: String = str(_pending_loot_offer.get("source", "전리품"))
+	var cards_arr: Array = _pending_loot_offer.get("cards", []) as Array
+	var added: Array[Dictionary] = []
+	var rejected: Array[Dictionary] = []
+
+	for item: Variant in cards_arr:
+		if not (item is Dictionary):
+			continue
+		var card: Dictionary = (item as Dictionary).duplicate(true)
+		if bool(_game_state.call("add_card", card, allow_overflow)):
+			added.append(card)
+		else:
+			rejected.append(card)
+
+	if added.is_empty() and not rejected.is_empty():
+		var card_limit: int = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40
+		_append_log("전리품", "획득 보류: 카드 한도(%d장) 초과 — 정리 후 획득 또는 취소" % card_limit, COLOR_WARN)
+		_refresh_loot_dialog()
+		return {
+			"ok": false,
+			"reason": &"card_limit_exceeded",
+			"source": source_label,
+			"added_cards": added,
+			"rejected_cards": rejected,
+			"card_limit": card_limit,
+		}
+
+	_clear_pending_loot_offer()
+	refresh_from_state()
+	var added_names: PackedStringArray = PackedStringArray()
+	for c: Dictionary in added:
+		added_names.append(_format_card_reward_label(c, false))
+	var msg: String = "획득: %s" % ", ".join(added_names)
+	if not rejected.is_empty():
+		msg += " (한도 초과 %d장 제외)" % rejected.size()
+	_append_log("전리품", msg, COLOR_OK if rejected.is_empty() else COLOR_CAUTION)
+	return {
+		"ok": true,
+		"reason": &"",
+		"source": source_label,
+		"added_cards": added,
+		"rejected_cards": rejected,
+	}
+
+
+func cancel_loot_offer() -> Dictionary:
+	if _pending_loot_offer.is_empty():
+		return {"ok": false, "reason": &"no_pending_loot"}
+	var source_label: String = str(_pending_loot_offer.get("source", "전리품"))
+	var count: int = (_pending_loot_offer.get("cards", []) as Array).size()
+	_clear_pending_loot_offer()
+	_append_log("전리품", "%s %d장 획득 취소" % [source_label, count], COLOR_MUTED)
+	return {"ok": true, "reason": &"", "cancelled_count": count}
+
+
+func _clear_pending_loot_offer() -> void:
+	_pending_loot_offer.clear()
+	if _loot_modal_layer != null and is_instance_valid(_loot_modal_layer):
+		_loot_modal_layer.visible = false
+
+
+func _ensure_loot_dialog() -> void:
+	if _loot_popup_panel != null or not _ui_built or _root_control == null:
+		return
+
+	_loot_modal_layer = CenterContainer.new()
+	_loot_modal_layer.name = "LootDialogLayer"
+	_loot_modal_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_loot_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_loot_modal_layer.visible = false
+	_root_control.add_child(_loot_modal_layer)
+
+	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
+
+	_loot_popup_panel = PanelContainer.new()
+	_loot_popup_panel.name = "LootDialogPanel"
+	_loot_popup_panel.custom_minimum_size = Vector2(float(m.get("popup_width", COMBAT_POPUP_WIDTH)), 0.0)
+	_loot_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_loot_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_OK))
+	_loot_modal_layer.add_child(_loot_popup_panel)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 7)
+	_loot_popup_panel.add_child(vbox)
+
+	_loot_title_label = _create_label("전리품 획득 확인", 15, COLOR_OK)
+	vbox.add_child(_loot_title_label)
+
+	_loot_body_label = _create_label("", 12, COLOR_TEXT)
+	_loot_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_loot_body_label)
+
+	_loot_capacity_label = _create_label("인벤토리: 0 / 40", 11, COLOR_MUTED)
+	_loot_capacity_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_loot_capacity_label)
+
+	var btn_row: HBoxContainer = HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(btn_row)
+
+	_loot_accept_button = _create_button("획득", _on_loot_accept_pressed)
+	_loot_cancel_button = _create_button("취소", _on_loot_cancel_pressed)
+	btn_row.add_child(_loot_accept_button)
+	btn_row.add_child(_loot_cancel_button)
+	apply_responsive_layout()
+
+
+func _refresh_loot_dialog() -> void:
+	if _loot_popup_panel == null or _pending_loot_offer.is_empty():
+		return
+	var source_label: String = str(_pending_loot_offer.get("source", "전리품"))
+	var cards_arr: Array = _pending_loot_offer.get("cards", []) as Array
+	var lines: PackedStringArray = PackedStringArray()
+	for item: Variant in cards_arr:
+		if item is Dictionary:
+			lines.append("• %s" % _format_card_reward_label(item as Dictionary, true))
+
+	var cur_count: int = int(_game_state.call("get_card_count")) if (_game_state != null and _game_state.has_method("get_card_count")) else 0
+	var card_limit: int = int(_game_state.call("get_card_limit")) if (_game_state != null and _game_state.has_method("get_card_limit")) else 40
+	var after_count: int = cur_count + cards_arr.size()
+	var would_exceed: bool = after_count > card_limit
+
+	_loot_title_label.text = "[%s] 획득 확인" % source_label
+	_loot_body_label.text = "\n".join(lines)
+	if would_exceed:
+		_loot_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_WARN))
+		_loot_capacity_label.text = "[!] 한도 초과 예상 (%d + %d > %d장) — 한도 내 카드만 획득 가능" % [cur_count, cards_arr.size(), card_limit]
+		_loot_capacity_label.add_theme_color_override("font_color", COLOR_WARN)
+	else:
+		_loot_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_OK))
+		_loot_capacity_label.text = "인벤토리: %d → %d / %d장 (근력 보정 반영)" % [cur_count, after_count, card_limit]
+		_loot_capacity_label.add_theme_color_override("font_color", COLOR_OK)
+
+
+func _on_loot_accept_pressed() -> void:
+	accept_loot_offer(false)
+
+
+func _on_loot_cancel_pressed() -> void:
+	cancel_loot_offer()
+
+
+func _on_save_mode_pressed() -> void:
+	trigger_toggle_save_mode()
+
+
+func _on_save_mode_changed(_mode: StringName) -> void:
+	_update_save_mode_display()
+
+
+func _update_save_mode_display() -> void:
+	if not _ui_built or _save_mode_button == null:
+		return
+	var mode: StringName = _get_current_save_mode()
+	if mode == &"ironman":
+		_save_mode_button.text = _tr("ui.mode.ironman", "모드: 철인")
+		_save_mode_button.tooltip_text = _tr("ui.mode.ironman_desc", "행동·이벤트 완료마다 자동 저장")
+		_save_mode_button.add_theme_color_override("font_color", COLOR_CAUTION)
+	else:
+		_save_mode_button.text = _tr("ui.mode.normal", "모드: 일반")
+		_save_mode_button.tooltip_text = _tr("ui.mode.normal_desc", "수면 시 자동 저장 · 로드 시 수면 좌표 복귀")
+		_save_mode_button.add_theme_color_override("font_color", COLOR_OK)

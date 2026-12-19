@@ -7,6 +7,9 @@ const MISSING_SAVE_PATH: String = "user://smoke_save_missing_999999.json"
 func _cleanup_file(user_path: String) -> void:
 	if FileAccess.file_exists(user_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(user_path))
+	var bak_path: String = user_path.substr(0, user_path.length() - 5) + ".bak.json" if user_path.to_lower().ends_with(".json") else user_path + ".bak"
+	if FileAccess.file_exists(bak_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(bak_path))
 
 
 func _initialize() -> void:
@@ -415,6 +418,513 @@ func _initialize() -> void:
 	hud_run.free()
 	gs_run.free()
 	print("[PASS] 10. 런 종료/승리 요약 패널·집계·버튼 잠금·리셋 초기화 확인")
+
+	# 11) GDD [STAT-01]~[STAT-03]: 근력 카드 한도 보정, 6대 스탯 세이브 왕복, HUD ▲/▼ 색상·판정 분해 로그 확인
+	var gs_stat = gs_script.new()
+	gs_stat.reset_state(false)
+	assert(gs_stat.get_card_limit() == 40, "기본 근력(2) 카드 한도는 40이어야 함")
+	var stat_keys: Array = gs_stat.get_core_stat_keys()
+	assert(stat_keys.size() == 6 and not stat_keys.has("stealth") and not stat_keys.has("deception"), "핵심 6대 스탯만 채택하고 은신/기만은 제외되어야 함")
+
+	gs_stat.apply_stat_modifier("strength", 2) # 유효 근력 4 -> 카드 한도 40 + 4 = 44
+	assert(gs_stat.get_card_limit() == 44, "근력 +2 버프 시 카드 한도는 44여야 함")
+	gs_stat.apply_stat_modifier("agility", -1) # 민첩 디버프 -1 -> 유효 민첩 1
+
+	var hud_stat = hud_script.new()
+	hud_stat.auto_bind_sibling_map_view = false
+	hud_stat._build_ui()
+	hud_stat.set_game_state(gs_stat)
+	hud_stat.set_foraging_system(forage_sys)
+
+	var str_lbl: Label = hud_stat._stat_labels["strength"] as Label
+	var agi_lbl: Label = hud_stat._stat_labels["agility"] as Label
+	var inv_lbl: Label = hud_stat._stat_labels["investigation"] as Label
+	assert(str_lbl.text.contains("▲") and str_lbl.get_theme_color("font_color") == hud_script.COLOR_OK, "버프 스탯은 ▲ + 초록(COLOR_OK)으로 표시되어야 함")
+	assert(agi_lbl.text.contains("▼") and agi_lbl.get_theme_color("font_color") == hud_script.COLOR_WARN, "디버프 스탯은 ▼ + 빨강(COLOR_WARN)으로 표시되어야 함")
+	assert(not inv_lbl.text.contains("▲") and not inv_lbl.text.contains("▼") and inv_lbl.get_theme_color("font_color") == hud_script.COLOR_TEXT, "기본 스탯은 기본색(COLOR_TEXT)으로 표시되어야 함")
+
+	# 근력 디버프 하한 및 음수 방어 확인
+	gs_stat.clear_stat_modifiers()
+	gs_stat.apply_stat_modifier("strength", -2) # 유효 근력 0 -> 카드 한도 36
+	assert(gs_stat.get_card_limit() == 36 and gs_stat.get_card_limit() >= gs_script.MIN_CARD_LIMIT, "근력 디버프 카드 한도(36) 및 하한 방어 불일치")
+
+	# 세이브/로드 왕복 및 구버전 세이브 폴백 확인
+	gs_stat.clear_stat_modifiers()
+	gs_stat.apply_stat_modifier("strength", 2)
+	gs_stat.apply_stat_modifier("medicine", -1)
+	assert(bool(gs_stat.save_to_file(TEST_SAVE_PATH).get("ok", false)), "스탯 포함 세이브 실패")
+	gs_stat.reset_state(false)
+	assert(bool(gs_stat.load_from_file(TEST_SAVE_PATH, true).get("ok", false)), "스탯 포함 로드 실패")
+	assert(gs_stat.get_card_limit() == 44 and gs_stat.get_stat_modifier("strength") == 2 and gs_stat.get_stat_modifier("medicine") == -1, "세이브/로드 후 6대 스탯 및 근력 카드 한도 복원 불일치")
+
+	# 독립 판정 한 줄 분해 요약 로그 기록 및 최대 로그 줄 수 유지 확인
+	var check_res: Dictionary = hud_stat.trigger_skill_check(&"force_door", {"forced_die": 5, "tool_bonus": 1, "item_bonus": 0, "dc": 8})
+	assert(bool(check_res.get("ok", false)) and bool(check_res.get("success", false)), "HUD 독립 판정 실행 실패")
+	assert(hud_stat._log_entries.size() <= hud_script.MAX_LOG_LINES, "최근 로그 최대 줄 수 제한 유지되어야 함")
+	var latest_log: String = str((hud_stat._log_entries[hud_stat._log_entries.size() - 1] as Dictionary).get("text", ""))
+	assert(latest_log.contains("문 강제 개방") and latest_log.contains("주사위 5"), "최근 로그에 독립 판정 분해 1줄 요약이 기록되어야 함")
+
+	hud_stat.free()
+	gs_stat.free()
+	print("[PASS] 11. 근력 카드 한도 보정·6대 스탯 세이브 왕복·HUD ▲/▼ 및 판정 분해 로그 확인")
+
+	# 12) GDD v0.3: outdoor_temp 20℃ 시작·일차 하강, 씻기(오염 감소·감염 불변), 저장/복원 왕복 및 구버전 폴백 확인
+	var gs_env = gs_script.new()
+	gs_env.reset_state(false)
+	assert(is_equal_approx(gs_env.outdoor_temp, 20.0), "초기 외기온(outdoor_temp)은 20.0℃로 시작해야 함")
+	assert(is_equal_approx(gs_env.body_temp, 36.5), "초기 체온(body_temp)은 36.5℃여야 함")
+	assert(gs_env.pollution == 0 and gs_env.infection == 0, "초기 오염/감염은 0이어야 함")
+
+	gs_env.advance_day(false)
+	assert(gs_env.outdoor_temp < 20.0, "일차 진행 시 outdoor_temp는 점차 하강해야 함")
+
+	gs_env.set_body_temp(35.8)
+	gs_env.set_pollution(55)
+	gs_env.set_infection(35)
+	var env_wash: Dictionary = gs_env.wash_pollution(30)
+	assert(bool(env_wash.get("ok", false)) and gs_env.pollution == 25, "씻기 후 pollution은 감소(55->25)해야 함")
+	assert(gs_env.infection == 35, "씻기 후 infection은 불변(35)이어야 함")
+
+	var expected_outdoor: float = gs_env.outdoor_temp
+	var expected_body: float = gs_env.body_temp
+	assert(bool(gs_env.save_to_file(TEST_SAVE_PATH).get("ok", false)), "기온·오염·감염 포함 세이브 실패")
+	gs_env.reset_state(false)
+	assert(bool(gs_env.load_from_file(TEST_SAVE_PATH, true).get("ok", false)), "기온·오염·감염 포함 로드 실패")
+	assert(
+		is_equal_approx(gs_env.outdoor_temp, expected_outdoor)
+		and is_equal_approx(gs_env.body_temp, expected_body)
+		and gs_env.pollution == 25
+		and gs_env.infection == 35,
+		"세이브/로드 왕복 후 outdoor_temp/body_temp/pollution/infection 복원 불일치"
+	)
+
+	# 구버전 세이브(새 필드 누락) 로드 시 안전 기본값 폴백 확인
+	var legacy_env_save: Dictionary = {
+		"day": 2,
+		"vitals": {"hp": 80, "stress": 20, "hunger": 70, "thirst": 70},
+		"cards": [],
+	}
+	assert(gs_env.from_save_dict(legacy_env_save, false), "구버전 세이브(기온/오염/감염 누락) 폴백 로드 실패")
+	assert(
+		is_equal_approx(gs_env.outdoor_temp, 20.0)
+		and is_equal_approx(gs_env.body_temp, 36.5)
+		and gs_env.pollution == 0
+		and gs_env.infection == 0,
+		"구버전 세이브 누락 시 outdoor_temp/body_temp/pollution/infection 기본값 폴백 불일치"
+	)
+	gs_env.free()
+	print("[PASS] 12. 기온 20℃ 시작·일차 하강, 씻기(오염 감소·감염 불변), 저장/복원 왕복 및 구버전 폴백 확인")
+
+	# 13) GDD [UI-02]~[UI-06]: 반응형 스케일링, 배낭 행렬 모달, 생존 막대 색상·온도, 치명 경고 팝업, 정신력 포함 6대 스탯
+	var gs_ui = gs_script.new()
+	gs_ui.reset_state(false)
+	var hud_ui = hud_script.new()
+	hud_ui.auto_bind_sibling_map_view = false
+	hud_ui._build_ui()
+	hud_ui.set_game_state(gs_ui)
+
+	# [UI-02] 모바일 세로 / 데스크톱 동적 해상도 스케일링 및 최소 폰트·터치 히트박스 하한선
+	var mobile_metrics: Dictionary = hud_ui.apply_responsive_layout(Vector2(390.0, 844.0))
+	assert(bool(mobile_metrics.get("is_compact", false)) and float(mobile_metrics.get("min_button_height", 0.0)) >= 44.0, "모바일 세로 화면 터치 히트박스는 44px 이상이어야 함")
+	assert(int(mobile_metrics.get("min_font_size", 0)) >= hud_script.MIN_FONT_SIZE and int(mobile_metrics.get("grid_columns", 0)) == 3, "모바일 세로 화면 최소 폰트 하한 및 3열 배낭 그리드 불일치")
+	assert(hud_ui._forage_button.custom_minimum_size.y >= 44.0, "실제 버튼 최소 높이가 모바일 터치 하한선을 충족해야 함")
+	var desktop_metrics: Dictionary = hud_ui.apply_responsive_layout(Vector2(1280.0, 720.0))
+	assert(not bool(desktop_metrics.get("is_compact", true)) and int(desktop_metrics.get("grid_columns", 0)) == 4, "데스크톱 해상도는 4열 배낭 그리드여야 함")
+
+	# [UI-04] 생존 막대 색상(정방향/역방향) 및 외기온·체온 표시 확인
+	assert(hud_script.get_vital_bar_color(80.0, 100.0, false) == hud_script.COLOR_OK, "정방향 고수치는 초록이어야 함")
+	assert(hud_script.get_vital_bar_color(40.0, 100.0, false) == hud_script.COLOR_CAUTION, "정방향 중수치는 노랑이어야 함")
+	assert(hud_script.get_vital_bar_color(20.0, 100.0, false) == hud_script.COLOR_WARN, "정방향 저수치는 빨강이어야 함")
+	assert(hud_script.get_vital_bar_color(20.0, 100.0, true) == hud_script.COLOR_OK, "역방향 저수치는 초록이어야 함")
+	assert(hud_script.get_vital_bar_color(60.0, 100.0, true) == hud_script.COLOR_CAUTION, "역방향 중수치는 노랑이어야 함")
+	assert(hud_script.get_vital_bar_color(80.0, 100.0, true) == hud_script.COLOR_WARN, "역방향 고수치는 빨강이어야 함")
+	assert(is_equal_approx(hud_ui._hp_bar.value, float(gs_ui.hp)) and hud_ui._outdoor_temp_label.text.contains("20.0℃") and hud_ui._body_temp_label.text.contains("36.5℃"), "생존 막대 값 및 외기온·체온 표시 불일치")
+
+	# [UI-03] 배낭 행렬 모달 및 근력 보정 카드 한도·초과 경고 배지 확인
+	gs_ui.apply_stat_modifier("strength", 2) # 한도 44
+	for card_idx: int in range(45):
+		gs_ui.add_card({"id": "pack_item_%d" % card_idx}, true)
+	assert(hud_ui.open_backpack_modal() and hud_ui.is_backpack_modal_open(), "배낭 행렬 모달 열기 실패")
+	assert(hud_ui._backpack_grid.get_child_count() == 45, "배낭 행렬에 보유 카드 45장이 모두 렌더링되어야 함")
+	assert(hud_ui._backpack_count_label.text.contains("45 / 44") and hud_ui._backpack_warning_label.text.contains("한도 초과") and hud_ui._backpack_warning_label.text.contains("이동 차단"), "배낭 모달에 근력 보정 한도 초과 경고 배지 및 이동 차단 안내가 표시되어야 함")
+	hud_ui.close_backpack_modal()
+	assert(not hud_ui.is_backpack_modal_open(), "배낭 모달 닫기 실패")
+
+	# [UI-05] 치명 경고 팝업 ("죽음 앞에 있다") 노출·확인·재진입 확인
+	assert(not hud_ui.is_death_warning_visible(), "정상 바이탈에서는 치명 경고 팝업이 숨겨져 있어야 함")
+	gs_ui.set_hp(15)
+	assert(hud_ui.is_death_warning_visible() and hud_ui._death_warning_title_label.text.contains("죽음 앞에 있다"), "HP 위독 임계치 도달 시 '죽음 앞에 있다' 팝업이 표시되어야 함")
+	hud_ui.dismiss_death_warning(true)
+	assert(not hud_ui.is_death_warning_visible(), "치명 경고 확인 후 팝업이 닫혀야 함")
+	gs_ui.set_hp(80)
+	gs_ui.set_hp(15)
+	assert(hud_ui.is_death_warning_visible(), "정상 복구 후 다시 치명 임계치 진입 시 경고 팝업이 재노출되어야 함")
+
+	# [UI-06] 6대 판정 스탯(정신력 포함) 라벨 및 ▲/▼ 색상 확인
+	var will_lbl: Label = hud_ui._stat_labels["willpower"] as Label
+	assert(will_lbl.text.contains("정신력"), "willpower 표시 라벨은 '정신력'이어야 함")
+	gs_ui.apply_stat_modifier("willpower", -1)
+	assert(will_lbl.text.contains("▼") and will_lbl.get_theme_color("font_color") == hud_script.COLOR_WARN, "정신력 디버프 시 ▼ + 빨강으로 표시되어야 함")
+
+	hud_ui.free()
+	gs_ui.free()
+	print("[PASS] 13. 반응형 HUD·배낭 행렬 모달·생존 막대/온도·치명 경고 팝업·6대 스탯 확인")
+
+	# 14) GDD v0.3 3단계: 씻기/모닥불 버튼 조건 사유, 이벤트 강제 모달 잠금, 전리품 [획득]/[취소] 한도 제어, has_shelter 세이브 호환
+	var gs_s3 = gs_script.new()
+	gs_s3.reset_state(false)
+	var grid_s3 = hex_grid_script.new(gs_s3)
+	grid_s3.set_tile(Vector2i(0, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_s3.set_tile(Vector2i(1, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_s3.set_tile(Vector2i(2, 0), &"river", hex_grid_script.VisibilityState.VISIBLE)
+	grid_s3.set_player_coord(Vector2i(0, 0), true)
+
+	var view_script := load("res://scripts/ui/hex_map_view.gd")
+	assert(view_script != null, "hex_map_view.gd 로드 실패")
+	var map_s3 = view_script.new()
+	map_s3.set_game_state(gs_s3)
+	map_s3.set_grid(grid_s3)
+	var forage_s3 = forage_script.new(grid_s3, gs_s3, 303)
+	forage_s3.set_noise_encounter_threshold(0)
+
+	var hud_s3 = hud_script.new()
+	hud_s3.auto_bind_sibling_map_view = false
+	hud_s3._build_ui()
+	hud_s3.set_game_state(gs_s3)
+	hud_s3.bind_hex_map_view(map_s3)
+	hud_s3.set_foraging_system(forage_s3)
+
+	# 조건 미충족 시 씻기/모닥불 버튼 비활성화 및 사유 라벨 표시 확인
+	assert(hud_s3._wash_button.disabled and hud_s3._campfire_button.disabled, "강물 비인접·모닥불 미보유 시 두 버튼 모두 비활성화되어야 함")
+	assert(hud_s3._survival_action_hint_label.text.contains("강물 인접 필요") and hud_s3._survival_action_hint_label.text.contains("모닥불 카드 필요"), "비활성화 사유가 힌트 라벨에 표시되어야 함")
+
+	# 강물 인접 타일 (1,0) 이동 + 모닥불 카드 보유 -> 두 버튼 활성화 및 실행(감염 불변 / AP 1 체온 회복)
+	assert(grid_s3.try_move_to(Vector2i(1, 0), gs_s3), "강물 인접 타일 (1,0) 이동 실패")
+	gs_s3.set_pollution(50)
+	gs_s3.set_infection(25)
+	gs_s3.set_body_temp(34.8)
+	gs_s3.add_card({"id": "campfire", "tags": ["시설", "불"], "durability": 3}, true)
+	hud_s3.refresh_from_state()
+	assert(not hud_s3._wash_button.disabled and not hud_s3._campfire_button.disabled, "강물 인접 및 모닥불 보유 시 두 버튼이 활성화되어야 함")
+
+	var hud_wash_res: Dictionary = hud_s3.trigger_wash()
+	assert(bool(hud_wash_res.get("ok", false)) and gs_s3.pollution == 15 and gs_s3.infection == 25, "HUD 씻기 실행 시 pollution만 감소(50->15)하고 infection(25)은 불변이어야 함")
+	var hud_camp_res: Dictionary = hud_s3.trigger_use_campfire()
+	assert(bool(hud_camp_res.get("ok", false)) and is_equal_approx(gs_s3.body_temp, 36.3), "HUD 모닥불 실행 시 AP 1 소모 및 체온 회복(34.8->36.3)되어야 함")
+
+	# 이벤트 발생 시 모달 강제 노출 및 이동/채집/전투/일차 버튼 잠금 확인
+	var s3_ev: Dictionary = forage_s3.roll_map_event_offer(Vector2i(1, 0), &"move", &"radio_clue", 1.0)
+	assert(hud_s3.present_map_event(s3_ev) and hud_s3._event_modal_layer.visible, "이벤트 발생 시 강제 모달 레이어가 표시되어야 함")
+	assert(
+		hud_s3._forage_button.disabled
+		and hud_s3._next_day_button.disabled
+		and hud_s3._test_combat_button.disabled
+		and hud_s3._wash_button.disabled
+		and hud_s3._campfire_button.disabled
+		and map_s3.is_interaction_locked(),
+		"이벤트 모달 대기 중에는 이동·채집·전투·일차·씻기·모닥불 입력이 모두 잠겨야 함"
+	)
+	assert(not bool(hud_s3.trigger_forage().get("ok", true)) and hud_s3.trigger_forage().get("reason", &"") == &"pending_map_event", "이벤트 대기 중 채집 호출은 pending_map_event로 차단되어야 함")
+	assert(hud_s3.trigger_next_day() == -1, "이벤트 대기 중 Next Day는 차단되어야 함")
+	assert(bool(hud_s3.trigger_resolve_map_event(&"safe").get("ok", false)), "이벤트 선택 완료 실패")
+	assert(not hud_s3._event_modal_layer.visible and not map_s3.is_interaction_locked() and not hud_s3._forage_button.disabled, "이벤트 완료 후 모달 숨김 및 행동 잠금이 해제되어야 함")
+
+	# 전리품 [획득]/[취소] 다이얼로그 및 근력 보정 카드 한도(get_card_limit) 제어 확인
+	gs_s3.reset_state(false)
+	gs_s3.apply_stat_modifier("strength", 2) # 한도 44
+	for idx_s3: int in range(44):
+		gs_s3.add_card({"id": "loot_fill_%d" % idx_s3}, true)
+	assert(hud_s3.present_loot_offer([{"id": "canned_food", "tags": ["식량"]}], "채집 전리품") and hud_s3.is_loot_dialog_visible(), "전리품 획득 다이얼로그가 표시되어야 함")
+	var loot_blocked: Dictionary = hud_s3.accept_loot_offer(false)
+	assert(not bool(loot_blocked.get("ok", true)) and loot_blocked.get("reason", &"") == &"card_limit_exceeded" and gs_s3.get_card_count() == 44, "한도(44장) 가득 찬 상태에서 [획득]은 card_limit_exceeded로 제어되어야 함")
+	assert(bool(hud_s3.cancel_loot_offer().get("ok", false)) and not hud_s3.is_loot_dialog_visible(), "[취소] 시 다이얼로그가 닫히고 카드 수가 유지되어야 함")
+
+	gs_s3.remove_card_at(43) # 43/44
+	assert(hud_s3.present_loot_offer([{"id": "canned_food", "tags": ["식량"]}], "채집 전리품"), "재시도 전리품 다이얼로그 열기 실패")
+	var loot_ok: Dictionary = hud_s3.accept_loot_offer(false)
+	assert(bool(loot_ok.get("ok", false)) and gs_s3.get_card_count() == 44 and not hud_s3.is_loot_dialog_visible(), "여유 슬롯 확보 후 [획득] 시 카드가 추가(44/44)되고 다이얼로그가 닫혀야 함")
+
+	# has_shelter 세이브/로드 왕복 및 구버전 폴백(false) 확인
+	gs_s3.set_has_shelter(true)
+	assert(bool(gs_s3.save_to_file(TEST_SAVE_PATH).get("ok", false)), "has_shelter 포함 세이브 실패")
+	gs_s3.reset_state(false)
+	assert(not gs_s3.has_active_shelter(), "리셋 후 has_shelter는 false여야 함")
+	assert(bool(gs_s3.load_from_file(TEST_SAVE_PATH, true).get("ok", false)) and gs_s3.has_active_shelter(), "세이브/로드 왕복 후 has_shelter 복원 불일치")
+	assert(gs_s3.from_save_dict({"day": 2, "vitals": {"hp": 90}}, false) and not gs_s3.has_active_shelter(), "구버전 세이브(has_shelter 누락) 로드 시 false로 폴백해야 함")
+	assert(hud_s3._log_entries.size() <= hud_script.MAX_LOG_LINES, "최근 로그는 최대 줄 수 이내로 유지되어야 함")
+
+	hud_s3.free()
+	map_s3.free()
+	gs_s3.free()
+	print("[PASS] 14. 강물 씻기·모닥불(AP 1) 버튼, 이벤트 강제 모달 잠금, 전리품 [획득]/[취소] 한도 제어 확인")
+
+	# 15) GDD v0.3 4단계: 일반/철인 저장 모드, 수면 좌표 복원, 기록 로그 집계·요약 표시, i18n 키 폴백 확인
+	var gs_s4 = gs_script.new()
+	gs_s4.reset_state(false)
+	var grid_s4 = hex_grid_script.new(gs_s4)
+	grid_s4.set_tile(Vector2i(0, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_s4.set_tile(Vector2i(1, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_s4.set_player_coord(Vector2i(0, 0), true)
+
+	var map_s4 = view_script.new()
+	map_s4.set_game_state(gs_s4)
+	map_s4.set_grid(grid_s4)
+	var forage_s4 = forage_script.new(grid_s4, gs_s4, 404)
+	forage_s4.set_noise_encounter_threshold(0)
+
+	var hud_s4 = hud_script.new()
+	hud_s4.auto_bind_sibling_map_view = false
+	hud_s4.use_loot_confirm_dialog = false
+	hud_s4._build_ui()
+	hud_s4.set_game_state(gs_s4)
+	hud_s4.bind_hex_map_view(map_s4)
+	hud_s4.set_foraging_system(forage_s4)
+	hud_s4.enable_auto_save(true, TEST_SAVE_PATH)
+
+	# 일반 모드: (0,0)에서 수면(Next Day) 시 자동 저장 + 좌표 (0,0) 기록, 이후 (1,0) 이동/채집해도 수면 좌표 보존
+	assert(gs_s4.is_normal_mode() and hud_s4._save_mode_button.text == "모드: 일반", "초기 저장 모드는 일반 모드여야 함")
+	assert(hud_s4.trigger_next_day() == 2, "일반 모드 수면 일차 전환 실패")
+	assert(gs_s4.has_saved_coord and gs_s4.get_saved_coord() == Vector2i(0, 0), "수면 자동 저장 시 좌표 (0,0)이 기록되어야 함")
+	assert(grid_s4.try_move_to(Vector2i(1, 0), gs_s4), "(1,0) 이동 실패")
+	if hud_s4.has_pending_map_event():
+		hud_s4.trigger_resolve_map_event(&"safe")
+	assert(bool(hud_s4.trigger_forage().get("ok", false)), "일반 모드 채집 실패")
+	assert(gs_s4.get_saved_coord() == Vector2i(0, 0), "일반 모드에서 이동/채집은 수면 당시 좌표를 덮어쓰면 안 됨")
+	assert(bool(hud_s4.trigger_load(TEST_SAVE_PATH).get("ok", false)), "일반 모드 세이브 로드 실패")
+	assert(grid_s4.player_coord == Vector2i(0, 0), "일반 모드 로드 시 수면 당시 좌표 (0,0)으로 복귀해야 함")
+
+	# 철인 모드: 전환 후 (1,0) 이동·채집 시 자동 저장 및 최신 좌표 (1,0) 복원
+	assert(hud_s4.trigger_toggle_save_mode() == &"ironman" and gs_s4.is_ironman_mode() and hud_s4._save_mode_button.text == "모드: 철인", "철인 모드 전환 및 버튼 문구 갱신 실패")
+	assert(grid_s4.try_move_to(Vector2i(1, 0), gs_s4), "철인 모드 (1,0) 이동 실패")
+	if hud_s4.has_pending_map_event():
+		hud_s4.trigger_resolve_map_event(&"safe")
+	assert(bool(hud_s4.trigger_forage().get("ok", false)), "철인 모드 채집 자동 저장 실패")
+	assert(gs_s4.get_saved_coord() == Vector2i(1, 0), "철인 모드 액션 후 저장 좌표는 (1,0)으로 갱신되어야 함")
+	grid_s4.set_player_coord(Vector2i(0, 0), true)
+	assert(bool(hud_s4.trigger_load(TEST_SAVE_PATH).get("ok", false)) and grid_s4.player_coord == Vector2i(1, 0), "철인 모드 로드 시 최신 액션 좌표 (1,0)으로 복원되어야 함")
+
+	# 기록 로그 집계(음식/물 섭취, 생존자/좀비/약탈자 조우, 공격/도망) + 세이브 왕복 + 종료 요약 표시 확인
+	gs_s4.add_card({"id": "canned_food", "tags": ["식량"]}, true)
+	gs_s4.add_card({"id": "water_bottle", "tags": ["수분"]}, true)
+	var food_idx: int = gs_s4.get_card_count() - 2
+	assert(bool(hud_s4.trigger_use_card(food_idx).get("ok", false)), "식량 카드 사용 실패")
+	var water_idx: int = gs_s4.get_card_count() - 1
+	assert(bool(hud_s4.trigger_use_card(water_idx).get("ok", false)), "물 카드 사용 실패")
+	gs_s4.record_encounter_by_preset("survivor")
+	gs_s4.record_encounter_by_preset("zombie")
+	gs_s4.record_encounter_by_preset("raider")
+	gs_s4.increment_run_record("attacks_count", 2)
+	gs_s4.increment_run_record("flees_count", 1)
+	assert(bool(hud_s4.trigger_save(TEST_SAVE_PATH).get("ok", false)), "기록 로그 세이브 실패")
+	gs_s4.reset_state(false)
+	assert(bool(hud_s4.trigger_load(TEST_SAVE_PATH).get("ok", false)), "기록 로그 로드 실패")
+	var rec_after: Dictionary = gs_s4.get_run_records()
+	assert(
+		int(rec_after.get("survivors_met", 0)) == 1
+		and int(rec_after.get("zombies_met", 0)) == 1
+		and int(rec_after.get("raiders_met", 0)) == 1
+		and int(rec_after.get("attacks_count", 0)) == 2
+		and int(rec_after.get("flees_count", 0)) == 1
+		and int(rec_after.get("food_consumed", 0)) >= 1
+		and int(rec_after.get("water_consumed", 0)) >= 1,
+		"세이브/로드 후 기록 로그 집계가 그대로 복원되어야 함: " + str(rec_after)
+	)
+
+	# 게임오버 요약 패널 기록 로그 노출 및 모드 버튼 잠금 확인
+	gs_s4.set_hp(0)
+	assert(hud_s4._game_over_summary_label.text.contains("조우 기록:") and hud_s4._game_over_summary_label.text.contains("행동 기록:"), "종료 요약 패널에 기록 로그 카운터가 표시되어야 함")
+	assert(hud_s4._save_mode_button.disabled, "게임오버 상태에서는 저장 모드 버튼도 잠겨야 함")
+
+	# 구버전 세이브 폴백 및 i18n 키 조회/누락 폴백 확인
+	assert(gs_s4.from_save_dict({"day": 3, "vitals": {"hp": 70}}, false), "구버전 세이브(모드/좌표/기록 누락) 로드 실패")
+	assert(gs_s4.is_normal_mode() and not gs_s4.has_saved_coord and gs_s4.get_run_record("zombies_met") == 0, "구버전 세이브 누락 필드는 안전 기본값으로 폴백해야 함")
+	gs_s4.set_locale("en")
+	assert(gs_s4.t("ui.mode.ironman", "fallback") == "Mode: Ironman", "영어 로케일 i18n 키 조회 불일치")
+	assert(gs_s4.t("ui.missing.sample", "기본 폴백 문구") == "기본 폴백 문구", "누락 i18n 키는 기본 문자열로 폴백해야 함")
+	assert(hud_s4._log_entries.size() <= hud_script.MAX_LOG_LINES, "최근 로그는 최대 줄 수 이내로 유지되어야 함")
+
+	hud_s4.free()
+	map_s4.free()
+	gs_s4.free()
+	print("[PASS] 15. 일반/철인 저장 모드, 수면 좌표 복원, 기록 로그 집계·요약 표시, i18n 폴백 확인")
+
+	# 16) 동적 타일 확장·재방문·POI 고갈 tile_progress 세이브 왕복 및 구버전 폴백 확인
+	var gs_exp = gs_script.new()
+	gs_exp.reset_state(false)
+	var grid_exp = hex_grid_script.new(gs_exp)
+	grid_exp.generate_demo_map(2, 505)
+	grid_exp.set_tile(Vector2i(1, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_exp.set_tile(Vector2i(2, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_exp.set_tile_poi(Vector2i(1, 0), hex_grid_script.POI_TENT, 1)
+
+	var map_exp = view_script.new()
+	map_exp.set_game_state(gs_exp)
+	map_exp.set_grid(grid_exp)
+	var forage_exp = forage_script.new(grid_exp, gs_exp, 505)
+	forage_exp.set_noise_encounter_threshold(0)
+
+	var hud_exp = hud_script.new()
+	hud_exp.auto_bind_sibling_map_view = false
+	hud_exp.use_loot_confirm_dialog = false
+	hud_exp._build_ui()
+	hud_exp.set_game_state(gs_exp)
+	hud_exp.bind_hex_map_view(map_exp)
+	hud_exp.set_foraging_system(forage_exp)
+
+	assert(not grid_exp.has_tile(Vector2i(4, 0)), "이동 전 초기 반경 2 밖 (4,0) 타일은 미생성이어야 함")
+	assert(grid_exp.try_move_to(Vector2i(1, 0), gs_exp), "(1,0) 이동 실패")
+	if hud_exp.has_pending_map_event():
+		hud_exp.trigger_resolve_map_event(&"safe")
+	assert(grid_exp.has_tile(Vector2i(4, 0)), "(1,0) 이동 시 (4,0) 타일이 동적 확장 생성되어야 함")
+	var tent_forage: Dictionary = hud_exp.trigger_forage()
+	assert(bool(tent_forage.get("ok", false)) and grid_exp.is_tile_depleted(Vector2i(1, 0)), "야영 텐트 1회 채집 후 고갈되어야 함")
+	grid_exp.set_visit_count(Vector2i(0, 0), 3)
+
+	assert(bool(hud_exp.trigger_save(TEST_SAVE_PATH).get("ok", false)), "tile_progress 포함 세이브 실패")
+	grid_exp.generate_demo_map(2, 505)
+	assert(not grid_exp.has_tile(Vector2i(4, 0)) and not grid_exp.is_tile_depleted(Vector2i(1, 0)), "초기화 직후 동적 확장/고갈 상태가 리셋되어야 함")
+
+	assert(bool(hud_exp.trigger_load(TEST_SAVE_PATH).get("ok", false)), "tile_progress 포함 로드 실패")
+	assert(grid_exp.has_tile(Vector2i(4, 0)), "로드 후 동적 확장된 (4,0) 타일이 복원되어야 함")
+	assert(grid_exp.is_tile_depleted(Vector2i(1, 0)) and grid_exp.get_poi_type(Vector2i(1, 0)) == hex_grid_script.POI_TENT, "로드 후 야영 텐트 POI 고갈 상태가 복원되어야 함")
+	assert(grid_exp.get_visit_count(Vector2i(0, 0)) == 3, "로드 후 타일 방문 횟수(3)가 복원되어야 함")
+	hud_exp.update_tile_info(map_exp.get_tile_summary(Vector2i(1, 0)))
+	assert(hud_exp._tile_title_label.text.contains("야영 텐트") and hud_exp._tile_status_label.text.contains("고갈"), "로드 후 HUD 타일 요약에 POI·고갈이 반영되어야 함")
+
+	# 구버전 세이브(tile_progress 누락) 폴백 확인
+	assert(gs_exp.from_save_dict({"day": 2, "vitals": {"hp": 80}}, false) and gs_exp.get_tile_progress().is_empty(), "구버전 세이브(tile_progress 누락) 로드 시 빈 Dictionary로 안전 폴백해야 함")
+
+	hud_exp.free()
+	map_exp.free()
+	gs_exp.free()
+	print("[PASS] 16. 동적 타일 확장·재방문·POI 고갈 tile_progress 세이브 왕복 및 구버전 폴백 확인")
+
+	# 17) 세이브 메타(saved_at)·백업 파일(.bak.json) 생성·주 세이브 손상 시 백업 폴백 복구·HUD 메타 표시 확인
+	_cleanup_file(TEST_SAVE_PATH)
+	var gs_bak = gs_script.new()
+	gs_bak.reset_state(false)
+	gs_bak.advance_day(false) # Day 2
+	gs_bak.set_hp(77)
+	gs_bak.set_save_mode(&"ironman")
+	gs_bak.set_pollution(30)
+	gs_bak.set_infection(15)
+	gs_bak.add_card({"id": "canned_food", "tags": ["식량"]}, true)
+
+	var hud_bak = hud_script.new()
+	hud_bak.auto_bind_sibling_map_view = false
+	hud_bak._build_ui()
+	hud_bak.set_game_state(gs_bak)
+
+	# 1차 저장 (정상) -> saved_at 및 meta 확인
+	var bak_save1: Dictionary = hud_bak.trigger_save(TEST_SAVE_PATH)
+	assert(bool(bak_save1.get("ok", false)), "1차 저장 실패")
+	var meta1: Dictionary = bak_save1.get("meta", {}) as Dictionary
+	assert(not str(meta1.get("saved_at", "")).is_empty() and int(meta1.get("day", 0)) == 2 and int(meta1.get("hp", 0)) == 77 and int(meta1.get("card_count", -1)) == 1, "1차 저장 메타(saved_at/day/hp/card_count) 불일치")
+	assert(hud_bak._save_meta_label.text.contains("Day 2") and hud_bak._save_meta_label.text.contains("1장"), "HUD 저장 메타 라벨 갱신 불일치")
+
+	# 2차 저장 -> 직전 정상 1차 세이브가 .bak.json으로 자동 백업되어야 함
+	gs_bak.advance_day(false) # Day 3
+	gs_bak.set_hp(66)
+	var bak_save2: Dictionary = hud_bak.trigger_save(TEST_SAVE_PATH)
+	var bak_path: String = gs_script.get_backup_path(TEST_SAVE_PATH)
+	assert(bool(bak_save2.get("ok", false)) and bool(bak_save2.get("backup_created", false)) and FileAccess.file_exists(bak_path), "덮어쓰기 저장 시 직전 정상 세이브 백업 파일(.bak.json)이 생성되어야 함")
+
+	# 주 세이브 파일 손상 -> 로드 시 백업(Day 2, HP 77, ironman, 오염 30/감염 15)에서 자동 폴백 복구
+	var corrupt_f := FileAccess.open(TEST_SAVE_PATH, FileAccess.WRITE)
+	corrupt_f.store_string("{ corrupted primary save !!!")
+	corrupt_f.close()
+	gs_bak.reset_state(false)
+	gs_bak.set_save_mode(&"normal")
+	var recovered_res: Dictionary = hud_bak.trigger_load(TEST_SAVE_PATH)
+	assert(bool(recovered_res.get("ok", false)) and bool(recovered_res.get("recovered_from_backup", false)), "주 세이브 손상 시 백업 파일에서 자동 복구되어야 함")
+	assert(
+		gs_bak.day == 2
+		and gs_bak.hp == 77
+		and gs_bak.is_ironman_mode()
+		and gs_bak.pollution == 30
+		and gs_bak.infection == 15
+		and gs_bak.get_card_count() == 1,
+		"백업 복구 후 상태(Day 2, HP 77, ironman, 오염 30, 감염 15, 카드 1장)가 일치해야 함"
+	)
+	assert(hud_bak._save_meta_label.text.contains("Day 2") and hud_bak._save_meta_label.text.contains("[백업복구]"), "HUD 저장 메타 라벨에 [백업복구] 표시가 반영되어야 함")
+	var disk_meta: Dictionary = gs_bak.get_save_metadata(TEST_SAVE_PATH)
+	assert(bool(disk_meta.get("valid", false)) and bool(disk_meta.get("from_backup", false)) and int(disk_meta.get("day", 0)) == 2, "get_save_metadata()도 주 세이브 손상 시 백업 메타로 폴백해야 함")
+
+	hud_bak.free()
+	gs_bak.free()
+	print("[PASS] 17. 세이브 메타(saved_at)·백업(.bak.json) 생성·손상 시 백업 폴백·HUD 메타 표시 확인")
+
+	# 18) 배낭 모달 [사용]/[조합]/[분해] 탭·확정 미리보기·내구도 상속·근력 한도 연동·i18n·잠금 확인
+	var gs_bp = gs_script.new()
+	gs_bp.reset_state(false)
+	gs_bp.set_hp(60)
+	gs_bp.set_hunger(50)
+	gs_bp.add_card({"id": "canned_food", "tags": ["식량", "일회용"]}, true) # index 0
+	gs_bp.add_card({"id": "branch", "tags": ["재료"]}, true)
+	gs_bp.add_card({"id": "knife", "tags": ["무기"], "durability": 8}, true)
+	gs_bp.add_card({"id": "rope", "tags": ["재료"]}, true)
+
+	var hud_bp = hud_script.new()
+	hud_bp.auto_bind_sibling_map_view = false
+	hud_bp._build_ui()
+	hud_bp.set_game_state(gs_bp)
+	hud_bp.set_foraging_system(forage_sys)
+
+	# [사용] 탭 미리보기 및 실행
+	assert(hud_bp.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud_bp.is_backpack_modal_open(), "배낭 [사용] 탭 열기 실패")
+	assert(hud_bp.select_backpack_card(0), "배낭 카드 #0(canned_food) 선택 실패")
+	var use_prev: Dictionary = hud_bp.get_backpack_action_preview()
+	assert(bool(use_prev.get("can_execute", false)) and bool(use_prev.get("can_use", false)), "[사용] 탭 미리보기 활성화 불일치")
+	var bp_use_res: Dictionary = hud_bp.trigger_backpack_primary_action()
+	assert(bool(bp_use_res.get("ok", false)) and gs_bp.hp == 64 and gs_bp.hunger == 72 and gs_bp.get_card_count() == 3, "배낭 [사용] 실행 결과(HP 64, HUN 72, 3장) 불일치")
+
+	# [조합] 탭 미리보기(확정·AP 1·내구도 8 상속) 및 실행
+	assert(hud_bp.set_backpack_tab(hud_script.BACKPACK_TAB_CRAFT) and hud_bp.select_backpack_recipe(&"spear"), "배낭 [조합] 탭 및 spear 레시피 선택 실패")
+	var craft_prev: Dictionary = hud_bp.get_backpack_action_preview()
+	assert(bool(craft_prev.get("can_execute", false)) and bool(craft_prev.get("deterministic", false)) and int(craft_prev.get("inherited_durability", -1)) == 8, "[조합] 미리보기(확정·내구도 8) 불일치")
+	assert(hud_bp._backpack_preview_body_label.text.contains("내구도 상속: 8") and hud_bp._backpack_preview_body_label.text.contains("AP 1"), "[조합] 미리보기 UI 문구 불일치")
+	var bp_craft_res: Dictionary = hud_bp.trigger_backpack_primary_action()
+	assert(bool(bp_craft_res.get("ok", false)) and gs_bp.current_ap == 3 and gs_bp.get_card_count() == 1, "배낭 [조합] 실행(AP 3, 창 1장) 불일치")
+
+	# [분해] 탭 미리보기(내구도 8 상속) 및 실행
+	assert(hud_bp.set_backpack_tab(hud_script.BACKPACK_TAB_DISMANTLE) and hud_bp.select_backpack_card(0), "배낭 [분해] 탭 및 창 선택 실패")
+	var dis_prev: Dictionary = hud_bp.get_backpack_action_preview()
+	assert(bool(dis_prev.get("can_execute", false)) and bool(dis_prev.get("inherits_durability", false)) and int(dis_prev.get("inherited_durability", -1)) == 8, "[분해] 미리보기(내구도 8 상속) 불일치")
+	var bp_dis_res: Dictionary = hud_bp.trigger_backpack_primary_action()
+	assert(bool(bp_dis_res.get("ok", false)) and gs_bp.get_card_count() == 2, "배낭 [분해] 실행 후 2장(branch, knife)이어야 함")
+	var bp_knife_dur: int = -1
+	for c_bp: Dictionary in gs_bp.get_cards():
+		if str(c_bp.get("id", "")) == "knife":
+			bp_knife_dur = int(c_bp.get("durability", -1))
+	assert(bp_knife_dur == 8, "배낭 [분해] 후 knife 내구도(8)가 그대로 상속되어야 함")
+
+	# 근력 보정 카드 한도(44장) 경계 분해 시 초과 경고 미리보기 확인
+	gs_bp.apply_stat_modifier("strength", 2) # 한도 44
+	gs_bp.clear_cards()
+	gs_bp.add_card({"id": "spear", "tags": ["무기"], "durability": 5}, true)
+	for fill_bp: int in range(43):
+		gs_bp.add_card({"id": "bp_fill_%d" % fill_bp}, true) # 총 44/44
+	assert(hud_bp.select_backpack_card(0), "44/44 경계 창 선택 실패")
+	var limit_prev: Dictionary = hud_bp.get_backpack_action_preview()
+	assert(bool(limit_prev.get("would_exceed_limit", false)) and int(limit_prev.get("predicted_card_count", 0)) == 45 and int(limit_prev.get("card_limit", 0)) == 44, "분해 후 45/44 초과 예상이 감지되어야 함")
+	assert(hud_bp._backpack_preview_body_label.text.contains("45/44"), "미리보기 UI에 45/44 한도 초과 경고가 표시되어야 함")
+
+	# i18n 키 조회 확인 (en 전환 시 탭 라벨 갱신)
+	gs_bp.set_locale("en")
+	hud_bp.set_backpack_tab(hud_script.BACKPACK_TAB_CRAFT)
+	assert(hud_bp._backpack_tab_use_button.text == "Use" and hud_bp._backpack_tab_craft_button.text == "Craft" and hud_bp._backpack_tab_dismantle_button.text == "Dismantle", "배낭 탭 라벨이 i18n 키 헬퍼를 경유해야 함")
+
+	# 이벤트 강제 모달 잠금 및 게임오버 잠금 확인
+	var bp_ev: Dictionary = forage_sys.roll_map_event_offer(Vector2i.ZERO, &"move", &"radio_clue", 1.0)
+	assert(hud_bp.present_map_event(bp_ev) and hud_bp._backpack_action_button.disabled, "이벤트 강제 모달 대기 중 배낭 실행 버튼이 잠겨야 함")
+	assert(not bool(hud_bp.trigger_backpack_primary_action().get("ok", true)), "이벤트 대기 중 배낭 실행 호출은 차단되어야 함")
+	hud_bp.trigger_resolve_map_event(&"safe")
+	gs_bp.set_hp(0)
+	assert(hud_bp._backpack_action_button.disabled and not bool(hud_bp.trigger_backpack_primary_action().get("ok", true)), "게임오버 상태에서는 배낭 실행이 차단되어야 함")
+
+	hud_bp.free()
+	gs_bp.free()
+	print("[PASS] 18. 배낭 [사용]/[조합]/[분해] 탭·확정 미리보기·내구도 상속·근력 한도·i18n·잠금 확인")
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()

@@ -156,5 +156,178 @@ func _initialize() -> void:
     assert((cap_ev.get("added_cards", []) as Array).size() == 1 and (cap_ev.get("skipped_cards", []) as Array).size() == 1, "상한 초과 보상 1장은 skipped_cards로 안전 보류되어야 함")
     print("[PASS] 7. 맵 이벤트 2지선다 분기(HP/소음 증감/메타/40장 상한) 확인")
 
+    # 8) GDD [STAT-01]~[STAT-03]: 민첩 소음 감쇠 보정 및 독립 판정(roll_check) 구성 요소 분해 확인
+    gs.reset_state(false)
+    sys.reset_noise()
+    sys.set_noise_encounter_threshold(6)
+    sys.accumulated_noise = 6
+    var decay_base: int = sys.resolve_noise_after_combat(&"fled", gs) # 기본 민첩 2 (offset 0) -> 감쇠 3 -> 잔여 3
+
+    gs.apply_stat_modifier("agility", 2) # 민첩 4 (offset +2) -> 추가 감쇠 +2 -> 감쇠 5 -> 잔여 1
+    sys.accumulated_noise = 6
+    var decay_buff: int = sys.resolve_noise_after_combat(&"fled", gs)
+    assert(decay_buff < decay_base, "민첩 버프 시 도주 후 소음 감쇠가 더 커져 잔여 소음이 줄어야 함")
+
+    gs.clear_stat_modifiers()
+    gs.apply_stat_modifier("agility", -1) # 민첩 1 (offset -1) -> 감쇠 2 -> 잔여 4
+    sys.accumulated_noise = 6
+    var decay_debuff: int = sys.resolve_noise_after_combat(&"fled", gs)
+    assert(decay_debuff > decay_base, "민첩 디버프 시 도주 후 소음 감쇠가 줄어 잔여 소음이 더 커야 함")
+
+    # 독립 판정: 문 강제 개방(force_door) & 장치 해제(disarm_device) 분해 내역 확인
+    gs.reset_state(false)
+    gs.apply_stat_modifier("strength", 1) # 근력 3
+    gs.add_card({"id": "knife", "tags": ["무기"]}, true) # 도구 보정 +2
+    gs.add_card({"id": "rope", "tags": ["재료"]}, true) # 아이템 보정 +1
+    var door_check: Dictionary = sys.roll_check(&"force_door", {"forced_die": 4, "dc": 9}, gs)
+    assert(bool(door_check.get("ok", false)) and bool(door_check.get("success", false)), "문 강제 개방 판정 성공(4+3+2+1=10 >= 9)해야 함")
+    assert(int(door_check.get("total", 0)) == 10, "문 강제 개방 합산(4+3+2+1=10) 불일치")
+    var door_bd: Dictionary = door_check.get("breakdown", {}) as Dictionary
+    assert(
+        int(door_bd.get("die", 0)) == 4
+        and int(door_bd.get("stat_bonus", 0)) == 3
+        and int(door_bd.get("tool_bonus", 0)) == 2
+        and int(door_bd.get("item_bonus", 0)) == 1,
+        "문 강제 개방 구성 요소 분해 내역 불일치"
+    )
+
+    var disarm_check: Dictionary = sys.roll_check(&"disarm_device", {"forced_die": 1, "dc": 10}, gs)
+    assert(bool(disarm_check.get("ok", false)) and not bool(disarm_check.get("success", true)), "장치 해제 DC 미달 시 실패해야 함")
+    assert(str(disarm_check.get("summary_line", "")).contains("장치 해제"), "판정 한 줄 요약 문구 누락")
+    print("[PASS] 8. 민첩 소음 감쇠 보정 및 독립 판정(문 강제 개방·장치 해제) 분해 확인")
+
+    # 9) GDD v0.3: 강물 근처 씻기(오염만 감소·감염 불변), 감염 백그라운드 보정, 확정 조합/분해(RNG 배제)
+    gs.reset_state(false)
+    gs.set_pollution(60)
+    gs.set_infection(40)
+    var ap_before_wash: int = gs.current_ap
+    var wash_ok: Dictionary = sys.wash_near_water(forage_coord, gs)
+    assert(bool(wash_ok.get("ok", false)), "강물 인접 타일에서는 씻기가 성공해야 함")
+    assert(gs.current_ap == ap_before_wash - 1, "씻기 시 AP 1이 소모되어야 함")
+    assert(gs.pollution < 60 and gs.pollution == 25, "씻기 후 pollution은 감소(60->25)해야 함")
+    assert(gs.infection == 40, "씻기 후 infection은 절대 감소/변경되지 않아야 함")
+
+    # 감염(40 >= 30) 백그라운드 보정(-1)이 독립 판정에 반영되는지 확인
+    var inf_check: Dictionary = sys.roll_check(&"force_door", {"forced_die": 4, "dc": 10}, gs)
+    var inf_bd: Dictionary = inf_check.get("breakdown", {}) as Dictionary
+    assert(int(inf_bd.get("infection_penalty", 0)) == -1, "감염(40) 시 독립 판정 백그라운드 보정은 -1이어야 함")
+
+    # 강물 비인접 타일에서는 씻기 거절 확인
+    var dry_grid = grid_script.new(gs)
+    dry_grid.set_tile(Vector2i.ZERO, &"plain", grid_script.VisibilityState.VISIBLE)
+    var dry_sys = forage_script.new(dry_grid, gs, 7)
+    var wash_fail: Dictionary = dry_sys.wash_near_water(Vector2i.ZERO, gs)
+    assert(not bool(wash_fail.get("ok", true)) and wash_fail.get("reason", &"") == &"not_near_water", "강물 비인접 타일 씻기는 not_near_water로 거절되어야 함")
+    assert(gs.pollution == 25 and gs.infection == 40, "씻기 거절 시 pollution/infection이 변하면 안 됨")
+
+    # 확정 조합/분해 (RNG 배제 + 내구도 상속 유지)
+    gs.reset_state(false)
+    gs.add_card({"id": "branch", "tags": ["재료"]}, true)
+    gs.add_card({"id": "knife", "tags": ["무기"], "durability": 7}, true)
+    gs.add_card({"id": "rope", "tags": ["재료"]}, true)
+    var craft_res: Dictionary = sys.craft_deterministic(&"spear", gs)
+    assert(bool(craft_res.get("ok", false)) and bool(craft_res.get("deterministic", false)), "창 확정 조합은 항상 성공해야 함")
+    assert(gs.current_ap == 3 and int((craft_res.get("output_card", {}) as Dictionary).get("durability", -1)) == 7, "확정 조합 시 AP 1 소모 및 칼 내구도(7) 상속되어야 함")
+    var dismantle_res: Dictionary = sys.dismantle_deterministic("spear", gs)
+    assert(bool(dismantle_res.get("ok", false)) and bool(dismantle_res.get("deterministic", false)), "창 확정 분해는 항상 성공해야 함")
+    var found_knife_dur: int = -1
+    for card: Dictionary in gs.get_cards():
+        if str(card.get("id", "")) == "knife":
+            found_knife_dur = int(card.get("durability", -1))
+    assert(found_knife_dur == 7, "창 확정 분해 시 칼 내구도(7)가 그대로 유지되어야 함")
+    print("[PASS] 9. 강물 씻기(오염 감소·감염 불변)·감염 보정·확정 조합/분해 확인")
+
+    # 10) 강물(river) 인접 씻기 + 나뭇가지 확정 조합 모닥불(AP 1) 체온 회복 및 거점 보유 차단 확인
+    gs.reset_state(false)
+    var river_grid = grid_script.new(gs)
+    river_grid.set_tile(Vector2i(0, 0), &"plain", grid_script.VisibilityState.VISIBLE)
+    river_grid.set_tile(Vector2i(1, 0), &"river", grid_script.VisibilityState.VISIBLE)
+    var river_sys = forage_script.new(river_grid, gs, 99)
+    assert(river_sys.is_near_river(Vector2i(0, 0)), "river 인접 타일은 is_near_river가 true여야 함")
+    gs.set_pollution(70)
+    gs.set_infection(50)
+    var river_wash: Dictionary = river_sys.wash_near_water(Vector2i(0, 0), gs, 1)
+    assert(bool(river_wash.get("ok", false)) and gs.pollution == 35 and gs.infection == 50, "river 인접 씻기는 pollution만 감소(70->35)하고 infection(50)은 불변이어야 함")
+
+    # 나뭇가지 2개로 모닥불 확정 조합 (RNG 배제) -> 저체온 상태에서 거점 없을 때 AP 1 체온 회복
+    gs.reset_state(false)
+    gs.set_body_temp(34.5)
+    gs.add_card({"id": "branch", "tags": ["재료"]}, true)
+    gs.add_card({"id": "branch", "tags": ["재료"]}, true)
+    var camp_craft: Dictionary = river_sys.craft_deterministic(&"campfire", gs)
+    assert(bool(camp_craft.get("ok", false)) and bool(camp_craft.get("deterministic", false)), "나뭇가지 모닥불 조합은 확정 성공해야 함")
+    assert(gs.current_ap == 3, "모닥불 조합 시 AP 1이 소모되어야 함")
+
+    var camp_use: Dictionary = river_sys.use_campfire(gs, 1, 1.5)
+    assert(bool(camp_use.get("ok", false)) and gs.current_ap == 2 and is_equal_approx(gs.body_temp, 36.0), "거점 미보유 시 모닥불 사용으로 AP 1 소모 및 body_temp 회복(34.5->36.0)되어야 함")
+
+    # 거점(주택/텐트) 보유 시 모닥불 사용 거절 확인
+    gs.set_has_shelter(true)
+    var camp_blocked: Dictionary = river_sys.use_campfire(gs, 1, 1.5)
+    assert(not bool(camp_blocked.get("ok", true)) and camp_blocked.get("reason", &"") == &"has_shelter", "거점 보유 중에는 모닥불 사용이 has_shelter로 거절되어야 함")
+    assert(gs.current_ap == 2 and is_equal_approx(gs.body_temp, 36.0), "모닥불 거절 시 AP와 체온이 변하면 안 됨")
+    print("[PASS] 10. river 씻기(감염 불변)·나뭇가지 모닥불 확정 조합 및 AP 1 체온 회복·거점 차단 확인")
+
+    # 11) 재방문 채집 확률 감소 및 1회성 POI 고갈 차단 회귀 확인
+    gs.reset_state(false)
+    var poi_grid = grid_script.new(gs)
+    poi_grid.set_tile(Vector2i.ZERO, &"plain", grid_script.VisibilityState.VISIBLE)
+    poi_grid.set_visit_count(Vector2i.ZERO, 1)
+    poi_grid.set_tile_poi(Vector2i.ZERO, grid_script.POI_HOUSE, 1)
+    var poi_sys = forage_script.new(poi_grid, gs, 77)
+    poi_sys.set_noise_encounter_threshold(0)
+
+    var p1: float = forage_script.get_forage_success_chance_for_visits(1)
+    var p2: float = forage_script.get_forage_success_chance_for_visits(2)
+    var p3: float = forage_script.get_forage_success_chance_for_visits(3)
+    var p10: float = forage_script.get_forage_success_chance_for_visits(10)
+    assert(is_equal_approx(p1, 1.0) and p2 < p1 and p3 < p2 and p10 >= 0.25, "재방문 횟수 증가 시 채집 확률이 단조 감소하고 하한 0.25를 유지해야 함")
+
+    var first_poi_forage: Dictionary = poi_sys.forage_at(Vector2i.ZERO, true, true, gs)
+    assert(bool(first_poi_forage.get("ok", false)) and bool(first_poi_forage.get("depleted", false)) and int(first_poi_forage.get("remaining_drops", -1)) == 0, "1회성 POI 채집 1회 후 고갈 상태가 되어야 함")
+    assert(is_equal_approx(poi_sys.get_forage_success_chance(Vector2i.ZERO), 0.0), "고갈된 타일의 채집 확률은 0.0이어야 함")
+
+    var ap_before_depleted: int = gs.current_ap
+    var second_poi_forage: Dictionary = poi_sys.forage_at(Vector2i.ZERO, true, true, gs)
+    assert(not bool(second_poi_forage.get("ok", true)) and second_poi_forage.get("reason", &"") == &"tile_depleted", "고갈된 POI 재채집은 tile_depleted로 차단되어야 함")
+    assert(gs.current_ap == ap_before_depleted, "고갈 차단 시 AP가 소모되면 안 됨")
+    print("[PASS] 11. 재방문 확률 감소 및 1회성 POI 고갈 차단 확인")
+
+    # 12) 확정 조합/분해 미리보기(RNG 배제) 및 인덱스 지정 분해 내구도 상속 회귀 확인
+    gs.reset_state(false)
+    var miss_preview: Dictionary = sys.preview_craft_deterministic(&"spear", gs)
+    assert(bool(miss_preview.get("deterministic", false)) and not bool(miss_preview.get("can_craft", true)) and miss_preview.get("reason", &"") == &"missing_ingredients", "재료 부족 시 확정 조합 미리보기는 missing_ingredients여야 함")
+
+    gs.add_card({"id": "branch", "tags": ["재료"]}, true)
+    gs.add_card({"id": "knife", "tags": ["무기"], "durability": 6}, true)
+    gs.add_card({"id": "rope", "tags": ["재료"]}, true)
+    var ok_preview: Dictionary = sys.preview_craft_deterministic(&"spear", gs)
+    assert(
+        bool(ok_preview.get("can_craft", false))
+        and bool(ok_preview.get("deterministic", false))
+        and int(ok_preview.get("ap_cost", 0)) == 1
+        and bool(ok_preview.get("inherits_durability", false))
+        and int(ok_preview.get("inherited_durability", -1)) == 6,
+        "창 확정 조합 미리보기(AP 1, 내구도 6 상속) 불일치"
+    )
+    assert(bool(sys.craft_deterministic(&"spear", gs).get("ok", false)), "창 확정 조합 실행 실패")
+
+    var dis_preview: Dictionary = sys.preview_dismantle_deterministic(0, gs)
+    assert(
+        bool(dis_preview.get("can_dismantle", false))
+        and bool(dis_preview.get("deterministic", false))
+        and bool(dis_preview.get("inherits_durability", false))
+        and int(dis_preview.get("inherited_durability", -1)) == 6,
+        "창 확정 분해 미리보기(내구도 6 상속) 불일치"
+    )
+    var dis_exec: Dictionary = sys.dismantle_deterministic_at(0, gs)
+    assert(bool(dis_exec.get("ok", false)) and int(dis_exec.get("inherited_durability", -1)) == 6, "인덱스 지정 확정 분해 실행 실패")
+    var restored_knife_dur: int = -1
+    for card: Dictionary in gs.get_cards():
+        if str(card.get("id", "")) == "knife":
+            restored_knife_dur = int(card.get("durability", -1))
+    assert(restored_knife_dur == 6, "인덱스 지정 분해 후 knife 내구도(6)가 상속되어야 함")
+    print("[PASS] 12. 확정 조합/분해 미리보기·인덱스 분해 내구도 상속 확인")
+
     gs.free()
     quit(0)

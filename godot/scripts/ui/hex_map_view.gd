@@ -18,6 +18,7 @@ const TERRAIN_COLORS: Dictionary = {
 	&"hill": Color(0.67, 0.56, 0.37, 1.0),
 	&"mountain": Color(0.45, 0.46, 0.50, 1.0),
 	&"water": Color(0.24, 0.45, 0.64, 1.0),
+	&"river": Color(0.18, 0.50, 0.74, 1.0),
 }
 
 const TERRAIN_SHORT_LABELS: Dictionary = {
@@ -26,6 +27,7 @@ const TERRAIN_SHORT_LABELS: Dictionary = {
 	&"hill": "H",
 	&"mountain": "M",
 	&"water": "W",
+	&"river": "R",
 }
 
 const COLOR_UNEXPLORED: Color = Color(0.11, 0.12, 0.15, 1.0)
@@ -57,6 +59,7 @@ const COLOR_EVENT_HINT: Color = Color(1.0, 0.82, 0.32, 0.98)
 @export var map_seed: int = 2026
 @export var auto_generate_demo_map: bool = true
 @export var center_on_viewport: bool = true
+@export var follow_player: bool = true
 @export var show_tile_labels: bool = true
 @export var show_legend: bool = true
 
@@ -66,6 +69,9 @@ var _has_hovered_coord: bool = false
 var _hovered_coord: Vector2i = Vector2i.ZERO
 var _has_selected_coord: bool = false
 var _selected_coord: Vector2i = Vector2i.ZERO
+# GDD [UI-01]: 플레이어가 한 번 이상 밟았던 타일 기록 (현재 위치 제외 시 "이미 지나간 타일")
+var _visited_coords: Dictionary = {}
+var _interaction_locked: bool = false
 
 
 func _ready() -> void:
@@ -110,16 +116,63 @@ func set_grid(new_grid: HexGrid) -> void:
 
 	_has_selected_coord = grid.has_tile(grid.player_coord)
 	_selected_coord = grid.player_coord
+	_visited_coords.clear()
 	if _has_selected_coord:
+		_visited_coords[grid.player_coord] = true
 		tile_selected.emit(get_tile_summary(_selected_coord))
 
+	queue_redraw()
+
+
+func is_tile_visited(coord: Vector2i) -> bool:
+	if grid != null and grid.has_method("has_visited") and bool(grid.call("has_visited", coord)):
+		return true
+	return _visited_coords.has(coord)
+
+
+func is_tile_passed(coord: Vector2i) -> bool:
+	if grid != null and grid.has_method("is_already_passed"):
+		return bool(grid.call("is_already_passed", coord))
+	return grid != null and _visited_coords.has(coord) and coord != grid.player_coord
+
+
+func is_near_river(coord: Vector2i) -> bool:
+	if grid == null:
+		return false
+	if grid.has_method("is_near_river"):
+		return bool(grid.call("is_near_river", coord))
+	return false
+
+
+func set_interaction_locked(locked: bool) -> void:
+	_interaction_locked = locked
+
+
+func is_interaction_locked() -> bool:
+	return _interaction_locked
+
+
+func reset_visited_tiles() -> void:
+	_visited_coords.clear()
+	if grid != null:
+		if grid.has_method("reset_visit_history"):
+			grid.call("reset_visit_history", true)
+		if grid.has_tile(grid.player_coord):
+			_visited_coords[grid.player_coord] = true
 	queue_redraw()
 
 
 func get_tile_summary(coord: Vector2i) -> Dictionary:
 	if grid == null:
 		return {"valid": false, "coord": coord}
-	return grid.get_tile_summary(coord, _game_state)
+	var summary: Dictionary = grid.get_tile_summary(coord, _game_state)
+	var visited: bool = is_tile_visited(coord)
+	var passed: bool = is_tile_passed(coord)
+	summary["visited"] = visited
+	summary["already_passed"] = passed
+	summary["passed_label"] = "이미 지나간 타일" if passed else ""
+	summary["near_river"] = is_near_river(coord)
+	return summary
 
 
 func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
@@ -179,8 +232,14 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"show_event_marker": is_visible and grid.has_event_hint(coord),
 		"label_text": label_text,
 		"is_player_tile": coord == grid.player_coord,
+		"already_passed": is_tile_passed(coord),
 		"is_selected": _has_selected_coord and coord == _selected_coord,
 		"is_hovered": _has_hovered_coord and coord == _hovered_coord,
+		"visit_count": 0 if is_unexplored else grid.get_visit_count(coord),
+		"poi_type": HexGrid.POI_NONE if is_unexplored else grid.get_poi_type(coord),
+		"poi_label": "" if is_unexplored else grid.get_poi_label(coord),
+		"drop_count": -1 if is_unexplored else grid.get_remaining_drop_count(coord),
+		"depleted": false if is_unexplored else grid.is_tile_depleted(coord),
 	}
 
 
@@ -205,7 +264,10 @@ func set_game_state(game_state: Node) -> void:
 
 func get_map_origin() -> Vector2:
 	if center_on_viewport and is_inside_tree():
-		return get_viewport_rect().size * 0.5
+		var base_origin: Vector2 = get_viewport_rect().size * 0.5
+		if follow_player and grid != null:
+			return base_origin - HexGrid.axial_to_pixel(grid.player_coord, hex_size)
+		return base_origin
 	return Vector2.ZERO
 
 
@@ -234,6 +296,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mouse_event: InputEventMouseButton = event as InputEventMouseButton
 		if mouse_event.button_index == MOUSE_BUTTON_LEFT and mouse_event.pressed:
+			if _interaction_locked:
+				move_rejected.emit(grid.player_coord, &"modal_locked")
+				return
 			var clicked_coord: Vector2i = pixel_to_coord(get_local_mouse_position())
 			if not grid.has_tile(clicked_coord):
 				return
@@ -403,6 +468,36 @@ func _draw_tile_markers(
 			COLOR_EVENT_HINT
 		)
 
+	# 상단 중앙 POI 시설 / 고갈 배지
+	var poi_short: String = grid.get_poi_short_label(coord)
+	var is_depleted: bool = grid.is_tile_depleted(coord)
+	if (not poi_short.is_empty() or is_depleted) and font != null:
+		var badge_text: String = "고갈" if is_depleted else poi_short
+		var badge_color: Color = Color(0.68, 0.70, 0.74, 0.80 * alpha) if is_depleted else Color(0.56, 0.90, 0.98, 0.96 * alpha)
+		_draw_shadowed_string(
+			font,
+			center + Vector2(-hex_size * 0.30, -hex_size * 0.38),
+			badge_text,
+			HORIZONTAL_ALIGNMENT_CENTER,
+			hex_size * 0.60,
+			maxi(9, font_size - 2),
+			badge_color
+		)
+
+	# 우하단 재방문 카운터 (2회 이상 방문 타일)
+	var visits: int = grid.get_visit_count(coord)
+	if visits >= 2 and font != null:
+		var visit_color: Color = Color(0.84, 0.86, 0.90, 0.82 * alpha)
+		_draw_shadowed_string(
+			font,
+			center + Vector2(hex_size * 0.14, hex_size * 0.44),
+			"v%d" % visits,
+			HORIZONTAL_ALIGNMENT_RIGHT,
+			hex_size * 0.34,
+			maxi(8, font_size - 3),
+			visit_color
+		)
+
 
 func _get_risk_color(risk_level: StringName) -> Color:
 	if risk_level == HexGrid.RISK_MEDIUM:
@@ -521,6 +616,7 @@ func _unbind_grid_signals() -> void:
 func _on_grid_player_moved(coord: Vector2i) -> void:
 	_has_selected_coord = true
 	_selected_coord = coord
+	_visited_coords[coord] = true
 	player_moved.emit(coord)
 	tile_selected.emit(get_tile_summary(coord))
 	queue_redraw()

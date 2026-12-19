@@ -31,9 +31,40 @@ const NOISE_ENCOUNTER_THRESHOLD: int = 6
 const DEFAULT_NOISE_ENCOUNTER_THRESHOLD: int = NOISE_ENCOUNTER_THRESHOLD
 const FLEE_NOISE_DECAY_MIN: int = 2
 const DEFAULT_MAP_EVENT_CHANCE: float = 0.25
+const REVISIT_CHANCE_PENALTY_PER_VISIT: float = 0.22
+const MIN_REVISIT_FORAGE_CHANCE: float = 0.25
 
 const EVENT_CHOICE_SAFE: StringName = &"safe"
 const EVENT_CHOICE_RISKY: StringName = &"risky"
+
+# GDD v0.3: 확정 조합/분해 레시피 (RNG 완전 배제, 핵심 재료 내구도 상속 유지)
+const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
+	&"spear": {
+		"id": "spear",
+		"label": "창",
+		"ap_cost": 1,
+		"ingredients": ["branch", "knife", "rope"],
+		"inherit_durability_from": "knife",
+		"default_durability": 10,
+		"tags": ["무기"],
+	},
+	&"campfire": {
+		"id": "campfire",
+		"label": "모닥불",
+		"ap_cost": 1,
+		"ingredients": ["branch", "branch"],
+		"default_durability": 3,
+		"tags": ["시설", "불"],
+	},
+}
+const DETERMINISTIC_DISMANTLE_RECIPES: Dictionary = {
+	"spear": {
+		"outputs": [
+			{"id": "branch", "tags": ["재료"]},
+			{"id": "knife", "tags": ["무기"], "inherit_durability": true},
+		],
+	},
+}
 
 # 카드/아이템 최소 효과 메타 (기존 card Dictionary 구조와 하위 호환 유지)
 const ITEM_EFFECTS: Dictionary = {
@@ -162,6 +193,12 @@ const FORAGE_TABLE: Dictionary = {
 		"drops": [],
 	},
 	&"water": {
+		"forageable": false,
+		"ap_cost": -1,
+		"noise": 0,
+		"drops": [],
+	},
+	&"river": {
 		"forageable": false,
 		"ap_cost": -1,
 		"noise": 0,
@@ -298,6 +335,8 @@ func get_forage_block_reason(
 	var terrain: StringName = _hex_grid.get_terrain(coord)
 	if not is_terrain_forageable(terrain):
 		return &"not_forageable"
+	if _hex_grid.has_method("is_tile_depleted") and bool(_hex_grid.call("is_tile_depleted", coord)):
+		return &"tile_depleted"
 
 	var ap_cost: int = get_forage_cost(coord)
 	if ap_cost < 0:
@@ -331,21 +370,39 @@ func can_forage_at(
 	) == &""
 
 
+## 타일 방문 횟수에 따른 채집 성공 확률을 반환한다 (최초 방문 1.0, 재방문마다 단조 감소, 최소 0.25).
+static func get_forage_success_chance_for_visits(visit_count: int) -> float:
+	if visit_count <= 1:
+		return 1.0
+	return clampf(1.0 - REVISIT_CHANCE_PENALTY_PER_VISIT * float(visit_count - 1), MIN_REVISIT_FORAGE_CHANCE, 1.0)
+
+
+func get_forage_success_chance(coord: Vector2i) -> float:
+	if _hex_grid == null or not _hex_grid.has_tile(coord):
+		return 0.0
+	if _hex_grid.has_method("is_tile_depleted") and bool(_hex_grid.call("is_tile_depleted", coord)):
+		return 0.0
+	var visits: int = int(_hex_grid.call("get_visit_count", coord)) if _hex_grid.has_method("get_visit_count") else 1
+	return get_forage_success_chance_for_visits(visits)
+
+
 func forage_current_tile(
 	allow_overflow: bool = true,
-	game_state_override: Node = null
+	game_state_override: Node = null,
+	defer_card_add: bool = false
 ) -> Dictionary:
 	if _hex_grid == null:
 		forage_rejected.emit(Vector2i.ZERO, &"missing_hex_grid")
 		return _make_result(false, &"missing_hex_grid", Vector2i.ZERO, &"", -1, {}, 0)
-	return forage_at(_hex_grid.player_coord, allow_overflow, true, game_state_override)
+	return forage_at(_hex_grid.player_coord, allow_overflow, true, game_state_override, defer_card_add)
 
 
 func forage_at(
 	coord: Vector2i,
 	allow_overflow: bool = true,
 	require_player_on_tile: bool = true,
-	game_state_override: Node = null
+	game_state_override: Node = null,
+	defer_card_add: bool = false
 ) -> Dictionary:
 	var terrain: StringName = _hex_grid.get_terrain(coord) if (_hex_grid != null and _hex_grid.has_tile(coord)) else &""
 	var ap_cost: int = get_forage_cost(coord)
@@ -374,13 +431,44 @@ func forage_at(
 		forage_rejected.emit(coord, &"insufficient_ap")
 		return _make_result(false, &"insufficient_ap", coord, terrain, ap_cost, {}, 0)
 
-	if not bool(state.call("add_card", rolled_card, allow_overflow)):
-		if ap_cost > 0 and state.has_method("restore_ap"):
-			state.call("restore_ap", ap_cost)
-		forage_rejected.emit(coord, &"add_card_failed")
-		return _make_result(false, &"add_card_failed", coord, terrain, ap_cost, {}, 0)
-
+	var visit_count: int = int(_hex_grid.call("get_visit_count", coord)) if _hex_grid.has_method("get_visit_count") else 1
+	var success_chance: float = get_forage_success_chance_for_visits(visit_count)
 	var noise_gain: int = get_forage_noise(terrain)
+
+	# 재방문 타일 채집 확률 판정 실패 시 AP·소음은 소모되지만 드롭 없음
+	if success_chance < 1.0 and _rng.randf() > success_chance:
+		var triggered_fail_enc: bool = (
+			noise_gain > 0
+			and noise_encounter_threshold > 0
+			and (accumulated_noise + noise_gain) >= noise_encounter_threshold
+		)
+		if noise_gain > 0:
+			add_noise(noise_gain, coord)
+		var miss_result: Dictionary = _make_result(false, &"nothing_found", coord, terrain, ap_cost, {}, noise_gain)
+		miss_result["encounter_triggered"] = triggered_fail_enc
+		miss_result["card_deferred"] = false
+		miss_result["visit_count"] = visit_count
+		miss_result["success_chance"] = success_chance
+		miss_result["remaining_drops"] = int(_hex_grid.call("get_remaining_drop_count", coord)) if _hex_grid.has_method("get_remaining_drop_count") else -1
+		miss_result["depleted"] = false
+		forage_rejected.emit(coord, &"nothing_found")
+		return miss_result
+
+	if not defer_card_add:
+		if not bool(state.call("add_card", rolled_card, allow_overflow)):
+			if ap_cost > 0 and state.has_method("restore_ap"):
+				state.call("restore_ap", ap_cost)
+			forage_rejected.emit(coord, &"add_card_failed")
+			return _make_result(false, &"add_card_failed", coord, terrain, ap_cost, {}, 0)
+
+	var remaining_drops: int = -1
+	var tile_depleted: bool = false
+	if _hex_grid.has_method("consume_tile_drop"):
+		var drop_state: Variant = _hex_grid.call("consume_tile_drop", coord)
+		if drop_state is Dictionary:
+			remaining_drops = int((drop_state as Dictionary).get("remaining_drops", -1))
+			tile_depleted = bool((drop_state as Dictionary).get("depleted", false))
+
 	var triggered_encounter: bool = (
 		noise_gain > 0
 		and noise_encounter_threshold > 0
@@ -392,6 +480,11 @@ func forage_at(
 	forage_succeeded.emit(coord, terrain, rolled_card.duplicate(true), ap_cost, noise_gain)
 	var result: Dictionary = _make_result(true, &"", coord, terrain, ap_cost, rolled_card, noise_gain)
 	result["encounter_triggered"] = triggered_encounter
+	result["card_deferred"] = defer_card_add
+	result["visit_count"] = visit_count
+	result["success_chance"] = success_chance
+	result["remaining_drops"] = remaining_drops
+	result["depleted"] = tile_depleted
 	return result
 
 
@@ -501,14 +594,45 @@ func reset_noise() -> void:
 	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
 
 
-## 전투 종료 결과에 따라 누적 소음을 정리한다 (승리/패배 시 0 리셋, 도주 시 임계치 절반 감쇠).
-func resolve_noise_after_combat(outcome: StringName) -> int:
+## 전투 종료 결과에 따라 누적 소음을 정리한다 (승리/패배 시 0 리셋, 도주 시 임계치 절반 + 민첩 보정 감쇠).
+func resolve_noise_after_combat(outcome: StringName, game_state_override: Node = null) -> int:
 	if outcome == &"fled":
 		var half_threshold: int = noise_encounter_threshold >> 1
-		var decay_amount: int = maxi(FLEE_NOISE_DECAY_MIN, half_threshold) if noise_encounter_threshold > 0 else 1
+		var base_decay: int = maxi(FLEE_NOISE_DECAY_MIN, half_threshold) if noise_encounter_threshold > 0 else 1
+		var agility_bonus: int = _get_agility_noise_decay_bonus(game_state_override)
+		var decay_amount: int = maxi(1, base_decay + agility_bonus)
 		return decay_noise(decay_amount)
 	reset_noise()
 	return accumulated_noise
+
+
+func _get_agility_noise_decay_bonus(game_state_override: Node = null) -> int:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return 0
+	if state.has_method("get_stat_offset_from_default"):
+		var offset: int = int(state.call("get_stat_offset_from_default", "agility"))
+		return clampi(offset, -1, 2)
+	return 0
+
+
+## GDD [STAT-03] 독립 판정 헬퍼 (문 강제 개방 / 장치 해제 등).
+## (주사위 + 스탯 + 무기/도구 + 관련 아이템 보정) 합산과 구성 요소 분해 내역을 반환한다.
+func roll_check(
+	check_type: StringName,
+	options: Dictionary = {},
+	game_state_override: Node = null
+) -> Dictionary:
+	var state: Node = _resolve_game_state(game_state_override)
+	var combat_script: Variant = load("res://scripts/core/dice_combat.gd")
+	if combat_script != null:
+		var temp_combat: Variant = combat_script.new({}, {}, state, -1)
+		if temp_combat != null and temp_combat.has_method("roll_check"):
+			var opts: Dictionary = options.duplicate(true)
+			if not opts.has("forced_die"):
+				opts["forced_die"] = _rng.randi_range(1, 6)
+			return temp_combat.call("roll_check", check_type, opts, state) as Dictionary
+	return {"ok": false, "reason": &"missing_dice_combat", "check_type": check_type}
 
 
 # ==============================================================================
@@ -884,3 +1008,560 @@ func _build_item_card(card_id: String, tags: Array) -> Dictionary:
 	if not effect_meta.is_empty():
 		card["effect"] = effect_meta
 	return card
+
+
+# ==============================================================================
+# GDD v0.3: 강물 근처 씻기(오염 전용 감소) 및 확정 조합/분해(RNG 배제)
+# ==============================================================================
+func is_near_river(coord: Vector2i) -> bool:
+	if _hex_grid == null:
+		return false
+	if _hex_grid.has_method("is_near_river"):
+		return bool(_hex_grid.call("is_near_river", coord))
+	if _hex_grid.has_tile(coord):
+		var t: StringName = _hex_grid.get_terrain(coord)
+		if t == &"river" or t == &"water":
+			return true
+	for dir: Vector2i in HexGrid.AXIAL_DIRECTIONS:
+		var neighbor: Vector2i = coord + dir
+		if _hex_grid.has_tile(neighbor):
+			var nt: StringName = _hex_grid.get_terrain(neighbor)
+			if nt == &"river" or nt == &"water":
+				return true
+	return false
+
+
+func is_near_water(coord: Vector2i) -> bool:
+	return is_near_river(coord)
+
+
+func get_wash_block_reason(
+	coord: Vector2i,
+	game_state_override: Node = null,
+	ap_cost: int = 1
+) -> StringName:
+	if _hex_grid == null:
+		return &"missing_hex_grid"
+	if not _hex_grid.has_tile(coord):
+		return &"out_of_bounds"
+	if not is_near_river(coord):
+		return &"not_near_water"
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return &"missing_game_state"
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		return &"player_dead"
+	if state.has_method("is_victory") and bool(state.call("is_victory")):
+		return &"already_victory"
+	if not state.has_method("wash_pollution"):
+		return &"invalid_game_state"
+	var cost: int = maxi(0, ap_cost)
+	if cost > 0 and state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", cost)):
+		return &"insufficient_ap"
+	return &""
+
+
+func can_wash_at(coord: Vector2i, game_state_override: Node = null, ap_cost: int = 1) -> bool:
+	return get_wash_block_reason(coord, game_state_override, ap_cost) == &""
+
+
+## 강물(water) 인접 타일에서 '씻기'를 실행한다.
+## pollution만 감소시키며 infection은 절대 변경하지 않는다.
+func wash_near_water(
+	coord: Vector2i,
+	game_state_override: Node = null,
+	ap_cost: int = 1,
+	reduction: int = 35
+) -> Dictionary:
+	if _hex_grid == null:
+		return {"ok": false, "reason": &"missing_hex_grid", "coord": coord}
+	if not _hex_grid.has_tile(coord):
+		return {"ok": false, "reason": &"out_of_bounds", "coord": coord}
+	if not is_near_water(coord):
+		return {"ok": false, "reason": &"not_near_water", "coord": coord}
+
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return {"ok": false, "reason": &"missing_game_state", "coord": coord}
+	if not state.has_method("wash_pollution"):
+		return {"ok": false, "reason": &"invalid_game_state", "coord": coord}
+
+	var cost: int = maxi(0, ap_cost)
+	if cost > 0:
+		if state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", cost)):
+			return {"ok": false, "reason": &"insufficient_ap", "coord": coord}
+		if not state.has_method("consume_ap") or not bool(state.call("consume_ap", cost)):
+			return {"ok": false, "reason": &"insufficient_ap", "coord": coord}
+
+	var wash_res: Dictionary = state.call("wash_pollution", maxi(0, reduction)) as Dictionary
+	return {
+		"ok": bool(wash_res.get("ok", false)),
+		"reason": &"",
+		"coord": coord,
+		"ap_cost": cost,
+		"pollution_before": int(wash_res.get("pollution_before", 0)),
+		"pollution_after": int(wash_res.get("pollution_after", 0)),
+		"pollution_reduced": int(wash_res.get("pollution_reduced", 0)),
+		"infection_before": int(wash_res.get("infection_before", 0)),
+		"infection_after": int(wash_res.get("infection_after", 0)),
+	}
+
+
+# ==============================================================================
+# 확정 조합/분해 조회·미리보기·실행 (RNG 완전 배제, 핵심 재료 내구도 상속 유지)
+# ==============================================================================
+static func get_craft_recipe_ids() -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for key: Variant in DETERMINISTIC_CRAFT_RECIPES.keys():
+		ids.append(StringName(key))
+	return ids
+
+
+static func get_craft_recipe(recipe_id: StringName) -> Dictionary:
+	if not DETERMINISTIC_CRAFT_RECIPES.has(recipe_id):
+		return {}
+	return (DETERMINISTIC_CRAFT_RECIPES[recipe_id] as Dictionary).duplicate(true)
+
+
+static func is_card_dismantlable(card_id: String) -> bool:
+	return DETERMINISTIC_DISMANTLE_RECIPES.has(card_id.strip_edges())
+
+
+## 확정 조합 미리보기(RNG 배제): 소모 재료, AP 비용, 결과 카드, 내구도 상속 및 한도 예상치를 반환한다.
+func preview_craft_deterministic(recipe_id: StringName, game_state_override: Node = null) -> Dictionary:
+	if not DETERMINISTIC_CRAFT_RECIPES.has(recipe_id):
+		return {
+			"ok": false,
+			"can_craft": false,
+			"deterministic": true,
+			"reason": &"unknown_recipe",
+			"recipe_id": recipe_id,
+		}
+
+	var recipe: Dictionary = DETERMINISTIC_CRAFT_RECIPES[recipe_id] as Dictionary
+	var ingredients: Array = (recipe.get("ingredients", []) as Array).duplicate()
+	var ap_cost: int = maxi(0, int(recipe.get("ap_cost", 1)))
+	var inherit_from: String = str(recipe.get("inherit_durability_from", ""))
+	var inherited_durability: int = int(recipe.get("default_durability", 10))
+	var has_inherited_source: bool = false
+	var label: String = str(recipe.get("label", String(recipe_id)))
+
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return {
+			"ok": true,
+			"can_craft": false,
+			"deterministic": true,
+			"reason": &"missing_game_state",
+			"recipe_id": recipe_id,
+			"label": label,
+			"ap_cost": ap_cost,
+			"ingredients": ingredients,
+			"missing_ids": ingredients.duplicate(),
+			"output_card": {
+				"id": str(recipe.get("id", String(recipe_id))),
+				"tags": (recipe.get("tags", []) as Array).duplicate(),
+				"durability": inherited_durability,
+			},
+			"inherits_durability": not inherit_from.is_empty(),
+			"inherited_durability": inherited_durability,
+			"net_card_delta": 1 - ingredients.size(),
+			"predicted_card_count": 0,
+			"card_limit": 40,
+			"would_exceed_limit": false,
+		}
+
+	var cards: Array = state.call("get_cards") as Array if state.has_method("get_cards") else []
+	var missing_ids: Array[String] = []
+	if state.has_method("has_required_cards"):
+		var req_res: Dictionary = state.call("has_required_cards", ingredients) as Dictionary
+		for m_id: Variant in (req_res.get("missing", []) as Array):
+			missing_ids.append(str(m_id))
+	else:
+		var needed_counts: Dictionary = {}
+		for raw_id: Variant in ingredients:
+			var cid: String = str(raw_id)
+			needed_counts[cid] = int(needed_counts.get(cid, 0)) + 1
+		var available_counts: Dictionary = {}
+		for raw_card: Variant in cards:
+			if raw_card is Dictionary:
+				var cid: String = str((raw_card as Dictionary).get("id", ""))
+				available_counts[cid] = int(available_counts.get(cid, 0)) + 1
+		for req_key: Variant in needed_counts.keys():
+			var need_n: int = int(needed_counts[req_key])
+			var have_n: int = int(available_counts.get(req_key, 0))
+			if have_n < need_n:
+				for _i: int in range(need_n - have_n):
+					missing_ids.append(str(req_key))
+
+	if not inherit_from.is_empty():
+		for raw_card: Variant in cards:
+			if not (raw_card is Dictionary):
+				continue
+			var c: Dictionary = raw_card as Dictionary
+			if str(c.get("id", "")) == inherit_from and c.has("durability"):
+				inherited_durability = maxi(0, int(c.get("durability", inherited_durability)))
+				has_inherited_source = true
+				break
+
+	var block_reason: StringName = &""
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		block_reason = &"player_dead"
+	elif state.has_method("is_victory") and bool(state.call("is_victory")):
+		block_reason = &"already_victory"
+	elif not missing_ids.is_empty():
+		block_reason = &"missing_ingredients"
+	elif ap_cost > 0 and state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", ap_cost)):
+		block_reason = &"insufficient_ap"
+
+	var net_delta: int = 1 - ingredients.size()
+	var card_count: int = int(state.call("get_card_count")) if state.has_method("get_card_count") else cards.size()
+	var card_limit: int = int(state.call("get_card_limit")) if state.has_method("get_card_limit") else 40
+	var predicted_count: int = maxi(0, card_count + net_delta)
+	if state.has_method("can_apply_card_delta"):
+		var delta_info: Dictionary = state.call("can_apply_card_delta", net_delta) as Dictionary
+		predicted_count = int(delta_info.get("predicted_count", predicted_count))
+		card_limit = int(delta_info.get("card_limit", card_limit))
+
+	var output_card: Dictionary = {
+		"id": str(recipe.get("id", String(recipe_id))),
+		"tags": (recipe.get("tags", []) as Array).duplicate(),
+		"durability": inherited_durability,
+	}
+	return {
+		"ok": true,
+		"can_craft": block_reason.is_empty(),
+		"deterministic": true,
+		"reason": block_reason,
+		"recipe_id": recipe_id,
+		"label": label,
+		"ap_cost": ap_cost,
+		"ingredients": ingredients,
+		"missing_ids": missing_ids,
+		"output_card": output_card,
+		"inherits_durability": (not inherit_from.is_empty()) and has_inherited_source,
+		"inherit_source_id": inherit_from,
+		"inherited_durability": inherited_durability,
+		"net_card_delta": net_delta,
+		"predicted_card_count": predicted_count,
+		"card_limit": card_limit,
+		"would_exceed_limit": predicted_count > card_limit,
+	}
+
+
+## 확정 분해 미리보기(RNG 배제): 카드 인덱스 또는 ID를 받아 결과 카드 및 핵심 재료 내구도 상속값을 반환한다.
+func preview_dismantle_deterministic(card_index_or_id: Variant, game_state_override: Node = null) -> Dictionary:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return {"ok": false, "can_dismantle": false, "deterministic": true, "reason": &"missing_game_state"}
+	if not state.has_method("get_cards"):
+		return {"ok": false, "can_dismantle": false, "deterministic": true, "reason": &"invalid_game_state"}
+
+	var cards: Array = state.call("get_cards") as Array
+	var target_index: int = -1
+	var target_card: Dictionary = {}
+	if card_index_or_id is int:
+		var idx: int = int(card_index_or_id)
+		if idx >= 0 and idx < cards.size() and cards[idx] is Dictionary:
+			target_index = idx
+			target_card = (cards[idx] as Dictionary).duplicate(true)
+	else:
+		var wanted_id: String = str(card_index_or_id).strip_edges()
+		for i: int in range(cards.size()):
+			if cards[i] is Dictionary and str((cards[i] as Dictionary).get("id", "")) == wanted_id:
+				target_index = i
+				target_card = (cards[i] as Dictionary).duplicate(true)
+				break
+
+	if target_card.is_empty():
+		return {"ok": false, "can_dismantle": false, "deterministic": true, "reason": &"card_not_found"}
+
+	var key: String = str(target_card.get("id", "")).strip_edges()
+	if not DETERMINISTIC_DISMANTLE_RECIPES.has(key):
+		return {
+			"ok": true,
+			"can_dismantle": false,
+			"deterministic": true,
+			"reason": &"unknown_dismantle_recipe",
+			"card_index": target_index,
+			"card_id": key,
+			"consumed_card": target_card,
+			"ap_cost": 0,
+			"outputs": [],
+			"inherits_durability": false,
+			"inherited_durability": -1,
+			"net_card_delta": 0,
+			"predicted_card_count": cards.size(),
+			"card_limit": int(state.call("get_card_limit")) if state.has_method("get_card_limit") else 40,
+			"would_exceed_limit": false,
+		}
+
+	var recipe: Dictionary = DETERMINISTIC_DISMANTLE_RECIPES[key] as Dictionary
+	var outputs_spec: Array = recipe.get("outputs", []) as Array
+	var preview_outputs: Array[Dictionary] = []
+	var inherits_durability: bool = false
+	var inherited_durability: int = -1
+	for raw_out: Variant in outputs_spec:
+		if not (raw_out is Dictionary):
+			continue
+		var spec: Dictionary = raw_out as Dictionary
+		var out_card: Dictionary = {
+			"id": str(spec.get("id", "")),
+			"tags": (spec.get("tags", []) as Array).duplicate(),
+		}
+		if bool(spec.get("inherit_durability", false)) and target_card.has("durability"):
+			var dur: int = maxi(0, int(target_card.get("durability", 0)))
+			out_card["durability"] = dur
+			inherits_durability = true
+			inherited_durability = dur
+		preview_outputs.append(out_card)
+
+	var block_reason: StringName = &""
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		block_reason = &"player_dead"
+	elif state.has_method("is_victory") and bool(state.call("is_victory")):
+		block_reason = &"already_victory"
+
+	var net_delta: int = preview_outputs.size() - 1
+	var card_count: int = int(state.call("get_card_count")) if state.has_method("get_card_count") else cards.size()
+	var card_limit: int = int(state.call("get_card_limit")) if state.has_method("get_card_limit") else 40
+	var predicted_count: int = maxi(0, card_count + net_delta)
+	if state.has_method("can_apply_card_delta"):
+		var delta_info: Dictionary = state.call("can_apply_card_delta", net_delta) as Dictionary
+		predicted_count = int(delta_info.get("predicted_count", predicted_count))
+		card_limit = int(delta_info.get("card_limit", card_limit))
+
+	return {
+		"ok": true,
+		"can_dismantle": block_reason.is_empty(),
+		"deterministic": true,
+		"reason": block_reason,
+		"card_index": target_index,
+		"card_id": key,
+		"consumed_card": target_card,
+		"ap_cost": 0,
+		"outputs": preview_outputs,
+		"inherits_durability": inherits_durability,
+		"inherited_durability": inherited_durability,
+		"net_card_delta": net_delta,
+		"predicted_card_count": predicted_count,
+		"card_limit": card_limit,
+		"would_exceed_limit": predicted_count > card_limit,
+	}
+
+
+## 확정 조합(RNG 완전 배제): 재료 보유 및 AP 소모 후 결과 카드를 확정 생성한다.
+func craft_deterministic(recipe_id: StringName, game_state_override: Node = null) -> Dictionary:
+	if not DETERMINISTIC_CRAFT_RECIPES.has(recipe_id):
+		return {"ok": false, "reason": &"unknown_recipe", "recipe_id": recipe_id}
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return {"ok": false, "reason": &"missing_game_state", "recipe_id": recipe_id}
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		return {"ok": false, "reason": &"player_dead", "recipe_id": recipe_id}
+	if state.has_method("is_victory") and bool(state.call("is_victory")):
+		return {"ok": false, "reason": &"already_victory", "recipe_id": recipe_id}
+	if not state.has_method("get_cards") or not state.has_method("remove_card_by_id") or not state.has_method("add_card"):
+		return {"ok": false, "reason": &"invalid_game_state", "recipe_id": recipe_id}
+
+	var recipe: Dictionary = DETERMINISTIC_CRAFT_RECIPES[recipe_id] as Dictionary
+	var ingredients: Array = recipe.get("ingredients", []) as Array
+	var cards: Array = state.call("get_cards") as Array
+
+	# 재료 수량 검증 및 핵심 재료 내구도 사전 조회 (RNG 없음)
+	var needed_counts: Dictionary = {}
+	for raw_id: Variant in ingredients:
+		var cid: String = str(raw_id)
+		needed_counts[cid] = int(needed_counts.get(cid, 0)) + 1
+
+	var available_counts: Dictionary = {}
+	var inherit_from: String = str(recipe.get("inherit_durability_from", ""))
+	var inherited_durability: int = int(recipe.get("default_durability", 10))
+	var found_inherit: bool = false
+	for raw_card: Variant in cards:
+		if not (raw_card is Dictionary):
+			continue
+		var c: Dictionary = raw_card as Dictionary
+		var cid: String = str(c.get("id", ""))
+		available_counts[cid] = int(available_counts.get(cid, 0)) + 1
+		if not found_inherit and not inherit_from.is_empty() and cid == inherit_from and c.has("durability"):
+			inherited_durability = maxi(0, int(c.get("durability", inherited_durability)))
+			found_inherit = true
+
+	for req_id: Variant in needed_counts.keys():
+		if int(available_counts.get(req_id, 0)) < int(needed_counts[req_id]):
+			return {"ok": false, "reason": &"missing_ingredients", "recipe_id": recipe_id, "missing_id": str(req_id)}
+
+	var cost: int = maxi(0, int(recipe.get("ap_cost", 1)))
+	if cost > 0:
+		if state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", cost)):
+			return {"ok": false, "reason": &"insufficient_ap", "recipe_id": recipe_id}
+		if not state.has_method("consume_ap") or not bool(state.call("consume_ap", cost)):
+			return {"ok": false, "reason": &"insufficient_ap", "recipe_id": recipe_id}
+
+	for raw_id: Variant in ingredients:
+		state.call("remove_card_by_id", str(raw_id))
+
+	var output_card: Dictionary = {
+		"id": str(recipe.get("id", String(recipe_id))),
+		"tags": (recipe.get("tags", []) as Array).duplicate(),
+		"durability": inherited_durability,
+	}
+	state.call("add_card", output_card, true)
+	return {
+		"ok": true,
+		"reason": &"",
+		"deterministic": true,
+		"recipe_id": recipe_id,
+		"ap_cost": cost,
+		"output_card": output_card.duplicate(true),
+	}
+
+
+## 확정 분해(RNG 완전 배제, 인덱스 지정): 선택 슬롯 카드를 분해하고 핵심 재료 내구도를 상속한다.
+func dismantle_deterministic_at(card_index: int, game_state_override: Node = null) -> Dictionary:
+	var preview: Dictionary = preview_dismantle_deterministic(card_index, game_state_override)
+	if not bool(preview.get("can_dismantle", false)):
+		return {
+			"ok": false,
+			"reason": StringName(preview.get("reason", &"cannot_dismantle")),
+			"deterministic": true,
+			"card_index": card_index,
+		}
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null or not state.has_method("remove_card_at") or not state.has_method("add_card"):
+		return {"ok": false, "reason": &"invalid_game_state", "deterministic": true, "card_index": card_index}
+
+	var removed: Variant = state.call("remove_card_at", int(preview.get("card_index", card_index)))
+	if not (removed is Dictionary) or (removed as Dictionary).is_empty():
+		return {"ok": false, "reason": &"remove_failed", "deterministic": true, "card_index": card_index}
+
+	var added_outputs: Array[Dictionary] = []
+	for out_item: Variant in (preview.get("outputs", []) as Array):
+		if out_item is Dictionary:
+			var out_copy: Dictionary = (out_item as Dictionary).duplicate(true)
+			if bool(state.call("add_card", out_copy, true)):
+				added_outputs.append(out_copy)
+
+	return {
+		"ok": true,
+		"reason": &"",
+		"deterministic": true,
+		"card_index": int(preview.get("card_index", card_index)),
+		"card_id": str(preview.get("card_id", "")),
+		"outputs": added_outputs,
+		"inherits_durability": bool(preview.get("inherits_durability", false)),
+		"inherited_durability": int(preview.get("inherited_durability", -1)),
+	}
+
+
+## 확정 분해(RNG 완전 배제): 대상 카드를 분해하고 핵심 재료에 내구도를 그대로 상속한다.
+func dismantle_deterministic(card_id: String, game_state_override: Node = null) -> Dictionary:
+	var key: String = card_id.strip_edges()
+	if not DETERMINISTIC_DISMANTLE_RECIPES.has(key):
+		return {"ok": false, "reason": &"unknown_dismantle_recipe", "card_id": key}
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return {"ok": false, "reason": &"missing_game_state", "card_id": key}
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		return {"ok": false, "reason": &"player_dead", "card_id": key}
+	if state.has_method("is_victory") and bool(state.call("is_victory")):
+		return {"ok": false, "reason": &"already_victory", "card_id": key}
+	if not state.has_method("get_cards") or not state.has_method("remove_card_by_id") or not state.has_method("add_card"):
+		return {"ok": false, "reason": &"invalid_game_state", "card_id": key}
+
+	var target_card: Dictionary = {}
+	for raw_card: Variant in (state.call("get_cards") as Array):
+		if raw_card is Dictionary and str((raw_card as Dictionary).get("id", "")) == key:
+			target_card = (raw_card as Dictionary).duplicate(true)
+			break
+	if target_card.is_empty():
+		return {"ok": false, "reason": &"card_not_found", "card_id": key}
+
+	if not bool(state.call("remove_card_by_id", key)):
+		return {"ok": false, "reason": &"remove_failed", "card_id": key}
+
+	var recipe: Dictionary = DETERMINISTIC_DISMANTLE_RECIPES[key] as Dictionary
+	var outputs_spec: Array = recipe.get("outputs", []) as Array
+	var added_outputs: Array[Dictionary] = []
+	for raw_out: Variant in outputs_spec:
+		if not (raw_out is Dictionary):
+			continue
+		var spec: Dictionary = raw_out as Dictionary
+		var out_card: Dictionary = {
+			"id": str(spec.get("id", "")),
+			"tags": (spec.get("tags", []) as Array).duplicate(),
+		}
+		if bool(spec.get("inherit_durability", false)) and target_card.has("durability"):
+			out_card["durability"] = maxi(0, int(target_card.get("durability", 0)))
+		if bool(state.call("add_card", out_card, true)):
+			added_outputs.append(out_card.duplicate(true))
+
+	return {
+		"ok": true,
+		"reason": &"",
+		"deterministic": true,
+		"card_id": key,
+		"outputs": added_outputs,
+	}
+
+
+# ==============================================================================
+# GDD v0.3: 거점 미보유 시 모닥불(AP 1) 체온 회복 액션
+# ==============================================================================
+func get_campfire_block_reason(game_state_override: Node = null, ap_cost: int = 1) -> StringName:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return &"missing_game_state"
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		return &"player_dead"
+	if state.has_method("is_victory") and bool(state.call("is_victory")):
+		return &"already_victory"
+	if state.has_method("has_active_shelter") and bool(state.call("has_active_shelter")):
+		return &"has_shelter"
+	if not state.has_method("get_cards") or not state.has_method("warm_body_temp"):
+		return &"invalid_game_state"
+
+	var has_campfire: bool = false
+	for raw_card: Variant in (state.call("get_cards") as Array):
+		if raw_card is Dictionary and str((raw_card as Dictionary).get("id", "")) == "campfire":
+			has_campfire = true
+			break
+	if not has_campfire:
+		return &"missing_campfire"
+
+	var cost: int = maxi(0, ap_cost)
+	if cost > 0 and state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", cost)):
+		return &"insufficient_ap"
+	return &""
+
+
+func can_use_campfire(game_state_override: Node = null, ap_cost: int = 1) -> bool:
+	return get_campfire_block_reason(game_state_override, ap_cost) == &""
+
+
+## 거점(주택/텐트)이 없을 때 나뭇가지 조합으로 만든 모닥불을 이용해 AP 1을 소모하고 body_temp를 회복한다.
+func use_campfire(
+	game_state_override: Node = null,
+	ap_cost: int = 1,
+	temp_gain: float = 1.5
+) -> Dictionary:
+	var block_reason: StringName = get_campfire_block_reason(game_state_override, ap_cost)
+	if not block_reason.is_empty():
+		return {"ok": false, "reason": block_reason}
+
+	var state: Node = _resolve_game_state(game_state_override)
+	var cost: int = maxi(0, ap_cost)
+	if cost > 0:
+		if not state.has_method("consume_ap") or not bool(state.call("consume_ap", cost)):
+			return {"ok": false, "reason": &"insufficient_ap"}
+
+	var warm_res: Dictionary = state.call("warm_body_temp", maxf(0.0, temp_gain)) as Dictionary
+	return {
+		"ok": bool(warm_res.get("ok", false)),
+		"reason": &"",
+		"ap_cost": cost,
+		"body_temp_before": float(warm_res.get("body_temp_before", 36.5)),
+		"body_temp_after": float(warm_res.get("body_temp_after", 36.5)),
+		"temp_gained": float(warm_res.get("temp_gained", 0.0)),
+	}

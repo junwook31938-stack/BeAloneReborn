@@ -85,6 +85,46 @@ func _initialize() -> void:
     assert(hud._tile_title_label.text.contains("언덕") and hud._tile_title_label.text.contains("위험"), "HUD 타일 제목에 지형·위험도가 표시되어야 함")
     assert(hud._tile_status_label.text.contains("AP 부족") and hud._tile_status_label.text.contains("채집: 가능"), "HUD 타일 상태에 이동 차단 사유·채집 가능 여부가 표시되어야 함")
 
+    # GDD [UI-01]: 이동 후 이전 타일 선택/호버 시 "이미 지나간 타일" 상태 및 HUD 요약 연동 + 동적 타일 확장·POI·고갈 확인
+    var tile_count_before_move: int = grid.get_all_coords().size()
+    assert(not grid.has_tile(Vector2i(4, 0)), "이동 전 초기 반경 3 밖 (4,0) 타일은 미생성 상태여야 함")
+    gs.refill_ap(false)
+    assert(grid.try_move_to(Vector2i(1, 0), gs), "AP 회복 후 인접 언덕 (1,0) 이동은 성공해야 함")
+    assert(grid.get_all_coords().size() > tile_count_before_move and grid.has_tile(Vector2i(4, 0)), "이동 시 시야 경계 밖 (4,0) 타일이 동적으로 확장 생성되어야 함")
+
+    # POI 설정·잔여 파밍·고갈 시각화 및 HUD 요약 연동 확인
+    assert(grid.set_tile_poi(Vector2i(1, 0), hex_script.POI_HOUSE, 1), "POI_HOUSE 설정 실패")
+    var poi_summary: Dictionary = map_view.get_tile_summary(Vector2i(1, 0))
+    assert(poi_summary.get("poi_label", "") == "폐가" and int(poi_summary.get("drop_count", -1)) == 1 and not bool(poi_summary.get("depleted", true)), "POI 요약 불일치")
+    hud.update_tile_info(poi_summary)
+    assert(hud._tile_title_label.text.contains("폐가") and hud._tile_status_label.text.contains("파밍: 1회 남음"), "HUD 타일 요약에 POI 이름과 잔여 파밍 횟수가 표시되어야 함")
+    var drop_res: Dictionary = grid.consume_tile_drop(Vector2i(1, 0))
+    assert(bool(drop_res.get("ok", false)) and bool(drop_res.get("depleted", false)) and grid.is_tile_depleted(Vector2i(1, 0)) and not grid.is_forageable(Vector2i(1, 0)), "1회성 POI 소진 후 고갈 상태가 되어야 함")
+    assert(bool(map_view.get_tile_visual_spec(Vector2i(1, 0)).get("depleted", false)), "HexMapView 시각화 스펙에 고갈 상태가 반영되어야 함")
+    hud.update_tile_info(map_view.get_tile_summary(Vector2i(1, 0)))
+    assert(hud._tile_status_label.text.contains("고갈"), "HUD 타일 요약에 고갈 상태가 표시되어야 함")
+
+    var passed_summary: Dictionary = map_view.get_tile_summary(Vector2i(0, 0))
+    var current_summary: Dictionary = map_view.get_tile_summary(Vector2i(1, 0))
+    assert(bool(passed_summary.get("already_passed", false)) and passed_summary.get("passed_label", "") == "이미 지나간 타일", "지나온 출발 타일 (0,0)은 '이미 지나간 타일' 상태를 노출해야 함")
+    assert(bool(current_summary.get("visited", false)) and not bool(current_summary.get("already_passed", true)), "현재 서 있는 타일 (1,0)은 already_passed가 false여야 함")
+    hud.update_tile_info(passed_summary)
+    assert(hud._tile_status_label.text.contains("이미 지나간 타일"), "HUD 타일 요약에 '이미 지나간 타일' 문구가 연동되어야 함")
+
+    # 재진입 시에도 "이미 지나간 타일" 노출 및 강물(river) 인접 판별 헬퍼 확인
+    assert(grid.try_move_to(Vector2i(0, 0), gs), "이전 타일 (0,0) 재진입은 성공해야 함")
+    var reentry_summary: Dictionary = map_view.get_tile_summary(Vector2i(0, 0))
+    assert(int(reentry_summary.get("visit_count", 0)) >= 2 and bool(reentry_summary.get("already_passed", false)) and reentry_summary.get("passed_label", "") == "이미 지나간 타일", "방문 이력 있는 타일 재진입 시에도 '이미 지나간 타일' 상태가 유지되어야 함")
+    hud.update_tile_info(reentry_summary)
+    assert(hud._tile_status_label.text.contains("이미 지나간 타일"), "재진입 후 HUD 타일 요약에 '이미 지나간 타일'이 표시되어야 함")
+
+    var river_grid = hex_script.new(gs)
+    river_grid.set_tile(Vector2i(0, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    river_grid.set_tile(Vector2i(1, 0), &"river", hex_script.VisibilityState.VISIBLE)
+    river_grid.set_tile(Vector2i(-2, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    assert(river_grid.is_near_river(Vector2i(0, 0)) and not river_grid.is_near_river(Vector2i(-2, 0)), "강물(river) 인접/비인접 판별이 정확해야 함")
+    assert(bool(river_grid.get_tile_summary(Vector2i(0, 0), gs).get("near_river", false)), "타일 요약에 near_river 플래그가 포함되어야 함")
+
     # 게임오버 시 이동 차단 및 HUD 요약 반영 확인
     gs.set_hp(0)
     assert(not grid.try_move_to(Vector2i(1, 0), gs), "게임오버 상태에서는 타일 이동이 차단되어야 함")
@@ -94,5 +134,5 @@ func _initialize() -> void:
     hud.free()
     map_view.free()
     gs.free()
-    print("[PASS] 지형·위험도·Fog 타일 요약 및 HexMapView·HUD 연동 확인")
+    print("[PASS] 지형·위험도·Fog·동적 확장·POI·고갈·방문 타일·강물 인접 요약 및 HexMapView·HUD 연동 확인")
     quit(0)
