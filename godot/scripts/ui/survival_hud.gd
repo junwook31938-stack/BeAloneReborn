@@ -119,6 +119,9 @@ var _body_temp_label: Label = null
 var _outdoor_temp_label: Label = null
 var _stat_labels: Dictionary = {}
 var _noise_label: Label = null
+var _threat_box: PanelContainer = null
+var _threat_level_label: Label = null
+var _threat_forecast_label: Label = null
 var _tile_info_box: PanelContainer = null
 var _tile_title_label: Label = null
 var _tile_status_label: Label = null
@@ -306,6 +309,7 @@ func refresh_from_state() -> void:
 		_refresh_usable_cards_ui()
 		_update_stats_display()
 		_update_noise_display(0, 6)
+		_update_threat_forecast_display(-1, false)
 		_update_alive_display(true, false)
 		_set_controls_enabled(false, 0, false)
 		return
@@ -335,6 +339,7 @@ func refresh_from_state() -> void:
 	_update_inventory_display(card_count, max_cards, is_over_limit)
 	_update_stats_display()
 	_update_noise_display()
+	_update_threat_forecast_display(current_day, true)
 	_update_save_mode_display()
 	_update_save_meta_display()
 	_sync_tile_info_from_map_view()
@@ -447,7 +452,9 @@ func trigger_next_day() -> int:
 		_append_log("클리어", "%d/%d일 생존 달성! (SURVIVAL CLEAR)" % [next_day, target_days], COLOR_OK)
 		_show_victory_popup(next_day, target_days)
 	else:
-		_append_log("일차", "Day %d 시작 (AP 회복)" % next_day, COLOR_OK)
+		var fc: Dictionary = get_current_threat_forecast(next_day)
+		var tier_label: String = str(fc.get("tier_label", "평온"))
+		_append_log("일차", "Day %d 시작 (AP 회복 · 위협:%s)" % [next_day, tier_label], COLOR_OK)
 	return next_day
 
 
@@ -844,19 +851,24 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 		_append_log("전투", "dice_combat.gd 로드 실패", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_combat_script"}
 
-	var preset_pool: Array[StringName] = TEST_ENEMY_PRESETS
-	var presets_dict: Variant = combat_script.get("ENEMY_PRESETS")
-	if presets_dict is Dictionary and not (presets_dict as Dictionary).is_empty():
-		preset_pool = []
-		for pid: Variant in (presets_dict as Dictionary).keys():
-			preset_pool.append(StringName(pid))
-	var preset_id: StringName = preset_pool[_next_encounter_seq % preset_pool.size()]
+	var cur_day: int = maxi(1, int(_game_state.get("day"))) if _game_state.get("day") != null else 1
+	var preset_id: StringName = &"zombie"
+	if combat_script.has_method("pick_enemy_preset_for_day"):
+		preset_id = StringName(combat_script.call("pick_enemy_preset_for_day", cur_day, _next_encounter_seq))
+	else:
+		var preset_pool: Array[StringName] = TEST_ENEMY_PRESETS
+		var presets_dict: Variant = combat_script.get("ENEMY_PRESETS")
+		if presets_dict is Dictionary and not (presets_dict as Dictionary).is_empty():
+			preset_pool = []
+			for pid: Variant in (presets_dict as Dictionary).keys():
+				preset_pool.append(StringName(pid))
+		preset_id = preset_pool[_next_encounter_seq % preset_pool.size()]
 	_next_encounter_seq += 1
 
 	var weapon_bonus: int = 2 if _has_weapon_card() else 0
 	var combat: Variant = combat_script.new(
 		{"weapon_bonus": weapon_bonus},
-		{"preset": preset_id},
+		{"preset": preset_id, "day": cur_day},
 		_game_state,
 		-1
 	)
@@ -1644,6 +1656,24 @@ func _build_left_status_panel() -> void:
 	_noise_label = _create_label("Noise 0 / 6", 13, COLOR_MUTED)
 	content.add_child(_noise_label)
 
+	# 일차별 난이도 스케일링 및 위기 예고 배지 박스
+	_threat_box = PanelContainer.new()
+	_threat_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
+	content.add_child(_threat_box)
+
+	var threat_vbox: VBoxContainer = VBoxContainer.new()
+	threat_vbox.add_theme_constant_override("separation", 2)
+	_threat_box.add_child(threat_vbox)
+
+	_threat_level_label = _create_label("위협: 평온 (Day 1 · 적 낮음)", 12, COLOR_OK)
+	_threat_level_label.clip_text = true
+	_threat_level_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	threat_vbox.add_child(_threat_level_label)
+
+	_threat_forecast_label = _create_label("소음+0 · 이벤트 25% · 적 보정 없음", 11, COLOR_MUTED)
+	_threat_forecast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	threat_vbox.add_child(_threat_forecast_label)
+
 	# 호버/선택 타일 지형·위험도·이동/채집 요약 박스
 	_tile_info_box = PanelContainer.new()
 	_tile_info_box.add_theme_stylebox_override("panel", _create_inset_style())
@@ -2166,6 +2196,121 @@ func _update_day_display(day_value: int) -> void:
 	var target_days: int = _get_target_survival_days()
 	_day_label.text = "DAY %d / %d" % [day_value, target_days]
 	_day_label.add_theme_color_override("font_color", COLOR_OK if _is_player_victory() else COLOR_TEXT)
+
+
+## 현재 일차 기준 난이도 스케일링 및 다음 날 위기 예고 요약 딕셔너리를 반환한다.
+func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
+	var cur_day: int = day_override
+	if cur_day <= 0:
+		if _game_state != null and is_instance_valid(_game_state) and _game_state.get("day") != null:
+			cur_day = maxi(1, int(_game_state.get("day")))
+		else:
+			cur_day = 1
+
+	var day_scaling: Dictionary = {
+		"day": cur_day,
+		"tier": &"calm",
+		"tier_label": "평온",
+		"noise_bonus": 0,
+		"flee_decay_penalty": 0,
+		"event_chance_bonus": 0.0,
+		"noise_trap_weight_bonus": 0,
+	}
+	var base_event_chance: float = 0.25
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	if foraging_script != null and foraging_script.has_method("get_day_scaling"):
+		day_scaling = foraging_script.call("get_day_scaling", cur_day) as Dictionary
+	var effective_event_chance: float = clampf(base_event_chance + float(day_scaling.get("event_chance_bonus", 0.0)), 0.0, 1.0)
+	if _foraging_system != null and _foraging_system.has_method("get_effective_map_event_chance"):
+		effective_event_chance = float(_foraging_system.call("get_effective_map_event_chance", base_event_chance, cur_day))
+
+	var combat_scaling: Dictionary = {
+		"day": cur_day,
+		"threat_level": &"low",
+		"threat_label": "낮음",
+		"hp_bonus": 0,
+		"attack_bonus": 0,
+	}
+	var combat_script: Variant = load(DICE_COMBAT_SCRIPT_PATH)
+	if combat_script != null and combat_script.has_method("get_day_combat_scaling"):
+		combat_scaling = combat_script.call("get_day_combat_scaling", cur_day) as Dictionary
+
+	var tier: StringName = StringName(day_scaling.get("tier", &"calm"))
+	var tier_label: String = str(day_scaling.get("tier_label", "평온"))
+	var threat_level: StringName = StringName(combat_scaling.get("threat_level", &"low"))
+	var threat_label: String = str(combat_scaling.get("threat_label", "낮음"))
+	var noise_bonus: int = int(day_scaling.get("noise_bonus", 0))
+	var flee_decay_penalty: int = int(day_scaling.get("flee_decay_penalty", 0))
+	var event_pct: int = int(round(effective_event_chance * 100.0))
+	var enemy_hp_bonus: int = int(combat_scaling.get("hp_bonus", 0))
+	var enemy_atk_bonus: int = int(combat_scaling.get("attack_bonus", 0))
+
+	var target_days: int = _get_target_survival_days()
+	var next_day_warning: String = ""
+	if cur_day < target_days:
+		if cur_day == 1:
+			next_day_warning = _tr("ui.threat.warn_day2", "예고: 내일(Day 2) 경계 진입 (소음+1 · 적 HP+3)")
+		elif cur_day == 3:
+			next_day_warning = _tr("ui.threat.warn_day4", "예고: 내일(Day 4) 위기 진입 (소음+2 · 적 HP+6 ATK+1)")
+
+	var enemy_mod_text: String = "적 기본"
+	if enemy_hp_bonus > 0 and enemy_atk_bonus > 0:
+		enemy_mod_text = "적 HP+%d ATK+%d" % [enemy_hp_bonus, enemy_atk_bonus]
+	elif enemy_hp_bonus > 0:
+		enemy_mod_text = "적 HP+%d" % enemy_hp_bonus
+
+	var short_summary: String = "소음+%d · 이벤트 %d%% · %s" % [noise_bonus, event_pct, enemy_mod_text]
+	var forecast_text: String = short_summary if next_day_warning.is_empty() else "%s\n%s" % [short_summary, next_day_warning]
+
+	return {
+		"day": cur_day,
+		"tier": tier,
+		"tier_label": tier_label,
+		"threat_level": threat_level,
+		"threat_label": threat_label,
+		"noise_bonus": noise_bonus,
+		"flee_decay_penalty": flee_decay_penalty,
+		"event_chance": effective_event_chance,
+		"event_chance_percent": event_pct,
+		"enemy_hp_bonus": enemy_hp_bonus,
+		"enemy_attack_bonus": enemy_atk_bonus,
+		"next_day_warning": next_day_warning,
+		"short_summary": short_summary,
+		"forecast": forecast_text,
+	}
+
+
+func _update_threat_forecast_display(day_value: int = -1, has_state: bool = true) -> void:
+	if not _ui_built or _threat_level_label == null or _threat_forecast_label == null:
+		return
+	if not has_state:
+		if _threat_box != null:
+			_threat_box.add_theme_stylebox_override("panel", _create_inset_style())
+		_threat_level_label.text = _tr("ui.threat.disconnected", "위협: -")
+		_threat_level_label.add_theme_color_override("font_color", COLOR_MUTED)
+		_threat_forecast_label.text = "GameState 미연결"
+		_threat_forecast_label.add_theme_color_override("font_color", COLOR_MUTED)
+		return
+
+	var fc: Dictionary = get_current_threat_forecast(day_value)
+	var tier: StringName = StringName(fc.get("tier", &"calm"))
+	var accent: Color = COLOR_OK
+	if tier == &"crisis":
+		accent = COLOR_WARN
+	elif tier == &"alert":
+		accent = COLOR_CAUTION
+
+	if _threat_box != null:
+		_threat_box.add_theme_stylebox_override("panel", _create_banner_style(accent))
+	_threat_level_label.text = _tr(
+		"ui.threat.header",
+		"위협: %s (Day %d · 적 %s)",
+		[str(fc.get("tier_label", "평온")), int(fc.get("day", 1)), str(fc.get("threat_label", "낮음"))]
+	)
+	_threat_level_label.add_theme_color_override("font_color", accent)
+	_threat_forecast_label.text = str(fc.get("forecast", ""))
+	var has_warning: bool = not str(fc.get("next_day_warning", "")).is_empty()
+	_threat_forecast_label.add_theme_color_override("font_color", COLOR_CAUTION if has_warning else COLOR_TEXT)
 
 
 func _update_ap_display(current_ap: int, max_ap: int) -> void:
@@ -3404,6 +3549,7 @@ func _on_stats_changed(_details: Array) -> void:
 func _on_day_advanced(new_day: int) -> void:
 	_update_day_display(new_day)
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
+	_update_threat_forecast_display(new_day, has_state)
 	var alive: bool = _is_player_alive() if has_state else true
 	_update_alive_display(alive, has_state)
 	var card_count: int = int(_game_state.call("get_card_count")) if (has_state and _game_state.has_method("get_card_count")) else 0

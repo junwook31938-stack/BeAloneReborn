@@ -293,5 +293,33 @@ func _initialize() -> void:
 	assert(gs.hp == 0 and not gs.is_alive() and not bool(lethal_entry.get("is_alive", true)), "HP 음수 방어(0 클램프) 및 사망 전이(is_alive == false) 확인")
 	print("[PASS] 8. 전투 진입 AP 1 강제 소모·AP 0 시 HP -20(음수 방어·사망 전이) 확인")
 
+	# 9) 일차별 적 풀/위협도 스케일링 및 기존 전투 진입 비용·감염 페널티 비회귀 확인
+	var ds1: Dictionary = combat_script.get_day_combat_scaling(1)
+	var ds2: Dictionary = combat_script.get_day_combat_scaling(2)
+	var ds4: Dictionary = combat_script.get_day_combat_scaling(4)
+	assert(ds1.get("threat_level", &"") == combat_script.THREAT_LOW and int(ds1.get("hp_bonus", -1)) == 0 and int(ds1.get("attack_bonus", -1)) == 0, "Day 1 전투 스케일링 불일치")
+	assert(ds2.get("threat_level", &"") == combat_script.THREAT_MEDIUM and int(ds2.get("hp_bonus", -1)) == 3 and int(ds2.get("attack_bonus", -1)) == 0, "Day 2 전투 스케일링 불일치")
+	assert(ds4.get("threat_level", &"") == combat_script.THREAT_HIGH and int(ds4.get("hp_bonus", -1)) == 6 and int(ds4.get("attack_bonus", -1)) == 1, "Day 4 전투 스케일링 불일치")
+
+	var pool_d1: Array[StringName] = combat_script.get_preset_pool_for_day(1)
+	var pool_d4: Array[StringName] = combat_script.get_preset_pool_for_day(4)
+	assert(pool_d1.has(&"zombie") and not pool_d1.has(&"armored_stalker"), "Day 1 적 풀에는 초반 적이 포함되어야 함")
+	assert(pool_d4.has(&"armored_stalker") and pool_d4.has(&"pack_alpha"), "Day 4 적 풀에는 고위협 적이 포함되어야 함")
+	assert(combat_script.pick_enemy_preset_for_day(4, 0) == pool_d4[0], "pick_enemy_preset_for_day 순환 선택 불일치")
+
+	gs.reset_state(false)
+	var z_d1 = combat_script.new({}, {"preset": &"zombie", "day": 1}, gs, 901)
+	var z_d4 = combat_script.new({}, {"preset": &"zombie", "day": 4}, gs, 902)
+	var z_d4_optout = combat_script.new({}, {"preset": &"zombie", "day": 4, "apply_day_scaling": false}, gs, 903)
+	assert(int(z_d1.enemy["max_hp"]) == 14 and int(z_d1.enemy["attack"]) == 3 and z_d1.enemy["threat_level"] == combat_script.THREAT_LOW, "Day 1 좀비 기본 스탯 불일치")
+	assert(int(z_d4.enemy["max_hp"]) == 20 and int(z_d4.enemy["attack"]) == 4 and z_d4.enemy["threat_level"] == combat_script.THREAT_MEDIUM, "Day 4 좀비 HP+6·ATK+1·위협 승급 불일치")
+	assert(int(z_d4_optout.enemy["max_hp"]) == 14 and int(z_d4_optout.enemy["attack"]) == 3, "apply_day_scaling=false 옵션이 존중되어야 함")
+
+	# Day 4 감염 상태에서도 roll_check 감염 페널티 비회귀 확인
+	gs.set_infection(50)
+	var inf_check: Dictionary = z_d4.roll_check(&"force_door", {"forced_die": 4, "dc": 7}, gs)
+	assert(int(inf_check.get("infection_penalty", 0)) < 0, "Day 4 전투 세션에서도 감염 페널티가 roll_check에 유지되어야 함")
+	print("[PASS] 9. 일차별 적 풀·위협도 스케일링 및 감염 판정 비회귀 확인")
+
 	gs.free()
 	quit(0)

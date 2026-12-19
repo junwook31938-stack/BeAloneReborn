@@ -926,6 +926,44 @@ func _initialize() -> void:
 	gs_bp.free()
 	print("[PASS] 18. 배낭 [사용]/[조합]/[분해] 탭·확정 미리보기·내구도 상속·근력 한도·i18n·잠금 확인")
 
+	# 19) 일차별 위기 예고 HUD(get_current_threat_forecast) 및 outdoor_temp·세이브/로드 비회귀 확인
+	var gs_sc = gs_script.new()
+	var hud_sc = hud_script.new()
+	hud_sc.auto_bind_sibling_map_view = false
+	hud_sc._build_ui()
+	hud_sc.set_game_state(gs_sc)
+
+	var fc1: Dictionary = hud_sc.get_current_threat_forecast()
+	assert(fc1.get("tier", &"") == &"calm" and int(fc1.get("noise_bonus", -1)) == 0 and int(fc1.get("event_chance_percent", 0)) == 25, "Day 1 위기 예고(calm, 25%) 불일치")
+	assert(str(fc1.get("next_day_warning", "")).contains("Day 2"), "Day 1에는 Day 2 경계 진입 예고가 표시되어야 함")
+	assert(hud_sc._threat_level_label.text.contains("평온"), "Day 1 HUD 위기 배지에 '평온'이 표시되어야 함")
+
+	var temp_d1: float = gs_sc.outdoor_temp
+	gs_sc.advance_day() # Day 2
+	var fc2: Dictionary = hud_sc.get_current_threat_forecast()
+	assert(fc2.get("tier", &"") == &"alert" and int(fc2.get("enemy_hp_bonus", 0)) == 3 and int(fc2.get("event_chance_percent", 0)) == 35, "Day 2 위기 예고(alert, HP+3, 35%) 불일치")
+	assert(hud_sc._threat_level_label.text.contains("경계"), "Day 2 HUD 위기 배지에 '경계'가 표시되어야 함")
+
+	gs_sc.advance_day() # Day 3
+	var fc3: Dictionary = hud_sc.get_current_threat_forecast()
+	assert(str(fc3.get("next_day_warning", "")).contains("Day 4"), "Day 3에는 Day 4 위기 진입 예고가 표시되어야 함")
+
+	gs_sc.advance_day() # Day 4
+	var fc4: Dictionary = hud_sc.get_current_threat_forecast()
+	assert(fc4.get("tier", &"") == &"crisis" and int(fc4.get("noise_bonus", 0)) == 2 and int(fc4.get("enemy_hp_bonus", 0)) == 6 and int(fc4.get("enemy_attack_bonus", 0)) == 1 and int(fc4.get("event_chance_percent", 0)) == 45, "Day 4 위기 예고(crisis, +2, HP+6 ATK+1, 45%) 불일치")
+	assert(hud_sc._threat_level_label.text.contains("위기") and gs_sc.outdoor_temp < temp_d1, "Day 4 HUD 위기 배지 및 외기 온도 하강 확인")
+
+	# 세이브/로드 왕복 후 Day 4 위기 예고 유지 확인
+	assert(bool(hud_sc.trigger_save(TEST_SAVE_PATH).get("ok", false)), "Day 4 세이브 실패")
+	gs_sc.reset_state(false)
+	assert(hud_sc.get_current_threat_forecast().get("tier", &"") == &"calm", "리셋 후 Day 1 평온 복귀 확인")
+	assert(bool(hud_sc.trigger_load(TEST_SAVE_PATH).get("ok", false)), "Day 4 로드 실패")
+	assert(gs_sc.day == 4 and hud_sc.get_current_threat_forecast().get("tier", &"") == &"crisis" and hud_sc._threat_level_label.text.contains("위기"), "로드 후 Day 4 위기 예고가 정확히 복원되어야 함")
+
+	hud_sc.free()
+	gs_sc.free()
+	print("[PASS] 19. 일차별 위기 예고 HUD(Day 1→2→3→4)·외기 하강·세이브/로드 복원 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()
