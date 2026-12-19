@@ -655,6 +655,96 @@ func _initialize() -> void:
 	gs_s3.free()
 	print("[PASS] 14. 강물 씻기·모닥불(AP 1) 버튼, 이벤트 강제 모달 잠금, 전리품 [획득]/[취소] 한도 제어 확인")
 
+	# 15) GDD v0.3 4단계: 일반/철인 저장 모드, 수면 좌표 복원, 기록 로그 집계·요약 표시, i18n 키 폴백 확인
+	var gs_s4 = gs_script.new()
+	gs_s4.reset_state(false)
+	var grid_s4 = hex_grid_script.new(gs_s4)
+	grid_s4.set_tile(Vector2i(0, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_s4.set_tile(Vector2i(1, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_s4.set_player_coord(Vector2i(0, 0), true)
+
+	var map_s4 = view_script.new()
+	map_s4.set_game_state(gs_s4)
+	map_s4.set_grid(grid_s4)
+	var forage_s4 = forage_script.new(grid_s4, gs_s4, 404)
+	forage_s4.set_noise_encounter_threshold(0)
+
+	var hud_s4 = hud_script.new()
+	hud_s4.auto_bind_sibling_map_view = false
+	hud_s4.use_loot_confirm_dialog = false
+	hud_s4._build_ui()
+	hud_s4.set_game_state(gs_s4)
+	hud_s4.bind_hex_map_view(map_s4)
+	hud_s4.set_foraging_system(forage_s4)
+	hud_s4.enable_auto_save(true, TEST_SAVE_PATH)
+
+	# 일반 모드: (0,0)에서 수면(Next Day) 시 자동 저장 + 좌표 (0,0) 기록, 이후 (1,0) 이동/채집해도 수면 좌표 보존
+	assert(gs_s4.is_normal_mode() and hud_s4._save_mode_button.text == "모드: 일반", "초기 저장 모드는 일반 모드여야 함")
+	assert(hud_s4.trigger_next_day() == 2, "일반 모드 수면 일차 전환 실패")
+	assert(gs_s4.has_saved_coord and gs_s4.get_saved_coord() == Vector2i(0, 0), "수면 자동 저장 시 좌표 (0,0)이 기록되어야 함")
+	assert(grid_s4.try_move_to(Vector2i(1, 0), gs_s4), "(1,0) 이동 실패")
+	if hud_s4.has_pending_map_event():
+		hud_s4.trigger_resolve_map_event(&"safe")
+	assert(bool(hud_s4.trigger_forage().get("ok", false)), "일반 모드 채집 실패")
+	assert(gs_s4.get_saved_coord() == Vector2i(0, 0), "일반 모드에서 이동/채집은 수면 당시 좌표를 덮어쓰면 안 됨")
+	assert(bool(hud_s4.trigger_load(TEST_SAVE_PATH).get("ok", false)), "일반 모드 세이브 로드 실패")
+	assert(grid_s4.player_coord == Vector2i(0, 0), "일반 모드 로드 시 수면 당시 좌표 (0,0)으로 복귀해야 함")
+
+	# 철인 모드: 전환 후 (1,0) 이동·채집 시 자동 저장 및 최신 좌표 (1,0) 복원
+	assert(hud_s4.trigger_toggle_save_mode() == &"ironman" and gs_s4.is_ironman_mode() and hud_s4._save_mode_button.text == "모드: 철인", "철인 모드 전환 및 버튼 문구 갱신 실패")
+	assert(grid_s4.try_move_to(Vector2i(1, 0), gs_s4), "철인 모드 (1,0) 이동 실패")
+	if hud_s4.has_pending_map_event():
+		hud_s4.trigger_resolve_map_event(&"safe")
+	assert(bool(hud_s4.trigger_forage().get("ok", false)), "철인 모드 채집 자동 저장 실패")
+	assert(gs_s4.get_saved_coord() == Vector2i(1, 0), "철인 모드 액션 후 저장 좌표는 (1,0)으로 갱신되어야 함")
+	grid_s4.set_player_coord(Vector2i(0, 0), true)
+	assert(bool(hud_s4.trigger_load(TEST_SAVE_PATH).get("ok", false)) and grid_s4.player_coord == Vector2i(1, 0), "철인 모드 로드 시 최신 액션 좌표 (1,0)으로 복원되어야 함")
+
+	# 기록 로그 집계(음식/물 섭취, 생존자/좀비/약탈자 조우, 공격/도망) + 세이브 왕복 + 종료 요약 표시 확인
+	gs_s4.add_card({"id": "canned_food", "tags": ["식량"]}, true)
+	gs_s4.add_card({"id": "water_bottle", "tags": ["수분"]}, true)
+	var food_idx: int = gs_s4.get_card_count() - 2
+	assert(bool(hud_s4.trigger_use_card(food_idx).get("ok", false)), "식량 카드 사용 실패")
+	var water_idx: int = gs_s4.get_card_count() - 1
+	assert(bool(hud_s4.trigger_use_card(water_idx).get("ok", false)), "물 카드 사용 실패")
+	gs_s4.record_encounter_by_preset("survivor")
+	gs_s4.record_encounter_by_preset("zombie")
+	gs_s4.record_encounter_by_preset("raider")
+	gs_s4.increment_run_record("attacks_count", 2)
+	gs_s4.increment_run_record("flees_count", 1)
+	assert(bool(hud_s4.trigger_save(TEST_SAVE_PATH).get("ok", false)), "기록 로그 세이브 실패")
+	gs_s4.reset_state(false)
+	assert(bool(hud_s4.trigger_load(TEST_SAVE_PATH).get("ok", false)), "기록 로그 로드 실패")
+	var rec_after: Dictionary = gs_s4.get_run_records()
+	assert(
+		int(rec_after.get("survivors_met", 0)) == 1
+		and int(rec_after.get("zombies_met", 0)) == 1
+		and int(rec_after.get("raiders_met", 0)) == 1
+		and int(rec_after.get("attacks_count", 0)) == 2
+		and int(rec_after.get("flees_count", 0)) == 1
+		and int(rec_after.get("food_consumed", 0)) >= 1
+		and int(rec_after.get("water_consumed", 0)) >= 1,
+		"세이브/로드 후 기록 로그 집계가 그대로 복원되어야 함: " + str(rec_after)
+	)
+
+	# 게임오버 요약 패널 기록 로그 노출 및 모드 버튼 잠금 확인
+	gs_s4.set_hp(0)
+	assert(hud_s4._game_over_summary_label.text.contains("조우 기록:") and hud_s4._game_over_summary_label.text.contains("행동 기록:"), "종료 요약 패널에 기록 로그 카운터가 표시되어야 함")
+	assert(hud_s4._save_mode_button.disabled, "게임오버 상태에서는 저장 모드 버튼도 잠겨야 함")
+
+	# 구버전 세이브 폴백 및 i18n 키 조회/누락 폴백 확인
+	assert(gs_s4.from_save_dict({"day": 3, "vitals": {"hp": 70}}, false), "구버전 세이브(모드/좌표/기록 누락) 로드 실패")
+	assert(gs_s4.is_normal_mode() and not gs_s4.has_saved_coord and gs_s4.get_run_record("zombies_met") == 0, "구버전 세이브 누락 필드는 안전 기본값으로 폴백해야 함")
+	gs_s4.set_locale("en")
+	assert(gs_s4.t("ui.mode.ironman", "fallback") == "Mode: Ironman", "영어 로케일 i18n 키 조회 불일치")
+	assert(gs_s4.t("ui.missing.sample", "기본 폴백 문구") == "기본 폴백 문구", "누락 i18n 키는 기본 문자열로 폴백해야 함")
+	assert(hud_s4._log_entries.size() <= hud_script.MAX_LOG_LINES, "최근 로그는 최대 줄 수 이내로 유지되어야 함")
+
+	hud_s4.free()
+	map_s4.free()
+	gs_s4.free()
+	print("[PASS] 15. 일반/철인 저장 모드, 수면 좌표 복원, 기록 로그 집계·요약 표시, i18n 폴백 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()

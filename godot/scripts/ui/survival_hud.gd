@@ -68,6 +68,7 @@ const STAT_DISPLAY_ORDER: Array[Dictionary] = [
 
 @export var auto_bind_sibling_map_view: bool = true
 @export var use_loot_confirm_dialog: bool = true
+@export var auto_save_enabled: bool = false
 
 var _game_state: Node = null
 var _hex_map_view: Node = null
@@ -202,6 +203,8 @@ var _next_day_button: Button = null
 var _test_combat_button: Button = null
 var _save_button: Button = null
 var _load_button: Button = null
+var _save_mode_button: Button = null
+var _auto_save_path: String = DEFAULT_SAVE_PATH
 
 
 func _ready() -> void:
@@ -314,6 +317,7 @@ func refresh_from_state() -> void:
 	_update_inventory_display(card_count, max_cards, is_over_limit)
 	_update_stats_display()
 	_update_noise_display()
+	_update_save_mode_display()
 	_sync_tile_info_from_map_view()
 	_update_alive_display(_is_player_alive(), true)
 
@@ -417,6 +421,7 @@ func trigger_next_day() -> int:
 		return -1
 
 	var next_day: int = int(_game_state.call("advance_day"))
+	_handle_sleep_autosave()
 	refresh_from_state()
 	if _is_player_victory():
 		var target_days: int = _get_target_survival_days()
@@ -488,6 +493,7 @@ func trigger_forage() -> Dictionary:
 		)
 		var coord_val: Vector2i = res.get("coord", Vector2i.ZERO) as Vector2i
 		_try_run_map_event(coord_val, &"forage")
+	_handle_ironman_autosave(&"forage")
 	return res
 
 
@@ -531,6 +537,7 @@ func trigger_wash() -> Dictionary:
 		],
 		COLOR_OK
 	)
+	_handle_ironman_autosave(&"wash")
 	return res
 
 
@@ -576,6 +583,7 @@ func trigger_use_campfire() -> Dictionary:
 		],
 		COLOR_OK
 	)
+	_handle_ironman_autosave(&"campfire")
 	return res
 
 
@@ -669,8 +677,11 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 	var delta_dict: Dictionary = effect_dict.get("delta", {}) as Dictionary
 	var item_label: String = str(effect_dict.get("label", card_dict.get("id", "item")))
 	var delta_summary: String = _format_effect_deltas(delta_dict)
+	if _game_state.has_method("record_consumable_use"):
+		_game_state.call("record_consumable_use", card_dict, effect_dict)
 
 	_append_log("사용", "%s (%s)" % [item_label, delta_summary], COLOR_OK)
+	_handle_ironman_autosave(&"use_card")
 	return res
 
 
@@ -763,6 +774,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 
 	if not bool(ev.get("encounter_triggered", false)):
 		_show_event_result_popup(ev, card_detail_labels, delta_summary, ev_color)
+	_handle_ironman_autosave(&"map_event")
 	return ev
 
 
@@ -864,10 +876,11 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 
 	var enemy_dict: Dictionary = combat.get("enemy") as Dictionary
 	var enemy_name: String = str(enemy_dict.get("name", String(preset_id)))
-	_record_combat_run_stat(result, summary, enemy_name)
+	_record_combat_run_stat(result, summary, enemy_name, String(preset_id))
 
 	refresh_from_state()
 	_display_combat_summary(result, summary, enemy_name, triggered_by_noise, noise_before, noise_after)
+	_handle_ironman_autosave(&"combat")
 	return summary
 
 
@@ -916,18 +929,52 @@ func trigger_reset_retry() -> bool:
 	return did_reset
 
 
-func trigger_save(path: String = "") -> Dictionary:
-	if _game_state == null or not is_instance_valid(_game_state):
-		_append_log("저장", "실패: GameState 없음", COLOR_WARN)
-		return {"ok": false, "reason": &"missing_game_state"}
-	if not _game_state.has_method("save_to_file"):
-		_append_log("저장", "실패: save_to_file 미지원", COLOR_WARN)
-		return {"ok": false, "reason": &"unsupported_game_state"}
+func enable_auto_save(enabled: bool, path: String = "") -> void:
+	auto_save_enabled = enabled
+	var cleaned: String = path.strip_edges()
+	if not cleaned.is_empty():
+		_auto_save_path = cleaned
 
-	var target_path: String = path.strip_edges()
-	if target_path.is_empty():
-		target_path = DEFAULT_SAVE_PATH
 
+func set_save_mode(mode: StringName) -> bool:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("set_save_mode"):
+		return false
+	var ok: bool = bool(_game_state.call("set_save_mode", mode))
+	if ok:
+		_update_save_mode_display()
+	return ok
+
+
+func trigger_toggle_save_mode() -> StringName:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("set_save_mode"):
+		return &"normal"
+	if not _is_player_alive() or _is_player_victory() or has_pending_map_event():
+		return _get_current_save_mode()
+	var next_mode: StringName = &"ironman" if _get_current_save_mode() == &"normal" else &"normal"
+	if bool(_game_state.call("set_save_mode", next_mode)):
+		_update_save_mode_display()
+		var mode_label: String = _tr("ui.mode.ironman", "모드: 철인") if next_mode == &"ironman" else _tr("ui.mode.normal", "모드: 일반")
+		var mode_desc: String = _tr("ui.mode.ironman_desc", "행동·이벤트 완료마다 자동 저장") if next_mode == &"ironman" else _tr("ui.mode.normal_desc", "수면 시 자동 저장 · 로드 시 수면 좌표 복귀")
+		_append_log("모드", _tr("ui.mode.switched", "저장 모드 전환: %s (%s)", [mode_label, mode_desc]), COLOR_CAUTION if next_mode == &"ironman" else COLOR_OK)
+	return _get_current_save_mode()
+
+
+func _get_current_save_mode() -> StringName:
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_mode"):
+		return StringName(_game_state.call("get_save_mode"))
+	return &"normal"
+
+
+func _tr(key: String, fallback: String = "", args: Array = []) -> String:
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("t"):
+		return str(_game_state.call("t", key, fallback, args))
+	var template: String = fallback if not fallback.is_empty() else key
+	if args.is_empty():
+		return template
+	return template % args
+
+
+func _build_save_extra() -> Dictionary:
 	var extra: Dictionary = {
 		"run_stats": {
 			"forage_count": _run_forage_count,
@@ -946,7 +993,69 @@ func trigger_save(path: String = "") -> Dictionary:
 		var threshold_val: Variant = foraging.get("noise_encounter_threshold")
 		if threshold_val != null:
 			extra["noise_encounter_threshold"] = maxi(0, int(threshold_val))
+	return extra
 
+
+func _handle_sleep_autosave() -> void:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("record_sleep_checkpoint"):
+		return
+	var coord: Vector2i = _get_current_player_coord()
+	var save_path: String = _auto_save_path if auto_save_enabled else ""
+	var res: Dictionary = _game_state.call("record_sleep_checkpoint", coord, save_path, _build_save_extra()) as Dictionary
+	if bool(res.get("saved", false)):
+		_append_log("자동저장", _tr("ui.autosave.sleep", "수면 자동 저장 완료 (%d,%d)", [coord.x, coord.y]), COLOR_OK)
+
+
+func _handle_ironman_autosave(action_name: StringName) -> void:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("record_action_checkpoint"):
+		return
+	var coord: Vector2i = _get_current_player_coord()
+	var save_path: String = _auto_save_path if auto_save_enabled else ""
+	var res: Dictionary = _game_state.call("record_action_checkpoint", action_name, coord, save_path, _build_save_extra()) as Dictionary
+	if bool(res.get("saved", false)):
+		_append_log("철인저장", _tr("ui.autosave.ironman", "철인 자동 저장 (%s · %d,%d)", [String(action_name), coord.x, coord.y]), COLOR_CAUTION)
+
+
+func _restore_saved_coord_to_map() -> bool:
+	if _game_state == null or not is_instance_valid(_game_state):
+		return false
+	if not bool(_game_state.get("has_saved_coord")):
+		return false
+	var target_coord: Vector2i = _game_state.call("get_saved_coord") if _game_state.has_method("get_saved_coord") else Vector2i.ZERO
+	var grid_obj: Variant = null
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		grid_obj = _hex_map_view.get("grid")
+	if grid_obj == null and _foraging_system != null and _foraging_system.has_method("get_hex_grid"):
+		grid_obj = _foraging_system.call("get_hex_grid")
+	if grid_obj != null and grid_obj.has_method("set_player_coord") and bool(grid_obj.call("has_tile", target_coord)):
+		grid_obj.call("set_player_coord", target_coord, true)
+		if _hex_map_view != null and is_instance_valid(_hex_map_view):
+			_hex_map_view.call("queue_redraw")
+		return true
+	return false
+
+
+func trigger_save(path: String = "") -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_append_log("저장", "실패: GameState 없음", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _game_state.has_method("save_to_file"):
+		_append_log("저장", "실패: save_to_file 미지원", COLOR_WARN)
+		return {"ok": false, "reason": &"unsupported_game_state"}
+
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+
+	# 철인 모드거나 일반 모드에서 수면 좌표가 아직 없을 때만 현재 좌표를 기록해
+	# 일반 모드의 수면 당시 좌표 복귀 규칙을 보존한다.
+	if _game_state.has_method("set_saved_coord"):
+		var is_iron: bool = _game_state.has_method("is_ironman_mode") and bool(_game_state.call("is_ironman_mode"))
+		var already_has_coord: bool = bool(_game_state.get("has_saved_coord"))
+		if is_iron or not already_has_coord:
+			_game_state.call("set_saved_coord", _get_current_player_coord())
+
+	var extra: Dictionary = _build_save_extra()
 	var res_variant: Variant = _game_state.call("save_to_file", target_path, extra)
 	if not (res_variant is Dictionary):
 		_append_log("저장", "실패: 잘못된 반환값", COLOR_WARN)
@@ -994,6 +1103,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	var extra: Dictionary = res.get("extra", {}) as Dictionary
 	_sync_foraging_noise_from_extra(extra)
 	_sync_run_stats_from_extra(extra)
+	var coord_restored: bool = _restore_saved_coord_to_map()
 	_clear_pending_map_event()
 	_clear_pending_loot_offer()
 	_hide_combat_popup()
@@ -1006,7 +1116,11 @@ func trigger_load(path: String = "") -> Dictionary:
 	var loaded_day: int = int(_game_state.get("day"))
 	var loaded_hp: int = int(_game_state.get("hp"))
 	var loaded_cards: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
-	_append_log("로드", "복원 (Day %d, HP %d, 카드 %d장)" % [loaded_day, loaded_hp, loaded_cards], COLOR_OK)
+	var coord_msg: String = ""
+	if coord_restored:
+		var restored_c: Vector2i = _game_state.call("get_saved_coord") if _game_state.has_method("get_saved_coord") else Vector2i.ZERO
+		coord_msg = ", %s" % _tr("ui.load.coord_restored", "좌표 복귀 (%d,%d)", [restored_c.x, restored_c.y])
+	_append_log("로드", "복원 (Day %d, HP %d, 카드 %d장%s)" % [loaded_day, loaded_hp, loaded_cards, coord_msg], COLOR_OK)
 	return res
 
 
@@ -1059,11 +1173,19 @@ func get_run_summary() -> Dictionary:
 				state_name = &"victory"
 				end_reason = "%d일 생존 달성" % target_days
 
+	var run_records_dict: Dictionary = {}
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_run_records"):
+		var rec_v: Variant = _game_state.call("get_run_records")
+		if rec_v is Dictionary:
+			run_records_dict = (rec_v as Dictionary).duplicate(true)
+
 	return {
 		"state": state_name,
 		"end_reason": end_reason,
 		"day": current_day,
 		"target_days": target_days,
+		"save_mode": _get_current_save_mode(),
+		"run_records": run_records_dict,
 		"forage_count": _run_forage_count,
 		"combat_count": _run_combat_count,
 		"combat_wins": _run_combat_wins,
@@ -1100,7 +1222,12 @@ func _sync_run_stats_from_extra(extra: Dictionary) -> void:
 	_last_event_summary = saved_event if not saved_event.is_empty() else "없음"
 
 
-func _record_combat_run_stat(result: Dictionary, summary: Dictionary, enemy_name: String) -> void:
+func _record_combat_run_stat(
+	result: Dictionary,
+	summary: Dictionary,
+	enemy_name: String,
+	enemy_preset_id: String = ""
+) -> void:
 	var outcome: StringName = StringName(result.get("outcome", &"ongoing"))
 	var outcome_text: String = "종료"
 	match outcome:
@@ -1114,6 +1241,30 @@ func _record_combat_run_stat(result: Dictionary, summary: Dictionary, enemy_name
 		_:
 			pass
 	_run_combat_count += 1
+	if _game_state != null and is_instance_valid(_game_state):
+		if _game_state.has_method("record_encounter_by_preset"):
+			var encounter_key: String = enemy_preset_id if not enemy_preset_id.is_empty() else enemy_name
+			_game_state.call("record_encounter_by_preset", encounter_key)
+		if _game_state.has_method("increment_run_record"):
+			var log_v: Variant = result.get("log", [])
+			if log_v is Array:
+				for turn_item: Variant in (log_v as Array):
+					if not (turn_item is Dictionary):
+						continue
+					var evs: Variant = (turn_item as Dictionary).get("events", [])
+					if not (evs is Array):
+						continue
+					for ev_item: Variant in (evs as Array):
+						if not (ev_item is Dictionary):
+							continue
+						var evd: Dictionary = ev_item as Dictionary
+						if StringName(evd.get("actor", &"")) != &"player":
+							continue
+						var act: StringName = StringName(evd.get("action", &""))
+						if act == &"flee":
+							_game_state.call("increment_run_record", "flees_count", 1)
+						elif act == &"weapon_attack" or act == &"unarmed_attack" or evd.has("hit_die"):
+							_game_state.call("increment_run_record", "attacks_count", 1)
 	var turns: int = int(result.get("turns", 0))
 	var deltas: Dictionary = summary.get("vital_deltas", result.get("vital_deltas", {})) as Dictionary
 	var hp_d: int = int(deltas.get("hp", 0))
@@ -1121,8 +1272,13 @@ func _record_combat_run_stat(result: Dictionary, summary: Dictionary, enemy_name
 
 
 func _format_run_summary_lines(summary: Dictionary) -> String:
+	var rec_v: Variant = summary.get("run_records", {})
+	var rec: Dictionary = rec_v as Dictionary if rec_v is Dictionary else {}
+	var mode_name: StringName = StringName(summary.get("save_mode", &"normal"))
+	var mode_label: String = _tr("ui.mode.ironman", "모드: 철인") if mode_name == &"ironman" else _tr("ui.mode.normal", "모드: 일반")
 	var lines: PackedStringArray = PackedStringArray([
 		"종료 사유: %s" % str(summary.get("end_reason", "진행 중")),
+		_tr("ui.summary.mode", "저장 모드: %s", [mode_label]),
 		"생존 일수: Day %d / %d" % [int(summary.get("day", 1)), int(summary.get("target_days", 5))],
 		"채집 %d회 · 전투 %d회(처치 %d) · 이벤트 %d회" % [
 			int(summary.get("forage_count", 0)),
@@ -1130,6 +1286,17 @@ func _format_run_summary_lines(summary: Dictionary) -> String:
 			int(summary.get("combat_wins", 0)),
 			int(summary.get("event_count", 0)),
 		],
+		_tr("ui.summary.encounters", "조우 기록: 생존자 %d · 좀비 %d · 약탈자 %d", [
+			int(rec.get("survivors_met", 0)),
+			int(rec.get("zombies_met", 0)),
+			int(rec.get("raiders_met", 0)),
+		]),
+		_tr("ui.summary.actions", "행동 기록: 공격 %d회 · 도망 %d회 · 식량 %d · 수분 %d", [
+			int(rec.get("attacks_count", 0)),
+			int(rec.get("flees_count", 0)),
+			int(rec.get("food_consumed", 0)),
+			int(rec.get("water_consumed", 0)),
+		]),
 		"남은 카드: %d / %d장" % [int(summary.get("card_count", 0)), int(summary.get("card_limit", 40))],
 		"마지막 전투: %s" % str(summary.get("last_combat_summary", "없음")),
 		"마지막 이벤트: %s" % str(summary.get("last_event_summary", "없음")),
@@ -1527,8 +1694,10 @@ func _build_right_control_panel() -> void:
 
 	_save_button = _create_button("Save", _on_save_pressed)
 	_load_button = _create_button("Load", _on_load_pressed)
+	_save_mode_button = _create_button("모드: 일반", _on_save_mode_pressed)
 	save_load_row.add_child(_save_button)
 	save_load_row.add_child(_load_button)
+	save_load_row.add_child(_save_mode_button)
 
 	# 맵 이벤트 2지선다 강제 모달 (발생 시 중앙에 노출하고 선택 완료 전까지 다른 입력/행동을 잠금)
 	_event_modal_layer = ColorRect.new()
@@ -1772,6 +1941,8 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 	_test_combat_button.disabled = not action_interactive
 	_save_button.disabled = not action_interactive
 	_load_button.disabled = not action_interactive
+	if _save_mode_button != null:
+		_save_mode_button.disabled = not action_interactive
 	_refresh_survival_action_buttons(action_interactive)
 	var can_choose_event: bool = interactive and event_locked
 	if _event_safe_button != null:
@@ -1828,7 +1999,7 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 		_campfire_button.disabled = true
 		if _survival_action_hint_label != null:
 			if has_pending_map_event():
-				_survival_action_hint_label.text = "이벤트 선택 완료 전까지 행동 잠금"
+				_survival_action_hint_label.text = _tr("ui.warning.event_locked", "이벤트 선택 완료 전까지 행동 잠금")
 				_survival_action_hint_label.add_theme_color_override("font_color", COLOR_CAUTION)
 			else:
 				_survival_action_hint_label.text = "씻기/모닥불: 비활성"
@@ -3011,6 +3182,8 @@ func _bind_game_state(state: Node) -> void:
 		_game_state.connect("day_advanced", _on_day_advanced)
 	if _game_state.has_signal("stats_changed") and not _game_state.is_connected("stats_changed", _on_stats_changed):
 		_game_state.connect("stats_changed", _on_stats_changed)
+	if _game_state.has_signal("save_mode_changed") and not _game_state.is_connected("save_mode_changed", _on_save_mode_changed):
+		_game_state.connect("save_mode_changed", _on_save_mode_changed)
 
 
 func _unbind_game_state() -> void:
@@ -3028,6 +3201,8 @@ func _unbind_game_state() -> void:
 		_game_state.disconnect("day_advanced", _on_day_advanced)
 	if _game_state.has_signal("stats_changed") and _game_state.is_connected("stats_changed", _on_stats_changed):
 		_game_state.disconnect("stats_changed", _on_stats_changed)
+	if _game_state.has_signal("save_mode_changed") and _game_state.is_connected("save_mode_changed", _on_save_mode_changed):
+		_game_state.disconnect("save_mode_changed", _on_save_mode_changed)
 	_game_state = null
 
 
@@ -3100,6 +3275,7 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 	_sync_tile_info_from_map_view()
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	_refresh_survival_action_buttons(has_state and _is_player_alive() and not _is_player_victory() and not has_pending_map_event())
+	_handle_ironman_autosave(&"move")
 	_try_run_map_event(coord, &"move")
 
 
@@ -3517,7 +3693,7 @@ func check_and_show_death_warning(force: bool = false) -> bool:
 	if _death_warning_layer == null:
 		return false
 
-	_death_warning_title_label.text = "[!] %s" % str(eval_res.get("headline", "죽음 앞에 있다"))
+	_death_warning_title_label.text = "[!] %s" % _tr("ui.warning.death_ahead", str(eval_res.get("headline", "죽음 앞에 있다")))
 	_death_warning_body_label.text = str(eval_res.get("message", ""))
 	_death_warning_layer.visible = true
 	return true
@@ -3765,3 +3941,25 @@ func _on_loot_accept_pressed() -> void:
 
 func _on_loot_cancel_pressed() -> void:
 	cancel_loot_offer()
+
+
+func _on_save_mode_pressed() -> void:
+	trigger_toggle_save_mode()
+
+
+func _on_save_mode_changed(_mode: StringName) -> void:
+	_update_save_mode_display()
+
+
+func _update_save_mode_display() -> void:
+	if not _ui_built or _save_mode_button == null:
+		return
+	var mode: StringName = _get_current_save_mode()
+	if mode == &"ironman":
+		_save_mode_button.text = _tr("ui.mode.ironman", "모드: 철인")
+		_save_mode_button.tooltip_text = _tr("ui.mode.ironman_desc", "행동·이벤트 완료마다 자동 저장")
+		_save_mode_button.add_theme_color_override("font_color", COLOR_CAUTION)
+	else:
+		_save_mode_button.text = _tr("ui.mode.normal", "모드: 일반")
+		_save_mode_button.tooltip_text = _tr("ui.mode.normal_desc", "수면 시 자동 저장 · 로드 시 수면 좌표 복귀")
+		_save_mode_button.add_theme_color_override("font_color", COLOR_OK)

@@ -17,6 +17,7 @@ signal vitals_changed(vitals: Dictionary)
 signal day_advanced(new_day: int)
 signal victory_achieved(day: int, target_days: int)
 signal stats_changed(stat_details: Array)
+signal save_mode_changed(mode: StringName)
 
 # ==============================================================================
 # 상수
@@ -30,6 +31,54 @@ const MIN_CARD_LIMIT: int = 20               # 음수/과소 한도 방어 하�
 const MAX_CARD_LIMIT_CAP: int = 60           # 과도 상한 방어 상한
 const SAVE_SCHEMA_VERSION: int = 1
 const DEFAULT_SAVE_PATH: String = "user://save_mvp.json"
+const SAVE_MODE_NORMAL: StringName = &"normal"
+const SAVE_MODE_IRONMAN: StringName = &"ironman"
+
+# GDD v0.3 4단계: 런 종료 기록 로그 집계 기본 키
+const DEFAULT_RUN_RECORDS: Dictionary = {
+	"days_survived": 1,
+	"survivors_met": 0,
+	"zombies_met": 0,
+	"raiders_met": 0,
+	"attacks_count": 0,
+	"flees_count": 0,
+	"food_consumed": 0,
+	"water_consumed": 0,
+}
+
+# 다국어화(i18n) 최소 키 사전 (누락 시 기본 문자열 폴백)
+const I18N_TABLE: Dictionary = {
+	"ko": {
+		"ui.mode.normal": "모드: 일반",
+		"ui.mode.ironman": "모드: 철인",
+		"ui.mode.normal_desc": "수면 시 자동 저장 · 로드 시 수면 좌표 복귀",
+		"ui.mode.ironman_desc": "행동·이벤트 완료마다 자동 저장",
+		"ui.mode.switched": "저장 모드 전환: %s (%s)",
+		"ui.autosave.sleep": "수면 자동 저장 완료 (%d,%d)",
+		"ui.autosave.ironman": "철인 자동 저장 (%s · %d,%d)",
+		"ui.load.coord_restored": "좌표 복귀 (%d,%d)",
+		"ui.summary.mode": "저장 모드: %s",
+		"ui.summary.encounters": "조우 기록: 생존자 %d · 좀비 %d · 약탈자 %d",
+		"ui.summary.actions": "행동 기록: 공격 %d회 · 도망 %d회 · 식량 %d · 수분 %d",
+		"ui.warning.death_ahead": "죽음 앞에 있다",
+		"ui.warning.event_locked": "이벤트 선택 완료 전까지 행동 잠금",
+	},
+	"en": {
+		"ui.mode.normal": "Mode: Normal",
+		"ui.mode.ironman": "Mode: Ironman",
+		"ui.mode.normal_desc": "Auto-save on sleep · restore sleep coord on load",
+		"ui.mode.ironman_desc": "Auto-save after every action/event",
+		"ui.mode.switched": "Save mode switched: %s (%s)",
+		"ui.autosave.sleep": "Sleep autosave complete (%d,%d)",
+		"ui.autosave.ironman": "Ironman autosave (%s · %d,%d)",
+		"ui.load.coord_restored": "Restored coord (%d,%d)",
+		"ui.summary.mode": "Save Mode: %s",
+		"ui.summary.encounters": "Encounters: Survivors %d · Zombies %d · Raiders %d",
+		"ui.summary.actions": "Actions: Attacks %d · Flees %d · Food %d · Water %d",
+		"ui.warning.death_ahead": "On the Brink of Death",
+		"ui.warning.event_locked": "Actions locked until event resolved",
+	},
+}
 
 # GDD [STAT-01] 핵심 6대 스탯 (은신/기만 미채택)
 const CORE_STAT_KEYS: Array[String] = [
@@ -126,6 +175,13 @@ var infection: int = DEFAULT_START_INFECTION
 # 거점(주택/텐트) 보유 여부: 거점이 없을 때만 모닥불(AP 1) 체온 회복 사용 가능
 var has_shelter: bool = false
 
+# GDD v0.3 4단계: 저장 모드(normal / ironman), 저장 당시 좌표, 기록 로그, 로케일
+var save_mode: StringName = SAVE_MODE_NORMAL
+var saved_coord: Vector2i = Vector2i.ZERO
+var has_saved_coord: bool = false
+var run_records: Dictionary = DEFAULT_RUN_RECORDS.duplicate(true)
+var locale: String = "ko"
+
 # GDD [STAT-01]: 기본 스탯과 버프/디버프 오프셋 분리 관리
 var base_stats: Dictionary = DEFAULT_BASE_STATS.duplicate(true)
 var stat_modifiers: Dictionary = {
@@ -167,6 +223,9 @@ func reset_state(emit_signals: bool = true) -> void:
 	pollution = DEFAULT_START_POLLUTION
 	infection = DEFAULT_START_INFECTION
 	has_shelter = false
+	saved_coord = Vector2i.ZERO
+	has_saved_coord = false
+	run_records = DEFAULT_RUN_RECORDS.duplicate(true)
 	base_stats = DEFAULT_BASE_STATS.duplicate(true)
 	stat_modifiers = {}
 	for key: String in CORE_STAT_KEYS:
@@ -217,6 +276,7 @@ func refill_ap(force_emit: bool = false) -> void:
 
 func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	day += 1
+	run_records["days_survived"] = maxi(int(run_records.get("days_survived", 1)), day)
 	# GDD v0.3: 일차 진행에 따라 외기온(outdoor_temp)이 점차 하강하며,
 	# 저온 노출 시 체온이 소폭 내려가고 감염은 활성 상태(> 0)일 때 백그라운드로 진행한다.
 	var vitals_dirty: bool = false
@@ -674,6 +734,192 @@ func _emit_vitals_changed() -> void:
 
 
 # ==============================================================================
+# GDD v0.3 4단계: 저장 모드(normal / ironman), 기록 로그 집계, 다국어화(i18n)
+# ==============================================================================
+func set_save_mode(mode: StringName) -> bool:
+	var normalized: StringName = StringName(String(mode).strip_edges().to_lower())
+	if normalized != SAVE_MODE_NORMAL and normalized != SAVE_MODE_IRONMAN:
+		return false
+	if save_mode != normalized:
+		save_mode = normalized
+		save_mode_changed.emit(save_mode)
+	return true
+
+
+func get_save_mode() -> StringName:
+	return save_mode
+
+
+func is_ironman_mode() -> bool:
+	return save_mode == SAVE_MODE_IRONMAN
+
+
+func is_normal_mode() -> bool:
+	return save_mode == SAVE_MODE_NORMAL
+
+
+func set_saved_coord(coord: Vector2i) -> void:
+	saved_coord = coord
+	has_saved_coord = true
+
+
+func get_saved_coord() -> Vector2i:
+	return saved_coord
+
+
+## 수면/휴식 종료 체크포인트: 일반·철인 모드 모두 저장 좌표를 갱신하고 필요 시 파일로 자동 저장한다.
+func record_sleep_checkpoint(
+	coord: Vector2i,
+	save_path: String = "",
+	extra: Dictionary = {}
+) -> Dictionary:
+	set_saved_coord(coord)
+	var target_path: String = save_path.strip_edges()
+	if target_path.is_empty():
+		return {
+			"ok": true,
+			"saved": false,
+			"mode": save_mode,
+			"coord": saved_coord,
+			"reason": &"no_save_path",
+		}
+	var save_res: Dictionary = save_to_file(target_path, extra)
+	save_res["saved"] = bool(save_res.get("ok", false))
+	save_res["mode"] = save_mode
+	save_res["coord"] = saved_coord
+	return save_res
+
+
+## 주요 액션·이벤트 완료 체크포인트:
+## - 철인 모드: 현재 좌표를 갱신하고 자동 저장 수행
+## - 일반 모드: 수면 당시 저장 좌표를 덮어쓰지 않고 자동 저장 생략
+func record_action_checkpoint(
+	action_name: StringName,
+	coord: Vector2i,
+	save_path: String = "",
+	extra: Dictionary = {}
+) -> Dictionary:
+	if not is_ironman_mode():
+		return {
+			"ok": true,
+			"saved": false,
+			"mode": save_mode,
+			"action": action_name,
+			"coord": saved_coord,
+			"reason": &"normal_mode_skip",
+		}
+	set_saved_coord(coord)
+	var target_path: String = save_path.strip_edges()
+	if target_path.is_empty():
+		return {
+			"ok": true,
+			"saved": false,
+			"mode": save_mode,
+			"action": action_name,
+			"coord": saved_coord,
+			"reason": &"no_save_path",
+		}
+	var save_res: Dictionary = save_to_file(target_path, extra)
+	save_res["saved"] = bool(save_res.get("ok", false))
+	save_res["mode"] = save_mode
+	save_res["action"] = action_name
+	save_res["coord"] = saved_coord
+	return save_res
+
+
+func increment_run_record(key: String, amount: int = 1) -> int:
+	if amount <= 0:
+		return get_run_record(key)
+	var k: String = key.strip_edges()
+	if not DEFAULT_RUN_RECORDS.has(k):
+		return 0
+	var next_val: int = maxi(0, int(run_records.get(k, DEFAULT_RUN_RECORDS[k])) + amount)
+	run_records[k] = next_val
+	return next_val
+
+
+func get_run_record(key: String) -> int:
+	var k: String = key.strip_edges()
+	if k == "days_survived":
+		return maxi(day, int(run_records.get("days_survived", day)))
+	if not DEFAULT_RUN_RECORDS.has(k):
+		return 0
+	return maxi(0, int(run_records.get(k, DEFAULT_RUN_RECORDS[k])))
+
+
+func get_run_records() -> Dictionary:
+	var copy: Dictionary = DEFAULT_RUN_RECORDS.duplicate(true)
+	for key: Variant in DEFAULT_RUN_RECORDS.keys():
+		var k: String = str(key)
+		copy[k] = get_run_record(k)
+	copy["days_survived"] = maxi(day, int(copy.get("days_survived", day)))
+	return copy
+
+
+func record_encounter_by_preset(enemy_id_or_name: String) -> String:
+	var lower: String = enemy_id_or_name.strip_edges().to_lower()
+	if lower.contains("zombie") or lower.contains("infected") or lower.contains("stalker") or lower.contains("좀비") or lower.contains("감염"):
+		increment_run_record("zombies_met", 1)
+		return "zombies_met"
+	if lower.contains("raider") or lower.contains("scavenger") or lower.contains("약탈"):
+		increment_run_record("raiders_met", 1)
+		return "raiders_met"
+	if lower.contains("survivor") or lower.contains("human") or lower.contains("npc") or lower.contains("생존자"):
+		increment_run_record("survivors_met", 1)
+		return "survivors_met"
+	return ""
+
+
+func record_consumable_use(card: Dictionary, effect: Dictionary) -> void:
+	var delta_variant: Variant = effect.get("delta", {})
+	var delta: Dictionary = delta_variant as Dictionary if delta_variant is Dictionary else {}
+	var hunger_gain: int = int(delta.get("hunger", 0))
+	var thirst_gain: int = int(delta.get("thirst", 0))
+	var card_id: String = str(card.get("id", "")).to_lower()
+	if hunger_gain > 0 or card_id.contains("food") or card_id.contains("berry") or card_id.contains("chocolate"):
+		increment_run_record("food_consumed", 1)
+	if thirst_gain > 0 or card_id.contains("water"):
+		increment_run_record("water_consumed", 1)
+
+
+func set_locale(next_locale: String) -> void:
+	var code: String = next_locale.strip_edges().to_lower()
+	if not code.is_empty():
+		locale = code
+
+
+func get_locale() -> String:
+	return locale
+
+
+func t(key: String, default_text: String = "", args: Array = []) -> String:
+	return translate_key(key, locale, default_text, args)
+
+
+static func translate_key(
+	key: String,
+	locale_code: String = "ko",
+	default_text: String = "",
+	args: Array = []
+) -> String:
+	var template: String = ""
+	var code: String = locale_code.strip_edges().to_lower()
+	if I18N_TABLE.has(code):
+		var loc_dict: Dictionary = I18N_TABLE[code] as Dictionary
+		if loc_dict.has(key):
+			template = str(loc_dict[key])
+	if template.is_empty() and I18N_TABLE.has("ko"):
+		var ko_dict: Dictionary = I18N_TABLE["ko"] as Dictionary
+		if ko_dict.has(key):
+			template = str(ko_dict[key])
+	if template.is_empty():
+		template = default_text if not default_text.is_empty() else key
+	if args.is_empty():
+		return template
+	return template % args
+
+
+# ==============================================================================
 # 최소 저장/로드 직렬화 (user://save_mvp.json)
 # ==============================================================================
 func to_save_dict(extra: Dictionary = {}) -> Dictionary:
@@ -689,6 +935,11 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"pollution": pollution,
 		"infection": infection,
 		"has_shelter": has_shelter,
+		"save_mode": String(save_mode),
+		"saved_coord": {"x": saved_coord.x, "y": saved_coord.y},
+		"has_saved_coord": has_saved_coord,
+		"run_records": get_run_records(),
+		"locale": locale,
 		"is_alive": is_alive(),
 		"is_victory": is_victory(),
 		"base_stats": get_base_stats(),
@@ -742,6 +993,35 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	var next_infection: int = clampi(int(raw_infection), MIN_INFECTION, MAX_INFECTION)
 	var next_has_shelter: bool = bool(data.get("has_shelter", false))
 
+	var raw_mode: StringName = StringName(str(data.get("save_mode", String(SAVE_MODE_NORMAL))).strip_edges().to_lower())
+	var next_save_mode: StringName = raw_mode if (raw_mode == SAVE_MODE_NORMAL or raw_mode == SAVE_MODE_IRONMAN) else SAVE_MODE_NORMAL
+	var next_saved_coord: Vector2i = Vector2i.ZERO
+	var next_has_saved_coord: bool = bool(data.get("has_saved_coord", false))
+	var raw_coord: Variant = data.get("saved_coord", null)
+	if raw_coord is Dictionary:
+		var cd: Dictionary = raw_coord as Dictionary
+		next_saved_coord = Vector2i(int(cd.get("x", 0)), int(cd.get("y", 0)))
+		if not data.has("has_saved_coord"):
+			next_has_saved_coord = true
+	elif raw_coord is Vector2i:
+		next_saved_coord = raw_coord as Vector2i
+		if not data.has("has_saved_coord"):
+			next_has_saved_coord = true
+
+	var next_run_records: Dictionary = DEFAULT_RUN_RECORDS.duplicate(true)
+	next_run_records["days_survived"] = next_day
+	if data.has("run_records") and data["run_records"] is Dictionary:
+		var saved_recs: Dictionary = data["run_records"] as Dictionary
+		for key: Variant in DEFAULT_RUN_RECORDS.keys():
+			var k: String = str(key)
+			if saved_recs.has(k):
+				next_run_records[k] = maxi(0, int(saved_recs[k]))
+		next_run_records["days_survived"] = maxi(next_day, int(next_run_records.get("days_survived", next_day)))
+
+	var next_locale: String = str(data.get("locale", locale)).strip_edges().to_lower()
+	if next_locale.is_empty():
+		next_locale = "ko"
+
 	var next_cards: Array[Dictionary] = []
 	if data.has("cards"):
 		if not (data["cards"] is Array):
@@ -779,6 +1059,11 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	pollution = next_pollution
 	infection = next_infection
 	has_shelter = next_has_shelter
+	save_mode = next_save_mode
+	saved_coord = next_saved_coord
+	has_saved_coord = next_has_saved_coord
+	run_records = next_run_records
+	locale = next_locale
 	_cards = next_cards
 	base_stats = DEFAULT_BASE_STATS.duplicate(true)
 	if data.has("base_stats") and data["base_stats"] is Dictionary:
@@ -804,6 +1089,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 		_emit_inventory_changed()
 		_emit_vitals_changed()
 		stats_changed.emit(get_core_stat_details())
+		save_mode_changed.emit(save_mode)
 		day_advanced.emit(day)
 		if is_victory():
 			victory_achieved.emit(day, target_survival_days)
