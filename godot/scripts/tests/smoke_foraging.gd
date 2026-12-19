@@ -82,5 +82,27 @@ func _initialize() -> void:
     assert(noise_after_win == 0 and not sys.is_noise_threshold_reached(), "승리 후 소음이 0으로 리셋되어야 함")
     print("[PASS] 5. 소음 임계치/비활성화 방어 및 전투 후 감쇠·리셋 확인")
 
+    # 6) 카드 효과 사용 + 최소 맵 이벤트 3종(보급품 캐시, 소음 함정, 무전 단서) 회귀 확인
+    gs.reset_state(false)
+    sys.reset_noise()
+    gs.set_hp(50)
+    gs.set_hunger(40)
+    gs.add_card({"id": "bandage", "tags": ["의약품", "일회용"]}, true)
+    var use_res: Dictionary = sys.use_first_usable_card(gs)
+    assert(bool(use_res.get("ok", false)), "붕대 카드 사용은 성공해야 함")
+    assert(gs.hp > 50 and gs.get_card_count() == 0, "붕대 사용 시 HP 회복 및 카드 소모되어야 함")
+
+    var ev_cache: Dictionary = sys.try_trigger_map_event(forage_coord, &"move", &"supply_cache", gs)
+    assert(bool(ev_cache.get("triggered", false)) and gs.get_card_count() == 1, "보급품 캐시 이벤트는 보급 카드를 추가해야 함")
+
+    var stress_before_trap: int = gs.stress
+    var ev_trap: Dictionary = sys.try_trigger_map_event(forage_coord, &"forage", &"noise_trap", gs)
+    assert(bool(ev_trap.get("triggered", false)) and sys.accumulated_noise >= 2 and gs.stress > stress_before_trap, "소음 함정 이벤트는 소음과 스트레스를 증가시켜야 함")
+
+    var stress_before_clue: int = gs.stress
+    var ev_clue: Dictionary = sys.try_trigger_map_event(forage_coord, &"move", &"radio_clue", gs)
+    assert(bool(ev_clue.get("triggered", false)) and gs.stress < stress_before_clue and gs.get_card_count() == 2, "무전 단서 이벤트는 스트레스 완화 및 단서 카드를 추가해야 함")
+    print("[PASS] 6. 카드 효과 사용 및 맵 이벤트 3종 확인")
+
     gs.free()
     quit(0)

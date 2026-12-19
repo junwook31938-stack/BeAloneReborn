@@ -24,9 +24,76 @@ signal noise_accumulated(delta: int, total_noise: int, source_coord: Vector2i)
 signal noise_changed(current_noise: int, threshold: int)
 signal noise_reset(previous_noise: int)
 signal encounter_triggered(coord: Vector2i, total_noise: int, threshold: int)
+signal card_used(card: Dictionary, effect: Dictionary)
+signal map_event_triggered(event_result: Dictionary)
 
-const NOISE_ENCOUNTER_THRESHOLD: int = 4
+const NOISE_ENCOUNTER_THRESHOLD: int = 6
 const DEFAULT_NOISE_ENCOUNTER_THRESHOLD: int = NOISE_ENCOUNTER_THRESHOLD
+const FLEE_NOISE_DECAY_MIN: int = 2
+const DEFAULT_MAP_EVENT_CHANCE: float = 0.25
+
+# 카드/아이템 최소 효과 메타 (기존 card Dictionary 구조와 하위 호환 유지)
+const ITEM_EFFECTS: Dictionary = {
+	"canned_food": {
+		"kind": &"consumable",
+		"label": "통조림",
+		"delta": {"hp": 4, "stress": -2, "hunger": 22, "thirst": 4},
+	},
+	"wild_berry": {
+		"kind": &"consumable",
+		"label": "산딸기",
+		"delta": {"hp": 0, "stress": -1, "hunger": 10, "thirst": 8},
+	},
+	"wild_herb": {
+		"kind": &"medicine",
+		"label": "야생 약초",
+		"delta": {"hp": 8, "stress": -4, "hunger": 2, "thirst": 0},
+	},
+	"bandage": {
+		"kind": &"medicine",
+		"label": "붕대",
+		"delta": {"hp": 18, "stress": -3, "hunger": 0, "thirst": 0},
+	},
+	"water_bottle": {
+		"kind": &"consumable",
+		"label": "생수병",
+		"delta": {"hp": 0, "stress": -2, "hunger": 0, "thirst": 25},
+	},
+	"chocolate": {
+		"kind": &"luxury",
+		"label": "초콜릿",
+		"delta": {"hp": 0, "stress": -15, "hunger": 8, "thirst": -2},
+	},
+	"radio_clue": {
+		"kind": &"clue",
+		"label": "무전 단서",
+		"delta": {"hp": 0, "stress": -8, "hunger": 0, "thirst": 0},
+	},
+}
+
+# 이동/채집 훅에서 발동 가능한 최소 맵 이벤트 3종
+const MAP_EVENTS: Dictionary = {
+	&"supply_cache": {
+		"id": &"supply_cache",
+		"title": "보급품 캐시",
+		"weight": 40,
+		"reward_pool": ["canned_food", "water_bottle", "chocolate"],
+	},
+	&"noise_trap": {
+		"id": &"noise_trap",
+		"title": "소음 함정",
+		"weight": 35,
+		"noise": 2,
+		"stress_delta": 4,
+	},
+	&"radio_clue": {
+		"id": &"radio_clue",
+		"title": "무전 단서",
+		"weight": 25,
+		"stress_delta": -6,
+		"reward_card_id": "radio_clue",
+	},
+}
 
 # ==============================================================================
 # 타일 타입별 채집 규칙 및 드롭 테이블 (MVP placeholder)
@@ -40,7 +107,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"plain": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 1,
+		"noise": 2,
 		"drops": [
 			{"id": "branch", "weight": 40, "tags": ["재료"]},
 			{"id": "wild_herb", "weight": 30, "tags": ["식량", "의약품"]},
@@ -51,7 +118,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"forest": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 2,
+		"noise": 3,
 		"drops": [
 			{"id": "branch", "weight": 35, "tags": ["재료"]},
 			{"id": "wild_berry", "weight": 30, "tags": ["식량", "일회용"]},
@@ -62,7 +129,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"hill": {
 		"forageable": true,
 		"ap_cost": 2,
-		"noise": 2,
+		"noise": 3,
 		"drops": [
 			{"id": "stone", "weight": 35, "tags": ["재료"]},
 			{"id": "flint", "weight": 25, "tags": ["재료"]},
@@ -330,13 +397,17 @@ func _roll_drop_card(terrain: StringName) -> Dictionary:
 			chosen = entry
 			break
 
+	var card_id: String = str(chosen.get("id", ""))
 	var card: Dictionary = {
-		"id": str(chosen.get("id", "")),
+		"id": card_id,
 		"tags": (chosen.get("tags", []) as Array).duplicate(),
 		"source_terrain": String(terrain),
 	}
 	if chosen.has("durability"):
 		card["durability"] = maxi(0, int(chosen.get("durability", 0)))
+	var effect_meta: Dictionary = get_item_effect_by_id(card_id)
+	if not effect_meta.is_empty():
+		card["effect"] = effect_meta
 	return card
 
 
@@ -412,10 +483,207 @@ func reset_noise() -> void:
 	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
 
 
-## 전투 종료 결과에 따라 누적 소음을 정리한다 (승리/패배 시 리셋, 도주 시 절반 감쇠).
+## 전투 종료 결과에 따라 누적 소음을 정리한다 (승리/패배 시 0 리셋, 도주 시 임계치 절반 감쇠).
 func resolve_noise_after_combat(outcome: StringName) -> int:
 	if outcome == &"fled":
-		var decay_amount: int = maxi(1, noise_encounter_threshold >> 1)
+		var half_threshold: int = noise_encounter_threshold >> 1
+		var decay_amount: int = maxi(FLEE_NOISE_DECAY_MIN, half_threshold) if noise_encounter_threshold > 0 else 1
 		return decay_noise(decay_amount)
 	reset_noise()
 	return accumulated_noise
+
+
+# ==============================================================================
+# 카드/아이템 효과 조회 및 사용
+# ==============================================================================
+static func get_item_effect_by_id(card_id: String) -> Dictionary:
+	var normalized: String = card_id.strip_edges().to_lower()
+	if normalized.is_empty():
+		return {}
+	if ITEM_EFFECTS.has(normalized):
+		return (ITEM_EFFECTS[normalized] as Dictionary).duplicate(true)
+	for base_key: Variant in ITEM_EFFECTS.keys():
+		var key_str: String = str(base_key)
+		if normalized.begins_with(key_str + "_"):
+			return (ITEM_EFFECTS[key_str] as Dictionary).duplicate(true)
+	return {}
+
+
+static func get_card_effect(card: Dictionary) -> Dictionary:
+	if card.is_empty():
+		return {}
+	var embedded: Variant = card.get("effect", null)
+	if embedded is Dictionary and (embedded as Dictionary).has("delta"):
+		return (embedded as Dictionary).duplicate(true)
+	return get_item_effect_by_id(str(card.get("id", "")))
+
+
+static func is_card_usable(card: Dictionary) -> bool:
+	return not get_card_effect(card).is_empty()
+
+
+func find_first_usable_card_index(game_state_override: Node = null) -> int:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null or not state.has_method("get_cards"):
+		return -1
+	var cards_variant: Variant = state.call("get_cards")
+	if not (cards_variant is Array):
+		return -1
+	var cards: Array = cards_variant as Array
+	for i: int in range(cards.size()):
+		if cards[i] is Dictionary and is_card_usable(cards[i] as Dictionary):
+			return i
+	return -1
+
+
+func use_first_usable_card(game_state_override: Node = null) -> Dictionary:
+	var idx: int = find_first_usable_card_index(game_state_override)
+	if idx < 0:
+		return {"ok": false, "reason": &"no_usable_card", "card": {}, "effect": {}}
+	return use_card_at(idx, game_state_override)
+
+
+func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return {"ok": false, "reason": &"missing_game_state", "card": {}, "effect": {}}
+	if not state.has_method("get_cards") or not state.has_method("remove_card_at") or not state.has_method("apply_vital_deltas"):
+		return {"ok": false, "reason": &"invalid_game_state", "card": {}, "effect": {}}
+
+	var cards_variant: Variant = state.call("get_cards")
+	if not (cards_variant is Array):
+		return {"ok": false, "reason": &"invalid_cards", "card": {}, "effect": {}}
+	var cards: Array = cards_variant as Array
+	if index < 0 or index >= cards.size() or not (cards[index] is Dictionary):
+		return {"ok": false, "reason": &"invalid_index", "card": {}, "effect": {}}
+
+	var target_card: Dictionary = (cards[index] as Dictionary).duplicate(true)
+	var effect: Dictionary = get_card_effect(target_card)
+	if effect.is_empty():
+		return {"ok": false, "reason": &"not_usable", "card": target_card, "effect": {}}
+
+	var delta: Dictionary = effect.get("delta", {}) as Dictionary
+	state.call(
+		"apply_vital_deltas",
+		int(delta.get("hp", 0)),
+		int(delta.get("stress", 0)),
+		int(delta.get("hunger", 0)),
+		int(delta.get("thirst", 0))
+	)
+	state.call("remove_card_at", index)
+
+	card_used.emit(target_card.duplicate(true), effect.duplicate(true))
+	return {
+		"ok": true,
+		"reason": &"",
+		"card": target_card,
+		"effect": effect,
+	}
+
+
+# ==============================================================================
+# 최소 맵 이벤트 훅 (보급품 캐시 / 소음 함정 / 무전 단서)
+# ==============================================================================
+static func get_map_event_ids() -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for key: Variant in MAP_EVENTS.keys():
+		ids.append(StringName(key))
+	return ids
+
+
+## 이동/채집 후 확률 또는 강제 ID로 맵 이벤트를 1회 발동한다.
+func try_trigger_map_event(
+	coord: Vector2i,
+	trigger_source: StringName = &"move",
+	forced_event_id: StringName = &"",
+	game_state_override: Node = null,
+	chance: float = DEFAULT_MAP_EVENT_CHANCE
+) -> Dictionary:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return {"triggered": false, "reason": &"missing_game_state", "event_id": &""}
+
+	var chosen_id: StringName = forced_event_id
+	if chosen_id.is_empty():
+		var clamped_chance: float = clampf(chance, 0.0, 1.0)
+		if clamped_chance <= 0.0 or _rng.randf() > clamped_chance:
+			return {"triggered": false, "reason": &"not_rolled", "event_id": &""}
+		chosen_id = _roll_map_event_id()
+
+	if not MAP_EVENTS.has(chosen_id):
+		return {"triggered": false, "reason": &"unknown_event", "event_id": chosen_id}
+
+	var def: Dictionary = MAP_EVENTS[chosen_id] as Dictionary
+	var title: String = str(def.get("title", String(chosen_id)))
+	var added_card: Dictionary = {}
+	var noise_added: int = 0
+	var stress_delta: int = 0
+	var triggered_encounter: bool = false
+
+	match chosen_id:
+		&"supply_cache":
+			var pool: Array = def.get("reward_pool", ["canned_food"]) as Array
+			var pick_id: String = str(pool[_rng.randi_range(0, pool.size() - 1)]) if not pool.is_empty() else "canned_food"
+			added_card = _build_item_card(pick_id, ["식량", "일회용"])
+			if state.has_method("add_card"):
+				state.call("add_card", added_card, true)
+		&"noise_trap":
+			noise_added = maxi(0, int(def.get("noise", 2)))
+			stress_delta = int(def.get("stress_delta", 4))
+			if stress_delta != 0 and state.has_method("apply_vital_deltas"):
+				state.call("apply_vital_deltas", 0, stress_delta, 0, 0)
+			if noise_added > 0:
+				triggered_encounter = noise_encounter_threshold > 0 and (accumulated_noise + noise_added) >= noise_encounter_threshold
+				add_noise(noise_added, coord)
+		&"radio_clue":
+			stress_delta = int(def.get("stress_delta", -6))
+			if stress_delta != 0 and state.has_method("apply_vital_deltas"):
+				state.call("apply_vital_deltas", 0, stress_delta, 0, 0)
+			var clue_id: String = str(def.get("reward_card_id", "radio_clue"))
+			added_card = _build_item_card(clue_id, ["단서", "일회용"])
+			if state.has_method("add_card"):
+				state.call("add_card", added_card, true)
+		_:
+			pass
+
+	var event_result: Dictionary = {
+		"triggered": true,
+		"reason": &"",
+		"source": trigger_source,
+		"coord": coord,
+		"event_id": chosen_id,
+		"title": title,
+		"added_card": added_card,
+		"noise_added": noise_added,
+		"stress_delta": stress_delta,
+		"encounter_triggered": triggered_encounter,
+	}
+	map_event_triggered.emit(event_result.duplicate(true))
+	return event_result
+
+
+func _roll_map_event_id() -> StringName:
+	var total_weight: int = 0
+	for key: Variant in MAP_EVENTS.keys():
+		total_weight += maxi(0, int((MAP_EVENTS[key] as Dictionary).get("weight", 0)))
+	if total_weight <= 0:
+		return &"supply_cache"
+
+	var roll: int = _rng.randi_range(1, total_weight)
+	var cursor: int = 0
+	for key: Variant in MAP_EVENTS.keys():
+		cursor += maxi(0, int((MAP_EVENTS[key] as Dictionary).get("weight", 0)))
+		if roll <= cursor:
+			return StringName(key)
+	return &"supply_cache"
+
+
+func _build_item_card(card_id: String, tags: Array) -> Dictionary:
+	var card: Dictionary = {
+		"id": card_id,
+		"tags": tags.duplicate(),
+	}
+	var effect_meta: Dictionary = get_item_effect_by_id(card_id)
+	if not effect_meta.is_empty():
+		card["effect"] = effect_meta
+	return card

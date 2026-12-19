@@ -20,7 +20,13 @@ const FORAGING_SYSTEM_SCRIPT_PATH: String = "res://scripts/core/foraging_system.
 const DICE_COMBAT_SCRIPT_PATH: String = "res://scripts/core/dice_combat.gd"
 const DEFAULT_SAVE_PATH: String = "user://save_mvp.json"
 const MAX_AUTO_COMBAT_TURNS: int = 20
-const TEST_ENEMY_PRESETS: Array[StringName] = [&"zombie", &"raider"]
+const TEST_ENEMY_PRESETS: Array[StringName] = [
+	&"zombie",
+	&"raider",
+	&"feral_dog",
+	&"infected_brute",
+	&"scavenger",
+]
 const TEST_CARD_POOL: Array[String] = [
 	"branch",
 	"water_bottle",
@@ -93,6 +99,7 @@ var _remove_one_button: Button = null
 var _add_five_button: Button = null
 var _fill_over_limit_button: Button = null
 var _clear_cards_button: Button = null
+var _use_item_button: Button = null
 var _forage_button: Button = null
 var _next_day_button: Button = null
 var _test_combat_button: Button = null
@@ -349,11 +356,100 @@ func trigger_forage() -> Dictionary:
 				card_id,
 				ap_cost,
 				int(res.get("total_noise", 0)),
-				int(res.get("noise_threshold", 4)),
+				int(res.get("noise_threshold", 6)),
 			],
 			COLOR_OK
 		)
+		var coord_val: Vector2i = res.get("coord", Vector2i.ZERO) as Vector2i
+		_try_run_map_event(coord_val, &"forage")
 	return res
+
+
+func trigger_use_card() -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_append_log("사용", "GameState 없음", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _is_player_alive():
+		_append_log("사용", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		return {"ok": false, "reason": &"player_dead"}
+	if _is_player_victory():
+		_append_log("사용", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		return {"ok": false, "reason": &"already_victory"}
+
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	if foraging == null:
+		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+		if foraging_script != null:
+			foraging = foraging_script.new(null, _game_state, -1) as RefCounted
+	if foraging == null or not foraging.has_method("use_first_usable_card"):
+		_append_log("사용", "카드 효과 모듈 미연결", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_foraging_system"}
+
+	var res_variant: Variant = foraging.call("use_first_usable_card", _game_state)
+	if not (res_variant is Dictionary):
+		return {"ok": false, "reason": &"invalid_use_result"}
+
+	var res: Dictionary = res_variant as Dictionary
+	refresh_from_state()
+	if not bool(res.get("ok", false)):
+		_append_log("사용", "사용 가능한 소비/의약품 카드 없음", COLOR_MUTED)
+		return res
+
+	var card_dict: Dictionary = res.get("card", {}) as Dictionary
+	var effect_dict: Dictionary = res.get("effect", {}) as Dictionary
+	var delta_dict: Dictionary = effect_dict.get("delta", {}) as Dictionary
+	var item_label: String = str(effect_dict.get("label", card_dict.get("id", "item")))
+	var delta_parts: PackedStringArray = PackedStringArray()
+	var hp_d: int = int(delta_dict.get("hp", 0))
+	var str_d: int = int(delta_dict.get("stress", 0))
+	var hun_d: int = int(delta_dict.get("hunger", 0))
+	var thi_d: int = int(delta_dict.get("thirst", 0))
+	if hp_d != 0:
+		delta_parts.append("HP%s" % _format_signed(hp_d))
+	if str_d != 0:
+		delta_parts.append("STR%s" % _format_signed(str_d))
+	if hun_d != 0:
+		delta_parts.append("HUN%s" % _format_signed(hun_d))
+	if thi_d != 0:
+		delta_parts.append("THI%s" % _format_signed(thi_d))
+
+	_append_log("사용", "%s (%s)" % [item_label, " ".join(delta_parts)], COLOR_OK)
+	return res
+
+
+func _try_run_map_event(coord: Vector2i, source: StringName) -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		return {"triggered": false}
+	if not _is_player_alive() or _is_player_victory():
+		return {"triggered": false}
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	if foraging == null or not foraging.has_method("try_trigger_map_event"):
+		return {"triggered": false}
+
+	var ev_variant: Variant = foraging.call("try_trigger_map_event", coord, source, &"", _game_state)
+	if not (ev_variant is Dictionary):
+		return {"triggered": false}
+
+	var ev: Dictionary = ev_variant as Dictionary
+	if not bool(ev.get("triggered", false)):
+		return ev
+
+	var title: String = str(ev.get("title", "맵 이벤트"))
+	var parts: PackedStringArray = PackedStringArray()
+	var added_card: Dictionary = ev.get("added_card", {}) as Dictionary
+	if not added_card.is_empty():
+		parts.append("+%s" % str(added_card.get("id", "card")))
+	var noise_added: int = int(ev.get("noise_added", 0))
+	if noise_added > 0:
+		parts.append("소음+%d" % noise_added)
+	var stress_d: int = int(ev.get("stress_delta", 0))
+	if stress_d != 0:
+		parts.append("STR%s" % _format_signed(stress_d))
+
+	var ev_color: Color = COLOR_WARN if noise_added > 0 else COLOR_OK
+	_append_log("이벤트", "%s: %s" % [title, " ".join(parts)], ev_color)
+	refresh_from_state()
+	return ev
 
 
 func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
@@ -372,7 +468,13 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 		_append_log("전투", "dice_combat.gd 로드 실패", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_combat_script"}
 
-	var preset_id: StringName = TEST_ENEMY_PRESETS[_next_encounter_seq % TEST_ENEMY_PRESETS.size()]
+	var preset_pool: Array[StringName] = TEST_ENEMY_PRESETS
+	var presets_dict: Variant = combat_script.get("ENEMY_PRESETS")
+	if presets_dict is Dictionary and not (presets_dict as Dictionary).is_empty():
+		preset_pool = []
+		for pid: Variant in (presets_dict as Dictionary).keys():
+			preset_pool.append(StringName(pid))
+	var preset_id: StringName = preset_pool[_next_encounter_seq % preset_pool.size()]
 	_next_encounter_seq += 1
 
 	var weapon_bonus: int = 2 if _has_weapon_card() else 0
@@ -717,8 +819,10 @@ func _build_right_control_panel() -> void:
 	content.add_child(card_row_overflow)
 
 	_fill_over_limit_button = _create_button("41장 초과", _on_fill_over_limit_pressed)
+	_use_item_button = _create_button("Use Item", _on_use_item_pressed)
 	_clear_cards_button = _create_button("Clear", _on_clear_cards_pressed)
 	card_row_overflow.add_child(_fill_over_limit_button)
+	card_row_overflow.add_child(_use_item_button)
 	card_row_overflow.add_child(_clear_cards_button)
 
 	content.add_child(HSeparator.new())
@@ -875,6 +979,7 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 	_fill_over_limit_button.disabled = not interactive
 	_remove_one_button.disabled = (not interactive) or (card_count <= 0)
 	_clear_cards_button.disabled = (not interactive) or (card_count <= 0)
+	_use_item_button.disabled = (not interactive) or (not _has_usable_card())
 	_forage_button.disabled = not interactive
 	_next_day_button.disabled = not interactive
 	_test_combat_button.disabled = not interactive
@@ -1012,6 +1117,20 @@ func _get_target_survival_days() -> int:
 		if target_val != null and int(target_val) > 0:
 			return int(target_val)
 	return 7
+
+
+func _has_usable_card() -> bool:
+	if _game_state == null or not is_instance_valid(_game_state):
+		return false
+	if _foraging_system != null and _foraging_system.has_method("find_first_usable_card_index"):
+		return int(_foraging_system.call("find_first_usable_card_index", _game_state)) >= 0
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	if foraging_script == null:
+		return false
+	var temp_foraging: Variant = foraging_script.new(null, _game_state, -1)
+	if temp_foraging != null and temp_foraging.has_method("find_first_usable_card_index"):
+		return int(temp_foraging.call("find_first_usable_card_index", _game_state)) >= 0
+	return false
 
 
 func _has_weapon_card() -> bool:
@@ -1599,6 +1718,7 @@ func _on_day_advanced(new_day: int) -> void:
 
 func _on_map_player_moved(coord: Vector2i) -> void:
 	_append_log("이동", "(%d, %d) 도착" % [coord.x, coord.y], COLOR_OK)
+	_try_run_map_event(coord, &"move")
 
 
 func _on_map_move_rejected(_coord: Vector2i, reason: StringName) -> void:
@@ -1633,6 +1753,10 @@ func _on_fill_over_limit_pressed() -> void:
 
 func _on_clear_cards_pressed() -> void:
 	clear_cards()
+
+
+func _on_use_item_pressed() -> void:
+	trigger_use_card()
 
 
 func _ensure_foraging_system() -> RefCounted:
