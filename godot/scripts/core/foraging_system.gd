@@ -84,7 +84,7 @@ const MAP_EVENTS: Dictionary = {
 		"reward_pool": ["canned_food", "water_bottle", "chocolate"],
 		"choices": {
 			&"safe": {"label": "신중히 수색", "hint": "보급 1장 · 소음 없음"},
-			&"risky": {"label": "깊숙이 뒤지기", "hint": "보급 2장 · 소음+2 STR+2"},
+			&"risky": {"label": "깊숙이 뒤지기", "hint": "보급 2장 · HP-4 소음+2 STR+2"},
 		},
 	},
 	&"noise_trap": {
@@ -95,8 +95,8 @@ const MAP_EVENTS: Dictionary = {
 		"noise": 2,
 		"stress_delta": 4,
 		"choices": {
-			&"safe": {"label": "조심히 우회", "hint": "소음 없음 · HUN-2 STR+1"},
-			&"risky": {"label": "강행 수거", "hint": "재료 1장 · 소음+3 STR+5"},
+			&"safe": {"label": "조심히 우회", "hint": "소음-1 · HUN-2 THI-1 STR+1"},
+			&"risky": {"label": "강행 수거", "hint": "붕대 1장 · HP-6 소음+3 STR+5"},
 		},
 	},
 	&"radio_clue": {
@@ -107,8 +107,8 @@ const MAP_EVENTS: Dictionary = {
 		"stress_delta": -6,
 		"reward_card_id": "radio_clue",
 		"choices": {
-			&"safe": {"label": "신호만 기록", "hint": "STR-6 · 단서 1장"},
-			&"risky": {"label": "응답 송신", "hint": "STR-12 · 카드 2장 · 소음+2"},
+			&"safe": {"label": "신호만 기록", "hint": "STR-6 소음-1 · 단서 1장"},
+			&"risky": {"label": "응답 송신", "hint": "STR-12 THI-2 소음+2 · 카드 2장"},
 		},
 	},
 }
@@ -656,7 +656,8 @@ func resolve_map_event(
 	choice: StringName,
 	coord: Vector2i,
 	trigger_source: StringName = &"move",
-	game_state_override: Node = null
+	game_state_override: Node = null,
+	allow_overflow: bool = true
 ) -> Dictionary:
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
@@ -674,8 +675,8 @@ func resolve_map_event(
 	var choice_meta: Dictionary = choices_dict.get(normalized_choice, {}) as Dictionary
 	var choice_label: String = str(choice_meta.get("label", String(normalized_choice)))
 
-	var added_cards: Array[Dictionary] = []
-	var noise_added: int = 0
+	var planned_cards: Array[Dictionary] = []
+	var noise_delta: int = 0
 	var hp_delta: int = 0
 	var stress_delta: int = 0
 	var hunger_delta: int = 0
@@ -686,46 +687,62 @@ func resolve_map_event(
 		&"supply_cache":
 			var pool: Array = def.get("reward_pool", ["canned_food"]) as Array
 			var pick_one: String = str(pool[_rng.randi_range(0, pool.size() - 1)]) if not pool.is_empty() else "canned_food"
-			var card_one: Dictionary = _build_item_card(pick_one, ["식량", "일회용"])
-			added_cards.append(card_one)
+			planned_cards.append(_build_item_card(pick_one, ["식량", "일회용"]))
 			if normalized_choice == EVENT_CHOICE_RISKY:
 				var pick_two: String = "bandage" if pick_one != "bandage" else "water_bottle"
-				var card_two: Dictionary = _build_item_card(pick_two, ["의약품", "일회용"])
-				added_cards.append(card_two)
-				noise_added = 2
+				planned_cards.append(_build_item_card(pick_two, ["의약품", "일회용"]))
+				hp_delta = -4
+				noise_delta = 2
 				stress_delta = 2
 				hunger_delta = -2
 		&"noise_trap":
 			if normalized_choice == EVENT_CHOICE_SAFE:
+				noise_delta = -1
 				stress_delta = 1
 				hunger_delta = -2
 				thirst_delta = -1
 			else:
-				noise_added = 3
+				hp_delta = -6
+				noise_delta = 3
 				stress_delta = 5
-				added_cards.append(_build_item_card("scrap_cloth", ["재료"]))
+				planned_cards.append(_build_item_card("bandage", ["의약품", "일회용"]))
 		&"radio_clue":
 			var clue_id: String = str(def.get("reward_card_id", "radio_clue"))
-			added_cards.append(_build_item_card(clue_id, ["단서", "일회용"]))
+			planned_cards.append(_build_item_card(clue_id, ["단서", "일회용"]))
 			if normalized_choice == EVENT_CHOICE_SAFE:
 				stress_delta = int(def.get("stress_delta", -6))
+				noise_delta = -1
 			else:
 				stress_delta = -12
-				noise_added = 2
-				added_cards.append(_build_item_card("chocolate", ["식량", "일회용"]))
+				thirst_delta = -2
+				noise_delta = 2
+				planned_cards.append(_build_item_card("chocolate", ["식량", "일회용"]))
 		_:
 			pass
 
 	if (hp_delta != 0 or stress_delta != 0 or hunger_delta != 0 or thirst_delta != 0) and state.has_method("apply_vital_deltas"):
 		state.call("apply_vital_deltas", hp_delta, stress_delta, hunger_delta, thirst_delta)
 
+	var added_cards: Array[Dictionary] = []
+	var skipped_cards: Array[Dictionary] = []
 	if state.has_method("add_card"):
-		for card_item: Dictionary in added_cards:
-			state.call("add_card", card_item, true)
+		for card_item: Dictionary in planned_cards:
+			if bool(state.call("add_card", card_item, allow_overflow)):
+				added_cards.append(card_item.duplicate(true))
+			else:
+				skipped_cards.append(card_item.duplicate(true))
 
-	if noise_added > 0:
-		triggered_encounter = noise_encounter_threshold > 0 and (accumulated_noise + noise_added) >= noise_encounter_threshold
-		add_noise(noise_added, coord)
+	var noise_before: int = accumulated_noise
+	if noise_delta > 0:
+		triggered_encounter = noise_encounter_threshold > 0 and (accumulated_noise + noise_delta) >= noise_encounter_threshold
+		add_noise(noise_delta, coord)
+	elif noise_delta < 0:
+		decay_noise(-noise_delta)
+	var actual_noise_delta: int = accumulated_noise - noise_before
+
+	var over_card_limit: bool = false
+	if state.has_method("is_over_card_limit"):
+		over_card_limit = bool(state.call("is_over_card_limit"))
 
 	var first_card: Dictionary = added_cards[0].duplicate(true) if not added_cards.is_empty() else {}
 	var event_result: Dictionary = {
@@ -740,7 +757,10 @@ func resolve_map_event(
 		"title": title,
 		"added_card": first_card,
 		"added_cards": added_cards.duplicate(true),
-		"noise_added": noise_added,
+		"skipped_cards": skipped_cards.duplicate(true),
+		"is_over_card_limit": over_card_limit,
+		"noise_added": maxi(0, noise_delta),
+		"noise_delta": actual_noise_delta,
 		"stress_delta": stress_delta,
 		"vital_deltas": {
 			"hp": hp_delta,

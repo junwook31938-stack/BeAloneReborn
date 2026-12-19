@@ -122,23 +122,39 @@ func _initialize() -> void:
 
     gs.reset_state(false)
     sys.reset_noise()
+    var hp_before_risky: int = gs.hp
     var stress_before_risky: int = gs.stress
     var sc_risky: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs)
-    assert(bool(sc_risky.get("ok", false)) and gs.get_card_count() == 2 and sys.accumulated_noise == 2 and gs.stress > stress_before_risky, "보급품 캐시 risky 분기는 카드 2장·소음+2·스트레스 증가여야 함")
+    assert(bool(sc_risky.get("ok", false)) and gs.get_card_count() == 2 and sys.accumulated_noise == 2 and gs.stress > stress_before_risky and gs.hp < hp_before_risky, "보급품 캐시 risky 분기는 카드 2장·HP 감소·소음+2·스트레스 증가여야 함")
 
+    # 소음 함정 safe(소음 감쇠 -1) vs risky(HP 감소·소음+3·붕대 kind/delta 메타 카드)
     gs.reset_state(false)
     sys.reset_noise()
+    sys.add_noise(3, forage_coord)
     var trap_safe: Dictionary = sys.resolve_map_event(&"noise_trap", &"safe", forage_coord, &"move", gs)
-    assert(bool(trap_safe.get("ok", false)) and sys.accumulated_noise == 0 and gs.get_card_count() == 0, "소음 함정 safe 분기는 소음 0이어야 함")
+    assert(bool(trap_safe.get("ok", false)) and sys.accumulated_noise == 2 and int(trap_safe.get("noise_delta", 0)) == -1 and gs.get_card_count() == 0, "소음 함정 safe 분기는 소음 감쇠(-1)여야 함")
+    sys.reset_noise()
+    var hp_before_trap_risky: int = gs.hp
     var trap_risky: Dictionary = sys.resolve_map_event(&"noise_trap", &"risky", forage_coord, &"move", gs)
-    assert(bool(trap_risky.get("ok", false)) and sys.accumulated_noise == 3 and gs.get_card_count() == 1, "소음 함정 risky 분기는 소음+3 및 재료 카드 1장이어야 함")
+    assert(bool(trap_risky.get("ok", false)) and sys.accumulated_noise == 3 and gs.hp < hp_before_trap_risky and gs.get_card_count() == 1, "소음 함정 risky 분기는 HP 감소·소음+3·보상 카드 1장이어야 함")
+    var trap_card_effect: Dictionary = (trap_risky.get("added_card", {}) as Dictionary).get("effect", {}) as Dictionary
+    assert(trap_card_effect.get("kind", &"") == &"medicine", "소음 함정 risky 보상 카드는 medicine 메타를 가져야 함")
 
     gs.reset_state(false)
     sys.reset_noise()
     gs.set_stress(30)
     var clue_b: Dictionary = sys.try_trigger_map_event(forage_coord, &"forage", &"radio_clue", gs, 1.0, &"choice_b")
     assert(bool(clue_b.get("ok", false)) and gs.stress == 18 and gs.get_card_count() == 2 and sys.accumulated_noise == 2, "무전 단서 choice_b(risky) 분기는 STR-12·카드 2장·소음+2여야 함")
-    print("[PASS] 7. 맵 이벤트 2지선다 분기(safe/risky) 결과 차이 확인")
+
+    # 40장 상한(allow_overflow = false) 시 맵 이벤트 2장 보상 안전 처리(1장 추가 + 1장 skipped_cards)
+    gs.reset_state(false)
+    sys.reset_noise()
+    for fill_idx: int in range(39):
+        gs.add_card({"id": "fill_%d" % fill_idx, "tags": ["재료"]}, false)
+    var cap_ev: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs, false)
+    assert(bool(cap_ev.get("ok", false)) and gs.get_card_count() == 40 and gs.can_move_with_inventory(), "엄격 40장 상한에서는 40장을 넘지 않아야 함")
+    assert((cap_ev.get("added_cards", []) as Array).size() == 1 and (cap_ev.get("skipped_cards", []) as Array).size() == 1, "상한 초과 보상 1장은 skipped_cards로 안전 보류되어야 함")
+    print("[PASS] 7. 맵 이벤트 2지선다 분기(HP/소음 증감/메타/40장 상한) 확인")
 
     gs.free()
     quit(0)
