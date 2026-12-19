@@ -295,6 +295,8 @@ const TURN_HUNGER_DELTA: int = -1
 const TURN_THIRST_DELTA: int = -1
 const FLEE_SUCCESS_STRESS_DELTA: int = 2
 const VICTORY_STRESS_DELTA: int = -2
+const COMBAT_ENTRY_AP_COST: int = 1
+const COMBAT_ZERO_AP_HP_PENALTY: int = 20
 
 # ==============================================================================
 # 세션 상태 필드
@@ -319,6 +321,9 @@ var _turn_log: Array[Dictionary] = []
 
 var _game_state: Node = null
 var _result_applied: bool = false
+var _entry_cost_applied: bool = false
+var _combat_ap_spent: int = 0
+var _combat_hp_penalty: int = 0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _forced_rolls: Array[int] = []
 
@@ -863,7 +868,55 @@ func get_result() -> Dictionary:
 	}
 
 
+## 전투 진입/반영 시 AP 1 강제 소모(AP <= 0이면 HP 20 차감)를 1회만 적용한다.
+func apply_combat_entry_cost(
+	game_state: Node = null,
+	use_autoload_fallback: bool = true
+) -> Dictionary:
+	if _entry_cost_applied:
+		return {
+			"ok": false,
+			"reason": &"already_applied",
+			"ap_spent": _combat_ap_spent,
+			"hp_penalty": _combat_hp_penalty,
+		}
+	var state: Node = _resolve_game_state(game_state, use_autoload_fallback)
+	if state == null:
+		return {"ok": false, "reason": &"missing_game_state", "ap_spent": 0, "hp_penalty": 0}
+	if not state.has_method("apply_vital_deltas"):
+		return {"ok": false, "reason": &"invalid_game_state", "ap_spent": 0, "hp_penalty": 0}
+
+	var ap_spent: int = 0
+	var hp_penalty: int = 0
+	if state.has_method("consume_combat_entry_cost"):
+		var cost_variant: Variant = state.call("consume_combat_entry_cost")
+		if cost_variant is Dictionary:
+			ap_spent = maxi(0, int((cost_variant as Dictionary).get("ap_spent", 0)))
+			hp_penalty = maxi(0, int((cost_variant as Dictionary).get("hp_penalty", 0)))
+	else:
+		var cur_ap: int = int(state.get("current_ap")) if state.get("current_ap") != null else 0
+		if cur_ap >= COMBAT_ENTRY_AP_COST and state.has_method("consume_ap") and bool(state.call("consume_ap", COMBAT_ENTRY_AP_COST)):
+			ap_spent = COMBAT_ENTRY_AP_COST
+		else:
+			var before_hp: int = maxi(0, int(state.get("hp"))) if state.get("hp") != null else 0
+			state.call("apply_vital_deltas", -COMBAT_ZERO_AP_HP_PENALTY, 0, 0, 0)
+			var after_hp: int = maxi(0, int(state.get("hp"))) if state.get("hp") != null else 0
+			hp_penalty = maxi(0, before_hp - after_hp)
+
+	_entry_cost_applied = true
+	_combat_ap_spent = ap_spent
+	_combat_hp_penalty = hp_penalty
+	return {
+		"ok": true,
+		"reason": &"",
+		"ap_spent": _combat_ap_spent,
+		"hp_penalty": _combat_hp_penalty,
+		"is_alive": bool(state.call("is_alive")) if state.has_method("is_alive") else (int(state.get("hp")) > 0),
+	}
+
+
 ## 전투 종료 결과를 GameState에 1회 반영한다.
+## - AP 1 강제 소모(AP <= 0이면 HP 20 차감) 적용 (미선차감 시)
 ## - apply_vital_deltas(hp, stress, hunger, thirst) 호출 (hp <= 0 시 is_alive() == false 확인 가능)
 ## - 소모 카드 제거(remove_card_by_id) 및 승리 보상 카드 추가(add_card)
 func apply_to_game_state(
@@ -884,6 +937,9 @@ func apply_to_game_state(
 	if not state.has_method("apply_vital_deltas"):
 		push_warning("DiceCombat.apply_to_game_state: GameState에 apply_vital_deltas 메서드가 없습니다.")
 		return _make_apply_summary(false, &"invalid_game_state", true, [], [])
+
+	if not _entry_cost_applied:
+		apply_combat_entry_cost(state, use_autoload_fallback)
 
 	state.call(
 		"apply_vital_deltas",
@@ -958,6 +1014,8 @@ func _make_apply_summary(
 		"skipped_cards": skipped_cards,
 		"is_over_card_limit": is_over_card_limit,
 		"consumed_card_ids": consumed_ids,
+		"ap_spent": _combat_ap_spent,
+		"hp_penalty": _combat_hp_penalty,
 	}
 
 

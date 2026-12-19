@@ -7,6 +7,9 @@ const MISSING_SAVE_PATH: String = "user://smoke_save_missing_999999.json"
 func _cleanup_file(user_path: String) -> void:
 	if FileAccess.file_exists(user_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(user_path))
+	var bak_path: String = user_path.substr(0, user_path.length() - 5) + ".bak.json" if user_path.to_lower().ends_with(".json") else user_path + ".bak"
+	if FileAccess.file_exists(bak_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(bak_path))
 
 
 func _initialize() -> void:
@@ -795,6 +798,61 @@ func _initialize() -> void:
 	map_exp.free()
 	gs_exp.free()
 	print("[PASS] 16. 동적 타일 확장·재방문·POI 고갈 tile_progress 세이브 왕복 및 구버전 폴백 확인")
+
+	# 17) 세이브 메타(saved_at)·백업 파일(.bak.json) 생성·주 세이브 손상 시 백업 폴백 복구·HUD 메타 표시 확인
+	_cleanup_file(TEST_SAVE_PATH)
+	var gs_bak = gs_script.new()
+	gs_bak.reset_state(false)
+	gs_bak.advance_day(false) # Day 2
+	gs_bak.set_hp(77)
+	gs_bak.set_save_mode(&"ironman")
+	gs_bak.set_pollution(30)
+	gs_bak.set_infection(15)
+	gs_bak.add_card({"id": "canned_food", "tags": ["식량"]}, true)
+
+	var hud_bak = hud_script.new()
+	hud_bak.auto_bind_sibling_map_view = false
+	hud_bak._build_ui()
+	hud_bak.set_game_state(gs_bak)
+
+	# 1차 저장 (정상) -> saved_at 및 meta 확인
+	var bak_save1: Dictionary = hud_bak.trigger_save(TEST_SAVE_PATH)
+	assert(bool(bak_save1.get("ok", false)), "1차 저장 실패")
+	var meta1: Dictionary = bak_save1.get("meta", {}) as Dictionary
+	assert(not str(meta1.get("saved_at", "")).is_empty() and int(meta1.get("day", 0)) == 2 and int(meta1.get("hp", 0)) == 77 and int(meta1.get("card_count", -1)) == 1, "1차 저장 메타(saved_at/day/hp/card_count) 불일치")
+	assert(hud_bak._save_meta_label.text.contains("Day 2") and hud_bak._save_meta_label.text.contains("1장"), "HUD 저장 메타 라벨 갱신 불일치")
+
+	# 2차 저장 -> 직전 정상 1차 세이브가 .bak.json으로 자동 백업되어야 함
+	gs_bak.advance_day(false) # Day 3
+	gs_bak.set_hp(66)
+	var bak_save2: Dictionary = hud_bak.trigger_save(TEST_SAVE_PATH)
+	var bak_path: String = gs_script.get_backup_path(TEST_SAVE_PATH)
+	assert(bool(bak_save2.get("ok", false)) and bool(bak_save2.get("backup_created", false)) and FileAccess.file_exists(bak_path), "덮어쓰기 저장 시 직전 정상 세이브 백업 파일(.bak.json)이 생성되어야 함")
+
+	# 주 세이브 파일 손상 -> 로드 시 백업(Day 2, HP 77, ironman, 오염 30/감염 15)에서 자동 폴백 복구
+	var corrupt_f := FileAccess.open(TEST_SAVE_PATH, FileAccess.WRITE)
+	corrupt_f.store_string("{ corrupted primary save !!!")
+	corrupt_f.close()
+	gs_bak.reset_state(false)
+	gs_bak.set_save_mode(&"normal")
+	var recovered_res: Dictionary = hud_bak.trigger_load(TEST_SAVE_PATH)
+	assert(bool(recovered_res.get("ok", false)) and bool(recovered_res.get("recovered_from_backup", false)), "주 세이브 손상 시 백업 파일에서 자동 복구되어야 함")
+	assert(
+		gs_bak.day == 2
+		and gs_bak.hp == 77
+		and gs_bak.is_ironman_mode()
+		and gs_bak.pollution == 30
+		and gs_bak.infection == 15
+		and gs_bak.get_card_count() == 1,
+		"백업 복구 후 상태(Day 2, HP 77, ironman, 오염 30, 감염 15, 카드 1장)가 일치해야 함"
+	)
+	assert(hud_bak._save_meta_label.text.contains("Day 2") and hud_bak._save_meta_label.text.contains("[백업복구]"), "HUD 저장 메타 라벨에 [백업복구] 표시가 반영되어야 함")
+	var disk_meta: Dictionary = gs_bak.get_save_metadata(TEST_SAVE_PATH)
+	assert(bool(disk_meta.get("valid", false)) and bool(disk_meta.get("from_backup", false)) and int(disk_meta.get("day", 0)) == 2, "get_save_metadata()도 주 세이브 손상 시 백업 메타로 폴백해야 함")
+
+	hud_bak.free()
+	gs_bak.free()
+	print("[PASS] 17. 세이브 메타(saved_at)·백업(.bak.json) 생성·손상 시 백업 폴백·HUD 메타 표시 확인")
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()

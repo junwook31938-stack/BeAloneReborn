@@ -253,5 +253,45 @@ func _initialize() -> void:
 	assert(bool(combat_check.get("ok", false)) and bool(combat_check.get("success", false)) and int(combat_check.get("total", 0)) == 7, "DiceCombat.roll_check 합산(3+2+1+1=7) 불일치")
 	print("[PASS] 7. 민첩 도망 보정 연동 및 독립 판정(roll_check) 분해 확인")
 
+	# 8) 전투 진입 AP 1 강제 소모 / AP 0 시 HP -20(음수 방어·사망 전이·중복 차감 차단) 확인
+	gs.reset_state(false)
+	var ap_combat = combat_script.new(
+		{"attack": 12, "defense": 1, "agility": 5},
+		{"id": "zombie", "hp": 6, "max_hp": 6, "attack": 1, "defense": 0, "agility": 1},
+		gs,
+		801
+	)
+	ap_combat.set_forced_rolls([6, 1, 6])
+	assert(bool(ap_combat.execute_turn(&"unarmed_attack").get("ok", false)) and ap_combat.outcome == &"victory", "AP 1 소모 확인 전투 승리해야 함")
+	var ap_apply: Dictionary = ap_combat.apply_to_game_state(gs)
+	assert(bool(ap_apply.get("ok", false)) and int(ap_apply.get("ap_spent", 0)) == 1 and int(ap_apply.get("hp_penalty", -1)) == 0, "AP 보유 시 전투 진입은 AP 1만 소모해야 함")
+	assert(gs.current_ap == 3 and gs.hp == 100, "AP 4->3 소모 및 HP 100 유지 확인")
+	var dup_entry: Dictionary = ap_combat.apply_combat_entry_cost(gs)
+	assert(not bool(dup_entry.get("ok", true)) and dup_entry.get("reason", &"") == &"already_applied", "전투 진입 비용 중복 차감은 차단되어야 함")
+
+	# AP 0 상태에서 전투 시 HP 20 차감 확인
+	gs.reset_state(false)
+	assert(gs.consume_ap(4) and gs.current_ap == 0, "AP 0 세팅 실패")
+	var zero_ap_combat = combat_script.new(
+		{"attack": 12, "defense": 1, "agility": 5},
+		{"id": "zombie", "hp": 6, "max_hp": 6, "attack": 1, "defense": 0, "agility": 1},
+		gs,
+		802
+	)
+	zero_ap_combat.set_forced_rolls([6, 1, 6])
+	assert(bool(zero_ap_combat.execute_turn(&"unarmed_attack").get("ok", false)) and zero_ap_combat.outcome == &"victory", "AP 0 전투 승리해야 함")
+	var zero_ap_apply: Dictionary = zero_ap_combat.apply_to_game_state(gs)
+	assert(bool(zero_ap_apply.get("ok", false)) and int(zero_ap_apply.get("ap_spent", -1)) == 0 and int(zero_ap_apply.get("hp_penalty", 0)) == 20, "AP 0 전투 시 HP 20 차감되어야 함")
+	assert(gs.current_ap == 0 and gs.hp == 80 and gs.is_alive(), "AP 0 유지 및 HP 100->80 확인")
+
+	# AP 0 & HP 15 상태에서 전투 진입 시 음수 방어(HP 0) 및 사망 전이(is_alive == false) 확인
+	gs.reset_state(false)
+	assert(gs.consume_ap(4), "AP 0 세팅 실패")
+	gs.set_hp(15)
+	var lethal_entry: Dictionary = gs.consume_combat_entry_cost()
+	assert(int(lethal_entry.get("ap_spent", -1)) == 0 and int(lethal_entry.get("hp_penalty", 0)) == 15, "HP 15에서 -20 차감 시 실제 차감은 15여야 함")
+	assert(gs.hp == 0 and not gs.is_alive() and not bool(lethal_entry.get("is_alive", true)), "HP 음수 방어(0 클램프) 및 사망 전이(is_alive == false) 확인")
+	print("[PASS] 8. 전투 진입 AP 1 강제 소모·AP 0 시 HP -20(음수 방어·사망 전이) 확인")
+
 	gs.free()
 	quit(0)

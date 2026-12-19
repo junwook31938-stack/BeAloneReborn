@@ -204,6 +204,8 @@ var _test_combat_button: Button = null
 var _save_button: Button = null
 var _load_button: Button = null
 var _save_mode_button: Button = null
+var _save_meta_label: Label = null
+var _last_save_meta: Dictionary = {}
 var _auto_save_path: String = DEFAULT_SAVE_PATH
 
 
@@ -318,6 +320,7 @@ func refresh_from_state() -> void:
 	_update_stats_display()
 	_update_noise_display()
 	_update_save_mode_display()
+	_update_save_meta_display()
 	_sync_tile_info_from_map_view()
 	_update_alive_display(_is_player_alive(), true)
 
@@ -1100,9 +1103,16 @@ func trigger_save(path: String = "") -> Dictionary:
 
 	var res: Dictionary = res_variant as Dictionary
 	if bool(res.get("ok", false)):
+		var meta_v: Variant = res.get("meta", {})
+		if meta_v is Dictionary and not (meta_v as Dictionary).is_empty():
+			_last_save_meta = (meta_v as Dictionary).duplicate(true)
+			_last_save_meta["recovered_from_backup"] = false
+			_last_save_meta["backup_created"] = bool(res.get("backup_created", false))
+		_update_save_meta_display()
 		var cur_day: int = int(_game_state.get("day"))
 		var cur_cards: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
-		_append_log("저장", "완료 (Day %d, 카드 %d장)" % [cur_day, cur_cards], COLOR_OK)
+		var bak_suffix: String = " · 백업 생성" if bool(res.get("backup_created", false)) else ""
+		_append_log("저장", "완료 (Day %d, 카드 %d장%s)" % [cur_day, cur_cards, bak_suffix], COLOR_OK)
 	else:
 		_append_log("저장", "실패 (%s)" % String(res.get("reason", &"unknown")), COLOR_WARN)
 	return res
@@ -1137,6 +1147,12 @@ func trigger_load(path: String = "") -> Dictionary:
 				_append_log("로드", "실패 (%s)" % String(reason), COLOR_WARN)
 		return res
 
+	var recovered_from_backup: bool = bool(res.get("recovered_from_backup", false))
+	var load_meta_v: Variant = res.get("meta", {})
+	if load_meta_v is Dictionary and not (load_meta_v as Dictionary).is_empty():
+		_last_save_meta = (load_meta_v as Dictionary).duplicate(true)
+		_last_save_meta["recovered_from_backup"] = recovered_from_backup
+
 	var extra: Dictionary = res.get("extra", {}) as Dictionary
 	_sync_foraging_noise_from_extra(extra)
 	_sync_run_stats_from_extra(extra)
@@ -1158,7 +1174,12 @@ func trigger_load(path: String = "") -> Dictionary:
 	if coord_restored:
 		var restored_c: Vector2i = _game_state.call("get_saved_coord") if _game_state.has_method("get_saved_coord") else Vector2i.ZERO
 		coord_msg = ", %s" % _tr("ui.load.coord_restored", "좌표 복귀 (%d,%d)", [restored_c.x, restored_c.y])
-	_append_log("로드", "복원 (Day %d, HP %d, 카드 %d장%s)" % [loaded_day, loaded_hp, loaded_cards, coord_msg], COLOR_OK)
+	var bak_msg: String = " [백업복구]" if recovered_from_backup else ""
+	_append_log(
+		"로드",
+		"복원%s (Day %d, HP %d, 카드 %d장%s)" % [bak_msg, loaded_day, loaded_hp, loaded_cards, coord_msg],
+		COLOR_CAUTION if recovered_from_backup else COLOR_OK
+	)
 	return res
 
 
@@ -1339,7 +1360,46 @@ func _format_run_summary_lines(summary: Dictionary) -> String:
 		"마지막 전투: %s" % str(summary.get("last_combat_summary", "없음")),
 		"마지막 이벤트: %s" % str(summary.get("last_event_summary", "없음")),
 	])
+	var save_brief: String = _format_save_meta_brief()
+	if not save_brief.is_empty():
+		lines.append(save_brief)
 	return "\n".join(lines)
+
+
+func get_last_save_meta() -> Dictionary:
+	return _last_save_meta.duplicate(true)
+
+
+func _format_save_meta_brief() -> String:
+	var meta: Dictionary = _last_save_meta
+	if meta.is_empty() and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
+		var disk_meta: Variant = _game_state.call("get_save_metadata", DEFAULT_SAVE_PATH)
+		if disk_meta is Dictionary and bool((disk_meta as Dictionary).get("valid", false)):
+			meta = disk_meta as Dictionary
+	if meta.is_empty() or int(meta.get("day", 0)) <= 0:
+		return ""
+	var saved_at: String = str(meta.get("saved_at", "")).strip_edges()
+	var time_part: String = saved_at.substr(11, 8) if saved_at.length() >= 19 else (saved_at if not saved_at.is_empty() else "시각 미기록")
+	var bak_tag: String = " [백업복구]" if bool(meta.get("recovered_from_backup", meta.get("from_backup", false))) else ""
+	return "최근 저장: Day %d · %d장 · %s%s" % [
+		int(meta.get("day", 1)),
+		int(meta.get("card_count", 0)),
+		time_part,
+		bak_tag,
+	]
+
+
+func _update_save_meta_display() -> void:
+	if not _ui_built or _save_meta_label == null:
+		return
+	var brief: String = _format_save_meta_brief()
+	if brief.is_empty():
+		_save_meta_label.text = "저장 기록: 없음"
+		_save_meta_label.add_theme_color_override("font_color", COLOR_MUTED)
+		return
+	_save_meta_label.text = brief
+	var is_backup: bool = bool(_last_save_meta.get("recovered_from_backup", false))
+	_save_meta_label.add_theme_color_override("font_color", COLOR_CAUTION if is_backup else COLOR_MUTED)
 
 
 # ==============================================================================
@@ -1736,6 +1796,11 @@ func _build_right_control_panel() -> void:
 	save_load_row.add_child(_save_button)
 	save_load_row.add_child(_load_button)
 	save_load_row.add_child(_save_mode_button)
+
+	_save_meta_label = _create_label("저장 기록: 없음", 11, COLOR_MUTED)
+	_save_meta_label.clip_text = true
+	_save_meta_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	content.add_child(_save_meta_label)
 
 	# 맵 이벤트 2지선다 강제 모달 (발생 시 중앙에 노출하고 선택 완료 전까지 다른 입력/행동을 잠금)
 	_event_modal_layer = ColorRect.new()

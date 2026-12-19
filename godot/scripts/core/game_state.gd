@@ -25,6 +25,8 @@ signal save_mode_changed(mode: StringName)
 const DEFAULT_START_DAY: int = 1
 const DEFAULT_TARGET_SURVIVAL_DAYS: int = 5  # MVP 플레이테스트 기준 5일 단기 생존 런
 const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동력 4
+const COMBAT_ENTRY_AP_COST: int = 1          # 전투 진입/반영 시 AP 1 강제 소모
+const COMBAT_ZERO_AP_HP_PENALTY: int = 20    # AP 0 이하 상태에서 전투 시 HP 20 차감
 const MAX_CARDS: int = 40                    # GDD [T-02] 확정: 이동 시 40장 이하 필수
 const CARD_LIMIT_PER_STRENGTH: int = 2       # GDD [STAT-02]: 근력 1당 카드 한도 ±2 보정
 const MIN_CARD_LIMIT: int = 20               # 음수/과소 한도 방어 하한
@@ -276,6 +278,24 @@ func refill_ap(force_emit: bool = false) -> void:
 	if force_emit or current_ap != max_ap:
 		current_ap = max_ap
 		ap_changed.emit(current_ap, max_ap)
+
+## 전투 진입/반영 시 AP 1을 강제 소모하고, AP가 0 이하이면 대신 HP 20을 차감(0 하한 클램프)한다.
+func consume_combat_entry_cost() -> Dictionary:
+	if current_ap >= COMBAT_ENTRY_AP_COST:
+		consume_ap(COMBAT_ENTRY_AP_COST)
+		return {
+			"ap_spent": COMBAT_ENTRY_AP_COST,
+			"hp_penalty": 0,
+			"is_alive": is_alive(),
+		}
+	var before_hp: int = hp
+	apply_vital_deltas(-COMBAT_ZERO_AP_HP_PENALTY, 0, 0, 0)
+	return {
+		"ap_spent": 0,
+		"hp_penalty": maxi(0, before_hp - hp),
+		"requested_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY,
+		"is_alive": is_alive(),
+	}
 
 func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	day += 1
@@ -931,11 +951,57 @@ static func translate_key(
 
 
 # ==============================================================================
-# 최소 저장/로드 직렬화 (user://save_mvp.json)
+# 최소 저장/로드 직렬화 + 메타·안전 백업 폴백 (user://save_mvp.json / .bak.json)
 # ==============================================================================
+static func get_backup_path(path: String = DEFAULT_SAVE_PATH) -> String:
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+	if target_path.to_lower().ends_with(".json"):
+		return target_path.substr(0, target_path.length() - 5) + ".bak.json"
+	return target_path + ".bak"
+
+
+static func extract_save_meta(parsed: Dictionary) -> Dictionary:
+	var raw_meta: Dictionary = parsed.get("meta", {}) as Dictionary if parsed.get("meta", null) is Dictionary else {}
+	var vitals_src: Dictionary = parsed.get("vitals", {}) as Dictionary if parsed.get("vitals", null) is Dictionary else parsed
+	var cards_arr: Array = parsed.get("cards", []) as Array if parsed.get("cards", null) is Array else []
+
+	var meta_day: int = maxi(DEFAULT_START_DAY, int(raw_meta.get("day", parsed.get("day", DEFAULT_START_DAY))))
+	var meta_hp: int = maxi(MIN_VITAL, int(raw_meta.get("hp", vitals_src.get("hp", DEFAULT_START_HP))))
+	var meta_cards: int = maxi(0, int(raw_meta.get("card_count", cards_arr.size())))
+	var meta_alive: bool = bool(raw_meta.get("is_alive", parsed.get("is_alive", meta_hp > MIN_VITAL)))
+	var meta_victory: bool = bool(raw_meta.get("victory", parsed.get("is_victory", false)))
+	var saved_at: String = str(parsed.get("saved_at", raw_meta.get("saved_at", ""))).strip_edges()
+	var schema_ver: int = maxi(1, int(parsed.get("schema_version", SAVE_SCHEMA_VERSION)))
+
+	return {
+		"saved_at": saved_at,
+		"schema_version": schema_ver,
+		"day": meta_day,
+		"hp": meta_hp,
+		"card_count": meta_cards,
+		"is_alive": meta_alive,
+		"victory": meta_victory,
+	}
+
+
 func to_save_dict(extra: Dictionary = {}) -> Dictionary:
+	var saved_at: String = Time.get_datetime_string_from_system(false, false)
+	var alive_now: bool = is_alive()
+	var victory_now: bool = is_victory()
 	var payload: Dictionary = {
 		"schema_version": SAVE_SCHEMA_VERSION,
+		"saved_at": saved_at,
+		"meta": {
+			"saved_at": saved_at,
+			"schema_version": SAVE_SCHEMA_VERSION,
+			"day": day,
+			"hp": hp,
+			"card_count": _cards.size(),
+			"is_alive": alive_now,
+			"victory": victory_now,
+		},
 		"day": day,
 		"target_survival_days": target_survival_days,
 		"max_ap": max_ap,
@@ -951,8 +1017,8 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"has_saved_coord": has_saved_coord,
 		"run_records": get_run_records(),
 		"locale": locale,
-		"is_alive": is_alive(),
-		"is_victory": is_victory(),
+		"is_alive": alive_now,
+		"is_victory": victory_now,
 		"base_stats": get_base_stats(),
 		"stat_modifiers": get_stat_modifiers(),
 		"cards": get_cards(),
@@ -1114,34 +1180,27 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	return true
 
 
-func save_to_file(path: String = DEFAULT_SAVE_PATH, extra: Dictionary = {}) -> Dictionary:
-	var target_path: String = path.strip_edges()
-	if target_path.is_empty():
-		target_path = DEFAULT_SAVE_PATH
-
-	var payload: Dictionary = to_save_dict(extra)
-	var file: FileAccess = FileAccess.open(target_path, FileAccess.WRITE)
-	if file == null:
-		push_warning("GameState.save_to_file: 저장 파일을 열 수 없습니다 (%s)." % target_path)
-		return {"ok": false, "reason": &"file_open_failed", "path": target_path}
-
-	file.store_string(JSON.stringify(payload, "\t"))
-	file.close()
-	return {"ok": true, "reason": &"", "path": target_path, "data": payload}
+func _is_valid_save_payload(data: Dictionary) -> bool:
+	if data.is_empty():
+		return false
+	if not data.has("day") and not data.has("vitals"):
+		return false
+	if data.has("vitals") and not (data["vitals"] is Dictionary):
+		return false
+	if data.has("cards") and not (data["cards"] is Array):
+		return false
+	return true
 
 
-func load_from_file(path: String = DEFAULT_SAVE_PATH, emit_signals: bool = true) -> Dictionary:
-	var target_path: String = path.strip_edges()
-	if target_path.is_empty():
-		target_path = DEFAULT_SAVE_PATH
-
+func _read_save_file_dict(target_path: String, warn_on_error: bool = true) -> Dictionary:
 	if not FileAccess.file_exists(target_path):
-		return {"ok": false, "reason": &"file_not_found", "path": target_path, "extra": {}}
+		return {"ok": false, "reason": &"file_not_found", "data": {}}
 
 	var file: FileAccess = FileAccess.open(target_path, FileAccess.READ)
 	if file == null:
-		push_warning("GameState.load_from_file: 저장 파일을 열 수 없습니다 (%s)." % target_path)
-		return {"ok": false, "reason": &"file_open_failed", "path": target_path, "extra": {}}
+		if warn_on_error:
+			push_warning("GameState.load_from_file: 저장 파일을 열 수 없습니다 (%s)." % target_path)
+		return {"ok": false, "reason": &"file_open_failed", "data": {}}
 
 	var raw_text: String = file.get_as_text()
 	file.close()
@@ -1149,15 +1208,157 @@ func load_from_file(path: String = DEFAULT_SAVE_PATH, emit_signals: bool = true)
 	var json: JSON = JSON.new()
 	var parse_err: Error = json.parse(raw_text)
 	if parse_err != OK or not (json.data is Dictionary):
-		push_warning("GameState.load_from_file: JSON 파싱 실패 (%s)." % target_path)
-		return {"ok": false, "reason": &"parse_failed", "path": target_path, "extra": {}}
+		if warn_on_error:
+			push_warning("GameState.load_from_file: JSON 파싱 실패 (%s)." % target_path)
+		return {"ok": false, "reason": &"parse_failed", "data": {}}
 
-	var parsed: Dictionary = json.data as Dictionary
-	if not from_save_dict(parsed, emit_signals):
-		return {"ok": false, "reason": &"invalid_save_data", "path": target_path, "extra": {}}
+	return {"ok": true, "reason": &"", "data": json.data as Dictionary, "raw_text": raw_text}
 
-	var extra_data: Dictionary = {}
-	if parsed.has("extra") and parsed["extra"] is Dictionary:
-		extra_data = (parsed["extra"] as Dictionary).duplicate(true)
 
-	return {"ok": true, "reason": &"", "path": target_path, "extra": extra_data}
+func get_save_metadata(path: String = DEFAULT_SAVE_PATH) -> Dictionary:
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+	var backup_path: String = get_backup_path(target_path)
+	var has_backup: bool = FileAccess.file_exists(backup_path)
+
+	var primary_read: Dictionary = _read_save_file_dict(target_path, false)
+	if bool(primary_read.get("ok", false)):
+		var primary_data: Dictionary = primary_read.get("data", {}) as Dictionary
+		if _is_valid_save_payload(primary_data):
+			var meta: Dictionary = extract_save_meta(primary_data)
+			meta["exists"] = true
+			meta["valid"] = true
+			meta["has_backup"] = has_backup
+			meta["from_backup"] = false
+			meta["path"] = target_path
+			return meta
+
+	if has_backup:
+		var backup_read: Dictionary = _read_save_file_dict(backup_path, false)
+		if bool(backup_read.get("ok", false)):
+			var backup_data: Dictionary = backup_read.get("data", {}) as Dictionary
+			if _is_valid_save_payload(backup_data):
+				var b_meta: Dictionary = extract_save_meta(backup_data)
+				b_meta["exists"] = true
+				b_meta["valid"] = true
+				b_meta["has_backup"] = true
+				b_meta["from_backup"] = true
+				b_meta["path"] = backup_path
+				return b_meta
+
+	return {
+		"exists": FileAccess.file_exists(target_path) or has_backup,
+		"valid": false,
+		"saved_at": "",
+		"schema_version": SAVE_SCHEMA_VERSION,
+		"day": 0,
+		"hp": 0,
+		"card_count": 0,
+		"is_alive": false,
+		"victory": false,
+		"has_backup": has_backup,
+		"from_backup": false,
+		"path": target_path,
+	}
+
+
+func save_to_file(path: String = DEFAULT_SAVE_PATH, extra: Dictionary = {}) -> Dictionary:
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+	var backup_path: String = get_backup_path(target_path)
+	var backup_created: bool = false
+
+	# 덮어쓰기 전 직전 정상 세이브만 안전 백업으로 보존 (손상 파일로 정상 백업을 덮어쓰지 않음)
+	if FileAccess.file_exists(target_path):
+		var prev_read: Dictionary = _read_save_file_dict(target_path, false)
+		if bool(prev_read.get("ok", false)):
+			var prev_data: Dictionary = prev_read.get("data", {}) as Dictionary
+			if _is_valid_save_payload(prev_data):
+				var bak_file: FileAccess = FileAccess.open(backup_path, FileAccess.WRITE)
+				if bak_file != null:
+					bak_file.store_string(str(prev_read.get("raw_text", "")))
+					bak_file.close()
+					backup_created = true
+
+	var payload: Dictionary = to_save_dict(extra)
+	var file: FileAccess = FileAccess.open(target_path, FileAccess.WRITE)
+	if file == null:
+		push_warning("GameState.save_to_file: 저장 파일을 열 수 없습니다 (%s)." % target_path)
+		return {
+			"ok": false,
+			"reason": &"file_open_failed",
+			"path": target_path,
+			"backup_path": backup_path,
+			"backup_created": backup_created,
+		}
+
+	file.store_string(JSON.stringify(payload, "\t"))
+	file.close()
+	return {
+		"ok": true,
+		"reason": &"",
+		"path": target_path,
+		"backup_path": backup_path,
+		"backup_created": backup_created,
+		"meta": extract_save_meta(payload),
+		"data": payload,
+	}
+
+
+func load_from_file(path: String = DEFAULT_SAVE_PATH, emit_signals: bool = true) -> Dictionary:
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_SAVE_PATH
+	var backup_path: String = get_backup_path(target_path)
+
+	var primary_read: Dictionary = _read_save_file_dict(target_path, true)
+	var primary_reason: StringName = StringName(primary_read.get("reason", &""))
+	if bool(primary_read.get("ok", false)):
+		var parsed: Dictionary = primary_read.get("data", {}) as Dictionary
+		if from_save_dict(parsed, emit_signals):
+			var extra_data: Dictionary = {}
+			if parsed.has("extra") and parsed["extra"] is Dictionary:
+				extra_data = (parsed["extra"] as Dictionary).duplicate(true)
+			return {
+				"ok": true,
+				"reason": &"",
+				"path": target_path,
+				"backup_path": backup_path,
+				"recovered_from_backup": false,
+				"meta": extract_save_meta(parsed),
+				"extra": extra_data,
+			}
+		primary_reason = &"invalid_save_data"
+
+	# 주 세이브 손상·파싱 실패·부재 시 유효한 백업이 있으면 자동 폴백 복구
+	if FileAccess.file_exists(backup_path):
+		var backup_read: Dictionary = _read_save_file_dict(backup_path, false)
+		if bool(backup_read.get("ok", false)):
+			var backup_parsed: Dictionary = backup_read.get("data", {}) as Dictionary
+			if from_save_dict(backup_parsed, emit_signals):
+				var backup_extra: Dictionary = {}
+				if backup_parsed.has("extra") and backup_parsed["extra"] is Dictionary:
+					backup_extra = (backup_parsed["extra"] as Dictionary).duplicate(true)
+				push_warning("GameState.load_from_file: 주 세이브(%s) 손상으로 백업(%s)에서 복구했습니다." % [target_path, backup_path])
+				return {
+					"ok": true,
+					"reason": &"",
+					"path": backup_path,
+					"primary_path": target_path,
+					"backup_path": backup_path,
+					"recovered_from_backup": true,
+					"meta": extract_save_meta(backup_parsed),
+					"extra": backup_extra,
+				}
+
+	return {
+		"ok": false,
+		"reason": primary_reason,
+		"path": target_path,
+		"backup_path": backup_path,
+		"recovered_from_backup": false,
+		"meta": {},
+		"extra": {},
+	}
