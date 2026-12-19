@@ -21,7 +21,12 @@ signal forage_succeeded(
 )
 signal forage_rejected(coord: Vector2i, reason: StringName)
 signal noise_accumulated(delta: int, total_noise: int, source_coord: Vector2i)
+signal noise_changed(current_noise: int, threshold: int)
 signal noise_reset(previous_noise: int)
+signal encounter_triggered(coord: Vector2i, total_noise: int, threshold: int)
+
+const NOISE_ENCOUNTER_THRESHOLD: int = 4
+const DEFAULT_NOISE_ENCOUNTER_THRESHOLD: int = NOISE_ENCOUNTER_THRESHOLD
 
 # ==============================================================================
 # 타일 타입별 채집 규칙 및 드롭 테이블 (MVP placeholder)
@@ -87,9 +92,10 @@ var _game_state: Node = null
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 # TODO(GDD [T-03] 소음 추적자 placeholder):
-# - 소음 임계치 도달 시 좀비/약탈자 유입 및 주기적 1헥스 전진, 3헥스 이상 이탈 시 추적 해제는
-#   추후 별도 추적자 모듈에서 noise_accumulated 시그널을 구독해 처리한다.
+# - 소음 임계치 도달 시 encounter_triggered 시그널을 발행해 최소 전투 인카운터를 트리거한다.
+# - 추후 추적자 유닛의 주기적 1헥스 전진 및 3헥스 이상 이탈 해제는 전용 모듈에서 확장한다.
 var accumulated_noise: int = 0
+var noise_encounter_threshold: int = NOISE_ENCOUNTER_THRESHOLD
 
 
 func _init(hex_grid: HexGrid = null, game_state: Node = null, rng_seed: int = -1) -> void:
@@ -290,11 +296,18 @@ func forage_at(
 		return _make_result(false, &"add_card_failed", coord, terrain, ap_cost, {}, 0)
 
 	var noise_gain: int = get_forage_noise(terrain)
+	var triggered_encounter: bool = (
+		noise_gain > 0
+		and noise_encounter_threshold > 0
+		and (accumulated_noise + noise_gain) >= noise_encounter_threshold
+	)
 	if noise_gain > 0:
 		add_noise(noise_gain, coord)
 
 	forage_succeeded.emit(coord, terrain, rolled_card.duplicate(true), ap_cost, noise_gain)
-	return _make_result(true, &"", coord, terrain, ap_cost, rolled_card, noise_gain)
+	var result: Dictionary = _make_result(true, &"", coord, terrain, ap_cost, rolled_card, noise_gain)
+	result["encounter_triggered"] = triggered_encounter
+	return result
 
 
 func _roll_drop_card(terrain: StringName) -> Dictionary:
@@ -345,14 +358,30 @@ func _make_result(
 		"card": card.duplicate(true),
 		"noise_added": noise_added,
 		"total_noise": accumulated_noise,
+		"noise_threshold": noise_encounter_threshold,
+		"encounter_triggered": false,
 	}
 
 
 # ==============================================================================
-# 소음 누적 Placeholder (향후 추적자 모듈 연결용)
+# 소음 누적 및 임계치 인카운터 트리거 (향후 추적자 모듈 확장 지점)
 # ==============================================================================
 func get_accumulated_noise() -> int:
 	return accumulated_noise
+
+
+## 소음 인카운터 임계치를 설정한다. 0 이하를 전달하면 인카운터 트리거를 비활성화(0)한다.
+func set_noise_encounter_threshold(threshold: int) -> void:
+	noise_encounter_threshold = maxi(0, threshold)
+	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
+
+
+func is_noise_threshold_reached() -> bool:
+	return noise_encounter_threshold > 0 and accumulated_noise >= noise_encounter_threshold
+
+
+func is_noise_at_or_above(threshold: int) -> bool:
+	return threshold > 0 and accumulated_noise >= threshold
 
 
 func add_noise(delta: int, source_coord: Vector2i = Vector2i.ZERO) -> int:
@@ -360,6 +389,9 @@ func add_noise(delta: int, source_coord: Vector2i = Vector2i.ZERO) -> int:
 		return accumulated_noise
 	accumulated_noise += delta
 	noise_accumulated.emit(delta, accumulated_noise, source_coord)
+	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
+	if is_noise_threshold_reached():
+		encounter_triggered.emit(source_coord, accumulated_noise, noise_encounter_threshold)
 	return accumulated_noise
 
 
@@ -367,6 +399,7 @@ func decay_noise(amount: int) -> int:
 	if amount <= 0 or accumulated_noise <= 0:
 		return accumulated_noise
 	accumulated_noise = maxi(0, accumulated_noise - amount)
+	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
 	return accumulated_noise
 
 
@@ -376,3 +409,13 @@ func reset_noise() -> void:
 	var previous: int = accumulated_noise
 	accumulated_noise = 0
 	noise_reset.emit(previous)
+	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
+
+
+## 전투 종료 결과에 따라 누적 소음을 정리한다 (승리/패배 시 리셋, 도주 시 절반 감쇠).
+func resolve_noise_after_combat(outcome: StringName) -> int:
+	if outcome == &"fled":
+		var decay_amount: int = maxi(1, noise_encounter_threshold >> 1)
+		return decay_noise(decay_amount)
+	reset_noise()
+	return accumulated_noise

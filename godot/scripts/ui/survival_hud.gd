@@ -1,16 +1,18 @@
 class_name SurvivalHud
 extends CanvasLayer
-## BeAloneReborn 3차 생존 HUD 오버레이 (좌상단 상태 패널 + 우상단 인벤토리/일차 조작 패널).
+## BeAloneReborn 생존 HUD 오버레이 (좌상단 상태 패널 + 우상단 인벤토리/조작/로그 패널).
 ##
 ## 설계 원칙:
-## - 화면 좌상단·우상단에만 컴팩트 패널을 배치하고 중앙 영역은 MOUSE_FILTER_IGNORE로 비워
+## - 좌상단·우상단에만 컴팩트 패널을 배치하고 중앙 영역은 MOUSE_FILTER_IGNORE로 비워
 ##   아래 HexMapView의 헥스 타일 클릭·호버를 가리지 않는다.
-## - GameState 시그널(ap_changed, inventory_changed, vitals_changed, day_advanced)은
-##   존재하는 것만 안전하게 연결하며, Autoload GameState가 없어도 크래시 나지 않는다.
+## - 최근 로그는 MAX_LOG_LINES(6줄)로 고정해 패널 크기가 커지지 않도록 유지한다.
+## - GameState 시그널은 존재하는 것만 안전하게 연결하며, Autoload GameState가 없어도 크래시 나지 않는다.
 
 const PANEL_MARGIN: float = 14.0
-const LEFT_PANEL_WIDTH: float = 240.0
-const RIGHT_PANEL_WIDTH: float = 280.0
+const LEFT_PANEL_WIDTH: float = 250.0
+const RIGHT_PANEL_WIDTH: float = 310.0
+const MAX_LOG_LINES: int = 6
+
 const FORAGING_SYSTEM_SCRIPT_PATH: String = "res://scripts/core/foraging_system.gd"
 const DICE_COMBAT_SCRIPT_PATH: String = "res://scripts/core/dice_combat.gd"
 const MAX_AUTO_COMBAT_TURNS: int = 20
@@ -23,9 +25,11 @@ const TEST_CARD_POOL: Array[String] = [
 	"scrap_knife",
 ]
 
+const COLOR_TEXT: Color = Color(0.94, 0.96, 0.98, 1.0)
 const COLOR_OK: Color = Color(0.55, 0.90, 0.62, 1.0)
+const COLOR_CAUTION: Color = Color(0.97, 0.80, 0.40, 1.0)
 const COLOR_WARN: Color = Color(0.98, 0.45, 0.38, 1.0)
-const COLOR_MUTED: Color = Color(0.75, 0.78, 0.84, 1.0)
+const COLOR_MUTED: Color = Color(0.72, 0.76, 0.82, 1.0)
 
 @export var auto_bind_sibling_map_view: bool = true
 
@@ -37,7 +41,14 @@ var _next_test_card_seq: int = 1
 var _next_encounter_seq: int = 0
 var _encounter_fired_during_forage: bool = false
 
+# 최근 로그 링 버퍼 (최대 MAX_LOG_LINES 유지): [{"text": String, "color": Color}]
+var _log_entries: Array[Dictionary] = []
+
 var _root_control: Control = null
+var _left_panel: PanelContainer = null
+var _panel_style_normal: StyleBoxFlat = null
+var _panel_style_gameover: StyleBoxFlat = null
+
 var _day_label: Label = null
 var _ap_label: Label = null
 var _hp_label: Label = null
@@ -45,13 +56,17 @@ var _stress_label: Label = null
 var _hunger_label: Label = null
 var _thirst_label: Label = null
 var _noise_label: Label = null
+var _game_over_box: PanelContainer = null
 var _game_over_label: Label = null
 var _retry_button: Button = null
 
 var _cards_label: Label = null
+var _move_warning_box: PanelContainer = null
 var _move_warning_label: Label = null
 var _recent_cards_label: Label = null
-var _feedback_label: Label = null
+var _combat_title_label: Label = null
+var _combat_detail_label: Label = null
+var _log_line_labels: Array[Label] = []
 
 var _add_one_button: Button = null
 var _remove_one_button: Button = null
@@ -70,6 +85,7 @@ func _ready() -> void:
 	if auto_bind_sibling_map_view and _hex_map_view == null:
 		_bind_hex_map_view(_find_sibling_hex_map_view())
 	call_deferred("_ensure_foraging_system")
+	_append_log("안내", "인접 노란 타일 클릭으로 이동", COLOR_MUTED)
 	refresh_from_state()
 
 
@@ -112,16 +128,18 @@ func refresh_from_state() -> void:
 		return
 
 	if _game_state == null or not is_instance_valid(_game_state):
-		_day_label.text = "Day: -"
-		_ap_label.text = "AP: - / -"
-		_hp_label.text = "HP: - / -"
-		_stress_label.text = "Stress: - / -"
-		_hunger_label.text = "Hunger: - / -"
-		_thirst_label.text = "Thirst: - / -"
-		_cards_label.text = "Cards: - / 40"
-		_move_warning_label.text = "경고: GameState 미연결"
+		_day_label.text = "DAY -"
+		_ap_label.text = "AP - / -"
+		_hp_label.text = "HP -/-"
+		_stress_label.text = "STR -/-"
+		_hunger_label.text = "HUN -/-"
+		_thirst_label.text = "THI -/-"
+		_cards_label.text = "Cards - / 40"
+		_move_warning_label.text = "[!] GameState 미연결"
 		_move_warning_label.add_theme_color_override("font_color", COLOR_WARN)
+		_move_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_WARN))
 		_recent_cards_label.text = "최근 카드: 없음"
+		_update_noise_display(0, 4)
 		_update_alive_display(true, false)
 		_set_controls_enabled(false, 0, false)
 		return
@@ -154,11 +172,12 @@ func refresh_from_state() -> void:
 
 
 # ==============================================================================
-# 테스트용 카드 조작 및 일차 전환
+# 조작 메서드 (카드 테스트, 채집, 일차 전환, 테스트 전투, 리셋)
 # ==============================================================================
-func add_test_card(allow_overflow: bool = true) -> bool:
+func add_test_card(allow_overflow: bool = true, write_log: bool = true) -> bool:
 	if _game_state == null or not is_instance_valid(_game_state):
-		_set_feedback("GameState가 없어 카드를 추가할 수 없습니다.", COLOR_WARN)
+		if write_log:
+			_append_log("카드", "GameState 없음", COLOR_WARN)
 		return false
 	if not _game_state.has_method("add_card"):
 		return false
@@ -170,46 +189,46 @@ func add_test_card(allow_overflow: bool = true) -> bool:
 	var added: bool = bool(_game_state.call("add_card", card, allow_overflow))
 	if added:
 		_next_test_card_seq += 1
-		_set_feedback("카드 추가: %s" % str(card["id"]), COLOR_MUTED)
+		if write_log:
+			_append_log("카드", "+%s" % str(card["id"]), COLOR_MUTED)
 	return added
 
 
-func add_test_cards(count: int, allow_overflow: bool = true) -> int:
+func add_test_cards(count: int, allow_overflow: bool = true, write_log: bool = true) -> int:
 	if count <= 0:
 		return 0
 	var added_count: int = 0
 	for _i: int in range(count):
-		if add_test_card(allow_overflow):
+		if add_test_card(allow_overflow, false):
 			added_count += 1
 		else:
 			break
-	if added_count > 0:
-		_set_feedback("테스트 카드 +%d장 추가" % added_count, COLOR_MUTED)
+	if added_count > 0 and write_log:
+		_append_log("카드", "테스트 카드 +%d장" % added_count, COLOR_MUTED)
 	return added_count
 
 
 func fill_to_over_limit() -> int:
 	if _game_state == null or not is_instance_valid(_game_state):
-		_set_feedback("GameState가 없어 초과 테스트를 실행할 수 없습니다.", COLOR_WARN)
+		_append_log("카드", "GameState 없음", COLOR_WARN)
 		return 0
 
 	var current_count: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
 	var card_limit: int = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40
-	var target_count: int = card_limit + 1
-	var needed: int = target_count - current_count
+	var needed: int = (card_limit + 1) - current_count
 	if needed <= 0:
-		_set_feedback("이미 %d장 초과 상태입니다 (%d/%d)" % [card_limit, current_count, card_limit], COLOR_WARN)
+		_append_log("카드", "이미 %d/%d 초과 상태" % [current_count, card_limit], COLOR_WARN)
 		return 0
 
-	var added_count: int = add_test_cards(needed, true)
+	var added_count: int = add_test_cards(needed, true, false)
 	if added_count > 0:
-		_set_feedback("초과 테스트: %d/%d장 (이동 차단 상태)" % [current_count + added_count, card_limit], COLOR_WARN)
+		_append_log("카드", "%d/%d 초과 테스트 (이동 차단)" % [current_count + added_count, card_limit], COLOR_WARN)
 	return added_count
 
 
 func remove_last_card() -> bool:
 	if _game_state == null or not is_instance_valid(_game_state):
-		_set_feedback("GameState가 없어 카드를 제거할 수 없습니다.", COLOR_WARN)
+		_append_log("카드", "GameState 없음", COLOR_WARN)
 		return false
 	if not _game_state.has_method("get_card_count") or not _game_state.has_method("remove_card_at"):
 		return false
@@ -221,7 +240,7 @@ func remove_last_card() -> bool:
 	var removed: Variant = _game_state.call("remove_card_at", count - 1)
 	if removed is Dictionary and not (removed as Dictionary).is_empty():
 		var removed_id: String = str((removed as Dictionary).get("id", "card"))
-		_set_feedback("카드 제거: %s" % removed_id, COLOR_MUTED)
+		_append_log("카드", "-%s" % removed_id, COLOR_MUTED)
 		return true
 	return false
 
@@ -231,36 +250,36 @@ func clear_cards() -> void:
 		return
 	if _game_state.has_method("clear_cards"):
 		_game_state.call("clear_cards")
-		_set_feedback("인벤토리 카드 전체 비움", COLOR_MUTED)
+		_append_log("카드", "인벤토리 전체 비움", COLOR_MUTED)
 
 
 func trigger_next_day() -> int:
 	if _game_state == null or not is_instance_valid(_game_state):
-		_set_feedback("GameState가 없어 일차를 넘길 수 없습니다.", COLOR_WARN)
+		_append_log("일차", "GameState 없음", COLOR_WARN)
 		return -1
 	if not _is_player_alive():
-		_set_feedback("게임오버 상태입니다. Reset / Retry를 눌러 재시작하세요.", COLOR_WARN)
+		_append_log("일차", "게임오버: Reset/Retry 필요", COLOR_WARN)
 		return -1
 	if not _game_state.has_method("advance_day"):
 		return -1
 
 	var next_day: int = int(_game_state.call("advance_day"))
 	refresh_from_state()
-	_set_feedback("Day %d 시작 (AP 회복)" % next_day, COLOR_OK)
+	_append_log("일차", "Day %d 시작 (AP 회복)" % next_day, COLOR_OK)
 	return next_day
 
 
 func trigger_forage() -> Dictionary:
 	if _game_state == null or not is_instance_valid(_game_state):
-		_set_feedback("GameState가 없어 채집할 수 없습니다.", COLOR_WARN)
+		_append_log("채집", "GameState 없음", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_game_state"}
 	if not _is_player_alive():
-		_set_feedback("게임오버 상태입니다. Reset / Retry로 재시작하세요.", COLOR_WARN)
+		_append_log("채집", "게임오버: Reset/Retry 필요", COLOR_WARN)
 		return {"ok": false, "reason": &"player_dead"}
 
 	var foraging: RefCounted = _ensure_foraging_system()
 	if foraging == null or not foraging.has_method("forage_current_tile"):
-		_set_feedback("HexMapView/ForagingSystem 연결이 없어 채집할 수 없습니다.", COLOR_WARN)
+		_append_log("채집", "HexMapView 미연결", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_foraging_system"}
 
 	_encounter_fired_during_forage = false
@@ -275,22 +294,24 @@ func trigger_forage() -> Dictionary:
 		var reason: StringName = StringName(res.get("reason", &""))
 		match reason:
 			&"insufficient_ap":
-				_set_feedback("채집 불가: AP 부족 (Next Day 필요)", COLOR_WARN)
+				_append_log("채집", "실패: AP 부족 (Next Day 필요)", COLOR_WARN)
 			&"not_forageable":
-				_set_feedback("채집 불가: 현재 지형에서는 채집할 수 없습니다.", COLOR_WARN)
+				_append_log("채집", "실패: 채집 불가 지형", COLOR_WARN)
 			_:
-				_set_feedback("채집 거절: %s" % String(reason), COLOR_MUTED)
+				_append_log("채집", "거절: %s" % String(reason), COLOR_MUTED)
 		return res
 
 	var card_dict: Dictionary = res.get("card", {}) as Dictionary
 	var card_id: String = str(card_dict.get("id", "card"))
+	var ap_cost: int = int(res.get("ap_cost", 0))
 	if _encounter_fired_during_forage:
-		_set_feedback("채집(+%s) → %s" % [card_id, _feedback_label.text], _feedback_label.get_theme_color("font_color"))
+		_append_log("채집", "+%s (AP-%d, 인카운터 완료)" % [card_id, ap_cost], COLOR_MUTED)
 	else:
-		_set_feedback(
-			"채집 완료: +%s (AP -%d, 소음 %d/%d)" % [
+		_append_log(
+			"채집",
+			"+%s (AP-%d, 소음 %d/%d)" % [
 				card_id,
-				int(res.get("ap_cost", 0)),
+				ap_cost,
 				int(res.get("total_noise", 0)),
 				int(res.get("noise_threshold", 4)),
 			],
@@ -301,15 +322,15 @@ func trigger_forage() -> Dictionary:
 
 func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 	if _game_state == null or not is_instance_valid(_game_state):
-		_set_feedback("GameState가 없어 전투를 실행할 수 없습니다.", COLOR_WARN)
+		_append_log("전투", "GameState 없음", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_game_state"}
 	if not _is_player_alive():
-		_set_feedback("게임오버 상태입니다. Reset / Retry로 재시작하세요.", COLOR_WARN)
+		_append_log("전투", "게임오버: Reset/Retry 필요", COLOR_WARN)
 		return {"ok": false, "reason": &"player_dead"}
 
 	var combat_script: Variant = load(DICE_COMBAT_SCRIPT_PATH)
 	if combat_script == null:
-		_set_feedback("dice_combat.gd 로드 실패", COLOR_WARN)
+		_append_log("전투", "dice_combat.gd 로드 실패", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_combat_script"}
 
 	var preset_id: StringName = TEST_ENEMY_PRESETS[_next_encounter_seq % TEST_ENEMY_PRESETS.size()]
@@ -323,7 +344,7 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 		-1
 	)
 	if combat == null:
-		_set_feedback("DiceCombat 인스턴스 생성 실패", COLOR_WARN)
+		_append_log("전투", "DiceCombat 생성 실패", COLOR_WARN)
 		return {"ok": false, "reason": &"combat_init_failed"}
 
 	var turns_run: int = 0
@@ -343,7 +364,7 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 		combat.call("execute_turn", chosen_action)
 
 	if not bool(combat.call("is_finished")):
-		_set_feedback("전투가 %d턴 내에 종료되지 않았습니다." % MAX_AUTO_COMBAT_TURNS, COLOR_MUTED)
+		_append_log("전투", "%d턴 교착 미종료" % MAX_AUTO_COMBAT_TURNS, COLOR_MUTED)
 		return {"ok": false, "reason": &"combat_not_finished"}
 
 	var result: Dictionary = combat.call("get_result") as Dictionary
@@ -393,17 +414,22 @@ func trigger_reset_retry() -> bool:
 	if did_reset:
 		_next_test_card_seq = 1
 		_next_encounter_seq = 0
+		_clear_combat_summary()
+		_log_entries.clear()
+		_append_log("초기화", "Day 1 생존 상태 재시작", COLOR_OK)
 		refresh_from_state()
-		_set_feedback("생존 상태 초기화 완료 (Day 1)", COLOR_OK)
 	return did_reset
 
 
 # ==============================================================================
-# UI 구성 (좌상단 상태 패널 + 우상단 인벤토리/조작 패널)
+# UI 구성 (좌상단 상태 패널 + 우상단 인벤토리/조작/최근 로그 패널)
 # ==============================================================================
 func _build_ui() -> void:
 	if _ui_built:
 		return
+
+	_panel_style_normal = _create_panel_style(Color(0.09, 0.10, 0.13, 0.90), Color(0.32, 0.36, 0.44, 0.95))
+	_panel_style_gameover = _create_panel_style(Color(0.16, 0.08, 0.09, 0.94), COLOR_WARN)
 
 	_root_control = Control.new()
 	_root_control.name = "HudRoot"
@@ -418,65 +444,82 @@ func _build_ui() -> void:
 
 
 func _build_left_status_panel() -> void:
-	var left_panel: PanelContainer = PanelContainer.new()
-	left_panel.name = "StatusPanel"
-	left_panel.anchor_left = 0.0
-	left_panel.anchor_top = 0.0
-	left_panel.anchor_right = 0.0
-	left_panel.anchor_bottom = 0.0
-	left_panel.offset_left = PANEL_MARGIN
-	left_panel.offset_top = PANEL_MARGIN
-	left_panel.offset_right = PANEL_MARGIN + LEFT_PANEL_WIDTH
-	left_panel.custom_minimum_size = Vector2(LEFT_PANEL_WIDTH, 0.0)
-	left_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	left_panel.add_theme_stylebox_override("panel", _create_panel_style())
-	_root_control.add_child(left_panel)
+	_left_panel = PanelContainer.new()
+	_left_panel.name = "StatusPanel"
+	_left_panel.anchor_left = 0.0
+	_left_panel.anchor_top = 0.0
+	_left_panel.anchor_right = 0.0
+	_left_panel.anchor_bottom = 0.0
+	_left_panel.offset_left = PANEL_MARGIN
+	_left_panel.offset_top = PANEL_MARGIN
+	_left_panel.offset_right = PANEL_MARGIN + LEFT_PANEL_WIDTH
+	_left_panel.custom_minimum_size = Vector2(LEFT_PANEL_WIDTH, 0.0)
+	_left_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_left_panel.add_theme_stylebox_override("panel", _panel_style_normal)
+	_root_control.add_child(_left_panel)
 
 	var content: VBoxContainer = VBoxContainer.new()
-	content.add_theme_constant_override("separation", 6)
-	left_panel.add_child(content)
+	content.add_theme_constant_override("separation", 7)
+	_left_panel.add_child(content)
 
 	var header_row: HBoxContainer = HBoxContainer.new()
-	header_row.add_theme_constant_override("separation", 10)
+	header_row.add_theme_constant_override("separation", 8)
 	content.add_child(header_row)
 
-	_day_label = _create_label("Day: 1")
+	_day_label = _create_label("DAY 1", 15, COLOR_TEXT)
 	_day_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_row.add_child(_day_label)
 
-	_ap_label = _create_label("AP: 4 / 4")
+	_ap_label = _create_label("AP 4 / 4", 15, COLOR_OK)
+	_ap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	header_row.add_child(_ap_label)
 
 	content.add_child(HSeparator.new())
 
 	var vitals_grid: GridContainer = GridContainer.new()
 	vitals_grid.columns = 2
-	vitals_grid.add_theme_constant_override("h_separation", 10)
+	vitals_grid.add_theme_constant_override("h_separation", 12)
 	vitals_grid.add_theme_constant_override("v_separation", 4)
 	content.add_child(vitals_grid)
 
-	_hp_label = _create_label("HP: 100 / 100")
-	_stress_label = _create_label("Stress: 0 / 100")
-	_hunger_label = _create_label("Hunger: 100 / 100")
-	_thirst_label = _create_label("Thirst: 100 / 100")
+	_hp_label = _create_label("HP 100/100", 13, COLOR_TEXT)
+	_stress_label = _create_label("STR 0/100", 13, COLOR_TEXT)
+	_hunger_label = _create_label("HUN 100/100", 13, COLOR_TEXT)
+	_thirst_label = _create_label("THI 100/100", 13, COLOR_TEXT)
+	_hp_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stress_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hunger_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_thirst_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vitals_grid.add_child(_hp_label)
 	vitals_grid.add_child(_stress_label)
 	vitals_grid.add_child(_hunger_label)
 	vitals_grid.add_child(_thirst_label)
 
-	_noise_label = _create_label("Noise: 0 / 4")
-	_noise_label.add_theme_color_override("font_color", COLOR_MUTED)
+	content.add_child(HSeparator.new())
+
+	_noise_label = _create_label("Noise 0 / 4", 13, COLOR_MUTED)
 	content.add_child(_noise_label)
 
-	_game_over_label = _create_label("GAME OVER: HP가 0이 되었습니다.")
-	_game_over_label.add_theme_color_override("font_color", COLOR_WARN)
-	_game_over_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_game_over_label.visible = false
-	content.add_child(_game_over_label)
+	# 게임오버 전용 강조 박스 (평소 숨김, HP 0 시 노출)
+	_game_over_box = PanelContainer.new()
+	_game_over_box.visible = false
+	_game_over_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_WARN))
+	content.add_child(_game_over_box)
 
-	_retry_button = _create_button("Reset / Retry", _on_retry_pressed)
-	_retry_button.visible = false
-	content.add_child(_retry_button)
+	var game_over_vbox: VBoxContainer = VBoxContainer.new()
+	game_over_vbox.add_theme_constant_override("separation", 6)
+	_game_over_box.add_child(game_over_vbox)
+
+	_game_over_label = _create_label("GAME OVER · HP 0\n아래 버튼으로 초기화하세요.", 13, COLOR_WARN)
+	_game_over_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	game_over_vbox.add_child(_game_over_label)
+
+	_retry_button = _create_button("Reset / Retry (재시작)", _on_retry_pressed)
+	_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.68, 0.20, 0.18, 1.0)))
+	_retry_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.80, 0.26, 0.24, 1.0)))
+	_retry_button.add_theme_stylebox_override("pressed", _create_accent_button_style(Color(0.54, 0.15, 0.14, 1.0)))
+	_retry_button.add_theme_color_override("font_color", Color.WHITE)
+	game_over_vbox.add_child(_retry_button)
 
 
 func _build_right_control_panel() -> void:
@@ -492,23 +535,33 @@ func _build_right_control_panel() -> void:
 	right_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	right_panel.custom_minimum_size = Vector2(RIGHT_PANEL_WIDTH, 0.0)
 	right_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	right_panel.add_theme_stylebox_override("panel", _create_panel_style())
+	right_panel.add_theme_stylebox_override("panel", _panel_style_normal)
 	_root_control.add_child(right_panel)
 
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 6)
 	right_panel.add_child(content)
 
-	_cards_label = _create_label("Cards: 0 / 40")
-	content.add_child(_cards_label)
+	var inv_header: HBoxContainer = HBoxContainer.new()
+	inv_header.add_theme_constant_override("separation", 8)
+	content.add_child(inv_header)
 
-	_move_warning_label = _create_label("이동 가능 (40장 이하)")
-	_move_warning_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	content.add_child(_move_warning_label)
+	_cards_label = _create_label("Cards 0 / 40", 14, COLOR_TEXT)
+	_cards_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inv_header.add_child(_cards_label)
 
-	_recent_cards_label = _create_label("최근 카드: 없음")
-	_recent_cards_label.add_theme_color_override("font_color", COLOR_MUTED)
-	_recent_cards_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_move_warning_box = PanelContainer.new()
+	_move_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
+	content.add_child(_move_warning_box)
+
+	_move_warning_label = _create_label("이동 가능 (40장 이하)", 12, COLOR_OK)
+	_move_warning_label.clip_text = true
+	_move_warning_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_move_warning_box.add_child(_move_warning_label)
+
+	_recent_cards_label = _create_label("최근 카드: 없음", 12, COLOR_MUTED)
+	_recent_cards_label.clip_text = true
+	_recent_cards_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	content.add_child(_recent_cards_label)
 
 	var card_row_primary: HBoxContainer = HBoxContainer.new()
@@ -526,7 +579,7 @@ func _build_right_control_panel() -> void:
 	card_row_overflow.add_theme_constant_override("separation", 6)
 	content.add_child(card_row_overflow)
 
-	_fill_over_limit_button = _create_button("41장 초과 테스트", _on_fill_over_limit_pressed)
+	_fill_over_limit_button = _create_button("41장 초과", _on_fill_over_limit_pressed)
 	_clear_cards_button = _create_button("Clear", _on_clear_cards_pressed)
 	card_row_overflow.add_child(_fill_over_limit_button)
 	card_row_overflow.add_child(_clear_cards_button)
@@ -544,16 +597,50 @@ func _build_right_control_panel() -> void:
 	loop_actions_row.add_child(_next_day_button)
 	loop_actions_row.add_child(_test_combat_button)
 
-	_feedback_label = _create_label("인접 노란 타일을 클릭해 이동하세요.")
-	_feedback_label.add_theme_color_override("font_color", COLOR_MUTED)
-	_feedback_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	content.add_child(_feedback_label)
+	# 전투 결과 요약 전용 박스
+	var combat_box: PanelContainer = PanelContainer.new()
+	combat_box.add_theme_stylebox_override("panel", _create_inset_style())
+	content.add_child(combat_box)
+
+	var combat_vbox: VBoxContainer = VBoxContainer.new()
+	combat_vbox.add_theme_constant_override("separation", 2)
+	combat_box.add_child(combat_vbox)
+
+	_combat_title_label = _create_label("최근 전투: 없음", 12, COLOR_MUTED)
+	_combat_title_label.clip_text = true
+	_combat_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	combat_vbox.add_child(_combat_title_label)
+
+	_combat_detail_label = _create_label("HP 0 | STR 0 | HUN 0 | THI 0", 11, COLOR_MUTED)
+	_combat_detail_label.clip_text = true
+	_combat_detail_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	combat_vbox.add_child(_combat_detail_label)
+
+	# 최근 로그 고정 6줄 영역 (패널 크기 팽창 방지)
+	var log_box: PanelContainer = PanelContainer.new()
+	log_box.add_theme_stylebox_override("panel", _create_inset_style())
+	content.add_child(log_box)
+
+	var log_vbox: VBoxContainer = VBoxContainer.new()
+	log_vbox.add_theme_constant_override("separation", 2)
+	log_box.add_child(log_vbox)
+
+	var log_header: Label = _create_label("최근 로그 (최대 %d줄)" % MAX_LOG_LINES, 11, COLOR_MUTED)
+	log_vbox.add_child(log_header)
+
+	_log_line_labels.clear()
+	for _i: int in range(MAX_LOG_LINES):
+		var line_label: Label = _create_label("", 11, COLOR_MUTED)
+		line_label.clip_text = true
+		line_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		log_vbox.add_child(line_label)
+		_log_line_labels.append(line_label)
 
 
-func _create_panel_style() -> StyleBoxFlat:
+func _create_panel_style(bg_color: Color, border_color: Color) -> StyleBoxFlat:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.09, 0.10, 0.13, 0.88)
-	style.border_color = Color(0.32, 0.36, 0.44, 0.95)
+	style.bg_color = bg_color
+	style.border_color = border_color
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(6)
 	style.content_margin_left = 12.0
@@ -563,9 +650,50 @@ func _create_panel_style() -> StyleBoxFlat:
 	return style
 
 
-func _create_label(initial_text: String) -> Label:
+func _create_inset_style() -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.06, 0.08, 0.72)
+	style.border_color = Color(0.22, 0.25, 0.31, 0.85)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 8.0
+	style.content_margin_top = 5.0
+	style.content_margin_right = 8.0
+	style.content_margin_bottom = 5.0
+	return style
+
+
+func _create_banner_style(accent: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(accent.r * 0.22, accent.g * 0.22, accent.b * 0.22, 0.82)
+	style.border_color = Color(accent.r, accent.g, accent.b, 0.85)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 8.0
+	style.content_margin_top = 4.0
+	style.content_margin_right = 8.0
+	style.content_margin_bottom = 4.0
+	return style
+
+
+func _create_accent_button_style(bg_color: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = bg_color
+	style.border_color = Color(1.0, 0.78, 0.74, 0.9)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 8.0
+	style.content_margin_top = 5.0
+	style.content_margin_right = 8.0
+	style.content_margin_bottom = 5.0
+	return style
+
+
+func _create_label(initial_text: String, font_size: int = 13, color: Color = COLOR_TEXT) -> Label:
 	var label: Label = Label.new()
 	label.text = initial_text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
 	return label
 
 
@@ -596,23 +724,44 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 # ==============================================================================
 func _update_day_display(day_value: int) -> void:
 	if _day_label != null:
-		_day_label.text = "Day: %d" % day_value
+		_day_label.text = "DAY %d" % day_value
 
 
 func _update_ap_display(current_ap: int, max_ap: int) -> void:
 	if _ap_label == null:
 		return
-	_ap_label.text = "AP: %d / %d" % [current_ap, max_ap]
-	_ap_label.add_theme_color_override("font_color", COLOR_WARN if current_ap <= 0 else COLOR_OK)
+	_ap_label.text = "AP %d / %d" % [current_ap, max_ap]
+	if current_ap <= 0:
+		_ap_label.add_theme_color_override("font_color", COLOR_WARN)
+	elif current_ap == 1:
+		_ap_label.add_theme_color_override("font_color", COLOR_CAUTION)
+	else:
+		_ap_label.add_theme_color_override("font_color", COLOR_OK)
 
 
 func _update_vitals_display(vitals: Dictionary) -> void:
 	if not _ui_built:
 		return
-	_hp_label.text = "HP: %d / %d" % [int(vitals.get("hp", 0)), int(vitals.get("max_hp", 100))]
-	_stress_label.text = "Stress: %d / %d" % [int(vitals.get("stress", 0)), int(vitals.get("max_stress", 100))]
-	_hunger_label.text = "Hunger: %d / %d" % [int(vitals.get("hunger", 0)), int(vitals.get("max_hunger", 100))]
-	_thirst_label.text = "Thirst: %d / %d" % [int(vitals.get("thirst", 0)), int(vitals.get("max_thirst", 100))]
+
+	var hp_val: int = int(vitals.get("hp", 0))
+	var max_hp_val: int = maxi(1, int(vitals.get("max_hp", 100)))
+	var stress_val: int = int(vitals.get("stress", 0))
+	var max_stress_val: int = maxi(1, int(vitals.get("max_stress", 100)))
+	var hunger_val: int = int(vitals.get("hunger", 0))
+	var max_hunger_val: int = maxi(1, int(vitals.get("max_hunger", 100)))
+	var thirst_val: int = int(vitals.get("thirst", 0))
+	var max_thirst_val: int = maxi(1, int(vitals.get("max_thirst", 100)))
+
+	_hp_label.text = "HP %d/%d" % [hp_val, max_hp_val]
+	_stress_label.text = "STR %d/%d" % [stress_val, max_stress_val]
+	_hunger_label.text = "HUN %d/%d" % [hunger_val, max_hunger_val]
+	_thirst_label.text = "THI %d/%d" % [thirst_val, max_thirst_val]
+
+	_hp_label.add_theme_color_override("font_color", _color_for_low_bad(hp_val, max_hp_val))
+	_stress_label.add_theme_color_override("font_color", _color_for_high_bad(stress_val, max_stress_val))
+	_hunger_label.add_theme_color_override("font_color", _color_for_low_bad(hunger_val, max_hunger_val))
+	_thirst_label.add_theme_color_override("font_color", _color_for_low_bad(thirst_val, max_thirst_val))
+
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	var alive: bool = _is_player_alive() if has_state else true
 	_update_alive_display(alive, has_state)
@@ -620,15 +769,33 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	_set_controls_enabled(has_state, card_count, alive)
 
 
+func _color_for_low_bad(current: int, maximum: int) -> Color:
+	if current * 4 <= maximum:
+		return COLOR_WARN
+	if current * 2 <= maximum:
+		return COLOR_CAUTION
+	return COLOR_TEXT
+
+
+func _color_for_high_bad(current: int, maximum: int) -> Color:
+	if current * 4 >= maximum * 3:
+		return COLOR_WARN
+	if current * 2 >= maximum:
+		return COLOR_CAUTION
+	return COLOR_TEXT
+
+
 func _update_alive_display(is_alive: bool, has_state: bool) -> void:
 	if not _ui_built:
 		return
 	var show_game_over: bool = has_state and not is_alive
-	_game_over_label.visible = show_game_over
-	_retry_button.visible = show_game_over
+	_game_over_box.visible = show_game_over
 	_retry_button.disabled = not show_game_over
-	if _hp_label != null:
-		_hp_label.add_theme_color_override("font_color", COLOR_WARN if show_game_over else Color.WHITE)
+	if _left_panel != null:
+		_left_panel.add_theme_stylebox_override(
+			"panel",
+			_panel_style_gameover if show_game_over else _panel_style_normal
+		)
 
 
 func _is_player_alive() -> bool:
@@ -667,13 +834,26 @@ func _update_noise_display(noise_override: int = -1, threshold_override: int = -
 		current_noise = int(_foraging_system.get("accumulated_noise")) if _foraging_system != null else 0
 	if threshold < 0:
 		threshold = int(_foraging_system.get("noise_encounter_threshold")) if _foraging_system != null else 4
-	_noise_label.text = "Noise: %d / %d" % [current_noise, threshold]
-	if threshold > 0 and current_noise >= threshold:
+	if threshold <= 0:
+		_noise_label.text = "Noise %d (OFF)" % current_noise
+		_noise_label.add_theme_color_override("font_color", COLOR_MUTED)
+		return
+	_noise_label.text = "Noise %d / %d" % [current_noise, threshold]
+	if current_noise >= threshold:
 		_noise_label.add_theme_color_override("font_color", COLOR_WARN)
 	elif current_noise > 0:
-		_noise_label.add_theme_color_override("font_color", Color(0.96, 0.80, 0.42, 1.0))
+		_noise_label.add_theme_color_override("font_color", COLOR_CAUTION)
 	else:
 		_noise_label.add_theme_color_override("font_color", COLOR_MUTED)
+
+
+func _clear_combat_summary() -> void:
+	if not _ui_built:
+		return
+	_combat_title_label.text = "최근 전투: 없음"
+	_combat_title_label.add_theme_color_override("font_color", COLOR_MUTED)
+	_combat_detail_label.text = "HP 0 | STR 0 | HUN 0 | THI 0"
+	_combat_detail_label.add_theme_color_override("font_color", COLOR_MUTED)
 
 
 func _display_combat_summary(
@@ -693,7 +873,7 @@ func _display_combat_summary(
 			color = COLOR_OK
 		&"fled":
 			outcome_text = "도주"
-			color = COLOR_MUTED
+			color = COLOR_CAUTION
 		&"defeat":
 			outcome_text = "패배"
 			color = COLOR_WARN
@@ -702,22 +882,24 @@ func _display_combat_summary(
 
 	var turns: int = int(result.get("turns", 0))
 	var deltas: Dictionary = summary.get("vital_deltas", result.get("vital_deltas", {})) as Dictionary
-	var delta_text: String = "HP %s, Stress %s, Hunger %s, Thirst %s" % [
-		_format_signed(int(deltas.get("hp", 0))),
-		_format_signed(int(deltas.get("stress", 0))),
-		_format_signed(int(deltas.get("hunger", 0))),
-		_format_signed(int(deltas.get("thirst", 0))),
-	]
+	var hp_d: int = int(deltas.get("hp", 0))
+	var str_d: int = int(deltas.get("stress", 0))
+	var hun_d: int = int(deltas.get("hunger", 0))
+	var thi_d: int = int(deltas.get("thirst", 0))
 
-	var header: String = (
-		"소음 인카운터 [%s] (%s, %d턴)" % [outcome_text, enemy_name, turns]
-		if triggered_by_noise
-		else "전투 [%s] (%s, %d턴)" % [outcome_text, enemy_name, turns]
-	)
-	var parts: PackedStringArray = PackedStringArray([header, delta_text])
+	var title_prefix: String = "소음 인카운터" if triggered_by_noise else "전투"
+	var title_line: String = "%s [%s] %s (%d턴)" % [title_prefix, outcome_text, enemy_name, turns]
+	var detail_parts: PackedStringArray = PackedStringArray([
+		"HP%s STR%s HUN%s THI%s" % [
+			_format_signed(hp_d),
+			_format_signed(str_d),
+			_format_signed(hun_d),
+			_format_signed(thi_d),
+		],
+	])
 
 	if noise_before >= 0 and noise_after >= 0 and noise_before != noise_after:
-		parts.append("소음 %d→%d" % [noise_before, noise_after])
+		detail_parts.append("소음 %d→%d" % [noise_before, noise_after])
 
 	var added_variant: Variant = summary.get("added_cards", [])
 	if added_variant is Array and not (added_variant as Array).is_empty():
@@ -725,16 +907,29 @@ func _display_combat_summary(
 		for item: Variant in (added_variant as Array):
 			if item is Dictionary:
 				reward_ids.append(str((item as Dictionary).get("id", "?")))
-		parts.append("보상: %s" % ", ".join(reward_ids))
+		detail_parts.append("+%s" % ",".join(reward_ids))
 
 	var consumed_variant: Variant = summary.get("consumed_card_ids", [])
 	if consumed_variant is Array and not (consumed_variant as Array).is_empty():
 		var consumed_ids: PackedStringArray = PackedStringArray()
 		for card_id: Variant in (consumed_variant as Array):
 			consumed_ids.append(str(card_id))
-		parts.append("소모: %s" % ", ".join(consumed_ids))
+		detail_parts.append("-%s" % ",".join(consumed_ids))
 
-	_set_feedback(" | ".join(parts), color)
+	var detail_line: String = " · ".join(detail_parts)
+
+	if _combat_title_label != null:
+		_combat_title_label.text = title_line
+		_combat_title_label.add_theme_color_override("font_color", color)
+	if _combat_detail_label != null:
+		_combat_detail_label.text = detail_line
+		_combat_detail_label.add_theme_color_override("font_color", COLOR_TEXT)
+
+	_append_log(
+		"전투",
+		"[%s] %s HP%s STR%s" % [outcome_text, enemy_name, _format_signed(hp_d), _format_signed(str_d)],
+		color
+	)
 
 
 func _format_signed(value: int) -> String:
@@ -751,15 +946,18 @@ func _update_inventory_display(card_count: int, max_cards: int, is_over_limit: b
 	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("can_move_with_inventory"):
 		can_move = bool(_game_state.call("can_move_with_inventory"))
 
-	_cards_label.text = "Cards: %d / %d" % [card_count, max_cards]
+	_cards_label.text = "Cards %d / %d" % [card_count, max_cards]
 	if can_move:
-		_cards_label.add_theme_color_override("font_color", Color.WHITE)
+		_cards_label.add_theme_color_override("font_color", COLOR_TEXT)
 		_move_warning_label.text = "이동 가능 (%d장 이하)" % max_cards
 		_move_warning_label.add_theme_color_override("font_color", COLOR_OK)
+		_move_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
 	else:
+		var excess: int = maxi(1, card_count - max_cards)
 		_cards_label.add_theme_color_override("font_color", COLOR_WARN)
-		_move_warning_label.text = "이동 차단: %d장 초과 (%d장 제거 필요)" % [max_cards, card_count - max_cards]
+		_move_warning_label.text = "[!] 이동 차단: %d장 초과 (-%d장 정리)" % [max_cards, excess]
 		_move_warning_label.add_theme_color_override("font_color", COLOR_WARN)
+		_move_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_WARN))
 
 	_update_recent_cards_preview()
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
@@ -791,11 +989,33 @@ func _update_recent_cards_preview() -> void:
 	_recent_cards_label.text = "최근 카드: %s" % ", ".join(preview_ids)
 
 
-func _set_feedback(message: String, color: Color) -> void:
-	if _feedback_label == null:
+func _append_log(tag: String, message: String, color: Color = COLOR_MUTED) -> void:
+	_log_entries.append({
+		"text": "[%s] %s" % [tag, message],
+		"color": color,
+	})
+	while _log_entries.size() > MAX_LOG_LINES:
+		_log_entries.remove_at(0)
+	_render_log_lines()
+
+
+func _render_log_lines() -> void:
+	if not _ui_built or _log_line_labels.is_empty():
 		return
-	_feedback_label.text = message
-	_feedback_label.add_theme_color_override("font_color", color)
+	var entry_count: int = _log_entries.size()
+	for i: int in range(_log_line_labels.size()):
+		var label: Label = _log_line_labels[i]
+		if i < entry_count:
+			# 최신 로그가 위쪽에 오도록 역순 표시
+			var entry: Dictionary = _log_entries[entry_count - 1 - i]
+			label.text = str(entry.get("text", ""))
+			var base_color: Color = Color(entry.get("color", COLOR_MUTED))
+			label.add_theme_color_override(
+				"font_color",
+				base_color if i == 0 else base_color.darkened(0.22)
+			)
+		else:
+			label.text = ""
 
 
 # ==============================================================================
@@ -882,7 +1102,8 @@ func _on_ap_changed(current_ap: int, max_ap: int) -> void:
 func _on_inventory_changed(card_count: int, max_cards: int, is_over_limit: bool) -> void:
 	_update_inventory_display(card_count, max_cards, is_over_limit)
 	_update_noise_display()
-	_update_alive_display(_is_player_alive(), true)
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
+	_update_alive_display(_is_player_alive() if has_state else true, has_state)
 
 
 func _on_vitals_changed(vitals: Dictionary) -> void:
@@ -894,19 +1115,19 @@ func _on_day_advanced(new_day: int) -> void:
 
 
 func _on_map_player_moved(coord: Vector2i) -> void:
-	_set_feedback("이동 완료: (%d, %d)" % [coord.x, coord.y], COLOR_OK)
+	_append_log("이동", "(%d, %d) 도착" % [coord.x, coord.y], COLOR_OK)
 
 
 func _on_map_move_rejected(_coord: Vector2i, reason: StringName) -> void:
 	match reason:
 		&"inventory_over_limit":
-			_set_feedback("이동 차단: 카드 40장 초과", COLOR_WARN)
+			_append_log("이동", "차단: 카드 40장 초과", COLOR_WARN)
 		&"insufficient_ap":
-			_set_feedback("이동 차단: AP 부족 (Next Day 필요)", COLOR_WARN)
+			_append_log("이동", "차단: AP 부족 (Next Day 필요)", COLOR_WARN)
 		&"impassable":
-			_set_feedback("이동 불가: 통행 불가 지형", COLOR_WARN)
+			_append_log("이동", "불가: 통행 불가 지형", COLOR_WARN)
 		&"not_adjacent":
-			_set_feedback("이동 불가: 인접 헥스만 이동 가능", COLOR_MUTED)
+			_append_log("이동", "불가: 인접 헥스만 이동 가능", COLOR_MUTED)
 		_:
 			pass
 
@@ -985,8 +1206,9 @@ func _on_noise_changed(current_noise: int, threshold: int) -> void:
 	_update_noise_display(current_noise, threshold)
 
 
-func _on_foraging_encounter_triggered(_coord: Vector2i, _total_noise: int, _threshold: int) -> void:
+func _on_foraging_encounter_triggered(_coord: Vector2i, total_noise: int, threshold: int) -> void:
 	_encounter_fired_during_forage = true
+	_append_log("경고", "소음 임계치 도달 (%d/%d) — 인카운터!" % [total_noise, threshold], COLOR_WARN)
 	trigger_test_combat(true)
 
 

@@ -59,4 +59,28 @@ func _initialize() -> void:
     assert(gs.current_ap == ap_before, "차단 시 AP가 변하면 안 됨")
     print("[PASS] 4. 불가 지형 차단")
 
+    # 5) 소음 임계치 도달/0 이하 비활성화 방어 + 전투 종료 후 감쇠/리셋 회귀 확인
+    gs.reset_state(false)
+    sys.reset_noise()
+    sys.set_noise_encounter_threshold(0)
+    sys.add_noise(10, forage_coord)
+    assert(not sys.is_noise_threshold_reached(), "임계치 0 이하(비활성화)에서는 도달 판정이 false여야 함")
+
+    sys.reset_noise()
+    sys.set_noise_encounter_threshold(forage_script.NOISE_ENCOUNTER_THRESHOLD)
+    var encounter_count := [0]
+    sys.encounter_triggered.connect(func(_c, _n, _t): encounter_count[0] += 1)
+    var r1: Dictionary = sys.forage_at(forage_coord, true, true)
+    assert(bool(r1.get("ok", false)) and not bool(r1.get("encounter_triggered", false)), "1회 채집(소음 2/4)은 임계치 미만이어야 함")
+    var r2: Dictionary = sys.forage_at(forage_coord, true, true)
+    assert(bool(r2.get("ok", false)) and bool(r2.get("encounter_triggered", false)), "2회 채집(소음 4/4)에서 인카운터가 트리거되어야 함")
+    assert(encounter_count[0] == 1, "encounter_triggered 시그널이 1회 발행되어야 함")
+
+    var noise_after_flee: int = sys.resolve_noise_after_combat(&"fled")
+    assert(noise_after_flee > 0 and noise_after_flee < forage_script.NOISE_ENCOUNTER_THRESHOLD, "도주 후 소음이 감쇠되어야 함")
+    var noise_after_win: int = sys.resolve_noise_after_combat(&"victory")
+    assert(noise_after_win == 0 and not sys.is_noise_threshold_reached(), "승리 후 소음이 0으로 리셋되어야 함")
+    print("[PASS] 5. 소음 임계치/비활성화 방어 및 전투 후 감쇠·리셋 확인")
+
+    gs.free()
     quit(0)
