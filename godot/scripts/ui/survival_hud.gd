@@ -12,9 +12,23 @@ const PANEL_MARGIN: float = 14.0
 const LEFT_PANEL_WIDTH: float = 250.0
 const RIGHT_PANEL_WIDTH: float = 310.0
 const COMBAT_POPUP_WIDTH: float = 360.0
+const BACKPACK_POPUP_WIDTH: float = 460.0
+const DEATH_WARNING_POPUP_WIDTH: float = 340.0
+const REFERENCE_VIEWPORT_SIZE: Vector2 = Vector2(1280.0, 720.0)
+const MIN_FONT_SIZE: int = 11
+const MIN_TOUCH_TARGET_HEIGHT: float = 44.0
+const DESKTOP_MIN_BUTTON_HEIGHT: float = 28.0
 const MAX_LOG_LINES: int = 6
 const MAX_POPUP_ROLL_LINES: int = 4
 const POPUP_FADE_DURATION: float = 0.16
+
+# GDD [UI-05] 치명 경고 임계치
+const CRITICAL_HP_RATIO: float = 0.20
+const CRITICAL_HUNGER_THRESHOLD: int = 15
+const CRITICAL_THIRST_THRESHOLD: int = 15
+const CRITICAL_STRESS_THRESHOLD: int = 85
+const CRITICAL_BODY_TEMP_LOW: float = 34.5
+const CRITICAL_BODY_TEMP_HIGH: float = 39.0
 
 const FORAGING_SYSTEM_SCRIPT_PATH: String = "res://scripts/core/foraging_system.gd"
 const DICE_COMBAT_SCRIPT_PATH: String = "res://scripts/core/dice_combat.gd"
@@ -43,6 +57,15 @@ const COLOR_CAUTION: Color = Color(0.97, 0.80, 0.40, 1.0)
 const COLOR_WARN: Color = Color(0.98, 0.45, 0.38, 1.0)
 const COLOR_MUTED: Color = Color(0.72, 0.76, 0.82, 1.0)
 
+const STAT_DISPLAY_ORDER: Array[Dictionary] = [
+	{"key": "strength", "label": "근력"},
+	{"key": "agility", "label": "민첩"},
+	{"key": "investigation", "label": "조사"},
+	{"key": "medicine", "label": "의술"},
+	{"key": "finesse", "label": "손재주"},
+	{"key": "willpower", "label": "정신력"},
+]
+
 @export var auto_bind_sibling_map_view: bool = true
 
 var _game_state: Node = null
@@ -66,16 +89,30 @@ var _log_entries: Array[Dictionary] = []
 
 var _root_control: Control = null
 var _left_panel: PanelContainer = null
+var _right_panel: PanelContainer = null
 var _panel_style_normal: StyleBoxFlat = null
 var _panel_style_gameover: StyleBoxFlat = null
 var _panel_style_victory: StyleBoxFlat = null
+var _responsive_labels: Array[Dictionary] = []
+var _responsive_buttons: Array[Button] = []
+var _last_responsive_metrics: Dictionary = {}
 
 var _day_label: Label = null
 var _ap_label: Label = null
+var _hp_bar: ProgressBar = null
 var _hp_label: Label = null
+var _stress_bar: ProgressBar = null
 var _stress_label: Label = null
+var _hunger_bar: ProgressBar = null
 var _hunger_label: Label = null
+var _thirst_bar: ProgressBar = null
 var _thirst_label: Label = null
+var _pollution_bar: ProgressBar = null
+var _pollution_label: Label = null
+var _body_temp_bar: ProgressBar = null
+var _body_temp_label: Label = null
+var _outdoor_temp_label: Label = null
+var _stat_labels: Dictionary = {}
 var _noise_label: Label = null
 var _tile_info_box: PanelContainer = null
 var _tile_title_label: Label = null
@@ -119,6 +156,26 @@ var _popup_gameover_hint_label: Label = null
 var _popup_close_button: Button = null
 var _popup_tween: Tween = null
 
+# GDD [UI-03] 배낭 행렬 인벤토리 모달
+var _backpack_button: Button = null
+var _backpack_modal_layer: CenterContainer = null
+var _backpack_popup_panel: PanelContainer = null
+var _backpack_title_label: Label = null
+var _backpack_count_label: Label = null
+var _backpack_warning_box: PanelContainer = null
+var _backpack_warning_label: Label = null
+var _backpack_scroll: ScrollContainer = null
+var _backpack_grid: GridContainer = null
+var _backpack_close_button: Button = null
+
+# GDD [UI-05] 치명 경고 팝업 ("죽음 앞에 있다")
+var _death_warning_layer: CenterContainer = null
+var _death_warning_panel: PanelContainer = null
+var _death_warning_title_label: Label = null
+var _death_warning_body_label: Label = null
+var _death_warning_confirm_button: Button = null
+var _death_warning_ack_signature: String = ""
+
 var _add_one_button: Button = null
 var _remove_one_button: Button = null
 var _add_five_button: Button = null
@@ -134,6 +191,10 @@ var _load_button: Button = null
 
 func _ready() -> void:
 	_build_ui()
+	var vp: Viewport = get_viewport()
+	if vp != null and not vp.size_changed.is_connected(_on_viewport_size_changed):
+		vp.size_changed.connect(_on_viewport_size_changed)
+	apply_responsive_layout()
 	if _game_state == null:
 		_bind_game_state(_find_autoload_game_state())
 	if auto_bind_sibling_map_view and _hex_map_view == null:
@@ -144,6 +205,9 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	var vp: Viewport = get_viewport()
+	if vp != null and vp.size_changed.is_connected(_on_viewport_size_changed):
+		vp.size_changed.disconnect(_on_viewport_size_changed)
 	if _popup_tween != null and _popup_tween.is_valid():
 		_popup_tween.kill()
 		_popup_tween = null
@@ -192,12 +256,19 @@ func refresh_from_state() -> void:
 		_stress_label.text = "STR -/-"
 		_hunger_label.text = "HUN -/-"
 		_thirst_label.text = "THI -/-"
+		if _pollution_label != null:
+			_pollution_label.text = "오염 -/-"
+		if _body_temp_label != null:
+			_body_temp_label.text = "체온 -.-℃"
+		if _outdoor_temp_label != null:
+			_outdoor_temp_label.text = "외기 -.-℃"
 		_cards_label.text = "Cards - / 40"
 		_move_warning_label.text = "[!] GameState 미연결"
 		_move_warning_label.add_theme_color_override("font_color", COLOR_WARN)
 		_move_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_WARN))
 		_recent_cards_label.text = "최근 카드: 없음"
 		_refresh_usable_cards_ui()
+		_update_stats_display()
 		_update_noise_display(0, 6)
 		_update_alive_display(true, false)
 		_set_controls_enabled(false, 0, false)
@@ -226,6 +297,7 @@ func refresh_from_state() -> void:
 	else:
 		is_over_limit = card_count > max_cards
 	_update_inventory_display(card_count, max_cards, is_over_limit)
+	_update_stats_display()
 	_update_noise_display()
 	_sync_tile_info_from_map_view()
 	_update_alive_display(_is_player_alive(), true)
@@ -698,6 +770,8 @@ func trigger_reset_retry() -> bool:
 				grid_variant.call("generate_demo_map", radius_val, seed_val)
 			elif grid_variant.has_method("set_player_coord"):
 				grid_variant.call("set_player_coord", Vector2i.ZERO, true)
+		if _hex_map_view.has_method("reset_visited_tiles"):
+			_hex_map_view.call("reset_visited_tiles")
 
 	if did_reset and _foraging_system != null and _foraging_system.has_method("reset_noise"):
 		_foraging_system.call("reset_noise")
@@ -706,9 +780,12 @@ func trigger_reset_retry() -> bool:
 		_next_test_card_seq = 1
 		_next_encounter_seq = 0
 		_selected_usable_inventory_index = -1
+		_death_warning_ack_signature = ""
 		_reset_run_stats()
 		_clear_pending_map_event()
 		_hide_combat_popup()
+		close_backpack_modal()
+		dismiss_death_warning(false)
 		_clear_combat_summary()
 		_log_entries.clear()
 		_append_log("초기화", "Day 1 생존 상태 재시작", COLOR_OK)
@@ -796,6 +873,9 @@ func trigger_load(path: String = "") -> Dictionary:
 	_sync_run_stats_from_extra(extra)
 	_clear_pending_map_event()
 	_hide_combat_popup()
+	close_backpack_modal()
+	_death_warning_ack_signature = ""
+	dismiss_death_warning(false)
 	_clear_combat_summary()
 	refresh_from_state()
 
@@ -954,6 +1034,103 @@ func _build_ui() -> void:
 	_build_right_control_panel()
 
 	_ui_built = true
+	apply_responsive_layout()
+
+
+# ==============================================================================
+# GDD [UI-02] 동적 해상도 스케일링 (모바일 세로/소형 화면 하한선 보장)
+# ==============================================================================
+static func compute_responsive_metrics(viewport_size: Vector2) -> Dictionary:
+	var w: float = maxf(320.0, viewport_size.x)
+	var h: float = maxf(240.0, viewport_size.y)
+	var scale_factor: float = clampf(minf(w / REFERENCE_VIEWPORT_SIZE.x, h / REFERENCE_VIEWPORT_SIZE.y), 0.72, 1.35)
+	var is_compact: bool = (w <= 720.0) or (h > w)
+	var margin: float = maxf(6.0, roundf(PANEL_MARGIN * scale_factor))
+	var left_w: float = clampf(w * 0.45, 168.0, 240.0) if is_compact else roundf(LEFT_PANEL_WIDTH * scale_factor)
+	var right_w: float = clampf(w * 0.48, 176.0, 290.0) if is_compact else roundf(RIGHT_PANEL_WIDTH * scale_factor)
+	var popup_w: float = clampf(COMBAT_POPUP_WIDTH * scale_factor, 260.0, maxf(260.0, w - margin * 2.0))
+	var backpack_w: float = clampf(BACKPACK_POPUP_WIDTH * scale_factor, 280.0, maxf(280.0, w - margin * 2.0))
+	var death_w: float = clampf(DEATH_WARNING_POPUP_WIDTH * scale_factor, 260.0, maxf(260.0, w - margin * 2.0))
+	var min_btn_h: float = maxf(MIN_TOUCH_TARGET_HEIGHT, roundf(MIN_TOUCH_TARGET_HEIGHT * scale_factor)) if is_compact else maxf(DESKTOP_MIN_BUTTON_HEIGHT, roundf(30.0 * scale_factor))
+	var min_font: int = maxi(MIN_FONT_SIZE, int(roundf(float(MIN_FONT_SIZE) * scale_factor)))
+	var grid_cols: int = 3 if is_compact else 4
+	return {
+		"viewport_size": Vector2(w, h),
+		"scale_factor": scale_factor,
+		"is_compact": is_compact,
+		"margin": margin,
+		"left_panel_width": left_w,
+		"right_panel_width": right_w,
+		"popup_width": popup_w,
+		"backpack_width": backpack_w,
+		"death_warning_width": death_w,
+		"min_button_height": min_btn_h,
+		"min_font_size": min_font,
+		"grid_columns": grid_cols,
+	}
+
+
+func get_responsive_metrics() -> Dictionary:
+	return _last_responsive_metrics.duplicate(true)
+
+
+func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> Dictionary:
+	var vp_size: Vector2 = viewport_size_override
+	if vp_size.x <= 0.0 or vp_size.y <= 0.0:
+		var vp: Viewport = get_viewport() if is_inside_tree() else null
+		if vp != null:
+			vp_size = vp.get_visible_rect().size
+		if vp_size.x <= 0.0 or vp_size.y <= 0.0:
+			vp_size = REFERENCE_VIEWPORT_SIZE
+
+	var m: Dictionary = compute_responsive_metrics(vp_size)
+	_last_responsive_metrics = m
+	if not _ui_built:
+		return m
+
+	var margin: float = float(m["margin"])
+	var left_w: float = float(m["left_panel_width"])
+	var right_w: float = float(m["right_panel_width"])
+	var scale_factor: float = float(m["scale_factor"])
+	var min_btn_h: float = float(m["min_button_height"])
+
+	if _left_panel != null and is_instance_valid(_left_panel):
+		_left_panel.offset_left = margin
+		_left_panel.offset_top = margin
+		_left_panel.offset_right = margin + left_w
+		_left_panel.custom_minimum_size = Vector2(left_w, 0.0)
+
+	if _right_panel != null and is_instance_valid(_right_panel):
+		_right_panel.offset_left = -(right_w + margin)
+		_right_panel.offset_top = margin
+		_right_panel.offset_right = -margin
+		_right_panel.custom_minimum_size = Vector2(right_w, 0.0)
+
+	if _combat_popup_panel != null and is_instance_valid(_combat_popup_panel):
+		_combat_popup_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
+	if _backpack_popup_panel != null and is_instance_valid(_backpack_popup_panel):
+		_backpack_popup_panel.custom_minimum_size = Vector2(float(m["backpack_width"]), 0.0)
+	if _backpack_grid != null and is_instance_valid(_backpack_grid):
+		_backpack_grid.columns = int(m["grid_columns"])
+	if _death_warning_panel != null and is_instance_valid(_death_warning_panel):
+		_death_warning_panel.custom_minimum_size = Vector2(float(m["death_warning_width"]), 0.0)
+
+	for entry: Dictionary in _responsive_labels:
+		var lbl: Label = entry.get("label", null) as Label
+		if lbl != null and is_instance_valid(lbl):
+			var base_sz: int = int(entry.get("base_size", 12))
+			var scaled_sz: int = maxi(MIN_FONT_SIZE, int(roundf(float(base_sz) * scale_factor)))
+			lbl.add_theme_font_size_override("font_size", scaled_sz)
+
+	for btn: Button in _responsive_buttons:
+		if btn != null and is_instance_valid(btn):
+			btn.custom_minimum_size = Vector2(btn.custom_minimum_size.x, min_btn_h)
+
+	return m
+
+
+func _on_viewport_size_changed() -> void:
+	apply_responsive_layout()
 
 
 func _build_left_status_panel() -> void:
@@ -989,24 +1166,67 @@ func _build_left_status_panel() -> void:
 
 	content.add_child(HSeparator.new())
 
-	var vitals_grid: GridContainer = GridContainer.new()
-	vitals_grid.columns = 2
-	vitals_grid.add_theme_constant_override("h_separation", 12)
-	vitals_grid.add_theme_constant_override("v_separation", 4)
-	content.add_child(vitals_grid)
+	# GDD [UI-04] 생존 막대 HUD (막대 그래프 + 중앙 수치 오버레이 + 외부/체온 표시)
+	var vitals_box: VBoxContainer = VBoxContainer.new()
+	vitals_box.add_theme_constant_override("separation", 4)
+	content.add_child(vitals_box)
 
-	_hp_label = _create_label("HP 100/100", 13, COLOR_TEXT)
-	_stress_label = _create_label("STR 0/100", 13, COLOR_TEXT)
-	_hunger_label = _create_label("HUN 100/100", 13, COLOR_TEXT)
-	_thirst_label = _create_label("THI 100/100", 13, COLOR_TEXT)
-	_hp_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_stress_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hunger_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_thirst_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vitals_grid.add_child(_hp_label)
-	vitals_grid.add_child(_stress_label)
-	vitals_grid.add_child(_hunger_label)
-	vitals_grid.add_child(_thirst_label)
+	var hp_row: Dictionary = _create_vital_bar_row("HP 100/100", 100.0, 100.0)
+	_hp_bar = hp_row["bar"] as ProgressBar
+	_hp_label = hp_row["label"] as Label
+	vitals_box.add_child(hp_row["container"] as Control)
+
+	var hunger_row: Dictionary = _create_vital_bar_row("HUN 85/100", 85.0, 100.0)
+	_hunger_bar = hunger_row["bar"] as ProgressBar
+	_hunger_label = hunger_row["label"] as Label
+	vitals_box.add_child(hunger_row["container"] as Control)
+
+	var thirst_row: Dictionary = _create_vital_bar_row("THI 85/100", 85.0, 100.0)
+	_thirst_bar = thirst_row["bar"] as ProgressBar
+	_thirst_label = thirst_row["label"] as Label
+	vitals_box.add_child(thirst_row["container"] as Control)
+
+	var stress_row: Dictionary = _create_vital_bar_row("STR 10/100", 10.0, 100.0)
+	_stress_bar = stress_row["bar"] as ProgressBar
+	_stress_label = stress_row["label"] as Label
+	vitals_box.add_child(stress_row["container"] as Control)
+
+	var pollution_row: Dictionary = _create_vital_bar_row("오염 0/100", 0.0, 100.0)
+	_pollution_bar = pollution_row["bar"] as ProgressBar
+	_pollution_label = pollution_row["label"] as Label
+	vitals_box.add_child(pollution_row["container"] as Control)
+
+	var temp_row: HBoxContainer = HBoxContainer.new()
+	temp_row.add_theme_constant_override("separation", 6)
+	vitals_box.add_child(temp_row)
+
+	var body_temp_bar_row: Dictionary = _create_vital_bar_row("체온 36.5℃", 36.5, 42.0, 30.0)
+	_body_temp_bar = body_temp_bar_row["bar"] as ProgressBar
+	_body_temp_label = body_temp_bar_row["label"] as Label
+	var body_temp_ctrl: Control = body_temp_bar_row["container"] as Control
+	body_temp_ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	temp_row.add_child(body_temp_ctrl)
+
+	_outdoor_temp_label = _create_label("외기 20.0℃", 11, COLOR_OK)
+	_outdoor_temp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	temp_row.add_child(_outdoor_temp_label)
+
+	content.add_child(HSeparator.new())
+
+	# 핵심 6대 스탯 표시 (GDD [STAT-01][STAT-03]: 기본=기본색, 버프=▲+초록, 디버프=▼+빨강)
+	var stats_grid: GridContainer = GridContainer.new()
+	stats_grid.columns = 2
+	stats_grid.add_theme_constant_override("h_separation", 10)
+	stats_grid.add_theme_constant_override("v_separation", 3)
+	content.add_child(stats_grid)
+
+	_stat_labels.clear()
+	for entry: Dictionary in STAT_DISPLAY_ORDER:
+		var stat_key: String = str(entry["key"])
+		var stat_label: Label = _create_label("%s 2" % str(entry["label"]), 12, COLOR_TEXT)
+		stat_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stats_grid.add_child(stat_label)
+		_stat_labels[stat_key] = stat_label
 
 	content.add_child(HSeparator.new())
 
@@ -1058,24 +1278,24 @@ func _build_left_status_panel() -> void:
 
 
 func _build_right_control_panel() -> void:
-	var right_panel: PanelContainer = PanelContainer.new()
-	right_panel.name = "InventoryActionPanel"
-	right_panel.anchor_left = 1.0
-	right_panel.anchor_top = 0.0
-	right_panel.anchor_right = 1.0
-	right_panel.anchor_bottom = 0.0
-	right_panel.offset_left = -(RIGHT_PANEL_WIDTH + PANEL_MARGIN)
-	right_panel.offset_top = PANEL_MARGIN
-	right_panel.offset_right = -PANEL_MARGIN
-	right_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	right_panel.custom_minimum_size = Vector2(RIGHT_PANEL_WIDTH, 0.0)
-	right_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	right_panel.add_theme_stylebox_override("panel", _panel_style_normal)
-	_root_control.add_child(right_panel)
+	_right_panel = PanelContainer.new()
+	_right_panel.name = "InventoryActionPanel"
+	_right_panel.anchor_left = 1.0
+	_right_panel.anchor_top = 0.0
+	_right_panel.anchor_right = 1.0
+	_right_panel.anchor_bottom = 0.0
+	_right_panel.offset_left = -(RIGHT_PANEL_WIDTH + PANEL_MARGIN)
+	_right_panel.offset_top = PANEL_MARGIN
+	_right_panel.offset_right = -PANEL_MARGIN
+	_right_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_right_panel.custom_minimum_size = Vector2(RIGHT_PANEL_WIDTH, 0.0)
+	_right_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_right_panel.add_theme_stylebox_override("panel", _panel_style_normal)
+	_root_control.add_child(_right_panel)
 
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 6)
-	right_panel.add_child(content)
+	_right_panel.add_child(content)
 
 	var inv_header: HBoxContainer = HBoxContainer.new()
 	inv_header.add_theme_constant_override("separation", 8)
@@ -1084,6 +1304,11 @@ func _build_right_control_panel() -> void:
 	_cards_label = _create_label("Cards 0 / 40", 14, COLOR_TEXT)
 	_cards_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inv_header.add_child(_cards_label)
+
+	_backpack_button = _create_button("배낭", _on_backpack_button_pressed)
+	_backpack_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_backpack_button.custom_minimum_size = Vector2(64.0, 0.0)
+	inv_header.add_child(_backpack_button)
 
 	_move_warning_box = PanelContainer.new()
 	_move_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
@@ -1299,8 +1524,10 @@ func _create_accent_button_style(bg_color: Color) -> StyleBoxFlat:
 func _create_label(initial_text: String, font_size: int = 13, color: Color = COLOR_TEXT) -> Label:
 	var label: Label = Label.new()
 	label.text = initial_text
-	label.add_theme_font_size_override("font_size", font_size)
+	var clamped_size: int = maxi(MIN_FONT_SIZE, font_size)
+	label.add_theme_font_size_override("font_size", clamped_size)
 	label.add_theme_color_override("font_color", color)
+	_responsive_labels.append({"label": label, "base_size": clamped_size})
 	return label
 
 
@@ -1309,7 +1536,58 @@ func _create_button(text: String, handler: Callable) -> Button:
 	button.text = text
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.pressed.connect(handler)
+	_responsive_buttons.append(button)
 	return button
+
+
+func _create_vital_bar_row(
+	initial_text: String,
+	initial_value: float,
+	max_value: float,
+	min_value: float = 0.0
+) -> Dictionary:
+	var holder: Control = Control.new()
+	holder.custom_minimum_size = Vector2(0.0, 20.0)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var bar: ProgressBar = ProgressBar.new()
+	bar.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bar.min_value = min_value
+	bar.max_value = max_value
+	bar.value = clampf(initial_value, min_value, max_value)
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("background", _create_bar_bg_style())
+	bar.add_theme_stylebox_override("fill", _create_bar_fill_style(COLOR_OK))
+	holder.add_child(bar)
+
+	var overlay_label: Label = _create_label(initial_text, 11, COLOR_TEXT)
+	overlay_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	overlay_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	overlay_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay_label.add_theme_color_override("font_shadow_color", Color(0.03, 0.04, 0.06, 0.92))
+	overlay_label.add_theme_constant_override("shadow_offset_x", 1)
+	overlay_label.add_theme_constant_override("shadow_offset_y", 1)
+	holder.add_child(overlay_label)
+
+	return {"container": holder, "bar": bar, "label": overlay_label}
+
+
+func _create_bar_bg_style() -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.06, 0.09, 0.92)
+	style.border_color = Color(0.24, 0.28, 0.36, 0.90)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(3)
+	return style
+
+
+func _create_bar_fill_style(fill_color: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(fill_color.r * 0.72, fill_color.g * 0.72, fill_color.b * 0.72, 0.88)
+	style.set_corner_radius_all(3)
+	return style
 
 
 func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = true) -> void:
@@ -1326,6 +1604,8 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 	if _usable_card_selector != null:
 		_usable_card_selector.disabled = (not interactive) or (not has_usable)
 	_use_item_button.disabled = (not interactive) or (not has_usable)
+	if _backpack_button != null:
+		_backpack_button.disabled = not interactive
 	_forage_button.disabled = not interactive
 	_next_day_button.disabled = not interactive
 	_test_combat_button.disabled = not interactive
@@ -1373,16 +1653,28 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	var max_hunger_val: int = maxi(1, int(vitals.get("max_hunger", 100)))
 	var thirst_val: int = int(vitals.get("thirst", 0))
 	var max_thirst_val: int = maxi(1, int(vitals.get("max_thirst", 100)))
+	var pollution_val: int = int(vitals.get("pollution", 0))
+	var outdoor_temp_val: float = float(vitals.get("outdoor_temp", 20.0))
+	var body_temp_val: float = float(vitals.get("body_temp", 36.5))
 
-	_hp_label.text = "HP %d/%d" % [hp_val, max_hp_val]
-	_stress_label.text = "STR %d/%d" % [stress_val, max_stress_val]
-	_hunger_label.text = "HUN %d/%d" % [hunger_val, max_hunger_val]
-	_thirst_label.text = "THI %d/%d" % [thirst_val, max_thirst_val]
+	var hp_color: Color = get_vital_bar_color(float(hp_val), float(max_hp_val), false)
+	var hunger_color: Color = get_vital_bar_color(float(hunger_val), float(max_hunger_val), false)
+	var thirst_color: Color = get_vital_bar_color(float(thirst_val), float(max_thirst_val), false)
+	var stress_color: Color = get_vital_bar_color(float(stress_val), float(max_stress_val), true)
+	var pollution_color: Color = get_vital_bar_color(float(pollution_val), 100.0, true)
+	var body_temp_color: Color = get_body_temp_color(body_temp_val)
+	var outdoor_color: Color = COLOR_WARN if outdoor_temp_val <= 0.0 else (COLOR_CAUTION if outdoor_temp_val <= 10.0 else COLOR_OK)
 
-	_hp_label.add_theme_color_override("font_color", _color_for_low_bad(hp_val, max_hp_val))
-	_stress_label.add_theme_color_override("font_color", _color_for_high_bad(stress_val, max_stress_val))
-	_hunger_label.add_theme_color_override("font_color", _color_for_low_bad(hunger_val, max_hunger_val))
-	_thirst_label.add_theme_color_override("font_color", _color_for_low_bad(thirst_val, max_thirst_val))
+	_apply_vital_bar(_hp_bar, _hp_label, "HP %d/%d" % [hp_val, max_hp_val], float(hp_val), float(max_hp_val), hp_color)
+	_apply_vital_bar(_hunger_bar, _hunger_label, "HUN %d/%d" % [hunger_val, max_hunger_val], float(hunger_val), float(max_hunger_val), hunger_color)
+	_apply_vital_bar(_thirst_bar, _thirst_label, "THI %d/%d" % [thirst_val, max_thirst_val], float(thirst_val), float(max_thirst_val), thirst_color)
+	_apply_vital_bar(_stress_bar, _stress_label, "STR %d/%d" % [stress_val, max_stress_val], float(stress_val), float(max_stress_val), stress_color)
+	_apply_vital_bar(_pollution_bar, _pollution_label, "오염 %d/100" % pollution_val, float(pollution_val), 100.0, pollution_color)
+	_apply_vital_bar(_body_temp_bar, _body_temp_label, "체온 %.1f℃" % body_temp_val, body_temp_val, 42.0, body_temp_color, 30.0)
+
+	if _outdoor_temp_label != null:
+		_outdoor_temp_label.text = "외기 %.1f℃" % outdoor_temp_val
+		_outdoor_temp_label.add_theme_color_override("font_color", outdoor_color)
 
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	var alive: bool = _is_player_alive() if has_state else true
@@ -1390,21 +1682,141 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	var card_count: int = int(_game_state.call("get_card_count")) if (has_state and _game_state.has_method("get_card_count")) else 0
 	_set_controls_enabled(has_state, card_count, alive)
 
+	if has_state and alive and not _is_player_victory():
+		check_and_show_death_warning(false)
+	else:
+		dismiss_death_warning(false)
+
+
+func _apply_vital_bar(
+	bar: ProgressBar,
+	label: Label,
+	text: String,
+	value: float,
+	max_value: float,
+	bar_color: Color,
+	min_value: float = 0.0
+) -> void:
+	if bar != null:
+		bar.min_value = min_value
+		bar.max_value = max_value
+		bar.value = clampf(value, min_value, max_value)
+		bar.add_theme_stylebox_override("fill", _create_bar_fill_style(bar_color))
+	if label != null:
+		label.text = text
+		label.add_theme_color_override("font_color", COLOR_TEXT if bar_color == COLOR_OK else bar_color)
+
+
+static func get_vital_bar_color(current: float, maximum: float, inverse: bool = false) -> Color:
+	var denom: float = maxf(1.0, maximum)
+	var ratio: float = clampf(current / denom, 0.0, 1.0)
+	if inverse:
+		if ratio >= 0.75:
+			return COLOR_WARN
+		if ratio >= 0.50:
+			return COLOR_CAUTION
+		return COLOR_OK
+	if ratio <= 0.25:
+		return COLOR_WARN
+	if ratio <= 0.50:
+		return COLOR_CAUTION
+	return COLOR_OK
+
+
+static func get_body_temp_color(body_temp: float) -> Color:
+	if body_temp <= CRITICAL_BODY_TEMP_LOW or body_temp >= 38.5:
+		return COLOR_WARN
+	if body_temp < 35.5 or body_temp > 37.5:
+		return COLOR_CAUTION
+	return COLOR_OK
+
 
 func _color_for_low_bad(current: int, maximum: int) -> Color:
-	if current * 4 <= maximum:
-		return COLOR_WARN
-	if current * 2 <= maximum:
-		return COLOR_CAUTION
-	return COLOR_TEXT
+	return get_vital_bar_color(float(current), float(maximum), false)
 
 
 func _color_for_high_bad(current: int, maximum: int) -> Color:
-	if current * 4 >= maximum * 3:
-		return COLOR_WARN
-	if current * 2 >= maximum:
-		return COLOR_CAUTION
-	return COLOR_TEXT
+	return get_vital_bar_color(float(current), float(maximum), true)
+
+
+func format_stat_badge(stat_label: String, detail: Dictionary) -> Dictionary:
+	var eff: int = int(detail.get("effective", 2))
+	var mod: int = int(detail.get("modifier", 0))
+	if mod > 0:
+		return {"text": "%s %d▲" % [stat_label, eff], "color": COLOR_OK}
+	if mod < 0:
+		return {"text": "%s %d▼" % [stat_label, eff], "color": COLOR_WARN}
+	return {"text": "%s %d" % [stat_label, eff], "color": COLOR_TEXT}
+
+
+func _update_stats_display() -> void:
+	if not _ui_built or _stat_labels.is_empty():
+		return
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_stat_detail")
+	for entry: Dictionary in STAT_DISPLAY_ORDER:
+		var stat_key: String = str(entry["key"])
+		var stat_name_ko: String = str(entry["label"])
+		var label_node: Label = _stat_labels.get(stat_key, null) as Label
+		if label_node == null:
+			continue
+		if not has_state:
+			label_node.text = "%s -" % stat_name_ko
+			label_node.add_theme_color_override("font_color", COLOR_MUTED)
+			continue
+		var detail_variant: Variant = _game_state.call("get_stat_detail", stat_key)
+		var detail: Dictionary = detail_variant as Dictionary if detail_variant is Dictionary else {}
+		var badge: Dictionary = format_stat_badge(stat_name_ko, detail)
+		label_node.text = str(badge.get("text", stat_name_ko))
+		label_node.add_theme_color_override("font_color", Color(badge.get("color", COLOR_TEXT)))
+
+
+## 독립 판정 분해 결과를 최근 로그(최대 6줄 유지)에 한 줄 요약으로 기록한다.
+func log_check_result(check_res: Dictionary) -> String:
+	var summary_line: String = str(check_res.get("summary_line", "")).strip_edges()
+	if summary_line.is_empty():
+		var bd: Dictionary = check_res.get("breakdown", {}) as Dictionary
+		summary_line = "%s [%s] %d/%d (주사위 %d + %s %d + 도구 %d + 아이템 %d)" % [
+			str(check_res.get("label", "판정")),
+			"성공" if bool(check_res.get("success", false)) else "실패",
+			int(check_res.get("total", 0)),
+			int(check_res.get("dc", 0)),
+			int(bd.get("die", check_res.get("die", 0))),
+			str(bd.get("stat_label", check_res.get("stat", "스탯"))),
+			int(bd.get("stat_bonus", check_res.get("stat_bonus", 0))),
+			int(bd.get("tool_bonus", check_res.get("tool_bonus", 0))),
+			int(bd.get("item_bonus", check_res.get("item_bonus", 0))),
+		]
+	var success: bool = bool(check_res.get("success", false))
+	_append_log("판정", summary_line, COLOR_OK if success else COLOR_WARN)
+	return summary_line
+
+
+func trigger_skill_check(check_type: StringName, options: Dictionary = {}) -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		_append_log("판정", "GameState 없음", COLOR_WARN)
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _is_player_alive():
+		_append_log("판정", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		return {"ok": false, "reason": &"player_dead"}
+	if _is_player_victory():
+		_append_log("판정", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		return {"ok": false, "reason": &"already_victory"}
+
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	if foraging == null:
+		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+		if foraging_script != null:
+			foraging = foraging_script.new(null, _game_state, -1) as RefCounted
+	if foraging == null or not foraging.has_method("roll_check"):
+		return {"ok": false, "reason": &"missing_foraging_system"}
+
+	var res_variant: Variant = foraging.call("roll_check", check_type, options, _game_state)
+	if not (res_variant is Dictionary):
+		return {"ok": false, "reason": &"invalid_check_result"}
+	var res: Dictionary = res_variant as Dictionary
+	if bool(res.get("ok", false)):
+		log_check_result(res)
+	return res
 
 
 func _update_alive_display(is_alive: bool, has_state: bool) -> void:
@@ -1591,6 +2003,9 @@ func update_tile_info(summary: Dictionary) -> void:
 		move_text,
 		"채집: %s" % ("가능" if forageable else "불가"),
 	])
+	if bool(summary.get("already_passed", false)):
+		var passed_text: String = str(summary.get("passed_label", "이미 지나간 타일")).strip_edges()
+		status_parts.append(passed_text if not passed_text.is_empty() else "이미 지나간 타일")
 	if has_event:
 		status_parts.append("이벤트 징후!")
 
@@ -2174,6 +2589,8 @@ func _update_inventory_display(card_count: int, max_cards: int, is_over_limit: b
 
 	_update_recent_cards_preview()
 	_refresh_usable_cards_ui()
+	if is_backpack_modal_open():
+		_refresh_backpack_modal()
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	_set_controls_enabled(has_state, card_count, _is_player_alive() if has_state else true)
 
@@ -2339,6 +2756,8 @@ func _bind_game_state(state: Node) -> void:
 		_game_state.connect("vitals_changed", _on_vitals_changed)
 	if _game_state.has_signal("day_advanced") and not _game_state.is_connected("day_advanced", _on_day_advanced):
 		_game_state.connect("day_advanced", _on_day_advanced)
+	if _game_state.has_signal("stats_changed") and not _game_state.is_connected("stats_changed", _on_stats_changed):
+		_game_state.connect("stats_changed", _on_stats_changed)
 
 
 func _unbind_game_state() -> void:
@@ -2354,6 +2773,8 @@ func _unbind_game_state() -> void:
 		_game_state.disconnect("vitals_changed", _on_vitals_changed)
 	if _game_state.has_signal("day_advanced") and _game_state.is_connected("day_advanced", _on_day_advanced):
 		_game_state.disconnect("day_advanced", _on_day_advanced)
+	if _game_state.has_signal("stats_changed") and _game_state.is_connected("stats_changed", _on_stats_changed):
+		_game_state.disconnect("stats_changed", _on_stats_changed)
 	_game_state = null
 
 
@@ -2395,6 +2816,7 @@ func _on_ap_changed(current_ap: int, max_ap: int) -> void:
 
 func _on_inventory_changed(card_count: int, max_cards: int, is_over_limit: bool) -> void:
 	_update_inventory_display(card_count, max_cards, is_over_limit)
+	_update_stats_display()
 	_update_noise_display()
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	_update_alive_display(_is_player_alive() if has_state else true, has_state)
@@ -2402,6 +2824,10 @@ func _on_inventory_changed(card_count: int, max_cards: int, is_over_limit: bool)
 
 func _on_vitals_changed(vitals: Dictionary) -> void:
 	_update_vitals_display(vitals)
+
+
+func _on_stats_changed(_details: Array) -> void:
+	_update_stats_display()
 
 
 func _on_day_advanced(new_day: int) -> void:
@@ -2563,3 +2989,329 @@ func _on_event_safe_pressed() -> void:
 
 func _on_event_risky_pressed() -> void:
 	trigger_resolve_map_event(&"risky")
+
+
+# ==============================================================================
+# GDD [UI-03] 배낭 카드 행렬 인벤토리 모달
+# ==============================================================================
+func is_backpack_modal_open() -> bool:
+	return _backpack_modal_layer != null and is_instance_valid(_backpack_modal_layer) and _backpack_modal_layer.visible
+
+
+func open_backpack_modal() -> bool:
+	if not _ui_built or _root_control == null:
+		return false
+	_ensure_backpack_modal()
+	if _backpack_modal_layer == null:
+		return false
+	_refresh_backpack_modal()
+	_backpack_modal_layer.visible = true
+	return true
+
+
+func close_backpack_modal() -> void:
+	if _backpack_modal_layer != null and is_instance_valid(_backpack_modal_layer):
+		_backpack_modal_layer.visible = false
+
+
+func toggle_backpack_modal() -> bool:
+	if is_backpack_modal_open():
+		close_backpack_modal()
+		return false
+	return open_backpack_modal()
+
+
+func _ensure_backpack_modal() -> void:
+	if _backpack_popup_panel != null or not _ui_built or _root_control == null:
+		return
+
+	_backpack_modal_layer = CenterContainer.new()
+	_backpack_modal_layer.name = "BackpackModalLayer"
+	_backpack_modal_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_backpack_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_backpack_modal_layer.visible = false
+	_root_control.add_child(_backpack_modal_layer)
+
+	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
+
+	_backpack_popup_panel = PanelContainer.new()
+	_backpack_popup_panel.name = "BackpackPopupPanel"
+	_backpack_popup_panel.custom_minimum_size = Vector2(float(m.get("backpack_width", BACKPACK_POPUP_WIDTH)), 0.0)
+	_backpack_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_backpack_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_MUTED))
+	_backpack_modal_layer.add_child(_backpack_popup_panel)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	_backpack_popup_panel.add_child(vbox)
+
+	var header: HBoxContainer = HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	vbox.add_child(header)
+
+	_backpack_title_label = _create_label("배낭 인벤토리", 15, COLOR_TEXT)
+	_backpack_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_backpack_title_label)
+
+	_backpack_count_label = _create_label("Cards 0 / 40", 13, COLOR_TEXT)
+	_backpack_count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	header.add_child(_backpack_count_label)
+
+	_backpack_warning_box = PanelContainer.new()
+	_backpack_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
+	vbox.add_child(_backpack_warning_box)
+
+	_backpack_warning_label = _create_label("이동 가능 (40장 이하)", 12, COLOR_OK)
+	_backpack_warning_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backpack_warning_box.add_child(_backpack_warning_label)
+
+	_backpack_scroll = ScrollContainer.new()
+	_backpack_scroll.custom_minimum_size = Vector2(0.0, 220.0)
+	_backpack_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(_backpack_scroll)
+
+	_backpack_grid = GridContainer.new()
+	_backpack_grid.columns = int(m.get("grid_columns", 4))
+	_backpack_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_backpack_grid.add_theme_constant_override("h_separation", 6)
+	_backpack_grid.add_theme_constant_override("v_separation", 6)
+	_backpack_scroll.add_child(_backpack_grid)
+
+	_backpack_close_button = _create_button("닫기", _on_backpack_close_pressed)
+	vbox.add_child(_backpack_close_button)
+	apply_responsive_layout()
+
+
+func _refresh_backpack_modal() -> void:
+	if _backpack_grid == null or not is_instance_valid(_backpack_grid):
+		return
+
+	var children: Array[Node] = _backpack_grid.get_children()
+	for child: Node in children:
+		_backpack_grid.remove_child(child)
+		if is_inside_tree():
+			child.queue_free()
+		else:
+			child.free()
+
+	var cards: Array = []
+	var card_count: int = 0
+	var card_limit: int = 40
+	var can_move: bool = true
+	if _game_state != null and is_instance_valid(_game_state):
+		if _game_state.has_method("get_cards"):
+			var raw_cards: Variant = _game_state.call("get_cards")
+			if raw_cards is Array:
+				cards = raw_cards as Array
+		card_count = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else cards.size()
+		card_limit = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40
+		can_move = bool(_game_state.call("can_move_with_inventory")) if _game_state.has_method("can_move_with_inventory") else (card_count <= card_limit)
+
+	_backpack_count_label.text = "Cards %d / %d" % [card_count, card_limit]
+	if can_move:
+		_backpack_count_label.add_theme_color_override("font_color", COLOR_TEXT)
+		_backpack_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
+		_backpack_warning_label.text = "이동 가능 (%d장 이하 · 근력 보정 반영)" % card_limit
+		_backpack_warning_label.add_theme_color_override("font_color", COLOR_OK)
+		_backpack_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_MUTED))
+	else:
+		var excess: int = maxi(1, card_count - card_limit)
+		_backpack_count_label.add_theme_color_override("font_color", COLOR_WARN)
+		_backpack_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_WARN))
+		_backpack_warning_label.text = "[!] 한도 초과 배지: %d/%d (+%d장) — 이동 차단" % [card_count, card_limit, excess]
+		_backpack_warning_label.add_theme_color_override("font_color", COLOR_WARN)
+		_backpack_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_WARN))
+
+	var font_sz: int = maxi(MIN_FONT_SIZE, int(_last_responsive_metrics.get("min_font_size", MIN_FONT_SIZE)))
+	if cards.is_empty():
+		var empty_lbl: Label = Label.new()
+		empty_lbl.text = "보유 카드가 없습니다."
+		empty_lbl.add_theme_font_size_override("font_size", font_sz)
+		empty_lbl.add_theme_color_override("font_color", COLOR_MUTED)
+		_backpack_grid.add_child(empty_lbl)
+		return
+
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	for i: int in range(cards.size()):
+		if not (cards[i] is Dictionary):
+			continue
+		var card: Dictionary = cards[i] as Dictionary
+		var card_id: String = str(card.get("id", "?"))
+		var tile_panel: PanelContainer = PanelContainer.new()
+		tile_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tile_panel.custom_minimum_size = Vector2(88.0, 56.0)
+		var is_overflow_slot: bool = i >= card_limit
+		tile_panel.add_theme_stylebox_override(
+			"panel",
+			_create_banner_style(COLOR_WARN) if is_overflow_slot else _create_inset_style()
+		)
+		var tile_vbox: VBoxContainer = VBoxContainer.new()
+		tile_vbox.add_theme_constant_override("separation", 2)
+		tile_panel.add_child(tile_vbox)
+
+		var title_lbl: Label = Label.new()
+		title_lbl.text = "#%d %s" % [i + 1, card_id]
+		title_lbl.clip_text = true
+		title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		title_lbl.add_theme_font_size_override("font_size", font_sz)
+		title_lbl.add_theme_color_override("font_color", COLOR_WARN if is_overflow_slot else COLOR_TEXT)
+		tile_vbox.add_child(title_lbl)
+
+		var meta_parts: PackedStringArray = PackedStringArray()
+		if card.has("durability"):
+			meta_parts.append("내구 %d" % int(card.get("durability", 0)))
+		var effect_dict: Dictionary = {}
+		if foraging_script != null:
+			var eff_v: Variant = foraging_script.get_card_effect(card)
+			if eff_v is Dictionary:
+				effect_dict = eff_v as Dictionary
+		if not effect_dict.is_empty():
+			meta_parts.append(str(effect_dict.get("label", card_id)))
+		var meta_lbl: Label = Label.new()
+		meta_lbl.text = " · ".join(meta_parts) if not meta_parts.is_empty() else "일반"
+		meta_lbl.clip_text = true
+		meta_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		meta_lbl.add_theme_font_size_override("font_size", font_sz)
+		meta_lbl.add_theme_color_override("font_color", COLOR_OK if not effect_dict.is_empty() else COLOR_MUTED)
+		tile_vbox.add_child(meta_lbl)
+
+		_backpack_grid.add_child(tile_panel)
+
+
+func _on_backpack_button_pressed() -> void:
+	toggle_backpack_modal()
+
+
+func _on_backpack_close_pressed() -> void:
+	close_backpack_modal()
+
+
+# ==============================================================================
+# GDD [UI-05] 치명 경고 팝업 ("죽음 앞에 있다")
+# ==============================================================================
+func evaluate_critical_danger(vitals_override: Dictionary = {}) -> Dictionary:
+	var vitals: Dictionary = vitals_override
+	if vitals.is_empty() and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_vitals"):
+		var v: Variant = _game_state.call("get_vitals")
+		if v is Dictionary:
+			vitals = v as Dictionary
+
+	var hp_val: int = int(vitals.get("hp", 100))
+	var max_hp_val: int = maxi(1, int(vitals.get("max_hp", 100)))
+	var hunger_val: int = int(vitals.get("hunger", 100))
+	var thirst_val: int = int(vitals.get("thirst", 100))
+	var stress_val: int = int(vitals.get("stress", 0))
+	var body_temp_val: float = float(vitals.get("body_temp", 36.5))
+
+	var reasons: Array[String] = []
+	if hp_val <= 0:
+		return {"is_critical": false, "reasons": reasons, "headline": "죽음 앞에 있다", "message": "", "signature": ""}
+
+	if float(hp_val) / float(max_hp_val) <= CRITICAL_HP_RATIO:
+		reasons.append("체력 위독 (%d/%d)" % [hp_val, max_hp_val])
+	if hunger_val <= CRITICAL_HUNGER_THRESHOLD:
+		reasons.append("극심한 굶주림 (%d)" % hunger_val)
+	if thirst_val <= CRITICAL_THIRST_THRESHOLD:
+		reasons.append("극심한 탈수 (%d)" % thirst_val)
+	if stress_val >= CRITICAL_STRESS_THRESHOLD:
+		reasons.append("정신 한계 임박 (%d)" % stress_val)
+	if body_temp_val <= CRITICAL_BODY_TEMP_LOW:
+		reasons.append("저체온 위험 (%.1f℃)" % body_temp_val)
+	elif body_temp_val >= CRITICAL_BODY_TEMP_HIGH:
+		reasons.append("고열 위험 (%.1f℃)" % body_temp_val)
+
+	var is_crit: bool = not reasons.is_empty()
+	var reason_str: String = ", ".join(PackedStringArray(reasons))
+	var message: String = (
+		"다음 행동 또는 턴 정산으로 사망할 수 있습니다.\n위험 지표: %s" % reason_str
+		if is_crit
+		else ""
+	)
+	return {
+		"is_critical": is_crit,
+		"reasons": reasons,
+		"headline": "죽음 앞에 있다",
+		"message": message,
+		"signature": reason_str,
+	}
+
+
+func is_death_warning_visible() -> bool:
+	return _death_warning_layer != null and is_instance_valid(_death_warning_layer) and _death_warning_layer.visible
+
+
+func check_and_show_death_warning(force: bool = false) -> bool:
+	if not _ui_built or _root_control == null:
+		return false
+	var eval_res: Dictionary = evaluate_critical_danger()
+	if not bool(eval_res.get("is_critical", false)):
+		_death_warning_ack_signature = ""
+		dismiss_death_warning(false)
+		return false
+
+	var sig: String = str(eval_res.get("signature", ""))
+	if not force and not _death_warning_ack_signature.is_empty() and _death_warning_ack_signature == sig:
+		return false
+
+	_ensure_death_warning_popup()
+	if _death_warning_layer == null:
+		return false
+
+	_death_warning_title_label.text = "[!] %s" % str(eval_res.get("headline", "죽음 앞에 있다"))
+	_death_warning_body_label.text = str(eval_res.get("message", ""))
+	_death_warning_layer.visible = true
+	return true
+
+
+func dismiss_death_warning(acknowledge: bool = true) -> void:
+	if acknowledge:
+		var eval_res: Dictionary = evaluate_critical_danger()
+		if bool(eval_res.get("is_critical", false)):
+			_death_warning_ack_signature = str(eval_res.get("signature", ""))
+	if _death_warning_layer != null and is_instance_valid(_death_warning_layer):
+		_death_warning_layer.visible = false
+
+
+func _ensure_death_warning_popup() -> void:
+	if _death_warning_panel != null or not _ui_built or _root_control == null:
+		return
+
+	_death_warning_layer = CenterContainer.new()
+	_death_warning_layer.name = "DeathWarningLayer"
+	_death_warning_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_death_warning_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_death_warning_layer.visible = false
+	_root_control.add_child(_death_warning_layer)
+
+	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
+
+	_death_warning_panel = PanelContainer.new()
+	_death_warning_panel.name = "DeathWarningPanel"
+	_death_warning_panel.custom_minimum_size = Vector2(float(m.get("death_warning_width", DEATH_WARNING_POPUP_WIDTH)), 0.0)
+	_death_warning_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_death_warning_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_WARN))
+	_death_warning_layer.add_child(_death_warning_panel)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	_death_warning_panel.add_child(vbox)
+
+	_death_warning_title_label = _create_label("[!] 죽음 앞에 있다", 16, COLOR_WARN)
+	_death_warning_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(_death_warning_title_label)
+
+	_death_warning_body_label = _create_label("", 12, COLOR_TEXT)
+	_death_warning_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_death_warning_body_label)
+
+	_death_warning_confirm_button = _create_button("위험 인지 후 계속", _on_death_warning_confirm_pressed)
+	_death_warning_confirm_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.68, 0.20, 0.18, 1.0)))
+	_death_warning_confirm_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.80, 0.26, 0.24, 1.0)))
+	_death_warning_confirm_button.add_theme_stylebox_override("pressed", _create_accent_button_style(Color(0.54, 0.15, 0.14, 1.0)))
+	_death_warning_confirm_button.add_theme_color_override("font_color", Color.WHITE)
+	vbox.add_child(_death_warning_confirm_button)
+	apply_responsive_layout()
+
+
+func _on_death_warning_confirm_pressed() -> void:
+	dismiss_death_warning(true)

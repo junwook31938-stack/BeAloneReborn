@@ -85,10 +85,20 @@ func _initialize() -> void:
     assert(hud._tile_title_label.text.contains("언덕") and hud._tile_title_label.text.contains("위험"), "HUD 타일 제목에 지형·위험도가 표시되어야 함")
     assert(hud._tile_status_label.text.contains("AP 부족") and hud._tile_status_label.text.contains("채집: 가능"), "HUD 타일 상태에 이동 차단 사유·채집 가능 여부가 표시되어야 함")
 
+    # GDD [UI-01]: 이동 후 이전 타일 선택/호버 시 "이미 지나간 타일" 상태 및 HUD 요약 연동 확인
+    gs.refill_ap(false)
+    assert(grid.try_move_to(Vector2i(1, 0), gs), "AP 회복 후 인접 언덕 (1,0) 이동은 성공해야 함")
+    var passed_summary: Dictionary = map_view.get_tile_summary(Vector2i(0, 0))
+    var current_summary: Dictionary = map_view.get_tile_summary(Vector2i(1, 0))
+    assert(bool(passed_summary.get("already_passed", false)) and passed_summary.get("passed_label", "") == "이미 지나간 타일", "지나온 출발 타일 (0,0)은 '이미 지나간 타일' 상태를 노출해야 함")
+    assert(bool(current_summary.get("visited", false)) and not bool(current_summary.get("already_passed", true)), "현재 서 있는 타일 (1,0)은 already_passed가 false여야 함")
+    hud.update_tile_info(passed_summary)
+    assert(hud._tile_status_label.text.contains("이미 지나간 타일"), "HUD 타일 요약에 '이미 지나간 타일' 문구가 연동되어야 함")
+
     # 게임오버 시 이동 차단 및 HUD 요약 반영 확인
     gs.set_hp(0)
-    assert(not grid.try_move_to(Vector2i(1, 0), gs), "게임오버 상태에서는 타일 이동이 차단되어야 함")
-    hud.update_tile_info(map_view.get_tile_summary(Vector2i(1, 0)))
+    assert(not grid.try_move_to(Vector2i(0, 0), gs), "게임오버 상태에서는 타일 이동이 차단되어야 함")
+    hud.update_tile_info(map_view.get_tile_summary(Vector2i(0, 0)))
     assert(hud._tile_status_label.text.contains("런 종료"), "게임오버 시 타일 요약에 런 종료 잠금이 표시되어야 함")
 
     hud.free()

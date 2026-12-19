@@ -66,6 +66,8 @@ var _has_hovered_coord: bool = false
 var _hovered_coord: Vector2i = Vector2i.ZERO
 var _has_selected_coord: bool = false
 var _selected_coord: Vector2i = Vector2i.ZERO
+# GDD [UI-01]: 플레이어가 한 번 이상 밟았던 타일 기록 (현재 위치 제외 시 "이미 지나간 타일")
+var _visited_coords: Dictionary = {}
 
 
 func _ready() -> void:
@@ -110,16 +112,39 @@ func set_grid(new_grid: HexGrid) -> void:
 
 	_has_selected_coord = grid.has_tile(grid.player_coord)
 	_selected_coord = grid.player_coord
+	_visited_coords.clear()
 	if _has_selected_coord:
+		_visited_coords[grid.player_coord] = true
 		tile_selected.emit(get_tile_summary(_selected_coord))
 
+	queue_redraw()
+
+
+func is_tile_visited(coord: Vector2i) -> bool:
+	return _visited_coords.has(coord)
+
+
+func is_tile_passed(coord: Vector2i) -> bool:
+	return grid != null and _visited_coords.has(coord) and coord != grid.player_coord
+
+
+func reset_visited_tiles() -> void:
+	_visited_coords.clear()
+	if grid != null and grid.has_tile(grid.player_coord):
+		_visited_coords[grid.player_coord] = true
 	queue_redraw()
 
 
 func get_tile_summary(coord: Vector2i) -> Dictionary:
 	if grid == null:
 		return {"valid": false, "coord": coord}
-	return grid.get_tile_summary(coord, _game_state)
+	var summary: Dictionary = grid.get_tile_summary(coord, _game_state)
+	var visited: bool = is_tile_visited(coord)
+	var passed: bool = is_tile_passed(coord)
+	summary["visited"] = visited
+	summary["already_passed"] = passed
+	summary["passed_label"] = "이미 지나간 타일" if passed else ""
+	return summary
 
 
 func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
@@ -179,6 +204,7 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"show_event_marker": is_visible and grid.has_event_hint(coord),
 		"label_text": label_text,
 		"is_player_tile": coord == grid.player_coord,
+		"already_passed": is_tile_passed(coord),
 		"is_selected": _has_selected_coord and coord == _selected_coord,
 		"is_hovered": _has_hovered_coord and coord == _hovered_coord,
 	}
@@ -521,6 +547,7 @@ func _unbind_grid_signals() -> void:
 func _on_grid_player_moved(coord: Vector2i) -> void:
 	_has_selected_coord = true
 	_selected_coord = coord
+	_visited_coords[coord] = true
 	player_moved.emit(coord)
 	tile_selected.emit(get_tile_summary(coord))
 	queue_redraw()

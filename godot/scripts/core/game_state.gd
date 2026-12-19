@@ -16,6 +16,7 @@ signal inventory_changed(card_count: int, max_cards: int, is_over_limit: bool)
 signal vitals_changed(vitals: Dictionary)
 signal day_advanced(new_day: int)
 signal victory_achieved(day: int, target_days: int)
+signal stats_changed(stat_details: Array)
 
 # ==============================================================================
 # 상수
@@ -24,8 +25,53 @@ const DEFAULT_START_DAY: int = 1
 const DEFAULT_TARGET_SURVIVAL_DAYS: int = 5  # MVP 플레이테스트 기준 5일 단기 생존 런
 const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동력 4
 const MAX_CARDS: int = 40                    # GDD [T-02] 확정: 이동 시 40장 이하 필수
+const CARD_LIMIT_PER_STRENGTH: int = 2       # GDD [STAT-02]: 근력 1당 카드 한도 ±2 보정
+const MIN_CARD_LIMIT: int = 20               # 음수/과소 한도 방어 하한
+const MAX_CARD_LIMIT_CAP: int = 60           # 과도 상한 방어 상한
 const SAVE_SCHEMA_VERSION: int = 1
 const DEFAULT_SAVE_PATH: String = "user://save_mvp.json"
+
+# GDD [STAT-01] 핵심 6대 스탯 (은신/기만 미채택)
+const CORE_STAT_KEYS: Array[String] = [
+	"strength",
+	"agility",
+	"investigation",
+	"medicine",
+	"finesse",
+	"willpower",
+]
+const DEFAULT_BASE_STATS: Dictionary = {
+	"strength": 2,
+	"agility": 2,
+	"investigation": 2,
+	"medicine": 2,
+	"finesse": 2,
+	"willpower": 2,
+}
+const STAT_BUFF_CAP: Dictionary = {
+	"strength": 3,
+	"agility": 3,
+	"investigation": 3,
+	"medicine": 3,
+	"finesse": 3,
+	"willpower": 3,
+}
+const STAT_DEBUFF_FLOOR: Dictionary = {
+	"strength": -2,
+	"agility": -2,
+	"investigation": -2,
+	"medicine": -2,
+	"finesse": -2,
+	"willpower": -2,
+}
+const STAT_TOTAL_CAP: Dictionary = {
+	"strength": 7,
+	"agility": 7,
+	"investigation": 7,
+	"medicine": 7,
+	"finesse": 7,
+	"willpower": 7,
+}
 
 # NOTE(placeholder): 아래 생존 수치 최대치·초기치는 MVP 플레이테스트 기준 기본값이며
 # 세부 밸런스 확정 후 데이터 테이블/리소스로 분리한다.
@@ -38,6 +84,23 @@ const DEFAULT_MAX_HUNGER: int = 100    # 100 = 포만, 0 = 굶주림
 const DEFAULT_START_HUNGER: int = 85   # 식량 사용 여지 확보
 const DEFAULT_MAX_THIRST: int = 100    # 100 = 수분 충분, 0 = 탈수
 const DEFAULT_START_THIRST: int = 85   # 수분 보충 여지 확보
+
+# GDD v0.3 환경·체온·오염·감염 상태
+const DEFAULT_OUTDOOR_TEMP: float = 20.0
+const MIN_OUTDOOR_TEMP: float = -20.0
+const MAX_OUTDOOR_TEMP: float = 40.0
+const DAILY_OUTDOOR_TEMP_DROP: float = 2.5
+const DEFAULT_BODY_TEMP: float = 36.5
+const MIN_BODY_TEMP: float = 30.0
+const MAX_BODY_TEMP: float = 42.0
+const MIN_POLLUTION: int = 0
+const MAX_POLLUTION: int = 100
+const DEFAULT_START_POLLUTION: int = 0
+const WASH_POLLUTION_REDUCTION: int = 35
+const MIN_INFECTION: int = 0
+const MAX_INFECTION: int = 100
+const DEFAULT_START_INFECTION: int = 0
+const DAILY_INFECTION_GROWTH: int = 5
 
 # ==============================================================================
 # 상태 필드
@@ -54,6 +117,21 @@ var max_hunger: int = DEFAULT_MAX_HUNGER
 var hunger: int = DEFAULT_START_HUNGER
 var max_thirst: int = DEFAULT_MAX_THIRST
 var thirst: int = DEFAULT_START_THIRST
+var outdoor_temp: float = DEFAULT_OUTDOOR_TEMP
+var body_temp: float = DEFAULT_BODY_TEMP
+var pollution: int = DEFAULT_START_POLLUTION
+var infection: int = DEFAULT_START_INFECTION
+
+# GDD [STAT-01]: 기본 스탯과 버프/디버프 오프셋 분리 관리
+var base_stats: Dictionary = DEFAULT_BASE_STATS.duplicate(true)
+var stat_modifiers: Dictionary = {
+	"strength": 0,
+	"agility": 0,
+	"investigation": 0,
+	"medicine": 0,
+	"finesse": 0,
+	"willpower": 0,
+}
 
 # items.json 단일 스키마 기반 카드 인스턴스 목록 (예: {"id": "knife", "durability": 10})
 var _cards: Array[Dictionary] = []
@@ -80,11 +158,20 @@ func reset_state(emit_signals: bool = true) -> void:
 	hunger = DEFAULT_START_HUNGER
 	max_thirst = DEFAULT_MAX_THIRST
 	thirst = DEFAULT_START_THIRST
+	outdoor_temp = DEFAULT_OUTDOOR_TEMP
+	body_temp = DEFAULT_BODY_TEMP
+	pollution = DEFAULT_START_POLLUTION
+	infection = DEFAULT_START_INFECTION
+	base_stats = DEFAULT_BASE_STATS.duplicate(true)
+	stat_modifiers = {}
+	for key: String in CORE_STAT_KEYS:
+		stat_modifiers[key] = 0
 	_cards.clear()
 	if emit_signals:
 		ap_changed.emit(current_ap, max_ap)
 		_emit_inventory_changed()
 		_emit_vitals_changed()
+		stats_changed.emit(get_core_stat_details())
 		day_advanced.emit(day)
 
 # ==============================================================================
@@ -125,11 +212,30 @@ func refill_ap(force_emit: bool = false) -> void:
 
 func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	day += 1
+	# GDD v0.3: 일차 진행에 따라 외기온(outdoor_temp)이 점차 하강하며,
+	# 저온 노출 시 체온이 소폭 내려가고 감염은 활성 상태(> 0)일 때 백그라운드로 진행한다.
+	var vitals_dirty: bool = false
+	var next_outdoor: float = clampf(outdoor_temp - DAILY_OUTDOOR_TEMP_DROP, MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
+	if not is_equal_approx(next_outdoor, outdoor_temp):
+		outdoor_temp = next_outdoor
+		vitals_dirty = true
+	if outdoor_temp <= 5.0:
+		var next_body: float = clampf(body_temp - 0.5, MIN_BODY_TEMP, MAX_BODY_TEMP)
+		if not is_equal_approx(next_body, body_temp):
+			body_temp = next_body
+			vitals_dirty = true
+	if infection > MIN_INFECTION:
+		var next_infection: int = clampi(infection + DAILY_INFECTION_GROWTH, MIN_INFECTION, MAX_INFECTION)
+		if next_infection != infection:
+			infection = next_infection
+			vitals_dirty = true
 	# TODO(밸런스 미확정 placeholder):
 	# - 일차 전환 시 허기/갈증 자연 감소량 및 수면 부족 패널티 (GDD [C-03])
 	# - 야외 캠핑 기습/AP 회복 감소 규칙 (GDD [T-04])
 	# - 소음 누적에 따른 추적자 전진 판정 (GDD [T-03])
 	refill_ap(emit_ap_on_day_start)
+	if vitals_dirty:
+		_emit_vitals_changed()
 	day_advanced.emit(day)
 	if is_victory():
 		victory_achieved.emit(day, target_survival_days)
@@ -141,9 +247,15 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 func get_card_count() -> int:
 	return _cards.size()
 
+func get_strength_card_limit_bonus() -> int:
+	var eff_str: int = get_effective_stat("strength")
+	var default_str: int = int(DEFAULT_BASE_STATS.get("strength", 2))
+	return (eff_str - default_str) * CARD_LIMIT_PER_STRENGTH
+
 func get_card_limit() -> int:
-	# TODO(GDD [C-05] 검토): 배낭 확장 패시브 유물 확정 시 확장 용량 합산
-	return MAX_CARDS
+	# GDD [T-02][STAT-02]: 기본 MAX_CARDS(40) + 근력 보정 (하한 20 ~ 상한 60 안전 클램프)
+	var adjusted: int = MAX_CARDS + get_strength_card_limit_bonus()
+	return clampi(adjusted, MIN_CARD_LIMIT, MAX_CARD_LIMIT_CAP)
 
 func get_remaining_card_capacity() -> int:
 	return maxi(0, get_card_limit() - _cards.size())
@@ -213,6 +325,134 @@ func clear_cards() -> void:
 func _emit_inventory_changed() -> void:
 	inventory_changed.emit(_cards.size(), get_card_limit(), is_over_card_limit())
 
+
+# ==============================================================================
+# 핵심 6대 스탯 및 버프/디버프 오프셋 관리 (GDD [STAT-01]~[STAT-03])
+# ==============================================================================
+func get_core_stat_keys() -> Array[String]:
+	return CORE_STAT_KEYS.duplicate()
+
+
+func get_base_stats() -> Dictionary:
+	return base_stats.duplicate(true)
+
+
+func get_base_stat(stat_name: String) -> int:
+	var key: String = stat_name.strip_edges().to_lower()
+	if not DEFAULT_BASE_STATS.has(key):
+		return 0
+	return maxi(0, int(base_stats.get(key, DEFAULT_BASE_STATS[key])))
+
+
+func set_base_stat(stat_name: String, value: int) -> bool:
+	var key: String = stat_name.strip_edges().to_lower()
+	if not DEFAULT_BASE_STATS.has(key):
+		return false
+	var total_cap: int = int(STAT_TOTAL_CAP.get(key, 7))
+	var next_val: int = clampi(value, 0, total_cap)
+	if int(base_stats.get(key, DEFAULT_BASE_STATS[key])) == next_val:
+		return true
+	base_stats[key] = next_val
+	if key == "strength":
+		_emit_inventory_changed()
+	stats_changed.emit(get_core_stat_details())
+	return true
+
+
+func get_stat_modifiers() -> Dictionary:
+	return stat_modifiers.duplicate(true)
+
+
+func get_stat_modifier(stat_name: String) -> int:
+	var key: String = stat_name.strip_edges().to_lower()
+	if not DEFAULT_BASE_STATS.has(key):
+		return 0
+	return int(stat_modifiers.get(key, 0))
+
+
+func get_effective_stat(stat_name: String) -> int:
+	var key: String = stat_name.strip_edges().to_lower()
+	if not DEFAULT_BASE_STATS.has(key):
+		return 0
+	var base_val: int = get_base_stat(key)
+	var mod_val: int = get_stat_modifier(key)
+	var total_cap: int = int(STAT_TOTAL_CAP.get(key, 7))
+	return clampi(base_val + mod_val, 0, total_cap)
+
+
+func get_effective_stats() -> Dictionary:
+	var result: Dictionary = {}
+	for key: String in CORE_STAT_KEYS:
+		result[key] = get_effective_stat(key)
+	return result
+
+
+func get_stat_offset_from_default(stat_name: String) -> int:
+	var key: String = stat_name.strip_edges().to_lower()
+	if not DEFAULT_BASE_STATS.has(key):
+		return 0
+	return get_effective_stat(key) - int(DEFAULT_BASE_STATS[key])
+
+
+func get_stat_detail(stat_name: String) -> Dictionary:
+	var key: String = stat_name.strip_edges().to_lower()
+	var base_val: int = get_base_stat(key)
+	var mod_val: int = get_stat_modifier(key)
+	var eff_val: int = get_effective_stat(key)
+	var state_name: StringName = &"normal"
+	if mod_val > 0:
+		state_name = &"buff"
+	elif mod_val < 0:
+		state_name = &"debuff"
+	return {
+		"stat": key,
+		"base": base_val,
+		"modifier": mod_val,
+		"effective": eff_val,
+		"state": state_name,
+	}
+
+
+func get_core_stat_details() -> Array[Dictionary]:
+	var list: Array[Dictionary] = []
+	for key: String in CORE_STAT_KEYS:
+		list.append(get_stat_detail(key))
+	return list
+
+
+func apply_stat_modifier(stat_name: String, delta: int) -> Dictionary:
+	var key: String = stat_name.strip_edges().to_lower()
+	if not DEFAULT_BASE_STATS.has(key):
+		return {"ok": false, "reason": &"unknown_stat", "stat": key}
+	var cur_mod: int = get_stat_modifier(key)
+	var min_mod: int = int(STAT_DEBUFF_FLOOR.get(key, -2))
+	var max_mod: int = int(STAT_BUFF_CAP.get(key, 3))
+	var next_mod: int = clampi(cur_mod + delta, min_mod, max_mod)
+	var capped: bool = (cur_mod + delta) != next_mod
+	stat_modifiers[key] = next_mod
+	if next_mod != cur_mod:
+		if key == "strength":
+			_emit_inventory_changed()
+		stats_changed.emit(get_core_stat_details())
+	return {
+		"ok": true,
+		"stat": key,
+		"before_mod": cur_mod,
+		"after_mod": next_mod,
+		"capped": capped,
+		"effective_value": get_effective_stat(key),
+	}
+
+
+func clear_stat_modifiers() -> void:
+	var prev_str: int = get_stat_modifier("strength")
+	stat_modifiers = {}
+	for key: String in CORE_STAT_KEYS:
+		stat_modifiers[key] = 0
+	if prev_str != 0:
+		_emit_inventory_changed()
+	stats_changed.emit(get_core_stat_details())
+
 # ==============================================================================
 # 생존 상태 값 (HP, 스트레스, 허기, 갈증)
 # ==============================================================================
@@ -226,6 +466,10 @@ func get_vitals() -> Dictionary:
 		"max_hunger": max_hunger,
 		"thirst": thirst,
 		"max_thirst": max_thirst,
+		"outdoor_temp": outdoor_temp,
+		"body_temp": body_temp,
+		"pollution": pollution,
+		"infection": infection,
 	}
 
 func is_alive() -> bool:
@@ -307,6 +551,69 @@ func set_thirst(value: int) -> void:
 func modify_thirst(delta: int) -> void:
 	set_thirst(thirst + delta)
 
+func set_outdoor_temp(value: float) -> void:
+	var next_temp: float = clampf(value, MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
+	if not is_equal_approx(next_temp, outdoor_temp):
+		outdoor_temp = next_temp
+		_emit_vitals_changed()
+
+func modify_outdoor_temp(delta: float) -> void:
+	set_outdoor_temp(outdoor_temp + delta)
+
+func set_body_temp(value: float) -> void:
+	var next_temp: float = clampf(value, MIN_BODY_TEMP, MAX_BODY_TEMP)
+	if not is_equal_approx(next_temp, body_temp):
+		body_temp = next_temp
+		_emit_vitals_changed()
+
+func modify_body_temp(delta: float) -> void:
+	set_body_temp(body_temp + delta)
+
+func set_pollution(value: int) -> void:
+	var next_pollution: int = clampi(value, MIN_POLLUTION, MAX_POLLUTION)
+	if next_pollution != pollution:
+		pollution = next_pollution
+		_emit_vitals_changed()
+
+func modify_pollution(delta: int) -> void:
+	set_pollution(pollution + delta)
+
+func set_infection(value: int) -> void:
+	var next_infection: int = clampi(value, MIN_INFECTION, MAX_INFECTION)
+	if next_infection != infection:
+		infection = next_infection
+		_emit_vitals_changed()
+
+func modify_infection(delta: int) -> void:
+	set_infection(infection + delta)
+
+func get_infection_penalty() -> int:
+	# 감염(infection)은 백그라운드 보정/디버프로만 작용하며 씻기로 직접 감소하지 않는다.
+	if infection >= 70:
+		return -2
+	if infection >= 30:
+		return -1
+	return 0
+
+func wash_pollution(amount: int = WASH_POLLUTION_REDUCTION) -> Dictionary:
+	# 강물 근처 '씻기' 전용: pollution만 감소시키고 infection은 절대 건드리지 않는다.
+	var reduction: int = maxi(0, amount)
+	var before_pollution: int = pollution
+	var before_infection: int = infection
+	var after_pollution: int = clampi(pollution - reduction, MIN_POLLUTION, MAX_POLLUTION)
+	var actual_reduced: int = before_pollution - after_pollution
+	if after_pollution != pollution:
+		pollution = after_pollution
+		_emit_vitals_changed()
+	return {
+		"ok": true,
+		"pollution_before": before_pollution,
+		"pollution_after": pollution,
+		"pollution_reduced": actual_reduced,
+		"infection_before": before_infection,
+		"infection_after": infection,
+	}
+
 func apply_vital_deltas(
 	hp_delta: int = 0,
 	stress_delta: int = 0,
@@ -346,8 +653,14 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"max_ap": max_ap,
 		"current_ap": current_ap,
 		"vitals": get_vitals(),
+		"outdoor_temp": outdoor_temp,
+		"body_temp": body_temp,
+		"pollution": pollution,
+		"infection": infection,
 		"is_alive": is_alive(),
 		"is_victory": is_victory(),
+		"base_stats": get_base_stats(),
+		"stat_modifiers": get_stat_modifiers(),
 		"cards": get_cards(),
 	}
 	if not extra.is_empty():
@@ -387,6 +700,15 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	var next_max_thirst: int = maxi(1, int(vitals_src.get("max_thirst", DEFAULT_MAX_THIRST)))
 	var next_thirst: int = clampi(int(vitals_src.get("thirst", next_max_thirst)), MIN_VITAL, next_max_thirst)
 
+	var raw_outdoor: Variant = data.get("outdoor_temp", vitals_src.get("outdoor_temp", DEFAULT_OUTDOOR_TEMP))
+	var next_outdoor_temp: float = clampf(float(raw_outdoor), MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
+	var raw_body: Variant = data.get("body_temp", vitals_src.get("body_temp", DEFAULT_BODY_TEMP))
+	var next_body_temp: float = clampf(float(raw_body), MIN_BODY_TEMP, MAX_BODY_TEMP)
+	var raw_pollution: Variant = data.get("pollution", vitals_src.get("pollution", DEFAULT_START_POLLUTION))
+	var next_pollution: int = clampi(int(raw_pollution), MIN_POLLUTION, MAX_POLLUTION)
+	var raw_infection: Variant = data.get("infection", vitals_src.get("infection", DEFAULT_START_INFECTION))
+	var next_infection: int = clampi(int(raw_infection), MIN_INFECTION, MAX_INFECTION)
+
 	var next_cards: Array[Dictionary] = []
 	if data.has("cards"):
 		if not (data["cards"] is Array):
@@ -419,12 +741,35 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	hunger = next_hunger
 	max_thirst = next_max_thirst
 	thirst = next_thirst
+	outdoor_temp = next_outdoor_temp
+	body_temp = next_body_temp
+	pollution = next_pollution
+	infection = next_infection
 	_cards = next_cards
+	base_stats = DEFAULT_BASE_STATS.duplicate(true)
+	if data.has("base_stats") and data["base_stats"] is Dictionary:
+		var saved_base: Dictionary = data["base_stats"] as Dictionary
+		for key: String in CORE_STAT_KEYS:
+			if saved_base.has(key):
+				base_stats[key] = clampi(int(saved_base[key]), 0, int(STAT_TOTAL_CAP.get(key, 7)))
+	stat_modifiers = {}
+	for key: String in CORE_STAT_KEYS:
+		stat_modifiers[key] = 0
+	if data.has("stat_modifiers") and data["stat_modifiers"] is Dictionary:
+		var saved_mods: Dictionary = data["stat_modifiers"] as Dictionary
+		for key: String in CORE_STAT_KEYS:
+			if saved_mods.has(key):
+				stat_modifiers[key] = clampi(
+					int(saved_mods[key]),
+					int(STAT_DEBUFF_FLOOR.get(key, -2)),
+					int(STAT_BUFF_CAP.get(key, 3))
+				)
 
 	if emit_signals:
 		ap_changed.emit(current_ap, max_ap)
 		_emit_inventory_changed()
 		_emit_vitals_changed()
+		stats_changed.emit(get_core_stat_details())
 		day_advanced.emit(day)
 		if is_victory():
 			victory_achieved.emit(day, target_survival_days)

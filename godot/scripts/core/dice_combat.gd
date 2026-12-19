@@ -45,6 +45,50 @@ const THREAT_LABELS: Dictionary = {
 
 const DEFAULT_DIE_SIDES: int = 6
 
+# GDD [STAT-03]: 독립 판정 프리셋 (문 강제 개방 / 장치 해제 / 정밀 조사 / 응급 처치 / 공황 저항)
+const CHECK_PRESETS: Dictionary = {
+	&"force_door": {
+		"label": "문 강제 개방",
+		"stat": "strength",
+		"stat_label": "근력",
+		"dc": 7,
+		"tool_ids": ["crowbar", "stone_axe", "spear", "knife", "scrap_knife"],
+		"item_ids": ["rope", "wood_log"],
+	},
+	&"disarm_device": {
+		"label": "장치 해제",
+		"stat": "finesse",
+		"stat_label": "손재주",
+		"dc": 7,
+		"tool_ids": ["lockpick", "multitool", "knife", "scrap_knife"],
+		"item_ids": ["scrap_cloth", "flint"],
+	},
+	&"search_clues": {
+		"label": "정밀 조사",
+		"stat": "investigation",
+		"stat_label": "조사",
+		"dc": 6,
+		"tool_ids": ["torch", "flashlight"],
+		"item_ids": ["radio_clue"],
+	},
+	&"first_aid": {
+		"label": "응급 처치",
+		"stat": "medicine",
+		"stat_label": "의술",
+		"dc": 6,
+		"tool_ids": ["med_kit", "bandage"],
+		"item_ids": ["wild_herb", "water_bottle"],
+	},
+	&"resist_panic": {
+		"label": "공황 저항",
+		"stat": "willpower",
+		"stat_label": "의지",
+		"dc": 7,
+		"tool_ids": ["radio_clue"],
+		"item_ids": ["chocolate"],
+	},
+}
+
 # NOTE(placeholder): 세부 전투 공식/밸런스 확정 후 data/ 테이블로 분리한다. (GDD [B-03])
 const DEFAULT_PLAYER_STATS: Dictionary = {
 	"hp": 100,
@@ -346,6 +390,8 @@ func _setup_player(player_config: Dictionary) -> void:
 			player["max_hp"] = maxi(1, int(state_max_hp))
 		if state_hp != null:
 			player["hp"] = clampi(int(state_hp), 0, int(player["max_hp"]))
+		if state.has_method("get_effective_stat"):
+			player["agility"] = maxi(0, int(state.call("get_effective_stat", "agility")))
 
 	for key: Variant in player_config.keys():
 		player[key] = player_config[key]
@@ -580,8 +626,9 @@ func _resolve_enemy_action(
 func _resolve_flee_turn(current_intent: StringName, events: Array[Dictionary]) -> void:
 	var flee_die: int = _roll_die()
 	var pursuit_die: int = _roll_die()
+	var agi_bonus: int = int(player["agility"])
 	var flee_modifier: int = int(enemy.get("flee_modifier", 0))
-	var flee_total: int = flee_die + int(player["agility"]) + 1 + flee_modifier
+	var flee_total: int = flee_die + agi_bonus + 1 + flee_modifier
 	var pursuit_total: int = pursuit_die + int(enemy["agility"])
 	var escaped: bool = flee_total >= pursuit_total
 
@@ -591,8 +638,25 @@ func _resolve_flee_turn(current_intent: StringName, events: Array[Dictionary]) -
 		"escaped": escaped,
 		"flee_die": flee_die,
 		"pursuit_die": pursuit_die,
+		"agility_bonus": agi_bonus,
+		"flee_modifier": flee_modifier,
 		"flee_total": flee_total,
 		"pursuit_total": pursuit_total,
+		"breakdown": {
+			"die": flee_die,
+			"stat_name": "agility",
+			"stat_bonus": agi_bonus,
+			"base_bonus": 1,
+			"enemy_flee_modifier": flee_modifier,
+		},
+		"summary_line": "도망 [%s] %d/%d (d6 %d + 민첩 %d + 기본 1 + 적보정 %d)" % [
+			"성공" if escaped else "실패",
+			flee_total,
+			pursuit_total,
+			flee_die,
+			agi_bonus,
+			flee_modifier,
+		],
 	})
 
 	if escaped:
@@ -645,6 +709,125 @@ func _roll_die(sides: int = DEFAULT_DIE_SIDES) -> int:
 		_forced_rolls.remove_at(0)
 		return clampi(forced, 1, maxi(1, sides))
 	return _rng.randi_range(1, maxi(1, sides))
+
+
+## GDD [STAT-03] 독립 판정 헬퍼: (주사위 + 스탯 + 무기/도구 + 관련 아이템 보정)과 분해 내역을 반환한다.
+func roll_check(
+	check_type: StringName,
+	options: Dictionary = {},
+	game_state_override: Node = null
+) -> Dictionary:
+	var preset: Dictionary = CHECK_PRESETS.get(check_type, {
+		"label": String(check_type),
+		"stat": str(options.get("stat", "strength")),
+		"stat_label": str(options.get("stat_label", options.get("stat", "스탯"))),
+		"dc": int(options.get("dc", 7)),
+		"tool_ids": [],
+		"item_ids": [],
+	}) as Dictionary
+
+	var label: String = str(options.get("label", preset.get("label", String(check_type))))
+	var stat_name: String = str(options.get("stat", preset.get("stat", "strength"))).strip_edges().to_lower()
+	var stat_label: String = str(options.get("stat_label", preset.get("stat_label", stat_name)))
+	var dc: int = maxi(1, int(options.get("dc", preset.get("dc", 7))))
+
+	var die_val: int = (
+		clampi(int(options["forced_die"]), 1, DEFAULT_DIE_SIDES)
+		if options.has("forced_die")
+		else _roll_die(DEFAULT_DIE_SIDES)
+	)
+
+	var state: Node = _resolve_game_state(game_state_override, false)
+	var stat_bonus: int = 2
+	if options.has("stat_override"):
+		stat_bonus = int(options["stat_override"])
+	elif state != null and state.has_method("get_effective_stat"):
+		stat_bonus = int(state.call("get_effective_stat", stat_name))
+	elif stat_name == "agility" and player.has("agility"):
+		stat_bonus = int(player["agility"])
+
+	var tool_bonus: int = 0
+	var tool_source: String = ""
+	if options.has("tool_bonus"):
+		tool_bonus = int(options["tool_bonus"])
+		tool_source = str(options.get("tool_source", "도구"))
+	elif state != null and state.has_method("get_cards"):
+		var detected_tool: Dictionary = _detect_matching_card(state.call("get_cards"), preset.get("tool_ids", []) as Array)
+		if not detected_tool.is_empty():
+			tool_bonus = 2
+			tool_source = str(detected_tool.get("id", "도구"))
+
+	var item_bonus: int = 0
+	var item_source: String = ""
+	if options.has("item_bonus"):
+		item_bonus = int(options["item_bonus"])
+		item_source = str(options.get("item_source", "아이템"))
+	elif state != null and state.has_method("get_cards"):
+		var detected_item: Dictionary = _detect_matching_card(state.call("get_cards"), preset.get("item_ids", []) as Array)
+		if not detected_item.is_empty():
+			item_bonus = 1
+			item_source = str(detected_item.get("id", "아이템"))
+
+	var infection_penalty: int = 0
+	if state != null and state.has_method("get_infection_penalty"):
+		infection_penalty = int(state.call("get_infection_penalty"))
+
+	var total: int = die_val + stat_bonus + tool_bonus + item_bonus + infection_penalty
+	var success: bool = total >= dc
+	var summary_line: String = "%s [%s] %d/%d (주사위 %d + %s %d + 도구 %d + 아이템 %d%s)" % [
+		label,
+		"성공" if success else "실패",
+		total,
+		dc,
+		die_val,
+		stat_label,
+		stat_bonus,
+		tool_bonus,
+		item_bonus,
+		(" + 감염 %d" % infection_penalty) if infection_penalty != 0 else "",
+	]
+
+	return {
+		"ok": true,
+		"check_type": check_type,
+		"label": label,
+		"stat": stat_name,
+		"stat_label": stat_label,
+		"dc": dc,
+		"die": die_val,
+		"stat_bonus": stat_bonus,
+		"tool_bonus": tool_bonus,
+		"item_bonus": item_bonus,
+		"infection_penalty": infection_penalty,
+		"total": total,
+		"success": success,
+		"breakdown": {
+			"die": die_val,
+			"stat_name": stat_name,
+			"stat_label": stat_label,
+			"stat_bonus": stat_bonus,
+			"tool_bonus": tool_bonus,
+			"tool_source": tool_source,
+			"item_bonus": item_bonus,
+			"item_source": item_source,
+			"infection_penalty": infection_penalty,
+		},
+		"summary_line": summary_line,
+	}
+
+
+static func _detect_matching_card(cards_variant: Variant, candidate_ids: Array) -> Dictionary:
+	if not (cards_variant is Array) or candidate_ids.is_empty():
+		return {}
+	for raw: Variant in (cards_variant as Array):
+		if not (raw is Dictionary):
+			continue
+		var card_id: String = str((raw as Dictionary).get("id", "")).strip_edges().to_lower()
+		for cand: Variant in candidate_ids:
+			var c_str: String = str(cand).strip_edges().to_lower()
+			if card_id == c_str or card_id.begins_with(c_str + "_"):
+				return (raw as Dictionary).duplicate(true)
+	return {}
 
 
 # ==============================================================================

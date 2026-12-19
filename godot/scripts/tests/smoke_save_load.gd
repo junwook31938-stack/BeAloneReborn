@@ -416,6 +416,157 @@ func _initialize() -> void:
 	gs_run.free()
 	print("[PASS] 10. 런 종료/승리 요약 패널·집계·버튼 잠금·리셋 초기화 확인")
 
+	# 11) GDD [STAT-01]~[STAT-03]: 근력 카드 한도 보정, 6대 스탯 세이브 왕복, HUD ▲/▼ 색상·판정 분해 로그 확인
+	var gs_stat = gs_script.new()
+	gs_stat.reset_state(false)
+	assert(gs_stat.get_card_limit() == 40, "기본 근력(2) 카드 한도는 40이어야 함")
+	var stat_keys: Array = gs_stat.get_core_stat_keys()
+	assert(stat_keys.size() == 6 and not stat_keys.has("stealth") and not stat_keys.has("deception"), "핵심 6대 스탯만 채택하고 은신/기만은 제외되어야 함")
+
+	gs_stat.apply_stat_modifier("strength", 2) # 유효 근력 4 -> 카드 한도 40 + 4 = 44
+	assert(gs_stat.get_card_limit() == 44, "근력 +2 버프 시 카드 한도는 44여야 함")
+	gs_stat.apply_stat_modifier("agility", -1) # 민첩 디버프 -1 -> 유효 민첩 1
+
+	var hud_stat = hud_script.new()
+	hud_stat.auto_bind_sibling_map_view = false
+	hud_stat._build_ui()
+	hud_stat.set_game_state(gs_stat)
+	hud_stat.set_foraging_system(forage_sys)
+
+	var str_lbl: Label = hud_stat._stat_labels["strength"] as Label
+	var agi_lbl: Label = hud_stat._stat_labels["agility"] as Label
+	var inv_lbl: Label = hud_stat._stat_labels["investigation"] as Label
+	assert(str_lbl.text.contains("▲") and str_lbl.get_theme_color("font_color") == hud_script.COLOR_OK, "버프 스탯은 ▲ + 초록(COLOR_OK)으로 표시되어야 함")
+	assert(agi_lbl.text.contains("▼") and agi_lbl.get_theme_color("font_color") == hud_script.COLOR_WARN, "디버프 스탯은 ▼ + 빨강(COLOR_WARN)으로 표시되어야 함")
+	assert(not inv_lbl.text.contains("▲") and not inv_lbl.text.contains("▼") and inv_lbl.get_theme_color("font_color") == hud_script.COLOR_TEXT, "기본 스탯은 기본색(COLOR_TEXT)으로 표시되어야 함")
+
+	# 근력 디버프 하한 및 음수 방어 확인
+	gs_stat.clear_stat_modifiers()
+	gs_stat.apply_stat_modifier("strength", -2) # 유효 근력 0 -> 카드 한도 36
+	assert(gs_stat.get_card_limit() == 36 and gs_stat.get_card_limit() >= gs_script.MIN_CARD_LIMIT, "근력 디버프 카드 한도(36) 및 하한 방어 불일치")
+
+	# 세이브/로드 왕복 및 구버전 세이브 폴백 확인
+	gs_stat.clear_stat_modifiers()
+	gs_stat.apply_stat_modifier("strength", 2)
+	gs_stat.apply_stat_modifier("medicine", -1)
+	assert(bool(gs_stat.save_to_file(TEST_SAVE_PATH).get("ok", false)), "스탯 포함 세이브 실패")
+	gs_stat.reset_state(false)
+	assert(bool(gs_stat.load_from_file(TEST_SAVE_PATH, true).get("ok", false)), "스탯 포함 로드 실패")
+	assert(gs_stat.get_card_limit() == 44 and gs_stat.get_stat_modifier("strength") == 2 and gs_stat.get_stat_modifier("medicine") == -1, "세이브/로드 후 6대 스탯 및 근력 카드 한도 복원 불일치")
+
+	# 독립 판정 한 줄 분해 요약 로그 기록 및 최대 로그 줄 수 유지 확인
+	var check_res: Dictionary = hud_stat.trigger_skill_check(&"force_door", {"forced_die": 5, "tool_bonus": 1, "item_bonus": 0, "dc": 8})
+	assert(bool(check_res.get("ok", false)) and bool(check_res.get("success", false)), "HUD 독립 판정 실행 실패")
+	assert(hud_stat._log_entries.size() <= hud_script.MAX_LOG_LINES, "최근 로그 최대 줄 수 제한 유지되어야 함")
+	var latest_log: String = str((hud_stat._log_entries[hud_stat._log_entries.size() - 1] as Dictionary).get("text", ""))
+	assert(latest_log.contains("문 강제 개방") and latest_log.contains("주사위 5"), "최근 로그에 독립 판정 분해 1줄 요약이 기록되어야 함")
+
+	hud_stat.free()
+	gs_stat.free()
+	print("[PASS] 11. 근력 카드 한도 보정·6대 스탯 세이브 왕복·HUD ▲/▼ 및 판정 분해 로그 확인")
+
+	# 12) GDD v0.3: outdoor_temp 20℃ 시작·일차 하강, 씻기(오염 감소·감염 불변), 저장/복원 왕복 및 구버전 폴백 확인
+	var gs_env = gs_script.new()
+	gs_env.reset_state(false)
+	assert(is_equal_approx(gs_env.outdoor_temp, 20.0), "초기 외기온(outdoor_temp)은 20.0℃로 시작해야 함")
+	assert(is_equal_approx(gs_env.body_temp, 36.5), "초기 체온(body_temp)은 36.5℃여야 함")
+	assert(gs_env.pollution == 0 and gs_env.infection == 0, "초기 오염/감염은 0이어야 함")
+
+	gs_env.advance_day(false)
+	assert(gs_env.outdoor_temp < 20.0, "일차 진행 시 outdoor_temp는 점차 하강해야 함")
+
+	gs_env.set_body_temp(35.8)
+	gs_env.set_pollution(55)
+	gs_env.set_infection(35)
+	var env_wash: Dictionary = gs_env.wash_pollution(30)
+	assert(bool(env_wash.get("ok", false)) and gs_env.pollution == 25, "씻기 후 pollution은 감소(55->25)해야 함")
+	assert(gs_env.infection == 35, "씻기 후 infection은 불변(35)이어야 함")
+
+	var expected_outdoor: float = gs_env.outdoor_temp
+	var expected_body: float = gs_env.body_temp
+	assert(bool(gs_env.save_to_file(TEST_SAVE_PATH).get("ok", false)), "기온·오염·감염 포함 세이브 실패")
+	gs_env.reset_state(false)
+	assert(bool(gs_env.load_from_file(TEST_SAVE_PATH, true).get("ok", false)), "기온·오염·감염 포함 로드 실패")
+	assert(
+		is_equal_approx(gs_env.outdoor_temp, expected_outdoor)
+		and is_equal_approx(gs_env.body_temp, expected_body)
+		and gs_env.pollution == 25
+		and gs_env.infection == 35,
+		"세이브/로드 왕복 후 outdoor_temp/body_temp/pollution/infection 복원 불일치"
+	)
+
+	# 구버전 세이브(새 필드 누락) 로드 시 안전 기본값 폴백 확인
+	var legacy_env_save: Dictionary = {
+		"day": 2,
+		"vitals": {"hp": 80, "stress": 20, "hunger": 70, "thirst": 70},
+		"cards": [],
+	}
+	assert(gs_env.from_save_dict(legacy_env_save, false), "구버전 세이브(기온/오염/감염 누락) 폴백 로드 실패")
+	assert(
+		is_equal_approx(gs_env.outdoor_temp, 20.0)
+		and is_equal_approx(gs_env.body_temp, 36.5)
+		and gs_env.pollution == 0
+		and gs_env.infection == 0,
+		"구버전 세이브 누락 시 outdoor_temp/body_temp/pollution/infection 기본값 폴백 불일치"
+	)
+	gs_env.free()
+	print("[PASS] 12. 기온 20℃ 시작·일차 하강, 씻기(오염 감소·감염 불변), 저장/복원 왕복 및 구버전 폴백 확인")
+
+	# 13) GDD [UI-02]~[UI-06]: 반응형 스케일링, 배낭 행렬 모달, 생존 막대 색상·온도, 치명 경고 팝업, 정신력 포함 6대 스탯
+	var gs_ui = gs_script.new()
+	gs_ui.reset_state(false)
+	var hud_ui = hud_script.new()
+	hud_ui.auto_bind_sibling_map_view = false
+	hud_ui._build_ui()
+	hud_ui.set_game_state(gs_ui)
+
+	# [UI-02] 모바일 세로 / 데스크톱 동적 해상도 스케일링 및 최소 폰트·터치 히트박스 하한선
+	var mobile_metrics: Dictionary = hud_ui.apply_responsive_layout(Vector2(390.0, 844.0))
+	assert(bool(mobile_metrics.get("is_compact", false)) and float(mobile_metrics.get("min_button_height", 0.0)) >= 44.0, "모바일 세로 화면 터치 히트박스는 44px 이상이어야 함")
+	assert(int(mobile_metrics.get("min_font_size", 0)) >= hud_script.MIN_FONT_SIZE and int(mobile_metrics.get("grid_columns", 0)) == 3, "모바일 세로 화면 최소 폰트 하한 및 3열 배낭 그리드 불일치")
+	assert(hud_ui._forage_button.custom_minimum_size.y >= 44.0, "실제 버튼 최소 높이가 모바일 터치 하한선을 충족해야 함")
+	var desktop_metrics: Dictionary = hud_ui.apply_responsive_layout(Vector2(1280.0, 720.0))
+	assert(not bool(desktop_metrics.get("is_compact", true)) and int(desktop_metrics.get("grid_columns", 0)) == 4, "데스크톱 해상도는 4열 배낭 그리드여야 함")
+
+	# [UI-04] 생존 막대 색상(정방향/역방향) 및 외기온·체온 표시 확인
+	assert(hud_script.get_vital_bar_color(80.0, 100.0, false) == hud_script.COLOR_OK, "정방향 고수치는 초록이어야 함")
+	assert(hud_script.get_vital_bar_color(40.0, 100.0, false) == hud_script.COLOR_CAUTION, "정방향 중수치는 노랑이어야 함")
+	assert(hud_script.get_vital_bar_color(20.0, 100.0, false) == hud_script.COLOR_WARN, "정방향 저수치는 빨강이어야 함")
+	assert(hud_script.get_vital_bar_color(20.0, 100.0, true) == hud_script.COLOR_OK, "역방향 저수치는 초록이어야 함")
+	assert(hud_script.get_vital_bar_color(60.0, 100.0, true) == hud_script.COLOR_CAUTION, "역방향 중수치는 노랑이어야 함")
+	assert(hud_script.get_vital_bar_color(80.0, 100.0, true) == hud_script.COLOR_WARN, "역방향 고수치는 빨강이어야 함")
+	assert(is_equal_approx(hud_ui._hp_bar.value, float(gs_ui.hp)) and hud_ui._outdoor_temp_label.text.contains("20.0℃") and hud_ui._body_temp_label.text.contains("36.5℃"), "생존 막대 값 및 외기온·체온 표시 불일치")
+
+	# [UI-03] 배낭 행렬 모달 및 근력 보정 카드 한도·초과 경고 배지 확인
+	gs_ui.apply_stat_modifier("strength", 2) # 한도 44
+	for card_idx: int in range(45):
+		gs_ui.add_card({"id": "pack_item_%d" % card_idx}, true)
+	assert(hud_ui.open_backpack_modal() and hud_ui.is_backpack_modal_open(), "배낭 행렬 모달 열기 실패")
+	assert(hud_ui._backpack_grid.get_child_count() == 45, "배낭 행렬에 보유 카드 45장이 모두 렌더링되어야 함")
+	assert(hud_ui._backpack_count_label.text.contains("45 / 44") and hud_ui._backpack_warning_label.text.contains("한도 초과") and hud_ui._backpack_warning_label.text.contains("이동 차단"), "배낭 모달에 근력 보정 한도 초과 경고 배지 및 이동 차단 안내가 표시되어야 함")
+	hud_ui.close_backpack_modal()
+	assert(not hud_ui.is_backpack_modal_open(), "배낭 모달 닫기 실패")
+
+	# [UI-05] 치명 경고 팝업 ("죽음 앞에 있다") 노출·확인·재진입 확인
+	assert(not hud_ui.is_death_warning_visible(), "정상 바이탈에서는 치명 경고 팝업이 숨겨져 있어야 함")
+	gs_ui.set_hp(15)
+	assert(hud_ui.is_death_warning_visible() and hud_ui._death_warning_title_label.text.contains("죽음 앞에 있다"), "HP 위독 임계치 도달 시 '죽음 앞에 있다' 팝업이 표시되어야 함")
+	hud_ui.dismiss_death_warning(true)
+	assert(not hud_ui.is_death_warning_visible(), "치명 경고 확인 후 팝업이 닫혀야 함")
+	gs_ui.set_hp(80)
+	gs_ui.set_hp(15)
+	assert(hud_ui.is_death_warning_visible(), "정상 복구 후 다시 치명 임계치 진입 시 경고 팝업이 재노출되어야 함")
+
+	# [UI-06] 6대 판정 스탯(정신력 포함) 라벨 및 ▲/▼ 색상 확인
+	var will_lbl: Label = hud_ui._stat_labels["willpower"] as Label
+	assert(will_lbl.text.contains("정신력"), "willpower 표시 라벨은 '정신력'이어야 함")
+	gs_ui.apply_stat_modifier("willpower", -1)
+	assert(will_lbl.text.contains("▼") and will_lbl.get_theme_color("font_color") == hud_script.COLOR_WARN, "정신력 디버프 시 ▼ + 빨강으로 표시되어야 함")
+
+	hud_ui.free()
+	gs_ui.free()
+	print("[PASS] 13. 반응형 HUD·배낭 행렬 모달·생존 막대/온도·치명 경고 팝업·6대 스탯 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()

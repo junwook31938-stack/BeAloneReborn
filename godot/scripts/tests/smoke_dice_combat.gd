@@ -231,5 +231,27 @@ func _initialize() -> void:
 	assert(bool(alpha_flee.get("ok", false)) and alpha_combat.outcome == &"ongoing", "무리 우두머리 도주 보정(-2)으로 도주 실패해야 함")
 	print("[PASS] 6. 고위협 적·보상 kind/delta 메타·40장 상한 안전 처리 확인")
 
+	# 7) GDD [STAT-01][STAT-03]: GameState 민첩 보정 도망 연동 및 독립 판정 분해 확인
+	gs.reset_state(false)
+	gs.apply_stat_modifier("agility", 3) # 유효 민첩 2+3 = 5
+	var agi_flee_combat = combat_script.new(
+		{"attack": 2, "defense": 1},
+		{"preset": &"pack_alpha"},
+		gs,
+		708
+	)
+	assert(int(agi_flee_combat.player.get("agility", 0)) == 5, "GameState 민첩 버프(5)가 전투 플레이어 민첩에 자동 연동되어야 함")
+	agi_flee_combat.enemy_next_intent = &"guard"
+	# 동일 주사위(4 vs 2): flee_total = 4 + 5 + 1 + (-2) = 8 >= pursuit 2 + 4 = 6 -> 민첩 보정으로 도주 성공!
+	agi_flee_combat.set_forced_rolls([4, 2])
+	var agi_flee_turn: Dictionary = agi_flee_combat.execute_turn(&"flee")
+	assert(bool(agi_flee_turn.get("ok", false)) and agi_flee_combat.outcome == &"fled", "민첩 버프 연동으로 무리 우두머리 도주에 성공해야 함")
+	var flee_events: Array = agi_flee_turn.get("events", []) as Array
+	assert(int((flee_events[0] as Dictionary).get("agility_bonus", 0)) == 5, "도망 이벤트에 agility_bonus(5)가 기록되어야 함")
+
+	var combat_check: Dictionary = agi_flee_combat.roll_check(&"force_door", {"forced_die": 3, "tool_bonus": 1, "item_bonus": 1, "dc": 7}, gs)
+	assert(bool(combat_check.get("ok", false)) and bool(combat_check.get("success", false)) and int(combat_check.get("total", 0)) == 7, "DiceCombat.roll_check 합산(3+2+1+1=7) 불일치")
+	print("[PASS] 7. 민첩 도망 보정 연동 및 독립 판정(roll_check) 분해 확인")
+
 	gs.free()
 	quit(0)
