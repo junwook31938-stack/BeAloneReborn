@@ -21,19 +21,23 @@ signal victory_achieved(day: int, target_days: int)
 # 상수
 # ==============================================================================
 const DEFAULT_START_DAY: int = 1
-const DEFAULT_TARGET_SURVIVAL_DAYS: int = 7
-const DEFAULT_MAX_AP: int = 4          # GDD [T-01] 확정: 일일 행동력 4
-const MAX_CARDS: int = 40              # GDD [T-02] 확정: 이동 시 40장 이하 필수
+const DEFAULT_TARGET_SURVIVAL_DAYS: int = 5  # MVP 플레이테스트 기준 5일 단기 생존 런
+const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동력 4
+const MAX_CARDS: int = 40                    # GDD [T-02] 확정: 이동 시 40장 이하 필수
 const SAVE_SCHEMA_VERSION: int = 1
 const DEFAULT_SAVE_PATH: String = "user://save_mvp.json"
 
-# NOTE(placeholder): 아래 생존 수치 최대치·초기치는 MVP 초안 기본값이며
+# NOTE(placeholder): 아래 생존 수치 최대치·초기치는 MVP 플레이테스트 기준 기본값이며
 # 세부 밸런스 확정 후 데이터 테이블/리소스로 분리한다.
 const MIN_VITAL: int = 0
 const DEFAULT_MAX_HP: int = 100
+const DEFAULT_START_HP: int = 100
 const DEFAULT_MAX_STRESS: int = 100    # 0 = 안정, 100 = 한계 (단계형 임계치 추후 확정)
+const DEFAULT_START_STRESS: int = 10   # 초반 긴장감 반영 (주의 임계 50 미만)
 const DEFAULT_MAX_HUNGER: int = 100    # 100 = 포만, 0 = 굶주림
+const DEFAULT_START_HUNGER: int = 85   # 식량 사용 여지 확보
 const DEFAULT_MAX_THIRST: int = 100    # 100 = 수분 충분, 0 = 탈수
+const DEFAULT_START_THIRST: int = 85   # 수분 보충 여지 확보
 
 # ==============================================================================
 # 상태 필드
@@ -43,13 +47,13 @@ var target_survival_days: int = DEFAULT_TARGET_SURVIVAL_DAYS
 var max_ap: int = DEFAULT_MAX_AP
 var current_ap: int = DEFAULT_MAX_AP
 var max_hp: int = DEFAULT_MAX_HP
-var hp: int = DEFAULT_MAX_HP
+var hp: int = DEFAULT_START_HP
 var max_stress: int = DEFAULT_MAX_STRESS
-var stress: int = MIN_VITAL
+var stress: int = DEFAULT_START_STRESS
 var max_hunger: int = DEFAULT_MAX_HUNGER
-var hunger: int = DEFAULT_MAX_HUNGER
+var hunger: int = DEFAULT_START_HUNGER
 var max_thirst: int = DEFAULT_MAX_THIRST
-var thirst: int = DEFAULT_MAX_THIRST
+var thirst: int = DEFAULT_START_THIRST
 
 # items.json 단일 스키마 기반 카드 인스턴스 목록 (예: {"id": "knife", "durability": 10})
 var _cards: Array[Dictionary] = []
@@ -69,13 +73,13 @@ func reset_state(emit_signals: bool = true) -> void:
 	max_ap = DEFAULT_MAX_AP
 	current_ap = max_ap
 	max_hp = DEFAULT_MAX_HP
-	hp = max_hp
+	hp = DEFAULT_START_HP
 	max_stress = DEFAULT_MAX_STRESS
-	stress = MIN_VITAL
+	stress = DEFAULT_START_STRESS
 	max_hunger = DEFAULT_MAX_HUNGER
-	hunger = max_hunger
+	hunger = DEFAULT_START_HUNGER
 	max_thirst = DEFAULT_MAX_THIRST
-	thirst = max_thirst
+	thirst = DEFAULT_START_THIRST
 	_cards.clear()
 	if emit_signals:
 		ap_changed.emit(current_ap, max_ap)

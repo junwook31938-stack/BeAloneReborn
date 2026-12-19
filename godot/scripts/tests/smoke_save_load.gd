@@ -163,6 +163,62 @@ func _initialize() -> void:
 	)
 	print("[PASS] 5. N일 생존 클리어·세이브 호환·리셋 초기화 확인")
 
+	# 6) 구버전 스키마 파일 로드 폴백 + 카드 메타(kind/delta) 왕복 및 40장 상한 유지 확인
+	var legacy_file := FileAccess.open(TEST_SAVE_PATH, FileAccess.WRITE)
+	legacy_file.store_string(JSON.stringify({
+		"day": 2,
+		"vitals": {"hp": 77},
+		"cards": [{"id": "canned_food"}],
+	}))
+	legacy_file.close()
+
+	gs_loaded.reset_state(false)
+	var legacy_load: Dictionary = gs_loaded.load_from_file(TEST_SAVE_PATH, false)
+	assert(bool(legacy_load.get("ok", false)), "구버전 스키마 파일 로드 실패: " + str(legacy_load))
+	assert(
+		gs_loaded.day == 2
+		and gs_loaded.target_survival_days == default_target
+		and gs_loaded.max_ap == gs_script.DEFAULT_MAX_AP
+		and gs_loaded.current_ap == gs_script.DEFAULT_MAX_AP
+		and gs_loaded.hp == 77
+		and gs_loaded.is_alive()
+		and not gs_loaded.is_victory(),
+		"구버전 스키마 누락 필드 기본값 폴백 불일치"
+	)
+	var legacy_use: Dictionary = forage_sys.use_first_usable_card(gs_loaded)
+	assert(bool(legacy_use.get("ok", false)) and gs_loaded.get_card_count() == 0, "effect 메타 없는 구버전 카드도 id 기반으로 사용 가능해야 함")
+
+	gs.reset_state(false)
+	for idx: int in range(39):
+		assert(gs.add_card({"id": "branch_%d" % idx, "tags": ["재료"]}, false), "39장까지는 엄격 추가 성공해야 함")
+	var meta_card: Dictionary = {
+		"id": "bandage",
+		"tags": ["의약품", "일회용"],
+		"effect": {
+			"kind": &"medicine",
+			"label": "붕대",
+			"delta": {"hp": 18, "stress": -3, "hunger": 0, "thirst": 0},
+		},
+	}
+	assert(gs.add_card(meta_card, false), "40번째 메타 카드 추가 성공해야 함")
+	assert(gs.get_card_count() == 40 and gs.can_move_with_inventory(), "40장 정원 상태는 이동 가능해야 함")
+
+	var meta_save: Dictionary = gs.save_to_file(TEST_SAVE_PATH)
+	assert(bool(meta_save.get("ok", false)), "카드 메타 포함 40장 저장 실패")
+	gs_loaded.reset_state(false)
+	var meta_load: Dictionary = gs_loaded.load_from_file(TEST_SAVE_PATH, false)
+	assert(bool(meta_load.get("ok", false)), "카드 메타 포함 40장 로드 실패")
+	assert(gs_loaded.get_card_count() == 40 and gs_loaded.get_card_limit() == 40 and gs_loaded.can_move_with_inventory(), "로드 후 40장 상한 및 이동 가능 상태 유지되어야 함")
+
+	var loaded_meta_cards: Array = gs_loaded.get_cards()
+	var restored_meta: Dictionary = (loaded_meta_cards[39] as Dictionary).get("effect", {}) as Dictionary
+	var restored_delta: Dictionary = restored_meta.get("delta", {}) as Dictionary
+	assert(str(restored_meta.get("kind", "")) == "medicine", "카드 effect.kind 메타 왕복 복원 실패")
+	assert(int(restored_delta.get("hp", 0)) == 18 and int(restored_delta.get("stress", 0)) == -3, "카드 effect.delta 메타 왕복 복원 실패")
+	assert(not gs_loaded.add_card({"id": "overflow_strict"}, false), "로드 후 40장 상한 엄격 추가는 차단되어야 함")
+	assert(gs_loaded.add_card({"id": "overflow_allowed"}, true) and not gs_loaded.can_move_with_inventory(), "41장 초과 적재 시 이동 차단 상태여야 함")
+	print("[PASS] 6. 구버전 스키마 폴백·카드 메타 왕복·40장 상한 유지 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()

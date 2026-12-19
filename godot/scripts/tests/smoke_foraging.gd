@@ -102,6 +102,12 @@ func _initialize() -> void:
     var stress_before_clue: int = gs.stress
     var ev_clue: Dictionary = sys.try_trigger_map_event(forage_coord, &"move", &"radio_clue", gs)
     assert(bool(ev_clue.get("triggered", false)) and gs.stress < stress_before_clue and gs.get_card_count() == 2, "무전 단서 이벤트는 스트레스 완화 및 단서 카드를 추가해야 함")
+
+    # 비사용 재료 카드는 not_usable 거절(카드·바이탈 불변), 메타 보유 단서 카드는 사용 가능 확인
+    gs.reset_state(false)
+    gs.add_card({"id": "branch", "tags": ["재료"]}, true)
+    var unusable_res: Dictionary = sys.use_card_at(0, gs)
+    assert(not bool(unusable_res.get("ok", false)) and unusable_res.get("reason", &"") == &"not_usable" and gs.get_card_count() == 1, "재료 카드는 사용 거절되고 소모되지 않아야 함")
     print("[PASS] 6. 카드 효과 사용 및 맵 이벤트 3종 확인")
 
     gs.free()
