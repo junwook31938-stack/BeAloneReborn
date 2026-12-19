@@ -52,7 +52,10 @@ func _initialize() -> void:
 	gs.advance_day(false)
 	gs.advance_day(false) # Day 3
 	assert(gs.consume_ap(3), "AP 3 소모 성공해야 함") # AP 1/4
-	gs.apply_vital_deltas(-38, 35, -30, -45) # HP 62, Stress 35, Hunger 70, Thirst 55
+	gs.set_hp(62)
+	gs.set_stress(35)
+	gs.set_hunger(70)
+	gs.set_thirst(55)
 	gs.add_card({"id": "knife", "durability": 8, "tags": ["무기"]}, true)
 	gs.add_card({"id": "canned_food", "tags": ["식량", "일회용"]}, true)
 	gs.add_card({"id": "branch", "tags": ["재료"]}, true)
@@ -106,6 +109,115 @@ func _initialize() -> void:
 	assert(not gs_loaded.is_alive() and gs_loaded.hp == 0, "사망 플래그(is_alive == false) 복원되어야 함")
 	assert(forage_sys.accumulated_noise == 3, "ForagingSystem 누적 소음(3)이 동기화되어야 함")
 	print("[PASS] 4. 사망 상태 복원 및 HUD·ForagingSystem 소음 동기화 확인")
+
+	# 5) N일 생존 클리어(is_victory) 도달, 저장/로드 호환, 사망 시 미승리, 리셋 초기화 확인
+	gs.reset_state(false)
+	var default_target: int = gs_script.DEFAULT_TARGET_SURVIVAL_DAYS
+	assert(gs.target_survival_days == default_target, "기본 목표 일수가 상수와 일치해야 함")
+	assert(gs.hp == gs_script.DEFAULT_START_HP and gs.stress == gs_script.DEFAULT_START_STRESS, "초기 HP/Stress 밸런스 값 불일치")
+	assert(gs.hunger == gs_script.DEFAULT_START_HUNGER and gs.thirst == gs_script.DEFAULT_START_THIRST, "초기 Hunger/Thirst 밸런스 값 불일치")
+	assert(not gs.is_victory() and not gs.has_won(), "1일차는 승리 상태가 아니어야 함")
+
+	for _d: int in range(default_target - 2):
+		gs.advance_day(false)
+	assert(gs.day == default_target - 1 and not gs.is_victory(), "목표 하루 전에는 아직 클리어 전이어야 함")
+
+	gs.advance_day(false)
+	assert(gs.day == default_target and gs.is_victory() and gs.has_won(), "목표 일수 생존 도달 시 is_victory()는 true여야 함")
+
+	gs.add_card({"id": "trophy_note", "tags": ["유물"]}, true)
+	var win_save: Dictionary = gs.save_to_file(TEST_SAVE_PATH, {"accumulated_noise": 2})
+	assert(bool(win_save.get("ok", false)), "승리 상태 저장 실패")
+	gs_loaded.reset_state(false)
+	var win_load: Dictionary = gs_loaded.load_from_file(TEST_SAVE_PATH, false)
+	assert(bool(win_load.get("ok", false)), "승리 상태 로드 실패")
+	assert(gs_loaded.day == default_target and gs_loaded.target_survival_days == default_target and gs_loaded.is_victory(), "승리 일수·상태 복원 실패")
+	assert(gs_loaded.get_card_count() == 1, "승리 저장 카드 상태 유지 실패")
+
+	# 구버전 세이브(target_survival_days 키 미포함) 호환 복원 확인
+	var legacy_ok: bool = gs_loaded.from_save_dict({
+		"day": 2,
+		"current_ap": 2,
+		"max_ap": 4,
+		"vitals": {"hp": 77, "max_hp": 100, "stress": 20, "max_stress": 100, "hunger": 60, "max_hunger": 100, "thirst": 65, "max_thirst": 100},
+		"cards": [{"id": "branch"}],
+	}, false)
+	assert(legacy_ok and gs_loaded.target_survival_days == default_target and gs_loaded.hp == 77 and not gs_loaded.is_victory(), "구버전 세이브 호환 복원 실패")
+
+	gs.set_hp(0)
+	assert(not gs.is_victory(), "HP 0 사망 상태에서는 목표 일수여도 승리하면 안 됨")
+
+	gs.reset_state(false)
+	assert(
+		gs.day == 1
+		and gs.target_survival_days == default_target
+		and gs.current_ap == gs_script.DEFAULT_MAX_AP
+		and gs.hp == gs_script.DEFAULT_START_HP
+		and gs.stress == gs_script.DEFAULT_START_STRESS
+		and gs.hunger == gs_script.DEFAULT_START_HUNGER
+		and gs.thirst == gs_script.DEFAULT_START_THIRST
+		and gs.is_alive()
+		and not gs.is_victory()
+		and gs.get_card_count() == 0,
+		"reset_state() 후 승리/일차/초기 바이탈/인벤토리가 모두 초기화되어야 함"
+	)
+	print("[PASS] 5. N일 생존 클리어·세이브 호환·리셋 초기화 확인")
+
+	# 6) 구버전 스키마 파일 로드 폴백 + 카드 메타(kind/delta) 왕복 및 40장 상한 유지 확인
+	var legacy_file := FileAccess.open(TEST_SAVE_PATH, FileAccess.WRITE)
+	legacy_file.store_string(JSON.stringify({
+		"day": 2,
+		"vitals": {"hp": 77},
+		"cards": [{"id": "canned_food"}],
+	}))
+	legacy_file.close()
+
+	gs_loaded.reset_state(false)
+	var legacy_load: Dictionary = gs_loaded.load_from_file(TEST_SAVE_PATH, false)
+	assert(bool(legacy_load.get("ok", false)), "구버전 스키마 파일 로드 실패: " + str(legacy_load))
+	assert(
+		gs_loaded.day == 2
+		and gs_loaded.target_survival_days == default_target
+		and gs_loaded.max_ap == gs_script.DEFAULT_MAX_AP
+		and gs_loaded.current_ap == gs_script.DEFAULT_MAX_AP
+		and gs_loaded.hp == 77
+		and gs_loaded.is_alive()
+		and not gs_loaded.is_victory(),
+		"구버전 스키마 누락 필드 기본값 폴백 불일치"
+	)
+	var legacy_use: Dictionary = forage_sys.use_first_usable_card(gs_loaded)
+	assert(bool(legacy_use.get("ok", false)) and gs_loaded.get_card_count() == 0, "effect 메타 없는 구버전 카드도 id 기반으로 사용 가능해야 함")
+
+	gs.reset_state(false)
+	for idx: int in range(39):
+		assert(gs.add_card({"id": "branch_%d" % idx, "tags": ["재료"]}, false), "39장까지는 엄격 추가 성공해야 함")
+	var meta_card: Dictionary = {
+		"id": "bandage",
+		"tags": ["의약품", "일회용"],
+		"effect": {
+			"kind": &"medicine",
+			"label": "붕대",
+			"delta": {"hp": 18, "stress": -3, "hunger": 0, "thirst": 0},
+		},
+	}
+	assert(gs.add_card(meta_card, false), "40번째 메타 카드 추가 성공해야 함")
+	assert(gs.get_card_count() == 40 and gs.can_move_with_inventory(), "40장 정원 상태는 이동 가능해야 함")
+
+	var meta_save: Dictionary = gs.save_to_file(TEST_SAVE_PATH)
+	assert(bool(meta_save.get("ok", false)), "카드 메타 포함 40장 저장 실패")
+	gs_loaded.reset_state(false)
+	var meta_load: Dictionary = gs_loaded.load_from_file(TEST_SAVE_PATH, false)
+	assert(bool(meta_load.get("ok", false)), "카드 메타 포함 40장 로드 실패")
+	assert(gs_loaded.get_card_count() == 40 and gs_loaded.get_card_limit() == 40 and gs_loaded.can_move_with_inventory(), "로드 후 40장 상한 및 이동 가능 상태 유지되어야 함")
+
+	var loaded_meta_cards: Array = gs_loaded.get_cards()
+	var restored_meta: Dictionary = (loaded_meta_cards[39] as Dictionary).get("effect", {}) as Dictionary
+	var restored_delta: Dictionary = restored_meta.get("delta", {}) as Dictionary
+	assert(str(restored_meta.get("kind", "")) == "medicine", "카드 effect.kind 메타 왕복 복원 실패")
+	assert(int(restored_delta.get("hp", 0)) == 18 and int(restored_delta.get("stress", 0)) == -3, "카드 effect.delta 메타 왕복 복원 실패")
+	assert(not gs_loaded.add_card({"id": "overflow_strict"}, false), "로드 후 40장 상한 엄격 추가는 차단되어야 함")
+	assert(gs_loaded.add_card({"id": "overflow_allowed"}, true) and not gs_loaded.can_move_with_inventory(), "41장 초과 적재 시 이동 차단 상태여야 함")
+	print("[PASS] 6. 구버전 스키마 폴백·카드 메타 왕복·40장 상한 유지 확인")
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()

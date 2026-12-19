@@ -115,5 +115,69 @@ func _initialize() -> void:
 	assert(not bool(defeat_apply.get("is_alive", true)), "apply 요약의 is_alive도 false여야 함")
 	print("[PASS] 4. 도주 실패 반격 + 패배(is_alive == false) 전이 확인")
 
+	# 5) 확장 적 프리셋(야생 들개 / 감염된 거구 / 방랑 약탈꾼) 및 도주 보정·apply 호환 확인
+	var preset_ids: Array = combat_script.get_enemy_preset_ids()
+	assert(preset_ids.has(&"feral_dog") and preset_ids.has(&"infected_brute") and preset_ids.has(&"scavenger"), "신규 적 프리셋 3종이 등록되어야 함")
+
+	gs.reset_state(false)
+	var brute_combat = combat_script.new(
+		{"attack": 2, "defense": 1, "agility": 1},
+		{"preset": &"infected_brute"},
+		gs,
+		303
+	)
+	assert(str(brute_combat.enemy.get("name", "")) == "감염된 거구", "프리셋 이름이 반영되어야 함")
+	# infected_brute의 flee_modifier(+2): flee_total = 1 + 1 + 1 + 2 = 5 >= pursuit 4 + 1 = 5 -> 도주 성공
+	brute_combat.set_forced_rolls([1, 4])
+	var brute_flee: Dictionary = brute_combat.execute_turn(&"flee")
+	assert(bool(brute_flee.get("ok", false)) and brute_combat.outcome == &"fled", "감염된 거구의 도주 보정(+2)으로 도주 성공해야 함")
+	var brute_apply: Dictionary = brute_combat.apply_to_game_state(gs)
+	assert(bool(brute_apply.get("ok", false)) and gs.is_alive(), "확장 프리셋 전투 결과도 apply_to_game_state()와 호환되어야 함")
+	var brute_dup: Dictionary = brute_combat.apply_to_game_state(gs)
+	assert(not bool(brute_dup.get("ok", false)) and brute_dup.get("reason", &"") == &"already_applied", "확장 프리셋 중복 반영은 차단되어야 함")
+
+	# feral_dog(야생 들개): 선공 피해 적용 + wild_herb 보상 카드 + 중복 반영 차단 확인
+	gs.reset_state(false)
+	var hp_before_dog: int = gs.hp
+	var dog_combat = combat_script.new(
+		{"attack": 8, "defense": 0, "agility": 1},
+		{"preset": &"feral_dog"},
+		gs,
+		404
+	)
+	assert(str(dog_combat.enemy.get("name", "")) == "야생 들개", "야생 들개 프리셋 이름 불일치")
+	dog_combat.enemy_next_intent = &"strike"
+	# 적 선공 명중(6+3>=1+1), 피해(4+3=7) -> 아군 반격 명중(6+8>=1+4), 피해(6+8=14>=12) 승리
+	dog_combat.set_forced_rolls([6, 1, 4, 6, 1, 6])
+	var dog_turn: Dictionary = dog_combat.execute_turn(&"unarmed_attack")
+	assert(bool(dog_turn.get("ok", false)) and dog_combat.outcome == &"victory", "야생 들개 전투 승리해야 함")
+	var dog_apply: Dictionary = dog_combat.apply_to_game_state(gs)
+	assert(bool(dog_apply.get("ok", false)), "야생 들개 결과 반영 실패")
+	assert(gs.hp == hp_before_dog - 7, "야생 들개 피해(-7)가 GameState에 정확히 반영되어야 함")
+	assert(gs.get_card_count() == 1 and str((gs.get_cards()[0] as Dictionary).get("id", "")) == "wild_herb", "야생 들개 보상(wild_herb)이 지급되어야 함")
+	var dog_dup: Dictionary = dog_combat.apply_to_game_state(gs)
+	assert(not bool(dog_dup.get("ok", false)) and dog_dup.get("reason", &"") == &"already_applied", "야생 들개 중복 반영은 차단되어야 함")
+	assert(gs.hp == hp_before_dog - 7 and gs.get_card_count() == 1, "중복 반영 차단 후 HP·카드 수가 유지되어야 함")
+
+	# scavenger(방랑 약탈꾼): water_bottle 보상 카드 + 중복 반영 차단 확인
+	gs.reset_state(false)
+	var scav_combat = combat_script.new(
+		{"attack": 12, "defense": 0, "agility": 5},
+		{"preset": &"scavenger"},
+		gs,
+		505
+	)
+	assert(str(scav_combat.enemy.get("name", "")) == "방랑 약탈꾼", "방랑 약탈꾼 프리셋 이름 불일치")
+	scav_combat.enemy_next_intent = &"strike"
+	scav_combat.set_forced_rolls([6, 1, 6]) # 명중(18>=3), 피해(6+12-1=17>=16) 1턴 승리
+	var scav_turn: Dictionary = scav_combat.execute_turn(&"unarmed_attack")
+	assert(bool(scav_turn.get("ok", false)) and scav_combat.outcome == &"victory", "방랑 약탈꾼 전투 승리해야 함")
+	var scav_apply: Dictionary = scav_combat.apply_to_game_state(gs)
+	assert(bool(scav_apply.get("ok", false)) and gs.get_card_count() == 1, "방랑 약탈꾼 결과 및 보상 1장 반영되어야 함")
+	assert(str((gs.get_cards()[0] as Dictionary).get("id", "")) == "water_bottle", "방랑 약탈꾼 보상(water_bottle)이 지급되어야 함")
+	var scav_dup: Dictionary = scav_combat.apply_to_game_state(gs)
+	assert(not bool(scav_dup.get("ok", false)) and scav_dup.get("reason", &"") == &"already_applied" and gs.get_card_count() == 1, "방랑 약탈꾼 중복 반영 차단되어야 함")
+	print("[PASS] 5. 확장 적 프리셋 피해·보상·도주 보정·중복 반영 차단 확인")
+
 	gs.free()
 	quit(0)

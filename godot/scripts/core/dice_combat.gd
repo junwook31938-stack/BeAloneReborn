@@ -54,6 +54,7 @@ const ENEMY_PRESETS: Dictionary = {
 		"attack": 3,
 		"defense": 1,
 		"agility": 1,
+		"flee_modifier": 0,
 		"stress_on_hit": 6,
 		"reward_cards": [
 			{"id": "scrap_cloth", "tags": ["재료"]},
@@ -67,10 +68,54 @@ const ENEMY_PRESETS: Dictionary = {
 		"attack": 4,
 		"defense": 2,
 		"agility": 3,
+		"flee_modifier": 0,
 		"stress_on_hit": 8,
 		"reward_cards": [
 			{"id": "canned_food", "tags": ["식량", "일회용"]},
 			{"id": "bandage", "tags": ["의약품", "일회용"]},
+		],
+	},
+	&"feral_dog": {
+		"id": "feral_dog",
+		"name": "야생 들개",
+		"hp": 12,
+		"max_hp": 12,
+		"attack": 3,
+		"defense": 0,
+		"agility": 4,
+		"flee_modifier": -1,
+		"stress_on_hit": 5,
+		"reward_cards": [
+			{"id": "wild_herb", "tags": ["식량", "의약품"]},
+		],
+	},
+	&"infected_brute": {
+		"id": "infected_brute",
+		"name": "감염된 거구",
+		"hp": 24,
+		"max_hp": 24,
+		"attack": 5,
+		"defense": 2,
+		"agility": 1,
+		"flee_modifier": 2,
+		"stress_on_hit": 10,
+		"reward_cards": [
+			{"id": "chocolate", "tags": ["식량", "일회용"]},
+			{"id": "bandage", "tags": ["의약품", "일회용"]},
+		],
+	},
+	&"scavenger": {
+		"id": "scavenger",
+		"name": "방랑 약탈꾼",
+		"hp": 16,
+		"max_hp": 16,
+		"attack": 3,
+		"defense": 1,
+		"agility": 2,
+		"flee_modifier": 0,
+		"stress_on_hit": 6,
+		"reward_cards": [
+			{"id": "water_bottle", "tags": ["식량", "일회용"]},
 		],
 	},
 }
@@ -128,6 +173,13 @@ static func get_enemy_preset(preset_id: StringName) -> Dictionary:
 	if not ENEMY_PRESETS.has(preset_id):
 		return {}
 	return (ENEMY_PRESETS[preset_id] as Dictionary).duplicate(true)
+
+
+static func get_enemy_preset_ids() -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for key: Variant in ENEMY_PRESETS.keys():
+		ids.append(StringName(key))
+	return ids
 
 
 # ==============================================================================
@@ -205,6 +257,7 @@ func _setup_enemy(enemy_config: Dictionary) -> void:
 	enemy["attack"] = maxi(0, int(enemy.get("attack", 3)))
 	enemy["defense"] = maxi(0, int(enemy.get("defense", 1)))
 	enemy["agility"] = maxi(0, int(enemy.get("agility", 1)))
+	enemy["flee_modifier"] = int(enemy.get("flee_modifier", 0))
 	enemy["stress_on_hit"] = maxi(0, int(enemy.get("stress_on_hit", 5)))
 
 
@@ -395,7 +448,8 @@ func _resolve_enemy_action(
 func _resolve_flee_turn(current_intent: StringName, events: Array[Dictionary]) -> void:
 	var flee_die: int = _roll_die()
 	var pursuit_die: int = _roll_die()
-	var flee_total: int = flee_die + int(player["agility"]) + 1
+	var flee_modifier: int = int(enemy.get("flee_modifier", 0))
+	var flee_total: int = flee_die + int(player["agility"]) + 1 + flee_modifier
 	var pursuit_total: int = pursuit_die + int(enemy["agility"])
 	var escaped: bool = flee_total >= pursuit_total
 
