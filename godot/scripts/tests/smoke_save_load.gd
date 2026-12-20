@@ -964,6 +964,69 @@ func _initialize() -> void:
 	gs_sc.free()
 	print("[PASS] 19. 일차별 위기 예고 HUD(Day 1→2→3→4)·외기 하강·세이브/로드 복원 확인")
 
+	# 20) AP 소모 시 시간 경과 허기·갈증 소폭 감소(클램프·음수 방어) 및 모바일/PC 레이아웃 분기 무오류 확인
+	var gs_ux = gs_script.new()
+	gs_ux.reset_state(false)
+	var hun_before_ap: int = gs_ux.hunger
+	var thi_before_ap: int = gs_ux.thirst
+	assert(gs_ux.consume_ap(1), "AP 1 소모 실패")
+	assert(
+		gs_ux.hunger == hun_before_ap - gs_script.AP_HUNGER_DRAIN_PER_AP
+		and gs_ux.thirst == thi_before_ap - gs_script.AP_THIRST_DRAIN_PER_AP,
+		"consume_ap(1) 시 허기·갈증이 설정치만큼 소폭 감소해야 함"
+	)
+	# AP 부족 실패 시 허기·갈증 미차감 확인
+	var hun_before_fail: int = gs_ux.hunger
+	var thi_before_fail: int = gs_ux.thirst
+	assert(not gs_ux.consume_ap(99), "AP 초과 요청은 false여야 함")
+	assert(gs_ux.hunger == hun_before_fail and gs_ux.thirst == thi_before_fail, "AP 소모 실패 시 허기·갈증은 변하면 안 됨")
+	# 0 하한 클램프(음수 방어) 확인
+	gs_ux.set_hunger(1)
+	gs_ux.set_thirst(1)
+	assert(gs_ux.consume_ap(2), "AP 2 소모 실패")
+	assert(gs_ux.hunger == 0 and gs_ux.thirst == 0, "허기·갈증은 0 아래로 내려가면 안 됨(음수 방어)")
+	# 옵션 비활성화 시 미차감 확인
+	gs_ux.refill_ap(false)
+	gs_ux.set_hunger(50)
+	gs_ux.set_thirst(50)
+	gs_ux.ap_time_vital_drain_enabled = false
+	assert(gs_ux.consume_ap(1) and gs_ux.hunger == 50 and gs_ux.thirst == 50, "ap_time_vital_drain_enabled=false 시 허기·갈증 미차감")
+
+	# 모바일(세로/컴팩트) vs PC(와이드) 레이아웃 분기·폰트 하한선 상향·하단 영역 분리 확인
+	var hud_ux = hud_script.new()
+	hud_ux.auto_bind_sibling_map_view = false
+	hud_ux._build_ui()
+	hud_ux.set_game_state(gs_ux)
+
+	var m_compact: Dictionary = hud_ux.apply_responsive_layout(Vector2(390.0, 844.0))
+	assert(
+		bool(m_compact.get("is_compact", false))
+		and m_compact.get("layout_mode", &"") == &"compact"
+		and bool(m_compact.get("panels_separated_vertically", false))
+		and int(m_compact.get("min_font_size", 0)) >= hud_script.MOBILE_MIN_FONT_SIZE,
+		"모바일 세로 화면은 compact 분기·상향된 폰트 하한선·수직 분리여야 함"
+	)
+	assert(
+		is_equal_approx(hud_ux._left_panel.anchor_top, 0.0)
+		and is_equal_approx(hud_ux._right_panel.anchor_top, 1.0)
+		and is_equal_approx(hud_ux._right_panel.anchor_bottom, 1.0),
+		"모바일에서 생존 패널(상단)과 배낭/행동 패널(하단)이 분리되어야 함"
+	)
+	assert(hud_ux._tile_info_box.get_index() == hud_ux._noise_label.get_index() + 1, "HUD 타일 프리뷰 창이 Noise 라벨 바로 아래에 있어야 함")
+
+	var m_wide: Dictionary = hud_ux.apply_responsive_layout(Vector2(1280.0, 720.0))
+	assert(
+		not bool(m_wide.get("is_compact", true))
+		and m_wide.get("layout_mode", &"") == &"wide"
+		and is_equal_approx(hud_ux._right_panel.anchor_left, 1.0)
+		and is_equal_approx(hud_ux._right_panel.anchor_top, 0.0),
+		"와이드(PC) 화면에서는 좌상단/우상단 배치로 복귀해야 함"
+	)
+
+	hud_ux.free()
+	gs_ux.free()
+	print("[PASS] 20. AP 시간 경과 허기·갈증 감소(음수 방어) 및 모바일/PC 레이아웃 분기·프리뷰 배치 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()
