@@ -49,13 +49,30 @@ const COLOR_RISK_MEDIUM: Color = Color(0.96, 0.76, 0.32, 0.95)
 const COLOR_RISK_HIGH: Color = Color(0.96, 0.38, 0.34, 0.95)
 const COLOR_FORAGE_MARK: Color = Color(0.68, 0.95, 0.62, 0.95)
 const COLOR_EVENT_HINT: Color = Color(1.0, 0.82, 0.32, 0.98)
-const COLOR_RIVER_BANK: Color = Color(0.11, 0.34, 0.54, 0.86)
-const COLOR_RIVER_FLOW: Color = Color(0.32, 0.72, 0.94, 0.94)
-const COLOR_RIVER_HIGHLIGHT: Color = Color(0.72, 0.92, 1.0, 0.55)
-const COLOR_ROAD_EDGE: Color = Color(0.36, 0.30, 0.22, 0.88)
-const COLOR_ROAD_SURFACE: Color = Color(0.72, 0.65, 0.52, 0.92)
+const COLOR_RIVER_BANK: Color = Color(0.24, 0.33, 0.28, 0.90)
+const COLOR_RIVER_FLOW: Color = Color(0.22, 0.46, 0.58, 0.95)
+const COLOR_RIVER_HIGHLIGHT: Color = Color(0.62, 0.80, 0.88, 0.42)
+const COLOR_ROAD_EDGE: Color = Color(0.32, 0.28, 0.22, 0.78)
+const COLOR_ROAD_SURFACE: Color = Color(0.60, 0.54, 0.44, 0.88)
 const DEFAULT_DRAG_THRESHOLD_PX: float = 12.0
 const TILE_TEXTURE_DIR: String = "res://assets/tiles/"
+const OVERLAY_TEXTURE_DIR: String = "res://assets/overlays/"
+const OVERLAY_SHAPES: Array[StringName] = [
+	&"cap",
+	&"straight",
+	&"curve_wide",
+	&"curve_sharp",
+	&"hub",
+]
+# res://assets/overlays/ 5종 시트(river_*.png, road_*.png)는 하단(+90°, 6시) 기준으로 제작되어
+# pointy-top dir 0(동쪽, 0°)에 정렬하기 위한 기본 회전 오프셋(-90°)을 적용한다.
+const OVERLAY_BASE_ROTATION_OFFSET_DEG: Dictionary = {
+	&"cap": -90.0,
+	&"straight": -90.0,
+	&"curve_wide": -90.0,
+	&"curve_sharp": -90.0,
+	&"hub": -90.0,
+}
 const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 	&"water": [&"water", &"lake", &"river"],
 }
@@ -94,6 +111,8 @@ var _drag_last_pos: Vector2 = Vector2.ZERO
 var _active_touch_index: int = -1
 var _tile_texture_cache: Dictionary = {}
 var _tile_texture_path_cache: Dictionary = {}
+var _overlay_texture_cache: Dictionary = {}
+var _overlay_texture_path_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -243,6 +262,7 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		tex_path = get_tile_texture_path(terrain)
 		has_tex = get_tile_texture(terrain) != null
 
+	var is_water_like: bool = (not is_unexplored) and HexGrid.is_river_terrain(grid.get_terrain(coord))
 	return {
 		"valid": true,
 		"coord": coord,
@@ -256,7 +276,8 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"border_width": border_width,
 		"risk_level": risk_level,
 		"risk_color": risk_color,
-		"show_impassable_hatch": (not is_unexplored) and (not passable),
+		# GDD v0.3.4: 강/호수 위 검은 사선 해치를 제거해 물줄기 시인성 확보 (산 등 육상 장애물에만 해치 유지)
+		"show_impassable_hatch": (not is_unexplored) and (not passable) and (not is_water_like),
 		"show_forage_marker": (not is_unexplored) and grid.is_forageable(coord),
 		"show_event_marker": is_visible and grid.has_event_hint(coord),
 		"label_text": label_text,
@@ -272,6 +293,7 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"has_road": false if is_unexplored else grid.is_road_tile(coord),
 		"river_mask": 0 if is_unexplored else grid.get_river_connection_mask(coord),
 		"road_mask": 0 if is_unexplored else grid.get_road_connection_mask(coord),
+		"entity": grid.get_tile_entity(coord) if is_visible else {},
 	}
 
 
@@ -496,11 +518,25 @@ func _draw() -> void:
 
 		draw_colored_polygon(corners, fill_color)
 		if visibility != HexGrid.VisibilityState.UNEXPLORED:
-			var tile_tex: Texture2D = get_tile_texture(grid.get_terrain(coord))
+			var tile_terrain: StringName = grid.get_terrain(coord)
+			# 연결된 강 타일(river_mask != 0)은 기존 S자 그림이 그려진 tile_river.png와 겹치지 않도록 평지 바탕 위에 부드러운 연결 물줄기를 합성한다.
+			var base_tex_terrain: StringName = HexGrid.TERRAIN_PLAIN if (tile_terrain == HexGrid.TERRAIN_RIVER and int(spec.get("river_mask", 0)) != 0) else tile_terrain
+			var tile_tex: Texture2D = get_tile_texture(base_tex_terrain)
 			if tile_tex != null:
 				var tex_tint: Color = Color.WHITE if visibility == HexGrid.VisibilityState.VISIBLE else Color(0.55, 0.58, 0.65, 1.0)
 				draw_polygon(corners, PackedColorArray([tex_tint]), _build_hex_uvs(corners, center, hex_size - 1.5), tile_tex)
 
+		# GDD v0.3.5: 강물(연속 물줄기) 및 평지 도로 모듈형 오버레이/2차 베지어 폴백을 Fog of War 아래 레이어에 먼저 렌더링한다.
+		if visibility != HexGrid.VisibilityState.UNEXPLORED:
+			var is_vis_tile: bool = (visibility == HexGrid.VisibilityState.VISIBLE)
+			var river_mask: int = int(spec.get("river_mask", 0))
+			if river_mask != 0:
+				_draw_connected_river(coord, center, corners, origin, river_mask, is_vis_tile)
+			var road_mask: int = int(spec.get("road_mask", 0))
+			if bool(spec.get("has_road", false)) and road_mask != 0:
+				_draw_connected_road(coord, center, corners, origin, road_mask, is_vis_tile)
+
+		# Fog of War 오버레이는 지형 및 강/도로 오버레이 위를 덮어 탐사(EXPLORED) 안개 톤을 일관되게 유지한다.
 		if visibility == HexGrid.VisibilityState.EXPLORED:
 			draw_colored_polygon(corners, COLOR_FOG_OVERLAY)
 		elif visibility == HexGrid.VisibilityState.UNEXPLORED:
@@ -514,16 +550,6 @@ func _draw() -> void:
 					font_size,
 					Color(0.42, 0.46, 0.54, 0.62)
 				)
-
-		# GDD v0.3.3: 강물(연속 물줄기) 및 평지 도로 자동 타일링 연결 스트로크 렌더링
-		if visibility != HexGrid.VisibilityState.UNEXPLORED:
-			var is_vis_tile: bool = (visibility == HexGrid.VisibilityState.VISIBLE)
-			var river_mask: int = int(spec.get("river_mask", 0))
-			if river_mask != 0:
-				_draw_connected_river(coord, center, origin, river_mask, is_vis_tile)
-			var road_mask: int = int(spec.get("road_mask", 0))
-			if bool(spec.get("has_road", false)) and road_mask != 0:
-				_draw_connected_road(coord, center, origin, road_mask, is_vis_tile)
 
 		# 통행 불가 지형 사선 해치 표시 (탐사/가시 상태에서만)
 		if bool(spec.get("show_impassable_hatch", false)):
@@ -582,60 +608,335 @@ func _draw() -> void:
 		_draw_compact_legend(font)
 
 
+## GDD v0.3.5: 6방향 연결 비트마스크를 5종 모듈형 회전 오버레이 조각(cap/straight/curve_wide/curve_sharp/hub)과
+## 60° 회전 단계(k = 0..5, deg_to_rad(60 * k + base_offset))로 분류한다.
+static func get_modular_overlay_spec(mask: int, kind: StringName = &"river") -> Dictionary:
+	var dirs: Array[int] = []
+	for i: int in range(6):
+		if (mask & (1 << i)) != 0:
+			dirs.append(i)
+	if dirs.is_empty():
+		return {
+			"shape": &"none",
+			"rotation_step": 0,
+			"step_rotation_deg": 0.0,
+			"base_offset_deg": 0.0,
+			"rotation_deg": 0.0,
+			"rotation_rad": 0.0,
+			"is_symmetric_hub": false,
+			"dirs": dirs,
+			"kind": kind,
+		}
+
+	var shape: StringName = &"hub"
+	var step_k: int = 0
+	var is_symmetric_hub: bool = false
+
+	if dirs.size() == 1:
+		shape = &"cap"
+		step_k = _dir_to_rotation_step(dirs[0])
+	elif dirs.size() == 2:
+		var a: int = dirs[0]
+		var b: int = dirs[1]
+		var diff: int = (b - a + 6) % 6
+		if diff == 3:
+			shape = &"straight"
+			step_k = _dir_to_rotation_step(a)
+		elif diff == 1 or diff == 5:
+			shape = &"curve_sharp"
+			var sharp_base: int = a if diff == 1 else b
+			step_k = _dir_to_rotation_step(sharp_base)
+		else:
+			shape = &"curve_wide"
+			var wide_base: int = a if diff == 2 else b
+			step_k = _dir_to_rotation_step(wide_base)
+	else:
+		shape = &"hub"
+		var y_mask_even: int = (1 << 0) | (1 << 2) | (1 << 4)
+		var y_mask_odd: int = (1 << 1) | (1 << 3) | (1 << 5)
+		if mask == y_mask_even:
+			step_k = 0
+			is_symmetric_hub = true
+		elif mask == y_mask_odd:
+			step_k = 5
+			is_symmetric_hub = true
+		else:
+			step_k = _dir_to_rotation_step(dirs[0])
+
+	var base_offset_deg: float = float(OVERLAY_BASE_ROTATION_OFFSET_DEG.get(shape, -90.0))
+	var step_deg: float = 60.0 * float(step_k)
+	var final_deg: float = step_deg + base_offset_deg
+	return {
+		"shape": shape,
+		"rotation_step": step_k,
+		"step_rotation_deg": step_deg,
+		"base_offset_deg": base_offset_deg,
+		"rotation_deg": final_deg,
+		"rotation_rad": deg_to_rad(final_deg),
+		"is_symmetric_hub": is_symmetric_hub,
+		"dirs": dirs,
+		"kind": kind,
+	}
+
+
+static func _dir_to_rotation_step(dir_idx: int) -> int:
+	# AXIAL_DIRECTIONS: 0=E(0°), 1=NE(300°=-60°), 2=NW(240°=-120°), 3=W(180°), 4=SW(120°), 5=SE(60°)
+	return posmod(-dir_idx, 6)
+
+
+static func _dir_to_angle_deg(dir_idx: int) -> float:
+	# AXIAL_DIRECTIONS: 0=E(0°), 1=NE(-60°), 2=NW(-120°), 3=W(180°), 4=SW(120°), 5=SE(60°)
+	const DIR_ANGLES: Array[float] = [0.0, -60.0, -120.0, 180.0, 120.0, 60.0]
+	return DIR_ANGLES[posmod(dir_idx, 6)]
+
+
+static func get_tile_draw_layer_order() -> Array[StringName]:
+	return [&"base_fill", &"base_terrain", &"modular_overlay", &"fog_overlay", &"impassable_hatch", &"border", &"markers", &"labels"]
+
+
+func get_overlay_texture_path(kind: StringName, shape: StringName) -> String:
+	var kind_str: String = String(kind).strip_edges().to_lower()
+	var shape_str: String = String(shape).strip_edges().to_lower()
+	if kind_str.is_empty() or shape_str.is_empty():
+		return ""
+	var key: String = "%s_%s" % [kind_str, shape_str]
+	if _overlay_texture_path_cache.has(key):
+		return str(_overlay_texture_path_cache[key])
+	var candidates: Array[String] = [
+		"%s%s.png" % [OVERLAY_TEXTURE_DIR, key],
+		"%soverlay_%s.png" % [TILE_TEXTURE_DIR, key],
+	]
+	for path: String in candidates:
+		if ResourceLoader.exists(path) or FileAccess.file_exists(path):
+			_overlay_texture_path_cache[key] = path
+			return path
+	_overlay_texture_path_cache[key] = ""
+	return ""
+
+
+func get_overlay_texture(kind: StringName, shape: StringName) -> Texture2D:
+	var kind_str: String = String(kind).strip_edges().to_lower()
+	var shape_str: String = String(shape).strip_edges().to_lower()
+	if kind_str.is_empty() or shape_str.is_empty():
+		return null
+	var key: String = "%s_%s" % [kind_str, shape_str]
+	if _overlay_texture_cache.has(key):
+		return _overlay_texture_cache[key] as Texture2D
+	var path: String = get_overlay_texture_path(kind, shape)
+	var loaded: Texture2D = null
+	if not path.is_empty():
+		if ResourceLoader.exists(path):
+			var res: Resource = load(path)
+			if res is Texture2D:
+				loaded = res as Texture2D
+		if loaded == null and FileAccess.file_exists(path):
+			var img: Image = Image.load_from_file(ProjectSettings.globalize_path(path))
+			if img != null and not img.is_empty():
+				loaded = ImageTexture.create_from_image(img)
+	_overlay_texture_cache[key] = loaded
+	return loaded
+
+
+func _build_rotated_overlay_uvs(
+	corners: PackedVector2Array,
+	center: Vector2,
+	radius: float,
+	tex_size: Vector2,
+	rotation_rad: float,
+	kind: StringName = &"river"
+) -> PackedVector2Array:
+	var uvs: PackedVector2Array = PackedVector2Array()
+	var safe_radius: float = maxf(1.0, radius)
+	var tex_w: float = maxf(1.0, tex_size.x)
+	var tex_h: float = maxf(1.0, tex_size.y)
+	var is_cropped_sheet: bool = (tex_h > tex_w * 1.15)
+	var uv_center: Vector2 = Vector2(0.5, 0.5)
+	var sample_r_px: float = minf(tex_w, tex_h) * 0.5
+	if is_cropped_sheet:
+		# res://assets/overlays/ 크롭 시트(494x604) 내부 헥스 중심과 외곽선 안쪽 안전 반경으로 클리핑해
+		# 검은 헥스 프레임·하단 라벨 잔여물을 제거하고 종횡비를 유지한다.
+		uv_center = Vector2(0.502, 0.528 if kind == &"river" else 0.516)
+		sample_r_px = tex_w * 0.40
+	var u_scale: float = sample_r_px / tex_w
+	var v_scale: float = sample_r_px / tex_h
+	for pt: Vector2 in corners:
+		var local_norm: Vector2 = (pt - center) / safe_radius
+		var rotated: Vector2 = local_norm.rotated(-rotation_rad)
+		uvs.append(Vector2(
+			clampf(uv_center.x + rotated.x * u_scale, 0.0, 1.0),
+			clampf(uv_center.y + rotated.y * v_scale, 0.0, 1.0)
+		))
+	return uvs
+
+
+func _draw_overlay_polygon(
+	corners: PackedVector2Array,
+	center: Vector2,
+	tex: Texture2D,
+	rotation_rad: float,
+	tint: Color,
+	kind: StringName
+) -> void:
+	var radius: float = hex_size - 1.5
+	var uvs: PackedVector2Array = _build_rotated_overlay_uvs(corners, center, radius, tex.get_size(), rotation_rad, kind)
+	draw_polygon(corners, PackedColorArray([tint]), uvs, tex)
+
+
+func _try_draw_modular_overlay(
+	center: Vector2,
+	corners: PackedVector2Array,
+	mask: int,
+	kind: StringName,
+	is_visible_tile: bool
+) -> bool:
+	var spec: Dictionary = get_modular_overlay_spec(mask, kind)
+	var shape: StringName = StringName(spec.get("shape", &"none"))
+	if shape == &"none":
+		return false
+	var tint: Color = Color.WHITE if is_visible_tile else Color(0.68, 0.72, 0.78, 0.94)
+
+	if shape == &"hub":
+		if bool(spec.get("is_symmetric_hub", false)) and kind == &"river":
+			var hub_tex: Texture2D = get_overlay_texture(kind, &"hub")
+			if hub_tex != null:
+				_draw_overlay_polygon(corners, center, hub_tex, float(spec.get("rotation_rad", 0.0)), tint, kind)
+				return true
+		var cap_tex: Texture2D = get_overlay_texture(kind, &"cap")
+		if cap_tex == null:
+			return false
+		var cap_offset: float = float(OVERLAY_BASE_ROTATION_OFFSET_DEG.get(&"cap", -90.0))
+		for d_val: Variant in (spec.get("dirs", []) as Array):
+			var d_step: int = _dir_to_rotation_step(int(d_val))
+			var d_rot: float = deg_to_rad(60.0 * float(d_step) + cap_offset)
+			_draw_overlay_polygon(corners, center, cap_tex, d_rot, tint, kind)
+		return true
+
+	var tex: Texture2D = get_overlay_texture(kind, shape)
+	if tex == null:
+		return false
+	_draw_overlay_polygon(corners, center, tex, float(spec.get("rotation_rad", 0.0)), tint, kind)
+	return true
+
+
+func _sample_quad_bezier(p0: Vector2, p1: Vector2, p2: Vector2, steps: int = 10) -> PackedVector2Array:
+	var pts: PackedVector2Array = PackedVector2Array()
+	var n: int = maxi(2, steps)
+	for i: int in range(n + 1):
+		var t: float = float(i) / float(n)
+		var inv: float = 1.0 - t
+		pts.append(p0 * (inv * inv) + p1 * (2.0 * inv * t) + p2 * (t * t))
+	return pts
+
+
 func _draw_connected_river(
 	coord: Vector2i,
 	center: Vector2,
+	corners: PackedVector2Array,
 	origin: Vector2,
 	river_mask: int,
 	is_visible_tile: bool
 ) -> void:
-	var alpha: float = 1.0 if is_visible_tile else 0.52
+	if _try_draw_modular_overlay(center, corners, river_mask, &"river", is_visible_tile):
+		return
+	var alpha: float = 1.0 if is_visible_tile else 0.56
 	var bank_col: Color = COLOR_RIVER_BANK
 	var flow_col: Color = COLOR_RIVER_FLOW
 	var hi_col: Color = COLOR_RIVER_HIGHLIGHT
 	bank_col.a *= alpha
 	flow_col.a *= alpha
 	hi_col.a *= alpha
-	var bank_w: float = maxf(6.0, hex_size * 0.28)
-	var flow_w: float = maxf(4.0, hex_size * 0.19)
-	var hi_w: float = maxf(1.5, hex_size * 0.055)
+	var bank_w: float = maxf(9.0, hex_size * 0.34)
+	var flow_w: float = maxf(6.0, hex_size * 0.23)
+	var hi_w: float = maxf(1.4, hex_size * 0.048)
 
-	draw_circle(center, bank_w * 0.50, bank_col)
-	draw_circle(center, flow_w * 0.50, flow_col)
+	var mids: Array[Vector2] = []
 	for i: int in range(HexGrid.AXIAL_DIRECTIONS.size()):
 		if (river_mask & (1 << i)) == 0:
 			continue
 		var nb_center: Vector2 = origin + HexGrid.axial_to_pixel(coord + HexGrid.AXIAL_DIRECTIONS[i], hex_size)
-		var edge_mid: Vector2 = center.lerp(nb_center, 0.5)
-		draw_line(center, edge_mid, bank_col, bank_w, true)
-		draw_line(center, edge_mid, flow_col, flow_w, true)
-		draw_line(center, edge_mid, hi_col, hi_w, true)
+		mids.append(center.lerp(nb_center, 0.50))
+
+	if mids.size() == 2:
+		# 2방향 연결은 중심 제어점을 지나는 부드러운 2차 베지어 곡선으로 꺾임 없이 자연스럽게 잇는다.
+		var curve: PackedVector2Array = _sample_quad_bezier(mids[0], center, mids[1], 12)
+		draw_polyline(curve, bank_col, bank_w, true)
+		draw_polyline(curve, flow_col, flow_w, true)
+		draw_polyline(curve, hi_col, hi_w, true)
+		return
+
+	if mids.size() == 1:
+		var pond_center: Vector2 = center.lerp(mids[0], 0.12)
+		draw_circle(pond_center, bank_w * 0.62, bank_col)
+		var cap_curve: PackedVector2Array = _sample_quad_bezier(pond_center, pond_center.lerp(mids[0], 0.5), mids[0], 8)
+		draw_polyline(cap_curve, bank_col, bank_w, true)
+		draw_circle(pond_center, flow_w * 0.58, flow_col)
+		draw_polyline(cap_curve, flow_col, flow_w, true)
+		draw_polyline(cap_curve, hi_col, hi_w, true)
+		return
+
+	# 3방향 이상 합류점: 쌍별 부드러운 2차 베지어 곡선 + 중앙 수면 풀
+	draw_circle(center, bank_w * 0.56, bank_col)
+	for idx_a: int in range(mids.size()):
+		for idx_b: int in range(idx_a + 1, mids.size()):
+			var hub_curve: PackedVector2Array = _sample_quad_bezier(mids[idx_a], center, mids[idx_b], 10)
+			draw_polyline(hub_curve, bank_col, bank_w, true)
+	draw_circle(center, flow_w * 0.54, flow_col)
+	for idx_a: int in range(mids.size()):
+		for idx_b: int in range(idx_a + 1, mids.size()):
+			var hub_curve: PackedVector2Array = _sample_quad_bezier(mids[idx_a], center, mids[idx_b], 10)
+			draw_polyline(hub_curve, flow_col, flow_w, true)
+			draw_polyline(hub_curve, hi_col, hi_w, true)
 
 
 func _draw_connected_road(
 	coord: Vector2i,
 	center: Vector2,
+	corners: PackedVector2Array,
 	origin: Vector2,
 	road_mask: int,
 	is_visible_tile: bool
 ) -> void:
+	if _try_draw_modular_overlay(center, corners, road_mask, &"road", is_visible_tile):
+		return
 	var alpha: float = 1.0 if is_visible_tile else 0.48
 	var edge_col: Color = COLOR_ROAD_EDGE
 	var surf_col: Color = COLOR_ROAD_SURFACE
 	edge_col.a *= alpha
 	surf_col.a *= alpha
-	var edge_w: float = maxf(4.5, hex_size * 0.16)
-	var surf_w: float = maxf(2.5, hex_size * 0.095)
+	var edge_w: float = maxf(5.0, hex_size * 0.16)
+	var surf_w: float = maxf(2.8, hex_size * 0.095)
 
-	draw_circle(center, edge_w * 0.48, edge_col)
-	draw_circle(center, surf_w * 0.48, surf_col)
+	var mids: Array[Vector2] = []
 	for i: int in range(HexGrid.AXIAL_DIRECTIONS.size()):
 		if (road_mask & (1 << i)) == 0:
 			continue
 		var nb_center: Vector2 = origin + HexGrid.axial_to_pixel(coord + HexGrid.AXIAL_DIRECTIONS[i], hex_size)
-		var edge_mid: Vector2 = center.lerp(nb_center, 0.5)
-		draw_line(center, edge_mid, edge_col, edge_w, true)
-		draw_line(center, edge_mid, surf_col, surf_w, true)
+		mids.append(center.lerp(nb_center, 0.50))
+
+	if mids.size() == 2:
+		var curve: PackedVector2Array = _sample_quad_bezier(mids[0], center, mids[1], 10)
+		draw_polyline(curve, edge_col, edge_w, true)
+		draw_polyline(curve, surf_col, surf_w, true)
+		return
+
+	if mids.size() == 1:
+		var end_curve: PackedVector2Array = _sample_quad_bezier(center, center.lerp(mids[0], 0.5), mids[0], 8)
+		draw_circle(center, edge_w * 0.52, edge_col)
+		draw_polyline(end_curve, edge_col, edge_w, true)
+		draw_circle(center, surf_w * 0.50, surf_col)
+		draw_polyline(end_curve, surf_col, surf_w, true)
+		return
+
+	draw_circle(center, edge_w * 0.52, edge_col)
+	for idx_a: int in range(mids.size()):
+		for idx_b: int in range(idx_a + 1, mids.size()):
+			var r_curve: PackedVector2Array = _sample_quad_bezier(mids[idx_a], center, mids[idx_b], 10)
+			draw_polyline(r_curve, edge_col, edge_w, true)
+	draw_circle(center, surf_w * 0.50, surf_col)
+	for idx_a: int in range(mids.size()):
+		for idx_b: int in range(idx_a + 1, mids.size()):
+			var r_curve: PackedVector2Array = _sample_quad_bezier(mids[idx_a], center, mids[idx_b], 10)
+			draw_polyline(r_curve, surf_col, surf_w, true)
 
 
 func _draw_impassable_hatch(center: Vector2, is_visible_tile: bool) -> void:
@@ -762,21 +1063,24 @@ func _draw_shadowed_string(
 
 func _draw_compact_legend(font: Font) -> void:
 	var vp_size: Vector2 = get_viewport_rect().size
-	if vp_size.x < 640.0 or vp_size.y < 520.0:
+	# v0.3.4: 좌하단 상태창·스탯창 및 우하단 액션창과 절대 겹치지 않도록 와이드 화면 하단 중앙 빈 여백에만 콤팩트 배치한다.
+	if vp_size.x < 1120.0 or vp_size.y < 540.0:
 		return
-	# 하단 3분할 독(높이 약 165~190px)을 가리지 않도록 상단 좌측 아래/독 위 여백에 배치한다.
-	var legend_y: float = maxf(250.0, vp_size.y - 224.0)
-	var legend_rect: Rect2 = Rect2(14.0, legend_y, minf(480.0, vp_size.x - 28.0), 22.0)
-	draw_rect(legend_rect, Color(0.07, 0.08, 0.11, 0.78), true)
-	draw_rect(legend_rect, Color(0.28, 0.32, 0.40, 0.80), false, 1.0)
+	var legend_w: float = minf(420.0, vp_size.x - 780.0)
+	if legend_w < 240.0:
+		return
+	var legend_x: float = (vp_size.x - legend_w) * 0.5
+	var legend_rect: Rect2 = Rect2(legend_x, vp_size.y - 30.0, legend_w, 20.0)
+	draw_rect(legend_rect, Color(0.07, 0.08, 0.11, 0.72), true)
+	draw_rect(legend_rect, Color(0.28, 0.32, 0.40, 0.75), false, 1.0)
 	_draw_shadowed_string(
 		font,
-		legend_rect.position + Vector2(8.0, 15.0),
-		"범례: [노란테]이동가능 [주황테]차단 [사선]불가 [◆]채집 [●]위험 [!]이벤트 [파랑선]강 [황토선]도로",
-		HORIZONTAL_ALIGNMENT_LEFT,
-		legend_rect.size.x - 16.0,
+		legend_rect.position + Vector2(6.0, 14.0),
+		"[노란테]이동 [주황테]차단 [◆]채집 [●]위험 [!]이벤트",
+		HORIZONTAL_ALIGNMENT_CENTER,
+		legend_rect.size.x - 12.0,
 		10,
-		Color(0.86, 0.89, 0.94, 0.90)
+		Color(0.84, 0.87, 0.92, 0.88)
 	)
 
 

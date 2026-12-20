@@ -465,5 +465,63 @@ func _initialize() -> void:
     assert(has_campfire_left and has_purified_water, "모닥불 끓이기 후 campfire 유지 및 water_bottle(3/3) 생성 확인")
     print("[PASS] 15. v0.3.3 현실적 드롭 분리·생수병 3/3 다회 사용/비우기·강물 채수·정화 조합(알약/모닥불 유지)·한글명 확인")
 
+    # 16) v0.3.5: 확률적 큰 소음 이벤트 트리거(행동·지형·일차·민첩 보정), 비활성화 방어, 반응 대상 메타, 상태 요약·직렬화 복원 확인
+    gs.reset_state(false)
+    sys.reset_noise()
+    sys.set_noise_encounter_threshold(forage_script.NOISE_ENCOUNTER_THRESHOLD)
+    sys.set_loud_noise_events_enabled(true)
+
+    var ch_move_plain_d1: float = sys.get_loud_noise_chance(&"move", &"plain", 1, gs)
+    var ch_forage_plain_d1: float = sys.get_loud_noise_chance(&"forage", &"plain", 1, gs)
+    var ch_forage_hill_d1: float = sys.get_loud_noise_chance(&"forage", &"hill", 1, gs)
+    var ch_forage_hill_d4: float = sys.get_loud_noise_chance(&"forage", &"hill", 4, gs)
+    assert(ch_move_plain_d1 > 0.0 and ch_forage_plain_d1 > ch_move_plain_d1, "채집 큰 소음 확률은 이동보다 높아야 함")
+    assert(ch_forage_hill_d1 > ch_forage_plain_d1 and ch_forage_hill_d4 > ch_forage_hill_d1, "지형(hill) 및 일차(Day 4)에 따라 큰 소음 확률이 증가해야 함")
+
+    gs.apply_stat_modifier("agility", 2)
+    var ch_forage_agi_buff: float = sys.get_loud_noise_chance(&"forage", &"hill", 4, gs)
+    assert(ch_forage_agi_buff < ch_forage_hill_d4, "민첩 보정이 높을수록 큰 소음 발생 확률이 낮아져야 함")
+    gs.clear_stat_modifiers()
+
+    # 비활성화 방어 (임계치 0 또는 loud_noise_events_enabled=false 시 확률 0.0 및 미발동)
+    sys.set_noise_encounter_threshold(0)
+    assert(is_equal_approx(sys.get_loud_noise_chance(&"forage", &"forest", 4, gs), 0.0), "임계치 0에서는 큰 소음 확률이 0.0이어야 함")
+    var disabled_roll: Dictionary = sys.roll_loud_noise_event(forage_coord, &"forage", &"forest", gs, 1.0, 0.0, true)
+    assert(not bool(disabled_roll.get("triggered", true)) and bool(disabled_roll.get("disabled", false)), "임계치 0에서는 큰 소음 이벤트가 비활성 차단되어야 함")
+
+    sys.set_noise_encounter_threshold(forage_script.NOISE_ENCOUNTER_THRESHOLD)
+    sys.set_loud_noise_events_enabled(false)
+    assert(is_equal_approx(sys.get_loud_noise_chance(&"forage", &"forest", 4, gs), 0.0), "loud_noise_events_enabled=false에서는 확률이 0.0이어야 함")
+    sys.set_loud_noise_events_enabled(true)
+
+    # 확률 미발동(forced_roll=1.0) vs 발동(forced_roll=0.0, 전용 시그널·반응 대상·상태 요약 확인)
+    var loud_signals: Array[Dictionary] = []
+    sys.loud_noise_triggered.connect(func(ev: Dictionary): loud_signals.append(ev))
+    var quiet_sum: Dictionary = sys.get_noise_status_summary()
+    assert(quiet_sum.get("level", &"") == forage_script.NOISE_STATE_QUIET and str(quiet_sum.get("short_label", "")) == "소음: 조용함", "초기 소음 상태는 '소음: 조용함'이어야 함")
+
+    var miss_noise: Dictionary = sys.roll_loud_noise_event(forage_coord, &"forage", &"forest", gs, 0.25, 0.99, false)
+    assert(not bool(miss_noise.get("triggered", true)) and loud_signals.is_empty(), "확률 미충족 시 큰 소음 이벤트가 발동되면 안 됨")
+
+    var hit_noise: Dictionary = sys.roll_loud_noise_event(forage_coord, &"chop", &"forest", gs, 0.35, 0.0, false, &"zombie_and_survivor")
+    assert(bool(hit_noise.get("triggered", false)) and loud_signals.size() == 1, "확률 충족 시 큰 소음 이벤트 및 loud_noise_triggered 시그널이 발행되어야 함")
+    assert(str(hit_noise.get("listener_label", "")) == "좀비·주변 생존자" and str(hit_noise.get("message", "")).contains("큰 소음 발생!"), "큰 소음 이벤트에 반응 대상과 알림 문구가 포함되어야 함")
+    var loud_sum: Dictionary = sys.get_noise_status_summary()
+    assert(loud_sum.get("level", &"") == forage_script.NOISE_STATE_LOUD and str(loud_sum.get("short_label", "")).contains("좀비·주변 생존자"), "큰 소음 발생 후 상태 요약에 반응 대상 알림이 반영되어야 함")
+
+    # 직렬화/복원(신규 스키마 + 구버전 accumulated_noise 폴백) 및 전투 후 소음 진정 확인
+    var exported_ns: Dictionary = sys.export_noise_state()
+    sys.reset_noise()
+    assert(sys.get_noise_status_summary().get("level", &"") == forage_script.NOISE_STATE_QUIET, "reset_noise() 시 큰 소음 이벤트 상태도 quiet으로 초기화되어야 함")
+    sys.import_noise_state(exported_ns)
+    assert(sys.get_noise_status_summary().get("level", &"") == forage_script.NOISE_STATE_LOUD and str(sys.get_noise_status_summary().get("listener_label", "")) == "좀비·주변 생존자", "noise_state 직렬화·복원이 일치해야 함")
+
+    sys.resolve_noise_after_combat(&"victory", gs)
+    assert(sys.get_noise_status_summary().get("level", &"") == forage_script.NOISE_STATE_QUIET, "전투 승리 후 소음 상태가 조용함으로 복귀해야 함")
+
+    sys.import_noise_state({"accumulated_noise": 2, "noise_encounter_threshold": 6})
+    assert(sys.accumulated_noise == 2 and sys.get_noise_status_summary().get("level", &"") == forage_script.NOISE_STATE_CAUTION, "구버전 accumulated_noise 전용 세이브 로드 시 caution 상태로 안전 폴백해야 함")
+    print("[PASS] 16. v0.3.5 확률적 큰 소음 이벤트·비활성화 방어·반응 대상 메타·상태 요약/직렬화 복원 확인")
+
     gs.free()
     quit(0)

@@ -36,6 +36,24 @@ Godot 4.8 **2D Compatibility 렌더러** 및 PC/모바일 반응형 HUD(`UI-02`)
 | 물/호수 | `tile_water.png` | `water` | 잔잔한 호수·수면, 청회색 | `2D strategic map icon of calm rural lake water surface with soft wave lines, muted cerulean blue, clean vector-like outline, centered, transparent background` |
 | 지나간 타일 표시 | `tile_passed_badge.png` | `already_passed` | 발자국/체크 오버레이(반투명) | `minimalist 2D map overlay badge of weathered boot footprints icon, pale sand color with dark outline, high legibility at small scale, transparent background` |
 
+### 2.1 모듈형 강·도로 연결 오버레이 (`godot/assets/overlays/`, 60° 회전 조합)
+
+64가지 비트마스크를 전부 개별 제작하지 않고, **`godot/assets/overlays/`** 아래 **5종 투명 PNG 조각**을 `HexMapView`에서 `60°` 단위로 회전·조합해 모든 pointy-top 헥스 연결 형태를 표현한다. (파일 미존재·로드 실패 시 기존 2차 베지어 곡선 폴백 유지, Fog of War 오버레이가 강/도로 오버레이 위를 덮도록 렌더링 순서 유지.)
+
+- **회전 오프셋 기준 (`OVERLAY_BASE_ROTATION_OFFSET_DEG`)**:
+  - 현재 시트(`river_*.png`, `road_*.png`) 원본은 **하단(`+90°`, 6시 방향)** 기준으로 제작되어 있으므로, pointy-top `AXIAL_DIRECTIONS[0]`(동쪽 `0°`)에 정렬하기 위해 **기본 오프셋 `-90°`**를 적용한다.
+  - 최종 회전각: `deg_to_rad(60 * k - 90)` (`k = posmod(-dir_idx, 6)`: `0=E(0°)`, `5=NE(300°)`, `4=NW(240°)`, `3=W(180°)`, `2=SW(120°)`, `1=SE(60°)`).
+  - 대칭 3방향 Y 합류(`{E, NW, SW}` 또는 `{NE, W, SE}`)는 `river_hub.png`를 직접 회전 적용하고, 그 외 3방향+ 합류는 `*_cap.png`를 연결 방향마다 회전 합성한다.
+
+| 에셋 ID | 파일명 (`res://assets/overlays/`) | 원본 기준 방향 | 회전 오프셋 | 용도 |
+| --- | --- | --- | --- | --- |
+| 강 끝단/발원지 | `river_cap.png` | 중심 → 하단(`+90°`) | `-90° + 60°×k` | 1방향 연결 및 비대칭 3+방향 합성 |
+| 강 직선 | `river_straight.png` | 상단(`-90°`) ↔ 하단(`+90°`) | `-90° + 60°×k` | 2방향 마주보는 직선 관통 |
+| 강 완만한 굽이 | `river_curve_wide.png` | 하단(`+90°`) ↔ 우상(`-30°`, 120°) | `-90° + 60°×k` | 2방향 120° 완만 곡선 |
+| 강 급한 굽이 | `river_curve_sharp.png` | 하단(`+90°`) ↔ 우상 급곡선 | `-90° + 60°×k` | 2방향 60° 급곡선 |
+| 강 합류점 | `river_hub.png` | Y자 3방향(`+90°`, `-30°`, `-150°`) | `-90° + 60°×k` | 3방향+ 대칭 Y 합류점 |
+| 도로 5종 (동일 훅) | `road_cap.png`, `road_straight.png`, `road_curve_wide.png`, `road_curve_sharp.png`, `road_hub.png` | 강 5종과 동일 | `-90° + 60°×k` | 평지 도로 연결 (미존재 시 2차 베지어 폴백) |
+
 ---
 
 ## 3. 주택·시설(POI) 아이콘 목록 (`godot/assets/poi/`)

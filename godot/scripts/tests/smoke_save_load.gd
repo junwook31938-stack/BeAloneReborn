@@ -1014,19 +1014,19 @@ func _initialize() -> void:
 		and is_equal_approx(hud_ux._right_panel.anchor_bottom, 1.0),
 		"모바일에서 생존 패널(상단)과 배낭/행동 패널(하단)이 분리되어야 함"
 	)
-	assert(hud_ux._tile_info_box.get_index() == hud_ux._noise_label.get_index() + 1, "HUD 타일 프리뷰 창이 Noise 라벨 바로 아래에 있어야 함")
+	assert(hud_ux._top_unified_status_box.is_ancestor_of(hud_ux._noise_label) and hud_ux._top_unified_status_box.is_ancestor_of(hud_ux._day_label), "일차·체온·소음이 최상단 단일 통합 영역에 배치되어야 함")
 
 	var m_wide: Dictionary = hud_ux.apply_responsive_layout(Vector2(1280.0, 720.0))
 	assert(
 		not bool(m_wide.get("is_compact", true))
 		and m_wide.get("layout_mode", &"") == &"wide"
-		and bool(m_wide.get("wide_log_bar", false))
-		and bool(m_wide.get("three_column_bottom_dock", false))
+		and bool(m_wide.get("top_single_line_log", false))
+		and bool(m_wide.get("vitals_above_stats_left", false))
 		and is_equal_approx(hud_ux._right_panel.anchor_left, 0.0)
 		and is_equal_approx(hud_ux._right_panel.anchor_right, 1.0)
 		and is_equal_approx(hud_ux._right_panel.anchor_top, 0.0)
 		and hud_ux._right_panel.offset_left > float(m_wide.get("left_panel_width", 200.0)),
-		"와이드(PC) 화면에서는 상단 가로 확장 로그 바와 3분할 하단 독으로 배치되어야 함"
+		"와이드(PC) 화면에서는 최상단 1줄 로그 바, 좌하단 상태/스탯 스택, 우하단 액션 독으로 배치되어야 함"
 	)
 
 	hud_ux.free()
@@ -1062,7 +1062,7 @@ func _initialize() -> void:
 	assert(hud_v32._add_one_button == null and hud_v32._test_combat_button == null and hud_v32._combat_box == null, "우측 디버그 버튼과 별도 최근 전투 패널은 제거되어야 함")
 	assert(hud_v32._top_bar_panel != null and hud_v32._bottom_action_panel != null and hud_v32._end_modal_layer != null, "상단 도크·하단 액션 도크·중앙 종료 모달이 구성되어야 함")
 	assert(hud_v32._game_over_box.get_parent().get_parent() == hud_v32._end_modal_layer, "종료 요약 박스는 좌측 패널이 아닌 중앙 종료 모달에 일원화되어야 함")
-	assert(hud_v32._threat_box.get_parent() != hud_v32._log_scroll and hud_v32._threat_box.get_parent() == hud_v32._right_panel.get_child(0), "위협 공지 배너는 스크롤 밖 우측 로그창 상단에 고정되어야 함")
+	assert(hud_v32._threat_box.get_parent() != hud_v32._log_scroll and hud_v32._top_log_bar_box.is_ancestor_of(hud_v32._threat_box), "위협 공지 배너는 스크롤 밖 최상단 로그 바에 고정되어야 함")
 
 	# 한글 상태창 및 근력(STR) vs 정신력(WIL) 분리 확인
 	assert(
@@ -1077,13 +1077,13 @@ func _initialize() -> void:
 	var wil_stat_lbl: Label = hud_v32._stat_labels["willpower"] as Label
 	assert(str_stat_lbl.text.contains("근력(STR)") and wil_stat_lbl.text.contains("정신력(WIL)"), "근력(STR)과 정신력(WIL)이 명확히 분리 표시되어야 함")
 
-	# 로그 링버퍼 (180줄 입력 -> 150줄 보관, 기본 6줄 표시, 펼치기 150줄 표시)
+	# 로그 링버퍼 (180줄 입력 -> 150줄 보관, 기본 4줄 고정, 펼치기 150줄 표시)
 	for log_i: int in range(180):
 		hud_v32._append_log("기록", "테스트 로그 #%d" % log_i, hud_script.COLOR_MUTED)
 	assert(hud_v32.get_log_history().size() == hud_script.MAX_LOG_HISTORY, "로그 링버퍼는 최대 150줄을 보관해야 함")
-	assert(not hud_v32.is_log_expanded() and hud_v32.get_visible_log_count() == 6 and hud_v32._log_line_labels.size() == 6, "기본 상태에서는 최근 6줄만 표시해야 함")
-	assert(hud_v32.toggle_log_expanded() and hud_v32.get_visible_log_count() == 150 and hud_v32._log_line_labels.size() == 150, "펼치기 시 150줄 전체 이력이 표시되어야 함")
-	assert(not hud_v32.toggle_log_expanded() and hud_v32._log_line_labels.size() == 6, "접기 시 다시 6줄 표시로 복귀해야 함")
+	assert(not hud_v32.is_log_expanded() and hud_v32.get_visible_log_count() == 4 and not hud_v32._right_panel.visible, "기본 접힘 상태에서는 최상단 4줄 로그만 표시하고 드롭다운은 숨겨야 함")
+	assert(hud_v32.toggle_log_expanded() and hud_v32._right_panel.visible and hud_v32.get_visible_log_count() == 150 and hud_v32._log_line_labels.size() == 150, "펼치기 시 드롭다운이 열리고 150줄 전체 이력이 표시되어야 함")
+	assert(not hud_v32.toggle_log_expanded() and not hud_v32._right_panel.visible and hud_v32.get_visible_log_count() == 4, "접기 시 다시 4줄 고정 표시로 복귀해야 함")
 
 	# 배낭 카테고리 필터 & 더블클릭 즉시 사용 흐름 확인
 	gs_v32.set_hp(70)
@@ -1158,15 +1158,58 @@ func _initialize() -> void:
 	hud_v33.set_foraging_system(forage_v33)
 	hud_v33.apply_responsive_layout(Vector2(1280.0, 720.0))
 
-	# 3분할 하단 독 및 행동력(AP)의 액션창 통합 확인
+	# v0.3.4: 최상단 일차·체온·소음 통합, 중앙 1줄 로그, 좌하단 상태창(위)+스탯창(아래), 우하단 액션창(AP 포함), 로드 확인 모달, 3단 타일 인스펙터 확인
 	assert(
-		hud_v33._bottom_stats_panel != null
-		and hud_v33._bottom_vitals_panel != null
-		and hud_v33._bottom_actions_panel != null
+		hud_v33._top_unified_status_box.is_ancestor_of(hud_v33._day_label)
+		and hud_v33._top_unified_status_box.is_ancestor_of(hud_v33._top_temp_label)
+		and hud_v33._top_unified_status_box.is_ancestor_of(hud_v33._noise_label),
+		"일차·체온·소음이 최상단 단일 통합 그룹 안에 배치되어야 함"
+	)
+	assert(
+		hud_v33._top_bar_panel.is_ancestor_of(hud_v33._top_log_bar_box)
+		and hud_v33._top_log_bar_box.get_index() == hud_v33._top_unified_status_box.get_index() + 1,
+		"활동 로그 1줄 바는 최상단에서 일차/체온/소음과 저장/로드 버튼 사이에 위치해야 함"
+	)
+	assert(
+		hud_v33._left_bottom_dock.is_ancestor_of(hud_v33._bottom_vitals_panel)
+		and hud_v33._left_bottom_dock.is_ancestor_of(hud_v33._bottom_stats_panel)
+		and hud_v33._bottom_vitals_panel.get_index() < hud_v33._bottom_stats_panel.get_index(),
+		"좌하단 독에서 상태창이 왼쪽 스탯창 바로 위에 배치되어야 함"
+	)
+	assert(
+		is_equal_approx(hud_v33._bottom_action_panel.anchor_left, 1.0)
+		and is_equal_approx(hud_v33._bottom_action_panel.anchor_right, 1.0)
 		and hud_v33._bottom_actions_panel.is_ancestor_of(hud_v33._ap_label)
 		and not hud_v33._top_bar_panel.is_ancestor_of(hud_v33._ap_label),
-		"하단 3분할 독[스탯창|상태창|액션창]이 구성되고 행동력(AP)이 액션창 내부에 배치되어야 함"
+		"우하단 액션창에 행동력(AP)이 통합 배치되어 하단 중앙 맵 시야가 열려야 함"
 	)
+
+	# 로드 확인 다이얼로그 (취소 시 미로드, 확인 시 복원) 확인
+	gs_v33.set_hp(77)
+	assert(bool(hud_v33.trigger_save(TEST_SAVE_PATH).get("ok", false)), "로드 확인 테스트용 저장 실패")
+	gs_v33.set_hp(33)
+	assert(hud_v33.request_load_with_confirmation(TEST_SAVE_PATH) and hud_v33.is_load_confirm_visible(), "로드 확인 다이얼로그가 표시되어야 함")
+	assert(hud_v33._load_confirm_body_label.text.contains("최근 저장한 기록으로 로드하시겠습니까"), "로드 확인 문구가 정확해야 함")
+	hud_v33.cancel_load_dialog()
+	assert(not hud_v33.is_load_confirm_visible() and gs_v33.hp == 33, "[취소] 시 다이얼로그가 닫히고 현재 상태(HP 33)가 유지되어야 함")
+	assert(hud_v33.request_load_with_confirmation(TEST_SAVE_PATH), "로드 확인 재오픈 실패")
+	var confirmed_load: Dictionary = hud_v33.confirm_load_dialog()
+	assert(bool(confirmed_load.get("ok", false)) and not hud_v33.is_load_confirm_visible() and gs_v33.hp == 77, "[확인] 시 최근 저장 기록(HP 77)이 정상 복원되어야 함")
+	gs_v33.reset_state(false)
+
+	# 3단 컨텍스트 타일 인스펙터 (빈 타일 -> POI/유닛 숨김, 폐가+좀비 -> 2·3단 노출) 확인
+	grid_v33.set_tile_poi(Vector2i(1, 0), hex_grid_script.POI_NONE)
+	grid_v33.clear_tile_entity(Vector2i(1, 0))
+	grid_v33.set_tile_event_hint(Vector2i(1, 0), false)
+	hud_v33.update_tile_info(map_v33.get_tile_summary(Vector2i(1, 0)))
+	assert(not hud_v33._tile_poi_label.visible and not hud_v33._tile_entity_label.visible, "시설·유닛이 없는 타일은 2·3단 슬롯이 숨겨져야 함")
+	grid_v33.set_tile_poi(Vector2i(1, 0), hex_grid_script.POI_HOUSE, 1)
+	grid_v33.set_tile_entity(Vector2i(1, 0), &"zombie", "좀비", "낮음")
+	hud_v33.update_tile_info(map_v33.get_tile_summary(Vector2i(1, 0)))
+	assert(hud_v33._tile_poi_label.visible and hud_v33._tile_poi_label.text.contains("폐가"), "폐가 POI 타일 선택 시 2단 시설 슬롯이 표시되어야 함")
+	assert(hud_v33._tile_entity_label.visible and hud_v33._tile_entity_label.text.contains("좀비"), "좀비 존재 타일 선택 시 3단 위협/대상 슬롯이 표시되어야 함")
+	grid_v33.set_tile_poi(Vector2i(1, 0), hex_grid_script.POI_NONE)
+	grid_v33.clear_tile_entity(Vector2i(1, 0))
 
 	# AP 0 도달 시 AP 소모 행동 버튼 전부 비활성화, 턴종료·배낭·저장/로드는 활성 유지
 	map_v33.handle_tile_tap(Vector2i(1, 0)) # 인접 이동 가능 타일 선택
@@ -1224,6 +1267,68 @@ func _initialize() -> void:
 	map_v33.free()
 	gs_v33.free()
 	print("[PASS] 22. v0.3.3 턴 종료 바이탈 감소·AP 0 비활성화·3분할 하단 독·가로 로그 바·한글명·철권식 프리뷰·채수/비우기 확인")
+
+	# 23) v0.3.5: 상단 중앙 4줄 로그·접힘/펼침 반투명 배경(0.65~0.78)·클릭 통과·이벤트 기반 소음 알림·세이브/로드 왕복 및 구버전 폴백 확인
+	var gs_v35 = gs_script.new()
+	gs_v35.reset_state(false)
+	var grid_v35 = hex_grid_script.new(gs_v35)
+	grid_v35.set_tile(Vector2i(0, 0), &"forest", hex_grid_script.VisibilityState.VISIBLE)
+	grid_v35.set_player_coord(Vector2i(0, 0), true)
+
+	var forage_v35 = forage_script.new(grid_v35, gs_v35, 3535)
+	forage_v35.set_noise_encounter_threshold(forage_script.NOISE_ENCOUNTER_THRESHOLD)
+
+	var hud_v35 = hud_script.new()
+	hud_v35.auto_bind_sibling_map_view = false
+	hud_v35._build_ui()
+	hud_v35.set_game_state(gs_v35)
+	hud_v35.set_foraging_system(forage_v35)
+	hud_v35.apply_responsive_layout(Vector2(1280.0, 720.0))
+
+	# 1) 기본 4줄 로그 표시 및 최신 4줄 역순 반영 + 펼치기(150줄) / 접기(4줄)
+	assert(hud_script.MAX_COLLAPSED_LOG_LINES == 4 and hud_v35._top_log_preview_labels.size() == 4, "상단 중앙 로그창은 기본 4줄 프리뷰 슬롯을 가져야 함")
+	for l_idx: int in range(6):
+		hud_v35._append_log("생존", "로그 라인 %d" % l_idx, hud_script.COLOR_TEXT)
+	assert(not hud_v35.is_log_expanded() and hud_v35.get_visible_log_count() == 4, "접힘 상태에서 표시 로그 수는 4줄이어야 함")
+	assert(
+		hud_v35._top_log_preview_labels[0].text.contains("로그 라인 5")
+		and hud_v35._top_log_preview_labels[3].text.contains("로그 라인 2"),
+		"상단 4줄 로그창에 최신 4개 로그가 역순으로 표시되어야 함"
+	)
+
+	# 2) 접힘/펼침 로그창 반투명 배경 알파 범위(0.65~0.78) 및 클릭 방해 최소화 mouse_filter 확인
+	var alphas: Dictionary = hud_v35.get_log_panel_bg_alpha()
+	var a_col: float = float(alphas.get("collapsed", -1.0))
+	var a_exp: float = float(alphas.get("expanded", -1.0))
+	assert(a_col >= 0.65 and a_col <= 0.78, "접힘 로그창 배경 알파가 0.65~0.78 범위여야 함: " + str(a_col))
+	assert(a_exp >= 0.65 and a_exp <= 0.78, "펼침 로그창 배경 알파가 0.65~0.78 범위여야 함: " + str(a_exp))
+	assert(hud_v35._top_bar_panel.mouse_filter == Control.MOUSE_FILTER_IGNORE and hud_v35._top_log_bar_box.mouse_filter == Control.MOUSE_FILTER_PASS and hud_v35._right_panel.mouse_filter == Control.MOUSE_FILTER_PASS, "로그창은 맵 클릭 방해를 최소화하는 mouse_filter를 유지해야 함")
+
+	# 3) 이벤트 기반 소음 HUD 표기 (수치형 X/6 제거 -> 조용함 / 주의 / 큰 소음 발생!)
+	assert(hud_v35._noise_label.text == "소음: 조용함" and not hud_v35._noise_label.text.contains("/"), "초기 소음 라벨은 수치형 X/6 대신 '소음: 조용함'이어야 함")
+	forage_v35.add_noise(2, Vector2i(0, 0))
+	assert(hud_v35._noise_label.text == "소음: 주의" and not hud_v35._noise_label.text.contains("/"), "소음 상승 시 '소음: 주의'로 전환되어야 함")
+	var loud_hud_ev: Dictionary = forage_v35.roll_loud_noise_event(Vector2i(0, 0), &"forage", &"forest", gs_v35, 1.0, 0.0, false, &"zombie_and_survivor")
+	assert(bool(loud_hud_ev.get("triggered", false)), "확률적 큰 소음 이벤트 강제 발동 실패")
+	assert(hud_v35._noise_label.text.contains("큰 소음 발생!") and hud_v35._noise_label.text.contains("좀비·주변 생존자"), "큰 소음 발생 시 HUD 소음 라벨에 반응 대상 알림이 표시되어야 함")
+	assert(hud_v35._top_log_preview_labels[0].text.contains("큰 소음 발생!"), "큰 소음 발생 알림이 상단 4줄 로그창 최상단에 기록되어야 함")
+
+	# 4) noise_state 포함 세이브/로드 왕복 + 구버전(noise_state 누락) 세이브 폴백 확인
+	assert(bool(hud_v35.trigger_save(TEST_SAVE_PATH).get("ok", false)), "v0.3.5 noise_state 포함 세이브 실패")
+	forage_v35.reset_noise()
+	assert(hud_v35._noise_label.text == "소음: 조용함", "리셋 후 소음 라벨은 '소음: 조용함'으로 복귀해야 함")
+	assert(bool(hud_v35.trigger_load(TEST_SAVE_PATH).get("ok", false)), "v0.3.5 noise_state 포함 로드 실패")
+	assert(hud_v35._noise_label.text.contains("큰 소음 발생!") and hud_v35._noise_label.text.contains("좀비·주변 생존자"), "세이브/로드 후 이벤트 기반 소음 상태(큰 소음 알림)가 복원되어야 함")
+
+	# 구버전 세이브(extra에 accumulated_noise만 있고 noise_state 누락) 폴백 확인
+	assert(bool(gs_v35.save_to_file(TEST_SAVE_PATH, {"accumulated_noise": 3, "noise_encounter_threshold": 6}).get("ok", false)), "구버전 형식 세이브 생성 실패")
+	forage_v35.reset_noise()
+	assert(bool(hud_v35.trigger_load(TEST_SAVE_PATH).get("ok", false)), "구버전 형식 세이브 로드 실패")
+	assert(forage_v35.accumulated_noise == 3 and hud_v35._noise_label.text == "소음: 주의", "구버전 세이브(noise_state 누락) 로드 시 accumulated_noise=3 및 '소음: 주의'로 안전 폴백해야 함")
+
+	hud_v35.free()
+	gs_v35.free()
+	print("[PASS] 23. v0.3.5 상단 4줄 로그·반투명 배경(0.65~0.78)·이벤트 기반 소음 알림·세이브 왕복/구버전 폴백 확인")
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()

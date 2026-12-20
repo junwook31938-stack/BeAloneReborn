@@ -24,6 +24,7 @@ signal noise_accumulated(delta: int, total_noise: int, source_coord: Vector2i)
 signal noise_changed(current_noise: int, threshold: int)
 signal noise_reset(previous_noise: int)
 signal encounter_triggered(coord: Vector2i, total_noise: int, threshold: int)
+signal loud_noise_triggered(event_info: Dictionary)
 signal card_used(card: Dictionary, effect: Dictionary)
 signal map_event_triggered(event_result: Dictionary)
 
@@ -33,6 +34,35 @@ const FLEE_NOISE_DECAY_MIN: int = 2
 const DEFAULT_MAP_EVENT_CHANCE: float = 0.25
 const REVISIT_CHANCE_PENALTY_PER_VISIT: float = 0.22
 const MIN_REVISIT_FORAGE_CHANCE: float = 0.25
+
+# v0.3.5: 이벤트 기반 확률적 큰 소음 트리거 상수
+const NOISE_STATE_QUIET: StringName = &"quiet"
+const NOISE_STATE_CAUTION: StringName = &"caution"
+const NOISE_STATE_LOUD: StringName = &"loud"
+const ACTION_LOUD_NOISE_BASE_CHANCE: Dictionary = {
+	&"forage": 0.14,
+	&"move": 0.05,
+	&"chop": 0.28,
+	&"combat": 0.30,
+	&"trap": 0.45,
+	&"default": 0.10,
+}
+const TERRAIN_LOUD_NOISE_BONUS: Dictionary = {
+	&"plain": 0.0,
+	&"forest": 0.05,
+	&"hill": 0.08,
+	&"mountain": 0.06,
+	&"city": 0.12,
+}
+const LOUD_NOISE_DAY_BONUS_PER_TIER: float = 0.06
+const LOUD_NOISE_AGILITY_SUPPRESS_PER_POINT: float = 0.03
+const MIN_LOUD_NOISE_CHANCE: float = 0.02
+const MAX_LOUD_NOISE_CHANCE: float = 0.75
+const LOUD_NOISE_LISTENERS: Array[Dictionary] = [
+	{"id": &"zombie", "label": "좀비", "weight": 55},
+	{"id": &"survivor", "label": "주변 생존자", "weight": 25},
+	{"id": &"zombie_and_survivor", "label": "좀비·주변 생존자", "weight": 20},
+]
 
 const EVENT_CHOICE_SAFE: StringName = &"safe"
 const EVENT_CHOICE_RISKY: StringName = &"risky"
@@ -309,10 +339,13 @@ var _game_state: Node = null
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 # TODO(GDD [T-03] 소음 추적자 placeholder):
-# - 소음 임계치 도달 시 encounter_triggered 시그널을 발행해 최소 전투 인카운터를 트리거한다.
-# - 추후 추적자 유닛의 주기적 1헥스 전진 및 3헥스 이상 이탈 해제는 전용 모듈에서 확장한다.
+# - v0.3.5: 누적 수치 중심 표기를 이벤트 기반 확률적 큰 소음 트리거로 전환하되,
+#   기존 세이브(save_mvp.json) 및 임계치 방어 호환성을 위해 accumulated_noise를 내부 보조 지표로 유지한다.
 var accumulated_noise: int = 0
 var noise_encounter_threshold: int = NOISE_ENCOUNTER_THRESHOLD
+var loud_noise_events_enabled: bool = true
+var noise_status_level: StringName = NOISE_STATE_QUIET
+var last_loud_noise_event: Dictionary = {}
 
 
 func _init(hex_grid: HexGrid = null, game_state: Node = null, rng_seed: int = -1) -> void:
@@ -620,8 +653,16 @@ func forage_at(
 		)
 		if noise_gain > 0:
 			add_noise(noise_gain, coord)
+		var miss_loud_event: Dictionary = {}
+		if not triggered_fail_enc and noise_gain > 0:
+			miss_loud_event = roll_loud_noise_event(coord, &"forage", terrain, state, -1.0, -1.0, false)
+		elif triggered_fail_enc:
+			miss_loud_event = last_loud_noise_event.duplicate(true)
 		var miss_result: Dictionary = _make_result(false, &"nothing_found", coord, terrain, ap_cost, {}, noise_gain)
 		miss_result["encounter_triggered"] = triggered_fail_enc
+		miss_result["loud_noise_triggered"] = bool(miss_loud_event.get("triggered", false))
+		miss_result["loud_noise_event"] = miss_loud_event
+		miss_result["noise_status"] = get_noise_status_summary()
 		miss_result["card_deferred"] = false
 		miss_result["day"] = current_day
 		miss_result["visit_count"] = visit_count
@@ -653,10 +694,18 @@ func forage_at(
 	)
 	if noise_gain > 0:
 		add_noise(noise_gain, coord)
+	var loud_event: Dictionary = {}
+	if not triggered_encounter and noise_gain > 0:
+		loud_event = roll_loud_noise_event(coord, &"forage", terrain, state, -1.0, -1.0, false)
+	elif triggered_encounter:
+		loud_event = last_loud_noise_event.duplicate(true)
 
 	forage_succeeded.emit(coord, terrain, rolled_card.duplicate(true), ap_cost, noise_gain)
 	var result: Dictionary = _make_result(true, &"", coord, terrain, ap_cost, rolled_card, noise_gain)
 	result["encounter_triggered"] = triggered_encounter
+	result["loud_noise_triggered"] = bool(loud_event.get("triggered", false))
+	result["loud_noise_event"] = loud_event
+	result["noise_status"] = get_noise_status_summary()
 	result["card_deferred"] = defer_card_add
 	result["day"] = current_day
 	result["visit_count"] = visit_count
@@ -757,15 +806,20 @@ func _make_result(
 
 
 # ==============================================================================
-# 소음 누적 및 임계치 인카운터 트리거 (향후 추적자 모듈 확장 지점)
+# 소음 이벤트 트리거 및 레거시 누적 소음 호환 (v0.3.5 이벤트 기반 전환)
 # ==============================================================================
 func get_accumulated_noise() -> int:
 	return accumulated_noise
 
 
-## 소음 인카운터 임계치를 설정한다. 0 이하를 전달하면 인카운터 트리거를 비활성화(0)한다.
+## 소음 인카운터 임계치를 설정한다. 0 이하를 전달하면 인카운터/큰 소음 이벤트 트리거를 비활성화(0)한다.
 func set_noise_encounter_threshold(threshold: int) -> void:
 	noise_encounter_threshold = maxi(0, threshold)
+	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
+
+
+func set_loud_noise_events_enabled(enabled: bool) -> void:
+	loud_noise_events_enabled = enabled
 	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
 
 
@@ -777,30 +831,270 @@ func is_noise_at_or_above(threshold: int) -> bool:
 	return threshold > 0 and accumulated_noise >= threshold
 
 
+## 행동·지형·일차·민첩 보정을 반영한 큰 소음 이벤트 발생 확률을 계산한다.
+## 소음 이벤트 비활성화 또는 임계치 0 이하 방어 시 0.0을 반환한다.
+func get_loud_noise_chance(
+	action_type: StringName = &"forage",
+	terrain: StringName = &"",
+	day_override: int = -1,
+	game_state_override: Node = null
+) -> float:
+	if not loud_noise_events_enabled or noise_encounter_threshold <= 0:
+		return 0.0
+	var base: float = float(ACTION_LOUD_NOISE_BASE_CHANCE.get(action_type, ACTION_LOUD_NOISE_BASE_CHANCE[&"default"]))
+	var terrain_bonus: float = float(TERRAIN_LOUD_NOISE_BONUS.get(terrain, 0.0))
+	var current_day: int = day_override if day_override > 0 else _resolve_current_day(game_state_override)
+	var scaling: Dictionary = get_day_scaling(current_day)
+	var tier: StringName = StringName(scaling.get("tier", SCALING_TIER_CALM))
+	var tier_steps: int = 2 if tier == SCALING_TIER_CRISIS else (1 if tier == SCALING_TIER_ALERT else 0)
+	var day_bonus: float = float(tier_steps) * LOUD_NOISE_DAY_BONUS_PER_TIER
+	var agi_offset: int = _get_agility_noise_decay_bonus(game_state_override)
+	var agi_suppress: float = float(agi_offset) * LOUD_NOISE_AGILITY_SUPPRESS_PER_POINT
+	return clampf(base + terrain_bonus + day_bonus - agi_suppress, MIN_LOUD_NOISE_CHANCE, MAX_LOUD_NOISE_CHANCE)
+
+
+func _pick_loud_noise_listener(forced_listener_id: StringName = &"") -> Dictionary:
+	if not forced_listener_id.is_empty():
+		for entry: Dictionary in LOUD_NOISE_LISTENERS:
+			if StringName(entry.get("id", &"")) == forced_listener_id:
+				return entry.duplicate(true)
+	var total_weight: int = 0
+	for entry: Dictionary in LOUD_NOISE_LISTENERS:
+		total_weight += maxi(0, int(entry.get("weight", 0)))
+	if total_weight <= 0:
+		return {"id": &"zombie", "label": "좀비", "weight": 1}
+	var roll: int = _rng.randi_range(1, total_weight)
+	var cursor: int = 0
+	for entry: Dictionary in LOUD_NOISE_LISTENERS:
+		cursor += maxi(0, int(entry.get("weight", 0)))
+		if roll <= cursor:
+			return entry.duplicate(true)
+	return (LOUD_NOISE_LISTENERS[0] as Dictionary).duplicate(true)
+
+
+## 확률적 큰 소음 이벤트를 판정하고 발생 시 loud_noise_triggered(및 필요 시 encounter_triggered)를 발행한다.
+func roll_loud_noise_event(
+	coord: Vector2i,
+	action_type: StringName = &"forage",
+	terrain_override: StringName = &"",
+	game_state_override: Node = null,
+	forced_chance: float = -1.0,
+	forced_roll: float = -1.0,
+	emit_encounter: bool = true,
+	forced_listener_id: StringName = &""
+) -> Dictionary:
+	var terrain: StringName = terrain_override
+	if terrain.is_empty() and _hex_grid != null and _hex_grid.has_tile(coord):
+		terrain = _hex_grid.get_terrain(coord)
+	var current_day: int = _resolve_current_day(game_state_override)
+	var effective_chance: float = clampf(forced_chance, 0.0, 1.0) if forced_chance >= 0.0 else get_loud_noise_chance(action_type, terrain, current_day, game_state_override)
+	if not loud_noise_events_enabled or noise_encounter_threshold <= 0 or effective_chance <= 0.0:
+		return {
+			"triggered": false,
+			"disabled": true,
+			"chance": 0.0,
+			"roll": 1.0,
+			"action": action_type,
+			"terrain": terrain,
+			"coord": coord,
+			"day": current_day,
+			"level": noise_status_level,
+			"message": "",
+		}
+
+	var roll_val: float = clampf(forced_roll, 0.0, 1.0) if forced_roll >= 0.0 else _rng.randf()
+	if roll_val >= effective_chance:
+		if action_type != &"move" and noise_status_level == NOISE_STATE_QUIET and accumulated_noise > 0:
+			noise_status_level = NOISE_STATE_CAUTION
+			noise_changed.emit(accumulated_noise, noise_encounter_threshold)
+		return {
+			"triggered": false,
+			"disabled": false,
+			"chance": effective_chance,
+			"roll": roll_val,
+			"action": action_type,
+			"terrain": terrain,
+			"coord": coord,
+			"day": current_day,
+			"level": noise_status_level,
+			"message": "",
+		}
+
+	var listener: Dictionary = _pick_loud_noise_listener(forced_listener_id)
+	var listener_id: StringName = StringName(listener.get("id", &"zombie"))
+	var listener_label: String = str(listener.get("label", "좀비"))
+	var message: String = "큰 소음 발생! %s가 들었습니다" % listener_label
+	var event_info: Dictionary = {
+		"triggered": true,
+		"disabled": false,
+		"chance": effective_chance,
+		"roll": roll_val,
+		"action": action_type,
+		"terrain": terrain,
+		"coord": coord,
+		"day": current_day,
+		"listener_id": listener_id,
+		"listener_label": listener_label,
+		"level": NOISE_STATE_LOUD,
+		"message": message,
+		"triggers_encounter": emit_encounter,
+	}
+	noise_status_level = NOISE_STATE_LOUD
+	last_loud_noise_event = event_info.duplicate(true)
+	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
+	loud_noise_triggered.emit(event_info.duplicate(true))
+	if emit_encounter and noise_encounter_threshold > 0:
+		encounter_triggered.emit(coord, accumulated_noise, noise_encounter_threshold)
+	return event_info
+
+
+## HUD 표기용 이벤트 기반 소음 상태 요약을 반환한다 (수치형 X/6 대신 상태·최근 큰 소음 알림 제공).
+func get_noise_status_summary() -> Dictionary:
+	if not loud_noise_events_enabled or noise_encounter_threshold <= 0:
+		return {
+			"level": NOISE_STATE_QUIET,
+			"short_label": "소음: 조용함 (해제)",
+			"message": "소음 이벤트 비활성화",
+			"listener_label": "",
+			"last_event": {},
+		}
+	var effective_level: StringName = noise_status_level
+	if is_noise_threshold_reached():
+		effective_level = NOISE_STATE_LOUD
+	elif effective_level == NOISE_STATE_QUIET and accumulated_noise > 0:
+		effective_level = NOISE_STATE_CAUTION
+
+	if effective_level == NOISE_STATE_LOUD:
+		var ev: Dictionary = last_loud_noise_event.duplicate(true)
+		var listener_label: String = str(ev.get("listener_label", "좀비·주변 생존자"))
+		var msg: String = str(ev.get("message", "큰 소음 발생! %s가 들었습니다" % listener_label))
+		return {
+			"level": NOISE_STATE_LOUD,
+			"short_label": msg,
+			"message": msg,
+			"listener_label": listener_label,
+			"last_event": ev,
+		}
+	if effective_level == NOISE_STATE_CAUTION:
+		return {
+			"level": NOISE_STATE_CAUTION,
+			"short_label": "소음: 주의",
+			"message": "주변에 작은 소음이 퍼져 있습니다.",
+			"listener_label": "",
+			"last_event": last_loud_noise_event.duplicate(true),
+		}
+	return {
+		"level": NOISE_STATE_QUIET,
+		"short_label": "소음: 조용함",
+		"message": "주변이 조용합니다.",
+		"listener_label": "",
+		"last_event": {},
+	}
+
+
+func export_noise_state() -> Dictionary:
+	return {
+		"accumulated_noise": accumulated_noise,
+		"noise_encounter_threshold": noise_encounter_threshold,
+		"loud_noise_events_enabled": loud_noise_events_enabled,
+		"noise_status_level": String(noise_status_level),
+		"last_loud_noise_event": last_loud_noise_event.duplicate(true),
+	}
+
+
+func import_noise_state(data: Dictionary) -> void:
+	if data.has("noise_encounter_threshold"):
+		noise_encounter_threshold = maxi(0, int(data.get("noise_encounter_threshold", NOISE_ENCOUNTER_THRESHOLD)))
+	if data.has("loud_noise_events_enabled"):
+		loud_noise_events_enabled = bool(data.get("loud_noise_events_enabled", true))
+	else:
+		loud_noise_events_enabled = true
+	if data.has("accumulated_noise"):
+		accumulated_noise = maxi(0, int(data.get("accumulated_noise", 0)))
+	else:
+		accumulated_noise = 0
+
+	var raw_level: String = str(data.get("noise_status_level", "")).strip_edges().to_lower()
+	match raw_level:
+		"loud":
+			noise_status_level = NOISE_STATE_LOUD
+		"caution":
+			noise_status_level = NOISE_STATE_CAUTION
+		"quiet":
+			noise_status_level = NOISE_STATE_QUIET
+		_:
+			# 구버전 세이브 폴백: accumulated_noise만 있는 경우 이벤트 상태로 안전 변환
+			if is_noise_threshold_reached():
+				noise_status_level = NOISE_STATE_LOUD
+			elif accumulated_noise > 0:
+				noise_status_level = NOISE_STATE_CAUTION
+			else:
+				noise_status_level = NOISE_STATE_QUIET
+
+	var raw_ev: Variant = data.get("last_loud_noise_event", {})
+	if raw_ev is Dictionary and not (raw_ev as Dictionary).is_empty():
+		last_loud_noise_event = (raw_ev as Dictionary).duplicate(true)
+	else:
+		last_loud_noise_event.clear()
+
+	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
+
+
 func add_noise(delta: int, source_coord: Vector2i = Vector2i.ZERO) -> int:
 	if delta <= 0:
 		return accumulated_noise
 	accumulated_noise += delta
+	var reached: bool = is_noise_threshold_reached()
+	if reached:
+		noise_status_level = NOISE_STATE_LOUD
+		if last_loud_noise_event.is_empty():
+			var listener: Dictionary = _pick_loud_noise_listener()
+			var listener_label: String = str(listener.get("label", "좀비·주변 생존자"))
+			last_loud_noise_event = {
+				"triggered": true,
+				"action": &"noise_threshold",
+				"coord": source_coord,
+				"listener_id": StringName(listener.get("id", &"zombie")),
+				"listener_label": listener_label,
+				"level": NOISE_STATE_LOUD,
+				"message": "큰 소음 발생! %s가 들었습니다" % listener_label,
+				"triggers_encounter": true,
+			}
+	elif noise_status_level == NOISE_STATE_QUIET and noise_encounter_threshold > 0:
+		noise_status_level = NOISE_STATE_CAUTION
 	noise_accumulated.emit(delta, accumulated_noise, source_coord)
 	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
-	if is_noise_threshold_reached():
+	if reached:
+		loud_noise_triggered.emit(last_loud_noise_event.duplicate(true))
 		encounter_triggered.emit(source_coord, accumulated_noise, noise_encounter_threshold)
 	return accumulated_noise
 
 
 func decay_noise(amount: int) -> int:
-	if amount <= 0 or accumulated_noise <= 0:
+	if amount <= 0 or (accumulated_noise <= 0 and noise_status_level == NOISE_STATE_QUIET):
 		return accumulated_noise
 	accumulated_noise = maxi(0, accumulated_noise - amount)
+	if accumulated_noise <= 0:
+		noise_status_level = NOISE_STATE_QUIET
+		last_loud_noise_event.clear()
+	elif noise_status_level == NOISE_STATE_LOUD and not is_noise_threshold_reached():
+		noise_status_level = NOISE_STATE_CAUTION
 	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
 	return accumulated_noise
 
 
 func reset_noise() -> void:
-	if accumulated_noise == 0:
+	var had_state: bool = (
+		accumulated_noise != 0
+		or noise_status_level != NOISE_STATE_QUIET
+		or not last_loud_noise_event.is_empty()
+	)
+	if not had_state:
 		return
 	var previous: int = accumulated_noise
 	accumulated_noise = 0
+	noise_status_level = NOISE_STATE_QUIET
+	last_loud_noise_event.clear()
 	noise_reset.emit(previous)
 	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
 

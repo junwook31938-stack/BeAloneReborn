@@ -158,6 +158,7 @@ func set_tile(
 		"drop_count": -1,
 		"depleted": false,
 		"has_road": false,
+		"entity": {},
 	}
 	return true
 
@@ -272,6 +273,52 @@ func set_tile_event_hint(coord: Vector2i, enabled: bool) -> bool:
 	var tile: Dictionary = _tiles[coord] as Dictionary
 	tile["has_event_hint"] = enabled
 	return true
+
+
+## GDD v0.3.4: 타일 위 적·좀비·약탈자·생존자 등 엔티티 정보 설정/조회 (컨텍스트 타일 인스펙터 연동)
+func set_tile_entity(
+	coord: Vector2i,
+	entity_type: StringName,
+	entity_label: String = "",
+	threat_label: String = ""
+) -> bool:
+	if not _tiles.has(coord):
+		return false
+	var tile: Dictionary = _tiles[coord] as Dictionary
+	if entity_type.is_empty():
+		tile["entity"] = {}
+		return true
+	var fallback_label: String = entity_label.strip_edges()
+	if fallback_label.is_empty():
+		match entity_type:
+			&"zombie":
+				fallback_label = "좀비"
+			&"raider":
+				fallback_label = "약탈자"
+			&"feral_dog":
+				fallback_label = "들개"
+			&"survivor":
+				fallback_label = "생존자"
+			_:
+				fallback_label = String(entity_type)
+	tile["entity"] = {
+		"type": String(entity_type),
+		"label": fallback_label,
+		"threat": threat_label.strip_edges(),
+	}
+	grid_changed.emit()
+	return true
+
+
+func clear_tile_entity(coord: Vector2i) -> bool:
+	return set_tile_entity(coord, &"")
+
+
+func get_tile_entity(coord: Vector2i) -> Dictionary:
+	if not _tiles.has(coord):
+		return {}
+	var ent_v: Variant = (_tiles[coord] as Dictionary).get("entity", {})
+	return (ent_v as Dictionary).duplicate(true) if ent_v is Dictionary else {}
 
 
 # ==============================================================================
@@ -540,6 +587,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"has_road": false,
 			"river_mask": 0,
 			"road_mask": 0,
+			"entity": {},
 		}
 
 	var terrain: StringName = get_terrain(coord)
@@ -576,6 +624,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"has_road": is_road_tile(coord),
 		"river_mask": get_river_connection_mask(coord),
 		"road_mask": get_road_connection_mask(coord),
+		"entity": get_tile_entity(coord) if vis == VisibilityState.VISIBLE else {},
 	}
 
 
@@ -829,6 +878,7 @@ func export_tile_progress() -> Dictionary:
 			"depleted": bool(tile.get("depleted", false)),
 			"has_event_hint": bool(tile.get("has_event_hint", false)),
 			"has_road": bool(tile.get("has_road", false)),
+			"entity": get_tile_entity(coord),
 		}
 	return {
 		"map_seed": map_seed,
@@ -870,6 +920,15 @@ func import_tile_progress(data: Dictionary) -> bool:
 			set_tile_event_hint(coord, bool(t_dict.get("has_event_hint", false)))
 			if bool(t_dict.get("has_road", false)):
 				set_tile_road(coord, true)
+			var ent_v: Variant = t_dict.get("entity", null)
+			if ent_v is Dictionary and not (ent_v as Dictionary).is_empty():
+				var ed: Dictionary = ent_v as Dictionary
+				set_tile_entity(
+					coord,
+					StringName(str(ed.get("type", ""))),
+					str(ed.get("label", "")),
+					str(ed.get("threat", ""))
+				)
 
 	var p_variant: Variant = data.get("player_coord", null)
 	if p_variant is Array and (p_variant as Array).size() >= 2:

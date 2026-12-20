@@ -19,8 +19,11 @@ const MIN_FONT_SIZE: int = 11
 const MOBILE_MIN_FONT_SIZE: int = 13
 const MIN_TOUCH_TARGET_HEIGHT: float = 44.0
 const DESKTOP_MIN_BUTTON_HEIGHT: float = 28.0
-const MAX_LOG_LINES: int = 6
+const MAX_LOG_LINES: int = 4
+const MAX_COLLAPSED_LOG_LINES: int = 4
 const MAX_LOG_HISTORY: int = 150
+const LOG_COLLAPSED_BG_ALPHA: float = 0.72
+const LOG_EXPANDED_BG_ALPHA: float = 0.74
 const MAX_POPUP_ROLL_LINES: int = 4
 const POPUP_FADE_DURATION: float = 0.16
 const BACKPACK_TAB_USE: StringName = &"use"
@@ -93,6 +96,7 @@ var _ui_built: bool = false
 var _next_test_card_seq: int = 1
 var _next_encounter_seq: int = 0
 var _encounter_fired_during_forage: bool = false
+var _loud_noise_logged_this_step: bool = false
 
 # 런 종료/승리 요약용 누적 집계
 var _run_forage_count: int = 0
@@ -108,8 +112,17 @@ var _log_expanded: bool = false
 
 var _root_control: Control = null
 var _top_bar_panel: PanelContainer = null
+var _top_unified_status_box: PanelContainer = null
+var _top_log_bar_box: PanelContainer = null
+var _top_log_title_label: Label = null
+var _top_log_preview_vbox: VBoxContainer = null
+var _top_log_preview_labels: Array[Label] = []
+var _top_log_single_label: Label = null
+var _top_system_corner_box: PanelContainer = null
 var _left_panel: PanelContainer = null
 var _right_panel: PanelContainer = null
+var _left_bottom_dock: PanelContainer = null
+var _left_bottom_vbox: VBoxContainer = null
 var _bottom_action_panel: PanelContainer = null
 var _bottom_dock_columns: BoxContainer = null
 var _bottom_stats_panel: PanelContainer = null
@@ -118,6 +131,9 @@ var _bottom_actions_panel: PanelContainer = null
 var _panel_style_normal: StyleBoxFlat = null
 var _panel_style_gameover: StyleBoxFlat = null
 var _panel_style_victory: StyleBoxFlat = null
+var _panel_style_log_collapsed: StyleBoxFlat = null
+var _panel_style_log_expanded: StyleBoxFlat = null
+var _panel_style_top_transparent: StyleBoxFlat = null
 var _responsive_labels: Array[Dictionary] = []
 var _responsive_buttons: Array[Button] = []
 var _vital_bar_holders: Array[Control] = []
@@ -152,6 +168,8 @@ var _threat_forecast_label: Label = null
 var _tile_info_box: PanelContainer = null
 var _tile_title_label: Label = null
 var _tile_status_label: Label = null
+var _tile_poi_label: Label = null
+var _tile_entity_label: Label = null
 var _tile_move_button: Button = null
 var _center_player_button: Button = null
 var _focused_tile_summary: Dictionary = {}
@@ -237,6 +255,15 @@ var _backpack_selected_card_index: int = -1
 var _backpack_selected_recipe_id: StringName = &"spear"
 var _backpack_recipe_ids: Array[StringName] = []
 var _item_icon_cache: Dictionary = {}
+
+# GDD v0.3.4 로드 확인 모달 ("최근 저장한 기록으로 로드하시겠습니까?")
+var _load_confirm_layer: ColorRect = null
+var _load_confirm_panel: PanelContainer = null
+var _load_confirm_title_label: Label = null
+var _load_confirm_body_label: Label = null
+var _load_confirm_ok_button: Button = null
+var _load_confirm_cancel_button: Button = null
+var _pending_load_path: String = ""
 
 # GDD [UI-05] 치명 경고 팝업 ("죽음 앞에 있다")
 var _death_warning_layer: CenterContainer = null
@@ -544,6 +571,9 @@ func trigger_forage() -> Dictionary:
 				_append_log("채집", "고갈된 시설 — 추가 파밍 불가", COLOR_WARN)
 			&"nothing_found":
 				_append_log("채집", "재방문 수색: 소득 없음 (AP-%d)" % int(res.get("ap_cost", 0)), COLOR_CAUTION)
+				if bool(res.get("loud_noise_triggered", false)) and not _encounter_fired_during_forage:
+					_encounter_fired_during_forage = true
+					trigger_test_combat(true)
 				_handle_ironman_autosave(&"forage")
 			_:
 				_append_log("채집", "거절: %s" % String(reason), COLOR_MUTED)
@@ -554,17 +584,21 @@ func trigger_forage() -> Dictionary:
 	var ap_cost: int = int(res.get("ap_cost", 0))
 	if bool(res.get("card_deferred", false)) and not card_dict.is_empty():
 		present_loot_offer([card_dict], "채집 전리품")
+	if bool(res.get("loud_noise_triggered", false)) and not _encounter_fired_during_forage:
+		_encounter_fired_during_forage = true
+		trigger_test_combat(true)
 	if _encounter_fired_during_forage:
 		_append_log("채집", "발견:%s (AP-%d, 인카운터 완료)" % [card_display, ap_cost], COLOR_MUTED)
 	else:
+		var noise_status: Dictionary = res.get("noise_status", {}) as Dictionary
+		var noise_short: String = str(noise_status.get("short_label", "소음: 조용함"))
 		_append_log(
 			"채집",
-			"%s%s (AP-%d, 소음 %d/%d)" % [
+			"%s%s (AP-%d · %s)" % [
 				"발견:" if bool(res.get("card_deferred", false)) else "+",
 				card_display,
 				ap_cost,
-				int(res.get("total_noise", 0)),
-				int(res.get("noise_threshold", 6)),
+				noise_short,
 			],
 			COLOR_OK
 		)
@@ -1012,7 +1046,11 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 	var noise_after: int = -1
 	if _foraging_system != null and _foraging_system.has_method("resolve_noise_after_combat"):
 		noise_before = int(_foraging_system.get("accumulated_noise"))
-		if triggered_by_noise or noise_before > 0:
+		var has_active_noise_state: bool = (
+			_foraging_system.get("noise_status_level") != null
+			and StringName(_foraging_system.get("noise_status_level")) != &"quiet"
+		)
+		if triggered_by_noise or noise_before > 0 or has_active_noise_state:
 			var outcome_val: StringName = StringName(result.get("outcome", &"ongoing"))
 			noise_after = int(_foraging_system.call("resolve_noise_after_combat", outcome_val))
 
@@ -1067,6 +1105,7 @@ func trigger_reset_retry() -> bool:
 		_clear_pending_loot_offer()
 		_hide_combat_popup()
 		close_backpack_modal()
+		cancel_load_dialog()
 		clear_vital_preview()
 		dismiss_death_warning(false)
 		_clear_combat_summary()
@@ -1167,6 +1206,10 @@ func _build_save_extra() -> Dictionary:
 		var threshold_val: Variant = foraging.get("noise_encounter_threshold")
 		if threshold_val != null:
 			extra["noise_encounter_threshold"] = maxi(0, int(threshold_val))
+		if foraging.has_method("export_noise_state"):
+			var exported_noise: Variant = foraging.call("export_noise_state")
+			if exported_noise is Dictionary:
+				extra["noise_state"] = (exported_noise as Dictionary).duplicate(true)
 	var map_grid: Variant = _resolve_active_hex_grid()
 	if map_grid != null and map_grid.has_method("export_tile_progress"):
 		var exported: Variant = map_grid.call("export_tile_progress")
@@ -1328,8 +1371,18 @@ func _sync_foraging_noise_from_extra(extra: Dictionary) -> void:
 	if foraging == null:
 		return
 
+	if foraging.has_method("import_noise_state"):
+		var noise_state_v: Variant = extra.get("noise_state", {})
+		if noise_state_v is Dictionary and not (noise_state_v as Dictionary).is_empty():
+			foraging.call("import_noise_state", noise_state_v as Dictionary)
+		else:
+			# 구버전 세이브 폴백: accumulated_noise / noise_encounter_threshold 키만 있는 경우 호환 복원
+			foraging.call("import_noise_state", extra)
+		_update_noise_display()
+		return
+
 	if extra.has("noise_encounter_threshold") and foraging.has_method("set_noise_encounter_threshold"):
-		foraging.call("set_noise_encounter_threshold", int(extra.get("noise_encounter_threshold", 4)))
+		foraging.call("set_noise_encounter_threshold", int(extra.get("noise_encounter_threshold", 6)))
 
 	var saved_noise: int = maxi(0, int(extra.get("accumulated_noise", 0)))
 	if foraging.get("accumulated_noise") != null:
@@ -1552,6 +1605,15 @@ func _build_ui() -> void:
 	_panel_style_normal = _create_panel_style(Color(0.09, 0.10, 0.13, 0.90), Color(0.32, 0.36, 0.44, 0.95))
 	_panel_style_gameover = _create_panel_style(Color(0.16, 0.08, 0.09, 0.94), COLOR_WARN)
 	_panel_style_victory = _create_panel_style(Color(0.08, 0.15, 0.10, 0.94), COLOR_OK)
+	_panel_style_log_collapsed = _create_translucent_log_style(LOG_COLLAPSED_BG_ALPHA, 0.86, 8.0, 5.0)
+	_panel_style_log_expanded = _create_translucent_log_style(LOG_EXPANDED_BG_ALPHA, 0.88, 12.0, 10.0)
+	_panel_style_top_transparent = StyleBoxFlat.new()
+	_panel_style_top_transparent.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	_panel_style_top_transparent.set_border_width_all(0)
+	_panel_style_top_transparent.content_margin_left = 0.0
+	_panel_style_top_transparent.content_margin_top = 0.0
+	_panel_style_top_transparent.content_margin_right = 0.0
+	_panel_style_top_transparent.content_margin_bottom = 0.0
 
 	_root_control = Control.new()
 	_root_control.name = "HudRoot"
@@ -1582,6 +1644,8 @@ static func compute_responsive_metrics(viewport_size: Vector2) -> Dictionary:
 	var full_compact_w: float = maxf(260.0, w - margin * 2.0)
 	var left_w: float = full_compact_w if is_compact else roundf(LEFT_PANEL_WIDTH * scale_factor)
 	var right_w: float = full_compact_w if is_compact else maxf(360.0, w - left_w - margin * 3.0)
+	var left_bottom_w: float = full_compact_w if is_compact else clampf(roundf(320.0 * scale_factor), 260.0, 360.0)
+	var right_action_w: float = full_compact_w if is_compact else clampf(roundf(380.0 * scale_factor), 300.0, 440.0)
 	var popup_w: float = clampf(COMBAT_POPUP_WIDTH * scale_factor, 260.0, maxf(260.0, w - margin * 2.0))
 	var backpack_w: float = clampf(BACKPACK_POPUP_WIDTH * scale_factor, 280.0, maxf(280.0, w - margin * 2.0))
 	var death_w: float = clampf(DEATH_WARNING_POPUP_WIDTH * scale_factor, 260.0, maxf(260.0, w - margin * 2.0))
@@ -1595,11 +1659,16 @@ static func compute_responsive_metrics(viewport_size: Vector2) -> Dictionary:
 		"is_compact": is_compact,
 		"layout_mode": layout_mode,
 		"panels_separated_vertically": is_compact,
+		"top_single_line_log": true,
+		"top_collapsed_log_lines": MAX_COLLAPSED_LOG_LINES,
+		"vitals_above_stats_left": not is_compact,
 		"wide_log_bar": not is_compact,
-		"three_column_bottom_dock": not is_compact,
+		"three_column_bottom_dock": false,
 		"margin": margin,
 		"left_panel_width": left_w,
 		"right_panel_width": right_w,
+		"left_bottom_width": left_bottom_w,
+		"right_action_width": right_action_w,
 		"popup_width": popup_w,
 		"backpack_width": backpack_w,
 		"death_warning_width": death_w,
@@ -1632,12 +1701,15 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	var margin: float = float(m["margin"])
 	var left_w: float = float(m["left_panel_width"])
 	var right_w: float = float(m["right_panel_width"])
+	var left_bottom_w: float = float(m["left_bottom_width"])
+	var right_action_w: float = float(m["right_action_width"])
 	var scale_factor: float = float(m["scale_factor"])
 	var min_btn_h: float = float(m["min_button_height"])
 	var min_font: int = int(m["min_font_size"])
 	var vital_bar_h: float = float(m["vital_bar_height"])
 
-	var top_bar_h: float = maxf(46.0, min_btn_h + 14.0)
+	var log_line_h: float = float(min_font + 5)
+	var top_bar_h: float = maxf(104.0, min_btn_h + log_line_h * float(MAX_COLLAPSED_LOG_LINES) + 22.0)
 	if _top_bar_panel != null and is_instance_valid(_top_bar_panel):
 		_top_bar_panel.anchor_left = 0.0
 		_top_bar_panel.anchor_top = 0.0
@@ -1649,8 +1721,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_top_bar_panel.offset_bottom = margin + top_bar_h
 
 	var side_top: float = margin * 2.0 + top_bar_h
-	# 모바일/세로(컴팩트): 상태 패널은 상단(상단 도크 아래), 로그·하단 액션은 하단으로 분리해 겹침 방지
-	# PC(와이드): 좌측 상태창 + 우측 위협 공지/로그창 + 하단 중앙 액션 도크
+	# 좌상단: 선택 타일 컨텍스트 인스펙터
 	if _left_panel != null and is_instance_valid(_left_panel):
 		if is_compact:
 			_left_panel.anchor_left = 0.0
@@ -1677,6 +1748,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			_left_panel.offset_bottom = side_top
 			_left_panel.custom_minimum_size = Vector2(left_w, 0.0)
 
+	# 펼침 로그 이력 드롭다운 (평소에는 1줄 상단 바만 보이고 _right_panel은 접힘 숨김)
 	if _right_panel != null and is_instance_valid(_right_panel):
 		if is_compact:
 			_right_panel.anchor_left = 0.0
@@ -1691,7 +1763,6 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			_right_panel.offset_bottom = -(margin + min_btn_h * 4.2)
 			_right_panel.custom_minimum_size = Vector2(right_w, 0.0)
 		else:
-			# v0.3.3: 상단 도크 바로 아래, 좌측 소음/타일 프리뷰 오른쪽부터 우측 끝까지 가로로 넓게 확장
 			_right_panel.anchor_left = 0.0
 			_right_panel.anchor_top = 0.0
 			_right_panel.anchor_right = 1.0
@@ -1704,21 +1775,62 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			_right_panel.offset_bottom = side_top
 			_right_panel.custom_minimum_size = Vector2(right_w, 0.0)
 
-	if _bottom_dock_columns != null and is_instance_valid(_bottom_dock_columns):
-		_bottom_dock_columns.vertical = is_compact
+	# v0.3.4 좌하단: 상태창(위) + 스탯창(아래) 수직 스택
+	if _left_bottom_dock != null and is_instance_valid(_left_bottom_dock):
+		if is_compact:
+			_left_bottom_dock.anchor_left = 0.0
+			_left_bottom_dock.anchor_top = 1.0
+			_left_bottom_dock.anchor_right = 1.0
+			_left_bottom_dock.anchor_bottom = 1.0
+			_left_bottom_dock.grow_horizontal = Control.GROW_DIRECTION_BOTH
+			_left_bottom_dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
+			_left_bottom_dock.offset_left = margin
+			_left_bottom_dock.offset_right = -margin
+			_left_bottom_dock.offset_top = -(margin + min_btn_h * 3.4)
+			_left_bottom_dock.offset_bottom = -(margin + min_btn_h * 3.4)
+			_left_bottom_dock.custom_minimum_size = Vector2(left_bottom_w, 0.0)
+		else:
+			_left_bottom_dock.anchor_left = 0.0
+			_left_bottom_dock.anchor_top = 1.0
+			_left_bottom_dock.anchor_right = 0.0
+			_left_bottom_dock.anchor_bottom = 1.0
+			_left_bottom_dock.grow_horizontal = Control.GROW_DIRECTION_END
+			_left_bottom_dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
+			_left_bottom_dock.offset_left = margin
+			_left_bottom_dock.offset_right = margin + left_bottom_w
+			_left_bottom_dock.offset_top = -margin
+			_left_bottom_dock.offset_bottom = -margin
+			_left_bottom_dock.custom_minimum_size = Vector2(left_bottom_w, 0.0)
 
+	# v0.3.4 우하단: 액션창(행동력 AP 통합) 독립 배치 -> 하단 중앙 맵 시야 개방
 	if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel):
-		_bottom_action_panel.anchor_left = 0.0
-		_bottom_action_panel.anchor_top = 1.0
-		_bottom_action_panel.anchor_right = 1.0
-		_bottom_action_panel.anchor_bottom = 1.0
-		_bottom_action_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-		_bottom_action_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-		_bottom_action_panel.offset_left = margin
-		_bottom_action_panel.offset_right = -margin
-		_bottom_action_panel.offset_top = -margin
-		_bottom_action_panel.offset_bottom = -margin
-		_bottom_action_panel.custom_minimum_size = Vector2(maxf(260.0, float(m["viewport_size"].x) - margin * 2.0), 0.0)
+		if is_compact:
+			_bottom_action_panel.anchor_left = 0.0
+			_bottom_action_panel.anchor_top = 1.0
+			_bottom_action_panel.anchor_right = 1.0
+			_bottom_action_panel.anchor_bottom = 1.0
+			_bottom_action_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+			_bottom_action_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+			_bottom_action_panel.offset_left = margin
+			_bottom_action_panel.offset_right = -margin
+			_bottom_action_panel.offset_top = -margin
+			_bottom_action_panel.offset_bottom = -margin
+			_bottom_action_panel.custom_minimum_size = Vector2(right_action_w, 0.0)
+		else:
+			_bottom_action_panel.anchor_left = 1.0
+			_bottom_action_panel.anchor_top = 1.0
+			_bottom_action_panel.anchor_right = 1.0
+			_bottom_action_panel.anchor_bottom = 1.0
+			_bottom_action_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			_bottom_action_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+			_bottom_action_panel.offset_left = -(right_action_w + margin)
+			_bottom_action_panel.offset_right = -margin
+			_bottom_action_panel.offset_top = -margin
+			_bottom_action_panel.offset_bottom = -margin
+			_bottom_action_panel.custom_minimum_size = Vector2(right_action_w, 0.0)
+
+	if _load_confirm_panel != null and is_instance_valid(_load_confirm_panel):
+		_load_confirm_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
 
 	for holder: Control in _vital_bar_holders:
 		if holder != null and is_instance_valid(holder):
@@ -1757,6 +1869,7 @@ func _on_viewport_size_changed() -> void:
 
 
 func _build_top_dock_bar() -> void:
+	# v0.3.5 최상단 통합 바: [일차·체온·소음 상태] | [반투명 4줄 활동 로그 + 위협 배지 + 펼치기] | [저장·로드·모드·규칙]
 	_top_bar_panel = PanelContainer.new()
 	_top_bar_panel.name = "TopDockBar"
 	_top_bar_panel.anchor_left = 0.0
@@ -1766,30 +1879,126 @@ func _build_top_dock_bar() -> void:
 	_top_bar_panel.offset_left = PANEL_MARGIN
 	_top_bar_panel.offset_top = PANEL_MARGIN
 	_top_bar_panel.offset_right = -PANEL_MARGIN
-	_top_bar_panel.offset_bottom = PANEL_MARGIN + 46.0
-	_top_bar_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_top_bar_panel.add_theme_stylebox_override("panel", _panel_style_normal)
+	_top_bar_panel.offset_bottom = PANEL_MARGIN + 112.0
+	_top_bar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_bar_panel.add_theme_stylebox_override("panel", _panel_style_top_transparent)
 	_root_control.add_child(_top_bar_panel)
 
 	var top_hbox: HBoxContainer = HBoxContainer.new()
-	top_hbox.add_theme_constant_override("separation", 10)
+	top_hbox.add_theme_constant_override("separation", 8)
+	top_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_bar_panel.add_child(top_hbox)
 
-	# 맨 위 한눈에 보기: 일차 / 체온(외기) (행동력은 v0.3.3 하단 액션창으로 통합)
-	_day_label = _create_label("1일차 / 100일", 14, COLOR_TEXT)
-	top_hbox.add_child(_day_label)
+	# 1) 좌측 통합 상태 그룹: 일차 + 체온(외기) + 이벤트 기반 소음 상태 알림
+	_top_unified_status_box = PanelContainer.new()
+	_top_unified_status_box.name = "UnifiedTopStatusGroup"
+	_top_unified_status_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_top_unified_status_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_top_unified_status_box.mouse_filter = Control.MOUSE_FILTER_PASS
+	_top_unified_status_box.add_theme_stylebox_override("panel", _panel_style_normal)
+	top_hbox.add_child(_top_unified_status_box)
 
-	_top_temp_label = _create_label("체온 36.5℃ (외기 20.0℃)", 13, COLOR_OK)
-	_top_temp_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_top_temp_label.clip_text = true
-	_top_temp_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	top_hbox.add_child(_top_temp_label)
+	var status_vbox: VBoxContainer = VBoxContainer.new()
+	status_vbox.add_theme_constant_override("separation", 3)
+	status_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_unified_status_box.add_child(status_vbox)
 
-	# 최상단 우측 구석: [저장] / [로드] / [모드]
+	var status_row: HBoxContainer = HBoxContainer.new()
+	status_row.add_theme_constant_override("separation", 8)
+	status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_vbox.add_child(status_row)
+
+	_day_label = _create_label("1일차 / 100일", 13, COLOR_TEXT)
+	_day_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_row.add_child(_day_label)
+
+	_top_temp_label = _create_label("체온 36.5℃ (외기 20.0℃)", 12, COLOR_OK)
+	_top_temp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_row.add_child(_top_temp_label)
+
+	_noise_label = _create_label("소음: 조용함", 12, COLOR_MUTED)
+	_noise_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_noise_label.clip_text = true
+	_noise_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	status_vbox.add_child(_noise_label)
+
+	# 2) 중앙 반투명 4줄 고정 활동 로그창 + 위협 공지 배지 (뒤 타일이 은은하게 비치도록 alpha 0.72 적용)
+	_top_log_bar_box = PanelContainer.new()
+	_top_log_bar_box.name = "TopActivityLogBar"
+	_top_log_bar_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_top_log_bar_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_top_log_bar_box.mouse_filter = Control.MOUSE_FILTER_PASS
+	_top_log_bar_box.add_theme_stylebox_override("panel", _panel_style_log_collapsed)
+	top_hbox.add_child(_top_log_bar_box)
+
+	var log_bar_vbox: VBoxContainer = VBoxContainer.new()
+	log_bar_vbox.add_theme_constant_override("separation", 3)
+	log_bar_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_log_bar_box.add_child(log_bar_vbox)
+
+	var log_hdr_row: HBoxContainer = HBoxContainer.new()
+	log_hdr_row.add_theme_constant_override("separation", 6)
+	log_hdr_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	log_bar_vbox.add_child(log_hdr_row)
+
+	_threat_box = PanelContainer.new()
+	_threat_box.name = "ThreatNoticeBanner"
+	_threat_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_threat_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_threat_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
+	log_hdr_row.add_child(_threat_box)
+
+	_threat_level_label = _create_label("위협: 평온", 11, COLOR_OK)
+	_threat_level_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_threat_box.add_child(_threat_level_label)
+
+	_top_log_title_label = _create_label("활동 로그 (0 / %d)" % MAX_LOG_HISTORY, 11, COLOR_MUTED)
+	_top_log_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_top_log_title_label.clip_text = true
+	_top_log_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_top_log_title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	log_hdr_row.add_child(_top_log_title_label)
+
+	_log_expand_button = _create_button("펼치기", _on_log_expand_pressed)
+	_log_expand_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_log_expand_button.custom_minimum_size = Vector2(58.0, 0.0)
+	log_hdr_row.add_child(_log_expand_button)
+
+	_top_log_preview_vbox = VBoxContainer.new()
+	_top_log_preview_vbox.name = "TopLogPreviewLines"
+	_top_log_preview_vbox.add_theme_constant_override("separation", 1)
+	_top_log_preview_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	log_bar_vbox.add_child(_top_log_preview_vbox)
+
+	_top_log_preview_labels.clear()
+	for line_idx: int in range(MAX_COLLAPSED_LOG_LINES):
+		var preview_lbl: Label = _create_label(
+			"[안내] 인접 노란 타일 클릭으로 이동" if line_idx == 0 else "",
+			11,
+			COLOR_TEXT if line_idx == 0 else COLOR_MUTED
+		)
+		preview_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		preview_lbl.clip_text = true
+		preview_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		preview_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_top_log_preview_vbox.add_child(preview_lbl)
+		_top_log_preview_labels.append(preview_lbl)
+	_top_log_single_label = _top_log_preview_labels[0]
+
+	# 3) 우측 시스템 버튼 코너: [저장] / [로드] / [모드] / [규칙]
+	_top_system_corner_box = PanelContainer.new()
+	_top_system_corner_box.name = "TopSystemCornerBox"
+	_top_system_corner_box.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_top_system_corner_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_top_system_corner_box.mouse_filter = Control.MOUSE_FILTER_PASS
+	_top_system_corner_box.add_theme_stylebox_override("panel", _panel_style_normal)
+	top_hbox.add_child(_top_system_corner_box)
+
 	var system_corner: HBoxContainer = HBoxContainer.new()
-	system_corner.add_theme_constant_override("separation", 6)
+	system_corner.add_theme_constant_override("separation", 5)
 	system_corner.size_flags_horizontal = Control.SIZE_SHRINK_END
-	top_hbox.add_child(system_corner)
+	system_corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_system_corner_box.add_child(system_corner)
 
 	_save_button = _create_button("저장", _on_save_pressed)
 	_save_button.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -1806,9 +2015,9 @@ func _build_top_dock_bar() -> void:
 
 
 func _build_left_status_panel() -> void:
-	# v0.3.3 좌상단 슬림 패널: 스탯/상태창을 하단 3분할 독으로 이동하고, 좌상단은 소음 + 타일 프리뷰만 유지해 맵 시야 최대화
+	# v0.3.4 좌상단 3단 컨텍스트 타일 인스펙터 (지형 헤더 / 시설(POI) / 적·유닛·이벤트 + [이동]/[내 위치])
 	_left_panel = PanelContainer.new()
-	_left_panel.name = "StatusPanel"
+	_left_panel.name = "TileInspectorPanel"
 	_left_panel.anchor_left = 0.0
 	_left_panel.anchor_top = 0.0
 	_left_panel.anchor_right = 0.0
@@ -1822,14 +2031,10 @@ func _build_left_status_panel() -> void:
 	_root_control.add_child(_left_panel)
 
 	var content: VBoxContainer = VBoxContainer.new()
-	content.add_theme_constant_override("separation", 5)
+	content.add_theme_constant_override("separation", 4)
 	_left_panel.add_child(content)
 	_left_content_vbox = content
 
-	_noise_label = _create_label("소음 0 / 6", 13, COLOR_MUTED)
-	content.add_child(_noise_label)
-
-	# 노이즈 표시 바로 아래 고정형 타일 정보 프리뷰 알림창 (지형·위험도·이동 AP·방문·POI/고갈 + [이동]/[내 위치])
 	_tile_info_box = PanelContainer.new()
 	_tile_info_box.name = "TilePreviewPanel"
 	_tile_info_box.add_theme_stylebox_override("panel", _create_inset_style())
@@ -1839,6 +2044,7 @@ func _build_left_status_panel() -> void:
 	tile_vbox.add_theme_constant_override("separation", 4)
 	_tile_info_box.add_child(tile_vbox)
 
+	# 1단: 지형 헤더 및 이동/채집 요약
 	_tile_title_label = _create_label("타일: -", 12, COLOR_MUTED)
 	_tile_title_label.clip_text = true
 	_tile_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -1847,6 +2053,18 @@ func _build_left_status_panel() -> void:
 	_tile_status_label = _create_label("이동/조사 정보 대기", 11, COLOR_MUTED)
 	_tile_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tile_vbox.add_child(_tile_status_label)
+
+	# 2단: 시설/POI 슬롯 (해당 타일에 주택·텐트·초소가 있을 때만 노출)
+	_tile_poi_label = _create_label("", 11, COLOR_OK)
+	_tile_poi_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tile_poi_label.visible = false
+	tile_vbox.add_child(_tile_poi_label)
+
+	# 3단: 적·좀비·생존자·이벤트 슬롯 (존재 시에만 노출)
+	_tile_entity_label = _create_label("", 11, COLOR_WARN)
+	_tile_entity_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tile_entity_label.visible = false
+	tile_vbox.add_child(_tile_entity_label)
 
 	var tile_actions_row: HBoxContainer = HBoxContainer.new()
 	tile_actions_row.add_theme_constant_override("separation", 6)
@@ -1861,7 +2079,7 @@ func _build_left_status_panel() -> void:
 
 
 func _build_right_control_panel() -> void:
-	# v0.3.3 상단 가로 확장 로그 바: 상단 도크 아래 가로로 길게 배치해 긴 활동 로그 잘림 해소 + 위협 공지 상단 고정
+	# v0.3.5 펼침 활동 로그 드롭다운 패널 (반투명 alpha 0.74, 기본은 숨김 처리해 최상단 4줄 바만 노출, [펼치기] 클릭 시 최대 150줄 스크롤)
 	_right_panel = PanelContainer.new()
 	_right_panel.name = "LogNoticePanel"
 	_right_panel.anchor_left = 0.0
@@ -1869,86 +2087,84 @@ func _build_right_control_panel() -> void:
 	_right_panel.anchor_right = 1.0
 	_right_panel.anchor_bottom = 0.0
 	_right_panel.offset_left = PANEL_MARGIN * 2.0 + LEFT_PANEL_WIDTH
-	_right_panel.offset_top = PANEL_MARGIN * 2.0 + 46.0
+	_right_panel.offset_top = PANEL_MARGIN * 2.0 + 112.0
 	_right_panel.offset_right = -PANEL_MARGIN
 	_right_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_right_panel.custom_minimum_size = Vector2(RIGHT_PANEL_WIDTH, 0.0)
-	_right_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_right_panel.add_theme_stylebox_override("panel", _panel_style_normal)
+	_right_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	_right_panel.visible = false
+	_right_panel.add_theme_stylebox_override("panel", _panel_style_log_expanded)
 	_root_control.add_child(_right_panel)
 
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 4)
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_right_panel.add_child(content)
 
-	# 스크롤 밖 로그 창 최상단 고정 공지: 일차별 위협 단계 예고 (가로 1행 배치로 세로 공간 절약)
-	_threat_box = PanelContainer.new()
-	_threat_box.name = "ThreatNoticeBanner"
-	_threat_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
-	content.add_child(_threat_box)
+	# 펼침 상단 위협 예고 상세 + 저장 메타 요약
+	var notice_row: HBoxContainer = HBoxContainer.new()
+	notice_row.add_theme_constant_override("separation", 8)
+	notice_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(notice_row)
 
-	var threat_hbox: HBoxContainer = HBoxContainer.new()
-	threat_hbox.add_theme_constant_override("separation", 10)
-	_threat_box.add_child(threat_hbox)
-
-	_threat_level_label = _create_label("위협: 평온 (1일차 · 적 낮음)", 12, COLOR_OK)
-	_threat_level_label.clip_text = true
-	_threat_level_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	threat_hbox.add_child(_threat_level_label)
-
-	_threat_forecast_label = _create_label("소음+0 · 이벤트 25% · 적 기본", 11, COLOR_MUTED)
+	_threat_forecast_label = _create_label("소음+0 · 이벤트 25% · 적 기본", 11, COLOR_CAUTION)
 	_threat_forecast_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_threat_forecast_label.clip_text = true
 	_threat_forecast_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	threat_hbox.add_child(_threat_forecast_label)
+	_threat_forecast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice_row.add_child(_threat_forecast_label)
 
-	# 가로 확장 로그 영역 (기본 6줄, 펼치기/스크롤로 최대 150줄 이력 확인)
+	_save_meta_label = _create_label("저장 기록: 없음", 11, COLOR_MUTED)
+	_save_meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_save_meta_label.clip_text = true
+	_save_meta_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_save_meta_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice_row.add_child(_save_meta_label)
+
 	var log_box: PanelContainer = PanelContainer.new()
 	log_box.name = "LogHistoryBox"
-	log_box.add_theme_stylebox_override("panel", _create_inset_style())
+	log_box.mouse_filter = Control.MOUSE_FILTER_PASS
+	var log_inner_style: StyleBoxFlat = StyleBoxFlat.new()
+	log_inner_style.bg_color = Color(0.03, 0.04, 0.07, 0.16)
+	log_inner_style.border_color = Color(0.24, 0.29, 0.38, 0.55)
+	log_inner_style.set_border_width_all(1)
+	log_inner_style.set_corner_radius_all(4)
+	log_inner_style.content_margin_left = 8.0
+	log_inner_style.content_margin_top = 5.0
+	log_inner_style.content_margin_right = 8.0
+	log_inner_style.content_margin_bottom = 5.0
+	log_box.add_theme_stylebox_override("panel", log_inner_style)
 	content.add_child(log_box)
 
 	var log_vbox: VBoxContainer = VBoxContainer.new()
 	log_vbox.add_theme_constant_override("separation", 3)
+	log_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	log_box.add_child(log_vbox)
 
-	var log_header_row: HBoxContainer = HBoxContainer.new()
-	log_header_row.add_theme_constant_override("separation", 8)
-	log_vbox.add_child(log_header_row)
-
 	_log_header_label = _create_label("활동 로그 (0 / %d)" % MAX_LOG_HISTORY, 11, COLOR_MUTED)
-	log_header_row.add_child(_log_header_label)
-
-	_save_meta_label = _create_label("저장 기록: 없음", 11, COLOR_MUTED)
-	_save_meta_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_save_meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_save_meta_label.clip_text = true
-	_save_meta_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	log_header_row.add_child(_save_meta_label)
-
-	_log_expand_button = _create_button("펼치기", _on_log_expand_pressed)
-	_log_expand_button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_log_expand_button.custom_minimum_size = Vector2(64.0, 0.0)
-	log_header_row.add_child(_log_expand_button)
+	_log_header_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	log_vbox.add_child(_log_header_label)
 
 	_log_scroll = ScrollContainer.new()
 	_log_scroll.name = "LogScrollContainer"
 	_log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_log_scroll.custom_minimum_size = Vector2(0.0, 96.0)
+	_log_scroll.custom_minimum_size = Vector2(0.0, 220.0)
+	_log_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
 	log_vbox.add_child(_log_scroll)
 
 	_log_list_vbox = VBoxContainer.new()
 	_log_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_log_list_vbox.add_theme_constant_override("separation", 1)
+	_log_list_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_log_scroll.add_child(_log_list_vbox)
 
 	_log_line_labels.clear()
-	for _i: int in range(MAX_LOG_LINES):
-		var line_label: Label = _create_label("", 11, COLOR_MUTED)
-		line_label.clip_text = true
-		line_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		_log_list_vbox.add_child(line_label)
-		_log_line_labels.append(line_label)
+	var init_line: Label = _create_label("", 11, COLOR_MUTED)
+	init_line.clip_text = true
+	init_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	init_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_log_list_vbox.add_child(init_line)
+	_log_line_labels.append(init_line)
 
 	# 맵 이벤트 2지선다 강제 모달 (발생 시 중앙에 노출하고 선택 완료 전까지 다른 입력/행동을 잠금)
 	_event_modal_layer = ColorRect.new()
@@ -1996,64 +2212,34 @@ func _build_right_control_panel() -> void:
 
 
 func _build_bottom_action_panel() -> void:
-	# v0.3.3 하단 3분할 통합 독: [스탯창 | 상태창 | 액션창(행동력 AP 포함)]
-	_bottom_action_panel = PanelContainer.new()
-	_bottom_action_panel.name = "BottomThreeColumnDock"
-	_bottom_action_panel.anchor_left = 0.0
-	_bottom_action_panel.anchor_top = 1.0
-	_bottom_action_panel.anchor_right = 1.0
-	_bottom_action_panel.anchor_bottom = 1.0
-	_bottom_action_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_bottom_action_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_bottom_action_panel.offset_left = PANEL_MARGIN
-	_bottom_action_panel.offset_right = -PANEL_MARGIN
-	_bottom_action_panel.offset_top = -PANEL_MARGIN
-	_bottom_action_panel.offset_bottom = -PANEL_MARGIN
-	_bottom_action_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_bottom_action_panel.add_theme_stylebox_override("panel", _panel_style_normal)
-	_root_control.add_child(_bottom_action_panel)
+	# v0.3.4 좌하단 [상태창(위) + 스탯창(아래)] 수직 스택 독
+	_left_bottom_dock = PanelContainer.new()
+	_left_bottom_dock.name = "LeftBottomVitalsStatsDock"
+	_left_bottom_dock.anchor_left = 0.0
+	_left_bottom_dock.anchor_top = 1.0
+	_left_bottom_dock.anchor_right = 0.0
+	_left_bottom_dock.anchor_bottom = 1.0
+	_left_bottom_dock.grow_horizontal = Control.GROW_DIRECTION_END
+	_left_bottom_dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_left_bottom_dock.offset_left = PANEL_MARGIN
+	_left_bottom_dock.offset_right = PANEL_MARGIN + 320.0
+	_left_bottom_dock.offset_top = -PANEL_MARGIN
+	_left_bottom_dock.offset_bottom = -PANEL_MARGIN
+	_left_bottom_dock.mouse_filter = Control.MOUSE_FILTER_STOP
+	_left_bottom_dock.add_theme_stylebox_override("panel", _panel_style_normal)
+	_root_control.add_child(_left_bottom_dock)
 
-	_bottom_dock_columns = BoxContainer.new()
-	_bottom_dock_columns.name = "BottomDockColumns"
-	_bottom_dock_columns.vertical = false
-	_bottom_dock_columns.add_theme_constant_override("separation", 8)
-	_bottom_action_panel.add_child(_bottom_dock_columns)
+	_left_bottom_vbox = VBoxContainer.new()
+	_left_bottom_vbox.name = "LeftBottomVBox"
+	_left_bottom_vbox.add_theme_constant_override("separation", 6)
+	_left_bottom_dock.add_child(_left_bottom_vbox)
 
-	# --- 1) 좌측 칼럼: 스탯창 (6대 핵심 스탯) ---
-	_bottom_stats_panel = PanelContainer.new()
-	_bottom_stats_panel.name = "BottomStatsPanel"
-	_bottom_stats_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_bottom_stats_panel.size_flags_stretch_ratio = 0.85
-	_bottom_stats_panel.add_theme_stylebox_override("panel", _create_inset_style())
-	_bottom_dock_columns.add_child(_bottom_stats_panel)
-
-	var stats_vbox: VBoxContainer = VBoxContainer.new()
-	stats_vbox.add_theme_constant_override("separation", 4)
-	_bottom_stats_panel.add_child(stats_vbox)
-
-	stats_vbox.add_child(_create_label("스탯창", 12, COLOR_CAUTION))
-
-	var stats_grid: GridContainer = GridContainer.new()
-	stats_grid.columns = 2
-	stats_grid.add_theme_constant_override("h_separation", 8)
-	stats_grid.add_theme_constant_override("v_separation", 4)
-	stats_vbox.add_child(stats_grid)
-
-	_stat_labels.clear()
-	for entry: Dictionary in STAT_DISPLAY_ORDER:
-		var stat_key: String = str(entry["key"])
-		var stat_label: Label = _create_label("%s 2" % str(entry["label"]), 12, COLOR_TEXT)
-		stat_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		stats_grid.add_child(stat_label)
-		_stat_labels[stat_key] = stat_label
-
-	# --- 2) 중앙 칼럼: 상태창 (6대 생존 막대 + 철권식 미리보기 오버레이) ---
+	# --- 1) 위쪽: 상태창 (6대 생존 막대 + 철권식 미리보기 오버레이) ---
 	_bottom_vitals_panel = PanelContainer.new()
 	_bottom_vitals_panel.name = "BottomVitalsPanel"
 	_bottom_vitals_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_bottom_vitals_panel.size_flags_stretch_ratio = 1.45
 	_bottom_vitals_panel.add_theme_stylebox_override("panel", _create_inset_style())
-	_bottom_dock_columns.add_child(_bottom_vitals_panel)
+	_left_bottom_vbox.add_child(_bottom_vitals_panel)
 
 	var vitals_vbox: VBoxContainer = VBoxContainer.new()
 	vitals_vbox.add_theme_constant_override("separation", 4)
@@ -2114,13 +2300,55 @@ func _build_bottom_action_panel() -> void:
 	(body_temp_bar_row["container"] as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vitals_grid.add_child(body_temp_bar_row["container"] as Control)
 
-	# --- 3) 우측 칼럼: 액션창 (행동력 AP 통합 + 배낭 카운트 + 행동 버튼) ---
+	# --- 2) 아래쪽: 스탯창 (6대 핵심 스탯) ---
+	_bottom_stats_panel = PanelContainer.new()
+	_bottom_stats_panel.name = "BottomStatsPanel"
+	_bottom_stats_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bottom_stats_panel.add_theme_stylebox_override("panel", _create_inset_style())
+	_left_bottom_vbox.add_child(_bottom_stats_panel)
+
+	var stats_vbox: VBoxContainer = VBoxContainer.new()
+	stats_vbox.add_theme_constant_override("separation", 4)
+	_bottom_stats_panel.add_child(stats_vbox)
+
+	stats_vbox.add_child(_create_label("스탯창", 12, COLOR_CAUTION))
+
+	var stats_grid: GridContainer = GridContainer.new()
+	stats_grid.columns = 2
+	stats_grid.add_theme_constant_override("h_separation", 8)
+	stats_grid.add_theme_constant_override("v_separation", 3)
+	stats_vbox.add_child(stats_grid)
+
+	_stat_labels.clear()
+	for entry: Dictionary in STAT_DISPLAY_ORDER:
+		var stat_key: String = str(entry["key"])
+		var stat_label: Label = _create_label("%s 2" % str(entry["label"]), 12, COLOR_TEXT)
+		stat_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		stats_grid.add_child(stat_label)
+		_stat_labels[stat_key] = stat_label
+
+	# --- 3) 우하단 독립 액션 독: 액션창 (행동력 AP 통합 + 배낭 카운트 + 행동 버튼) ---
+	_bottom_action_panel = PanelContainer.new()
+	_bottom_action_panel.name = "BottomActionsDock"
+	_bottom_action_panel.anchor_left = 1.0
+	_bottom_action_panel.anchor_top = 1.0
+	_bottom_action_panel.anchor_right = 1.0
+	_bottom_action_panel.anchor_bottom = 1.0
+	_bottom_action_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_bottom_action_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_bottom_action_panel.offset_left = -(380.0 + PANEL_MARGIN)
+	_bottom_action_panel.offset_right = -PANEL_MARGIN
+	_bottom_action_panel.offset_top = -PANEL_MARGIN
+	_bottom_action_panel.offset_bottom = -PANEL_MARGIN
+	_bottom_action_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_bottom_action_panel.add_theme_stylebox_override("panel", _panel_style_normal)
+	_root_control.add_child(_bottom_action_panel)
+
 	_bottom_actions_panel = PanelContainer.new()
 	_bottom_actions_panel.name = "BottomActionsPanel"
 	_bottom_actions_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_bottom_actions_panel.size_flags_stretch_ratio = 1.40
 	_bottom_actions_panel.add_theme_stylebox_override("panel", _create_inset_style())
-	_bottom_dock_columns.add_child(_bottom_actions_panel)
+	_bottom_action_panel.add_child(_bottom_actions_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 4)
@@ -2233,6 +2461,41 @@ func _create_panel_style(bg_color: Color, border_color: Color) -> StyleBoxFlat:
 	style.content_margin_right = 12.0
 	style.content_margin_bottom = 10.0
 	return style
+
+
+func _create_translucent_log_style(
+	bg_alpha: float = LOG_COLLAPSED_BG_ALPHA,
+	border_alpha: float = 0.86,
+	pad_x: float = 10.0,
+	pad_y: float = 6.0
+) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.07, 0.10, clampf(bg_alpha, 0.65, 0.78))
+	style.border_color = Color(0.32, 0.38, 0.48, clampf(border_alpha, 0.40, 1.0))
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = pad_x
+	style.content_margin_top = pad_y
+	style.content_margin_right = pad_x
+	style.content_margin_bottom = pad_y
+	return style
+
+
+func get_log_panel_bg_alpha() -> Dictionary:
+	var collapsed_alpha: float = -1.0
+	var expanded_alpha: float = -1.0
+	if _top_log_bar_box != null and is_instance_valid(_top_log_bar_box):
+		var sb_c: StyleBox = _top_log_bar_box.get_theme_stylebox("panel")
+		if sb_c is StyleBoxFlat:
+			collapsed_alpha = (sb_c as StyleBoxFlat).bg_color.a
+	if _right_panel != null and is_instance_valid(_right_panel):
+		var sb_e: StyleBox = _right_panel.get_theme_stylebox("panel")
+		if sb_e is StyleBoxFlat:
+			expanded_alpha = (sb_e as StyleBoxFlat).bg_color.a
+	return {
+		"collapsed": collapsed_alpha,
+		"expanded": expanded_alpha,
+	}
 
 
 func _create_inset_style() -> StyleBoxFlat:
@@ -2656,7 +2919,8 @@ func _update_threat_forecast_display(day_value: int = -1, has_state: bool = true
 
 	if _threat_box != null:
 		_threat_box.add_theme_stylebox_override("panel", _create_banner_style(accent))
-	_threat_level_label.text = _tr(
+	_threat_level_label.text = "위협: %s" % str(fc.get("tier_label", "평온"))
+	_threat_level_label.tooltip_text = _tr(
 		"ui.threat.header",
 		"위협: %s (Day %d · 적 %s)",
 		[str(fc.get("tier_label", "평온")), int(fc.get("day", 1)), str(fc.get("threat_label", "낮음"))]
@@ -3098,6 +3362,12 @@ func update_tile_info(summary: Dictionary) -> void:
 		_tile_title_label.add_theme_color_override("font_color", COLOR_MUTED)
 		_tile_status_label.text = "맵 타일에 마우스를 올리거나 클릭하세요."
 		_tile_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+		if _tile_poi_label != null:
+			_tile_poi_label.visible = false
+			_tile_poi_label.text = ""
+		if _tile_entity_label != null:
+			_tile_entity_label.visible = false
+			_tile_entity_label.text = ""
 		_refresh_tile_action_buttons()
 		return
 
@@ -3114,6 +3384,12 @@ func update_tile_info(summary: Dictionary) -> void:
 		_tile_title_label.add_theme_color_override("font_color", COLOR_MUTED)
 		_tile_status_label.text = "시야 밖 · 이동/채집 정보 미확인"
 		_tile_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+		if _tile_poi_label != null:
+			_tile_poi_label.visible = false
+			_tile_poi_label.text = ""
+		if _tile_entity_label != null:
+			_tile_entity_label.visible = false
+			_tile_entity_label.text = ""
 		_refresh_tile_action_buttons()
 		return
 
@@ -3186,6 +3462,38 @@ func update_tile_info(summary: Dictionary) -> void:
 
 	_tile_status_label.text = " · ".join(status_parts)
 	_tile_status_label.add_theme_color_override("font_color", COLOR_TEXT if vis_name == &"visible" else COLOR_MUTED)
+
+	# 2단: 시설/POI 슬롯 (주택·야영 텐트·보급 초소 존재 시에만 노출)
+	if _tile_poi_label != null:
+		if not poi_label.is_empty():
+			var poi_detail: String = "고갈" if depleted else ("파밍 %d회 남음" % drop_count if drop_count >= 0 else "탐색 가능")
+			_tile_poi_label.text = "시설: %s (%s)" % [poi_label, poi_detail]
+			_tile_poi_label.add_theme_color_override("font_color", COLOR_MUTED if depleted else COLOR_OK)
+			_tile_poi_label.visible = true
+		else:
+			_tile_poi_label.text = ""
+			_tile_poi_label.visible = false
+
+	# 3단: 적·좀비·생존자·이벤트 징후 슬롯 (존재 시에만 노출)
+	if _tile_entity_label != null:
+		var entity_parts: PackedStringArray = PackedStringArray()
+		var ent_v: Variant = summary.get("entity", null)
+		if ent_v is Dictionary and not (ent_v as Dictionary).is_empty():
+			var ent: Dictionary = ent_v as Dictionary
+			var e_lbl: String = str(ent.get("label", ent.get("type", "")))
+			var e_thr: String = str(ent.get("threat", "")).strip_edges()
+			if not e_lbl.is_empty():
+				entity_parts.append("%s(%s)" % [e_lbl, e_thr] if not e_thr.is_empty() else e_lbl)
+		if has_event:
+			entity_parts.append("미확인 이벤트 징후(!)")
+		if not entity_parts.is_empty():
+			_tile_entity_label.text = "위협/대상: %s" % " · ".join(entity_parts)
+			_tile_entity_label.add_theme_color_override("font_color", COLOR_WARN if (ent_v is Dictionary and not (ent_v as Dictionary).is_empty()) else COLOR_CAUTION)
+			_tile_entity_label.visible = true
+		else:
+			_tile_entity_label.text = ""
+			_tile_entity_label.visible = false
+
 	_refresh_tile_action_buttons()
 
 
@@ -3258,22 +3566,42 @@ func _sync_tile_info_from_map_view() -> void:
 func _update_noise_display(noise_override: int = -1, threshold_override: int = -1) -> void:
 	if _noise_label == null:
 		return
-	var current_noise: int = noise_override
-	var threshold: int = threshold_override
-	if current_noise < 0:
-		current_noise = int(_foraging_system.get("accumulated_noise")) if _foraging_system != null else 0
-	if threshold < 0:
-		threshold = int(_foraging_system.get("noise_encounter_threshold")) if _foraging_system != null else 4
+	if _foraging_system != null and _foraging_system.has_method("get_noise_status_summary"):
+		var summary_v: Variant = _foraging_system.call("get_noise_status_summary")
+		if summary_v is Dictionary:
+			var summary: Dictionary = summary_v as Dictionary
+			var level: StringName = StringName(summary.get("level", &"quiet"))
+			var short_label: String = str(summary.get("short_label", "소음: 조용함"))
+			var full_msg: String = str(summary.get("message", short_label))
+			_noise_label.text = short_label
+			_noise_label.tooltip_text = full_msg
+			if level == &"loud":
+				_noise_label.add_theme_color_override("font_color", COLOR_WARN)
+			elif level == &"caution":
+				_noise_label.add_theme_color_override("font_color", COLOR_CAUTION)
+			else:
+				_noise_label.add_theme_color_override("font_color", COLOR_MUTED)
+			return
+
+	# ForagingSystem 미연결 폴백: 수치형(X/6) 대신 이벤트 상태 문구로 표시
+	var current_noise: int = noise_override if noise_override >= 0 else 0
+	var threshold: int = threshold_override if threshold_override >= 0 else 6
 	if threshold <= 0:
-		_noise_label.text = "소음 %d (해제)" % current_noise
+		_noise_label.text = "소음: 조용함 (해제)"
+		_noise_label.tooltip_text = "소음 이벤트 비활성화"
 		_noise_label.add_theme_color_override("font_color", COLOR_MUTED)
 		return
-	_noise_label.text = "소음 %d / %d" % [current_noise, threshold]
 	if current_noise >= threshold:
+		_noise_label.text = "큰 소음 발생! 주변 위협이 반응했습니다"
+		_noise_label.tooltip_text = _noise_label.text
 		_noise_label.add_theme_color_override("font_color", COLOR_WARN)
 	elif current_noise > 0:
+		_noise_label.text = "소음: 주의"
+		_noise_label.tooltip_text = "주변에 작은 소음이 퍼져 있습니다."
 		_noise_label.add_theme_color_override("font_color", COLOR_CAUTION)
 	else:
+		_noise_label.text = "소음: 조용함"
+		_noise_label.tooltip_text = "주변이 조용합니다."
 		_noise_label.add_theme_color_override("font_color", COLOR_MUTED)
 
 
@@ -3369,7 +3697,7 @@ func _display_combat_summary(
 	if not skipped_labels.is_empty():
 		banner_loot_parts.append("상한보류: %s" % ",".join(skipped_labels))
 	if noise_before >= 0 and noise_after >= 0 and noise_before != noise_after:
-		banner_loot_parts.append("소음 %d→%d" % [noise_before, noise_after])
+		banner_loot_parts.append("소음 진정" if noise_after == 0 else "소음 경계 유지")
 	var loot_line: String = " · ".join(banner_loot_parts)
 
 	var popup_loot_parts: PackedStringArray = PackedStringArray([
@@ -3379,7 +3707,7 @@ func _display_combat_summary(
 	if not skipped_labels.is_empty():
 		popup_loot_parts.append("40장 상한 보류: %s" % ", ".join(skipped_labels))
 	if noise_before >= 0 and noise_after >= 0 and noise_before != noise_after:
-		popup_loot_parts.append("소음 %d→%d" % [noise_before, noise_after])
+		popup_loot_parts.append("소음 상태: %s" % ("진정됨" if noise_after == 0 else "주의 유지"))
 	var popup_loot_line: String = "\n".join(popup_loot_parts)
 
 	if _combat_box != null:
@@ -3971,7 +4299,7 @@ func toggle_log_expanded() -> bool:
 func get_visible_log_count() -> int:
 	if _log_expanded:
 		return _log_entries.size()
-	return mini(MAX_LOG_LINES, _log_entries.size())
+	return mini(MAX_COLLAPSED_LOG_LINES, _log_entries.size())
 
 
 func _on_log_expand_pressed() -> void:
@@ -3982,14 +4310,48 @@ func _render_log_lines() -> void:
 	if not _ui_built:
 		return
 	var entry_count: int = _log_entries.size()
-	var target_rows: int = maxi(MAX_LOG_LINES, entry_count) if _log_expanded else MAX_LOG_LINES
+	var target_rows: int = maxi(1, entry_count) if _log_expanded else MAX_COLLAPSED_LOG_LINES
+
+	if _top_log_title_label != null:
+		_top_log_title_label.text = "활동 로그 (%d / %d)" % [entry_count, MAX_LOG_HISTORY]
+
+	if not _top_log_preview_labels.is_empty():
+		for p_idx: int in range(_top_log_preview_labels.size()):
+			var p_lbl: Label = _top_log_preview_labels[p_idx]
+			if p_lbl == null or not is_instance_valid(p_lbl):
+				continue
+			if entry_count == 0:
+				p_lbl.text = "활동 로그 없음" if p_idx == 0 else ""
+				p_lbl.add_theme_color_override("font_color", COLOR_MUTED)
+			elif p_idx < entry_count:
+				# 최신 로그가 맨 위에 오도록 역순으로 최대 4줄 표시
+				var p_entry: Dictionary = _log_entries[entry_count - 1 - p_idx]
+				p_lbl.text = str(p_entry.get("text", ""))
+				var p_color: Color = Color(p_entry.get("color", COLOR_TEXT))
+				p_lbl.add_theme_color_override(
+					"font_color",
+					p_color if p_idx == 0 else p_color.darkened(0.18)
+				)
+			else:
+				p_lbl.text = ""
+	elif _top_log_single_label != null:
+		if entry_count > 0:
+			var latest_entry: Dictionary = _log_entries[entry_count - 1]
+			_top_log_single_label.text = str(latest_entry.get("text", ""))
+			_top_log_single_label.add_theme_color_override("font_color", Color(latest_entry.get("color", COLOR_TEXT)))
+		else:
+			_top_log_single_label.text = "활동 로그 없음"
+			_top_log_single_label.add_theme_color_override("font_color", COLOR_MUTED)
+
+	if _right_panel != null and is_instance_valid(_right_panel):
+		_right_panel.visible = _log_expanded
 
 	if _log_header_label != null:
 		_log_header_label.text = "활동 로그 (%d / %d)" % [entry_count, MAX_LOG_HISTORY]
 	if _log_expand_button != null:
 		_log_expand_button.text = "접기" if _log_expanded else "펼치기"
 	if _log_scroll != null:
-		_log_scroll.custom_minimum_size = Vector2(0.0, 230.0 if _log_expanded else 96.0)
+		_log_scroll.custom_minimum_size = Vector2(0.0, 220.0 if _log_expanded else 30.0)
 
 	if _log_list_vbox != null:
 		var font_sz: int = maxi(MIN_FONT_SIZE, int(_last_responsive_metrics.get("min_font_size", MIN_FONT_SIZE)))
@@ -3997,6 +4359,7 @@ func _render_log_lines() -> void:
 			var extra_label: Label = Label.new()
 			extra_label.clip_text = true
 			extra_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			extra_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			extra_label.add_theme_font_size_override("font_size", font_sz)
 			extra_label.add_theme_color_override("font_color", COLOR_MUTED)
 			_log_list_vbox.add_child(extra_label)
@@ -4158,6 +4521,9 @@ func _on_day_advanced(new_day: int) -> void:
 
 func _on_map_player_moved(coord: Vector2i) -> void:
 	_append_log("이동", "(%d, %d) 도착" % [coord.x, coord.y], COLOR_OK)
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	if foraging != null and foraging.has_method("roll_loud_noise_event"):
+		foraging.call("roll_loud_noise_event", coord, &"move", &"", _game_state, -1.0, -1.0, false)
 	_sync_tile_info_from_map_view()
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	_refresh_survival_action_buttons(has_state and _is_player_alive() and not _is_player_victory() and not has_pending_map_event())
@@ -4253,6 +4619,8 @@ func _bind_foraging_system(foraging_system: RefCounted) -> void:
 
 	if _foraging_system.has_signal("noise_changed") and not _foraging_system.is_connected("noise_changed", _on_noise_changed):
 		_foraging_system.connect("noise_changed", _on_noise_changed)
+	if _foraging_system.has_signal("loud_noise_triggered") and not _foraging_system.is_connected("loud_noise_triggered", _on_foraging_loud_noise_triggered):
+		_foraging_system.connect("loud_noise_triggered", _on_foraging_loud_noise_triggered)
 	if _foraging_system.has_signal("encounter_triggered") and not _foraging_system.is_connected("encounter_triggered", _on_foraging_encounter_triggered):
 		_foraging_system.connect("encounter_triggered", _on_foraging_encounter_triggered)
 
@@ -4262,6 +4630,8 @@ func _unbind_foraging_system() -> void:
 		return
 	if _foraging_system.has_signal("noise_changed") and _foraging_system.is_connected("noise_changed", _on_noise_changed):
 		_foraging_system.disconnect("noise_changed", _on_noise_changed)
+	if _foraging_system.has_signal("loud_noise_triggered") and _foraging_system.is_connected("loud_noise_triggered", _on_foraging_loud_noise_triggered):
+		_foraging_system.disconnect("loud_noise_triggered", _on_foraging_loud_noise_triggered)
 	if _foraging_system.has_signal("encounter_triggered") and _foraging_system.is_connected("encounter_triggered", _on_foraging_encounter_triggered):
 		_foraging_system.disconnect("encounter_triggered", _on_foraging_encounter_triggered)
 	_foraging_system = null
@@ -4271,9 +4641,23 @@ func _on_noise_changed(current_noise: int, threshold: int) -> void:
 	_update_noise_display(current_noise, threshold)
 
 
-func _on_foraging_encounter_triggered(_coord: Vector2i, total_noise: int, threshold: int) -> void:
+func _on_foraging_loud_noise_triggered(event_info: Dictionary) -> void:
+	_loud_noise_logged_this_step = bool(event_info.get("triggers_encounter", false))
+	_update_noise_display()
+	var msg: String = str(event_info.get("message", "큰 소음 발생! 주변 위협이 들었습니다"))
+	_append_log("소음", msg, COLOR_WARN)
+
+
+func _on_foraging_encounter_triggered(_coord: Vector2i, _total_noise: int, _threshold: int) -> void:
 	_encounter_fired_during_forage = true
-	_append_log("경고", "소음 임계치 도달 (%d/%d) — 인카운터!" % [total_noise, threshold], COLOR_WARN)
+	if not _loud_noise_logged_this_step:
+		var alert_msg: String = "큰 소음 발생! 주변 위협이 들었습니다"
+		if _foraging_system != null and _foraging_system.has_method("get_noise_status_summary"):
+			var summary_v: Variant = _foraging_system.call("get_noise_status_summary")
+			if summary_v is Dictionary:
+				alert_msg = str((summary_v as Dictionary).get("message", alert_msg))
+		_append_log("소음", "%s — 인카운터!" % alert_msg, COLOR_WARN)
+	_loud_noise_logged_this_step = false
 	trigger_test_combat(true)
 
 
@@ -4298,7 +4682,119 @@ func _on_save_pressed() -> void:
 
 
 func _on_load_pressed() -> void:
-	trigger_load()
+	request_load_with_confirmation()
+
+
+# ==============================================================================
+# GDD v0.3.4: 로드 확인 다이얼로그 ("최근 저장한 기록으로 로드하시겠습니까?")
+# ==============================================================================
+func is_load_confirm_visible() -> bool:
+	return _load_confirm_layer != null and is_instance_valid(_load_confirm_layer) and _load_confirm_layer.visible
+
+
+func request_load_with_confirmation(path: String = "") -> bool:
+	if not _ui_built or _root_control == null:
+		return false
+	if _game_state == null or not is_instance_valid(_game_state):
+		_append_log("로드", "실패: GameState 없음", COLOR_WARN)
+		return false
+	_pending_load_path = path.strip_edges()
+	_ensure_load_confirm_dialog()
+	if _load_confirm_layer == null:
+		return false
+
+	var target_path: String = _pending_load_path if not _pending_load_path.is_empty() else DEFAULT_SAVE_PATH
+	var meta_line: String = "저장된 파일 정보를 확인할 수 없습니다."
+	if _game_state.has_method("get_save_metadata"):
+		var disk_meta_v: Variant = _game_state.call("get_save_metadata", target_path)
+		if disk_meta_v is Dictionary and bool((disk_meta_v as Dictionary).get("valid", false)):
+			var dm: Dictionary = disk_meta_v as Dictionary
+			var saved_at: String = str(dm.get("saved_at", "")).strip_edges()
+			var time_part: String = saved_at.substr(11, 8) if saved_at.length() >= 19 else (saved_at if not saved_at.is_empty() else "시각 미기록")
+			var bak_tag: String = " [백업]" if bool(dm.get("from_backup", false)) else ""
+			meta_line = "대상 기록: Day %d · 카드 %d장 · %s%s" % [
+				int(dm.get("day", 1)),
+				int(dm.get("card_count", 0)),
+				time_part,
+				bak_tag,
+			]
+		else:
+			meta_line = "저장된 파일이 없습니다."
+
+	_load_confirm_title_label.text = "최근 저장 로드 확인"
+	_load_confirm_body_label.text = "최근 저장한 기록으로 로드하시겠습니까?\n%s" % meta_line
+	_load_confirm_layer.visible = true
+	return true
+
+
+func confirm_load_dialog() -> Dictionary:
+	var target_path: String = _pending_load_path
+	_pending_load_path = ""
+	if _load_confirm_layer != null and is_instance_valid(_load_confirm_layer):
+		_load_confirm_layer.visible = false
+	return trigger_load(target_path)
+
+
+func cancel_load_dialog() -> void:
+	_pending_load_path = ""
+	if _load_confirm_layer != null and is_instance_valid(_load_confirm_layer):
+		_load_confirm_layer.visible = false
+
+
+func _ensure_load_confirm_dialog() -> void:
+	if _load_confirm_panel != null or not _ui_built or _root_control == null:
+		return
+
+	_load_confirm_layer = ColorRect.new()
+	_load_confirm_layer.name = "LoadConfirmModalLayer"
+	_load_confirm_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_load_confirm_layer.color = Color(0.02, 0.03, 0.05, 0.62)
+	_load_confirm_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_load_confirm_layer.visible = false
+	_root_control.add_child(_load_confirm_layer)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_load_confirm_layer.add_child(center)
+
+	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
+	_load_confirm_panel = PanelContainer.new()
+	_load_confirm_panel.name = "LoadConfirmPanel"
+	_load_confirm_panel.custom_minimum_size = Vector2(float(m.get("popup_width", COMBAT_POPUP_WIDTH)), 0.0)
+	_load_confirm_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_load_confirm_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_CAUTION))
+	center.add_child(_load_confirm_panel)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	_load_confirm_panel.add_child(vbox)
+
+	_load_confirm_title_label = _create_label("최근 저장 로드 확인", 15, COLOR_CAUTION)
+	_load_confirm_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(_load_confirm_title_label)
+
+	_load_confirm_body_label = _create_label("최근 저장한 기록으로 로드하시겠습니까?", 12, COLOR_TEXT)
+	_load_confirm_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_load_confirm_body_label)
+
+	var btn_row: HBoxContainer = HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(btn_row)
+
+	_load_confirm_ok_button = _create_button("확인", _on_load_confirm_ok_pressed)
+	_load_confirm_cancel_button = _create_button("취소", _on_load_confirm_cancel_pressed)
+	btn_row.add_child(_load_confirm_ok_button)
+	btn_row.add_child(_load_confirm_cancel_button)
+	apply_responsive_layout()
+
+
+func _on_load_confirm_ok_pressed() -> void:
+	confirm_load_dialog()
+
+
+func _on_load_confirm_cancel_pressed() -> void:
+	cancel_load_dialog()
 
 
 func _on_combat_popup_close_pressed() -> void:
