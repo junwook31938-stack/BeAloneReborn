@@ -41,6 +41,25 @@ const SCALING_TIER_CALM: StringName = &"calm"
 const SCALING_TIER_ALERT: StringName = &"alert"
 const SCALING_TIER_CRISIS: StringName = &"crisis"
 
+const ITEMS_DATA_PATH: String = "res://data/items.json"
+const ITEM_CATEGORY_GENERAL: StringName = &"general"
+const ITEM_CATEGORY_FOOD: StringName = &"food"
+const ITEM_CATEGORY_MEDICINE: StringName = &"medicine"
+const ITEM_CATEGORY_TOOL: StringName = &"tool"
+const ITEM_CATEGORY_EQUIPMENT: StringName = &"equipment"
+const ITEM_CATEGORIES: Array[StringName] = [
+	ITEM_CATEGORY_GENERAL,
+	ITEM_CATEGORY_FOOD,
+	ITEM_CATEGORY_MEDICINE,
+	ITEM_CATEGORY_TOOL,
+	ITEM_CATEGORY_EQUIPMENT,
+]
+
+static var _items_table_cache: Dictionary = {}
+static var _items_table_loaded: bool = false
+static var _items_loaded_from_file: bool = false
+static var _items_loaded_path: String = ""
+
 # GDD v0.3: 확정 조합/분해 레시피 (RNG 완전 배제, 핵심 재료 내구도 상속 유지)
 const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"spear": {
@@ -70,43 +89,70 @@ const DETERMINISTIC_DISMANTLE_RECIPES: Dictionary = {
 	},
 }
 
-# 카드/아이템 최소 효과 메타 (기존 card Dictionary 구조와 하위 호환 유지)
+# 카드/아이템 기본 폴백 테이블 (외부 res://data/items.json 로딩 실패 시 안전 폴백)
 const ITEM_EFFECTS: Dictionary = {
 	"canned_food": {
+		"category": &"food",
 		"kind": &"consumable",
 		"label": "통조림",
 		"delta": {"hp": 4, "stress": -2, "hunger": 22, "thirst": 4},
 	},
 	"wild_berry": {
+		"category": &"food",
 		"kind": &"consumable",
 		"label": "산딸기",
-		"delta": {"hp": 0, "stress": -1, "hunger": 10, "thirst": 8},
+		"delta": {"hp": 0, "stress": -1, "hunger": 12, "thirst": 8},
 	},
 	"wild_herb": {
+		"category": &"medicine",
 		"kind": &"medicine",
 		"label": "야생 약초",
-		"delta": {"hp": 8, "stress": -4, "hunger": 2, "thirst": 0},
+		"delta": {"hp": 10, "stress": -4, "hunger": 2, "thirst": 0},
 	},
 	"bandage": {
+		"category": &"medicine",
 		"kind": &"medicine",
 		"label": "붕대",
-		"delta": {"hp": 18, "stress": -3, "hunger": 0, "thirst": 0},
+		"delta": {"hp": 20, "stress": -3, "hunger": 0, "thirst": 0},
+	},
+	"med_kit": {
+		"category": &"medicine",
+		"kind": &"medicine",
+		"label": "구급상자",
+		"delta": {"hp": 35, "stress": -6, "hunger": 0, "thirst": 0},
 	},
 	"water_bottle": {
+		"category": &"food",
 		"kind": &"consumable",
 		"label": "생수병",
-		"delta": {"hp": 0, "stress": -2, "hunger": 0, "thirst": 25},
+		"delta": {"hp": 0, "stress": -2, "hunger": 0, "thirst": 30},
 	},
 	"chocolate": {
+		"category": &"food",
 		"kind": &"luxury",
 		"label": "초콜릿",
-		"delta": {"hp": 0, "stress": -15, "hunger": 8, "thirst": -2},
+		"delta": {"hp": 0, "stress": -16, "hunger": 10, "thirst": -2},
 	},
 	"radio_clue": {
+		"category": &"general",
 		"kind": &"clue",
 		"label": "무전 단서",
 		"delta": {"hp": 0, "stress": -8, "hunger": 0, "thirst": 0},
 	},
+	"branch": {"category": &"general", "kind": &"material", "label": "나뭇가지"},
+	"rope": {"category": &"general", "kind": &"material", "label": "밧줄"},
+	"stone": {"category": &"general", "kind": &"material", "label": "돌멩이"},
+	"scrap_cloth": {"category": &"general", "kind": &"material", "label": "천 조각"},
+	"wood_log": {"category": &"general", "kind": &"material", "label": "통나무"},
+	"flint": {"category": &"tool", "kind": &"tool", "label": "부싯돌"},
+	"campfire": {"category": &"tool", "kind": &"tool", "label": "모닥불", "durability": 3},
+	"crowbar": {"category": &"tool", "kind": &"tool", "label": "쇠지렛대", "durability": 12},
+	"lockpick": {"category": &"tool", "kind": &"tool", "label": "자물쇠따개", "durability": 5},
+	"torch": {"category": &"tool", "kind": &"tool", "label": "횃불", "durability": 4},
+	"knife": {"category": &"equipment", "kind": &"weapon", "label": "단검", "durability": 10},
+	"scrap_knife": {"category": &"equipment", "kind": &"weapon", "label": "녹슨 칼", "durability": 8},
+	"spear": {"category": &"equipment", "kind": &"weapon", "label": "창", "durability": 10},
+	"winter_coat": {"category": &"equipment", "kind": &"armor", "label": "방한 외투", "durability": 15},
 }
 
 # 이동/채집 훅에서 발동 가능한 최소 맵 이벤트 3종 (2지선다 분기 지원)
@@ -597,6 +643,7 @@ func _roll_drop_card(terrain: StringName) -> Dictionary:
 	var card_id: String = str(chosen.get("id", ""))
 	var card: Dictionary = {
 		"id": card_id,
+		"category": String(get_item_category(card_id)),
 		"tags": (chosen.get("tags", []) as Array).duplicate(),
 		"source_terrain": String(terrain),
 	}
@@ -728,19 +775,137 @@ func roll_check(
 
 
 # ==============================================================================
-# 카드/아이템 효과 조회 및 사용
+# 외부 아이템 데이터 테이블(res://data/items.json) 로딩·카테고리·효과 조회 및 사용
 # ==============================================================================
-static func get_item_effect_by_id(card_id: String) -> Dictionary:
+static func _normalize_item_category(raw_cat: Variant) -> StringName:
+	var cat: StringName = StringName(str(raw_cat).strip_edges().to_lower())
+	if ITEM_CATEGORIES.has(cat):
+		return cat
+	return ITEM_CATEGORY_GENERAL
+
+
+static func _build_fallback_items_table() -> Dictionary:
+	var table: Dictionary = {}
+	for key: Variant in ITEM_EFFECTS.keys():
+		var cid: String = str(key)
+		var src: Dictionary = (ITEM_EFFECTS[key] as Dictionary).duplicate(true)
+		src["id"] = cid
+		src["category"] = _normalize_item_category(src.get("category", ITEM_CATEGORY_GENERAL))
+		if src.has("kind"):
+			src["kind"] = StringName(str(src["kind"]))
+		table[cid] = src
+	return table
+
+
+static func load_items_table(path: String = ITEMS_DATA_PATH, force_reload: bool = false) -> Dictionary:
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		target_path = ITEMS_DATA_PATH
+	if _items_table_loaded and not force_reload and _items_loaded_path == target_path:
+		return _items_table_cache
+
+	_items_loaded_path = target_path
+	_items_table_loaded = true
+	_items_loaded_from_file = false
+
+	if FileAccess.file_exists(target_path):
+		var file: FileAccess = FileAccess.open(target_path, FileAccess.READ)
+		if file != null:
+			var raw_text: String = file.get_as_text()
+			file.close()
+			var parsed: Variant = JSON.parse_string(raw_text)
+			if parsed is Dictionary:
+				var parsed_dict: Dictionary = parsed as Dictionary
+				var items_src: Variant = parsed_dict.get("items", parsed_dict)
+				if items_src is Dictionary and not (items_src as Dictionary).is_empty():
+					var loaded: Dictionary = {}
+					for key: Variant in (items_src as Dictionary).keys():
+						var cid: String = str(key).strip_edges().to_lower()
+						var entry_v: Variant = (items_src as Dictionary)[key]
+						if cid.is_empty() or not (entry_v is Dictionary):
+							continue
+						var entry: Dictionary = (entry_v as Dictionary).duplicate(true)
+						entry["id"] = cid
+						entry["category"] = _normalize_item_category(entry.get("category", ITEM_CATEGORY_GENERAL))
+						if entry.has("kind"):
+							entry["kind"] = StringName(str(entry["kind"]).strip_edges().to_lower())
+						loaded[cid] = entry
+					if not loaded.is_empty():
+						_items_table_cache = loaded
+						_items_loaded_from_file = true
+						return _items_table_cache
+
+	_items_table_cache = _build_fallback_items_table()
+	return _items_table_cache
+
+
+static func is_items_table_loaded_from_file() -> bool:
+	if not _items_table_loaded:
+		load_items_table()
+	return _items_loaded_from_file
+
+
+static func get_item_definition(card_id: String) -> Dictionary:
 	var normalized: String = card_id.strip_edges().to_lower()
 	if normalized.is_empty():
 		return {}
-	if ITEM_EFFECTS.has(normalized):
-		return (ITEM_EFFECTS[normalized] as Dictionary).duplicate(true)
-	for base_key: Variant in ITEM_EFFECTS.keys():
+	var table: Dictionary = load_items_table()
+	if table.has(normalized):
+		return (table[normalized] as Dictionary).duplicate(true)
+	for base_key: Variant in table.keys():
 		var key_str: String = str(base_key)
 		if normalized.begins_with(key_str + "_"):
-			return (ITEM_EFFECTS[key_str] as Dictionary).duplicate(true)
+			return (table[key_str] as Dictionary).duplicate(true)
 	return {}
+
+
+static func get_item_category(card_or_id: Variant) -> StringName:
+	if card_or_id is Dictionary:
+		var card_dict: Dictionary = card_or_id as Dictionary
+		if card_dict.has("category"):
+			var explicit: StringName = StringName(str(card_dict.get("category", "")).strip_edges().to_lower())
+			if ITEM_CATEGORIES.has(explicit):
+				return explicit
+		var cid: String = str(card_dict.get("id", ""))
+		var def: Dictionary = get_item_definition(cid)
+		if not def.is_empty():
+			return _normalize_item_category(def.get("category", ITEM_CATEGORY_GENERAL))
+		var eff_v: Variant = card_dict.get("effect", null)
+		if eff_v is Dictionary:
+			var eff_kind: StringName = StringName(str((eff_v as Dictionary).get("kind", "")).to_lower())
+			if eff_kind == &"medicine":
+				return ITEM_CATEGORY_MEDICINE
+			if eff_kind == &"consumable" or eff_kind == &"luxury":
+				return ITEM_CATEGORY_FOOD
+		var tags_v: Variant = card_dict.get("tags", [])
+		if tags_v is Array:
+			var tags_arr: Array = tags_v as Array
+			if tags_arr.has("의약품"):
+				return ITEM_CATEGORY_MEDICINE
+			if tags_arr.has("식량") or tags_arr.has("수분"):
+				return ITEM_CATEGORY_FOOD
+			if tags_arr.has("무기") or tags_arr.has("장비"):
+				return ITEM_CATEGORY_EQUIPMENT
+			if tags_arr.has("도구") or tags_arr.has("시설"):
+				return ITEM_CATEGORY_TOOL
+		return ITEM_CATEGORY_GENERAL
+
+	var def_by_id: Dictionary = get_item_definition(str(card_or_id))
+	if not def_by_id.is_empty():
+		return _normalize_item_category(def_by_id.get("category", ITEM_CATEGORY_GENERAL))
+	return ITEM_CATEGORY_GENERAL
+
+
+static func get_item_effect_by_id(card_id: String) -> Dictionary:
+	var def: Dictionary = get_item_definition(card_id)
+	if def.is_empty() or not (def.get("delta", null) is Dictionary):
+		return {}
+	return {
+		"category": _normalize_item_category(def.get("category", ITEM_CATEGORY_GENERAL)),
+		"kind": StringName(str(def.get("kind", &"consumable"))),
+		"label": str(def.get("label", card_id)),
+		"delta": (def["delta"] as Dictionary).duplicate(true),
+	}
 
 
 static func get_card_effect(card: Dictionary) -> Dictionary:
@@ -1098,6 +1263,7 @@ func _roll_map_event_id(day_override: int = -1) -> StringName:
 func _build_item_card(card_id: String, tags: Array) -> Dictionary:
 	var card: Dictionary = {
 		"id": card_id,
+		"category": String(get_item_category(card_id)),
 		"tags": tags.duplicate(),
 	}
 	var effect_meta: Dictionary = get_item_effect_by_id(card_id)

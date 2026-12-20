@@ -18,12 +18,15 @@ signal day_advanced(new_day: int)
 signal victory_achieved(day: int, target_days: int)
 signal stats_changed(stat_details: Array)
 signal save_mode_changed(mode: StringName)
+signal game_mode_changed(mode: StringName)
 
 # ==============================================================================
 # 상수
 # ==============================================================================
 const DEFAULT_START_DAY: int = 1
-const DEFAULT_TARGET_SURVIVAL_DAYS: int = 5  # MVP 플레이테스트 기준 5일 단기 생존 런
+const DEFAULT_TARGET_SURVIVAL_DAYS: int = 100 # 프로스트펑크형 목표 일수 생존 기본값(100일)
+const GAME_MODE_SURVIVAL_DAYS: StringName = &"survival_days"
+const GAME_MODE_ENDLESS_ENDING: StringName = &"endless_ending"
 const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동력 4
 const AP_HUNGER_DRAIN_PER_AP: int = 2        # AP 1 소모당 시간 경과 허기 소폭 감소
 const AP_THIRST_DRAIN_PER_AP: int = 3        # AP 1 소모당 시간 경과 갈증 소폭 감소
@@ -184,6 +187,9 @@ const CAMPFIRE_MAX_BODY_TEMP: float = 37.0
 # ==============================================================================
 var day: int = DEFAULT_START_DAY
 var target_survival_days: int = DEFAULT_TARGET_SURVIVAL_DAYS
+var game_mode: StringName = GAME_MODE_SURVIVAL_DAYS
+var ending_achieved: bool = false
+var ending_reason: String = ""
 var max_ap: int = DEFAULT_MAX_AP
 var current_ap: int = DEFAULT_MAX_AP
 var ap_time_vital_drain_enabled: bool = true
@@ -238,6 +244,8 @@ var _cards: Array[Dictionary] = []
 func reset_state(emit_signals: bool = true) -> void:
 	day = DEFAULT_START_DAY
 	target_survival_days = DEFAULT_TARGET_SURVIVAL_DAYS
+	ending_achieved = false
+	ending_reason = ""
 	max_ap = DEFAULT_MAX_AP
 	current_ap = max_ap
 	_applying_ap_vital_drain = false
@@ -676,14 +684,48 @@ func get_vitals() -> Dictionary:
 func is_alive() -> bool:
 	return hp > MIN_VITAL
 
+func set_game_mode(mode: StringName, custom_target_days: int = -1) -> bool:
+	var normalized: StringName = StringName(String(mode).strip_edges().to_lower())
+	if normalized != GAME_MODE_SURVIVAL_DAYS and normalized != GAME_MODE_ENDLESS_ENDING:
+		return false
+	var changed: bool = game_mode != normalized
+	game_mode = normalized
+	if custom_target_days > 0:
+		target_survival_days = custom_target_days
+		changed = true
+	if changed:
+		game_mode_changed.emit(game_mode)
+	return true
+
+func get_game_mode() -> StringName:
+	return game_mode
+
+func is_endless_mode() -> bool:
+	return game_mode == GAME_MODE_ENDLESS_ENDING
+
+## 무한 엔딩 모드(또는 특수 이벤트 조건 달성 시) 엔딩 승리를 확정한다.
+func trigger_ending_victory(reason: String = "특수 엔딩 조건 달성") -> bool:
+	if not is_alive():
+		return false
+	ending_achieved = true
+	ending_reason = reason.strip_edges() if not reason.strip_edges().is_empty() else "특수 엔딩 조건 달성"
+	victory_achieved.emit(day, 0 if is_endless_mode() else target_survival_days)
+	return true
+
 func is_victory() -> bool:
-	return target_survival_days > 0 and is_alive() and day >= target_survival_days
+	if not is_alive():
+		return false
+	if game_mode == GAME_MODE_ENDLESS_ENDING:
+		return ending_achieved
+	return ending_achieved or (target_survival_days > 0 and day >= target_survival_days)
 
 func has_won() -> bool:
 	return is_victory()
 
 func get_end_reason() -> String:
 	if is_victory():
+		if ending_achieved and not ending_reason.is_empty():
+			return ending_reason
 		return "%d일 생존 달성" % target_survival_days
 	if not is_alive():
 		var causes: PackedStringArray = PackedStringArray(["HP 소진"])
@@ -1117,6 +1159,9 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		},
 		"day": day,
 		"target_survival_days": target_survival_days,
+		"game_mode": String(game_mode),
+		"ending_achieved": ending_achieved,
+		"ending_reason": ending_reason,
 		"max_ap": max_ap,
 		"current_ap": current_ap,
 		"vitals": get_vitals(),
@@ -1153,6 +1198,10 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 
 	var next_day: int = maxi(DEFAULT_START_DAY, int(data.get("day", DEFAULT_START_DAY)))
 	var next_target_days: int = maxi(1, int(data.get("target_survival_days", DEFAULT_TARGET_SURVIVAL_DAYS)))
+	var raw_game_mode: StringName = StringName(str(data.get("game_mode", String(GAME_MODE_SURVIVAL_DAYS))).strip_edges().to_lower())
+	var next_game_mode: StringName = raw_game_mode if (raw_game_mode == GAME_MODE_SURVIVAL_DAYS or raw_game_mode == GAME_MODE_ENDLESS_ENDING) else GAME_MODE_SURVIVAL_DAYS
+	var next_ending_achieved: bool = bool(data.get("ending_achieved", false))
+	var next_ending_reason: String = str(data.get("ending_reason", "")).strip_edges()
 	var next_max_ap: int = maxi(1, int(data.get("max_ap", DEFAULT_MAX_AP)))
 	var next_current_ap: int = clampi(int(data.get("current_ap", next_max_ap)), 0, next_max_ap)
 
@@ -1240,6 +1289,9 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 
 	day = next_day
 	target_survival_days = next_target_days
+	game_mode = next_game_mode
+	ending_achieved = next_ending_achieved
+	ending_reason = next_ending_reason
 	max_ap = next_max_ap
 	current_ap = next_current_ap
 	max_hp = next_max_hp

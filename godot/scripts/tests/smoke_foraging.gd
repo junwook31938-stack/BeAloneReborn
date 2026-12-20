@@ -369,5 +369,23 @@ func _initialize() -> void:
     assert(rem_day4_agi == 2 and rem_day4_agi < rem_day4_base, "Day 4에서도 민첩 버프가 도주 감쇠에 추가 반영되어야 함")
     print("[PASS] 13. 일차별 난이도 스케일링(소음·이벤트 확률 클램프·함정 가중치·도주 감쇠) 확인")
 
+    # 14) 외부 아이템 데이터 테이블(res://data/items.json) 로딩·카테고리 5종·폴백 방어 확인
+    var items_table: Dictionary = forage_script.load_items_table(forage_script.ITEMS_DATA_PATH, true)
+    assert(forage_script.is_items_table_loaded_from_file() and not items_table.is_empty(), "res://data/items.json 외부 테이블 로딩 실패")
+    assert(forage_script.get_item_category("branch") == forage_script.ITEM_CATEGORY_GENERAL, "branch 카테고리는 general이어야 함")
+    assert(forage_script.get_item_category("canned_food") == forage_script.ITEM_CATEGORY_FOOD, "canned_food 카테고리는 food여야 함")
+    assert(forage_script.get_item_category("bandage") == forage_script.ITEM_CATEGORY_MEDICINE, "bandage 카테고리는 medicine이어야 함")
+    assert(forage_script.get_item_category("campfire") == forage_script.ITEM_CATEGORY_TOOL, "campfire 카테고리는 tool이어야 함")
+    assert(forage_script.get_item_category("spear") == forage_script.ITEM_CATEGORY_EQUIPMENT, "spear 카테고리는 equipment여야 함")
+    var wb_eff: Dictionary = forage_script.get_item_effect_by_id("water_bottle")
+    assert(int((wb_eff.get("delta", {}) as Dictionary).get("thirst", 0)) == 30, "외부 테이블 생수병 갈증 회복 수치(30) 불일치")
+
+    # 존재하지 않는 경로 지정 시 안전한 기본 폴백 동작 확인 후 기본 경로 복원
+    var fb_table: Dictionary = forage_script.load_items_table("res://data/nonexistent_items_fallback_test.json", true)
+    assert(not forage_script.is_items_table_loaded_from_file() and fb_table.has("canned_food") and fb_table.has("bandage"), "외부 테이블 누락 시 안전 폴백이 동작해야 함")
+    forage_script.load_items_table(forage_script.ITEMS_DATA_PATH, true)
+    assert(forage_script.is_items_table_loaded_from_file(), "기본 items.json 경로 재로딩 실패")
+    print("[PASS] 14. 외부 아이템 데이터 테이블(items.json) 로딩·5종 카테고리·폴백 방어 확인")
+
     gs.free()
     quit(0)
