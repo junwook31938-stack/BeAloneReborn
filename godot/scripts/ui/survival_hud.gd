@@ -330,6 +330,13 @@ const SUPPORTED_LOCALES: Array[String] = ["ko", "en", "ja"]
 const CARD_ASPECT_RATIO: float = 504.0 / 710.0
 const COLOR_CARD_INK_TITLE: Color = Color(0.95, 0.90, 0.78, 0.96)
 const COLOR_CARD_INK_DESC: Color = Color(0.84, 0.80, 0.70, 0.92)
+const ENEMIES_DATA_PATH: String = "res://data/enemies.json"
+const CONDITIONS_DATA_PATH: String = "res://data/conditions.json"
+const POIS_DATA_PATH: String = "res://data/pois.json"
+const CARDS_LOCALE_CSV_PATH: String = "res://locale/cards.csv"
+
+static var _card_translations_registered: bool = false
+static var _card_catalog_cache: Dictionary = {}
 
 var _last_save_meta: Dictionary = {}
 var _auto_save_path: String = DEFAULT_SAVE_PATH
@@ -339,6 +346,12 @@ var _backpack_locale_button: Button = null
 var _printed_ink_shader: Shader = null
 var _printed_ink_material: ShaderMaterial = null
 var _printed_ink_grain_tex: Texture2D = null
+var _card_text_rect_cache: Dictionary = {}
+var _popup_enemy_card_slot: CenterContainer = null
+var _last_combat_popup_enemy_id: String = ""
+var _last_combat_popup_enemy_name: String = ""
+var _condition_cards_row: HBoxContainer = null
+var _tile_card_preview_row: HBoxContainer = null
 
 
 func _ready() -> void:
@@ -660,10 +673,176 @@ func trigger_forage() -> Dictionary:
 
 
 func _ensure_item_translations_loaded() -> bool:
+	var items_ok: bool = false
 	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
 	if foraging_script != null and foraging_script.has_method("ensure_item_translations_loaded"):
-		return bool(foraging_script.call("ensure_item_translations_loaded"))
-	return false
+		items_ok = bool(foraging_script.call("ensure_item_translations_loaded"))
+	var cards_ok: bool = _ensure_card_translations_loaded()
+	return items_ok or cards_ok
+
+
+static func _ensure_card_translations_loaded(
+	csv_path: String = CARDS_LOCALE_CSV_PATH,
+	force_reload: bool = false
+) -> bool:
+	if _card_translations_registered and not force_reload:
+		return true
+
+	var loaded_by_locale: Dictionary = {}
+	var base_no_ext: String = csv_path.get_basename()
+	for loc_code: String in SUPPORTED_LOCALES:
+		var tr_path: String = "%s.%s.translation" % [base_no_ext, loc_code]
+		if ResourceLoader.exists(tr_path):
+			var tr_res: Resource = load(tr_path)
+			if tr_res is Translation:
+				var tr_inst: Translation = tr_res as Translation
+				TranslationServer.add_translation(tr_inst)
+				loaded_by_locale[loc_code] = tr_inst
+
+	var csv_rows_applied: int = 0
+	if FileAccess.file_exists(csv_path):
+		var file: FileAccess = FileAccess.open(csv_path, FileAccess.READ)
+		if file != null:
+			var header: PackedStringArray = file.get_csv_line()
+			if header.size() >= 2:
+				var locale_cols: Array[String] = []
+				for col_idx: int in range(1, header.size()):
+					var loc: String = str(header[col_idx]).strip_edges().to_lower()
+					locale_cols.append(loc)
+					if not loc.is_empty() and not loaded_by_locale.has(loc):
+						var tr_obj: Translation = Translation.new()
+						tr_obj.locale = loc
+						TranslationServer.add_translation(tr_obj)
+						loaded_by_locale[loc] = tr_obj
+				while not file.eof_reached():
+					var row: PackedStringArray = file.get_csv_line()
+					if row.size() < 2:
+						continue
+					var msg_key: String = str(row[0]).strip_edges()
+					if msg_key.is_empty():
+						continue
+					for col_idx: int in range(1, mini(row.size(), header.size())):
+						var loc: String = locale_cols[col_idx - 1]
+						if loc.is_empty() or not loaded_by_locale.has(loc):
+							continue
+						var raw_val: String = str(row[col_idx]).replace("\\n", "\n")
+						if not raw_val.is_empty():
+							(loaded_by_locale[loc] as Translation).add_message(StringName(msg_key), raw_val)
+					csv_rows_applied += 1
+			file.close()
+
+	if loaded_by_locale.is_empty() and csv_rows_applied <= 0:
+		return false
+	_card_translations_registered = true
+	return true
+
+
+static func load_category_card_catalog(category: StringName, force_reload: bool = false) -> Dictionary:
+	var cat_key: StringName = StringName(String(category).strip_edges().to_lower())
+	if _card_catalog_cache.has(cat_key) and not force_reload:
+		return _card_catalog_cache[cat_key] as Dictionary
+
+	var data_path: String = ""
+	var section_key: String = ""
+	match cat_key:
+		&"enemy":
+			data_path = ENEMIES_DATA_PATH
+			section_key = "enemies"
+		&"condition":
+			data_path = CONDITIONS_DATA_PATH
+			section_key = "conditions"
+		&"poi":
+			data_path = POIS_DATA_PATH
+			section_key = "pois"
+		_:
+			return {}
+
+	var entries: Dictionary = {}
+	var aliases: Dictionary = {}
+	if not data_path.is_empty() and FileAccess.file_exists(data_path):
+		var file: FileAccess = FileAccess.open(data_path, FileAccess.READ)
+		if file != null:
+			var raw_text: String = file.get_as_text()
+			file.close()
+			var parsed: Variant = JSON.parse_string(raw_text)
+			if parsed is Dictionary:
+				var parsed_dict: Dictionary = parsed as Dictionary
+				var raw_aliases: Variant = parsed_dict.get("aliases", {})
+				if raw_aliases is Dictionary:
+					for ak: Variant in (raw_aliases as Dictionary).keys():
+						aliases[str(ak).strip_edges().to_lower()] = str((raw_aliases as Dictionary)[ak]).strip_edges().to_lower()
+				var src: Variant = parsed_dict.get(section_key, parsed_dict)
+				if src is Dictionary:
+					for key: Variant in (src as Dictionary).keys():
+						var cid: String = str(key).strip_edges().to_lower()
+						var ev: Variant = (src as Dictionary)[key]
+						if cid.is_empty() or not (ev is Dictionary):
+							continue
+						var entry: Dictionary = (ev as Dictionary).duplicate(true)
+						entry["id"] = cid
+						entry["card_path"] = str(entry.get("card_path", "")).strip_edges()
+						entry["name_key"] = str(entry.get("name_key", "")).strip_edges()
+						entry["desc_key"] = str(entry.get("desc_key", "")).strip_edges()
+						entries[cid] = entry
+
+	var catalog: Dictionary = {"entries": entries, "aliases": aliases}
+	_card_catalog_cache[cat_key] = catalog
+	return catalog
+
+
+static func resolve_enemy_card_id(enemy_id: String, enemy_name: String = "") -> String:
+	var catalog: Dictionary = load_category_card_catalog(&"enemy")
+	var entries: Dictionary = catalog.get("entries", {}) as Dictionary
+	var aliases: Dictionary = catalog.get("aliases", {}) as Dictionary
+	var norm_id: String = enemy_id.strip_edges().to_lower()
+	if not norm_id.is_empty():
+		if entries.has(norm_id):
+			return norm_id
+		if aliases.has(norm_id):
+			var mapped: String = str(aliases[norm_id])
+			if entries.has(mapped):
+				return mapped
+
+	var norm_name: String = enemy_name.strip_edges().to_lower()
+	if not norm_name.is_empty():
+		if norm_name.contains("무리") or norm_name.contains("거구") or norm_name.contains("우두머리") or norm_name.contains("horde"):
+			return "horde"
+		if norm_name.contains("추적") or norm_name.contains("seeker") or norm_name.contains("stalker"):
+			return "seeker"
+		if norm_name.contains("들개") or norm_name.contains("hound") or norm_name.contains("dog"):
+			return "hound"
+		if norm_name.contains("약탈") or norm_name.contains("raider") or norm_name.contains("scavenger"):
+			return "raider"
+		if norm_name.contains("좀비") or norm_name.contains("zombie"):
+			return "zombie"
+	return norm_id
+
+
+static func get_category_card_definition(category: StringName, entry_id: String) -> Dictionary:
+	var cat_key: StringName = StringName(String(category).strip_edges().to_lower())
+	var catalog: Dictionary = load_category_card_catalog(cat_key)
+	var entries: Dictionary = catalog.get("entries", {}) as Dictionary
+	var aliases: Dictionary = catalog.get("aliases", {}) as Dictionary
+	var norm_id: String = entry_id.strip_edges().to_lower()
+	if norm_id.is_empty():
+		return {}
+	if entries.has(norm_id):
+		return (entries[norm_id] as Dictionary).duplicate(true)
+	if aliases.has(norm_id):
+		var mapped: String = str(aliases[norm_id])
+		if entries.has(mapped):
+			return (entries[mapped] as Dictionary).duplicate(true)
+	return {}
+
+
+static func get_category_card_path(category: StringName, entry_id: String, require_exists: bool = false) -> String:
+	var def: Dictionary = get_category_card_definition(category, entry_id)
+	var candidate: String = str(def.get("card_path", "")).strip_edges()
+	if candidate.is_empty():
+		return ""
+	if require_exists and not (ResourceLoader.exists(candidate) or FileAccess.file_exists(candidate)):
+		return ""
+	return candidate
 
 
 func get_locale_code() -> String:
@@ -736,7 +915,11 @@ func refresh_localization() -> void:
 		_refresh_loot_dialog()
 	if _main_menu_layer != null and is_instance_valid(_main_menu_layer) and _main_menu_layer.visible:
 		open_main_menu(_main_menu_save_path)
+	if _combat_popup_layer != null and is_instance_valid(_combat_popup_layer) and _combat_popup_layer.visible and not _last_combat_popup_enemy_id.is_empty():
+		_refresh_combat_popup_enemy_card(_last_combat_popup_enemy_id, _last_combat_popup_enemy_name)
 	_sync_tile_info_from_map_view()
+	if not _focused_tile_summary.is_empty():
+		update_tile_info(_focused_tile_summary)
 
 
 func _translate_item_key(key: String, fallback: String) -> String:
@@ -2270,6 +2453,14 @@ func _build_left_status_panel() -> void:
 	_tile_entity_label.visible = false
 	tile_vbox.add_child(_tile_entity_label)
 
+	# POI / 적 504x710 카드 프리뷰 슬롯 (해당 타일에 POI 또는 적이 존재할 때만 노출)
+	_tile_card_preview_row = HBoxContainer.new()
+	_tile_card_preview_row.name = "TileCardPreviewRow"
+	_tile_card_preview_row.add_theme_constant_override("separation", 6)
+	_tile_card_preview_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_tile_card_preview_row.visible = false
+	tile_vbox.add_child(_tile_card_preview_row)
+
 	var tile_actions_row: HBoxContainer = HBoxContainer.new()
 	tile_actions_row.add_theme_constant_override("separation", 6)
 	tile_vbox.add_child(tile_actions_row)
@@ -2434,6 +2625,14 @@ func _build_bottom_action_panel() -> void:
 	_body_temp_label = body_temp_bar_row["label"] as Label
 	(body_temp_bar_row["container"] as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vitals_grid.add_child(body_temp_bar_row["container"] as Control)
+
+	# 활성 상태이상(출혈·감염·저체온증) 504x710 카드 표시 영역 (발생 시에만 노출)
+	_condition_cards_row = HBoxContainer.new()
+	_condition_cards_row.name = "ConditionCardsRow"
+	_condition_cards_row.add_theme_constant_override("separation", 6)
+	_condition_cards_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	_condition_cards_row.visible = false
+	vitals_vbox.add_child(_condition_cards_row)
 
 	# --- 2) 아래쪽: 스탯창 (6대 핵심 스탯) ---
 	_bottom_stats_panel = PanelContainer.new()
@@ -3154,6 +3353,7 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	_apply_vital_bar(_stress_bar, _stress_label, stress_text, float(stress_val), float(max_stress_val), stress_color)
 	_apply_vital_bar(_pollution_bar, _pollution_label, pollution_text, float(pollution_val), 100.0, pollution_color)
 	_apply_vital_bar(_body_temp_bar, _body_temp_label, body_temp_text, body_temp_val, 42.0, body_temp_color, 30.0)
+	_refresh_condition_cards(vitals)
 
 	if not _active_vital_preview.is_empty():
 		set_vital_preview(_active_vital_preview.duplicate(true), _active_stat_preview.duplicate(true))
@@ -3535,6 +3735,7 @@ func update_tile_info(summary: Dictionary) -> void:
 		if _tile_entity_label != null:
 			_tile_entity_label.visible = false
 			_tile_entity_label.text = ""
+		_refresh_tile_card_previews({}, false)
 		_refresh_tile_action_buttons()
 		return
 
@@ -3557,6 +3758,7 @@ func update_tile_info(summary: Dictionary) -> void:
 		if _tile_entity_label != null:
 			_tile_entity_label.visible = false
 			_tile_entity_label.text = ""
+		_refresh_tile_card_previews({}, false)
 		_refresh_tile_action_buttons()
 		return
 
@@ -3667,6 +3869,7 @@ func update_tile_info(summary: Dictionary) -> void:
 			_tile_entity_label.text = ""
 			_tile_entity_label.visible = false
 
+	_refresh_tile_card_previews(summary, vis_name == &"visible")
 	_refresh_tile_action_buttons()
 
 
@@ -3977,6 +4180,12 @@ func _ensure_combat_popup() -> void:
 	_popup_subtitle_label = _create_label("상대: - · 0턴", 12, COLOR_MUTED)
 	vbox.add_child(_popup_subtitle_label)
 
+	_popup_enemy_card_slot = CenterContainer.new()
+	_popup_enemy_card_slot.name = "CombatEnemyCardSlot"
+	_popup_enemy_card_slot.custom_minimum_size = Vector2(138.0, 194.0)
+	_popup_enemy_card_slot.visible = false
+	vbox.add_child(_popup_enemy_card_slot)
+
 	vbox.add_child(HSeparator.new())
 
 	var rolls_box: PanelContainer = PanelContainer.new()
@@ -4054,6 +4263,11 @@ func _show_combat_popup(
 	_popup_source_label.text = "[!] 소음 인카운터" if triggered_by_noise else "일반 조우"
 	_popup_source_label.add_theme_color_override("font_color", COLOR_WARN if triggered_by_noise else COLOR_MUTED)
 	_popup_subtitle_label.text = "상대: %s · 총 %d턴" % [enemy_name, turns]
+	var raw_enemy_id: String = str(result.get("enemy_preset", result.get("enemy_id", ""))).strip_edges()
+	var resolved_enemy_id: String = resolve_enemy_card_id(raw_enemy_id, enemy_name)
+	_last_combat_popup_enemy_id = resolved_enemy_id
+	_last_combat_popup_enemy_name = enemy_name
+	_refresh_combat_popup_enemy_card(resolved_enemy_id, enemy_name)
 	_popup_rolls_label.text = _format_dice_rolls_summary(result)
 	_popup_deltas_label.text = "생존 변화: %s" % deltas_line
 	_popup_loot_label.text = loot_line
@@ -5992,13 +6206,20 @@ func _refresh_backpack_modal() -> void:
 			fallback_badge.add_child(placeholder_lbl)
 			img_tier.add_child(fallback_badge)
 
-		# 하단 다크 박스 텍스트 영역 (card_*.png: 내장 다크 박스 위 투명 배치 / 폴백: 다크 라벨 박스)
+		# 하단 다크 박스 텍스트 영역 (card_*.png: 실측 다크 박스 자동 정렬 / 폴백: 다크 라벨 박스)
 		var overlay_panel: PanelContainer = PanelContainer.new()
 		overlay_panel.name = "CardTextOverlayPanel"
-		overlay_panel.anchor_left = 0.09 if icon_tex != null else 0.04
-		overlay_panel.anchor_top = 0.63 if icon_tex != null else 0.62
-		overlay_panel.anchor_right = 0.91 if icon_tex != null else 0.96
-		overlay_panel.anchor_bottom = 0.94 if icon_tex != null else 0.97
+		if icon_tex != null:
+			var text_box_rect: Rect2 = _get_card_text_box_anchors(icon_tex)
+			overlay_panel.anchor_left = text_box_rect.position.x
+			overlay_panel.anchor_top = text_box_rect.position.y
+			overlay_panel.anchor_right = text_box_rect.end.x
+			overlay_panel.anchor_bottom = text_box_rect.end.y
+		else:
+			overlay_panel.anchor_left = 0.04
+			overlay_panel.anchor_top = 0.62
+			overlay_panel.anchor_right = 0.96
+			overlay_panel.anchor_bottom = 0.97
 		overlay_panel.clip_contents = true
 		overlay_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if icon_tex != null:
@@ -6073,6 +6294,386 @@ func _refresh_backpack_modal() -> void:
 		_backpack_grid.add_child(tile_panel)
 
 	_refresh_backpack_preview_and_action()
+
+
+func _clear_container_children(container: Node) -> void:
+	if container == null or not is_instance_valid(container):
+		return
+	var kids: Array[Node] = container.get_children()
+	for child: Node in kids:
+		container.remove_child(child)
+		if is_inside_tree():
+			child.queue_free()
+		else:
+			child.free()
+
+
+func _get_category_card_fallback_color(category: StringName) -> Color:
+	match category:
+		&"enemy":
+			return COLOR_WARN
+		&"condition":
+			return COLOR_CAUTION
+		&"poi":
+			return COLOR_OK
+		_:
+			return COLOR_MUTED
+
+
+func _get_category_card_badge_label(category: StringName) -> String:
+	match category:
+		&"enemy":
+			return "위협"
+		&"condition":
+			return "상태"
+		&"poi":
+			return "시설"
+		_:
+			return "카드"
+
+
+func _build_category_card_widget(
+	category: StringName,
+	entry_id: String,
+	min_size: Vector2,
+	fallback_title: String = "",
+	fallback_desc: String = ""
+) -> PanelContainer:
+	var def: Dictionary = get_category_card_definition(category, entry_id)
+	var card_path: String = str(def.get("card_path", "")).strip_edges()
+	var card_tex: Texture2D = _load_cached_item_texture(card_path) if not card_path.is_empty() else null
+
+	var name_key: String = str(def.get("name_key", "")).strip_edges()
+	var desc_key: String = str(def.get("desc_key", "")).strip_edges()
+	var default_title: String = str(def.get("korean_name", "")).strip_edges()
+	if default_title.is_empty():
+		default_title = fallback_title.strip_edges() if not fallback_title.strip_edges().is_empty() else entry_id
+	var default_desc: String = str(def.get("description", "")).strip_edges()
+	if default_desc.is_empty():
+		default_desc = fallback_desc.strip_edges()
+
+	var display_title: String = _translate_item_key(name_key, default_title)
+	var display_desc: String = _translate_item_key(desc_key, default_desc)
+
+	var font_sz: int = maxi(MIN_FONT_SIZE - 1, int(_last_responsive_metrics.get("min_font_size", MIN_FONT_SIZE)) - 1)
+	if min_size.x < 115.0:
+		font_sz = maxi(9, font_sz - 2)
+
+	var slot_panel: PanelContainer = PanelContainer.new()
+	slot_panel.name = "CategoryCardSlot_%s_%s" % [String(category), entry_id]
+	slot_panel.custom_minimum_size = min_size
+	slot_panel.clip_contents = true
+	slot_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var frame_sb: StyleBoxFlat = StyleBoxFlat.new()
+	if card_tex != null:
+		frame_sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+		frame_sb.set_border_width_all(0)
+		frame_sb.content_margin_left = 0
+		frame_sb.content_margin_right = 0
+		frame_sb.content_margin_top = 0
+		frame_sb.content_margin_bottom = 0
+	else:
+		var accent: Color = _get_category_card_fallback_color(category)
+		frame_sb.bg_color = Color(0.11, 0.13, 0.16, 0.95)
+		frame_sb.border_color = Color(accent.r, accent.g, accent.b, 0.85)
+		frame_sb.set_border_width_all(1)
+		frame_sb.set_corner_radius_all(8)
+		frame_sb.content_margin_left = 3
+		frame_sb.content_margin_right = 3
+		frame_sb.content_margin_top = 3
+		frame_sb.content_margin_bottom = 3
+	slot_panel.add_theme_stylebox_override("panel", frame_sb)
+
+	var aspect_box: AspectRatioContainer = AspectRatioContainer.new()
+	aspect_box.name = "CardAspectBox"
+	aspect_box.ratio = CARD_ASPECT_RATIO
+	aspect_box.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	aspect_box.alignment_horizontal = AspectRatioContainer.ALIGNMENT_CENTER
+	aspect_box.alignment_vertical = AspectRatioContainer.ALIGNMENT_CENTER
+	aspect_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	aspect_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	aspect_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot_panel.add_child(aspect_box)
+
+	var card_canvas: Control = Control.new()
+	card_canvas.name = "CardUnifiedCanvas"
+	card_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card_canvas.clip_contents = true
+	card_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	aspect_box.add_child(card_canvas)
+
+	if card_tex != null:
+		var icon_rect: TextureRect = TextureRect.new()
+		icon_rect.name = "ItemIcon"
+		icon_rect.texture = card_tex
+		icon_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_rect.stretch_mode = TextureRect.STRETCH_SCALE
+		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_canvas.add_child(icon_rect)
+	else:
+		var art_layer: Control = Control.new()
+		art_layer.name = "CardArtLayer"
+		art_layer.anchor_left = 0.0
+		art_layer.anchor_top = 0.0
+		art_layer.anchor_right = 1.0
+		art_layer.anchor_bottom = 0.62
+		art_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_canvas.add_child(art_layer)
+
+		var img_tier: CenterContainer = CenterContainer.new()
+		img_tier.name = "CardImageTier"
+		img_tier.set_anchors_preset(Control.PRESET_FULL_RECT)
+		img_tier.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		art_layer.add_child(img_tier)
+
+		var fb_col: Color = _get_category_card_fallback_color(category)
+		var fb_badge: PanelContainer = PanelContainer.new()
+		fb_badge.name = "ItemColorFallbackBadge"
+		fb_badge.custom_minimum_size = Vector2(minf(80.0, min_size.x * 0.72), minf(42.0, min_size.y * 0.28))
+		fb_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var badge_sb: StyleBoxFlat = StyleBoxFlat.new()
+		badge_sb.bg_color = Color(fb_col.r, fb_col.g, fb_col.b, 0.22)
+		badge_sb.border_color = Color(fb_col.r, fb_col.g, fb_col.b, 0.75)
+		badge_sb.set_border_width_all(1)
+		badge_sb.set_corner_radius_all(6)
+		badge_sb.content_margin_left = 4
+		badge_sb.content_margin_right = 4
+		badge_sb.content_margin_top = 2
+		badge_sb.content_margin_bottom = 2
+		fb_badge.add_theme_stylebox_override("panel", badge_sb)
+		var ph_lbl: Label = Label.new()
+		ph_lbl.name = "ItemIconPlaceholder"
+		ph_lbl.text = "[%s]" % _get_category_card_badge_label(category)
+		ph_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ph_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		ph_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ph_lbl.add_theme_font_size_override("font_size", font_sz)
+		ph_lbl.add_theme_color_override("font_color", fb_col.lightened(0.25))
+		fb_badge.add_child(ph_lbl)
+		img_tier.add_child(fb_badge)
+
+	var overlay_panel: PanelContainer = PanelContainer.new()
+	overlay_panel.name = "CardTextOverlayPanel"
+	if card_tex != null:
+		var box_rect: Rect2 = _get_card_text_box_anchors(card_tex)
+		overlay_panel.anchor_left = box_rect.position.x
+		overlay_panel.anchor_top = box_rect.position.y
+		overlay_panel.anchor_right = box_rect.end.x
+		overlay_panel.anchor_bottom = box_rect.end.y
+		var empty_sb: StyleBoxEmpty = StyleBoxEmpty.new()
+		empty_sb.content_margin_left = 4
+		empty_sb.content_margin_right = 4
+		empty_sb.content_margin_top = 2
+		empty_sb.content_margin_bottom = 2
+		overlay_panel.add_theme_stylebox_override("panel", empty_sb)
+	else:
+		overlay_panel.anchor_left = 0.04
+		overlay_panel.anchor_top = 0.62
+		overlay_panel.anchor_right = 0.96
+		overlay_panel.anchor_bottom = 0.97
+		var dark_sb: StyleBoxFlat = StyleBoxFlat.new()
+		dark_sb.bg_color = Color(0.07, 0.10, 0.13, 0.94)
+		dark_sb.border_color = Color(0.32, 0.38, 0.46, 0.72)
+		dark_sb.set_border_width_all(1)
+		dark_sb.set_corner_radius_all(5)
+		dark_sb.content_margin_left = 4
+		dark_sb.content_margin_right = 4
+		dark_sb.content_margin_top = 2
+		dark_sb.content_margin_bottom = 2
+		overlay_panel.add_theme_stylebox_override("panel", dark_sb)
+	overlay_panel.clip_contents = true
+	overlay_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_canvas.add_child(overlay_panel)
+
+	var overlay_vbox: VBoxContainer = VBoxContainer.new()
+	overlay_vbox.name = "CardOverlayVBox"
+	overlay_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	overlay_vbox.add_theme_constant_override("separation", 1)
+	overlay_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overlay_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	overlay_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay_panel.add_child(overlay_vbox)
+
+	var title_lbl: Label = Label.new()
+	title_lbl.name = "CardNameLabel"
+	title_lbl.text = display_title
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_lbl.clip_text = true
+	title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_lbl.add_theme_font_size_override("font_size", font_sz)
+	apply_printed_ink_style(title_lbl, null, COLOR_CARD_INK_TITLE)
+	overlay_vbox.add_child(title_lbl)
+
+	var desc_lbl: Label = Label.new()
+	desc_lbl.name = "CardDescLabel"
+	desc_lbl.text = display_desc
+	desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_lbl.clip_text = true
+	desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	desc_lbl.add_theme_font_size_override("font_size", maxi(8, font_sz - 2))
+	apply_printed_ink_style(desc_lbl, null, COLOR_CARD_INK_DESC)
+	overlay_vbox.add_child(desc_lbl)
+
+	return slot_panel
+
+
+func _refresh_combat_popup_enemy_card(enemy_id: String, enemy_name: String = "") -> void:
+	if _popup_enemy_card_slot == null or not is_instance_valid(_popup_enemy_card_slot):
+		return
+	_clear_container_children(_popup_enemy_card_slot)
+	var resolved_id: String = resolve_enemy_card_id(enemy_id, enemy_name)
+	if resolved_id.is_empty() and enemy_name.strip_edges().is_empty():
+		_popup_enemy_card_slot.visible = false
+		return
+	var card_widget: PanelContainer = _build_category_card_widget(
+		&"enemy",
+		resolved_id if not resolved_id.is_empty() else "zombie",
+		Vector2(138.0, 194.0),
+		enemy_name
+	)
+	_popup_enemy_card_slot.add_child(card_widget)
+	_popup_enemy_card_slot.visible = true
+
+
+func get_active_condition_ids(vitals_override: Dictionary = {}) -> Array[String]:
+	var vitals: Dictionary = vitals_override
+	if vitals.is_empty() and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_vitals"):
+		var raw_v: Variant = _game_state.call("get_vitals")
+		if raw_v is Dictionary:
+			vitals = raw_v as Dictionary
+	var active: Array[String] = []
+	if vitals.is_empty():
+		return active
+	var hp_val: int = int(vitals.get("hp", 100))
+	var infection_val: int = int(vitals.get("infection", 0))
+	var body_temp_val: float = float(vitals.get("body_temp", 36.5))
+	if bool(vitals.get("is_bleeding", false)) or int(vitals.get("bleeding", 0)) > 0 or (hp_val > 0 and hp_val <= 40):
+		active.append("bleeding")
+	if infection_val >= 30:
+		active.append("infection")
+	if body_temp_val <= 35.0:
+		active.append("hypothermia")
+	return active
+
+
+func _refresh_condition_cards(vitals: Dictionary) -> void:
+	if _condition_cards_row == null or not is_instance_valid(_condition_cards_row):
+		return
+	_clear_container_children(_condition_cards_row)
+	var active_ids: Array[String] = get_active_condition_ids(vitals)
+	if active_ids.is_empty():
+		_condition_cards_row.visible = false
+		return
+	for cond_id: String in active_ids:
+		var cond_card: PanelContainer = _build_category_card_widget(
+			&"condition",
+			cond_id,
+			Vector2(90.0, 127.0)
+		)
+		_condition_cards_row.add_child(cond_card)
+	_condition_cards_row.visible = true
+
+
+func _refresh_tile_card_previews(summary: Dictionary, is_visible_tile: bool) -> void:
+	if _tile_card_preview_row == null or not is_instance_valid(_tile_card_preview_row):
+		return
+	_clear_container_children(_tile_card_preview_row)
+	if summary.is_empty() or not bool(summary.get("valid", false)):
+		_tile_card_preview_row.visible = false
+		return
+
+	var added: int = 0
+	var poi_type_str: String = String(summary.get("poi_type", &"")).strip_edges().to_lower()
+	var poi_label_str: String = str(summary.get("poi_label", "")).strip_edges()
+	if not poi_type_str.is_empty():
+		var poi_card: PanelContainer = _build_category_card_widget(
+			&"poi",
+			poi_type_str,
+			Vector2(104.0, 146.0),
+			poi_label_str
+		)
+		_tile_card_preview_row.add_child(poi_card)
+		added += 1
+
+	if is_visible_tile:
+		var ent_v: Variant = summary.get("entity", null)
+		if ent_v is Dictionary and not (ent_v as Dictionary).is_empty():
+			var ent: Dictionary = ent_v as Dictionary
+			var ent_type: String = str(ent.get("type", "")).strip_edges()
+			var ent_label: String = str(ent.get("label", ent_type)).strip_edges()
+			var resolved_enemy: String = resolve_enemy_card_id(ent_type, ent_label)
+			if not resolved_enemy.is_empty() and not get_category_card_definition(&"enemy", resolved_enemy).is_empty():
+				var enemy_card: PanelContainer = _build_category_card_widget(
+					&"enemy",
+					resolved_enemy,
+					Vector2(104.0, 146.0),
+					ent_label
+				)
+				_tile_card_preview_row.add_child(enemy_card)
+				added += 1
+
+	_tile_card_preview_row.visible = added > 0
+
+
+func _get_card_text_box_anchors(tex: Texture2D) -> Rect2:
+	var fallback_rect: Rect2 = Rect2(0.09, 0.63, 0.82, 0.31)
+	if tex == null:
+		return fallback_rect
+	var cache_key: String = tex.resource_path if not tex.resource_path.is_empty() else str(tex.get_instance_id())
+	if _card_text_rect_cache.has(cache_key):
+		return _card_text_rect_cache[cache_key] as Rect2
+
+	var detected: Rect2 = fallback_rect
+	var img: Image = tex.get_image()
+	if img != null and not img.is_empty():
+		if img.is_compressed():
+			img.decompress()
+		if not img.is_compressed():
+			var w: int = img.get_width()
+			var h: int = img.get_height()
+			if w >= 32 and h >= 32:
+				var mid_x: int = int(w * 0.5)
+				var y_start_scan: int = int(h * 0.55)
+				var best_top: int = -1
+				var best_bot: int = -1
+				var cur_top: int = -1
+				for y: int in range(y_start_scan, h, 2):
+					var c: Color = img.get_pixel(mid_x, y)
+					var lum: float = (c.r + c.g + c.b) / 3.0
+					if c.a > 0.5 and lum < 0.22:
+						if cur_top < 0:
+							cur_top = y
+						if (y - cur_top) > (best_bot - best_top):
+							best_top = cur_top
+							best_bot = y
+					else:
+						cur_top = -1
+				if best_top >= 0 and best_bot > best_top:
+					var mid_y: int = int((best_top + best_bot) * 0.5)
+					var left_x: int = -1
+					var right_x: int = -1
+					for x: int in range(0, w, 2):
+						var cx: Color = img.get_pixel(x, mid_y)
+						var lum_x: float = (cx.r + cx.g + cx.b) / 3.0
+						if cx.a > 0.5 and lum_x < 0.22:
+							if left_x < 0:
+								left_x = x
+							right_x = x
+					if left_x >= 0 and right_x > left_x:
+						var nl: float = clampf(float(left_x) / float(w) + 0.012, 0.02, 0.45)
+						var nr: float = clampf(float(right_x) / float(w) - 0.012, 0.55, 0.98)
+						var nt: float = clampf(float(best_top) / float(h) + 0.008, 0.55, 0.80)
+						var nb: float = clampf(float(best_bot) / float(h) - 0.008, 0.78, 0.98)
+						if (nr - nl) >= 0.55 and (nb - nt) >= 0.18:
+							detected = Rect2(nl, nt, nr - nl, nb - nt)
+
+	_card_text_rect_cache[cache_key] = detected
+	return detected
 
 
 func _get_or_create_printed_ink_grain_texture() -> Texture2D:
