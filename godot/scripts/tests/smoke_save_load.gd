@@ -385,9 +385,9 @@ func _initialize() -> void:
 	assert(
 		hud_run._forage_button.disabled
 		and hud_run._next_day_button.disabled
-		and hud_run._test_combat_button.disabled
-		and hud_run._use_item_button.disabled
-		and hud_run._add_one_button.disabled
+		and hud_run._backpack_button.disabled
+		and hud_run._wash_button.disabled
+		and hud_run._campfire_button.disabled
 		and hud_run._event_safe_button.disabled
 		and hud_run._event_risky_button.disabled,
 		"승리 시 Reset/Retry 외 행동·카드·이벤트 버튼은 모두 잠겨야 함"
@@ -400,7 +400,7 @@ func _initialize() -> void:
 	assert(dead_summary.get("state", &"") == &"game_over", "사망 요약 state는 game_over여야 함")
 	assert(str(dead_summary.get("end_reason", "")).contains("HP 소진") and str(dead_summary.get("end_reason", "")).contains("탈수"), "사망 종료 사유에 HP 소진/탈수가 포함되어야 함")
 	assert(hud_run._game_over_box.visible and not hud_run._retry_button.disabled, "게임오버 시 요약 패널과 Reset/Retry 버튼이 활성화되어야 함")
-	assert(hud_run._forage_button.disabled and hud_run._use_item_button.disabled and hud_run._event_safe_button.disabled, "게임오버 시 행동·카드·이벤트 버튼은 잠겨야 함")
+	assert(hud_run._forage_button.disabled and hud_run._backpack_button.disabled and hud_run._event_safe_button.disabled, "게임오버 시 행동·배낭·이벤트 버튼은 잠겨야 함")
 
 	# 최종 Reset / Retry 후 상태·요약·패널·버튼 복구 확인
 	assert(hud_run.trigger_reset_retry(), "종료 후 Reset/Retry 실행 실패")
@@ -460,7 +460,7 @@ func _initialize() -> void:
 	# 독립 판정 한 줄 분해 요약 로그 기록 및 최대 로그 줄 수 유지 확인
 	var check_res: Dictionary = hud_stat.trigger_skill_check(&"force_door", {"forced_die": 5, "tool_bonus": 1, "item_bonus": 0, "dc": 8})
 	assert(bool(check_res.get("ok", false)) and bool(check_res.get("success", false)), "HUD 독립 판정 실행 실패")
-	assert(hud_stat._log_entries.size() <= hud_script.MAX_LOG_LINES, "최근 로그 최대 줄 수 제한 유지되어야 함")
+	assert(hud_stat._log_entries.size() <= hud_script.MAX_LOG_HISTORY and hud_stat.get_visible_log_count() <= hud_script.MAX_LOG_LINES, "로그 이력은 최대 150줄, 기본 표시는 6줄 이내로 유지되어야 함")
 	var latest_log: String = str((hud_stat._log_entries[hud_stat._log_entries.size() - 1] as Dictionary).get("text", ""))
 	assert(latest_log.contains("문 강제 개방") and latest_log.contains("주사위 5"), "최근 로그에 독립 판정 분해 1줄 요약이 기록되어야 함")
 
@@ -618,11 +618,11 @@ func _initialize() -> void:
 	assert(
 		hud_s3._forage_button.disabled
 		and hud_s3._next_day_button.disabled
-		and hud_s3._test_combat_button.disabled
+		and hud_s3._backpack_button.disabled
 		and hud_s3._wash_button.disabled
 		and hud_s3._campfire_button.disabled
 		and map_s3.is_interaction_locked(),
-		"이벤트 모달 대기 중에는 이동·채집·전투·일차·씻기·모닥불 입력이 모두 잠겨야 함"
+		"이벤트 모달 대기 중에는 이동·조사·배낭·일차·씻기·모닥불 입력이 모두 잠겨야 함"
 	)
 	assert(not bool(hud_s3.trigger_forage().get("ok", true)) and hud_s3.trigger_forage().get("reason", &"") == &"pending_map_event", "이벤트 대기 중 채집 호출은 pending_map_event로 차단되어야 함")
 	assert(hud_s3.trigger_next_day() == -1, "이벤트 대기 중 Next Day는 차단되어야 함")
@@ -651,7 +651,7 @@ func _initialize() -> void:
 	assert(not gs_s3.has_active_shelter(), "리셋 후 has_shelter는 false여야 함")
 	assert(bool(gs_s3.load_from_file(TEST_SAVE_PATH, true).get("ok", false)) and gs_s3.has_active_shelter(), "세이브/로드 왕복 후 has_shelter 복원 불일치")
 	assert(gs_s3.from_save_dict({"day": 2, "vitals": {"hp": 90}}, false) and not gs_s3.has_active_shelter(), "구버전 세이브(has_shelter 누락) 로드 시 false로 폴백해야 함")
-	assert(hud_s3._log_entries.size() <= hud_script.MAX_LOG_LINES, "최근 로그는 최대 줄 수 이내로 유지되어야 함")
+	assert(hud_s3._log_entries.size() <= hud_script.MAX_LOG_HISTORY and hud_s3.get_visible_log_count() <= hud_script.MAX_LOG_LINES, "로그 이력은 최대 150줄, 기본 표시는 6줄 이내로 유지되어야 함")
 
 	hud_s3.free()
 	map_s3.free()
@@ -741,7 +741,7 @@ func _initialize() -> void:
 	gs_s4.set_locale("en")
 	assert(gs_s4.t("ui.mode.ironman", "fallback") == "Mode: Ironman", "영어 로케일 i18n 키 조회 불일치")
 	assert(gs_s4.t("ui.missing.sample", "기본 폴백 문구") == "기본 폴백 문구", "누락 i18n 키는 기본 문자열로 폴백해야 함")
-	assert(hud_s4._log_entries.size() <= hud_script.MAX_LOG_LINES, "최근 로그는 최대 줄 수 이내로 유지되어야 함")
+	assert(hud_s4._log_entries.size() <= hud_script.MAX_LOG_HISTORY and hud_s4.get_visible_log_count() <= hud_script.MAX_LOG_LINES, "로그 이력은 최대 150줄, 기본 표시는 6줄 이내로 유지되어야 함")
 
 	hud_s4.free()
 	map_s4.free()
@@ -1026,6 +1026,86 @@ func _initialize() -> void:
 	hud_ux.free()
 	gs_ux.free()
 	print("[PASS] 20. AP 시간 경과 허기·갈증 감소(음수 방어) 및 모바일/PC 레이아웃 분기·프리뷰 배치 확인")
+
+	# 21) v0.3.2: 게임 모드(100일/무한엔딩)·로그 150줄/6줄·배낭 카테고리 필터 & 더블클릭·한글 상태창/스탯 분리·디버그 제거·중앙 종료 모달 확인
+	var gs_v32 = gs_script.new()
+	gs_v32.reset_state(false)
+	assert(gs_v32.target_survival_days == 100 and gs_v32.get_game_mode() == gs_script.GAME_MODE_SURVIVAL_DAYS, "기본 게임 모드는 survival_days(100일)여야 함")
+
+	# 무한 엔딩 모드 전환: 105일 경과해도 미승리, 특수 엔딩 트리거 시 승리 확정 + 세이브 왕복 호환
+	assert(gs_v32.set_game_mode(gs_script.GAME_MODE_ENDLESS_ENDING) and gs_v32.is_endless_mode(), "endless_ending 모드 전환 실패")
+	for _ed: int in range(104):
+		gs_v32.advance_day(false)
+	assert(gs_v32.day == 105 and not gs_v32.is_victory(), "무한 엔딩 모드는 일수 도달만으로 승리하면 안 됨")
+	assert(gs_v32.trigger_ending_victory("구조 헬기 탑승") and gs_v32.is_victory() and gs_v32.get_end_reason() == "구조 헬기 탑승", "엔딩 조건 달성 시 승리 및 종료 사유가 기록되어야 함")
+	assert(bool(gs_v32.save_to_file(TEST_SAVE_PATH).get("ok", false)), "무한 엔딩 상태 저장 실패")
+	var gs_v32_loaded = gs_script.new()
+	assert(bool(gs_v32_loaded.load_from_file(TEST_SAVE_PATH, false).get("ok", false)), "무한 엔딩 상태 로드 실패")
+	assert(gs_v32_loaded.is_endless_mode() and gs_v32_loaded.is_victory() and gs_v32_loaded.get_end_reason() == "구조 헬기 탑승", "게임 모드·엔딩 승리 세이브 왕복 복원 불일치")
+
+	# HUD v0.3.2 검증 (한글 상태창, WIL vs STR 분리, 우측 디버그 제거, 로그 150줄 링버퍼/6줄 기본, 배낭 카테고리 필터 & 더블클릭, 중앙 종료 모달)
+	gs_v32.reset_state(false)
+	gs_v32.set_game_mode(gs_script.GAME_MODE_SURVIVAL_DAYS)
+	var hud_v32 = hud_script.new()
+	hud_v32.auto_bind_sibling_map_view = false
+	hud_v32._build_ui()
+	hud_v32.set_game_state(gs_v32)
+
+	# 우측 디버그 버튼·별도 최근 전투 패널 제거 및 상단 도크/하단 액션/중앙 모달 확인
+	assert(hud_v32._add_one_button == null and hud_v32._test_combat_button == null and hud_v32._combat_box == null, "우측 디버그 버튼과 별도 최근 전투 패널은 제거되어야 함")
+	assert(hud_v32._top_bar_panel != null and hud_v32._bottom_action_panel != null and hud_v32._end_modal_layer != null, "상단 도크·하단 액션 도크·중앙 종료 모달이 구성되어야 함")
+	assert(hud_v32._game_over_box.get_parent().get_parent() == hud_v32._end_modal_layer, "종료 요약 박스는 좌측 패널이 아닌 중앙 종료 모달에 일원화되어야 함")
+	assert(hud_v32._threat_box.get_parent() != hud_v32._log_scroll and hud_v32._threat_box.get_parent() == hud_v32._right_panel.get_child(0), "위협 공지 배너는 스크롤 밖 우측 로그창 상단에 고정되어야 함")
+
+	# 한글 상태창 및 근력(STR) vs 정신력(WIL) 분리 확인
+	assert(
+		hud_v32._hp_label.text.begins_with("체력")
+		and hud_v32._hunger_label.text.begins_with("허기")
+		and hud_v32._thirst_label.text.begins_with("갈증")
+		and hud_v32._stress_label.text.begins_with("스트레스")
+		and not hud_v32._stress_label.text.contains("STR"),
+		"상태창 라벨이 전부 한글화되고 스트레스가 STR로 표기되지 않아야 함"
+	)
+	var str_stat_lbl: Label = hud_v32._stat_labels["strength"] as Label
+	var wil_stat_lbl: Label = hud_v32._stat_labels["willpower"] as Label
+	assert(str_stat_lbl.text.contains("근력(STR)") and wil_stat_lbl.text.contains("정신력(WIL)"), "근력(STR)과 정신력(WIL)이 명확히 분리 표시되어야 함")
+
+	# 로그 링버퍼 (180줄 입력 -> 150줄 보관, 기본 6줄 표시, 펼치기 150줄 표시)
+	for log_i: int in range(180):
+		hud_v32._append_log("기록", "테스트 로그 #%d" % log_i, hud_script.COLOR_MUTED)
+	assert(hud_v32.get_log_history().size() == hud_script.MAX_LOG_HISTORY, "로그 링버퍼는 최대 150줄을 보관해야 함")
+	assert(not hud_v32.is_log_expanded() and hud_v32.get_visible_log_count() == 6 and hud_v32._log_line_labels.size() == 6, "기본 상태에서는 최근 6줄만 표시해야 함")
+	assert(hud_v32.toggle_log_expanded() and hud_v32.get_visible_log_count() == 150 and hud_v32._log_line_labels.size() == 150, "펼치기 시 150줄 전체 이력이 표시되어야 함")
+	assert(not hud_v32.toggle_log_expanded() and hud_v32._log_line_labels.size() == 6, "접기 시 다시 6줄 표시로 복귀해야 함")
+
+	# 배낭 카테고리 필터 & 더블클릭 즉시 사용 흐름 확인
+	gs_v32.set_hp(70)
+	gs_v32.set_hunger(50)
+	gs_v32.add_card({"id": "branch"}, true)       # general (0)
+	gs_v32.add_card({"id": "canned_food"}, true)  # food (1)
+	gs_v32.add_card({"id": "bandage"}, true)      # medicine (2)
+	gs_v32.add_card({"id": "campfire"}, true)     # tool (3)
+	gs_v32.add_card({"id": "spear"}, true)        # equipment (4)
+	assert(hud_v32.open_backpack_modal(hud_script.BACKPACK_TAB_USE), "배낭 모달 열기 실패")
+	assert(hud_v32.get_filtered_backpack_cards(&"all").size() == 5, "[전체] 필터는 5장이어야 함")
+	assert(hud_v32.set_backpack_category_filter(&"food") and hud_v32.get_filtered_backpack_cards().size() == 1, "[음식] 필터는 1장(canned_food)이어야 함")
+	assert(hud_v32.set_backpack_category_filter(&"medicine") and hud_v32.get_filtered_backpack_cards().size() == 1, "[의약품] 필터는 1장(bandage)이어야 함")
+	assert(hud_v32.set_backpack_category_filter(&"tool") and hud_v32.get_filtered_backpack_cards().size() == 1, "[도구] 필터는 1장(campfire)이어야 함")
+	assert(hud_v32.set_backpack_category_filter(&"equipment") and hud_v32.get_filtered_backpack_cards().size() == 1, "[장비] 필터는 1장(spear)이어야 함")
+	assert(hud_v32.set_backpack_category_filter(&"general") and hud_v32.get_filtered_backpack_cards().size() == 1, "[일반] 필터는 1장(branch)이어야 함")
+
+	# 더블클릭 즉시 사용 (bandage index 2 -> HP 70+20=90, 카드 5->4)
+	var dbl_res: Dictionary = hud_v32.activate_backpack_card(2)
+	assert(bool(dbl_res.get("ok", false)) and gs_v32.hp == 90 and gs_v32.get_card_count() == 4, "배낭 카드 더블클릭 즉시 사용 결과(HP 90, 4장) 불일치")
+
+	# 중앙 종료 모달 노출 확인
+	gs_v32.set_hp(0)
+	assert(hud_v32._end_modal_layer.visible and hud_v32._game_over_box.visible and not hud_v32._retry_button.disabled, "사망 시 중앙 종료 모달과 Retry 버튼이 활성화되어야 함")
+
+	hud_v32.free()
+	gs_v32_loaded.free()
+	gs_v32.free()
+	print("[PASS] 21. v0.3.2 게임 모드(100일/무한엔딩)·로그 150줄·배낭 필터/더블클릭·한글 상태창·중앙 종료 모달 확인")
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()

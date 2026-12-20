@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "categories": ["general", "food", "medicine", "tool", "equipment"],
+  "items": {
+    "canned_food": {
+      "id": "canned_food",
+      "label": "통조림",
+      "category": "food",
+      "kind": "consumable",
+      "tags": ["식량", "일회용"],
+      "delta": { "hp": 4, "stress": -2, "hunger": 22, "thirst": 4 }
+    },
+    "wild_berry": {
+      "id": "wild_berry",
+      "label": "산딸기",
+      "category": "food",
+      "kind": "consumable",
+      "tags": ["식량", "일회용"],
+      "delta": { "hp": 0, "stress": -1, "hunger": 12, "thirst": 8 }
+    },
+    "water_bottle": {
+      "id": "water_bottle",
+      "label": "생수병",
+      "category": "food",
+      "kind": "consumable",
+      "tags": ["수분", "일회용"],
+      "delta": { "hp": 0, "stress": -2, "hunger": 0, "thirst": 30 }
+    },
+    "chocolate": {
+      "id": "chocolate",
+      "label": "초콜릿",
+      "category": "food",
+      "kind": "luxury",
+      "tags": ["식량", "기호품", "일회용"],
+      "delta": { "hp": 0, "stress": -16, "hunger": 10, "thirst": -2 }
+    },
+    "wild_herb": {
+      "id": "wild_herb",
+      "label": "야생 약초",
+      "category": "medicine",
+      "kind": "medicine",
+      "tags": ["의약품", "식량"],
+      "delta": { "hp": 10, "stress": -4, "hunger": 2, "thirst": 0 }
+    },
+    "bandage": {
+      "id": "bandage",
+      "label": "붕대",
+      "category": "medicine",
+      "kind": "medicine",
+      "tags": ["의약품", "일회용"],
+      "delta": { "hp": 20, "stress": -3, "hunger": 0, "thirst": 0 }
+    },
+    "med_kit": {
+      "id": "med_kit",
+      "label": "구급상자",
+      "category": "medicine",
+      "kind": "medicine",
+      "tags": ["의약품", "일회용"],
+      "delta": { "hp": 35, "stress": -6, "hunger": 0, "thirst": 0 }
+    },
+    "radio_clue": {
+      "id": "radio_clue",
+      "label": "무전 단서",
+      "category": "general",
+      "kind": "clue",
+      "tags": ["단서", "일회용"],
+      "delta": { "hp": 0, "stress": -8, "hunger": 0, "thirst": 0 }
+    },
+    "branch": {
+      "id": "branch",
+      "label": "나뭇가지",
+      "category": "general",
+      "kind": "material",
+      "tags": ["재료"]
+    },
+    "rope": {
+      "id": "rope",
+      "label": "밧줄",
+      "category": "general",
+      "kind": "material",
+      "tags": ["재료"]
+    },
+    "stone": {
+      "id": "stone",
+      "label": "돌멩이",
+      "category": "general",
+      "kind": "material",
+      "tags": ["재료"]
+    },
+    "scrap_cloth": {
+      "id": "scrap_cloth",
+      "label": "천 조각",
+      "category": "general",
+      "kind": "material",
+      "tags": ["재료"]
+    },
+    "wood_log": {
+      "id": "wood_log",
+      "label": "통나무",
+      "category": "general",
+      "kind": "material",
+      "tags": ["재료"]
+    },
+    "flint": {
+      "id": "flint",
+      "label": "부싯돌",
+      "category": "tool",
+      "kind": "tool",
+      "tags": ["도구", "재료"]
+    },
+    "campfire": {
+      "id": "campfire",
+      "label": "모닥불",
+      "category": "tool",
+      "kind": "tool",
+      "durability": 3,
+      "tags": ["시설", "불", "도구"]
+    },
+    "crowbar": {
+      "id": "crowbar",
+      "label": "쇠지렛대",
+      "category": "tool",
+      "kind": "tool",
+      "durability": 12,
+      "tags": ["도구"]
+    },
+    "lockpick": {
+      "id": "lockpick",
+      "label": "자물쇠따개",
+      "category": "tool",
+      "kind": "tool",
+      "durability": 5,
+      "tags": ["도구"]
+    },
+    "torch": {
+      "id": "torch",
+      "label": "횃불",
+      "category": "tool",
+      "kind": "tool",
+      "durability": 4,
+      "tags": ["도구", "불"]
+    },
+    "knife": {
+      "id": "knife",
+      "label": "단검",
+      "category": "equipment",
+      "kind": "weapon",
+      "durability": 10,
+      "tags": ["무기", "장비"]
+    },
+    "scrap_knife": {
+      "id": "scrap_knife",
+      "label": "녹슨 칼",
+      "category": "equipment",
+      "kind": "weapon",
+      "durability": 8,
+      "tags": ["무기", "장비"]
+    },
+    "spear": {
+      "id": "spear",
+      "label": "창",
+      "category": "equipment",
+      "kind": "weapon",
+      "durability": 10,
+      "tags": ["무기", "장비"]
+    },
+    "winter_coat": {
+      "id": "winter_coat",
+      "label": "방한 외투",
+      "category": "equipment",
+      "kind": "armor",
+      "durability": 15,
+      "tags": ["장비", "방한"]
+    }
+  }
+}
