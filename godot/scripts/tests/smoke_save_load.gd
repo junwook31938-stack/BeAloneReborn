@@ -248,7 +248,8 @@ func _initialize() -> void:
 	assert(bool(post_use_load.get("ok", false)), "카드 사용 후 HUD 로드 실패")
 	assert(gs_loaded.hp == 68 and gs_loaded.stress == 27 and gs_loaded.get_card_count() == 2, "세이브/로드 왕복 후 카드 사용 결과 유지 불일치")
 
-	# 승리 상태 및 게임오버 상태에서는 카드 사용이 차단되어야 함
+	# 승리 상태 및 게임오버 상태에서는 카드 사용이 차단되어야 함 (99일 경과 동안 턴 종료 HP 감소를 고려해 시작 HP 보충)
+	gs_loaded.set_hp(100)
 	for _d2: int in range(default_target - 1):
 		gs_loaded.advance_day(false)
 	assert(gs_loaded.is_victory(), "목표 일수 도달 시 승리 상태여야 함")
@@ -370,7 +371,8 @@ func _initialize() -> void:
 		"로드 후 런 집계가 복원되어야 함"
 	)
 
-	# N일 생존 승리 도달 시 요약 패널 표시 및 Reset/Retry 외 버튼 잠금 확인
+	# N일 생존 승리 도달 시 요약 패널 표시 및 Reset/Retry 외 버튼 잠금 확인 (턴 종료 HP -1/일 고려해 체력 회복 후 스킵)
+	gs_run.set_hp(100)
 	while not gs_run.is_victory():
 		assert(hud_run.trigger_next_day() > 0, "승리 일차 진행 실패")
 	var win_summary: Dictionary = hud_run.get_run_summary()
@@ -1018,9 +1020,13 @@ func _initialize() -> void:
 	assert(
 		not bool(m_wide.get("is_compact", true))
 		and m_wide.get("layout_mode", &"") == &"wide"
-		and is_equal_approx(hud_ux._right_panel.anchor_left, 1.0)
-		and is_equal_approx(hud_ux._right_panel.anchor_top, 0.0),
-		"와이드(PC) 화면에서는 좌상단/우상단 배치로 복귀해야 함"
+		and bool(m_wide.get("wide_log_bar", false))
+		and bool(m_wide.get("three_column_bottom_dock", false))
+		and is_equal_approx(hud_ux._right_panel.anchor_left, 0.0)
+		and is_equal_approx(hud_ux._right_panel.anchor_right, 1.0)
+		and is_equal_approx(hud_ux._right_panel.anchor_top, 0.0)
+		and hud_ux._right_panel.offset_left > float(m_wide.get("left_panel_width", 200.0)),
+		"와이드(PC) 화면에서는 상단 가로 확장 로그 바와 3분할 하단 독으로 배치되어야 함"
 	)
 
 	hud_ux.free()
@@ -1035,8 +1041,9 @@ func _initialize() -> void:
 	# 무한 엔딩 모드 전환: 105일 경과해도 미승리, 특수 엔딩 트리거 시 승리 확정 + 세이브 왕복 호환
 	assert(gs_v32.set_game_mode(gs_script.GAME_MODE_ENDLESS_ENDING) and gs_v32.is_endless_mode(), "endless_ending 모드 전환 실패")
 	for _ed: int in range(104):
+		gs_v32.set_hp(100)
 		gs_v32.advance_day(false)
-	assert(gs_v32.day == 105 and not gs_v32.is_victory(), "무한 엔딩 모드는 일수 도달만으로 승리하면 안 됨")
+	assert(gs_v32.day == 105 and gs_v32.is_alive() and not gs_v32.is_victory(), "무한 엔딩 모드는 일수 도달만으로 승리하면 안 됨")
 	assert(gs_v32.trigger_ending_victory("구조 헬기 탑승") and gs_v32.is_victory() and gs_v32.get_end_reason() == "구조 헬기 탑승", "엔딩 조건 달성 시 승리 및 종료 사유가 기록되어야 함")
 	assert(bool(gs_v32.save_to_file(TEST_SAVE_PATH).get("ok", false)), "무한 엔딩 상태 저장 실패")
 	var gs_v32_loaded = gs_script.new()
@@ -1088,6 +1095,14 @@ func _initialize() -> void:
 	gs_v32.add_card({"id": "spear"}, true)        # equipment (4)
 	assert(hud_v32.open_backpack_modal(hud_script.BACKPACK_TAB_USE), "배낭 모달 열기 실패")
 	assert(hud_v32.get_filtered_backpack_cards(&"all").size() == 5, "[전체] 필터는 5장이어야 함")
+	# 배낭 카드 슬롯 아이콘 텍스처 표시(canned_food) 및 누락 폴백(spear) 확인
+	var food_icon_tex: Texture2D = hud_v32._get_item_icon_texture({"id": "canned_food"})
+	var missing_icon_tex: Texture2D = hud_v32._get_item_icon_texture({"id": "spear"})
+	assert(food_icon_tex != null and missing_icon_tex == null, "배낭 아이콘 텍스처 로드 및 누락 폴백(null) 확인")
+	var canned_slot: Node = hud_v32._backpack_grid.get_child(1)
+	assert(canned_slot.find_child("ItemIcon", true, false) != null, "아이콘 PNG가 있는 카드 슬롯에는 ItemIcon TextureRect가 표시되어야 함")
+	var spear_slot: Node = hud_v32._backpack_grid.get_child(4)
+	assert(spear_slot.find_child("ItemIcon", true, false) == null, "아이콘 PNG가 없는 카드 슬롯은 기존 텍스트 폴백으로 유지되어야 함")
 	assert(hud_v32.set_backpack_category_filter(&"food") and hud_v32.get_filtered_backpack_cards().size() == 1, "[음식] 필터는 1장(canned_food)이어야 함")
 	assert(hud_v32.set_backpack_category_filter(&"medicine") and hud_v32.get_filtered_backpack_cards().size() == 1, "[의약품] 필터는 1장(bandage)이어야 함")
 	assert(hud_v32.set_backpack_category_filter(&"tool") and hud_v32.get_filtered_backpack_cards().size() == 1, "[도구] 필터는 1장(campfire)이어야 함")
@@ -1106,6 +1121,109 @@ func _initialize() -> void:
 	gs_v32_loaded.free()
 	gs_v32.free()
 	print("[PASS] 21. v0.3.2 게임 모드(100일/무한엔딩)·로그 150줄·배낭 필터/더블클릭·한글 상태창·중앙 종료 모달 확인")
+
+	# 22) v0.3.3: 턴 종료 AP1 수준 바이탈 감소, AP 0 행동 비활성화, 3분할 하단 독(AP 액션창 통합), 가로 로그 바, 한글 아이템명, 철권식 사용 전 프리뷰, 채수/비우기 왕복
+	var gs_v33 = gs_script.new()
+	gs_v33.reset_state(false)
+	var hp_d1: int = gs_v33.hp
+	var hun_d1: int = gs_v33.hunger
+	var thi_d1: int = gs_v33.thirst
+	gs_v33.advance_day(false)
+	assert(
+		gs_v33.hp == hp_d1 - gs_script.TURN_END_HP_DRAIN
+		and gs_v33.hunger == hun_d1 - gs_script.TURN_END_HUNGER_DRAIN
+		and gs_v33.thirst == thi_d1 - gs_script.TURN_END_THIRST_DRAIN
+		and gs_v33.current_ap == gs_v33.max_ap,
+		"턴 종료 시 AP 차감 없이 AP 1 수준 바이탈(체력/허기/갈증) 감소 및 다음 날 AP 회복이 적용되어야 함"
+	)
+
+	gs_v33.reset_state(false)
+	var grid_v33 = hex_grid_script.new(gs_v33)
+	grid_v33.set_tile(Vector2i(0, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_v33.set_tile(Vector2i(1, 0), &"plain", hex_grid_script.VisibilityState.VISIBLE)
+	grid_v33.set_tile(Vector2i(0, 1), &"river", hex_grid_script.VisibilityState.VISIBLE)
+	grid_v33.set_player_coord(Vector2i(0, 0), true)
+
+	var map_v33 = view_script.new()
+	map_v33.set_game_state(gs_v33)
+	map_v33.set_grid(grid_v33)
+	var forage_v33 = forage_script.new(grid_v33, gs_v33, 333)
+	forage_v33.set_noise_encounter_threshold(0)
+
+	var hud_v33 = hud_script.new()
+	hud_v33.auto_bind_sibling_map_view = false
+	hud_v33._build_ui()
+	hud_v33.set_game_state(gs_v33)
+	hud_v33.bind_hex_map_view(map_v33)
+	hud_v33.set_foraging_system(forage_v33)
+	hud_v33.apply_responsive_layout(Vector2(1280.0, 720.0))
+
+	# 3분할 하단 독 및 행동력(AP)의 액션창 통합 확인
+	assert(
+		hud_v33._bottom_stats_panel != null
+		and hud_v33._bottom_vitals_panel != null
+		and hud_v33._bottom_actions_panel != null
+		and hud_v33._bottom_actions_panel.is_ancestor_of(hud_v33._ap_label)
+		and not hud_v33._top_bar_panel.is_ancestor_of(hud_v33._ap_label),
+		"하단 3분할 독[스탯창|상태창|액션창]이 구성되고 행동력(AP)이 액션창 내부에 배치되어야 함"
+	)
+
+	# AP 0 도달 시 AP 소모 행동 버튼 전부 비활성화, 턴종료·배낭·저장/로드는 활성 유지
+	map_v33.handle_tile_tap(Vector2i(1, 0)) # 인접 이동 가능 타일 선택
+	assert(not hud_v33._forage_button.disabled and not hud_v33._collect_water_button.disabled and not hud_v33._bottom_move_button.disabled, "AP > 0 상태에서 조사/채수/이동 버튼이 활성화되어야 함")
+	assert(gs_v33.consume_ap(4), "AP 4 전량 소모 실패")
+	assert(
+		hud_v33._forage_button.disabled
+		and hud_v33._wash_button.disabled
+		and hud_v33._collect_water_button.disabled
+		and hud_v33._campfire_button.disabled
+		and hud_v33._bottom_move_button.disabled
+		and hud_v33._tile_move_button.disabled
+		and not hud_v33._next_day_button.disabled
+		and not hud_v33._backpack_button.disabled
+		and not hud_v33._save_button.disabled,
+		"AP 0일 때 모든 AP 소모 행동 버튼은 비활성화되고 턴종료·배낭·저장은 유지되어야 함"
+	)
+	assert(hud_v33.trigger_next_day() == 2 and not hud_v33._forage_button.disabled, "턴 종료 후 AP 회복 시 조사 버튼이 다시 활성화되어야 함")
+
+	# 한글 아이템명, 철권식 사용 전 프리뷰 오버레이, 비우기·채수 및 잔량 세이브/로드 왕복 확인
+	gs_v33.set_hp(60)
+	gs_v33.set_thirst(40)
+	gs_v33.add_card({"id": "water_bottle", "charges": 3, "max_charges": 3}, true)
+	assert(hud_v33.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud_v33.select_backpack_card(0), "배낭 생수병 선택 실패")
+	var wb_slot: Node = hud_v33._backpack_grid.get_child(0)
+	var wb_title_found: bool = false
+	for ch: Node in wb_slot.find_children("*", "Label", true, false):
+		if (ch as Label).text.contains("생수병 (3/3)"):
+			wb_title_found = true
+	assert(wb_title_found, "배낭 슬롯에 영문 ID 대신 한글명 '생수병 (3/3)'이 표시되어야 함")
+
+	# 철권식 프리뷰 오버레이: 갈증 바 PreviewOverlay가 켜지고 실제 GameState.thirst(40)는 미변경
+	var thirst_entry: Dictionary = hud_v33._vital_bar_entries["thirst"] as Dictionary
+	var thirst_prev_rect: ColorRect = thirst_entry["preview"] as ColorRect
+	assert(thirst_prev_rect.visible and thirst_prev_rect.anchor_right > thirst_prev_rect.anchor_left, "생수병 선택 시 갈증 막대에 철권식 예상 회복 오버레이가 표시되어야 함")
+	assert(hud_v33._thirst_label.text.contains("+30") and gs_v33.thirst == 40, "프리뷰 라벨에 +30이 표시되되 실제 GameState 수치는 사용 전 불변이어야 함")
+	assert(hud_v33._backpack_empty_button.visible and not hud_v33._backpack_empty_button.disabled, "생수병 선택 시 배낭 [비우기] 버튼이 노출·활성화되어야 함")
+
+	# [비우기] 실행 -> 빈 물통 전환 + 프리뷰 자동 해제 -> 강물 인접 [채수] -> 오염된 물
+	var hud_empty_res: Dictionary = hud_v33.trigger_empty_selected_container(0)
+	assert(bool(hud_empty_res.get("ok", false)) and str((gs_v33.get_cards()[0] as Dictionary).get("id", "")) == "empty_bottle", "HUD [비우기] 실행 후 빈 물통 전환 실패")
+	assert(not thirst_prev_rect.visible, "아이템 비우기/해제 후 철권식 프리뷰 오버레이는 숨겨져야 함")
+	hud_v33.close_backpack_modal()
+	var hud_collect_res: Dictionary = hud_v33.trigger_collect_water()
+	assert(bool(hud_collect_res.get("ok", false)) and str((gs_v33.get_cards()[0] as Dictionary).get("id", "")) == "polluted_water", "HUD 강물 [채수] 실행 실패")
+
+	# 잔량 포함 세이브/로드 왕복 확인
+	gs_v33.add_card({"id": "water_bottle", "charges": 2, "max_charges": 3}, true)
+	assert(bool(hud_v33.trigger_save(TEST_SAVE_PATH).get("ok", false)), "잔량 포함 세이브 실패")
+	gs_v33.reset_state(false)
+	assert(bool(hud_v33.trigger_load(TEST_SAVE_PATH).get("ok", false)), "잔량 포함 로드 실패")
+	assert(gs_v33.get_card_count() == 2 and int((gs_v33.get_cards()[1] as Dictionary).get("charges", 0)) == 2, "세이브/로드 후 생수병 잔량(2/3)이 그대로 복원되어야 함")
+
+	hud_v33.free()
+	map_v33.free()
+	gs_v33.free()
+	print("[PASS] 22. v0.3.3 턴 종료 바이탈 감소·AP 0 비활성화·3분할 하단 독·가로 로그 바·한글명·철권식 프리뷰·채수/비우기 확인")
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()

@@ -7,14 +7,25 @@
       "label": "통조림",
       "category": "food",
       "kind": "consumable",
+      "icon_path": "res://assets/items/item_canned_food.png",
       "tags": ["식량", "일회용"],
       "delta": { "hp": 4, "stress": -2, "hunger": 22, "thirst": 4 }
+    },
+    "dried_meat": {
+      "id": "dried_meat",
+      "label": "육포",
+      "category": "food",
+      "kind": "consumable",
+      "icon_path": "res://assets/items/item_dried_meat.png",
+      "tags": ["식량", "일회용"],
+      "delta": { "hp": 2, "stress": -1, "hunger": 20, "thirst": -4 }
     },
     "wild_berry": {
       "id": "wild_berry",
       "label": "산딸기",
       "category": "food",
       "kind": "consumable",
+      "icon_path": "",
       "tags": ["식량", "일회용"],
       "delta": { "hp": 0, "stress": -1, "hunger": 12, "thirst": 8 }
     },
@@ -23,14 +34,45 @@
       "label": "생수병",
       "category": "food",
       "kind": "consumable",
-      "tags": ["수분", "일회용"],
+      "icon_path": "res://assets/items/item_water_bottle.png",
+      "max_charges": 3,
+      "empty_id": "empty_bottle",
+      "tags": ["수분", "용기"],
       "delta": { "hp": 0, "stress": -2, "hunger": 0, "thirst": 30 }
+    },
+    "polluted_water": {
+      "id": "polluted_water",
+      "label": "오염된 물",
+      "category": "food",
+      "kind": "consumable",
+      "icon_path": "res://assets/items/item_polluted_water.png",
+      "max_charges": 1,
+      "empty_id": "empty_bottle",
+      "tags": ["수분", "오염", "용기"],
+      "delta": { "hp": -5, "stress": 4, "hunger": 0, "thirst": 18 }
+    },
+    "empty_bottle": {
+      "id": "empty_bottle",
+      "label": "빈 물통",
+      "category": "tool",
+      "kind": "tool",
+      "icon_path": "",
+      "tags": ["용기", "도구"]
+    },
+    "purification_tablet": {
+      "id": "purification_tablet",
+      "label": "정수 알약",
+      "category": "medicine",
+      "kind": "medicine",
+      "icon_path": "",
+      "tags": ["의약품", "정수", "일회용"]
     },
     "chocolate": {
       "id": "chocolate",
       "label": "초콜릿",
       "category": "food",
       "kind": "luxury",
+      "icon_path": "",
       "tags": ["식량", "기호품", "일회용"],
       "delta": { "hp": 0, "stress": -16, "hunger": 10, "thirst": -2 }
     },
@@ -39,6 +81,7 @@
       "label": "야생 약초",
       "category": "medicine",
       "kind": "medicine",
+      "icon_path": "",
       "tags": ["의약품", "식량"],
       "delta": { "hp": 10, "stress": -4, "hunger": 2, "thirst": 0 }
     },
@@ -47,6 +90,7 @@
       "label": "붕대",
       "category": "medicine",
       "kind": "medicine",
+      "icon_path": "res://assets/items/item_bandage.png",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 20, "stress": -3, "hunger": 0, "thirst": 0 }
     },
@@ -55,14 +99,43 @@
       "label": "구급상자",
       "category": "medicine",
       "kind": "medicine",
+      "icon_path": "",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 35, "stress": -6, "hunger": 0, "thirst": 0 }
+    },
+    "antibiotics": {
+      "id": "antibiotics",
+      "label": "항생제",
+      "category": "medicine",
+      "kind": "medicine",
+      "icon_path": "res://assets/items/item_antibiotics.png",
+      "tags": ["의약품", "일회용"],
+      "delta": { "hp": 15, "stress": -4, "hunger": 0, "thirst": 0 }
+    },
+    "disinfectant": {
+      "id": "disinfectant",
+      "label": "소독약",
+      "category": "medicine",
+      "kind": "medicine",
+      "icon_path": "res://assets/items/item_disinfectant.png",
+      "tags": ["의약품", "일회용"],
+      "delta": { "hp": 12, "stress": -2, "hunger": 0, "thirst": 0 }
+    },
+    "painkiller": {
+      "id": "painkiller",
+      "label": "진통제",
+      "category": "medicine",
+      "kind": "medicine",
+      "icon_path": "res://assets/items/item_painkiller.png",
+      "tags": ["의약품", "일회용"],
+      "delta": { "hp": 8, "stress": -12, "hunger": 0, "thirst": -2 }
     },
     "radio_clue": {
       "id": "radio_clue",
       "label": "무전 단서",
       "category": "general",
       "kind": "clue",
+      "icon_path": "",
       "tags": ["단서", "일회용"],
       "delta": { "hp": 0, "stress": -8, "hunger": 0, "thirst": 0 }
     },
@@ -71,6 +144,7 @@
       "label": "나뭇가지",
       "category": "general",
       "kind": "material",
+      "icon_path": "res://assets/items/item_branch.png",
       "tags": ["재료"]
     },
     "rope": {
@@ -78,13 +152,23 @@
       "label": "밧줄",
       "category": "general",
       "kind": "material",
+      "icon_path": "res://assets/items/item_rope.png",
       "tags": ["재료"]
+    },
+    "duct_tape": {
+      "id": "duct_tape",
+      "label": "덕트 테이프",
+      "category": "general",
+      "kind": "material",
+      "icon_path": "res://assets/items/item_duct_tape.png",
+      "tags": ["재료", "수리"]
     },
     "stone": {
       "id": "stone",
       "label": "돌멩이",
       "category": "general",
       "kind": "material",
+      "icon_path": "",
       "tags": ["재료"]
     },
     "scrap_cloth": {
@@ -92,6 +176,7 @@
       "label": "천 조각",
       "category": "general",
       "kind": "material",
+      "icon_path": "",
       "tags": ["재료"]
     },
     "wood_log": {
@@ -99,6 +184,7 @@
       "label": "통나무",
       "category": "general",
       "kind": "material",
+      "icon_path": "",
       "tags": ["재료"]
     },
     "flint": {
@@ -106,6 +192,7 @@
       "label": "부싯돌",
       "category": "tool",
       "kind": "tool",
+      "icon_path": "",
       "tags": ["도구", "재료"]
     },
     "campfire": {
@@ -113,6 +200,7 @@
       "label": "모닥불",
       "category": "tool",
       "kind": "tool",
+      "icon_path": "",
       "durability": 3,
       "tags": ["시설", "불", "도구"]
     },
@@ -121,6 +209,7 @@
       "label": "쇠지렛대",
       "category": "tool",
       "kind": "tool",
+      "icon_path": "",
       "durability": 12,
       "tags": ["도구"]
     },
@@ -129,6 +218,7 @@
       "label": "자물쇠따개",
       "category": "tool",
       "kind": "tool",
+      "icon_path": "",
       "durability": 5,
       "tags": ["도구"]
     },
@@ -137,6 +227,7 @@
       "label": "횃불",
       "category": "tool",
       "kind": "tool",
+      "icon_path": "",
       "durability": 4,
       "tags": ["도구", "불"]
     },
@@ -145,6 +236,7 @@
       "label": "단검",
       "category": "equipment",
       "kind": "weapon",
+      "icon_path": "res://assets/items/item_knife.png",
       "durability": 10,
       "tags": ["무기", "장비"]
     },
@@ -153,6 +245,7 @@
       "label": "녹슨 칼",
       "category": "equipment",
       "kind": "weapon",
+      "icon_path": "res://assets/items/item_knife.png",
       "durability": 8,
       "tags": ["무기", "장비"]
     },
@@ -161,6 +254,7 @@
       "label": "창",
       "category": "equipment",
       "kind": "weapon",
+      "icon_path": "",
       "durability": 10,
       "tags": ["무기", "장비"]
     },
@@ -169,6 +263,7 @@
       "label": "방한 외투",
       "category": "equipment",
       "kind": "armor",
+      "icon_path": "",
       "durability": 15,
       "tags": ["장비", "방한"]
     }

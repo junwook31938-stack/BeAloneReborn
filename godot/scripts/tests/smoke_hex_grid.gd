@@ -191,11 +191,56 @@ func _initialize() -> void:
     if ux_hud.has_pending_map_event():
         ux_hud.trigger_resolve_map_event(&"safe")
 
+    # 타일 PNG 텍스처 캐시 로드 및 없는 지형 안전 폴백 확인
+    assert(ux_view.get_tile_texture(&"plain") != null and ux_view.get_tile_texture(&"forest") != null and ux_view.get_tile_texture(&"river") != null, "존재하는 타일 PNG(plain/forest/river) 텍스처가 로드되어야 함")
+    assert(ux_view.get_tile_texture(&"water") != null, "water 지형은 tile_lake.png 등 폴백 텍스처를 로드해야 함")
+    assert(ux_view.get_tile_texture(&"nonexistent_terrain_xyz") == null, "없는 지형 텍스처는 null 폴백이어야 함")
+
     ux_hud.free()
+    # v0.3.3: 최소 3타일 연속 강물 체인 및 평지 도로 자동 타일링 비트마스크·진행도 직렬화 확인
+    var auto_grid = hex_script.new()
+    auto_grid.generate_demo_map(3, 2026)
+    assert(auto_grid.get_longest_river_chain_length() >= 3, "데모 맵 생성 시 최소 3타일 이상 연속 강물 체인이 보장되어야 함")
+    var found_connected_river: bool = false
+    var found_connected_road: bool = false
+    for c_auto: Vector2i in auto_grid.get_all_coords():
+        if auto_grid.get_river_connection_mask(c_auto) != 0:
+            found_connected_river = true
+        if auto_grid.is_road_tile(c_auto) and auto_grid.get_road_connection_mask(c_auto) != 0:
+            found_connected_road = true
+    assert(found_connected_river, "연속 강물 타일의 연결 비트마스크(river_mask)가 0이 아니어야 함")
+    assert(found_connected_road, "인접 평지 도로 타일의 연결 비트마스크(road_mask)가 0이 아니어야 함")
+
+    # 수동 3타일 강물 굽이(→ ↙) 및 도로 타일 연결 마스크 + HexMapView visual_spec + export/import 왕복 확인
+    var custom_auto = hex_script.new()
+    custom_auto.set_tile(Vector2i(0, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    custom_auto.set_tile(Vector2i(1, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    custom_auto.set_tile_road(Vector2i(0, 0), true)
+    custom_auto.set_tile_road(Vector2i(1, 0), true)
+    custom_auto.set_tile(Vector2i(0, 1), &"river", hex_script.VisibilityState.VISIBLE)
+    custom_auto.set_tile(Vector2i(1, 1), &"river", hex_script.VisibilityState.VISIBLE)
+    custom_auto.set_tile(Vector2i(0, 2), &"river", hex_script.VisibilityState.VISIBLE)
+    assert(custom_auto.get_river_chain_length_at(Vector2i(0, 1)) == 3, "3타일 연속 강물 체인 길이는 3이어야 함")
+    assert(custom_auto.get_river_connection_mask(Vector2i(0, 1)) != 0 and custom_auto.get_road_connection_mask(Vector2i(0, 0)) != 0, "강물/도로 연결 마스크 계산 불일치")
+
+    var auto_view = view_script.new()
+    auto_view.set_grid(custom_auto)
+    var river_spec: Dictionary = auto_view.get_tile_visual_spec(Vector2i(0, 1))
+    var road_spec: Dictionary = auto_view.get_tile_visual_spec(Vector2i(0, 0))
+    assert(int(river_spec.get("river_mask", 0)) != 0, "HexMapView visual_spec에 river_mask가 포함되어야 함")
+    assert(bool(road_spec.get("has_road", false)) and int(road_spec.get("road_mask", 0)) != 0, "HexMapView visual_spec에 has_road/road_mask가 포함되어야 함")
+
+    var exported_auto: Dictionary = custom_auto.export_tile_progress()
+    var restored_auto = hex_script.new()
+    assert(restored_auto.import_tile_progress(exported_auto), "has_road 포함 tile_progress 복원 실패")
+    assert(restored_auto.is_road_tile(Vector2i(0, 0)) and restored_auto.is_road_tile(Vector2i(1, 0)) and restored_auto.get_road_connection_mask(Vector2i(0, 0)) != 0, "복원 후 평지 도로 연결이 유지되어야 함")
+
+    auto_view.free()
     ux_view.free()
     hud.free()
     map_view.free()
     gs.free()
     print("[PASS] 지형·위험도·Fog·동적 확장·POI·고갈·방문 타일·강물 인접 요약 및 HexMapView·HUD 연동 확인")
     print("[PASS] 자유 드래그 패닝·center_on_player()·2단계 탭·노이즈 아래 프리뷰/[이동]/[내 위치] 확인")
+    print("[PASS] v0.3.3 최소 3타일 연속 강물 체인 및 평지 도로 자동 타일링·직렬화 확인")
     quit(0)

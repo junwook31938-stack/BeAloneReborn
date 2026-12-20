@@ -30,6 +30,9 @@ const GAME_MODE_ENDLESS_ENDING: StringName = &"endless_ending"
 const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동력 4
 const AP_HUNGER_DRAIN_PER_AP: int = 2        # AP 1 소모당 시간 경과 허기 소폭 감소
 const AP_THIRST_DRAIN_PER_AP: int = 3        # AP 1 소모당 시간 경과 갈증 소폭 감소
+const TURN_END_HP_DRAIN: int = 1             # 턴 종료 시 AP 1 수준 체력 소폭 감소(실제 AP 차감 별개)
+const TURN_END_HUNGER_DRAIN: int = 2         # 턴 종료 시 AP 1 수준 허기 소폭 감소
+const TURN_END_THIRST_DRAIN: int = 3         # 턴 종료 시 AP 1 수준 갈증 소폭 감소
 const COMBAT_ENTRY_AP_COST: int = 1          # 전투 진입/반영 시 AP 1 강제 소모
 const COMBAT_ZERO_AP_HP_PENALTY: int = 20    # AP 0 이하 상태에서 전투 시 HP 20 차감
 const MAX_CARDS: int = 40                    # GDD [T-02] 확정: 이동 시 40장 이하 필수
@@ -193,6 +196,7 @@ var ending_reason: String = ""
 var max_ap: int = DEFAULT_MAX_AP
 var current_ap: int = DEFAULT_MAX_AP
 var ap_time_vital_drain_enabled: bool = true
+var turn_end_vital_drain_enabled: bool = true
 var _applying_ap_vital_drain: bool = false
 var max_hp: int = DEFAULT_MAX_HP
 var hp: int = DEFAULT_START_HP
@@ -377,8 +381,23 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 		if next_infection != infection:
 			infection = next_infection
 			vitals_dirty = true
+	# v0.3.3: 턴 종료 시에도 실제 AP 차감과 별개로 AP 1 수준 체력·허기·갈증·체온 영향을 적용한다.
+	if turn_end_vital_drain_enabled:
+		var next_hp: int = clampi(hp - TURN_END_HP_DRAIN, MIN_VITAL, max_hp)
+		var next_hunger: int = clampi(hunger - TURN_END_HUNGER_DRAIN, MIN_VITAL, max_hunger)
+		var next_thirst: int = clampi(thirst - TURN_END_THIRST_DRAIN, MIN_VITAL, max_thirst)
+		if next_hp != hp or next_hunger != hunger or next_thirst != thirst:
+			hp = next_hp
+			hunger = next_hunger
+			thirst = next_thirst
+			vitals_dirty = true
+		if outdoor_temp <= 12.0 and not has_shelter:
+			var cold_drop: float = 0.2 if outdoor_temp > 5.0 else 0.3
+			var cooled_body: float = clampf(body_temp - cold_drop, MIN_BODY_TEMP, MAX_BODY_TEMP)
+			if not is_equal_approx(cooled_body, body_temp):
+				body_temp = cooled_body
+				vitals_dirty = true
 	# TODO(밸런스 미확정 placeholder):
-	# - 일차 전환 시 허기/갈증 자연 감소량 및 수면 부족 패널티 (GDD [C-03])
 	# - 야외 캠핑 기습/AP 회복 감소 규칙 (GDD [T-04])
 	# - 소음 누적에 따른 추적자 전진 판정 (GDD [T-03])
 	refill_ap(emit_ap_on_day_start)
@@ -425,6 +444,19 @@ func get_cards() -> Array[Dictionary]:
 	for card: Dictionary in _cards:
 		snapshot.append(card.duplicate(true))
 	return snapshot
+
+## 인벤토리 특정 인덱스의 카드를 제자리에서 갱신한다 (물통 잔량 감소/비우기 등).
+func update_card_at(index: int, updated_card: Dictionary) -> bool:
+	if index < 0 or index >= _cards.size() or updated_card.is_empty():
+		return false
+	var card_id: String = str(updated_card.get("id", "")).strip_edges()
+	if card_id.is_empty():
+		return false
+	var normalized: Dictionary = updated_card.duplicate(true)
+	normalized["id"] = card_id
+	_cards[index] = normalized
+	_emit_inventory_changed()
+	return true
 
 
 ## 배낭 탭용 읽기·검증 헬퍼 (확정 조합/분해 재료 검증, RNG 없음)

@@ -379,6 +379,8 @@ func _initialize() -> void:
     assert(forage_script.get_item_category("spear") == forage_script.ITEM_CATEGORY_EQUIPMENT, "spear 카테고리는 equipment여야 함")
     var wb_eff: Dictionary = forage_script.get_item_effect_by_id("water_bottle")
     assert(int((wb_eff.get("delta", {}) as Dictionary).get("thirst", 0)) == 30, "외부 테이블 생수병 갈증 회복 수치(30) 불일치")
+    assert(forage_script.get_item_icon_path("canned_food", true) == "res://assets/items/item_canned_food.png", "존재하는 아이템 icon_path 조회 불일치")
+    assert(forage_script.get_item_icon_path("unknown_missing_item_xyz", true) == "", "없는 아이템 icon_path는 빈 문자열 폴백이어야 함")
 
     # 존재하지 않는 경로 지정 시 안전한 기본 폴백 동작 확인 후 기본 경로 복원
     var fb_table: Dictionary = forage_script.load_items_table("res://data/nonexistent_items_fallback_test.json", true)
@@ -386,6 +388,82 @@ func _initialize() -> void:
     forage_script.load_items_table(forage_script.ITEMS_DATA_PATH, true)
     assert(forage_script.is_items_table_loaded_from_file(), "기본 items.json 경로 재로딩 실패")
     print("[PASS] 14. 외부 아이템 데이터 테이블(items.json) 로딩·5종 카테고리·폴백 방어 확인")
+
+    # 15) v0.3.3: 현실적 드롭 분리(자연 vs POI), 생수병 다회 사용(3/3→2/3→빈 물통)·비우기, 강물 채수, 확정 정화(알약/모닥불 유지), 한글명 확인
+    var plain_table: Array = sys.get_drop_table(&"plain")
+    var forest_table: Array = sys.get_drop_table(&"forest")
+    var house_table: Array = sys.get_poi_drop_table(grid_script.POI_HOUSE)
+    var plain_ids: Array[String] = []
+    for e: Dictionary in plain_table:
+        plain_ids.append(str(e.get("id", "")))
+    assert(not plain_ids.has("canned_food") and not plain_ids.has("bandage"), "자연 평지 드롭 테이블에서 통조림·붕대는 제외되어야 함")
+    var forest_branch_w: int = 0
+    for e_f: Dictionary in forest_table:
+        if str(e_f.get("id", "")) == "branch":
+            forest_branch_w = int(e_f.get("weight", 0))
+    assert(forest_branch_w >= 50, "숲 지형은 나뭇가지(branch) 드롭 가중치가 상향되어야 함")
+    var house_ids: Array[String] = []
+    for e_h: Dictionary in house_table:
+        house_ids.append(str(e_h.get("id", "")))
+    assert(house_ids.has("canned_food") and house_ids.has("bandage") and house_ids.has("water_bottle"), "폐가(POI_HOUSE) 드롭 테이블에는 도시 보급품(통조림/붕대/생수병)이 포함되어야 함")
+
+    # 한글명 헬퍼 검증
+    assert(forage_script.get_item_label("branch", false) == "나뭇가지", "branch 한글명 불일치")
+    assert(forage_script.get_item_label({"id": "water_bottle", "charges": 3, "max_charges": 3}, true) == "생수병 (3/3)", "생수병 잔량 포함 한글명 불일치")
+
+    # 생수병 3/3 다회 사용 -> 2/3 -> 1/3 -> 빈 물통 전환
+    gs.reset_state(false)
+    gs.set_thirst(10)
+    gs.add_card({"id": "water_bottle", "charges": 3, "max_charges": 3}, true)
+    var u1: Dictionary = sys.use_card_at(0, gs)
+    assert(bool(u1.get("ok", false)) and int(u1.get("remaining_charges", -1)) == 2 and not bool(u1.get("became_empty", true)), "생수병 1회 사용 후 2/3 유지되어야 함")
+    assert(gs.get_card_count() == 1 and int((gs.get_cards()[0] as Dictionary).get("charges", 0)) == 2, "인벤토리 생수병 잔량이 2여야 함")
+    var u2: Dictionary = sys.use_card_at(0, gs)
+    assert(bool(u2.get("ok", false)) and int(u2.get("remaining_charges", -1)) == 1, "생수병 2회 사용 후 1/3이어야 함")
+    var u3: Dictionary = sys.use_card_at(0, gs)
+    assert(bool(u3.get("ok", false)) and bool(u3.get("became_empty", false)) and str((gs.get_cards()[0] as Dictionary).get("id", "")) == "empty_bottle", "생수병 마지막 사용 시 빈 물통(empty_bottle)으로 전환되어야 함")
+
+    # 용기 비우기(empty_container_at)
+    gs.clear_cards()
+    gs.add_card({"id": "water_bottle", "charges": 2, "max_charges": 3}, true)
+    assert(forage_script.can_empty_container(gs.get_cards()[0]), "생수병은 비우기 가능해야 함")
+    var emp_res: Dictionary = sys.empty_container_at(0, gs)
+    assert(bool(emp_res.get("ok", false)) and str((gs.get_cards()[0] as Dictionary).get("id", "")) == "empty_bottle", "비우기 후 empty_bottle로 전환되어야 함")
+
+    # 강물 인접 채수(AP 1): 빈 물통에 오염된 물 채우기 + 강물 비인접 차단
+    var water_grid = grid_script.new(gs)
+    water_grid.set_tile(Vector2i(0, 0), &"plain", grid_script.VisibilityState.VISIBLE)
+    water_grid.set_tile(Vector2i(1, 0), &"plain", grid_script.VisibilityState.VISIBLE)
+    water_grid.set_tile(Vector2i(2, 0), &"river", grid_script.VisibilityState.VISIBLE)
+    var water_sys = forage_script.new(water_grid, gs, 909)
+    var far_collect: Dictionary = water_sys.collect_polluted_water(Vector2i(0, 0), gs, 1)
+    assert(not bool(far_collect.get("ok", true)) and far_collect.get("reason", &"") == &"not_near_water", "강물 비인접 타일에서는 채수가 차단되어야 함")
+    var near_collect: Dictionary = water_sys.collect_polluted_water(Vector2i(1, 0), gs, 1)
+    assert(bool(near_collect.get("ok", false)) and bool(near_collect.get("used_empty_bottle", false)) and gs.get_card_count() == 1 and str((gs.get_cards()[0] as Dictionary).get("id", "")) == "polluted_water", "강물 인접 채수 시 빈 물통이 polluted_water로 채워져야 함")
+
+    # 확정 물 정화 1: 정수 알약 (polluted_water + purification_tablet -> water_bottle 3/3)
+    gs.add_card({"id": "purification_tablet"}, true)
+    var tab_craft: Dictionary = water_sys.craft_deterministic(&"purify_water_tablet", gs)
+    assert(bool(tab_craft.get("ok", false)) and gs.get_card_count() == 1 and str((gs.get_cards()[0] as Dictionary).get("id", "")) == "water_bottle" and int((gs.get_cards()[0] as Dictionary).get("charges", 0)) == 3, "정수 알약 정화 시 water_bottle(3/3) 1장이 생성되어야 함")
+
+    # 확정 물 정화 2: 모닥불 끓이기 (polluted_water + campfire -> water_bottle 3/3, campfire 유지!)
+    gs.clear_cards()
+    gs.refill_ap(false)
+    gs.add_card({"id": "polluted_water", "charges": 1, "max_charges": 1}, true)
+    gs.add_card({"id": "campfire", "durability": 3}, true)
+    var boil_prev: Dictionary = water_sys.preview_craft_deterministic(&"boil_water_campfire", gs)
+    assert(bool(boil_prev.get("can_craft", false)) and int(boil_prev.get("net_card_delta", -99)) == 0, "모닥불 끓이기 미리보기에서 모닥불 유지로 순 카드 변화는 0이어야 함")
+    var boil_res: Dictionary = water_sys.craft_deterministic(&"boil_water_campfire", gs)
+    assert(bool(boil_res.get("ok", false)) and gs.get_card_count() == 2, "모닥불 끓이기 후 모닥불 유지 + 생수병 생성으로 2장이어야 함")
+    var has_campfire_left: bool = false
+    var has_purified_water: bool = false
+    for c_boil: Dictionary in gs.get_cards():
+        if str(c_boil.get("id", "")) == "campfire":
+            has_campfire_left = true
+        if str(c_boil.get("id", "")) == "water_bottle" and int(c_boil.get("charges", 0)) == 3:
+            has_purified_water = true
+    assert(has_campfire_left and has_purified_water, "모닥불 끓이기 후 campfire 유지 및 water_bottle(3/3) 생성 확인")
+    print("[PASS] 15. v0.3.3 현실적 드롭 분리·생수병 3/3 다회 사용/비우기·강물 채수·정화 조합(알약/모닥불 유지)·한글명 확인")
 
     gs.free()
     quit(0)

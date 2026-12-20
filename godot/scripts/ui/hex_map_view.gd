@@ -49,7 +49,16 @@ const COLOR_RISK_MEDIUM: Color = Color(0.96, 0.76, 0.32, 0.95)
 const COLOR_RISK_HIGH: Color = Color(0.96, 0.38, 0.34, 0.95)
 const COLOR_FORAGE_MARK: Color = Color(0.68, 0.95, 0.62, 0.95)
 const COLOR_EVENT_HINT: Color = Color(1.0, 0.82, 0.32, 0.98)
+const COLOR_RIVER_BANK: Color = Color(0.11, 0.34, 0.54, 0.86)
+const COLOR_RIVER_FLOW: Color = Color(0.32, 0.72, 0.94, 0.94)
+const COLOR_RIVER_HIGHLIGHT: Color = Color(0.72, 0.92, 1.0, 0.55)
+const COLOR_ROAD_EDGE: Color = Color(0.36, 0.30, 0.22, 0.88)
+const COLOR_ROAD_SURFACE: Color = Color(0.72, 0.65, 0.52, 0.92)
 const DEFAULT_DRAG_THRESHOLD_PX: float = 12.0
+const TILE_TEXTURE_DIR: String = "res://assets/tiles/"
+const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
+	&"water": [&"water", &"lake", &"river"],
+}
 
 @export var hex_size: float = 48.0:
 	set(value):
@@ -83,6 +92,8 @@ var _is_dragging: bool = false
 var _drag_start_pos: Vector2 = Vector2.ZERO
 var _drag_last_pos: Vector2 = Vector2.ZERO
 var _active_touch_index: int = -1
+var _tile_texture_cache: Dictionary = {}
+var _tile_texture_path_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -222,11 +233,15 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 	var risk_level: StringName = &"" if is_unexplored else grid.get_risk_level(coord)
 	var risk_color: Color = _get_risk_color(risk_level)
 	var label_text: String = "?"
+	var tex_path: String = ""
+	var has_tex: bool = false
 	if not is_unexplored:
 		var terrain: StringName = grid.get_terrain(coord)
 		var short_code: String = str(TERRAIN_SHORT_LABELS.get(terrain, "?"))
 		var cost: int = grid.get_move_cost(coord)
 		label_text = "%s %d" % [short_code, cost] if cost >= 0 else "%s X" % short_code
+		tex_path = get_tile_texture_path(terrain)
+		has_tex = get_tile_texture(terrain) != null
 
 	return {
 		"valid": true,
@@ -234,6 +249,8 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"visibility": visibility,
 		"visibility_name": grid.get_visibility_name(coord),
 		"fill_color": _get_tile_fill_color(coord, visibility),
+		"has_texture": has_tex,
+		"texture_path": tex_path,
 		"border_role": border_role,
 		"border_color": border_color,
 		"border_width": border_width,
@@ -252,6 +269,9 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"poi_label": "" if is_unexplored else grid.get_poi_label(coord),
 		"drop_count": -1 if is_unexplored else grid.get_remaining_drop_count(coord),
 		"depleted": false if is_unexplored else grid.is_tile_depleted(coord),
+		"has_road": false if is_unexplored else grid.is_road_tile(coord),
+		"river_mask": 0 if is_unexplored else grid.get_river_connection_mask(coord),
+		"road_mask": 0 if is_unexplored else grid.get_road_connection_mask(coord),
 	}
 
 
@@ -475,6 +495,11 @@ func _draw() -> void:
 		var fill_color: Color = Color(spec.get("fill_color", COLOR_UNEXPLORED))
 
 		draw_colored_polygon(corners, fill_color)
+		if visibility != HexGrid.VisibilityState.UNEXPLORED:
+			var tile_tex: Texture2D = get_tile_texture(grid.get_terrain(coord))
+			if tile_tex != null:
+				var tex_tint: Color = Color.WHITE if visibility == HexGrid.VisibilityState.VISIBLE else Color(0.55, 0.58, 0.65, 1.0)
+				draw_polygon(corners, PackedColorArray([tex_tint]), _build_hex_uvs(corners, center, hex_size - 1.5), tile_tex)
 
 		if visibility == HexGrid.VisibilityState.EXPLORED:
 			draw_colored_polygon(corners, COLOR_FOG_OVERLAY)
@@ -489,6 +514,16 @@ func _draw() -> void:
 					font_size,
 					Color(0.42, 0.46, 0.54, 0.62)
 				)
+
+		# GDD v0.3.3: 강물(연속 물줄기) 및 평지 도로 자동 타일링 연결 스트로크 렌더링
+		if visibility != HexGrid.VisibilityState.UNEXPLORED:
+			var is_vis_tile: bool = (visibility == HexGrid.VisibilityState.VISIBLE)
+			var river_mask: int = int(spec.get("river_mask", 0))
+			if river_mask != 0:
+				_draw_connected_river(coord, center, origin, river_mask, is_vis_tile)
+			var road_mask: int = int(spec.get("road_mask", 0))
+			if bool(spec.get("has_road", false)) and road_mask != 0:
+				_draw_connected_road(coord, center, origin, road_mask, is_vis_tile)
 
 		# 통행 불가 지형 사선 해치 표시 (탐사/가시 상태에서만)
 		if bool(spec.get("show_impassable_hatch", false)):
@@ -545,6 +580,62 @@ func _draw() -> void:
 
 	if show_legend and font != null and is_inside_tree():
 		_draw_compact_legend(font)
+
+
+func _draw_connected_river(
+	coord: Vector2i,
+	center: Vector2,
+	origin: Vector2,
+	river_mask: int,
+	is_visible_tile: bool
+) -> void:
+	var alpha: float = 1.0 if is_visible_tile else 0.52
+	var bank_col: Color = COLOR_RIVER_BANK
+	var flow_col: Color = COLOR_RIVER_FLOW
+	var hi_col: Color = COLOR_RIVER_HIGHLIGHT
+	bank_col.a *= alpha
+	flow_col.a *= alpha
+	hi_col.a *= alpha
+	var bank_w: float = maxf(6.0, hex_size * 0.28)
+	var flow_w: float = maxf(4.0, hex_size * 0.19)
+	var hi_w: float = maxf(1.5, hex_size * 0.055)
+
+	draw_circle(center, bank_w * 0.50, bank_col)
+	draw_circle(center, flow_w * 0.50, flow_col)
+	for i: int in range(HexGrid.AXIAL_DIRECTIONS.size()):
+		if (river_mask & (1 << i)) == 0:
+			continue
+		var nb_center: Vector2 = origin + HexGrid.axial_to_pixel(coord + HexGrid.AXIAL_DIRECTIONS[i], hex_size)
+		var edge_mid: Vector2 = center.lerp(nb_center, 0.5)
+		draw_line(center, edge_mid, bank_col, bank_w, true)
+		draw_line(center, edge_mid, flow_col, flow_w, true)
+		draw_line(center, edge_mid, hi_col, hi_w, true)
+
+
+func _draw_connected_road(
+	coord: Vector2i,
+	center: Vector2,
+	origin: Vector2,
+	road_mask: int,
+	is_visible_tile: bool
+) -> void:
+	var alpha: float = 1.0 if is_visible_tile else 0.48
+	var edge_col: Color = COLOR_ROAD_EDGE
+	var surf_col: Color = COLOR_ROAD_SURFACE
+	edge_col.a *= alpha
+	surf_col.a *= alpha
+	var edge_w: float = maxf(4.5, hex_size * 0.16)
+	var surf_w: float = maxf(2.5, hex_size * 0.095)
+
+	draw_circle(center, edge_w * 0.48, edge_col)
+	draw_circle(center, surf_w * 0.48, surf_col)
+	for i: int in range(HexGrid.AXIAL_DIRECTIONS.size()):
+		if (road_mask & (1 << i)) == 0:
+			continue
+		var nb_center: Vector2 = origin + HexGrid.axial_to_pixel(coord + HexGrid.AXIAL_DIRECTIONS[i], hex_size)
+		var edge_mid: Vector2 = center.lerp(nb_center, 0.5)
+		draw_line(center, edge_mid, edge_col, edge_w, true)
+		draw_line(center, edge_mid, surf_col, surf_w, true)
 
 
 func _draw_impassable_hatch(center: Vector2, is_visible_tile: bool) -> void:
@@ -671,20 +762,68 @@ func _draw_shadowed_string(
 
 func _draw_compact_legend(font: Font) -> void:
 	var vp_size: Vector2 = get_viewport_rect().size
-	if vp_size.x < 320.0 or vp_size.y < 180.0:
+	if vp_size.x < 640.0 or vp_size.y < 520.0:
 		return
-	var legend_rect: Rect2 = Rect2(14.0, vp_size.y - 34.0, minf(470.0, vp_size.x - 28.0), 22.0)
-	draw_rect(legend_rect, Color(0.07, 0.08, 0.11, 0.82), true)
-	draw_rect(legend_rect, Color(0.28, 0.32, 0.40, 0.85), false, 1.0)
+	# 하단 3분할 독(높이 약 165~190px)을 가리지 않도록 상단 좌측 아래/독 위 여백에 배치한다.
+	var legend_y: float = maxf(250.0, vp_size.y - 224.0)
+	var legend_rect: Rect2 = Rect2(14.0, legend_y, minf(480.0, vp_size.x - 28.0), 22.0)
+	draw_rect(legend_rect, Color(0.07, 0.08, 0.11, 0.78), true)
+	draw_rect(legend_rect, Color(0.28, 0.32, 0.40, 0.80), false, 1.0)
 	_draw_shadowed_string(
 		font,
 		legend_rect.position + Vector2(8.0, 15.0),
-		"범례: [노란테]이동가능  [주황테]차단  [사선]불가  [◆]채집  [●]위험(초/노/빨)  [!]이벤트",
+		"범례: [노란테]이동가능 [주황테]차단 [사선]불가 [◆]채집 [●]위험 [!]이벤트 [파랑선]강 [황토선]도로",
 		HORIZONTAL_ALIGNMENT_LEFT,
 		legend_rect.size.x - 16.0,
-		11,
-		Color(0.86, 0.89, 0.94, 0.92)
+		10,
+		Color(0.86, 0.89, 0.94, 0.90)
 	)
+
+
+func get_tile_texture_path(terrain: StringName) -> String:
+	if _tile_texture_path_cache.has(terrain):
+		return str(_tile_texture_path_cache[terrain])
+	var candidates: Array = TERRAIN_TEXTURE_FALLBACKS.get(terrain, [terrain]) as Array
+	for item: Variant in candidates:
+		var key_str: String = String(item).strip_edges().to_lower()
+		if key_str.is_empty():
+			continue
+		var path: String = "%stile_%s.png" % [TILE_TEXTURE_DIR, key_str]
+		if ResourceLoader.exists(path) or FileAccess.file_exists(path):
+			_tile_texture_path_cache[terrain] = path
+			return path
+	_tile_texture_path_cache[terrain] = ""
+	return ""
+
+
+func get_tile_texture(terrain: StringName) -> Texture2D:
+	if _tile_texture_cache.has(terrain):
+		return _tile_texture_cache[terrain] as Texture2D
+	var path: String = get_tile_texture_path(terrain)
+	var loaded: Texture2D = null
+	if not path.is_empty():
+		if ResourceLoader.exists(path):
+			var res: Resource = load(path)
+			if res is Texture2D:
+				loaded = res as Texture2D
+		if loaded == null and FileAccess.file_exists(path):
+			var img: Image = Image.load_from_file(ProjectSettings.globalize_path(path))
+			if img != null and not img.is_empty():
+				loaded = ImageTexture.create_from_image(img)
+	_tile_texture_cache[terrain] = loaded
+	return loaded
+
+
+func _build_hex_uvs(corners: PackedVector2Array, center: Vector2, radius: float) -> PackedVector2Array:
+	var uvs: PackedVector2Array = PackedVector2Array()
+	var span: float = maxf(1.0, radius * 2.0)
+	for pt: Vector2 in corners:
+		var local: Vector2 = pt - center
+		uvs.append(Vector2(
+			clampf(0.5 + local.x / span, 0.0, 1.0),
+			clampf(0.5 + local.y / span, 0.0, 1.0)
+		))
+	return uvs
 
 
 func _get_tile_fill_color(coord: Vector2i, visibility: HexGrid.VisibilityState) -> Color:

@@ -42,6 +42,7 @@ const SCALING_TIER_ALERT: StringName = &"alert"
 const SCALING_TIER_CRISIS: StringName = &"crisis"
 
 const ITEMS_DATA_PATH: String = "res://data/items.json"
+const ITEM_ICON_DIR: String = "res://assets/items/"
 const ITEM_CATEGORY_GENERAL: StringName = &"general"
 const ITEM_CATEGORY_FOOD: StringName = &"food"
 const ITEM_CATEGORY_MEDICINE: StringName = &"medicine"
@@ -78,6 +79,23 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"ingredients": ["branch", "branch"],
 		"default_durability": 3,
 		"tags": ["시설", "불"],
+	},
+	&"purify_water_tablet": {
+		"id": "water_bottle",
+		"label": "생수 정수 (정수 알약)",
+		"ap_cost": 1,
+		"ingredients": ["polluted_water", "purification_tablet"],
+		"output_charges": 3,
+		"tags": ["수분", "용기"],
+	},
+	&"boil_water_campfire": {
+		"id": "water_bottle",
+		"label": "생수 정수 (모닥불 가열)",
+		"ap_cost": 1,
+		"ingredients": ["polluted_water", "campfire"],
+		"keep_ingredients": ["campfire"],
+		"output_charges": 3,
+		"tags": ["수분", "용기"],
 	},
 }
 const DETERMINISTIC_DISMANTLE_RECIPES: Dictionary = {
@@ -208,10 +226,10 @@ const FORAGE_TABLE: Dictionary = {
 		"ap_cost": 1,
 		"noise": 2,
 		"drops": [
-			{"id": "branch", "weight": 40, "tags": ["재료"]},
+			{"id": "branch", "weight": 45, "tags": ["재료"]},
 			{"id": "wild_herb", "weight": 30, "tags": ["식량", "의약품"]},
-			{"id": "scrap_cloth", "weight": 20, "tags": ["재료"]},
-			{"id": "canned_food", "weight": 10, "tags": ["식량", "일회용"]},
+			{"id": "scrap_cloth", "weight": 15, "tags": ["재료"]},
+			{"id": "wild_berry", "weight": 10, "tags": ["식량", "일회용"]},
 		],
 	},
 	&"forest": {
@@ -219,10 +237,10 @@ const FORAGE_TABLE: Dictionary = {
 		"ap_cost": 1,
 		"noise": 3,
 		"drops": [
-			{"id": "branch", "weight": 35, "tags": ["재료"]},
-			{"id": "wild_berry", "weight": 30, "tags": ["식량", "일회용"]},
-			{"id": "rope", "weight": 20, "tags": ["재료"]},
-			{"id": "wood_log", "weight": 15, "tags": ["재료"]},
+			{"id": "branch", "weight": 55, "tags": ["재료"]},
+			{"id": "wild_berry", "weight": 20, "tags": ["식량", "일회용"]},
+			{"id": "rope", "weight": 15, "tags": ["재료"]},
+			{"id": "wood_log", "weight": 10, "tags": ["재료"]},
 		],
 	},
 	&"hill": {
@@ -230,10 +248,10 @@ const FORAGE_TABLE: Dictionary = {
 		"ap_cost": 2,
 		"noise": 3,
 		"drops": [
-			{"id": "stone", "weight": 35, "tags": ["재료"]},
-			{"id": "flint", "weight": 25, "tags": ["재료"]},
-			{"id": "branch", "weight": 25, "tags": ["재료"]},
-			{"id": "bandage", "weight": 15, "tags": ["의약품", "일회용"]},
+			{"id": "stone", "weight": 40, "tags": ["재료"]},
+			{"id": "flint", "weight": 25, "tags": ["도구", "재료"]},
+			{"id": "branch", "weight": 20, "tags": ["재료"]},
+			{"id": "wild_herb", "weight": 15, "tags": ["식량", "의약품"]},
 		],
 	},
 	&"mountain": {
@@ -254,6 +272,33 @@ const FORAGE_TABLE: Dictionary = {
 		"noise": 0,
 		"drops": [],
 	},
+}
+
+# v0.3.3: POI별 개연성 보급 드롭 테이블 (주택가·폐가=통조림/항생제/의약품, 텐트=야영 보급, 초소=군/의료 보급)
+const POI_DROP_TABLES: Dictionary = {
+	&"house": [
+		{"id": "canned_food", "weight": 25, "tags": ["식량", "일회용"]},
+		{"id": "bandage", "weight": 20, "tags": ["의약품", "일회용"]},
+		{"id": "antibiotics", "weight": 15, "tags": ["의약품", "일회용"]},
+		{"id": "painkiller", "weight": 15, "tags": ["의약품", "일회용"]},
+		{"id": "disinfectant", "weight": 10, "tags": ["의약품", "일회용"]},
+		{"id": "water_bottle", "weight": 10, "tags": ["수분", "용기"]},
+		{"id": "duct_tape", "weight": 5, "tags": ["재료", "수리"]},
+	],
+	&"tent": [
+		{"id": "dried_meat", "weight": 25, "tags": ["식량", "일회용"]},
+		{"id": "water_bottle", "weight": 25, "tags": ["수분", "용기"]},
+		{"id": "bandage", "weight": 20, "tags": ["의약품", "일회용"]},
+		{"id": "rope", "weight": 15, "tags": ["재료"]},
+		{"id": "knife", "weight": 15, "tags": ["무기", "장비"], "durability": 10},
+	],
+	&"supply_post": [
+		{"id": "canned_food", "weight": 25, "tags": ["식량", "일회용"]},
+		{"id": "med_kit", "weight": 20, "tags": ["의약품", "일회용"]},
+		{"id": "purification_tablet", "weight": 20, "tags": ["의약품", "정수", "일회용"]},
+		{"id": "water_bottle", "weight": 20, "tags": ["수분", "용기"]},
+		{"id": "antibiotics", "weight": 15, "tags": ["의약품", "일회용"]},
+	],
 }
 
 # ==============================================================================
@@ -551,7 +596,8 @@ func forage_at(
 		return _make_result(false, block_reason, coord, terrain, ap_cost, {}, 0)
 
 	var state: Node = _resolve_game_state(game_state_override)
-	var rolled_card: Dictionary = _roll_drop_card(terrain)
+	var poi_type: StringName = _hex_grid.get_poi_type(coord) if _hex_grid.has_method("get_poi_type") else &""
+	var rolled_card: Dictionary = _roll_drop_card(terrain, poi_type)
 	if rolled_card.is_empty():
 		forage_rejected.emit(coord, &"empty_drop_table")
 		return _make_result(false, &"empty_drop_table", coord, terrain, ap_cost, {}, 0)
@@ -620,8 +666,27 @@ func forage_at(
 	return result
 
 
-func _roll_drop_card(terrain: StringName) -> Dictionary:
-	var table: Array[Dictionary] = get_drop_table(terrain)
+func get_poi_drop_table(poi_type: StringName) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not POI_DROP_TABLES.has(poi_type):
+		return result
+	for entry: Variant in (POI_DROP_TABLES[poi_type] as Array):
+		if entry is Dictionary:
+			result.append((entry as Dictionary).duplicate(true))
+	return result
+
+
+func get_drop_table_for_coord(coord: Vector2i) -> Array[Dictionary]:
+	if _hex_grid == null or not _hex_grid.has_tile(coord):
+		return []
+	var poi_type: StringName = _hex_grid.get_poi_type(coord) if _hex_grid.has_method("get_poi_type") else &""
+	if poi_type != &"" and POI_DROP_TABLES.has(poi_type):
+		return get_poi_drop_table(poi_type)
+	return get_drop_table(_hex_grid.get_terrain(coord))
+
+
+func _roll_drop_card(terrain: StringName, poi_type: StringName = &"") -> Dictionary:
+	var table: Array[Dictionary] = get_poi_drop_table(poi_type) if (poi_type != &"" and POI_DROP_TABLES.has(poi_type)) else get_drop_table(terrain)
 	if table.is_empty():
 		return {}
 
@@ -641,14 +706,27 @@ func _roll_drop_card(terrain: StringName) -> Dictionary:
 			break
 
 	var card_id: String = str(chosen.get("id", ""))
+	var def: Dictionary = get_item_definition(card_id)
 	var card: Dictionary = {
 		"id": card_id,
+		"label": get_item_label(card_id, false),
 		"category": String(get_item_category(card_id)),
 		"tags": (chosen.get("tags", []) as Array).duplicate(),
 		"source_terrain": String(terrain),
 	}
+	if poi_type != &"":
+		card["source_poi"] = String(poi_type)
+	var icon_path: String = get_item_icon_path(card_id)
+	if not icon_path.is_empty():
+		card["icon_path"] = icon_path
 	if chosen.has("durability"):
 		card["durability"] = maxi(0, int(chosen.get("durability", 0)))
+	elif def.has("durability"):
+		card["durability"] = maxi(0, int(def.get("durability", 0)))
+	if def.has("max_charges"):
+		var max_ch: int = maxi(1, int(def.get("max_charges", 1)))
+		card["charges"] = max_ch
+		card["max_charges"] = max_ch
 	var effect_meta: Dictionary = get_item_effect_by_id(card_id)
 	if not effect_meta.is_empty():
 		card["effect"] = effect_meta
@@ -791,6 +869,7 @@ static func _build_fallback_items_table() -> Dictionary:
 		var src: Dictionary = (ITEM_EFFECTS[key] as Dictionary).duplicate(true)
 		src["id"] = cid
 		src["category"] = _normalize_item_category(src.get("category", ITEM_CATEGORY_GENERAL))
+		src["icon_path"] = str(src.get("icon_path", "")).strip_edges()
 		if src.has("kind"):
 			src["kind"] = StringName(str(src["kind"]))
 		table[cid] = src
@@ -827,6 +906,7 @@ static func load_items_table(path: String = ITEMS_DATA_PATH, force_reload: bool 
 						var entry: Dictionary = (entry_v as Dictionary).duplicate(true)
 						entry["id"] = cid
 						entry["category"] = _normalize_item_category(entry.get("category", ITEM_CATEGORY_GENERAL))
+						entry["icon_path"] = str(entry.get("icon_path", "")).strip_edges()
 						if entry.has("kind"):
 							entry["kind"] = StringName(str(entry["kind"]).strip_edges().to_lower())
 						loaded[cid] = entry
@@ -894,6 +974,74 @@ static func get_item_category(card_or_id: Variant) -> StringName:
 	if not def_by_id.is_empty():
 		return _normalize_item_category(def_by_id.get("category", ITEM_CATEGORY_GENERAL))
 	return ITEM_CATEGORY_GENERAL
+
+
+static func get_item_label(card_or_id: Variant, include_charges: bool = true) -> String:
+	var base_label: String = ""
+	var raw_id: String = ""
+	var charges: int = -1
+	var max_charges: int = -1
+	if card_or_id is Dictionary:
+		var card_dict: Dictionary = card_or_id as Dictionary
+		raw_id = str(card_dict.get("id", "")).strip_edges()
+		base_label = str(card_dict.get("label", "")).strip_edges()
+		if base_label.is_empty():
+			var eff_v: Variant = card_dict.get("effect", null)
+			if eff_v is Dictionary:
+				base_label = str((eff_v as Dictionary).get("label", "")).strip_edges()
+		if card_dict.has("charges"):
+			charges = maxi(0, int(card_dict.get("charges", 0)))
+			max_charges = maxi(charges, int(card_dict.get("max_charges", charges)))
+	else:
+		raw_id = str(card_or_id).strip_edges()
+
+	if base_label.is_empty() and not raw_id.is_empty():
+		var def: Dictionary = get_item_definition(raw_id)
+		if not def.is_empty():
+			base_label = str(def.get("label", "")).strip_edges()
+	if base_label.is_empty():
+		base_label = raw_id if not raw_id.is_empty() else "알 수 없는 아이템"
+
+	if include_charges and charges >= 0 and max_charges > 0:
+		return "%s (%d/%d)" % [base_label, charges, max_charges]
+	return base_label
+
+
+static func can_empty_container(card: Dictionary) -> bool:
+	if card.is_empty():
+		return false
+	var cid: String = str(card.get("id", "")).strip_edges().to_lower()
+	var def: Dictionary = get_item_definition(cid)
+	var empty_id: String = str(def.get("empty_id", "")).strip_edges()
+	return not empty_id.is_empty() and cid != empty_id
+
+
+static func get_item_icon_path(card_or_id: Variant, require_exists: bool = false) -> String:
+	var candidate: String = ""
+	var raw_id: String = ""
+	if card_or_id is Dictionary:
+		var card_dict: Dictionary = card_or_id as Dictionary
+		candidate = str(card_dict.get("icon_path", "")).strip_edges()
+		raw_id = str(card_dict.get("id", "")).strip_edges()
+	else:
+		raw_id = str(card_or_id).strip_edges()
+
+	if candidate.is_empty() and not raw_id.is_empty():
+		var def: Dictionary = get_item_definition(raw_id)
+		if not def.is_empty():
+			candidate = str(def.get("icon_path", "")).strip_edges()
+
+	if candidate.is_empty() and not raw_id.is_empty():
+		var normalized_id: String = raw_id.to_lower()
+		var convention_path: String = "%sitem_%s.png" % [ITEM_ICON_DIR, normalized_id]
+		if ResourceLoader.exists(convention_path) or FileAccess.file_exists(convention_path):
+			candidate = convention_path
+
+	if candidate.is_empty():
+		return ""
+	if require_exists and not (ResourceLoader.exists(candidate) or FileAccess.file_exists(candidate)):
+		return ""
+	return candidate
 
 
 static func get_item_effect_by_id(card_id: String) -> Dictionary:
@@ -969,7 +1117,29 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 		int(delta.get("hunger", 0)),
 		int(delta.get("thirst", 0))
 	)
-	state.call("remove_card_at", index)
+
+	var remaining_charges: int = 0
+	var replaced_with_empty: bool = false
+	if target_card.has("charges") and state.has_method("update_card_at"):
+		var cur_ch: int = maxi(1, int(target_card.get("charges", 1)))
+		var max_ch: int = maxi(cur_ch, int(target_card.get("max_charges", cur_ch)))
+		if cur_ch > 1:
+			remaining_charges = cur_ch - 1
+			var updated: Dictionary = target_card.duplicate(true)
+			updated["charges"] = remaining_charges
+			updated["max_charges"] = max_ch
+			state.call("update_card_at", index, updated)
+		else:
+			var def: Dictionary = get_item_definition(str(target_card.get("id", "")))
+			var empty_id: String = str(def.get("empty_id", "")).strip_edges()
+			if not empty_id.is_empty():
+				var empty_card: Dictionary = _build_item_card(empty_id, ["용기", "도구"])
+				state.call("update_card_at", index, empty_card)
+				replaced_with_empty = true
+			else:
+				state.call("remove_card_at", index)
+	else:
+		state.call("remove_card_at", index)
 
 	card_used.emit(target_card.duplicate(true), effect.duplicate(true))
 	return {
@@ -977,6 +1147,91 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 		"reason": &"",
 		"card": target_card,
 		"effect": effect,
+		"remaining_charges": remaining_charges,
+		"replaced_with_empty": replaced_with_empty,
+		"became_empty": replaced_with_empty,
+	}
+
+
+## 생수병/오염된 물 등 액체 용기를 비워 빈 물통(empty_bottle)으로 전환한다.
+func empty_container_at(index: int, game_state_override: Node = null) -> Dictionary:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not state.has_method("get_cards") or not state.has_method("update_card_at"):
+		return {"ok": false, "reason": &"invalid_game_state"}
+	var cards: Array = state.call("get_cards") as Array
+	if index < 0 or index >= cards.size() or not (cards[index] is Dictionary):
+		return {"ok": false, "reason": &"invalid_index"}
+	var target_card: Dictionary = (cards[index] as Dictionary).duplicate(true)
+	if not can_empty_container(target_card):
+		return {"ok": false, "reason": &"not_emptiable", "card": target_card}
+	var def: Dictionary = get_item_definition(str(target_card.get("id", "")))
+	var empty_id: String = str(def.get("empty_id", "empty_bottle"))
+	var empty_card: Dictionary = _build_item_card(empty_id, ["용기", "도구"])
+	if not bool(state.call("update_card_at", index, empty_card)):
+		return {"ok": false, "reason": &"update_failed"}
+	return {
+		"ok": true,
+		"reason": &"",
+		"previous_card": target_card,
+		"card": empty_card,
+		"new_card": empty_card,
+	}
+
+
+func get_collect_water_block_reason(coord: Vector2i, game_state_override: Node = null, ap_cost: int = 1) -> StringName:
+	if _hex_grid == null:
+		return &"missing_hex_grid"
+	if not _hex_grid.has_tile(coord):
+		return &"out_of_bounds"
+	if not is_near_river(coord):
+		return &"not_near_water"
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return &"missing_game_state"
+	if state.has_method("is_alive") and not bool(state.call("is_alive")):
+		return &"player_dead"
+	if state.has_method("is_victory") and bool(state.call("is_victory")):
+		return &"already_victory"
+	var cost: int = maxi(0, ap_cost)
+	if cost > 0 and state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", cost)):
+		return &"insufficient_ap"
+	return &""
+
+
+func can_collect_water_at(coord: Vector2i, game_state_override: Node = null, ap_cost: int = 1) -> bool:
+	return get_collect_water_block_reason(coord, game_state_override, ap_cost) == &""
+
+
+## 강/물가 인접 타일에서 오염된 물을 채수한다 (빈 물통 보유 시 빈 물통을 채워 교체, 없으면 새 카드 획득).
+func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, ap_cost: int = 1) -> Dictionary:
+	var reason: StringName = get_collect_water_block_reason(coord, game_state_override, ap_cost)
+	if not reason.is_empty():
+		return {"ok": false, "reason": reason, "coord": coord}
+	var state: Node = _resolve_game_state(game_state_override)
+	var cost: int = maxi(0, ap_cost)
+	if cost > 0:
+		if not state.has_method("consume_ap") or not bool(state.call("consume_ap", cost)):
+			return {"ok": false, "reason": &"insufficient_ap", "coord": coord}
+	var dirty_card: Dictionary = _build_item_card("polluted_water", ["수분", "오염", "용기"])
+	var used_empty_bottle: bool = false
+	if state.has_method("get_cards") and state.has_method("update_card_at"):
+		var cards: Array = state.call("get_cards") as Array
+		for i: int in range(cards.size()):
+			if cards[i] is Dictionary and str((cards[i] as Dictionary).get("id", "")) == "empty_bottle":
+				if bool(state.call("update_card_at", i, dirty_card)):
+					used_empty_bottle = true
+					break
+	if not used_empty_bottle and state.has_method("add_card"):
+		state.call("add_card", dirty_card, true)
+	return {
+		"ok": true,
+		"reason": &"",
+		"coord": coord,
+		"ap_cost": cost,
+		"used_empty_bottle": used_empty_bottle,
+		"card": dirty_card,
 	}
 
 
@@ -1261,11 +1516,22 @@ func _roll_map_event_id(day_override: int = -1) -> StringName:
 
 
 func _build_item_card(card_id: String, tags: Array) -> Dictionary:
+	var def: Dictionary = get_item_definition(card_id)
 	var card: Dictionary = {
 		"id": card_id,
+		"label": get_item_label(card_id, false),
 		"category": String(get_item_category(card_id)),
 		"tags": tags.duplicate(),
 	}
+	var icon_path: String = get_item_icon_path(card_id)
+	if not icon_path.is_empty():
+		card["icon_path"] = icon_path
+	if def.has("durability"):
+		card["durability"] = maxi(0, int(def.get("durability", 0)))
+	if def.has("max_charges"):
+		var max_ch: int = maxi(1, int(def.get("max_charges", 1)))
+		card["charges"] = max_ch
+		card["max_charges"] = max_ch
 	var effect_meta: Dictionary = get_item_effect_by_id(card_id)
 	if not effect_meta.is_empty():
 		card["effect"] = effect_meta
@@ -1402,11 +1668,28 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 
 	var recipe: Dictionary = DETERMINISTIC_CRAFT_RECIPES[recipe_id] as Dictionary
 	var ingredients: Array = (recipe.get("ingredients", []) as Array).duplicate()
+	var keep_ingredients: Array = (recipe.get("keep_ingredients", []) as Array).duplicate()
+	var consumed_count: int = 0
+	for raw_ing: Variant in ingredients:
+		if not keep_ingredients.has(str(raw_ing)):
+			consumed_count += 1
 	var ap_cost: int = maxi(0, int(recipe.get("ap_cost", 1)))
 	var inherit_from: String = str(recipe.get("inherit_durability_from", ""))
 	var inherited_durability: int = int(recipe.get("default_durability", 10))
 	var has_inherited_source: bool = false
 	var label: String = str(recipe.get("label", String(recipe_id)))
+	var out_id: String = str(recipe.get("id", String(recipe_id)))
+	var preview_out: Dictionary = {
+		"id": out_id,
+		"label": get_item_label(out_id, false),
+		"tags": (recipe.get("tags", []) as Array).duplicate(),
+	}
+	if recipe.has("default_durability") or not inherit_from.is_empty():
+		preview_out["durability"] = inherited_durability
+	if recipe.has("output_charges"):
+		var out_ch: int = maxi(1, int(recipe.get("output_charges", 1)))
+		preview_out["charges"] = out_ch
+		preview_out["max_charges"] = out_ch
 
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
@@ -1419,15 +1702,12 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 			"label": label,
 			"ap_cost": ap_cost,
 			"ingredients": ingredients,
+			"keep_ingredients": keep_ingredients,
 			"missing_ids": ingredients.duplicate(),
-			"output_card": {
-				"id": str(recipe.get("id", String(recipe_id))),
-				"tags": (recipe.get("tags", []) as Array).duplicate(),
-				"durability": inherited_durability,
-			},
+			"output_card": preview_out,
 			"inherits_durability": not inherit_from.is_empty(),
 			"inherited_durability": inherited_durability,
-			"net_card_delta": 1 - ingredients.size(),
+			"net_card_delta": 1 - consumed_count,
 			"predicted_card_count": 0,
 			"card_limit": 40,
 			"would_exceed_limit": false,
@@ -1476,7 +1756,7 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 	elif ap_cost > 0 and state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", ap_cost)):
 		block_reason = &"insufficient_ap"
 
-	var net_delta: int = 1 - ingredients.size()
+	var net_delta: int = 1 - consumed_count
 	var card_count: int = int(state.call("get_card_count")) if state.has_method("get_card_count") else cards.size()
 	var card_limit: int = int(state.call("get_card_limit")) if state.has_method("get_card_limit") else 40
 	var predicted_count: int = maxi(0, card_count + net_delta)
@@ -1485,11 +1765,9 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 		predicted_count = int(delta_info.get("predicted_count", predicted_count))
 		card_limit = int(delta_info.get("card_limit", card_limit))
 
-	var output_card: Dictionary = {
-		"id": str(recipe.get("id", String(recipe_id))),
-		"tags": (recipe.get("tags", []) as Array).duplicate(),
-		"durability": inherited_durability,
-	}
+	var output_card: Dictionary = preview_out.duplicate(true)
+	if recipe.has("default_durability") or not inherit_from.is_empty():
+		output_card["durability"] = inherited_durability
 	return {
 		"ok": true,
 		"can_craft": block_reason.is_empty(),
@@ -1499,6 +1777,7 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 		"label": label,
 		"ap_cost": ap_cost,
 		"ingredients": ingredients,
+		"keep_ingredients": keep_ingredients,
 		"missing_ids": missing_ids,
 		"output_card": output_card,
 		"inherits_durability": (not inherit_from.is_empty()) and has_inherited_source,
@@ -1661,14 +1940,21 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		if not state.has_method("consume_ap") or not bool(state.call("consume_ap", cost)):
 			return {"ok": false, "reason": &"insufficient_ap", "recipe_id": recipe_id}
 
+	var keep_ingredients: Array = recipe.get("keep_ingredients", []) as Array
 	for raw_id: Variant in ingredients:
-		state.call("remove_card_by_id", str(raw_id))
+		var req_str: String = str(raw_id)
+		if keep_ingredients.has(req_str):
+			continue
+		state.call("remove_card_by_id", req_str)
 
-	var output_card: Dictionary = {
-		"id": str(recipe.get("id", String(recipe_id))),
-		"tags": (recipe.get("tags", []) as Array).duplicate(),
-		"durability": inherited_durability,
-	}
+	var out_id: String = str(recipe.get("id", String(recipe_id)))
+	var output_card: Dictionary = _build_item_card(out_id, (recipe.get("tags", []) as Array).duplicate())
+	if recipe.has("default_durability") or not inherit_from.is_empty():
+		output_card["durability"] = inherited_durability
+	if recipe.has("output_charges"):
+		var out_ch: int = maxi(1, int(recipe.get("output_charges", 1)))
+		output_card["charges"] = out_ch
+		output_card["max_charges"] = out_ch
 	state.call("add_card", output_card, true)
 	return {
 		"ok": true,
