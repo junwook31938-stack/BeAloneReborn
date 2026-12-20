@@ -326,9 +326,19 @@ var _load_button: Button = null
 var _save_mode_button: Button = null
 var _game_mode_button: Button = null
 var _save_meta_label: Label = null
+const SUPPORTED_LOCALES: Array[String] = ["ko", "en", "ja"]
+const CARD_ASPECT_RATIO: float = 504.0 / 710.0
+const COLOR_CARD_INK_TITLE: Color = Color(0.95, 0.90, 0.78, 0.96)
+const COLOR_CARD_INK_DESC: Color = Color(0.84, 0.80, 0.70, 0.92)
+
 var _last_save_meta: Dictionary = {}
 var _auto_save_path: String = DEFAULT_SAVE_PATH
 var _hud_locale: String = "ko"
+var _locale_button: Button = null
+var _backpack_locale_button: Button = null
+var _printed_ink_shader: Shader = null
+var _printed_ink_material: ShaderMaterial = null
+var _printed_ink_grain_tex: Texture2D = null
 
 
 func _ready() -> void:
@@ -684,11 +694,41 @@ func set_locale_code(next_locale: String) -> String:
 	return code
 
 
+func _format_locale_button_text(locale_code: String) -> String:
+	match locale_code.strip_edges().to_lower():
+		"en":
+			return "Lang: EN"
+		"ja":
+			return "言語: 日本語"
+		_:
+			return "언어: 한국어"
+
+
+func _update_locale_buttons() -> void:
+	var btn_text: String = _format_locale_button_text(get_locale_code())
+	if _locale_button != null and is_instance_valid(_locale_button):
+		_locale_button.text = btn_text
+	if _backpack_locale_button != null and is_instance_valid(_backpack_locale_button):
+		_backpack_locale_button.text = btn_text
+
+
+func cycle_locale() -> String:
+	var cur: String = get_locale_code()
+	var idx: int = SUPPORTED_LOCALES.find(cur)
+	var next_code: String = SUPPORTED_LOCALES[(idx + 1) % SUPPORTED_LOCALES.size()] if idx >= 0 else SUPPORTED_LOCALES[0]
+	return set_locale_code(next_code)
+
+
+func _on_locale_button_pressed() -> void:
+	cycle_locale()
+
+
 func refresh_localization() -> void:
 	_ensure_item_translations_loaded()
 	_sync_translation_server_locale()
 	if not _ui_built:
 		return
+	_update_locale_buttons()
 	refresh_from_state()
 	if _backpack_popup_panel != null and is_instance_valid(_backpack_popup_panel):
 		_refresh_backpack_modal()
@@ -4881,6 +4921,9 @@ func _build_console_menu_modal() -> void:
 	mode_row.add_child(_save_mode_button)
 	mode_row.add_child(_game_mode_button)
 
+	_locale_button = _create_button(_format_locale_button_text(get_locale_code()), _on_locale_button_pressed)
+	vbox.add_child(_locale_button)
+
 	_console_menu_to_main_button = _create_button("메인화면으로 돌아가기", _on_console_main_menu_pressed)
 	vbox.add_child(_console_menu_to_main_button)
 
@@ -5650,6 +5693,10 @@ func _ensure_backpack_modal() -> void:
 	_backpack_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_backpack_title_label)
 
+	_backpack_locale_button = _create_button(_format_locale_button_text(get_locale_code()), _on_locale_button_pressed)
+	_backpack_locale_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	header.add_child(_backpack_locale_button)
+
 	_backpack_count_label = _create_label("Cards 0 / 40", 13, COLOR_TEXT)
 	_backpack_count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	header.add_child(_backpack_count_label)
@@ -5757,6 +5804,7 @@ func _refresh_backpack_modal() -> void:
 
 	if _backpack_title_label != null:
 		_backpack_title_label.text = _tr("ui.backpack.title", "배낭 인벤토리")
+	_update_locale_buttons()
 	if _backpack_tab_use_button != null:
 		_backpack_tab_use_button.text = _tr("ui.backpack.tab.use", "사용")
 		_backpack_tab_use_button.add_theme_color_override("font_color", COLOR_OK if _backpack_active_tab == BACKPACK_TAB_USE else COLOR_TEXT)
@@ -5830,69 +5878,95 @@ func _refresh_backpack_modal() -> void:
 		var card: Dictionary = entry.get("card", {}) as Dictionary
 		var card_id: String = str(card.get("id", "?"))
 		var tile_panel: PanelContainer = PanelContainer.new()
+		tile_panel.name = "UnifiedCardSlot_%d" % i
 		tile_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tile_panel.custom_minimum_size = Vector2(168.0, 154.0)
+		tile_panel.custom_minimum_size = Vector2(178.0, 250.0)
+		tile_panel.clip_contents = true
 		var is_overflow_slot: bool = i >= card_limit
 		var is_selected_slot: bool = (i == _backpack_selected_card_index)
-		var tile_style: StyleBoxFlat = (
-			_create_banner_style(COLOR_OK)
-			if is_selected_slot
-			else (_create_banner_style(COLOR_WARN) if is_overflow_slot else _create_inset_style())
-		)
-		tile_panel.add_theme_stylebox_override("panel", tile_style)
+		var icon_tex: Texture2D = _get_item_card_texture(card, foraging_script)
+
+		var card_frame_sb: StyleBoxFlat = StyleBoxFlat.new()
+		if icon_tex != null:
+			# 완성형 카드 에셋(card_*.png) 자체 테두리를 살리고 선택/초과 상태만 외곽 하이라이트
+			card_frame_sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+			card_frame_sb.border_color = (
+				COLOR_OK if is_selected_slot
+				else (COLOR_WARN if is_overflow_slot else Color(0.0, 0.0, 0.0, 0.0))
+			)
+			card_frame_sb.set_border_width_all(2 if (is_selected_slot or is_overflow_slot) else 0)
+			card_frame_sb.set_corner_radius_all(10)
+			card_frame_sb.content_margin_left = 2 if (is_selected_slot or is_overflow_slot) else 0
+			card_frame_sb.content_margin_right = 2 if (is_selected_slot or is_overflow_slot) else 0
+			card_frame_sb.content_margin_top = 2 if (is_selected_slot or is_overflow_slot) else 0
+			card_frame_sb.content_margin_bottom = 2 if (is_selected_slot or is_overflow_slot) else 0
+		else:
+			card_frame_sb.bg_color = Color(0.11, 0.13, 0.16, 0.96)
+			card_frame_sb.border_color = (
+				COLOR_OK if is_selected_slot
+				else (COLOR_WARN if is_overflow_slot else Color(0.42, 0.38, 0.31, 0.85))
+			)
+			card_frame_sb.set_border_width_all(2 if (is_selected_slot or is_overflow_slot) else 1)
+			card_frame_sb.set_corner_radius_all(9)
+			card_frame_sb.content_margin_left = 4
+			card_frame_sb.content_margin_right = 4
+			card_frame_sb.content_margin_top = 4
+			card_frame_sb.content_margin_bottom = 4
+		tile_panel.add_theme_stylebox_override("panel", card_frame_sb)
 		tile_panel.gui_input.connect(_on_backpack_tile_gui_input.bind(i))
 
-		# v0.3.6: 3단 카드 슬롯 (외곽 프레임 / 1단 아트 프레임 / 2단 tr() 이름 / 3단 tr() 설명)
-		var card_vbox: VBoxContainer = VBoxContainer.new()
-		card_vbox.name = "CardSlotVBox"
-		card_vbox.add_theme_constant_override("separation", 4)
-		card_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		card_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tile_panel.add_child(card_vbox)
+		# v0.3.6 합체형 풀프레임 카드: 504:710 비율 유지 컨테이너로 카드 내장 하단 다크 박스에 텍스트 정확 정렬
+		var aspect_box: AspectRatioContainer = AspectRatioContainer.new()
+		aspect_box.name = "CardAspectBox"
+		aspect_box.ratio = CARD_ASPECT_RATIO
+		aspect_box.stretch_mode = AspectRatioContainer.STRETCH_FIT
+		aspect_box.alignment_horizontal = AspectRatioContainer.ALIGNMENT_CENTER
+		aspect_box.alignment_vertical = AspectRatioContainer.ALIGNMENT_CENTER
+		aspect_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		aspect_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		aspect_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile_panel.add_child(aspect_box)
 
-		# 1단: 아트 전용 프레임 분리 (card_path -> icon_path -> 카테고리 컬러/텍스트 폴백)
-		var art_frame: PanelContainer = PanelContainer.new()
-		art_frame.name = "CardArtFrame"
-		art_frame.custom_minimum_size = Vector2(0.0, 72.0)
-		art_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		art_frame.clip_contents = true
-		art_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var art_frame_sb: StyleBoxFlat = StyleBoxFlat.new()
-		art_frame_sb.bg_color = Color(0.08, 0.10, 0.13, 0.85)
-		art_frame_sb.border_color = Color(0.28, 0.34, 0.42, 0.72)
-		art_frame_sb.set_border_width_all(1)
-		art_frame_sb.set_corner_radius_all(5)
-		art_frame_sb.content_margin_left = 4
-		art_frame_sb.content_margin_right = 4
-		art_frame_sb.content_margin_top = 3
-		art_frame_sb.content_margin_bottom = 3
-		art_frame.add_theme_stylebox_override("panel", art_frame_sb)
-		card_vbox.add_child(art_frame)
+		var card_canvas: Control = Control.new()
+		card_canvas.name = "CardUnifiedCanvas"
+		card_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		card_canvas.clip_contents = true
+		card_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		aspect_box.add_child(card_canvas)
 
-		var img_tier: CenterContainer = CenterContainer.new()
-		img_tier.name = "CardImageTier"
-		img_tier.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		img_tier.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		img_tier.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		art_frame.add_child(img_tier)
-
-		var icon_tex: Texture2D = _get_item_card_texture(card, foraging_script)
 		if icon_tex != null:
+			# 완성형 card_*.png를 슬롯 전체 프레임(PRESET_FULL_RECT)으로 배치
 			var icon_rect: TextureRect = TextureRect.new()
 			icon_rect.name = "ItemIcon"
 			icon_rect.texture = icon_tex
+			icon_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 			icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			icon_rect.custom_minimum_size = Vector2(104.0, 64.0)
+			icon_rect.stretch_mode = TextureRect.STRETCH_SCALE
 			icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			img_tier.add_child(icon_rect)
+			card_canvas.add_child(icon_rect)
 		else:
+			# 텍스처 누락 시 기존 컬러/텍스트 폴백 (ItemIcon 미생성 계약 유지)
+			var art_layer: Control = Control.new()
+			art_layer.name = "CardArtLayer"
+			art_layer.anchor_left = 0.0
+			art_layer.anchor_top = 0.0
+			art_layer.anchor_right = 1.0
+			art_layer.anchor_bottom = 0.62
+			art_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			card_canvas.add_child(art_layer)
+
+			var img_tier: CenterContainer = CenterContainer.new()
+			img_tier.name = "CardImageTier"
+			img_tier.set_anchors_preset(Control.PRESET_FULL_RECT)
+			img_tier.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			art_layer.add_child(img_tier)
+
 			var cat_name: StringName = foraging_script.get_item_category(card) if (foraging_script != null and foraging_script.has_method("get_item_category")) else &"general"
 			var fallback_color: Color = _get_category_fallback_color(cat_name)
 			var fallback_badge: PanelContainer = PanelContainer.new()
 			fallback_badge.name = "ItemColorFallbackBadge"
-			fallback_badge.custom_minimum_size = Vector2(88.0, 48.0)
+			fallback_badge.custom_minimum_size = Vector2(96.0, 56.0)
 			fallback_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			var badge_sb: StyleBoxFlat = StyleBoxFlat.new()
 			badge_sb.bg_color = Color(fallback_color.r, fallback_color.g, fallback_color.b, 0.22)
@@ -5915,7 +5989,45 @@ func _refresh_backpack_modal() -> void:
 			fallback_badge.add_child(placeholder_lbl)
 			img_tier.add_child(fallback_badge)
 
-		# 2단: 이름 영역 (tr(name_key) 우선 -> korean_name/label/id 폴백)
+		# 하단 다크 박스 텍스트 영역 (card_*.png: 내장 다크 박스 위 투명 배치 / 폴백: 다크 라벨 박스)
+		var overlay_panel: PanelContainer = PanelContainer.new()
+		overlay_panel.name = "CardTextOverlayPanel"
+		overlay_panel.anchor_left = 0.09 if icon_tex != null else 0.04
+		overlay_panel.anchor_top = 0.63 if icon_tex != null else 0.62
+		overlay_panel.anchor_right = 0.91 if icon_tex != null else 0.96
+		overlay_panel.anchor_bottom = 0.94 if icon_tex != null else 0.97
+		overlay_panel.clip_contents = true
+		overlay_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if icon_tex != null:
+			var transparent_sb: StyleBoxEmpty = StyleBoxEmpty.new()
+			transparent_sb.content_margin_left = 5
+			transparent_sb.content_margin_right = 5
+			transparent_sb.content_margin_top = 3
+			transparent_sb.content_margin_bottom = 3
+			overlay_panel.add_theme_stylebox_override("panel", transparent_sb)
+		else:
+			var overlay_sb: StyleBoxFlat = StyleBoxFlat.new()
+			overlay_sb.bg_color = Color(0.07, 0.10, 0.13, 0.94)
+			overlay_sb.border_color = Color(0.32, 0.38, 0.46, 0.72)
+			overlay_sb.set_border_width_all(1)
+			overlay_sb.set_corner_radius_all(6)
+			overlay_sb.content_margin_left = 6
+			overlay_sb.content_margin_right = 6
+			overlay_sb.content_margin_top = 4
+			overlay_sb.content_margin_bottom = 4
+			overlay_panel.add_theme_stylebox_override("panel", overlay_sb)
+		card_canvas.add_child(overlay_panel)
+
+		var overlay_vbox: VBoxContainer = VBoxContainer.new()
+		overlay_vbox.name = "CardOverlayVBox"
+		overlay_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		overlay_vbox.add_theme_constant_override("separation", 2)
+		overlay_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		overlay_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		overlay_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		overlay_panel.add_child(overlay_vbox)
+
+		# 이름 (tr(name_key) 우선 -> korean_name/label/id 폴백 + 빛바랜 크림 잉크 셰이더)
 		var title_lbl: Label = Label.new()
 		title_lbl.name = "CardNameLabel"
 		title_lbl.text = "#%d %s" % [i + 1, _get_item_display_name(card, true)]
@@ -5923,11 +6035,11 @@ func _refresh_backpack_modal() -> void:
 		title_lbl.clip_text = true
 		title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		title_lbl.add_theme_font_size_override("font_size", font_sz + 1)
-		title_lbl.add_theme_color_override("font_color", COLOR_WARN if is_overflow_slot else COLOR_TEXT)
-		card_vbox.add_child(title_lbl)
+		title_lbl.add_theme_font_size_override("font_size", font_sz)
+		apply_printed_ink_style(title_lbl, null, COLOR_WARN if is_overflow_slot else COLOR_CARD_INK_TITLE)
+		overlay_vbox.add_child(title_lbl)
 
-		# 3단: 설명 영역 (tr(desc_key) 우선 -> description 폴백 + 핵심 효과/내구도 요약)
+		# 설명 (tr(desc_key) 우선 -> description 폴백 + 빛바랜 크림 잉크 셰이더)
 		var desc_parts: PackedStringArray = PackedStringArray()
 		var base_desc: String = _get_item_display_description(card).strip_edges()
 		if not base_desc.is_empty():
@@ -5935,35 +6047,115 @@ func _refresh_backpack_modal() -> void:
 		var meta_parts: PackedStringArray = PackedStringArray()
 		if card.has("durability"):
 			meta_parts.append("내구 %d" % int(card.get("durability", 0)))
-		var effect_dict: Dictionary = {}
 		if foraging_script != null:
-			var eff_v: Variant = foraging_script.get_card_effect(card)
-			if eff_v is Dictionary:
-				effect_dict = eff_v as Dictionary
 			if foraging_script.has_method("is_card_dismantlable") and bool(foraging_script.is_card_dismantlable(card_id)):
 				meta_parts.append("분해가능")
 			if foraging_script.has_method("can_empty_container") and bool(foraging_script.can_empty_container(card)):
 				meta_parts.append("비우기")
-		if not effect_dict.is_empty():
-			var eff_delta_s: String = _format_effect_deltas(effect_dict.get("delta", {}) as Dictionary)
-			if eff_delta_s != "효과 없음":
-				meta_parts.append(eff_delta_s)
 		if not meta_parts.is_empty():
 			desc_parts.append(" · ".join(meta_parts))
 
 		var desc_lbl: Label = Label.new()
 		desc_lbl.name = "CardDescLabel"
 		desc_lbl.text = "\n".join(desc_parts) if not desc_parts.is_empty() else "일반 생존 아이템"
+		desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc_lbl.clip_text = true
 		desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		desc_lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE - 1, font_sz - 1))
-		desc_lbl.add_theme_color_override("font_color", COLOR_OK if not effect_dict.is_empty() else COLOR_MUTED)
-		card_vbox.add_child(desc_lbl)
+		desc_lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE - 2, font_sz - 2))
+		apply_printed_ink_style(desc_lbl, null, COLOR_CARD_INK_DESC)
+		overlay_vbox.add_child(desc_lbl)
 
 		_backpack_grid.add_child(tile_panel)
 
 	_refresh_backpack_preview_and_action()
+
+
+func _get_or_create_printed_ink_grain_texture() -> Texture2D:
+	if _printed_ink_grain_tex != null:
+		return _printed_ink_grain_tex
+	var size: int = 64
+	var raw: PackedFloat32Array = PackedFloat32Array()
+	raw.resize(size * size)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 2026036
+	for idx: int in range(size * size):
+		raw[idx] = rng.randf()
+
+	var img: Image = Image.create(size, size, false, Image.FORMAT_L8)
+	for y: int in range(size):
+		var ym1: int = (y - 1 + size) % size
+		var yp1: int = (y + 1) % size
+		for x: int in range(size):
+			var xm1: int = (x - 1 + size) % size
+			var xp1: int = (x + 1) % size
+			# 타일링 가능한 3x3 부드러운 종이/잉크 그레인 노이즈
+			var acc: float = (
+				raw[ym1 * size + xm1] + raw[ym1 * size + x] + raw[ym1 * size + xp1]
+				+ raw[y * size + xm1] + raw[y * size + x] * 2.0 + raw[y * size + xp1]
+				+ raw[yp1 * size + xm1] + raw[yp1 * size + x] + raw[yp1 * size + xp1]
+			) / 10.0
+			img.set_pixel(x, y, Color(acc, acc, acc, 1.0))
+
+	_printed_ink_grain_tex = ImageTexture.create_from_image(img)
+	return _printed_ink_grain_tex
+
+
+func _get_or_create_printed_ink_shader() -> Shader:
+	if _printed_ink_shader != null:
+		return _printed_ink_shader
+	var shader: Shader = Shader.new()
+	shader.code = """
+shader_type canvas_item;
+uniform sampler2D grain_tex : repeat_enable, filter_linear;
+uniform float grain_strength : hint_range(0.0, 0.5) = 0.18;
+uniform float grain_scale : hint_range(0.2, 4.0) = 1.2;
+varying vec2 v_local_pos;
+
+void vertex() {
+	v_local_pos = VERTEX;
+}
+
+void fragment() {
+	float g = texture(grain_tex, v_local_pos / 96.0 * grain_scale).r;
+	float wear = mix(1.0, smoothstep(0.15, 0.85, g), grain_strength);
+	COLOR.a *= wear;
+}
+"""
+	_printed_ink_shader = shader
+	return _printed_ink_shader
+
+
+func apply_printed_ink_style(
+	label: Label,
+	grain_tex: Texture2D = null,
+	ink_color: Color = COLOR_CARD_INK_TITLE
+) -> void:
+	if label == null or not is_instance_valid(label):
+		return
+	label.add_theme_color_override("font_color", ink_color)
+	var default_grain: Texture2D = _get_or_create_printed_ink_grain_texture()
+	var active_grain: Texture2D = grain_tex if grain_tex != null else default_grain
+	if active_grain == null:
+		return
+
+	if active_grain == default_grain:
+		if _printed_ink_material == null:
+			var mat: ShaderMaterial = ShaderMaterial.new()
+			mat.shader = _get_or_create_printed_ink_shader()
+			mat.set_shader_parameter("grain_tex", active_grain)
+			mat.set_shader_parameter("grain_strength", 0.18)
+			mat.set_shader_parameter("grain_scale", 1.2)
+			_printed_ink_material = mat
+		label.material = _printed_ink_material
+	else:
+		var custom_mat: ShaderMaterial = ShaderMaterial.new()
+		custom_mat.shader = _get_or_create_printed_ink_shader()
+		custom_mat.set_shader_parameter("grain_tex", active_grain)
+		custom_mat.set_shader_parameter("grain_strength", 0.18)
+		custom_mat.set_shader_parameter("grain_scale", 1.2)
+		label.material = custom_mat
 
 
 func _get_category_display_label(cat_id: StringName) -> String:

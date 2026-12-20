@@ -1413,6 +1413,9 @@ static func get_item_desc_key(card_or_id: Variant) -> String:
 	return ""
 
 
+const SUPPORTED_ITEM_LOCALES: Array[String] = ["ko", "en", "ja"]
+
+
 static func ensure_item_translations_loaded(
 	csv_path: String = ITEMS_LOCALE_CSV_PATH,
 	force_reload: bool = false
@@ -1420,64 +1423,55 @@ static func ensure_item_translations_loaded(
 	if _item_translations_registered and not force_reload:
 		return true
 
-	# 1순위: Godot CSV 임포트로 생성된 .translation 리소스가 이미 있으면 등록
-	var loaded_compiled: bool = false
+	# 1순위: Godot CSV 임포트로 생성된 .translation 리소스(ko/en/ja)를 로드·등록
+	var loaded_by_locale: Dictionary = {}
 	var base_no_ext: String = csv_path.get_basename()
-	for loc_code: String in ["ko", "en"]:
+	for loc_code: String in SUPPORTED_ITEM_LOCALES:
 		var tr_path: String = "%s.%s.translation" % [base_no_ext, loc_code]
 		if ResourceLoader.exists(tr_path):
 			var tr_res: Resource = load(tr_path)
 			if tr_res is Translation:
-				TranslationServer.add_translation(tr_res as Translation)
-				loaded_compiled = true
-	if loaded_compiled:
-		_item_translations_registered = true
-		return true
+				var tr_inst: Translation = tr_res as Translation
+				TranslationServer.add_translation(tr_inst)
+				loaded_by_locale[loc_code] = tr_inst
 
-	# 2순위: 에디터 임포트 전/헤드리스 환경에서도 tr()가 즉시 동작하도록 items.csv 직접 파싱 등록
-	if not FileAccess.file_exists(csv_path):
+	# 2순위/동기화: 에디터 재임포트 전이나 헤드리스 환경에서도 최신 items.csv(ko/en/ja)가
+	# 동일 Translation 인스턴스에 반영되도록 패치(미임포트 언어는 신규 Translation 생성·등록)
+	var csv_rows_applied: int = 0
+	if FileAccess.file_exists(csv_path):
+		var file: FileAccess = FileAccess.open(csv_path, FileAccess.READ)
+		if file != null:
+			var header: PackedStringArray = file.get_csv_line()
+			if header.size() >= 2:
+				var locale_cols: Array[String] = []
+				for col_idx: int in range(1, header.size()):
+					var loc: String = str(header[col_idx]).strip_edges().to_lower()
+					locale_cols.append(loc)
+					if not loc.is_empty() and not loaded_by_locale.has(loc):
+						var tr_obj: Translation = Translation.new()
+						tr_obj.locale = loc
+						TranslationServer.add_translation(tr_obj)
+						loaded_by_locale[loc] = tr_obj
+
+				while not file.eof_reached():
+					var row: PackedStringArray = file.get_csv_line()
+					if row.size() < 2:
+						continue
+					var msg_key: String = str(row[0]).strip_edges()
+					if msg_key.is_empty():
+						continue
+					for col_idx: int in range(1, mini(row.size(), header.size())):
+						var loc: String = locale_cols[col_idx - 1]
+						if loc.is_empty() or not loaded_by_locale.has(loc):
+							continue
+						var raw_val: String = str(row[col_idx]).replace("\\n", "\n")
+						if not raw_val.is_empty():
+							(loaded_by_locale[loc] as Translation).add_message(StringName(msg_key), raw_val)
+					csv_rows_applied += 1
+			file.close()
+
+	if loaded_by_locale.is_empty() and csv_rows_applied <= 0:
 		return false
-	var file: FileAccess = FileAccess.open(csv_path, FileAccess.READ)
-	if file == null:
-		return false
-
-	var header: PackedStringArray = file.get_csv_line()
-	if header.size() < 2:
-		file.close()
-		return false
-
-	var locale_translations: Dictionary = {}
-	var locale_cols: Array[String] = []
-	for col_idx: int in range(1, header.size()):
-		var loc: String = str(header[col_idx]).strip_edges().to_lower()
-		locale_cols.append(loc)
-		if not loc.is_empty():
-			var tr_obj: Translation = Translation.new()
-			tr_obj.locale = loc
-			locale_translations[loc] = tr_obj
-
-	var row_count: int = 0
-	while not file.eof_reached():
-		var row: PackedStringArray = file.get_csv_line()
-		if row.size() < 2:
-			continue
-		var msg_key: String = str(row[0]).strip_edges()
-		if msg_key.is_empty():
-			continue
-		for col_idx: int in range(1, mini(row.size(), header.size())):
-			var loc: String = locale_cols[col_idx - 1]
-			if loc.is_empty() or not locale_translations.has(loc):
-				continue
-			var raw_val: String = str(row[col_idx]).replace("\\n", "\n")
-			if not raw_val.is_empty():
-				(locale_translations[loc] as Translation).add_message(StringName(msg_key), raw_val)
-		row_count += 1
-	file.close()
-
-	if row_count <= 0:
-		return false
-	for loc_key: Variant in locale_translations.keys():
-		TranslationServer.add_translation(locale_translations[loc_key] as Translation)
 	_item_translations_registered = true
 	return true
 
