@@ -16,6 +16,7 @@ const BACKPACK_POPUP_WIDTH: float = 460.0
 const DEATH_WARNING_POPUP_WIDTH: float = 340.0
 const REFERENCE_VIEWPORT_SIZE: Vector2 = Vector2(1280.0, 720.0)
 const MIN_FONT_SIZE: int = 11
+const MOBILE_MIN_FONT_SIZE: int = 13
 const MIN_TOUCH_TARGET_HEIGHT: float = 44.0
 const DESKTOP_MIN_BUTTON_HEIGHT: float = 28.0
 const MAX_LOG_LINES: int = 6
@@ -100,7 +101,9 @@ var _panel_style_gameover: StyleBoxFlat = null
 var _panel_style_victory: StyleBoxFlat = null
 var _responsive_labels: Array[Dictionary] = []
 var _responsive_buttons: Array[Button] = []
+var _vital_bar_holders: Array[Control] = []
 var _last_responsive_metrics: Dictionary = {}
+var _left_content_vbox: VBoxContainer = null
 
 var _day_label: Label = null
 var _ap_label: Label = null
@@ -125,6 +128,8 @@ var _threat_forecast_label: Label = null
 var _tile_info_box: PanelContainer = null
 var _tile_title_label: Label = null
 var _tile_status_label: Label = null
+var _tile_move_button: Button = null
+var _center_player_button: Button = null
 var _focused_tile_summary: Dictionary = {}
 var _game_over_box: PanelContainer = null
 var _game_over_label: Label = null
@@ -1457,26 +1462,31 @@ func _build_ui() -> void:
 
 
 # ==============================================================================
-# GDD [UI-02] 동적 해상도 스케일링 (모바일 세로/소형 화면 하한선 보장)
+# GDD [UI-02] 동적 해상도 스케일링 (모바일 세로/소형 화면 하한선 및 상/하 영역 분리)
 # ==============================================================================
 static func compute_responsive_metrics(viewport_size: Vector2) -> Dictionary:
 	var w: float = maxf(320.0, viewport_size.x)
 	var h: float = maxf(240.0, viewport_size.y)
 	var scale_factor: float = clampf(minf(w / REFERENCE_VIEWPORT_SIZE.x, h / REFERENCE_VIEWPORT_SIZE.y), 0.72, 1.35)
 	var is_compact: bool = (w <= 720.0) or (h > w)
+	var layout_mode: StringName = &"compact" if is_compact else &"wide"
 	var margin: float = maxf(6.0, roundf(PANEL_MARGIN * scale_factor))
-	var left_w: float = clampf(w * 0.45, 168.0, 240.0) if is_compact else roundf(LEFT_PANEL_WIDTH * scale_factor)
-	var right_w: float = clampf(w * 0.48, 176.0, 290.0) if is_compact else roundf(RIGHT_PANEL_WIDTH * scale_factor)
+	var full_compact_w: float = maxf(260.0, w - margin * 2.0)
+	var left_w: float = full_compact_w if is_compact else roundf(LEFT_PANEL_WIDTH * scale_factor)
+	var right_w: float = full_compact_w if is_compact else roundf(RIGHT_PANEL_WIDTH * scale_factor)
 	var popup_w: float = clampf(COMBAT_POPUP_WIDTH * scale_factor, 260.0, maxf(260.0, w - margin * 2.0))
 	var backpack_w: float = clampf(BACKPACK_POPUP_WIDTH * scale_factor, 280.0, maxf(280.0, w - margin * 2.0))
 	var death_w: float = clampf(DEATH_WARNING_POPUP_WIDTH * scale_factor, 260.0, maxf(260.0, w - margin * 2.0))
 	var min_btn_h: float = maxf(MIN_TOUCH_TARGET_HEIGHT, roundf(MIN_TOUCH_TARGET_HEIGHT * scale_factor)) if is_compact else maxf(DESKTOP_MIN_BUTTON_HEIGHT, roundf(30.0 * scale_factor))
-	var min_font: int = maxi(MIN_FONT_SIZE, int(roundf(float(MIN_FONT_SIZE) * scale_factor)))
+	var min_font: int = maxi(MOBILE_MIN_FONT_SIZE, int(roundf(float(MOBILE_MIN_FONT_SIZE) * maxf(1.0, scale_factor)))) if is_compact else maxi(MIN_FONT_SIZE, int(roundf(float(MIN_FONT_SIZE) * scale_factor)))
+	var vital_bar_h: float = maxf(24.0, float(min_font + 11)) if is_compact else maxf(20.0, roundf(20.0 * scale_factor))
 	var grid_cols: int = 3 if is_compact else 4
 	return {
 		"viewport_size": Vector2(w, h),
 		"scale_factor": scale_factor,
 		"is_compact": is_compact,
+		"layout_mode": layout_mode,
+		"panels_separated_vertically": is_compact,
 		"margin": margin,
 		"left_panel_width": left_w,
 		"right_panel_width": right_w,
@@ -1485,6 +1495,7 @@ static func compute_responsive_metrics(viewport_size: Vector2) -> Dictionary:
 		"death_warning_width": death_w,
 		"min_button_height": min_btn_h,
 		"min_font_size": min_font,
+		"vital_bar_height": vital_bar_h,
 		"grid_columns": grid_cols,
 	}
 
@@ -1507,23 +1518,72 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	if not _ui_built:
 		return m
 
+	var is_compact: bool = bool(m["is_compact"])
 	var margin: float = float(m["margin"])
 	var left_w: float = float(m["left_panel_width"])
 	var right_w: float = float(m["right_panel_width"])
 	var scale_factor: float = float(m["scale_factor"])
 	var min_btn_h: float = float(m["min_button_height"])
+	var min_font: int = int(m["min_font_size"])
+	var vital_bar_h: float = float(m["vital_bar_height"])
 
+	# 모바일/세로(컴팩트): 상태 패널은 상단, 배낭·행동 패널은 하단으로 분리해 겹침 방지
+	# PC(와이드): 좌상단 상태 패널 + 우상단 배낭·행동 패널 유지
 	if _left_panel != null and is_instance_valid(_left_panel):
-		_left_panel.offset_left = margin
-		_left_panel.offset_top = margin
-		_left_panel.offset_right = margin + left_w
-		_left_panel.custom_minimum_size = Vector2(left_w, 0.0)
+		if is_compact:
+			_left_panel.anchor_left = 0.0
+			_left_panel.anchor_top = 0.0
+			_left_panel.anchor_right = 1.0
+			_left_panel.anchor_bottom = 0.0
+			_left_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+			_left_panel.grow_vertical = Control.GROW_DIRECTION_END
+			_left_panel.offset_left = margin
+			_left_panel.offset_top = margin
+			_left_panel.offset_right = -margin
+			_left_panel.offset_bottom = margin
+			_left_panel.custom_minimum_size = Vector2(left_w, 0.0)
+		else:
+			_left_panel.anchor_left = 0.0
+			_left_panel.anchor_top = 0.0
+			_left_panel.anchor_right = 0.0
+			_left_panel.anchor_bottom = 0.0
+			_left_panel.grow_horizontal = Control.GROW_DIRECTION_END
+			_left_panel.grow_vertical = Control.GROW_DIRECTION_END
+			_left_panel.offset_left = margin
+			_left_panel.offset_top = margin
+			_left_panel.offset_right = margin + left_w
+			_left_panel.offset_bottom = margin
+			_left_panel.custom_minimum_size = Vector2(left_w, 0.0)
 
 	if _right_panel != null and is_instance_valid(_right_panel):
-		_right_panel.offset_left = -(right_w + margin)
-		_right_panel.offset_top = margin
-		_right_panel.offset_right = -margin
-		_right_panel.custom_minimum_size = Vector2(right_w, 0.0)
+		if is_compact:
+			_right_panel.anchor_left = 0.0
+			_right_panel.anchor_top = 1.0
+			_right_panel.anchor_right = 1.0
+			_right_panel.anchor_bottom = 1.0
+			_right_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+			_right_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+			_right_panel.offset_left = margin
+			_right_panel.offset_right = -margin
+			_right_panel.offset_top = -margin
+			_right_panel.offset_bottom = -margin
+			_right_panel.custom_minimum_size = Vector2(right_w, 0.0)
+		else:
+			_right_panel.anchor_left = 1.0
+			_right_panel.anchor_top = 0.0
+			_right_panel.anchor_right = 1.0
+			_right_panel.anchor_bottom = 0.0
+			_right_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			_right_panel.grow_vertical = Control.GROW_DIRECTION_END
+			_right_panel.offset_left = -(right_w + margin)
+			_right_panel.offset_top = margin
+			_right_panel.offset_right = -margin
+			_right_panel.offset_bottom = margin
+			_right_panel.custom_minimum_size = Vector2(right_w, 0.0)
+
+	for holder: Control in _vital_bar_holders:
+		if holder != null and is_instance_valid(holder):
+			holder.custom_minimum_size = Vector2(holder.custom_minimum_size.x, vital_bar_h)
 
 	if _combat_popup_panel != null and is_instance_valid(_combat_popup_panel):
 		_combat_popup_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
@@ -1542,12 +1602,13 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		var lbl: Label = entry.get("label", null) as Label
 		if lbl != null and is_instance_valid(lbl):
 			var base_sz: int = int(entry.get("base_size", 12))
-			var scaled_sz: int = maxi(MIN_FONT_SIZE, int(roundf(float(base_sz) * scale_factor)))
+			var scaled_sz: int = maxi(min_font, int(roundf(float(base_sz) * scale_factor)))
 			lbl.add_theme_font_size_override("font_size", scaled_sz)
 
 	for btn: Button in _responsive_buttons:
 		if btn != null and is_instance_valid(btn):
 			btn.custom_minimum_size = Vector2(btn.custom_minimum_size.x, min_btn_h)
+			btn.add_theme_font_size_override("font_size", min_font)
 
 	return m
 
@@ -1574,6 +1635,7 @@ func _build_left_status_panel() -> void:
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 7)
 	_left_panel.add_child(content)
+	_left_content_vbox = content
 
 	var header_row: HBoxContainer = HBoxContainer.new()
 	header_row.add_theme_constant_override("separation", 8)
@@ -1656,6 +1718,36 @@ func _build_left_status_panel() -> void:
 	_noise_label = _create_label("Noise 0 / 6", 13, COLOR_MUTED)
 	content.add_child(_noise_label)
 
+	# 노이즈 표시 바로 아래 고정형 타일 정보 프리뷰 알림창 (지형·위험도·이동 AP·방문·POI/고갈 + [이동]/[내 위치])
+	_tile_info_box = PanelContainer.new()
+	_tile_info_box.name = "TilePreviewPanel"
+	_tile_info_box.add_theme_stylebox_override("panel", _create_inset_style())
+	content.add_child(_tile_info_box)
+
+	var tile_vbox: VBoxContainer = VBoxContainer.new()
+	tile_vbox.add_theme_constant_override("separation", 4)
+	_tile_info_box.add_child(tile_vbox)
+
+	_tile_title_label = _create_label("타일: -", 12, COLOR_MUTED)
+	_tile_title_label.clip_text = true
+	_tile_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	tile_vbox.add_child(_tile_title_label)
+
+	_tile_status_label = _create_label("이동/채집 정보 대기", 11, COLOR_MUTED)
+	_tile_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tile_vbox.add_child(_tile_status_label)
+
+	var tile_actions_row: HBoxContainer = HBoxContainer.new()
+	tile_actions_row.add_theme_constant_override("separation", 6)
+	tile_vbox.add_child(tile_actions_row)
+
+	_tile_move_button = _create_button("이동", _on_tile_move_pressed)
+	_tile_move_button.disabled = true
+	_center_player_button = _create_button("내 위치", _on_center_player_pressed)
+	_center_player_button.disabled = true
+	tile_actions_row.add_child(_tile_move_button)
+	tile_actions_row.add_child(_center_player_button)
+
 	# 일차별 난이도 스케일링 및 위기 예고 배지 박스
 	_threat_box = PanelContainer.new()
 	_threat_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
@@ -1673,24 +1765,6 @@ func _build_left_status_panel() -> void:
 	_threat_forecast_label = _create_label("소음+0 · 이벤트 25% · 적 보정 없음", 11, COLOR_MUTED)
 	_threat_forecast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	threat_vbox.add_child(_threat_forecast_label)
-
-	# 호버/선택 타일 지형·위험도·이동/채집 요약 박스
-	_tile_info_box = PanelContainer.new()
-	_tile_info_box.add_theme_stylebox_override("panel", _create_inset_style())
-	content.add_child(_tile_info_box)
-
-	var tile_vbox: VBoxContainer = VBoxContainer.new()
-	tile_vbox.add_theme_constant_override("separation", 2)
-	_tile_info_box.add_child(tile_vbox)
-
-	_tile_title_label = _create_label("타일: -", 12, COLOR_MUTED)
-	_tile_title_label.clip_text = true
-	_tile_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	tile_vbox.add_child(_tile_title_label)
-
-	_tile_status_label = _create_label("이동/채집 정보 대기", 11, COLOR_MUTED)
-	_tile_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tile_vbox.add_child(_tile_status_label)
 
 	# 런 종료/승리 요약 박스 (평소 숨김, HP 0 또는 N일 생존 승리 시 노출)
 	_game_over_box = PanelContainer.new()
@@ -2028,6 +2102,7 @@ func _create_vital_bar_row(
 	var holder: Control = Control.new()
 	holder.custom_minimum_size = Vector2(0.0, 20.0)
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vital_bar_holders.append(holder)
 
 	var bar: ProgressBar = ProgressBar.new()
 	bar.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -2095,6 +2170,7 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 	if _save_mode_button != null:
 		_save_mode_button.disabled = not action_interactive
 	_refresh_survival_action_buttons(action_interactive)
+	_refresh_tile_action_buttons()
 	var can_choose_event: bool = interactive and event_locked
 	if _event_safe_button != null:
 		_event_safe_button.disabled = not can_choose_event
@@ -2626,6 +2702,7 @@ func update_tile_info(summary: Dictionary) -> void:
 		_tile_title_label.add_theme_color_override("font_color", COLOR_MUTED)
 		_tile_status_label.text = "맵 타일에 마우스를 올리거나 클릭하세요."
 		_tile_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+		_refresh_tile_action_buttons()
 		return
 
 	var coord: Vector2i = summary.get("coord", Vector2i.ZERO) as Vector2i
@@ -2641,6 +2718,7 @@ func update_tile_info(summary: Dictionary) -> void:
 		_tile_title_label.add_theme_color_override("font_color", COLOR_MUTED)
 		_tile_status_label.text = "시야 밖 · 이동/채집 정보 미확인"
 		_tile_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+		_refresh_tile_action_buttons()
 		return
 
 	var risk_color: Color = COLOR_OK
@@ -2712,6 +2790,58 @@ func update_tile_info(summary: Dictionary) -> void:
 
 	_tile_status_label.text = " · ".join(status_parts)
 	_tile_status_label.add_theme_color_override("font_color", COLOR_TEXT if vis_name == &"visible" else COLOR_MUTED)
+	_refresh_tile_action_buttons()
+
+
+func _refresh_tile_action_buttons() -> void:
+	if not _ui_built:
+		return
+	var has_map: bool = _hex_map_view != null and is_instance_valid(_hex_map_view)
+	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
+	var interactive: bool = has_state and _is_player_alive() and not _is_player_victory() and not has_pending_map_event()
+	if _center_player_button != null:
+		_center_player_button.disabled = (not has_map) or has_pending_map_event()
+	if _tile_move_button != null:
+		var valid: bool = bool(_focused_tile_summary.get("valid", false))
+		var is_player_tile: bool = bool(_focused_tile_summary.get("is_player_tile", false))
+		var can_move: bool = bool(_focused_tile_summary.get("can_move", false))
+		var move_cost: int = int(_focused_tile_summary.get("move_cost", -1))
+		var can_exec_move: bool = has_map and interactive and valid and (not is_player_tile) and can_move
+		_tile_move_button.disabled = not can_exec_move
+		_tile_move_button.text = "이동 (%dAP)" % move_cost if (can_exec_move and move_cost >= 0) else "이동"
+
+
+func trigger_move_to_focused_tile() -> bool:
+	if _game_state == null or not is_instance_valid(_game_state):
+		return false
+	if not _is_player_alive() or _is_player_victory() or has_pending_map_event():
+		return false
+	if _hex_map_view == null or not is_instance_valid(_hex_map_view):
+		return false
+	if _hex_map_view.has_method("try_move_to_selected"):
+		var moved: bool = bool(_hex_map_view.call("try_move_to_selected"))
+		_sync_tile_info_from_map_view()
+		return moved
+	return false
+
+
+func trigger_center_on_player() -> bool:
+	if _hex_map_view == null or not is_instance_valid(_hex_map_view):
+		return false
+	if _hex_map_view.has_method("center_on_player"):
+		_hex_map_view.call("center_on_player")
+		_sync_tile_info_from_map_view()
+		_append_log("시점", "내 위치로 시점 이동", COLOR_MUTED)
+		return true
+	return false
+
+
+func _on_tile_move_pressed() -> void:
+	trigger_move_to_focused_tile()
+
+
+func _on_center_player_pressed() -> void:
+	trigger_center_on_player()
 
 
 func _sync_tile_info_from_map_view() -> void:

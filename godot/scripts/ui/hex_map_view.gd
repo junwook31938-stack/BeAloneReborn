@@ -49,6 +49,7 @@ const COLOR_RISK_MEDIUM: Color = Color(0.96, 0.76, 0.32, 0.95)
 const COLOR_RISK_HIGH: Color = Color(0.96, 0.38, 0.34, 0.95)
 const COLOR_FORAGE_MARK: Color = Color(0.68, 0.95, 0.62, 0.95)
 const COLOR_EVENT_HINT: Color = Color(1.0, 0.82, 0.32, 0.98)
+const DEFAULT_DRAG_THRESHOLD_PX: float = 12.0
 
 @export var hex_size: float = 48.0:
 	set(value):
@@ -59,7 +60,9 @@ const COLOR_EVENT_HINT: Color = Color(1.0, 0.82, 0.32, 0.98)
 @export var map_seed: int = 2026
 @export var auto_generate_demo_map: bool = true
 @export var center_on_viewport: bool = true
-@export var follow_player: bool = true
+@export var follow_player: bool = false
+@export var drag_threshold_px: float = DEFAULT_DRAG_THRESHOLD_PX
+@export var two_step_tap_move: bool = true
 @export var show_tile_labels: bool = true
 @export var show_legend: bool = true
 
@@ -72,6 +75,14 @@ var _selected_coord: Vector2i = Vector2i.ZERO
 # GDD [UI-01]: 플레이어가 한 번 이상 밟았던 타일 기록 (현재 위치 제외 시 "이미 지나간 타일")
 var _visited_coords: Dictionary = {}
 var _interaction_locked: bool = false
+
+# 자유 시점 드래그 패닝 및 12px 드래그/탭 구분 상태
+var _pan_offset: Vector2 = Vector2.ZERO
+var _is_pointer_down: bool = false
+var _is_dragging: bool = false
+var _drag_start_pos: Vector2 = Vector2.ZERO
+var _drag_last_pos: Vector2 = Vector2.ZERO
+var _active_touch_index: int = -1
 
 
 func _ready() -> void:
@@ -117,6 +128,7 @@ func set_grid(new_grid: HexGrid) -> void:
 	_has_selected_coord = grid.has_tile(grid.player_coord)
 	_selected_coord = grid.player_coord
 	_visited_coords.clear()
+	center_on_player()
 	if _has_selected_coord:
 		_visited_coords[grid.player_coord] = true
 		tile_selected.emit(get_tile_summary(_selected_coord))
@@ -262,13 +274,65 @@ func set_game_state(game_state: Node) -> void:
 	queue_redraw()
 
 
+func get_pan_offset() -> Vector2:
+	return _pan_offset
+
+
+func set_pan_offset(offset: Vector2) -> void:
+	_pan_offset = offset
+	queue_redraw()
+
+
+func pan_by(delta: Vector2) -> Vector2:
+	_pan_offset += delta
+	queue_redraw()
+	return _pan_offset
+
+
+## 플레이어 현재 위치가 뷰포트 중앙에 오도록 패닝 오프셋을 재정렬한다.
+func center_on_player() -> Vector2:
+	if grid == null:
+		_pan_offset = Vector2.ZERO
+	elif follow_player:
+		_pan_offset = Vector2.ZERO
+	else:
+		_pan_offset = -HexGrid.axial_to_pixel(grid.player_coord, hex_size)
+	queue_redraw()
+	return _pan_offset
+
+
+func has_selected_coord() -> bool:
+	return _has_selected_coord and grid != null and grid.has_tile(_selected_coord)
+
+
+func get_selected_coord() -> Vector2i:
+	if has_selected_coord():
+		return _selected_coord
+	return grid.player_coord if grid != null else Vector2i.ZERO
+
+
+## 현재 선택된 타일로 이동을 시도한다 (HUD [이동] 버튼 및 2단계 탭 공용).
+func try_move_to_selected() -> bool:
+	if grid == null:
+		return false
+	if _interaction_locked:
+		move_rejected.emit(grid.player_coord, &"modal_locked")
+		return false
+	if not has_selected_coord() or _selected_coord == grid.player_coord:
+		return false
+	var moved: bool = grid.try_move_to(_selected_coord, _game_state)
+	tile_selected.emit(get_tile_summary(_selected_coord))
+	queue_redraw()
+	return moved
+
+
 func get_map_origin() -> Vector2:
+	var base_origin: Vector2 = Vector2.ZERO
 	if center_on_viewport and is_inside_tree():
-		var base_origin: Vector2 = get_viewport_rect().size * 0.5
-		if follow_player and grid != null:
-			return base_origin - HexGrid.axial_to_pixel(grid.player_coord, hex_size)
-		return base_origin
-	return Vector2.ZERO
+		base_origin = get_viewport_rect().size * 0.5
+	if follow_player and grid != null:
+		return base_origin - HexGrid.axial_to_pixel(grid.player_coord, hex_size) + _pan_offset
+	return base_origin + _pan_offset
 
 
 func pixel_to_coord(local_position: Vector2) -> Vector2i:
@@ -279,35 +343,118 @@ func coord_to_pixel(coord: Vector2i) -> Vector2:
 	return get_map_origin() + HexGrid.axial_to_pixel(coord, hex_size)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if grid == null or not is_inside_tree():
-		return
+func handle_pointer_press(local_pos: Vector2) -> void:
+	_is_pointer_down = true
+	_is_dragging = false
+	_drag_start_pos = local_pos
+	_drag_last_pos = local_pos
 
-	if event is InputEventMouseMotion:
-		var coord: Vector2i = pixel_to_coord(get_local_mouse_position())
+
+func handle_pointer_move(local_pos: Vector2) -> bool:
+	if _is_pointer_down:
+		var threshold: float = maxf(1.0, drag_threshold_px)
+		if not _is_dragging and local_pos.distance_to(_drag_start_pos) >= threshold:
+			_is_dragging = true
+		if _is_dragging:
+			var delta: Vector2 = local_pos - _drag_last_pos
+			_drag_last_pos = local_pos
+			if delta != Vector2.ZERO:
+				_pan_offset += delta
+				queue_redraw()
+			return true
+		_drag_last_pos = local_pos
+		return false
+
+	if grid != null:
+		var coord: Vector2i = pixel_to_coord(local_pos)
 		var next_has_hover: bool = grid.has_tile(coord)
 		if next_has_hover != _has_hovered_coord or (next_has_hover and coord != _hovered_coord):
 			_has_hovered_coord = next_has_hover
 			_hovered_coord = coord
 			tile_hovered.emit(get_tile_summary(_hovered_coord) if _has_hovered_coord else get_focused_tile_summary())
 			queue_redraw()
+	return false
+
+
+func handle_pointer_release(local_pos: Vector2) -> Dictionary:
+	if not _is_pointer_down:
+		return {"action": &"none", "dragged": false, "moved": false}
+	var was_dragging: bool = _is_dragging
+	if not was_dragging and local_pos.distance_to(_drag_start_pos) >= maxf(1.0, drag_threshold_px):
+		was_dragging = true
+	_is_pointer_down = false
+	_is_dragging = false
+	_active_touch_index = -1
+	if was_dragging:
+		return {"action": &"drag", "dragged": true, "moved": false, "pan_offset": _pan_offset}
+	if grid == null:
+		return {"action": &"none", "dragged": false, "moved": false}
+	return handle_tile_tap(pixel_to_coord(local_pos))
+
+
+## 2단계 탭(two_step_tap_move=true) 처리: 1회 탭=선택+프리뷰, 이미 선택된 인접 타일 재탭=이동 실행.
+func handle_tile_tap(clicked_coord: Vector2i) -> Dictionary:
+	if grid == null:
+		return {"action": &"none", "dragged": false, "moved": false}
+	if _interaction_locked:
+		move_rejected.emit(grid.player_coord, &"modal_locked")
+		return {"action": &"locked", "dragged": false, "moved": false, "coord": clicked_coord}
+	if not grid.has_tile(clicked_coord):
+		return {"action": &"none", "dragged": false, "moved": false, "coord": clicked_coord}
+
+	var was_already_selected: bool = _has_selected_coord and _selected_coord == clicked_coord
+	_has_selected_coord = true
+	_selected_coord = clicked_coord
+	tile_clicked.emit(clicked_coord)
+
+	if two_step_tap_move:
+		if was_already_selected and clicked_coord != grid.player_coord:
+			var moved: bool = grid.try_move_to(clicked_coord, _game_state)
+			tile_selected.emit(get_tile_summary(_selected_coord))
+			queue_redraw()
+			return {"action": &"move", "dragged": false, "moved": moved, "coord": clicked_coord}
+		tile_selected.emit(get_tile_summary(_selected_coord))
+		queue_redraw()
+		return {"action": &"select", "dragged": false, "moved": false, "coord": clicked_coord}
+
+	var moved_direct: bool = grid.try_move_to(clicked_coord, _game_state)
+	tile_selected.emit(get_tile_summary(_selected_coord))
+	queue_redraw()
+	return {"action": &"move", "dragged": false, "moved": moved_direct, "coord": clicked_coord}
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if grid == null or not is_inside_tree():
+		return
+
+	if event is InputEventScreenTouch:
+		var touch_event: InputEventScreenTouch = event as InputEventScreenTouch
+		var local_touch_pos: Vector2 = to_local(touch_event.position)
+		if touch_event.pressed:
+			if _active_touch_index == -1:
+				_active_touch_index = touch_event.index
+				handle_pointer_press(local_touch_pos)
+		elif touch_event.index == _active_touch_index:
+			handle_pointer_release(local_touch_pos)
+		return
+
+	if event is InputEventScreenDrag:
+		var drag_event: InputEventScreenDrag = event as InputEventScreenDrag
+		if drag_event.index == _active_touch_index:
+			handle_pointer_move(to_local(drag_event.position))
+		return
+
+	if event is InputEventMouseMotion:
+		handle_pointer_move(get_local_mouse_position())
 		return
 
 	if event is InputEventMouseButton:
 		var mouse_event: InputEventMouseButton = event as InputEventMouseButton
-		if mouse_event.button_index == MOUSE_BUTTON_LEFT and mouse_event.pressed:
-			if _interaction_locked:
-				move_rejected.emit(grid.player_coord, &"modal_locked")
-				return
-			var clicked_coord: Vector2i = pixel_to_coord(get_local_mouse_position())
-			if not grid.has_tile(clicked_coord):
-				return
-			_has_selected_coord = true
-			_selected_coord = clicked_coord
-			tile_clicked.emit(clicked_coord)
-			grid.try_move_to(clicked_coord, _game_state)
-			tile_selected.emit(get_tile_summary(_selected_coord))
-			queue_redraw()
+		if mouse_event.button_index == MOUSE_BUTTON_LEFT:
+			if mouse_event.pressed:
+				handle_pointer_press(get_local_mouse_position())
+			else:
+				handle_pointer_release(get_local_mouse_position())
 
 
 func _draw() -> void:

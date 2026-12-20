@@ -131,8 +131,71 @@ func _initialize() -> void:
     hud.update_tile_info(map_view.get_tile_summary(Vector2i(1, 0)))
     assert(hud._tile_status_label.text.contains("런 종료"), "게임오버 시 타일 요약에 런 종료 잠금이 표시되어야 함")
 
+    # 드래그 패닝 오프셋, center_on_player(), 2단계 탭 선택·이동 및 HUD 노이즈 아래 타일 프리뷰/버튼 연동 확인
+    gs.reset_state(false)
+    var ux_grid = hex_script.new(gs)
+    ux_grid.set_tile(Vector2i(0, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    ux_grid.set_tile(Vector2i(1, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    ux_grid.set_tile(Vector2i(2, 0), &"forest", hex_script.VisibilityState.VISIBLE)
+    ux_grid.set_player_coord(Vector2i(0, 0), true)
+
+    var ux_view = view_script.new()
+    ux_view.set_game_state(gs)
+    ux_view.set_grid(ux_grid)
+    assert(not ux_view.follow_player and ux_view.two_step_tap_move, "기본값은 자유 패닝(follow_player=false) 및 2단계 탭(two_step_tap_move=true)이어야 함")
+
+    # 12px 이상 이동은 드래그 패닝으로 인식(이동 미발생), center_on_player()로 원위치 복귀
+    ux_view.handle_pointer_press(Vector2(100.0, 100.0))
+    assert(ux_view.handle_pointer_move(Vector2(130.0, 115.0)), "12px 이상 포인터 이동은 드래그로 전환되어야 함")
+    var drag_rel: Dictionary = ux_view.handle_pointer_release(Vector2(130.0, 115.0))
+    assert(bool(drag_rel.get("dragged", false)) and not bool(drag_rel.get("moved", true)) and ux_view.get_pan_offset() != Vector2.ZERO, "드래그 해제 시 패닝 오프셋이 반영되고 타일 이동은 발생하지 않아야 함")
+    assert(ux_grid.player_coord == Vector2i(0, 0), "드래그 중 플레이어 위치는 변하면 안 됨")
+
+    ux_view.center_on_player()
+    assert(ux_view.get_pan_offset().is_equal_approx(Vector2.ZERO), "원점 플레이어 기준 center_on_player()는 오프셋을 (0,0)으로 정렬해야 함")
+
+    # 2단계 탭: 1회 탭(12px 미만) = 선택 + 프리뷰만, 같은 인접 타일 재탭 = 이동 실행
+    var selected_signals: Array[Vector2i] = []
+    ux_view.tile_selected.connect(func(s: Dictionary): selected_signals.append(s.get("coord", Vector2i(-99, -99))))
+    var target_px: Vector2 = ux_view.coord_to_pixel(Vector2i(1, 0))
+    ux_view.handle_pointer_press(target_px)
+    ux_view.handle_pointer_move(target_px + Vector2(4.0, 3.0)) # 5px < 12px
+    var tap1: Dictionary = ux_view.handle_pointer_release(target_px + Vector2(4.0, 3.0))
+    assert(tap1.get("action", &"") == &"select" and not bool(tap1.get("moved", true)) and ux_grid.player_coord == Vector2i(0, 0) and ux_view.get_selected_coord() == Vector2i(1, 0), "1회 탭 시 인접 타일은 선택만 되고 이동하지 않아야 함")
+    assert(not selected_signals.is_empty() and selected_signals[selected_signals.size() - 1] == Vector2i(1, 0), "1회 탭 시 선택 타일 프리뷰 시그널이 발행되어야 함")
+
+    # HUD 노이즈 바로 아래 프리뷰 배치 및 [이동]/[내 위치] 버튼 연동
+    var ux_hud = hud_script.new()
+    ux_hud.auto_bind_sibling_map_view = false
+    ux_hud._build_ui()
+    ux_hud.set_game_state(gs)
+    ux_hud.bind_hex_map_view(ux_view)
+    assert(ux_hud._tile_info_box.get_index() == ux_hud._noise_label.get_index() + 1, "타일 프리뷰 창은 Noise 라벨 바로 아래에 고정 배치되어야 함")
+    assert(not ux_hud._tile_move_button.disabled and not ux_hud._center_player_button.disabled, "이동 가능한 인접 타일 선택 시 [이동]·[내 위치] 버튼이 활성화되어야 함")
+
+    var tap2: Dictionary = ux_view.handle_tile_tap(Vector2i(1, 0))
+    assert(tap2.get("action", &"") == &"move" and bool(tap2.get("moved", false)) and ux_grid.player_coord == Vector2i(1, 0), "이미 선택된 인접 타일 재탭 시 이동이 실행되어야 함")
+    # 이동 직후 25% 확률로 맵 이벤트 모달이 뜬 경우 선택을 완료해 잠금 해제(비결정성 제거)
+    if ux_hud.has_pending_map_event():
+        assert(bool(ux_hud.trigger_resolve_map_event(&"safe").get("ok", false)), "이동 중 발생한 맵 이벤트 해소 실패")
+
+    # 시점 이동 후 [내 위치] 버튼으로 플레이어 중심 정렬 확인
+    ux_view.pan_by(Vector2(80.0, -40.0))
+    assert(ux_hud.trigger_center_on_player(), "HUD [내 위치] 버튼 실행 실패")
+    assert(ux_view.get_pan_offset().is_equal_approx(-hex_script.axial_to_pixel(Vector2i(1, 0), ux_view.hex_size)), "[내 위치] 실행 후 (1,0) 플레이어 위치로 패닝 오프셋이 정렬되어야 함")
+
+    # 다음 인접 타일 (2,0) 선택 후 HUD [이동] 버튼으로 이동 확인
+    var tap_next: Dictionary = ux_view.handle_tile_tap(Vector2i(2, 0))
+    assert(tap_next.get("action", &"") == &"select" and ux_grid.player_coord == Vector2i(1, 0), "(2,0) 1회 탭은 선택만 되어야 함")
+    assert(ux_hud.trigger_move_to_focused_tile() and ux_grid.player_coord == Vector2i(2, 0), "HUD [이동] 버튼 클릭 시 선택 타일 (2,0)으로 이동해야 함")
+    if ux_hud.has_pending_map_event():
+        ux_hud.trigger_resolve_map_event(&"safe")
+
+    ux_hud.free()
+    ux_view.free()
     hud.free()
     map_view.free()
     gs.free()
     print("[PASS] 지형·위험도·Fog·동적 확장·POI·고갈·방문 타일·강물 인접 요약 및 HexMapView·HUD 연동 확인")
+    print("[PASS] 자유 드래그 패닝·center_on_player()·2단계 탭·노이즈 아래 프리뷰/[이동]/[내 위치] 확인")
     quit(0)

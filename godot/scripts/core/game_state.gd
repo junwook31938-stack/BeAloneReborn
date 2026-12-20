@@ -25,6 +25,8 @@ signal save_mode_changed(mode: StringName)
 const DEFAULT_START_DAY: int = 1
 const DEFAULT_TARGET_SURVIVAL_DAYS: int = 5  # MVP 플레이테스트 기준 5일 단기 생존 런
 const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동력 4
+const AP_HUNGER_DRAIN_PER_AP: int = 2        # AP 1 소모당 시간 경과 허기 소폭 감소
+const AP_THIRST_DRAIN_PER_AP: int = 3        # AP 1 소모당 시간 경과 갈증 소폭 감소
 const COMBAT_ENTRY_AP_COST: int = 1          # 전투 진입/반영 시 AP 1 강제 소모
 const COMBAT_ZERO_AP_HP_PENALTY: int = 20    # AP 0 이하 상태에서 전투 시 HP 20 차감
 const MAX_CARDS: int = 40                    # GDD [T-02] 확정: 이동 시 40장 이하 필수
@@ -184,6 +186,8 @@ var day: int = DEFAULT_START_DAY
 var target_survival_days: int = DEFAULT_TARGET_SURVIVAL_DAYS
 var max_ap: int = DEFAULT_MAX_AP
 var current_ap: int = DEFAULT_MAX_AP
+var ap_time_vital_drain_enabled: bool = true
+var _applying_ap_vital_drain: bool = false
 var max_hp: int = DEFAULT_MAX_HP
 var hp: int = DEFAULT_START_HP
 var max_stress: int = DEFAULT_MAX_STRESS
@@ -236,6 +240,7 @@ func reset_state(emit_signals: bool = true) -> void:
 	target_survival_days = DEFAULT_TARGET_SURVIVAL_DAYS
 	max_ap = DEFAULT_MAX_AP
 	current_ap = max_ap
+	_applying_ap_vital_drain = false
 	max_hp = DEFAULT_MAX_HP
 	hp = DEFAULT_START_HP
 	max_stress = DEFAULT_MAX_STRESS
@@ -273,7 +278,7 @@ func can_consume_ap(cost: int) -> bool:
 		return false
 	return current_ap >= cost
 
-func consume_ap(cost: int) -> bool:
+func consume_ap(cost: int, apply_time_drain: bool = true) -> bool:
 	if cost < 0:
 		push_warning("GameState.consume_ap: 음수 비용(%d)은 허용되지 않습니다." % cost)
 		return false
@@ -283,7 +288,32 @@ func consume_ap(cost: int) -> bool:
 		return false
 	current_ap -= cost
 	ap_changed.emit(current_ap, max_ap)
+	if apply_time_drain and ap_time_vital_drain_enabled:
+		apply_ap_time_passage_drain(cost)
 	return true
+
+
+## AP 실제 소모에 따른 시간 경과 허기·갈증 소폭 감소 (0 하한 클램프, 재귀/중복 차감 방어).
+func apply_ap_time_passage_drain(ap_spent: int) -> Dictionary:
+	if ap_spent <= 0 or not ap_time_vital_drain_enabled or _applying_ap_vital_drain:
+		return {"applied": false, "hunger_delta": 0, "thirst_delta": 0}
+	_applying_ap_vital_drain = true
+	var prev_hunger: int = hunger
+	var prev_thirst: int = thirst
+	var next_hunger: int = clampi(hunger - ap_spent * AP_HUNGER_DRAIN_PER_AP, MIN_VITAL, max_hunger)
+	var next_thirst: int = clampi(thirst - ap_spent * AP_THIRST_DRAIN_PER_AP, MIN_VITAL, max_thirst)
+	var changed: bool = (next_hunger != prev_hunger) or (next_thirst != prev_thirst)
+	hunger = next_hunger
+	thirst = next_thirst
+	_applying_ap_vital_drain = false
+	if changed:
+		_emit_vitals_changed()
+	return {
+		"applied": changed,
+		"ap_spent": ap_spent,
+		"hunger_delta": hunger - prev_hunger,
+		"thirst_delta": thirst - prev_thirst,
+	}
 
 func restore_ap(amount: int) -> void:
 	if amount < 0:
