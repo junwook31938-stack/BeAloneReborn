@@ -1,0 +1,41 @@
+key,ko,en,ja
+ITEM_CANNED_FOOD_NAME,통조림,Canned Food,缶詰
+ITEM_CANNED_FOOD_DESC,"허기 +22 · 체력 +4\n보존식","+22 Hunger · +4 HP\nPreserved ration","空腹 +22 · HP +4\n保存食"
+ITEM_BRANCH_NAME,나뭇가지,Branches,小枝
+ITEM_BRANCH_DESC,"모닥불·창 제작 재료\n기본 목재","Campfire/spear mat.\nBasic wood","焚き火・槍の素材\n基本木材"
+ITEM_WATER_BOTTLE_NAME,생수병,Water Bottle,浄水ボトル
+ITEM_WATER_BOTTLE_DESC,"갈증 +30 회복 (3회)\n정제수","+30 Thirst (3 uses)\nClean water","喉の渇き +30 (3回)\n飲料水"
+ITEM_EMPTY_BOTTLE_NAME,빈 물병,Empty Bottle,空きボトル
+ITEM_EMPTY_BOTTLE_DESC,"강가 채수 가능\n빈 용기","For collecting water\nEmpty container","汲水用\n空き容器"
+ITEM_BANDAGE_NAME,붕대,Bandage,包帯
+ITEM_BANDAGE_DESC,"체력 +20 회복\n지혈 의약품","+20 HP\nStops bleeding","HP +20\n止血"
+ITEM_DISINFECTANT_NAME,소독약,Disinfectant,消毒薬
+ITEM_DISINFECTANT_DESC,"체력 +12 · 위생 개선\n상처 소독","+12 HP · Hygiene\nAntiseptic","HP +12 · 衛生改善\n傷口消毒"
+ITEM_PAINKILLER_NAME,진통제,Painkiller,鎮痛剤
+ITEM_PAINKILLER_DESC,"체력 +8 · 스트레스 -12\n통증 완화","+8 HP · -12 Stress\nRelieves pain","HP +8 · ストレス -12\n鎮痛手当て"
+ITEM_DUCT_TAPE_NAME,덕트 테이프,Duct Tape,ダクトテープ
+ITEM_DUCT_TAPE_DESC,"접착·수리\n제작용","Repair & binding\nCrafting","補修・固定\nクラフト用"
+ITEM_ROPE_NAME,밧줄,Rope,ロープ
+ITEM_ROPE_DESC,"결속·설치\n제작용","Binding & rigging\nCrafting","結束・設置\nクラフト用"
+ITEM_KNIFE_NAME,단검,Survival Knife,サバイバルナイフ
+ITEM_KNIFE_DESC,"근접 무기·내구 상속\n수색·전투용","Melee & durability\nSearch & combat","近接武器・耐久継承\n探索・戦闘"
+ITEM_ANTIBIOTICS_NAME,항생제,Antibiotics,抗生物質
+ITEM_ANTIBIOTICS_DESC,"중증 감염 치료\n의약품","Cures severe infection\nMedicine","重度感染を治療\n医薬品"
+ITEM_DRIED_MEAT_NAME,육포,Dried Meat,干し肉
+ITEM_DRIED_MEAT_DESC,"허기 +25 회복\n장기 보관","+25 Hunger\nLong shelf life","空腹 +25\n長期保存"
+ITEM_POLLUTED_WATER_NAME,오염수,Polluted Water,汚染水
+ITEM_POLLUTED_WATER_DESC,"정화 필요\n갈증 +15 (위험)","Needs boiling\n+15 Thirst (risk)","浄水が必要\n喉の渇き +15"
+ITEM_MEDKIT_NAME,구급상자,Medkit,救急箱
+ITEM_MEDKIT_DESC,"체력 +45·출혈 완화\n응급 처치","+45 HP & stops bleed\nFirst aid","HP +45・止血\n応急処置"
+ITEM_MATCHES_NAME,성냥,Matches,マッチ
+ITEM_MATCHES_DESC,"점화 도구\n모닥불/제작","Ignition tool\nFire & crafting","着火具\n焚き火・クラフト"
+ITEM_SCRAP_METAL_NAME,고철,Scrap Metal,スクラップ鉄
+ITEM_SCRAP_METAL_DESC,"무기·수리 재료\n금속 부품","Weapon/repair mat.\nMetal parts","武器・補修素材\n金属部品"
+ITEM_CLOTH_NAME,천 조각,Cloth Scraps,布切れ
+ITEM_CLOTH_DESC,"붕대·방한 재료\n직물","Bandage/warmth mat.\nFabric","包帯・防寒素材\n布地"
+ITEM_CROWBAR_NAME,지렛대,Crowbar,バール
+ITEM_CROWBAR_DESC,"강제 개방·공격 +7\n수색/전투","Prying & +7 ATK\nBreach & combat","こじ開け・攻撃 +7\n探索・戦闘"
+ITEM_SNARE_NAME,덫,Snare Trap,罠
+ITEM_SNARE_DESC,"소형 사냥 설치\n식량 수급","Small game trap\nFood foraging","小型狩猟ワナ\n食料確保"
+ITEM_RATION_PACK_NAME,전투식량,Ration Pack,レーション
+ITEM_RATION_PACK_DESC,"허기 +40·사기 유지\n비상 식량","+40 Hunger\nEmergency ration","空腹 +40\n非常食"

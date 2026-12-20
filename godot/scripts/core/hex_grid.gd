@@ -25,7 +25,16 @@ enum VisibilityState {
 }
 
 const DEFAULT_VISION_RADIUS: int = 2
+const DEFAULT_RIVER_CHAIN_LENGTH: int = 5
 const SQRT3: float = 1.7320508075688772
+const HOSTILE_ENTITY_TYPES: Array[StringName] = [
+	&"zombie",
+	&"raider",
+	&"feral_dog",
+	&"infected_brute",
+	&"armored_stalker",
+	&"pack_alpha",
+]
 
 const TERRAIN_PLAIN: StringName = &"plain"
 const TERRAIN_FOREST: StringName = &"forest"
@@ -62,12 +71,12 @@ const POI_TABLE: Dictionary = {
 # - mountain: passable = false (시야 차단)
 # - water: passable = false
 const TERRAIN_TABLE: Dictionary = {
-	TERRAIN_PLAIN: {"label": "평지", "move_cost": 1, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_SAFE},
-	TERRAIN_FOREST: {"label": "숲", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM},
-	TERRAIN_HILL: {"label": "언덕", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_HIGH},
-	TERRAIN_MOUNTAIN: {"label": "산", "move_cost": -1, "passable": false, "blocks_vision": true, "forageable": false, "risk_level": RISK_HIGH},
-	TERRAIN_WATER: {"label": "물", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE},
-	TERRAIN_RIVER: {"label": "강", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE},
+	TERRAIN_PLAIN: {"label": "평지", "move_cost": 1, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0},
+	TERRAIN_FOREST: {"label": "숲", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 1},
+	TERRAIN_HILL: {"label": "언덕", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0},
+	TERRAIN_MOUNTAIN: {"label": "산", "move_cost": -1, "passable": false, "blocks_vision": true, "forageable": false, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0},
+	TERRAIN_WATER: {"label": "강", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0},
+	TERRAIN_RIVER: {"label": "강", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0},
 }
 
 const VISIBILITY_NAMES: Dictionary = {
@@ -215,6 +224,50 @@ func blocks_vision(coord: Vector2i) -> bool:
 	return bool((TERRAIN_TABLE[terrain] as Dictionary).get("blocks_vision", false))
 
 
+## GDD v0.3.6: 숲 타일 은엄폐(적 시야 상실·탐지 차단) 여부 및 시야 패널티 조회
+func is_cover_tile(coord: Vector2i) -> bool:
+	var terrain: StringName = get_terrain(coord)
+	if terrain.is_empty() or not TERRAIN_TABLE.has(terrain):
+		return false
+	return bool((TERRAIN_TABLE[terrain] as Dictionary).get("provides_cover", false))
+
+
+func is_player_in_cover() -> bool:
+	return is_cover_tile(player_coord)
+
+
+func get_terrain_vision_penalty(coord: Vector2i) -> int:
+	var terrain: StringName = get_terrain(coord)
+	if terrain.is_empty() or not TERRAIN_TABLE.has(terrain):
+		return 0
+	return maxi(0, int((TERRAIN_TABLE[terrain] as Dictionary).get("vision_penalty", 0)))
+
+
+func get_effective_vision_radius(origin: Vector2i = player_coord, base_radius: int = -1) -> int:
+	var effective_base: int = vision_radius if base_radius < 0 else maxi(1, base_radius)
+	var penalty: int = get_terrain_vision_penalty(origin)
+	return maxi(1, effective_base - penalty)
+
+
+## 적이 target_coord의 대상을 탐지할 수 있는지 판정한다.
+## 숲 은엄폐 타일에 숨어 있으면(동일 타일 접촉 제외) 적 시야 상실·탐지 차단으로 false를 반환한다.
+func can_enemy_detect_target(
+	enemy_coord: Vector2i,
+	target_coord: Vector2i,
+	detection_range: int = 2
+) -> bool:
+	if not has_tile(enemy_coord) or not has_tile(target_coord):
+		return false
+	var dist: int = hex_distance(enemy_coord, target_coord)
+	if dist == 0:
+		return true
+	if dist > maxi(1, detection_range):
+		return false
+	if is_cover_tile(target_coord):
+		return false
+	return has_line_of_sight(enemy_coord, target_coord)
+
+
 func get_visibility(coord: Vector2i) -> VisibilityState:
 	if not _tiles.has(coord):
 		return VisibilityState.UNEXPLORED
@@ -275,12 +328,17 @@ func set_tile_event_hint(coord: Vector2i, enabled: bool) -> bool:
 	return true
 
 
-## GDD v0.3.4: 타일 위 적·좀비·약탈자·생존자 등 엔티티 정보 설정/조회 (컨텍스트 타일 인스펙터 연동)
+## GDD v0.3.4~v0.3.6: 타일 위 적·좀비·약탈자·생존자 엔티티 및 예상 이동경로 설정/조회
+static func is_hostile_entity_type(entity_type: StringName) -> bool:
+	return HOSTILE_ENTITY_TYPES.has(entity_type)
+
+
 func set_tile_entity(
 	coord: Vector2i,
 	entity_type: StringName,
 	entity_label: String = "",
-	threat_label: String = ""
+	threat_label: String = "",
+	planned_path: Array = []
 ) -> bool:
 	if not _tiles.has(coord):
 		return false
@@ -294,18 +352,42 @@ func set_tile_entity(
 			&"zombie":
 				fallback_label = "좀비"
 			&"raider":
-				fallback_label = "약탈자"
+				fallback_label = "약탈꾼"
 			&"feral_dog":
 				fallback_label = "들개"
 			&"survivor":
 				fallback_label = "생존자"
 			_:
 				fallback_label = String(entity_type)
+	var normalized_path: Array[Vector2i] = []
+	for step_v: Variant in planned_path:
+		if step_v is Vector2i:
+			normalized_path.append(step_v as Vector2i)
+		elif step_v is Array and (step_v as Array).size() >= 2:
+			normalized_path.append(Vector2i(int((step_v as Array)[0]), int((step_v as Array)[1])))
 	tile["entity"] = {
 		"type": String(entity_type),
 		"label": fallback_label,
 		"threat": threat_label.strip_edges(),
+		"planned_path": normalized_path,
 	}
+	grid_changed.emit()
+	return true
+
+
+func set_tile_entity_path(coord: Vector2i, planned_path: Array[Vector2i]) -> bool:
+	if not _tiles.has(coord):
+		return false
+	var tile: Dictionary = _tiles[coord] as Dictionary
+	var ent_v: Variant = tile.get("entity", {})
+	if not (ent_v is Dictionary) or (ent_v as Dictionary).is_empty():
+		return false
+	var ent: Dictionary = ent_v as Dictionary
+	var copied: Array[Vector2i] = []
+	for pt: Vector2i in planned_path:
+		copied.append(pt)
+	ent["planned_path"] = copied
+	tile["entity"] = ent
 	grid_changed.emit()
 	return true
 
@@ -319,6 +401,92 @@ func get_tile_entity(coord: Vector2i) -> Dictionary:
 		return {}
 	var ent_v: Variant = (_tiles[coord] as Dictionary).get("entity", {})
 	return (ent_v as Dictionary).duplicate(true) if ent_v is Dictionary else {}
+
+
+## GDD v0.3.6: 좀비·약탈꾼 등 적대 엔티티의 예상 이동경로([출발, 1칸, 2칸...])를 계산한다.
+## 플레이어가 숲 은엄폐 타일에 있으면 시야 상실·탐지 차단으로 플레이어 방향 추격 대신 순찰 경로를 선택한다.
+func get_enemy_expected_path(coord: Vector2i, steps: int = 2) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	var ent: Dictionary = get_tile_entity(coord)
+	if ent.is_empty():
+		return result
+	var ent_type: StringName = StringName(str(ent.get("type", "")))
+	if not is_hostile_entity_type(ent_type):
+		return result
+
+	result.append(coord)
+	var planned_v: Variant = ent.get("planned_path", [])
+	if planned_v is Array and not (planned_v as Array).is_empty():
+		for pt_v: Variant in (planned_v as Array):
+			if pt_v is Vector2i and has_tile(pt_v as Vector2i) and is_passable(pt_v as Vector2i):
+				result.append(pt_v as Vector2i)
+		if result.size() >= 2:
+			return result
+
+	var step_limit: int = maxi(1, steps)
+	var detects: bool = can_enemy_detect_target(coord, player_coord, 3)
+	var visited: Dictionary = {coord: true}
+	var current: Vector2i = coord
+	for _s: int in range(step_limit):
+		var best_next: Vector2i = current
+		var found: bool = false
+		if detects:
+			var best_dist: int = hex_distance(current, player_coord)
+			for nb: Vector2i in get_neighbors(current):
+				if visited.has(nb) or not has_tile(nb) or not is_passable(nb):
+					continue
+				var d: int = hex_distance(nb, player_coord)
+				if not found or d < best_dist:
+					best_dist = d
+					best_next = nb
+					found = true
+		else:
+			# 은엄폐·시야 상실 시 플레이어 위치를 추적하지 않고 결정적 순찰 방향으로 이동
+			var start_dir: int = posmod(current.x * 3 + current.y * 5 + map_seed, AXIAL_DIRECTIONS.size())
+			for offset: int in range(AXIAL_DIRECTIONS.size()):
+				var dir_i: int = (start_dir + offset) % AXIAL_DIRECTIONS.size()
+				var nb: Vector2i = current + AXIAL_DIRECTIONS[dir_i]
+				if visited.has(nb) or not has_tile(nb) or not is_passable(nb):
+					continue
+				if nb == player_coord and is_cover_tile(player_coord):
+					continue
+				best_next = nb
+				found = true
+				break
+		if not found or best_next == current:
+			break
+		visited[best_next] = true
+		result.append(best_next)
+		current = best_next
+		if detects and current == player_coord:
+			break
+	return result
+
+
+func get_all_enemy_expected_paths(visible_only: bool = true, steps: int = 2) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	for key: Variant in _tiles.keys():
+		if not (key is Vector2i):
+			continue
+		var coord: Vector2i = key as Vector2i
+		if visible_only and get_visibility(coord) != VisibilityState.VISIBLE:
+			continue
+		var ent: Dictionary = get_tile_entity(coord)
+		if ent.is_empty():
+			continue
+		var ent_type: StringName = StringName(str(ent.get("type", "")))
+		if not is_hostile_entity_type(ent_type):
+			continue
+		var path: Array[Vector2i] = get_enemy_expected_path(coord, steps)
+		if path.size() < 2:
+			continue
+		entries.append({
+			"coord": coord,
+			"entity": ent,
+			"path": path,
+			"detects_player": can_enemy_detect_target(coord, player_coord, 3),
+		})
+	return entries
 
 
 # ==============================================================================
@@ -526,6 +694,44 @@ func get_river_chain_length_at(coord: Vector2i) -> int:
 	return visited.size()
 
 
+## 맵 내 레거시 water(WX) 타일 수를 반환한다 (v0.3.6 RX 단일화 검증용: 기본 생성 맵에서는 0이어야 함).
+func count_water_tiles() -> int:
+	var count: int = 0
+	for key: Variant in _tiles.keys():
+		if key is Vector2i and get_terrain(key as Vector2i) == TERRAIN_WATER:
+			count += 1
+	return count
+
+
+## 맵 내 강물 타일이 삼각형·ㅁ자 등 닫힌 폐곡선(사이클)을 형성하는지 검사한다.
+## 모든 연결 컴포넌트가 트리(간선 수 == 정점 수 - 1)이면 false(폐곡선 없음)를 반환한다.
+func has_river_closed_loop() -> bool:
+	var visited: Dictionary = {}
+	for key: Variant in _tiles.keys():
+		if not (key is Vector2i):
+			continue
+		var start_c: Vector2i = key as Vector2i
+		if visited.has(start_c) or not is_river_terrain(get_terrain(start_c)):
+			continue
+		var queue: Array[Vector2i] = [start_c]
+		visited[start_c] = true
+		var head: int = 0
+		var degree_sum: int = 0
+		while head < queue.size():
+			var cur: Vector2i = queue[head]
+			head += 1
+			for nb: Vector2i in get_neighbors(cur):
+				if has_tile(nb) and is_river_terrain(get_terrain(nb)):
+					degree_sum += 1
+					if not visited.has(nb):
+						visited[nb] = true
+						queue.append(nb)
+		var edge_count: int = degree_sum >> 1
+		if edge_count >= queue.size():
+			return true
+	return false
+
+
 ## 맵 내 가장 긴 연속 강물 체인 길이를 반환한다.
 func get_longest_river_chain_length() -> int:
 	var visited: Dictionary = {}
@@ -588,6 +794,10 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"river_mask": 0,
 			"road_mask": 0,
 			"entity": {},
+			"provides_cover": false,
+			"cover_label": "",
+			"vision_penalty": 0,
+			"expected_path": ([] as Array[Vector2i]),
 		}
 
 	var terrain: StringName = get_terrain(coord)
@@ -595,6 +805,11 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 	var block_reason: StringName = get_move_block_reason(coord, game_state_override)
 	var visit_count: int = get_visit_count(coord)
 	var already_passed: bool = is_already_passed(coord)
+	var provides_cover: bool = is_cover_tile(coord)
+	var visible_entity: Dictionary = get_tile_entity(coord) if vis == VisibilityState.VISIBLE else {}
+	var expected_path: Array[Vector2i] = []
+	if vis == VisibilityState.VISIBLE and not visible_entity.is_empty():
+		expected_path = get_enemy_expected_path(coord, 2)
 	return {
 		"valid": true,
 		"coord": coord,
@@ -624,7 +839,11 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"has_road": is_road_tile(coord),
 		"river_mask": get_river_connection_mask(coord),
 		"road_mask": get_road_connection_mask(coord),
-		"entity": get_tile_entity(coord) if vis == VisibilityState.VISIBLE else {},
+		"entity": visible_entity,
+		"provides_cover": provides_cover,
+		"cover_label": "은엄폐 (적 시야·탐지 차단)" if provides_cover else "",
+		"vision_penalty": get_terrain_vision_penalty(coord),
+		"expected_path": expected_path,
 	}
 
 
@@ -645,24 +864,23 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 			var terrain: StringName = TERRAIN_PLAIN
 			if coord != Vector2i.ZERO:
 				var roll: float = rng.randf()
-				if roll < 0.42:
+				if roll < 0.46:
 					terrain = TERRAIN_PLAIN
-				elif roll < 0.66:
+				elif roll < 0.72:
 					terrain = TERRAIN_FOREST
-				elif roll < 0.82:
+				elif roll < 0.88:
 					terrain = TERRAIN_HILL
-				elif roll < 0.92:
-					terrain = TERRAIN_MOUNTAIN
 				else:
-					terrain = TERRAIN_WATER
+					terrain = TERRAIN_MOUNTAIN
 			set_tile(coord, terrain, VisibilityState.UNEXPLORED)
 			if coord != Vector2i.ZERO and is_passable(coord) and rng.randf() < 0.22:
 				set_tile_event_hint(coord, true)
 
-	# 시작 지점(0, 0)을 평지로 확보하고, 최소 3타일 이상 연속되는 강물 체인과 평지 도로를 연결한다.
+	# 시작 지점(0, 0)을 평지로 확보하고, WX 제거/RX 단일화된 약 5타일 펼침 강 체인(폐곡선 금지)과 평지 도로를 연결한다.
 	set_tile(Vector2i.ZERO, TERRAIN_PLAIN, VisibilityState.UNEXPLORED)
 	_carve_river_chain(effective_radius, rng)
 	_carve_plain_roads(rng)
+	_seed_demo_patrol_entities(effective_radius, rng)
 
 	# 시작 지점(0, 0)과 최소 1개 인접 타일은 이동 가능하도록 보장한다.
 	set_tile(Vector2i.ZERO, TERRAIN_PLAIN, VisibilityState.UNEXPLORED)
@@ -680,9 +898,18 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	grid_changed.emit()
 
 
-## 최소 3타일 이상 이어지는 연속 강물(TERRAIN_RIVER) 체인을 결정적으로 생성한다.
+## GDD v0.3.6: WX 제거 및 RX 단일화 + 약 5타일 길이의 펼쳐진 강(ㄱ/ㄴ/ㄷ자 허용, ㅁ자/삼각형 등 폐곡선 금지) 생성.
+## 모든 신규 강 타일은 기존 체인 타일 중 정확히 1개(현재 끝점)에만 인접하도록 유도 경로(induced simple path) 불변식을 유지한다.
+func _count_chain_neighbors(coord: Vector2i, chain_set: Dictionary) -> int:
+	var count: int = 0
+	for nb: Vector2i in get_neighbors(coord):
+		if chain_set.has(nb):
+			count += 1
+	return count
+
+
 func _carve_river_chain(effective_radius: int, rng: RandomNumberGenerator) -> void:
-	var target_len: int = maxi(3, mini(effective_radius + 2, 5))
+	var target_len: int = DEFAULT_RIVER_CHAIN_LENGTH if effective_radius >= 2 else 3
 	var start_candidates: Array[Vector2i] = []
 	for key: Variant in _tiles.keys():
 		if not (key is Vector2i):
@@ -696,58 +923,102 @@ func _carve_river_chain(effective_radius: int, rng: RandomNumberGenerator) -> vo
 	if start_candidates.is_empty():
 		return
 
-	# 시작점 근처(거리 1~2)를 우선 선택해 플레이어가 초반에 강물을 발견·채수/씻기 테스트 가능하게 유도한다.
+	# 시작점 근처(거리 1~2)를 우선 후보로 삼되, 실패 시 전체 후보를 시도해 펼쳐진 5타일 경로를 보장한다.
 	var near_candidates: Array[Vector2i] = []
+	var far_candidates: Array[Vector2i] = []
 	for c: Vector2i in start_candidates:
 		if hex_distance(Vector2i.ZERO, c) <= mini(2, effective_radius):
 			near_candidates.append(c)
-	var pool: Array[Vector2i] = near_candidates if not near_candidates.is_empty() else start_candidates
-	var start_coord: Vector2i = pool[rng.randi_range(0, pool.size() - 1)]
+		else:
+			far_candidates.append(c)
+	var ordered_starts: Array[Vector2i] = []
+	if not near_candidates.is_empty():
+		var start_offset: int = rng.randi_range(0, near_candidates.size() - 1)
+		for idx: int in range(near_candidates.size()):
+			ordered_starts.append(near_candidates[(start_offset + idx) % near_candidates.size()])
+	for fc: Vector2i in far_candidates:
+		ordered_starts.append(fc)
 
-	var chain: Array[Vector2i] = [start_coord]
-	var used: Dictionary = {Vector2i.ZERO: true, start_coord: true}
-	var current: Vector2i = start_coord
-	var prev_dir_idx: int = rng.randi_range(0, AXIAL_DIRECTIONS.size() - 1)
+	var best_chain: Array[Vector2i] = []
+	for start_coord: Vector2i in ordered_starts:
+		var chain: Array[Vector2i] = [start_coord]
+		var chain_set: Dictionary = {start_coord: true}
+		var current: Vector2i = start_coord
+		var prev_dir_idx: int = rng.randi_range(0, AXIAL_DIRECTIONS.size() - 1)
 
-	for _step: int in range(target_len - 1):
-		var candidates: Array[Dictionary] = []
-		for i: int in range(AXIAL_DIRECTIONS.size()):
-			var nb: Vector2i = current + AXIAL_DIRECTIONS[i]
-			if not has_tile(nb) or used.has(nb):
-				continue
-			# 자연스러운 완만한 굽이를 위해 직전 방향과 ±1 방향에 높은 우선순위를 준다.
-			var turn_diff: int = mini(absi(i - prev_dir_idx), 6 - absi(i - prev_dir_idx))
-			candidates.append({"coord": nb, "dir": i, "turn": turn_diff})
-		if candidates.is_empty():
-			break
-		candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			return int(a["turn"]) < int(b["turn"])
-		)
-		var pick_limit: int = mini(2, candidates.size())
-		var chosen: Dictionary = candidates[rng.randi_range(0, pick_limit - 1)]
-		current = chosen["coord"] as Vector2i
-		prev_dir_idx = int(chosen["dir"])
-		used[current] = true
-		chain.append(current)
+		for _step: int in range(target_len - 1):
+			var candidates: Array[Dictionary] = []
+			for i: int in range(AXIAL_DIRECTIONS.size()):
+				var nb: Vector2i = current + AXIAL_DIRECTIONS[i]
+				if nb == Vector2i.ZERO or not has_tile(nb) or chain_set.has(nb):
+					continue
+				# 폐곡선(삼각형·ㅁ자·덩어리) 완전 차단: 기존 체인 타일 중 현재 끝점 1개에만 인접해야 함
+				if _count_chain_neighbors(nb, chain_set) != 1:
+					continue
+				var turn_diff: int = mini(absi(i - prev_dir_idx), 6 - absi(i - prev_dir_idx))
+				# turn_diff 0(직진) 또는 1(120도 완만 굽이 -> ㄱ/ㄴ/ㄷ자)을 우선 선택
+				candidates.append({"coord": nb, "dir": i, "turn": turn_diff})
+			if candidates.is_empty():
+				break
+			candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return int(a["turn"]) < int(b["turn"])
+			)
+			var pick_limit: int = mini(2, candidates.size())
+			var chosen: Dictionary = candidates[rng.randi_range(0, pick_limit - 1)]
+			current = chosen["coord"] as Vector2i
+			prev_dir_idx = int(chosen["dir"])
+			chain_set[current] = true
+			chain.append(current)
 
-	# 3타일 미만이면 반대 끝(chain[0])에서 추가 확장해 최소 3타일 연속을 보장한다.
-	if chain.size() < 3:
-		var head_cur: Vector2i = chain[0]
-		while chain.size() < 3:
-			var added: bool = false
+		# 끝단 막힘 시 반대쪽 끝(chain[0])에서도 동일 불변식으로 확장해 목표 길이를 채운다.
+		while chain.size() < target_len:
+			var head_cur: Vector2i = chain[0]
+			var added_head: bool = false
 			for i: int in range(AXIAL_DIRECTIONS.size()):
 				var nb: Vector2i = head_cur + AXIAL_DIRECTIONS[i]
-				if has_tile(nb) and not used.has(nb):
-					used[nb] = true
-					chain.insert(0, nb)
-					head_cur = nb
-					added = true
-					break
-			if not added:
+				if nb == Vector2i.ZERO or not has_tile(nb) or chain_set.has(nb):
+					continue
+				if _count_chain_neighbors(nb, chain_set) != 1:
+					continue
+				chain_set[nb] = true
+				chain.insert(0, nb)
+				added_head = true
+				break
+			if not added_head:
 				break
 
-	for c: Vector2i in chain:
+		if chain.size() > best_chain.size():
+			best_chain = chain
+		if best_chain.size() >= target_len:
+			break
+
+	for c: Vector2i in best_chain:
 		set_tile(c, TERRAIN_RIVER, VisibilityState.UNEXPLORED)
+
+
+## GDD v0.3.6: 데모 맵에 좀비·약탈꾼 순찰 개체를 배치해 예상 이동경로 화살표를 즉시 확인할 수 있게 한다.
+func _seed_demo_patrol_entities(effective_radius: int, rng: RandomNumberGenerator) -> void:
+	if effective_radius < 2:
+		return
+	var dist2_tiles: Array[Vector2i] = []
+	var dist3_tiles: Array[Vector2i] = []
+	for key: Variant in _tiles.keys():
+		if not (key is Vector2i):
+			continue
+		var c: Vector2i = key as Vector2i
+		if c == Vector2i.ZERO or c == Vector2i(1, 0) or not is_passable(c):
+			continue
+		var d: int = hex_distance(Vector2i.ZERO, c)
+		if d == 2:
+			dist2_tiles.append(c)
+		elif d >= 3:
+			dist3_tiles.append(c)
+	if not dist2_tiles.is_empty():
+		var z_coord: Vector2i = dist2_tiles[rng.randi_range(0, dist2_tiles.size() - 1)]
+		set_tile_entity(z_coord, &"zombie", "좀비", "보통")
+	if not dist3_tiles.is_empty():
+		var r_coord: Vector2i = dist3_tiles[rng.randi_range(0, dist3_tiles.size() - 1)]
+		set_tile_entity(r_coord, &"raider", "약탈꾼", "위험")
 
 
 ## 인접한 평지(TERRAIN_PLAIN) 타일끼리 도로(has_road)로 연결한다.
@@ -822,29 +1093,27 @@ func _generate_tile_at(coord: Vector2i) -> void:
 	var roll: float = rng.randf()
 	var terrain: StringName = TERRAIN_PLAIN
 	var adj_river_count: int = 0
+	var adj_river_coord: Vector2i = Vector2i.ZERO
 	var adj_road_count: int = 0
 	for nb: Vector2i in get_neighbors(coord):
 		if has_tile(nb):
 			if is_river_terrain(get_terrain(nb)):
 				adj_river_count += 1
+				adj_river_coord = nb
 			if is_road_tile(nb):
 				adj_road_count += 1
 
-	# 인접 강물이 1칸(끝단)이면 일정 확률로 강줄기를 이어 연장한다.
-	if adj_river_count == 1 and roll < 0.32:
+	# GDD v0.3.6: WX 제거·RX 단일화. 인접 강물이 정확히 1칸(폐곡선 불가)이고 길이가 5 미만일 때만 강을 연장한다.
+	if adj_river_count == 1 and get_river_chain_length_at(adj_river_coord) < DEFAULT_RIVER_CHAIN_LENGTH and roll < 0.35:
 		terrain = TERRAIN_RIVER
-	elif roll < 0.42:
+	elif roll < 0.46:
 		terrain = TERRAIN_PLAIN
-	elif roll < 0.66:
+	elif roll < 0.72:
 		terrain = TERRAIN_FOREST
-	elif roll < 0.82:
+	elif roll < 0.88:
 		terrain = TERRAIN_HILL
-	elif roll < 0.92:
-		terrain = TERRAIN_MOUNTAIN
-	elif roll < 0.96:
-		terrain = TERRAIN_RIVER
 	else:
-		terrain = TERRAIN_WATER
+		terrain = TERRAIN_MOUNTAIN
 
 	set_tile(coord, terrain, VisibilityState.UNEXPLORED)
 	if terrain == TERRAIN_PLAIN and adj_road_count >= 1 and rng.randf() < 0.55:
@@ -869,6 +1138,14 @@ func export_tile_progress() -> Dictionary:
 		var coord: Vector2i = key as Vector2i
 		var tile: Dictionary = _tiles[coord] as Dictionary
 		var coord_key: String = "%d,%d" % [coord.x, coord.y]
+		var ent_export: Dictionary = get_tile_entity(coord)
+		if ent_export.has("planned_path") and ent_export["planned_path"] is Array:
+			var serialized_path: Array = []
+			for pt_v: Variant in (ent_export["planned_path"] as Array):
+				if pt_v is Vector2i:
+					var pv: Vector2i = pt_v as Vector2i
+					serialized_path.append([pv.x, pv.y])
+			ent_export["planned_path"] = serialized_path
 		tiles_payload[coord_key] = {
 			"terrain": String(tile.get("terrain", TERRAIN_PLAIN)),
 			"visibility": int(tile.get("visibility", VisibilityState.UNEXPLORED)),
@@ -878,7 +1155,7 @@ func export_tile_progress() -> Dictionary:
 			"depleted": bool(tile.get("depleted", false)),
 			"has_event_hint": bool(tile.get("has_event_hint", false)),
 			"has_road": bool(tile.get("has_road", false)),
-			"entity": get_tile_entity(coord),
+			"entity": ent_export,
 		}
 	return {
 		"map_seed": map_seed,
@@ -923,11 +1200,13 @@ func import_tile_progress(data: Dictionary) -> bool:
 			var ent_v: Variant = t_dict.get("entity", null)
 			if ent_v is Dictionary and not (ent_v as Dictionary).is_empty():
 				var ed: Dictionary = ent_v as Dictionary
+				var raw_path: Array = ed.get("planned_path", []) as Array if ed.get("planned_path", null) is Array else []
 				set_tile_entity(
 					coord,
 					StringName(str(ed.get("type", ""))),
 					str(ed.get("label", "")),
-					str(ed.get("threat", ""))
+					str(ed.get("threat", "")),
+					raw_path
 				)
 
 	var p_variant: Variant = data.get("player_coord", null)
@@ -963,7 +1242,7 @@ func update_visibility(radius: int = -1) -> void:
 
 
 func update_visibility_from(origin: Vector2i, radius: int = -1) -> void:
-	var effective_radius: int = vision_radius if radius < 0 else radius
+	var effective_radius: int = get_effective_vision_radius(origin, radius)
 
 	# 기존 visible 타일은 explored(Fog 유지)로 전환한다.
 	for key: Variant in _tiles.keys():

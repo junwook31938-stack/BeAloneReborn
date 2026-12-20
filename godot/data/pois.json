@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "category": "poi",
+  "pois": {
+    "house": {
+      "id": "house",
+      "name_key": "CARD_HOUSE_NAME",
+      "desc_key": "CARD_HOUSE_DESC",
+      "korean_name": "폐가",
+      "description": "식량·의약품 보급품이 남아 있을 수 있는 버려진 주택입니다.",
+      "default_drops": 1,
+      "card_path": "res://assets/pois/card_house.png"
+    },
+    "cave": {
+      "id": "cave",
+      "name_key": "CARD_CAVE_NAME",
+      "desc_key": "CARD_CAVE_DESC",
+      "korean_name": "동굴",
+      "description": "한파와 시야를 피할 수 있지만 어두운 위협이 도사리는 자연 은신처입니다.",
+      "default_drops": 1,
+      "card_path": "res://assets/pois/card_cave.png"
+    },
+    "tent": {
+      "id": "tent",
+      "name_key": "CARD_TENT_NAME",
+      "desc_key": "CARD_TENT_DESC",
+      "korean_name": "야영 텐트",
+      "description": "누군가 머물다 떠난 야영지. 간단한 생존 물품이 남아 있습니다.",
+      "default_drops": 1,
+      "card_path": ""
+    },
+    "supply_post": {
+      "id": "supply_post",
+      "name_key": "CARD_SUPPLY_POST_NAME",
+      "desc_key": "CARD_SUPPLY_POST_DESC",
+      "korean_name": "보급 초소",
+      "description": "다량의 비상 보급품과 의료품이 보관된 폐쇄 초소입니다.",
+      "default_drops": 2,
+      "card_path": ""
+    }
+  }
+}

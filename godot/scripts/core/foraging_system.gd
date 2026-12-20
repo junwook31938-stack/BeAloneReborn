@@ -72,6 +72,7 @@ const SCALING_TIER_ALERT: StringName = &"alert"
 const SCALING_TIER_CRISIS: StringName = &"crisis"
 
 const ITEMS_DATA_PATH: String = "res://data/items.json"
+const ITEMS_LOCALE_CSV_PATH: String = "res://locale/items.csv"
 const ITEM_ICON_DIR: String = "res://assets/items/"
 const ITEM_CATEGORY_GENERAL: StringName = &"general"
 const ITEM_CATEGORY_FOOD: StringName = &"food"
@@ -90,6 +91,7 @@ static var _items_table_cache: Dictionary = {}
 static var _items_table_loaded: bool = false
 static var _items_loaded_from_file: bool = false
 static var _items_loaded_path: String = ""
+static var _item_translations_registered: bool = false
 
 # GDD v0.3: 확정 조합/분해 레시피 (RNG 완전 배제, 핵심 재료 내구도 상속 유지)
 const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
@@ -163,17 +165,59 @@ const ITEM_EFFECTS: Dictionary = {
 		"label": "붕대",
 		"delta": {"hp": 20, "stress": -3, "hunger": 0, "thirst": 0},
 	},
+	"medkit": {
+		"category": &"medicine",
+		"kind": &"medicine",
+		"label": "구급상자",
+		"delta": {"hp": 45, "stress": -6, "hunger": 0, "thirst": 0},
+	},
 	"med_kit": {
 		"category": &"medicine",
 		"kind": &"medicine",
 		"label": "구급상자",
 		"delta": {"hp": 35, "stress": -6, "hunger": 0, "thirst": 0},
 	},
+	"antibiotics": {
+		"category": &"medicine",
+		"kind": &"medicine",
+		"label": "항생제",
+		"delta": {"hp": 15, "stress": -4, "hunger": 0, "thirst": 0, "infection": -35},
+	},
+	"dried_meat": {
+		"category": &"food",
+		"kind": &"consumable",
+		"label": "육포",
+		"delta": {"hp": 2, "stress": -1, "hunger": 25, "thirst": -4},
+	},
+	"ration_pack": {
+		"category": &"food",
+		"kind": &"consumable",
+		"label": "전투식량",
+		"delta": {"hp": 6, "stress": -6, "hunger": 40, "thirst": 6},
+	},
 	"water_bottle": {
 		"category": &"food",
 		"kind": &"consumable",
 		"label": "생수병",
+		"description": "깨끗한 식수(최대 3회). 다 마시거나 비우면 빈 물병이 남습니다.",
+		"max_charges": 3,
+		"empty_id": "empty_bottle",
 		"delta": {"hp": 0, "stress": -2, "hunger": 0, "thirst": 30},
+	},
+	"polluted_water": {
+		"category": &"food",
+		"kind": &"consumable",
+		"label": "오염된 물",
+		"description": "강가에서 채수한 비정수 물. 모닥불·정수 알약으로 정화할 수 있습니다.",
+		"max_charges": 1,
+		"empty_id": "empty_bottle",
+		"delta": {"hp": -5, "stress": 4, "hunger": 0, "thirst": 18},
+	},
+	"empty_bottle": {
+		"category": &"tool",
+		"kind": &"tool",
+		"label": "빈 물병",
+		"description": "강가 인접 타일에서 오염된 물을 채수할 때 필요한 빈 용기입니다.",
 	},
 	"chocolate": {
 		"category": &"food",
@@ -190,11 +234,15 @@ const ITEM_EFFECTS: Dictionary = {
 	"branch": {"category": &"general", "kind": &"material", "label": "나뭇가지"},
 	"rope": {"category": &"general", "kind": &"material", "label": "밧줄"},
 	"stone": {"category": &"general", "kind": &"material", "label": "돌멩이"},
+	"scrap_metal": {"category": &"general", "kind": &"material", "label": "고철"},
+	"cloth": {"category": &"general", "kind": &"material", "label": "천 조각"},
 	"scrap_cloth": {"category": &"general", "kind": &"material", "label": "천 조각"},
 	"wood_log": {"category": &"general", "kind": &"material", "label": "통나무"},
+	"matches": {"category": &"tool", "kind": &"tool", "label": "성냥", "durability": 5},
 	"flint": {"category": &"tool", "kind": &"tool", "label": "부싯돌"},
 	"campfire": {"category": &"tool", "kind": &"tool", "label": "모닥불", "durability": 3},
-	"crowbar": {"category": &"tool", "kind": &"tool", "label": "쇠지렛대", "durability": 12},
+	"crowbar": {"category": &"tool", "kind": &"tool", "label": "지렛대", "durability": 12},
+	"snare": {"category": &"tool", "kind": &"tool", "label": "덫", "durability": 4},
 	"lockpick": {"category": &"tool", "kind": &"tool", "label": "자물쇠따개", "durability": 5},
 	"torch": {"category": &"tool", "kind": &"tool", "label": "횃불", "durability": 4},
 	"knife": {"category": &"equipment", "kind": &"weapon", "label": "단검", "durability": 10},
@@ -759,15 +807,23 @@ func _roll_drop_card(terrain: StringName, poi_type: StringName = &"") -> Diction
 	var card: Dictionary = {
 		"id": card_id,
 		"label": get_item_label(card_id, false),
+		"description": get_item_description(card_id),
 		"category": String(get_item_category(card_id)),
 		"tags": (chosen.get("tags", []) as Array).duplicate(),
 		"source_terrain": String(terrain),
 	}
+	var name_key: String = get_item_name_key(card_id)
+	var desc_key: String = get_item_desc_key(card_id)
+	if not name_key.is_empty():
+		card["name_key"] = name_key
+	if not desc_key.is_empty():
+		card["desc_key"] = desc_key
 	if poi_type != &"":
 		card["source_poi"] = String(poi_type)
-	var icon_path: String = get_item_icon_path(card_id)
-	if not icon_path.is_empty():
-		card["icon_path"] = icon_path
+	var card_path: String = get_item_card_path(card_id)
+	if not card_path.is_empty():
+		card["card_path"] = card_path
+		card["icon_path"] = card_path
 	if chosen.has("durability"):
 		card["durability"] = maxi(0, int(chosen.get("durability", 0)))
 	elif def.has("durability"):
@@ -1163,7 +1219,13 @@ static func _build_fallback_items_table() -> Dictionary:
 		var src: Dictionary = (ITEM_EFFECTS[key] as Dictionary).duplicate(true)
 		src["id"] = cid
 		src["category"] = _normalize_item_category(src.get("category", ITEM_CATEGORY_GENERAL))
+		src["card_path"] = str(src.get("card_path", "")).strip_edges()
 		src["icon_path"] = str(src.get("icon_path", "")).strip_edges()
+		var upper_cid: String = cid.to_upper()
+		if str(src.get("name_key", "")).strip_edges().is_empty():
+			src["name_key"] = "ITEM_%s_NAME" % upper_cid
+		if str(src.get("desc_key", "")).strip_edges().is_empty():
+			src["desc_key"] = "ITEM_%s_DESC" % upper_cid
 		if src.has("kind"):
 			src["kind"] = StringName(str(src["kind"]))
 		table[cid] = src
@@ -1200,7 +1262,10 @@ static func load_items_table(path: String = ITEMS_DATA_PATH, force_reload: bool 
 						var entry: Dictionary = (entry_v as Dictionary).duplicate(true)
 						entry["id"] = cid
 						entry["category"] = _normalize_item_category(entry.get("category", ITEM_CATEGORY_GENERAL))
+						entry["card_path"] = str(entry.get("card_path", "")).strip_edges()
 						entry["icon_path"] = str(entry.get("icon_path", "")).strip_edges()
+						entry["name_key"] = str(entry.get("name_key", "")).strip_edges()
+						entry["desc_key"] = str(entry.get("desc_key", "")).strip_edges()
 						if entry.has("kind"):
 							entry["kind"] = StringName(str(entry["kind"]).strip_edges().to_lower())
 						loaded[cid] = entry
@@ -1278,7 +1343,9 @@ static func get_item_label(card_or_id: Variant, include_charges: bool = true) ->
 	if card_or_id is Dictionary:
 		var card_dict: Dictionary = card_or_id as Dictionary
 		raw_id = str(card_dict.get("id", "")).strip_edges()
-		base_label = str(card_dict.get("label", "")).strip_edges()
+		base_label = str(card_dict.get("korean_name", "")).strip_edges()
+		if base_label.is_empty():
+			base_label = str(card_dict.get("label", "")).strip_edges()
 		if base_label.is_empty():
 			var eff_v: Variant = card_dict.get("effect", null)
 			if eff_v is Dictionary:
@@ -1292,13 +1359,149 @@ static func get_item_label(card_or_id: Variant, include_charges: bool = true) ->
 	if base_label.is_empty() and not raw_id.is_empty():
 		var def: Dictionary = get_item_definition(raw_id)
 		if not def.is_empty():
-			base_label = str(def.get("label", "")).strip_edges()
+			base_label = str(def.get("korean_name", "")).strip_edges()
+			if base_label.is_empty():
+				base_label = str(def.get("label", "")).strip_edges()
 	if base_label.is_empty():
 		base_label = raw_id if not raw_id.is_empty() else "알 수 없는 아이템"
 
 	if include_charges and charges >= 0 and max_charges > 0:
 		return "%s (%d/%d)" % [base_label, charges, max_charges]
 	return base_label
+
+
+static func get_item_description(card_or_id: Variant) -> String:
+	var desc: String = ""
+	var raw_id: String = ""
+	if card_or_id is Dictionary:
+		var card_dict: Dictionary = card_or_id as Dictionary
+		desc = str(card_dict.get("description", "")).strip_edges()
+		raw_id = str(card_dict.get("id", "")).strip_edges()
+	else:
+		raw_id = str(card_or_id).strip_edges()
+	if desc.is_empty() and not raw_id.is_empty():
+		var def: Dictionary = get_item_definition(raw_id)
+		if not def.is_empty():
+			desc = str(def.get("description", "")).strip_edges()
+	if not desc.is_empty():
+		return desc
+	if card_or_id is Dictionary:
+		var eff: Dictionary = get_card_effect(card_or_id as Dictionary)
+		if not eff.is_empty() and eff.get("delta", null) is Dictionary:
+			var d: Dictionary = eff["delta"] as Dictionary
+			var parts: PackedStringArray = PackedStringArray()
+			if int(d.get("hp", 0)) != 0:
+				parts.append("체력 %+d" % int(d.get("hp", 0)))
+			if int(d.get("hunger", 0)) != 0:
+				parts.append("허기 %+d" % int(d.get("hunger", 0)))
+			if int(d.get("thirst", 0)) != 0:
+				parts.append("갈증 %+d" % int(d.get("thirst", 0)))
+			if int(d.get("stress", 0)) != 0:
+				parts.append("스트레스 %+d" % int(d.get("stress", 0)))
+			if not parts.is_empty():
+				return ", ".join(parts)
+		if (card_or_id as Dictionary).has("durability"):
+			return "내구도 %d 장비/도구" % int((card_or_id as Dictionary).get("durability", 0))
+	return "생존 및 조합에 활용하는 아이템입니다."
+
+
+static func get_item_name_key(card_or_id: Variant) -> String:
+	var explicit: String = ""
+	var raw_id: String = ""
+	if card_or_id is Dictionary:
+		var card_dict: Dictionary = card_or_id as Dictionary
+		explicit = str(card_dict.get("name_key", "")).strip_edges()
+		raw_id = str(card_dict.get("id", "")).strip_edges()
+	else:
+		raw_id = str(card_or_id).strip_edges()
+	if not explicit.is_empty():
+		return explicit
+	if not raw_id.is_empty():
+		var def: Dictionary = get_item_definition(raw_id)
+		if not def.is_empty():
+			return str(def.get("name_key", "")).strip_edges()
+	return ""
+
+
+static func get_item_desc_key(card_or_id: Variant) -> String:
+	var explicit: String = ""
+	var raw_id: String = ""
+	if card_or_id is Dictionary:
+		var card_dict: Dictionary = card_or_id as Dictionary
+		explicit = str(card_dict.get("desc_key", "")).strip_edges()
+		raw_id = str(card_dict.get("id", "")).strip_edges()
+	else:
+		raw_id = str(card_or_id).strip_edges()
+	if not explicit.is_empty():
+		return explicit
+	if not raw_id.is_empty():
+		var def: Dictionary = get_item_definition(raw_id)
+		if not def.is_empty():
+			return str(def.get("desc_key", "")).strip_edges()
+	return ""
+
+
+const SUPPORTED_ITEM_LOCALES: Array[String] = ["ko", "en", "ja"]
+
+
+static func ensure_item_translations_loaded(
+	csv_path: String = ITEMS_LOCALE_CSV_PATH,
+	force_reload: bool = false
+) -> bool:
+	if _item_translations_registered and not force_reload:
+		return true
+
+	# 1순위: Godot CSV 임포트로 생성된 .translation 리소스(ko/en/ja)를 로드·등록
+	var loaded_by_locale: Dictionary = {}
+	var base_no_ext: String = csv_path.get_basename()
+	for loc_code: String in SUPPORTED_ITEM_LOCALES:
+		var tr_path: String = "%s.%s.translation" % [base_no_ext, loc_code]
+		if ResourceLoader.exists(tr_path):
+			var tr_res: Resource = load(tr_path)
+			if tr_res is Translation:
+				var tr_inst: Translation = tr_res as Translation
+				TranslationServer.add_translation(tr_inst)
+				loaded_by_locale[loc_code] = tr_inst
+
+	# 2순위/동기화: 에디터 재임포트 전이나 헤드리스 환경에서도 최신 items.csv(ko/en/ja)가
+	# 동일 Translation 인스턴스에 반영되도록 패치(미임포트 언어는 신규 Translation 생성·등록)
+	var csv_rows_applied: int = 0
+	if FileAccess.file_exists(csv_path):
+		var file: FileAccess = FileAccess.open(csv_path, FileAccess.READ)
+		if file != null:
+			var header: PackedStringArray = file.get_csv_line()
+			if header.size() >= 2:
+				var locale_cols: Array[String] = []
+				for col_idx: int in range(1, header.size()):
+					var loc: String = str(header[col_idx]).strip_edges().to_lower()
+					locale_cols.append(loc)
+					if not loc.is_empty() and not loaded_by_locale.has(loc):
+						var tr_obj: Translation = Translation.new()
+						tr_obj.locale = loc
+						TranslationServer.add_translation(tr_obj)
+						loaded_by_locale[loc] = tr_obj
+
+				while not file.eof_reached():
+					var row: PackedStringArray = file.get_csv_line()
+					if row.size() < 2:
+						continue
+					var msg_key: String = str(row[0]).strip_edges()
+					if msg_key.is_empty():
+						continue
+					for col_idx: int in range(1, mini(row.size(), header.size())):
+						var loc: String = locale_cols[col_idx - 1]
+						if loc.is_empty() or not loaded_by_locale.has(loc):
+							continue
+						var raw_val: String = str(row[col_idx]).replace("\\n", "\n")
+						if not raw_val.is_empty():
+							(loaded_by_locale[loc] as Translation).add_message(StringName(msg_key), raw_val)
+					csv_rows_applied += 1
+			file.close()
+
+	if loaded_by_locale.is_empty() and csv_rows_applied <= 0:
+		return false
+	_item_translations_registered = true
+	return true
 
 
 static func can_empty_container(card: Dictionary) -> bool:
@@ -1310,32 +1513,75 @@ static func can_empty_container(card: Dictionary) -> bool:
 	return not empty_id.is_empty() and cid != empty_id
 
 
-static func get_item_icon_path(card_or_id: Variant, require_exists: bool = false) -> String:
-	var candidate: String = ""
+static func _asset_path_exists(path: String) -> bool:
+	if path.is_empty():
+		return false
+	return ResourceLoader.exists(path) or FileAccess.file_exists(path)
+
+
+static func get_item_card_path(card_or_id: Variant, require_exists: bool = false) -> String:
 	var raw_id: String = ""
+	var ordered: PackedStringArray = PackedStringArray()
 	if card_or_id is Dictionary:
 		var card_dict: Dictionary = card_or_id as Dictionary
-		candidate = str(card_dict.get("icon_path", "")).strip_edges()
 		raw_id = str(card_dict.get("id", "")).strip_edges()
+		var inst_card: String = str(card_dict.get("card_path", "")).strip_edges()
+		if not inst_card.is_empty():
+			ordered.append(inst_card)
 	else:
 		raw_id = str(card_or_id).strip_edges()
 
-	if candidate.is_empty() and not raw_id.is_empty():
-		var def: Dictionary = get_item_definition(raw_id)
-		if not def.is_empty():
-			candidate = str(def.get("icon_path", "")).strip_edges()
+	var def: Dictionary = get_item_definition(raw_id) if not raw_id.is_empty() else {}
+	if not def.is_empty():
+		var def_card: String = str(def.get("card_path", "")).strip_edges()
+		if not def_card.is_empty() and not ordered.has(def_card):
+			ordered.append(def_card)
 
-	if candidate.is_empty() and not raw_id.is_empty():
+	if card_or_id is Dictionary:
+		var inst_icon: String = str((card_or_id as Dictionary).get("icon_path", "")).strip_edges()
+		if not inst_icon.is_empty() and not ordered.has(inst_icon):
+			ordered.append(inst_icon)
+
+	if not def.is_empty():
+		var def_icon: String = str(def.get("icon_path", "")).strip_edges()
+		if not def_icon.is_empty() and not ordered.has(def_icon):
+			ordered.append(def_icon)
+
+	if not raw_id.is_empty():
 		var normalized_id: String = raw_id.to_lower()
-		var convention_path: String = "%sitem_%s.png" % [ITEM_ICON_DIR, normalized_id]
-		if ResourceLoader.exists(convention_path) or FileAccess.file_exists(convention_path):
-			candidate = convention_path
+		var card_convention_path: String = "%scard_%s.png" % [ITEM_ICON_DIR, normalized_id]
+		if not ordered.has(card_convention_path):
+			ordered.append(card_convention_path)
+		var icon_convention_path: String = "%sitem_%s.png" % [ITEM_ICON_DIR, normalized_id]
+		if not ordered.has(icon_convention_path):
+			ordered.append(icon_convention_path)
 
-	if candidate.is_empty():
+	for path_candidate: String in ordered:
+		if _asset_path_exists(path_candidate):
+			return path_candidate
+
+	if require_exists:
 		return ""
-	if require_exists and not (ResourceLoader.exists(candidate) or FileAccess.file_exists(candidate)):
-		return ""
-	return candidate
+	# 파일 미존재 시에도 명시된 정의 경로가 있다면 폴백 반환(단, 규약 추측 경로는 반환하지 않음)
+	if card_or_id is Dictionary:
+		var d_card: String = str((card_or_id as Dictionary).get("card_path", "")).strip_edges()
+		if not d_card.is_empty():
+			return d_card
+		var d_icon: String = str((card_or_id as Dictionary).get("icon_path", "")).strip_edges()
+		if not d_icon.is_empty():
+			return d_icon
+	if not def.is_empty():
+		var def_c: String = str(def.get("card_path", "")).strip_edges()
+		if not def_c.is_empty():
+			return def_c
+		var def_i: String = str(def.get("icon_path", "")).strip_edges()
+		if not def_i.is_empty():
+			return def_i
+	return ""
+
+
+static func get_item_icon_path(card_or_id: Variant, require_exists: bool = false) -> String:
+	return get_item_card_path(card_or_id, require_exists)
 
 
 static func get_item_effect_by_id(card_id: String) -> Dictionary:
@@ -1411,6 +1657,9 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 		int(delta.get("hunger", 0)),
 		int(delta.get("thirst", 0))
 	)
+	var infection_delta: int = int(delta.get("infection", 0))
+	if infection_delta != 0 and state.has_method("modify_infection"):
+		state.call("modify_infection", infection_delta)
 
 	var remaining_charges: int = 0
 	var replaced_with_empty: bool = false
@@ -1474,7 +1723,25 @@ func empty_container_at(index: int, game_state_override: Node = null) -> Diction
 	}
 
 
-func get_collect_water_block_reason(coord: Vector2i, game_state_override: Node = null, ap_cost: int = 1) -> StringName:
+func has_empty_bottle(game_state_override: Node = null) -> bool:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null or not state.has_method("get_cards"):
+		return false
+	var cards_v: Variant = state.call("get_cards")
+	if not (cards_v is Array):
+		return false
+	for raw_card: Variant in (cards_v as Array):
+		if raw_card is Dictionary and str((raw_card as Dictionary).get("id", "")) == "empty_bottle":
+			return true
+	return false
+
+
+func get_collect_water_block_reason(
+	coord: Vector2i,
+	game_state_override: Node = null,
+	ap_cost: int = 1,
+	require_empty_bottle: bool = true
+) -> StringName:
 	if _hex_grid == null:
 		return &"missing_hex_grid"
 	if not _hex_grid.has_tile(coord):
@@ -1491,18 +1758,26 @@ func get_collect_water_block_reason(coord: Vector2i, game_state_override: Node =
 	var cost: int = maxi(0, ap_cost)
 	if cost > 0 and state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", cost)):
 		return &"insufficient_ap"
+	if require_empty_bottle and not has_empty_bottle(state):
+		return &"missing_empty_bottle"
 	return &""
 
 
-func can_collect_water_at(coord: Vector2i, game_state_override: Node = null, ap_cost: int = 1) -> bool:
-	return get_collect_water_block_reason(coord, game_state_override, ap_cost) == &""
+func can_collect_water_at(
+	coord: Vector2i,
+	game_state_override: Node = null,
+	ap_cost: int = 1,
+	require_empty_bottle: bool = true
+) -> bool:
+	return get_collect_water_block_reason(coord, game_state_override, ap_cost, require_empty_bottle) == &""
 
 
-## 강/물가 인접 타일에서 오염된 물을 채수한다 (빈 물통 보유 시 빈 물통을 채워 교체, 없으면 새 카드 획득).
+## GDD v0.3.6: 강/물가 인접 타일에서 오염된 물을 채수한다 (빈 물병 empty_bottle 보유 필수, 미보유 시 안내 후 AP 미소모).
 func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, ap_cost: int = 1) -> Dictionary:
-	var reason: StringName = get_collect_water_block_reason(coord, game_state_override, ap_cost)
+	var reason: StringName = get_collect_water_block_reason(coord, game_state_override, ap_cost, true)
 	if not reason.is_empty():
-		return {"ok": false, "reason": reason, "coord": coord}
+		var msg: String = "채수하려면 빈 물병이 필요합니다." if reason == &"missing_empty_bottle" else ""
+		return {"ok": false, "reason": reason, "message": msg, "coord": coord}
 	var state: Node = _resolve_game_state(game_state_override)
 	var cost: int = maxi(0, ap_cost)
 	if cost > 0:
@@ -1517,8 +1792,10 @@ func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, a
 				if bool(state.call("update_card_at", i, dirty_card)):
 					used_empty_bottle = true
 					break
-	if not used_empty_bottle and state.has_method("add_card"):
-		state.call("add_card", dirty_card, true)
+	if not used_empty_bottle:
+		if cost > 0 and state.has_method("restore_ap"):
+			state.call("restore_ap", cost)
+		return {"ok": false, "reason": &"missing_empty_bottle", "message": "채수하려면 빈 물병이 필요합니다.", "coord": coord}
 	return {
 		"ok": true,
 		"reason": &"",
@@ -1814,12 +2091,20 @@ func _build_item_card(card_id: String, tags: Array) -> Dictionary:
 	var card: Dictionary = {
 		"id": card_id,
 		"label": get_item_label(card_id, false),
+		"description": get_item_description(card_id),
 		"category": String(get_item_category(card_id)),
 		"tags": tags.duplicate(),
 	}
-	var icon_path: String = get_item_icon_path(card_id)
-	if not icon_path.is_empty():
-		card["icon_path"] = icon_path
+	var name_key: String = get_item_name_key(card_id)
+	var desc_key: String = get_item_desc_key(card_id)
+	if not name_key.is_empty():
+		card["name_key"] = name_key
+	if not desc_key.is_empty():
+		card["desc_key"] = desc_key
+	var card_path: String = get_item_card_path(card_id)
+	if not card_path.is_empty():
+		card["card_path"] = card_path
+		card["icon_path"] = card_path
 	if def.has("durability"):
 		card["durability"] = maxi(0, int(def.get("durability", 0)))
 	if def.has("max_charges"):
