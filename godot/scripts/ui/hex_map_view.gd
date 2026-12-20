@@ -26,7 +26,7 @@ const TERRAIN_SHORT_LABELS: Dictionary = {
 	&"forest": "F",
 	&"hill": "H",
 	&"mountain": "M",
-	&"water": "W",
+	&"water": "R",
 	&"river": "R",
 }
 
@@ -49,6 +49,10 @@ const COLOR_RISK_MEDIUM: Color = Color(0.96, 0.76, 0.32, 0.95)
 const COLOR_RISK_HIGH: Color = Color(0.96, 0.38, 0.34, 0.95)
 const COLOR_FORAGE_MARK: Color = Color(0.68, 0.95, 0.62, 0.95)
 const COLOR_EVENT_HINT: Color = Color(1.0, 0.82, 0.32, 0.98)
+const COLOR_COVER_RING: Color = Color(0.36, 0.90, 0.56, 0.92)
+const COLOR_ENEMY_TOKEN_BG: Color = Color(0.14, 0.06, 0.08, 0.92)
+const COLOR_ENEMY_PATH_CHASE: Color = Color(0.96, 0.30, 0.28, 0.92)
+const COLOR_ENEMY_PATH_PATROL: Color = Color(0.95, 0.72, 0.28, 0.86)
 const COLOR_RIVER_BANK: Color = Color(0.24, 0.33, 0.28, 0.90)
 const COLOR_RIVER_FLOW: Color = Color(0.22, 0.46, 0.58, 0.95)
 const COLOR_RIVER_HIGHLIGHT: Color = Color(0.62, 0.80, 0.88, 0.42)
@@ -294,6 +298,8 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"river_mask": 0 if is_unexplored else grid.get_river_connection_mask(coord),
 		"road_mask": 0 if is_unexplored else grid.get_road_connection_mask(coord),
 		"entity": grid.get_tile_entity(coord) if is_visible else {},
+		"provides_cover": false if is_unexplored else grid.is_cover_tile(coord),
+		"expected_path": grid.get_enemy_expected_path(coord, 2) if is_visible else [],
 	}
 
 
@@ -597,15 +603,113 @@ func _draw() -> void:
 		var hover_corners: PackedVector2Array = HexGrid.get_hex_corners(hover_center, hex_size - 1.5)
 		draw_polyline(_close_polygon(hover_corners), COLOR_BORDER_HOVER, 3.0, true)
 
-	# 플레이어 위치 마커 (배경 대비용 어두운 후광 링 포함)
+	# GDD v0.3.6: 좀비·약탈꾼 예상 이동경로 화살표 및 적 마커 렌더링 (가시 타일만)
+	_draw_enemy_expected_paths(origin, font, font_size)
+
+	# 플레이어 위치 마커 (배경 대비용 어두운 후광 링 + 숲 은엄폐 시 초록 은신 링 포함)
 	if grid.has_tile(grid.player_coord):
 		var player_pos: Vector2 = origin + HexGrid.axial_to_pixel(grid.player_coord, hex_size)
+		if grid.has_method("is_player_in_cover") and bool(grid.call("is_player_in_cover")):
+			draw_arc(player_pos, hex_size * 0.38, 0.0, TAU, 24, COLOR_COVER_RING, 2.4, true)
 		draw_circle(player_pos, hex_size * 0.30, COLOR_PLAYER_HALO)
 		draw_circle(player_pos, hex_size * 0.24, COLOR_PLAYER_OUTER)
 		draw_circle(player_pos, hex_size * 0.10, COLOR_PLAYER_INNER)
 
 	if show_legend and font != null and is_inside_tree():
 		_draw_compact_legend(font)
+
+
+## GDD v0.3.6: 맵에 표시될 가시 적(좀비·약탈꾼) 예상 이동경로 스펙을 반환한다.
+func get_rendered_enemy_path_specs() -> Array[Dictionary]:
+	if grid == null or not grid.has_method("get_all_enemy_expected_paths"):
+		return []
+	var origin: Vector2 = get_map_origin()
+	var raw_entries: Array = grid.call("get_all_enemy_expected_paths", true, 2) as Array
+	var specs: Array[Dictionary] = []
+	for item: Variant in raw_entries:
+		if not (item is Dictionary):
+			continue
+		var entry: Dictionary = item as Dictionary
+		var path_coords: Array = entry.get("path", []) as Array
+		if path_coords.size() < 2:
+			continue
+		var points: PackedVector2Array = PackedVector2Array()
+		for c_v: Variant in path_coords:
+			if c_v is Vector2i:
+				points.append(origin + HexGrid.axial_to_pixel(c_v as Vector2i, hex_size))
+		if points.size() < 2:
+			continue
+		specs.append({
+			"coord": entry.get("coord", Vector2i.ZERO),
+			"entity": (entry.get("entity", {}) as Dictionary).duplicate(true),
+			"path": path_coords.duplicate(),
+			"points": points,
+			"detects_player": bool(entry.get("detects_player", false)),
+		})
+	return specs
+
+
+func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> void:
+	if grid == null:
+		return
+	var specs: Array[Dictionary] = get_rendered_enemy_path_specs()
+	for spec: Dictionary in specs:
+		var points: PackedVector2Array = spec.get("points", PackedVector2Array()) as PackedVector2Array
+		if points.size() < 2:
+			continue
+		var detects: bool = bool(spec.get("detects_player", false))
+		var arrow_col: Color = COLOR_ENEMY_PATH_CHASE if detects else COLOR_ENEMY_PATH_PATROL
+		var shadow_col: Color = Color(0.04, 0.05, 0.07, 0.80)
+		var shaft_w: float = maxf(2.4, hex_size * 0.068)
+		var head_len: float = maxf(9.0, hex_size * 0.24)
+		var head_half_w: float = maxf(5.0, hex_size * 0.135)
+
+		for seg_i: int in range(points.size() - 1):
+			var p_from: Vector2 = points[seg_i]
+			var p_to: Vector2 = points[seg_i + 1]
+			var dir_vec: Vector2 = p_to - p_from
+			var seg_len: float = dir_vec.length()
+			if seg_len < 4.0:
+				continue
+			var unit_dir: Vector2 = dir_vec / seg_len
+			var start_trim: float = hex_size * 0.24 if seg_i == 0 else 2.0
+			var end_trim: float = hex_size * 0.24 if seg_i == points.size() - 2 else 2.0
+			if start_trim + end_trim >= seg_len:
+				continue
+			var a_pt: Vector2 = p_from + unit_dir * start_trim
+			var b_pt: Vector2 = p_to - unit_dir * end_trim
+			var tip_pt: Vector2 = b_pt
+			var shaft_end: Vector2 = tip_pt - unit_dir * (head_len * 0.65)
+			draw_line(a_pt + Vector2(1.0, 1.0), shaft_end + Vector2(1.0, 1.0), shadow_col, shaft_w + 1.4, true)
+			draw_line(a_pt, shaft_end, arrow_col, shaft_w, true)
+
+			var perp: Vector2 = Vector2(-unit_dir.y, unit_dir.x)
+			var base_center: Vector2 = tip_pt - unit_dir * head_len
+			var tri: PackedVector2Array = PackedVector2Array([
+				tip_pt,
+				base_center + perp * head_half_w,
+				base_center - perp * head_half_w,
+			])
+			draw_colored_polygon(tri, arrow_col)
+
+		# 출발 타일 적대 개체 배지 표시
+		var ent: Dictionary = spec.get("entity", {}) as Dictionary
+		var start_pos: Vector2 = origin + HexGrid.axial_to_pixel(spec.get("coord", Vector2i.ZERO) as Vector2i, hex_size)
+		var badge_pos: Vector2 = start_pos + Vector2(0.0, -hex_size * 0.28)
+		draw_circle(badge_pos, maxf(7.5, hex_size * 0.17), COLOR_ENEMY_TOKEN_BG)
+		draw_arc(badge_pos, maxf(7.5, hex_size * 0.17), 0.0, TAU, 16, arrow_col, 1.6, true)
+		if font != null:
+			var ent_label: String = str(ent.get("label", "적"))
+			var short_mark: String = ent_label.substr(0, 1) if not ent_label.is_empty() else "적"
+			_draw_shadowed_string(
+				font,
+				badge_pos + Vector2(-hex_size * 0.22, float(maxi(9, font_size - 2)) * 0.35),
+				short_mark,
+				HORIZONTAL_ALIGNMENT_CENTER,
+				hex_size * 0.44,
+				maxi(9, font_size - 2),
+				arrow_col
+			)
 
 
 ## GDD v0.3.5: 6방향 연결 비트마스크를 5종 모듈형 회전 오버레이 조각(cap/straight/curve_wide/curve_sharp/hub)과

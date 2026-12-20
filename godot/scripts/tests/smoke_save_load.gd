@@ -122,9 +122,15 @@ func _initialize() -> void:
 	assert(not gs.is_victory() and not gs.has_won(), "1일차는 승리 상태가 아니어야 함")
 
 	for _d: int in range(default_target - 2):
+		gs.set_hunger(gs_script.DEFAULT_START_HUNGER)
+		gs.set_thirst(gs_script.DEFAULT_START_THIRST)
+		gs.set_body_temp(gs_script.DEFAULT_BODY_TEMP)
 		gs.advance_day(false)
 	assert(gs.day == default_target - 1 and not gs.is_victory(), "목표 하루 전에는 아직 클리어 전이어야 함")
 
+	gs.set_hunger(gs_script.DEFAULT_START_HUNGER)
+	gs.set_thirst(gs_script.DEFAULT_START_THIRST)
+	gs.set_body_temp(gs_script.DEFAULT_BODY_TEMP)
 	gs.advance_day(false)
 	assert(gs.day == default_target and gs.is_victory() and gs.has_won(), "목표 일수 생존 도달 시 is_victory()는 true여야 함")
 
@@ -248,9 +254,12 @@ func _initialize() -> void:
 	assert(bool(post_use_load.get("ok", false)), "카드 사용 후 HUD 로드 실패")
 	assert(gs_loaded.hp == 68 and gs_loaded.stress == 27 and gs_loaded.get_card_count() == 2, "세이브/로드 왕복 후 카드 사용 결과 유지 불일치")
 
-	# 승리 상태 및 게임오버 상태에서는 카드 사용이 차단되어야 함 (99일 경과 동안 턴 종료 HP 감소를 고려해 시작 HP 보충)
+	# 승리 상태 및 게임오버 상태에서는 카드 사용이 차단되어야 함 (99일 경과 동안 임계치 이상 생존 유지 후 스킵)
 	gs_loaded.set_hp(100)
 	for _d2: int in range(default_target - 1):
+		gs_loaded.set_hunger(gs_script.DEFAULT_START_HUNGER)
+		gs_loaded.set_thirst(gs_script.DEFAULT_START_THIRST)
+		gs_loaded.set_body_temp(gs_script.DEFAULT_BODY_TEMP)
 		gs_loaded.advance_day(false)
 	assert(gs_loaded.is_victory(), "목표 일수 도달 시 승리 상태여야 함")
 	var blocked_win_use: Dictionary = hud.trigger_use_card()
@@ -371,9 +380,12 @@ func _initialize() -> void:
 		"로드 후 런 집계가 복원되어야 함"
 	)
 
-	# N일 생존 승리 도달 시 요약 패널 표시 및 Reset/Retry 외 버튼 잠금 확인 (턴 종료 HP -1/일 고려해 체력 회복 후 스킵)
+	# N일 생존 승리 도달 시 요약 패널 표시 및 Reset/Retry 외 버튼 잠금 확인 (임계치 이상 생존 유지 후 스킵)
 	gs_run.set_hp(100)
 	while not gs_run.is_victory():
+		gs_run.set_hunger(gs_script.DEFAULT_START_HUNGER)
+		gs_run.set_thirst(gs_script.DEFAULT_START_THIRST)
+		gs_run.set_body_temp(gs_script.DEFAULT_BODY_TEMP)
 		assert(hud_run.trigger_next_day() > 0, "승리 일차 진행 실패")
 	var win_summary: Dictionary = hud_run.get_run_summary()
 	assert(win_summary.get("state", &"") == &"victory", "승리 요약 state는 victory여야 함")
@@ -528,10 +540,10 @@ func _initialize() -> void:
 	# [UI-02] 모바일 세로 / 데스크톱 동적 해상도 스케일링 및 최소 폰트·터치 히트박스 하한선
 	var mobile_metrics: Dictionary = hud_ui.apply_responsive_layout(Vector2(390.0, 844.0))
 	assert(bool(mobile_metrics.get("is_compact", false)) and float(mobile_metrics.get("min_button_height", 0.0)) >= 44.0, "모바일 세로 화면 터치 히트박스는 44px 이상이어야 함")
-	assert(int(mobile_metrics.get("min_font_size", 0)) >= hud_script.MIN_FONT_SIZE and int(mobile_metrics.get("grid_columns", 0)) == 3, "모바일 세로 화면 최소 폰트 하한 및 3열 배낭 그리드 불일치")
+	assert(int(mobile_metrics.get("min_font_size", 0)) >= hud_script.MIN_FONT_SIZE and int(mobile_metrics.get("grid_columns", 0)) == 2, "모바일 세로 화면 최소 폰트 하한 및 2열 확대 카드 배낭 그리드 불일치")
 	assert(hud_ui._forage_button.custom_minimum_size.y >= 44.0, "실제 버튼 최소 높이가 모바일 터치 하한선을 충족해야 함")
 	var desktop_metrics: Dictionary = hud_ui.apply_responsive_layout(Vector2(1280.0, 720.0))
-	assert(not bool(desktop_metrics.get("is_compact", true)) and int(desktop_metrics.get("grid_columns", 0)) == 4, "데스크톱 해상도는 4열 배낭 그리드여야 함")
+	assert(not bool(desktop_metrics.get("is_compact", true)) and int(desktop_metrics.get("grid_columns", 0)) == 3, "데스크톱 해상도는 3열 확대 카드 배낭 그리드여야 함")
 
 	# [UI-04] 생존 막대 색상(정방향/역방향) 및 외기온·체온 표시 확인
 	assert(hud_script.get_vital_bar_color(80.0, 100.0, false) == hud_script.COLOR_OK, "정방향 고수치는 초록이어야 함")
@@ -1081,9 +1093,9 @@ func _initialize() -> void:
 	for log_i: int in range(180):
 		hud_v32._append_log("기록", "테스트 로그 #%d" % log_i, hud_script.COLOR_MUTED)
 	assert(hud_v32.get_log_history().size() == hud_script.MAX_LOG_HISTORY, "로그 링버퍼는 최대 150줄을 보관해야 함")
-	assert(not hud_v32.is_log_expanded() and hud_v32.get_visible_log_count() == 4 and not hud_v32._right_panel.visible, "기본 접힘 상태에서는 최상단 4줄 로그만 표시하고 드롭다운은 숨겨야 함")
-	assert(hud_v32.toggle_log_expanded() and hud_v32._right_panel.visible and hud_v32.get_visible_log_count() == 150 and hud_v32._log_line_labels.size() == 150, "펼치기 시 드롭다운이 열리고 150줄 전체 이력이 표시되어야 함")
-	assert(not hud_v32.toggle_log_expanded() and not hud_v32._right_panel.visible and hud_v32.get_visible_log_count() == 4, "접기 시 다시 4줄 고정 표시로 복귀해야 함")
+	assert(not hud_v32.is_log_expanded() and hud_v32.get_visible_log_count() == 4 and not hud_v32._right_panel.visible, "기본 접힘 상태에서는 최상단 4줄 로그만 표시하고 별도 창은 숨겨야 함")
+	assert(hud_v32.toggle_log_expanded() and hud_v32.is_log_inplace_expanded() and not hud_v32._right_panel.visible and hud_v32.get_visible_log_count() == 150 and hud_v32._log_line_labels.size() == 150, "펼치기 시 인플레이스 확장되고 150줄 전체 이력이 표시되어야 함")
+	assert(not hud_v32.toggle_log_expanded() and not hud_v32.is_log_inplace_expanded() and not hud_v32._right_panel.visible and hud_v32.get_visible_log_count() == 4, "접기 시 다시 4줄 고정 표시로 복귀해야 함")
 
 	# 배낭 카테고리 필터 & 더블클릭 즉시 사용 흐름 확인
 	gs_v32.set_hp(70)

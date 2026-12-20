@@ -1,0 +1,21 @@
+key,ko,en
+ITEM_CANNED_FOOD_NAME,통조림,Canned Food
+ITEM_CANNED_FOOD_DESC,"허기 +22 · 체력 +4\n보존 기간이 긴 비상 식량","+22 Hunger · +4 HP\nPreserved emergency ration"
+ITEM_BRANCH_NAME,나뭇가지,Branch
+ITEM_BRANCH_DESC,"모닥불·창 제작 재료\n기본 목재","Campfire & spear fuel\nBasic wood material"
+ITEM_WATER_BOTTLE_NAME,생수병,Water Bottle
+ITEM_WATER_BOTTLE_DESC,"갈증 +30 회복 (최대 3회)\n깨끗한 정제수","+30 Thirst (up to 3 uses)\nClean purified water"
+ITEM_EMPTY_BOTTLE_NAME,빈 물병,Empty Bottle
+ITEM_EMPTY_BOTTLE_DESC,"강가 인접 타일 채수 용기\n오염된 물 담기 가능","Collects river water\nReusable empty container"
+ITEM_BANDAGE_NAME,붕대,Bandage
+ITEM_BANDAGE_DESC,"체력 +20 회복\n외상 지혈 의약품","+20 HP recovery\nStops bleeding"
+ITEM_DISINFECTANT_NAME,소독약,Disinfectant
+ITEM_DISINFECTANT_DESC,"체력 +12 회복\n상처 소독·위생 개선","+12 HP recovery\nAntiseptic wound care"
+ITEM_PAINKILLER_NAME,진통제,Painkiller
+ITEM_PAINKILLER_DESC,"체력 +8 · 스트레스 -12\n통증·불안 완화","+8 HP · -12 Stress\nRelieves pain and panic"
+ITEM_DUCT_TAPE_NAME,덕트 테이프,Duct Tape
+ITEM_DUCT_TAPE_DESC,"접착·장비 수리 재료\n다용도 제작용","Adhesive & repair tape\nMulti-purpose material"
+ITEM_ROPE_NAME,밧줄,Rope
+ITEM_ROPE_DESC,"도구 결속·창 제작 재료\n강제 개방 판정 보조","Binding & spear crafting\nAssists forced entry"
+ITEM_KNIFE_NAME,단검,Survival Knife
+ITEM_KNIFE_DESC,"근접 무기·작업 도구\n창 조합·분해 시 내구도 상속","Melee weapon & utility\nRetains durability in spear"

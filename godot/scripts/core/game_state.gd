@@ -30,9 +30,14 @@ const GAME_MODE_ENDLESS_ENDING: StringName = &"endless_ending"
 const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동력 4
 const AP_HUNGER_DRAIN_PER_AP: int = 2        # AP 1 소모당 시간 경과 허기 소폭 감소
 const AP_THIRST_DRAIN_PER_AP: int = 3        # AP 1 소모당 시간 경과 갈증 소폭 감소
-const TURN_END_HP_DRAIN: int = 1             # 턴 종료 시 AP 1 수준 체력 소폭 감소(실제 AP 차감 별개)
+const TURN_END_HP_DRAIN: int = 0             # v0.3.6: 정상 상태 턴 종료 시 기본 HP 감소 없음 (임계치 이하 시에만 연동)
 const TURN_END_HUNGER_DRAIN: int = 2         # 턴 종료 시 AP 1 수준 허기 소폭 감소
 const TURN_END_THIRST_DRAIN: int = 3         # 턴 종료 시 AP 1 수준 갈증 소폭 감소
+const HUNGER_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 허기 20 이하 시 체력 감소 연동
+const THIRST_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 갈증 20 이하 시 체력 감소 연동
+const BODY_TEMP_HP_LOSS_LOW: float = 35.0    # v0.3.6: 저체온(35.0℃ 이하) 시 체력 감소 연동
+const BODY_TEMP_HP_LOSS_HIGH: float = 38.5   # v0.3.6: 고열(38.5℃ 이상) 시 체력 감소 연동
+const VITAL_THRESHOLD_HP_PENALTY: int = 4    # v0.3.6: 임계치 위반 항목당 턴 종료 HP 감소량
 const COMBAT_ENTRY_AP_COST: int = 1          # 전투 진입/반영 시 AP 1 강제 소모
 const COMBAT_ZERO_AP_HP_PENALTY: int = 20    # AP 0 이하 상태에서 전투 시 HP 20 차감
 const MAX_CARDS: int = 40                    # GDD [T-02] 확정: 이동 시 40장 이하 필수
@@ -41,8 +46,42 @@ const MIN_CARD_LIMIT: int = 20               # 음수/과소 한도 방어 하�
 const MAX_CARD_LIMIT_CAP: int = 60           # 과도 상한 방어 상한
 const SAVE_SCHEMA_VERSION: int = 1
 const DEFAULT_SAVE_PATH: String = "user://save_mvp.json"
+const DEFAULT_HISTORY_PATH: String = "user://run_history_mvp.json"
+const MAX_RUN_HISTORY_ENTRIES: int = 20
+const SCREEN_STATE_MAIN_MENU: StringName = &"main_menu"
+const SCREEN_STATE_PLAYING: StringName = &"playing"
 const SAVE_MODE_NORMAL: StringName = &"normal"
 const SAVE_MODE_IRONMAN: StringName = &"ironman"
+const DEFAULT_STARTING_ITEMS: Array[Dictionary] = [
+	{
+		"id": "canned_food",
+		"label": "통조림",
+		"description": "보존 기간이 긴 비상 식량. 허기를 크게 채우고 체력을 소폭 회복합니다.",
+		"category": "food",
+		"icon_path": "res://assets/items/item_canned_food.png",
+		"tags": ["식량", "일회용"],
+		"effect": {"category": &"food", "kind": &"consumable", "label": "통조림", "delta": {"hp": 4, "stress": -2, "hunger": 22, "thirst": 4}},
+	},
+	{
+		"id": "branch",
+		"label": "나뭇가지",
+		"description": "모닥불·창 제작에 쓰이는 기본 목재 재료입니다.",
+		"category": "general",
+		"icon_path": "res://assets/items/item_branch.png",
+		"tags": ["재료"],
+	},
+	{
+		"id": "water_bottle",
+		"label": "생수병",
+		"description": "깨끗한 식수(최대 3회). 다 마시거나 비우면 빈 물병이 남습니다.",
+		"category": "food",
+		"icon_path": "res://assets/items/item_water_bottle.png",
+		"charges": 3,
+		"max_charges": 3,
+		"tags": ["수분", "용기"],
+		"effect": {"category": &"food", "kind": &"consumable", "label": "생수병", "delta": {"hp": 0, "stress": -2, "hunger": 0, "thirst": 30}},
+	},
+]
 
 # GDD v0.3 4단계: 런 종료 기록 로그 집계 기본 키
 const DEFAULT_RUN_RECORDS: Dictionary = {
@@ -170,7 +209,7 @@ const DEFAULT_START_THIRST: int = 85   # 수분 보충 여지 확보
 const DEFAULT_OUTDOOR_TEMP: float = 20.0
 const MIN_OUTDOOR_TEMP: float = -20.0
 const MAX_OUTDOOR_TEMP: float = 40.0
-const DAILY_OUTDOOR_TEMP_DROP: float = 2.5
+const DAILY_OUTDOOR_TEMP_DROP: float = 0.6
 const DEFAULT_BODY_TEMP: float = 36.5
 const MIN_BODY_TEMP: float = 30.0
 const MAX_BODY_TEMP: float = 42.0
@@ -242,10 +281,36 @@ var _cards: Array[Dictionary] = []
 # - 현재 헥스 좌표, 시야/Fog, 소음 누적 및 추적자 상태: GDD [M-03], [T-03]
 # - 미니 턴제 주사위 전투 세션 및 명중·피해·회피 공식: GDD [B-01]~[B-04]
 
+func _ready() -> void:
+	if _cards.is_empty() and day == DEFAULT_START_DAY:
+		grant_starting_items(false)
+
+
 # ==============================================================================
-# 초기화
+# 초기화 및 신규 회차 시작 (초기 지급 아이템: 음식·나뭇가지·생수)
 # ==============================================================================
-func reset_state(emit_signals: bool = true) -> void:
+func grant_starting_items(emit_signal: bool = true) -> Array[Dictionary]:
+	var granted: Array[Dictionary] = []
+	for item_template: Dictionary in DEFAULT_STARTING_ITEMS:
+		var card_copy: Dictionary = item_template.duplicate(true)
+		_cards.append(card_copy)
+		granted.append(card_copy.duplicate(true))
+	if emit_signal:
+		_emit_inventory_changed()
+	return granted
+
+
+func start_new_run(emit_signals: bool = true, grant_starter_kit: bool = true) -> void:
+	reset_state(false, grant_starter_kit)
+	if emit_signals:
+		ap_changed.emit(current_ap, max_ap)
+		_emit_inventory_changed()
+		_emit_vitals_changed()
+		stats_changed.emit(get_core_stat_details())
+		day_advanced.emit(day)
+
+
+func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> void:
 	day = DEFAULT_START_DAY
 	target_survival_days = DEFAULT_TARGET_SURVIVAL_DAYS
 	ending_achieved = false
@@ -275,6 +340,8 @@ func reset_state(emit_signals: bool = true) -> void:
 	for key: String in CORE_STAT_KEYS:
 		stat_modifiers[key] = 0
 	_cards.clear()
+	if grant_starter_kit:
+		grant_starting_items(false)
 	if emit_signals:
 		ap_changed.emit(current_ap, max_ap)
 		_emit_inventory_changed()
@@ -361,41 +428,68 @@ func consume_combat_entry_cost() -> Dictionary:
 		"is_alive": is_alive(),
 	}
 
+## v0.3.6: 허기·갈증·체온 임계치 이하 여부 및 연동 HP 감소량을 계산한다.
+func compute_vital_threshold_hp_loss() -> Dictionary:
+	var reasons: Array[StringName] = []
+	var total_loss: int = TURN_END_HP_DRAIN
+	if hunger <= HUNGER_HP_LOSS_THRESHOLD:
+		total_loss += VITAL_THRESHOLD_HP_PENALTY
+		reasons.append(&"hunger")
+	if thirst <= THIRST_HP_LOSS_THRESHOLD:
+		total_loss += VITAL_THRESHOLD_HP_PENALTY
+		reasons.append(&"thirst")
+	if body_temp <= BODY_TEMP_HP_LOSS_LOW:
+		total_loss += VITAL_THRESHOLD_HP_PENALTY
+		reasons.append(&"hypothermia")
+	elif body_temp >= BODY_TEMP_HP_LOSS_HIGH:
+		total_loss += VITAL_THRESHOLD_HP_PENALTY
+		reasons.append(&"hyperthermia")
+	return {
+		"hp_loss": total_loss,
+		"reasons": reasons,
+		"any_threshold_breached": not reasons.is_empty(),
+	}
+
+
 func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	day += 1
 	run_records["days_survived"] = maxi(int(run_records.get("days_survived", 1)), day)
-	# GDD v0.3: 일차 진행에 따라 외기온(outdoor_temp)이 점차 하강하며,
-	# 저온 노출 시 체온이 소폭 내려가고 감염은 활성 상태(> 0)일 때 백그라운드로 진행한다.
+	# GDD v0.3.6: 완만한 외기 온도 하강(0.6℃/일), 저온 노출 시 체온 점진 하강,
+	# 그리고 허기·갈증·체온 임계치 이하 시에만 HP 감소를 연동한다.
 	var vitals_dirty: bool = false
 	var next_outdoor: float = clampf(outdoor_temp - DAILY_OUTDOOR_TEMP_DROP, MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
 	if not is_equal_approx(next_outdoor, outdoor_temp):
 		outdoor_temp = next_outdoor
 		vitals_dirty = true
-	if outdoor_temp <= 5.0:
-		var next_body: float = clampf(body_temp - 0.5, MIN_BODY_TEMP, MAX_BODY_TEMP)
+	if outdoor_temp <= 4.0:
+		var severe_drop: float = 0.25 if has_shelter else 0.45
+		var next_body: float = clampf(body_temp - severe_drop, MIN_BODY_TEMP, MAX_BODY_TEMP)
 		if not is_equal_approx(next_body, body_temp):
 			body_temp = next_body
+			vitals_dirty = true
+	elif outdoor_temp <= 10.0 and not has_shelter:
+		var mild_body: float = clampf(body_temp - 0.15, MIN_BODY_TEMP, MAX_BODY_TEMP)
+		if not is_equal_approx(mild_body, body_temp):
+			body_temp = mild_body
 			vitals_dirty = true
 	if infection > MIN_INFECTION:
 		var next_infection: int = clampi(infection + DAILY_INFECTION_GROWTH, MIN_INFECTION, MAX_INFECTION)
 		if next_infection != infection:
 			infection = next_infection
 			vitals_dirty = true
-	# v0.3.3: 턴 종료 시에도 실제 AP 차감과 별개로 AP 1 수준 체력·허기·갈증·체온 영향을 적용한다.
 	if turn_end_vital_drain_enabled:
-		var next_hp: int = clampi(hp - TURN_END_HP_DRAIN, MIN_VITAL, max_hp)
 		var next_hunger: int = clampi(hunger - TURN_END_HUNGER_DRAIN, MIN_VITAL, max_hunger)
 		var next_thirst: int = clampi(thirst - TURN_END_THIRST_DRAIN, MIN_VITAL, max_thirst)
-		if next_hp != hp or next_hunger != hunger or next_thirst != thirst:
-			hp = next_hp
+		if next_hunger != hunger or next_thirst != thirst:
 			hunger = next_hunger
 			thirst = next_thirst
 			vitals_dirty = true
-		if outdoor_temp <= 12.0 and not has_shelter:
-			var cold_drop: float = 0.2 if outdoor_temp > 5.0 else 0.3
-			var cooled_body: float = clampf(body_temp - cold_drop, MIN_BODY_TEMP, MAX_BODY_TEMP)
-			if not is_equal_approx(cooled_body, body_temp):
-				body_temp = cooled_body
+		var hp_pen_info: Dictionary = compute_vital_threshold_hp_loss()
+		var hp_loss: int = maxi(0, int(hp_pen_info.get("hp_loss", 0)))
+		if hp_loss > 0:
+			var next_hp: int = clampi(hp - hp_loss, MIN_VITAL, max_hp)
+			if next_hp != hp:
+				hp = next_hp
 				vitals_dirty = true
 	# TODO(밸런스 미확정 placeholder):
 	# - 야외 캠핑 기습/AP 회복 감소 규칙 (GDD [T-04])
@@ -1559,3 +1653,75 @@ func load_from_file(path: String = DEFAULT_SAVE_PATH, emit_signals: bool = true)
 		"meta": {},
 		"extra": {},
 	}
+
+
+# ==============================================================================
+# GDD v0.3.6: 저장 데이터 유무 분기 메인 메뉴 상태 및 런 이력(히스토리) 관리
+# ==============================================================================
+func has_valid_save_data(path: String = DEFAULT_SAVE_PATH) -> bool:
+	var meta: Dictionary = get_save_metadata(path)
+	return bool(meta.get("valid", false))
+
+
+## 저장 데이터가 있으면 메인 메뉴(이어하기/새로 시작/이력/종료), 없으면 바로 플레이 진입 분기를 반환한다.
+func get_initial_screen_state(save_path: String = DEFAULT_SAVE_PATH) -> StringName:
+	return SCREEN_STATE_MAIN_MENU if has_valid_save_data(save_path) else SCREEN_STATE_PLAYING
+
+
+func build_run_history_entry(end_state_override: StringName = &"") -> Dictionary:
+	var state_name: StringName = end_state_override
+	if state_name.is_empty():
+		if not is_alive():
+			state_name = &"game_over"
+		elif is_victory():
+			state_name = &"victory"
+		else:
+			state_name = &"abandoned"
+	return {
+		"ended_at": Time.get_datetime_string_from_system(false, false),
+		"day": day,
+		"target_survival_days": target_survival_days,
+		"state": String(state_name),
+		"end_reason": get_end_reason(),
+		"game_mode": String(game_mode),
+		"save_mode": String(save_mode),
+		"card_count": _cards.size(),
+		"run_records": get_run_records(),
+	}
+
+
+func load_run_history(history_path: String = DEFAULT_HISTORY_PATH) -> Array[Dictionary]:
+	var target_path: String = history_path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_HISTORY_PATH
+	var entries: Array[Dictionary] = []
+	if not FileAccess.file_exists(target_path):
+		return entries
+	var file: FileAccess = FileAccess.open(target_path, FileAccess.READ)
+	if file == null:
+		return entries
+	var raw_text: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(raw_text)
+	var arr_v: Variant = parsed.get("entries", []) if parsed is Dictionary else parsed
+	if arr_v is Array:
+		for item: Variant in (arr_v as Array):
+			if item is Dictionary:
+				entries.append((item as Dictionary).duplicate(true))
+	return entries
+
+
+func append_run_history(entry: Dictionary = {}, history_path: String = DEFAULT_HISTORY_PATH) -> Array[Dictionary]:
+	var target_path: String = history_path.strip_edges()
+	if target_path.is_empty():
+		target_path = DEFAULT_HISTORY_PATH
+	var entries: Array[Dictionary] = load_run_history(target_path)
+	var to_add: Dictionary = entry.duplicate(true) if not entry.is_empty() else build_run_history_entry()
+	entries.insert(0, to_add)
+	while entries.size() > MAX_RUN_HISTORY_ENTRIES:
+		entries.pop_back()
+	var file: FileAccess = FileAccess.open(target_path, FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify({"schema_version": 1, "entries": entries}, "\t"))
+		file.close()
+	return entries

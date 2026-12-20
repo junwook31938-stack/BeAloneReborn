@@ -379,7 +379,12 @@ func _initialize() -> void:
     assert(forage_script.get_item_category("spear") == forage_script.ITEM_CATEGORY_EQUIPMENT, "spear 카테고리는 equipment여야 함")
     var wb_eff: Dictionary = forage_script.get_item_effect_by_id("water_bottle")
     assert(int((wb_eff.get("delta", {}) as Dictionary).get("thirst", 0)) == 30, "외부 테이블 생수병 갈증 회복 수치(30) 불일치")
-    assert(forage_script.get_item_icon_path("canned_food", true) == "res://assets/items/item_canned_food.png", "존재하는 아이템 icon_path 조회 불일치")
+    var canned_icon: String = forage_script.get_item_icon_path("canned_food", true)
+    var canned_card: String = forage_script.get_item_card_path("canned_food", true)
+    assert(canned_icon == "res://assets/items/card_canned_food.png" or canned_icon == "res://assets/items/item_canned_food.png", "존재하는 아이템 icon_path 조회 불일치: " + canned_icon)
+    assert(canned_card == canned_icon, "존재하는 아이템 card_path/icon_path 조회 계약 불일치")
+    var empty_bottle_card: String = forage_script.get_item_card_path("empty_bottle", true)
+    assert(empty_bottle_card == "res://assets/items/card_empty_bottle.png" or empty_bottle_card == "res://assets/items/item_empty_bottle.png", "빈 물병 card_path 조회 불일치: " + empty_bottle_card)
     assert(forage_script.get_item_icon_path("unknown_missing_item_xyz", true) == "", "없는 아이템 icon_path는 빈 문자열 폴백이어야 함")
 
     # 존재하지 않는 경로 지정 시 안전한 기본 폴백 동작 확인 후 기본 경로 복원
