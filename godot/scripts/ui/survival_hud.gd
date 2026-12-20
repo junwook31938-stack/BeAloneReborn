@@ -4405,6 +4405,7 @@ func _format_effect_deltas(delta_dict: Dictionary) -> String:
 	var str_d: int = int(delta_dict.get("stress", 0))
 	var hun_d: int = int(delta_dict.get("hunger", 0))
 	var thi_d: int = int(delta_dict.get("thirst", 0))
+	var inf_d: int = int(delta_dict.get("infection", 0))
 	if hp_d != 0:
 		parts.append("HP%s" % _format_signed(hp_d))
 	if str_d != 0:
@@ -4413,6 +4414,8 @@ func _format_effect_deltas(delta_dict: Dictionary) -> String:
 		parts.append("HUN%s" % _format_signed(hun_d))
 	if thi_d != 0:
 		parts.append("THI%s" % _format_signed(thi_d))
+	if inf_d != 0:
+		parts.append("INF%s" % _format_signed(inf_d))
 	return " ".join(parts) if not parts.is_empty() else "효과 없음"
 
 

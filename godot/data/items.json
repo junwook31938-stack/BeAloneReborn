@@ -22,13 +22,27 @@
       "desc_key": "ITEM_DRIED_MEAT_DESC",
       "korean_name": "육포",
       "label": "육포",
-      "description": "가볍게 휴대하는 건조 식량. 허기를 채우지만 약간 목이 마릅니다.",
+      "description": "가볍게 휴대하는 건조 식량. 허기를 크게 채우며 장기 보관에 유리합니다.",
       "category": "food",
       "kind": "consumable",
-      "card_path": "",
+      "card_path": "res://assets/items/card_dried_meat.png",
       "icon_path": "",
       "tags": ["식량", "일회용"],
-      "delta": { "hp": 2, "stress": -1, "hunger": 20, "thirst": -4 }
+      "delta": { "hp": 2, "stress": -1, "hunger": 25, "thirst": -4 }
+    },
+    "ration_pack": {
+      "id": "ration_pack",
+      "name_key": "ITEM_RATION_PACK_NAME",
+      "desc_key": "ITEM_RATION_PACK_DESC",
+      "korean_name": "전투식량",
+      "label": "전투식량",
+      "description": "허기를 크게 채우고 사기를 유지해 주는 고열량 비상 식량입니다.",
+      "category": "food",
+      "kind": "consumable",
+      "card_path": "res://assets/items/card_ration_pack.png",
+      "icon_path": "",
+      "tags": ["식량", "일회용"],
+      "delta": { "hp": 6, "stress": -6, "hunger": 40, "thirst": 6 }
     },
     "wild_berry": {
       "id": "wild_berry",
@@ -64,17 +78,17 @@
       "id": "polluted_water",
       "name_key": "ITEM_POLLUTED_WATER_NAME",
       "desc_key": "ITEM_POLLUTED_WATER_DESC",
-      "korean_name": "오염된 물",
+      "korean_name": "오염수",
       "label": "오염된 물",
       "description": "강가에서 채수한 비정수 물. 모닥불·정수 알약으로 정화해 마실 수 있습니다.",
       "category": "food",
       "kind": "consumable",
-      "card_path": "",
+      "card_path": "res://assets/items/card_polluted_water.png",
       "icon_path": "",
       "max_charges": 1,
       "empty_id": "empty_bottle",
       "tags": ["수분", "오염", "용기"],
-      "delta": { "hp": -5, "stress": 4, "hunger": 0, "thirst": 18 }
+      "delta": { "hp": -5, "stress": 4, "hunger": 0, "thirst": 15, "infection": 10 }
     },
     "empty_bottle": {
       "id": "empty_bottle",
@@ -144,16 +158,30 @@
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 20, "stress": -3, "hunger": 0, "thirst": 0 }
     },
+    "medkit": {
+      "id": "medkit",
+      "name_key": "ITEM_MEDKIT_NAME",
+      "desc_key": "ITEM_MEDKIT_DESC",
+      "korean_name": "구급상자",
+      "label": "구급상자",
+      "description": "전문 응급처치 키트. 체력을 크게 회복하고 출혈과 스트레스를 완화합니다.",
+      "category": "medicine",
+      "kind": "medicine",
+      "card_path": "res://assets/items/card_medkit.png",
+      "icon_path": "",
+      "tags": ["의약품", "일회용"],
+      "delta": { "hp": 45, "stress": -6, "hunger": 0, "thirst": 0 }
+    },
     "med_kit": {
       "id": "med_kit",
-      "name_key": "ITEM_MED_KIT_NAME",
-      "desc_key": "ITEM_MED_KIT_DESC",
+      "name_key": "ITEM_MEDKIT_NAME",
+      "desc_key": "ITEM_MEDKIT_DESC",
       "korean_name": "구급상자",
       "label": "구급상자",
       "description": "전문 응급처치 키트. 체력을 크게 회복하고 스트레스를 낮춥니다.",
       "category": "medicine",
       "kind": "medicine",
-      "card_path": "",
+      "card_path": "res://assets/items/card_medkit.png",
       "icon_path": "",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 35, "stress": -6, "hunger": 0, "thirst": 0 }
@@ -164,13 +192,13 @@
       "desc_key": "ITEM_ANTIBIOTICS_DESC",
       "korean_name": "항생제",
       "label": "항생제",
-      "description": "감염 악화를 억제하고 체력을 회복하는 희귀 의약품입니다.",
+      "description": "중증 감염을 치료하고 체력을 회복하는 희귀 의약품입니다.",
       "category": "medicine",
       "kind": "medicine",
-      "card_path": "",
+      "card_path": "res://assets/items/card_antibiotics.png",
       "icon_path": "",
       "tags": ["의약품", "일회용"],
-      "delta": { "hp": 15, "stress": -4, "hunger": 0, "thirst": 0 }
+      "delta": { "hp": 15, "stress": -4, "hunger": 0, "thirst": 0, "infection": -35 }
     },
     "disinfectant": {
       "id": "disinfectant",
@@ -178,13 +206,13 @@
       "desc_key": "ITEM_DISINFECTANT_DESC",
       "korean_name": "소독약",
       "label": "소독약",
-      "description": "상처 부위를 소독해 체력을 회복하고 위생 상태를 개선합니다.",
+      "description": "상처 부위를 소독해 체력을 회복하고 감염을 억제합니다.",
       "category": "medicine",
       "kind": "medicine",
       "card_path": "res://assets/items/card_disinfectant.png",
       "icon_path": "res://assets/items/item_disinfectant.png",
       "tags": ["의약품", "일회용"],
-      "delta": { "hp": 12, "stress": -2, "hunger": 0, "thirst": 0 }
+      "delta": { "hp": 12, "stress": -2, "hunger": 0, "thirst": 0, "infection": -20 }
     },
     "painkiller": {
       "id": "painkiller",
@@ -253,6 +281,32 @@
       "icon_path": "res://assets/items/item_duct_tape.png",
       "tags": ["재료", "수리"]
     },
+    "scrap_metal": {
+      "id": "scrap_metal",
+      "name_key": "ITEM_SCRAP_METAL_NAME",
+      "desc_key": "ITEM_SCRAP_METAL_DESC",
+      "korean_name": "고철",
+      "label": "고철",
+      "description": "무기·도구 제작과 장비 수리에 쓰이는 금속 부품입니다.",
+      "category": "general",
+      "kind": "material",
+      "card_path": "res://assets/items/card_scrap_metal.png",
+      "icon_path": "",
+      "tags": ["재료", "수리"]
+    },
+    "cloth": {
+      "id": "cloth",
+      "name_key": "ITEM_CLOTH_NAME",
+      "desc_key": "ITEM_CLOTH_DESC",
+      "korean_name": "천 조각",
+      "label": "천 조각",
+      "description": "붕대 제작이나 방한 보강에 활용되는 직물 재료입니다.",
+      "category": "general",
+      "kind": "material",
+      "card_path": "res://assets/items/card_cloth.png",
+      "icon_path": "",
+      "tags": ["재료"]
+    },
     "stone": {
       "id": "stone",
       "name_key": "ITEM_STONE_NAME",
@@ -268,14 +322,14 @@
     },
     "scrap_cloth": {
       "id": "scrap_cloth",
-      "name_key": "ITEM_SCRAP_CLOTH_NAME",
-      "desc_key": "ITEM_SCRAP_CLOTH_DESC",
+      "name_key": "ITEM_CLOTH_NAME",
+      "desc_key": "ITEM_CLOTH_DESC",
       "korean_name": "천 조각",
       "label": "천 조각",
       "description": "응급 처치나 장비 보수에 활용되는 천 재료입니다.",
       "category": "general",
       "kind": "material",
-      "card_path": "",
+      "card_path": "res://assets/items/card_cloth.png",
       "icon_path": "",
       "tags": ["재료"]
     },
@@ -291,6 +345,20 @@
       "card_path": "",
       "icon_path": "",
       "tags": ["재료"]
+    },
+    "matches": {
+      "id": "matches",
+      "name_key": "ITEM_MATCHES_NAME",
+      "desc_key": "ITEM_MATCHES_DESC",
+      "korean_name": "성냥",
+      "label": "성냥",
+      "description": "모닥불 점화와 제작에 활용하는 휴대용 점화 도구입니다.",
+      "category": "tool",
+      "kind": "tool",
+      "card_path": "res://assets/items/card_matches.png",
+      "icon_path": "",
+      "durability": 5,
+      "tags": ["도구", "불", "재료"]
     },
     "flint": {
       "id": "flint",
@@ -323,15 +391,29 @@
       "id": "crowbar",
       "name_key": "ITEM_CROWBAR_NAME",
       "desc_key": "ITEM_CROWBAR_DESC",
-      "korean_name": "쇠지렛대",
-      "label": "쇠지렛대",
-      "description": "잠긴 문 강제 개방과 근접 방어에 유리한 튼튼한 도구입니다.",
+      "korean_name": "지렛대",
+      "label": "지렛대",
+      "description": "잠긴 문 강제 개방과 근접 전투에 유리한 튼튼한 도구입니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "",
+      "card_path": "res://assets/items/card_crowbar.png",
       "icon_path": "",
       "durability": 12,
-      "tags": ["도구"]
+      "tags": ["도구", "무기"]
+    },
+    "snare": {
+      "id": "snare",
+      "name_key": "ITEM_SNARE_NAME",
+      "desc_key": "ITEM_SNARE_DESC",
+      "korean_name": "덫",
+      "label": "덫",
+      "description": "소형 사냥감을 포획해 식량을 수급하는 설치형 사냥 도구입니다.",
+      "category": "tool",
+      "kind": "tool",
+      "card_path": "res://assets/items/card_snare.png",
+      "icon_path": "",
+      "durability": 4,
+      "tags": ["도구", "사냥"]
     },
     "lockpick": {
       "id": "lockpick",

@@ -165,11 +165,35 @@ const ITEM_EFFECTS: Dictionary = {
 		"label": "붕대",
 		"delta": {"hp": 20, "stress": -3, "hunger": 0, "thirst": 0},
 	},
+	"medkit": {
+		"category": &"medicine",
+		"kind": &"medicine",
+		"label": "구급상자",
+		"delta": {"hp": 45, "stress": -6, "hunger": 0, "thirst": 0},
+	},
 	"med_kit": {
 		"category": &"medicine",
 		"kind": &"medicine",
 		"label": "구급상자",
 		"delta": {"hp": 35, "stress": -6, "hunger": 0, "thirst": 0},
+	},
+	"antibiotics": {
+		"category": &"medicine",
+		"kind": &"medicine",
+		"label": "항생제",
+		"delta": {"hp": 15, "stress": -4, "hunger": 0, "thirst": 0, "infection": -35},
+	},
+	"dried_meat": {
+		"category": &"food",
+		"kind": &"consumable",
+		"label": "육포",
+		"delta": {"hp": 2, "stress": -1, "hunger": 25, "thirst": -4},
+	},
+	"ration_pack": {
+		"category": &"food",
+		"kind": &"consumable",
+		"label": "전투식량",
+		"delta": {"hp": 6, "stress": -6, "hunger": 40, "thirst": 6},
 	},
 	"water_bottle": {
 		"category": &"food",
@@ -210,11 +234,15 @@ const ITEM_EFFECTS: Dictionary = {
 	"branch": {"category": &"general", "kind": &"material", "label": "나뭇가지"},
 	"rope": {"category": &"general", "kind": &"material", "label": "밧줄"},
 	"stone": {"category": &"general", "kind": &"material", "label": "돌멩이"},
+	"scrap_metal": {"category": &"general", "kind": &"material", "label": "고철"},
+	"cloth": {"category": &"general", "kind": &"material", "label": "천 조각"},
 	"scrap_cloth": {"category": &"general", "kind": &"material", "label": "천 조각"},
 	"wood_log": {"category": &"general", "kind": &"material", "label": "통나무"},
+	"matches": {"category": &"tool", "kind": &"tool", "label": "성냥", "durability": 5},
 	"flint": {"category": &"tool", "kind": &"tool", "label": "부싯돌"},
 	"campfire": {"category": &"tool", "kind": &"tool", "label": "모닥불", "durability": 3},
-	"crowbar": {"category": &"tool", "kind": &"tool", "label": "쇠지렛대", "durability": 12},
+	"crowbar": {"category": &"tool", "kind": &"tool", "label": "지렛대", "durability": 12},
+	"snare": {"category": &"tool", "kind": &"tool", "label": "덫", "durability": 4},
 	"lockpick": {"category": &"tool", "kind": &"tool", "label": "자물쇠따개", "durability": 5},
 	"torch": {"category": &"tool", "kind": &"tool", "label": "횃불", "durability": 4},
 	"knife": {"category": &"equipment", "kind": &"weapon", "label": "단검", "durability": 10},
@@ -1629,6 +1657,9 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 		int(delta.get("hunger", 0)),
 		int(delta.get("thirst", 0))
 	)
+	var infection_delta: int = int(delta.get("infection", 0))
+	if infection_delta != 0 and state.has_method("modify_infection"):
+		state.call("modify_infection", infection_delta)
 
 	var remaining_charges: int = 0
 	var replaced_with_empty: bool = false
@@ -2064,6 +2095,12 @@ func _build_item_card(card_id: String, tags: Array) -> Dictionary:
 		"category": String(get_item_category(card_id)),
 		"tags": tags.duplicate(),
 	}
+	var name_key: String = get_item_name_key(card_id)
+	var desc_key: String = get_item_desc_key(card_id)
+	if not name_key.is_empty():
+		card["name_key"] = name_key
+	if not desc_key.is_empty():
+		card["desc_key"] = desc_key
 	var card_path: String = get_item_card_path(card_id)
 	if not card_path.is_empty():
 		card["card_path"] = card_path

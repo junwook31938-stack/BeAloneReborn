@@ -22,7 +22,7 @@ ITEM_KNIFE_DESC,"근접 무기·내구 상속\n수색·전투용","Melee & durab
 ITEM_ANTIBIOTICS_NAME,항생제,Antibiotics,抗生物質
 ITEM_ANTIBIOTICS_DESC,"중증 감염 치료\n의약품","Cures severe infection\nMedicine","重度感染を治療\n医薬品"
 ITEM_DRIED_MEAT_NAME,육포,Dried Meat,干し肉
-ITEM_DRIED_MEAT_DESC,"허기 +25 회복\n장기 보관"," +25 Hunger\nLong shelf life","空腹 +25\n長期保存"
+ITEM_DRIED_MEAT_DESC,"허기 +25 회복\n장기 보관","+25 Hunger\nLong shelf life","空腹 +25\n長期保存"
 ITEM_POLLUTED_WATER_NAME,오염수,Polluted Water,汚染水
 ITEM_POLLUTED_WATER_DESC,"정화 필요\n갈증 +15 (위험)","Needs boiling\n+15 Thirst (risk)","浄水が必要\n喉の渇き +15"
 ITEM_MEDKIT_NAME,구급상자,Medkit,救急箱
