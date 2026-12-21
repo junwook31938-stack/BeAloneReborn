@@ -1,0 +1,914 @@
+class_name CombatSession
+extends RefCounted
+## BeAloneReborn 수동 전투 세션 순수 코어 로직 (UI/렌더링 완전 분리).
+##
+## 설계 원칙:
+## - 시안 B 수동 전투 3버튼 규격: ATTACK(AP 1) / USE ITEM(AP 0) / FLEE(AP 1). DEFEND는 비활성화한다.
+## - AP 1 소모, AP 0 상태에서 ATTACK/FLEE 시도 시 HP -20 차감(0 하한 클램프, 사망 즉시 defeat).
+## - 다중 적 말 타겟팅, 정확한 2d6 명중률/도주율 산출, 주사위 바 스냅샷, 적 도감 카탈로그(위험도/베이스 링 컬러/행동 패턴/드롭 보상 xN)를 제공한다.
+
+signal action_resolved(report: Dictionary)
+signal target_changed(target_index: int)
+signal session_ended(result: Dictionary)
+
+const ACTION_ATTACK: StringName = &"attack"
+const ACTION_USE_ITEM: StringName = &"use_item"
+const ACTION_FLEE: StringName = &"flee"
+const ACTION_DEFEND: StringName = &"defend"
+
+const OUTCOME_ONGOING: StringName = &"ongoing"
+const OUTCOME_VICTORY: StringName = &"victory"
+const OUTCOME_FLED: StringName = &"fled"
+const OUTCOME_DEFEAT: StringName = &"defeat"
+
+const ACTION_AP_COST: int = 1
+const ZERO_AP_HP_PENALTY: int = 20
+const DIE_SIDES: int = 6
+
+const FORAGING_SYSTEM_SCRIPT_PATH: String = "res://scripts/core/foraging_system.gd"
+
+const THREAT_RING_SPEC: Dictionary = {
+	DiceCombat.THREAT_LOW: {
+		"label": "낮음",
+		"ring_hex": "#2E7D4F",
+		"ring_name": "에메랄드 링",
+		"ring_color": Color(0.180392, 0.490196, 0.309804, 1.0),
+	},
+	DiceCombat.THREAT_MEDIUM: {
+		"label": "보통",
+		"ring_hex": "#B87314",
+		"ring_name": "앰버 링",
+		"ring_color": Color(0.721569, 0.45098, 0.078431, 1.0),
+	},
+	DiceCombat.THREAT_HIGH: {
+		"label": "높음",
+		"ring_hex": "#B8322A",
+		"ring_name": "크림슨 링",
+		"ring_color": Color(0.721569, 0.196078, 0.164706, 1.0),
+	},
+}
+
+const ENEMY_BEHAVIOR_PATTERNS: Dictionary = {
+	&"zombie": [
+		"할퀴기: 기본 근접 공격 (피해 보통)",
+		"물어뜯기: 명중 +1 · 피격 시 스트레스 +3 추가",
+		"느린 추격: 민첩 1 · 도주 판정 보통",
+	],
+	&"raider": [
+		"무장 타격: 균형 잡힌 근접 공격",
+		"강타: 명중 -1 · 피해 +2 강공격",
+		"경계 방어: 회피 +1 · 방어 +2 태세 전환",
+	],
+	&"feral_dog": [
+		"재빠른 돌진: 민첩 4 선공 성향",
+		"물어뜯기: 명중 +1 · 도주 방해(보정 -1)",
+		"저방어 기동: 방어 0으로 치명타에 취약",
+	],
+	&"infected_brute": [
+		"묵직한 강타: 공격 5 · 피해 +2 고위력",
+		"공포 유발: 피격 시 스트레스 +10 누적",
+		"둔중한 추격: 민첩 1 · 도주 보정 +2 유리",
+	],
+	&"scavenger": [
+		"약탈 습격: 중간 위협의 기습 공격",
+		"경계 태세: 방어 전환 후 반격 노림",
+		"보급 약탈: 처치 시 생수병 드롭",
+	],
+	&"armored_stalker": [
+		"장갑 돌파: 방어 3 · 높은 내구력",
+		"집요한 추적: 도주 보정 -1 · 민첩 3",
+		"정밀 강타: 피격 시 스트레스 +9",
+	],
+	&"pack_alpha": [
+		"무리 지휘 강타: 공격 5 · 민첩 4 선공",
+		"포위 추격: 도주 보정 -2 (이탈 매우 어려움)",
+		"광포한 물어뜯기: 높은 명중과 스트레스 압박",
+	],
+}
+
+var outcome: StringName = OUTCOME_ONGOING
+var turn_count: int = 0
+var selected_target_index: int = 0
+var player: Dictionary = {}
+var enemies: Array[Dictionary] = []
+var source_label: String = "조우 전투"
+var triggered_by_noise: bool = false
+var last_dice_snapshot: Dictionary = {}
+
+var _initial_player_hp: int = 100
+var _vital_deltas: Dictionary = {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0}
+var _reward_cards: Array[Dictionary] = []
+var _consumed_card_ids: Array[String] = []
+var _turn_log: Array[Dictionary] = []
+var _total_ap_spent: int = 0
+var _total_hp_penalty: int = 0
+var _result_applied: bool = false
+var _game_state: Node = null
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _forced_rolls: Array[int] = []
+
+
+func _init(
+	player_config: Dictionary = {},
+	enemy_configs: Array = [],
+	game_state: Node = null,
+	rng_seed: int = -1
+) -> void:
+	_game_state = game_state
+	if rng_seed >= 0:
+		_rng.seed = rng_seed
+	else:
+		_rng.randomize()
+
+	_setup_player(player_config)
+	_setup_enemies(enemy_configs)
+	selected_target_index = _find_first_alive_enemy_index()
+
+
+static func get_ring_spec_for_threat(threat_level: StringName) -> Dictionary:
+	var norm: StringName = StringName(String(threat_level).strip_edges().to_lower())
+	if THREAT_RING_SPEC.has(norm):
+		return (THREAT_RING_SPEC[norm] as Dictionary).duplicate(true)
+	return (THREAT_RING_SPEC[DiceCombat.THREAT_LOW] as Dictionary).duplicate(true)
+
+
+static func format_enemy_drop_rewards(raw_rewards: Array) -> Array[Dictionary]:
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	var counts: Dictionary = {}
+	var order: Array[String] = []
+	var labels: Dictionary = {}
+	for raw_item: Variant in raw_rewards:
+		if not (raw_item is Dictionary):
+			continue
+		var d: Dictionary = raw_item as Dictionary
+		var item_id: String = str(d.get("id", "")).strip_edges()
+		if item_id.is_empty():
+			continue
+		var qty: int = maxi(1, int(d.get("count", d.get("quantity", 1))))
+		if not counts.has(item_id):
+			order.append(item_id)
+			counts[item_id] = 0
+			var lbl: String = str(d.get("korean_name", d.get("label", ""))).strip_edges()
+			if lbl.is_empty() and d.get("effect", null) is Dictionary:
+				lbl = str((d["effect"] as Dictionary).get("label", "")).strip_edges()
+			if lbl.is_empty() and foraging_script != null and foraging_script.has_method("get_item_label"):
+				lbl = str(foraging_script.call("get_item_label", d, false)).strip_edges()
+			labels[item_id] = lbl if not lbl.is_empty() else item_id
+		counts[item_id] = int(counts[item_id]) + qty
+
+	var formatted: Array[Dictionary] = []
+	for item_id: String in order:
+		var qty: int = int(counts[item_id])
+		var lbl: String = str(labels[item_id])
+		formatted.append({
+			"id": item_id,
+			"label": lbl,
+			"count": qty,
+			"display": "%s x%d" % [lbl, qty],
+		})
+	return formatted
+
+
+static func get_enemy_intel_catalog(encountered_map: Dictionary = {}) -> Array[Dictionary]:
+	var catalog: Array[Dictionary] = []
+	var preset_ids: Array[StringName] = DiceCombat.get_enemy_preset_ids()
+	for pid: StringName in preset_ids:
+		var preset: Dictionary = DiceCombat.get_enemy_preset(pid)
+		if preset.is_empty():
+			continue
+		var eid: String = str(preset.get("id", String(pid)))
+		var threat: StringName = StringName(preset.get("threat_level", DiceCombat.THREAT_LOW))
+		var ring_spec: Dictionary = get_ring_spec_for_threat(threat)
+		var enc_info: Dictionary = {}
+		if encountered_map.has(eid) and encountered_map[eid] is Dictionary:
+			enc_info = encountered_map[eid] as Dictionary
+		var enc_count: int = maxi(0, int(enc_info.get("count", 0)))
+		var def_count: int = maxi(0, int(enc_info.get("defeated", 0)))
+		var patterns: Array = ENEMY_BEHAVIOR_PATTERNS.get(pid, ["기본 근접 공격"]) as Array
+		var drops: Array[Dictionary] = format_enemy_drop_rewards(preset.get("reward_cards", []) as Array)
+		catalog.append({
+			"id": eid,
+			"preset_id": pid,
+			"name": str(preset.get("name", eid)),
+			"threat_level": threat,
+			"threat_label": str(ring_spec.get("label", "낮음")),
+			"ring_hex": str(ring_spec.get("ring_hex", "#2E7D4F")),
+			"ring_name": str(ring_spec.get("ring_name", "에메랄드 링")),
+			"ring_color": ring_spec.get("ring_color", Color(0.18, 0.49, 0.31, 1.0)),
+			"hp": int(preset.get("hp", 14)),
+			"max_hp": int(preset.get("max_hp", 14)),
+			"attack": int(preset.get("attack", 3)),
+			"defense": int(preset.get("defense", 1)),
+			"agility": int(preset.get("agility", 1)),
+			"flee_modifier": int(preset.get("flee_modifier", 0)),
+			"stress_on_hit": int(preset.get("stress_on_hit", 5)),
+			"patterns": patterns.duplicate(),
+			"drops": drops,
+			"encountered": enc_count > 0,
+			"encounter_count": enc_count,
+			"defeated_count": def_count,
+		})
+	return catalog
+
+
+static func get_available_actions() -> Array[StringName]:
+	# 시안 B 전투 UI 규격: DEFEND 제외, 3버튼만 노출
+	return [ACTION_ATTACK, ACTION_USE_ITEM, ACTION_FLEE]
+
+
+func set_forced_rolls(rolls: Array) -> void:
+	_forced_rolls.clear()
+	for v: Variant in rolls:
+		_forced_rolls.append(clampi(int(v), 1, DIE_SIDES))
+
+
+func is_finished() -> bool:
+	return outcome != OUTCOME_ONGOING
+
+
+func is_result_applied() -> bool:
+	return _result_applied
+
+
+func get_alive_enemy_count() -> int:
+	var count: int = 0
+	for e: Dictionary in enemies:
+		if bool(e.get("alive", false)) and int(e.get("hp", 0)) > 0:
+			count += 1
+	return count
+
+
+func _find_first_alive_enemy_index() -> int:
+	for i: int in range(enemies.size()):
+		if bool(enemies[i].get("alive", false)) and int(enemies[i].get("hp", 0)) > 0:
+			return i
+	return -1
+
+
+func select_target(index: int) -> bool:
+	if index < 0 or index >= enemies.size():
+		return false
+	if not bool(enemies[index].get("alive", false)) or int(enemies[index].get("hp", 0)) <= 0:
+		return false
+	if selected_target_index != index:
+		selected_target_index = index
+		target_changed.emit(selected_target_index)
+	return true
+
+
+func get_selected_target() -> Dictionary:
+	if selected_target_index < 0 or selected_target_index >= enemies.size():
+		selected_target_index = _find_first_alive_enemy_index()
+	if selected_target_index < 0 or selected_target_index >= enemies.size():
+		return {}
+	return enemies[selected_target_index]
+
+
+func compute_hit_chance(target_index: int = -1) -> Dictionary:
+	var idx: int = target_index if target_index >= 0 else selected_target_index
+	if idx < 0 or idx >= enemies.size():
+		return {"percent": 0, "attack_power": 0, "target_evade": 0, "weapon_bonus": 0}
+	var target: Dictionary = enemies[idx]
+	var weapon_bonus: int = int(player.get("weapon_bonus", 0))
+	var attack_power: int = int(player.get("attack", 3)) + weapon_bonus
+	var guarding_bonus: int = 1 if StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD else 0
+	var target_evade: int = int(target.get("agility", 1)) + guarding_bonus
+
+	var wins: int = 0
+	for p_die: int in range(1, DIE_SIDES + 1):
+		for e_die: int in range(1, DIE_SIDES + 1):
+			if p_die + attack_power >= e_die + target_evade:
+				wins += 1
+	var pct: int = int(roundf(float(wins) * 100.0 / float(DIE_SIDES * DIE_SIDES)))
+	return {
+		"percent": clampi(pct, 0, 100),
+		"attack_power": attack_power,
+		"target_evade": target_evade,
+		"weapon_bonus": weapon_bonus,
+		"target_index": idx,
+	}
+
+
+func compute_flee_chance(target_index: int = -1) -> Dictionary:
+	var idx: int = target_index if target_index >= 0 else selected_target_index
+	if idx < 0 or idx >= enemies.size():
+		return {"percent": 0, "flee_power": 0, "pursuit_power": 0}
+	var target: Dictionary = enemies[idx]
+	var flee_power: int = int(player.get("agility", 2)) + 1 + int(target.get("flee_modifier", 0))
+	var pursuit_power: int = int(target.get("agility", 1))
+
+	var wins: int = 0
+	for p_die: int in range(1, DIE_SIDES + 1):
+		for e_die: int in range(1, DIE_SIDES + 1):
+			if p_die + flee_power >= e_die + pursuit_power:
+				wins += 1
+	var pct: int = int(roundf(float(wins) * 100.0 / float(DIE_SIDES * DIE_SIDES)))
+	return {
+		"percent": clampi(pct, 0, 100),
+		"flee_power": flee_power,
+		"pursuit_power": pursuit_power,
+		"target_index": idx,
+	}
+
+
+## 순수 전투 액션 실행 진입점 (ATTACK / USE ITEM / FLEE; DEFEND 제외).
+## - ATTACK / FLEE: AP 1 소모, AP 0이면 HP -20 차감(0 하한 클램프, 사망 시 즉시 defeat).
+## - USE ITEM: AP 0, 보유 소비/의약품 카드 1장 사용.
+func execute_action(action: StringName, options: Dictionary = {}) -> Dictionary:
+	var norm_action: StringName = StringName(String(action).strip_edges().to_lower())
+	if norm_action == &"unarmed_attack" or norm_action == &"weapon_attack":
+		norm_action = ACTION_ATTACK
+
+	if is_finished():
+		return {
+			"ok": false,
+			"reason": &"combat_already_finished",
+			"outcome": outcome,
+			"turn": turn_count,
+		}
+
+	if norm_action == ACTION_DEFEND:
+		return {
+			"ok": false,
+			"reason": &"defend_disabled",
+			"outcome": outcome,
+			"turn": turn_count,
+		}
+
+	if norm_action != ACTION_ATTACK and norm_action != ACTION_USE_ITEM and norm_action != ACTION_FLEE:
+		return {
+			"ok": false,
+			"reason": &"invalid_action",
+			"outcome": outcome,
+			"turn": turn_count,
+		}
+
+	if norm_action == ACTION_USE_ITEM:
+		return _execute_use_item_action(options)
+
+	if options.has("target_index"):
+		select_target(int(options["target_index"]))
+
+	var target: Dictionary = get_selected_target()
+	if target.is_empty():
+		outcome = OUTCOME_VICTORY
+		return {
+			"ok": false,
+			"reason": &"no_alive_target",
+			"outcome": outcome,
+			"turn": turn_count,
+		}
+
+	# AP 1 소모 (AP 0 시 HP -20 차감)
+	var cost_info: Dictionary = _consume_action_ap_or_hp()
+	var ap_spent: int = int(cost_info.get("ap_spent", 0))
+	var hp_penalty: int = int(cost_info.get("hp_penalty", 0))
+	if int(player["hp"]) <= 0:
+		outcome = OUTCOME_DEFEAT
+		_sync_hp_delta()
+		var penalty_report: Dictionary = {
+			"ok": true,
+			"reason": &"zero_ap_hp_exhausted",
+			"turn": turn_count + 1,
+			"action": norm_action,
+			"ap_spent": ap_spent,
+			"hp_penalty": hp_penalty,
+			"player_hp": 0,
+			"target_index": selected_target_index,
+			"outcome": outcome,
+			"events": [],
+			"dice": {
+				"action": norm_action,
+				"summary": "AP 부족 강행 (HP -%d) → 쓰러짐" % hp_penalty,
+				"hit": false,
+				"player_die": 0,
+				"enemy_die": 0,
+				"damage_die": 0,
+				"damage": 0,
+			},
+		}
+		last_dice_snapshot = (penalty_report["dice"] as Dictionary).duplicate(true)
+		turn_count += 1
+		_turn_log.append(penalty_report.duplicate(true))
+		action_resolved.emit(penalty_report)
+		session_ended.emit(get_result())
+		return penalty_report
+
+	turn_count += 1
+	_vital_deltas["hunger"] = int(_vital_deltas["hunger"]) + DiceCombat.TURN_HUNGER_DELTA
+	_vital_deltas["thirst"] = int(_vital_deltas["thirst"]) + DiceCombat.TURN_THIRST_DELTA
+
+	var events: Array[Dictionary] = []
+	var dice_snap: Dictionary = {}
+
+	if norm_action == ACTION_FLEE:
+		dice_snap = _resolve_flee(target, events)
+	else:
+		var weapon_bonus: int = maxi(0, int(options.get("weapon_bonus", player.get("weapon_bonus", 0))))
+		dice_snap = _resolve_attack_turn(target, weapon_bonus, events)
+
+	_sync_hp_delta()
+	_evaluate_end_state()
+
+	if not is_finished():
+		for e: Dictionary in enemies:
+			if bool(e.get("alive", false)):
+				e["next_intent"] = _pick_enemy_intent()
+		if selected_target_index < 0 or selected_target_index >= enemies.size() or not bool(enemies[selected_target_index].get("alive", false)):
+			var next_idx: int = _find_first_alive_enemy_index()
+			if next_idx >= 0:
+				selected_target_index = next_idx
+				target_changed.emit(selected_target_index)
+
+	last_dice_snapshot = dice_snap.duplicate(true)
+	var report: Dictionary = {
+		"ok": true,
+		"reason": &"",
+		"turn": turn_count,
+		"action": norm_action,
+		"ap_spent": ap_spent,
+		"hp_penalty": hp_penalty,
+		"target_index": selected_target_index,
+		"player_hp": int(player["hp"]),
+		"alive_enemies": get_alive_enemy_count(),
+		"outcome": outcome,
+		"events": events,
+		"dice": dice_snap,
+	}
+	_turn_log.append(report.duplicate(true))
+	action_resolved.emit(report)
+	if is_finished():
+		session_ended.emit(get_result())
+	return report
+
+
+func _execute_use_item_action(options: Dictionary) -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state):
+		return {"ok": false, "reason": &"missing_game_state", "outcome": outcome, "turn": turn_count}
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	if foraging_script == null:
+		return {"ok": false, "reason": &"missing_foraging_system", "outcome": outcome, "turn": turn_count}
+	var f_inst: RefCounted = foraging_script.new(null, _game_state, -1) as RefCounted
+	if f_inst == null:
+		return {"ok": false, "reason": &"missing_foraging_system", "outcome": outcome, "turn": turn_count}
+
+	var card_index: int = int(options.get("card_index", -1))
+	var res_v: Variant = f_inst.call("use_card_at", card_index, _game_state) if card_index >= 0 else f_inst.call("use_first_usable_card", _game_state)
+	if not (res_v is Dictionary) or not bool((res_v as Dictionary).get("ok", false)):
+		return {"ok": false, "reason": &"no_usable_item", "outcome": outcome, "turn": turn_count}
+
+	var use_res: Dictionary = res_v as Dictionary
+	var card_dict: Dictionary = use_res.get("card", {}) as Dictionary
+	var effect_dict: Dictionary = use_res.get("effect", {}) as Dictionary
+	var delta_dict: Dictionary = effect_dict.get("delta", {}) as Dictionary
+	var hp_gain: int = int(delta_dict.get("hp", 0))
+	if hp_gain != 0:
+		player["hp"] = clampi(int(player["hp"]) + hp_gain, 0, int(player["max_hp"]))
+		_initial_player_hp = clampi(_initial_player_hp + hp_gain, 0, int(player["max_hp"]))
+	if _game_state.has_method("record_consumable_use"):
+		_game_state.call("record_consumable_use", card_dict, effect_dict)
+
+	var item_label: String = str(foraging_script.call("get_item_label", card_dict, false)) if foraging_script.has_method("get_item_label") else str(card_dict.get("id", "아이템"))
+	var dice_snap: Dictionary = {
+		"action": ACTION_USE_ITEM,
+		"item_id": str(card_dict.get("id", "")),
+		"item_label": item_label,
+		"delta": delta_dict.duplicate(true),
+		"player_die": 0,
+		"enemy_die": 0,
+		"damage_die": 0,
+		"hit": true,
+		"summary": "아이템 사용: %s (AP 0)" % item_label,
+	}
+	last_dice_snapshot = dice_snap.duplicate(true)
+	var report: Dictionary = {
+		"ok": true,
+		"reason": &"",
+		"turn": turn_count,
+		"action": ACTION_USE_ITEM,
+		"ap_spent": 0,
+		"hp_penalty": 0,
+		"item_card": card_dict,
+		"item_label": item_label,
+		"player_hp": int(player["hp"]),
+		"outcome": outcome,
+		"events": [{"actor": &"player", "action": ACTION_USE_ITEM, "item_label": item_label, "delta": delta_dict}],
+		"dice": dice_snap,
+	}
+	_turn_log.append(report.duplicate(true))
+	action_resolved.emit(report)
+	return report
+
+
+func _consume_action_ap_or_hp() -> Dictionary:
+	var ap_spent: int = 0
+	var hp_penalty: int = 0
+	if _game_state != null and is_instance_valid(_game_state):
+		var cur_ap: int = int(_game_state.get("current_ap")) if _game_state.get("current_ap") != null else 0
+		if cur_ap >= ACTION_AP_COST and _game_state.has_method("consume_ap") and bool(_game_state.call("consume_ap", ACTION_AP_COST)):
+			ap_spent = ACTION_AP_COST
+		else:
+			var before_hp: int = int(player["hp"])
+			var after_hp: int = maxi(0, before_hp - ZERO_AP_HP_PENALTY)
+			hp_penalty = maxi(0, before_hp - after_hp)
+			player["hp"] = after_hp
+			if _game_state.has_method("apply_vital_deltas"):
+				_game_state.call("apply_vital_deltas", -ZERO_AP_HP_PENALTY, 0, 0, 0)
+			# 이미 GameState HP에 즉시 차감되었으므로 _initial_player_hp도 동기화해 apply 시 이중 차감 방지
+			_initial_player_hp = maxi(0, _initial_player_hp - hp_penalty)
+	else:
+		# GameState 없는 순수 단위 테스트 시 player["ap"]로 시뮬레이션
+		var local_ap: int = int(player.get("ap", 4))
+		if local_ap >= ACTION_AP_COST:
+			player["ap"] = local_ap - ACTION_AP_COST
+			ap_spent = ACTION_AP_COST
+		else:
+			var before_local: int = int(player["hp"])
+			player["hp"] = maxi(0, before_local - ZERO_AP_HP_PENALTY)
+			hp_penalty = maxi(0, before_local - int(player["hp"]))
+	_total_ap_spent += ap_spent
+	_total_hp_penalty += hp_penalty
+	return {"ap_spent": ap_spent, "hp_penalty": hp_penalty}
+
+
+func _resolve_attack_turn(target: Dictionary, weapon_bonus: int, events: Array[Dictionary]) -> Dictionary:
+	var player_first: bool = int(player.get("agility", 2)) >= int(target.get("agility", 1))
+	var p_snap: Dictionary = {}
+	if player_first:
+		p_snap = _do_player_attack(target, weapon_bonus, events)
+		_resolve_alive_enemies_counter(events)
+	else:
+		_resolve_alive_enemies_counter(events)
+		if int(player["hp"]) > 0:
+			p_snap = _do_player_attack(target, weapon_bonus, events)
+		else:
+			p_snap = {
+				"action": ACTION_ATTACK,
+				"hit": false,
+				"player_die": 0,
+				"enemy_die": 0,
+				"damage_die": 0,
+				"damage": 0,
+				"summary": "적 선공에 쓰러짐",
+			}
+	return p_snap
+
+
+func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dictionary]) -> Dictionary:
+	var guarding: bool = StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD
+	var hit_die: int = _roll_die()
+	var evade_die: int = _roll_die()
+	var atk_total: int = hit_die + int(player["attack"]) + weapon_bonus
+	var eva_total: int = evade_die + int(target["agility"]) + (1 if guarding else 0)
+	var hit: bool = atk_total >= eva_total
+	var dmg_die: int = 0
+	var dmg: int = 0
+	if hit:
+		dmg_die = _roll_die()
+		var t_def: int = int(target["defense"]) + (2 if guarding else 0)
+		dmg = maxi(1, dmg_die + int(player["attack"]) + weapon_bonus - t_def)
+		target["hp"] = maxi(0, int(target["hp"]) - dmg)
+		if int(target["hp"]) <= 0:
+			target["alive"] = false
+
+	var ev: Dictionary = {
+		"actor": &"player",
+		"action": DiceCombat.ACTION_WEAPON if weapon_bonus > 0 else DiceCombat.ACTION_UNARMED,
+		"target_name": str(target.get("name", "적")),
+		"hit": hit,
+		"hit_die": hit_die,
+		"evade_die": evade_die,
+		"attack_total": atk_total,
+		"evade_total": eva_total,
+		"damage_die": dmg_die,
+		"damage": dmg,
+		"target_hp": int(target["hp"]),
+	}
+	events.append(ev)
+
+	var summary: String = (
+		"명중! d6(%d)+%d vs d6(%d)+%d → 피해 %d" % [
+			hit_die, int(player["attack"]) + weapon_bonus,
+			evade_die, int(target["agility"]) + (1 if guarding else 0),
+			dmg,
+		]
+		if hit
+		else "빗나감 · d6(%d)+%d vs d6(%d)+%d" % [
+			hit_die, int(player["attack"]) + weapon_bonus,
+			evade_die, int(target["agility"]) + (1 if guarding else 0),
+		]
+	)
+	return {
+		"action": ACTION_ATTACK,
+		"hit": hit,
+		"player_die": hit_die,
+		"enemy_die": evade_die,
+		"attack_total": atk_total,
+		"evade_total": eva_total,
+		"damage_die": dmg_die,
+		"damage": dmg,
+		"target_name": str(target.get("name", "적")),
+		"summary": summary,
+	}
+
+
+func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int = 0) -> void:
+	for e: Dictionary in enemies:
+		if int(player["hp"]) <= 0:
+			break
+		if not bool(e.get("alive", false)) or int(e.get("hp", 0)) <= 0:
+			continue
+		var intent: StringName = StringName(e.get("next_intent", DiceCombat.INTENT_STRIKE))
+		if intent == DiceCombat.INTENT_GUARD:
+			events.append({"actor": &"enemy", "enemy_name": str(e.get("name", "적")), "action": intent, "hit": false, "damage": 0})
+			continue
+		var atk_bonus: int = -1 if intent == DiceCombat.INTENT_HEAVY_STRIKE else (1 if intent == DiceCombat.INTENT_BITE else 0)
+		var dmg_bonus: int = 2 if intent == DiceCombat.INTENT_HEAVY_STRIKE else (1 if intent == DiceCombat.INTENT_BITE else 0)
+		var str_bonus: int = 2 if intent == DiceCombat.INTENT_HEAVY_STRIKE else (3 if intent == DiceCombat.INTENT_BITE else 0)
+		var hit_die: int = _roll_die()
+		var eva_die: int = _roll_die()
+		var atk_total: int = hit_die + int(e["attack"]) + atk_bonus
+		var eva_total: int = eva_die + int(player["agility"]) + extra_evade
+		var hit: bool = atk_total >= eva_total
+		var dmg_die: int = 0
+		var dmg: int = 0
+		if hit:
+			dmg_die = _roll_die()
+			dmg = maxi(1, dmg_die + int(e["attack"]) + dmg_bonus - int(player["defense"]))
+			player["hp"] = maxi(0, int(player["hp"]) - dmg)
+			_vital_deltas["stress"] = int(_vital_deltas["stress"]) + int(e.get("stress_on_hit", 5)) + str_bonus
+		events.append({
+			"actor": &"enemy",
+			"enemy_name": str(e.get("name", "적")),
+			"action": intent,
+			"hit": hit,
+			"hit_die": hit_die,
+			"evade_die": eva_die,
+			"attack_total": atk_total,
+			"evade_total": eva_total,
+			"damage_die": dmg_die,
+			"damage": dmg,
+			"target_hp": int(player["hp"]),
+		})
+
+
+func _resolve_flee(target: Dictionary, events: Array[Dictionary]) -> Dictionary:
+	var flee_die: int = _roll_die()
+	var pursuit_die: int = _roll_die()
+	var agi_bonus: int = int(player["agility"])
+	var flee_mod: int = int(target.get("flee_modifier", 0))
+	var flee_total: int = flee_die + agi_bonus + 1 + flee_mod
+	var pursuit_total: int = pursuit_die + int(target["agility"])
+	var escaped: bool = flee_total >= pursuit_total
+	events.append({
+		"actor": &"player",
+		"action": ACTION_FLEE,
+		"escaped": escaped,
+		"flee_die": flee_die,
+		"pursuit_die": pursuit_die,
+		"flee_total": flee_total,
+		"pursuit_total": pursuit_total,
+	})
+	if escaped:
+		outcome = OUTCOME_FLED
+		_vital_deltas["stress"] = int(_vital_deltas["stress"]) + DiceCombat.FLEE_SUCCESS_STRESS_DELTA
+	else:
+		_resolve_alive_enemies_counter(events, 1)
+
+	return {
+		"action": ACTION_FLEE,
+		"hit": escaped,
+		"escaped": escaped,
+		"player_die": flee_die,
+		"enemy_die": pursuit_die,
+		"attack_total": flee_total,
+		"evade_total": pursuit_total,
+		"damage_die": 0,
+		"damage": 0,
+		"summary": "도주 %s! d6(%d)+%d vs d6(%d)+%d" % [
+			"성공" if escaped else "실패(반격!)",
+			flee_die, agi_bonus + 1 + flee_mod,
+			pursuit_die, int(target["agility"]),
+		],
+	}
+
+
+func _evaluate_end_state() -> void:
+	if outcome != OUTCOME_ONGOING:
+		return
+	if int(player["hp"]) <= 0:
+		outcome = OUTCOME_DEFEAT
+	elif get_alive_enemy_count() <= 0:
+		outcome = OUTCOME_VICTORY
+		_vital_deltas["stress"] = int(_vital_deltas["stress"]) + DiceCombat.VICTORY_STRESS_DELTA
+		_reward_cards.clear()
+		for e: Dictionary in enemies:
+			var raw_r: Variant = e.get("reward_cards", [])
+			if raw_r is Array:
+				for item: Variant in (raw_r as Array):
+					if item is Dictionary and not (item as Dictionary).is_empty():
+						_reward_cards.append((item as Dictionary).duplicate(true))
+
+
+func _sync_hp_delta() -> void:
+	_vital_deltas["hp"] = int(player["hp"]) - _initial_player_hp
+
+
+func get_result() -> Dictionary:
+	var primary_enemy: Dictionary = enemies[0] if not enemies.is_empty() else {}
+	var rewards_copy: Array[Dictionary] = []
+	for c: Dictionary in _reward_cards:
+		rewards_copy.append(c.duplicate(true))
+	return {
+		"finished": is_finished(),
+		"outcome": outcome,
+		"turns": turn_count,
+		"enemy_id": str(primary_enemy.get("id", "zombie")),
+		"enemy_name": str(primary_enemy.get("name", "적")),
+		"enemy_threat_level": primary_enemy.get("threat_level", DiceCombat.THREAT_LOW),
+		"enemy_threat_label": str(primary_enemy.get("threat_label", "낮음")),
+		"enemies": enemies.duplicate(true),
+		"player_hp": int(player["hp"]),
+		"vital_deltas": _vital_deltas.duplicate(true),
+		"reward_cards": rewards_copy,
+		"consumed_card_ids": _consumed_card_ids.duplicate(),
+		"ap_spent": _total_ap_spent,
+		"hp_penalty": _total_hp_penalty,
+		"log": _turn_log.duplicate(true),
+	}
+
+
+func apply_to_game_state(
+	game_state_override: Node = null,
+	allow_overflow: bool = true,
+	defer_rewards: bool = true
+) -> Dictionary:
+	if not is_finished():
+		return {"ok": false, "reason": &"combat_not_finished", "outcome": outcome}
+	if _result_applied:
+		return {"ok": false, "reason": &"already_applied", "outcome": outcome}
+	var state: Node = game_state_override if (game_state_override != null and is_instance_valid(game_state_override)) else _game_state
+	if state == null or not is_instance_valid(state) or not state.has_method("apply_vital_deltas"):
+		return {"ok": false, "reason": &"missing_game_state", "outcome": outcome}
+
+	state.call(
+		"apply_vital_deltas",
+		int(_vital_deltas.get("hp", 0)),
+		int(_vital_deltas.get("stress", 0)),
+		int(_vital_deltas.get("hunger", 0)),
+		int(_vital_deltas.get("thirst", 0))
+	)
+
+	var added_cards: Array[Dictionary] = []
+	var skipped_cards: Array[Dictionary] = []
+	var deferred_rewards: Array[Dictionary] = []
+	if outcome == OUTCOME_VICTORY:
+		if defer_rewards:
+			for c: Dictionary in _reward_cards:
+				deferred_rewards.append(c.duplicate(true))
+		elif state.has_method("add_card"):
+			for c: Dictionary in _reward_cards:
+				if bool(state.call("add_card", c, allow_overflow)):
+					added_cards.append(c.duplicate(true))
+				else:
+					skipped_cards.append(c.duplicate(true))
+
+	# 적 도감 조우/처치 기록 연동
+	if state.has_method("record_enemy_intel"):
+		for e: Dictionary in enemies:
+			var defeated_flag: bool = (not bool(e.get("alive", true))) or outcome == OUTCOME_VICTORY
+			state.call("record_enemy_intel", str(e.get("id", "")), defeated_flag)
+
+	_result_applied = true
+	var primary_enemy: Dictionary = enemies[0] if not enemies.is_empty() else {}
+	return {
+		"ok": true,
+		"reason": &"",
+		"outcome": outcome,
+		"is_alive": bool(state.call("is_alive")) if state.has_method("is_alive") else (int(state.get("hp")) > 0),
+		"enemy_name": str(primary_enemy.get("name", "적")),
+		"enemy_threat_level": primary_enemy.get("threat_level", DiceCombat.THREAT_LOW),
+		"enemy_threat_label": str(primary_enemy.get("threat_label", "낮음")),
+		"vital_deltas": _vital_deltas.duplicate(true),
+		"added_cards": added_cards,
+		"skipped_cards": skipped_cards,
+		"deferred_reward_cards": deferred_rewards,
+		"consumed_card_ids": _consumed_card_ids.duplicate(),
+		"ap_spent": _total_ap_spent,
+		"hp_penalty": _total_hp_penalty,
+	}
+
+
+func _setup_player(player_config: Dictionary) -> void:
+	player = DiceCombat.DEFAULT_PLAYER_STATS.duplicate(true)
+	player["ap"] = 4
+	if _game_state != null and is_instance_valid(_game_state):
+		if _game_state.get("max_hp") != null:
+			player["max_hp"] = maxi(1, int(_game_state.get("max_hp")))
+		if _game_state.get("hp") != null:
+			player["hp"] = clampi(int(_game_state.get("hp")), 0, int(player["max_hp"]))
+		if _game_state.get("current_ap") != null:
+			player["ap"] = maxi(0, int(_game_state.get("current_ap")))
+		if _game_state.has_method("get_effective_stat"):
+			player["agility"] = maxi(0, int(_game_state.call("get_effective_stat", "agility")))
+			var str_eff: int = int(_game_state.call("get_effective_stat", "strength"))
+			player["attack"] = maxi(1, 1 + str_eff)
+		if _game_state.has_method("get_equipment_bonuses"):
+			var eq_b: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
+			player["weapon_bonus"] = maxi(int(player.get("weapon_bonus", 0)), int(eq_b.get("weapon_bonus", 0)))
+			player["defense"] = int(player.get("defense", 1)) + int(eq_b.get("defense_bonus", 0))
+			player["agility"] = int(player.get("agility", 2)) + int(eq_b.get("agility_bonus", 0))
+	for k: Variant in player_config.keys():
+		if k == "weapon_bonus":
+			player[k] = maxi(int(player.get("weapon_bonus", 0)), int(player_config[k]))
+		else:
+			player[k] = player_config[k]
+	player["max_hp"] = maxi(1, int(player.get("max_hp", 100)))
+	player["hp"] = clampi(int(player.get("hp", player["max_hp"])), 0, int(player["max_hp"]))
+	_initial_player_hp = int(player["hp"])
+	if _initial_player_hp <= 0:
+		outcome = OUTCOME_DEFEAT
+
+
+## 전투 중 공유 인벤토리(배낭)에서 아이템 사용/장비 변경 시 세션 전투 수치를 즉시 동기화한다.
+func sync_from_game_state(hp_delta_applied: int = 0) -> void:
+	if _game_state == null or not is_instance_valid(_game_state):
+		return
+	if hp_delta_applied != 0:
+		player["hp"] = clampi(int(player.get("hp", 0)) + hp_delta_applied, 0, int(player.get("max_hp", 100)))
+		_initial_player_hp = clampi(_initial_player_hp + hp_delta_applied, 0, int(player.get("max_hp", 100)))
+		_sync_hp_delta()
+	var base_def: int = int(DiceCombat.DEFAULT_PLAYER_STATS.get("defense", 1))
+	var base_agi: int = int(DiceCombat.DEFAULT_PLAYER_STATS.get("agility", 2))
+	if _game_state.has_method("get_effective_stat"):
+		base_agi = maxi(0, int(_game_state.call("get_effective_stat", "agility")))
+		var str_eff: int = int(_game_state.call("get_effective_stat", "strength"))
+		player["attack"] = maxi(1, 1 + str_eff)
+	if _game_state.has_method("get_equipment_bonuses"):
+		var eq_b: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
+		player["weapon_bonus"] = int(eq_b.get("weapon_bonus", 0))
+		player["defense"] = base_def + int(eq_b.get("defense_bonus", 0))
+		player["agility"] = base_agi + int(eq_b.get("agility_bonus", 0))
+
+
+func _setup_enemies(enemy_configs: Array) -> void:
+	enemies.clear()
+	var configs: Array = enemy_configs if not enemy_configs.is_empty() else [{"preset": &"zombie"}]
+	var scale_day: int = 1
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.get("day") != null:
+		scale_day = maxi(1, int(_game_state.get("day")))
+
+	for idx: int in range(configs.size()):
+		var cfg: Dictionary = configs[idx] as Dictionary if configs[idx] is Dictionary else {"preset": StringName(str(configs[idx]))}
+		var preset_id: StringName = StringName(cfg.get("preset", cfg.get("id", &"zombie")))
+		var base: Dictionary = DiceCombat.get_enemy_preset(preset_id)
+		if base.is_empty():
+			base = DiceCombat.get_enemy_preset(&"zombie")
+			preset_id = &"zombie"
+		var eff_day: int = maxi(1, int(cfg.get("day", scale_day)))
+		var apply_scaling: bool = bool(cfg.get("apply_day_scaling", true))
+		var e: Dictionary = base.duplicate(true)
+		for k: Variant in cfg.keys():
+			if k == "preset" or k == "day" or k == "apply_day_scaling":
+				continue
+			e[k] = cfg[k]
+		if apply_scaling and eff_day > 1:
+			var sc: Dictionary = DiceCombat.get_day_combat_scaling(eff_day)
+			if not cfg.has("hp") and not cfg.has("max_hp"):
+				e["max_hp"] = int(e.get("max_hp", 14)) + int(sc.get("hp_bonus", 0))
+				e["hp"] = int(e["max_hp"])
+			if not cfg.has("attack"):
+				e["attack"] = int(e.get("attack", 3)) + int(sc.get("attack_bonus", 0))
+		var threat: StringName = StringName(e.get("threat_level", DiceCombat.THREAT_LOW))
+		var ring_spec: Dictionary = get_ring_spec_for_threat(threat)
+		e["index"] = idx
+		e["preset_id"] = preset_id
+		e["id"] = str(e.get("id", String(preset_id)))
+		e["max_hp"] = maxi(1, int(e.get("max_hp", 14)))
+		e["hp"] = clampi(int(e.get("hp", e["max_hp"])), 0, int(e["max_hp"]))
+		e["alive"] = int(e["hp"]) > 0
+		e["threat_level"] = threat
+		e["threat_label"] = str(ring_spec.get("label", "낮음"))
+		e["ring_hex"] = str(ring_spec.get("ring_hex", "#2E7D4F"))
+		e["ring_name"] = str(ring_spec.get("ring_name", "에메랄드 링"))
+		e["ring_color"] = ring_spec.get("ring_color", Color(0.18, 0.49, 0.31, 1.0))
+		e["next_intent"] = _pick_enemy_intent()
+		enemies.append(e)
+
+
+func _pick_enemy_intent() -> StringName:
+	var intents: Array[StringName] = [
+		DiceCombat.INTENT_STRIKE,
+		DiceCombat.INTENT_HEAVY_STRIKE,
+		DiceCombat.INTENT_BITE,
+		DiceCombat.INTENT_GUARD,
+	]
+	return intents[_rng.randi_range(0, intents.size() - 1)]
+
+
+func _roll_die() -> int:
+	if not _forced_rolls.is_empty():
+		var val: int = int(_forced_rolls[0])
+		_forced_rolls.remove_at(0)
+		return clampi(val, 1, DIE_SIDES)
+	return _rng.randi_range(1, DIE_SIDES)

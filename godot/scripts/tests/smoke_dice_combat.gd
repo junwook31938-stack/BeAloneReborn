@@ -321,5 +321,82 @@ func _initialize() -> void:
 	assert(int(inf_check.get("infection_penalty", 0)) < 0, "Day 4 전투 세션에서도 감염 페널티가 roll_check에 유지되어야 함")
 	print("[PASS] 9. 일차별 적 풀·위협도 스케일링 및 감염 판정 비회귀 확인")
 
+	# 10) 시안 B Phase 2: CombatSession.execute_action() 순수 로직 (DEFEND 제외 3버튼, 다중 타겟팅, 2d6 명중률,
+	#     AP 1 소모 / AP 0 시 HP -20, USE ITEM AP 0, FLEE, 적 도감 카탈로그 링 컬러·행동 패턴·드롭 xN)
+	var session_script := load("res://scripts/core/combat_session.gd")
+	assert(session_script != null, "combat_session.gd 로드 실패")
+	var avail_acts: Array = session_script.get_available_actions()
+	assert(
+		avail_acts.size() == 3
+		and avail_acts.has(&"attack")
+		and avail_acts.has(&"use_item")
+		and avail_acts.has(&"flee")
+		and not avail_acts.has(&"defend"),
+		"CombatSession 가용 액션은 ATTACK / USE ITEM / FLEE 3종만 제공하며 DEFEND는 제외되어야 함"
+	)
+
+	gs.reset_state(false)
+	gs.set_hp(80)
+	gs.add_card({"id": "bandage", "tags": ["의약품", "일회용"]}, true)
+	var sess = session_script.new(
+		{"attack": 8, "defense": 1, "agility": 4, "weapon_bonus": 2},
+		[
+			{"preset": &"zombie", "hp": 10, "max_hp": 10, "apply_day_scaling": false},
+			{"preset": &"raider", "hp": 12, "max_hp": 12, "apply_day_scaling": false},
+		],
+		gs,
+		2026
+	)
+	# DEFEND 시도 거절 확인
+	var def_rej: Dictionary = sess.execute_action(&"defend")
+	assert(not bool(def_rej.get("ok", true)) and def_rej.get("reason", &"") == &"defend_disabled", "CombatSession.execute_action(&'defend')는 defend_disabled로 거절되어야 함")
+
+	# 다중 적 말 타겟팅 & 2d6 명중률 차이 확인 (좀비 민첩1 vs 약탈자 민첩3)
+	var hit_z: int = int(sess.compute_hit_chance(0).get("percent", -1))
+	var hit_r: int = int(sess.compute_hit_chance(1).get("percent", -1))
+	assert(hit_z > 0 and hit_r > 0 and hit_z >= hit_r, "명중률 계산이 타겟 민첩에 따라 정확히 반영되어야 함")
+	assert(sess.select_target(1) and sess.selected_target_index == 1, "2번 적 말(약탈자) 타겟팅 전환 실패")
+
+	# USE ITEM: AP 0 소모, HP 회복 (80 -> 100)
+	var ap_before_item: int = gs.current_ap
+	var item_rep: Dictionary = sess.execute_action(&"use_item")
+	assert(bool(item_rep.get("ok", false)) and int(item_rep.get("ap_spent", -1)) == 0 and gs.current_ap == ap_before_item and int(sess.player["hp"]) == 100, "USE ITEM은 AP 0 소모 및 HP 회복을 반영해야 함")
+
+	# ATTACK (AP 1 소모): 타겟 #1(약탈자) 처치 -> 자동 타겟 #0(좀비) 전환
+	sess.enemies[0]["next_intent"] = &"guard"
+	sess.enemies[1]["next_intent"] = &"strike"
+	sess.set_forced_rolls([6, 1, 6]) # 명중(6+10>=1+3), 피해(6+10-2=14>=12) -> 약탈자 처치
+	var atk_rep: Dictionary = sess.execute_action(&"attack")
+	assert(bool(atk_rep.get("ok", false)) and int(atk_rep.get("ap_spent", 0)) == 1 and gs.current_ap == 3, "ATTACK 실행 시 AP 1 소모(4->3)되어야 함")
+	assert(not bool(sess.enemies[1]["alive"]) and sess.selected_target_index == 0, "타겟 처치 후 살아있는 다음 적 말(#0)로 자동 전환되어야 함")
+	assert(not (sess.last_dice_snapshot as Dictionary).is_empty() and int((sess.last_dice_snapshot as Dictionary).get("player_die", 0)) == 6, "주사위 바 스냅샷이 기록되어야 함")
+
+	# AP 0 상태에서 ATTACK 강행 시 HP -20 차감 + 처치 승리 확인
+	assert(gs.consume_ap(3) and gs.current_ap == 0, "AP 0 세팅 실패")
+	sess.enemies[0]["next_intent"] = &"guard"
+	sess.set_forced_rolls([6, 1, 6])
+	var zero_ap_atk: Dictionary = sess.execute_action(&"attack")
+	assert(bool(zero_ap_atk.get("ok", false)) and int(zero_ap_atk.get("ap_spent", -1)) == 0 and int(zero_ap_atk.get("hp_penalty", 0)) == 20, "AP 0 상태에서 ATTACK은 HP -20 페널티가 적용되어야 함")
+	assert(sess.outcome == &"victory" and gs.hp == 80, "AP 0 페널티(-20) 및 최종 적 처치 승리 상태 불일치")
+	var sess_apply: Dictionary = sess.apply_to_game_state(gs, true, false)
+	assert(bool(sess_apply.get("ok", false)) and gs.has_encountered_enemy("zombie") and gs.has_encountered_enemy("raider"), "전투 결과 반영 시 조우 적 도감 기록이 남아야 함")
+
+	# 적 도감 카탈로그 검증 (위험도, 베이스 링 컬러, 행동 패턴, 드롭 보상 xN)
+	var intel_cat: Array = session_script.get_enemy_intel_catalog(gs.get_encountered_enemies())
+	assert(intel_cat.size() >= 7, "적 도감 카탈로그는 7종 이상 프리셋을 포함해야 함")
+	var found_raider_intel: bool = false
+	for entry: Dictionary in intel_cat:
+		if str(entry.get("id", "")) == "raider":
+			found_raider_intel = true
+			assert(
+				bool(entry.get("encountered", false))
+				and str(entry.get("ring_hex", "")) == "#B87314"
+				and not (entry.get("patterns", []) as Array).is_empty()
+				and str(((entry.get("drops", []) as Array)[0] as Dictionary).get("display", "")).contains("x1"),
+				"약탈자 도감 메타(조우·베이스 링 컬러·행동 패턴·드롭 xN) 불일치"
+			)
+	assert(found_raider_intel, "약탈자 도감 항목을 찾을 수 없음")
+	print("[PASS] 10. 시안 B Phase 2 CombatSession.execute_action() 3버튼·다중 타겟팅·명중률·AP/HP-20·적 도감 확인")
+
 	gs.free()
 	quit(0)
