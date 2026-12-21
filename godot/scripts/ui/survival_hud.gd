@@ -2856,6 +2856,12 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	if _sleep_confirm_button != null and is_instance_valid(_sleep_confirm_button):
 		_sleep_confirm_button.custom_minimum_size = Vector2(320.0, 42.0)
 		_sleep_confirm_button.add_theme_font_size_override("font_size", 16)
+	if _loot_cancel_button != null and is_instance_valid(_loot_cancel_button):
+		_loot_cancel_button.custom_minimum_size = Vector2(226.0, 40.0)
+		_loot_cancel_button.add_theme_font_size_override("font_size", 15)
+	if _loot_accept_button != null and is_instance_valid(_loot_accept_button):
+		_loot_accept_button.custom_minimum_size = Vector2(264.0, 40.0)
+		_loot_accept_button.add_theme_font_size_override("font_size", 15)
 
 	_refresh_active_effects_ui()
 	return m
@@ -7445,7 +7451,7 @@ func select_backpack_recipe(recipe_id: StringName) -> bool:
 func _sync_board_chrome_for_modals() -> void:
 	if is_main_menu_open():
 		return
-	var any_book_modal_open: bool = is_backpack_modal_open() or is_manual_combat_active() or is_enemy_intel_open() or is_save_load_modal_open() or is_sleep_summary_visible()
+	var any_book_modal_open: bool = is_backpack_modal_open() or is_manual_combat_active() or is_enemy_intel_open() or is_save_load_modal_open() or is_sleep_summary_visible() or is_loot_dialog_visible()
 	var show_board_chrome: bool = not (style_b_clean_board_layout and any_book_modal_open)
 	if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel):
 		_bottom_action_panel.visible = show_board_chrome
@@ -9841,10 +9847,11 @@ func present_loot_offer(cards: Array, source_label: String = "전리품", draft_
 	if not _ui_built:
 		return true
 	_ensure_loot_dialog()
-	_refresh_loot_dialog()
 	if _loot_modal_layer != null:
 		_loot_modal_layer.move_to_front()
 		_loot_modal_layer.visible = true
+	_sync_board_chrome_for_modals()
+	_refresh_loot_dialog()
 	return true
 
 
@@ -9952,6 +9959,23 @@ func _clear_pending_loot_offer() -> void:
 	_selected_loot_draft_index = -1
 	if _loot_modal_layer != null and is_instance_valid(_loot_modal_layer):
 		_loot_modal_layer.visible = false
+	_sync_board_chrome_for_modals()
+
+
+func _get_draft_card_art_texture(draft_card: Dictionary, idx: int) -> Texture2D:
+	var did: String = str(draft_card.get("id", "")).strip_edges().to_lower()
+	var candidates: Array[String] = []
+	if did.contains("scavenger") or did.contains("luck") or idx == 0:
+		candidates = ["res://assets/items/compass.png", "res://assets/items/card_compass.png", "res://assets/cards/card_survival_bonus.png"]
+	elif did.contains("repair") or did.contains("craft") or idx == 1:
+		candidates = ["res://assets/items/crowbar.png", "res://assets/items/knife.png", "res://assets/cards/card_survival_bonus.png"]
+	else:
+		candidates = ["res://assets/items/campfire.png", "res://assets/items/torch.png", "res://assets/cards/card_survival_bonus.png"]
+	for p: String in candidates:
+		var t: Texture2D = _load_cached_item_texture(p)
+		if t != null:
+			return _create_item_art_atlas(t) if p.contains("card_") else t
+	return null
 
 
 func _ensure_loot_dialog() -> void:
@@ -9960,8 +9984,13 @@ func _ensure_loot_dialog() -> void:
 
 	_loot_modal_layer = CenterContainer.new()
 	_loot_modal_layer.name = "LootDialogLayer"
-	_loot_modal_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_loot_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_loot_modal_layer.anchor_left = 0.0
+	_loot_modal_layer.anchor_top = 0.0
+	_loot_modal_layer.anchor_right = 1.0
+	_loot_modal_layer.anchor_bottom = 1.0
+	_loot_modal_layer.offset_top = 64.0
+	_loot_modal_layer.offset_bottom = -8.0
+	_loot_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_loot_modal_layer.visible = false
 	_root_control.add_child(_loot_modal_layer)
 
@@ -9969,34 +9998,77 @@ func _ensure_loot_dialog() -> void:
 
 	_loot_popup_panel = PanelContainer.new()
 	_loot_popup_panel.name = "LootDialogPanel"
-	_loot_popup_panel.custom_minimum_size = Vector2(maxf(560.0, float(m.get("popup_width", COMBAT_POPUP_WIDTH))), 0.0)
+	_loot_popup_panel.custom_minimum_size = Vector2(maxf(940.0, float(m.get("backpack_width", BACKPACK_POPUP_WIDTH)) * 0.94), 0.0)
 	_loot_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(16.0, 14.0))
+	_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(12.0, 8.0))
 	_loot_modal_layer.add_child(_loot_popup_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 6)
 	_loot_popup_panel.add_child(vbox)
 
-	_loot_title_label = _create_label("LOOT & REWARDS · 전리품 보상", 16, UiThemeB.COLOR_WOOD_DARK)
-	_loot_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(_loot_title_label)
+	# 상단 중앙 밝은 우드 타이틀 리본 (LOOT & REWARDS — VICTORY / SCAVENGE)
+	var hdr_plaque: PanelContainer = PanelContainer.new()
+	hdr_plaque.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_plaque.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.84, 0.67, 0.48, 1.0), UiThemeB.COLOR_WOOD_DARK, 2, 8, 12.0, 3.0))
+	vbox.add_child(hdr_plaque)
 
+	_loot_title_label = Label.new()
+	_loot_title_label.text = "LOOT & REWARDS — VICTORY / SCAVENGE"
+	_loot_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_loot_title_label.add_theme_font_size_override("font_size", 18)
+	_loot_title_label.add_theme_color_override("font_color", Color(0.20, 0.12, 0.06, 1.0))
+	hdr_plaque.add_child(_loot_title_label)
+
+	# 본문 단일 양피지 페이지 카드
+	var page_card: PanelContainer = PanelContainer.new()
+	page_card.name = "LootPageCard"
+	page_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 8.0))
+	vbox.add_child(page_card)
+
+	var page_vbox: VBoxContainer = VBoxContainer.new()
+	page_vbox.add_theme_constant_override("separation", 7)
+	page_card.add_child(page_vbox)
+
+	var sub_hdr: Label = Label.new()
+	sub_hdr.text = "Search Completed · Secure Items into Backpack"
+	sub_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub_hdr.add_theme_font_size_override("font_size", 13)
+	sub_hdr.add_theme_color_override("font_color", COLOR_MUTED)
+	page_vbox.add_child(sub_hdr)
+
+	# 1) FOUND ITEMS (발견된 물품) 섹션 카드
 	var loot_card: PanelContainer = PanelContainer.new()
 	loot_card.name = "LootStackedItemsCard"
-	loot_card.add_theme_stylebox_override("panel", UiThemeB.create_inset_style())
-	vbox.add_child(loot_card)
+	loot_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND.lightened(0.03), UiThemeB.COLOR_SAND_DEEP.darkened(0.14), 1, 10, 12.0, 8.0))
+	page_vbox.add_child(loot_card)
 
 	var loot_card_vbox: VBoxContainer = VBoxContainer.new()
-	loot_card_vbox.add_theme_constant_override("separation", 5)
+	loot_card_vbox.add_theme_constant_override("separation", 6)
 	loot_card.add_child(loot_card_vbox)
 
+	var found_title: Label = Label.new()
+	found_title.text = "FOUND ITEMS (발견된 물품)"
+	found_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	found_title.add_theme_font_size_override("font_size", 15)
+	found_title.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+	loot_card_vbox.add_child(found_title)
+
 	var found_hdr_row: HBoxContainer = HBoxContainer.new()
-	found_hdr_row.add_theme_constant_override("separation", 8)
+	found_hdr_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	found_hdr_row.add_theme_constant_override("separation", 10)
 	loot_card_vbox.add_child(found_hdr_row)
 
-	found_hdr_row.add_child(_create_label("FOUND ITEMS (발견된 물품 · 클릭해 선택/해제)", 11, UiThemeB.COLOR_WOOD_DARK))
-	_loot_weight_label = _create_label("0 / 40 Cards", 11, COLOR_OK)
+	var cap_prefix: Label = Label.new()
+	cap_prefix.text = "Backpack Capacity:"
+	cap_prefix.add_theme_font_size_override("font_size", 12)
+	cap_prefix.add_theme_color_override("font_color", COLOR_MUTED)
+	found_hdr_row.add_child(cap_prefix)
+
+	_loot_weight_label = Label.new()
+	_loot_weight_label.text = "0 / 40 Cards"
+	_loot_weight_label.add_theme_font_size_override("font_size", 12)
+	_loot_weight_label.add_theme_color_override("font_color", COLOR_OK)
 	found_hdr_row.add_child(_loot_weight_label)
 
 	_loot_weight_bar = ProgressBar.new()
@@ -10004,56 +10076,81 @@ func _ensure_loot_dialog() -> void:
 	_loot_weight_bar.max_value = 40.0
 	_loot_weight_bar.value = 0.0
 	_loot_weight_bar.show_percentage = false
-	_loot_weight_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_loot_weight_bar.custom_minimum_size = Vector2(80.0, 10.0)
+	_loot_weight_bar.custom_minimum_size = Vector2(160.0, 10.0)
+	_loot_weight_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_loot_weight_bar.add_theme_stylebox_override("background", UiThemeB.create_bar_bg_style())
 	_loot_weight_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(COLOR_OK))
 	found_hdr_row.add_child(_loot_weight_bar)
 
 	_loot_items_row = HFlowContainer.new()
 	_loot_items_row.name = "LootFoundItemCardsRow"
-	_loot_items_row.add_theme_constant_override("h_separation", 6)
+	_loot_items_row.alignment = FlowContainer.ALIGNMENT_CENTER
+	_loot_items_row.add_theme_constant_override("h_separation", 8)
 	_loot_items_row.add_theme_constant_override("v_separation", 6)
 	loot_card_vbox.add_child(_loot_items_row)
 
-	_loot_body_label = _create_label("", 11, COLOR_MUTED)
-	_loot_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# 기존 스모크 테스트 호환용 요약 라벨 (숨김 유지하되 xN 문자열 최신 갱신)
+	_loot_body_label = Label.new()
+	_loot_body_label.visible = false
 	loot_card_vbox.add_child(_loot_body_label)
 
-	# 시안 B Phase 3: PICK 1 SURVIVAL CARD (3장 선택 드래프트)
+	# 2) PICK 1 SURVIVAL CARD (보너스 카드 1장 선택) 섹션
 	var draft_box: PanelContainer = PanelContainer.new()
 	draft_box.name = "LootSurvivalDraftBox"
-	draft_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD, 1, 8, 10.0, 8.0))
-	vbox.add_child(draft_box)
+	draft_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND.lightened(0.03), UiThemeB.COLOR_SAND_DEEP.darkened(0.14), 1, 10, 12.0, 8.0))
+	page_vbox.add_child(draft_box)
 
 	var draft_vbox: VBoxContainer = VBoxContainer.new()
 	draft_vbox.add_theme_constant_override("separation", 5)
 	draft_box.add_child(draft_vbox)
 
-	_loot_draft_title_label = _create_label("PICK 1 SURVIVAL CARD · 생존 카드 1장 선택 (선택 사항)", 11, UiThemeB.COLOR_GOLD_DARK)
+	_loot_draft_title_label = Label.new()
+	_loot_draft_title_label.text = "PICK 1 SURVIVAL CARD (보너스 카드 1장 선택)"
+	_loot_draft_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_loot_draft_title_label.add_theme_font_size_override("font_size", 15)
+	_loot_draft_title_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	draft_vbox.add_child(_loot_draft_title_label)
+
+	var draft_sub: Label = Label.new()
+	draft_sub.text = "Draft 1 card to add to your survival deck:"
+	draft_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	draft_sub.add_theme_font_size_override("font_size", 12)
+	draft_sub.add_theme_color_override("font_color", COLOR_MUTED)
+	draft_vbox.add_child(draft_sub)
 
 	_loot_draft_row = HBoxContainer.new()
 	_loot_draft_row.name = "LootDraftCardsRow"
-	_loot_draft_row.add_theme_constant_override("separation", 6)
+	_loot_draft_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_loot_draft_row.add_theme_constant_override("separation", 16)
 	draft_vbox.add_child(_loot_draft_row)
 
-	_loot_capacity_label = _create_label("인벤토리: 0 / 40", 11, COLOR_MUTED)
+	_loot_capacity_label = Label.new()
+	_loot_capacity_label.text = "Click Card to Select · 인벤토리: 0 / 40장"
+	_loot_capacity_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_loot_capacity_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vbox.add_child(_loot_capacity_label)
+	_loot_capacity_label.add_theme_font_size_override("font_size", 12)
+	_loot_capacity_label.add_theme_color_override("font_color", COLOR_OK)
+	draft_vbox.add_child(_loot_capacity_label)
 
+	# 3) 최하단 중앙 2버튼 행 (좌: SKIP / CONTINUE | 우: 🎒 TAKE ALL TO BACKPACK)
 	var btn_row: HBoxContainer = HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 8)
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 16)
 	vbox.add_child(btn_row)
 
-	_loot_accept_button = _create_button("TAKE ALL · 모두 획득", _on_loot_accept_pressed)
-	_loot_accept_button.name = "LootTakeAllButton"
-	UiThemeB.apply_button_theme(_loot_accept_button, &"gold")
-	_loot_cancel_button = _create_button("SKIP · 건너뛰기", _on_loot_cancel_pressed)
+	_loot_cancel_button = _create_button("SKIP / CONTINUE", _on_loot_cancel_pressed)
 	_loot_cancel_button.name = "LootSkipButton"
+	_loot_cancel_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_loot_cancel_button.custom_minimum_size = Vector2(226.0, 40.0)
 	UiThemeB.apply_button_theme(_loot_cancel_button, &"secondary")
-	btn_row.add_child(_loot_accept_button)
 	btn_row.add_child(_loot_cancel_button)
+
+	_loot_accept_button = _create_button("🎒  TAKE ALL TO BACKPACK", _on_loot_accept_pressed)
+	_loot_accept_button.name = "LootTakeAllButton"
+	_loot_accept_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_loot_accept_button.custom_minimum_size = Vector2(264.0, 40.0)
+	UiThemeB.apply_button_theme(_loot_accept_button, &"menu_gold")
+	btn_row.add_child(_loot_accept_button)
 	apply_responsive_layout()
 
 
@@ -10065,6 +10162,7 @@ func _refresh_loot_dialog() -> void:
 	var stacked_items: Array[Dictionary] = format_stacked_loot_items(cards_arr)
 	var lines: PackedStringArray = PackedStringArray()
 	var selected_item_count: int = 0
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
 	if _loot_items_row != null:
 		_clear_container_children(_loot_items_row)
 		_loot_item_toggle_buttons.clear()
@@ -10075,20 +10173,90 @@ func _refresh_loot_dialog() -> void:
 		if is_sel_item:
 			selected_item_count += qty
 		var disp_str: String = str(st.get("display", ""))
+		var item_name_only: String = _get_item_display_name({"id": cid}, false)
 		lines.append("%s %s" % ["✓" if is_sel_item else "+", disp_str])
 		if _loot_items_row != null:
-			var it_btn: Button = Button.new()
-			it_btn.name = "LootItemToggle_%s" % cid
-			it_btn.text = "%s %s" % ["✓" if is_sel_item else "+", disp_str]
-			it_btn.add_theme_stylebox_override(
-				"normal",
-				UiThemeB.create_button_style(UiThemeB.COLOR_GOLD_SOFT if is_sel_item else UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD if is_sel_item else UiThemeB.COLOR_SAND_DEEP, 2 if is_sel_item else 1, 8, 10.0, 6.0)
+			var card_p: PanelContainer = PanelContainer.new()
+			card_p.name = "LootItemCard_%s" % cid
+			card_p.custom_minimum_size = Vector2(194.0, 56.0)
+			card_p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			card_p.add_theme_stylebox_override(
+				"panel",
+				UiThemeB.create_panel_style(
+					UiThemeB.COLOR_GOLD_SOFT if is_sel_item else Color(0.99, 0.98, 0.95, 1.0),
+					UiThemeB.COLOR_GOLD_DARK if is_sel_item else UiThemeB.COLOR_SAND_DEEP.darkened(0.14),
+					2 if is_sel_item else 1,
+					8,
+					6.0,
+					4.0
+				)
 			)
-			it_btn.add_theme_color_override("font_color", COLOR_TEXT if is_sel_item else COLOR_MUTED)
 			var captured_cid: String = cid
-			it_btn.pressed.connect(func(): toggle_loot_item_selection(captured_cid))
-			_loot_items_row.add_child(it_btn)
-			_loot_item_toggle_buttons[cid] = it_btn
+			card_p.gui_input.connect(func(ev: InputEvent):
+				if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+					toggle_loot_item_selection(captured_cid)
+			)
+			_loot_items_row.add_child(card_p)
+
+			var ihb: HBoxContainer = HBoxContainer.new()
+			ihb.add_theme_constant_override("separation", 6)
+			ihb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			card_p.add_child(ihb)
+
+			var art_frame: PanelContainer = PanelContainer.new()
+			art_frame.custom_minimum_size = Vector2(42.0, 42.0)
+			art_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			art_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			art_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_SAND_DEEP, 1, 6, 2.0, 2.0))
+			ihb.add_child(art_frame)
+
+			var it_tex: Texture2D = _get_item_card_texture({"id": cid}, foraging_script)
+			if it_tex != null:
+				var ir: TextureRect = TextureRect.new()
+				ir.texture = _create_item_art_atlas(it_tex)
+				ir.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				ir.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				ir.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				art_frame.add_child(ir)
+
+			var txt_v: VBoxContainer = VBoxContainer.new()
+			txt_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			txt_v.alignment = BoxContainer.ALIGNMENT_CENTER
+			txt_v.add_theme_constant_override("separation", 1)
+			txt_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			ihb.add_child(txt_v)
+
+			var nl: Label = Label.new()
+			nl.text = item_name_only
+			nl.clip_text = true
+			nl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			nl.add_theme_font_size_override("font_size", 13)
+			nl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+			nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			txt_v.add_child(nl)
+
+			var sl: Label = Label.new()
+			var raw_eff: String = _get_item_display_description({"id": cid}).replace("\n", " ").strip_edges()
+			if raw_eff.length() > 10:
+				raw_eff = raw_eff.substr(0, 10) + "…"
+			sl.text = "x%d · %s" % [qty, raw_eff if not raw_eff.is_empty() else "아이템"]
+			sl.clip_text = true
+			sl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			sl.add_theme_font_size_override("font_size", 11)
+			sl.add_theme_color_override("font_color", COLOR_MUTED)
+			sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			txt_v.add_child(sl)
+
+			var chk_btn: Button = Button.new()
+			chk_btn.name = "LootItemToggle_%s" % cid
+			chk_btn.text = "✓" if is_sel_item else "+"
+			chk_btn.custom_minimum_size = Vector2(24.0, 24.0)
+			chk_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			chk_btn.add_theme_font_size_override("font_size", 12)
+			UiThemeB.apply_button_theme(chk_btn, &"gold" if is_sel_item else &"secondary")
+			chk_btn.pressed.connect(func(): toggle_loot_item_selection(captured_cid))
+			ihb.add_child(chk_btn)
+			_loot_item_toggle_buttons[cid] = chk_btn
 
 	if _loot_weight_label != null and _loot_weight_bar != null and _game_state != null and is_instance_valid(_game_state):
 		var cur_lc: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
@@ -10102,6 +10270,8 @@ func _refresh_loot_dialog() -> void:
 		_loot_weight_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(l_color))
 
 	var drafts: Array[Dictionary] = get_loot_draft_cards()
+	var selected_draft_name: String = ""
+	var letter_tags: Array[String] = ["A", "B", "C"]
 	if _loot_draft_row != null:
 		_clear_container_children(_loot_draft_row)
 		_loot_draft_buttons.clear()
@@ -10109,25 +10279,92 @@ func _refresh_loot_dialog() -> void:
 			var dc: Dictionary = drafts[idx]
 			var is_sel: bool = (idx == _selected_loot_draft_index)
 			var d_name: String = str(dc.get("label", _get_item_display_name(dc, false)))
+			if is_sel:
+				selected_draft_name = d_name
 			var d_sub: String = str(dc.get("description", "")).strip_edges()
 			if d_sub.is_empty():
 				var d_eff: Dictionary = dc.get("effect", {}) as Dictionary if dc.get("effect", null) is Dictionary else {}
 				d_sub = _format_effect_deltas(d_eff.get("delta", {}) as Dictionary) if not d_eff.is_empty() else "생존 보너스 카드"
-			var sel_tag: String = "✓ SELECTED\n" if is_sel else ""
+
+			var d_card: PanelContainer = PanelContainer.new()
+			d_card.name = "LootDraftCardFrame_%d" % idx
+			d_card.custom_minimum_size = Vector2(196.0, 162.0)
+			d_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			d_card.add_theme_stylebox_override(
+				"panel",
+				UiThemeB.create_panel_style(
+					UiThemeB.COLOR_GOLD_SOFT if is_sel else Color(0.99, 0.98, 0.94, 1.0),
+					UiThemeB.COLOR_GOLD_DARK if is_sel else UiThemeB.COLOR_SAND_DEEP.darkened(0.18),
+					3 if is_sel else 1,
+					10,
+					9.0,
+					6.0
+				)
+			)
+			var captured_idx: int = idx
+			d_card.gui_input.connect(func(ev: InputEvent):
+				if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+					select_loot_draft_card(captured_idx)
+			)
+			_loot_draft_row.add_child(d_card)
+
+			var dv: VBoxContainer = VBoxContainer.new()
+			dv.alignment = BoxContainer.ALIGNMENT_CENTER
+			dv.add_theme_constant_override("separation", 3)
+			dv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			d_card.add_child(dv)
+
+			var tag_l: Label = Label.new()
+			tag_l.text = "★ %s · SELECTED" % letter_tags[idx % 3] if is_sel else letter_tags[idx % 3]
+			tag_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			tag_l.add_theme_font_size_override("font_size", 11)
+			tag_l.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK if is_sel else COLOR_MUTED)
+			tag_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			dv.add_child(tag_l)
+
+			var dart_box: PanelContainer = PanelContainer.new()
+			dart_box.custom_minimum_size = Vector2(0.0, 62.0)
+			dart_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			dart_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD if is_sel else UiThemeB.COLOR_SAND_DEEP, 1, 6, 4.0, 4.0))
+			dv.add_child(dart_box)
+
+			var d_tex: Texture2D = _get_draft_card_art_texture(dc, idx)
+			if d_tex != null:
+				var dr: TextureRect = TextureRect.new()
+				dr.texture = d_tex
+				dr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				dr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				dr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				dart_box.add_child(dr)
+
+			var dname_l: Label = Label.new()
+			dname_l.text = d_name
+			dname_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			dname_l.clip_text = true
+			dname_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			dname_l.add_theme_font_size_override("font_size", 13)
+			dname_l.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+			dname_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			dv.add_child(dname_l)
+
+			var dsub_l: Label = Label.new()
+			dsub_l.text = d_sub
+			dsub_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			dsub_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			dsub_l.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			dsub_l.add_theme_font_size_override("font_size", 11)
+			dsub_l.add_theme_color_override("font_color", COLOR_TEXT)
+			dsub_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			dv.add_child(dsub_l)
+
 			var btn: Button = Button.new()
 			btn.name = "LootDraftCard_%d" % idx
-			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			btn.custom_minimum_size = Vector2(140.0, 74.0)
-			btn.text = "%s%s\n%s" % [sel_tag, d_name, d_sub]
-			btn.add_theme_stylebox_override(
-				"normal",
-				UiThemeB.create_button_style(UiThemeB.COLOR_GOLD_SOFT if is_sel else UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD if is_sel else UiThemeB.COLOR_SAND_DEEP, 2 if is_sel else 1, 8, 8.0, 6.0)
-			)
-			btn.add_theme_stylebox_override("hover", UiThemeB.create_button_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 2, 8, 8.0, 6.0))
-			btn.add_theme_color_override("font_color", COLOR_TEXT)
-			var captured_idx: int = idx
+			btn.text = "✓ 선택됨" if is_sel else "카드 선택"
+			btn.custom_minimum_size = Vector2(0.0, 26.0)
+			btn.add_theme_font_size_override("font_size", 12)
+			UiThemeB.apply_button_theme(btn, &"gold" if is_sel else &"secondary")
 			btn.pressed.connect(func(): select_loot_draft_card(captured_idx))
-			_loot_draft_row.add_child(btn)
+			dv.add_child(btn)
 			_loot_draft_buttons.append(btn)
 
 	var extra_draft_cnt: int = 1 if (_selected_loot_draft_index >= 0 and _selected_loot_draft_index < drafts.size()) else 0
@@ -10137,16 +10374,16 @@ func _refresh_loot_dialog() -> void:
 	var after_count: int = cur_count + add_total
 	var would_exceed: bool = after_count > card_limit
 
-	_loot_title_label.text = "[%s] LOOT & REWARDS" % source_label
+	_loot_title_label.text = "LOOT & REWARDS — %s" % source_label
 	_loot_body_label.text = " · ".join(lines)
 	if would_exceed:
 		_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(COLOR_WARN))
 		_loot_capacity_label.text = "[!] 한도 초과 예상 (%d + %d > %d장) — 한도 내 카드만 획득 가능" % [cur_count, add_total, card_limit]
 		_loot_capacity_label.add_theme_color_override("font_color", COLOR_WARN)
 	else:
-		_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(16.0, 14.0))
-		var draft_note: String = " · 생존 보너스 카드 1장 포함" if extra_draft_cnt > 0 else ""
-		_loot_capacity_label.text = "인벤토리: %d → %d / %d장%s" % [cur_count, after_count, card_limit, draft_note]
+		_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(12.0, 8.0))
+		var sel_txt: String = "Selected: %s" % selected_draft_name if not selected_draft_name.is_empty() else "Click Card to Select"
+		_loot_capacity_label.text = "%s  |  인벤토리: %d → %d / %d장" % [sel_txt, cur_count, after_count, card_limit]
 		_loot_capacity_label.add_theme_color_override("font_color", COLOR_OK)
 
 
