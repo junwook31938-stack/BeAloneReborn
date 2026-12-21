@@ -96,10 +96,10 @@ static func create_pill_style(
 static func create_button_style(
 	bg_color: Color,
 	border_color: Color = COLOR_GOLD,
-	border_width: int = 1,
-	corner_radius: int = 6,
-	pad_x: float = 10.0,
-	pad_y: float = 5.0
+	border_width: int = 2,
+	corner_radius: int = 8,
+	pad_x: float = 14.0,
+	pad_y: float = 8.0
 ) -> StyleBoxFlat:
 	return create_panel_style(bg_color, border_color, border_width, corner_radius, pad_x, pad_y)
 
@@ -182,10 +182,10 @@ static func create_board_book_frame_style(pad_x: float = 18.0, pad_y: float = 14
 
 ## 시안 B 상단 중앙 5대 수치 바이탈 리본 바
 static func create_top_ribbon_style() -> StyleBoxFlat:
-	var style: StyleBoxFlat = create_panel_style(COLOR_CREAM, COLOR_WOOD_FRAME, 2, 10, 14.0, 6.0)
-	style.shadow_color = Color(0.20, 0.14, 0.08, 0.22)
-	style.shadow_size = 6
-	style.shadow_offset = Vector2(0.0, 3.0)
+	var style: StyleBoxFlat = create_panel_style(COLOR_CREAM, COLOR_WOOD_FRAME, 3, 12, 22.0, 10.0)
+	style.shadow_color = Color(0.20, 0.14, 0.08, 0.26)
+	style.shadow_size = 8
+	style.shadow_offset = Vector2(0.0, 4.0)
 	return style
 
 
@@ -200,13 +200,13 @@ static func create_pinned_note_style() -> StyleBoxFlat:
 
 ## 시안 B 하단 우드 보드 독 스타일
 static func create_wood_dock_style() -> StyleBoxFlat:
-	var style: StyleBoxFlat = create_panel_style(COLOR_WOOD_FRAME.lightened(0.18), COLOR_WOOD_DARK, 2, 10, 10.0, 7.0)
-	style.shadow_color = Color(0.18, 0.12, 0.07, 0.28)
-	style.shadow_size = 8
-	style.shadow_offset = Vector2(0.0, 3.0)
+	var style: StyleBoxFlat = create_panel_style(COLOR_WOOD_FRAME.lightened(0.18), COLOR_WOOD_DARK, 3, 12, 14.0, 10.0)
+	style.shadow_color = Color(0.18, 0.12, 0.07, 0.30)
+	style.shadow_size = 10
+	style.shadow_offset = Vector2(0.0, 4.0)
 	return style
 
 
 ## 시안 B 2x2 말풍선 액션 토스트 내부 카드
 static func create_toast_card_style() -> StyleBoxFlat:
-	return create_panel_style(Color(0.99, 0.975, 0.94, 1.0), COLOR_SAND_DEEP.darkened(0.12), 1, 8, 8.0, 6.0)
+	return create_panel_style(Color(0.99, 0.975, 0.94, 1.0), COLOR_SAND_DEEP.darkened(0.12), 2, 10, 12.0, 9.0)

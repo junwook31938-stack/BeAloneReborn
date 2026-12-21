@@ -15,10 +15,10 @@ const COMBAT_POPUP_WIDTH: float = 360.0
 const BACKPACK_POPUP_WIDTH: float = 620.0
 const DEATH_WARNING_POPUP_WIDTH: float = 340.0
 const REFERENCE_VIEWPORT_SIZE: Vector2 = Vector2(1280.0, 720.0)
-const MIN_FONT_SIZE: int = 11
-const MOBILE_MIN_FONT_SIZE: int = 13
-const MIN_TOUCH_TARGET_HEIGHT: float = 44.0
-const DESKTOP_MIN_BUTTON_HEIGHT: float = 28.0
+const MIN_FONT_SIZE: int = 16
+const MOBILE_MIN_FONT_SIZE: int = 18
+const MIN_TOUCH_TARGET_HEIGHT: float = 56.0
+const DESKTOP_MIN_BUTTON_HEIGHT: float = 46.0
 const MAX_LOG_LINES: int = 4
 const MAX_COLLAPSED_LOG_LINES: int = 4
 const MAX_LOG_HISTORY: int = 150
@@ -335,6 +335,14 @@ var _menu_settings_locale_button: Button = null
 var _main_menu_save_path: String = DEFAULT_SAVE_PATH
 var _run_history_path: String = "user://run_history_mvp.json"
 var _run_end_recorded: bool = false
+
+# 시안 B 실화면 클린 보드 레이아웃 모드 (구형 HUD 소스는 삭제하지 않고 화면에서만 숨김)
+@export var style_b_clean_board_layout: bool = true
+var _legacy_log_bar_user_visible: bool = false
+var _legacy_inspector_user_visible: bool = false
+var _bottom_legacy_info_row: HBoxContainer = null
+var _console_menu_toggle_log_button: Button = null
+var _console_menu_toggle_inspector_button: Button = null
 
 # 시안 B: 상단 중앙 5대 수치 바이탈 리본 바 + 접이식 ACTIVE EFFECTS ▼ 탭 + 좌하단 DAY-PHASE 배지
 var _top_vitals_ribbon_panel: PanelContainer = null
@@ -2280,6 +2288,43 @@ func _build_ui() -> void:
 	_build_end_modal()
 
 	_ui_built = true
+	_apply_style_b_board_visibility()
+	apply_responsive_layout()
+
+
+func _apply_style_b_board_visibility() -> void:
+	if not _ui_built:
+		return
+	var clean: bool = style_b_clean_board_layout
+	if _top_bar_panel != null and is_instance_valid(_top_bar_panel):
+		_top_bar_panel.visible = (not clean) or _legacy_log_bar_user_visible
+	if _left_bottom_dock != null and is_instance_valid(_left_bottom_dock):
+		_left_bottom_dock.visible = not clean
+	if _left_panel != null and is_instance_valid(_left_panel):
+		_left_panel.visible = (not clean) or _legacy_inspector_user_visible
+	if _bottom_legacy_info_row != null and is_instance_valid(_bottom_legacy_info_row):
+		_bottom_legacy_info_row.visible = not clean
+	if _survival_action_hint_label != null and is_instance_valid(_survival_action_hint_label):
+		_survival_action_hint_label.visible = not clean
+	if _bottom_actions_panel != null and is_instance_valid(_bottom_actions_panel):
+		_bottom_actions_panel.add_theme_stylebox_override("panel", _panel_style_top_transparent if clean else _create_inset_style())
+	if _day_phase_badge_panel != null and is_instance_valid(_day_phase_badge_panel):
+		_day_phase_badge_panel.visible = true
+	if _console_menu_toggle_log_button != null and is_instance_valid(_console_menu_toggle_log_button):
+		_console_menu_toggle_log_button.text = "활동 로그 패널 숨기기" if _legacy_log_bar_user_visible else "활동 로그 패널 보기"
+	if _console_menu_toggle_inspector_button != null and is_instance_valid(_console_menu_toggle_inspector_button):
+		_console_menu_toggle_inspector_button.text = "타일 상세창 숨기기" if _legacy_inspector_user_visible else "타일 상세창 보기"
+
+
+func set_legacy_log_bar_visible(visible_flag: bool) -> void:
+	_legacy_log_bar_user_visible = visible_flag
+	_apply_style_b_board_visibility()
+	apply_responsive_layout()
+
+
+func set_legacy_inspector_visible(visible_flag: bool) -> void:
+	_legacy_inspector_user_visible = visible_flag
+	_apply_style_b_board_visibility()
 	apply_responsive_layout()
 
 
@@ -2301,9 +2346,9 @@ static func compute_responsive_metrics(viewport_size: Vector2) -> Dictionary:
 	var popup_w: float = clampf(COMBAT_POPUP_WIDTH * scale_factor, 260.0, maxf(260.0, w - margin * 2.0))
 	var backpack_w: float = clampf(BACKPACK_POPUP_WIDTH * scale_factor, 300.0, maxf(300.0, w - margin * 2.0))
 	var death_w: float = clampf(DEATH_WARNING_POPUP_WIDTH * scale_factor, 260.0, maxf(260.0, w - margin * 2.0))
-	var min_btn_h: float = maxf(MIN_TOUCH_TARGET_HEIGHT, roundf(MIN_TOUCH_TARGET_HEIGHT * scale_factor)) if is_compact else maxf(DESKTOP_MIN_BUTTON_HEIGHT, roundf(30.0 * scale_factor))
-	var min_font: int = maxi(MOBILE_MIN_FONT_SIZE, int(roundf(float(MOBILE_MIN_FONT_SIZE) * maxf(1.0, scale_factor)))) if is_compact else maxi(MIN_FONT_SIZE, int(roundf(float(MIN_FONT_SIZE) * scale_factor)))
-	var vital_bar_h: float = maxf(24.0, float(min_font + 11)) if is_compact else maxf(20.0, roundf(20.0 * scale_factor))
+	var min_btn_h: float = maxf(MIN_TOUCH_TARGET_HEIGHT, roundf(MIN_TOUCH_TARGET_HEIGHT * maxf(0.95, scale_factor))) if is_compact else maxf(DESKTOP_MIN_BUTTON_HEIGHT, roundf(48.0 * scale_factor))
+	var min_font: int = maxi(MOBILE_MIN_FONT_SIZE, int(roundf(float(MOBILE_MIN_FONT_SIZE) * maxf(1.0, scale_factor)))) if is_compact else maxi(MIN_FONT_SIZE, int(roundf(float(MIN_FONT_SIZE) * maxf(1.0, scale_factor))))
+	var vital_bar_h: float = maxf(30.0, float(min_font + 12)) if is_compact else maxf(26.0, roundf(26.0 * scale_factor))
 	var grid_cols: int = 2 if is_compact else 3
 	return {
 		"viewport_size": Vector2(w, h),
@@ -2375,27 +2420,27 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_top_bar_panel.offset_bottom = margin + top_bar_h
 
 	var side_top: float = margin * 2.0 + collapsed_top_bar_h
-	# 시안 B: 상단 HUD 바로 아래 접이식 'ACTIVE EFFECTS ▼' 탭 배치
-	var effects_top: float = side_top
+	var show_legacy_top: bool = (not style_b_clean_board_layout) or _legacy_log_bar_user_visible
+	# 시안 B: 상단 중앙 5대 바이탈 리본 바 + 바로 아래 접이식 'ACTIVE EFFECTS ▼' 탭 배치
+	var effects_top: float = side_top if show_legacy_top else margin
 	if _active_effects_container != null and is_instance_valid(_active_effects_container):
-		if is_compact:
-			_active_effects_container.anchor_left = 0.0
-			_active_effects_container.anchor_top = 0.0
-			_active_effects_container.anchor_right = 1.0
-			_active_effects_container.anchor_bottom = 0.0
-			_active_effects_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
-			_active_effects_container.grow_vertical = Control.GROW_DIRECTION_END
+		_active_effects_container.anchor_left = 0.0
+		_active_effects_container.anchor_top = 0.0
+		_active_effects_container.anchor_right = 1.0
+		_active_effects_container.anchor_bottom = 0.0
+		_active_effects_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_active_effects_container.grow_vertical = Control.GROW_DIRECTION_END
+		if style_b_clean_board_layout and not show_legacy_top:
+			_active_effects_container.offset_left = margin
+			_active_effects_container.offset_top = effects_top
+			_active_effects_container.offset_right = -margin
+			_active_effects_container.offset_bottom = effects_top
+		elif is_compact:
 			_active_effects_container.offset_left = margin
 			_active_effects_container.offset_top = effects_top
 			_active_effects_container.offset_right = -margin
 			_active_effects_container.offset_bottom = effects_top
 		else:
-			_active_effects_container.anchor_left = 0.0
-			_active_effects_container.anchor_top = 0.0
-			_active_effects_container.anchor_right = 1.0
-			_active_effects_container.anchor_bottom = 0.0
-			_active_effects_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
-			_active_effects_container.grow_vertical = Control.GROW_DIRECTION_END
 			_active_effects_container.offset_left = margin * 2.0 + left_w
 			_active_effects_container.offset_top = effects_top
 			_active_effects_container.offset_right = -margin
@@ -2483,7 +2528,10 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			_left_bottom_dock.offset_bottom = -margin
 			_left_bottom_dock.custom_minimum_size = Vector2(left_bottom_w, 0.0)
 
-	# v0.3.4 우하단: 액션창(행동력 AP 통합) 독립 배치 -> 하단 중앙 맵 시야 개방
+	# 시안 B 하단 4버튼 우드 독: 와이드에서는 하단 중앙 배치 (anchor_left=1.0, anchor_right=1.0 계약 유지하면서 정확한 중앙 정렬)
+	var vp_w: float = float(m["viewport_size"].x)
+	var clean_dock_w: float = clampf(vp_w * 0.88, 680.0, 1140.0)
+	var dock_h_est: float = maxf(80.0, min_btn_h + 32.0)
 	if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel):
 		if is_compact:
 			_bottom_action_panel.anchor_left = 0.0
@@ -2497,6 +2545,19 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			_bottom_action_panel.offset_top = -margin
 			_bottom_action_panel.offset_bottom = -margin
 			_bottom_action_panel.custom_minimum_size = Vector2(right_action_w, 0.0)
+		elif style_b_clean_board_layout:
+			var side_pad: float = maxf(margin, (vp_w - clean_dock_w) * 0.5)
+			_bottom_action_panel.anchor_left = 1.0
+			_bottom_action_panel.anchor_top = 1.0
+			_bottom_action_panel.anchor_right = 1.0
+			_bottom_action_panel.anchor_bottom = 1.0
+			_bottom_action_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			_bottom_action_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+			_bottom_action_panel.offset_left = -(vp_w - side_pad)
+			_bottom_action_panel.offset_right = -side_pad
+			_bottom_action_panel.offset_top = -margin
+			_bottom_action_panel.offset_bottom = -margin
+			_bottom_action_panel.custom_minimum_size = Vector2(clean_dock_w, 0.0)
 		else:
 			_bottom_action_panel.anchor_left = 1.0
 			_bottom_action_panel.anchor_top = 1.0
@@ -2510,8 +2571,22 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			_bottom_action_panel.offset_bottom = -margin
 			_bottom_action_panel.custom_minimum_size = Vector2(right_action_w, 0.0)
 
+	# 시안 B 좌하단 독립 DAY N — MORNING 배지 (큰 폰트에 맞춰 자동 확장)
+	if _day_phase_badge_panel != null and is_instance_valid(_day_phase_badge_panel):
+		_day_phase_badge_panel.anchor_left = 0.0
+		_day_phase_badge_panel.anchor_top = 1.0
+		_day_phase_badge_panel.anchor_right = 0.0
+		_day_phase_badge_panel.anchor_bottom = 1.0
+		_day_phase_badge_panel.grow_horizontal = Control.GROW_DIRECTION_END
+		_day_phase_badge_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		var badge_bottom: float = -(dock_h_est + margin + 10.0)
+		_day_phase_badge_panel.offset_left = margin + 12.0
+		_day_phase_badge_panel.offset_right = margin + 12.0
+		_day_phase_badge_panel.offset_top = badge_bottom
+		_day_phase_badge_panel.offset_bottom = badge_bottom
+
 	if _action_toast_panel != null and is_instance_valid(_action_toast_panel):
-		var toast_bottom_offset: float = -(margin + min_btn_h * 2.6 + 24.0)
+		var toast_bottom_offset: float = -(dock_h_est + margin + 10.0) if style_b_clean_board_layout else -(margin + min_btn_h * 2.6 + 24.0)
 		if is_compact:
 			_action_toast_panel.anchor_left = 0.0
 			_action_toast_panel.anchor_top = 1.0
@@ -2524,6 +2599,19 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			_action_toast_panel.offset_top = toast_bottom_offset
 			_action_toast_panel.offset_bottom = toast_bottom_offset
 			_action_toast_panel.custom_minimum_size = Vector2(right_action_w, 0.0)
+		elif style_b_clean_board_layout:
+			var toast_w: float = clampf(vp_w * 0.54, 520.0, 700.0)
+			_action_toast_panel.anchor_left = 0.5
+			_action_toast_panel.anchor_top = 1.0
+			_action_toast_panel.anchor_right = 0.5
+			_action_toast_panel.anchor_bottom = 1.0
+			_action_toast_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+			_action_toast_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+			_action_toast_panel.offset_left = -toast_w * 0.5
+			_action_toast_panel.offset_right = toast_w * 0.5
+			_action_toast_panel.offset_top = toast_bottom_offset
+			_action_toast_panel.offset_bottom = toast_bottom_offset
+			_action_toast_panel.custom_minimum_size = Vector2(toast_w, 0.0)
 		else:
 			var toast_w: float = clampf(roundf(290.0 * scale_factor), 250.0, right_action_w)
 			_action_toast_panel.anchor_left = 1.0
@@ -2538,20 +2626,25 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			_action_toast_panel.offset_bottom = toast_bottom_offset
 			_action_toast_panel.custom_minimum_size = Vector2(toast_w, 0.0)
 
+	# 시안 B 보드 책 모달 와이드 반응형 폭 (모바일 친화 확대 UI에 맞춘 넉넉한 폭)
+	var book_wide_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.88, 760.0, 1120.0)
+	var book_mid_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.78, 680.0, 960.0)
 	if _load_confirm_panel != null and is_instance_valid(_load_confirm_panel):
 		_load_confirm_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
 	if _end_turn_confirm_panel != null and is_instance_valid(_end_turn_confirm_panel):
 		_end_turn_confirm_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
 	if _sleep_modal_panel != null and is_instance_valid(_sleep_modal_panel):
-		_sleep_modal_panel.custom_minimum_size = Vector2(maxf(340.0, float(m["popup_width"])), 0.0)
+		_sleep_modal_panel.custom_minimum_size = Vector2(book_mid_w, 0.0)
 	if _combat_session_panel != null and is_instance_valid(_combat_session_panel):
-		_combat_session_panel.custom_minimum_size = Vector2(clampf(float(m["backpack_width"]), 300.0, maxf(300.0, float(m["viewport_size"].x) - margin * 2.0)), 0.0)
+		_combat_session_panel.custom_minimum_size = Vector2(book_wide_w, 0.0)
 	if _enemy_intel_panel != null and is_instance_valid(_enemy_intel_panel):
-		_enemy_intel_panel.custom_minimum_size = Vector2(clampf(float(m["backpack_width"]), 300.0, maxf(300.0, float(m["viewport_size"].x) - margin * 2.0)), 0.0)
+		_enemy_intel_panel.custom_minimum_size = Vector2(book_wide_w, 0.0)
+	if _save_load_modal_panel != null and is_instance_valid(_save_load_modal_panel):
+		_save_load_modal_panel.custom_minimum_size = Vector2(book_mid_w, 0.0)
 	if _console_menu_modal_panel != null and is_instance_valid(_console_menu_modal_panel):
 		_console_menu_modal_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
 	if _main_menu_panel != null and is_instance_valid(_main_menu_panel):
-		_main_menu_panel.custom_minimum_size = Vector2(maxf(360.0, float(m["popup_width"])), 0.0)
+		_main_menu_panel.custom_minimum_size = Vector2(book_wide_w, 0.0)
 
 	for holder: Control in _vital_bar_holders:
 		if holder != null and is_instance_valid(holder):
@@ -2560,7 +2653,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	if _combat_popup_panel != null and is_instance_valid(_combat_popup_panel):
 		_combat_popup_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
 	if _backpack_popup_panel != null and is_instance_valid(_backpack_popup_panel):
-		_backpack_popup_panel.custom_minimum_size = Vector2(float(m["backpack_width"]), 0.0)
+		_backpack_popup_panel.custom_minimum_size = Vector2(book_wide_w, 0.0)
 	if _backpack_grid != null and is_instance_valid(_backpack_grid):
 		_backpack_grid.columns = int(m["grid_columns"])
 	if _death_warning_panel != null and is_instance_valid(_death_warning_panel):
@@ -2568,19 +2661,55 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	if _event_choice_box != null and is_instance_valid(_event_choice_box):
 		_event_choice_box.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
 	if _loot_popup_panel != null and is_instance_valid(_loot_popup_panel):
-		_loot_popup_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
+		_loot_popup_panel.custom_minimum_size = Vector2(book_mid_w, 0.0)
 
 	for entry: Dictionary in _responsive_labels:
 		var lbl: Label = entry.get("label", null) as Label
 		if lbl != null and is_instance_valid(lbl):
 			var base_sz: int = int(entry.get("base_size", 12))
-			var scaled_sz: int = maxi(min_font, int(roundf(float(base_sz) * scale_factor)))
+			var scaled_sz: int = clampi(int(roundf(float(base_sz) * scale_factor * 1.48)), min_font, 36)
 			lbl.add_theme_font_size_override("font_size", scaled_sz)
 
+	var btn_font: int = maxi(min_font, int(roundf(float(min_font) * 1.08)))
 	for btn: Button in _responsive_buttons:
 		if btn != null and is_instance_valid(btn):
 			btn.custom_minimum_size = Vector2(btn.custom_minimum_size.x, min_btn_h)
-			btn.add_theme_font_size_override("font_size", min_font)
+			btn.add_theme_font_size_override("font_size", btn_font)
+
+	# 보드 하단 4대 핵심 버튼은 엄지 터치에 맞춰 한 단계 더 크게 강조
+	for dock_btn: Button in [_console_menu_button, _action_toast_button, _backpack_button, _next_day_button]:
+		if dock_btn != null and is_instance_valid(dock_btn):
+			dock_btn.custom_minimum_size = Vector2(dock_btn.custom_minimum_size.x, min_btn_h + 10.0)
+			dock_btn.add_theme_font_size_override("font_size", btn_font + 2)
+
+	# 상단 5대 수치 리본 라벨은 최상단 가독성을 위해 크게 표시
+	for rib_lbl: Label in [_ribbon_hp_label, _ribbon_food_label, _ribbon_water_label, _ribbon_stress_label, _ribbon_ap_label]:
+		if rib_lbl != null and is_instance_valid(rib_lbl):
+			rib_lbl.add_theme_font_size_override("font_size", maxi(20, btn_font + 2))
+
+	if _active_effects_toggle_button != null and is_instance_valid(_active_effects_toggle_button):
+		_active_effects_toggle_button.custom_minimum_size = Vector2(260.0, maxf(38.0, min_btn_h * 0.80))
+		_active_effects_toggle_button.add_theme_font_size_override("font_size", min_font)
+
+	if _day_phase_label != null and is_instance_valid(_day_phase_label):
+		_day_phase_label.add_theme_font_size_override("font_size", maxi(17, min_font + 1))
+
+	# 배낭 상단 탭·필터·장비 슬롯 버튼은 720p 세로 화면에서 하단 실행 버튼이 잘리지 않도록 콤팩트 터치 높이(38px) 유지
+	var sub_btn_h: float = maxf(36.0, min_btn_h * 0.76)
+	for sub_btn: Button in [_backpack_tab_use_button, _backpack_tab_craft_button, _backpack_tab_dismantle_button, _backpack_tab_reliquary_button, _backpack_locale_button]:
+		if sub_btn != null and is_instance_valid(sub_btn):
+			sub_btn.custom_minimum_size = Vector2(sub_btn.custom_minimum_size.x, sub_btn_h)
+			sub_btn.add_theme_font_size_override("font_size", min_font)
+	for f_btn_v: Variant in _backpack_filter_buttons.values():
+		var f_btn: Button = f_btn_v as Button
+		if f_btn != null and is_instance_valid(f_btn):
+			f_btn.custom_minimum_size = Vector2(f_btn.custom_minimum_size.x, sub_btn_h - 2.0)
+			f_btn.add_theme_font_size_override("font_size", maxi(14, min_font - 1))
+	for eq_btn_v: Variant in _backpack_equip_slot_buttons.values():
+		var eq_btn: Button = eq_btn_v as Button
+		if eq_btn != null and is_instance_valid(eq_btn):
+			eq_btn.custom_minimum_size = Vector2(eq_btn.custom_minimum_size.x, sub_btn_h)
+			eq_btn.add_theme_font_size_override("font_size", maxi(14, min_font - 1))
 
 	_refresh_active_effects_ui()
 	return m
@@ -2775,7 +2904,7 @@ func _build_active_effects_tab() -> void:
 	ribbon_center_row.add_child(_top_vitals_ribbon_panel)
 
 	var ribbon_hbox: HBoxContainer = HBoxContainer.new()
-	ribbon_hbox.add_theme_constant_override("separation", 12)
+	ribbon_hbox.add_theme_constant_override("separation", 20)
 	_top_vitals_ribbon_panel.add_child(ribbon_hbox)
 
 	_ribbon_hp_label = _add_ribbon_stat_item(ribbon_hbox, "res://assets/ui/icons/icon_hp.png", "♥", "HP 100/100", UiThemeB.COLOR_WARN)
@@ -2793,7 +2922,7 @@ func _build_active_effects_tab() -> void:
 	_active_effects_toggle_button = _create_button("ACTIVE EFFECTS ▼ (0)", _on_active_effects_toggle_pressed)
 	_active_effects_toggle_button.name = "ActiveEffectsToggleButton"
 	_active_effects_toggle_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_active_effects_toggle_button.custom_minimum_size = Vector2(180.0, 26.0)
+	_active_effects_toggle_button.custom_minimum_size = Vector2(260.0, 40.0)
 	UiThemeB.apply_button_theme(_active_effects_toggle_button, &"pill")
 	toggle_row.add_child(_active_effects_toggle_button)
 
@@ -2840,15 +2969,15 @@ func _add_ribbon_stat_item(
 	if icon_tex != null:
 		var tex_rect: TextureRect = TextureRect.new()
 		tex_rect.texture = icon_tex
-		tex_rect.custom_minimum_size = Vector2(18.0, 18.0)
+		tex_rect.custom_minimum_size = Vector2(26.0, 26.0)
 		tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		item_hbox.add_child(tex_rect)
 	else:
-		var sym_lbl: Label = _create_label(fallback_symbol, 13, accent_color)
+		var sym_lbl: Label = _create_label(fallback_symbol, 16, accent_color)
 		item_hbox.add_child(sym_lbl)
 
-	var val_lbl: Label = _create_label(initial_text, 12, COLOR_TEXT)
+	var val_lbl: Label = _create_label(initial_text, 14, COLOR_TEXT)
 	item_hbox.add_child(val_lbl)
 	return val_lbl
 
@@ -3152,13 +3281,14 @@ func _build_bottom_action_panel() -> void:
 	_left_bottom_vbox.add_theme_constant_override("separation", 6)
 	_left_bottom_dock.add_child(_left_bottom_vbox)
 
-	# 시안 B 좌하단 DAY N — MORNING 배지
+	# 시안 B 좌하단 독립 DAY N — MORNING 배지 (구형 _left_bottom_dock와 분리해 단독 플로팅 배치)
 	_day_phase_badge_panel = PanelContainer.new()
 	_day_phase_badge_panel.name = "DayPhaseBadgePanel"
-	_day_phase_badge_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 2, 6, 10.0, 4.0))
-	_left_bottom_vbox.add_child(_day_phase_badge_panel)
+	_day_phase_badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_day_phase_badge_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 18.0, 9.0))
+	_root_control.add_child(_day_phase_badge_panel)
 
-	_day_phase_label = _create_label("DAY 1 — MORNING (아침)", 12, UiThemeB.COLOR_WOOD_DARK)
+	_day_phase_label = _create_label("DAY 1 — MORNING (아침)", 13, UiThemeB.COLOR_WOOD_DARK)
 	_day_phase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_day_phase_badge_panel.add_child(_day_phase_label)
 
@@ -3298,6 +3428,7 @@ func _build_bottom_action_panel() -> void:
 	var info_row: HBoxContainer = HBoxContainer.new()
 	info_row.add_theme_constant_override("separation", 6)
 	vbox.add_child(info_row)
+	_bottom_legacy_info_row = info_row
 
 	_ap_label = _create_label("행동력 4 / 4", 13, COLOR_OK)
 	info_row.add_child(_ap_label)
@@ -3335,18 +3466,24 @@ func _build_bottom_action_panel() -> void:
 	# 시안 B 하단 4버튼: MENU / ACTION / BAG / END TURN
 	var four_btn_row: HBoxContainer = HBoxContainer.new()
 	four_btn_row.name = "BottomFourButtonBar"
-	four_btn_row.add_theme_constant_override("separation", 6)
+	four_btn_row.add_theme_constant_override("separation", 8)
 	vbox.add_child(four_btn_row)
 
 	_console_menu_button = _create_button("MENU", _on_console_menu_pressed)
 	_console_menu_button.name = "MenuButton"
+	_console_menu_button.size_flags_stretch_ratio = 0.85
+	UiThemeB.apply_button_theme(_console_menu_button, &"secondary")
 	_action_toast_button = _create_button("ACTION", _on_action_toast_button_pressed)
 	_action_toast_button.name = "ActionButton"
+	_action_toast_button.size_flags_stretch_ratio = 1.25
 	UiThemeB.apply_button_theme(_action_toast_button, &"gold")
 	_backpack_button = _create_button("BAG", _on_backpack_button_pressed)
 	_backpack_button.name = "BagButton"
+	_backpack_button.size_flags_stretch_ratio = 1.45
+	UiThemeB.apply_button_theme(_backpack_button, &"secondary")
 	_next_day_button = _create_button("END TURN", _on_next_day_pressed)
 	_next_day_button.name = "EndTurnButton"
+	_next_day_button.size_flags_stretch_ratio = 1.05
 	UiThemeB.apply_button_theme(_next_day_button, &"primary")
 	four_btn_row.add_child(_console_menu_button)
 	four_btn_row.add_child(_action_toast_button)
@@ -3434,7 +3571,7 @@ func _add_action_toast_card(
 
 	var exec_btn: Button = _create_button(btn_text, callback)
 	exec_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	exec_btn.custom_minimum_size = Vector2(72.0, 26.0)
+	exec_btn.custom_minimum_size = Vector2(108.0, 44.0)
 	UiThemeB.apply_button_theme(exec_btn, &"secondary")
 	row.add_child(exec_btn)
 	return exec_btn
@@ -3818,7 +3955,7 @@ func _refresh_day_phase_badge(day_override: int = -1) -> void:
 		var ph: Dictionary = _game_state.call("get_day_time_phase") as Dictionary
 		phase_en = str(ph.get("en", "MORNING"))
 		phase_ko = str(ph.get("ko", "아침"))
-	_day_phase_label.text = "DAY %d — %s (%s)" % [cur_day, phase_en, phase_ko]
+	_day_phase_label.text = "DAY %d — %s" % [cur_day, phase_en]
 
 
 ## 현재 일차 기준 난이도 스케일링 및 다음 날 위기 예고 요약 딕셔너리를 반환한다.
@@ -5886,6 +6023,17 @@ func _build_console_menu_modal() -> void:
 	save_row.add_child(_save_button)
 	save_row.add_child(_load_button)
 
+	var legacy_toggle_row: HBoxContainer = HBoxContainer.new()
+	legacy_toggle_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(legacy_toggle_row)
+
+	_console_menu_toggle_log_button = _create_button("활동 로그 패널 보기", func(): set_legacy_log_bar_visible(not _legacy_log_bar_user_visible))
+	UiThemeB.apply_button_theme(_console_menu_toggle_log_button, &"secondary")
+	_console_menu_toggle_inspector_button = _create_button("타일 상세창 보기", func(): set_legacy_inspector_visible(not _legacy_inspector_user_visible))
+	UiThemeB.apply_button_theme(_console_menu_toggle_inspector_button, &"secondary")
+	legacy_toggle_row.add_child(_console_menu_toggle_log_button)
+	legacy_toggle_row.add_child(_console_menu_toggle_inspector_button)
+
 	_console_menu_save_load_button = _create_button("SAVE / LOAD · 세이브 슬롯 관리", func():
 		close_console_menu_modal()
 		open_save_load_modal()
@@ -6300,12 +6448,25 @@ func open_main_menu(save_path: String = "") -> bool:
 	_refresh_menu_history_display()
 	_refresh_menu_settings_display()
 	_main_menu_layer.visible = true
+	if style_b_clean_board_layout:
+		if _active_effects_container != null and is_instance_valid(_active_effects_container):
+			_active_effects_container.visible = false
+		if _day_phase_badge_panel != null and is_instance_valid(_day_phase_badge_panel):
+			_day_phase_badge_panel.visible = false
+		if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel):
+			_bottom_action_panel.visible = false
 	return true
 
 
 func close_main_menu() -> void:
 	if _main_menu_layer != null and is_instance_valid(_main_menu_layer):
 		_main_menu_layer.visible = false
+	if _active_effects_container != null and is_instance_valid(_active_effects_container):
+		_active_effects_container.visible = true
+	if _day_phase_badge_panel != null and is_instance_valid(_day_phase_badge_panel):
+		_day_phase_badge_panel.visible = true
+	if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel):
+		_bottom_action_panel.visible = true
 
 
 func trigger_new_game_from_menu() -> bool:
@@ -7366,7 +7527,7 @@ func _ensure_backpack_modal() -> void:
 	_backpack_recipe_row.add_child(_backpack_recipe_selector)
 
 	_backpack_scroll = ScrollContainer.new()
-	_backpack_scroll.custom_minimum_size = Vector2(0.0, 260.0)
+	_backpack_scroll.custom_minimum_size = Vector2(0.0, 140.0)
 	_backpack_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_backpack_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
 	right_col.add_child(_backpack_scroll)
@@ -7496,7 +7657,7 @@ func _refresh_backpack_modal() -> void:
 		_backpack_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
 		_backpack_warning_label.text = "이동 가능 (%d장 이하 · 근력 보정 반영)" % card_limit
 		_backpack_warning_label.add_theme_color_override("font_color", COLOR_OK)
-		_backpack_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_GOLD))
+		_backpack_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(14.0, 10.0))
 	else:
 		var excess: int = maxi(1, card_count - card_limit)
 		_backpack_count_label.add_theme_color_override("font_color", COLOR_WARN)

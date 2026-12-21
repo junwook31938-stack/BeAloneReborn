@@ -1843,9 +1843,23 @@ func _initialize() -> void:
 	for sp4: String in test_manual_s4:
 		_cleanup_file(sp4)
 
+	# 26-i. 시안 B 실화면 클린 보드 레이아웃 (구형 패널 소스 보존 + 화면 숨김 + 토글 복원)
+	assert(
+		hud_b3.style_b_clean_board_layout
+		and not hud_b3._top_bar_panel.visible
+		and not hud_b3._left_bottom_dock.visible
+		and not hud_b3._left_panel.visible
+		and hud_b3._day_phase_badge_panel.visible,
+		"시안 B 실화면 모드에서 구형 보드 패널은 숨기고 DAY 배지·상단 리본·하단 4버튼만 노출해야 함"
+	)
+	hud_b3.set_legacy_log_bar_visible(true)
+	assert(hud_b3._top_bar_panel.visible, "메뉴 토글 시 구형 활동 로그 패널을 다시 표시할 수 있어야 함")
+	hud_b3.set_legacy_log_bar_visible(false)
+	assert(not hud_b3._top_bar_panel.visible, "메뉴 토글 해제 시 구형 활동 로그 패널이 다시 숨겨져야 함")
+
 	hud_b3.free()
 	gs_b3.free()
-	print("[PASS] 26. 시안 B Phase 3 + 리디자인 1·2·3·4단계(메인·리본·2열 가방·루팅·전투 아레나·도감·수면 2열·세이브 연대기) 확인")
+	print("[PASS] 26. 시안 B Phase 3 + 리디자인 1~4단계 + 실화면 클린 보드 레이아웃 확인")
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
