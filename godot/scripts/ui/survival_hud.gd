@@ -2644,7 +2644,15 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	if _console_menu_modal_panel != null and is_instance_valid(_console_menu_modal_panel):
 		_console_menu_modal_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
 	if _main_menu_panel != null and is_instance_valid(_main_menu_panel):
-		_main_menu_panel.custom_minimum_size = Vector2(book_wide_w, 0.0)
+		var mm_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.36, 400.0, 480.0)
+		_main_menu_panel.custom_minimum_size = Vector2(mm_w, 0.0)
+	if _menu_latest_record_card != null and is_instance_valid(_menu_latest_record_card):
+		if is_compact:
+			_menu_latest_record_card.visible = false
+		else:
+			_menu_latest_record_card.visible = true
+			var note_w: float = clampf(vp_w * 0.23, 270.0, 320.0)
+			_menu_latest_record_card.custom_minimum_size = Vector2(note_w, 300.0)
 
 	for holder: Control in _vital_bar_holders:
 		if holder != null and is_instance_valid(holder):
@@ -2693,6 +2701,17 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 
 	if _day_phase_label != null and is_instance_valid(_day_phase_label):
 		_day_phase_label.add_theme_font_size_override("font_size", maxi(17, min_font + 1))
+
+	# 메인 타이틀 우상단 상태 배지는 2줄 콤팩트 크기로 유지해 중앙 타이틀과 겹치지 않게 한다
+	if _main_menu_status_label != null and is_instance_valid(_main_menu_status_label):
+		_main_menu_status_label.add_theme_font_size_override("font_size", 14)
+
+	# 메인 타이틀 5버튼은 시안 B 중앙 카드형 비율에 맞춰 큼직하고 깔끔하게 조정
+	for mm_btn: Button in [_menu_new_game_button, _menu_continue_button, _menu_history_button, _menu_settings_button, _menu_quit_button]:
+		if mm_btn != null and is_instance_valid(mm_btn):
+			var is_quit_btn: bool = (mm_btn == _menu_quit_button)
+			mm_btn.custom_minimum_size = Vector2(mm_btn.custom_minimum_size.x, 54.0 if is_quit_btn else 68.0)
+			mm_btn.add_theme_font_size_override("font_size", maxi(18, btn_font))
 
 	# 배낭 상단 탭·필터·장비 슬롯 버튼은 720p 세로 화면에서 하단 실행 버튼이 잘리지 않도록 콤팩트 터치 높이(38px) 유지
 	var sub_btn_h: float = maxf(36.0, min_btn_h * 0.76)
@@ -6179,100 +6198,162 @@ func cancel_end_turn_dialog() -> void:
 func _ensure_main_menu_overlay() -> void:
 	if _main_menu_layer != null or not _ui_built or _root_control == null:
 		return
+	# 시안 B 풀스크린 테이블탑 메인 타이틀:
+	# 흰 팝업 창으로 맵을 가리지 않고, 따뜻한 테이블탑·양피지 지도 위에 타이틀 배너 + 중앙 5버튼 + 우하단 핀 메모 + 우상단 동기화 배지를 직접 배치한다.
 	_main_menu_layer = ColorRect.new()
 	_main_menu_layer.name = "MainMenuOverlayLayer"
 	_main_menu_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_main_menu_layer.color = UiThemeB.COLOR_MENU_SCRIM
+	_main_menu_layer.color = Color(0.95, 0.90, 0.80, 0.18)
 	_main_menu_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_main_menu_layer.visible = false
 	_root_control.add_child(_main_menu_layer)
 
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_main_menu_layer.add_child(center)
+	# 옵션 풀스크린 일러스트 배경(추후 assets/ui/main_menu_bg.png 추가 시 자동 표시)
+	var bg_tex: Texture2D = _load_cached_item_texture("res://assets/ui/main_menu_bg.png")
+	if bg_tex != null:
+		var bg_rect: TextureRect = TextureRect.new()
+		bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		bg_rect.texture = bg_tex
+		bg_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		bg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_main_menu_layer.add_child(bg_rect)
 
-	_main_menu_panel = PanelContainer.new()
-	_main_menu_panel.name = "MainMenuPanel"
-	_main_menu_panel.custom_minimum_size = Vector2(maxf(620.0, float(_last_responsive_metrics.get("backpack_width", BACKPACK_POPUP_WIDTH))), 0.0)
-	_main_menu_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_main_menu_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(22.0, 18.0))
-	center.add_child(_main_menu_panel)
+	# 1) 우상단 동기화/세이브 상태 리본 배지
+	var status_badge: PanelContainer = PanelContainer.new()
+	status_badge.name = "MainMenuStatusBadge"
+	status_badge.anchor_left = 1.0
+	status_badge.anchor_top = 0.0
+	status_badge.anchor_right = 1.0
+	status_badge.anchor_bottom = 0.0
+	status_badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	status_badge.offset_top = 14.0
+	status_badge.offset_right = -18.0
+	status_badge.offset_left = -18.0
+	status_badge.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 16.0, 8.0))
+	_main_menu_layer.add_child(status_badge)
 
-	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
-	_main_menu_panel.add_child(vbox)
+	_main_menu_status_label = _create_label("☁ 자동 저장 기록 없음", 11, UiThemeB.COLOR_WOOD_DARK)
+	_main_menu_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	status_badge.add_child(_main_menu_status_label)
 
-	# 상단 타이틀(옵션 로고 이미지 자동 로드 + 텍스트 폴백)
+	# 2) 상단 중앙 대형 타이틀 문장 (BeAlone: Reborn + A TABLETOP SURVIVAL CHRONICLE)
+	var title_anchor: VBoxContainer = VBoxContainer.new()
+	title_anchor.name = "MainMenuTitleCrest"
+	title_anchor.anchor_left = 0.5
+	title_anchor.anchor_top = 0.0
+	title_anchor.anchor_right = 0.5
+	title_anchor.anchor_bottom = 0.0
+	title_anchor.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	title_anchor.offset_top = 20.0
+	title_anchor.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_anchor.add_theme_constant_override("separation", 6)
+	title_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_main_menu_layer.add_child(title_anchor)
+
 	var logo_tex: Texture2D = _load_cached_item_texture("res://assets/ui/logo_be_alone_reborn.png")
 	if logo_tex != null:
 		var logo_rect: TextureRect = TextureRect.new()
 		logo_rect.texture = logo_tex
-		logo_rect.custom_minimum_size = Vector2(360.0, 90.0)
+		logo_rect.custom_minimum_size = Vector2(460.0, 120.0)
 		logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		vbox.add_child(logo_rect)
+		title_anchor.add_child(logo_rect)
 	else:
-		var title: Label = _create_label("BeAlone: Reborn", 24, UiThemeB.COLOR_WOOD_DARK)
-		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		vbox.add_child(title)
+		var crest_box: PanelContainer = PanelContainer.new()
+		crest_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var crest_style: StyleBoxFlat = UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 3, 18, 34.0, 10.0)
+		crest_style.shadow_color = Color(0.24, 0.16, 0.08, 0.30)
+		crest_style.shadow_size = 10
+		crest_style.shadow_offset = Vector2(0.0, 4.0)
+		crest_box.add_theme_stylebox_override("panel", crest_style)
+		title_anchor.add_child(crest_box)
+
+		var crest_title: Label = Label.new()
+		crest_title.text = "BeAlone: Reborn"
+		crest_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		crest_title.add_theme_font_size_override("font_size", 46)
+		crest_title.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+		crest_title.add_theme_color_override("font_shadow_color", Color(0.83, 0.69, 0.22, 0.45))
+		crest_title.add_theme_constant_override("shadow_offset_x", 2)
+		crest_title.add_theme_constant_override("shadow_offset_y", 2)
+		crest_box.add_child(crest_title)
+
 		var sub_ribbon: PanelContainer = PanelContainer.new()
 		sub_ribbon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		sub_ribbon.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_FRAME, 14.0, 3.0))
-		var sub_lbl: Label = _create_label("A TABLETOP SURVIVAL CHRONICLE", 11, UiThemeB.COLOR_WOOD_DARK)
+		sub_ribbon.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 22.0, 4.0))
+		var sub_lbl: Label = Label.new()
+		sub_lbl.text = "A TABLETOP SURVIVAL CHRONICLE"
+		sub_lbl.add_theme_font_size_override("font_size", 16)
+		sub_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 		sub_ribbon.add_child(sub_lbl)
-		vbox.add_child(sub_ribbon)
+		title_anchor.add_child(sub_ribbon)
 
-	_main_menu_status_label = _create_label("자동 저장 기록 없음", 11, COLOR_MUTED)
-	_main_menu_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_main_menu_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vbox.add_child(_main_menu_status_label)
-
-	# 시안 B 2열 레이아웃: 좌측 5버튼 컬럼 + 우측 핀 꽂힌 LATEST RECORD 카드
-	var body_hbox: HBoxContainer = HBoxContainer.new()
-	body_hbox.add_theme_constant_override("separation", 14)
-	vbox.add_child(body_hbox)
+	# 3) 정중앙 5버튼 스택 (외곽 흰 팝업 없이 지도 위에 직접 배치)
+	_main_menu_panel = PanelContainer.new()
+	_main_menu_panel.name = "MainMenuPanel"
+	_main_menu_panel.anchor_left = 0.5
+	_main_menu_panel.anchor_top = 0.5
+	_main_menu_panel.anchor_right = 0.5
+	_main_menu_panel.anchor_bottom = 0.5
+	_main_menu_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_main_menu_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_main_menu_panel.offset_top = -125.0
+	_main_menu_panel.offset_bottom = 265.0
+	_main_menu_panel.custom_minimum_size = Vector2(440.0, 0.0)
+	_main_menu_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_main_menu_panel.add_theme_stylebox_override("panel", _panel_style_top_transparent)
+	_main_menu_layer.add_child(_main_menu_panel)
 
 	var btn_col: VBoxContainer = VBoxContainer.new()
-	btn_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_col.size_flags_stretch_ratio = 1.25
-	btn_col.add_theme_constant_override("separation", 7)
-	body_hbox.add_child(btn_col)
+	btn_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_col.add_theme_constant_override("separation", 12)
+	btn_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_main_menu_panel.add_child(btn_col)
 
-	_menu_new_game_button = _create_button("NEW GAME\nDay 1 - Begin the Journey", func(): trigger_new_game_from_menu())
+	_menu_new_game_button = _create_button("🧭  NEW GAME\nDay 1 - Begin the Journey", func(): trigger_new_game_from_menu())
 	_menu_new_game_button.name = "MainMenuNewGameButton"
-	UiThemeB.apply_button_theme(_menu_new_game_button, &"secondary")
-	_menu_continue_button = _create_button("CONTINUE\n오토세이브 이어하기", func(): trigger_continue_from_menu())
+	UiThemeB.apply_button_theme(_menu_new_game_button, &"menu_card")
+	_menu_continue_button = _create_button("▶  CONTINUE\n오토세이브 이어하기", func(): trigger_continue_from_menu())
 	_menu_continue_button.name = "MainMenuContinueButton"
-	UiThemeB.apply_button_theme(_menu_continue_button, &"gold")
-	_menu_history_button = _create_button("RECORDS & LEADERBOARD\nSurvival History & Ranks", func(): toggle_menu_history())
+	UiThemeB.apply_button_theme(_menu_continue_button, &"menu_gold")
+	_menu_history_button = _create_button("🏅  RECORDS & LEADERBOARD\nSurvival History & Ranks", func(): toggle_menu_history())
 	_menu_history_button.name = "MainMenuRecordsButton"
-	UiThemeB.apply_button_theme(_menu_history_button, &"secondary")
-	_menu_settings_button = _create_button("SETTINGS\nAudio, Display & Gameplay", func(): toggle_menu_settings())
+	UiThemeB.apply_button_theme(_menu_history_button, &"menu_card")
+	_menu_settings_button = _create_button("⚙  SETTINGS\nAudio, Display & Gameplay", func(): toggle_menu_settings())
 	_menu_settings_button.name = "MainMenuSettingsButton"
-	UiThemeB.apply_button_theme(_menu_settings_button, &"secondary")
-	_menu_quit_button = _create_button("QUIT · 종료", _on_main_menu_quit_pressed)
+	UiThemeB.apply_button_theme(_menu_settings_button, &"menu_card")
+	_menu_quit_button = _create_button("🚪  QUIT", _on_main_menu_quit_pressed)
 	_menu_quit_button.name = "MainMenuQuitButton"
-	UiThemeB.apply_button_theme(_menu_quit_button, &"danger")
+	UiThemeB.apply_button_theme(_menu_quit_button, &"menu_card")
 	btn_col.add_child(_menu_new_game_button)
 	btn_col.add_child(_menu_continue_button)
 	btn_col.add_child(_menu_history_button)
 	btn_col.add_child(_menu_settings_button)
 	btn_col.add_child(_menu_quit_button)
 
-	# 시안 B 우측 핀 꽂힌 LATEST RECORD 카드
+	# 4) 우하단 독립 핀 꽂힌 LATEST RECORD 메모 카드 (지도 우하단 모서리에 고정)
 	_menu_latest_record_card = PanelContainer.new()
 	_menu_latest_record_card.name = "MainMenuLatestRecordCard"
-	_menu_latest_record_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_menu_latest_record_card.size_flags_stretch_ratio = 0.85
+	_menu_latest_record_card.anchor_left = 1.0
+	_main_menu_layer.add_child(_menu_latest_record_card)
+	_menu_latest_record_card.anchor_top = 1.0
+	_menu_latest_record_card.anchor_right = 1.0
+	_menu_latest_record_card.anchor_bottom = 1.0
+	_menu_latest_record_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_menu_latest_record_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_menu_latest_record_card.offset_right = -44.0
+	_menu_latest_record_card.offset_bottom = -34.0
+	_menu_latest_record_card.offset_left = -340.0
+	_menu_latest_record_card.offset_top = -344.0
+	_menu_latest_record_card.custom_minimum_size = Vector2(296.0, 300.0)
 	_menu_latest_record_card.add_theme_stylebox_override("panel", UiThemeB.create_pinned_note_style())
-	body_hbox.add_child(_menu_latest_record_card)
 
 	var card_vbox: VBoxContainer = VBoxContainer.new()
-	card_vbox.add_theme_constant_override("separation", 6)
+	card_vbox.add_theme_constant_override("separation", 8)
 	_menu_latest_record_card.add_child(card_vbox)
 
-	_menu_latest_record_title_label = _create_label("📌 LATEST RECORD", 13, UiThemeB.COLOR_WOOD_DARK)
+	_menu_latest_record_title_label = _create_label("📌 LATEST RECORD", 14, UiThemeB.COLOR_WOOD_DARK)
 	_menu_latest_record_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	card_vbox.add_child(_menu_latest_record_title_label)
 
@@ -6281,44 +6362,69 @@ func _ensure_main_menu_overlay() -> void:
 	_menu_latest_record_body_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	card_vbox.add_child(_menu_latest_record_body_label)
 
-	var ver_lbl: Label = _create_label("Current Version: v0.4.0 (Godot 4.8)", 10, COLOR_MUTED)
+	var ver_box: PanelContainer = PanelContainer.new()
+	ver_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_SAND_DEEP, 1, 6, 10.0, 6.0))
+	card_vbox.add_child(ver_box)
+	var ver_lbl: Label = Label.new()
+	ver_lbl.text = "Current Version: v0.4.0\n(Godot Edition)"
 	ver_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	card_vbox.add_child(ver_lbl)
+	ver_lbl.add_theme_font_size_override("font_size", 14)
+	ver_lbl.add_theme_color_override("font_color", COLOR_MUTED)
+	ver_box.add_child(ver_lbl)
 
-	# RECORDS 확장 패널
+	# 5) 좌측 플로팅 RECORDS / SETTINGS 드로어 (버튼 클릭 시에만 좌측 빈 지도 위에 깔끔히 표시)
 	_menu_history_box = PanelContainer.new()
 	_menu_history_box.name = "MainMenuHistoryBox"
 	_menu_history_box.visible = false
-	_menu_history_box.add_theme_stylebox_override("panel", _create_inset_style())
-	vbox.add_child(_menu_history_box)
+	_menu_history_box.anchor_left = 0.0
+	_menu_history_box.anchor_top = 0.5
+	_menu_history_box.anchor_right = 0.0
+	_menu_history_box.anchor_bottom = 0.5
+	_menu_history_box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_menu_history_box.offset_left = 44.0
+	_menu_history_box.offset_right = 374.0
+	_menu_history_box.offset_top = -140.0
+	_menu_history_box.offset_bottom = 160.0
+	_menu_history_box.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(14.0, 12.0))
+	_main_menu_layer.add_child(_menu_history_box)
+
+	var hist_vbox: VBoxContainer = VBoxContainer.new()
+	hist_vbox.add_theme_constant_override("separation", 6)
+	_menu_history_box.add_child(hist_vbox)
+	hist_vbox.add_child(_create_label("🏅 RECORDS · 생존 기록", 13, UiThemeB.COLOR_WOOD_DARK))
 
 	var hist_scroll: ScrollContainer = ScrollContainer.new()
-	hist_scroll.custom_minimum_size = Vector2(0.0, 110.0)
+	hist_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hist_scroll.custom_minimum_size = Vector2(0.0, 200.0)
 	hist_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	hist_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
-	_menu_history_box.add_child(hist_scroll)
+	hist_vbox.add_child(hist_scroll)
 
 	_menu_history_label = _create_label("기록된 생존 이력이 없습니다.", 11, COLOR_MUTED)
 	_menu_history_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_menu_history_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hist_scroll.add_child(_menu_history_label)
 
-	# SETTINGS 인라인 설정 패널
 	_menu_settings_box = PanelContainer.new()
 	_menu_settings_box.name = "MainMenuSettingsBox"
 	_menu_settings_box.visible = false
-	_menu_settings_box.add_theme_stylebox_override("panel", _create_inset_style())
-	vbox.add_child(_menu_settings_box)
+	_menu_settings_box.anchor_left = 0.0
+	_menu_settings_box.anchor_top = 0.5
+	_menu_settings_box.anchor_right = 0.0
+	_menu_settings_box.anchor_bottom = 0.5
+	_menu_settings_box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_menu_settings_box.offset_left = 44.0
+	_menu_settings_box.offset_right = 374.0
+	_menu_settings_box.offset_top = -130.0
+	_menu_settings_box.offset_bottom = 130.0
+	_menu_settings_box.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(14.0, 12.0))
+	_main_menu_layer.add_child(_menu_settings_box)
 
 	var settings_vbox: VBoxContainer = VBoxContainer.new()
-	settings_vbox.add_theme_constant_override("separation", 6)
+	settings_vbox.add_theme_constant_override("separation", 8)
 	_menu_settings_box.add_child(settings_vbox)
 
-	settings_vbox.add_child(_create_label("SETTINGS · 게임 설정", 11, UiThemeB.COLOR_GOLD_DARK))
-	var settings_row: HBoxContainer = HBoxContainer.new()
-	settings_row.add_theme_constant_override("separation", 6)
-	settings_vbox.add_child(settings_row)
-
+	settings_vbox.add_child(_create_label("⚙ SETTINGS · 게임 설정", 13, UiThemeB.COLOR_WOOD_DARK))
 	_menu_settings_save_mode_button = _create_button("모드: 일반", func():
 		trigger_toggle_save_mode()
 		_refresh_menu_settings_display()
@@ -6327,14 +6433,34 @@ func _ensure_main_menu_overlay() -> void:
 		trigger_toggle_game_mode()
 		_refresh_menu_settings_display()
 	)
-	settings_row.add_child(_menu_settings_save_mode_button)
-	settings_row.add_child(_menu_settings_game_mode_button)
-
 	_menu_settings_locale_button = _create_button(_format_locale_button_text(get_locale_code()), func():
 		cycle_locale()
 		_refresh_menu_settings_display()
 	)
+	settings_vbox.add_child(_menu_settings_save_mode_button)
+	settings_vbox.add_child(_menu_settings_game_mode_button)
 	settings_vbox.add_child(_menu_settings_locale_button)
+
+	# 6) 좌하단 저작권 양피지 스트립
+	var copy_strip: PanelContainer = PanelContainer.new()
+	copy_strip.name = "MainMenuCopyrightStrip"
+	copy_strip.anchor_left = 0.0
+	copy_strip.anchor_top = 1.0
+	copy_strip.anchor_right = 0.0
+	copy_strip.anchor_bottom = 1.0
+	copy_strip.grow_horizontal = Control.GROW_DIRECTION_END
+	copy_strip.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	copy_strip.offset_left = 0.0
+	copy_strip.offset_bottom = 0.0
+	copy_strip.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 2, 4, 14.0, 6.0))
+	_main_menu_layer.add_child(copy_strip)
+	var copy_lbl: Label = Label.new()
+	copy_lbl.text = "© 2026 BeAlone Studios. All Rights Reserved."
+	copy_lbl.add_theme_font_size_override("font_size", 14)
+	copy_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+	copy_strip.add_child(copy_lbl)
+
+	apply_responsive_layout()
 
 
 func is_main_menu_open() -> bool:
@@ -6371,7 +6497,7 @@ func open_main_menu(save_path: String = "") -> bool:
 		_main_menu_save_path = DEFAULT_SAVE_PATH
 
 	var has_save: bool = false
-	var save_summary: String = "오토세이브 없음 · NEW GAME으로 시작하세요"
+	var save_summary: String = "☁ Local Save Ready\nNEW GAME으로 시작"
 	var card_lines: PackedStringArray = PackedStringArray()
 	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
 		var meta_v: Variant = _game_state.call("get_save_metadata", _main_menu_save_path)
@@ -6380,7 +6506,7 @@ func open_main_menu(save_path: String = "") -> bool:
 			has_save = true
 			var saved_at: String = str(dm.get("saved_at", "")).strip_edges()
 			var time_part: String = saved_at.substr(0, 16).replace("T", " ") if saved_at.length() >= 16 else (saved_at if not saved_at.is_empty() else "방금 전")
-			save_summary = "AUTO-SAVE 연동됨 · Day %d · HP %d · 카드 %d장" % [
+			save_summary = "☁ Auto-Save Synced\nDay %d · HP %d · 카드 %d장" % [
 				int(dm.get("day", 1)),
 				int(dm.get("hp", 100)),
 				int(dm.get("card_count", 0)),
@@ -6444,7 +6570,7 @@ func open_main_menu(save_path: String = "") -> bool:
 		_menu_latest_record_body_label.text = "\n".join(final_lines)
 	if _menu_continue_button != null:
 		_menu_continue_button.disabled = not has_save
-		_menu_continue_button.text = "CONTINUE\n%s" % continue_sub
+		_menu_continue_button.text = "▶  CONTINUE\n%s" % continue_sub
 	_refresh_menu_history_display()
 	_refresh_menu_settings_display()
 	_main_menu_layer.visible = true
