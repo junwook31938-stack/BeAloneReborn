@@ -420,7 +420,12 @@ var _combat_expected_dmg_label: Label = null
 var _combat_dice_player_label: Label = null
 var _combat_dice_enemy_label: Label = null
 var _combat_dice_damage_label: Label = null
+var _combat_dice_player_icon: TextureRect = null
+var _combat_dice_enemy_icon: TextureRect = null
+var _combat_dice_damage_icon: TextureRect = null
 var _combat_dice_summary_label: Label = null
+var _event_art_rect: TextureRect = null
+var _sleep_night_thumb_rect: TextureRect = null
 var _combat_quick_item_panel: PanelContainer = null
 var _combat_quick_item_flow: HFlowContainer = null
 var _combat_quick_item_open: bool = false
@@ -3200,6 +3205,51 @@ func _collect_active_effects_context() -> Dictionary:
 	return ctx
 
 
+func _resolve_active_effect_icon_path(eff: Dictionary) -> String:
+	var eid: String = str(eff.get("id", "")).strip_edges().to_lower()
+	var cat: StringName = StringName(str(eff.get("category", "buff")).to_lower())
+	if eid.contains("well_rested") or eid.contains("rested"):
+		return "res://assets/ui/icons/icon_buff_well_rested.png"
+	if eid.contains("shelter"):
+		return "res://assets/ui/icons/icon_passive_shelter.png"
+	if eid.contains("cover"):
+		return "res://assets/ui/icons/icon_passive_cover.png"
+	if eid.contains("river"):
+		return "res://assets/ui/icons/icon_passive_river.png"
+	if eid.contains("ironman"):
+		return "res://assets/ui/icons/icon_passive_ironman.png"
+	if eid.contains("bleed"):
+		return "res://assets/ui/icons/icon_debuff_bleeding.png"
+	if eid.contains("stress"):
+		return "res://assets/ui/icons/icon_debuff_high_stress.png"
+	if eid.contains("hypothermia") or eid.contains("cold"):
+		return "res://assets/ui/icons/icon_debuff_hypothermia.png"
+	if eid.contains("infect"):
+		return "res://assets/ui/icons/icon_debuff_infection.png"
+	if eid.contains("pollut"):
+		return "res://assets/ui/icons/icon_debuff_pollution.png"
+	if eid.contains("restless"):
+		return "res://assets/ui/icons/icon_debuff_restless.png"
+	if cat == &"passive":
+		return "res://assets/ui/icons/icon_passive_shelter.png"
+	if cat == &"debuff":
+		return "res://assets/ui/icons/icon_debuff_stat_down.png"
+	return "res://assets/ui/icons/icon_buff_stat_up.png"
+
+
+func _resolve_event_art_path(event_id: StringName, title: String) -> String:
+	var key: String = ("%s %s" % [String(event_id), title]).to_lower()
+	if key.contains("ambush") or key.contains("raider") or key.contains("매복") or key.contains("기습") or key.contains("습격"):
+		return "res://assets/events/event_ambush.png"
+	if key.contains("trap") or key.contains("함정") or key.contains("덫") or key.contains("경보"):
+		return "res://assets/events/event_trap.png"
+	if key.contains("radio") or key.contains("무전") or key.contains("라디오"):
+		return "res://assets/events/event_radio.png"
+	if key.contains("signal") or key.contains("신호") or key.contains("연기") or key.contains("불빛"):
+		return "res://assets/events/event_signal.png"
+	return "res://assets/events/event_cache.png"
+
+
 func _format_active_effect_chip_text(eff: Dictionary) -> String:
 	var cat: StringName = StringName(str(eff.get("category", "buff")).to_lower())
 	var prefix: String = "▲"
@@ -3264,11 +3314,23 @@ func _refresh_active_effects_ui() -> void:
 			chip_panel.name = "EffectChip_%d" % i
 			chip_panel.tooltip_text = str(eff.get("detail", ""))
 			chip_panel.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(chip_bg, accent, 8.0, 3.0))
+			var chip_row: HBoxContainer = HBoxContainer.new()
+			chip_row.add_theme_constant_override("separation", 4)
+			chip_panel.add_child(chip_row)
+			var eff_ic_tex: Texture2D = _load_cached_item_texture(_resolve_active_effect_icon_path(eff))
+			if eff_ic_tex != null:
+				var eff_ic: TextureRect = TextureRect.new()
+				eff_ic.texture = eff_ic_tex
+				eff_ic.custom_minimum_size = Vector2(18.0, 18.0)
+				eff_ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				eff_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				eff_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				chip_row.add_child(eff_ic)
 			var chip_lbl: Label = Label.new()
 			chip_lbl.text = _format_active_effect_chip_text(eff)
 			chip_lbl.add_theme_font_size_override("font_size", chip_font)
 			chip_lbl.add_theme_color_override("font_color", accent)
-			chip_panel.add_child(chip_lbl)
+			chip_row.add_child(chip_lbl)
 			_active_effects_chips_flow.add_child(chip_panel)
 
 	if _active_effects_overflow_button != null:
@@ -3401,6 +3463,18 @@ func _build_right_control_panel() -> void:
 	var event_vbox: VBoxContainer = VBoxContainer.new()
 	event_vbox.add_theme_constant_override("separation", 8)
 	_event_choice_box.add_child(event_vbox)
+
+	var event_art_frame: PanelContainer = PanelContainer.new()
+	event_art_frame.custom_minimum_size = Vector2(0.0, 148.0)
+	event_art_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 3.0, 3.0))
+	event_vbox.add_child(event_art_frame)
+
+	_event_art_rect = TextureRect.new()
+	_event_art_rect.name = "EventArtRect"
+	_event_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_event_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_event_art_rect.visible = false
+	event_art_frame.add_child(_event_art_rect)
 
 	_event_title_label = _create_label("[이벤트] 선택 대기", 15, UiThemeB.COLOR_GOLD_DARK)
 	_event_title_label.clip_text = true
@@ -3638,18 +3712,22 @@ func _build_bottom_action_panel() -> void:
 	_console_menu_button.name = "MenuButton"
 	_console_menu_button.size_flags_stretch_ratio = 0.85
 	UiThemeB.apply_button_theme(_console_menu_button, &"secondary")
+	_apply_button_icon(_console_menu_button, "res://assets/ui/icons/icon_menu.png", 22)
 	_action_toast_button = _create_button("ACTION", _on_action_toast_button_pressed)
 	_action_toast_button.name = "ActionButton"
 	_action_toast_button.size_flags_stretch_ratio = 1.25
 	UiThemeB.apply_button_theme(_action_toast_button, &"gold")
+	_apply_button_icon(_action_toast_button, "res://assets/ui/icons/icon_action.png", 22)
 	_backpack_button = _create_button("BAG", _on_backpack_button_pressed)
 	_backpack_button.name = "BagButton"
 	_backpack_button.size_flags_stretch_ratio = 1.45
 	UiThemeB.apply_button_theme(_backpack_button, &"secondary")
+	_apply_button_icon(_backpack_button, "res://assets/ui/icons/icon_bag.png", 22)
 	_next_day_button = _create_button("END TURN", _on_next_day_pressed)
 	_next_day_button.name = "EndTurnButton"
 	_next_day_button.size_flags_stretch_ratio = 1.05
 	UiThemeB.apply_button_theme(_next_day_button, &"primary")
+	_apply_button_icon(_next_day_button, "res://assets/ui/icons/icon_end_turn.png", 22)
 	four_btn_row.add_child(_console_menu_button)
 	four_btn_row.add_child(_action_toast_button)
 	four_btn_row.add_child(_backpack_button)
@@ -3689,11 +3767,11 @@ func _build_bottom_action_panel() -> void:
 	_action_toast_grid.add_theme_constant_override("v_separation", 6)
 	toast_vbox.add_child(_action_toast_grid)
 
-	_forage_button = _add_action_toast_card(_action_toast_grid, "FORAGE / 수풀 채집", "1 AP", "DO / 실행", _on_forage_pressed)
-	_wash_button = _add_action_toast_card(_action_toast_grid, "WASH / 강물 씻기", "1 AP", "DO / 실행", _on_wash_pressed)
-	_collect_water_button = _add_action_toast_card(_action_toast_grid, "WATER / 강물 채수", "1 AP", "DO / 실행", _on_collect_water_pressed)
+	_forage_button = _add_action_toast_card(_action_toast_grid, "FORAGE / 수풀 채집", "1 AP", "DO / 실행", _on_forage_pressed, "res://assets/ui/icons/icon_forage.png")
+	_wash_button = _add_action_toast_card(_action_toast_grid, "WASH / 강물 씻기", "1 AP", "DO / 실행", _on_wash_pressed, "res://assets/ui/icons/icon_water.png")
+	_collect_water_button = _add_action_toast_card(_action_toast_grid, "WATER / 강물 채수", "1 AP", "DO / 실행", _on_collect_water_pressed, "res://assets/items/water_bottle.png")
 	_collect_water_button.disabled = true
-	_campfire_button = _add_action_toast_card(_action_toast_grid, "CAMPFIRE / 모닥불", "1 AP", "DO / 실행", _on_campfire_pressed)
+	_campfire_button = _add_action_toast_card(_action_toast_grid, "CAMPFIRE / 모닥불", "1 AP", "DO / 실행", _on_campfire_pressed, "res://assets/items/campfire.png")
 
 	# 선택 타일 이동 버튼(기존 호환용, 이동 가능 타일 선택 시 토스트 하단에 1줄로 노출)
 	_bottom_move_button = _create_button("이동", _on_tile_move_pressed)
@@ -3708,12 +3786,23 @@ func _build_bottom_action_panel() -> void:
 	_build_console_menu_modal()
 
 
+func _apply_button_icon(btn: Button, icon_path: String, max_icon_px: int = 22) -> void:
+	if btn == null or not is_instance_valid(btn) or icon_path.is_empty():
+		return
+	var tex: Texture2D = _load_cached_item_texture(icon_path)
+	if tex != null:
+		btn.icon = tex
+		btn.expand_icon = true
+		btn.add_theme_constant_override("icon_max_width", max_icon_px)
+
+
 func _add_action_toast_card(
 	grid: GridContainer,
 	title_text: String,
 	cost_text: String,
 	btn_text: String,
-	callback: Callable
+	callback: Callable,
+	icon_path: String = ""
 ) -> Button:
 	var card: PanelContainer = PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3721,8 +3810,19 @@ func _add_action_toast_card(
 	grid.add_child(card)
 
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 8)
 	card.add_child(row)
+
+	if not icon_path.is_empty():
+		var ic_tex: Texture2D = _load_cached_item_texture(icon_path)
+		if ic_tex != null:
+			var ic_rect: TextureRect = TextureRect.new()
+			ic_rect.texture = ic_tex
+			ic_rect.custom_minimum_size = Vector2(30.0, 30.0)
+			ic_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			ic_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ic_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			row.add_child(ic_rect)
 
 	var txt_vbox: VBoxContainer = VBoxContainer.new()
 	txt_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -5284,6 +5384,14 @@ func _refresh_event_choice_ui() -> void:
 	var risky_meta: Dictionary = choices.get(&"risky", {}) as Dictionary
 
 	_event_title_label.text = "[이벤트] %s" % title
+	if _event_art_rect != null:
+		var ev_id: StringName = StringName(_pending_map_event.get("event_id", &""))
+		var ev_art_tex: Texture2D = _load_cached_item_texture(_resolve_event_art_path(ev_id, title))
+		if ev_art_tex != null:
+			_event_art_rect.texture = _create_item_art_atlas(ev_art_tex)
+			_event_art_rect.visible = true
+		else:
+			_event_art_rect.visible = false
 	var hint_text: String = "%s\nA: %s / B: %s" % [
 		desc,
 		str(safe_meta.get("hint", "안전")),
@@ -6355,10 +6463,14 @@ func _ensure_main_menu_overlay() -> void:
 	_main_menu_layer.visible = false
 	_root_control.add_child(_main_menu_layer)
 
-	# 옵션 풀스크린 일러스트 배경(추후 assets/ui/main_menu_bg.png 추가 시 자동 표시)
-	var bg_tex: Texture2D = _load_cached_item_texture("res://assets/ui/main_menu_bg.png")
+	# 시안 B 풀스크린 일러스트 배경 (bg_main_menu_b.png 우선, main_menu_bg.png 폴백)
+	var bg_tex: Texture2D = _load_cached_item_texture("res://assets/ui/bg_main_menu_b.png")
+	if bg_tex == null:
+		bg_tex = _load_cached_item_texture("res://assets/ui/main_menu_bg.png")
 	if bg_tex != null:
+		_main_menu_layer.color = Color(0.0, 0.0, 0.0, 0.0)
 		var bg_rect: TextureRect = TextureRect.new()
+		bg_rect.name = "MainMenuBgArt"
 		bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 		bg_rect.texture = bg_tex
 		bg_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -6401,8 +6513,9 @@ func _ensure_main_menu_overlay() -> void:
 	var logo_tex: Texture2D = _load_cached_item_texture("res://assets/ui/logo_be_alone_reborn.png")
 	if logo_tex != null:
 		var logo_rect: TextureRect = TextureRect.new()
+		logo_rect.name = "MainMenuLogoArt"
 		logo_rect.texture = logo_tex
-		logo_rect.custom_minimum_size = Vector2(460.0, 120.0)
+		logo_rect.custom_minimum_size = Vector2(580.0, 152.0)
 		logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		title_anchor.add_child(logo_rect)
@@ -6931,7 +7044,7 @@ func _ensure_sleep_summary_modal() -> void:
 	_sleep_zone_badge_box.add_child(zone_hbox)
 
 	var art_frame: PanelContainer = PanelContainer.new()
-	art_frame.custom_minimum_size = Vector2(156.0, 84.0)
+	art_frame.custom_minimum_size = Vector2(182.0, 96.0)
 	art_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	art_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 3.0, 3.0))
 	zone_hbox.add_child(art_frame)
@@ -7038,19 +7151,21 @@ func _ensure_sleep_summary_modal() -> void:
 	night_vbox.add_child(night_body_row)
 
 	var night_thumb_frame: PanelContainer = PanelContainer.new()
-	night_thumb_frame.custom_minimum_size = Vector2(72.0, 72.0)
+	night_thumb_frame.custom_minimum_size = Vector2(96.0, 72.0)
 	night_thumb_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	night_thumb_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.16, 0.22, 0.34, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 8, 2.0, 2.0))
+	night_thumb_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 2.0, 2.0))
 	night_body_row.add_child(night_thumb_frame)
 
-	var night_tex: Texture2D = _load_cached_item_texture("res://assets/tiles/tile_forest.png")
+	_sleep_night_thumb_rect = TextureRect.new()
+	_sleep_night_thumb_rect.name = "SleepNightThumbRect"
+	_sleep_night_thumb_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_sleep_night_thumb_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	var night_tex: Texture2D = _load_cached_item_texture("res://assets/ui/sleep_danger_night.png")
+	if night_tex == null:
+		night_tex = _load_cached_item_texture("res://assets/tiles/tile_forest.png")
 	if night_tex != null:
-		var night_img: TextureRect = TextureRect.new()
-		night_img.texture = night_tex
-		night_img.modulate = Color(0.58, 0.68, 0.90, 1.0)
-		night_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		night_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		night_thumb_frame.add_child(night_img)
+		_sleep_night_thumb_rect.texture = night_tex
+	night_thumb_frame.add_child(_sleep_night_thumb_rect)
 
 	_sleep_night_event_label = Label.new()
 	_sleep_night_event_label.text = "야간 상태: 평온하고 안전함\n주변 소음: 낮음 (침입 없음)"
@@ -7169,17 +7284,22 @@ func show_sleep_summary_modal(summary: Dictionary) -> bool:
 	_sleep_modal_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(12.0, 8.0))
 	_sleep_title_label.text = "REST & SLEEP SUMMARY"
 
-	# 장소 썸네일 일러스트 (카드 PNG는 상단 수채화 영역 자동 크롭)
+	# 장소 썸네일 일러스트 (시안 B 전용 수채화 수면 삽화 우선)
 	if _sleep_zone_art_rect != null:
-		var art_path: String = "res://assets/pois/card_house.png" if has_sh else ("res://assets/pois/card_tent.png" if ResourceLoader.exists("res://assets/pois/card_tent.png") else ("res://assets/pois/card_camp_tent.png" if is_safe else "res://assets/tiles/tile_forest.png"))
-		if not is_safe and not has_sh:
-			art_path = "res://assets/tiles/tile_forest.png"
+		var art_path: String = "res://assets/ui/sleep_safe_cabin.png" if is_safe else "res://assets/ui/sleep_danger_night.png"
 		var art_tex: Texture2D = _load_cached_item_texture(art_path)
+		if art_tex == null:
+			art_path = "res://assets/pois/card_house.png" if has_sh else "res://assets/tiles/tile_forest.png"
+			art_tex = _load_cached_item_texture(art_path)
 		if art_tex != null:
 			_sleep_zone_art_rect.texture = _create_item_art_atlas(art_tex) if art_path.contains("/pois/") else art_tex
 			_sleep_zone_art_rect.visible = true
 		else:
 			_sleep_zone_art_rect.visible = false
+	if _sleep_night_thumb_rect != null:
+		var night_thumb_tex: Texture2D = _load_cached_item_texture("res://assets/ui/sleep_danger_night.png")
+		if night_thumb_tex != null:
+			_sleep_night_thumb_rect.texture = night_thumb_tex
 
 	_sleep_zone_badge_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND.lightened(0.03), zone_accent.lerp(UiThemeB.COLOR_SAND_DEEP, 0.5), 2, 10, 12.0, 8.0))
 	var loc_name: String = "거점 쉼터" if has_sh else ("안전 야영지" if is_safe else "야외 위험 지대")
@@ -9322,6 +9442,11 @@ func _refresh_backpack_stats_and_equipment() -> void:
 	if _game_state.has_method("get_equipped_items"):
 		var eq_map: Dictionary = _game_state.call("get_equipped_items") as Dictionary
 		var slot_names: Dictionary = {"weapon": "무기", "armor": "방어구", "accessory": "도구"}
+		var slot_empty_icons: Dictionary = {
+			"weapon": "res://assets/ui/icons/slot_weapon.png",
+			"armor": "res://assets/ui/icons/slot_armor.png",
+			"accessory": "res://assets/ui/icons/slot_accessory.png",
+		}
 		for sk: String in ["weapon", "armor", "accessory"]:
 			var btn: Button = _backpack_equip_slot_buttons.get(sk, null) as Button
 			if btn == null or not is_instance_valid(btn):
@@ -9332,10 +9457,18 @@ func _refresh_backpack_stats_and_equipment() -> void:
 				btn.text = "%s\n(비어 있음)" % sl
 				btn.disabled = true
 				UiThemeB.apply_button_theme(btn, &"secondary")
+				_apply_button_icon(btn, str(slot_empty_icons.get(sk, "")), 26)
 			else:
 				btn.text = "%s\n%s\n(해제)" % [sl, _get_item_display_name(item_d, false)]
 				btn.disabled = has_pending_map_event() or not _is_player_alive() or _is_player_victory()
 				UiThemeB.apply_button_theme(btn, &"gold")
+				var eq_tex: Texture2D = _get_item_icon_texture(item_d)
+				if eq_tex != null:
+					btn.icon = eq_tex
+					btn.expand_icon = true
+					btn.add_theme_constant_override("icon_max_width", 28)
+				else:
+					_apply_button_icon(btn, str(slot_empty_icons.get(sk, "")), 26)
 
 
 func _get_selected_card_equip_slot() -> String:
@@ -11160,34 +11293,67 @@ func _ensure_manual_combat_modal() -> void:
 	p_die_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p_die_box.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD, 8.0, 3.0))
 	dice_row.add_child(p_die_box)
+	var p_die_hbox: HBoxContainer = HBoxContainer.new()
+	p_die_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	p_die_hbox.add_theme_constant_override("separation", 6)
+	p_die_box.add_child(p_die_hbox)
+	_combat_dice_player_icon = TextureRect.new()
+	_combat_dice_player_icon.custom_minimum_size = Vector2(24.0, 24.0)
+	_combat_dice_player_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_combat_dice_player_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_combat_dice_player_icon.texture = _load_cached_item_texture("res://assets/ui/dice/die_d6_6.png")
+	_combat_dice_player_icon.modulate = Color(1.0, 1.0, 1.0, 0.55)
+	p_die_hbox.add_child(_combat_dice_player_icon)
 	_combat_dice_player_label = Label.new()
-	_combat_dice_player_label.text = "🎲 아군 d6: -"
+	_combat_dice_player_label.text = "아군 d6: -"
 	_combat_dice_player_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_combat_dice_player_label.add_theme_font_size_override("font_size", 13)
 	_combat_dice_player_label.add_theme_color_override("font_color", COLOR_TEXT)
-	p_die_box.add_child(_combat_dice_player_label)
+	p_die_hbox.add_child(_combat_dice_player_label)
 
 	var e_die_box: PanelContainer = PanelContainer.new()
 	e_die_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	e_die_box.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_CREAM, COLOR_WARN, 8.0, 3.0))
 	dice_row.add_child(e_die_box)
+	var e_die_hbox: HBoxContainer = HBoxContainer.new()
+	e_die_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	e_die_hbox.add_theme_constant_override("separation", 6)
+	e_die_box.add_child(e_die_hbox)
+	_combat_dice_enemy_icon = TextureRect.new()
+	_combat_dice_enemy_icon.custom_minimum_size = Vector2(24.0, 24.0)
+	_combat_dice_enemy_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_combat_dice_enemy_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_combat_dice_enemy_icon.texture = _load_cached_item_texture("res://assets/ui/dice/die_d6_3.png")
+	_combat_dice_enemy_icon.modulate = Color(1.0, 1.0, 1.0, 0.55)
+	e_die_hbox.add_child(_combat_dice_enemy_icon)
 	_combat_dice_enemy_label = Label.new()
-	_combat_dice_enemy_label.text = "🎲 적 d6: -"
+	_combat_dice_enemy_label.text = "적 d6: -"
 	_combat_dice_enemy_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_combat_dice_enemy_label.add_theme_font_size_override("font_size", 13)
 	_combat_dice_enemy_label.add_theme_color_override("font_color", COLOR_TEXT)
-	e_die_box.add_child(_combat_dice_enemy_label)
+	e_die_hbox.add_child(_combat_dice_enemy_label)
 
 	var d_die_box: PanelContainer = PanelContainer.new()
 	d_die_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	d_die_box.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD_DARK, 8.0, 3.0))
 	dice_row.add_child(d_die_box)
+	var d_die_hbox: HBoxContainer = HBoxContainer.new()
+	d_die_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	d_die_hbox.add_theme_constant_override("separation", 6)
+	d_die_box.add_child(d_die_hbox)
+	_combat_dice_damage_icon = TextureRect.new()
+	_combat_dice_damage_icon.custom_minimum_size = Vector2(24.0, 24.0)
+	_combat_dice_damage_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_combat_dice_damage_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_combat_dice_damage_icon.texture = _load_cached_item_texture("res://assets/ui/dice/die_d6_4.png")
+	_combat_dice_damage_icon.modulate = Color(1.0, 1.0, 1.0, 0.55)
+	d_die_hbox.add_child(_combat_dice_damage_icon)
 	_combat_dice_damage_label = Label.new()
-	_combat_dice_damage_label.text = "⚔ 피해 d6: -"
+	_combat_dice_damage_label.text = "피해 d6: -"
 	_combat_dice_damage_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_combat_dice_damage_label.add_theme_font_size_override("font_size", 13)
 	_combat_dice_damage_label.add_theme_color_override("font_color", COLOR_TEXT)
-	d_die_box.add_child(_combat_dice_damage_label)
+	d_die_hbox.add_child(_combat_dice_damage_label)
 
 	_combat_dice_summary_label = Label.new()
 	_combat_dice_summary_label.text = "공격·아이템 사용·도주 중 행동을 선택하세요."
@@ -11254,12 +11420,15 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_attack_button = _create_button("ATTACK (주사위)", _on_manual_combat_attack_pressed)
 	_combat_attack_button.name = "CombatAttackButton"
 	UiThemeB.apply_button_theme(_combat_attack_button, &"menu_gold")
+	_apply_button_icon(_combat_attack_button, "res://assets/ui/icons/icon_attack.png", 26)
 	_combat_use_item_button = _create_button("USE ITEM", _on_manual_combat_use_item_pressed)
 	_combat_use_item_button.name = "CombatUseItemButton"
 	UiThemeB.apply_button_theme(_combat_use_item_button, &"menu_card")
+	_apply_button_icon(_combat_use_item_button, "res://assets/ui/icons/icon_bag.png", 26)
 	_combat_flee_button = _create_button("FLEE (주사위)", _on_manual_combat_flee_pressed)
 	_combat_flee_button.name = "CombatFleeButton"
 	UiThemeB.apply_button_theme(_combat_flee_button, &"menu_card")
+	_apply_button_icon(_combat_flee_button, "res://assets/ui/icons/icon_flee.png", 26)
 	_combat_action_buttons_row.add_child(_combat_attack_button)
 	_combat_action_buttons_row.add_child(_combat_use_item_button)
 	_combat_action_buttons_row.add_child(_combat_flee_button)
@@ -11466,15 +11635,18 @@ func _refresh_manual_combat_ui() -> void:
 	if _combat_flee_sub_label != null:
 		_combat_flee_sub_label.text = "%d%% Success (Retreat to adjacent hex)" % flee_pct
 
-	# 주사위 바 스냅샷
+	# 주사위 바 스냅샷 (전용 나무 주사위 PNG 6면 실시간 연동)
 	var snap: Dictionary = _active_combat_session.get("last_dice_snapshot") as Dictionary
 	if snap.is_empty():
 		var ec_d: Dictionary = _active_combat_session.call("get_entry_cost_info") as Dictionary if _active_combat_session.has_method("get_entry_cost_info") else {}
 		var ec_hp: int = int(ec_d.get("hp_penalty", 0))
 		var ec_ap: int = int(ec_d.get("ap_spent", 0))
-		_combat_dice_player_label.text = "🎲 아군 d6: -"
-		_combat_dice_enemy_label.text = "🎲 적 d6: -"
-		_combat_dice_damage_label.text = "⚔ 피해 d6: -"
+		_combat_dice_player_label.text = "아군 d6: -"
+		_combat_dice_enemy_label.text = "적 d6: -"
+		_combat_dice_damage_label.text = "피해 d6: -"
+		_set_combat_die_icon(_combat_dice_player_icon, 0, 6)
+		_set_combat_die_icon(_combat_dice_enemy_icon, 0, 3)
+		_set_combat_die_icon(_combat_dice_damage_icon, 0, 4)
 		if ec_hp > 0:
 			_combat_dice_summary_label.text = "전투 돌입 (AP 부족 HP -%d) · 이후 공격/도주는 주사위 판정(AP 0)" % ec_hp
 		elif ec_ap > 0:
@@ -11485,9 +11657,12 @@ func _refresh_manual_combat_ui() -> void:
 		var p_die: int = int(snap.get("player_die", 0))
 		var e_die: int = int(snap.get("enemy_die", 0))
 		var d_die: int = int(snap.get("damage_die", 0))
-		_combat_dice_player_label.text = "🎲 아군 d6: %s" % (str(p_die) if p_die > 0 else "-")
-		_combat_dice_enemy_label.text = "🎲 적 d6: %s" % (str(e_die) if e_die > 0 else "-")
-		_combat_dice_damage_label.text = "⚔ 피해 d6: %s" % ("%d (%d)" % [d_die, int(snap.get("damage", 0))] if d_die > 0 else "-")
+		_combat_dice_player_label.text = "아군 d6: %s" % (str(p_die) if p_die > 0 else "-")
+		_combat_dice_enemy_label.text = "적 d6: %s" % (str(e_die) if e_die > 0 else "-")
+		_combat_dice_damage_label.text = "피해 d6: %s" % ("%d (%d)" % [d_die, int(snap.get("damage", 0))] if d_die > 0 else "-")
+		_set_combat_die_icon(_combat_dice_player_icon, p_die, 6)
+		_set_combat_die_icon(_combat_dice_enemy_icon, e_die, 3)
+		_set_combat_die_icon(_combat_dice_damage_icon, d_die, 4)
 		_combat_dice_summary_label.text = str(snap.get("summary", ""))
 
 	# 인라인 퀵 아이템 팝오버 갱신
@@ -11534,6 +11709,19 @@ func _refresh_manual_combat_ui() -> void:
 
 static func border_col_for_combat_btn(is_selected: bool, ring_col: Color) -> Color:
 	return UiThemeB.COLOR_GOLD_DARK if is_selected else ring_col
+
+
+func _set_combat_die_icon(rect: TextureRect, die_value: int, idle_face: int = 6) -> void:
+	if rect == null or not is_instance_valid(rect):
+		return
+	var face: int = clampi(die_value, 1, 6) if die_value >= 1 else clampi(idle_face, 1, 6)
+	var d_tex: Texture2D = _load_cached_item_texture("res://assets/ui/dice/die_d6_%d.png" % face)
+	if d_tex != null:
+		rect.texture = d_tex
+		rect.visible = true
+		rect.modulate = Color(1.0, 1.0, 1.0, 1.0 if die_value >= 1 else 0.52)
+	else:
+		rect.visible = false
 
 
 func _on_manual_combat_attack_pressed() -> void:
@@ -12500,10 +12688,12 @@ func _ensure_save_load_modal() -> void:
 	auto_thumb_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD_DARK, 2, 8, 3.0, 3.0))
 	auto_hbox.add_child(auto_thumb_frame)
 
-	var auto_tex: Texture2D = _load_cached_item_texture("res://assets/pois/card_house.png")
+	var auto_tex: Texture2D = _load_cached_item_texture("res://assets/miniatures/poi_house.png")
+	if auto_tex == null:
+		auto_tex = _load_cached_item_texture("res://assets/pois/card_house.png")
 	if auto_tex != null:
 		var auto_rect: TextureRect = TextureRect.new()
-		auto_rect.texture = _create_item_art_atlas(auto_tex)
+		auto_rect.texture = auto_tex if auto_tex.resource_path.contains("/miniatures/") else _create_item_art_atlas(auto_tex)
 		auto_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		auto_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		auto_thumb_frame.add_child(auto_rect)
@@ -12544,9 +12734,9 @@ func _ensure_save_load_modal() -> void:
 	_save_load_slot_overwrite_buttons.clear()
 	_save_load_slot_delete_buttons.clear()
 	var slot_art_paths: Array[String] = [
-		"res://assets/pois/card_camp_tent.png",
-		"res://assets/pois/card_house.png",
-		"res://assets/pois/card_supply_post.png",
+		"res://assets/miniatures/poi_tent.png",
+		"res://assets/miniatures/poi_windmill.png",
+		"res://assets/miniatures/poi_supply_post.png",
 	]
 	for s_idx: int in range(1, 4):
 		var slot_card: PanelContainer = PanelContainer.new()
@@ -12568,7 +12758,7 @@ func _ensure_save_load_modal() -> void:
 		var thumb_rect: TextureRect = TextureRect.new()
 		var stex: Texture2D = _load_cached_item_texture(slot_art_paths[s_idx - 1])
 		if stex != null:
-			thumb_rect.texture = _create_item_art_atlas(stex)
+			thumb_rect.texture = stex
 		thumb_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		thumb_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		thumb_rect.visible = false
@@ -12663,11 +12853,12 @@ func _ensure_save_load_modal() -> void:
 	_world_seed_input.text_submitted.connect(_on_world_seed_submitted)
 	seed_row.add_child(_world_seed_input)
 
-	_world_seed_random_button = _create_button("🎲 RANDOM", func(): trigger_randomize_world_seed())
+	_world_seed_random_button = _create_button("RANDOM", func(): trigger_randomize_world_seed())
 	_world_seed_random_button.name = "WorldSeedRandomButton"
 	_world_seed_random_button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_world_seed_random_button.custom_minimum_size = Vector2(108.0, 34.0)
+	_world_seed_random_button.custom_minimum_size = Vector2(114.0, 34.0)
 	UiThemeB.apply_button_theme(_world_seed_random_button, &"secondary")
+	_apply_button_icon(_world_seed_random_button, "res://assets/ui/dice/die_d6_5.png", 20)
 	seed_row.add_child(_world_seed_random_button)
 
 	_world_seed_code_label = Label.new()
