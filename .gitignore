@@ -8,3 +8,5 @@ Obj/
 Thumbs.db
 
 *.uid
+*.apk
+*.apk.idsig

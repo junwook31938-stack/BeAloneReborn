@@ -264,6 +264,23 @@ func _initialize() -> void:
     assert(restored_auto.is_road_tile(Vector2i(0, 0)) and restored_auto.is_road_tile(Vector2i(1, 0)) and restored_auto.get_road_connection_mask(Vector2i(0, 0)) != 0, "복원 후 평지 도로 연결이 유지되어야 함")
     assert(str(restored_auto.get_tile_entity(Vector2i(0, 0)).get("label", "")) == "좀비", "복원 후 타일 엔티티(좀비) 정보가 유지되어야 함")
 
+    # 적 턴 이동(advance_enemies_turn) 및 플레이어 타일 겹침(encounters) 확인
+    var patrol_grid = hex_script.new()
+    for q_p: int in range(-2, 3):
+        for r_p: int in range(-2, 3):
+            if hex_script.hex_distance(Vector2i.ZERO, Vector2i(q_p, r_p)) <= 2:
+                patrol_grid.set_tile(Vector2i(q_p, r_p), &"plain", hex_script.VisibilityState.VISIBLE)
+    patrol_grid.set_player_coord(Vector2i(0, 0), false)
+    patrol_grid.set_tile_entity(Vector2i(2, 0), &"zombie", "좀비", "보통")
+    var rep_t1: Dictionary = patrol_grid.advance_enemies_turn()
+    assert((rep_t1.get("moved", []) as Array).size() == 1, "턴 1: 좀비가 1칸 이동해야 함")
+    assert(patrol_grid.get_hostile_entity_at(Vector2i(2, 0)).is_empty() and str(patrol_grid.get_hostile_entity_at(Vector2i(1, 0)).get("type", "")) == "zombie", "턴 1: 좀비가 (2,0) → (1,0)으로 접근해야 함")
+    assert((rep_t1.get("encounters", []) as Array).is_empty(), "턴 1: 아직 플레이어와 겹치지 않아야 함")
+
+    var rep_t2: Dictionary = patrol_grid.advance_enemies_turn()
+    assert((rep_t2.get("encounters", []) as Array).size() == 1, "턴 2: 좀비가 (0,0)으로 진입해 플레이어와 겹침(encounters)이 감지되어야 함")
+    assert(str(patrol_grid.get_hostile_entity_at(Vector2i(0, 0)).get("type", "")) == "zombie", "턴 2: 좀비 좌표가 (0,0)이어야 함")
+
     auto_view.free()
     ux_view.free()
     hud.free()
@@ -272,4 +289,5 @@ func _initialize() -> void:
     print("[PASS] 지형·위험도·Fog·동적 확장·POI·고갈·방문 타일·강물 인접 요약 및 HexMapView·HUD 연동 확인")
     print("[PASS] 자유 드래그 패닝·center_on_player()·2단계 탭·타일 인스펙터/[이동]/[내 위치] 확인")
     print("[PASS] v0.3.4 연속 강/도로 5종 모듈형 오버레이 분류·사선 해치 제거·타일 엔티티 직렬화 확인")
+    print("[PASS] 적 턴 이동(advance_enemies_turn) 및 플레이어 겹침 조우 판정 확인")
     quit(0)

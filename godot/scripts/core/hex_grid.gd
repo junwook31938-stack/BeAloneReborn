@@ -100,6 +100,7 @@ const AXIAL_DIRECTIONS: Array[Vector2i] = [
 # ==============================================================================
 var vision_radius: int = DEFAULT_VISION_RADIUS
 var player_coord: Vector2i = Vector2i.ZERO
+var last_player_coord: Vector2i = Vector2i.ZERO
 var map_seed: int = 2026
 var dynamic_expansion_enabled: bool = true
 
@@ -345,6 +346,7 @@ func set_tile_entity(
 	var tile: Dictionary = _tiles[coord] as Dictionary
 	if entity_type.is_empty():
 		tile["entity"] = {}
+		grid_changed.emit()
 		return true
 	var fallback_label: String = entity_label.strip_edges()
 	if fallback_label.is_empty():
@@ -401,6 +403,148 @@ func get_tile_entity(coord: Vector2i) -> Dictionary:
 		return {}
 	var ent_v: Variant = (_tiles[coord] as Dictionary).get("entity", {})
 	return (ent_v as Dictionary).duplicate(true) if ent_v is Dictionary else {}
+
+
+func get_hostile_entity_at(coord: Vector2i) -> Dictionary:
+	var ent: Dictionary = get_tile_entity(coord)
+	if ent.is_empty():
+		return {}
+	var ent_type: StringName = StringName(str(ent.get("type", "")))
+	if not is_hostile_entity_type(ent_type):
+		return {}
+	return ent
+
+
+func get_hostile_entities() -> Array[Dictionary]:
+	var coords: Array[Vector2i] = []
+	for key: Variant in _tiles.keys():
+		if not (key is Vector2i):
+			continue
+		var c: Vector2i = key as Vector2i
+		if not get_hostile_entity_at(c).is_empty():
+			coords.append(c)
+	coords.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return a.x < b.x if a.x != b.x else a.y < b.y
+	)
+	var out: Array[Dictionary] = []
+	for c: Vector2i in coords:
+		out.append({
+			"coord": c,
+			"entity": get_hostile_entity_at(c),
+		})
+	return out
+
+
+static func get_enemy_turn_steps(entity_type: StringName) -> int:
+	match entity_type:
+		&"feral_dog", &"pack_alpha":
+			return 2
+		_:
+			return 1
+
+
+## 턴 종료(END TURN)마다 맵 위 적대 엔티티를 예상 이동경로에 따라 실제 이동시키고,
+## 플레이어 타일과 겹친 경우 encounters 배열로 반환한다.
+func advance_enemies_turn(steps_override: int = -1) -> Dictionary:
+	var moved_list: Array[Dictionary] = []
+	var encounter_list: Array[Dictionary] = []
+	var snapshot: Array[Dictionary] = get_hostile_entities()
+	if snapshot.is_empty():
+		return {"moved": moved_list, "encounters": encounter_list}
+
+	var occupied: Dictionary = {}
+	for entry: Dictionary in snapshot:
+		occupied[entry["coord"] as Vector2i] = true
+
+	var any_changed: bool = false
+	for entry: Dictionary in snapshot:
+		var start_coord: Vector2i = entry["coord"] as Vector2i
+		var ent: Dictionary = get_hostile_entity_at(start_coord)
+		if ent.is_empty():
+			continue
+		var ent_type: StringName = StringName(str(ent.get("type", "")))
+		var max_steps: int = steps_override if steps_override > 0 else get_enemy_turn_steps(ent_type)
+
+		# 이미 플레이어와 같은 칸에 있으면 바로 조우 기록
+		if start_coord == player_coord:
+			encounter_list.append({
+				"from": start_coord,
+				"coord": player_coord,
+				"entity": ent.duplicate(true),
+			})
+			continue
+
+		var cur_coord: Vector2i = start_coord
+		var steps_taken: int = 0
+		for _step_i: int in range(max_steps):
+			var expected: Array[Vector2i] = get_enemy_expected_path(cur_coord, 1)
+			if expected.size() < 2:
+				break
+			var dest: Vector2i = expected[1]
+			if not has_tile(dest) or not is_passable(dest):
+				break
+			# 다른 적이 점유한 타일은 피한다(단, 플레이어 타일은 겹침 조우 허용)
+			if occupied.has(dest) and dest != player_coord:
+				break
+
+			var moved_ent: Dictionary = ent.duplicate(true)
+			var raw_planned: Variant = moved_ent.get("planned_path", [])
+			if raw_planned is Array and not (raw_planned as Array).is_empty():
+				var next_planned: Array[Vector2i] = []
+				var arr_p: Array = raw_planned as Array
+				var start_idx: int = 1 if (arr_p[0] is Vector2i and (arr_p[0] as Vector2i) == dest) else 0
+				for pi: int in range(start_idx, arr_p.size()):
+					if arr_p[pi] is Vector2i:
+						next_planned.append(arr_p[pi] as Vector2i)
+				moved_ent["planned_path"] = next_planned
+
+			(_tiles[cur_coord] as Dictionary)["entity"] = {}
+			(_tiles[dest] as Dictionary)["entity"] = moved_ent
+			occupied.erase(cur_coord)
+			occupied[dest] = true
+			ent = moved_ent
+			cur_coord = dest
+			steps_taken += 1
+			any_changed = true
+
+			if cur_coord == player_coord:
+				encounter_list.append({
+					"from": start_coord,
+					"coord": player_coord,
+					"entity": moved_ent.duplicate(true),
+				})
+				break
+
+		if steps_taken > 0:
+			moved_list.append({
+				"from": start_coord,
+				"to": cur_coord,
+				"steps": steps_taken,
+				"entity": ent.duplicate(true),
+			})
+
+	if any_changed:
+		grid_changed.emit()
+
+	return {
+		"moved": moved_list,
+		"encounters": encounter_list,
+	}
+
+
+func find_safe_retreat_coord(from_coord: Vector2i, preferred_coord: Vector2i = Vector2i(999999, 999999)) -> Vector2i:
+	if (
+		preferred_coord != from_coord
+		and has_tile(preferred_coord)
+		and is_passable(preferred_coord)
+		and get_hostile_entity_at(preferred_coord).is_empty()
+		and hex_distance(from_coord, preferred_coord) == 1
+	):
+		return preferred_coord
+	for nb: Vector2i in get_neighbors(from_coord):
+		if has_tile(nb) and is_passable(nb) and get_hostile_entity_at(nb).is_empty():
+			return nb
+	return from_coord
 
 
 ## GDD v0.3.6: 좀비·약탈꾼 등 적대 엔티티의 예상 이동경로([출발, 1칸, 2칸...])를 계산한다.
@@ -1360,6 +1504,7 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 		move_rejected.emit(target_coord, &"insufficient_ap")
 		return false
 
+	last_player_coord = player_coord
 	player_coord = target_coord
 	increment_visit_count(player_coord)
 	if dynamic_expansion_enabled:

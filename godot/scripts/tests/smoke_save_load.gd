@@ -1861,6 +1861,109 @@ func _initialize() -> void:
 	gs_b3.free()
 	print("[PASS] 26. 시안 B Phase 3 + 리디자인 1~4단계 + 실화면 클린 보드 레이아웃 확인")
 
+	# 27. 맵 적 겹침 즉시 전투 + 승리 시 맵 적 제거 + 턴 종료(END TURN) 적 이동 및 기습 겹침 전투·도주 안전 후퇴 확인
+	var ov_hex_script = load("res://scripts/core/hex_grid.gd")
+	var gs_ov = gs_script.new()
+	gs_ov.reset_state(false)
+	var grid_ov = ov_hex_script.new(gs_ov)
+	grid_ov.dynamic_expansion_enabled = false
+	for q_o: int in range(-2, 3):
+		for r_o: int in range(-2, 3):
+			if ov_hex_script.hex_distance(Vector2i.ZERO, Vector2i(q_o, r_o)) <= 2:
+				grid_ov.set_tile(Vector2i(q_o, r_o), &"plain", ov_hex_script.VisibilityState.VISIBLE)
+	grid_ov.set_player_coord(Vector2i(0, 0), false)
+	grid_ov.set_tile_entity(Vector2i(1, 0), &"zombie", "좀비", "낮음")
+	grid_ov.set_tile_entity(Vector2i(-2, 0), &"raider", "약탈꾼", "보통")
+
+	var map_ov = view_script.new()
+	map_ov.set_game_state(gs_ov)
+	map_ov.set_grid(grid_ov)
+	var forage_ov = forage_script.new(grid_ov, gs_ov, 9091)
+	forage_ov.set_noise_encounter_threshold(0)
+
+	var hud_ov = hud_script.new()
+	hud_ov.auto_bind_sibling_map_view = false
+	hud_ov.auto_open_main_menu_on_ready = false
+	hud_ov.use_loot_confirm_dialog = false
+	hud_ov._build_ui()
+	hud_ov.set_game_state(gs_ov)
+	hud_ov.bind_hex_map_view(map_ov)
+	hud_ov.set_foraging_system(forage_ov)
+
+	# 27-a. 플레이어가 적 타일 (1,0)으로 이동해 겹치면 즉시 수동 전투 발동 + 승리 시 맵에서 적 제거
+	assert(grid_ov.try_move_to(Vector2i(1, 0), gs_ov), "적 타일 (1,0) 이동 실패")
+	assert(hud_ov.is_manual_combat_active(), "적과 같은 타일에 겹치면 즉시 수동 전투가 시작되어야 함")
+	var ov_sess = hud_ov.get_active_combat_session()
+	ov_sess.enemies[0]["hp"] = 1
+	ov_sess.enemies[0]["next_intent"] = &"guard"
+	ov_sess.set_forced_rolls([6, 1, 6])
+	var ov_atk: Dictionary = hud_ov.execute_manual_combat_action(&"attack")
+	assert(bool(ov_atk.get("ok", false)) and ov_sess.outcome == &"victory", "겹침 전투 승리 처리 실패")
+	assert(grid_ov.get_hostile_entity_at(Vector2i(1, 0)).is_empty(), "겹침 전투 승리 후 맵에서 처치한 적 엔티티가 제거되어야 함")
+	hud_ov.close_manual_combat(true)
+
+	# 27-b. END TURN(trigger_next_day) 시 적이 턴마다 1칸 이동 + 겹치면 WAKE UP 직후 기습 전투 발동 + 도주 시 안전 타일 후퇴
+	grid_ov.set_player_coord(Vector2i(0, 0), false)
+	# 현재 약탈꾼은 (-2,0)에 있음 -> 1턴 종료 시 (-1,0)으로 이동
+	assert(hud_ov.trigger_next_day() == 2, "턴 1 종료(Day 2) 실패")
+	assert(grid_ov.get_hostile_entity_at(Vector2i(-2, 0)).is_empty() and str(grid_ov.get_hostile_entity_at(Vector2i(-1, 0)).get("type", "")) == "raider", "END TURN 시 약탈꾼이 (-2,0) → (-1,0)으로 이동해야 함")
+	hud_ov.close_sleep_summary_modal()
+	assert(not hud_ov.is_manual_combat_active(), "아직 겹치지 않았으므로 전투가 열리지 않아야 함")
+
+	# 2턴 종료 시 (-1,0) → (0,0)으로 진입해 플레이어와 겹침 -> WAKE UP(close_sleep_summary_modal) 직후 전투 발동
+	assert(hud_ov.trigger_next_day() == 3, "턴 2 종료(Day 3) 실패")
+	assert(str(grid_ov.get_hostile_entity_at(Vector2i(0, 0)).get("type", "")) == "raider", "2턴 종료 시 약탈꾼이 (0,0)으로 진입해야 함")
+	hud_ov.close_sleep_summary_modal()
+	assert(hud_ov.is_manual_combat_active(), "적이 이동해 겹친 뒤 기상(WAKE UP)하면 즉시 수동 전투가 시작되어야 함")
+	var ambush_sess = hud_ov.get_active_combat_session()
+	ambush_sess.set_forced_rolls([6, 1])
+	var flee_ov: Dictionary = hud_ov.execute_manual_combat_action(&"flee")
+	assert(bool(flee_ov.get("ok", false)) and ambush_sess.outcome == &"fled", "기습 전투 도주 실패")
+	assert(grid_ov.player_coord != Vector2i(0, 0), "도주 성공 시 적이 있는 (0,0)에서 인접 안전 타일로 후퇴해야 함")
+	hud_ov.close_manual_combat(true)
+
+	hud_ov.free()
+	map_ov.free()
+	gs_ov.free()
+	print("[PASS] 27. 적 턴 이동(END TURN)·겹침 전투 발동·승리 시 적 제거·도주 시 안전 타일 후퇴 확인")
+
+	# 28. 새 게임(NEW GAME) 시 랜덤 시드 자동 생성·새 맵 생성 및 사용자 지정 시드 반영 확인
+	var gs_seed = gs_script.new()
+	gs_seed.reset_state(false)
+	var grid_seed = ov_hex_script.new(gs_seed)
+	grid_seed.generate_demo_map(3, 2026)
+	var map_seed_view = view_script.new()
+	map_seed_view.auto_generate_demo_map = true
+	map_seed_view.map_radius = 3
+	map_seed_view.map_seed = 2026
+	map_seed_view.set_game_state(gs_seed)
+	map_seed_view.set_grid(grid_seed)
+	var hud_seed = hud_script.new()
+	hud_seed.auto_bind_sibling_map_view = false
+	hud_seed.auto_open_main_menu_on_ready = false
+	hud_seed._build_ui()
+	hud_seed.set_game_state(gs_seed)
+	hud_seed.bind_hex_map_view(map_seed_view)
+
+	assert(hud_seed.trigger_new_game_from_menu(), "첫 번째 새 게임 시작 실패")
+	var seed_run1: int = gs_seed.get_world_seed()
+	assert(map_seed_view.map_seed == seed_run1 and grid_seed.map_seed == seed_run1, "첫 번째 새 게임 시드와 맵 시드가 동기화되어야 함")
+
+	assert(hud_seed.trigger_new_game_from_menu(), "두 번째 새 게임 시작 실패")
+	var seed_run2: int = gs_seed.get_world_seed()
+	assert(seed_run2 != seed_run1 and map_seed_view.map_seed == seed_run2 and grid_seed.map_seed == seed_run2, "새 게임을 다시 시작하면 매번 다른 랜덤 시드로 새 맵이 생성되어야 함")
+
+	# 사용자가 세이브/로드 창에서 시드를 직접 지정한 뒤 새 게임을 시작하면 지정 시드로 맵 생성
+	var custom_res: Dictionary = hud_seed.trigger_set_world_seed_text("4829-X92-WOLF")
+	var custom_seed_int: int = int(custom_res.get("seed", 0))
+	assert(hud_seed.trigger_new_game_from_menu(), "지정 시드 새 게임 시작 실패")
+	assert(gs_seed.get_world_seed() == custom_seed_int and grid_seed.map_seed == custom_seed_int, "사용자 지정 시드로 새 게임 시 해당 시드의 맵이 생성되어야 함")
+
+	hud_seed.free()
+	map_seed_view.free()
+	gs_seed.free()
+	print("[PASS] 28. 새 게임(NEW GAME) 랜덤 시드 자동 맵 생성 및 사용자 지정 시드 반영 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()
