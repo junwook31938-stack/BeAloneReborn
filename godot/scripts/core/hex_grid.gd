@@ -31,6 +31,7 @@ const HOSTILE_ENTITY_TYPES: Array[StringName] = [
 	&"zombie",
 	&"raider",
 	&"feral_dog",
+	&"scavenger",
 	&"infected_brute",
 	&"armored_stalker",
 	&"pack_alpha",
@@ -168,6 +169,7 @@ func set_tile(
 		"drop_count": -1,
 		"depleted": false,
 		"has_road": false,
+		"has_campfire": false,
 		"entity": {},
 	}
 	return true
@@ -545,6 +547,105 @@ func find_safe_retreat_coord(from_coord: Vector2i, preferred_coord: Vector2i = V
 		if has_tile(nb) and is_passable(nb) and get_hostile_entity_at(nb).is_empty():
 			return nb
 	return from_coord
+
+
+## 타일 캠프파이어 설치 상태 설정/조회
+func set_tile_campfire(coord: Vector2i, enabled: bool = true) -> bool:
+	if not _tiles.has(coord):
+		return false
+	var tile: Dictionary = _tiles[coord] as Dictionary
+	tile["has_campfire"] = enabled
+	grid_changed.emit()
+	return true
+
+
+func has_tile_campfire(coord: Vector2i) -> bool:
+	if not _tiles.has(coord):
+		return false
+	return bool((_tiles[coord] as Dictionary).get("has_campfire", false))
+
+
+## 일차·소음 기반 동적 적 스폰 (처치 후 맵이 비지 않고 일차 진행에 맞춰 외곽에 새 위협 출현)
+func spawn_dynamic_enemies_for_day(day: int, noise_level: int = 0, spawn_seq: int = 0) -> Array[Dictionary]:
+	var spawned: Array[Dictionary] = []
+	var cur_day: int = maxi(1, day)
+	var target_cap: int = clampi(2 + int((cur_day - 1) / 2) + (1 if noise_level >= 6 else 0), 2, 5)
+	var existing_hostiles: Array[Dictionary] = get_hostile_entities()
+	var deficit: int = mini(2, maxi(0, target_cap - existing_hostiles.size()))
+	if deficit <= 0:
+		return spawned
+
+	var primary_candidates: Array[Vector2i] = []
+	var fallback_candidates: Array[Vector2i] = []
+	for key: Variant in _tiles.keys():
+		if not (key is Vector2i):
+			continue
+		var c: Vector2i = key as Vector2i
+		if c == player_coord or not is_passable(c):
+			continue
+		if not get_tile_entity(c).is_empty() or has_tile_campfire(c):
+			continue
+		var dist: int = hex_distance(player_coord, c)
+		if dist >= 2 and dist <= 4:
+			primary_candidates.append(c)
+		elif dist >= 5 and dist <= 7:
+			fallback_candidates.append(c)
+
+	primary_candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return a.x < b.x if a.x != b.x else a.y < b.y
+	)
+	fallback_candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return a.x < b.x if a.x != b.x else a.y < b.y
+	)
+	var pool_coords: Array[Vector2i] = primary_candidates if not primary_candidates.is_empty() else fallback_candidates
+	if pool_coords.is_empty():
+		return spawned
+
+	var enemy_pool: Array[Dictionary] = []
+	if cur_day <= 1:
+		enemy_pool = [
+			{"type": &"zombie", "label": "좀비", "threat": "낮음"},
+			{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
+			{"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"},
+		]
+	elif cur_day <= 3:
+		enemy_pool = [
+			{"type": &"zombie", "label": "좀비", "threat": "낮음"},
+			{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
+			{"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"},
+			{"type": &"scavenger", "label": "방랑 약탈꾼", "threat": "보통"},
+			{"type": &"infected_brute", "label": "감염된 거구", "threat": "높음"},
+		]
+	else:
+		enemy_pool = [
+			{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
+			{"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"},
+			{"type": &"infected_brute", "label": "감염된 거구", "threat": "높음"},
+			{"type": &"armored_stalker", "label": "장갑 추적자", "threat": "높음"},
+			{"type": &"pack_alpha", "label": "무리 우두머리", "threat": "높음"},
+		]
+
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = int(map_seed) ^ (cur_day * 9973) ^ (spawn_seq * 131) ^ (noise_level * 37)
+
+	for i: int in range(deficit):
+		if pool_coords.is_empty():
+			break
+		var pick_c_idx: int = rng.randi_range(0, pool_coords.size() - 1)
+		var spawn_coord: Vector2i = pool_coords[pick_c_idx]
+		pool_coords.remove_at(pick_c_idx)
+		var spec: Dictionary = enemy_pool[rng.randi_range(0, enemy_pool.size() - 1)]
+		var etype: StringName = spec["type"] as StringName
+		var elabel: String = str(spec["label"])
+		var ethreat: String = str(spec["threat"])
+		if set_tile_entity(spawn_coord, etype, elabel, ethreat):
+			spawned.append({
+				"coord": spawn_coord,
+				"type": String(etype),
+				"label": elabel,
+				"threat": ethreat,
+			})
+	return spawned
 
 
 ## GDD v0.3.6: 좀비·약탈꾼 등 적대 엔티티의 예상 이동경로([출발, 1칸, 2칸...])를 계산한다.
@@ -935,6 +1036,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"drop_count": -1,
 			"depleted": false,
 			"has_road": false,
+			"has_campfire": false,
 			"river_mask": 0,
 			"road_mask": 0,
 			"entity": {},
@@ -981,6 +1083,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"drop_count": get_remaining_drop_count(coord),
 		"depleted": is_tile_depleted(coord),
 		"has_road": is_road_tile(coord),
+		"has_campfire": has_tile_campfire(coord),
 		"river_mask": get_river_connection_mask(coord),
 		"road_mask": get_road_connection_mask(coord),
 		"entity": visible_entity,
@@ -1299,6 +1402,7 @@ func export_tile_progress() -> Dictionary:
 			"depleted": bool(tile.get("depleted", false)),
 			"has_event_hint": bool(tile.get("has_event_hint", false)),
 			"has_road": bool(tile.get("has_road", false)),
+			"has_campfire": bool(tile.get("has_campfire", false)),
 			"entity": ent_export,
 		}
 	return {
@@ -1341,6 +1445,8 @@ func import_tile_progress(data: Dictionary) -> bool:
 			set_tile_event_hint(coord, bool(t_dict.get("has_event_hint", false)))
 			if bool(t_dict.get("has_road", false)):
 				set_tile_road(coord, true)
+			if bool(t_dict.get("has_campfire", false)):
+				set_tile_campfire(coord, true)
 			var ent_v: Variant = t_dict.get("entity", null)
 			if ent_v is Dictionary and not (ent_v as Dictionary).is_empty():
 				var ed: Dictionary = ent_v as Dictionary

@@ -131,6 +131,7 @@ var _tile_texture_cache: Dictionary = {}
 var _tile_texture_path_cache: Dictionary = {}
 var _overlay_texture_cache: Dictionary = {}
 var _overlay_texture_path_cache: Dictionary = {}
+var _board_piece_texture_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -704,19 +705,24 @@ func _draw() -> void:
 		var hover_corners: PackedVector2Array = HexGrid.get_hex_corners(hover_center, hex_size)
 		draw_polyline(_close_polygon(hover_corners), COLOR_BORDER_HOVER, 2.8, true)
 
-	# GDD v0.3.6: 좀비·약탈꾼 예상 이동경로 화살표 및 적 마커 렌더링 (가시 타일만)
+	# GDD v0.3.6: 좀비·약탈꾼 예상 이동경로 화살표 및 적 미니어처 말 렌더링 (가시 타일만)
 	_draw_enemy_expected_paths(origin, font, font_size)
 
-	# 시안 B 플레이어 미니어처 말 (황금 베이스 링 + 그림자 + 생존자 마커)
+	# 시안 B 플레이어 미니어처 말 (황금 베이스 링 + 생존자 피규어)
 	if grid.has_tile(grid.player_coord):
 		var player_pos: Vector2 = origin + HexGrid.axial_to_pixel(grid.player_coord, hex_size)
 		if grid.has_method("is_player_in_cover") and bool(grid.call("is_player_in_cover")):
-			draw_arc(player_pos, hex_size * 0.36, 0.0, TAU, 24, COLOR_COVER_RING, 2.4, true)
-		draw_circle(player_pos + Vector2(2.0, 4.0), hex_size * 0.28, COLOR_PLAYER_HALO)
-		draw_circle(player_pos, hex_size * 0.27, COLOR_PLAYER_OUTER)
-		draw_arc(player_pos, hex_size * 0.27, 0.0, TAU, 24, Color(0.42, 0.28, 0.12, 0.92), 1.8, true)
-		draw_circle(player_pos + Vector2(0.0, -hex_size * 0.04), hex_size * 0.15, COLOR_PLAYER_INNER)
-		draw_arc(player_pos + Vector2(0.0, -hex_size * 0.04), hex_size * 0.15, 0.0, TAU, 20, Color(0.38, 0.26, 0.14, 0.85), 1.4, true)
+			draw_arc(player_pos, hex_size * 0.42, 0.0, TAU, 24, COLOR_COVER_RING, 2.4, true)
+		var p_piece_tex: Texture2D = _load_board_piece_texture("res://assets/enemies/piece_player.png")
+		var p_ring_tex: Texture2D = _load_board_piece_texture("res://assets/pieces/base_ring_player.png")
+		if p_piece_tex != null:
+			_draw_board_miniature_piece(player_pos, p_piece_tex, p_ring_tex, hex_size * 1.24, 1.0)
+		else:
+			draw_circle(player_pos + Vector2(2.0, 4.0), hex_size * 0.28, COLOR_PLAYER_HALO)
+			draw_circle(player_pos, hex_size * 0.27, COLOR_PLAYER_OUTER)
+			draw_arc(player_pos, hex_size * 0.27, 0.0, TAU, 24, Color(0.42, 0.28, 0.12, 0.92), 1.8, true)
+			draw_circle(player_pos + Vector2(0.0, -hex_size * 0.04), hex_size * 0.15, COLOR_PLAYER_INNER)
+			draw_arc(player_pos + Vector2(0.0, -hex_size * 0.04), hex_size * 0.15, 0.0, TAU, 20, Color(0.38, 0.26, 0.14, 0.85), 1.4, true)
 
 	if show_legend and font != null and is_inside_tree():
 		_draw_compact_legend(font)
@@ -795,12 +801,100 @@ func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> 
 			])
 			draw_colored_polygon(tri, arrow_col)
 
-		# 출발 타일 적대 개체 배지 표시
+		# 출발 타일 적대 개체 미니어처 + 베이스 링 렌더링
 		var ent: Dictionary = spec.get("entity", {}) as Dictionary
-		var start_pos: Vector2 = origin + HexGrid.axial_to_pixel(spec.get("coord", Vector2i.ZERO) as Vector2i, hex_size)
-		var badge_pos: Vector2 = start_pos + Vector2(0.0, -hex_size * 0.28)
+		var start_coord: Vector2i = spec.get("coord", Vector2i.ZERO) as Vector2i
+		var start_pos: Vector2 = origin + HexGrid.axial_to_pixel(start_coord, hex_size)
+		_draw_board_enemy_token(start_pos, ent, arrow_col, font, font_size)
+
+	# 경로가 막혀 예상 경로 화살표가 없는 가시 적대 개체도 누락 없이 렌더링
+	if grid.has_method("get_hostile_entities"):
+		var drawn_coords: Dictionary = {}
+		for spec_d: Dictionary in specs:
+			drawn_coords[spec_d.get("coord", Vector2i.ZERO) as Vector2i] = true
+		for h_entry: Dictionary in (grid.call("get_hostile_entities") as Array):
+			var hc: Vector2i = h_entry.get("coord", Vector2i.ZERO) as Vector2i
+			if drawn_coords.has(hc) or grid.get_visibility(hc) != HexGrid.VisibilityState.VISIBLE:
+				continue
+			var h_ent: Dictionary = h_entry.get("entity", {}) as Dictionary
+			var h_pos: Vector2 = origin + HexGrid.axial_to_pixel(hc, hex_size)
+			_draw_board_enemy_token(h_pos, h_ent, COLOR_ENEMY_PATH_PATROL, font, font_size)
+
+
+func _load_board_piece_texture(path: String) -> Texture2D:
+	if path.is_empty():
+		return null
+	if _board_piece_texture_cache.has(path):
+		return _board_piece_texture_cache[path] as Texture2D
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = load(path) as Texture2D
+	_board_piece_texture_cache[path] = tex
+	return tex
+
+
+func _resolve_enemy_board_piece_path(ent_type: String) -> String:
+	var key: String = ent_type.strip_edges().to_lower()
+	if key == "raider" or key == "scavenger":
+		return "res://assets/enemies/piece_raider.png"
+	if key == "feral_dog" or key == "pack_alpha":
+		return "res://assets/enemies/piece_hound.png"
+	if key == "infected_brute":
+		return "res://assets/enemies/piece_horde.png"
+	if key == "armored_stalker":
+		return "res://assets/enemies/piece_seeker.png"
+	return "res://assets/enemies/piece_zombie.png"
+
+
+func _resolve_enemy_board_ring_path(threat_label: String, ent_type: String) -> String:
+	var t: String = threat_label.strip_edges().to_lower()
+	var k: String = ent_type.strip_edges().to_lower()
+	if t.contains("높") or t.contains("위험") or t == "high" or k == "infected_brute" or k == "armored_stalker" or k == "pack_alpha":
+		return "res://assets/pieces/base_ring_high.png"
+	if t.contains("보통") or t == "medium" or k == "raider" or k == "scavenger":
+		return "res://assets/pieces/base_ring_medium.png"
+	return "res://assets/pieces/base_ring_low.png"
+
+
+func _draw_board_miniature_piece(
+	pos: Vector2,
+	piece_tex: Texture2D,
+	ring_tex: Texture2D,
+	piece_size: float,
+	alpha: float = 1.0
+) -> void:
+	var tint: Color = Color(1.0, 1.0, 1.0, alpha)
+	# 부드러운 타원 그림자
+	draw_circle(pos + Vector2(0.0, piece_size * 0.14), piece_size * 0.28, Color(0.10, 0.07, 0.04, 0.24 * alpha))
+	if ring_tex != null:
+		var ring_w: float = piece_size * 0.72
+		var ring_h: float = piece_size * 0.72
+		var ring_rect: Rect2 = Rect2(pos.x - ring_w * 0.5, pos.y - ring_h * 0.34, ring_w, ring_h)
+		draw_texture_rect(ring_tex, ring_rect, false, tint)
+	if piece_tex != null:
+		var pw: float = piece_size * 0.88
+		var ph: float = piece_size * 0.88
+		var piece_rect: Rect2 = Rect2(pos.x - pw * 0.5, pos.y - ph * 0.72, pw, ph)
+		draw_texture_rect(piece_tex, piece_rect, false, tint)
+
+
+func _draw_board_enemy_token(
+	pos: Vector2,
+	ent: Dictionary,
+	accent_col: Color,
+	font: Font,
+	font_size: int
+) -> void:
+	var ent_type: String = str(ent.get("type", "zombie"))
+	var threat_txt: String = str(ent.get("threat", ""))
+	var e_piece_tex: Texture2D = _load_board_piece_texture(_resolve_enemy_board_piece_path(ent_type))
+	var e_ring_tex: Texture2D = _load_board_piece_texture(_resolve_enemy_board_ring_path(threat_txt, ent_type))
+	if e_piece_tex != null:
+		_draw_board_miniature_piece(pos, e_piece_tex, e_ring_tex, hex_size * 1.16, 1.0)
+	else:
+		var badge_pos: Vector2 = pos + Vector2(0.0, -hex_size * 0.28)
 		draw_circle(badge_pos, maxf(7.5, hex_size * 0.17), COLOR_ENEMY_TOKEN_BG)
-		draw_arc(badge_pos, maxf(7.5, hex_size * 0.17), 0.0, TAU, 16, arrow_col, 1.6, true)
+		draw_arc(badge_pos, maxf(7.5, hex_size * 0.17), 0.0, TAU, 16, accent_col, 1.6, true)
 		if font != null:
 			var ent_label: String = str(ent.get("label", "적"))
 			var short_mark: String = ent_label.substr(0, 1) if not ent_label.is_empty() else "적"
@@ -811,7 +905,7 @@ func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> 
 				HORIZONTAL_ALIGNMENT_CENTER,
 				hex_size * 0.44,
 				maxi(9, font_size - 2),
-				arrow_col
+				accent_col
 			)
 
 
@@ -1262,15 +1356,39 @@ func _draw_tile_markers(
 			COLOR_EVENT_HINT
 		)
 
-	# 상단 중앙 POI 시설 / 고갈 배지
+	# POI 시설 미니어처 & 고갈 배지 + 캠프파이어 미니어처
+	var poi_type: StringName = grid.get_poi_type(coord)
 	var poi_short: String = grid.get_poi_short_label(coord)
 	var is_depleted: bool = grid.is_tile_depleted(coord)
+	var has_camp: bool = grid.has_method("has_tile_campfire") and bool(grid.call("has_tile_campfire", coord))
+	if poi_type != HexGrid.POI_NONE:
+		var poi_path: String = ""
+		match poi_type:
+			HexGrid.POI_HOUSE:
+				poi_path = "res://assets/miniatures/poi_house.png"
+			HexGrid.POI_TENT:
+				poi_path = "res://assets/miniatures/poi_tent.png"
+			HexGrid.POI_SUPPLY_POST:
+				poi_path = "res://assets/miniatures/poi_supply_post.png"
+		var poi_tex: Texture2D = _load_board_piece_texture(poi_path)
+		if poi_tex != null:
+			var p_sz: float = hex_size * 0.96
+			var p_rect: Rect2 = Rect2(center.x - p_sz * 0.5, center.y - p_sz * 0.62, p_sz, p_sz)
+			var p_alpha: float = alpha * (0.48 if is_depleted else 0.98)
+			draw_texture_rect(poi_tex, p_rect, false, Color(1.0, 1.0, 1.0, p_alpha))
+	if has_camp:
+		var camp_tex: Texture2D = _load_board_piece_texture("res://assets/miniatures/poi_campfire.png")
+		if camp_tex != null:
+			var c_sz: float = hex_size * 0.72
+			var c_offset: Vector2 = Vector2(hex_size * 0.34, hex_size * 0.16) if (coord == grid.player_coord or poi_type != HexGrid.POI_NONE) else Vector2.ZERO
+			var c_rect: Rect2 = Rect2(center.x + c_offset.x - c_sz * 0.5, center.y + c_offset.y - c_sz * 0.58, c_sz, c_sz)
+			draw_texture_rect(camp_tex, c_rect, false, Color(1.0, 1.0, 1.0, alpha))
 	if (not poi_short.is_empty() or is_depleted) and font != null:
 		var badge_text: String = "고갈" if is_depleted else poi_short
-		var badge_color: Color = Color(0.68, 0.70, 0.74, 0.80 * alpha) if is_depleted else Color(0.56, 0.90, 0.98, 0.96 * alpha)
+		var badge_color: Color = Color(0.68, 0.70, 0.74, 0.85 * alpha) if is_depleted else Color(0.98, 0.93, 0.74, 0.96 * alpha)
 		_draw_shadowed_string(
 			font,
-			center + Vector2(-hex_size * 0.30, -hex_size * 0.38),
+			center + Vector2(-hex_size * 0.30, -hex_size * 0.42),
 			badge_text,
 			HORIZONTAL_ALIGNMENT_CENTER,
 			hex_size * 0.60,

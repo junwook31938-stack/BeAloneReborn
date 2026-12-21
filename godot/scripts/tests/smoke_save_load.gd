@@ -1964,6 +1964,58 @@ func _initialize() -> void:
 	gs_seed.free()
 	print("[PASS] 28. 새 게임(NEW GAME) 랜덤 시드 자동 맵 생성 및 사용자 지정 시드 반영 확인")
 
+	# 29. 플레이 루프 핵심 보강: 캠프파이어 보드 설치 · 턴 종료 동적 적 스폰 · 배낭 조합 레시피 빠른 선택 칩 바 확인
+	var gs_loop = gs_script.new()
+	gs_loop.reset_state(false)
+	gs_loop.add_card({"id": "campfire"}, true)
+	gs_loop.add_card({"id": "branch"}, true)
+	gs_loop.add_card({"id": "flint"}, true)
+	gs_loop.add_card({"id": "stone"}, true)
+	var grid_loop = ov_hex_script.new(gs_loop)
+	grid_loop.generate_demo_map(3, 4040)
+	grid_loop.set_player_coord(Vector2i.ZERO, false)
+	for ent_l: Dictionary in grid_loop.get_hostile_entities():
+		grid_loop.clear_tile_entity(ent_l.get("coord", Vector2i.ZERO))
+
+	var map_loop = view_script.new()
+	map_loop.set_game_state(gs_loop)
+	map_loop.set_grid(grid_loop)
+	var forage_loop = forage_script.new(grid_loop, gs_loop, 4040)
+	forage_loop.set_noise_encounter_threshold(0)
+
+	var hud_loop = hud_script.new()
+	hud_loop.auto_bind_sibling_map_view = false
+	hud_loop.auto_open_main_menu_on_ready = false
+	hud_loop.use_loot_confirm_dialog = false
+	hud_loop._build_ui()
+	hud_loop.set_game_state(gs_loop)
+	hud_loop.bind_hex_map_view(map_loop)
+	hud_loop.set_foraging_system(forage_loop)
+
+	# 29-a. 모닥불 피우기 성공 시 현재 타일에 has_campfire=true 기록
+	gs_loop.set_body_temp(35.0)
+	var cf_use_res: Dictionary = hud_loop.trigger_use_campfire()
+	assert(bool(cf_use_res.get("ok", false)) and grid_loop.has_tile_campfire(Vector2i.ZERO), "모닥불 사용 시 현재 타일에 has_campfire=true가 설치되어야 함")
+
+	# 29-b. 적 0체 상태에서 END TURN(trigger_next_day) 시 동적 적 스폰 발생
+	assert(grid_loop.get_hostile_entities().is_empty(), "턴 종료 전 적은 0체여야 함")
+	assert(hud_loop.trigger_next_day() == 2, "동적 스폰 턴 종료 실패")
+	assert(grid_loop.get_hostile_entities().size() >= 1, "적 0체 상태에서 턴 종료 시 새 적이 동적 스폰되어야 함")
+	var sleep_dyn_sum: Dictionary = hud_loop.get_last_sleep_summary()
+	assert(int(sleep_dyn_sum.get("enemies_spawned_count", 0)) >= 1, "수면 결과 요약에 신규 스폰 적 수가 기록되어야 함")
+	hud_loop.close_sleep_summary_modal()
+
+	# 29-c. 배낭 조합 탭 빠른 레시피 선택 칩 바 노출 확인
+	assert(hud_loop.open_backpack_modal(hud_script.BACKPACK_TAB_CRAFT), "배낭 조합 탭 열기 실패")
+	assert(hud_loop._backpack_recipe_chips_flow != null and hud_loop._backpack_recipe_chips_flow.visible and hud_loop._backpack_recipe_chips_flow.get_child_count() >= 1, "조합 탭에 빠른 레시피 선택 칩이 표시되어야 함")
+	assert(hud_loop.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and not hud_loop._backpack_recipe_chips_flow.visible, "사용 탭 전환 시 조합 레시피 칩 바는 숨겨져야 함")
+	hud_loop.close_backpack_modal()
+
+	hud_loop.free()
+	map_loop.free()
+	gs_loop.free()
+	print("[PASS] 29. 캠프파이어 보드 설치 · 턴 종료 동적 적 스폰 · 배낭 조합 레시피 칩 바 확인")
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()

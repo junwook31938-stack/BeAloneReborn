@@ -281,6 +281,29 @@ func _initialize() -> void:
     assert((rep_t2.get("encounters", []) as Array).size() == 1, "턴 2: 좀비가 (0,0)으로 진입해 플레이어와 겹침(encounters)이 감지되어야 함")
     assert(str(patrol_grid.get_hostile_entity_at(Vector2i(0, 0)).get("type", "")) == "zombie", "턴 2: 좀비 좌표가 (0,0)이어야 함")
 
+    # 캠프파이어 타일 설치·직렬화 및 일차·소음 기반 동적 적 스폰 확인
+    assert(patrol_grid.set_tile_campfire(Vector2i(0, 0), true) and patrol_grid.has_tile_campfire(Vector2i(0, 0)), "캠프파이어 타일 설정/조회 실패")
+    var cf_exported: Dictionary = patrol_grid.export_tile_progress()
+    var cf_restored = hex_script.new()
+    assert(cf_restored.import_tile_progress(cf_exported) and cf_restored.has_tile_campfire(Vector2i(0, 0)), "캠프파이어 타일 직렬화(export/import) 복원 실패")
+
+    var dyn_grid = hex_script.new()
+    dyn_grid.generate_demo_map(4, 3030)
+    dyn_grid.set_player_coord(Vector2i.ZERO, false)
+    for ent_d: Dictionary in dyn_grid.get_hostile_entities():
+        dyn_grid.clear_tile_entity(ent_d.get("coord", Vector2i.ZERO))
+    assert(dyn_grid.get_hostile_entities().is_empty(), "동적 스폰 사전 정리 실패")
+    var spawned_d1: Array[Dictionary] = dyn_grid.spawn_dynamic_enemies_for_day(1, 0, 1)
+    assert(spawned_d1.size() == 2 and dyn_grid.get_hostile_entities().size() == 2, "Day 1 빈 맵에서 2체가 동적 스폰되어야 함")
+    for sp_item: Dictionary in spawned_d1:
+        var sp_coord: Vector2i = sp_item.get("coord", Vector2i.ZERO)
+        var sp_dist: int = hex_script.hex_distance(Vector2i.ZERO, sp_coord)
+        assert(sp_dist >= 2 and sp_dist <= 4, "동적 스폰 적은 플레이어 거리 2~4 범위에 배치되어야 함: " + str(sp_coord))
+    var spawned_cap: Array[Dictionary] = dyn_grid.spawn_dynamic_enemies_for_day(1, 0, 2)
+    assert(spawned_cap.is_empty(), "목표 상한(2체) 도달 시 추가 스폰되지 않아야 함")
+    var spawned_d4: Array[Dictionary] = dyn_grid.spawn_dynamic_enemies_for_day(4, 6, 3)
+    assert(spawned_d4.size() >= 1 and dyn_grid.get_hostile_entities().size() >= 3, "Day 4 + 고소음 시 목표 상한이 올라 추가 스폰되어야 함")
+
     auto_view.free()
     ux_view.free()
     hud.free()
@@ -290,4 +313,5 @@ func _initialize() -> void:
     print("[PASS] 자유 드래그 패닝·center_on_player()·2단계 탭·타일 인스펙터/[이동]/[내 위치] 확인")
     print("[PASS] v0.3.4 연속 강/도로 5종 모듈형 오버레이 분류·사선 해치 제거·타일 엔티티 직렬화 확인")
     print("[PASS] 적 턴 이동(advance_enemies_turn) 및 플레이어 겹침 조우 판정 확인")
+    print("[PASS] 캠프파이어 타일 직렬화 및 일차·소음 기반 동적 적 스폰 확인")
     quit(0)

@@ -282,8 +282,10 @@ var _backpack_detail_cat_label: Label = null
 var _backpack_item_atlas_cache: Dictionary = {}
 var _backpack_filter_buttons: Dictionary = {}
 var _backpack_category_filter: StringName = BACKPACK_FILTER_ALL
+var _backpack_filter_row: HBoxContainer = null
 var _backpack_recipe_row: HBoxContainer = null
 var _backpack_recipe_selector: OptionButton = null
+var _backpack_recipe_chips_flow: HFlowContainer = null
 var _backpack_scroll: ScrollContainer = null
 var _backpack_grid: GridContainer = null
 var _backpack_preview_box: PanelContainer = null
@@ -806,9 +808,10 @@ func trigger_next_day() -> int:
 	var autosave_res: Dictionary = _handle_sleep_autosave()
 	var after_vitals: Dictionary = _game_state.call("get_vitals") as Dictionary if _game_state.has_method("get_vitals") else {}
 
-	# 턴 종료(END TURN)마다 맵 위 적대 엔티티 이동 처리 및 플레이어 타일 겹침 판정
+	# 턴 종료(END TURN)마다 맵 위 적대 엔티티 이동 처리 및 플레이어 타일 겹침 판정 + 일차별 동적 적 스폰
 	var enemy_turn_report: Dictionary = {"moved": [], "encounters": []}
 	var enemy_encounter_info: Dictionary = {}
+	var spawned_enemies: Array[Dictionary] = []
 	if _is_player_alive() and not _is_player_victory():
 		enemy_turn_report = _advance_map_enemies_on_turn_end()
 		var enc_arr: Array = enemy_turn_report.get("encounters", []) as Array
@@ -817,6 +820,8 @@ func trigger_next_day() -> int:
 				"coord": _get_current_player_coord(),
 				"encounters": enc_arr.duplicate(true),
 			}
+		spawned_enemies = _spawn_dynamic_map_enemies_on_turn_end(next_day)
+	enemy_turn_report["spawned"] = spawned_enemies
 	_last_enemy_turn_report = enemy_turn_report
 
 	_last_sleep_summary = {
@@ -842,6 +847,7 @@ func trigger_next_day() -> int:
 		"saved_at": str((autosave_res.get("meta", {}) as Dictionary).get("saved_at", "")) if autosave_res.get("meta", null) is Dictionary else "",
 		"enemy_encounter": enemy_encounter_info,
 		"enemies_moved_count": (enemy_turn_report.get("moved", []) as Array).size(),
+		"enemies_spawned_count": spawned_enemies.size(),
 	}
 
 	refresh_from_state()
@@ -1382,9 +1388,16 @@ func trigger_use_campfire() -> Dictionary:
 		_append_log("모닥불", "불가: %s" % _format_survival_block_reason(reason), COLOR_WARN)
 		return res
 
+	var map_grid_cf: Variant = _resolve_active_hex_grid()
+	if map_grid_cf != null and map_grid_cf.has_method("set_tile_campfire"):
+		map_grid_cf.call("set_tile_campfire", _get_current_player_coord(), true)
+		if _hex_map_view != null and is_instance_valid(_hex_map_view):
+			_hex_map_view.call("queue_redraw")
+		_sync_tile_info_from_map_view()
+
 	_append_log(
 		"모닥불",
-		"체온 %.1f→%.1f℃ (AP-%d)" % [
+		"체온 %.1f→%.1f℃ (AP-%d · 타일 모닥불 설치)" % [
 			float(res.get("body_temp_before", 36.5)),
 			float(res.get("body_temp_after", 36.5)),
 			int(res.get("ap_cost", 1)),
@@ -7201,6 +7214,13 @@ func show_sleep_summary_modal(summary: Dictionary) -> bool:
 			noise_pct = clampi(int(roundf(float(n_cur) * 100.0 / float(n_thr))), 5, 100)
 		var enc_info: Dictionary = summary.get("enemy_encounter", {}) as Dictionary if summary.get("enemy_encounter", null) is Dictionary else {}
 		var moved_cnt: int = int(summary.get("enemies_moved_count", 0))
+		var spawned_cnt: int = int(summary.get("enemies_spawned_count", 0))
+		var map_note_parts: PackedStringArray = PackedStringArray()
+		if moved_cnt > 0:
+			map_note_parts.append("주변 적 %d체 이동" % moved_cnt)
+		if spawned_cnt > 0:
+			map_note_parts.append("신규 위협 %d체 출현" % spawned_cnt)
+		var map_note: String = (" · " + ", ".join(map_note_parts)) if not map_note_parts.is_empty() else ""
 		if not enc_info.is_empty():
 			var enc_arr: Array = enc_info.get("encounters", []) as Array
 			var first_name: String = "적"
@@ -7209,11 +7229,9 @@ func show_sleep_summary_modal(summary: Dictionary) -> bool:
 				first_name = str(e0.get("label", e0.get("type", "적")))
 			_sleep_night_event_label.text = "야간 상태: ⚠ 적 기습 조우 (%s)\n기상(WAKE UP) 즉시 전투가 시작됩니다!" % first_name
 		elif is_safe:
-			var mv_note: String = " · 주변 적 %d체 이동" % moved_cnt if moved_cnt > 0 else ""
-			_sleep_night_event_label.text = "야간 상태: 평온하고 안전함%s\n주변 소음: %d%% (침입 및 기습 없음)" % [mv_note, noise_pct]
+			_sleep_night_event_label.text = "야간 상태: 평온하고 안전함%s\n주변 소음: %d%% (침입 및 기습 없음)" % [map_note, noise_pct]
 		else:
-			var mv_note2: String = " · 주변 적 %d체 이동" % moved_cnt if moved_cnt > 0 else ""
-			_sleep_night_event_label.text = "야간 상태: 불안정한 밤 (주변 경계)%s\n주변 소음: %d%% (야간 위협에 노출됨)" % [mv_note2, noise_pct]
+			_sleep_night_event_label.text = "야간 상태: 불안정한 밤 (주변 경계)%s\n주변 소음: %d%% (야간 위협에 노출됨)" % [map_note, noise_pct]
 
 	_sleep_effect_label.text = "부여 상태: %s" % (eff_lbl if not eff_lbl.is_empty() else "없음")
 	_sleep_effect_label.add_theme_color_override("font_color", COLOR_OK if is_safe else COLOR_WARN)
@@ -8059,16 +8077,16 @@ func _ensure_backpack_modal() -> void:
 	_backpack_warning_box.add_child(_backpack_warning_label)
 
 	# [전체] / [일반] / [음식] / [의약품] / [도구] / [장비] 카테고리 필터 행
-	var filter_row: HBoxContainer = HBoxContainer.new()
-	filter_row.add_theme_constant_override("separation", 4)
-	right_col.add_child(filter_row)
+	_backpack_filter_row = HBoxContainer.new()
+	_backpack_filter_row.add_theme_constant_override("separation", 4)
+	right_col.add_child(_backpack_filter_row)
 
 	_backpack_filter_buttons.clear()
 	for f_spec: Dictionary in BACKPACK_CATEGORY_FILTERS:
 		var cat_id: StringName = StringName(f_spec.get("id", BACKPACK_FILTER_ALL))
 		var cat_lbl: String = str(f_spec.get("label", String(cat_id)))
 		var f_btn: Button = _create_button(cat_lbl, _on_backpack_filter_pressed.bind(cat_id))
-		filter_row.add_child(f_btn)
+		_backpack_filter_row.add_child(f_btn)
 		_backpack_filter_buttons[cat_id] = f_btn
 
 	# 조합 탭 레시피 선택 행
@@ -8094,6 +8112,14 @@ func _ensure_backpack_modal() -> void:
 		_backpack_recipe_selector.add_item(r_label)
 	_backpack_recipe_selector.item_selected.connect(_on_backpack_recipe_selected)
 	_backpack_recipe_row.add_child(_backpack_recipe_selector)
+
+	# 조합 탭 빠른 선택 레시피 카드 칩 바
+	_backpack_recipe_chips_flow = HFlowContainer.new()
+	_backpack_recipe_chips_flow.name = "BackpackRecipeChipsFlow"
+	_backpack_recipe_chips_flow.visible = false
+	_backpack_recipe_chips_flow.add_theme_constant_override("h_separation", 6)
+	_backpack_recipe_chips_flow.add_theme_constant_override("v_separation", 4)
+	right_col.add_child(_backpack_recipe_chips_flow)
 
 	# 우측 페이지 내부 2분할: 좌측 아이템 슬롯 그리드 | 우측 선택 아이템 상세 카드 (시안 B 핵심 레이아웃!)
 	var right_split: HBoxContainer = HBoxContainer.new()
@@ -8276,10 +8302,19 @@ func _refresh_backpack_modal() -> void:
 		_backpack_tab_reliquary_button.text = "RELIQUARY (%d)" % rel_cnt
 		UiThemeB.apply_button_theme(_backpack_tab_reliquary_button, &"gold" if _backpack_active_tab == BACKPACK_TAB_RELIQUARY else &"secondary")
 	var is_reliquary: bool = (_backpack_active_tab == BACKPACK_TAB_RELIQUARY)
+	var is_craft_tab: bool = (_backpack_active_tab == BACKPACK_TAB_CRAFT)
+	if _backpack_filter_row != null:
+		_backpack_filter_row.visible = (not is_craft_tab and not is_reliquary)
 	if _backpack_recipe_row != null:
-		_backpack_recipe_row.visible = (_backpack_active_tab == BACKPACK_TAB_CRAFT)
+		# 시안 B에서는 레시피 칩 바가 드롭다운 역할을 대체하여 720p 세로 높이(CLOSE 버튼) 잘림을 방지한다.
+		_backpack_recipe_row.visible = false
+	if _backpack_recipe_chips_flow != null:
+		_backpack_recipe_chips_flow.visible = is_craft_tab
+		if is_craft_tab:
+			_refresh_backpack_recipe_chips()
 	if _backpack_scroll != null:
 		_backpack_scroll.visible = not is_reliquary
+		_backpack_scroll.custom_minimum_size = Vector2(0.0, 310.0)
 	if _backpack_reliquary_box != null:
 		_backpack_reliquary_box.visible = is_reliquary
 		if is_reliquary:
@@ -8432,6 +8467,30 @@ func _refresh_backpack_modal() -> void:
 			stack_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 			stack_badge.add_child(stack_lbl)
 			art_box.add_child(stack_badge)
+
+		# 분해 탭일 때 분해 가능한 카드에 좌상단 '⚙ 분해' 배지 표시
+		if _backpack_active_tab == BACKPACK_TAB_DISMANTLE and _foraging_system != null and _foraging_system.has_method("preview_dismantle_card"):
+			var dis_p: Dictionary = _foraging_system.call("preview_dismantle_card", i, _game_state) as Dictionary
+			if bool(dis_p.get("can_dismantle", false)):
+				var dis_badge: PanelContainer = PanelContainer.new()
+				dis_badge.name = "DismantleReadyBadge"
+				dis_badge.anchor_left = 0.0
+				dis_badge.anchor_top = 0.0
+				dis_badge.offset_left = 0.0
+				dis_badge.offset_top = 0.0
+				dis_badge.offset_right = 46.0
+				dis_badge.offset_bottom = 20.0
+				dis_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				dis_badge.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 4.0, 1.0))
+				var dis_lbl: Label = Label.new()
+				dis_lbl.text = "⚙ 분해"
+				dis_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				dis_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				dis_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				dis_lbl.add_theme_font_size_override("font_size", 10)
+				dis_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+				dis_badge.add_child(dis_lbl)
+				art_box.add_child(dis_badge)
 
 		# 하단 아이템 이름 + 1줄 요약 효과
 		var title_lbl: Label = Label.new()
@@ -10632,6 +10691,60 @@ func close_manual_combat(clear_session: bool = true) -> void:
 
 func get_last_enemy_turn_report() -> Dictionary:
 	return _last_enemy_turn_report.duplicate(true)
+
+
+func _spawn_dynamic_map_enemies_on_turn_end(day_val: int) -> Array[Dictionary]:
+	var spawned: Array[Dictionary] = []
+	var map_grid: Variant = _resolve_active_hex_grid()
+	if map_grid == null or not map_grid.has_method("spawn_dynamic_enemies_for_day"):
+		return spawned
+	var noise_cur: int = 0
+	if _foraging_system != null and is_instance_valid(_foraging_system) and _foraging_system.has_method("get_noise_summary"):
+		var ns: Dictionary = _foraging_system.call("get_noise_summary") as Dictionary
+		noise_cur = int(ns.get("current", 0))
+	var res_v: Variant = map_grid.call("spawn_dynamic_enemies_for_day", day_val, noise_cur, _next_encounter_seq)
+	if res_v is Array:
+		for item_v: Variant in (res_v as Array):
+			if item_v is Dictionary:
+				spawned.append((item_v as Dictionary).duplicate(true))
+	if not spawned.is_empty():
+		_next_encounter_seq += spawned.size()
+		var first_s: Dictionary = spawned[0]
+		var s_lbl: String = str(first_s.get("label", first_s.get("type", "적")))
+		var s_coord: Vector2i = first_s.get("coord", Vector2i.ZERO) as Vector2i
+		var extra_s: String = " 외 %d체" % (spawned.size() - 1) if spawned.size() > 1 else ""
+		_append_log("위협 출현", "%s (%d,%d)%s 출현" % [s_lbl, s_coord.x, s_coord.y, extra_s], COLOR_WARN)
+		if _hex_map_view != null and is_instance_valid(_hex_map_view):
+			_hex_map_view.call("queue_redraw")
+		_sync_tile_info_from_map_view()
+	return spawned
+
+
+func _refresh_backpack_recipe_chips() -> void:
+	if _backpack_recipe_chips_flow == null or not is_instance_valid(_backpack_recipe_chips_flow):
+		return
+	_clear_container_children(_backpack_recipe_chips_flow)
+	var foraging: RefCounted = _resolve_backpack_foraging()
+	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	for rid: StringName in _backpack_recipe_ids:
+		var r_label: String = String(rid)
+		if foraging_script != null and foraging_script.has_method("get_craft_recipe"):
+			var rd: Dictionary = foraging_script.get_craft_recipe(rid) as Dictionary
+			r_label = str(rd.get("label", String(rid)))
+		var can_craft_now: bool = false
+		if foraging != null and foraging.has_method("preview_craft_recipe"):
+			var prev: Dictionary = foraging.call("preview_craft_recipe", rid, _game_state) as Dictionary
+			can_craft_now = bool(prev.get("can_craft", false))
+		var is_sel_r: bool = (rid == _backpack_selected_recipe_id)
+		var chip_btn: Button = Button.new()
+		chip_btn.name = "RecipeChip_%s" % String(rid)
+		chip_btn.text = "%s %s" % ["✓" if can_craft_now else "•", r_label]
+		chip_btn.custom_minimum_size = Vector2(0.0, 28.0)
+		chip_btn.add_theme_font_size_override("font_size", 12)
+		UiThemeB.apply_button_theme(chip_btn, &"gold" if is_sel_r else (&"ok" if can_craft_now else &"secondary"))
+		var cap_rid: StringName = rid
+		chip_btn.pressed.connect(func(): select_backpack_recipe(cap_rid))
+		_backpack_recipe_chips_flow.add_child(chip_btn)
 
 
 func _advance_map_enemies_on_turn_end() -> Dictionary:
