@@ -1107,14 +1107,15 @@ func _initialize() -> void:
 	gs_v32.add_card({"id": "spear"}, true)        # equipment (4)
 	assert(hud_v32.open_backpack_modal(hud_script.BACKPACK_TAB_USE), "배낭 모달 열기 실패")
 	assert(hud_v32.get_filtered_backpack_cards(&"all").size() == 5, "[전체] 필터는 5장이어야 함")
-	# 배낭 카드 슬롯 아이콘 텍스처 표시(canned_food) 및 누락 폴백(spear) 확인
+	# 배낭 카드 슬롯 아이콘 텍스처 표시(canned_food) 및 누락 폴백(가상 미등록 ID -> null) 확인
 	var food_icon_tex: Texture2D = hud_v32._get_item_icon_texture({"id": "canned_food"})
-	var missing_icon_tex: Texture2D = hud_v32._get_item_icon_texture({"id": "spear"})
+	var missing_icon_tex: Texture2D = hud_v32._get_item_icon_texture({"id": "nonexistent_card_fallback_test"})
 	assert(food_icon_tex != null and missing_icon_tex == null, "배낭 아이콘 텍스처 로드 및 누락 폴백(null) 확인")
 	var canned_slot: Node = hud_v32._backpack_grid.get_child(1)
 	assert(canned_slot.find_child("ItemIcon", true, false) != null, "아이콘 PNG가 있는 카드 슬롯에는 ItemIcon TextureRect가 표시되어야 함")
 	var spear_slot: Node = hud_v32._backpack_grid.get_child(4)
-	assert(spear_slot.find_child("ItemIcon", true, false) == null, "아이콘 PNG가 없는 카드 슬롯은 기존 텍스트 폴백으로 유지되어야 함")
+	var spear_has_tex: bool = hud_v32._get_item_icon_texture({"id": "spear"}) != null
+	assert((spear_slot.find_child("ItemIcon", true, false) != null) == spear_has_tex, "카드 슬롯 ItemIcon 유무가 실제 PNG 존재 여부와 일치해야 함")
 	assert(hud_v32.set_backpack_category_filter(&"food") and hud_v32.get_filtered_backpack_cards().size() == 1, "[음식] 필터는 1장(canned_food)이어야 함")
 	assert(hud_v32.set_backpack_category_filter(&"medicine") and hud_v32.get_filtered_backpack_cards().size() == 1, "[의약품] 필터는 1장(bandage)이어야 함")
 	assert(hud_v32.set_backpack_category_filter(&"tool") and hud_v32.get_filtered_backpack_cards().size() == 1, "[도구] 필터는 1장(campfire)이어야 함")
@@ -1402,7 +1403,7 @@ func _initialize() -> void:
 	assert(
 		hud_b1._console_menu_button.text == "MENU"
 		and hud_b1._action_toast_button.text == "ACTION"
-		and hud_b1._backpack_button.text == "BAG"
+		and hud_b1._backpack_button.text.begins_with("BAG")
 		and hud_b1._next_day_button.text == "END TURN",
 		"하단 4버튼(MENU/ACTION/BAG/END TURN) 라벨 불일치"
 	)
@@ -1730,9 +1731,121 @@ func _initialize() -> void:
 	_cleanup_file(test_auto_slot)
 	for sp: String in test_manual_slots:
 		_cleanup_file(sp)
+
+	# 26-e. 시안 B 리디자인 1단계(상단 5대 바이탈 리본 바·좌하단 DAY-PHASE 배지·유물·파생 스탯·메인 메뉴 2열 LATEST RECORD·말풍선 2x2 토스트)
+	gs_b3.reset_state(false)
+	gs_b3.add_relic({"id": "hunters_compass", "name": "사냥꾼의 나침반", "scavenge_bonus_pct": 15, "flee_bonus_pct": 5})
+	assert(gs_b3.has_relic("hunters_compass") and gs_b3.get_relics().size() == 1, "유물 등록 실패")
+	var derived_b3: Dictionary = gs_b3.get_derived_combat_stats()
+	assert(int(derived_b3.get("scavenge_luck_pct", 0)) >= 15, "유물 채집 행운 보너스 반영 실패")
+	assert(str(gs_b3.get_day_time_phase().get("en", "")) == "MORNING", "풀 AP 시 시간대는 MORNING이어야 함")
+	hud_b3.refresh_from_state()
+	assert(hud_b3._top_vitals_ribbon_panel != null and hud_b3._ribbon_hp_label.text.contains("HP 100/100"), "상단 5대 수치 바이탈 리본 바 표시 누락")
+	assert(hud_b3._ribbon_ap_label.text.contains("4/4 AP"), "상단 바이탈 리본 바 AP 표시 누락")
+	assert(hud_b3._day_phase_label != null and hud_b3._day_phase_label.text.contains("DAY 1 — MORNING"), "좌하단 DAY-PHASE 배지 표시 누락")
+	assert(hud_b3._backpack_button.text.contains("kg"), "하단 BAG 버튼 실시간 무게 표시 누락")
+	assert(hud_b3.open_action_toast() and hud_b3._action_toast_header_label != null and not hud_b3._action_toast_header_label.text.is_empty(), "말풍선형 2x2 액션 토스트 타일 헤더 누락")
+	hud_b3.close_action_toast()
+	assert(hud_b3.open_main_menu() and hud_b3._menu_latest_record_body_label.text.contains("Best Survival") and hud_b3._menu_latest_record_body_label.text.contains("사냥꾼의 나침반"), "메인 메뉴 LATEST RECORD 유물/최고 생존일 표시 누락")
+	hud_b3.close_main_menu()
+
+	# 26-f. 시안 B 리디자인 2단계(2열 가방+파생스탯+RELIQUARY 탭+DISCARD, 루팅 개별 선택 토글+생존 보너스 스킬 버프 발동, 신규 카드 매핑)
+	gs_b3.add_card({"id": "wild_berry"}, true)
+	gs_b3.add_card({"id": "campfire"}, true)
+	assert(hud_b3._get_item_icon_texture({"id": "wild_berry"}) != null and hud_b3._get_item_icon_texture({"id": "campfire"}) != null, "신규 추가 아이템 카드 PNG 매핑 로드 실패")
+	assert(not hud_script.get_category_card_path(&"poi", "tent", true).is_empty() and not hud_script.get_category_card_path(&"poi", "supply_post", true).is_empty(), "신규 POI 카드(tent/supply_post) 매핑 로드 실패")
+	assert(hud_b3.open_backpack_modal(hud_script.BACKPACK_TAB_RELIQUARY), "RELIQUARY 탭 열기 실패")
+	assert(hud_b3._backpack_reliquary_box.visible and not hud_b3._backpack_scroll.visible, "RELIQUARY 탭 표시 전환 실패")
+	assert(hud_b3._backpack_derived_stats_label != null and hud_b3._backpack_derived_stats_label.text.contains("Attack"), "좌측 캐릭터 파생 스탯 표시 누락")
+	assert(hud_b3.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and hud_b3.select_backpack_card(0), "배낭 카드 선택 실패")
+	var cnt_before_discard: int = gs_b3.get_card_count()
+	assert(bool(hud_b3.trigger_discard_selected_card(0).get("ok", false)) and gs_b3.get_card_count() == cnt_before_discard - 1, "배낭 DISCARD 버리기 동작 실패")
+	hud_b3.close_backpack_modal()
+
+	# 루팅 개별 선택 토글 + 생존 보너스 스킬 카드(SCAVENGER'S LUCK) 버프 발동 검증
+	var cnt_before_selective: int = gs_b3.get_card_count()
+	assert(hud_b3.present_loot_offer([
+		{"id": "canned_food", "korean_name": "통조림"},
+		{"id": "branch", "korean_name": "나뭇가지"},
+	], "선택 루팅 테스트"), "선택 루팅 모달 열기 실패")
+	assert(not hud_b3.toggle_loot_item_selection("branch"), "branch 선택 해제 실패")
+	assert(hud_b3.select_loot_draft_card(0), "SCAVENGER'S LUCK 생존 보너스 카드 선택 실패")
+	var sel_loot_res: Dictionary = hud_b3.accept_loot_offer(false)
+	assert(bool(sel_loot_res.get("ok", false)) and gs_b3.get_card_count() == cnt_before_selective + 2, "선택한 1개 아이템 + 보너스 카드 1장 = 2장만 추가되어야 함")
+	var has_luck_buff: bool = false
+	for ef: Dictionary in gs_b3.get_active_effects():
+		if str(ef.get("id", "")) == "scavengers_luck":
+			has_luck_buff = true
+			break
+	assert(has_luck_buff, "생존 보너스 카드(SCAVENGER'S LUCK) 선택 시 활성 버프가 즉시 부여되어야 함")
+
+	# 26-g. 시안 B 리디자인 3단계(수동 전투 아레나·예상 피해·턴 순서·퀵 아이템 팝오버, 적 도감 검색·별점·약점·서식지·유물 힌트)
+	gs_b3.set_hp(65)
+	gs_b3.add_card({"id": "bandage", "korean_name": "붕대", "category": "medicine", "effect": {"category": &"medicine", "kind": &"consumable", "label": "붕대", "delta": {"hp": 18, "stress": -2, "hunger": 0, "thirst": 0}}}, true)
+	gs_b3.add_card({"id": "canned_food", "korean_name": "통조림", "category": "food", "effect": {"category": &"food", "kind": &"consumable", "label": "통조림", "delta": {"hp": 0, "stress": 0, "hunger": 25, "thirst": 0}}}, true)
+	assert(hud_b3.start_manual_combat([
+		{"preset": &"zombie", "hp": 12, "max_hp": 12, "apply_day_scaling": false},
+		{"preset": &"raider", "hp": 14, "max_hp": 14, "apply_day_scaling": false},
+	], false, "3단계 아레나 테스트", 303), "3단계 수동 전투 시작 실패")
+	assert(hud_b3._combat_action_buttons_row.get_child_count() == 3, "3단계에서도 전투 3버튼 규격(DEFEND 제외)이 유지되어야 함")
+	assert(hud_b3._combat_player_piece_label != null and hud_b3._combat_player_piece_label.text.contains("HP 65/100"), "아레나 좌측 생존자 말 HP 표시 누락")
+	assert(hud_b3._combat_expected_dmg_label != null and hud_b3._combat_expected_dmg_label.text.contains("예상 피해"), "예상 피해·치명타 바 표시 누락")
+	assert(hud_b3._combat_turn_order_label != null and hud_b3._combat_turn_order_label.text.contains("Turn Order:"), "최하단 턴 순서 바 표시 누락")
+	assert(hud_b3.toggle_combat_quick_items() and hud_b3.is_combat_quick_items_open(), "인라인 퀵 아이템 팝오버 열기 실패")
+	assert(hud_b3._combat_quick_item_flow.get_child_count() >= 2, "퀵 아이템 팝오버에 보유 소비품 버튼이 생성되어야 함")
+	var first_quick_btn: Button = hud_b3._combat_quick_item_flow.get_child(0) as Button
+	first_quick_btn.pressed.emit()
+	assert(not hud_b3.is_combat_quick_items_open(), "퀵 아이템 사용 후 팝오버가 자동으로 닫혀야 함")
+	hud_b3.close_manual_combat(true)
+
+	# 적 도감 검색 + 위험도 별점 + 약점 + 서식지 + 유물 힌트
+	assert(hud_b3.open_enemy_intel_modal("pack_alpha") and hud_b3.is_enemy_intel_open(), "3단계 적 도감 열기 실패")
+	assert(hud_b3._enemy_intel_threat_label.text.contains("★★★"), "고위협 적 별점(★★★) 표시 누락")
+	assert(hud_b3._enemy_intel_weakness_label != null and not hud_b3._enemy_intel_weakness_label.text.is_empty(), "약점/대응 팁 표시 누락")
+	assert(hud_b3._enemy_intel_habitat_label != null and hud_b3._enemy_intel_habitat_label.text.contains("서식지:"), "서식지 표시 누락")
+	assert(hud_b3._enemy_intel_relic_hint_label != null and hud_b3._enemy_intel_relic_hint_label.text.contains("유물"), "유물 힌트 표시 누락")
+	hud_b3.set_enemy_intel_search_query("숲")
+	var forest_entries: Array[Dictionary] = hud_b3.get_enemy_intel_entries(false, "숲")
+	assert(not forest_entries.is_empty() and hud_b3._enemy_intel_list_vbox.get_child_count() == forest_entries.size(), "적 도감 지형 검색('숲') 필터링 불일치")
+	hud_b3.set_enemy_intel_search_query("")
+	hud_b3.close_enemy_intel_modal()
+
+	# 26-h. 시안 B 리디자인 4단계(수면 2열 STAT CHANGES/NIGHT EVENTS/새벽 목표, SAVE & LOAD CHRONICLE 전체 바이탈+유물+SAVE NEW+문자열 시드 코드)
+	gs_b3.set_has_shelter(true)
+	assert(hud_b3.trigger_next_day() >= 2, "4단계 수면 결과 모달 트리거 실패")
+	assert(hud_b3.is_sleep_summary_visible(), "4단계 수면 결과 모달 표시 실패")
+	assert(hud_b3._sleep_ap_label != null and hud_b3._sleep_ap_label.text.contains("AP"), "4단계 수면 STAT CHANGES AP 회복 표시 누락")
+	assert(hud_b3._sleep_night_event_label != null and hud_b3._sleep_night_event_label.text.contains("야간 상태"), "4단계 수면 NIGHT EVENTS 표시 누락")
+	assert(hud_b3._sleep_objective_label != null and hud_b3._sleep_objective_label.text.contains("목표:"), "4단계 수면 다음 날 새벽 목표 표시 누락")
+	assert(hud_b3._sleep_confirm_button.text.contains("WAKE UP"), "4단계 수면 WAKE UP 버튼 라벨 누락")
+	hud_b3.close_sleep_summary_modal()
+
+	var test_auto_s4: String = "user://smoke_stage4_auto.json"
+	var test_manual_s4: Array = [
+		"user://smoke_stage4_slot1.json",
+		"user://smoke_stage4_slot2.json",
+		"user://smoke_stage4_slot3.json",
+	]
+	_cleanup_file(test_auto_s4)
+	for sp4: String in test_manual_s4:
+		_cleanup_file(sp4)
+
+	var code_res: Dictionary = hud_b3.trigger_set_world_seed_text("4829-X92-WOLF")
+	assert(bool(code_res.get("ok", false)) and str(code_res.get("code", "")) == "4829-X92-WOLF" and gs_b3.get_world_seed_code() == "4829-X92-WOLF", "문자열 시드 코드(4829-X92-WOLF) 설정 실패")
+	assert(gs_b3.get_world_seed() == gs_script.parse_world_seed_text("4829-X92-WOLF"), "문자열 시드 코드 결정론적 정수 변환 불일치")
+	assert(bool(hud_b3.trigger_save(test_auto_s4).get("ok", false)), "4단계 오토세이브 저장 실패")
+	assert(hud_b3.open_save_load_modal(test_auto_s4, test_manual_s4), "4단계 SAVE & LOAD CHRONICLE 열기 실패")
+	assert(hud_b3._save_load_auto_meta_label.text.contains("식량") and hud_b3._save_load_auto_meta_label.text.contains("Key Relics") and hud_b3._save_load_auto_meta_label.text.contains("사냥꾼의 나침반"), "AUTO-SAVE 카드에 전체 바이탈 및 유물 요약이 표시되어야 함")
+	assert(hud_b3._save_load_slot_overwrite_buttons[2].text == "SAVE NEW", "빈 수동 슬롯은 SAVE NEW 버튼 라벨을 표시해야 함")
+	assert(bool(hud_b3.trigger_save_manual_slot(3).get("ok", false)) and hud_b3._save_load_slot_overwrite_buttons[2].text == "OVERWRITE", "저장 후 수동 슬롯은 OVERWRITE로 전환되어야 함")
+	hud_b3.close_save_load_modal()
+	_cleanup_file(test_auto_s4)
+	for sp4: String in test_manual_s4:
+		_cleanup_file(sp4)
+
 	hud_b3.free()
 	gs_b3.free()
-	print("[PASS] 26. 시안 B Phase 3(가방 xN·무게·장비 3칸·전투 공유 / 통합 세이브·로드·시드 / 루팅 xN·3장 드래프트 / 구버전 호환) 확인")
+	print("[PASS] 26. 시안 B Phase 3 + 리디자인 1·2·3·4단계(메인·리본·2열 가방·루팅·전투 아레나·도감·수면 2열·세이브 연대기) 확인")
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()

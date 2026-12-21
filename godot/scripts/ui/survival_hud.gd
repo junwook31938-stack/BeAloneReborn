@@ -31,6 +31,7 @@ const POPUP_FADE_DURATION: float = 0.16
 const BACKPACK_TAB_USE: StringName = &"use"
 const BACKPACK_TAB_CRAFT: StringName = &"craft"
 const BACKPACK_TAB_DISMANTLE: StringName = &"dismantle"
+const BACKPACK_TAB_RELIQUARY: StringName = &"reliquary"
 const BACKPACK_FILTER_ALL: StringName = &"all"
 const BACKPACK_CATEGORY_FILTERS: Array[Dictionary] = [
 	{"id": &"all", "label": "전체"},
@@ -219,6 +220,11 @@ var _pending_loot_offer: Dictionary = {}
 var _loot_modal_layer: CenterContainer = null
 var _loot_popup_panel: PanelContainer = null
 var _loot_title_label: Label = null
+var _loot_weight_label: Label = null
+var _loot_weight_bar: ProgressBar = null
+var _loot_items_row: HFlowContainer = null
+var _loot_item_toggle_buttons: Dictionary = {}
+var _loot_selected_item_ids: Dictionary = {}
 var _loot_body_label: Label = null
 var _loot_draft_title_label: Label = null
 var _loot_draft_row: HBoxContainer = null
@@ -261,6 +267,11 @@ var _backpack_warning_label: Label = null
 var _backpack_tab_use_button: Button = null
 var _backpack_tab_craft_button: Button = null
 var _backpack_tab_dismantle_button: Button = null
+var _backpack_tab_reliquary_button: Button = null
+var _backpack_reliquary_box: PanelContainer = null
+var _backpack_reliquary_list_vbox: VBoxContainer = null
+var _backpack_char_vitals_label: Label = null
+var _backpack_derived_stats_label: Label = null
 var _backpack_filter_buttons: Dictionary = {}
 var _backpack_category_filter: StringName = BACKPACK_FILTER_ALL
 var _backpack_recipe_row: HBoxContainer = null
@@ -272,6 +283,7 @@ var _backpack_preview_title_label: Label = null
 var _backpack_preview_body_label: Label = null
 var _backpack_action_button: Button = null
 var _backpack_equip_button: Button = null
+var _backpack_discard_button: Button = null
 var _backpack_empty_button: Button = null
 var _backpack_close_button: Button = null
 var _backpack_ap_guide_label: Label = null
@@ -324,7 +336,15 @@ var _main_menu_save_path: String = DEFAULT_SAVE_PATH
 var _run_history_path: String = "user://run_history_mvp.json"
 var _run_end_recorded: bool = false
 
-# 시안 B: 상단 HUD 아래 접이식 ACTIVE EFFECTS ▼ 탭 (버프/패시브/디버프 잔여 턴 + 모바일 +N 더보기)
+# 시안 B: 상단 중앙 5대 수치 바이탈 리본 바 + 접이식 ACTIVE EFFECTS ▼ 탭 + 좌하단 DAY-PHASE 배지
+var _top_vitals_ribbon_panel: PanelContainer = null
+var _ribbon_hp_label: Label = null
+var _ribbon_food_label: Label = null
+var _ribbon_water_label: Label = null
+var _ribbon_stress_label: Label = null
+var _ribbon_ap_label: Label = null
+var _day_phase_badge_panel: PanelContainer = null
+var _day_phase_label: Label = null
 var _active_effects_container: VBoxContainer = null
 var _active_effects_toggle_button: Button = null
 var _active_effects_tray_panel: PanelContainer = null
@@ -335,57 +355,71 @@ var _active_effects_show_all: bool = false
 var _last_active_effects: Array[Dictionary] = []
 var _last_active_effects_overflow: int = 0
 
-# 시안 B: 하단 4버튼(MENU / ACTION / BAG / END TURN) + ACTION 2x2 콤팩트 토스트
+# 시안 B: 하단 4버튼(MENU / ACTION / BAG / END TURN) + ACTION 2x2 말풍선 토스트
 var _action_toast_button: Button = null
 var _action_toast_panel: PanelContainer = null
+var _action_toast_header_label: Label = null
 var _action_toast_grid: GridContainer = null
 var _action_result_banner: PanelContainer = null
 var _action_result_label: Label = null
 var _action_toast_open: bool = false
 
-# 시안 B: 수면/휴식 결과 모달 (안전/위험 구역 판정, 차등 스트레스 감소, GAME AUTO-SAVED 배지)
+# 시안 B + 리디자인 4단계: 수면/휴식 결과 2열 모달 (장소 일러스트, STAT CHANGES + NIGHT EVENTS, GAME AUTO-SAVED 리본, 새벽 목표)
 var _sleep_modal_layer: ColorRect = null
 var _sleep_modal_panel: PanelContainer = null
 var _sleep_title_label: Label = null
 var _sleep_autosave_badge_box: PanelContainer = null
 var _sleep_autosave_badge_label: Label = null
 var _sleep_zone_badge_box: PanelContainer = null
+var _sleep_zone_art_rect: TextureRect = null
 var _sleep_zone_label: Label = null
 var _sleep_zone_reason_label: Label = null
 var _sleep_stress_label: Label = null
+var _sleep_ap_label: Label = null
 var _sleep_vitals_label: Label = null
+var _sleep_night_event_label: Label = null
 var _sleep_effect_label: Label = null
+var _sleep_objective_label: Label = null
 var _sleep_confirm_button: Button = null
 var _last_sleep_summary: Dictionary = {}
 @export var show_sleep_summary_on_rest: bool = true
 
-# 시안 B Phase 2: 수동 전투 UI (DEFEND 제외 3버튼: ATTACK(AP 1) / USE ITEM / FLEE(AP 1), 적 말 타겟팅·명중률·주사위 바)
+# 시안 B Phase 2 + 리디자인 3단계: 수동 전투 UI (좌측 생존자 vs 우측 다중 적 아레나, DEFEND 제외 3버튼, 퀵 아이템 팝오버, 턴 순서 바)
 var _active_combat_session: RefCounted = null
 var _combat_session_layer: ColorRect = null
 var _combat_session_panel: PanelContainer = null
 var _combat_header_label: Label = null
 var _combat_ap_status_label: Label = null
+var _combat_player_piece_label: Label = null
 var _combat_targets_row: HBoxContainer = null
 var _combat_target_buttons: Array[Button] = []
 var _combat_hit_chance_label: Label = null
 var _combat_flee_chance_label: Label = null
 var _combat_hit_chance_bar: ProgressBar = null
+var _combat_expected_dmg_label: Label = null
 var _combat_dice_player_label: Label = null
 var _combat_dice_enemy_label: Label = null
 var _combat_dice_damage_label: Label = null
 var _combat_dice_summary_label: Label = null
+var _combat_quick_item_panel: PanelContainer = null
+var _combat_quick_item_flow: HFlowContainer = null
+var _combat_quick_item_open: bool = false
 var _combat_action_buttons_row: HBoxContainer = null
 var _combat_attack_button: Button = null
 var _combat_use_item_button: Button = null
 var _combat_flee_button: Button = null
+var _combat_turn_order_label: Label = null
 var _combat_session_close_button: Button = null
 var _combat_intel_shortcut_button: Button = null
 var _combat_bag_shortcut_button: Button = null
 var _resolving_map_event: bool = false
 
-# 시안 B Phase 2: 적 상세정보(도감) 창 (조우 목록, 위험도/베이스 링 컬러, 행동 패턴, 드롭 보상 xN)
+# 시안 B Phase 2 + 리디자인 3단계: 적 상세정보(도감) 창 (검색창, 위험도 별점, 약점·서식지·유물 힌트, 베이스 링 컬러, 행동 패턴, 드롭 보상 xN)
 var _enemy_intel_layer: ColorRect = null
 var _enemy_intel_panel: PanelContainer = null
+var _enemy_intel_list_header_label: Label = null
+var _enemy_intel_search_input: LineEdit = null
+var _enemy_intel_search_query: String = ""
 var _enemy_intel_list_vbox: VBoxContainer = null
 var _enemy_intel_filter_encountered_only: bool = false
 var _enemy_intel_filter_all_button: Button = null
@@ -397,6 +431,9 @@ var _enemy_intel_threat_label: Label = null
 var _enemy_intel_ring_swatch: ColorRect = null
 var _enemy_intel_ring_label: Label = null
 var _enemy_intel_stats_label: Label = null
+var _enemy_intel_weakness_label: Label = null
+var _enemy_intel_habitat_label: Label = null
+var _enemy_intel_relic_hint_label: Label = null
 var _enemy_intel_patterns_label: Label = null
 var _enemy_intel_drops_label: Label = null
 var _enemy_intel_card_slot: CenterContainer = null
@@ -414,6 +451,7 @@ var _save_load_slot_load_buttons: Array[Button] = []
 var _save_load_slot_overwrite_buttons: Array[Button] = []
 var _save_load_slot_delete_buttons: Array[Button] = []
 var _world_seed_input: LineEdit = null
+var _world_seed_code_label: Label = null
 var _world_seed_random_button: Button = null
 var _save_load_close_button: Button = null
 var _save_load_autosave_path: String = DEFAULT_SAVE_PATH
@@ -2709,7 +2747,7 @@ func _build_top_dock_bar() -> void:
 
 
 func _build_active_effects_tab() -> void:
-	# 시안 B: 상단 HUD 바로 아래 접이식 'ACTIVE EFFECTS ▼' 탭 + 칩 트레이 + 모바일 +N 더보기
+	# 시안 B: 상단 중앙 5대 수치 바이탈 리본 바 + 바로 아래 접이식 'ACTIVE EFFECTS ▼' 탭 + 칩 트레이 + 모바일 +N 더보기
 	_active_effects_container = VBoxContainer.new()
 	_active_effects_container.name = "ActiveEffectsContainer"
 	_active_effects_container.anchor_left = 0.0
@@ -2719,9 +2757,32 @@ func _build_active_effects_tab() -> void:
 	_active_effects_container.offset_left = PANEL_MARGIN * 2.0 + LEFT_PANEL_WIDTH
 	_active_effects_container.offset_top = PANEL_MARGIN * 2.0 + 116.0
 	_active_effects_container.offset_right = -PANEL_MARGIN
-	_active_effects_container.add_theme_constant_override("separation", 4)
+	_active_effects_container.add_theme_constant_override("separation", 3)
 	_active_effects_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root_control.add_child(_active_effects_container)
+
+	# 상단 중앙 5대 수치 리본 바 (HP / Food / Water / Stress / AP)
+	var ribbon_center_row: HBoxContainer = HBoxContainer.new()
+	ribbon_center_row.name = "TopVitalsRibbonRow"
+	ribbon_center_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	ribbon_center_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_active_effects_container.add_child(ribbon_center_row)
+
+	_top_vitals_ribbon_panel = PanelContainer.new()
+	_top_vitals_ribbon_panel.name = "TopVitalsRibbonPanel"
+	_top_vitals_ribbon_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_top_vitals_ribbon_panel.add_theme_stylebox_override("panel", UiThemeB.create_top_ribbon_style())
+	ribbon_center_row.add_child(_top_vitals_ribbon_panel)
+
+	var ribbon_hbox: HBoxContainer = HBoxContainer.new()
+	ribbon_hbox.add_theme_constant_override("separation", 12)
+	_top_vitals_ribbon_panel.add_child(ribbon_hbox)
+
+	_ribbon_hp_label = _add_ribbon_stat_item(ribbon_hbox, "res://assets/ui/icons/icon_hp.png", "♥", "HP 100/100", UiThemeB.COLOR_WARN)
+	_ribbon_food_label = _add_ribbon_stat_item(ribbon_hbox, "res://assets/ui/icons/icon_food.png", "◆", "Food 85/100", UiThemeB.COLOR_CAUTION)
+	_ribbon_water_label = _add_ribbon_stat_item(ribbon_hbox, "res://assets/ui/icons/icon_water.png", "●", "Water 85/100", UiThemeB.COLOR_INFO)
+	_ribbon_stress_label = _add_ribbon_stat_item(ribbon_hbox, "res://assets/ui/icons/icon_stress.png", "◈", "Stress 10/100", UiThemeB.COLOR_STRESS_PURPLE)
+	_ribbon_ap_label = _add_ribbon_stat_item(ribbon_hbox, "res://assets/ui/icons/icon_ap.png", "★", "4/4 AP", UiThemeB.COLOR_GOLD_DARK)
 
 	var toggle_row: HBoxContainer = HBoxContainer.new()
 	toggle_row.name = "ActiveEffectsToggleRow"
@@ -2762,6 +2823,34 @@ func _build_active_effects_tab() -> void:
 	_active_effects_overflow_button.visible = false
 	UiThemeB.apply_button_theme(_active_effects_overflow_button, &"pill")
 	tray_hbox.add_child(_active_effects_overflow_button)
+
+
+func _add_ribbon_stat_item(
+	parent_hbox: HBoxContainer,
+	icon_path: String,
+	fallback_symbol: String,
+	initial_text: String,
+	accent_color: Color
+) -> Label:
+	var item_hbox: HBoxContainer = HBoxContainer.new()
+	item_hbox.add_theme_constant_override("separation", 4)
+	parent_hbox.add_child(item_hbox)
+
+	var icon_tex: Texture2D = _load_cached_item_texture(icon_path)
+	if icon_tex != null:
+		var tex_rect: TextureRect = TextureRect.new()
+		tex_rect.texture = icon_tex
+		tex_rect.custom_minimum_size = Vector2(18.0, 18.0)
+		tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		item_hbox.add_child(tex_rect)
+	else:
+		var sym_lbl: Label = _create_label(fallback_symbol, 13, accent_color)
+		item_hbox.add_child(sym_lbl)
+
+	var val_lbl: Label = _create_label(initial_text, 12, COLOR_TEXT)
+	item_hbox.add_child(val_lbl)
+	return val_lbl
 
 
 func is_active_effects_expanded() -> bool:
@@ -3063,6 +3152,16 @@ func _build_bottom_action_panel() -> void:
 	_left_bottom_vbox.add_theme_constant_override("separation", 6)
 	_left_bottom_dock.add_child(_left_bottom_vbox)
 
+	# 시안 B 좌하단 DAY N — MORNING 배지
+	_day_phase_badge_panel = PanelContainer.new()
+	_day_phase_badge_panel.name = "DayPhaseBadgePanel"
+	_day_phase_badge_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 2, 6, 10.0, 4.0))
+	_left_bottom_vbox.add_child(_day_phase_badge_panel)
+
+	_day_phase_label = _create_label("DAY 1 — MORNING (아침)", 12, UiThemeB.COLOR_WOOD_DARK)
+	_day_phase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_day_phase_badge_panel.add_child(_day_phase_label)
+
 	# --- 1) 위쪽: 상태창 (6대 생존 막대 + 철권식 미리보기 오버레이) ---
 	_bottom_vitals_panel = PanelContainer.new()
 	_bottom_vitals_panel.name = "BottomVitalsPanel"
@@ -3178,7 +3277,7 @@ func _build_bottom_action_panel() -> void:
 	_bottom_action_panel.offset_top = -PANEL_MARGIN
 	_bottom_action_panel.offset_bottom = -PANEL_MARGIN
 	_bottom_action_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_bottom_action_panel.add_theme_stylebox_override("panel", _panel_style_normal)
+	_bottom_action_panel.add_theme_stylebox_override("panel", UiThemeB.create_wood_dock_style())
 	_root_control.add_child(_bottom_action_panel)
 
 	var console_hbox: HBoxContainer = HBoxContainer.new()
@@ -3254,17 +3353,32 @@ func _build_bottom_action_panel() -> void:
 	four_btn_row.add_child(_backpack_button)
 	four_btn_row.add_child(_next_day_button)
 
-	# 시안 B ACTION 2x2 콤팩트 토스트 (설명 문구 생략, 1회 실행 -> 결과 -> 재클릭)
+	# 시안 B ACTION 2x2 말풍선형 콤팩트 토스트 (타일 헤더 + 각 칸 DO / 실행 버튼, 1회 실행 -> 결과 -> 재클릭)
 	_action_toast_panel = PanelContainer.new()
 	_action_toast_panel.name = "ActionToastPanel"
 	_action_toast_panel.visible = false
 	_action_toast_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_action_toast_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_GOLD))
+	_action_toast_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(12.0, 10.0))
 	_root_control.add_child(_action_toast_panel)
 
 	var toast_vbox: VBoxContainer = VBoxContainer.new()
 	toast_vbox.add_theme_constant_override("separation", 6)
 	_action_toast_panel.add_child(toast_vbox)
+
+	var toast_hdr_row: HBoxContainer = HBoxContainer.new()
+	toast_hdr_row.add_theme_constant_override("separation", 6)
+	toast_vbox.add_child(toast_hdr_row)
+
+	_action_toast_header_label = _create_label("현재 타일 · TILE ACTIONS", 12, UiThemeB.COLOR_WOOD_DARK)
+	_action_toast_header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toast_hdr_row.add_child(_action_toast_header_label)
+
+	var toast_close_btn: Button = _create_button("✕", close_action_toast)
+	toast_close_btn.name = "ActionToastCloseButton"
+	toast_close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	toast_close_btn.custom_minimum_size = Vector2(26.0, 24.0)
+	UiThemeB.apply_button_theme(toast_close_btn, &"pill")
+	toast_hdr_row.add_child(toast_close_btn)
 
 	_action_toast_grid = GridContainer.new()
 	_action_toast_grid.name = "ActionToastGrid2x2"
@@ -3273,15 +3387,11 @@ func _build_bottom_action_panel() -> void:
 	_action_toast_grid.add_theme_constant_override("v_separation", 6)
 	toast_vbox.add_child(_action_toast_grid)
 
-	_forage_button = _create_button("조사 · 1AP", _on_forage_pressed)
-	_wash_button = _create_button("씻기 · 1AP", _on_wash_pressed)
-	_collect_water_button = _create_button("채수 · 1AP", _on_collect_water_pressed)
+	_forage_button = _add_action_toast_card(_action_toast_grid, "FORAGE / 수풀 채집", "1 AP", "DO / 실행", _on_forage_pressed)
+	_wash_button = _add_action_toast_card(_action_toast_grid, "WASH / 강물 씻기", "1 AP", "DO / 실행", _on_wash_pressed)
+	_collect_water_button = _add_action_toast_card(_action_toast_grid, "WATER / 강물 채수", "1 AP", "DO / 실행", _on_collect_water_pressed)
 	_collect_water_button.disabled = true
-	_campfire_button = _create_button("모닥불 · 1AP", _on_campfire_pressed)
-	_action_toast_grid.add_child(_forage_button)
-	_action_toast_grid.add_child(_wash_button)
-	_action_toast_grid.add_child(_collect_water_button)
-	_action_toast_grid.add_child(_campfire_button)
+	_campfire_button = _add_action_toast_card(_action_toast_grid, "CAMPFIRE / 모닥불", "1 AP", "DO / 실행", _on_campfire_pressed)
 
 	# 선택 타일 이동 버튼(기존 호환용, 이동 가능 타일 선택 시 토스트 하단에 1줄로 노출)
 	_bottom_move_button = _create_button("이동", _on_tile_move_pressed)
@@ -3294,6 +3404,40 @@ func _build_bottom_action_panel() -> void:
 	_console_main_menu_button = null
 
 	_build_console_menu_modal()
+
+
+func _add_action_toast_card(
+	grid: GridContainer,
+	title_text: String,
+	cost_text: String,
+	btn_text: String,
+	callback: Callable
+) -> Button:
+	var card: PanelContainer = PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", UiThemeB.create_toast_card_style())
+	grid.add_child(card)
+
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	card.add_child(row)
+
+	var txt_vbox: VBoxContainer = VBoxContainer.new()
+	txt_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	txt_vbox.add_theme_constant_override("separation", 1)
+	row.add_child(txt_vbox)
+
+	var title_lbl: Label = _create_label(title_text, 11, COLOR_TEXT)
+	txt_vbox.add_child(title_lbl)
+	var cost_lbl: Label = _create_label(cost_text, 10, COLOR_MUTED)
+	txt_vbox.add_child(cost_lbl)
+
+	var exec_btn: Button = _create_button(btn_text, callback)
+	exec_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	exec_btn.custom_minimum_size = Vector2(72.0, 26.0)
+	UiThemeB.apply_button_theme(exec_btn, &"secondary")
+	row.add_child(exec_btn)
+	return exec_btn
 
 
 func _build_end_modal() -> void:
@@ -3661,6 +3805,20 @@ func _update_day_display(day_value: int) -> void:
 		var target_days: int = _get_target_survival_days()
 		_day_label.text = "%d일차 / %d일" % [day_value, target_days]
 	_day_label.add_theme_color_override("font_color", COLOR_OK if _is_player_victory() else COLOR_TEXT)
+	_refresh_day_phase_badge(day_value)
+
+
+func _refresh_day_phase_badge(day_override: int = -1) -> void:
+	if _day_phase_label == null:
+		return
+	var cur_day: int = day_override if day_override > 0 else (int(_game_state.get("day")) if (_game_state != null and is_instance_valid(_game_state) and _game_state.get("day") != null) else 1)
+	var phase_en: String = "MORNING"
+	var phase_ko: String = "아침"
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_day_time_phase"):
+		var ph: Dictionary = _game_state.call("get_day_time_phase") as Dictionary
+		phase_en = str(ph.get("en", "MORNING"))
+		phase_ko = str(ph.get("ko", "아침"))
+	_day_phase_label.text = "DAY %d — %s (%s)" % [cur_day, phase_en, phase_ko]
 
 
 ## 현재 일차 기준 난이도 스케일링 및 다음 날 위기 예고 요약 딕셔너리를 반환한다.
@@ -3789,6 +3947,10 @@ func _update_ap_display(current_ap: int, max_ap: int) -> void:
 		_ap_label.add_theme_color_override("font_color", COLOR_CAUTION)
 	else:
 		_ap_label.add_theme_color_override("font_color", COLOR_OK)
+	if _ribbon_ap_label != null:
+		_ribbon_ap_label.text = "%d/%d AP" % [current_ap, max_ap]
+		_ribbon_ap_label.add_theme_color_override("font_color", COLOR_WARN if current_ap <= 0 else COLOR_TEXT)
+	_refresh_day_phase_badge()
 
 
 func _update_vitals_display(vitals: Dictionary) -> void:
@@ -3835,6 +3997,18 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	_apply_vital_bar(_stress_bar, _stress_label, stress_text, float(stress_val), float(max_stress_val), stress_color)
 	_apply_vital_bar(_pollution_bar, _pollution_label, pollution_text, float(pollution_val), 100.0, pollution_color)
 	_apply_vital_bar(_body_temp_bar, _body_temp_label, body_temp_text, body_temp_val, 42.0, body_temp_color, 30.0)
+	if _ribbon_hp_label != null:
+		_ribbon_hp_label.text = "HP %d/%d" % [hp_val, max_hp_val]
+		_ribbon_hp_label.add_theme_color_override("font_color", COLOR_TEXT if hp_color == COLOR_OK else hp_color)
+	if _ribbon_food_label != null:
+		_ribbon_food_label.text = "Food %d/%d" % [hunger_val, max_hunger_val]
+		_ribbon_food_label.add_theme_color_override("font_color", COLOR_TEXT if hunger_color == COLOR_OK else hunger_color)
+	if _ribbon_water_label != null:
+		_ribbon_water_label.text = "Water %d/%d" % [thirst_val, max_thirst_val]
+		_ribbon_water_label.add_theme_color_override("font_color", COLOR_TEXT if thirst_color == COLOR_OK else thirst_color)
+	if _ribbon_stress_label != null:
+		_ribbon_stress_label.text = "Stress %d/%d" % [stress_val, max_stress_val]
+		_ribbon_stress_label.add_theme_color_override("font_color", COLOR_TEXT if stress_color == COLOR_OK else stress_color)
 	_refresh_condition_cards(vitals)
 
 	if not _active_vital_preview.is_empty():
@@ -5024,6 +5198,9 @@ func _update_inventory_display(card_count: int, max_cards: int, is_over_limit: b
 		can_move = bool(_game_state.call("can_move_with_inventory"))
 
 	_cards_label.text = "배낭 %d / %d" % [card_count, max_cards]
+	if _backpack_button != null and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_inventory_weight_info"):
+		var wi: Dictionary = _game_state.call("get_inventory_weight_info") as Dictionary
+		_backpack_button.text = "BAG (%.1f/%.0fkg)" % [float(wi.get("current", 0.0)), float(wi.get("max", 30.0))]
 	if can_move:
 		_cards_label.add_theme_color_override("font_color", COLOR_TEXT)
 		_move_warning_label.text = "이동 가능 (%d장 이하)" % max_cards
@@ -5570,6 +5747,14 @@ func open_action_toast() -> bool:
 	if _game_state == null or not is_instance_valid(_game_state) or not _is_player_alive() or _is_player_victory() or has_pending_map_event():
 		return false
 	_action_toast_open = true
+	if _action_toast_header_label != null:
+		var tile_title: String = "현재 타일 · TILE ACTIONS"
+		var t_sum: Dictionary = _get_current_tile_summary_for_sleep()
+		if not t_sum.is_empty():
+			var t_lbl: String = str(t_sum.get("terrain_label", t_sum.get("terrain", "야외")))
+			var p_lbl: String = str(t_sum.get("poi_label", "")).strip_edges()
+			tile_title = "%s%s · 행동 선택" % [t_lbl, (" (" + p_lbl + ")" if not p_lbl.is_empty() else "")]
+		_action_toast_header_label.text = tile_title
 	_action_toast_panel.visible = true
 	if _action_toast_button != null:
 		_action_toast_button.text = "ACTION ▲"
@@ -5861,59 +6046,96 @@ func _ensure_main_menu_overlay() -> void:
 
 	_main_menu_panel = PanelContainer.new()
 	_main_menu_panel.name = "MainMenuPanel"
-	_main_menu_panel.custom_minimum_size = Vector2(maxf(360.0, float(_last_responsive_metrics.get("popup_width", COMBAT_POPUP_WIDTH))), 0.0)
+	_main_menu_panel.custom_minimum_size = Vector2(maxf(620.0, float(_last_responsive_metrics.get("backpack_width", BACKPACK_POPUP_WIDTH))), 0.0)
 	_main_menu_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_main_menu_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_GOLD))
+	_main_menu_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(22.0, 18.0))
 	center.add_child(_main_menu_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 10)
 	_main_menu_panel.add_child(vbox)
 
-	var title: Label = _create_label("BE ALONE : REBORN", 20, COLOR_TEXT)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(title)
+	# 상단 타이틀(옵션 로고 이미지 자동 로드 + 텍스트 폴백)
+	var logo_tex: Texture2D = _load_cached_item_texture("res://assets/ui/logo_be_alone_reborn.png")
+	if logo_tex != null:
+		var logo_rect: TextureRect = TextureRect.new()
+		logo_rect.texture = logo_tex
+		logo_rect.custom_minimum_size = Vector2(360.0, 90.0)
+		logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		vbox.add_child(logo_rect)
+	else:
+		var title: Label = _create_label("BeAlone: Reborn", 24, UiThemeB.COLOR_WOOD_DARK)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vbox.add_child(title)
+		var sub_ribbon: PanelContainer = PanelContainer.new()
+		sub_ribbon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		sub_ribbon.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_FRAME, 14.0, 3.0))
+		var sub_lbl: Label = _create_label("A TABLETOP SURVIVAL CHRONICLE", 11, UiThemeB.COLOR_WOOD_DARK)
+		sub_ribbon.add_child(sub_lbl)
+		vbox.add_child(sub_ribbon)
 
 	_main_menu_status_label = _create_label("자동 저장 기록 없음", 11, COLOR_MUTED)
 	_main_menu_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_main_menu_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_main_menu_status_label)
 
-	# 시안 B: 최신 기록 요약 카드 (#F5EBE0 샌드 + #D4AF37 골드 테두리)
+	# 시안 B 2열 레이아웃: 좌측 5버튼 컬럼 + 우측 핀 꽂힌 LATEST RECORD 카드
+	var body_hbox: HBoxContainer = HBoxContainer.new()
+	body_hbox.add_theme_constant_override("separation", 14)
+	vbox.add_child(body_hbox)
+
+	var btn_col: VBoxContainer = VBoxContainer.new()
+	btn_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_col.size_flags_stretch_ratio = 1.25
+	btn_col.add_theme_constant_override("separation", 7)
+	body_hbox.add_child(btn_col)
+
+	_menu_new_game_button = _create_button("NEW GAME\nDay 1 - Begin the Journey", func(): trigger_new_game_from_menu())
+	_menu_new_game_button.name = "MainMenuNewGameButton"
+	UiThemeB.apply_button_theme(_menu_new_game_button, &"secondary")
+	_menu_continue_button = _create_button("CONTINUE\n오토세이브 이어하기", func(): trigger_continue_from_menu())
+	_menu_continue_button.name = "MainMenuContinueButton"
+	UiThemeB.apply_button_theme(_menu_continue_button, &"gold")
+	_menu_history_button = _create_button("RECORDS & LEADERBOARD\nSurvival History & Ranks", func(): toggle_menu_history())
+	_menu_history_button.name = "MainMenuRecordsButton"
+	UiThemeB.apply_button_theme(_menu_history_button, &"secondary")
+	_menu_settings_button = _create_button("SETTINGS\nAudio, Display & Gameplay", func(): toggle_menu_settings())
+	_menu_settings_button.name = "MainMenuSettingsButton"
+	UiThemeB.apply_button_theme(_menu_settings_button, &"secondary")
+	_menu_quit_button = _create_button("QUIT · 종료", _on_main_menu_quit_pressed)
+	_menu_quit_button.name = "MainMenuQuitButton"
+	UiThemeB.apply_button_theme(_menu_quit_button, &"danger")
+	btn_col.add_child(_menu_new_game_button)
+	btn_col.add_child(_menu_continue_button)
+	btn_col.add_child(_menu_history_button)
+	btn_col.add_child(_menu_settings_button)
+	btn_col.add_child(_menu_quit_button)
+
+	# 시안 B 우측 핀 꽂힌 LATEST RECORD 카드
 	_menu_latest_record_card = PanelContainer.new()
 	_menu_latest_record_card.name = "MainMenuLatestRecordCard"
-	_menu_latest_record_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD, 1, 8, 12.0, 8.0))
-	vbox.add_child(_menu_latest_record_card)
+	_menu_latest_record_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_menu_latest_record_card.size_flags_stretch_ratio = 0.85
+	_menu_latest_record_card.add_theme_stylebox_override("panel", UiThemeB.create_pinned_note_style())
+	body_hbox.add_child(_menu_latest_record_card)
 
 	var card_vbox: VBoxContainer = VBoxContainer.new()
-	card_vbox.add_theme_constant_override("separation", 3)
+	card_vbox.add_theme_constant_override("separation", 6)
 	_menu_latest_record_card.add_child(card_vbox)
 
-	_menu_latest_record_title_label = _create_label("LATEST RECORD · 최신 기록 요약", 11, UiThemeB.COLOR_GOLD_DARK)
+	_menu_latest_record_title_label = _create_label("📌 LATEST RECORD", 13, UiThemeB.COLOR_WOOD_DARK)
+	_menu_latest_record_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	card_vbox.add_child(_menu_latest_record_title_label)
 
 	_menu_latest_record_body_label = _create_label("아직 기록된 생존 여정이 없습니다.", 11, COLOR_TEXT)
 	_menu_latest_record_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_menu_latest_record_body_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	card_vbox.add_child(_menu_latest_record_body_label)
 
-	# 시안 B 메인 메뉴 5버튼: CONTINUE / NEW GAME / RECORDS / SETTINGS / QUIT
-	_menu_continue_button = _create_button("CONTINUE · 이어하기", func(): trigger_continue_from_menu())
-	_menu_continue_button.name = "MainMenuContinueButton"
-	UiThemeB.apply_button_theme(_menu_continue_button, &"gold")
-	_menu_new_game_button = _create_button("NEW GAME · 새로 시작", func(): trigger_new_game_from_menu())
-	_menu_new_game_button.name = "MainMenuNewGameButton"
-	_menu_history_button = _create_button("RECORDS · 기록", func(): toggle_menu_history())
-	_menu_history_button.name = "MainMenuRecordsButton"
-	_menu_settings_button = _create_button("SETTINGS · 설정", func(): toggle_menu_settings())
-	_menu_settings_button.name = "MainMenuSettingsButton"
-	_menu_quit_button = _create_button("QUIT · 종료", _on_main_menu_quit_pressed)
-	_menu_quit_button.name = "MainMenuQuitButton"
-	UiThemeB.apply_button_theme(_menu_quit_button, &"danger")
-	vbox.add_child(_menu_continue_button)
-	vbox.add_child(_menu_new_game_button)
-	vbox.add_child(_menu_history_button)
-	vbox.add_child(_menu_settings_button)
-	vbox.add_child(_menu_quit_button)
+	var ver_lbl: Label = _create_label("Current Version: v0.4.0 (Godot 4.8)", 10, COLOR_MUTED)
+	ver_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	card_vbox.add_child(ver_lbl)
 
 	# RECORDS 확장 패널
 	_menu_history_box = PanelContainer.new()
@@ -6039,13 +6261,42 @@ func open_main_menu(save_path: String = "") -> bool:
 	if card_lines.is_empty():
 		card_lines.append("아직 기록된 생존 여정이 없습니다.\nNEW GAME을 눌러 생존 기록을 시작하세요.")
 
+	var best_days: int = 1
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_best_survival_days"):
+		best_days = int(_game_state.call("get_best_survival_days", _run_history_path))
+	var continue_sub: String = "오토세이브 없음"
+	if has_save and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
+		var dm2: Dictionary = _game_state.call("get_save_metadata", _main_menu_save_path) as Dictionary
+		var d_num: int = int(dm2.get("day", 1))
+		best_days = maxi(best_days, d_num)
+		continue_sub = "Day %d · Auto-Save" % d_num
+
+	var relic_names: PackedStringArray = PackedStringArray()
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_relics"):
+		for rv: Variant in (_game_state.call("get_relics") as Array):
+			if rv is Dictionary and relic_names.size() < 3:
+				relic_names.append(str((rv as Dictionary).get("name", (rv as Dictionary).get("id", "유물"))))
+	if relic_names.is_empty() and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_equipped_items"):
+		var eq_m: Dictionary = _game_state.call("get_equipped_items") as Dictionary
+		for sk: String in ["weapon", "armor", "accessory"]:
+			var ev: Variant = eq_m.get(sk, {})
+			if ev is Dictionary and not (ev as Dictionary).is_empty():
+				relic_names.append(_get_item_display_name(ev as Dictionary, false))
+
+	var final_lines: PackedStringArray = PackedStringArray([
+		"Best Survival: %d Days" % best_days,
+		"Key Relics: %s" % (", ".join(relic_names) if not relic_names.is_empty() else "없음"),
+		"",
+	])
+	final_lines.append_array(card_lines)
+
 	if _main_menu_status_label != null:
 		_main_menu_status_label.text = save_summary
 	if _menu_latest_record_body_label != null:
-		_menu_latest_record_body_label.text = "\n".join(card_lines)
+		_menu_latest_record_body_label.text = "\n".join(final_lines)
 	if _menu_continue_button != null:
 		_menu_continue_button.disabled = not has_save
-		_menu_continue_button.text = "CONTINUE · 이어하기" if not has_save else "CONTINUE · 이어하기 (오토세이브)"
+		_menu_continue_button.text = "CONTINUE\n%s" % continue_sub
 	_refresh_menu_history_display()
 	_refresh_menu_settings_display()
 	_main_menu_layer.visible = true
@@ -6188,76 +6439,147 @@ func _ensure_sleep_summary_modal() -> void:
 	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
 	_sleep_modal_panel = PanelContainer.new()
 	_sleep_modal_panel.name = "SleepSummaryModalPanel"
-	_sleep_modal_panel.custom_minimum_size = Vector2(maxf(340.0, float(m.get("popup_width", COMBAT_POPUP_WIDTH))), 0.0)
+	_sleep_modal_panel.custom_minimum_size = Vector2(maxf(600.0, float(m.get("popup_width", COMBAT_POPUP_WIDTH))), 0.0)
 	_sleep_modal_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_sleep_modal_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_GOLD))
+	_sleep_modal_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(16.0, 14.0))
 	center.add_child(_sleep_modal_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 9)
 	_sleep_modal_panel.add_child(vbox)
 
-	var hdr_row: HBoxContainer = HBoxContainer.new()
-	hdr_row.add_theme_constant_override("separation", 8)
-	vbox.add_child(hdr_row)
+	# 상단 제목 리본
+	_sleep_title_label = _create_label("REST & SLEEP SUMMARY · DAY 2 수면 결과", 16, COLOR_TEXT)
+	_sleep_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(_sleep_title_label)
 
-	_sleep_title_label = _create_label("DAY 2 · 수면 결과", 16, COLOR_TEXT)
-	_sleep_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hdr_row.add_child(_sleep_title_label)
-
-	# GAME AUTO-SAVED 배지
-	_sleep_autosave_badge_box = PanelContainer.new()
-	_sleep_autosave_badge_box.name = "GameAutoSavedBadge"
-	_sleep_autosave_badge_box.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_sleep_autosave_badge_box.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 8.0, 3.0))
-	hdr_row.add_child(_sleep_autosave_badge_box)
-
-	_sleep_autosave_badge_label = _create_label("✓ GAME AUTO-SAVED", 10, COLOR_OK)
-	_sleep_autosave_badge_box.add_child(_sleep_autosave_badge_label)
-
-	# 안전/위험 구역 판정 배너
+	# 1) 상단 장소·안전 구역 판정 배너 (좌측 일러스트 + 우측 판정)
 	_sleep_zone_badge_box = PanelContainer.new()
 	_sleep_zone_badge_box.name = "SleepZoneBanner"
 	_sleep_zone_badge_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
 	vbox.add_child(_sleep_zone_badge_box)
 
-	var zone_vbox: VBoxContainer = VBoxContainer.new()
-	zone_vbox.add_theme_constant_override("separation", 2)
-	_sleep_zone_badge_box.add_child(zone_vbox)
+	var zone_hbox: HBoxContainer = HBoxContainer.new()
+	zone_hbox.add_theme_constant_override("separation", 10)
+	_sleep_zone_badge_box.add_child(zone_hbox)
 
-	_sleep_zone_label = _create_label("SAFE ZONE · 안전 구역", 13, COLOR_OK)
+	_sleep_zone_art_rect = TextureRect.new()
+	_sleep_zone_art_rect.name = "SleepZoneArtRect"
+	_sleep_zone_art_rect.custom_minimum_size = Vector2(76.0, 62.0)
+	_sleep_zone_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_sleep_zone_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_sleep_zone_art_rect.visible = false
+	zone_hbox.add_child(_sleep_zone_art_rect)
+
+	var zone_vbox: VBoxContainer = VBoxContainer.new()
+	zone_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	zone_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	zone_vbox.add_theme_constant_override("separation", 3)
+	zone_hbox.add_child(zone_vbox)
+
+	_sleep_zone_label = _create_label("LOCATION · SAFE ZONE (안전 구역)", 14, COLOR_OK)
 	zone_vbox.add_child(_sleep_zone_label)
 
-	_sleep_zone_reason_label = _create_label("판정 사유: 평온한 지형", 11, COLOR_TEXT)
+	_sleep_zone_reason_label = _create_label("안전도: 높음 · 소음: 낮음 · 판정: 평온한 지형", 11, COLOR_TEXT)
 	_sleep_zone_reason_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	zone_vbox.add_child(_sleep_zone_reason_label)
 
-	# 차등 스트레스 감소 및 밤사이 변화 카드 (#F5EBE0)
-	var detail_card: PanelContainer = PanelContainer.new()
-	detail_card.name = "SleepDetailCard"
-	detail_card.add_theme_stylebox_override("panel", UiThemeB.create_inset_style())
-	vbox.add_child(detail_card)
+	# 2) 중단 2열 카드: 좌측 STAT CHANGES (상태 변화) + 우측 NIGHT EVENTS & HAZARDS (야간 이벤트)
+	var two_col: HBoxContainer = HBoxContainer.new()
+	two_col.name = "SleepTwoColRow"
+	two_col.add_theme_constant_override("separation", 10)
+	vbox.add_child(two_col)
 
-	var detail_vbox: VBoxContainer = VBoxContainer.new()
-	detail_vbox.add_theme_constant_override("separation", 4)
-	detail_card.add_child(detail_vbox)
+	var stat_card: PanelContainer = PanelContainer.new()
+	stat_card.name = "SleepStatChangesCard"
+	stat_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stat_card.add_theme_stylebox_override("panel", UiThemeB.create_inset_style())
+	two_col.add_child(stat_card)
+
+	var stat_vbox: VBoxContainer = VBoxContainer.new()
+	stat_vbox.add_theme_constant_override("separation", 5)
+	stat_card.add_child(stat_vbox)
+
+	stat_vbox.add_child(_create_label("STAT CHANGES · 상태 변화", 11, UiThemeB.COLOR_GOLD_DARK))
 
 	_sleep_stress_label = _create_label("스트레스: 10 → 0 (-10)", 12, COLOR_OK)
 	_sleep_stress_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail_vbox.add_child(_sleep_stress_label)
+	stat_vbox.add_child(_sleep_stress_label)
+
+	_sleep_ap_label = _create_label("행동력 (AP): 4 / 4 AP (완전 회복!)", 11, UiThemeB.COLOR_GOLD_DARK)
+	_sleep_ap_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	stat_vbox.add_child(_sleep_ap_label)
 
 	_sleep_vitals_label = _create_label("허기 -2 · 갈증 -3 · 체온 36.5℃ (외기 19.4℃)", 11, COLOR_TEXT)
 	_sleep_vitals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail_vbox.add_child(_sleep_vitals_label)
+	stat_vbox.add_child(_sleep_vitals_label)
+
+	var night_card: PanelContainer = PanelContainer.new()
+	night_card.name = "SleepNightEventsCard"
+	night_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	night_card.add_theme_stylebox_override("panel", UiThemeB.create_inset_style())
+	two_col.add_child(night_card)
+
+	var night_vbox: VBoxContainer = VBoxContainer.new()
+	night_vbox.add_theme_constant_override("separation", 5)
+	night_card.add_child(night_vbox)
+
+	night_vbox.add_child(_create_label("NIGHT EVENTS & HAZARDS · 야간 이벤트", 11, UiThemeB.COLOR_GOLD_DARK))
+
+	_sleep_night_event_label = _create_label("야간 상태: 평온하고 안전함\n주변 소음: 낮음 (침입 없음)", 11, COLOR_TEXT)
+	_sleep_night_event_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	night_vbox.add_child(_sleep_night_event_label)
 
 	_sleep_effect_label = _create_label("부여 효과: ▲ 숙면 (2T)", 11, COLOR_OK)
 	_sleep_effect_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail_vbox.add_child(_sleep_effect_label)
+	night_vbox.add_child(_sleep_effect_label)
 
-	_sleep_confirm_button = _create_button("다음 날 시작 · CONTINUE", close_sleep_summary_modal)
+	# 3) GAME AUTO-SAVED 골드 리본 배지
+	_sleep_autosave_badge_box = PanelContainer.new()
+	_sleep_autosave_badge_box.name = "GameAutoSavedBadge"
+	_sleep_autosave_badge_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 1, 8, 12.0, 6.0))
+	vbox.add_child(_sleep_autosave_badge_box)
+
+	_sleep_autosave_badge_label = _create_label("✓ GAME AUTO-SAVED (자동 저장 완료)", 11, COLOR_OK)
+	_sleep_autosave_badge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sleep_autosave_badge_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sleep_autosave_badge_box.add_child(_sleep_autosave_badge_label)
+
+	# 4) 다음 날 새벽 목표 배너
+	var obj_box: PanelContainer = PanelContainer.new()
+	obj_box.name = "SleepDawnObjectiveBox"
+	obj_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_SAND_DEEP, 1, 6, 10.0, 5.0))
+	vbox.add_child(obj_box)
+	_sleep_objective_label = _create_label("Day 2의 새벽 — 목표: 주변 지형을 탐색하고 보급품을 확보하세요.", 11, COLOR_MUTED)
+	_sleep_objective_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sleep_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	obj_box.add_child(_sleep_objective_label)
+
+	_sleep_confirm_button = _create_button("[ WAKE UP · DAY 2 시작 ]", close_sleep_summary_modal)
 	_sleep_confirm_button.name = "SleepSummaryConfirmButton"
 	UiThemeB.apply_button_theme(_sleep_confirm_button, &"gold")
 	vbox.add_child(_sleep_confirm_button)
+
+
+func _build_sleep_dawn_objective(day_val: int) -> String:
+	if _game_state == null or not is_instance_valid(_game_state):
+		return "주변 헥스를 탐색하며 식량과 식수를 확보하세요."
+	var v: Dictionary = _game_state.call("get_vitals") as Dictionary if _game_state.has_method("get_vitals") else {}
+	var cur_thirst: int = int(v.get("thirst", 100))
+	var cur_hunger: int = int(v.get("hunger", 100))
+	var cur_hp: int = int(v.get("hp", 100))
+	var has_sh: bool = bool(_game_state.get("has_shelter"))
+	if cur_hp <= 45:
+		return "체력이 낮습니다. 안전한 지형에서 의약품으로 치료하세요."
+	if cur_thirst <= 45:
+		return "강가나 폐가에서 깨끗한 식수를 최우선으로 확보하세요."
+	if cur_hunger <= 45:
+		return "숲과 폐가에서 채집·수색해 비상 식량을 보충하세요."
+	if not has_sh:
+		return "야간 위험을 줄이기 위해 폐가·야영지 등 안전한 거점을 확보하세요."
+	if day_val >= 4:
+		return "위협도가 높아지고 있습니다. 무기와 회복 카드를 정비한 뒤 탐색하세요."
+	return "미탐험 POI를 수색해 유용한 도구와 유물을 확보하세요."
 
 
 func show_sleep_summary_modal(summary: Dictionary) -> bool:
@@ -6285,42 +6607,79 @@ func show_sleep_summary_modal(summary: Dictionary) -> bool:
 	var eff_lbl: String = str(summary.get("applied_effect_label", ""))
 	var autosaved: bool = bool(summary.get("autosaved", false))
 	var coord: Vector2i = summary.get("save_coord", Vector2i.ZERO) as Vector2i
+	var max_ap_val: int = int(_game_state.get("max_ap")) if (_game_state != null and _game_state.get("max_ap") != null) else 4
+	var cur_ap_val: int = _get_current_ap()
+	var has_sh: bool = bool(_game_state.get("has_shelter")) if (_game_state != null and is_instance_valid(_game_state)) else false
 
-	_sleep_modal_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_GOLD if is_safe else COLOR_WARN))
-	_sleep_title_label.text = "DAY %d · 수면 결과" % day_val
+	_sleep_modal_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(16.0, 14.0))
+	_sleep_title_label.text = "REST & SLEEP SUMMARY · DAY %d 수면 결과" % day_val
 
-	if autosaved:
-		_sleep_autosave_badge_box.visible = true
-		_sleep_autosave_badge_box.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 8.0, 3.0))
-		_sleep_autosave_badge_label.text = "✓ GAME AUTO-SAVED"
-		_sleep_autosave_badge_label.add_theme_color_override("font_color", COLOR_OK)
-		_sleep_autosave_badge_box.tooltip_text = "자동 저장 완료 (%d,%d)" % [coord.x, coord.y]
-	else:
-		_sleep_autosave_badge_box.visible = true
-		_sleep_autosave_badge_box.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD, 8.0, 3.0))
-		_sleep_autosave_badge_label.text = "CHECKPOINT (%d,%d)" % [coord.x, coord.y]
-		_sleep_autosave_badge_label.add_theme_color_override("font_color", COLOR_MUTED)
-		_sleep_autosave_badge_box.tooltip_text = "수면 체크포인트 좌표 기록됨"
+	# 장소 썸네일 일러스트
+	if _sleep_zone_art_rect != null:
+		var art_path: String = "res://assets/pois/card_house.png" if has_sh else ("res://assets/pois/card_camp_tent.png" if is_safe else "res://assets/tiles/tile_forest.png")
+		if ResourceLoader.exists(art_path):
+			_sleep_zone_art_rect.texture = load(art_path) as Texture2D
+			_sleep_zone_art_rect.visible = (_sleep_zone_art_rect.texture != null)
+		else:
+			_sleep_zone_art_rect.visible = false
 
 	_sleep_zone_badge_box.add_theme_stylebox_override("panel", _create_banner_style(zone_accent))
-	_sleep_zone_label.text = "%s · %s" % [zone_badge, zone_label]
+	var loc_name: String = "거점 쉼터" if has_sh else ("안전 야영지" if is_safe else "야외 위험 지대")
+	_sleep_zone_label.text = "LOCATION: %s (%s · %s)" % [loc_name, zone_badge, zone_label]
 	_sleep_zone_label.add_theme_color_override("font_color", zone_accent)
-	_sleep_zone_reason_label.text = "구역 판정: %s" % (reason if not reason.is_empty() else zone_label)
+	var safety_txt: String = "안전도: 높음 (100%) · 소음: 낮음" if is_safe else "안전도: 낮음 · 야간 경계 필요"
+	_sleep_zone_reason_label.text = "%s · 판정: %s" % [safety_txt, reason if not reason.is_empty() else zone_label]
 
+	# 좌측 STAT CHANGES
 	var relief_tag: String = "안전 보너스 -%d" % req_relief if is_safe else "위험 감쇠 -%d" % req_relief
 	_sleep_stress_label.text = "스트레스: %d → %d (%s · %s)" % [st_before, st_after, _format_signed(st_delta), relief_tag]
 	_sleep_stress_label.add_theme_color_override("font_color", COLOR_OK if is_safe else COLOR_CAUTION)
+	if _sleep_ap_label != null:
+		_sleep_ap_label.text = "행동력 (AP): %d / %d AP (완전 회복!)" % [cur_ap_val, max_ap_val]
 
-	var hp_part: String = "체력 %s · " % _format_signed(hp_d) if hp_d != 0 else ""
-	_sleep_vitals_label.text = "%s허기 %s · 갈증 %s · 체온 %.1f℃ (외기 %.1f℃) · AP 회복" % [
+	var hp_part: String = "체력 %s · " % _format_signed(hp_d) if hp_d != 0 else "체력 유지 · "
+	_sleep_vitals_label.text = "%s허기 %s · 갈증 %s\n체온 %.1f℃ (외기 %.1f℃)" % [
 		hp_part,
 		_format_signed(hun_d),
 		_format_signed(thi_d),
 		b_temp,
 		o_temp,
 	]
-	_sleep_effect_label.text = "수면 효과: %s" % (eff_lbl if not eff_lbl.is_empty() else "없음")
+
+	# 우측 NIGHT EVENTS & HAZARDS
+	if _sleep_night_event_label != null:
+		var noise_pct: int = 5 if is_safe else 45
+		if _foraging_system != null and is_instance_valid(_foraging_system) and _foraging_system.has_method("get_noise_summary"):
+			var ns: Dictionary = _foraging_system.call("get_noise_summary") as Dictionary
+			var n_cur: int = int(ns.get("current", 0))
+			var n_thr: int = maxi(1, int(ns.get("threshold", 10)))
+			noise_pct = clampi(int(roundf(float(n_cur) * 100.0 / float(n_thr))), 5, 100)
+		if is_safe:
+			_sleep_night_event_label.text = "야간 상태: 평온하고 안전함\n주변 소음: %d%% (침입 및 기습 없음)" % noise_pct
+		else:
+			_sleep_night_event_label.text = "야간 상태: 불안정한 밤 (주변 경계)\n주변 소음: %d%% (야간 위협에 노출됨)" % noise_pct
+
+	_sleep_effect_label.text = "부여 상태: %s" % (eff_lbl if not eff_lbl.is_empty() else "없음")
 	_sleep_effect_label.add_theme_color_override("font_color", COLOR_OK if is_safe else COLOR_WARN)
+
+	# GAME AUTO-SAVED 골드 리본
+	if autosaved:
+		_sleep_autosave_badge_box.visible = true
+		_sleep_autosave_badge_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 1, 8, 12.0, 6.0))
+		_sleep_autosave_badge_label.text = "✓ GAME AUTO-SAVED (자동 저장 완료) · [AUTO-SAVE (Sleep Slot)] · Day %d 시작" % day_val
+		_sleep_autosave_badge_label.add_theme_color_override("font_color", COLOR_OK)
+		_sleep_autosave_badge_box.tooltip_text = "자동 저장 완료 (%d,%d)" % [coord.x, coord.y]
+	else:
+		_sleep_autosave_badge_box.visible = true
+		_sleep_autosave_badge_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD, 1, 8, 12.0, 6.0))
+		_sleep_autosave_badge_label.text = "CHECKPOINT (%d,%d) · 수면 좌표 기록됨" % [coord.x, coord.y]
+		_sleep_autosave_badge_label.add_theme_color_override("font_color", COLOR_MUTED)
+		_sleep_autosave_badge_box.tooltip_text = "수면 체크포인트 좌표 기록됨"
+
+	if _sleep_objective_label != null:
+		_sleep_objective_label.text = "Day %d의 새벽 — 목표: %s" % [day_val, _build_sleep_dawn_objective(day_val)]
+	if _sleep_confirm_button != null:
+		_sleep_confirm_button.text = "[ WAKE UP · DAY %d 시작 ]" % day_val
 
 	_sleep_modal_layer.visible = true
 	return true
@@ -6496,7 +6855,7 @@ func get_backpack_tab() -> StringName:
 
 
 func set_backpack_tab(tab: StringName) -> bool:
-	if tab != BACKPACK_TAB_USE and tab != BACKPACK_TAB_CRAFT and tab != BACKPACK_TAB_DISMANTLE:
+	if tab != BACKPACK_TAB_USE and tab != BACKPACK_TAB_CRAFT and tab != BACKPACK_TAB_DISMANTLE and tab != BACKPACK_TAB_RELIQUARY:
 		return false
 	_backpack_active_tab = tab
 	if is_backpack_modal_open():
@@ -6534,7 +6893,7 @@ func select_backpack_recipe(recipe_id: StringName) -> bool:
 func open_backpack_modal(initial_tab: StringName = &"") -> bool:
 	if not _ui_built or _root_control == null:
 		return false
-	if initial_tab == BACKPACK_TAB_USE or initial_tab == BACKPACK_TAB_CRAFT or initial_tab == BACKPACK_TAB_DISMANTLE:
+	if initial_tab == BACKPACK_TAB_USE or initial_tab == BACKPACK_TAB_CRAFT or initial_tab == BACKPACK_TAB_DISMANTLE or initial_tab == BACKPACK_TAB_RELIQUARY:
 		_backpack_active_tab = initial_tab
 	_ensure_backpack_modal()
 	if _backpack_modal_layer == null:
@@ -6818,9 +7177,9 @@ func _ensure_backpack_modal() -> void:
 
 	_backpack_popup_panel = PanelContainer.new()
 	_backpack_popup_panel.name = "BackpackPopupPanel"
-	_backpack_popup_panel.custom_minimum_size = Vector2(float(m.get("backpack_width", BACKPACK_POPUP_WIDTH)), 0.0)
+	_backpack_popup_panel.custom_minimum_size = Vector2(maxf(760.0, float(m.get("backpack_width", BACKPACK_POPUP_WIDTH))), 0.0)
 	_backpack_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_backpack_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_GOLD))
+	_backpack_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(16.0, 12.0))
 	_backpack_modal_layer.add_child(_backpack_popup_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
@@ -6831,7 +7190,7 @@ func _ensure_backpack_modal() -> void:
 	header.add_theme_constant_override("separation", 8)
 	vbox.add_child(header)
 
-	_backpack_title_label = _create_label(_tr("ui.backpack.title", "배낭 인벤토리"), 15, COLOR_TEXT)
+	_backpack_title_label = _create_label(_tr("ui.backpack.title", "CHARACTER STATUS & BACKPACK · 배낭 인벤토리"), 15, UiThemeB.COLOR_WOOD_DARK)
 	_backpack_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_backpack_title_label)
 
@@ -6843,29 +7202,111 @@ func _ensure_backpack_modal() -> void:
 	_backpack_count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	header.add_child(_backpack_count_label)
 
-	# 시안 B Phase 3: 전투/캠프 AP 안내 배너 (#F5EBE0 + #D4AF37)
+	# 상단 탭: [사용 / INVENTORY & STATS] · [조합 / CRAFTING] · [분해] · [유물함 / RELIQUARY]
+	var tab_row: HBoxContainer = HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(tab_row)
+
+	_backpack_tab_use_button = _create_button(_tr("ui.backpack.tab.use", "사용"), _on_backpack_tab_use_pressed)
+	_backpack_tab_craft_button = _create_button(_tr("ui.backpack.tab.craft", "조합"), _on_backpack_tab_craft_pressed)
+	_backpack_tab_dismantle_button = _create_button(_tr("ui.backpack.tab.dismantle", "분해"), _on_backpack_tab_dismantle_pressed)
+	_backpack_tab_reliquary_button = _create_button("RELIQUARY · 유물함", func(): set_backpack_tab(BACKPACK_TAB_RELIQUARY))
+	_backpack_tab_reliquary_button.name = "BackpackTabReliquaryButton"
+	tab_row.add_child(_backpack_tab_use_button)
+	tab_row.add_child(_backpack_tab_craft_button)
+	tab_row.add_child(_backpack_tab_dismantle_button)
+	tab_row.add_child(_backpack_tab_reliquary_button)
+
+	# 시안 B 2열 구조: 좌측 캐릭터 프로필·파생스탯·장비 3칸 | 우측 배낭 슬롯·무게·필터·미리보기
+	var two_col_hbox: HBoxContainer = HBoxContainer.new()
+	two_col_hbox.name = "BackpackTwoColBody"
+	two_col_hbox.add_theme_constant_override("separation", 10)
+	vbox.add_child(two_col_hbox)
+
+	# --- 좌측 컬럼: SURVIVOR: THE EXPLORER + 5대 상태 + 파생 스탯 + 장비 3칸 ---
+	var status_equip_card: PanelContainer = PanelContainer.new()
+	status_equip_card.name = "BackpackStatsEquipPanel"
+	status_equip_card.custom_minimum_size = Vector2(248.0, 0.0)
+	status_equip_card.size_flags_horizontal = Control.SIZE_FILL
+	status_equip_card.add_theme_stylebox_override("panel", UiThemeB.create_inset_style())
+	two_col_hbox.add_child(status_equip_card)
+
+	var se_vbox: VBoxContainer = VBoxContainer.new()
+	se_vbox.add_theme_constant_override("separation", 6)
+	status_equip_card.add_child(se_vbox)
+
+	var char_hdr: HBoxContainer = HBoxContainer.new()
+	char_hdr.add_theme_constant_override("separation", 6)
+	se_vbox.add_child(char_hdr)
+
+	var portrait_tex: Texture2D = _load_cached_item_texture("res://assets/enemies/portrait_player.png")
+	if portrait_tex != null:
+		var p_rect: TextureRect = TextureRect.new()
+		p_rect.texture = portrait_tex
+		p_rect.custom_minimum_size = Vector2(54.0, 54.0)
+		p_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		p_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		char_hdr.add_child(p_rect)
+
+	var char_title_vbox: VBoxContainer = VBoxContainer.new()
+	char_title_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	char_hdr.add_child(char_title_vbox)
+	char_title_vbox.add_child(_create_label("SURVIVOR: EXPLORER", 12, UiThemeB.COLOR_WOOD_DARK))
+	_backpack_char_vitals_label = _create_label("HP 100/100 (Healthy)\nFood 85 · Water 85 · Stress 10", 11, COLOR_TEXT)
+	_backpack_char_vitals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	char_title_vbox.add_child(_backpack_char_vitals_label)
+
+	_backpack_derived_stats_label = _create_label("⚔ Attack: 4-9 · 🛡 Def: 1\n⛏ Scavenge: +0% · 💨 Flee: 62%", 11, UiThemeB.COLOR_GOLD_DARK)
+	_backpack_derived_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	se_vbox.add_child(_backpack_derived_stats_label)
+
+	_backpack_stats_summary_label = _create_label("STR 2 · AGI 2 · INV 2 · MED 2 · FIN 2 · WIL 2  |  장비: 없음", 10, COLOR_MUTED)
+	_backpack_stats_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	se_vbox.add_child(_backpack_stats_summary_label)
+
+	se_vbox.add_child(_create_label("EQUIPMENT SLOTS · 장비 3칸", 11, UiThemeB.COLOR_WOOD_DARK))
+
+	var equip_col: VBoxContainer = VBoxContainer.new()
+	equip_col.name = "BackpackEquipmentSlotsRow"
+	equip_col.add_theme_constant_override("separation", 4)
+	se_vbox.add_child(equip_col)
+
+	_backpack_equip_slot_buttons.clear()
+	var slot_specs: Array[Dictionary] = [
+		{"key": "weapon", "label": "무기"},
+		{"key": "armor", "label": "방어구"},
+		{"key": "accessory", "label": "도구"},
+	]
+	for spec: Dictionary in slot_specs:
+		var sk: String = str(spec["key"])
+		var sl: String = str(spec["label"])
+		var eq_btn: Button = _create_button("[%s] 비어 있음" % sl, _on_backpack_equip_slot_pressed.bind(sk))
+		eq_btn.name = "EquipSlot_%s" % sk
+		eq_btn.disabled = true
+		UiThemeB.apply_button_theme(eq_btn, &"secondary")
+		equip_col.add_child(eq_btn)
+		_backpack_equip_slot_buttons[sk] = eq_btn
+
+	# --- 우측 컬럼: AP 안내 + 무게 게이지 + 필터 + 그리드 / 유물함 + 미리보기 ---
+	var right_col: VBoxContainer = VBoxContainer.new()
+	right_col.name = "BackpackRightColumn"
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.add_theme_constant_override("separation", 6)
+	two_col_hbox.add_child(right_col)
+
+	# 전투/캠프 AP 안내 배너 (#F5EBE0 + #D4AF37)
 	var ap_guide_box: PanelContainer = PanelContainer.new()
 	ap_guide_box.name = "BackpackApGuideBanner"
 	ap_guide_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD, 1, 6, 8.0, 4.0))
-	vbox.add_child(ap_guide_box)
+	right_col.add_child(ap_guide_box)
 
 	_backpack_ap_guide_label = _create_label("전투: 아이템 사용 AP 0 · 공격/도주 AP 1  |  캠프: 사용·장착·분해 AP 0 · 조합 AP 1", 11, UiThemeB.COLOR_GOLD_DARK)
 	_backpack_ap_guide_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ap_guide_box.add_child(_backpack_ap_guide_label)
 
-	# 시안 B Phase 3: 무게 게이지 + 스탯 요약 + 장비 3칸 섹션
-	var status_equip_card: PanelContainer = PanelContainer.new()
-	status_equip_card.name = "BackpackStatsEquipPanel"
-	status_equip_card.add_theme_stylebox_override("panel", UiThemeB.create_inset_style())
-	vbox.add_child(status_equip_card)
-
-	var se_vbox: VBoxContainer = VBoxContainer.new()
-	se_vbox.add_theme_constant_override("separation", 5)
-	status_equip_card.add_child(se_vbox)
-
 	var weight_row: HBoxContainer = HBoxContainer.new()
 	weight_row.add_theme_constant_override("separation", 8)
-	se_vbox.add_child(weight_row)
+	right_col.add_child(weight_row)
 
 	_backpack_weight_label = _create_label("무게 0.0 / 30.0 kg", 11, COLOR_OK)
 	weight_row.add_child(_backpack_weight_label)
@@ -6882,43 +7323,18 @@ func _ensure_backpack_modal() -> void:
 	_backpack_weight_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(COLOR_OK))
 	weight_row.add_child(_backpack_weight_bar)
 
-	_backpack_stats_summary_label = _create_label("STR 2 · AGI 2 · INV 2 · MED 2 · FIN 2 · WIL 2  |  장비 보너스: 없음", 11, COLOR_TEXT)
-	_backpack_stats_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	se_vbox.add_child(_backpack_stats_summary_label)
-
-	var equip_row: HBoxContainer = HBoxContainer.new()
-	equip_row.name = "BackpackEquipmentSlotsRow"
-	equip_row.add_theme_constant_override("separation", 6)
-	se_vbox.add_child(equip_row)
-
-	_backpack_equip_slot_buttons.clear()
-	var slot_specs: Array[Dictionary] = [
-		{"key": "weapon", "label": "무기"},
-		{"key": "armor", "label": "방어구"},
-		{"key": "accessory", "label": "도구"},
-	]
-	for spec: Dictionary in slot_specs:
-		var sk: String = str(spec["key"])
-		var sl: String = str(spec["label"])
-		var eq_btn: Button = _create_button("[%s] 비어 있음" % sl, _on_backpack_equip_slot_pressed.bind(sk))
-		eq_btn.name = "EquipSlot_%s" % sk
-		eq_btn.disabled = true
-		UiThemeB.apply_button_theme(eq_btn, &"secondary")
-		equip_row.add_child(eq_btn)
-		_backpack_equip_slot_buttons[sk] = eq_btn
-
 	_backpack_warning_box = PanelContainer.new()
 	_backpack_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
-	vbox.add_child(_backpack_warning_box)
+	right_col.add_child(_backpack_warning_box)
 
-	_backpack_warning_label = _create_label("이동 가능 (40장 이하)", 12, COLOR_OK)
+	_backpack_warning_label = _create_label("이동 가능 (40장 이하)", 11, COLOR_OK)
 	_backpack_warning_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_backpack_warning_box.add_child(_backpack_warning_label)
 
 	# [전체] / [일반] / [음식] / [의약품] / [도구] / [장비] 카테고리 필터 행
 	var filter_row: HBoxContainer = HBoxContainer.new()
 	filter_row.add_theme_constant_override("separation", 4)
-	vbox.add_child(filter_row)
+	right_col.add_child(filter_row)
 
 	_backpack_filter_buttons.clear()
 	for f_spec: Dictionary in BACKPACK_CATEGORY_FILTERS:
@@ -6928,23 +7344,11 @@ func _ensure_backpack_modal() -> void:
 		filter_row.add_child(f_btn)
 		_backpack_filter_buttons[cat_id] = f_btn
 
-	# [사용] / [조합] / [분해] 탭 버튼 행
-	var tab_row: HBoxContainer = HBoxContainer.new()
-	tab_row.add_theme_constant_override("separation", 6)
-	vbox.add_child(tab_row)
-
-	_backpack_tab_use_button = _create_button(_tr("ui.backpack.tab.use", "사용"), _on_backpack_tab_use_pressed)
-	_backpack_tab_craft_button = _create_button(_tr("ui.backpack.tab.craft", "조합"), _on_backpack_tab_craft_pressed)
-	_backpack_tab_dismantle_button = _create_button(_tr("ui.backpack.tab.dismantle", "분해"), _on_backpack_tab_dismantle_pressed)
-	tab_row.add_child(_backpack_tab_use_button)
-	tab_row.add_child(_backpack_tab_craft_button)
-	tab_row.add_child(_backpack_tab_dismantle_button)
-
 	# 조합 탭 레시피 선택 행
 	_backpack_recipe_row = HBoxContainer.new()
 	_backpack_recipe_row.add_theme_constant_override("separation", 6)
 	_backpack_recipe_row.visible = false
-	vbox.add_child(_backpack_recipe_row)
+	right_col.add_child(_backpack_recipe_row)
 
 	var recipe_lbl: Label = _create_label("레시피:", 11, COLOR_MUTED)
 	_backpack_recipe_row.add_child(recipe_lbl)
@@ -6962,10 +7366,10 @@ func _ensure_backpack_modal() -> void:
 	_backpack_recipe_row.add_child(_backpack_recipe_selector)
 
 	_backpack_scroll = ScrollContainer.new()
-	_backpack_scroll.custom_minimum_size = Vector2(0.0, 290.0)
+	_backpack_scroll.custom_minimum_size = Vector2(0.0, 260.0)
 	_backpack_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_backpack_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
-	vbox.add_child(_backpack_scroll)
+	right_col.add_child(_backpack_scroll)
 
 	_backpack_grid = GridContainer.new()
 	_backpack_grid.columns = int(m.get("grid_columns", 3))
@@ -6974,10 +7378,22 @@ func _ensure_backpack_modal() -> void:
 	_backpack_grid.add_theme_constant_override("v_separation", 6)
 	_backpack_scroll.add_child(_backpack_grid)
 
-	# 결과 미리보기 패널
+	# 시안 B RELIQUARY(유물함) 패널
+	_backpack_reliquary_box = PanelContainer.new()
+	_backpack_reliquary_box.name = "BackpackReliquaryPanel"
+	_backpack_reliquary_box.visible = false
+	_backpack_reliquary_box.custom_minimum_size = Vector2(0.0, 260.0)
+	_backpack_reliquary_box.add_theme_stylebox_override("panel", UiThemeB.create_inset_style())
+	right_col.add_child(_backpack_reliquary_box)
+
+	_backpack_reliquary_list_vbox = VBoxContainer.new()
+	_backpack_reliquary_list_vbox.add_theme_constant_override("separation", 6)
+	_backpack_reliquary_box.add_child(_backpack_reliquary_list_vbox)
+
+	# 결과 미리보기 / 선택 아이템 상세 패널
 	_backpack_preview_box = PanelContainer.new()
 	_backpack_preview_box.add_theme_stylebox_override("panel", _create_inset_style())
-	vbox.add_child(_backpack_preview_box)
+	right_col.add_child(_backpack_preview_box)
 
 	var preview_vbox: VBoxContainer = VBoxContainer.new()
 	preview_vbox.add_theme_constant_override("separation", 3)
@@ -6992,7 +7408,7 @@ func _ensure_backpack_modal() -> void:
 
 	var footer_row: HBoxContainer = HBoxContainer.new()
 	footer_row.add_theme_constant_override("separation", 6)
-	vbox.add_child(footer_row)
+	right_col.add_child(footer_row)
 
 	_backpack_action_button = _create_button(_tr("ui.backpack.execute.use", "선택 카드 사용"), _on_backpack_action_pressed)
 	UiThemeB.apply_button_theme(_backpack_action_button, &"gold")
@@ -7002,10 +7418,15 @@ func _ensure_backpack_modal() -> void:
 	UiThemeB.apply_button_theme(_backpack_equip_button, &"ok")
 	_backpack_empty_button = _create_button("비우기", _on_backpack_empty_pressed)
 	_backpack_empty_button.visible = false
-	_backpack_close_button = _create_button("닫기", _on_backpack_close_pressed)
+	_backpack_discard_button = _create_button("버리기 · DISCARD", _on_backpack_discard_pressed)
+	_backpack_discard_button.name = "BackpackDiscardButton"
+	_backpack_discard_button.visible = false
+	UiThemeB.apply_button_theme(_backpack_discard_button, &"danger")
+	_backpack_close_button = _create_button("CLOSE (BACK TO MAP)", _on_backpack_close_pressed)
 	footer_row.add_child(_backpack_action_button)
 	footer_row.add_child(_backpack_equip_button)
 	footer_row.add_child(_backpack_empty_button)
+	footer_row.add_child(_backpack_discard_button)
 	footer_row.add_child(_backpack_close_button)
 	apply_responsive_layout()
 
@@ -7026,8 +7447,19 @@ func _refresh_backpack_modal() -> void:
 	if _backpack_tab_dismantle_button != null:
 		_backpack_tab_dismantle_button.text = _tr("ui.backpack.tab.dismantle", "분해")
 		_backpack_tab_dismantle_button.add_theme_color_override("font_color", COLOR_OK if _backpack_active_tab == BACKPACK_TAB_DISMANTLE else COLOR_TEXT)
+	if _backpack_tab_reliquary_button != null:
+		var rel_cnt: int = (_game_state.call("get_relics") as Array).size() if (_game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_relics")) else 0
+		_backpack_tab_reliquary_button.text = "RELIQUARY (%d)" % rel_cnt
+		_backpack_tab_reliquary_button.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK if _backpack_active_tab == BACKPACK_TAB_RELIQUARY else COLOR_TEXT)
+	var is_reliquary: bool = (_backpack_active_tab == BACKPACK_TAB_RELIQUARY)
 	if _backpack_recipe_row != null:
 		_backpack_recipe_row.visible = (_backpack_active_tab == BACKPACK_TAB_CRAFT)
+	if _backpack_scroll != null:
+		_backpack_scroll.visible = not is_reliquary
+	if _backpack_reliquary_box != null:
+		_backpack_reliquary_box.visible = is_reliquary
+		if is_reliquary:
+			_refresh_backpack_reliquary_panel()
 	for cat_key: Variant in _backpack_filter_buttons.keys():
 		var f_btn: Button = _backpack_filter_buttons[cat_key] as Button
 		if f_btn != null and is_instance_valid(f_btn):
@@ -7957,6 +8389,10 @@ func _refresh_backpack_preview_and_action() -> void:
 		if not equip_slot.is_empty():
 			var slot_kr: String = "무기" if equip_slot == "weapon" else ("방어구" if equip_slot == "armor" else "도구")
 			_backpack_equip_button.text = "장착 (%s)" % slot_kr
+	if _backpack_discard_button != null:
+		var has_selected_card: bool = (_backpack_selected_card_index >= 0 and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_card_count") and _backpack_selected_card_index < int(_game_state.call("get_card_count")))
+		_backpack_discard_button.visible = has_selected_card and _backpack_active_tab != BACKPACK_TAB_RELIQUARY
+		_backpack_discard_button.disabled = (not has_selected_card) or has_pending_map_event() or not _is_player_alive() or _is_player_victory()
 
 	if not preview_vital_deltas.is_empty() or not preview_stat_deltas.is_empty():
 		set_vital_preview(preview_vital_deltas, preview_stat_deltas)
@@ -7994,6 +8430,27 @@ func _refresh_backpack_stats_and_equipment() -> void:
 	var eq_bonuses: Dictionary = {}
 	if _game_state.has_method("get_equipment_bonuses"):
 		eq_bonuses = _game_state.call("get_equipment_bonuses") as Dictionary
+	if _backpack_char_vitals_label != null and _game_state.has_method("get_vitals"):
+		var v: Dictionary = _game_state.call("get_vitals") as Dictionary
+		var hp_v: int = int(v.get("hp", 100))
+		var hp_max: int = maxi(1, int(v.get("max_hp", 100)))
+		var hun_v: int = int(v.get("hunger", 85))
+		var thi_v: int = int(v.get("thirst", 85))
+		var str_v: int = int(v.get("stress", 10))
+		var hp_tag: String = "Healthy" if hp_v >= 70 else ("Wounded" if hp_v >= 35 else "Critical")
+		var str_tag: String = "Calm" if str_v < 40 else ("Tense" if str_v < 75 else "Panic")
+		_backpack_char_vitals_label.text = "HP %d/%d (%s)\nFood %d · Water %d · Stress %d (%s)" % [hp_v, hp_max, hp_tag, hun_v, thi_v, str_v, str_tag]
+	if _backpack_derived_stats_label != null and _game_state.has_method("get_derived_combat_stats"):
+		var ds: Dictionary = _game_state.call("get_derived_combat_stats") as Dictionary
+		var luck_v: int = int(ds.get("scavenge_luck_pct", 0))
+		var luck_str: String = "+%d%%" % luck_v if luck_v >= 0 else "%d%%" % luck_v
+		_backpack_derived_stats_label.text = "⚔ Attack: %d-%d · 🛡 Def/Cover: %d\n⛏ Scavenge Luck: %s · 💨 Flee: %d%%" % [
+			int(ds.get("attack_min", 4)),
+			int(ds.get("attack_max", 9)),
+			int(ds.get("defense_cover", 1)),
+			luck_str,
+			int(ds.get("speed_flee_pct", 62)),
+		]
 	if _backpack_stats_summary_label != null:
 		var stat_parts: PackedStringArray = PackedStringArray()
 		var short_names: Dictionary = {
@@ -8105,6 +8562,68 @@ func _on_backpack_equip_pressed() -> void:
 
 func _on_backpack_equip_slot_pressed(slot_key: String) -> void:
 	trigger_unequip_slot(slot_key)
+
+
+func trigger_discard_selected_card(card_index: int = -1) -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("remove_card_at"):
+		return {"ok": false, "reason": &"missing_game_state"}
+	if not _is_player_alive() or _is_player_victory() or has_pending_map_event():
+		return {"ok": false, "reason": &"action_blocked"}
+	var target_idx: int = card_index if card_index >= 0 else _backpack_selected_card_index
+	if target_idx < 0:
+		return {"ok": false, "reason": &"card_not_found"}
+	var removed: Variant = _game_state.call("remove_card_at", target_idx)
+	if not (removed is Dictionary) or (removed as Dictionary).is_empty():
+		return {"ok": false, "reason": &"card_not_found"}
+	_backpack_selected_card_index = -1
+	_append_log("버리기", "%s 폐기 완료" % _get_item_display_name(removed as Dictionary, false), COLOR_MUTED)
+	refresh_from_state()
+	if is_backpack_modal_open():
+		_refresh_backpack_modal()
+	return {"ok": true, "removed": removed}
+
+
+func _on_backpack_discard_pressed() -> void:
+	trigger_discard_selected_card()
+
+
+func _refresh_backpack_reliquary_panel() -> void:
+	if _backpack_reliquary_list_vbox == null or not is_instance_valid(_backpack_reliquary_list_vbox):
+		return
+	_clear_container_children(_backpack_reliquary_list_vbox)
+	var header_lbl: Label = _create_label("RELIQUARY · 보유 유물 및 패시브 보너스", 12, UiThemeB.COLOR_WOOD_DARK)
+	_backpack_reliquary_list_vbox.add_child(header_lbl)
+	var relics: Array = _game_state.call("get_relics") as Array if (_game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_relics")) else []
+	if relics.is_empty():
+		var empty_lbl: Label = _create_label("보유 중인 유물이 아직 없습니다.\n탐사·전투 보상에서 희귀 유물을 획득하면 패시브 보너스가 영구 적용됩니다.", 11, COLOR_MUTED)
+		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_backpack_reliquary_list_vbox.add_child(empty_lbl)
+		return
+	for rv: Variant in relics:
+		if not (rv is Dictionary):
+			continue
+		var r: Dictionary = rv as Dictionary
+		var r_card: PanelContainer = PanelContainer.new()
+		r_card.add_theme_stylebox_override("panel", UiThemeB.create_toast_card_style())
+		var r_vbox: VBoxContainer = VBoxContainer.new()
+		r_vbox.add_theme_constant_override("separation", 2)
+		r_card.add_child(r_vbox)
+		r_vbox.add_child(_create_label("★ %s" % str(r.get("name", r.get("id", "유물"))), 12, UiThemeB.COLOR_GOLD_DARK))
+		var b_parts: PackedStringArray = PackedStringArray()
+		if int(r.get("attack_bonus", 0)) != 0:
+			b_parts.append("공격 +%d" % int(r.get("attack_bonus", 0)))
+		if int(r.get("defense_bonus", 0)) != 0:
+			b_parts.append("방어 +%d" % int(r.get("defense_bonus", 0)))
+		if int(r.get("scavenge_bonus_pct", 0)) != 0:
+			b_parts.append("채집 행운 +%d%%" % int(r.get("scavenge_bonus_pct", 0)))
+		if int(r.get("flee_bonus_pct", 0)) != 0:
+			b_parts.append("도주율 +%d%%" % int(r.get("flee_bonus_pct", 0)))
+		var desc_text: String = str(r.get("desc", "")).strip_edges()
+		var sub_line: String = " · ".join(b_parts) if not b_parts.is_empty() else (desc_text if not desc_text.is_empty() else "패시브 유물")
+		var sub_lbl: Label = _create_label(sub_line, 11, COLOR_TEXT)
+		sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		r_vbox.add_child(sub_lbl)
+		_backpack_reliquary_list_vbox.add_child(r_card)
 
 
 func get_backpack_category_filter() -> StringName:
@@ -8416,32 +8935,44 @@ func is_loot_dialog_visible() -> bool:
 static func _build_default_loot_draft_cards() -> Array[Dictionary]:
 	return [
 		{
-			"id": "bandage",
-			"korean_name": "붕대",
-			"label": "붕대",
-			"category": "medicine",
-			"description": "상처를 지혈해 체력을 회복합니다.",
-			"effect": {"category": &"medicine", "kind": &"consumable", "label": "붕대", "delta": {"hp": 18, "stress": -2, "hunger": 0, "thirst": 0}},
+			"id": "scavengers_luck",
+			"korean_name": "탐색의 행운",
+			"label": "SCAVENGER'S LUCK",
+			"category": "general",
+			"description": "2턴간 채집 보상 행운 +15% (0 AP)",
+			"skill_effect": {"id": "scavengers_luck", "label": "탐색의 행운 +15%", "category": &"buff", "remaining_turns": 2, "detail": "2턴간 채집 보너스 +15%"},
 		},
 		{
-			"id": "canned_food",
-			"korean_name": "통조림",
-			"label": "통조림",
-			"category": "food",
-			"description": "허기를 채우는 비상 식량입니다.",
-			"effect": {"category": &"food", "kind": &"consumable", "label": "통조림", "delta": {"hp": 4, "stress": -2, "hunger": 22, "thirst": 4}},
+			"id": "quick_repair",
+			"korean_name": "응급 정비",
+			"label": "QUICK REPAIR",
+			"category": "general",
+			"description": "즉시 체력 +8 · 스트레스 -6 안정",
+			"skill_effect": {"id": "quick_repair", "label": "장비 정비 완료", "category": &"buff", "remaining_turns": 1, "detail": "즉시 HP +8 · STR -6", "hp_delta": 8, "stress_delta": -6},
 		},
 		{
-			"id": "water_bottle",
-			"korean_name": "생수병",
-			"label": "생수병",
-			"category": "food",
-			"charges": 3,
-			"max_charges": 3,
-			"description": "깨끗한 식수(3회)입니다.",
-			"effect": {"category": &"food", "kind": &"consumable", "label": "생수병", "delta": {"hp": 0, "stress": -2, "hunger": 0, "thirst": 30}},
+			"id": "alert_watch",
+			"korean_name": "야간 경계",
+			"label": "ALERT WATCH",
+			"category": "general",
+			"description": "야간 습격 위험 -20% (패시브)",
+			"skill_effect": {"id": "alert_watch", "label": "야간 경계 (-20%)", "category": &"passive", "remaining_turns": -1, "detail": "야간 습격 확률 20% 감소"},
 		},
 	]
+
+
+func toggle_loot_item_selection(item_id: String) -> bool:
+	var cid: String = item_id.strip_edges()
+	if cid.is_empty() or _pending_loot_offer.is_empty():
+		return false
+	var cur_selected: bool = bool(_loot_selected_item_ids.get(cid, true))
+	_loot_selected_item_ids[cid] = not cur_selected
+	_refresh_loot_dialog()
+	return bool(_loot_selected_item_ids[cid])
+
+
+func is_loot_item_selected(item_id: String) -> bool:
+	return bool(_loot_selected_item_ids.get(item_id.strip_edges(), true))
 
 
 func format_stacked_loot_items(cards: Array) -> Array[Dictionary]:
@@ -8521,6 +9052,11 @@ func present_loot_offer(cards: Array, source_label: String = "전리품", draft_
 		valid_drafts.pop_back()
 
 	_selected_loot_draft_index = -1
+	_loot_selected_item_ids.clear()
+	for vc: Dictionary in valid_cards:
+		var cid: String = str(vc.get("id", "?")).strip_edges()
+		if not cid.is_empty():
+			_loot_selected_item_ids[cid] = true
 	_pending_loot_offer = {
 		"source": source_label,
 		"cards": valid_cards,
@@ -8543,7 +9079,16 @@ func accept_loot_offer(allow_overflow: bool = false) -> Dictionary:
 		return {"ok": false, "reason": &"missing_game_state", "added_cards": [], "rejected_cards": []}
 
 	var source_label: String = str(_pending_loot_offer.get("source", "전리품"))
-	var cards_arr: Array = (_pending_loot_offer.get("cards", []) as Array).duplicate(true)
+	var raw_cards_arr: Array = _pending_loot_offer.get("cards", []) as Array
+	var cards_arr: Array = []
+	for item_v: Variant in raw_cards_arr:
+		if not (item_v is Dictionary):
+			continue
+		var item_d: Dictionary = item_v as Dictionary
+		var item_cid: String = str(item_d.get("id", "?")).strip_edges()
+		if is_loot_item_selected(item_cid):
+			cards_arr.append(item_d.duplicate(true))
+
 	var picked_draft: Dictionary = {}
 	var drafts: Array[Dictionary] = get_loot_draft_cards()
 	if _selected_loot_draft_index >= 0 and _selected_loot_draft_index < drafts.size():
@@ -8575,13 +9120,33 @@ func accept_loot_offer(allow_overflow: bool = false) -> Dictionary:
 			"card_limit": card_limit,
 		}
 
+	# 시안 B 생존 보너스 스킬 카드 즉시 효과/버프 발동
+	var applied_skill_effect: Dictionary = {}
+	if not picked_draft.is_empty() and picked_draft.get("skill_effect", null) is Dictionary:
+		var se: Dictionary = picked_draft["skill_effect"] as Dictionary
+		applied_skill_effect = se.duplicate(true)
+		if _game_state.has_method("add_active_effect"):
+			_game_state.call(
+				"add_active_effect",
+				str(se.get("id", picked_draft.get("id", "bonus_card"))),
+				str(se.get("label", picked_draft.get("korean_name", "보너스"))),
+				StringName(se.get("category", &"buff")),
+				int(se.get("remaining_turns", 2)),
+				str(se.get("detail", "")),
+				true
+			)
+		var hp_d: int = int(se.get("hp_delta", 0))
+		var st_d: int = int(se.get("stress_delta", 0))
+		if (hp_d != 0 or st_d != 0) and _game_state.has_method("apply_vital_deltas"):
+			_game_state.call("apply_vital_deltas", hp_d, st_d, 0, 0)
+
 	_clear_pending_loot_offer()
 	refresh_from_state()
 	var stacked_added: Array[Dictionary] = format_stacked_loot_items(added)
 	var added_names: PackedStringArray = PackedStringArray()
 	for st: Dictionary in stacked_added:
 		added_names.append(str(st.get("display", "")))
-	var msg: String = "획득: %s" % ", ".join(added_names)
+	var msg: String = "획득: %s" % (", ".join(added_names) if not added_names.is_empty() else "선택 항목 없음")
 	if not rejected.is_empty():
 		msg += " (한도 초과 %d장 제외)" % rejected.size()
 	_append_log("전리품", msg, COLOR_OK if rejected.is_empty() else COLOR_CAUTION)
@@ -8592,6 +9157,7 @@ func accept_loot_offer(allow_overflow: bool = false) -> Dictionary:
 		"added_cards": added,
 		"rejected_cards": rejected,
 		"picked_draft_card": picked_draft,
+		"applied_skill_effect": applied_skill_effect,
 	}
 
 
@@ -8627,16 +9193,17 @@ func _ensure_loot_dialog() -> void:
 
 	_loot_popup_panel = PanelContainer.new()
 	_loot_popup_panel.name = "LootDialogPanel"
-	_loot_popup_panel.custom_minimum_size = Vector2(maxf(420.0, float(m.get("popup_width", COMBAT_POPUP_WIDTH))), 0.0)
+	_loot_popup_panel.custom_minimum_size = Vector2(maxf(560.0, float(m.get("popup_width", COMBAT_POPUP_WIDTH))), 0.0)
 	_loot_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_GOLD))
+	_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(16.0, 14.0))
 	_loot_modal_layer.add_child(_loot_popup_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
 	_loot_popup_panel.add_child(vbox)
 
-	_loot_title_label = _create_label("LOOT & REWARDS · 전리품 보상", 16, COLOR_TEXT)
+	_loot_title_label = _create_label("LOOT & REWARDS · 전리품 보상", 16, UiThemeB.COLOR_WOOD_DARK)
+	_loot_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(_loot_title_label)
 
 	var loot_card: PanelContainer = PanelContainer.new()
@@ -8645,12 +9212,35 @@ func _ensure_loot_dialog() -> void:
 	vbox.add_child(loot_card)
 
 	var loot_card_vbox: VBoxContainer = VBoxContainer.new()
-	loot_card_vbox.add_theme_constant_override("separation", 4)
+	loot_card_vbox.add_theme_constant_override("separation", 5)
 	loot_card.add_child(loot_card_vbox)
 
-	loot_card_vbox.add_child(_create_label("획득 아이템 (xN)", 11, UiThemeB.COLOR_GOLD_DARK))
+	var found_hdr_row: HBoxContainer = HBoxContainer.new()
+	found_hdr_row.add_theme_constant_override("separation", 8)
+	loot_card_vbox.add_child(found_hdr_row)
 
-	_loot_body_label = _create_label("", 12, COLOR_TEXT)
+	found_hdr_row.add_child(_create_label("FOUND ITEMS (발견된 물품 · 클릭해 선택/해제)", 11, UiThemeB.COLOR_WOOD_DARK))
+	_loot_weight_label = _create_label("0.0 / 30.0 kg", 11, COLOR_OK)
+	found_hdr_row.add_child(_loot_weight_label)
+
+	_loot_weight_bar = ProgressBar.new()
+	_loot_weight_bar.min_value = 0.0
+	_loot_weight_bar.max_value = 30.0
+	_loot_weight_bar.value = 0.0
+	_loot_weight_bar.show_percentage = false
+	_loot_weight_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_loot_weight_bar.custom_minimum_size = Vector2(80.0, 10.0)
+	_loot_weight_bar.add_theme_stylebox_override("background", UiThemeB.create_bar_bg_style())
+	_loot_weight_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(COLOR_OK))
+	found_hdr_row.add_child(_loot_weight_bar)
+
+	_loot_items_row = HFlowContainer.new()
+	_loot_items_row.name = "LootFoundItemCardsRow"
+	_loot_items_row.add_theme_constant_override("h_separation", 6)
+	_loot_items_row.add_theme_constant_override("v_separation", 6)
+	loot_card_vbox.add_child(_loot_items_row)
+
+	_loot_body_label = _create_label("", 11, COLOR_MUTED)
 	_loot_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	loot_card_vbox.add_child(_loot_body_label)
 
@@ -8698,8 +9288,39 @@ func _refresh_loot_dialog() -> void:
 	var cards_arr: Array = _pending_loot_offer.get("cards", []) as Array
 	var stacked_items: Array[Dictionary] = format_stacked_loot_items(cards_arr)
 	var lines: PackedStringArray = PackedStringArray()
+	var selected_item_count: int = 0
+	if _loot_items_row != null:
+		_clear_container_children(_loot_items_row)
+		_loot_item_toggle_buttons.clear()
 	for st: Dictionary in stacked_items:
-		lines.append("• %s" % str(st.get("display", "")))
+		var cid: String = str(st.get("id", "?"))
+		var qty: int = int(st.get("count", 1))
+		var is_sel_item: bool = is_loot_item_selected(cid)
+		if is_sel_item:
+			selected_item_count += qty
+		var disp_str: String = str(st.get("display", ""))
+		lines.append("%s %s" % ["✓" if is_sel_item else "+", disp_str])
+		if _loot_items_row != null:
+			var it_btn: Button = Button.new()
+			it_btn.name = "LootItemToggle_%s" % cid
+			it_btn.text = "%s %s" % ["✓" if is_sel_item else "+", disp_str]
+			it_btn.add_theme_stylebox_override(
+				"normal",
+				UiThemeB.create_button_style(UiThemeB.COLOR_GOLD_SOFT if is_sel_item else UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD if is_sel_item else UiThemeB.COLOR_SAND_DEEP, 2 if is_sel_item else 1, 8, 10.0, 6.0)
+			)
+			it_btn.add_theme_color_override("font_color", COLOR_TEXT if is_sel_item else COLOR_MUTED)
+			var captured_cid: String = cid
+			it_btn.pressed.connect(func(): toggle_loot_item_selection(captured_cid))
+			_loot_items_row.add_child(it_btn)
+			_loot_item_toggle_buttons[cid] = it_btn
+
+	if _loot_weight_label != null and _loot_weight_bar != null and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_inventory_weight_info"):
+		var wi: Dictionary = _game_state.call("get_inventory_weight_info") as Dictionary
+		var cur_w: float = float(wi.get("current", 0.0))
+		var max_w: float = maxf(1.0, float(wi.get("max", 30.0)))
+		_loot_weight_label.text = "%.1f / %.1f kg" % [cur_w, max_w]
+		_loot_weight_bar.max_value = max_w
+		_loot_weight_bar.value = clampf(cur_w, 0.0, max_w)
 
 	var drafts: Array[Dictionary] = get_loot_draft_cards()
 	if _loot_draft_row != null:
@@ -8708,15 +9329,17 @@ func _refresh_loot_dialog() -> void:
 		for idx: int in range(drafts.size()):
 			var dc: Dictionary = drafts[idx]
 			var is_sel: bool = (idx == _selected_loot_draft_index)
-			var d_name: String = _get_item_display_name(dc, false)
-			var d_eff: Dictionary = dc.get("effect", {}) as Dictionary if dc.get("effect", null) is Dictionary else {}
-			var d_delta: String = _format_effect_deltas(d_eff.get("delta", {}) as Dictionary) if not d_eff.is_empty() else "생존 카드"
+			var d_name: String = str(dc.get("label", _get_item_display_name(dc, false)))
+			var d_sub: String = str(dc.get("description", "")).strip_edges()
+			if d_sub.is_empty():
+				var d_eff: Dictionary = dc.get("effect", {}) as Dictionary if dc.get("effect", null) is Dictionary else {}
+				d_sub = _format_effect_deltas(d_eff.get("delta", {}) as Dictionary) if not d_eff.is_empty() else "생존 보너스 카드"
 			var sel_tag: String = "✓ SELECTED\n" if is_sel else ""
 			var btn: Button = Button.new()
 			btn.name = "LootDraftCard_%d" % idx
 			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			btn.custom_minimum_size = Vector2(110.0, 62.0)
-			btn.text = "%s%s\n%s" % [sel_tag, d_name, d_delta]
+			btn.custom_minimum_size = Vector2(140.0, 74.0)
+			btn.text = "%s%s\n%s" % [sel_tag, d_name, d_sub]
 			btn.add_theme_stylebox_override(
 				"normal",
 				UiThemeB.create_button_style(UiThemeB.COLOR_GOLD_SOFT if is_sel else UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD if is_sel else UiThemeB.COLOR_SAND_DEEP, 2 if is_sel else 1, 8, 8.0, 6.0)
@@ -8731,19 +9354,19 @@ func _refresh_loot_dialog() -> void:
 	var extra_draft_cnt: int = 1 if (_selected_loot_draft_index >= 0 and _selected_loot_draft_index < drafts.size()) else 0
 	var cur_count: int = int(_game_state.call("get_card_count")) if (_game_state != null and _game_state.has_method("get_card_count")) else 0
 	var card_limit: int = int(_game_state.call("get_card_limit")) if (_game_state != null and _game_state.has_method("get_card_limit")) else 40
-	var add_total: int = cards_arr.size() + extra_draft_cnt
+	var add_total: int = selected_item_count + extra_draft_cnt
 	var after_count: int = cur_count + add_total
 	var would_exceed: bool = after_count > card_limit
 
 	_loot_title_label.text = "[%s] LOOT & REWARDS" % source_label
-	_loot_body_label.text = "\n".join(lines)
+	_loot_body_label.text = " · ".join(lines)
 	if would_exceed:
 		_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(COLOR_WARN))
 		_loot_capacity_label.text = "[!] 한도 초과 예상 (%d + %d > %d장) — 한도 내 카드만 획득 가능" % [cur_count, add_total, card_limit]
 		_loot_capacity_label.add_theme_color_override("font_color", COLOR_WARN)
 	else:
-		_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_GOLD))
-		var draft_note: String = " · 생존 카드 1장 포함" if extra_draft_cnt > 0 else ""
+		_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(16.0, 14.0))
+		var draft_note: String = " · 생존 보너스 카드 1장 포함" if extra_draft_cnt > 0 else ""
 		_loot_capacity_label.text = "인벤토리: %d → %d / %d장%s" % [cur_count, after_count, card_limit, draft_note]
 		_loot_capacity_label.add_theme_color_override("font_color", COLOR_OK)
 
@@ -8872,6 +9495,7 @@ func start_manual_combat(
 	_active_combat_session = session as RefCounted
 	_active_combat_session.set("source_label", source_text)
 	_active_combat_session.set("triggered_by_noise", triggered_by_noise)
+	_combat_quick_item_open = false
 
 	# 조우 즉시 적 도감에 조우 기록 등록
 	if _game_state.has_method("record_enemy_intel"):
@@ -8953,11 +9577,53 @@ func _finalize_manual_combat_session() -> Dictionary:
 
 
 func close_manual_combat(clear_session: bool = true) -> void:
+	_combat_quick_item_open = false
 	if clear_session:
 		_active_combat_session = null
 	if _combat_session_layer != null and is_instance_valid(_combat_session_layer):
 		_combat_session_layer.visible = false
 	refresh_from_state()
+
+
+func is_combat_quick_items_open() -> bool:
+	return _combat_quick_item_open and _combat_quick_item_panel != null and is_instance_valid(_combat_quick_item_panel) and _combat_quick_item_panel.visible
+
+
+func set_combat_quick_items_open(open_flag: bool) -> bool:
+	if _active_combat_session == null or bool(_active_combat_session.call("is_finished")):
+		_combat_quick_item_open = false
+		if _combat_quick_item_panel != null and is_instance_valid(_combat_quick_item_panel):
+			_combat_quick_item_panel.visible = false
+		return false
+	if open_flag and get_usable_card_entries().is_empty():
+		_combat_quick_item_open = false
+		if _combat_quick_item_panel != null and is_instance_valid(_combat_quick_item_panel):
+			_combat_quick_item_panel.visible = false
+		return false
+	_combat_quick_item_open = open_flag
+	_refresh_manual_combat_ui()
+	return _combat_quick_item_open
+
+
+func toggle_combat_quick_items() -> bool:
+	return set_combat_quick_items_open(not _combat_quick_item_open)
+
+
+func _format_quick_item_effect_hint(effect: Dictionary) -> String:
+	var delta_v: Variant = effect.get("delta", {})
+	if not (delta_v is Dictionary):
+		return "사용"
+	var d: Dictionary = delta_v as Dictionary
+	var parts: PackedStringArray = PackedStringArray()
+	if int(d.get("hp", 0)) != 0:
+		parts.append("HP %s" % _format_signed(int(d.get("hp", 0))))
+	if int(d.get("hunger", 0)) != 0:
+		parts.append("식량 %s" % _format_signed(int(d.get("hunger", 0))))
+	if int(d.get("thirst", 0)) != 0:
+		parts.append("수분 %s" % _format_signed(int(d.get("thirst", 0))))
+	if int(d.get("stress", 0)) != 0:
+		parts.append("스트레스 %s" % _format_signed(int(d.get("stress", 0))))
+	return ", ".join(parts) if not parts.is_empty() else "효과 발동"
 
 
 static func _format_combat_intent_label(intent: StringName) -> String:
@@ -8991,16 +9657,16 @@ func _ensure_manual_combat_modal() -> void:
 	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
 	_combat_session_panel = PanelContainer.new()
 	_combat_session_panel.name = "ManualCombatModalPanel"
-	_combat_session_panel.custom_minimum_size = Vector2(maxf(440.0, float(m.get("popup_width", COMBAT_POPUP_WIDTH))), 0.0)
+	_combat_session_panel.custom_minimum_size = Vector2(maxf(620.0, float(m.get("popup_width", COMBAT_POPUP_WIDTH))), 0.0)
 	_combat_session_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_combat_session_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_GOLD))
+	_combat_session_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(16.0, 14.0))
 	center.add_child(_combat_session_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
 	_combat_session_panel.add_child(vbox)
 
-	# 상단 헤더: 제목 + AP 상태 + 적 도감 바로가기
+	# 상단 헤더: 제목 + AP 상태 + BAG / INTEL 바로가기
 	var hdr_row: HBoxContainer = HBoxContainer.new()
 	hdr_row.add_theme_constant_override("separation", 6)
 	vbox.add_child(hdr_row)
@@ -9026,24 +9692,67 @@ func _ensure_manual_combat_modal() -> void:
 	UiThemeB.apply_button_theme(_combat_intel_shortcut_button, &"pill")
 	hdr_row.add_child(_combat_intel_shortcut_button)
 
-	# 적 말 타겟팅 영역
-	var targets_panel: PanelContainer = PanelContainer.new()
-	targets_panel.name = "CombatTargetsPanel"
-	targets_panel.add_theme_stylebox_override("panel", UiThemeB.create_inset_style())
-	vbox.add_child(targets_panel)
+	# 시안 B 전투 아레나 대결 보드: 좌측 생존자 말 vs 우측 다중 적 말 타겟팅
+	var arena_panel: PanelContainer = PanelContainer.new()
+	arena_panel.name = "CombatArenaPanel"
+	arena_panel.add_theme_stylebox_override("panel", UiThemeB.create_inset_style())
+	vbox.add_child(arena_panel)
 
+	var arena_row: HBoxContainer = HBoxContainer.new()
+	arena_row.name = "CombatArenaRow"
+	arena_row.add_theme_constant_override("separation", 10)
+	arena_panel.add_child(arena_row)
+
+	# 좌측: 생존자 말 카드
+	var player_piece_box: PanelContainer = PanelContainer.new()
+	player_piece_box.name = "CombatPlayerPieceBox"
+	player_piece_box.custom_minimum_size = Vector2(148.0, 0.0)
+	player_piece_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD, 2, 10, 10.0, 8.0))
+	arena_row.add_child(player_piece_box)
+
+	var p_vbox: VBoxContainer = VBoxContainer.new()
+	p_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	p_vbox.add_theme_constant_override("separation", 4)
+	player_piece_box.add_child(p_vbox)
+
+	if ResourceLoader.exists("res://assets/pieces/piece_player.png"):
+		var p_tex: Texture2D = load("res://assets/pieces/piece_player.png") as Texture2D
+		if p_tex != null:
+			var p_rect: TextureRect = TextureRect.new()
+			p_rect.texture = p_tex
+			p_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			p_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			p_rect.custom_minimum_size = Vector2(54.0, 54.0)
+			p_vbox.add_child(p_rect)
+	else:
+		var p_badge: Label = _create_label("★ SURVIVOR", 11, UiThemeB.COLOR_GOLD_DARK)
+		p_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		p_vbox.add_child(p_badge)
+
+	_combat_player_piece_label = _create_label("생존자\nHP 100/100\nAP 4/4", 11, COLOR_TEXT)
+	_combat_player_piece_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	p_vbox.add_child(_combat_player_piece_label)
+
+	var vs_lbl: Label = _create_label("VS", 14, UiThemeB.COLOR_GOLD_DARK)
+	vs_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	vs_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vs_lbl.custom_minimum_size = Vector2(28.0, 0.0)
+	arena_row.add_child(vs_lbl)
+
+	# 우측: 적 말 타겟팅 영역
 	var targets_vbox: VBoxContainer = VBoxContainer.new()
+	targets_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	targets_vbox.add_theme_constant_override("separation", 4)
-	targets_panel.add_child(targets_vbox)
+	arena_row.add_child(targets_vbox)
 
-	targets_vbox.add_child(_create_label("TARGET · 적 말 선택", 11, UiThemeB.COLOR_GOLD_DARK))
+	targets_vbox.add_child(_create_label("TARGET · 적 말 선택 (클릭하여 타겟 전환)", 11, UiThemeB.COLOR_GOLD_DARK))
 
 	_combat_targets_row = HBoxContainer.new()
 	_combat_targets_row.name = "CombatTargetsRow"
 	_combat_targets_row.add_theme_constant_override("separation", 6)
 	targets_vbox.add_child(_combat_targets_row)
 
-	# 명중률 + 주사위 바 영역 (#F5EBE0 샌드 카드)
+	# 명중률 + 예상 피해 + 주사위 바 영역 (#F5EBE0 샌드 카드)
 	var dice_panel: PanelContainer = PanelContainer.new()
 	dice_panel.name = "CombatDiceBarPanel"
 	dice_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD, 1, 8, 10.0, 8.0))
@@ -9075,6 +9784,10 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_hit_chance_bar.add_theme_stylebox_override("background", UiThemeB.create_bar_bg_style())
 	_combat_hit_chance_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(COLOR_OK))
 	dice_vbox.add_child(_combat_hit_chance_bar)
+
+	_combat_expected_dmg_label = _create_label("예상 피해: 4-9 DMG (평균 7 · 치명 17% on 6 · 필요 눈금 3+)", 11, UiThemeB.COLOR_INK)
+	_combat_expected_dmg_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dice_vbox.add_child(_combat_expected_dmg_label)
 
 	var dice_row: HBoxContainer = HBoxContainer.new()
 	dice_row.name = "CombatDiceRollRow"
@@ -9109,6 +9822,34 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_dice_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dice_vbox.add_child(_combat_dice_summary_label)
 
+	# 시안 B 3단계: 인라인 퀵 아이템 팝오버 (3버튼 행 바깥에 배치해 3버튼 규격 엄수)
+	_combat_quick_item_panel = PanelContainer.new()
+	_combat_quick_item_panel.name = "CombatQuickItemPanel"
+	_combat_quick_item_panel.visible = false
+	_combat_quick_item_panel.add_theme_stylebox_override("panel", UiThemeB.create_toast_card_style())
+	vbox.add_child(_combat_quick_item_panel)
+
+	var quick_vbox: VBoxContainer = VBoxContainer.new()
+	quick_vbox.add_theme_constant_override("separation", 5)
+	_combat_quick_item_panel.add_child(quick_vbox)
+
+	var quick_hdr: HBoxContainer = HBoxContainer.new()
+	quick_vbox.add_child(quick_hdr)
+	var quick_title: Label = _create_label("QUICK ITEM · 즉시 사용할 소비품 선택 (AP 0)", 11, UiThemeB.COLOR_GOLD_DARK)
+	quick_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quick_hdr.add_child(quick_title)
+	var quick_close_btn: Button = _create_button("✕", func(): set_combat_quick_items_open(false))
+	quick_close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	quick_close_btn.custom_minimum_size = Vector2(26.0, 22.0)
+	UiThemeB.apply_button_theme(quick_close_btn, &"pill")
+	quick_hdr.add_child(quick_close_btn)
+
+	_combat_quick_item_flow = HFlowContainer.new()
+	_combat_quick_item_flow.name = "CombatQuickItemFlow"
+	_combat_quick_item_flow.add_theme_constant_override("h_separation", 6)
+	_combat_quick_item_flow.add_theme_constant_override("v_separation", 6)
+	quick_vbox.add_child(_combat_quick_item_flow)
+
 	# 시안 B 수동 전투 3버튼 (DEFEND 제외): ATTACK(AP 1) / USE ITEM / FLEE(AP 1)
 	_combat_action_buttons_row = HBoxContainer.new()
 	_combat_action_buttons_row.name = "CombatThreeActionBar"
@@ -9127,6 +9868,11 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_action_buttons_row.add_child(_combat_attack_button)
 	_combat_action_buttons_row.add_child(_combat_use_item_button)
 	_combat_action_buttons_row.add_child(_combat_flee_button)
+
+	_combat_turn_order_label = _create_label("Turn Order: 생존자", 11, COLOR_MUTED)
+	_combat_turn_order_label.name = "CombatTurnOrderLabel"
+	_combat_turn_order_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(_combat_turn_order_label)
 
 	_combat_session_close_button = _create_button("전투 종료 확인 · CLOSE", func(): close_manual_combat(true))
 	_combat_session_close_button.name = "CombatSessionCloseButton"
@@ -9163,7 +9909,14 @@ func _refresh_manual_combat_ui() -> void:
 		_combat_ap_status_label.text = "AP %d/%d" % [cur_ap, max_ap_val]
 		_combat_ap_status_label.add_theme_color_override("font_color", COLOR_OK)
 
-	# 적 말 타겟 버튼 재구성
+	# 좌측 생존자 말 카드 갱신
+	var p_dict: Dictionary = _active_combat_session.get("player") as Dictionary
+	var p_hp: int = int(p_dict.get("hp", 0))
+	var p_max_hp: int = maxi(1, int(p_dict.get("max_hp", 100)))
+	if _combat_player_piece_label != null:
+		_combat_player_piece_label.text = "생존자\nHP %d/%d\nAP %d/%d" % [p_hp, p_max_hp, cur_ap, max_ap_val]
+
+	# 적 말 타겟 버튼 재구성 (예상 피해·명중률·클릭 안내 포함)
 	_clear_container_children(_combat_targets_row)
 	_combat_target_buttons.clear()
 	var enemies_arr: Array = _active_combat_session.get("enemies") as Array
@@ -9178,7 +9931,23 @@ func _refresh_manual_combat_ui() -> void:
 		var e_max_hp: int = maxi(1, int(e.get("max_hp", 14)))
 		var intent_txt: String = _format_combat_intent_label(StringName(e.get("next_intent", &"strike")))
 		var target_tag: String = "[TARGET] " if is_selected else ""
-		var status_txt: String = "HP %d/%d · %s" % [e_hp, e_max_hp, intent_txt] if e_alive else "처치됨"
+		var status_txt: String = ""
+		if not e_alive:
+			status_txt = "처치됨"
+		elif is_selected and _active_combat_session.has_method("compute_expected_damage"):
+			var e_dmg: Dictionary = _active_combat_session.call("compute_expected_damage", i) as Dictionary
+			var e_hit: Dictionary = _active_combat_session.call("compute_hit_chance", i) as Dictionary
+			status_txt = "HP %d/%d · %s\nEst. %d-%d DMG · Hit %d%% (Need %d+)" % [
+				e_hp,
+				e_max_hp,
+				intent_txt,
+				int(e_dmg.get("min_dmg", 1)),
+				int(e_dmg.get("max_dmg", 6)),
+				int(e_hit.get("percent", 0)),
+				int(e_dmg.get("need_die", 1)),
+			]
+		else:
+			status_txt = "HP %d/%d · %s\n클릭하여 타겟 전환" % [e_hp, e_max_hp, intent_txt]
 		var t_btn: Button = Button.new()
 		t_btn.name = "EnemyTarget_%d" % i
 		t_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -9195,7 +9964,7 @@ func _refresh_manual_combat_ui() -> void:
 		_combat_targets_row.add_child(t_btn)
 		_combat_target_buttons.append(t_btn)
 
-	# 명중률·도주율 바
+	# 명중률·도주율·예상 피해 바
 	var hit_info: Dictionary = _active_combat_session.call("compute_hit_chance") as Dictionary
 	var flee_info: Dictionary = _active_combat_session.call("compute_flee_chance") as Dictionary
 	var hit_pct: int = int(hit_info.get("percent", 0))
@@ -9208,6 +9977,17 @@ func _refresh_manual_combat_ui() -> void:
 	_combat_hit_chance_label.add_theme_color_override("font_color", hit_color)
 	_combat_hit_chance_bar.value = float(hit_pct)
 	_combat_hit_chance_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(hit_color))
+
+	if _combat_expected_dmg_label != null and _active_combat_session.has_method("compute_expected_damage"):
+		var exp_dmg: Dictionary = _active_combat_session.call("compute_expected_damage") as Dictionary
+		_combat_expected_dmg_label.text = "공격 수정치 +%d · 예상 피해 %d-%d DMG (평균 %d · 치명 %d%% on 6 · 필요 눈금 %d+)" % [
+			w_bonus,
+			int(exp_dmg.get("min_dmg", 0)),
+			int(exp_dmg.get("max_dmg", 0)),
+			int(exp_dmg.get("avg_dmg", 0)),
+			int(exp_dmg.get("crit_chance_pct", 17)),
+			int(exp_dmg.get("need_die", 1)),
+		]
 
 	# 주사위 바 스냅샷
 	var snap: Dictionary = _active_combat_session.get("last_dice_snapshot") as Dictionary
@@ -9225,8 +10005,30 @@ func _refresh_manual_combat_ui() -> void:
 		_combat_dice_damage_label.text = "피해 d6: %s" % ("%d (%d)" % [d_die, int(snap.get("damage", 0))] if d_die > 0 else "-")
 		_combat_dice_summary_label.text = str(snap.get("summary", ""))
 
+	# 인라인 퀵 아이템 팝오버 갱신
+	var usable_entries: Array[Dictionary] = get_usable_card_entries()
+	var usable_count: int = usable_entries.size()
+	if _combat_quick_item_panel != null and _combat_quick_item_flow != null:
+		if finished or usable_count <= 0:
+			_combat_quick_item_open = false
+		_combat_quick_item_panel.visible = _combat_quick_item_open
+		if _combat_quick_item_open:
+			_clear_container_children(_combat_quick_item_flow)
+			for entry: Dictionary in usable_entries:
+				var inv_idx: int = int(entry.get("index", -1))
+				var card_d: Dictionary = entry.get("card", {}) as Dictionary
+				var eff_d: Dictionary = entry.get("effect", {}) as Dictionary
+				var item_lbl: String = _get_item_display_name(card_d, false)
+				var eff_hint: String = _format_quick_item_effect_hint(eff_d)
+				var q_btn: Button = Button.new()
+				q_btn.name = "QuickItem_%d" % inv_idx
+				q_btn.text = "%s (%s)" % [item_lbl, eff_hint]
+				UiThemeB.apply_button_theme(q_btn, &"pill")
+				var cap_idx: int = inv_idx
+				q_btn.pressed.connect(func(): _on_quick_combat_item_pressed(cap_idx))
+				_combat_quick_item_flow.add_child(q_btn)
+
 	# 3버튼 상태 갱신 (DEFEND 제외!)
-	var usable_count: int = get_usable_card_entries().size()
 	var cost_tag: String = "AP 1" if cur_ap > 0 else "HP -20"
 	_combat_attack_button.text = "ATTACK (%s)" % cost_tag
 	_combat_use_item_button.text = "USE ITEM (%d)" % usable_count
@@ -9234,18 +10036,39 @@ func _refresh_manual_combat_ui() -> void:
 	_combat_attack_button.disabled = finished
 	_combat_use_item_button.disabled = finished or (usable_count <= 0)
 	_combat_flee_button.disabled = finished
+
+	# 턴 순서 바 갱신
+	if _combat_turn_order_label != null and _active_combat_session.has_method("get_turn_order_names"):
+		var order_names: Array = _active_combat_session.call("get_turn_order_names") as Array
+		var joined_order: PackedStringArray = PackedStringArray()
+		for n_v: Variant in order_names:
+			joined_order.append(str(n_v))
+		_combat_turn_order_label.text = "Turn Order: %s" % (" → ".join(joined_order) if not joined_order.is_empty() else "생존자")
+
 	_combat_session_close_button.visible = finished
 
 
 func _on_manual_combat_attack_pressed() -> void:
+	_combat_quick_item_open = false
 	execute_manual_combat_action(&"attack")
 
 
 func _on_manual_combat_use_item_pressed() -> void:
+	var usable_entries: Array[Dictionary] = get_usable_card_entries()
+	if usable_entries.size() >= 2:
+		toggle_combat_quick_items()
+		return
+	_combat_quick_item_open = false
 	execute_manual_combat_action(&"use_item")
 
 
+func _on_quick_combat_item_pressed(card_index: int) -> void:
+	_combat_quick_item_open = false
+	execute_manual_combat_action(&"use_item", {"card_index": card_index})
+
+
 func _on_manual_combat_flee_pressed() -> void:
+	_combat_quick_item_open = false
 	execute_manual_combat_action(&"flee")
 
 
@@ -9265,7 +10088,7 @@ func is_enemy_intel_open() -> bool:
 	return _enemy_intel_layer != null and is_instance_valid(_enemy_intel_layer) and _enemy_intel_layer.visible
 
 
-func get_enemy_intel_entries(encountered_only: bool = false) -> Array[Dictionary]:
+func get_enemy_intel_entries(encountered_only: bool = false, search_query: String = "") -> Array[Dictionary]:
 	var session_script: Variant = load(COMBAT_SESSION_SCRIPT_PATH)
 	if session_script == null or not session_script.has_method("get_enemy_intel_catalog"):
 		return []
@@ -9275,6 +10098,7 @@ func get_enemy_intel_entries(encountered_only: bool = false) -> Array[Dictionary
 		if raw_v is Dictionary:
 			enc_map = raw_v as Dictionary
 	var all_entries: Array = session_script.call("get_enemy_intel_catalog", enc_map) as Array
+	var q_lower: String = search_query.strip_edges().to_lower()
 	var out: Array[Dictionary] = []
 	for item: Variant in all_entries:
 		if not (item is Dictionary):
@@ -9282,6 +10106,17 @@ func get_enemy_intel_entries(encountered_only: bool = false) -> Array[Dictionary
 		var d: Dictionary = item as Dictionary
 		if encountered_only and not bool(d.get("encountered", false)):
 			continue
+		if not q_lower.is_empty():
+			var hay: String = "%s %s %s %s %s %s" % [
+				str(d.get("id", "")),
+				str(d.get("name", "")),
+				str(d.get("threat_label", "")),
+				str(d.get("threat_type", "")),
+				str(d.get("habitats", "")),
+				str(d.get("danger_stars", "")),
+			]
+			if not hay.to_lower().contains(q_lower):
+				continue
 		out.append(d.duplicate(true))
 	return out
 
@@ -9290,6 +10125,18 @@ func set_enemy_intel_filter_encountered_only(encountered_only: bool) -> void:
 	_enemy_intel_filter_encountered_only = encountered_only
 	if is_enemy_intel_open():
 		_refresh_enemy_intel_modal()
+
+
+func set_enemy_intel_search_query(query: String) -> void:
+	_enemy_intel_search_query = query.strip_edges()
+	if _enemy_intel_search_input != null and is_instance_valid(_enemy_intel_search_input) and _enemy_intel_search_input.text != _enemy_intel_search_query:
+		_enemy_intel_search_input.text = _enemy_intel_search_query
+	if is_enemy_intel_open():
+		_refresh_enemy_intel_modal()
+
+
+func get_enemy_intel_search_query() -> String:
+	return _enemy_intel_search_query
 
 
 func select_enemy_intel(enemy_id: String) -> bool:
@@ -9350,9 +10197,9 @@ func _ensure_enemy_intel_modal() -> void:
 	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
 	_enemy_intel_panel = PanelContainer.new()
 	_enemy_intel_panel.name = "EnemyIntelModalPanel"
-	_enemy_intel_panel.custom_minimum_size = Vector2(maxf(460.0, float(m.get("backpack_width", BACKPACK_POPUP_WIDTH))), 0.0)
+	_enemy_intel_panel.custom_minimum_size = Vector2(maxf(660.0, float(m.get("backpack_width", BACKPACK_POPUP_WIDTH))), 0.0)
 	_enemy_intel_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_enemy_intel_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_GOLD))
+	_enemy_intel_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(16.0, 14.0))
 	center.add_child(_enemy_intel_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
@@ -9363,7 +10210,7 @@ func _ensure_enemy_intel_modal() -> void:
 	hdr_row.add_theme_constant_override("separation", 8)
 	vbox.add_child(hdr_row)
 
-	var title_lbl: Label = _create_label("ENEMY INTEL · 적 상세정보 도감", 16, COLOR_TEXT)
+	var title_lbl: Label = _create_label("ENEMY INTEL & BESTIARY · 적 상세정보 도감", 16, COLOR_TEXT)
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr_row.add_child(title_lbl)
 
@@ -9378,19 +10225,38 @@ func _ensure_enemy_intel_modal() -> void:
 
 	var body_hbox: HBoxContainer = HBoxContainer.new()
 	body_hbox.name = "EnemyIntelBodyHBox"
-	body_hbox.add_theme_constant_override("separation", 8)
+	body_hbox.add_theme_constant_override("separation", 10)
 	vbox.add_child(body_hbox)
 
-	# 좌측: 조우 목록
+	# 좌측: 조우 목록 + 검색창
 	var list_panel: PanelContainer = PanelContainer.new()
-	list_panel.custom_minimum_size = Vector2(180.0, 280.0)
+	list_panel.custom_minimum_size = Vector2(224.0, 340.0)
 	list_panel.add_theme_stylebox_override("panel", UiThemeB.create_inset_style())
 	body_hbox.add_child(list_panel)
 
+	var list_col: VBoxContainer = VBoxContainer.new()
+	list_col.add_theme_constant_override("separation", 6)
+	list_panel.add_child(list_col)
+
+	_enemy_intel_list_header_label = _create_label("MUTANTS & MONSTERS (0 Encountered)", 11, UiThemeB.COLOR_GOLD_DARK)
+	_enemy_intel_list_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	list_col.add_child(_enemy_intel_list_header_label)
+
+	_enemy_intel_search_input = LineEdit.new()
+	_enemy_intel_search_input.name = "EnemyIntelSearchInput"
+	_enemy_intel_search_input.placeholder_text = "이름 · 지형 · 위험도 검색..."
+	_enemy_intel_search_input.clear_button_enabled = true
+	_enemy_intel_search_input.add_theme_stylebox_override("normal", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD, 1, 6, 8.0, 4.0))
+	_enemy_intel_search_input.add_theme_color_override("font_color", COLOR_TEXT)
+	_enemy_intel_search_input.add_theme_color_override("font_placeholder_color", COLOR_MUTED)
+	_enemy_intel_search_input.text_changed.connect(func(new_text: String): set_enemy_intel_search_query(new_text))
+	list_col.add_child(_enemy_intel_search_input)
+
 	var list_scroll: ScrollContainer = ScrollContainer.new()
+	list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	list_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	list_panel.add_child(list_scroll)
+	list_col.add_child(list_scroll)
 
 	_enemy_intel_list_vbox = VBoxContainer.new()
 	_enemy_intel_list_vbox.name = "EnemyIntelListVBox"
@@ -9406,7 +10272,7 @@ func _ensure_enemy_intel_modal() -> void:
 	body_hbox.add_child(detail_panel)
 
 	var detail_vbox: VBoxContainer = VBoxContainer.new()
-	detail_vbox.add_theme_constant_override("separation", 6)
+	detail_vbox.add_theme_constant_override("separation", 7)
 	detail_panel.add_child(detail_vbox)
 
 	var top_info_row: HBoxContainer = HBoxContainer.new()
@@ -9421,13 +10287,22 @@ func _ensure_enemy_intel_modal() -> void:
 	_enemy_intel_threat_badge.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
 	top_info_row.add_child(_enemy_intel_threat_badge)
 
-	_enemy_intel_threat_label = _create_label("위험도: 낮음", 11, COLOR_OK)
+	_enemy_intel_threat_label = _create_label("위험도: 낮음 (★☆☆)", 11, COLOR_OK)
 	_enemy_intel_threat_badge.add_child(_enemy_intel_threat_label)
 
-	# 베이스 링 컬러 표시 행
+	# 중단: 좌측 스탯/링/약점 + 우측 적 카드 썸네일
+	var mid_row: HBoxContainer = HBoxContainer.new()
+	mid_row.add_theme_constant_override("separation", 10)
+	detail_vbox.add_child(mid_row)
+
+	var mid_left_vbox: VBoxContainer = VBoxContainer.new()
+	mid_left_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mid_left_vbox.add_theme_constant_override("separation", 5)
+	mid_row.add_child(mid_left_vbox)
+
 	var ring_row: HBoxContainer = HBoxContainer.new()
 	ring_row.add_theme_constant_override("separation", 6)
-	detail_vbox.add_child(ring_row)
+	mid_left_vbox.add_child(ring_row)
 
 	_enemy_intel_ring_swatch = ColorRect.new()
 	_enemy_intel_ring_swatch.name = "EnemyRingColorSwatch"
@@ -9438,26 +10313,54 @@ func _ensure_enemy_intel_modal() -> void:
 	_enemy_intel_ring_label = _create_label("베이스 링: 에메랄드 링 (#2E7D4F)", 11, COLOR_TEXT)
 	ring_row.add_child(_enemy_intel_ring_label)
 
-	_enemy_intel_stats_label = _create_label("HP 14 · 공격 3 · 방어 1 · 민첩 1", 11, COLOR_MUTED)
+	_enemy_intel_stats_label = _create_label("HP 14 · 이동 1칸/턴 · 공격 3 · 방어 1 · 민첩 1", 11, COLOR_TEXT)
 	_enemy_intel_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail_vbox.add_child(_enemy_intel_stats_label)
+	mid_left_vbox.add_child(_enemy_intel_stats_label)
+
+	var weak_box: PanelContainer = PanelContainer.new()
+	weak_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD, 1, 6, 8.0, 5.0))
+	mid_left_vbox.add_child(weak_box)
+	_enemy_intel_weakness_label = _create_label("약점/대응: -", 11, UiThemeB.COLOR_WARN)
+	_enemy_intel_weakness_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	weak_box.add_child(_enemy_intel_weakness_label)
 
 	_enemy_intel_card_slot = CenterContainer.new()
 	_enemy_intel_card_slot.custom_minimum_size = Vector2(96.0, 134.0)
 	_enemy_intel_card_slot.visible = false
-	detail_vbox.add_child(_enemy_intel_card_slot)
+	mid_row.add_child(_enemy_intel_card_slot)
 
-	detail_vbox.add_child(_create_label("행동 패턴 · BEHAVIOR PATTERNS", 11, UiThemeB.COLOR_GOLD_DARK))
+	# 하단 2열: 행동 패턴 vs 처치 보상 & 유물 힌트
+	var lower_row: HBoxContainer = HBoxContainer.new()
+	lower_row.add_theme_constant_override("separation", 10)
+	detail_vbox.add_child(lower_row)
+
+	var pat_col: VBoxContainer = VBoxContainer.new()
+	pat_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pat_col.add_theme_constant_override("separation", 4)
+	lower_row.add_child(pat_col)
+	pat_col.add_child(_create_label("주요 특성 및 행동 패턴 · BEHAVIORS", 11, UiThemeB.COLOR_GOLD_DARK))
 	_enemy_intel_patterns_label = _create_label("-", 11, COLOR_TEXT)
 	_enemy_intel_patterns_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail_vbox.add_child(_enemy_intel_patterns_label)
+	pat_col.add_child(_enemy_intel_patterns_label)
 
-	detail_vbox.add_child(_create_label("드롭 보상 · DROP REWARDS", 11, UiThemeB.COLOR_GOLD_DARK))
+	var reward_col: VBoxContainer = VBoxContainer.new()
+	reward_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reward_col.add_theme_constant_override("separation", 4)
+	lower_row.add_child(reward_col)
+	reward_col.add_child(_create_label("처치 보상 · DROP REWARDS", 11, UiThemeB.COLOR_GOLD_DARK))
 	_enemy_intel_drops_label = _create_label("-", 11, COLOR_OK)
 	_enemy_intel_drops_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	detail_vbox.add_child(_enemy_intel_drops_label)
+	reward_col.add_child(_enemy_intel_drops_label)
+	reward_col.add_child(_create_label("전리품 / 유물 힌트 · RELIC HINT", 11, UiThemeB.COLOR_GOLD_DARK))
+	_enemy_intel_relic_hint_label = _create_label("-", 11, UiThemeB.COLOR_INK)
+	_enemy_intel_relic_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	reward_col.add_child(_enemy_intel_relic_hint_label)
 
-	_enemy_intel_close_button = _create_button("닫기 · CLOSE", close_enemy_intel_modal)
+	_enemy_intel_habitat_label = _create_label("종류: - | 서식지: -", 11, COLOR_MUTED)
+	_enemy_intel_habitat_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail_vbox.add_child(_enemy_intel_habitat_label)
+
+	_enemy_intel_close_button = _create_button("닫기 · CLOSE (BACK TO BATTLE / MAP)", close_enemy_intel_modal)
 	_enemy_intel_close_button.name = "EnemyIntelCloseButton"
 	UiThemeB.apply_button_theme(_enemy_intel_close_button, &"gold")
 	vbox.add_child(_enemy_intel_close_button)
@@ -9469,12 +10372,17 @@ func _refresh_enemy_intel_modal() -> void:
 	UiThemeB.apply_button_theme(_enemy_intel_filter_all_button, &"gold" if not _enemy_intel_filter_encountered_only else &"secondary")
 	UiThemeB.apply_button_theme(_enemy_intel_filter_met_button, &"gold" if _enemy_intel_filter_encountered_only else &"secondary")
 
-	var entries: Array[Dictionary] = get_enemy_intel_entries(_enemy_intel_filter_encountered_only)
+	var all_met_count: int = get_enemy_intel_entries(true, "").size()
+	if _enemy_intel_list_header_label != null:
+		_enemy_intel_list_header_label.text = "MUTANTS & MONSTERS (%d Encountered)" % all_met_count
+
+	var entries: Array[Dictionary] = get_enemy_intel_entries(_enemy_intel_filter_encountered_only, _enemy_intel_search_query)
 	_clear_container_children(_enemy_intel_list_vbox)
 
 	var selected_entry: Dictionary = {}
 	if entries.is_empty():
-		var empty_lbl: Label = _create_label("조우한 적이 아직 없습니다.", 11, COLOR_MUTED)
+		var empty_msg: String = "검색 결과가 없습니다." if not _enemy_intel_search_query.is_empty() else "조우한 적이 아직 없습니다."
+		var empty_lbl: Label = _create_label(empty_msg, 11, COLOR_MUTED)
 		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_enemy_intel_list_vbox.add_child(empty_lbl)
 	else:
@@ -9493,12 +10401,13 @@ func _refresh_enemy_intel_modal() -> void:
 			var enc_cnt: int = int(entry.get("encounter_count", 0))
 			var def_cnt: int = int(entry.get("defeated_count", 0))
 			var ring_col: Color = Color(entry.get("ring_color", COLOR_OK))
+			var stars_str: String = str(entry.get("danger_stars", "★☆☆"))
 			var btn: Button = Button.new()
 			btn.name = "IntelEntry_%s" % eid
 			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			var met_tag: String = "조우 %d/처치 %d" % [enc_cnt, def_cnt] if met else "미조우"
-			btn.text = "● %s [%s] · %s" % [str(entry.get("name", eid)), str(entry.get("threat_label", "낮음")), met_tag]
+			btn.text = "● %s %s\n[%s] %s" % [str(entry.get("name", eid)), stars_str, str(entry.get("threat_label", "낮음")), met_tag]
 			btn.add_theme_stylebox_override(
 				"normal",
 				UiThemeB.create_button_style(UiThemeB.COLOR_GOLD_SOFT if is_sel else UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD if is_sel else ring_col, 2 if is_sel else 1, 6, 8.0, 5.0)
@@ -9516,23 +10425,31 @@ func _refresh_enemy_intel_modal() -> void:
 		_enemy_intel_stats_label.text = "-"
 		_enemy_intel_patterns_label.text = "-"
 		_enemy_intel_drops_label.text = "-"
+		if _enemy_intel_weakness_label != null:
+			_enemy_intel_weakness_label.text = "약점/대응: -"
+		if _enemy_intel_relic_hint_label != null:
+			_enemy_intel_relic_hint_label.text = "-"
+		if _enemy_intel_habitat_label != null:
+			_enemy_intel_habitat_label.text = "종류: - | 서식지: -"
 		if _enemy_intel_card_slot != null:
 			_enemy_intel_card_slot.visible = false
 		return
 
 	var sel_ring_col: Color = Color(selected_entry.get("ring_color", COLOR_OK))
 	var sel_threat_lbl: String = str(selected_entry.get("threat_label", "낮음"))
+	var sel_stars: String = str(selected_entry.get("danger_stars", "★☆☆"))
 	_enemy_intel_name_label.text = str(selected_entry.get("name", "적"))
 	_enemy_intel_threat_badge.add_theme_stylebox_override("panel", _create_banner_style(sel_ring_col))
-	_enemy_intel_threat_label.text = "위험도: %s" % sel_threat_lbl
+	_enemy_intel_threat_label.text = "위험도: %s (%s)" % [sel_threat_lbl, sel_stars]
 	_enemy_intel_threat_label.add_theme_color_override("font_color", sel_ring_col)
 	_enemy_intel_ring_swatch.color = sel_ring_col
 	_enemy_intel_ring_label.text = "베이스 링: %s (%s)" % [
 		str(selected_entry.get("ring_name", "에메랄드 링")),
 		str(selected_entry.get("ring_hex", "#2E7D4F")),
 	]
-	_enemy_intel_stats_label.text = "HP %d · 공격 %d · 방어 %d · 민첩 %d · 도주보정 %s · 피격 스트레스 +%d (조우 %d · 처치 %d)" % [
+	_enemy_intel_stats_label.text = "HP %d · 이동 %d칸/턴 · 공격 %d · 방어 %d · 민첩 %d\n도주보정 %s · 피격 스트레스 +%d (조우 %d · 처치 %d)" % [
 		int(selected_entry.get("max_hp", 14)),
+		int(selected_entry.get("movement_hexes", 1)),
 		int(selected_entry.get("attack", 3)),
 		int(selected_entry.get("defense", 1)),
 		int(selected_entry.get("agility", 1)),
@@ -9541,6 +10458,8 @@ func _refresh_enemy_intel_modal() -> void:
 		int(selected_entry.get("encounter_count", 0)),
 		int(selected_entry.get("defeated_count", 0)),
 	]
+	if _enemy_intel_weakness_label != null:
+		_enemy_intel_weakness_label.text = "약점 · 대응 팁: %s" % str(selected_entry.get("weakness", "정면 교전 주의"))
 
 	var pat_lines: PackedStringArray = PackedStringArray()
 	for p_v: Variant in (selected_entry.get("patterns", []) as Array):
@@ -9552,6 +10471,14 @@ func _refresh_enemy_intel_modal() -> void:
 		if d_v is Dictionary:
 			drop_lines.append("• %s" % str((d_v as Dictionary).get("display", "")))
 	_enemy_intel_drops_label.text = "\n".join(drop_lines) if not drop_lines.is_empty() else "• 드롭 없음"
+
+	if _enemy_intel_relic_hint_label != null:
+		_enemy_intel_relic_hint_label.text = "• %s" % str(selected_entry.get("relic_hint", "기본 보급품 확보"))
+	if _enemy_intel_habitat_label != null:
+		_enemy_intel_habitat_label.text = "종류: %s  |  서식지: %s" % [
+			str(selected_entry.get("threat_type", "위협체")),
+			str(selected_entry.get("habitats", "전 지역")),
+		]
 
 	if _enemy_intel_card_slot != null:
 		_clear_container_children(_enemy_intel_card_slot)
@@ -9669,8 +10596,33 @@ func trigger_set_world_seed(seed_value: int) -> int:
 		_hex_map_view.set("map_seed", applied)
 	if _world_seed_input != null and is_instance_valid(_world_seed_input):
 		_world_seed_input.text = str(applied)
+	_update_world_seed_code_label()
 	_append_log("시드", "WORLD SEED 설정: %d" % applied, COLOR_OK)
 	return applied
+
+
+func trigger_set_world_seed_text(seed_text: String) -> Dictionary:
+	var cleaned: String = seed_text.strip_edges()
+	if cleaned.is_empty():
+		return {"ok": false, "seed": int(_game_state.call("get_world_seed")) if (_game_state != null and _game_state.has_method("get_world_seed")) else 2026, "code": ""}
+	var applied_seed: int = 2026
+	var applied_code: String = cleaned.to_upper()
+	var is_custom_code: bool = false
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("set_world_seed_from_text"):
+		var res_d: Dictionary = _game_state.call("set_world_seed_from_text", cleaned) as Dictionary
+		applied_seed = int(res_d.get("seed", 2026))
+		applied_code = str(res_d.get("code", ""))
+		is_custom_code = bool(res_d.get("is_custom_code", false))
+	elif cleaned.is_valid_int():
+		applied_seed = maxi(1, abs(cleaned.to_int()))
+		applied_code = str(applied_seed)
+	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.get("map_seed") != null:
+		_hex_map_view.set("map_seed", applied_seed)
+	if _world_seed_input != null and is_instance_valid(_world_seed_input):
+		_world_seed_input.text = applied_code if is_custom_code else str(applied_seed)
+	_update_world_seed_code_label()
+	_append_log("시드", "WORLD SEED 설정: %s (%d)" % [applied_code, applied_seed], COLOR_OK)
+	return {"ok": true, "seed": applied_seed, "code": applied_code, "is_custom_code": is_custom_code}
 
 
 func trigger_randomize_world_seed() -> int:
@@ -9685,23 +10637,49 @@ func trigger_randomize_world_seed() -> int:
 		_hex_map_view.set("map_seed", next_seed)
 	if _world_seed_input != null and is_instance_valid(_world_seed_input):
 		_world_seed_input.text = str(next_seed)
+	_update_world_seed_code_label()
 	_append_log("시드", "WORLD SEED 무작위 생성: %d" % next_seed, COLOR_OK)
 	return next_seed
 
 
-func _format_slot_meta_line(meta: Dictionary) -> String:
+func _update_world_seed_code_label() -> void:
+	if _world_seed_code_label == null or not is_instance_valid(_world_seed_code_label):
+		return
+	var code_str: String = ""
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_world_seed_code"):
+		code_str = str(_game_state.call("get_world_seed_code"))
+	_world_seed_code_label.text = "시드 코드: %s · 고유한 헥스 지형·POI·위험 구역을 생성합니다." % (code_str if not code_str.is_empty() else "2026-WOLF")
+
+
+func _format_slot_meta_line(meta: Dictionary, include_relics: bool = false) -> String:
 	if not bool(meta.get("valid", false)):
-		return "비어 있음 · 저장 기록 없음"
+		return "[EMPTY SLOT] 저장된 기록이 없습니다."
 	var saved_at: String = str(meta.get("saved_at", "")).strip_edges()
 	var time_part: String = saved_at.substr(0, 16).replace("T", " ") if saved_at.length() >= 16 else (saved_at if not saved_at.is_empty() else "방금 전")
-	var seed_val: int = int(meta.get("world_seed", 2026))
-	return "Day %d · HP %d · 카드 %d장 · Seed %d · %s" % [
+	var loc_tag: String = "거점 쉼터" if bool(meta.get("has_shelter", false)) else "야외 탐험"
+	var seed_code: String = str(meta.get("world_seed_code", str(int(meta.get("world_seed", 2026)))))
+	var line: String = "Day %d · %s\nStatus: HP %d/%d · 식량 %d · 수분 %d · 스트레스 %d · 카드 %d장\nTimestamp: %s · Seed %s" % [
 		int(meta.get("day", 1)),
+		loc_tag,
 		int(meta.get("hp", 100)),
+		maxi(1, int(meta.get("max_hp", 100))),
+		int(meta.get("hunger", 100)),
+		int(meta.get("thirst", 100)),
+		int(meta.get("stress", 0)),
 		int(meta.get("card_count", 0)),
-		seed_val,
 		time_part,
+		seed_code,
 	]
+	if include_relics:
+		var r_names: Array = meta.get("relic_names", []) as Array
+		if not r_names.is_empty():
+			var joined_r: PackedStringArray = PackedStringArray()
+			for rv: Variant in r_names:
+				joined_r.append(str(rv))
+			line += "\nKey Relics: %s" % ", ".join(joined_r)
+		else:
+			line += "\nKey Relics: 없음"
+	return line
 
 
 func _ensure_save_load_modal() -> void:
@@ -9724,47 +10702,48 @@ func _ensure_save_load_modal() -> void:
 	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
 	_save_load_modal_panel = PanelContainer.new()
 	_save_load_modal_panel.name = "SaveLoadUnifiedModalPanel"
-	_save_load_modal_panel.custom_minimum_size = Vector2(maxf(480.0, float(m.get("popup_width", COMBAT_POPUP_WIDTH))), 0.0)
+	_save_load_modal_panel.custom_minimum_size = Vector2(maxf(620.0, float(m.get("popup_width", COMBAT_POPUP_WIDTH))), 0.0)
 	_save_load_modal_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_save_load_modal_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_GOLD))
+	_save_load_modal_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(16.0, 14.0))
 	center.add_child(_save_load_modal_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
 	_save_load_modal_panel.add_child(vbox)
 
-	var title_lbl: Label = _create_label("SAVE / LOAD · 세이브 슬롯 관리", 16, COLOR_TEXT)
+	var title_lbl: Label = _create_label("SAVE & LOAD CHRONICLE · 세이브/로드 연대기", 16, COLOR_TEXT)
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title_lbl)
 
-	# 1) 최상단 AUTO-SAVE (Sleep Slot) 카드
+	# 1) 최상단 AUTO-SAVE (Sleep Slot) 골드 하이라이트 카드
 	var auto_card: PanelContainer = PanelContainer.new()
 	auto_card.name = "AutoSaveSleepSlotCard"
-	auto_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD, 2, 8, 10.0, 8.0))
+	auto_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 2, 10, 12.0, 9.0))
 	vbox.add_child(auto_card)
 
 	var auto_hbox: HBoxContainer = HBoxContainer.new()
-	auto_hbox.add_theme_constant_override("separation", 8)
+	auto_hbox.add_theme_constant_override("separation", 10)
 	auto_card.add_child(auto_hbox)
 
 	var auto_info_vbox: VBoxContainer = VBoxContainer.new()
 	auto_info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	auto_info_vbox.add_theme_constant_override("separation", 2)
+	auto_info_vbox.add_theme_constant_override("separation", 3)
 	auto_hbox.add_child(auto_info_vbox)
 
-	auto_info_vbox.add_child(_create_label("AUTO-SAVE (Sleep Slot)", 12, UiThemeB.COLOR_GOLD_DARK))
-	_save_load_auto_meta_label = _create_label("비어 있음 · 저장 기록 없음", 11, COLOR_TEXT)
+	auto_info_vbox.add_child(_create_label("AUTO-SAVE (Sleep Slot) · 자동 수면 슬롯", 12, UiThemeB.COLOR_GOLD_DARK))
+	_save_load_auto_meta_label = _create_label("[EMPTY SLOT] 저장된 기록이 없습니다.", 11, COLOR_TEXT)
 	_save_load_auto_meta_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	auto_info_vbox.add_child(_save_load_auto_meta_label)
 
 	_save_load_auto_load_button = _create_button("LOAD", func(): trigger_load_autosave_slot())
 	_save_load_auto_load_button.name = "AutoSaveLoadButton"
 	_save_load_auto_load_button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_save_load_auto_load_button.custom_minimum_size = Vector2(78.0, 32.0)
+	_save_load_auto_load_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_save_load_auto_load_button.custom_minimum_size = Vector2(92.0, 36.0)
 	UiThemeB.apply_button_theme(_save_load_auto_load_button, &"gold")
 	auto_hbox.add_child(_save_load_auto_load_button)
 
-	# 2) 수동 슬롯 3칸 (Slot 1 ~ 3: LOAD / OVERWRITE / DELETE)
+	# 2) 수동 슬롯 3칸 (Slot 1 ~ 3: LOAD / OVERWRITE(빈 슬롯 시 SAVE NEW) / DELETE)
 	_save_load_slot_meta_labels.clear()
 	_save_load_slot_load_buttons.clear()
 	_save_load_slot_overwrite_buttons.clear()
@@ -9775,36 +10754,38 @@ func _ensure_save_load_modal() -> void:
 		slot_card.add_theme_stylebox_override("panel", UiThemeB.create_inset_style())
 		vbox.add_child(slot_card)
 
-		var slot_vbox: VBoxContainer = VBoxContainer.new()
-		slot_vbox.add_theme_constant_override("separation", 5)
-		slot_card.add_child(slot_vbox)
+		var slot_hbox: HBoxContainer = HBoxContainer.new()
+		slot_hbox.add_theme_constant_override("separation", 8)
+		slot_card.add_child(slot_hbox)
 
-		var slot_hdr: HBoxContainer = HBoxContainer.new()
-		slot_hdr.add_theme_constant_override("separation", 6)
-		slot_vbox.add_child(slot_hdr)
+		var slot_info_vbox: VBoxContainer = VBoxContainer.new()
+		slot_info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot_info_vbox.add_theme_constant_override("separation", 2)
+		slot_hbox.add_child(slot_info_vbox)
 
-		slot_hdr.add_child(_create_label("SLOT %d · 수동 슬롯" % s_idx, 12, COLOR_TEXT))
-		var meta_lbl: Label = _create_label("비어 있음 · 저장 기록 없음", 11, COLOR_MUTED)
-		meta_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		meta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		meta_lbl.clip_text = true
-		meta_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		slot_hdr.add_child(meta_lbl)
+		slot_info_vbox.add_child(_create_label("SLOT %d · 수동 연대기 슬롯" % s_idx, 12, COLOR_TEXT))
+		var meta_lbl: Label = _create_label("[EMPTY SLOT] 저장된 기록이 없습니다.", 11, COLOR_MUTED)
+		meta_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		slot_info_vbox.add_child(meta_lbl)
 		_save_load_slot_meta_labels.append(meta_lbl)
 
 		var btn_row: HBoxContainer = HBoxContainer.new()
-		btn_row.add_theme_constant_override("separation", 6)
-		slot_vbox.add_child(btn_row)
+		btn_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		btn_row.add_theme_constant_override("separation", 5)
+		slot_hbox.add_child(btn_row)
 
 		var captured_slot: int = s_idx
 		var load_btn: Button = _create_button("LOAD", func(): trigger_load_manual_slot(captured_slot))
 		load_btn.name = "Slot%dLoadButton" % s_idx
+		load_btn.custom_minimum_size = Vector2(68.0, 32.0)
 		UiThemeB.apply_button_theme(load_btn, &"ok")
-		var ow_btn: Button = _create_button("OVERWRITE", func(): trigger_save_manual_slot(captured_slot))
+		var ow_btn: Button = _create_button("SAVE NEW", func(): trigger_save_manual_slot(captured_slot))
 		ow_btn.name = "Slot%dOverwriteButton" % s_idx
+		ow_btn.custom_minimum_size = Vector2(92.0, 32.0)
 		UiThemeB.apply_button_theme(ow_btn, &"gold")
 		var del_btn: Button = _create_button("DELETE", func(): trigger_delete_manual_slot(captured_slot))
 		del_btn.name = "Slot%dDeleteButton" % s_idx
+		del_btn.custom_minimum_size = Vector2(72.0, 32.0)
 		UiThemeB.apply_button_theme(del_btn, &"danger")
 
 		btn_row.add_child(load_btn)
@@ -9814,43 +10795,69 @@ func _ensure_save_load_modal() -> void:
 		_save_load_slot_overwrite_buttons.append(ow_btn)
 		_save_load_slot_delete_buttons.append(del_btn)
 
-	# 3) 하단 WORLD SEED + RANDOM 행
+	# 3) 하단 WORLD SEED + RANDOM + 시드 코드 설명
 	var seed_card: PanelContainer = PanelContainer.new()
 	seed_card.name = "WorldSeedRowCard"
-	seed_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD, 1, 8, 10.0, 6.0))
+	seed_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD, 1, 8, 10.0, 8.0))
 	vbox.add_child(seed_card)
+
+	var seed_vbox: VBoxContainer = VBoxContainer.new()
+	seed_vbox.add_theme_constant_override("separation", 4)
+	seed_card.add_child(seed_vbox)
 
 	var seed_row: HBoxContainer = HBoxContainer.new()
 	seed_row.add_theme_constant_override("separation", 8)
-	seed_card.add_child(seed_row)
+	seed_vbox.add_child(seed_row)
 
-	seed_row.add_child(_create_label("WORLD SEED", 12, UiThemeB.COLOR_GOLD_DARK))
+	seed_row.add_child(_create_label("WORLD SEED:", 12, UiThemeB.COLOR_GOLD_DARK))
 
 	_world_seed_input = LineEdit.new()
 	_world_seed_input.name = "WorldSeedInput"
 	_world_seed_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_world_seed_input.text = "2026"
-	_world_seed_input.placeholder_text = "숫자 시드 입력"
+	_world_seed_input.placeholder_text = "숫자 또는 시드 코드 (예: 4829-X92-WOLF)"
+	_world_seed_input.add_theme_stylebox_override("normal", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD, 1, 6, 8.0, 4.0))
+	_world_seed_input.add_theme_color_override("font_color", COLOR_TEXT)
 	_world_seed_input.text_submitted.connect(_on_world_seed_submitted)
 	seed_row.add_child(_world_seed_input)
 
 	_world_seed_random_button = _create_button("RANDOM", func(): trigger_randomize_world_seed())
 	_world_seed_random_button.name = "WorldSeedRandomButton"
 	_world_seed_random_button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_world_seed_random_button.custom_minimum_size = Vector2(92.0, 30.0)
+	_world_seed_random_button.custom_minimum_size = Vector2(96.0, 30.0)
 	UiThemeB.apply_button_theme(_world_seed_random_button, &"gold")
 	seed_row.add_child(_world_seed_random_button)
 
-	_save_load_close_button = _create_button("닫기 · CLOSE", close_save_load_modal)
+	_world_seed_code_label = _create_label("시드 코드: - · 고유한 헥스 지형·POI·위험 구역을 생성합니다.", 10, COLOR_MUTED)
+	_world_seed_code_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	seed_vbox.add_child(_world_seed_code_label)
+
+	var footer_row: HBoxContainer = HBoxContainer.new()
+	footer_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(footer_row)
+
+	var cancel_btn: Button = _create_button("CANCEL · 취소", close_save_load_modal)
+	cancel_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	cancel_btn.custom_minimum_size = Vector2(120.0, 32.0)
+	UiThemeB.apply_button_theme(cancel_btn, &"secondary")
+	footer_row.add_child(cancel_btn)
+
+	var spacer: Control = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer_row.add_child(spacer)
+
+	_save_load_close_button = _create_button("CLOSE · 닫기", close_save_load_modal)
 	_save_load_close_button.name = "SaveLoadCloseButton"
-	UiThemeB.apply_button_theme(_save_load_close_button, &"secondary")
-	vbox.add_child(_save_load_close_button)
+	_save_load_close_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_save_load_close_button.custom_minimum_size = Vector2(120.0, 32.0)
+	UiThemeB.apply_button_theme(_save_load_close_button, &"gold")
+	footer_row.add_child(_save_load_close_button)
 
 
 func _on_world_seed_submitted(new_text: String) -> void:
 	var cleaned: String = new_text.strip_edges()
-	if cleaned.is_valid_int():
-		trigger_set_world_seed(cleaned.to_int())
+	if not cleaned.is_empty():
+		trigger_set_world_seed_text(cleaned)
 	else:
 		_refresh_save_load_modal()
 
@@ -9862,7 +10869,7 @@ func _refresh_save_load_modal() -> void:
 	var auto_meta: Dictionary = snap.get("autosave", {}) as Dictionary
 	var auto_valid: bool = bool(auto_meta.get("valid", false))
 	if _save_load_auto_meta_label != null:
-		_save_load_auto_meta_label.text = _format_slot_meta_line(auto_meta)
+		_save_load_auto_meta_label.text = _format_slot_meta_line(auto_meta, true)
 		_save_load_auto_meta_label.add_theme_color_override("font_color", COLOR_TEXT if auto_valid else COLOR_MUTED)
 	if _save_load_auto_load_button != null:
 		_save_load_auto_load_button.disabled = not auto_valid
@@ -9872,14 +10879,17 @@ func _refresh_save_load_modal() -> void:
 		var smeta: Dictionary = manual_slots[i] as Dictionary
 		var svalid: bool = bool(smeta.get("valid", false))
 		if i < _save_load_slot_meta_labels.size():
-			_save_load_slot_meta_labels[i].text = _format_slot_meta_line(smeta)
+			_save_load_slot_meta_labels[i].text = _format_slot_meta_line(smeta, false)
 			_save_load_slot_meta_labels[i].add_theme_color_override("font_color", COLOR_TEXT if svalid else COLOR_MUTED)
 		if i < _save_load_slot_load_buttons.size():
 			_save_load_slot_load_buttons[i].disabled = not svalid
 		if i < _save_load_slot_delete_buttons.size():
 			_save_load_slot_delete_buttons[i].disabled = not svalid
 		if i < _save_load_slot_overwrite_buttons.size():
+			_save_load_slot_overwrite_buttons[i].text = "OVERWRITE" if svalid else "SAVE NEW"
 			_save_load_slot_overwrite_buttons[i].disabled = (_game_state == null or not is_instance_valid(_game_state))
 
 	if _world_seed_input != null:
-		_world_seed_input.text = str(int(snap.get("world_seed", 2026)))
+		var custom_code: String = str(_game_state.get("world_seed_code")).strip_edges() if (_game_state != null and is_instance_valid(_game_state) and _game_state.get("world_seed_code") != null) else ""
+		_world_seed_input.text = custom_code if not custom_code.is_empty() else str(int(snap.get("world_seed", 2026)))
+	_update_world_seed_code_label()

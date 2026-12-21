@@ -316,6 +316,7 @@ var save_mode: StringName = SAVE_MODE_NORMAL
 var saved_coord: Vector2i = Vector2i.ZERO
 var has_saved_coord: bool = false
 var world_seed: int = DEFAULT_WORLD_SEED
+var world_seed_code: String = ""
 var run_records: Dictionary = DEFAULT_RUN_RECORDS.duplicate(true)
 var locale: String = "ko"
 # Phase 2 동적 확장·방문·POI 고갈 진행도 스냅샷 (save_mvp.json 직렬화용)
@@ -344,6 +345,8 @@ var _equipped_items: Dictionary = {
 var _active_effects: Array[Dictionary] = []
 # Phase 2 적 도감(Enemy Intel) 조우/처치 기록: {"zombie": {"count": 1, "defeated": 1, "last_day": 2}}
 var _encountered_enemies: Dictionary = {}
+# 시안 B 유물함(Reliquary): [{"id", "name", "desc", "scavenge_bonus_pct", "defense_bonus", "attack_bonus", "flee_bonus_pct"}]
+var _relics: Array[Dictionary] = []
 
 # TODO(향후 확장 placeholder - 별도 모듈/확정 후 연결):
 # - 체온(temperature) 및 상태이상(출혈/식중독/감염/부상/저체온): GDD [C-01], [C-04]
@@ -413,6 +416,7 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	_equipped_items = {"weapon": {}, "armor": {}, "accessory": {}}
 	_active_effects.clear()
 	_encountered_enemies.clear()
+	_relics.clear()
 	if grant_starter_kit:
 		grant_starting_items(false)
 	if emit_signals:
@@ -1356,24 +1360,54 @@ static func extract_save_meta(parsed: Dictionary) -> Dictionary:
 	var raw_meta: Dictionary = parsed.get("meta", {}) as Dictionary if parsed.get("meta", null) is Dictionary else {}
 	var vitals_src: Dictionary = parsed.get("vitals", {}) as Dictionary if parsed.get("vitals", null) is Dictionary else parsed
 	var cards_arr: Array = parsed.get("cards", []) as Array if parsed.get("cards", null) is Array else []
+	var relics_arr: Array = parsed.get("relics", []) as Array if parsed.get("relics", null) is Array else []
 
 	var meta_day: int = maxi(DEFAULT_START_DAY, int(raw_meta.get("day", parsed.get("day", DEFAULT_START_DAY))))
 	var meta_hp: int = maxi(MIN_VITAL, int(raw_meta.get("hp", vitals_src.get("hp", DEFAULT_START_HP))))
+	var meta_max_hp: int = maxi(1, int(raw_meta.get("max_hp", vitals_src.get("max_hp", DEFAULT_MAX_HP))))
+	var meta_hunger: int = clampi(int(raw_meta.get("hunger", vitals_src.get("hunger", DEFAULT_START_HUNGER))), MIN_VITAL, DEFAULT_MAX_HUNGER)
+	var meta_thirst: int = clampi(int(raw_meta.get("thirst", vitals_src.get("thirst", DEFAULT_START_THIRST))), MIN_VITAL, DEFAULT_MAX_THIRST)
+	var meta_stress: int = clampi(int(raw_meta.get("stress", vitals_src.get("stress", DEFAULT_START_STRESS))), MIN_VITAL, DEFAULT_MAX_STRESS)
+	var meta_shelter: bool = bool(raw_meta.get("has_shelter", parsed.get("has_shelter", false)))
 	var meta_cards: int = maxi(0, int(raw_meta.get("card_count", cards_arr.size())))
 	var meta_alive: bool = bool(raw_meta.get("is_alive", parsed.get("is_alive", meta_hp > MIN_VITAL)))
 	var meta_victory: bool = bool(raw_meta.get("victory", parsed.get("is_victory", false)))
 	var saved_at: String = str(parsed.get("saved_at", raw_meta.get("saved_at", ""))).strip_edges()
 	var schema_ver: int = maxi(1, int(parsed.get("schema_version", SAVE_SCHEMA_VERSION)))
+	var meta_seed: int = int(raw_meta.get("world_seed", parsed.get("world_seed", DEFAULT_WORLD_SEED)))
+	var meta_seed_code: String = str(raw_meta.get("world_seed_code", parsed.get("world_seed_code", ""))).strip_edges()
+	if meta_seed_code.is_empty():
+		meta_seed_code = format_world_seed_code(meta_seed)
+
+	var relic_names: Array[String] = []
+	if raw_meta.get("relic_names", null) is Array:
+		for rn: Variant in (raw_meta["relic_names"] as Array):
+			var s: String = str(rn).strip_edges()
+			if not s.is_empty():
+				relic_names.append(s)
+	elif not relics_arr.is_empty():
+		for rv: Variant in relics_arr:
+			if rv is Dictionary:
+				var rname: String = str((rv as Dictionary).get("name", (rv as Dictionary).get("id", ""))).strip_edges()
+				if not rname.is_empty():
+					relic_names.append(rname)
 
 	return {
 		"saved_at": saved_at,
 		"schema_version": schema_ver,
 		"day": meta_day,
 		"hp": meta_hp,
+		"max_hp": meta_max_hp,
+		"hunger": meta_hunger,
+		"thirst": meta_thirst,
+		"stress": meta_stress,
+		"has_shelter": meta_shelter,
+		"relic_names": relic_names,
 		"card_count": meta_cards,
 		"is_alive": meta_alive,
 		"victory": meta_victory,
-		"world_seed": int(raw_meta.get("world_seed", parsed.get("world_seed", DEFAULT_WORLD_SEED))),
+		"world_seed": meta_seed,
+		"world_seed_code": meta_seed_code,
 	}
 
 
@@ -1381,6 +1415,11 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 	var saved_at: String = Time.get_datetime_string_from_system(false, false)
 	var alive_now: bool = is_alive()
 	var victory_now: bool = is_victory()
+	var relic_name_list: Array[String] = []
+	for rv: Dictionary in _relics:
+		var rname: String = str(rv.get("name", rv.get("id", ""))).strip_edges()
+		if not rname.is_empty():
+			relic_name_list.append(rname)
 	var payload: Dictionary = {
 		"schema_version": SAVE_SCHEMA_VERSION,
 		"saved_at": saved_at,
@@ -1389,13 +1428,21 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 			"schema_version": SAVE_SCHEMA_VERSION,
 			"day": day,
 			"hp": hp,
+			"max_hp": max_hp,
+			"hunger": hunger,
+			"thirst": thirst,
+			"stress": stress,
+			"has_shelter": has_shelter,
+			"relic_names": relic_name_list,
 			"card_count": _cards.size(),
 			"is_alive": alive_now,
 			"victory": victory_now,
 			"world_seed": world_seed,
+			"world_seed_code": get_world_seed_code(),
 		},
 		"day": day,
 		"world_seed": world_seed,
+		"world_seed_code": world_seed_code,
 		"target_survival_days": target_survival_days,
 		"game_mode": String(game_mode),
 		"ending_achieved": ending_achieved,
@@ -1420,6 +1467,7 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"active_effects": get_explicit_active_effects(),
 		"encountered_enemies": get_encountered_enemies(),
 		"equipped_items": get_equipped_items(),
+		"relics": get_relics(),
 		"cards": get_cards(),
 	}
 	if not _tile_progress.is_empty():
@@ -1546,6 +1594,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 			}
 
 	var next_world_seed: int = int(data.get("world_seed", DEFAULT_WORLD_SEED))
+	var next_world_seed_code: String = str(data.get("world_seed_code", "")).strip_edges()
 	var next_equipped_items: Dictionary = {"weapon": {}, "armor": {}, "accessory": {}}
 	if data.has("equipped_items") and data["equipped_items"] is Dictionary:
 		var src_eq: Dictionary = data["equipped_items"] as Dictionary
@@ -1555,6 +1604,12 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 				var item_d: Dictionary = (sv as Dictionary).duplicate(true)
 				if not str(item_d.get("id", "")).strip_edges().is_empty():
 					next_equipped_items[sk] = item_d
+
+	var next_relics: Array[Dictionary] = []
+	if data.has("relics") and data["relics"] is Array:
+		for rv: Variant in (data["relics"] as Array):
+			if rv is Dictionary and not str((rv as Dictionary).get("id", "")).strip_edges().is_empty():
+				next_relics.append((rv as Dictionary).duplicate(true))
 
 	var next_cards: Array[Dictionary] = []
 	if data.has("cards"):
@@ -1605,7 +1660,9 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	_active_effects = next_active_effects
 	_encountered_enemies = next_encountered_enemies
 	world_seed = next_world_seed
+	world_seed_code = next_world_seed_code
 	_equipped_items = next_equipped_items
+	_relics = next_relics
 	_cards = next_cards
 	base_stats = DEFAULT_BASE_STATS.duplicate(true)
 	if data.has("base_stats") and data["base_stats"] is Dictionary:
@@ -2265,13 +2322,56 @@ static func delete_save_file(path: String) -> Dictionary:
 	}
 
 
+static func parse_world_seed_text(seed_text: String) -> int:
+	var cleaned: String = seed_text.strip_edges()
+	if cleaned.is_empty():
+		return DEFAULT_WORLD_SEED
+	if cleaned.is_valid_int():
+		return maxi(1, abs(cleaned.to_int()))
+	var upper: String = cleaned.to_upper()
+	var hash_val: int = 2166136261
+	for i: int in range(upper.length()):
+		hash_val = int((hash_val * 16777619) ^ upper.unicode_at(i)) & 0x7FFFFFFF
+	return (hash_val % 899999) + 100000
+
+
+static func format_world_seed_code(seed_value: int) -> String:
+	var s: int = maxi(1, abs(seed_value))
+	var tags: Array[String] = ["WOLF", "PINE", "MILL", "CAMP", "RIVER", "ASH", "FROST", "CROW"]
+	var part1: int = (s % 9000) + 1000
+	var mid_letter: String = char(65 + ((s / 7) % 26))
+	var mid_num: int = (s / 13) % 90 + 10
+	var tag: String = tags[s % tags.size()]
+	return "%04d-%s%02d-%s" % [part1, mid_letter, mid_num, tag]
+
+
 func set_world_seed(seed_value: int) -> int:
 	world_seed = maxi(1, abs(seed_value))
+	world_seed_code = ""
 	return world_seed
+
+
+func set_world_seed_from_text(seed_text: String) -> Dictionary:
+	var cleaned: String = seed_text.strip_edges()
+	if cleaned.is_empty():
+		return {"seed": world_seed, "code": get_world_seed_code(), "is_custom_code": not world_seed_code.is_empty()}
+	if cleaned.is_valid_int():
+		world_seed = maxi(1, abs(cleaned.to_int()))
+		world_seed_code = ""
+		return {"seed": world_seed, "code": get_world_seed_code(), "is_custom_code": false}
+	world_seed = parse_world_seed_text(cleaned)
+	world_seed_code = cleaned.to_upper()
+	return {"seed": world_seed, "code": world_seed_code, "is_custom_code": true}
 
 
 func get_world_seed() -> int:
 	return world_seed
+
+
+func get_world_seed_code() -> String:
+	if not world_seed_code.is_empty():
+		return world_seed_code
+	return format_world_seed_code(world_seed)
 
 
 func randomize_world_seed() -> int:
@@ -2281,6 +2381,7 @@ func randomize_world_seed() -> int:
 	if next_seed == world_seed:
 		next_seed = ((next_seed + 137) % 899999) + 100000
 	world_seed = next_seed
+	world_seed_code = ""
 	return world_seed
 
 
@@ -2450,5 +2551,96 @@ func unequip_slot(slot_key: String) -> Dictionary:
 		"reason": &"",
 		"slot": sk,
 		"unequipped": cur_item.duplicate(true),
+	}
+
+
+# ==============================================================================
+# 시안 B 확장: 유물함(Reliquary), 시간대(Phase of Day), 최고 생존일, 파생 스탯
+# ==============================================================================
+func add_relic(relic: Dictionary) -> bool:
+	var rid: String = str(relic.get("id", "")).strip_edges().to_lower()
+	if rid.is_empty():
+		return false
+	for existing: Dictionary in _relics:
+		if str(existing.get("id", "")).strip_edges().to_lower() == rid:
+			return false
+	var copy: Dictionary = relic.duplicate(true)
+	copy["id"] = rid
+	_relics.append(copy)
+	stats_changed.emit(get_core_stat_details())
+	return true
+
+
+func get_relics() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for r: Dictionary in _relics:
+		out.append(r.duplicate(true))
+	return out
+
+
+func has_relic(relic_id: String) -> bool:
+	var rid: String = relic_id.strip_edges().to_lower()
+	for r: Dictionary in _relics:
+		if str(r.get("id", "")).strip_edges().to_lower() == rid:
+			return true
+	return false
+
+
+func get_relic_bonuses() -> Dictionary:
+	var attack_bonus: int = 0
+	var defense_bonus: int = 0
+	var scavenge_pct: int = 0
+	var flee_pct: int = 0
+	for r: Dictionary in _relics:
+		attack_bonus += int(r.get("attack_bonus", 0))
+		defense_bonus += int(r.get("defense_bonus", 0))
+		scavenge_pct += int(r.get("scavenge_bonus_pct", 0))
+		flee_pct += int(r.get("flee_bonus_pct", 0))
+	return {
+		"attack_bonus": attack_bonus,
+		"defense_bonus": defense_bonus,
+		"scavenge_bonus_pct": scavenge_pct,
+		"flee_bonus_pct": flee_pct,
+		"count": _relics.size(),
+	}
+
+
+func get_day_time_phase() -> Dictionary:
+	var ratio: float = float(current_ap) / float(maxi(1, max_ap))
+	if ratio >= 0.99:
+		return {"id": &"morning", "en": "MORNING", "ko": "아침"}
+	if ratio >= 0.65:
+		return {"id": &"noon", "en": "NOON", "ko": "낮"}
+	if ratio >= 0.35:
+		return {"id": &"afternoon", "en": "AFTERNOON", "ko": "오후"}
+	return {"id": &"dusk", "en": "DUSK", "ko": "황혼"}
+
+
+func get_best_survival_days(history_path: String = DEFAULT_HISTORY_PATH) -> int:
+	var best: int = day
+	var entries: Array[Dictionary] = load_run_history(history_path)
+	for entry: Dictionary in entries:
+		best = maxi(best, int(entry.get("day", 1)))
+	return best
+
+
+func get_derived_combat_stats() -> Dictionary:
+	var str_v: int = get_effective_stat("strength")
+	var agi_v: int = get_effective_stat("agility")
+	var inv_v: int = get_effective_stat("investigation")
+	var fin_v: int = get_effective_stat("finesse")
+	var eq_b: Dictionary = get_equipment_bonuses()
+	var rel_b: Dictionary = get_relic_bonuses()
+	var atk_base: int = 1 + str_v + int(eq_b.get("weapon_bonus", 0)) + int(rel_b.get("attack_bonus", 0))
+	var def_val: int = 1 + int(eq_b.get("defense_bonus", 0)) + int(rel_b.get("defense_bonus", 0)) + (2 if has_shelter else 0)
+	var scavenge_luck: int = clampi((inv_v - 2) * 5 + (fin_v - 2) * 3 + int(rel_b.get("scavenge_bonus_pct", 0)), -20, 60)
+	var speed_flee: int = clampi(50 + (agi_v + int(eq_b.get("agility_bonus", 0))) * 6 + int(rel_b.get("flee_bonus_pct", 0)), 15, 95)
+	return {
+		"attack_min": maxi(1, atk_base + 1),
+		"attack_max": maxi(2, atk_base + 6),
+		"weapon_bonus": int(eq_b.get("weapon_bonus", 0)),
+		"defense_cover": def_val,
+		"scavenge_luck_pct": scavenge_luck,
+		"speed_flee_pct": speed_flee,
 	}
 

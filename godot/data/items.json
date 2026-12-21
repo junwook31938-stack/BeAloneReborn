@@ -53,7 +53,7 @@
       "description": "숲과 들판에서 채집한 열매. 허기와 갈증을 소폭 함께 달랩니다.",
       "category": "food",
       "kind": "consumable",
-      "card_path": "",
+      "card_path": "res://assets/items/card_wild_berries.png",
       "icon_path": "",
       "tags": ["식량", "일회용"],
       "delta": { "hp": 0, "stress": -1, "hunger": 12, "thirst": 8 }
@@ -112,7 +112,7 @@
       "description": "오염된 물과 확정 조합해 깨끗한 생수병(3/3)으로 정화합니다.",
       "category": "medicine",
       "kind": "medicine",
-      "card_path": "",
+      "card_path": "res://assets/items/card_purification_tablets.png",
       "icon_path": "",
       "tags": ["의약품", "정수", "일회용"]
     },
@@ -125,7 +125,7 @@
       "description": "달콤한 기호품. 스트레스를 크게 완화하고 허기를 보충합니다.",
       "category": "food",
       "kind": "luxury",
-      "card_path": "",
+      "card_path": "res://assets/items/card_chocolate.png",
       "icon_path": "",
       "tags": ["식량", "기호품", "일회용"],
       "delta": { "hp": 0, "stress": -16, "hunger": 10, "thirst": -2 }
@@ -139,7 +139,7 @@
       "description": "상처를 진정시키는 자연 약초. 체력과 스트레스를 완화합니다.",
       "category": "medicine",
       "kind": "medicine",
-      "card_path": "",
+      "card_path": "res://assets/items/card_wild_herbs.png",
       "icon_path": "",
       "tags": ["의약품", "식량"],
       "delta": { "hp": 10, "stress": -4, "hunger": 2, "thirst": 0 }
@@ -237,7 +237,7 @@
       "description": "구조 신호의 흔적이 담긴 기록. 확인 시 스트레스를 완화합니다.",
       "category": "general",
       "kind": "clue",
-      "card_path": "",
+      "card_path": "res://assets/items/card_radio_clue.png",
       "icon_path": "",
       "tags": ["단서", "일회용"],
       "delta": { "hp": 0, "stress": -8, "hunger": 0, "thirst": 0 }
@@ -316,7 +316,7 @@
       "description": "임시 도구나 화덕 제작에 쓰이는 단단한 돌 재료입니다.",
       "category": "general",
       "kind": "material",
-      "card_path": "",
+      "card_path": "res://assets/items/card_stone.png",
       "icon_path": "",
       "tags": ["재료"]
     },
@@ -342,7 +342,7 @@
       "description": "묵직한 목재. 화덕·구조물 제작에 사용됩니다.",
       "category": "general",
       "kind": "material",
-      "card_path": "",
+      "card_path": "res://assets/items/card_wood_log.png",
       "icon_path": "",
       "tags": ["재료"]
     },
@@ -369,7 +369,7 @@
       "description": "불꽃을 피우는 착화 도구입니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "",
+      "card_path": "res://assets/items/card_flint.png",
       "icon_path": "",
       "tags": ["도구", "재료"]
     },
@@ -382,7 +382,7 @@
       "description": "거점이 없을 때 AP 1로 체온을 회복하고 오염된 물을 끓여 정화합니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "",
+      "card_path": "res://assets/items/card_campfire.png",
       "icon_path": "",
       "durability": 3,
       "tags": ["시설", "불", "도구"]
@@ -424,7 +424,7 @@
       "description": "장치 해제와 잠금 장치 개방 판정을 보조하는 정밀 도구입니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "",
+      "card_path": "res://assets/items/card_lockpick.png",
       "icon_path": "",
       "durability": 5,
       "tags": ["도구"]
@@ -438,7 +438,7 @@
       "description": "어둠을 밝히고 야생 위협을 견제하는 휴대용 불빛 도구입니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "",
+      "card_path": "res://assets/items/card_torch.png",
       "icon_path": "",
       "durability": 4,
       "tags": ["도구", "불"]
@@ -480,7 +480,7 @@
       "description": "나뭇가지·단검·밧줄로 만든 장병기. 분해 시 단검 내구도를 유지합니다.",
       "category": "equipment",
       "kind": "weapon",
-      "card_path": "",
+      "card_path": "res://assets/items/card_spear.png",
       "icon_path": "",
       "durability": 10,
       "tags": ["무기", "장비"]
@@ -494,7 +494,7 @@
       "description": "한파로부터 체온 저하를 줄여 주는 두꺼운 방한 장비입니다.",
       "category": "equipment",
       "kind": "armor",
-      "card_path": "",
+      "card_path": "res://assets/items/card_winter_coat.png",
       "icon_path": "",
       "durability": 15,
       "tags": ["장비", "방한"]

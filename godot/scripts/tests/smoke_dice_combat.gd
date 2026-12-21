@@ -351,10 +351,14 @@ func _initialize() -> void:
 	var def_rej: Dictionary = sess.execute_action(&"defend")
 	assert(not bool(def_rej.get("ok", true)) and def_rej.get("reason", &"") == &"defend_disabled", "CombatSession.execute_action(&'defend')는 defend_disabled로 거절되어야 함")
 
-	# 다중 적 말 타겟팅 & 2d6 명중률 차이 확인 (좀비 민첩1 vs 약탈자 민첩3)
+	# 다중 적 말 타겟팅 & 2d6 명중률·예상 피해·턴 순서 확인 (좀비 민첩1 vs 약탈자 민첩3)
 	var hit_z: int = int(sess.compute_hit_chance(0).get("percent", -1))
 	var hit_r: int = int(sess.compute_hit_chance(1).get("percent", -1))
 	assert(hit_z > 0 and hit_r > 0 and hit_z >= hit_r, "명중률 계산이 타겟 민첩에 따라 정확히 반영되어야 함")
+	var exp_dmg: Dictionary = sess.compute_expected_damage(0)
+	assert(int(exp_dmg.get("min_dmg", 0)) >= 1 and int(exp_dmg.get("max_dmg", 0)) >= int(exp_dmg.get("min_dmg", 0)) and int(exp_dmg.get("crit_chance_pct", 0)) == 17, "예상 피해 범위·치명타 계산 불일치")
+	var turn_order: Array[String] = sess.get_turn_order_names()
+	assert(turn_order.size() == 3 and turn_order[0] == "생존자", "민첩 기반 턴 순서(생존자 선공) 계산 불일치")
 	assert(sess.select_target(1) and sess.selected_target_index == 1, "2번 적 말(약탈자) 타겟팅 전환 실패")
 
 	# USE ITEM: AP 0 소모, HP 회복 (80 -> 100)
@@ -381,7 +385,7 @@ func _initialize() -> void:
 	var sess_apply: Dictionary = sess.apply_to_game_state(gs, true, false)
 	assert(bool(sess_apply.get("ok", false)) and gs.has_encountered_enemy("zombie") and gs.has_encountered_enemy("raider"), "전투 결과 반영 시 조우 적 도감 기록이 남아야 함")
 
-	# 적 도감 카탈로그 검증 (위험도, 베이스 링 컬러, 행동 패턴, 드롭 보상 xN)
+	# 적 도감 카탈로그 검증 (위험도·별점·종류·서식지·약점·유물 힌트·베이스 링 컬러·행동 패턴·드롭 보상 xN)
 	var intel_cat: Array = session_script.get_enemy_intel_catalog(gs.get_encountered_enemies())
 	assert(intel_cat.size() >= 7, "적 도감 카탈로그는 7종 이상 프리셋을 포함해야 함")
 	var found_raider_intel: bool = false
@@ -391,12 +395,17 @@ func _initialize() -> void:
 			assert(
 				bool(entry.get("encountered", false))
 				and str(entry.get("ring_hex", "")) == "#B87314"
+				and str(entry.get("danger_stars", "")) == "★★☆"
+				and not str(entry.get("weakness", "")).is_empty()
+				and not str(entry.get("habitats", "")).is_empty()
+				and not str(entry.get("relic_hint", "")).is_empty()
+				and int(entry.get("movement_hexes", 0)) >= 1
 				and not (entry.get("patterns", []) as Array).is_empty()
 				and str(((entry.get("drops", []) as Array)[0] as Dictionary).get("display", "")).contains("x1"),
-				"약탈자 도감 메타(조우·베이스 링 컬러·행동 패턴·드롭 xN) 불일치"
+				"약탈자 도감 메타(조우·별점·약점·서식지·유물 힌트·베이스 링·행동 패턴·드롭 xN) 불일치"
 			)
 	assert(found_raider_intel, "약탈자 도감 항목을 찾을 수 없음")
-	print("[PASS] 10. 시안 B Phase 2 CombatSession.execute_action() 3버튼·다중 타겟팅·명중률·AP/HP-20·적 도감 확인")
+	print("[PASS] 10. 시안 B Phase 2+3단계 CombatSession.execute_action() 3버튼·아레나 예측·턴 순서·적 도감 메타 확인")
 
 	gs.free()
 	quit(0)

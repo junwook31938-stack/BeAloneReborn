@@ -86,6 +86,58 @@ const ENEMY_BEHAVIOR_PATTERNS: Dictionary = {
 	],
 }
 
+const ENEMY_INTEL_META: Dictionary = {
+	&"zombie": {
+		"threat_type": "감염체",
+		"habitats": "폐가, 평지, 도로",
+		"weakness": "둔중한 이동 — 장병기(창)와 원거리 견제에 취약",
+		"relic_hint": "처치 시 비상 식량·붕대 등 기초 보급품 확보",
+		"movement_hexes": 1,
+	},
+	&"raider": {
+		"threat_type": "무장 약탈자",
+		"habitats": "도로, 폐가, 보급 초소",
+		"weakness": "방어 태세 전환 직후를 피하고 선제 타격 권장",
+		"relic_hint": "처치 시 단검·장비 및 희귀 유물 단서 획득",
+		"movement_hexes": 2,
+	},
+	&"feral_dog": {
+		"threat_type": "야수",
+		"habitats": "숲, 언덕, 평지",
+		"weakness": "방어력 0 — 화염·근접 일격에 큰 피해",
+		"relic_hint": "빠른 선공 주의 · 도주 대신 단기 결전 권장",
+		"movement_hexes": 2,
+	},
+	&"infected_brute": {
+		"threat_type": "중형 감염체",
+		"habitats": "폐가, 폐허 도시, 보급 초소",
+		"weakness": "민첩 1 — 도주 보정 +2로 이탈·재정비에 유리",
+		"relic_hint": "고급 의료품(구급상자) 및 희귀 재료 드롭",
+		"movement_hexes": 1,
+	},
+	&"scavenger": {
+		"threat_type": "숲 약탈꾼",
+		"habitats": "숲, 야영 텐트, 도로",
+		"weakness": "낮은 체력 — 초반 집중 타격으로 빠른 제압 가능",
+		"relic_hint": "생수병·생존 보급품 수급에 유리",
+		"movement_hexes": 2,
+	},
+	&"armored_stalker": {
+		"threat_type": "중장 추적자",
+		"habitats": "언덕, 폐허 도시, 보급 초소",
+		"weakness": "높은 방어(3) — 무기 보너스(+2 이상) 장착 필수",
+		"relic_hint": "강력한 방어구·전투 유물 획득 힌트 보유",
+		"movement_hexes": 2,
+	},
+	&"pack_alpha": {
+		"threat_type": "우두머리 야수",
+		"habitats": "깊은 숲, 바위 언덕",
+		"weakness": "도주 매우 어려움(-2) — 화염·회복 아이템 사전 준비",
+		"relic_hint": "늑대 송곳니 유물(근접 치명타 보너스) 단서",
+		"movement_hexes": 2,
+	},
+}
+
 var outcome: StringName = OUTCOME_ONGOING
 var turn_count: int = 0
 var selected_target_index: int = 0
@@ -186,12 +238,20 @@ static func get_enemy_intel_catalog(encountered_map: Dictionary = {}) -> Array[D
 		var def_count: int = maxi(0, int(enc_info.get("defeated", 0)))
 		var patterns: Array = ENEMY_BEHAVIOR_PATTERNS.get(pid, ["기본 근접 공격"]) as Array
 		var drops: Array[Dictionary] = format_enemy_drop_rewards(preset.get("reward_cards", []) as Array)
+		var intel_meta: Dictionary = ENEMY_INTEL_META.get(pid, {}) as Dictionary
+		var star_rating: String = "★★★" if threat == DiceCombat.THREAT_HIGH else ("★★☆" if threat == DiceCombat.THREAT_MEDIUM else "★☆☆")
 		catalog.append({
 			"id": eid,
 			"preset_id": pid,
 			"name": str(preset.get("name", eid)),
 			"threat_level": threat,
 			"threat_label": str(ring_spec.get("label", "낮음")),
+			"danger_stars": star_rating,
+			"threat_type": str(intel_meta.get("threat_type", "위협체")),
+			"habitats": str(intel_meta.get("habitats", "야외 전역")),
+			"weakness": str(intel_meta.get("weakness", "정면 장기전 주의")),
+			"relic_hint": str(intel_meta.get("relic_hint", "생존 보급품 드롭")),
+			"movement_hexes": int(intel_meta.get("movement_hexes", 1)),
 			"ring_hex": str(ring_spec.get("ring_hex", "#2E7D4F")),
 			"ring_name": str(ring_spec.get("ring_name", "에메랄드 링")),
 			"ring_color": ring_spec.get("ring_color", Color(0.18, 0.49, 0.31, 1.0)),
@@ -309,6 +369,56 @@ func compute_flee_chance(target_index: int = -1) -> Dictionary:
 		"pursuit_power": pursuit_power,
 		"target_index": idx,
 	}
+
+
+func compute_expected_damage(target_index: int = -1) -> Dictionary:
+	var idx: int = target_index if target_index >= 0 else selected_target_index
+	if idx < 0 or idx >= enemies.size():
+		return {"min_dmg": 0, "max_dmg": 0, "avg_dmg": 0, "crit_chance_pct": 17, "need_die": 1}
+	var target: Dictionary = enemies[idx]
+	var guarding: bool = StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD
+	var weapon_bonus: int = int(player.get("weapon_bonus", 0))
+	var atk_power: int = int(player.get("attack", 3)) + weapon_bonus
+	var t_def: int = int(target.get("defense", 1)) + (2 if guarding else 0)
+	var min_dmg: int = maxi(1, 1 + atk_power - t_def)
+	var max_dmg: int = maxi(1, DIE_SIDES + atk_power - t_def)
+	var avg_dmg: int = int(roundf(float(min_dmg + max_dmg) * 0.5))
+	var t_eva: int = int(target.get("agility", 1)) + (1 if guarding else 0)
+	# 적 평균 주사위(3.5 -> 4) 기준 명중 필요 눈금 힌트
+	var need_die: int = clampi(4 + t_eva - atk_power, 1, DIE_SIDES)
+	return {
+		"min_dmg": min_dmg,
+		"max_dmg": max_dmg,
+		"avg_dmg": avg_dmg,
+		"crit_chance_pct": 17,
+		"need_die": need_die,
+		"target_index": idx,
+	}
+
+
+func get_turn_order_names() -> Array[String]:
+	var actors: Array[Dictionary] = [
+		{"name": "생존자", "agility": int(player.get("agility", 2)), "priority": 0},
+	]
+	for i: int in range(enemies.size()):
+		var e: Dictionary = enemies[i]
+		if bool(e.get("alive", false)) and int(e.get("hp", 0)) > 0:
+			actors.append({
+				"name": str(e.get("name", "적")),
+				"agility": int(e.get("agility", 1)),
+				"priority": i + 1,
+			})
+	actors.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ag_a: int = int(a.get("agility", 0))
+		var ag_b: int = int(b.get("agility", 0))
+		if ag_a != ag_b:
+			return ag_a > ag_b
+		return int(a.get("priority", 0)) < int(b.get("priority", 0))
+	)
+	var names: Array[String] = []
+	for act: Dictionary in actors:
+		names.append(str(act.get("name", "")))
+	return names
 
 
 ## 순수 전투 액션 실행 진입점 (ATTACK / USE ITEM / FLEE; DEFEND 제외).

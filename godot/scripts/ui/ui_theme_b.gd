@@ -7,22 +7,28 @@ extends RefCounted
 ## - 샌드 서브 카드: #F5EBE0
 ## - 골드 테두리/강조: #D4AF37
 
-const COLOR_CREAM: Color = Color(0.972549, 0.956863, 0.92549, 1.0)       # #F8F4EC
-const COLOR_SAND: Color = Color(0.960784, 0.921569, 0.878431, 1.0)       # #F5EBE0
-const COLOR_GOLD: Color = Color(0.831373, 0.686275, 0.215686, 1.0)       # #D4AF37
-const COLOR_GOLD_DARK: Color = Color(0.619608, 0.490196, 0.109804, 1.0)  # #9E7D1C
-const COLOR_GOLD_SOFT: Color = Color(0.94902, 0.894118, 0.72549, 1.0)    # #F2E4B9
-const COLOR_SAND_DEEP: Color = Color(0.898039, 0.839216, 0.768627, 1.0)  # #E5D6C4
+const COLOR_CREAM: Color = Color(0.972549, 0.956863, 0.92549, 1.0)        # #F8F4EC 크림 양피지
+const COLOR_PARCHMENT_BRIGHT: Color = Color(0.980392, 0.960784, 0.909804, 1.0) # #FAF5E8 밝은 양피지
+const COLOR_SAND: Color = Color(0.960784, 0.921569, 0.878431, 1.0)        # #F5EBE0 따뜻한 샌드
+const COLOR_GOLD: Color = Color(0.831373, 0.686275, 0.215686, 1.0)        # #D4AF37 앤틱 골드
+const COLOR_HONEY_GOLD: Color = Color(0.901961, 0.737255, 0.345098, 1.0)  # #E6BC58 허니 골드
+const COLOR_GOLD_DARK: Color = Color(0.619608, 0.490196, 0.109804, 1.0)   # #9E7D1C
+const COLOR_GOLD_SOFT: Color = Color(0.960784, 0.909804, 0.752941, 1.0)   # #F5E8C0
+const COLOR_SAND_DEEP: Color = Color(0.898039, 0.839216, 0.768627, 1.0)   # #E5D6C4
+const COLOR_WOOD_FRAME: Color = Color(0.603922, 0.419608, 0.270588, 1.0)  # #9A6B45 우드 프레임
+const COLOR_WOOD_DARK: Color = Color(0.427451, 0.286275, 0.172549, 1.0)   # #6D492C 짙은 우드 테두리
+const COLOR_WOOD_LIGHT: Color = Color(0.843137, 0.725490, 0.556863, 1.0)  # #D7B98E 햇살 테이블 우드
 
-const COLOR_INK: Color = Color(0.172549, 0.141176, 0.117647, 1.0)        # #2C241E
-const COLOR_INK_MUTED: Color = Color(0.431373, 0.384314, 0.337255, 1.0)  # #6E6256
-const COLOR_OK: Color = Color(0.180392, 0.490196, 0.309804, 1.0)         # #2E7D4F
-const COLOR_CAUTION: Color = Color(0.721569, 0.45098, 0.078431, 1.0)     # #B87314
-const COLOR_WARN: Color = Color(0.721569, 0.196078, 0.164706, 1.0)       # #B8322A
-const COLOR_INFO: Color = Color(0.180392, 0.415686, 0.556863, 1.0)       # #2E6A8E
+const COLOR_INK: Color = Color(0.243137, 0.180392, 0.133333, 1.0)         # #3E2E22 따뜻한 갈색 잉크
+const COLOR_INK_MUTED: Color = Color(0.466667, 0.400000, 0.337255, 1.0)   # #776656
+const COLOR_OK: Color = Color(0.211765, 0.545098, 0.352941, 1.0)          # #368B5A
+const COLOR_CAUTION: Color = Color(0.760784, 0.478431, 0.117647, 1.0)     # #C27A1E
+const COLOR_WARN: Color = Color(0.839216, 0.301961, 0.243137, 1.0)        # #D64D3E 코랄 레드
+const COLOR_INFO: Color = Color(0.223529, 0.486275, 0.654902, 1.0)        # #397CA7
+const COLOR_STRESS_PURPLE: Color = Color(0.556863, 0.368627, 0.658824, 1.0) # #8E5EA8 스트레스 보라
 
-const COLOR_SCRIM: Color = Color(0.12, 0.10, 0.08, 0.64)
-const COLOR_MENU_SCRIM: Color = Color(0.11, 0.09, 0.07, 0.82)
+const COLOR_SCRIM: Color = Color(0.18, 0.13, 0.09, 0.54)
+const COLOR_MENU_SCRIM: Color = Color(0.843137, 0.725490, 0.556863, 0.94)
 
 
 static func create_panel_style(
@@ -163,3 +169,44 @@ static func create_bar_fill_style(fill_color: Color) -> StyleBoxFlat:
 	style.bg_color = Color(fill_color.r, fill_color.g, fill_color.b, 0.86)
 	style.set_corner_radius_all(3)
 	return style
+
+
+## 시안 B 테이블탑 보드 책 프레임 (외곽 우드 테두리 + 밝은 크림 양피지)
+static func create_board_book_frame_style(pad_x: float = 18.0, pad_y: float = 14.0) -> StyleBoxFlat:
+	var style: StyleBoxFlat = create_panel_style(COLOR_CREAM, COLOR_WOOD_FRAME, 4, 12, pad_x, pad_y)
+	style.shadow_color = Color(0.22, 0.15, 0.09, 0.32)
+	style.shadow_size = 14
+	style.shadow_offset = Vector2(0.0, 5.0)
+	return style
+
+
+## 시안 B 상단 중앙 5대 수치 바이탈 리본 바
+static func create_top_ribbon_style() -> StyleBoxFlat:
+	var style: StyleBoxFlat = create_panel_style(COLOR_CREAM, COLOR_WOOD_FRAME, 2, 10, 14.0, 6.0)
+	style.shadow_color = Color(0.20, 0.14, 0.08, 0.22)
+	style.shadow_size = 6
+	style.shadow_offset = Vector2(0.0, 3.0)
+	return style
+
+
+## 시안 B 메인 메뉴 우하단 핀 꽂힌 LATEST RECORD 메모 카드
+static func create_pinned_note_style() -> StyleBoxFlat:
+	var style: StyleBoxFlat = create_panel_style(Color(0.99, 0.97, 0.92, 1.0), COLOR_WOOD_FRAME, 2, 6, 14.0, 12.0)
+	style.shadow_color = Color(0.20, 0.14, 0.08, 0.28)
+	style.shadow_size = 8
+	style.shadow_offset = Vector2(3.0, 4.0)
+	return style
+
+
+## 시안 B 하단 우드 보드 독 스타일
+static func create_wood_dock_style() -> StyleBoxFlat:
+	var style: StyleBoxFlat = create_panel_style(COLOR_WOOD_FRAME.lightened(0.18), COLOR_WOOD_DARK, 2, 10, 10.0, 7.0)
+	style.shadow_color = Color(0.18, 0.12, 0.07, 0.28)
+	style.shadow_size = 8
+	style.shadow_offset = Vector2(0.0, 3.0)
+	return style
+
+
+## 시안 B 2x2 말풍선 액션 토스트 내부 카드
+static func create_toast_card_style() -> StyleBoxFlat:
+	return create_panel_style(Color(0.99, 0.975, 0.94, 1.0), COLOR_SAND_DEEP.darkened(0.12), 1, 8, 8.0, 6.0)
