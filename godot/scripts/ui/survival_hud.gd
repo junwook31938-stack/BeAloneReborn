@@ -271,7 +271,15 @@ var _backpack_tab_reliquary_button: Button = null
 var _backpack_reliquary_box: PanelContainer = null
 var _backpack_reliquary_list_vbox: VBoxContainer = null
 var _backpack_char_vitals_label: Label = null
+var _backpack_char_ap_label: Label = null
+var _backpack_active_effects_label: Label = null
+var _backpack_vital_bars: Dictionary = {}
 var _backpack_derived_stats_label: Label = null
+var _backpack_detail_icon_rect: TextureRect = null
+var _backpack_detail_icon_fallback: Label = null
+var _backpack_detail_name_label: Label = null
+var _backpack_detail_cat_label: Label = null
+var _backpack_item_atlas_cache: Dictionary = {}
 var _backpack_filter_buttons: Dictionary = {}
 var _backpack_category_filter: StringName = BACKPACK_FILTER_ALL
 var _backpack_recipe_row: HBoxContainer = null
@@ -2661,7 +2669,8 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	if _combat_popup_panel != null and is_instance_valid(_combat_popup_panel):
 		_combat_popup_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
 	if _backpack_popup_panel != null and is_instance_valid(_backpack_popup_panel):
-		_backpack_popup_panel.custom_minimum_size = Vector2(book_wide_w, 0.0)
+		var bp_wide_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.90, 920.0, 1180.0)
+		_backpack_popup_panel.custom_minimum_size = Vector2(bp_wide_w, 0.0)
 	if _backpack_grid != null and is_instance_valid(_backpack_grid):
 		_backpack_grid.columns = int(m["grid_columns"])
 	if _death_warning_panel != null and is_instance_valid(_death_warning_panel):
@@ -2713,22 +2722,29 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			mm_btn.custom_minimum_size = Vector2(mm_btn.custom_minimum_size.x, 54.0 if is_quit_btn else 68.0)
 			mm_btn.add_theme_font_size_override("font_size", maxi(18, btn_font))
 
-	# 배낭 상단 탭·필터·장비 슬롯 버튼은 720p 세로 화면에서 하단 실행 버튼이 잘리지 않도록 콤팩트 터치 높이(38px) 유지
-	var sub_btn_h: float = maxf(36.0, min_btn_h * 0.76)
+	# 배낭 상단 탭·필터·장비 슬롯 버튼은 시안 B 책 비율에 맞춰 720p 세로 안에 완벽 수납되도록 콤팩트 높이 유지
+	var sub_btn_h: float = 32.0
 	for sub_btn: Button in [_backpack_tab_use_button, _backpack_tab_craft_button, _backpack_tab_dismantle_button, _backpack_tab_reliquary_button, _backpack_locale_button]:
 		if sub_btn != null and is_instance_valid(sub_btn):
 			sub_btn.custom_minimum_size = Vector2(sub_btn.custom_minimum_size.x, sub_btn_h)
-			sub_btn.add_theme_font_size_override("font_size", min_font)
+			sub_btn.add_theme_font_size_override("font_size", 14)
 	for f_btn_v: Variant in _backpack_filter_buttons.values():
 		var f_btn: Button = f_btn_v as Button
 		if f_btn != null and is_instance_valid(f_btn):
-			f_btn.custom_minimum_size = Vector2(f_btn.custom_minimum_size.x, sub_btn_h - 2.0)
-			f_btn.add_theme_font_size_override("font_size", maxi(14, min_font - 1))
+			f_btn.custom_minimum_size = Vector2(f_btn.custom_minimum_size.x, 28.0)
+			f_btn.add_theme_font_size_override("font_size", 13)
 	for eq_btn_v: Variant in _backpack_equip_slot_buttons.values():
 		var eq_btn: Button = eq_btn_v as Button
 		if eq_btn != null and is_instance_valid(eq_btn):
-			eq_btn.custom_minimum_size = Vector2(eq_btn.custom_minimum_size.x, sub_btn_h)
-			eq_btn.add_theme_font_size_override("font_size", maxi(14, min_font - 1))
+			eq_btn.custom_minimum_size = Vector2(eq_btn.custom_minimum_size.x, 68.0)
+			eq_btn.add_theme_font_size_override("font_size", 13)
+	for detail_btn: Button in [_backpack_action_button, _backpack_equip_button, _backpack_empty_button, _backpack_discard_button]:
+		if detail_btn != null and is_instance_valid(detail_btn):
+			detail_btn.custom_minimum_size = Vector2(detail_btn.custom_minimum_size.x, 34.0)
+			detail_btn.add_theme_font_size_override("font_size", 14)
+	if _backpack_close_button != null and is_instance_valid(_backpack_close_button):
+		_backpack_close_button.custom_minimum_size = Vector2(220.0, 38.0)
+		_backpack_close_button.add_theme_font_size_override("font_size", 15)
 
 	_refresh_active_effects_ui()
 	return m
@@ -7185,8 +7201,16 @@ func open_backpack_modal(initial_tab: StringName = &"") -> bool:
 	_ensure_backpack_modal()
 	if _backpack_modal_layer == null:
 		return false
+	close_action_toast()
 	_backpack_modal_layer.move_to_front()
 	_backpack_modal_layer.visible = true
+	if style_b_clean_board_layout:
+		if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel):
+			_bottom_action_panel.visible = false
+		if _day_phase_badge_panel != null and is_instance_valid(_day_phase_badge_panel):
+			_day_phase_badge_panel.visible = false
+		if _active_effects_toggle_button != null and is_instance_valid(_active_effects_toggle_button):
+			_active_effects_toggle_button.visible = false
 	_refresh_backpack_modal()
 	return true
 
@@ -7195,6 +7219,13 @@ func close_backpack_modal() -> void:
 	clear_vital_preview()
 	if _backpack_modal_layer != null and is_instance_valid(_backpack_modal_layer):
 		_backpack_modal_layer.visible = false
+	if not is_main_menu_open():
+		if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel):
+			_bottom_action_panel.visible = true
+		if _day_phase_badge_panel != null and is_instance_valid(_day_phase_badge_panel):
+			_day_phase_badge_panel.visible = true
+		if _active_effects_toggle_button != null and is_instance_valid(_active_effects_toggle_button):
+			_active_effects_toggle_button.visible = true
 
 
 func toggle_backpack_modal() -> bool:
@@ -7447,6 +7478,78 @@ func _format_backpack_block_reason(reason: StringName) -> String:
 			return String(reason)
 
 
+func _create_item_art_atlas(tex: Texture2D) -> Texture2D:
+	if tex == null:
+		return null
+	var rid_key: int = tex.get_instance_id()
+	if _backpack_item_atlas_cache.has(rid_key):
+		return _backpack_item_atlas_cache[rid_key] as Texture2D
+	var sz: Vector2 = tex.get_size()
+	if sz.x <= 16.0 or sz.y <= 16.0:
+		return tex
+	# 504x710 카드 에셋인 경우 상단 수채화 일러스트 영역만 깔끔히 크롭해 밝은 슬롯 카드에 자연스럽게 배치
+	if sz.y > sz.x * 1.15:
+		var text_box_rect: Rect2 = _get_card_text_box_anchors(tex)
+		var crop_top: float = sz.y * 0.065
+		var crop_bottom: float = maxf(crop_top + 16.0, sz.y * clampf(text_box_rect.position.y - 0.04, 0.42, 0.62))
+		var crop_left: float = sz.x * 0.10
+		var crop_w: float = sz.x * 0.80
+		var atlas: AtlasTexture = AtlasTexture.new()
+		atlas.atlas = tex
+		atlas.region = Rect2(crop_left, crop_top, crop_w, crop_bottom - crop_top)
+		_backpack_item_atlas_cache[rid_key] = atlas
+		return atlas
+	_backpack_item_atlas_cache[rid_key] = tex
+	return tex
+
+
+func _add_backpack_vital_bar_row(parent: VBoxContainer, key: String, icon_sym: String, label_prefix: String, bar_color: Color) -> void:
+	var row_vbox: VBoxContainer = VBoxContainer.new()
+	row_vbox.add_theme_constant_override("separation", 2)
+	parent.add_child(row_vbox)
+
+	var top_row: HBoxContainer = HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 4)
+	row_vbox.add_child(top_row)
+
+	var icon_lbl: Label = Label.new()
+	icon_lbl.text = icon_sym
+	icon_lbl.add_theme_font_size_override("font_size", 15)
+	icon_lbl.add_theme_color_override("font_color", bar_color)
+	top_row.add_child(icon_lbl)
+
+	var val_lbl: Label = Label.new()
+	val_lbl.text = "%s: 100 / 100" % label_prefix
+	val_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	val_lbl.add_theme_font_size_override("font_size", 14)
+	val_lbl.add_theme_color_override("font_color", COLOR_TEXT)
+	top_row.add_child(val_lbl)
+
+	var status_lbl: Label = Label.new()
+	status_lbl.text = "Healthy"
+	status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	status_lbl.add_theme_font_size_override("font_size", 13)
+	status_lbl.add_theme_color_override("font_color", COLOR_MUTED)
+	top_row.add_child(status_lbl)
+
+	var bar: ProgressBar = ProgressBar.new()
+	bar.min_value = 0.0
+	bar.max_value = 100.0
+	bar.value = 100.0
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0.0, 9.0)
+	bar.add_theme_stylebox_override("background", UiThemeB.create_bar_bg_style())
+	bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(bar_color))
+	row_vbox.add_child(bar)
+
+	_backpack_vital_bars[key] = {
+		"bar": bar,
+		"val": val_lbl,
+		"status": status_lbl,
+		"prefix": label_prefix,
+	}
+
+
 func _ensure_backpack_modal() -> void:
 	if _backpack_popup_panel != null or not _ui_built or _root_control == null:
 		return
@@ -7455,8 +7558,14 @@ func _ensure_backpack_modal() -> void:
 
 	_backpack_modal_layer = CenterContainer.new()
 	_backpack_modal_layer.name = "BackpackModalLayer"
-	_backpack_modal_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_backpack_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_backpack_modal_layer.anchor_left = 0.0
+	_backpack_modal_layer.anchor_top = 0.0
+	_backpack_modal_layer.anchor_right = 1.0
+	_backpack_modal_layer.anchor_bottom = 1.0
+	# 상단 5대 수치 리본 바 아래에 배치해 시안 B처럼 상단 리본이 그대로 보이도록 한다
+	_backpack_modal_layer.offset_top = 64.0
+	_backpack_modal_layer.offset_bottom = -8.0
+	_backpack_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_backpack_modal_layer.visible = false
 	_root_control.add_child(_backpack_modal_layer)
 
@@ -7464,32 +7573,44 @@ func _ensure_backpack_modal() -> void:
 
 	_backpack_popup_panel = PanelContainer.new()
 	_backpack_popup_panel.name = "BackpackPopupPanel"
-	_backpack_popup_panel.custom_minimum_size = Vector2(maxf(760.0, float(m.get("backpack_width", BACKPACK_POPUP_WIDTH))), 0.0)
+	_backpack_popup_panel.custom_minimum_size = Vector2(maxf(960.0, float(m.get("backpack_width", BACKPACK_POPUP_WIDTH))), 0.0)
 	_backpack_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_backpack_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(16.0, 12.0))
+	_backpack_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(12.0, 8.0))
 	_backpack_modal_layer.add_child(_backpack_popup_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
+	vbox.add_theme_constant_override("separation", 5)
 	_backpack_popup_panel.add_child(vbox)
 
+	# 상단 우드 타이틀 리본 + 우측 언어/카드수
 	var header: HBoxContainer = HBoxContainer.new()
 	header.add_theme_constant_override("separation", 8)
 	vbox.add_child(header)
 
-	_backpack_title_label = _create_label(_tr("ui.backpack.title", "CHARACTER STATUS & BACKPACK · 배낭 인벤토리"), 15, UiThemeB.COLOR_WOOD_DARK)
-	_backpack_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(_backpack_title_label)
+	var hdr_plaque: PanelContainer = PanelContainer.new()
+	hdr_plaque.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_plaque.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.84, 0.67, 0.48, 1.0), UiThemeB.COLOR_WOOD_DARK, 2, 8, 12.0, 3.0))
+	header.add_child(hdr_plaque)
+
+	_backpack_title_label = Label.new()
+	_backpack_title_label.text = "CHARACTER STATUS & BACKPACK"
+	_backpack_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_backpack_title_label.add_theme_font_size_override("font_size", 18)
+	_backpack_title_label.add_theme_color_override("font_color", Color(0.20, 0.12, 0.06, 1.0))
+	hdr_plaque.add_child(_backpack_title_label)
 
 	_backpack_locale_button = _create_button(_format_locale_button_text(get_locale_code()), _on_locale_button_pressed)
 	_backpack_locale_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	header.add_child(_backpack_locale_button)
 
-	_backpack_count_label = _create_label("Cards 0 / 40", 13, COLOR_TEXT)
-	_backpack_count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_backpack_count_label = Label.new()
+	_backpack_count_label.text = "Cards 0 / 40"
+	_backpack_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_backpack_count_label.add_theme_font_size_override("font_size", 14)
+	_backpack_count_label.add_theme_color_override("font_color", COLOR_TEXT)
 	header.add_child(_backpack_count_label)
 
-	# 상단 탭: [사용 / INVENTORY & STATS] · [조합 / CRAFTING] · [분해] · [유물함 / RELIQUARY]
+	# 상단 폴더 탭 (i18n 키 헬퍼 경유 유지)
 	var tab_row: HBoxContainer = HBoxContainer.new()
 	tab_row.add_theme_constant_override("separation", 6)
 	vbox.add_child(tab_row)
@@ -7497,105 +7618,162 @@ func _ensure_backpack_modal() -> void:
 	_backpack_tab_use_button = _create_button(_tr("ui.backpack.tab.use", "사용"), _on_backpack_tab_use_pressed)
 	_backpack_tab_craft_button = _create_button(_tr("ui.backpack.tab.craft", "조합"), _on_backpack_tab_craft_pressed)
 	_backpack_tab_dismantle_button = _create_button(_tr("ui.backpack.tab.dismantle", "분해"), _on_backpack_tab_dismantle_pressed)
-	_backpack_tab_reliquary_button = _create_button("RELIQUARY · 유물함", func(): set_backpack_tab(BACKPACK_TAB_RELIQUARY))
+	_backpack_tab_reliquary_button = _create_button("RELIQUARY (0)", func(): set_backpack_tab(BACKPACK_TAB_RELIQUARY))
 	_backpack_tab_reliquary_button.name = "BackpackTabReliquaryButton"
 	tab_row.add_child(_backpack_tab_use_button)
 	tab_row.add_child(_backpack_tab_craft_button)
 	tab_row.add_child(_backpack_tab_dismantle_button)
 	tab_row.add_child(_backpack_tab_reliquary_button)
 
-	# 시안 B 2열 구조: 좌측 캐릭터 프로필·파생스탯·장비 3칸 | 우측 배낭 슬롯·무게·필터·미리보기
+	# 시안 B 좌우 2페이지 펼침 구조: 좌측 캐릭터 프로필+바이탈바+파생스탯+장비 3칸 | 우측 배낭 슬롯 그리드 + 선택 아이템 상세 카드
 	var two_col_hbox: HBoxContainer = HBoxContainer.new()
 	two_col_hbox.name = "BackpackTwoColBody"
-	two_col_hbox.add_theme_constant_override("separation", 10)
+	two_col_hbox.add_theme_constant_override("separation", 8)
 	vbox.add_child(two_col_hbox)
 
-	# --- 좌측 컬럼: SURVIVOR: THE EXPLORER + 5대 상태 + 파생 스탯 + 장비 3칸 ---
+	# ==================== 좌측 페이지: SURVIVOR: THE EXPLORER ====================
 	var status_equip_card: PanelContainer = PanelContainer.new()
 	status_equip_card.name = "BackpackStatsEquipPanel"
-	status_equip_card.custom_minimum_size = Vector2(248.0, 0.0)
-	status_equip_card.size_flags_horizontal = Control.SIZE_FILL
-	status_equip_card.add_theme_stylebox_override("panel", UiThemeB.create_inset_style())
+	status_equip_card.custom_minimum_size = Vector2(360.0, 0.0)
+	status_equip_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_equip_card.size_flags_stretch_ratio = 0.72
+	status_equip_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 10, 10.0, 8.0))
 	two_col_hbox.add_child(status_equip_card)
 
 	var se_vbox: VBoxContainer = VBoxContainer.new()
-	se_vbox.add_theme_constant_override("separation", 6)
+	se_vbox.add_theme_constant_override("separation", 5)
 	status_equip_card.add_child(se_vbox)
 
+	var surv_title: Label = Label.new()
+	surv_title.text = "SURVIVOR: THE EXPLORER"
+	surv_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	surv_title.add_theme_font_size_override("font_size", 15)
+	surv_title.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+	se_vbox.add_child(surv_title)
+
+	# 상단: 좌측 초상화 메달 + 우측 4대 컬러 바이탈 바 + AP
 	var char_hdr: HBoxContainer = HBoxContainer.new()
-	char_hdr.add_theme_constant_override("separation", 6)
+	char_hdr.add_theme_constant_override("separation", 8)
 	se_vbox.add_child(char_hdr)
 
-	var portrait_tex: Texture2D = _load_cached_item_texture("res://assets/enemies/portrait_player.png")
+	var portrait_frame: PanelContainer = PanelContainer.new()
+	portrait_frame.custom_minimum_size = Vector2(88.0, 88.0)
+	portrait_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	portrait_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_FRAME, 3, 44, 5.0, 5.0))
+	char_hdr.add_child(portrait_frame)
+
+	var portrait_tex: Texture2D = _load_cached_item_texture("res://assets/ui/portrait_survivor.png")
+	if portrait_tex == null:
+		portrait_tex = _load_cached_item_texture("res://assets/enemies/piece_player.png")
 	if portrait_tex != null:
 		var p_rect: TextureRect = TextureRect.new()
 		p_rect.texture = portrait_tex
-		p_rect.custom_minimum_size = Vector2(54.0, 54.0)
 		p_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		p_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		char_hdr.add_child(p_rect)
+		portrait_frame.add_child(p_rect)
+	else:
+		var p_emblem: Label = Label.new()
+		p_emblem.text = "🧭"
+		p_emblem.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		p_emblem.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		p_emblem.add_theme_font_size_override("font_size", 38)
+		portrait_frame.add_child(p_emblem)
 
-	var char_title_vbox: VBoxContainer = VBoxContainer.new()
-	char_title_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	char_hdr.add_child(char_title_vbox)
-	char_title_vbox.add_child(_create_label("SURVIVOR: EXPLORER", 12, UiThemeB.COLOR_WOOD_DARK))
-	_backpack_char_vitals_label = _create_label("HP 100/100 (Healthy)\nFood 85 · Water 85 · Stress 10", 11, COLOR_TEXT)
-	_backpack_char_vitals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	char_title_vbox.add_child(_backpack_char_vitals_label)
+	var vitals_col: VBoxContainer = VBoxContainer.new()
+	vitals_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vitals_col.add_theme_constant_override("separation", 3)
+	char_hdr.add_child(vitals_col)
 
-	_backpack_derived_stats_label = _create_label("⚔ Attack: 4-9 · 🛡 Def: 1\n⛏ Scavenge: +0% · 💨 Flee: 62%", 11, UiThemeB.COLOR_GOLD_DARK)
+	_backpack_vital_bars.clear()
+	_add_backpack_vital_bar_row(vitals_col, "hp", "♥", "HP", UiThemeB.COLOR_WARN)
+	_add_backpack_vital_bar_row(vitals_col, "hunger", "◆", "Food", UiThemeB.COLOR_CAUTION)
+	_add_backpack_vital_bar_row(vitals_col, "thirst", "●", "Water", UiThemeB.COLOR_INFO)
+	_add_backpack_vital_bar_row(vitals_col, "stress", "◈", "Stress", UiThemeB.COLOR_STRESS_PURPLE)
+
+	_backpack_char_ap_label = Label.new()
+	_backpack_char_ap_label.text = "★ Action Points (AP): 4 / 4"
+	_backpack_char_ap_label.add_theme_font_size_override("font_size", 13)
+	_backpack_char_ap_label.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK)
+	vitals_col.add_child(_backpack_char_ap_label)
+
+	# 기존 테스트 호환용 요약 라벨(숨김 유지하되 데이터 최신 갱신)
+	_backpack_char_vitals_label = Label.new()
+	_backpack_char_vitals_label.visible = false
+	se_vbox.add_child(_backpack_char_vitals_label)
+
+	var sep1: HSeparator = HSeparator.new()
+	se_vbox.add_child(sep1)
+
+	# 파생 전투/생존 스탯 2줄 + 6대 핵심 스탯
+	_backpack_derived_stats_label = Label.new()
+	_backpack_derived_stats_label.text = "⚔ Attack Power: 4-9   |   ⛏ Scavenge Luck: +0%\n🛡 Defense / Cover: 1   |   💨 Speed / Flee: 62%"
 	_backpack_derived_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backpack_derived_stats_label.add_theme_font_size_override("font_size", 13)
+	_backpack_derived_stats_label.add_theme_color_override("font_color", COLOR_TEXT)
 	se_vbox.add_child(_backpack_derived_stats_label)
 
-	_backpack_stats_summary_label = _create_label("STR 2 · AGI 2 · INV 2 · MED 2 · FIN 2 · WIL 2  |  장비: 없음", 10, COLOR_MUTED)
+	_backpack_stats_summary_label = Label.new()
+	_backpack_stats_summary_label.text = "STR 2 · AGI 2 · INV 2 · MED 2 · FIN 2 · WIL 2"
 	_backpack_stats_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backpack_stats_summary_label.add_theme_font_size_override("font_size", 12)
+	_backpack_stats_summary_label.add_theme_color_override("font_color", COLOR_MUTED)
 	se_vbox.add_child(_backpack_stats_summary_label)
 
-	se_vbox.add_child(_create_label("EQUIPMENT SLOTS · 장비 3칸", 11, UiThemeB.COLOR_WOOD_DARK))
+	_backpack_active_effects_label = Label.new()
+	_backpack_active_effects_label.text = "✔ 양호한 상태"
+	_backpack_active_effects_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backpack_active_effects_label.add_theme_font_size_override("font_size", 12)
+	_backpack_active_effects_label.add_theme_color_override("font_color", COLOR_OK)
+	se_vbox.add_child(_backpack_active_effects_label)
 
-	var equip_col: VBoxContainer = VBoxContainer.new()
-	equip_col.name = "BackpackEquipmentSlotsRow"
-	equip_col.add_theme_constant_override("separation", 4)
-	se_vbox.add_child(equip_col)
+	var sep2: HSeparator = HSeparator.new()
+	se_vbox.add_child(sep2)
+
+	# 하단 장비 3칸 가로 나란히 3카드 (Main Hand / Clothing / Accessory)
+	var equip_row: HBoxContainer = HBoxContainer.new()
+	equip_row.name = "BackpackEquipmentSlotsRow"
+	equip_row.add_theme_constant_override("separation", 6)
+	se_vbox.add_child(equip_row)
 
 	_backpack_equip_slot_buttons.clear()
 	var slot_specs: Array[Dictionary] = [
-		{"key": "weapon", "label": "무기"},
-		{"key": "armor", "label": "방어구"},
-		{"key": "accessory", "label": "도구"},
+		{"key": "weapon", "label": "무기\nMain Hand"},
+		{"key": "armor", "label": "방어구\nClothing"},
+		{"key": "accessory", "label": "도구\nAccessory"},
 	]
 	for spec: Dictionary in slot_specs:
 		var sk: String = str(spec["key"])
 		var sl: String = str(spec["label"])
-		var eq_btn: Button = _create_button("[%s] 비어 있음" % sl, _on_backpack_equip_slot_pressed.bind(sk))
+		var eq_btn: Button = _create_button("%s\n(비어 있음)" % sl, _on_backpack_equip_slot_pressed.bind(sk))
 		eq_btn.name = "EquipSlot_%s" % sk
 		eq_btn.disabled = true
+		eq_btn.custom_minimum_size = Vector2(0.0, 68.0)
 		UiThemeB.apply_button_theme(eq_btn, &"secondary")
-		equip_col.add_child(eq_btn)
+		equip_row.add_child(eq_btn)
 		_backpack_equip_slot_buttons[sk] = eq_btn
 
-	# --- 우측 컬럼: AP 안내 + 무게 게이지 + 필터 + 그리드 / 유물함 + 미리보기 ---
+	# ==================== 우측 페이지: BACKPACK SLOTS + SELECTED ITEM DETAIL ====================
+	var right_page_card: PanelContainer = PanelContainer.new()
+	right_page_card.name = "BackpackRightPagePanel"
+	right_page_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_page_card.size_flags_stretch_ratio = 1.28
+	right_page_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 10, 10.0, 8.0))
+	two_col_hbox.add_child(right_page_card)
+
 	var right_col: VBoxContainer = VBoxContainer.new()
 	right_col.name = "BackpackRightColumn"
-	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_col.add_theme_constant_override("separation", 6)
-	two_col_hbox.add_child(right_col)
+	right_col.add_theme_constant_override("separation", 5)
+	right_page_card.add_child(right_col)
 
-	# 전투/캠프 AP 안내 배너 (#F5EBE0 + #D4AF37)
-	var ap_guide_box: PanelContainer = PanelContainer.new()
-	ap_guide_box.name = "BackpackApGuideBanner"
-	ap_guide_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD, 1, 6, 8.0, 4.0))
-	right_col.add_child(ap_guide_box)
-
-	_backpack_ap_guide_label = _create_label("전투: 아이템 사용 AP 0 · 공격/도주 AP 1  |  캠프: 사용·장착·분해 AP 0 · 조합 AP 1", 11, UiThemeB.COLOR_GOLD_DARK)
-	_backpack_ap_guide_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ap_guide_box.add_child(_backpack_ap_guide_label)
-
+	# 상단: 무게 바 + 한도 배지 + 카테고리 필터
 	var weight_row: HBoxContainer = HBoxContainer.new()
 	weight_row.add_theme_constant_override("separation", 8)
 	right_col.add_child(weight_row)
 
-	_backpack_weight_label = _create_label("무게 0.0 / 30.0 kg", 11, COLOR_OK)
+	_backpack_weight_label = Label.new()
+	_backpack_weight_label.text = "BACKPACK SLOTS (0.0 / 30.0 kg)"
+	_backpack_weight_label.add_theme_font_size_override("font_size", 14)
+	_backpack_weight_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	weight_row.add_child(_backpack_weight_label)
 
 	_backpack_weight_bar = ProgressBar.new()
@@ -7605,17 +7783,21 @@ func _ensure_backpack_modal() -> void:
 	_backpack_weight_bar.value = 0.0
 	_backpack_weight_bar.show_percentage = false
 	_backpack_weight_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_backpack_weight_bar.custom_minimum_size = Vector2(0.0, 12.0)
+	_backpack_weight_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_backpack_weight_bar.custom_minimum_size = Vector2(90.0, 12.0)
 	_backpack_weight_bar.add_theme_stylebox_override("background", UiThemeB.create_bar_bg_style())
 	_backpack_weight_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(COLOR_OK))
 	weight_row.add_child(_backpack_weight_bar)
 
 	_backpack_warning_box = PanelContainer.new()
+	_backpack_warning_box.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_backpack_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
-	right_col.add_child(_backpack_warning_box)
+	weight_row.add_child(_backpack_warning_box)
 
-	_backpack_warning_label = _create_label("이동 가능 (40장 이하)", 11, COLOR_OK)
-	_backpack_warning_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backpack_warning_label = Label.new()
+	_backpack_warning_label.text = "이동 가능"
+	_backpack_warning_label.add_theme_font_size_override("font_size", 12)
+	_backpack_warning_label.add_theme_color_override("font_color", COLOR_OK)
 	_backpack_warning_box.add_child(_backpack_warning_label)
 
 	# [전체] / [일반] / [음식] / [의약품] / [도구] / [장비] 카테고리 필터 행
@@ -7637,7 +7819,10 @@ func _ensure_backpack_modal() -> void:
 	_backpack_recipe_row.visible = false
 	right_col.add_child(_backpack_recipe_row)
 
-	var recipe_lbl: Label = _create_label("레시피:", 11, COLOR_MUTED)
+	var recipe_lbl: Label = Label.new()
+	recipe_lbl.text = "레시피:"
+	recipe_lbl.add_theme_font_size_override("font_size", 13)
+	recipe_lbl.add_theme_color_override("font_color", COLOR_MUTED)
 	_backpack_recipe_row.add_child(recipe_lbl)
 
 	_backpack_recipe_selector = OptionButton.new()
@@ -7652,69 +7837,163 @@ func _ensure_backpack_modal() -> void:
 	_backpack_recipe_selector.item_selected.connect(_on_backpack_recipe_selected)
 	_backpack_recipe_row.add_child(_backpack_recipe_selector)
 
+	# 우측 페이지 내부 2분할: 좌측 아이템 슬롯 그리드 | 우측 선택 아이템 상세 카드 (시안 B 핵심 레이아웃!)
+	var right_split: HBoxContainer = HBoxContainer.new()
+	right_split.name = "BackpackGridDetailSplit"
+	right_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_split.add_theme_constant_override("separation", 8)
+	right_col.add_child(right_split)
+
+	var grid_holder: VBoxContainer = VBoxContainer.new()
+	grid_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid_holder.size_flags_stretch_ratio = 1.48
+	grid_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_split.add_child(grid_holder)
+
 	_backpack_scroll = ScrollContainer.new()
-	_backpack_scroll.custom_minimum_size = Vector2(0.0, 140.0)
+	_backpack_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_backpack_scroll.custom_minimum_size = Vector2(0.0, 330.0)
 	_backpack_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_backpack_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
-	right_col.add_child(_backpack_scroll)
+	_backpack_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	grid_holder.add_child(_backpack_scroll)
 
 	_backpack_grid = GridContainer.new()
 	_backpack_grid.columns = int(m.get("grid_columns", 3))
 	_backpack_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_backpack_grid.add_theme_constant_override("h_separation", 6)
-	_backpack_grid.add_theme_constant_override("v_separation", 6)
+	_backpack_grid.add_theme_constant_override("h_separation", 7)
+	_backpack_grid.add_theme_constant_override("v_separation", 7)
 	_backpack_scroll.add_child(_backpack_grid)
 
 	# 시안 B RELIQUARY(유물함) 패널
 	_backpack_reliquary_box = PanelContainer.new()
 	_backpack_reliquary_box.name = "BackpackReliquaryPanel"
 	_backpack_reliquary_box.visible = false
-	_backpack_reliquary_box.custom_minimum_size = Vector2(0.0, 260.0)
+	_backpack_reliquary_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_backpack_reliquary_box.custom_minimum_size = Vector2(0.0, 330.0)
 	_backpack_reliquary_box.add_theme_stylebox_override("panel", UiThemeB.create_inset_style())
-	right_col.add_child(_backpack_reliquary_box)
+	grid_holder.add_child(_backpack_reliquary_box)
 
 	_backpack_reliquary_list_vbox = VBoxContainer.new()
 	_backpack_reliquary_list_vbox.add_theme_constant_override("separation", 6)
 	_backpack_reliquary_box.add_child(_backpack_reliquary_list_vbox)
 
-	# 결과 미리보기 / 선택 아이템 상세 패널
+	# 우측 끝: SELECTED ITEM DETAIL 카드 (큰 아이콘 + 이름 + 설명 + AP 안내 + USE / DISCARD 세로 스택)
 	_backpack_preview_box = PanelContainer.new()
-	_backpack_preview_box.add_theme_stylebox_override("panel", _create_inset_style())
-	right_col.add_child(_backpack_preview_box)
+	_backpack_preview_box.name = "BackpackItemDetailCard"
+	_backpack_preview_box.custom_minimum_size = Vector2(220.0, 0.0)
+	_backpack_preview_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_backpack_preview_box.size_flags_stretch_ratio = 0.85
+	_backpack_preview_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_SAND_DEEP.darkened(0.15), 2, 10, 8.0, 8.0))
+	right_split.add_child(_backpack_preview_box)
 
-	var preview_vbox: VBoxContainer = VBoxContainer.new()
-	preview_vbox.add_theme_constant_override("separation", 3)
-	_backpack_preview_box.add_child(preview_vbox)
+	var detail_vbox: VBoxContainer = VBoxContainer.new()
+	detail_vbox.add_theme_constant_override("separation", 4)
+	_backpack_preview_box.add_child(detail_vbox)
 
-	_backpack_preview_title_label = _create_label(_tr("ui.backpack.preview.header", "결과 미리보기 (확정 · RNG 없음)"), 11, COLOR_CAUTION)
-	preview_vbox.add_child(_backpack_preview_title_label)
+	var icon_frame: PanelContainer = PanelContainer.new()
+	icon_frame.custom_minimum_size = Vector2(0.0, 76.0)
+	icon_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD, 1, 8, 5.0, 5.0))
+	detail_vbox.add_child(icon_frame)
 
-	_backpack_preview_body_label = _create_label(_tr("ui.backpack.preview.empty", "대상 카드 또는 레시피를 선택하세요."), 11, COLOR_TEXT)
+	_backpack_detail_icon_rect = TextureRect.new()
+	_backpack_detail_icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_backpack_detail_icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_backpack_detail_icon_rect.visible = false
+	icon_frame.add_child(_backpack_detail_icon_rect)
+
+	_backpack_detail_icon_fallback = Label.new()
+	_backpack_detail_icon_fallback.text = "🎒"
+	_backpack_detail_icon_fallback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_backpack_detail_icon_fallback.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_backpack_detail_icon_fallback.add_theme_font_size_override("font_size", 32)
+	icon_frame.add_child(_backpack_detail_icon_fallback)
+
+	_backpack_detail_name_label = Label.new()
+	_backpack_detail_name_label.text = "아이템 선택"
+	_backpack_detail_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_backpack_detail_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backpack_detail_name_label.add_theme_font_size_override("font_size", 16)
+	_backpack_detail_name_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+	detail_vbox.add_child(_backpack_detail_name_label)
+
+	_backpack_detail_cat_label = Label.new()
+	_backpack_detail_cat_label.text = "카드를 눌러 상세 확인"
+	_backpack_detail_cat_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_backpack_detail_cat_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backpack_detail_cat_label.add_theme_font_size_override("font_size", 12)
+	_backpack_detail_cat_label.add_theme_color_override("font_color", COLOR_MUTED)
+	detail_vbox.add_child(_backpack_detail_cat_label)
+
+	_backpack_preview_title_label = Label.new()
+	_backpack_preview_title_label.visible = false
+	detail_vbox.add_child(_backpack_preview_title_label)
+
+	var preview_scroll: ScrollContainer = ScrollContainer.new()
+	preview_scroll.name = "BackpackPreviewScroll"
+	preview_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	preview_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	preview_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview_scroll.custom_minimum_size = Vector2(0.0, 54.0)
+	detail_vbox.add_child(preview_scroll)
+
+	_backpack_preview_body_label = Label.new()
+	_backpack_preview_body_label.text = _tr("ui.backpack.preview.empty", "대상 카드 또는 레시피를 선택하세요.")
+	_backpack_preview_body_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_backpack_preview_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	preview_vbox.add_child(_backpack_preview_body_label)
+	_backpack_preview_body_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_backpack_preview_body_label.add_theme_font_size_override("font_size", 12)
+	_backpack_preview_body_label.add_theme_color_override("font_color", COLOR_TEXT)
+	preview_scroll.add_child(_backpack_preview_body_label)
 
-	var footer_row: HBoxContainer = HBoxContainer.new()
-	footer_row.add_theme_constant_override("separation", 6)
-	right_col.add_child(footer_row)
+	# 전투/캠프 AP 안내 박스 (시안처럼 우측 상세 카드 하단에 배치)
+	var ap_guide_box: PanelContainer = PanelContainer.new()
+	ap_guide_box.name = "BackpackApGuideBanner"
+	ap_guide_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_SAND_DEEP, 1, 6, 6.0, 4.0))
+	detail_vbox.add_child(ap_guide_box)
 
-	_backpack_action_button = _create_button(_tr("ui.backpack.execute.use", "선택 카드 사용"), _on_backpack_action_pressed)
+	_backpack_ap_guide_label = Label.new()
+	_backpack_ap_guide_label.text = "전투: 사용 AP 0 · 공격/도주 AP 1\n캠프: 사용·장착·분해 AP 0 · 조합 AP 1"
+	_backpack_ap_guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_backpack_ap_guide_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backpack_ap_guide_label.add_theme_font_size_override("font_size", 11)
+	_backpack_ap_guide_label.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK)
+	ap_guide_box.add_child(_backpack_ap_guide_label)
+
+	_backpack_action_button = _create_button("USE / CONSUME", _on_backpack_action_pressed)
 	UiThemeB.apply_button_theme(_backpack_action_button, &"gold")
-	_backpack_equip_button = _create_button("장착 · EQUIP", _on_backpack_equip_pressed)
+	detail_vbox.add_child(_backpack_action_button)
+
+	# 보조 액션(장착 / 비우기) + 버리기 버튼은 가로 1줄에 함께 배치해 생수병·장비 선택 시에도 창 높이가 늘어나지 않도록 고정한다
+	var secondary_action_row: HBoxContainer = HBoxContainer.new()
+	secondary_action_row.name = "BackpackSecondaryActionRow"
+	secondary_action_row.add_theme_constant_override("separation", 6)
+	detail_vbox.add_child(secondary_action_row)
+
+	_backpack_equip_button = _create_button("장착", _on_backpack_equip_pressed)
 	_backpack_equip_button.name = "BackpackEquipButton"
 	_backpack_equip_button.visible = false
 	UiThemeB.apply_button_theme(_backpack_equip_button, &"ok")
 	_backpack_empty_button = _create_button("비우기", _on_backpack_empty_pressed)
+	_backpack_empty_button.name = "BackpackEmptyButton"
 	_backpack_empty_button.visible = false
-	_backpack_discard_button = _create_button("버리기 · DISCARD", _on_backpack_discard_pressed)
+	UiThemeB.apply_button_theme(_backpack_empty_button, &"secondary")
+	_backpack_discard_button = _create_button("DISCARD · 버리기", _on_backpack_discard_pressed)
 	_backpack_discard_button.name = "BackpackDiscardButton"
 	_backpack_discard_button.visible = false
 	UiThemeB.apply_button_theme(_backpack_discard_button, &"danger")
-	_backpack_close_button = _create_button("CLOSE (BACK TO MAP)", _on_backpack_close_pressed)
-	footer_row.add_child(_backpack_action_button)
-	footer_row.add_child(_backpack_equip_button)
-	footer_row.add_child(_backpack_empty_button)
-	footer_row.add_child(_backpack_discard_button)
-	footer_row.add_child(_backpack_close_button)
+	secondary_action_row.add_child(_backpack_equip_button)
+	secondary_action_row.add_child(_backpack_empty_button)
+	secondary_action_row.add_child(_backpack_discard_button)
+
+	# 최하단 우측 독립 CLOSE (BACK TO MAP) 버튼 (시안 우하단 배치)
+	var bottom_bar: HBoxContainer = HBoxContainer.new()
+	bottom_bar.alignment = BoxContainer.ALIGNMENT_END
+	vbox.add_child(bottom_bar)
+
+	_backpack_close_button = _create_button("↩  CLOSE (BACK TO MAP)", _on_backpack_close_pressed)
+	_backpack_close_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	UiThemeB.apply_button_theme(_backpack_close_button, &"menu_gold")
+	bottom_bar.add_child(_backpack_close_button)
 	apply_responsive_layout()
 
 
@@ -7723,21 +8002,21 @@ func _refresh_backpack_modal() -> void:
 		return
 
 	if _backpack_title_label != null:
-		_backpack_title_label.text = _tr("ui.backpack.title", "배낭 인벤토리")
+		_backpack_title_label.text = "CHARACTER STATUS & BACKPACK"
 	_update_locale_buttons()
 	if _backpack_tab_use_button != null:
 		_backpack_tab_use_button.text = _tr("ui.backpack.tab.use", "사용")
-		_backpack_tab_use_button.add_theme_color_override("font_color", COLOR_OK if _backpack_active_tab == BACKPACK_TAB_USE else COLOR_TEXT)
+		UiThemeB.apply_button_theme(_backpack_tab_use_button, &"gold" if _backpack_active_tab == BACKPACK_TAB_USE else &"secondary")
 	if _backpack_tab_craft_button != null:
 		_backpack_tab_craft_button.text = _tr("ui.backpack.tab.craft", "조합")
-		_backpack_tab_craft_button.add_theme_color_override("font_color", COLOR_OK if _backpack_active_tab == BACKPACK_TAB_CRAFT else COLOR_TEXT)
+		UiThemeB.apply_button_theme(_backpack_tab_craft_button, &"gold" if _backpack_active_tab == BACKPACK_TAB_CRAFT else &"secondary")
 	if _backpack_tab_dismantle_button != null:
 		_backpack_tab_dismantle_button.text = _tr("ui.backpack.tab.dismantle", "분해")
-		_backpack_tab_dismantle_button.add_theme_color_override("font_color", COLOR_OK if _backpack_active_tab == BACKPACK_TAB_DISMANTLE else COLOR_TEXT)
+		UiThemeB.apply_button_theme(_backpack_tab_dismantle_button, &"gold" if _backpack_active_tab == BACKPACK_TAB_DISMANTLE else &"secondary")
 	if _backpack_tab_reliquary_button != null:
 		var rel_cnt: int = (_game_state.call("get_relics") as Array).size() if (_game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_relics")) else 0
 		_backpack_tab_reliquary_button.text = "RELIQUARY (%d)" % rel_cnt
-		_backpack_tab_reliquary_button.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK if _backpack_active_tab == BACKPACK_TAB_RELIQUARY else COLOR_TEXT)
+		UiThemeB.apply_button_theme(_backpack_tab_reliquary_button, &"gold" if _backpack_active_tab == BACKPACK_TAB_RELIQUARY else &"secondary")
 	var is_reliquary: bool = (_backpack_active_tab == BACKPACK_TAB_RELIQUARY)
 	if _backpack_recipe_row != null:
 		_backpack_recipe_row.visible = (_backpack_active_tab == BACKPACK_TAB_CRAFT)
@@ -7781,9 +8060,9 @@ func _refresh_backpack_modal() -> void:
 	if can_move:
 		_backpack_count_label.add_theme_color_override("font_color", COLOR_TEXT)
 		_backpack_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
-		_backpack_warning_label.text = "이동 가능 (%d장 이하 · 근력 보정 반영)" % card_limit
+		_backpack_warning_label.text = "이동 가능 (≤%d장)" % card_limit
 		_backpack_warning_label.add_theme_color_override("font_color", COLOR_OK)
-		_backpack_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(14.0, 10.0))
+		_backpack_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(12.0, 8.0))
 	else:
 		var excess: int = maxi(1, card_count - card_limit)
 		_backpack_count_label.add_theme_color_override("font_color", COLOR_WARN)
@@ -7806,183 +8085,71 @@ func _refresh_backpack_modal() -> void:
 		return
 
 	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
+	if _backpack_selected_card_index < 0 and not stacked_entries.is_empty():
+		_backpack_selected_card_index = int(stacked_entries[0].get("primary_index", 0))
+
 	for stack_entry: Dictionary in stacked_entries:
 		var i: int = int(stack_entry.get("primary_index", 0))
 		var stack_count: int = maxi(1, int(stack_entry.get("count", 1)))
 		var stack_indices: Array = stack_entry.get("indices", [i]) as Array
 		var card: Dictionary = stack_entry.get("card", {}) as Dictionary
 		var card_id: String = str(card.get("id", "?"))
-		var tile_panel: PanelContainer = PanelContainer.new()
-		tile_panel.name = "UnifiedCardSlot_%d" % i
-		tile_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tile_panel.custom_minimum_size = Vector2(178.0, 250.0)
-		tile_panel.clip_contents = true
 		var is_overflow_slot: bool = i >= card_limit
 		var is_selected_slot: bool = stack_indices.has(_backpack_selected_card_index)
 		var icon_tex: Texture2D = _get_item_card_texture(card, foraging_script)
 
-		var card_frame_sb: StyleBoxFlat = StyleBoxFlat.new()
-		if icon_tex != null:
-			# 완성형 카드 에셋(card_*.png) 자체 테두리를 살리고 선택/초과 상태만 외곽 하이라이트
-			card_frame_sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-			card_frame_sb.border_color = (
-				COLOR_OK if is_selected_slot
-				else (COLOR_WARN if is_overflow_slot else Color(0.0, 0.0, 0.0, 0.0))
-			)
-			card_frame_sb.set_border_width_all(2 if (is_selected_slot or is_overflow_slot) else 0)
-			card_frame_sb.set_corner_radius_all(10)
-			card_frame_sb.content_margin_left = 2 if (is_selected_slot or is_overflow_slot) else 0
-			card_frame_sb.content_margin_right = 2 if (is_selected_slot or is_overflow_slot) else 0
-			card_frame_sb.content_margin_top = 2 if (is_selected_slot or is_overflow_slot) else 0
-			card_frame_sb.content_margin_bottom = 2 if (is_selected_slot or is_overflow_slot) else 0
-		else:
-			card_frame_sb.bg_color = Color(0.11, 0.13, 0.16, 0.96)
-			card_frame_sb.border_color = (
-				COLOR_OK if is_selected_slot
-				else (COLOR_WARN if is_overflow_slot else Color(0.42, 0.38, 0.31, 0.85))
-			)
-			card_frame_sb.set_border_width_all(2 if (is_selected_slot or is_overflow_slot) else 1)
-			card_frame_sb.set_corner_radius_all(9)
-			card_frame_sb.content_margin_left = 4
-			card_frame_sb.content_margin_right = 4
-			card_frame_sb.content_margin_top = 4
-			card_frame_sb.content_margin_bottom = 4
-		tile_panel.add_theme_stylebox_override("panel", card_frame_sb)
+		# 시안 B 밝은 크림 정사각형 아이템 슬롯 타일 (상단 수채화 아이콘 + xN 배지 + 하단 아이템명/효과)
+		var tile_panel: PanelContainer = PanelContainer.new()
+		tile_panel.name = "UnifiedCardSlot_%d" % i
+		tile_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tile_panel.custom_minimum_size = Vector2(118.0, 128.0)
+		tile_panel.clip_contents = true
+		var tile_bg: Color = UiThemeB.COLOR_GOLD_SOFT if is_selected_slot else Color(0.99, 0.975, 0.935, 1.0)
+		var tile_border: Color = UiThemeB.COLOR_GOLD_DARK if is_selected_slot else (COLOR_WARN if is_overflow_slot else UiThemeB.COLOR_SAND_DEEP.darkened(0.14))
+		tile_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(tile_bg, tile_border, 3 if is_selected_slot else 1, 8, 6.0, 6.0))
 		tile_panel.gui_input.connect(_on_backpack_tile_gui_input.bind(i))
 
-		# v0.3.6 합체형 풀프레임 카드: 504:710 비율 유지 컨테이너로 카드 내장 하단 다크 박스에 텍스트 정확 정렬
-		var aspect_box: AspectRatioContainer = AspectRatioContainer.new()
-		aspect_box.name = "CardAspectBox"
-		aspect_box.ratio = CARD_ASPECT_RATIO
-		aspect_box.stretch_mode = AspectRatioContainer.STRETCH_FIT
-		aspect_box.alignment_horizontal = AspectRatioContainer.ALIGNMENT_CENTER
-		aspect_box.alignment_vertical = AspectRatioContainer.ALIGNMENT_CENTER
-		aspect_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		aspect_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		aspect_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tile_panel.add_child(aspect_box)
+		var slot_vbox: VBoxContainer = VBoxContainer.new()
+		slot_vbox.add_theme_constant_override("separation", 3)
+		slot_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile_panel.add_child(slot_vbox)
 
-		var card_canvas: Control = Control.new()
-		card_canvas.name = "CardUnifiedCanvas"
-		card_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		card_canvas.clip_contents = true
-		card_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		aspect_box.add_child(card_canvas)
+		# 상단 일러스트 영역 + 우상단 xN 스택 배지
+		var art_box: Control = Control.new()
+		art_box.custom_minimum_size = Vector2(0.0, 64.0)
+		art_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		art_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot_vbox.add_child(art_box)
 
 		if icon_tex != null:
-			# 완성형 card_*.png를 슬롯 전체 프레임(PRESET_FULL_RECT)으로 배치
 			var icon_rect: TextureRect = TextureRect.new()
 			icon_rect.name = "ItemIcon"
-			icon_rect.texture = icon_tex
+			icon_rect.texture = _create_item_art_atlas(icon_tex)
 			icon_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 			icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			icon_rect.stretch_mode = TextureRect.STRETCH_SCALE
+			icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			card_canvas.add_child(icon_rect)
+			art_box.add_child(icon_rect)
 		else:
-			# 텍스처 누락 시 기존 컬러/텍스트 폴백 (ItemIcon 미생성 계약 유지)
-			var art_layer: Control = Control.new()
-			art_layer.name = "CardArtLayer"
-			art_layer.anchor_left = 0.0
-			art_layer.anchor_top = 0.0
-			art_layer.anchor_right = 1.0
-			art_layer.anchor_bottom = 0.62
-			art_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			card_canvas.add_child(art_layer)
-
-			var img_tier: CenterContainer = CenterContainer.new()
-			img_tier.name = "CardImageTier"
-			img_tier.set_anchors_preset(Control.PRESET_FULL_RECT)
-			img_tier.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			art_layer.add_child(img_tier)
-
 			var cat_name: StringName = foraging_script.get_item_category(card) if (foraging_script != null and foraging_script.has_method("get_item_category")) else &"general"
 			var fallback_color: Color = _get_category_fallback_color(cat_name)
 			var fallback_badge: PanelContainer = PanelContainer.new()
 			fallback_badge.name = "ItemColorFallbackBadge"
-			fallback_badge.custom_minimum_size = Vector2(96.0, 56.0)
+			fallback_badge.set_anchors_preset(Control.PRESET_CENTER)
+			fallback_badge.custom_minimum_size = Vector2(72.0, 40.0)
 			fallback_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			var badge_sb: StyleBoxFlat = StyleBoxFlat.new()
-			badge_sb.bg_color = Color(fallback_color.r, fallback_color.g, fallback_color.b, 0.22)
-			badge_sb.border_color = Color(fallback_color.r, fallback_color.g, fallback_color.b, 0.72)
-			badge_sb.set_border_width_all(1)
-			badge_sb.set_corner_radius_all(6)
-			badge_sb.content_margin_left = 6
-			badge_sb.content_margin_right = 6
-			badge_sb.content_margin_top = 4
-			badge_sb.content_margin_bottom = 4
-			fallback_badge.add_theme_stylebox_override("panel", badge_sb)
+			fallback_badge.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, fallback_color, 1, 6, 4.0, 2.0))
 			var placeholder_lbl: Label = Label.new()
 			placeholder_lbl.name = "ItemIconPlaceholder"
 			placeholder_lbl.text = "[%s]" % _get_category_display_label(cat_name)
 			placeholder_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			placeholder_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			placeholder_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			placeholder_lbl.add_theme_font_size_override("font_size", font_sz)
-			placeholder_lbl.add_theme_color_override("font_color", fallback_color.lightened(0.25))
+			placeholder_lbl.add_theme_font_size_override("font_size", 12)
+			placeholder_lbl.add_theme_color_override("font_color", fallback_color)
 			fallback_badge.add_child(placeholder_lbl)
-			img_tier.add_child(fallback_badge)
+			art_box.add_child(fallback_badge)
 
-		# 하단 다크 박스 텍스트 영역 (card_*.png: 실측 다크 박스 자동 정렬 / 폴백: 다크 라벨 박스)
-		var overlay_panel: PanelContainer = PanelContainer.new()
-		overlay_panel.name = "CardTextOverlayPanel"
-		if icon_tex != null:
-			var text_box_rect: Rect2 = _get_card_text_box_anchors(icon_tex)
-			overlay_panel.anchor_left = text_box_rect.position.x
-			overlay_panel.anchor_top = text_box_rect.position.y
-			overlay_panel.anchor_right = text_box_rect.end.x
-			overlay_panel.anchor_bottom = text_box_rect.end.y
-		else:
-			overlay_panel.anchor_left = 0.04
-			overlay_panel.anchor_top = 0.62
-			overlay_panel.anchor_right = 0.96
-			overlay_panel.anchor_bottom = 0.97
-		overlay_panel.clip_contents = true
-		overlay_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if icon_tex != null:
-			var transparent_sb: StyleBoxEmpty = StyleBoxEmpty.new()
-			transparent_sb.content_margin_left = 5
-			transparent_sb.content_margin_right = 5
-			transparent_sb.content_margin_top = 3
-			transparent_sb.content_margin_bottom = 3
-			overlay_panel.add_theme_stylebox_override("panel", transparent_sb)
-		else:
-			var overlay_sb: StyleBoxFlat = StyleBoxFlat.new()
-			overlay_sb.bg_color = Color(0.07, 0.10, 0.13, 0.94)
-			overlay_sb.border_color = Color(0.32, 0.38, 0.46, 0.72)
-			overlay_sb.set_border_width_all(1)
-			overlay_sb.set_corner_radius_all(6)
-			overlay_sb.content_margin_left = 6
-			overlay_sb.content_margin_right = 6
-			overlay_sb.content_margin_top = 4
-			overlay_sb.content_margin_bottom = 4
-			overlay_panel.add_theme_stylebox_override("panel", overlay_sb)
-		card_canvas.add_child(overlay_panel)
-
-		var overlay_vbox: VBoxContainer = VBoxContainer.new()
-		overlay_vbox.name = "CardOverlayVBox"
-		overlay_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-		overlay_vbox.add_theme_constant_override("separation", 2)
-		overlay_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		overlay_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		overlay_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		overlay_panel.add_child(overlay_vbox)
-
-		# 이름 (tr(name_key) 우선 -> korean_name/label/id 폴백 + 빛바랜 크림 잉크 셰이더)
-		var title_lbl: Label = Label.new()
-		title_lbl.name = "CardNameLabel"
-		var stack_suffix: String = " x%d" % stack_count if stack_count > 1 else ""
-		title_lbl.text = "#%d %s%s" % [i + 1, _get_item_display_name(card, true), stack_suffix]
-		title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		title_lbl.clip_text = true
-		title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		title_lbl.add_theme_font_size_override("font_size", font_sz)
-		apply_printed_ink_style(title_lbl, null, COLOR_WARN if is_overflow_slot else COLOR_CARD_INK_TITLE)
-		overlay_vbox.add_child(title_lbl)
-
-		# 시안 B Phase 3: 동일 아이템 xN 스택 배지 (2개 이상일 때 우상단 표시)
 		if stack_count > 1:
 			var stack_badge: PanelContainer = PanelContainer.new()
 			stack_badge.name = "StackBadge"
@@ -7990,50 +8157,52 @@ func _refresh_backpack_modal() -> void:
 			stack_badge.anchor_top = 0.0
 			stack_badge.anchor_right = 1.0
 			stack_badge.anchor_bottom = 0.0
-			stack_badge.offset_left = -46.0
-			stack_badge.offset_top = 6.0
-			stack_badge.offset_right = -6.0
-			stack_badge.offset_bottom = 28.0
+			stack_badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			stack_badge.offset_left = -36.0
+			stack_badge.offset_top = 0.0
+			stack_badge.offset_right = 0.0
+			stack_badge.offset_bottom = 22.0
 			stack_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			stack_badge.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD, 6.0, 2.0))
+			stack_badge.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 5.0, 1.0))
 			var stack_lbl: Label = Label.new()
 			stack_lbl.name = "StackCountLabel"
 			stack_lbl.text = "x%d" % stack_count
 			stack_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			stack_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			stack_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			stack_lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_sz - 1))
-			stack_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK)
+			stack_lbl.add_theme_font_size_override("font_size", 12)
+			stack_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 			stack_badge.add_child(stack_lbl)
-			card_canvas.add_child(stack_badge)
+			art_box.add_child(stack_badge)
 
-		# 설명 (tr(desc_key) 우선 -> description 폴백 + 빛바랜 크림 잉크 셰이더)
-		var desc_parts: PackedStringArray = PackedStringArray()
-		var base_desc: String = _get_item_display_description(card).strip_edges()
-		if not base_desc.is_empty():
-			desc_parts.append(base_desc)
-		var meta_parts: PackedStringArray = PackedStringArray()
-		if card.has("durability"):
-			meta_parts.append("내구 %d" % int(card.get("durability", 0)))
-		if foraging_script != null:
-			if foraging_script.has_method("is_card_dismantlable") and bool(foraging_script.is_card_dismantlable(card_id)):
-				meta_parts.append("분해가능")
-			if foraging_script.has_method("can_empty_container") and bool(foraging_script.can_empty_container(card)):
-				meta_parts.append("비우기")
-		if not meta_parts.is_empty():
-			desc_parts.append(" · ".join(meta_parts))
+		# 하단 아이템 이름 + 1줄 요약 효과
+		var title_lbl: Label = Label.new()
+		title_lbl.name = "CardNameLabel"
+		title_lbl.text = _get_item_display_name(card, true)
+		title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title_lbl.clip_text = true
+		title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		title_lbl.add_theme_font_size_override("font_size", 13)
+		title_lbl.add_theme_color_override("font_color", COLOR_WARN if is_overflow_slot else UiThemeB.COLOR_WOOD_DARK)
+		slot_vbox.add_child(title_lbl)
 
-		var desc_lbl: Label = Label.new()
-		desc_lbl.name = "CardDescLabel"
-		desc_lbl.text = "\n".join(desc_parts) if not desc_parts.is_empty() else "일반 생존 아이템"
-		desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc_lbl.clip_text = true
-		desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		desc_lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE - 2, font_sz - 2))
-		apply_printed_ink_style(desc_lbl, null, COLOR_CARD_INK_DESC)
-		overlay_vbox.add_child(desc_lbl)
+		var cat_id_tile: StringName = foraging_script.get_item_category(card) if (foraging_script != null and foraging_script.has_method("get_item_category")) else &"general"
+		var eff_short: String = _get_category_display_label(cat_id_tile)
+		if foraging_script != null and foraging_script.has_method("get_card_effect"):
+			var eff_v: Variant = foraging_script.get_card_effect(card)
+			if eff_v is Dictionary and not (eff_v as Dictionary).is_empty():
+				eff_short = _format_quick_item_effect_hint(eff_v as Dictionary)
+		var sub_lbl: Label = Label.new()
+		sub_lbl.name = "CardDescLabel"
+		sub_lbl.text = eff_short
+		sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sub_lbl.clip_text = true
+		sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sub_lbl.add_theme_font_size_override("font_size", 11)
+		sub_lbl.add_theme_color_override("font_color", COLOR_MUTED)
+		slot_vbox.add_child(sub_lbl)
 
 		_backpack_grid.add_child(tile_panel)
 
@@ -8638,8 +8807,9 @@ func _refresh_backpack_preview_and_action() -> void:
 			var d_dict: Dictionary = e_dict.get("delta", {}) as Dictionary
 			var d_str: String = _format_effect_deltas(d_dict)
 			var disp_name: String = _get_item_display_name(c_dict, true)
-			lines.append("소모: #%d %s · AP 0" % [int(preview.get("card_index", 0)) + 1, disp_name])
-			lines.append("효과: [%s] %s" % [str(e_dict.get("kind", "item")), d_str])
+			lines.append("%s (AP 0)" % disp_name)
+			if not d_str.is_empty():
+				lines.append("효과: %s" % d_str)
 			if is_backpack_modal_open():
 				preview_vital_deltas = d_dict.duplicate(true)
 				if e_dict.has("stat_delta") and e_dict["stat_delta"] is Dictionary:
@@ -8657,6 +8827,36 @@ func _refresh_backpack_preview_and_action() -> void:
 		]))
 
 	_backpack_preview_body_label.text = "\n".join(lines)
+	# 우측 선택 아이템 상세 카드(큰 일러스트·이름·카테고리) 동기화
+	if _backpack_detail_name_label != null and _backpack_detail_cat_label != null:
+		var sel_card: Dictionary = {}
+		if _backpack_selected_card_index >= 0 and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_cards"):
+			var all_c: Array = _game_state.call("get_cards") as Array
+			if _backpack_selected_card_index < all_c.size() and all_c[_backpack_selected_card_index] is Dictionary:
+				sel_card = all_c[_backpack_selected_card_index] as Dictionary
+		if not sel_card.is_empty():
+			_backpack_detail_name_label.text = _get_item_display_name(sel_card, true)
+			var cat_s: StringName = foraging_script.get_item_category(sel_card) if (foraging_script != null and foraging_script.has_method("get_item_category")) else &"general"
+			var desc_short: String = _get_item_display_description(sel_card).strip_edges()
+			_backpack_detail_cat_label.text = _get_category_display_label(cat_s) + (" · " + desc_short if not desc_short.is_empty() and desc_short.length() <= 24 else "")
+			var sel_tex: Texture2D = _get_item_card_texture(sel_card, foraging_script)
+			if _backpack_detail_icon_rect != null and _backpack_detail_icon_fallback != null:
+				if sel_tex != null:
+					_backpack_detail_icon_rect.texture = _create_item_art_atlas(sel_tex)
+					_backpack_detail_icon_rect.visible = true
+					_backpack_detail_icon_fallback.visible = false
+				else:
+					_backpack_detail_icon_rect.visible = false
+					_backpack_detail_icon_fallback.visible = true
+					_backpack_detail_icon_fallback.text = "[%s]" % _get_category_display_label(cat_s)
+		else:
+			_backpack_detail_name_label.text = "아이템 선택"
+			_backpack_detail_cat_label.text = "좌측 슬롯에서 아이템을 선택하세요"
+			if _backpack_detail_icon_rect != null and _backpack_detail_icon_fallback != null:
+				_backpack_detail_icon_rect.visible = false
+				_backpack_detail_icon_fallback.visible = true
+				_backpack_detail_icon_fallback.text = "🎒"
+
 	_backpack_action_button.disabled = not can_exec
 	if _backpack_empty_button != null:
 		_backpack_empty_button.visible = show_empty_btn
@@ -8680,6 +8880,8 @@ func _refresh_backpack_preview_and_action() -> void:
 		var has_selected_card: bool = (_backpack_selected_card_index >= 0 and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_card_count") and _backpack_selected_card_index < int(_game_state.call("get_card_count")))
 		_backpack_discard_button.visible = has_selected_card and _backpack_active_tab != BACKPACK_TAB_RELIQUARY
 		_backpack_discard_button.disabled = (not has_selected_card) or has_pending_map_event() or not _is_player_alive() or _is_player_victory()
+		var has_companion_btn: bool = show_empty_btn or (_backpack_equip_button != null and _backpack_equip_button.visible)
+		_backpack_discard_button.text = "버리기" if has_companion_btn else "DISCARD · 버리기"
 
 	if not preview_vital_deltas.is_empty() or not preview_stat_deltas.is_empty():
 		set_vital_preview(preview_vital_deltas, preview_stat_deltas)
@@ -8698,7 +8900,7 @@ func _refresh_backpack_stats_and_equipment() -> void:
 			_backpack_ap_guide_label.text = "[이벤트 대기] 인벤토리 확인 가능 · 이벤트 선택 후 사용 가능"
 			_backpack_ap_guide_label.add_theme_color_override("font_color", COLOR_CAUTION)
 		else:
-			_backpack_ap_guide_label.text = "전투: 아이템 사용 AP 0 · 공격/도주 AP 1  |  캠프: 사용·장착·분해 AP 0 · 조합 AP 1"
+			_backpack_ap_guide_label.text = "전투: 사용 AP 0 · 공격/도주 AP 1\n캠프: 사용·장착·분해 AP 0 · 조합 AP 1"
 			_backpack_ap_guide_label.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK)
 
 	if _backpack_weight_label != null and _backpack_weight_bar != null and _game_state.has_method("get_inventory_weight_info"):
@@ -8708,8 +8910,8 @@ func _refresh_backpack_stats_and_equipment() -> void:
 		var ratio: float = float(w_info.get("ratio", 0.0))
 		var overweight: bool = bool(w_info.get("overweight", false))
 		var w_color: Color = COLOR_WARN if overweight else (COLOR_CAUTION if ratio >= 0.70 else COLOR_OK)
-		_backpack_weight_label.text = "무게 %.1f / %.1f kg%s" % [cur_w, max_w, " [과적]" if overweight else ""]
-		_backpack_weight_label.add_theme_color_override("font_color", w_color)
+		_backpack_weight_label.text = "BACKPACK SLOTS (%.1f / %.1f kg)%s" % [cur_w, max_w, " [과적]" if overweight else ""]
+		_backpack_weight_label.add_theme_color_override("font_color", COLOR_WARN if overweight else UiThemeB.COLOR_WOOD_DARK)
 		_backpack_weight_bar.max_value = max_w
 		_backpack_weight_bar.value = clampf(cur_w, 0.0, max_w)
 		_backpack_weight_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(w_color))
@@ -8717,7 +8919,7 @@ func _refresh_backpack_stats_and_equipment() -> void:
 	var eq_bonuses: Dictionary = {}
 	if _game_state.has_method("get_equipment_bonuses"):
 		eq_bonuses = _game_state.call("get_equipment_bonuses") as Dictionary
-	if _backpack_char_vitals_label != null and _game_state.has_method("get_vitals"):
+	if _game_state.has_method("get_vitals"):
 		var v: Dictionary = _game_state.call("get_vitals") as Dictionary
 		var hp_v: int = int(v.get("hp", 100))
 		var hp_max: int = maxi(1, int(v.get("max_hp", 100)))
@@ -8725,17 +8927,51 @@ func _refresh_backpack_stats_and_equipment() -> void:
 		var thi_v: int = int(v.get("thirst", 85))
 		var str_v: int = int(v.get("stress", 10))
 		var hp_tag: String = "Healthy" if hp_v >= 70 else ("Wounded" if hp_v >= 35 else "Critical")
+		var hun_tag: String = "Satisfied" if hun_v >= 55 else ("Hungry" if hun_v >= 25 else "Starving")
+		var thi_tag: String = "Hydrated" if thi_v >= 55 else ("Thirsty" if thi_v >= 25 else "Parched")
 		var str_tag: String = "Calm" if str_v < 40 else ("Tense" if str_v < 75 else "Panic")
-		_backpack_char_vitals_label.text = "HP %d/%d (%s)\nFood %d · Water %d · Stress %d (%s)" % [hp_v, hp_max, hp_tag, hun_v, thi_v, str_v, str_tag]
+		if _backpack_char_vitals_label != null:
+			_backpack_char_vitals_label.text = "HP %d/%d (%s)\nFood %d · Water %d · Stress %d (%s)" % [hp_v, hp_max, hp_tag, hun_v, thi_v, str_v, str_tag]
+		var bar_updates: Dictionary = {
+			"hp": [hp_v, hp_max, hp_tag],
+			"hunger": [hun_v, 100, hun_tag],
+			"thirst": [thi_v, 100, thi_tag],
+			"stress": [str_v, 100, str_tag],
+		}
+		for bk: String in bar_updates.keys():
+			if _backpack_vital_bars.has(bk):
+				var entry: Dictionary = _backpack_vital_bars[bk] as Dictionary
+				var pair: Array = bar_updates[bk] as Array
+				var b_node: ProgressBar = entry["bar"] as ProgressBar
+				var v_node: Label = entry["val"] as Label
+				var s_node: Label = entry["status"] as Label
+				b_node.max_value = float(pair[1])
+				b_node.value = clampf(float(pair[0]), 0.0, float(pair[1]))
+				v_node.text = "%s: %d / %d" % [str(entry["prefix"]), int(pair[0]), int(pair[1])]
+				s_node.text = str(pair[2])
+	if _backpack_char_ap_label != null:
+		var max_ap_v: int = int(_game_state.get("max_ap")) if _game_state.get("max_ap") != null else 4
+		_backpack_char_ap_label.text = "★ Action Points (AP): %d / %d" % [_get_current_ap(), max_ap_v]
+	if _backpack_active_effects_label != null:
+		var eff_parts: PackedStringArray = PackedStringArray()
+		if _game_state.has_method("get_active_effects"):
+			var eff_list: Array = _game_state.call("get_active_effects", _collect_active_effects_context()) as Array
+			for idx_e: int in range(mini(2, eff_list.size())):
+				if eff_list[idx_e] is Dictionary:
+					var ed: Dictionary = eff_list[idx_e] as Dictionary
+					var cat_e: StringName = StringName(str(ed.get("category", "buff")).to_lower())
+					var sym_e: String = "⚠" if cat_e == &"debuff" else "✔"
+					eff_parts.append("%s %s" % [sym_e, str(ed.get("label", ed.get("id", "효과")))])
+		_backpack_active_effects_label.text = "   |   ".join(eff_parts) if not eff_parts.is_empty() else "✔ 양호한 상태 · 특이 상태이상 없음"
 	if _backpack_derived_stats_label != null and _game_state.has_method("get_derived_combat_stats"):
 		var ds: Dictionary = _game_state.call("get_derived_combat_stats") as Dictionary
 		var luck_v: int = int(ds.get("scavenge_luck_pct", 0))
 		var luck_str: String = "+%d%%" % luck_v if luck_v >= 0 else "%d%%" % luck_v
-		_backpack_derived_stats_label.text = "⚔ Attack: %d-%d · 🛡 Def/Cover: %d\n⛏ Scavenge Luck: %s · 💨 Flee: %d%%" % [
+		_backpack_derived_stats_label.text = "⚔ Attack Power: %d-%d   |   ⛏ Scavenge Luck: %s\n🛡 Defense / Cover: %d   |   💨 Speed / Flee: %d%%" % [
 			int(ds.get("attack_min", 4)),
 			int(ds.get("attack_max", 9)),
-			int(ds.get("defense_cover", 1)),
 			luck_str,
+			int(ds.get("defense_cover", 1)),
 			int(ds.get("speed_flee_pct", 62)),
 		]
 	if _backpack_stats_summary_label != null:
@@ -8762,8 +8998,10 @@ func _refresh_backpack_stats_and_equipment() -> void:
 			bonus_parts.append("방어+%d" % db)
 		if ab != 0:
 			bonus_parts.append("민첩+%d" % ab)
-		var bonus_str: String = " ".join(bonus_parts) if not bonus_parts.is_empty() else "없음"
-		_backpack_stats_summary_label.text = "%s  |  장비: %s" % [" · ".join(stat_parts), bonus_str]
+		if bonus_parts.is_empty():
+			_backpack_stats_summary_label.text = " · ".join(stat_parts)
+		else:
+			_backpack_stats_summary_label.text = "%s | %s" % [" · ".join(stat_parts), " ".join(bonus_parts)]
 
 	if _game_state.has_method("get_equipped_items"):
 		var eq_map: Dictionary = _game_state.call("get_equipped_items") as Dictionary
@@ -8775,11 +9013,11 @@ func _refresh_backpack_stats_and_equipment() -> void:
 			var item_d: Dictionary = eq_map.get(sk, {}) as Dictionary if eq_map.get(sk, null) is Dictionary else {}
 			var sl: String = str(slot_names.get(sk, sk))
 			if item_d.is_empty():
-				btn.text = "[%s] 비어 있음" % sl
+				btn.text = "%s\n(비어 있음)" % sl
 				btn.disabled = true
 				UiThemeB.apply_button_theme(btn, &"secondary")
 			else:
-				btn.text = "[%s] %s (해제)" % [sl, _get_item_display_name(item_d, false)]
+				btn.text = "%s\n%s\n(해제)" % [sl, _get_item_display_name(item_d, false)]
 				btn.disabled = has_pending_map_event() or not _is_player_alive() or _is_player_victory()
 				UiThemeB.apply_button_theme(btn, &"gold")
 
