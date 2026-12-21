@@ -30,19 +30,32 @@ const TERRAIN_SHORT_LABELS: Dictionary = {
 	&"river": "R",
 }
 
-const COLOR_UNEXPLORED: Color = Color(0.11, 0.12, 0.15, 1.0)
-const COLOR_FOG_OVERLAY: Color = Color(0.08, 0.10, 0.14, 0.28)
-const COLOR_BORDER_DEFAULT: Color = Color(0.18, 0.20, 0.24, 0.9)
-const COLOR_BORDER_IMPASSABLE: Color = Color(0.12, 0.13, 0.16, 0.95)
-const COLOR_IMPASSABLE_HATCH: Color = Color(0.08, 0.09, 0.12, 0.46)
-const COLOR_BORDER_MOVABLE: Color = Color(0.95, 0.86, 0.42, 0.95)
-const COLOR_BORDER_BLOCKED: Color = Color(0.92, 0.44, 0.30, 0.80)
-const COLOR_BORDER_SELECTED: Color = Color(0.38, 0.84, 0.98, 0.95)
-const COLOR_BORDER_HOVER: Color = Color(1.0, 1.0, 1.0, 1.0)
-const COLOR_TEXT_SHADOW: Color = Color(0.04, 0.05, 0.07, 0.88)
-const COLOR_PLAYER_HALO: Color = Color(0.07, 0.08, 0.10, 0.92)
-const COLOR_PLAYER_OUTER: Color = Color(0.96, 0.36, 0.28, 1.0)
-const COLOR_PLAYER_INNER: Color = Color(1.0, 0.95, 0.90, 1.0)
+const COLOR_UNEXPLORED: Color = Color(0.90, 0.86, 0.78, 1.0)
+const COLOR_FOG_OVERLAY: Color = Color(0.82, 0.76, 0.65, 0.34)
+const COLOR_BORDER_DEFAULT: Color = Color(0.45, 0.36, 0.26, 0.44)
+const COLOR_BORDER_IMPASSABLE: Color = Color(0.36, 0.30, 0.24, 0.60)
+const COLOR_IMPASSABLE_HATCH: Color = Color(0.30, 0.24, 0.18, 0.28)
+const COLOR_BORDER_MOVABLE: Color = Color(0.83, 0.68, 0.22, 0.96)
+const COLOR_BORDER_BLOCKED: Color = Color(0.82, 0.34, 0.24, 0.82)
+const COLOR_BORDER_SELECTED: Color = Color(0.75, 0.48, 0.14, 0.98)
+const COLOR_BORDER_HOVER: Color = Color(1.0, 0.96, 0.84, 0.96)
+const COLOR_TEXT_SHADOW: Color = Color(0.16, 0.12, 0.08, 0.72)
+const COLOR_PLAYER_HALO: Color = Color(0.28, 0.20, 0.12, 0.42)
+const COLOR_PLAYER_OUTER: Color = Color(0.83, 0.68, 0.22, 1.0)
+const COLOR_PLAYER_INNER: Color = Color(0.98, 0.96, 0.91, 1.0)
+
+const COLOR_TABLE_WOOD_BASE: Color = Color(0.84, 0.71, 0.54, 1.0)
+const COLOR_TABLE_WOOD_PLANK: Color = Color(0.75, 0.60, 0.42, 0.45)
+const COLOR_BOOK_WOOD_FRAME: Color = Color(0.55, 0.38, 0.23, 1.0)
+const COLOR_BOOK_WOOD_DARK: Color = Color(0.37, 0.24, 0.14, 1.0)
+const COLOR_BOOK_PARCHMENT: Color = Color(0.97, 0.95, 0.91, 1.0)
+const COLOR_BOOK_BRASS: Color = Color(0.83, 0.69, 0.22, 1.0)
+const COLOR_RIVER_SEAM_WATER: Color = Color(0.55, 0.74, 0.80, 0.92)
+const COLOR_RIVER_SEAM_BANK: Color = Color(0.85, 0.74, 0.56, 0.85)
+const COLOR_ROAD_SEAM_EDGE: Color = Color(0.68, 0.56, 0.39, 0.82)
+const COLOR_ROAD_SEAM_SURFACE: Color = Color(0.91, 0.84, 0.70, 0.92)
+const TILE_UV_SCALE: float = 0.416
+const OVERLAY_SQUARE_UV_SCALE: float = 0.412
 
 const COLOR_RISK_SAFE: Color = Color(0.45, 0.88, 0.55, 0.95)
 const COLOR_RISK_MEDIUM: Color = Color(0.96, 0.76, 0.32, 0.95)
@@ -81,7 +94,7 @@ const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 	&"water": [&"water", &"lake", &"river"],
 }
 
-@export var hex_size: float = 48.0:
+@export var hex_size: float = 54.0:
 	set(value):
 		hex_size = maxf(8.0, value)
 		queue_redraw()
@@ -93,8 +106,9 @@ const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 @export var follow_player: bool = false
 @export var drag_threshold_px: float = DEFAULT_DRAG_THRESHOLD_PX
 @export var two_step_tap_move: bool = true
-@export var show_tile_labels: bool = true
-@export var show_legend: bool = true
+@export var show_tile_labels: bool = false
+@export var show_legend: bool = false
+@export var show_tabletop_backdrop: bool = true
 
 var grid: HexGrid = null
 var _game_state: Node = null
@@ -505,7 +519,64 @@ func _unhandled_input(event: InputEvent) -> void:
 				handle_pointer_release(get_local_mouse_position())
 
 
+func _draw_tabletop_board_backdrop() -> void:
+	if not show_tabletop_backdrop or not is_inside_tree():
+		return
+	var vp: Vector2 = get_viewport_rect().size
+	if vp.x <= 10.0 or vp.y <= 10.0:
+		return
+
+	# 1) 따뜻한 오크 우드 테이블 배경 + 나뭇결 판자선
+	draw_rect(Rect2(Vector2.ZERO, vp), COLOR_TABLE_WOOD_BASE, true)
+	var plank_h: float = maxf(54.0, vp.y / 9.0)
+	var y_pos: float = plank_h
+	while y_pos < vp.y:
+		draw_line(Vector2(0.0, y_pos), Vector2(vp.x, y_pos), COLOR_TABLE_WOOD_PLANK, 1.4, true)
+		draw_line(Vector2(0.0, y_pos + 2.0), Vector2(vp.x, y_pos + 2.0), Color(0.95, 0.86, 0.72, 0.28), 1.0, true)
+		y_pos += plank_h
+
+	# 2) 중앙 펼쳐진 양피지 보드 책 프레임
+	var pad_x: float = clampf(vp.x * 0.045, 18.0, 62.0)
+	var pad_top: float = clampf(vp.y * 0.132, 78.0, 108.0)
+	var pad_bot: float = clampf(vp.y * 0.145, 88.0, 118.0)
+	var book_rect: Rect2 = Rect2(pad_x, pad_top, maxf(240.0, vp.x - pad_x * 2.0), maxf(200.0, vp.y - pad_top - pad_bot))
+
+	# 그림자
+	draw_rect(Rect2(book_rect.position + Vector2(6.0, 8.0), book_rect.size), Color(0.24, 0.16, 0.09, 0.28), true)
+	# 외곽 우드 보드 프레임
+	draw_rect(book_rect, COLOR_BOOK_WOOD_FRAME, true)
+	draw_rect(book_rect, COLOR_BOOK_WOOD_DARK, false, 3.0)
+
+	# 내부 크림 양피지 페이지
+	var page_rect: Rect2 = book_rect.grow(-12.0)
+	draw_rect(page_rect, COLOR_BOOK_PARCHMENT, true)
+	draw_rect(page_rect, Color(0.75, 0.65, 0.50, 0.75), false, 1.5)
+	draw_rect(page_rect.grow(-6.0), Color(0.83, 0.69, 0.22, 0.38), false, 1.0)
+
+	# 책 중앙 접힘선(미세한 세로 그림자)
+	var spine_x: float = page_rect.position.x + page_rect.size.x * 0.5
+	draw_rect(Rect2(spine_x - 10.0, page_rect.position.y, 20.0, page_rect.size.y), Color(0.68, 0.58, 0.44, 0.10), true)
+	draw_line(Vector2(spine_x, page_rect.position.y), Vector2(spine_x, page_rect.position.y + page_rect.size.y), Color(0.55, 0.44, 0.30, 0.22), 1.4, true)
+
+	# 4모서리 황동 브래킷 장식
+	var b_len: float = 22.0
+	var b_thick: float = 5.0
+	var tl: Vector2 = book_rect.position
+	var tr: Vector2 = Vector2(book_rect.position.x + book_rect.size.x, book_rect.position.y)
+	var bl: Vector2 = Vector2(book_rect.position.x, book_rect.position.y + book_rect.size.y)
+	var br: Vector2 = book_rect.position + book_rect.size
+	draw_rect(Rect2(tl, Vector2(b_len, b_thick)), COLOR_BOOK_BRASS, true)
+	draw_rect(Rect2(tl, Vector2(b_thick, b_len)), COLOR_BOOK_BRASS, true)
+	draw_rect(Rect2(tr + Vector2(-b_len, 0.0), Vector2(b_len, b_thick)), COLOR_BOOK_BRASS, true)
+	draw_rect(Rect2(tr + Vector2(-b_thick, 0.0), Vector2(b_thick, b_len)), COLOR_BOOK_BRASS, true)
+	draw_rect(Rect2(bl + Vector2(0.0, -b_thick), Vector2(b_len, b_thick)), COLOR_BOOK_BRASS, true)
+	draw_rect(Rect2(bl + Vector2(0.0, -b_len), Vector2(b_thick, b_len)), COLOR_BOOK_BRASS, true)
+	draw_rect(Rect2(br + Vector2(-b_len, -b_thick), Vector2(b_len, b_thick)), COLOR_BOOK_BRASS, true)
+	draw_rect(Rect2(br + Vector2(-b_thick, -b_len), Vector2(b_thick, b_len)), COLOR_BOOK_BRASS, true)
+
+
 func _draw() -> void:
+	_draw_tabletop_board_backdrop()
 	if grid == null:
 		return
 
@@ -513,75 +584,105 @@ func _draw() -> void:
 	var coords: Array[Vector2i] = grid.get_all_coords()
 
 	var font: Font = ThemeDB.fallback_font
-	var font_size: int = maxi(10, int(roundf(hex_size * 0.28)))
+	var font_size: int = maxi(10, int(roundf(hex_size * 0.24)))
+	var tile_cache: Array[Dictionary] = []
 
+	# Pass 1: 빈틈없이 맞닿는 지형 베이스 타일 + 은은한 공용 헥스 경계선
+	var fill_radius: float = hex_size + 0.75
 	for coord: Vector2i in coords:
 		var spec: Dictionary = get_tile_visual_spec(coord)
 		var center: Vector2 = origin + HexGrid.axial_to_pixel(coord, hex_size)
-		var corners: PackedVector2Array = HexGrid.get_hex_corners(center, hex_size - 1.5)
+		var fill_corners: PackedVector2Array = HexGrid.get_hex_corners(center, fill_radius)
+		var grid_corners: PackedVector2Array = HexGrid.get_hex_corners(center, hex_size)
 		var visibility: HexGrid.VisibilityState = int(spec.get("visibility", HexGrid.VisibilityState.UNEXPLORED)) as HexGrid.VisibilityState
 		var fill_color: Color = Color(spec.get("fill_color", COLOR_UNEXPLORED))
 
-		draw_colored_polygon(corners, fill_color)
+		draw_colored_polygon(fill_corners, fill_color)
 		if visibility != HexGrid.VisibilityState.UNEXPLORED:
 			var tile_terrain: StringName = grid.get_terrain(coord)
-			# 연결된 강 타일(river_mask != 0)은 기존 S자 그림이 그려진 tile_river.png와 겹치지 않도록 평지 바탕 위에 부드러운 연결 물줄기를 합성한다.
+			# 연결된 강 타일(river_mask != 0)은 기존 S자 그림이 그려진 tile_river.png와 겹치지 않도록 평지 바탕 위에 연결 물줄기를 합성한다.
 			var base_tex_terrain: StringName = HexGrid.TERRAIN_PLAIN if (tile_terrain == HexGrid.TERRAIN_RIVER and int(spec.get("river_mask", 0)) != 0) else tile_terrain
 			var tile_tex: Texture2D = get_tile_texture(base_tex_terrain)
 			if tile_tex != null:
-				var tex_tint: Color = Color.WHITE if visibility == HexGrid.VisibilityState.VISIBLE else Color(0.55, 0.58, 0.65, 1.0)
-				draw_polygon(corners, PackedColorArray([tex_tint]), _build_hex_uvs(corners, center, hex_size - 1.5), tile_tex)
+				var tex_tint: Color = Color.WHITE if visibility == HexGrid.VisibilityState.VISIBLE else Color(0.84, 0.80, 0.73, 1.0)
+				draw_polygon(fill_corners, PackedColorArray([tex_tint]), _build_hex_uvs(fill_corners, center, fill_radius), tile_tex)
 
-		# GDD v0.3.5: 강물(연속 물줄기) 및 평지 도로 모듈형 오버레이/2차 베지어 폴백을 Fog of War 아래 레이어에 먼저 렌더링한다.
-		if visibility != HexGrid.VisibilityState.UNEXPLORED:
-			var is_vis_tile: bool = (visibility == HexGrid.VisibilityState.VISIBLE)
-			var river_mask: int = int(spec.get("river_mask", 0))
-			if river_mask != 0:
-				_draw_connected_river(coord, center, corners, origin, river_mask, is_vis_tile)
-			var road_mask: int = int(spec.get("road_mask", 0))
-			if bool(spec.get("has_road", false)) and road_mask != 0:
-				_draw_connected_road(coord, center, corners, origin, road_mask, is_vis_tile)
+		# 기본 헥스 선을 강/도로 아래에 먼저 가볍게 그려 강·도로가 타일 경계를 자연스럽게 통과하도록 한다.
+		draw_polyline(_close_polygon(grid_corners), COLOR_BORDER_DEFAULT, 1.1, true)
+		tile_cache.append({
+			"coord": coord,
+			"spec": spec,
+			"center": center,
+			"fill_corners": fill_corners,
+			"grid_corners": grid_corners,
+			"visibility": visibility,
+		})
 
-		# Fog of War 오버레이는 지형 및 강/도로 오버레이 위를 덮어 탐사(EXPLORED) 안개 톤을 일관되게 유지한다.
+	# Pass 2: 연속 강물 및 평지 도로 오버레이 (타일 경계 이음새 브릿지 + 모듈형 오버레이 합성)
+	for item: Dictionary in tile_cache:
+		var visibility: HexGrid.VisibilityState = int(item["visibility"]) as HexGrid.VisibilityState
+		if visibility == HexGrid.VisibilityState.UNEXPLORED:
+			continue
+		var coord: Vector2i = item["coord"] as Vector2i
+		var spec: Dictionary = item["spec"] as Dictionary
+		var center: Vector2 = item["center"] as Vector2
+		var fill_corners: PackedVector2Array = item["fill_corners"] as PackedVector2Array
+		var is_vis_tile: bool = (visibility == HexGrid.VisibilityState.VISIBLE)
+		var river_mask: int = int(spec.get("river_mask", 0))
+		if river_mask != 0:
+			_draw_connected_river(coord, center, fill_corners, origin, river_mask, is_vis_tile)
+		var road_mask: int = int(spec.get("road_mask", 0))
+		if bool(spec.get("has_road", false)) and road_mask != 0:
+			_draw_connected_road(coord, center, fill_corners, origin, road_mask, is_vis_tile)
+
+	# Pass 3: Fog of War · 특수 테두리(이동 가능/차단) · 마커 · 라벨
+	for item: Dictionary in tile_cache:
+		var coord: Vector2i = item["coord"] as Vector2i
+		var spec: Dictionary = item["spec"] as Dictionary
+		var center: Vector2 = item["center"] as Vector2
+		var fill_corners: PackedVector2Array = item["fill_corners"] as PackedVector2Array
+		var grid_corners: PackedVector2Array = item["grid_corners"] as PackedVector2Array
+		var visibility: HexGrid.VisibilityState = int(item["visibility"]) as HexGrid.VisibilityState
+
 		if visibility == HexGrid.VisibilityState.EXPLORED:
-			draw_colored_polygon(corners, COLOR_FOG_OVERLAY)
+			draw_colored_polygon(fill_corners, COLOR_FOG_OVERLAY)
 		elif visibility == HexGrid.VisibilityState.UNEXPLORED:
-			if show_tile_labels and font != null:
-				_draw_shadowed_string(
+			if font != null:
+				draw_string(
 					font,
 					center + Vector2(-hex_size * 0.35, font_size * 0.35),
 					"?",
 					HORIZONTAL_ALIGNMENT_CENTER,
 					hex_size * 0.7,
 					font_size,
-					Color(0.42, 0.46, 0.54, 0.62)
+					Color(0.58, 0.50, 0.39, 0.45)
 				)
 
 		# 통행 불가 지형 사선 해치 표시 (탐사/가시 상태에서만)
 		if bool(spec.get("show_impassable_hatch", false)):
 			_draw_impassable_hatch(center, visibility == HexGrid.VisibilityState.VISIBLE)
 
-		var outline: PackedVector2Array = _close_polygon(corners)
-		var border_color: Color = Color(spec.get("border_color", COLOR_BORDER_DEFAULT))
-		var border_width: float = float(spec.get("border_width", 1.5))
-		draw_polyline(outline, border_color, border_width, true)
+		var border_role: StringName = StringName(spec.get("border_role", &"default"))
+		if border_role != &"default":
+			var border_color: Color = Color(spec.get("border_color", COLOR_BORDER_DEFAULT))
+			var border_width: float = float(spec.get("border_width", 1.5))
+			draw_polyline(_close_polygon(grid_corners), border_color, border_width, true)
 
 		# 위험도·채집 가능·이벤트 징후 마커 (가시/탐사 구분, Fog 시 은은하게 감쇠)
 		if visibility != HexGrid.VisibilityState.UNEXPLORED:
-			var marker_alpha: float = 1.0 if visibility == HexGrid.VisibilityState.VISIBLE else 0.48
+			var marker_alpha: float = 1.0 if visibility == HexGrid.VisibilityState.VISIBLE else 0.52
 			_draw_tile_markers(coord, center, visibility, marker_alpha, font, font_size)
 
 		if show_tile_labels and font != null and visibility != HexGrid.VisibilityState.UNEXPLORED:
 			var label: String = str(spec.get("label_text", "?"))
 			var text_color: Color = (
-				Color(0.97, 0.98, 0.99, 0.96)
+				Color(0.24, 0.17, 0.10, 0.94)
 				if visibility == HexGrid.VisibilityState.VISIBLE
-				else Color(0.80, 0.83, 0.88, 0.68)
+				else Color(0.36, 0.29, 0.20, 0.65)
 			)
-			# 플레이어 타일에서는 중앙 마커와 겹치지 않게 라벨을 하단 중앙으로 배치
 			var is_player_tile: bool = bool(spec.get("is_player_tile", false))
 			var label_y_offset: float = hex_size * 0.58 if is_player_tile else font_size * 0.35
-			_draw_shadowed_string(
+			draw_string(
 				font,
 				center + Vector2(-hex_size * 0.45, label_y_offset),
 				label,
@@ -594,26 +695,28 @@ func _draw() -> void:
 	# 선택 타일 내부 링 강조 (이동 가능 노란 테두리·호버 흰 테두리와 분리)
 	if _has_selected_coord and grid.has_tile(_selected_coord):
 		var sel_center: Vector2 = origin + HexGrid.axial_to_pixel(_selected_coord, hex_size)
-		var sel_corners: PackedVector2Array = HexGrid.get_hex_corners(sel_center, hex_size - 5.2)
+		var sel_corners: PackedVector2Array = HexGrid.get_hex_corners(sel_center, hex_size - 3.6)
 		draw_polyline(_close_polygon(sel_corners), COLOR_BORDER_SELECTED, 2.4, true)
 
 	# 호버 타일 외곽 강조 테두리
 	if _has_hovered_coord and grid.has_tile(_hovered_coord):
 		var hover_center: Vector2 = origin + HexGrid.axial_to_pixel(_hovered_coord, hex_size)
-		var hover_corners: PackedVector2Array = HexGrid.get_hex_corners(hover_center, hex_size - 1.5)
-		draw_polyline(_close_polygon(hover_corners), COLOR_BORDER_HOVER, 3.0, true)
+		var hover_corners: PackedVector2Array = HexGrid.get_hex_corners(hover_center, hex_size)
+		draw_polyline(_close_polygon(hover_corners), COLOR_BORDER_HOVER, 2.8, true)
 
 	# GDD v0.3.6: 좀비·약탈꾼 예상 이동경로 화살표 및 적 마커 렌더링 (가시 타일만)
 	_draw_enemy_expected_paths(origin, font, font_size)
 
-	# 플레이어 위치 마커 (배경 대비용 어두운 후광 링 + 숲 은엄폐 시 초록 은신 링 포함)
+	# 시안 B 플레이어 미니어처 말 (황금 베이스 링 + 그림자 + 생존자 마커)
 	if grid.has_tile(grid.player_coord):
 		var player_pos: Vector2 = origin + HexGrid.axial_to_pixel(grid.player_coord, hex_size)
 		if grid.has_method("is_player_in_cover") and bool(grid.call("is_player_in_cover")):
-			draw_arc(player_pos, hex_size * 0.38, 0.0, TAU, 24, COLOR_COVER_RING, 2.4, true)
-		draw_circle(player_pos, hex_size * 0.30, COLOR_PLAYER_HALO)
-		draw_circle(player_pos, hex_size * 0.24, COLOR_PLAYER_OUTER)
-		draw_circle(player_pos, hex_size * 0.10, COLOR_PLAYER_INNER)
+			draw_arc(player_pos, hex_size * 0.36, 0.0, TAU, 24, COLOR_COVER_RING, 2.4, true)
+		draw_circle(player_pos + Vector2(2.0, 4.0), hex_size * 0.28, COLOR_PLAYER_HALO)
+		draw_circle(player_pos, hex_size * 0.27, COLOR_PLAYER_OUTER)
+		draw_arc(player_pos, hex_size * 0.27, 0.0, TAU, 24, Color(0.42, 0.28, 0.12, 0.92), 1.8, true)
+		draw_circle(player_pos + Vector2(0.0, -hex_size * 0.04), hex_size * 0.15, COLOR_PLAYER_INNER)
+		draw_arc(player_pos + Vector2(0.0, -hex_size * 0.04), hex_size * 0.15, 0.0, TAU, 20, Color(0.38, 0.26, 0.14, 0.85), 1.4, true)
 
 	if show_legend and font != null and is_inside_tree():
 		_draw_compact_legend(font)
@@ -855,7 +958,7 @@ func _build_rotated_overlay_uvs(
 	var tex_h: float = maxf(1.0, tex_size.y)
 	var is_cropped_sheet: bool = (tex_h > tex_w * 1.15)
 	var uv_center: Vector2 = Vector2(0.5, 0.5)
-	var sample_r_px: float = minf(tex_w, tex_h) * 0.5
+	var sample_r_px: float = minf(tex_w, tex_h) * OVERLAY_SQUARE_UV_SCALE
 	if is_cropped_sheet:
 		# res://assets/overlays/ 크롭 시트(494x604) 내부 헥스 중심과 외곽선 안쪽 안전 반경으로 클리핑해
 		# 검은 헥스 프레임·하단 라벨 잔여물을 제거하고 종횡비를 유지한다.
@@ -881,7 +984,7 @@ func _draw_overlay_polygon(
 	tint: Color,
 	kind: StringName
 ) -> void:
-	var radius: float = hex_size - 1.5
+	var radius: float = hex_size + 0.75
 	var uvs: PackedVector2Array = _build_rotated_overlay_uvs(corners, center, radius, tex.get_size(), rotation_rad, kind)
 	draw_polygon(corners, PackedColorArray([tint]), uvs, tex)
 
@@ -932,6 +1035,32 @@ func _sample_quad_bezier(p0: Vector2, p1: Vector2, p2: Vector2, steps: int = 10)
 	return pts
 
 
+func _draw_edge_seam_connectors(
+	coord: Vector2i,
+	center: Vector2,
+	origin: Vector2,
+	mask: int,
+	outer_col: Color,
+	inner_col: Color,
+	outer_w: float,
+	inner_w: float,
+	alpha: float
+) -> void:
+	var c_out: Color = outer_col
+	var c_in: Color = inner_col
+	c_out.a *= alpha
+	c_in.a *= alpha
+	for i: int in range(HexGrid.AXIAL_DIRECTIONS.size()):
+		if (mask & (1 << i)) == 0:
+			continue
+		var nb_center: Vector2 = origin + HexGrid.axial_to_pixel(coord + HexGrid.AXIAL_DIRECTIONS[i], hex_size)
+		# 타일 경계(0.50) 안쪽(0.36)부터 바깥쪽(0.54)까지 미세하게 브릿지해 이웃 타일의 강/도로와 이음새 없이 이어지도록 보강한다.
+		var p_in: Vector2 = center.lerp(nb_center, 0.36)
+		var p_out: Vector2 = center.lerp(nb_center, 0.54)
+		draw_line(p_in, p_out, c_out, outer_w, true)
+		draw_line(p_in, p_out, c_in, inner_w, true)
+
+
 func _draw_connected_river(
 	coord: Vector2i,
 	center: Vector2,
@@ -940,9 +1069,20 @@ func _draw_connected_river(
 	river_mask: int,
 	is_visible_tile: bool
 ) -> void:
+	var alpha: float = 1.0 if is_visible_tile else 0.72
+	_draw_edge_seam_connectors(
+		coord,
+		center,
+		origin,
+		river_mask,
+		COLOR_RIVER_SEAM_BANK,
+		COLOR_RIVER_SEAM_WATER,
+		maxf(12.0, hex_size * 0.36),
+		maxf(8.0, hex_size * 0.24),
+		alpha
+	)
 	if _try_draw_modular_overlay(center, corners, river_mask, &"river", is_visible_tile):
 		return
-	var alpha: float = 1.0 if is_visible_tile else 0.56
 	var bank_col: Color = COLOR_RIVER_BANK
 	var flow_col: Color = COLOR_RIVER_FLOW
 	var hi_col: Color = COLOR_RIVER_HIGHLIGHT
@@ -1000,9 +1140,20 @@ func _draw_connected_road(
 	road_mask: int,
 	is_visible_tile: bool
 ) -> void:
+	var alpha: float = 1.0 if is_visible_tile else 0.68
+	_draw_edge_seam_connectors(
+		coord,
+		center,
+		origin,
+		road_mask,
+		COLOR_ROAD_SEAM_EDGE,
+		COLOR_ROAD_SEAM_SURFACE,
+		maxf(8.5, hex_size * 0.24),
+		maxf(5.5, hex_size * 0.16),
+		alpha
+	)
 	if _try_draw_modular_overlay(center, corners, road_mask, &"road", is_visible_tile):
 		return
-	var alpha: float = 1.0 if is_visible_tile else 0.48
 	var edge_col: Color = COLOR_ROAD_EDGE
 	var surf_col: Color = COLOR_ROAD_SURFACE
 	edge_col.a *= alpha
@@ -1224,12 +1375,12 @@ func get_tile_texture(terrain: StringName) -> Texture2D:
 
 func _build_hex_uvs(corners: PackedVector2Array, center: Vector2, radius: float) -> PackedVector2Array:
 	var uvs: PackedVector2Array = PackedVector2Array()
-	var span: float = maxf(1.0, radius * 2.0)
+	var safe_radius: float = maxf(1.0, radius)
 	for pt: Vector2 in corners:
-		var local: Vector2 = pt - center
+		var local: Vector2 = (pt - center) / safe_radius
 		uvs.append(Vector2(
-			clampf(0.5 + local.x / span, 0.0, 1.0),
-			clampf(0.5 + local.y / span, 0.0, 1.0)
+			clampf(0.5 + local.x * TILE_UV_SCALE, 0.0, 1.0),
+			clampf(0.5 + local.y * TILE_UV_SCALE, 0.0, 1.0)
 		))
 	return uvs
 

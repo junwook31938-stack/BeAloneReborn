@@ -27,7 +27,7 @@
       "korean_name": "야영 텐트",
       "description": "누군가 머물다 떠난 야영지. 간단한 생존 물품이 남아 있습니다.",
       "default_drops": 1,
-      "card_path": ""
+      "card_path": "res://assets/pois/card_camp_tent.png"
     },
     "supply_post": {
       "id": "supply_post",
@@ -36,7 +36,7 @@
       "korean_name": "보급 초소",
       "description": "다량의 비상 보급품과 의료품이 보관된 폐쇄 초소입니다.",
       "default_drops": 2,
-      "card_path": ""
+      "card_path": "res://assets/pois/card_military_post.png"
     }
   }
 }

@@ -19,6 +19,8 @@ signal victory_achieved(day: int, target_days: int)
 signal stats_changed(stat_details: Array)
 signal save_mode_changed(mode: StringName)
 signal game_mode_changed(mode: StringName)
+signal effects_changed(effects: Array)
+signal equipment_changed(equipment: Dictionary)
 
 # ==============================================================================
 # 상수
@@ -46,12 +48,31 @@ const MIN_CARD_LIMIT: int = 20               # 음수/과소 한도 방어 하�
 const MAX_CARD_LIMIT_CAP: int = 60           # 과도 상한 방어 상한
 const SAVE_SCHEMA_VERSION: int = 1
 const DEFAULT_SAVE_PATH: String = "user://save_mvp.json"
+const MANUAL_SAVE_SLOT_COUNT: int = 3
+const DEFAULT_WORLD_SEED: int = 2026
+const EQUIPMENT_SLOT_KEYS: Array[String] = ["weapon", "armor", "accessory"]
+const EQUIPMENT_SLOT_LABELS: Dictionary = {
+	"weapon": "무기",
+	"armor": "방어구",
+	"accessory": "도구",
+}
+const DEFAULT_BASE_WEIGHT_LIMIT: float = 30.0
+const MIN_WEIGHT_LIMIT: float = 15.0
 const DEFAULT_HISTORY_PATH: String = "user://run_history_mvp.json"
 const MAX_RUN_HISTORY_ENTRIES: int = 20
 const SCREEN_STATE_MAIN_MENU: StringName = &"main_menu"
 const SCREEN_STATE_PLAYING: StringName = &"playing"
 const SAVE_MODE_NORMAL: StringName = &"normal"
 const SAVE_MODE_IRONMAN: StringName = &"ironman"
+const EFFECT_CATEGORY_BUFF: StringName = &"buff"
+const EFFECT_CATEGORY_PASSIVE: StringName = &"passive"
+const EFFECT_CATEGORY_DEBUFF: StringName = &"debuff"
+const SLEEP_ZONE_SAFE: StringName = &"safe"
+const SLEEP_ZONE_DANGER: StringName = &"danger"
+const SLEEP_SAFE_STRESS_RELIEF: int = 16
+const SLEEP_DANGER_STRESS_RELIEF: int = 5
+const SLEEP_SAFE_WELL_RESTED_TURNS: int = 2
+const SLEEP_DANGER_RESTLESS_TURNS: int = 1
 const DEFAULT_STARTING_ITEMS: Array[Dictionary] = [
 	{
 		"id": "canned_food",
@@ -294,6 +315,8 @@ var has_shelter: bool = false
 var save_mode: StringName = SAVE_MODE_NORMAL
 var saved_coord: Vector2i = Vector2i.ZERO
 var has_saved_coord: bool = false
+var world_seed: int = DEFAULT_WORLD_SEED
+var world_seed_code: String = ""
 var run_records: Dictionary = DEFAULT_RUN_RECORDS.duplicate(true)
 var locale: String = "ko"
 # Phase 2 동적 확장·방문·POI 고갈 진행도 스냅샷 (save_mvp.json 직렬화용)
@@ -312,6 +335,18 @@ var stat_modifiers: Dictionary = {
 
 # items.json 단일 스키마 기반 카드 인스턴스 목록 (예: {"id": "knife", "durability": 10})
 var _cards: Array[Dictionary] = []
+# Phase 3 장비 3칸 (weapon / armor / accessory)
+var _equipped_items: Dictionary = {
+	"weapon": {},
+	"armor": {},
+	"accessory": {},
+}
+# B-01 활성 효과(버프/패시브/디버프) 목록: {"id", "label", "category", "remaining_turns", "detail"}
+var _active_effects: Array[Dictionary] = []
+# Phase 2 적 도감(Enemy Intel) 조우/처치 기록: {"zombie": {"count": 1, "defeated": 1, "last_day": 2}}
+var _encountered_enemies: Dictionary = {}
+# 시안 B 유물함(Reliquary): [{"id", "name", "desc", "scavenge_bonus_pct", "defense_bonus", "attack_bonus", "flee_bonus_pct"}]
+var _relics: Array[Dictionary] = []
 
 # TODO(향후 확장 placeholder - 별도 모듈/확정 후 연결):
 # - 체온(temperature) 및 상태이상(출혈/식중독/감염/부상/저체온): GDD [C-01], [C-04]
@@ -378,13 +413,19 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	for key: String in CORE_STAT_KEYS:
 		stat_modifiers[key] = 0
 	_cards.clear()
+	_equipped_items = {"weapon": {}, "armor": {}, "accessory": {}}
+	_active_effects.clear()
+	_encountered_enemies.clear()
+	_relics.clear()
 	if grant_starter_kit:
 		grant_starting_items(false)
 	if emit_signals:
 		ap_changed.emit(current_ap, max_ap)
 		_emit_inventory_changed()
+		equipment_changed.emit(get_equipped_items())
 		_emit_vitals_changed()
 		stats_changed.emit(get_core_stat_details())
+		effects_changed.emit(get_active_effects())
 		day_advanced.emit(day)
 
 # ==============================================================================
@@ -532,6 +573,7 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	# TODO(밸런스 미확정 placeholder):
 	# - 야외 캠핑 기습/AP 회복 감소 규칙 (GDD [T-04])
 	# - 소음 누적에 따른 추적자 전진 판정 (GDD [T-03])
+	tick_active_effects(true)
 	refill_ap(emit_ap_on_day_start)
 	if vitals_dirty:
 		_emit_vitals_changed()
@@ -1208,6 +1250,8 @@ func get_run_records() -> Dictionary:
 
 func record_encounter_by_preset(enemy_id_or_name: String) -> String:
 	var lower: String = enemy_id_or_name.strip_edges().to_lower()
+	if not lower.is_empty():
+		record_enemy_intel(lower, false)
 	if lower.contains("zombie") or lower.contains("infected") or lower.contains("stalker") or lower.contains("좀비") or lower.contains("감염"):
 		increment_run_record("zombies_met", 1)
 		return "zombies_met"
@@ -1218,6 +1262,37 @@ func record_encounter_by_preset(enemy_id_or_name: String) -> String:
 		increment_run_record("survivors_met", 1)
 		return "survivors_met"
 	return ""
+
+
+func record_enemy_intel(enemy_id: String, defeated: bool = false) -> void:
+	var clean_id: String = enemy_id.strip_edges().to_lower()
+	if clean_id.is_empty():
+		return
+	var entry: Dictionary = {}
+	if _encountered_enemies.has(clean_id) and _encountered_enemies[clean_id] is Dictionary:
+		entry = (_encountered_enemies[clean_id] as Dictionary).duplicate(true)
+	var cur_count: int = maxi(0, int(entry.get("count", 0)))
+	var cur_defeated: int = maxi(0, int(entry.get("defeated", 0)))
+	if defeated:
+		entry["count"] = maxi(1, cur_count)
+		entry["defeated"] = cur_defeated + 1
+	else:
+		entry["count"] = cur_count + 1
+		entry["defeated"] = cur_defeated
+	entry["last_day"] = day
+	_encountered_enemies[clean_id] = entry
+
+
+func get_encountered_enemies() -> Dictionary:
+	return _encountered_enemies.duplicate(true)
+
+
+func has_encountered_enemy(enemy_id: String) -> bool:
+	var clean_id: String = enemy_id.strip_edges().to_lower()
+	if not _encountered_enemies.has(clean_id):
+		return false
+	var entry: Variant = _encountered_enemies[clean_id]
+	return entry is Dictionary and int((entry as Dictionary).get("count", 0)) > 0
 
 
 func record_consumable_use(card: Dictionary, effect: Dictionary) -> void:
@@ -1285,23 +1360,54 @@ static func extract_save_meta(parsed: Dictionary) -> Dictionary:
 	var raw_meta: Dictionary = parsed.get("meta", {}) as Dictionary if parsed.get("meta", null) is Dictionary else {}
 	var vitals_src: Dictionary = parsed.get("vitals", {}) as Dictionary if parsed.get("vitals", null) is Dictionary else parsed
 	var cards_arr: Array = parsed.get("cards", []) as Array if parsed.get("cards", null) is Array else []
+	var relics_arr: Array = parsed.get("relics", []) as Array if parsed.get("relics", null) is Array else []
 
 	var meta_day: int = maxi(DEFAULT_START_DAY, int(raw_meta.get("day", parsed.get("day", DEFAULT_START_DAY))))
 	var meta_hp: int = maxi(MIN_VITAL, int(raw_meta.get("hp", vitals_src.get("hp", DEFAULT_START_HP))))
+	var meta_max_hp: int = maxi(1, int(raw_meta.get("max_hp", vitals_src.get("max_hp", DEFAULT_MAX_HP))))
+	var meta_hunger: int = clampi(int(raw_meta.get("hunger", vitals_src.get("hunger", DEFAULT_START_HUNGER))), MIN_VITAL, DEFAULT_MAX_HUNGER)
+	var meta_thirst: int = clampi(int(raw_meta.get("thirst", vitals_src.get("thirst", DEFAULT_START_THIRST))), MIN_VITAL, DEFAULT_MAX_THIRST)
+	var meta_stress: int = clampi(int(raw_meta.get("stress", vitals_src.get("stress", DEFAULT_START_STRESS))), MIN_VITAL, DEFAULT_MAX_STRESS)
+	var meta_shelter: bool = bool(raw_meta.get("has_shelter", parsed.get("has_shelter", false)))
 	var meta_cards: int = maxi(0, int(raw_meta.get("card_count", cards_arr.size())))
 	var meta_alive: bool = bool(raw_meta.get("is_alive", parsed.get("is_alive", meta_hp > MIN_VITAL)))
 	var meta_victory: bool = bool(raw_meta.get("victory", parsed.get("is_victory", false)))
 	var saved_at: String = str(parsed.get("saved_at", raw_meta.get("saved_at", ""))).strip_edges()
 	var schema_ver: int = maxi(1, int(parsed.get("schema_version", SAVE_SCHEMA_VERSION)))
+	var meta_seed: int = int(raw_meta.get("world_seed", parsed.get("world_seed", DEFAULT_WORLD_SEED)))
+	var meta_seed_code: String = str(raw_meta.get("world_seed_code", parsed.get("world_seed_code", ""))).strip_edges()
+	if meta_seed_code.is_empty():
+		meta_seed_code = format_world_seed_code(meta_seed)
+
+	var relic_names: Array[String] = []
+	if raw_meta.get("relic_names", null) is Array:
+		for rn: Variant in (raw_meta["relic_names"] as Array):
+			var s: String = str(rn).strip_edges()
+			if not s.is_empty():
+				relic_names.append(s)
+	elif not relics_arr.is_empty():
+		for rv: Variant in relics_arr:
+			if rv is Dictionary:
+				var rname: String = str((rv as Dictionary).get("name", (rv as Dictionary).get("id", ""))).strip_edges()
+				if not rname.is_empty():
+					relic_names.append(rname)
 
 	return {
 		"saved_at": saved_at,
 		"schema_version": schema_ver,
 		"day": meta_day,
 		"hp": meta_hp,
+		"max_hp": meta_max_hp,
+		"hunger": meta_hunger,
+		"thirst": meta_thirst,
+		"stress": meta_stress,
+		"has_shelter": meta_shelter,
+		"relic_names": relic_names,
 		"card_count": meta_cards,
 		"is_alive": meta_alive,
 		"victory": meta_victory,
+		"world_seed": meta_seed,
+		"world_seed_code": meta_seed_code,
 	}
 
 
@@ -1309,6 +1415,11 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 	var saved_at: String = Time.get_datetime_string_from_system(false, false)
 	var alive_now: bool = is_alive()
 	var victory_now: bool = is_victory()
+	var relic_name_list: Array[String] = []
+	for rv: Dictionary in _relics:
+		var rname: String = str(rv.get("name", rv.get("id", ""))).strip_edges()
+		if not rname.is_empty():
+			relic_name_list.append(rname)
 	var payload: Dictionary = {
 		"schema_version": SAVE_SCHEMA_VERSION,
 		"saved_at": saved_at,
@@ -1317,11 +1428,21 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 			"schema_version": SAVE_SCHEMA_VERSION,
 			"day": day,
 			"hp": hp,
+			"max_hp": max_hp,
+			"hunger": hunger,
+			"thirst": thirst,
+			"stress": stress,
+			"has_shelter": has_shelter,
+			"relic_names": relic_name_list,
 			"card_count": _cards.size(),
 			"is_alive": alive_now,
 			"victory": victory_now,
+			"world_seed": world_seed,
+			"world_seed_code": get_world_seed_code(),
 		},
 		"day": day,
+		"world_seed": world_seed,
+		"world_seed_code": world_seed_code,
 		"target_survival_days": target_survival_days,
 		"game_mode": String(game_mode),
 		"ending_achieved": ending_achieved,
@@ -1343,6 +1464,10 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"is_victory": victory_now,
 		"base_stats": get_base_stats(),
 		"stat_modifiers": get_stat_modifiers(),
+		"active_effects": get_explicit_active_effects(),
+		"encountered_enemies": get_encountered_enemies(),
+		"equipped_items": get_equipped_items(),
+		"relics": get_relics(),
 		"cards": get_cards(),
 	}
 	if not _tile_progress.is_empty():
@@ -1431,6 +1556,61 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	if data.has("tile_progress") and data["tile_progress"] is Dictionary:
 		next_tile_progress = (data["tile_progress"] as Dictionary).duplicate(true)
 
+	var next_active_effects: Array[Dictionary] = []
+	if data.has("active_effects") and data["active_effects"] is Array:
+		for raw_eff: Variant in (data["active_effects"] as Array):
+			if not (raw_eff is Dictionary):
+				continue
+			var ed: Dictionary = raw_eff as Dictionary
+			var eid: String = str(ed.get("id", "")).strip_edges()
+			if eid.is_empty():
+				continue
+			var raw_cat: StringName = StringName(str(ed.get("category", "buff")).strip_edges().to_lower())
+			var norm_cat: StringName = raw_cat if (raw_cat == EFFECT_CATEGORY_BUFF or raw_cat == EFFECT_CATEGORY_PASSIVE or raw_cat == EFFECT_CATEGORY_DEBUFF) else EFFECT_CATEGORY_BUFF
+			var rem_turns: int = int(ed.get("remaining_turns", -1))
+			if rem_turns == 0:
+				continue
+			next_active_effects.append({
+				"id": eid,
+				"label": str(ed.get("label", eid)).strip_edges(),
+				"category": norm_cat,
+				"remaining_turns": rem_turns,
+				"detail": str(ed.get("detail", "")).strip_edges(),
+			})
+
+	var next_encountered_enemies: Dictionary = {}
+	if data.has("encountered_enemies") and data["encountered_enemies"] is Dictionary:
+		var src_enc: Dictionary = data["encountered_enemies"] as Dictionary
+		for ek: Variant in src_enc.keys():
+			var eid: String = str(ek).strip_edges().to_lower()
+			var ev: Variant = src_enc[ek]
+			if eid.is_empty() or not (ev is Dictionary):
+				continue
+			var ed: Dictionary = ev as Dictionary
+			next_encountered_enemies[eid] = {
+				"count": maxi(0, int(ed.get("count", 0))),
+				"defeated": maxi(0, int(ed.get("defeated", 0))),
+				"last_day": maxi(1, int(ed.get("last_day", next_day))),
+			}
+
+	var next_world_seed: int = int(data.get("world_seed", DEFAULT_WORLD_SEED))
+	var next_world_seed_code: String = str(data.get("world_seed_code", "")).strip_edges()
+	var next_equipped_items: Dictionary = {"weapon": {}, "armor": {}, "accessory": {}}
+	if data.has("equipped_items") and data["equipped_items"] is Dictionary:
+		var src_eq: Dictionary = data["equipped_items"] as Dictionary
+		for sk: String in EQUIPMENT_SLOT_KEYS:
+			var sv: Variant = src_eq.get(sk, {})
+			if sv is Dictionary and not (sv as Dictionary).is_empty():
+				var item_d: Dictionary = (sv as Dictionary).duplicate(true)
+				if not str(item_d.get("id", "")).strip_edges().is_empty():
+					next_equipped_items[sk] = item_d
+
+	var next_relics: Array[Dictionary] = []
+	if data.has("relics") and data["relics"] is Array:
+		for rv: Variant in (data["relics"] as Array):
+			if rv is Dictionary and not str((rv as Dictionary).get("id", "")).strip_edges().is_empty():
+				next_relics.append((rv as Dictionary).duplicate(true))
+
 	var next_cards: Array[Dictionary] = []
 	if data.has("cards"):
 		if not (data["cards"] is Array):
@@ -1477,6 +1657,12 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	run_records = next_run_records
 	locale = next_locale
 	_tile_progress = next_tile_progress
+	_active_effects = next_active_effects
+	_encountered_enemies = next_encountered_enemies
+	world_seed = next_world_seed
+	world_seed_code = next_world_seed_code
+	_equipped_items = next_equipped_items
+	_relics = next_relics
 	_cards = next_cards
 	base_stats = DEFAULT_BASE_STATS.duplicate(true)
 	if data.has("base_stats") and data["base_stats"] is Dictionary:
@@ -1500,8 +1686,10 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	if emit_signals:
 		ap_changed.emit(current_ap, max_ap)
 		_emit_inventory_changed()
+		equipment_changed.emit(get_equipped_items())
 		_emit_vitals_changed()
 		stats_changed.emit(get_core_stat_details())
+		effects_changed.emit(get_active_effects())
 		save_mode_changed.emit(save_mode)
 		day_advanced.emit(day)
 		if is_victory():
@@ -1735,9 +1923,11 @@ func load_run_history(history_path: String = DEFAULT_HISTORY_PATH) -> Array[Dict
 	var entries: Array[Dictionary] = []
 	if not FileAccess.file_exists(target_path):
 		return entries
+
 	var file: FileAccess = FileAccess.open(target_path, FileAccess.READ)
 	if file == null:
 		return entries
+
 	var raw_text: String = file.get_as_text()
 	file.close()
 	var parsed: Variant = JSON.parse_string(raw_text)
@@ -1747,6 +1937,7 @@ func load_run_history(history_path: String = DEFAULT_HISTORY_PATH) -> Array[Dict
 			if item is Dictionary:
 				entries.append((item as Dictionary).duplicate(true))
 	return entries
+
 
 
 func append_run_history(entry: Dictionary = {}, history_path: String = DEFAULT_HISTORY_PATH) -> Array[Dictionary]:
@@ -1763,3 +1954,693 @@ func append_run_history(entry: Dictionary = {}, history_path: String = DEFAULT_H
 		file.store_string(JSON.stringify({"schema_version": 1, "entries": entries}, "\t"))
 		file.close()
 	return entries
+
+
+func get_latest_run_history_entry(history_path: String = DEFAULT_HISTORY_PATH) -> Dictionary:
+	var entries: Array[Dictionary] = load_run_history(history_path)
+	if entries.is_empty():
+		return {}
+	return entries[0].duplicate(true)
+
+
+# ==============================================================================
+# B-01 연동: 활성 효과(버프/패시브/디버프) 및 수면/휴식 구역 판정·차등 스트레스 회복
+# ==============================================================================
+func add_active_effect(
+	effect_id: String,
+	label: String,
+	category: StringName = EFFECT_CATEGORY_BUFF,
+	remaining_turns: int = -1,
+	detail: String = "",
+	emit_signal: bool = true
+) -> bool:
+	var clean_id: String = effect_id.strip_edges()
+	if clean_id.is_empty():
+		return false
+	var norm_cat: StringName = StringName(String(category).strip_edges().to_lower())
+	if norm_cat != EFFECT_CATEGORY_BUFF and norm_cat != EFFECT_CATEGORY_PASSIVE and norm_cat != EFFECT_CATEGORY_DEBUFF:
+		norm_cat = EFFECT_CATEGORY_BUFF
+	var clean_label: String = label.strip_edges()
+	if clean_label.is_empty():
+		clean_label = clean_id
+	var entry: Dictionary = {
+		"id": clean_id,
+		"label": clean_label,
+		"category": norm_cat,
+		"remaining_turns": remaining_turns,
+		"detail": detail.strip_edges(),
+	}
+	var updated: bool = false
+	for i: int in range(_active_effects.size()):
+		if str(_active_effects[i].get("id", "")) == clean_id:
+			_active_effects[i] = entry
+			updated = true
+			break
+	if not updated:
+		_active_effects.append(entry)
+	if emit_signal:
+		effects_changed.emit(get_active_effects())
+	return true
+
+
+func remove_active_effect(effect_id: String, emit_signal: bool = true) -> bool:
+	var clean_id: String = effect_id.strip_edges()
+	if clean_id.is_empty():
+		return false
+	for i: int in range(_active_effects.size()):
+		if str(_active_effects[i].get("id", "")) == clean_id:
+			_active_effects.remove_at(i)
+			if emit_signal:
+				effects_changed.emit(get_active_effects())
+			return true
+	return false
+
+
+func clear_active_effects(emit_signal: bool = true) -> void:
+	if _active_effects.is_empty():
+		return
+	_active_effects.clear()
+	if emit_signal:
+		effects_changed.emit(get_active_effects())
+
+
+func get_explicit_active_effects() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for eff: Dictionary in _active_effects:
+		var copy: Dictionary = eff.duplicate(true)
+		copy["category"] = String(eff.get("category", EFFECT_CATEGORY_BUFF))
+		out.append(copy)
+	return out
+
+
+func tick_active_effects(emit_signal: bool = true) -> Array[String]:
+	var expired: Array[String] = []
+	var kept: Array[Dictionary] = []
+	var changed: bool = false
+	for eff: Dictionary in _active_effects:
+		var rem: int = int(eff.get("remaining_turns", -1))
+		if rem > 0:
+			var next_rem: int = rem - 1
+			changed = true
+			if next_rem <= 0:
+				expired.append(str(eff.get("id", "")))
+				continue
+			var copy: Dictionary = eff.duplicate(true)
+			copy["remaining_turns"] = next_rem
+			kept.append(copy)
+		else:
+			kept.append(eff.duplicate(true))
+	_active_effects = kept
+	if changed and emit_signal:
+		effects_changed.emit(get_active_effects())
+	return expired
+
+
+func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
+	var buffs: Array[Dictionary] = []
+	var passives: Array[Dictionary] = []
+	var debuffs: Array[Dictionary] = []
+	var seen_ids: Dictionary = {}
+
+	for eff: Dictionary in _active_effects:
+		var eid: String = str(eff.get("id", ""))
+		if eid.is_empty():
+			continue
+		seen_ids[eid] = true
+		var copy: Dictionary = eff.duplicate(true)
+		var cat: StringName = StringName(str(eff.get("category", EFFECT_CATEGORY_BUFF)).to_lower())
+		copy["category"] = cat
+		match cat:
+			EFFECT_CATEGORY_DEBUFF:
+				debuffs.append(copy)
+			EFFECT_CATEGORY_PASSIVE:
+				passives.append(copy)
+			_:
+				buffs.append(copy)
+
+	var stat_names: Dictionary = {
+		"strength": "근력",
+		"agility": "민첩",
+		"investigation": "조사",
+		"medicine": "의술",
+		"finesse": "손재주",
+		"willpower": "정신력",
+	}
+	for key: String in CORE_STAT_KEYS:
+		var mod: int = get_stat_modifier(key)
+		if mod == 0:
+			continue
+		var sid: String = "stat_mod_%s" % key
+		if seen_ids.has(sid):
+			continue
+		var sname: String = str(stat_names.get(key, key))
+		if mod > 0:
+			buffs.append({
+				"id": sid,
+				"label": "%s +%d" % [sname, mod],
+				"category": EFFECT_CATEGORY_BUFF,
+				"remaining_turns": -1,
+				"detail": "스탯 상승 보정",
+			})
+		else:
+			debuffs.append({
+				"id": sid,
+				"label": "%s %d" % [sname, mod],
+				"category": EFFECT_CATEGORY_DEBUFF,
+				"remaining_turns": -1,
+				"detail": "스탯 하락 보정",
+			})
+
+	# 환경/거점/모드 패시브
+	if has_shelter and not seen_ids.has("passive_shelter"):
+		passives.append({
+			"id": "passive_shelter",
+			"label": "거점 확보",
+			"category": EFFECT_CATEGORY_PASSIVE,
+			"remaining_turns": -1,
+			"detail": "안전 수면 및 한파 완화",
+		})
+	if bool(context.get("in_cover", false)) and not seen_ids.has("passive_cover"):
+		passives.append({
+			"id": "passive_cover",
+			"label": "숲 은엄폐",
+			"category": EFFECT_CATEGORY_PASSIVE,
+			"remaining_turns": -1,
+			"detail": "적 시야 탐지 차단",
+		})
+	if bool(context.get("near_river", false)) and not seen_ids.has("passive_river"):
+		passives.append({
+			"id": "passive_river",
+			"label": "강물 인접",
+			"category": EFFECT_CATEGORY_PASSIVE,
+			"remaining_turns": -1,
+			"detail": "씻기·채수 가능",
+		})
+	if is_ironman_mode() and not seen_ids.has("passive_ironman"):
+		passives.append({
+			"id": "passive_ironman",
+			"label": "철인 모드",
+			"category": EFFECT_CATEGORY_PASSIVE,
+			"remaining_turns": -1,
+			"detail": "행동마다 자동 저장",
+		})
+
+	# 바이탈 기반 상태이상 디버프
+	if hp > 0 and hp * 100 <= max_hp * 30 and not seen_ids.has("cond_bleeding"):
+		debuffs.append({
+			"id": "cond_bleeding",
+			"label": "출혈 위험",
+			"category": EFFECT_CATEGORY_DEBUFF,
+			"remaining_turns": -1,
+			"detail": "체력 30% 이하",
+		})
+	if infection > MIN_INFECTION and not seen_ids.has("cond_infection"):
+		debuffs.append({
+			"id": "cond_infection",
+			"label": "감염 %d%%" % infection,
+			"category": EFFECT_CATEGORY_DEBUFF,
+			"remaining_turns": -1,
+			"detail": "판정 보정 %d" % get_infection_penalty(),
+		})
+	if body_temp <= BODY_TEMP_HP_LOSS_LOW and not seen_ids.has("cond_hypothermia"):
+		debuffs.append({
+			"id": "cond_hypothermia",
+			"label": "저체온증",
+			"category": EFFECT_CATEGORY_DEBUFF,
+			"remaining_turns": -1,
+			"detail": "턴 종료 체력 감소",
+		})
+	if pollution >= 50 and not seen_ids.has("cond_pollution"):
+		debuffs.append({
+			"id": "cond_pollution",
+			"label": "오염 누적",
+			"category": EFFECT_CATEGORY_DEBUFF,
+			"remaining_turns": -1,
+			"detail": "강물에서 씻기 권장",
+		})
+	if stress >= 70 and not seen_ids.has("cond_high_stress"):
+		debuffs.append({
+			"id": "cond_high_stress",
+			"label": "극심한 불안",
+			"category": EFFECT_CATEGORY_DEBUFF,
+			"remaining_turns": -1,
+			"detail": "스트레스 위험 단계",
+		})
+
+	var merged: Array[Dictionary] = []
+	merged.append_array(buffs)
+	merged.append_array(passives)
+	merged.append_array(debuffs)
+	return merged
+
+
+func evaluate_sleep_zone(tile_summary: Dictionary = {}, noise_summary: Dictionary = {}) -> Dictionary:
+	var noise_level: StringName = StringName(str(noise_summary.get("level", "quiet")).strip_edges().to_lower())
+	var ent_v: Variant = tile_summary.get("entity", null)
+	var has_hostile_here: bool = false
+	if ent_v is Dictionary and not (ent_v as Dictionary).is_empty():
+		var ent_type: StringName = StringName(str((ent_v as Dictionary).get("type", "")).strip_edges().to_lower())
+		has_hostile_here = (ent_type != &"" and ent_type != &"survivor" and ent_type != &"npc")
+	var nearby_hostile: bool = bool(tile_summary.get("nearby_hostile", false))
+	var poi_type: StringName = StringName(str(tile_summary.get("poi_type", "")).strip_edges().to_lower())
+	var poi_label: String = str(tile_summary.get("poi_label", "")).strip_edges()
+	var risk_level: StringName = StringName(str(tile_summary.get("risk_level", "low")).strip_edges().to_lower())
+	var provides_cover: bool = bool(tile_summary.get("provides_cover", false))
+
+	var is_safe: bool = false
+	var reason: String = ""
+
+	if has_hostile_here or nearby_hostile:
+		is_safe = false
+		reason = "인근 적대 위협 감지"
+	elif noise_level == &"loud":
+		is_safe = false
+		reason = "큰 소음 노출 상태"
+	elif has_shelter:
+		is_safe = true
+		reason = "거점 확보"
+	elif poi_type == &"house" or poi_type == &"tent" or poi_type == &"supply_post":
+		is_safe = true
+		reason = "%s 은신처" % (poi_label if not poi_label.is_empty() else "시설")
+	elif outdoor_temp <= 4.0:
+		is_safe = false
+		reason = "한파 야외 노숙"
+	elif provides_cover and risk_level != &"high":
+		is_safe = true
+		reason = "숲 은엄폐 야영"
+	elif risk_level == &"low":
+		is_safe = true
+		reason = "평온한 지형"
+	else:
+		is_safe = false
+		reason = "위험 지형 야외 노숙" if risk_level == &"high" else "노출된 야외 구역"
+
+	var zone_id: StringName = SLEEP_ZONE_SAFE if is_safe else SLEEP_ZONE_DANGER
+	var stress_relief: int = SLEEP_SAFE_STRESS_RELIEF if is_safe else SLEEP_DANGER_STRESS_RELIEF
+	return {
+		"zone": zone_id,
+		"is_safe": is_safe,
+		"zone_label": "안전 구역" if is_safe else "위험 구역",
+		"zone_badge": "SAFE ZONE" if is_safe else "DANGER ZONE",
+		"reason": reason,
+		"stress_relief": stress_relief,
+	}
+
+
+func apply_sleep_rest_recovery(zone_info: Dictionary) -> Dictionary:
+	var is_safe: bool = bool(zone_info.get("is_safe", false))
+	var requested_relief: int = maxi(0, int(zone_info.get("stress_relief", SLEEP_SAFE_STRESS_RELIEF if is_safe else SLEEP_DANGER_STRESS_RELIEF)))
+	var before_stress: int = stress
+	if requested_relief > 0:
+		modify_stress(-requested_relief)
+	var actual_delta: int = stress - before_stress
+
+	var applied_effect_label: String = ""
+	if is_safe:
+		remove_active_effect("restless_night", false)
+		add_active_effect(
+			"well_rested",
+			"숙면",
+			EFFECT_CATEGORY_BUFF,
+			SLEEP_SAFE_WELL_RESTED_TURNS,
+			"안전 구역 수면으로 심신 안정",
+			true
+		)
+		applied_effect_label = "▲ 숙면 (%dT)" % SLEEP_SAFE_WELL_RESTED_TURNS
+	else:
+		remove_active_effect("well_rested", false)
+		add_active_effect(
+			"restless_night",
+			"불안한 밤",
+			EFFECT_CATEGORY_DEBUFF,
+			SLEEP_DANGER_RESTLESS_TURNS,
+			"위험 구역 야영으로 휴식 부족",
+			true
+		)
+		applied_effect_label = "▼ 불안한 밤 (%dT)" % SLEEP_DANGER_RESTLESS_TURNS
+
+	return {
+		"zone": SLEEP_ZONE_SAFE if is_safe else SLEEP_ZONE_DANGER,
+		"is_safe": is_safe,
+		"zone_label": str(zone_info.get("zone_label", "안전 구역" if is_safe else "위험 구역")),
+		"zone_badge": str(zone_info.get("zone_badge", "SAFE ZONE" if is_safe else "DANGER ZONE")),
+		"reason": str(zone_info.get("reason", "")),
+		"stress_before": before_stress,
+		"stress_after": stress,
+		"stress_delta": actual_delta,
+		"requested_stress_relief": requested_relief,
+		"applied_effect_label": applied_effect_label,
+	}
+
+
+# ==============================================================================
+# Phase 3: 장비 3칸(무기/방어구/도구), 무게 게이지, 월드 시드, 수동 세이브 슬롯 관리
+# ==============================================================================
+static func get_manual_slot_path(slot_index: int) -> String:
+	var idx: int = clampi(slot_index, 1, MANUAL_SAVE_SLOT_COUNT)
+	return "user://save_slot_%d.json" % idx
+
+
+static func delete_save_file(path: String) -> Dictionary:
+	var target_path: String = path.strip_edges()
+	if target_path.is_empty():
+		return {"ok": false, "reason": &"empty_path", "deleted_primary": false, "deleted_backup": false}
+	var backup_path: String = get_backup_path(target_path)
+	var del_primary: bool = false
+	var del_backup: bool = false
+	if FileAccess.file_exists(target_path):
+		var err_p: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(target_path))
+		del_primary = (err_p == OK) or (not FileAccess.file_exists(target_path))
+	if FileAccess.file_exists(backup_path):
+		var err_b: Error = DirAccess.remove_absolute(ProjectSettings.globalize_path(backup_path))
+		del_backup = (err_b == OK) or (not FileAccess.file_exists(backup_path))
+	return {
+		"ok": del_primary or del_backup or (not FileAccess.file_exists(target_path)),
+		"path": target_path,
+		"deleted_primary": del_primary,
+		"deleted_backup": del_backup,
+	}
+
+
+static func parse_world_seed_text(seed_text: String) -> int:
+	var cleaned: String = seed_text.strip_edges()
+	if cleaned.is_empty():
+		return DEFAULT_WORLD_SEED
+	if cleaned.is_valid_int():
+		return maxi(1, abs(cleaned.to_int()))
+	var upper: String = cleaned.to_upper()
+	var hash_val: int = 2166136261
+	for i: int in range(upper.length()):
+		hash_val = int((hash_val * 16777619) ^ upper.unicode_at(i)) & 0x7FFFFFFF
+	return (hash_val % 899999) + 100000
+
+
+static func format_world_seed_code(seed_value: int) -> String:
+	var s: int = maxi(1, abs(seed_value))
+	var tags: Array[String] = ["WOLF", "PINE", "MILL", "CAMP", "RIVER", "ASH", "FROST", "CROW"]
+	var part1: int = (s % 9000) + 1000
+	var mid_letter: String = char(65 + ((s / 7) % 26))
+	var mid_num: int = (s / 13) % 90 + 10
+	var tag: String = tags[s % tags.size()]
+	return "%04d-%s%02d-%s" % [part1, mid_letter, mid_num, tag]
+
+
+func set_world_seed(seed_value: int) -> int:
+	world_seed = maxi(1, abs(seed_value))
+	world_seed_code = ""
+	return world_seed
+
+
+func set_world_seed_from_text(seed_text: String) -> Dictionary:
+	var cleaned: String = seed_text.strip_edges()
+	if cleaned.is_empty():
+		return {"seed": world_seed, "code": get_world_seed_code(), "is_custom_code": not world_seed_code.is_empty()}
+	if cleaned.is_valid_int():
+		world_seed = maxi(1, abs(cleaned.to_int()))
+		world_seed_code = ""
+		return {"seed": world_seed, "code": get_world_seed_code(), "is_custom_code": false}
+	world_seed = parse_world_seed_text(cleaned)
+	world_seed_code = cleaned.to_upper()
+	return {"seed": world_seed, "code": world_seed_code, "is_custom_code": true}
+
+
+func get_world_seed() -> int:
+	return world_seed
+
+
+func get_world_seed_code() -> String:
+	if not world_seed_code.is_empty():
+		return world_seed_code
+	return format_world_seed_code(world_seed)
+
+
+func randomize_world_seed() -> int:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.randomize()
+	var next_seed: int = rng.randi_range(100000, 999999)
+	if next_seed == world_seed:
+		next_seed = ((next_seed + 137) % 899999) + 100000
+	world_seed = next_seed
+	world_seed_code = ""
+	return world_seed
+
+
+static func infer_equipment_slot(card: Dictionary) -> String:
+	if card.is_empty():
+		return ""
+	var explicit_slot: String = str(card.get("equip_slot", "")).strip_edges().to_lower()
+	if EQUIPMENT_SLOT_KEYS.has(explicit_slot):
+		return explicit_slot
+	var cid: String = str(card.get("id", "")).strip_edges().to_lower()
+	var cat: String = str(card.get("category", "")).strip_edges().to_lower()
+	if (
+		cid.contains("spear") or cid.contains("knife") or cid.contains("blade")
+		or cid.contains("bat") or cid.contains("axe") or cid.contains("bow")
+		or cid.contains("gun") or cid.contains("club") or cid.contains("sword")
+		or cid.contains("crowbar") or cid.contains("weapon")
+	):
+		return "weapon"
+	if (
+		cid.contains("armor") or cid.contains("vest") or cid.contains("helmet")
+		or cid.contains("coat") or cid.contains("jacket") or cid.contains("shield")
+		or cid.contains("pad") or cid.contains("glove") or cid.contains("boot")
+	):
+		return "armor"
+	if (
+		cat == "tool" or cat == "equipment"
+		or cid.contains("lantern") or cid.contains("compass") or cid.contains("flashlight")
+		or cid.contains("rope") or cid.contains("kit") or cid.contains("lighter")
+		or cid.contains("watch") or cid.contains("bag") or cid.contains("shovel")
+		or cid.contains("tool")
+	):
+		return "accessory"
+	return ""
+
+
+static func get_card_weight(card: Dictionary) -> float:
+	if card.is_empty():
+		return 0.0
+	if card.has("weight"):
+		return maxf(0.1, float(card.get("weight", 1.0)))
+	var cid: String = str(card.get("id", "")).strip_edges().to_lower()
+	var cat: String = str(card.get("category", "")).strip_edges().to_lower()
+	var slot: String = infer_equipment_slot(card)
+	if slot == "weapon" or slot == "armor" or cat == "equipment":
+		return 2.0
+	if slot == "accessory" or cat == "tool":
+		return 1.4
+	if cat == "food" or cid.contains("food") or cid.contains("water"):
+		return 1.2
+	if cat == "medicine" or cid.contains("bandage") or cid.contains("med") or cid.contains("pill") or cid.contains("herb"):
+		return 0.5
+	return 0.8
+
+
+func get_max_inventory_weight() -> float:
+	var str_bonus: float = float(get_strength_card_limit_bonus()) * 1.5
+	return maxf(MIN_WEIGHT_LIMIT, DEFAULT_BASE_WEIGHT_LIMIT + str_bonus)
+
+
+func get_inventory_weight_info() -> Dictionary:
+	var bag_weight: float = 0.0
+	for c: Dictionary in _cards:
+		bag_weight += get_card_weight(c)
+	var eq_weight: float = 0.0
+	for sk: String in EQUIPMENT_SLOT_KEYS:
+		var item_v: Variant = _equipped_items.get(sk, {})
+		if item_v is Dictionary and not (item_v as Dictionary).is_empty():
+			eq_weight += get_card_weight(item_v as Dictionary) * 0.5
+	var total_weight: float = snappedf(bag_weight + eq_weight, 0.1)
+	var max_weight: float = snappedf(get_max_inventory_weight(), 0.1)
+	var ratio: float = clampf(total_weight / maxf(0.1, max_weight), 0.0, 2.0)
+	return {
+		"current": total_weight,
+		"bag_weight": snappedf(bag_weight, 0.1),
+		"equipped_weight": snappedf(eq_weight, 0.1),
+		"max": max_weight,
+		"ratio": ratio,
+		"overweight": total_weight > max_weight,
+	}
+
+
+func get_equipped_items() -> Dictionary:
+	var copy: Dictionary = {}
+	for sk: String in EQUIPMENT_SLOT_KEYS:
+		var item_v: Variant = _equipped_items.get(sk, {})
+		copy[sk] = (item_v as Dictionary).duplicate(true) if item_v is Dictionary else {}
+	return copy
+
+
+func get_equipped_item(slot_key: String) -> Dictionary:
+	var sk: String = slot_key.strip_edges().to_lower()
+	if not EQUIPMENT_SLOT_KEYS.has(sk):
+		return {}
+	var item_v: Variant = _equipped_items.get(sk, {})
+	return (item_v as Dictionary).duplicate(true) if item_v is Dictionary else {}
+
+
+func get_equipment_bonuses() -> Dictionary:
+	var weapon_bonus: int = 0
+	var defense_bonus: int = 0
+	var agility_bonus: int = 0
+	var equipped_count: int = 0
+
+	var w_item: Dictionary = get_equipped_item("weapon")
+	if not w_item.is_empty():
+		equipped_count += 1
+		weapon_bonus += maxi(1, int(w_item.get("weapon_bonus", 2)))
+	var a_item: Dictionary = get_equipped_item("armor")
+	if not a_item.is_empty():
+		equipped_count += 1
+		defense_bonus += maxi(1, int(a_item.get("defense_bonus", 2)))
+	var acc_item: Dictionary = get_equipped_item("accessory")
+	if not acc_item.is_empty():
+		equipped_count += 1
+		agility_bonus += int(acc_item.get("agility_bonus", 1))
+		defense_bonus += int(acc_item.get("defense_bonus", 0))
+		weapon_bonus += int(acc_item.get("weapon_bonus", 0))
+
+	return {
+		"weapon_bonus": weapon_bonus,
+		"defense_bonus": defense_bonus,
+		"agility_bonus": agility_bonus,
+		"equipped_count": equipped_count,
+	}
+
+
+func equip_card_at(card_index: int, slot_override: String = "") -> Dictionary:
+	if card_index < 0 or card_index >= _cards.size():
+		return {"ok": false, "reason": &"card_not_found"}
+	var target_card: Dictionary = _cards[card_index].duplicate(true)
+	var slot_key: String = slot_override.strip_edges().to_lower()
+	if slot_key.is_empty():
+		slot_key = infer_equipment_slot(target_card)
+	if not EQUIPMENT_SLOT_KEYS.has(slot_key):
+		return {"ok": false, "reason": &"not_equippable", "card": target_card}
+
+	_cards.remove_at(card_index)
+	var prev_item: Dictionary = get_equipped_item(slot_key)
+	if not prev_item.is_empty():
+		_cards.append(prev_item)
+	_equipped_items[slot_key] = target_card
+
+	equipment_changed.emit(get_equipped_items())
+	_emit_inventory_changed()
+	return {
+		"ok": true,
+		"reason": &"",
+		"slot": slot_key,
+		"equipped": target_card.duplicate(true),
+		"returned": prev_item,
+	}
+
+
+func unequip_slot(slot_key: String) -> Dictionary:
+	var sk: String = slot_key.strip_edges().to_lower()
+	if not EQUIPMENT_SLOT_KEYS.has(sk):
+		return {"ok": false, "reason": &"invalid_slot"}
+	var cur_item: Dictionary = get_equipped_item(sk)
+	if cur_item.is_empty():
+		return {"ok": false, "reason": &"slot_empty", "slot": sk}
+	_equipped_items[sk] = {}
+	_cards.append(cur_item)
+	equipment_changed.emit(get_equipped_items())
+	_emit_inventory_changed()
+	return {
+		"ok": true,
+		"reason": &"",
+		"slot": sk,
+		"unequipped": cur_item.duplicate(true),
+	}
+
+
+# ==============================================================================
+# 시안 B 확장: 유물함(Reliquary), 시간대(Phase of Day), 최고 생존일, 파생 스탯
+# ==============================================================================
+func add_relic(relic: Dictionary) -> bool:
+	var rid: String = str(relic.get("id", "")).strip_edges().to_lower()
+	if rid.is_empty():
+		return false
+	for existing: Dictionary in _relics:
+		if str(existing.get("id", "")).strip_edges().to_lower() == rid:
+			return false
+	var copy: Dictionary = relic.duplicate(true)
+	copy["id"] = rid
+	_relics.append(copy)
+	stats_changed.emit(get_core_stat_details())
+	return true
+
+
+func get_relics() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for r: Dictionary in _relics:
+		out.append(r.duplicate(true))
+	return out
+
+
+func has_relic(relic_id: String) -> bool:
+	var rid: String = relic_id.strip_edges().to_lower()
+	for r: Dictionary in _relics:
+		if str(r.get("id", "")).strip_edges().to_lower() == rid:
+			return true
+	return false
+
+
+func get_relic_bonuses() -> Dictionary:
+	var attack_bonus: int = 0
+	var defense_bonus: int = 0
+	var scavenge_pct: int = 0
+	var flee_pct: int = 0
+	for r: Dictionary in _relics:
+		attack_bonus += int(r.get("attack_bonus", 0))
+		defense_bonus += int(r.get("defense_bonus", 0))
+		scavenge_pct += int(r.get("scavenge_bonus_pct", 0))
+		flee_pct += int(r.get("flee_bonus_pct", 0))
+	return {
+		"attack_bonus": attack_bonus,
+		"defense_bonus": defense_bonus,
+		"scavenge_bonus_pct": scavenge_pct,
+		"flee_bonus_pct": flee_pct,
+		"count": _relics.size(),
+	}
+
+
+func get_day_time_phase() -> Dictionary:
+	var ratio: float = float(current_ap) / float(maxi(1, max_ap))
+	if ratio >= 0.99:
+		return {"id": &"morning", "en": "MORNING", "ko": "아침"}
+	if ratio >= 0.65:
+		return {"id": &"noon", "en": "NOON", "ko": "낮"}
+	if ratio >= 0.35:
+		return {"id": &"afternoon", "en": "AFTERNOON", "ko": "오후"}
+	return {"id": &"dusk", "en": "DUSK", "ko": "황혼"}
+
+
+func get_best_survival_days(history_path: String = DEFAULT_HISTORY_PATH) -> int:
+	var best: int = day
+	var entries: Array[Dictionary] = load_run_history(history_path)
+	for entry: Dictionary in entries:
+		best = maxi(best, int(entry.get("day", 1)))
+	return best
+
+
+func get_derived_combat_stats() -> Dictionary:
+	var str_v: int = get_effective_stat("strength")
+	var agi_v: int = get_effective_stat("agility")
+	var inv_v: int = get_effective_stat("investigation")
+	var fin_v: int = get_effective_stat("finesse")
+	var eq_b: Dictionary = get_equipment_bonuses()
+	var rel_b: Dictionary = get_relic_bonuses()
+	var atk_base: int = 1 + str_v + int(eq_b.get("weapon_bonus", 0)) + int(rel_b.get("attack_bonus", 0))
+	var def_val: int = 1 + int(eq_b.get("defense_bonus", 0)) + int(rel_b.get("defense_bonus", 0)) + (2 if has_shelter else 0)
+	var scavenge_luck: int = clampi((inv_v - 2) * 5 + (fin_v - 2) * 3 + int(rel_b.get("scavenge_bonus_pct", 0)), -20, 60)
+	var speed_flee: int = clampi(50 + (agi_v + int(eq_b.get("agility_bonus", 0))) * 6 + int(rel_b.get("flee_bonus_pct", 0)), 15, 95)
+	return {
+		"attack_min": maxi(1, atk_base + 1),
+		"attack_max": maxi(2, atk_base + 6),
+		"weapon_bonus": int(eq_b.get("weapon_bonus", 0)),
+		"defense_cover": def_val,
+		"scavenge_luck_pct": scavenge_luck,
+		"speed_flee_pct": speed_flee,
+	}
+
