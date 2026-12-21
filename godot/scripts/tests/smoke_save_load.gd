@@ -1552,11 +1552,12 @@ func _initialize() -> void:
 	assert(hud_b2._combat_target_buttons[1].text.contains("[TARGET]") and hud_b2._combat_hit_chance_label.text.contains("%"), "선택 타겟 강조 및 명중률 표기 불일치")
 
 	var combat_sess = hud_b2.get_active_combat_session()
+	assert(int(combat_sess.get_entry_cost_info().get("ap_spent", 0)) == 1 and gs_b2.current_ap == 3, "전투 돌입 시 AP 1이 1회 소모(4->3)되어야 함")
 	combat_sess.enemies[0]["next_intent"] = &"guard"
 	combat_sess.enemies[1]["next_intent"] = &"guard"
 	combat_sess.set_forced_rolls([6, 1, 5])
 	var ui_atk_rep: Dictionary = hud_b2.execute_manual_combat_action(&"attack")
-	assert(bool(ui_atk_rep.get("ok", false)) and int(ui_atk_rep.get("ap_spent", 0)) == 1 and hud_b2._combat_dice_player_label.text.contains("6"), "수동 ATTACK 실행 후 AP 1 소모 및 주사위 바 갱신 불일치")
+	assert(bool(ui_atk_rep.get("ok", false)) and int(ui_atk_rep.get("ap_spent", -1)) == 0 and gs_b2.current_ap == 3 and hud_b2._combat_dice_player_label.text.contains("6"), "전투 중 수동 ATTACK은 추가 AP 소모 0(주사위 판정) 및 주사위 바 갱신이 되어야 함")
 
 	# 도주로 전투 종료 후 결과 반영 확인
 	combat_sess.set_forced_rolls([6, 1])

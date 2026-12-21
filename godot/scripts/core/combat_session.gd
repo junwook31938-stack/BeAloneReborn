@@ -3,8 +3,8 @@ extends RefCounted
 ## BeAloneReborn 수동 전투 세션 순수 코어 로직 (UI/렌더링 완전 분리).
 ##
 ## 설계 원칙:
-## - 시안 B 수동 전투 3버튼 규격: ATTACK(AP 1) / USE ITEM(AP 0) / FLEE(AP 1). DEFEND는 비활성화한다.
-## - AP 1 소모, AP 0 상태에서 ATTACK/FLEE 시도 시 HP -20 차감(0 하한 클램프, 사망 즉시 defeat).
+## - 전투 돌입 시 1회 AP 1 소모 (AP 0 상태에서 돌입 시 HP -20 페널티, 0 하한 클램프, 사망 즉시 defeat).
+## - 전투 중 모든 행동(ATTACK / USE ITEM / FLEE)은 추가 AP 소모 없이 주사위 굴림으로 판정한다. DEFEND는 비활성화한다.
 ## - 다중 적 말 타겟팅, 정확한 2d6 명중률/도주율 산출, 주사위 바 스냅샷, 적 도감 카탈로그(위험도/베이스 링 컬러/행동 패턴/드롭 보상 xN)를 제공한다.
 
 signal action_resolved(report: Dictionary)
@@ -21,7 +21,8 @@ const OUTCOME_VICTORY: StringName = &"victory"
 const OUTCOME_FLED: StringName = &"fled"
 const OUTCOME_DEFEAT: StringName = &"defeat"
 
-const ACTION_AP_COST: int = 1
+const ENTRY_AP_COST: int = 1
+const ACTION_AP_COST: int = 0
 const ZERO_AP_HP_PENALTY: int = 20
 const DIE_SIDES: int = 6
 
@@ -154,6 +155,8 @@ var _consumed_card_ids: Array[String] = []
 var _turn_log: Array[Dictionary] = []
 var _total_ap_spent: int = 0
 var _total_hp_penalty: int = 0
+var _entry_cost_applied: bool = false
+var _entry_cost_info: Dictionary = {}
 var _result_applied: bool = false
 var _game_state: Node = null
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -175,6 +178,8 @@ func _init(
 	_setup_player(player_config)
 	_setup_enemies(enemy_configs)
 	selected_target_index = _find_first_alive_enemy_index()
+	if bool(player_config.get("apply_entry_cost", true)):
+		apply_combat_entry_cost()
 
 
 static func get_ring_spec_for_threat(threat_level: StringName) -> Dictionary:
@@ -421,9 +426,65 @@ func get_turn_order_names() -> Array[String]:
 	return names
 
 
+## 전투 돌입 시 AP 1 소모(AP 0이면 HP -20 차감)를 세션당 1회만 적용한다.
+func apply_combat_entry_cost() -> Dictionary:
+	if _entry_cost_applied:
+		return {
+			"ok": false,
+			"reason": &"already_applied",
+			"ap_spent": _total_ap_spent,
+			"hp_penalty": _total_hp_penalty,
+		}
+	var ap_spent: int = 0
+	var hp_penalty: int = 0
+	if _game_state != null and is_instance_valid(_game_state):
+		var cur_ap: int = int(_game_state.get("current_ap")) if _game_state.get("current_ap") != null else 0
+		if cur_ap >= ENTRY_AP_COST and _game_state.has_method("consume_ap") and bool(_game_state.call("consume_ap", ENTRY_AP_COST)):
+			ap_spent = ENTRY_AP_COST
+			player["ap"] = maxi(0, cur_ap - ENTRY_AP_COST)
+		else:
+			var before_hp: int = int(player["hp"])
+			var after_hp: int = maxi(0, before_hp - ZERO_AP_HP_PENALTY)
+			hp_penalty = maxi(0, before_hp - after_hp)
+			player["hp"] = after_hp
+			if _game_state.has_method("apply_vital_deltas"):
+				_game_state.call("apply_vital_deltas", -ZERO_AP_HP_PENALTY, 0, 0, 0)
+			# 이미 GameState HP에 즉시 차감되었으므로 _initial_player_hp도 동기화해 apply 시 이중 차감 방지
+			_initial_player_hp = maxi(0, _initial_player_hp - hp_penalty)
+	else:
+		var local_ap: int = int(player.get("ap", 4))
+		if local_ap >= ENTRY_AP_COST:
+			player["ap"] = local_ap - ENTRY_AP_COST
+			ap_spent = ENTRY_AP_COST
+		else:
+			var before_local: int = int(player["hp"])
+			player["hp"] = maxi(0, before_local - ZERO_AP_HP_PENALTY)
+			hp_penalty = maxi(0, before_local - int(player["hp"]))
+			_initial_player_hp = maxi(0, _initial_player_hp - hp_penalty)
+
+	_entry_cost_applied = true
+	_total_ap_spent += ap_spent
+	_total_hp_penalty += hp_penalty
+	if int(player["hp"]) <= 0:
+		outcome = OUTCOME_DEFEAT
+		_sync_hp_delta()
+	_entry_cost_info = {
+		"ok": true,
+		"reason": &"",
+		"ap_spent": ap_spent,
+		"hp_penalty": hp_penalty,
+		"player_hp": int(player["hp"]),
+		"outcome": outcome,
+	}
+	return _entry_cost_info.duplicate(true)
+
+
+func get_entry_cost_info() -> Dictionary:
+	return _entry_cost_info.duplicate(true)
+
+
 ## 순수 전투 액션 실행 진입점 (ATTACK / USE ITEM / FLEE; DEFEND 제외).
-## - ATTACK / FLEE: AP 1 소모, AP 0이면 HP -20 차감(0 하한 클램프, 사망 시 즉시 defeat).
-## - USE ITEM: AP 0, 보유 소비/의약품 카드 1장 사용.
+## - 전투 돌입 시 AP 1을 이미 소모했으므로, 전투 중 공격/도주/아이템 사용은 AP 소모 없이 주사위 굴림으로 판정한다.
 func execute_action(action: StringName, options: Dictionary = {}) -> Dictionary:
 	var norm_action: StringName = StringName(String(action).strip_edges().to_lower())
 	if norm_action == &"unarmed_attack" or norm_action == &"weapon_attack":
@@ -469,40 +530,9 @@ func execute_action(action: StringName, options: Dictionary = {}) -> Dictionary:
 			"turn": turn_count,
 		}
 
-	# AP 1 소모 (AP 0 시 HP -20 차감)
-	var cost_info: Dictionary = _consume_action_ap_or_hp()
-	var ap_spent: int = int(cost_info.get("ap_spent", 0))
-	var hp_penalty: int = int(cost_info.get("hp_penalty", 0))
-	if int(player["hp"]) <= 0:
-		outcome = OUTCOME_DEFEAT
-		_sync_hp_delta()
-		var penalty_report: Dictionary = {
-			"ok": true,
-			"reason": &"zero_ap_hp_exhausted",
-			"turn": turn_count + 1,
-			"action": norm_action,
-			"ap_spent": ap_spent,
-			"hp_penalty": hp_penalty,
-			"player_hp": 0,
-			"target_index": selected_target_index,
-			"outcome": outcome,
-			"events": [],
-			"dice": {
-				"action": norm_action,
-				"summary": "AP 부족 강행 (HP -%d) → 쓰러짐" % hp_penalty,
-				"hit": false,
-				"player_die": 0,
-				"enemy_die": 0,
-				"damage_die": 0,
-				"damage": 0,
-			},
-		}
-		last_dice_snapshot = (penalty_report["dice"] as Dictionary).duplicate(true)
-		turn_count += 1
-		_turn_log.append(penalty_report.duplicate(true))
-		action_resolved.emit(penalty_report)
-		session_ended.emit(get_result())
-		return penalty_report
+	# 전투 중 행동은 AP를 추가 소모하지 않고 주사위 굴림으로 판정한다.
+	var ap_spent: int = 0
+	var hp_penalty: int = 0
 
 	turn_count += 1
 	_vital_deltas["hunger"] = int(_vital_deltas["hunger"]) + DiceCombat.TURN_HUNGER_DELTA

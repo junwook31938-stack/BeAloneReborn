@@ -361,29 +361,47 @@ func _initialize() -> void:
 	assert(turn_order.size() == 3 and turn_order[0] == "생존자", "민첩 기반 턴 순서(생존자 선공) 계산 불일치")
 	assert(sess.select_target(1) and sess.selected_target_index == 1, "2번 적 말(약탈자) 타겟팅 전환 실패")
 
+	# 전투 돌입 시 AP 1 1회 소모 (4 -> 3) 확인
+	assert(gs.current_ap == 3 and int(sess.get_entry_cost_info().get("ap_spent", 0)) == 1, "전투 돌입 시 AP 1이 1회 소모(4->3)되어야 함")
+
 	# USE ITEM: AP 0 소모, HP 회복 (80 -> 100)
 	var ap_before_item: int = gs.current_ap
 	var item_rep: Dictionary = sess.execute_action(&"use_item")
 	assert(bool(item_rep.get("ok", false)) and int(item_rep.get("ap_spent", -1)) == 0 and gs.current_ap == ap_before_item and int(sess.player["hp"]) == 100, "USE ITEM은 AP 0 소모 및 HP 회복을 반영해야 함")
 
-	# ATTACK (AP 1 소모): 타겟 #1(약탈자) 처치 -> 자동 타겟 #0(좀비) 전환
+	# ATTACK (전투 중 AP 소모 0 · 주사위 판정): 타겟 #1(약탈자) 처치 -> 자동 타겟 #0(좀비) 전환
 	sess.enemies[0]["next_intent"] = &"guard"
 	sess.enemies[1]["next_intent"] = &"strike"
 	sess.set_forced_rolls([6, 1, 6]) # 명중(6+10>=1+3), 피해(6+10-2=14>=12) -> 약탈자 처치
 	var atk_rep: Dictionary = sess.execute_action(&"attack")
-	assert(bool(atk_rep.get("ok", false)) and int(atk_rep.get("ap_spent", 0)) == 1 and gs.current_ap == 3, "ATTACK 실행 시 AP 1 소모(4->3)되어야 함")
+	assert(bool(atk_rep.get("ok", false)) and int(atk_rep.get("ap_spent", -1)) == 0 and gs.current_ap == 3, "전투 중 ATTACK은 추가 AP 소모 없이(AP 3 유지) 주사위 굴림으로 판정해야 함")
 	assert(not bool(sess.enemies[1]["alive"]) and sess.selected_target_index == 0, "타겟 처치 후 살아있는 다음 적 말(#0)로 자동 전환되어야 함")
 	assert(not (sess.last_dice_snapshot as Dictionary).is_empty() and int((sess.last_dice_snapshot as Dictionary).get("player_die", 0)) == 6, "주사위 바 스냅샷이 기록되어야 함")
 
-	# AP 0 상태에서 ATTACK 강행 시 HP -20 차감 + 처치 승리 확인
-	assert(gs.consume_ap(3) and gs.current_ap == 0, "AP 0 세팅 실패")
+	# 연속 ATTACK도 AP 소모 0 · 주사위 판정으로 최종 적 처치 승리
 	sess.enemies[0]["next_intent"] = &"guard"
 	sess.set_forced_rolls([6, 1, 6])
-	var zero_ap_atk: Dictionary = sess.execute_action(&"attack")
-	assert(bool(zero_ap_atk.get("ok", false)) and int(zero_ap_atk.get("ap_spent", -1)) == 0 and int(zero_ap_atk.get("hp_penalty", 0)) == 20, "AP 0 상태에서 ATTACK은 HP -20 페널티가 적용되어야 함")
-	assert(sess.outcome == &"victory" and gs.hp == 80, "AP 0 페널티(-20) 및 최종 적 처치 승리 상태 불일치")
+	var atk2_rep: Dictionary = sess.execute_action(&"attack")
+	assert(bool(atk2_rep.get("ok", false)) and int(atk2_rep.get("ap_spent", -1)) == 0 and int(atk2_rep.get("hp_penalty", -1)) == 0 and gs.current_ap == 3, "연속 ATTACK도 AP 소모 0·추가 HP 페널티 없이 주사위로 판정해야 함")
+	assert(sess.outcome == &"victory" and gs.hp == 100, "최종 적 처치 승리 및 HP 유지 상태 불일치")
 	var sess_apply: Dictionary = sess.apply_to_game_state(gs, true, false)
-	assert(bool(sess_apply.get("ok", false)) and gs.has_encountered_enemy("zombie") and gs.has_encountered_enemy("raider"), "전투 결과 반영 시 조우 적 도감 기록이 남아야 함")
+	assert(bool(sess_apply.get("ok", false)) and int(sess_apply.get("ap_spent", 0)) == 1 and gs.has_encountered_enemy("zombie") and gs.has_encountered_enemy("raider"), "전투 결과 반영 시 돌입 AP 1 및 조우 적 도감 기록이 남아야 함")
+
+	# AP 0 상태에서 전투 돌입 시 1회 HP -20 페널티, 이후 전투 중 ATTACK은 추가 HP 페널티 없이 주사위 판정
+	assert(gs.consume_ap(3) and gs.current_ap == 0, "AP 0 세팅 실패")
+	var zero_sess = session_script.new(
+		{"attack": 10, "defense": 1, "agility": 4},
+		[{"preset": &"zombie", "hp": 8, "max_hp": 8, "apply_day_scaling": false}],
+		gs,
+		2027
+	)
+	assert(int(zero_sess.get_entry_cost_info().get("hp_penalty", 0)) == 20 and gs.hp == 80 and int(zero_sess.player["hp"]) == 80, "AP 0 전투 돌입 시 1회 HP -20 페널티가 적용되어야 함")
+	zero_sess.enemies[0]["next_intent"] = &"guard"
+	zero_sess.set_forced_rolls([6, 1, 6])
+	var zero_atk_rep: Dictionary = zero_sess.execute_action(&"attack")
+	assert(bool(zero_atk_rep.get("ok", false)) and int(zero_atk_rep.get("ap_spent", -1)) == 0 and int(zero_atk_rep.get("hp_penalty", -1)) == 0 and zero_sess.outcome == &"victory", "전투 중 ATTACK은 AP 0이어도 추가 HP 페널티 없이 주사위로 승리해야 함")
+	var zero_sess_apply: Dictionary = zero_sess.apply_to_game_state(gs, true, false)
+	assert(bool(zero_sess_apply.get("ok", false)) and gs.hp == 80, "AP 0 전투 종료 후 돌입 페널티(-20)만 1회 반영(HP 80)되어야 함")
 
 	# 적 도감 카탈로그 검증 (위험도·별점·종류·서식지·약점·유물 힌트·베이스 링 컬러·행동 패턴·드롭 보상 xN)
 	var intel_cat: Array = session_script.get_enemy_intel_catalog(gs.get_encountered_enemies())

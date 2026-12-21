@@ -8236,7 +8236,7 @@ func _ensure_backpack_modal() -> void:
 	detail_vbox.add_child(ap_guide_box)
 
 	_backpack_ap_guide_label = Label.new()
-	_backpack_ap_guide_label.text = "전투: 사용 AP 0 · 공격/도주 AP 1\n캠프: 사용·장착·분해 AP 0 · 조합 AP 1"
+	_backpack_ap_guide_label.text = "전투: 돌입 AP 1 · 행동 AP 0(주사위)\n캠프: 사용·장착·분해 AP 0 · 조합 AP 1"
 	_backpack_ap_guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_backpack_ap_guide_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_backpack_ap_guide_label.add_theme_font_size_override("font_size", 11)
@@ -9211,13 +9211,13 @@ func _refresh_backpack_stats_and_equipment() -> void:
 		return
 	if _backpack_ap_guide_label != null:
 		if is_manual_combat_active():
-			_backpack_ap_guide_label.text = "[전투 중 공유 인벤토리] 아이템 사용·장비 교체 AP 0 · 공격/도주 AP 1"
+			_backpack_ap_guide_label.text = "[전투 중 공유 인벤토리] 아이템·장비·공격·도주 AP 0 (주사위 판정)"
 			_backpack_ap_guide_label.add_theme_color_override("font_color", COLOR_WARN)
 		elif has_pending_map_event():
 			_backpack_ap_guide_label.text = "[이벤트 대기] 인벤토리 확인 가능 · 이벤트 선택 후 사용 가능"
 			_backpack_ap_guide_label.add_theme_color_override("font_color", COLOR_CAUTION)
 		else:
-			_backpack_ap_guide_label.text = "전투: 사용 AP 0 · 공격/도주 AP 1\n캠프: 사용·장착·분해 AP 0 · 조합 AP 1"
+			_backpack_ap_guide_label.text = "전투: 돌입 AP 1 · 행동 AP 0(주사위)\n캠프: 사용·장착·분해 AP 0 · 조합 AP 1"
 			_backpack_ap_guide_label.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK)
 
 	if _backpack_weight_label != null and _backpack_weight_bar != null:
@@ -10579,6 +10579,11 @@ func start_manual_combat(
 			if e_v is Dictionary:
 				_game_state.call("record_enemy_intel", str((e_v as Dictionary).get("id", "")), false)
 
+	var entry_cost_d: Dictionary = _active_combat_session.call("get_entry_cost_info") as Dictionary if _active_combat_session.has_method("get_entry_cost_info") else {}
+	var entry_ap_spent: int = int(entry_cost_d.get("ap_spent", 0))
+	var entry_hp_pen: int = int(entry_cost_d.get("hp_penalty", 0))
+	var entry_cost_msg: String = "돌입 AP -%d" % entry_ap_spent if entry_ap_spent > 0 else ("AP 부족 강행 HP -%d" % entry_hp_pen if entry_hp_pen > 0 else "주사위 판정")
+
 	close_action_toast()
 	close_backpack_modal()
 	if _ui_built and _root_control != null:
@@ -10589,8 +10594,11 @@ func start_manual_combat(
 		_sync_board_chrome_for_modals()
 		_refresh_manual_combat_ui()
 
-	refresh_from_state()
-	_append_log("전투", "%s 시작 (%d체)" % [source_text, resolved_enemies.size()], COLOR_WARN)
+	_append_log("전투", "%s 시작 (%d체 · %s)" % [source_text, resolved_enemies.size(), entry_cost_msg], COLOR_WARN)
+	if bool(_active_combat_session.call("is_finished")):
+		_finalize_manual_combat_session()
+	else:
+		refresh_from_state()
 	return true
 
 
@@ -11243,13 +11251,13 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_action_buttons_row.add_theme_constant_override("separation", 12)
 	deck_vbox.add_child(_combat_action_buttons_row)
 
-	_combat_attack_button = _create_button("ATTACK (AP 1)", _on_manual_combat_attack_pressed)
+	_combat_attack_button = _create_button("ATTACK (주사위)", _on_manual_combat_attack_pressed)
 	_combat_attack_button.name = "CombatAttackButton"
 	UiThemeB.apply_button_theme(_combat_attack_button, &"menu_gold")
 	_combat_use_item_button = _create_button("USE ITEM", _on_manual_combat_use_item_pressed)
 	_combat_use_item_button.name = "CombatUseItemButton"
 	UiThemeB.apply_button_theme(_combat_use_item_button, &"menu_card")
-	_combat_flee_button = _create_button("FLEE (AP 1)", _on_manual_combat_flee_pressed)
+	_combat_flee_button = _create_button("FLEE (주사위)", _on_manual_combat_flee_pressed)
 	_combat_flee_button.name = "CombatFleeButton"
 	UiThemeB.apply_button_theme(_combat_flee_button, &"menu_card")
 	_combat_action_buttons_row.add_child(_combat_attack_button)
@@ -11461,10 +11469,18 @@ func _refresh_manual_combat_ui() -> void:
 	# 주사위 바 스냅샷
 	var snap: Dictionary = _active_combat_session.get("last_dice_snapshot") as Dictionary
 	if snap.is_empty():
+		var ec_d: Dictionary = _active_combat_session.call("get_entry_cost_info") as Dictionary if _active_combat_session.has_method("get_entry_cost_info") else {}
+		var ec_hp: int = int(ec_d.get("hp_penalty", 0))
+		var ec_ap: int = int(ec_d.get("ap_spent", 0))
 		_combat_dice_player_label.text = "🎲 아군 d6: -"
 		_combat_dice_enemy_label.text = "🎲 적 d6: -"
 		_combat_dice_damage_label.text = "⚔ 피해 d6: -"
-		_combat_dice_summary_label.text = "공격·아이템 사용·도주 중 행동을 선택하세요."
+		if ec_hp > 0:
+			_combat_dice_summary_label.text = "전투 돌입 (AP 부족 HP -%d) · 이후 공격/도주는 주사위 판정(AP 0)" % ec_hp
+		elif ec_ap > 0:
+			_combat_dice_summary_label.text = "전투 돌입 (AP -%d) · 공격/도주는 주사위 굴림(AP 0)으로 판정합니다." % ec_ap
+		else:
+			_combat_dice_summary_label.text = "공격·아이템 사용·도주 중 행동을 선택하세요. (주사위 판정 · AP 0)"
 	else:
 		var p_die: int = int(snap.get("player_die", 0))
 		var e_die: int = int(snap.get("enemy_die", 0))
@@ -11497,11 +11513,10 @@ func _refresh_manual_combat_ui() -> void:
 				q_btn.pressed.connect(func(): _on_quick_combat_item_pressed(cap_idx))
 				_combat_quick_item_flow.add_child(q_btn)
 
-	# 3버튼 상태 갱신 (DEFEND 제외!)
-	var cost_tag: String = "AP 1" if cur_ap > 0 else "HP -20"
-	_combat_attack_button.text = "ATTACK (%s)" % cost_tag
+	# 3버튼 상태 갱신 (DEFEND 제외! 전투 중 공격/도주는 주사위 판정·AP 소모 0)
+	_combat_attack_button.text = "ATTACK (주사위)"
 	_combat_use_item_button.text = "USE ITEM (%d)" % usable_count
-	_combat_flee_button.text = "FLEE (%s)" % cost_tag
+	_combat_flee_button.text = "FLEE (주사위)"
 	_combat_attack_button.disabled = finished
 	_combat_use_item_button.disabled = finished or (usable_count <= 0)
 	_combat_flee_button.disabled = finished
