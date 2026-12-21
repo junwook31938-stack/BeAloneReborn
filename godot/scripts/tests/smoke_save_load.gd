@@ -1618,7 +1618,7 @@ func _initialize() -> void:
 	assert(hud_b3._backpack_ap_guide_label != null and hud_b3._backpack_ap_guide_label.text.contains("전투") and hud_b3._backpack_ap_guide_label.text.contains("캠프"), "전투/캠프 AP 안내 배너가 표시되어야 함")
 	var weight_info: Dictionary = gs_b3.get_inventory_weight_info()
 	assert(float(weight_info.get("current", 0.0)) > 0.0 and float(weight_info.get("max", 0.0)) >= 30.0, "무게 게이지 산출 이상")
-	assert(hud_b3._backpack_weight_bar != null and hud_b3._backpack_weight_label.text.contains("kg"), "무게 게이지 UI 표시 누락")
+	assert(hud_b3._backpack_weight_bar != null and hud_b3._backpack_weight_label.text.contains("Cards"), "배낭 카드 용량 게이지 UI 표시 누락")
 	assert(hud_b3._backpack_equip_slot_buttons.size() == 3, "장비 슬롯은 3칸(무기/방어구/도구)이어야 함")
 
 	# 장비 3칸 장착 (spear -> weapon, leather_vest -> armor, compass -> accessory)
@@ -1743,7 +1743,7 @@ func _initialize() -> void:
 	assert(hud_b3._top_vitals_ribbon_panel != null and hud_b3._ribbon_hp_label.text.contains("HP 100/100"), "상단 5대 수치 바이탈 리본 바 표시 누락")
 	assert(hud_b3._ribbon_ap_label.text.contains("4/4 AP"), "상단 바이탈 리본 바 AP 표시 누락")
 	assert(hud_b3._day_phase_label != null and hud_b3._day_phase_label.text.contains("DAY 1 — MORNING"), "좌하단 DAY-PHASE 배지 표시 누락")
-	assert(hud_b3._backpack_button.text.contains("kg"), "하단 BAG 버튼 실시간 무게 표시 누락")
+	assert(hud_b3._backpack_button.text.contains("BAG (") and hud_b3._backpack_button.text.contains("/"), "하단 BAG 버튼 실시간 카드 수 표시 누락")
 	assert(hud_b3.open_action_toast() and hud_b3._action_toast_header_label != null and not hud_b3._action_toast_header_label.text.is_empty(), "말풍선형 2x2 액션 토스트 타일 헤더 누락")
 	hud_b3.close_action_toast()
 	assert(hud_b3.open_main_menu() and hud_b3._menu_latest_record_body_label.text.contains("Best Survival") and hud_b3._menu_latest_record_body_label.text.contains("사냥꾼의 나침반"), "메인 메뉴 LATEST RECORD 유물/최고 생존일 표시 누락")

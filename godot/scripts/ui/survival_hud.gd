@@ -5370,9 +5370,8 @@ func _update_inventory_display(card_count: int, max_cards: int, is_over_limit: b
 		can_move = bool(_game_state.call("can_move_with_inventory"))
 
 	_cards_label.text = "배낭 %d / %d" % [card_count, max_cards]
-	if _backpack_button != null and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_inventory_weight_info"):
-		var wi: Dictionary = _game_state.call("get_inventory_weight_info") as Dictionary
-		_backpack_button.text = "BAG (%.1f/%.0fkg)" % [float(wi.get("current", 0.0)), float(wi.get("max", 30.0))]
+	if _backpack_button != null:
+		_backpack_button.text = "BAG (%d/%d)" % [card_count, max_cards]
 	if can_move:
 		_cards_label.add_theme_color_override("font_color", COLOR_TEXT)
 		_move_warning_label.text = "이동 가능 (%d장 이하)" % max_cards
@@ -7771,7 +7770,7 @@ func _ensure_backpack_modal() -> void:
 	right_col.add_child(weight_row)
 
 	_backpack_weight_label = Label.new()
-	_backpack_weight_label.text = "BACKPACK SLOTS (0.0 / 30.0 kg)"
+	_backpack_weight_label.text = "BACKPACK SLOTS (0 / 40 Cards)"
 	_backpack_weight_label.add_theme_font_size_override("font_size", 14)
 	_backpack_weight_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	weight_row.add_child(_backpack_weight_label)
@@ -7779,7 +7778,7 @@ func _ensure_backpack_modal() -> void:
 	_backpack_weight_bar = ProgressBar.new()
 	_backpack_weight_bar.name = "BackpackWeightBar"
 	_backpack_weight_bar.min_value = 0.0
-	_backpack_weight_bar.max_value = 30.0
+	_backpack_weight_bar.max_value = 40.0
 	_backpack_weight_bar.value = 0.0
 	_backpack_weight_bar.show_percentage = false
 	_backpack_weight_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -8903,18 +8902,17 @@ func _refresh_backpack_stats_and_equipment() -> void:
 			_backpack_ap_guide_label.text = "전투: 사용 AP 0 · 공격/도주 AP 1\n캠프: 사용·장착·분해 AP 0 · 조합 AP 1"
 			_backpack_ap_guide_label.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK)
 
-	if _backpack_weight_label != null and _backpack_weight_bar != null and _game_state.has_method("get_inventory_weight_info"):
-		var w_info: Dictionary = _game_state.call("get_inventory_weight_info") as Dictionary
-		var cur_w: float = float(w_info.get("current", 0.0))
-		var max_w: float = maxf(1.0, float(w_info.get("max", 30.0)))
-		var ratio: float = float(w_info.get("ratio", 0.0))
-		var overweight: bool = bool(w_info.get("overweight", false))
-		var w_color: Color = COLOR_WARN if overweight else (COLOR_CAUTION if ratio >= 0.70 else COLOR_OK)
-		_backpack_weight_label.text = "BACKPACK SLOTS (%.1f / %.1f kg)%s" % [cur_w, max_w, " [과적]" if overweight else ""]
-		_backpack_weight_label.add_theme_color_override("font_color", COLOR_WARN if overweight else UiThemeB.COLOR_WOOD_DARK)
-		_backpack_weight_bar.max_value = max_w
-		_backpack_weight_bar.value = clampf(cur_w, 0.0, max_w)
-		_backpack_weight_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(w_color))
+	if _backpack_weight_label != null and _backpack_weight_bar != null:
+		var cur_c: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
+		var max_c: int = maxi(1, int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40)
+		var c_ratio: float = float(cur_c) / float(max_c)
+		var over_limit: bool = cur_c > max_c
+		var bar_color: Color = COLOR_WARN if over_limit else (COLOR_CAUTION if c_ratio >= 0.75 else COLOR_OK)
+		_backpack_weight_label.text = "BACKPACK SLOTS (%d / %d Cards)%s" % [cur_c, max_c, " [초과]" if over_limit else ""]
+		_backpack_weight_label.add_theme_color_override("font_color", COLOR_WARN if over_limit else UiThemeB.COLOR_WOOD_DARK)
+		_backpack_weight_bar.max_value = float(max_c)
+		_backpack_weight_bar.value = clampf(float(cur_c), 0.0, float(max_c))
+		_backpack_weight_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(bar_color))
 
 	var eq_bonuses: Dictionary = {}
 	if _game_state.has_method("get_equipment_bonuses"):
@@ -9745,12 +9743,12 @@ func _ensure_loot_dialog() -> void:
 	loot_card_vbox.add_child(found_hdr_row)
 
 	found_hdr_row.add_child(_create_label("FOUND ITEMS (발견된 물품 · 클릭해 선택/해제)", 11, UiThemeB.COLOR_WOOD_DARK))
-	_loot_weight_label = _create_label("0.0 / 30.0 kg", 11, COLOR_OK)
+	_loot_weight_label = _create_label("0 / 40 Cards", 11, COLOR_OK)
 	found_hdr_row.add_child(_loot_weight_label)
 
 	_loot_weight_bar = ProgressBar.new()
 	_loot_weight_bar.min_value = 0.0
-	_loot_weight_bar.max_value = 30.0
+	_loot_weight_bar.max_value = 40.0
 	_loot_weight_bar.value = 0.0
 	_loot_weight_bar.show_percentage = false
 	_loot_weight_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -9839,13 +9837,16 @@ func _refresh_loot_dialog() -> void:
 			_loot_items_row.add_child(it_btn)
 			_loot_item_toggle_buttons[cid] = it_btn
 
-	if _loot_weight_label != null and _loot_weight_bar != null and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_inventory_weight_info"):
-		var wi: Dictionary = _game_state.call("get_inventory_weight_info") as Dictionary
-		var cur_w: float = float(wi.get("current", 0.0))
-		var max_w: float = maxf(1.0, float(wi.get("max", 30.0)))
-		_loot_weight_label.text = "%.1f / %.1f kg" % [cur_w, max_w]
-		_loot_weight_bar.max_value = max_w
-		_loot_weight_bar.value = clampf(cur_w, 0.0, max_w)
+	if _loot_weight_label != null and _loot_weight_bar != null and _game_state != null and is_instance_valid(_game_state):
+		var cur_lc: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
+		var max_lc: int = maxi(1, int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40)
+		var l_ratio: float = float(cur_lc) / float(max_lc)
+		var l_color: Color = COLOR_WARN if cur_lc > max_lc else (COLOR_CAUTION if l_ratio >= 0.75 else COLOR_OK)
+		_loot_weight_label.text = "%d / %d Cards" % [cur_lc, max_lc]
+		_loot_weight_label.add_theme_color_override("font_color", l_color)
+		_loot_weight_bar.max_value = float(max_lc)
+		_loot_weight_bar.value = clampf(float(cur_lc), 0.0, float(max_lc))
+		_loot_weight_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(l_color))
 
 	var drafts: Array[Dictionary] = get_loot_draft_cards()
 	if _loot_draft_row != null:
