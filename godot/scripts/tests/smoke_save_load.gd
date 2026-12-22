@@ -2349,6 +2349,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	_test_load_camera_focus(gs_script, hud_script)
 	_test_mobile_heat_and_export_rules(hud_script)
 	_test_fixed_ribbon_and_action_rows(gs_script, hud_script, forage_script)
+	_test_spawn_pressure(gs_script, hud_script, load("res://scripts/core/foraging_system.gd"))
 	_test_sanity_and_infection(gs_script, hud_script, forage_script)
 
 
@@ -2633,3 +2634,103 @@ func _test_sanity_and_infection(gs_script: GDScript, hud_script: GDScript, forag
 	hud.free()
 	gs.free()
 	print("[PASS] 42. V2-18 정신력 표시·감염 단계 경계·약 억제·씻기 조건·구버전 변환 확인")
+
+
+# 43) V2-20: 이동 중 스폰 확률·하루 1체·상한·저장 후 재굴림 방지, 위험 선택지 접근, 새 적 공격 유예
+func _test_spawn_pressure(gs_script: GDScript, hud_script: GDScript, forage_script: GDScript) -> void:
+	var hex_script: GDScript = load("res://scripts/core/hex_grid.gd")
+	var gs = gs_script.new()
+	gs.reset_state(false)
+	var grid = _make_spawn_grid(hex_script, gs)
+	var foraging = forage_script.new(grid, gs, 11)
+	foraging.set_noise_encounter_threshold(6)
+	var here: Vector2i = Vector2i.ZERO
+
+	# 확률: 기본 5%, 도로 +3%p, 소음 절반 이상 +3%p, 난이도 배율
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.05), "기본 확률은 5%여야 함")
+	grid.set_tile_road(here, true)
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.08), "도로는 +3%p여야 함")
+	foraging.accumulated_noise = 2
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.08), "소음이 절반 미만이면 그대로여야 함")
+	foraging.accumulated_noise = 3
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.11), "소음이 절반 이상이면 +3%p여야 함")
+	gs.set_difficulty(&"hardcore")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.11 * 1.3), "난이도 위협 배율을 곱해야 함")
+	gs.set_difficulty(&"normal")
+
+	# 1일차 금지, 경계값, 하루 1체, 다음 날 다시 가능
+	assert(foraging.try_move_spawn(here, gs, 0.0).is_empty(), "1일차에는 나타나면 안 됨")
+	gs.day = 2
+	assert(foraging.try_move_spawn(here, gs, 0.11).is_empty(), "확률 경계값과 같으면 나타나면 안 됨")
+	var first: Dictionary = foraging.try_move_spawn(here, gs, 0.1099)
+	assert(not first.is_empty() and grid.get_hostile_entities().size() == 1, "경계값 바로 아래면 1체가 나타나야 함")
+	var first_dist: int = hex_script.hex_distance(here, first["coord"])
+	assert(first_dist >= 2 and first_dist <= 4 and grid.get_visibility(first["coord"]) != hex_script.VisibilityState.VISIBLE and grid.get_terrain(first["coord"]) == &"forest", "2~4칸 밖 보이지 않는 숲에 나타나야 함")
+	assert(foraging.try_move_spawn(here, gs, 0.0).is_empty(), "하루에 두 번 나타나면 안 됨")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict())) as Dictionary
+	gs.reset_state(false)
+	assert(gs.from_save_dict(saved, false) and foraging.try_move_spawn(here, gs, 0.0).is_empty(), "저장·로드 후에도 하루 제한이 유지되어야 함")
+	saved.erase("move_spawn_day")
+	assert(gs.from_save_dict(saved, false) and gs.move_spawn_day == 0, "키가 없으면 미사용으로 읽어야 함")
+	# 같은 상태를 다시 불러와도 굴림 결과가 같다
+	for ap: int in [1, 2, 3, 4]:
+		var outcomes: Array = []
+		for i: int in 3:
+			var twin = _make_spawn_grid(hex_script, gs)
+			gs.move_spawn_day = 0
+			gs.current_ap = ap
+			outcomes.append(forage_script.new(twin, gs, i).try_move_spawn(here, gs).get("coord", null))
+		assert(outcomes[0] == outcomes[1] and outcomes[1] == outcomes[2], "저장·로드로 다시 굴려도 결과가 같아야 함: %s" % [outcomes])
+	# 상한
+	gs.move_spawn_day = 0
+	var cap: int = hex_script.get_enemy_cap(2, 3, 1.0)
+	for c: Vector2i in [Vector2i(5, 0), Vector2i(-5, 0), Vector2i(0, 5), Vector2i(0, -5), Vector2i(5, -5)]:
+		if grid.get_hostile_entities().size() < cap:
+			grid.set_tile_entity(c, &"zombie")
+	assert(foraging.try_move_spawn(here, gs, 0.0).is_empty() and gs.move_spawn_day == 0, "상한에 닿으면 나타나지 않고 하루 기회도 쓰지 않아야 함")
+
+	# 새로 나타난 적: 그 턴에는 붙기만 하고, 예상 경로와 실제 이동이 같으며, 다음 턴에 공격한다
+	var duel = _make_spawn_grid(hex_script, gs)
+	duel._place_fresh_enemy(Vector2i(2, 0), {"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"})
+	var progress: Dictionary = JSON.parse_string(JSON.stringify(duel.export_tile_progress())) as Dictionary
+	assert(duel.import_tile_progress(progress) and bool(duel.get_tile_entity(Vector2i(2, 0)).get("fresh", false)), "공격 유예는 저장·로드로 사라지면 안 됨")
+	var expected_path: Array = duel.get_enemy_expected_path(Vector2i(2, 0))
+	var turn1: Dictionary = duel.advance_enemies_turn()
+	assert((turn1["encounters"] as Array).is_empty() and (turn1["moved"] as Array)[0]["to"] == expected_path[expected_path.size() - 1], "나타난 턴에는 공격하지 않고 예상 경로대로 움직여야 함")
+	assert(not (duel.advance_enemies_turn()["encounters"] as Array).is_empty(), "다음 턴부터는 공격할 수 있어야 함")
+
+	# 위험 선택지 접근 확률과 안내 문구
+	for spec: Array in [[&"supply_cache", 0.35], [&"noise_trap", 0.35], [&"abandoned_car", 0.35], [&"signal_flare", 0.5], [&"quarantine_crate", 0.5], [&"checkpoint", 0.0], [&"hunting_trail", 0.0], [&"radio_clue", 0.0], [&"shrine_camp", 0.0], [&"well_spring", 0.0]]:
+		assert(is_equal_approx(forage_script.get_event_approach_chance(spec[0], &"risky"), spec[1]) and forage_script.get_event_approach_chance(spec[0], &"safe") == 0.0, "%s 접근 확률 불일치" % spec[0])
+		assert(forage_script.build_event_choice_hint(spec[0], &"risky").contains("적 접근 가능") == (spec[1] > 0.0) and not forage_script.build_event_choice_hint(spec[0], &"safe").contains("적 접근 가능"), "%s 안내 문구 불일치" % spec[0])
+	var ev_grid = _make_spawn_grid(hex_script, gs)
+	var ev_forage = forage_script.new(ev_grid, gs, 5)
+	assert(ev_forage.roll_event_approach(&"supply_cache", &"risky", here, 0, gs, 0.35).is_empty(), "접근 확률 경계값과 같으면 나타나면 안 됨")
+	var approacher: Dictionary = ev_forage.roll_event_approach(&"supply_cache", &"risky", here, 0, gs, 0.3499)
+	assert(bool(approacher.get("is_new", false)) and hex_script.hex_distance(here, approacher["coord"]) in [2, 3] and ev_grid.noise_alert.get("enemy") == approacher["coord"], "2~3칸 밖에 놓고 방향 힌트를 보여야 함")
+
+	# 같은 행동에서 소음 이벤트가 이어져도 새 적은 1체
+	var hud = hud_script.new()
+	hud.auto_bind_sibling_map_view = false
+	hud.set_game_state(gs)
+	hud.set_foraging_system(ev_forage)
+	ev_forage.accumulated_noise = 6
+	hud._action_spawned_enemy = true
+	hud._noise_event_queued = true
+	hud._noise_event_source = here
+	gs.day = 9
+	assert(hud._flush_noise_event() and ev_grid.get_hostile_entities().size() == 1, "위험 선택지로 적이 나온 행동의 소음 이벤트는 적을 더하면 안 됨")
+	hud.free()
+	gs.free()
+	print("[PASS] 43. V2-20 이동 중 스폰·위험 선택지 접근·중복 방지·공격 유예 확인")
+
+
+func _make_spawn_grid(hex_script: GDScript, gs: Node) -> RefCounted:
+	var grid = hex_script.new(gs)
+	grid.dynamic_expansion_enabled = false
+	for q: int in range(-5, 6):
+		for r: int in range(-5, 6):
+			if hex_script.hex_distance(Vector2i.ZERO, Vector2i(q, r)) <= 5:
+				grid.set_tile(Vector2i(q, r), &"forest" if (q + r) % 2 == 0 and q != 0 else &"plain")
+	grid.set_player_coord(Vector2i.ZERO, true)
+	return grid

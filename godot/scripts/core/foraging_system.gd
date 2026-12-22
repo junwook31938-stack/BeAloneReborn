@@ -303,6 +303,13 @@ const ITEM_EFFECTS: Dictionary = {
 # - choices[].outcome: 결과 데이터. hint가 없으면 outcome에서 효과 요약을 자동 생성해 표시와 실제 결과를 일치시킨다.
 #   (기존 3종은 resolve_map_event()의 전용 분기와 수기 hint를 유지한다)
 # - outcome.check: 위험 분기 판정. 실패 시 enemy 프리셋과 전투로 전환한다.
+# V2-20 이동 중 스폰과 위험 선택지 접근 스폰
+const MOVE_SPAWN_BASE_CHANCE: float = 0.05
+const MOVE_SPAWN_ROAD_BONUS: float = 0.03
+const MOVE_SPAWN_NOISE_BONUS: float = 0.03 # 누적 소음이 임계치의 절반 이상일 때
+const MOVE_SPAWN_FIRST_DAY: int = 2
+const EVENT_APPROACH_CHANCE: float = 0.35
+const EVENT_APPROACH_HIGH_CHANCE: float = 0.50 # 위협 high 이벤트와 신호탄
 const EVENT_THREAT_LABELS: Dictionary = {&"low": "낮음", &"medium": "보통", &"high": "높음"}
 const MAP_EVENTS: Dictionary = {
 	&"supply_cache": {
@@ -1426,10 +1433,61 @@ func build_noise_event_offer(coord: Vector2i) -> Dictionary:
 
 
 ## 소음 이벤트가 발동한 순간 주변에 접근할 적을 배치한다 (맵이 없거나 자리가 없으면 빈 Dictionary).
-func spawn_noise_approacher(source: Vector2i, spawn_seq: int = 0, game_state_override: Node = null) -> Dictionary:
+func spawn_noise_approacher(source: Vector2i, spawn_seq: int = 0, game_state_override: Node = null, allow_new: bool = true) -> Dictionary:
 	if _hex_grid == null or not _hex_grid.has_tile(source):
 		return {}
-	return _hex_grid.spawn_noise_approacher(source, _resolve_current_day(game_state_override), accumulated_noise, spawn_seq)
+	return _hex_grid.spawn_noise_approacher(source, _resolve_current_day(game_state_override), accumulated_noise, spawn_seq, allow_new)
+
+
+func get_move_spawn_chance(coord: Vector2i, game_state_override: Node = null) -> float:
+	var chance: float = MOVE_SPAWN_BASE_CHANCE
+	if _hex_grid != null and _hex_grid.is_road_tile(coord):
+		chance += MOVE_SPAWN_ROAD_BONUS
+	if noise_encounter_threshold > 0 and accumulated_noise * 2 >= noise_encounter_threshold:
+		chance += MOVE_SPAWN_NOISE_BONUS
+	var state: Node = _resolve_game_state(game_state_override)
+	return chance * (float(state.call("get_threat_multiplier")) if state != null and state.has_method("get_threat_multiplier") else 1.0)
+
+
+## 아무 일도 없던 이동 끝에 시야 밖 적 1체가 나타날지 굴린다. 하루 최대 1체, 1일차에는 없다.
+## 날짜·위치·남은 AP로 정해지는 난수라 저장·로드로 다시 굴려도 결과가 같다.
+func try_move_spawn(coord: Vector2i, game_state_override: Node = null, forced_roll: float = -1.0) -> Dictionary:
+	var state: Node = _resolve_game_state(game_state_override)
+	if _hex_grid == null or state == null or state.get("move_spawn_day") == null:
+		return {}
+	var day: int = _resolve_current_day(game_state_override)
+	if day < MOVE_SPAWN_FIRST_DAY or int(state.get("move_spawn_day")) == day:
+		return {}
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([_hex_grid.map_seed, day, coord.x, coord.y, int(state.get("current_ap")), "move_spawn"])
+	var roll: float = forced_roll if forced_roll >= 0.0 else rng.randf()
+	if roll >= get_move_spawn_chance(coord, game_state_override):
+		return {}
+	var spawned: Dictionary = _hex_grid.spawn_hidden_enemy(day, accumulated_noise, rng)
+	if not spawned.is_empty():
+		state.set("move_spawn_day", day)
+	return spawned
+
+
+## 위험 선택지를 골랐을 때 적이 다가올 확률. 실패하면 바로 전투하는 판정형 이벤트와 위협 low 이벤트는 0이다.
+static func get_event_approach_chance(event_id: StringName, choice: StringName) -> float:
+	if normalize_event_choice(choice) != EVENT_CHOICE_RISKY or not MAP_EVENTS.has(event_id):
+		return 0.0
+	var threat: StringName = get_map_event_threat(event_id)
+	var risky: Dictionary = ((MAP_EVENTS[event_id] as Dictionary)["choices"] as Dictionary)[EVENT_CHOICE_RISKY] as Dictionary
+	if threat == &"low" or (risky.get("outcome", {}) as Dictionary).has("check"):
+		return 0.0
+	return EVENT_APPROACH_HIGH_CHANCE if threat == &"high" or event_id == &"signal_flare" else EVENT_APPROACH_CHANCE
+
+
+func roll_event_approach(event_id: StringName, choice: StringName, coord: Vector2i, spawn_seq: int = 0, game_state_override: Node = null, forced_roll: float = -1.0) -> Dictionary:
+	var chance: float = get_event_approach_chance(event_id, choice)
+	if chance <= 0.0 or _hex_grid == null:
+		return {}
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([_hex_grid.map_seed, coord.x, coord.y, String(event_id), "event_approach"])
+	var roll: float = forced_roll if forced_roll >= 0.0 else rng.randf()
+	return spawn_noise_approacher(coord, spawn_seq, game_state_override) if roll < chance else {}
 
 
 ## 소음 이벤트 선택 결과. 소음은 0으로 지우지 않고 35~50%만 줄인다.
@@ -2203,8 +2261,9 @@ static func pick_map_event_id(unit_roll: float, day: int) -> StringName:
 static func build_event_choice_hint(event_id: StringName, choice: StringName) -> String:
 	var choices: Dictionary = (MAP_EVENTS.get(event_id, {}) as Dictionary).get("choices", {}) as Dictionary
 	var meta: Dictionary = choices.get(choice, {}) as Dictionary
+	var approach_note: String = " · 적 접근 가능" if get_event_approach_chance(event_id, choice) > 0.0 else ""
 	if meta.has("hint"):
-		return str(meta["hint"])
+		return str(meta["hint"]) + approach_note
 	var outcome: Dictionary = meta.get("outcome", {}) as Dictionary
 	var parts: PackedStringArray = PackedStringArray()
 	var names: PackedStringArray = PackedStringArray()
@@ -2228,7 +2287,7 @@ static func build_event_choice_hint(event_id: StringName, choice: StringName) ->
 	var check: Dictionary = outcome.get("check", {}) as Dictionary
 	if not check.is_empty():
 		parts.append("%s 판정 %d+ 실패 시 %s 전투" % [check["stat_label"], int(check["dc"]), check["enemy_label"]])
-	return " · ".join(parts) if not parts.is_empty() else "변화 없음"
+	return (" · ".join(parts) if not parts.is_empty() else "변화 없음") + approach_note
 
 
 static func normalize_event_choice(choice: StringName) -> StringName:

@@ -681,6 +681,9 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 				"entity": ent.duplicate(true),
 			})
 
+	for entry: Dictionary in get_hostile_entities():
+		if ((_tiles[entry["coord"]] as Dictionary)["entity"] as Dictionary).erase("fresh"):
+			any_changed = true
 	if any_changed:
 		grid_changed.emit()
 
@@ -763,12 +766,12 @@ static func _get_enemy_pool(cur_day: int) -> Array[Dictionary]:
 
 ## V2-17: 소리가 난 칸에서 2~3칸 떨어진 곳에 접근할 적 1체를 정한다. 시야 밖을 먼저 쓰고, 없으면 숲·폐허·도로를 쓴다.
 ## 상한에 도달했으면 새로 만들지 않고 가까운 기존 적이 소리를 듣는다. 마땅한 적이 없으면 빈 Dictionary.
-func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_seq: int = 0) -> Dictionary:
+func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_seq: int = 0, allow_new: bool = true) -> Dictionary:
 	noise_alert = {"source": source}
 	var reachable: Dictionary = _get_walk_distances(player_coord, 6)
 	var hostiles: Array[Dictionary] = get_hostile_entities()
 	var enemy_coord: Vector2i = player_coord
-	var is_new: bool = hostiles.size() < get_enemy_cap(day, noise_level, _get_enemy_density_mult())
+	var is_new: bool = allow_new and hostiles.size() < get_enemy_cap(day, noise_level, _get_enemy_density_mult())
 	if is_new:
 		var hidden: Array[Vector2i] = []
 		var covered: Array[Vector2i] = []
@@ -790,7 +793,7 @@ func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_
 			enemy_coord = pool_coords[rng.randi_range(0, pool_coords.size() - 1)]
 			var enemy_pool: Array[Dictionary] = _get_enemy_pool(maxi(1, day))
 			var spec: Dictionary = enemy_pool[rng.randi_range(0, enemy_pool.size() - 1)]
-			set_tile_entity(enemy_coord, spec["type"], str(spec["label"]), str(spec["threat"]))
+			_place_fresh_enemy(enemy_coord, spec)
 	if not is_new:
 		var best: int = 5
 		for entry: Dictionary in hostiles:
@@ -804,6 +807,37 @@ func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_
 	noise_alert["enemy"] = enemy_coord
 	grid_changed.emit()
 	return {"coord": enemy_coord, "entity": get_tile_entity(enemy_coord), "is_new": is_new}
+
+
+## 이동 중 스폰: 플레이어에게서 2~4칸 떨어지고 걸어서 올 수 있는 시야 밖 칸에 1체를 놓는다.
+## 숲·폐허·도로를 먼저 고르고, 시야 밖 칸이 없거나 상한에 닿았으면 놓지 않는다.
+func spawn_hidden_enemy(day: int, noise_level: int, rng: RandomNumberGenerator) -> Dictionary:
+	if get_hostile_entities().size() >= get_enemy_cap(day, noise_level, _get_enemy_density_mult()):
+		return {}
+	var preferred: Array[Vector2i] = []
+	var others: Array[Vector2i] = []
+	for c: Vector2i in _get_walk_distances(player_coord, 6):
+		var dist: int = hex_distance(player_coord, c)
+		if dist < 2 or dist > 4 or get_visibility(c) == VisibilityState.VISIBLE or not get_tile_entity(c).is_empty() or has_tile_campfire(c):
+			continue
+		if get_terrain(c) == TERRAIN_FOREST or get_terrain(c) == TERRAIN_RUINS or is_road_tile(c):
+			preferred.append(c)
+		else:
+			others.append(c)
+	var pool_coords: Array[Vector2i] = preferred if not preferred.is_empty() else others
+	if pool_coords.is_empty():
+		return {}
+	pool_coords.sort()
+	var coord: Vector2i = pool_coords[rng.randi_range(0, pool_coords.size() - 1)]
+	var enemy_pool: Array[Dictionary] = _get_enemy_pool(maxi(1, day))
+	_place_fresh_enemy(coord, enemy_pool[rng.randi_range(0, enemy_pool.size() - 1)])
+	return {"coord": coord, "entity": get_tile_entity(coord), "is_new": true}
+
+
+## 플레이어 행동 중에 나타난 적은 그 턴 종료 때 다가오기만 하고 공격하지 않는다(fresh). 다음 턴부터 공격할 수 있다.
+func _place_fresh_enemy(coord: Vector2i, spec: Dictionary) -> void:
+	set_tile_entity(coord, spec["type"], str(spec["label"]), str(spec["threat"]))
+	((_tiles[coord] as Dictionary)["entity"] as Dictionary)["fresh"] = true
 
 
 ## 적을 플레이어 쪽으로 최단 경로를 따라 steps칸 옮기고 도착한 칸을 반환한다 (소리를 들었으므로 은엄폐를 무시한다).
@@ -953,6 +987,8 @@ func _plan_enemy_turn_path(coord: Vector2i, ent: Dictionary, occupied: Dictionar
 		if path.size() == 1 and steps_override <= 0:
 			step_limit = get_enemy_steps_for_move(ent_type, coord, dest)
 		planned = _advance_planned_path(planned, current, dest)
+		if dest == player_coord and bool(ent.get("fresh", false)):
+			break
 		path.append(dest)
 		current = dest
 		if current == player_coord:
@@ -1990,6 +2026,8 @@ func import_tile_progress(data: Dictionary) -> bool:
 					str(ed.get("threat", "")),
 					raw_path
 				)
+				if bool(ed.get("fresh", false)):
+					((_tiles[coord] as Dictionary)["entity"] as Dictionary)["fresh"] = true
 
 	var p_variant: Variant = data.get("player_coord", null)
 	if p_variant is Array and (p_variant as Array).size() >= 2:

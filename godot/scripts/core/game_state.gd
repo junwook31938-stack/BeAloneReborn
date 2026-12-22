@@ -613,6 +613,7 @@ var body_temp: float = DEFAULT_BODY_TEMP
 var infection: int = DEFAULT_START_INFECTION
 var infection_suppressed_days: int = 0
 var died_of_infection: bool = false
+var move_spawn_day: int = 0 # 이동 중 적이 마지막으로 나타난 날 (하루 1체 제한)
 # 거점(주택/텐트) 보유 여부: 거점이 없을 때만 모닥불(AP 1) 체온 회복 사용 가능
 var has_shelter: bool = false
 
@@ -710,6 +711,7 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	infection = DEFAULT_START_INFECTION
 	infection_suppressed_days = 0
 	died_of_infection = false
+	move_spawn_day = 0
 	has_shelter = false
 	saved_coord = Vector2i.ZERO
 	has_saved_coord = false
@@ -1929,6 +1931,7 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"infection": infection,
 		"infection_suppressed_days": infection_suppressed_days,
 		"died_of_infection": died_of_infection,
+		"move_spawn_day": move_spawn_day,
 		"has_shelter": has_shelter,
 		"save_mode": String(save_mode),
 		"saved_coord": {"x": saved_coord.x, "y": saved_coord.y},
@@ -2134,6 +2137,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	infection = next_infection
 	infection_suppressed_days = next_suppressed_days
 	died_of_infection = bool(data.get("died_of_infection", false))
+	move_spawn_day = maxi(0, int(data.get("move_spawn_day", 0)))
 	has_shelter = next_has_shelter
 	save_mode = next_save_mode
 	saved_coord = next_saved_coord

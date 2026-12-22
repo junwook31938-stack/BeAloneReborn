@@ -597,6 +597,7 @@ var _active_combat_from_map_overlap: bool = false
 var _active_combat_map_enemy_coord: Vector2i = Vector2i(999999, 999999)
 var _active_combat_retreat_coord: Vector2i = Vector2i(999999, 999999)
 var _pending_turn_enemy_encounter: Dictionary = {}
+var _action_spawned_enemy: bool = false # 행동 1번에 새 적은 최대 1체
 var _last_enemy_turn_report: Dictionary = {}
 
 # 시안 B Phase 2 + 리디자인 3단계: 적 상세정보(도감) 창 (검색창, 위험도 별점, 약점·서식지·유물 힌트, 베이스 링 컬러, 행동 패턴, 드롭 보상 xN)
@@ -1082,6 +1083,7 @@ func trigger_forage() -> Dictionary:
 		_append_log("채집", "HexMapView 미연결", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_foraging_system"}
 
+	_action_spawned_enemy = false
 	_noise_event_deferred = true
 	var res_variant: Variant = foraging.call("forage_current_tile", true, _game_state, use_loot_confirm_dialog)
 	_noise_event_deferred = false
@@ -1162,7 +1164,7 @@ func _flush_noise_event() -> bool:
 	offer["description"] = _tr("ui.noise_event.desc", str(offer["description"]))
 	offer["choices"][&"safe"]["label"] = _tr("ui.noise_event.safe", str(offer["choices"][&"safe"]["label"]))
 	offer["choices"][&"risky"]["label"] = _tr("ui.noise_event.risky", str(offer["choices"][&"risky"]["label"]))
-	var approacher: Dictionary = _foraging_system.call("spawn_noise_approacher", source, _next_encounter_seq, _game_state) as Dictionary
+	var approacher: Dictionary = _foraging_system.call("spawn_noise_approacher", source, _next_encounter_seq, _game_state, not _action_spawned_enemy) as Dictionary
 	if not approacher.is_empty():
 		_next_encounter_seq += 1
 		offer["approacher"] = approacher["coord"]
@@ -1889,6 +1891,16 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	if delta_summary != "효과 없음":
 		parts.append(delta_summary)
 
+	# 위험 선택지: 바로 전투하지 않고 2~3칸 밖에서 적이 다가온다
+	_action_spawned_enemy = false
+	if _is_player_alive() and foraging.has_method("roll_event_approach"):
+		var approacher: Dictionary = foraging.call("roll_event_approach", event_id, normalized_choice, coord, _next_encounter_seq, _game_state) as Dictionary
+		if not approacher.is_empty():
+			_next_encounter_seq += 1
+			_action_spawned_enemy = bool(approacher.get("is_new", false))
+			ev["approacher"] = approacher["coord"]
+			parts.append("%s %d칸 거리에서 적 접근" % [_get_direction_label(coord, approacher["coord"]), HexGrid.hex_distance(coord, approacher["coord"])])
+
 	_run_event_count += 1
 	var detail_text: String = " · ".join(parts) if not parts.is_empty() else "변화 없음"
 	_last_event_summary = "%s(%s): %s" % [title, choice_label, detail_text]
@@ -1911,7 +1923,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 		ev["combat_transitioned"] = started
 	else:
 		# 소음 이벤트가 함께 발동했으면 결과창을 닫은 뒤 _resume_tile_event()가 이어서 띄운다
-		_show_event_result_popup(ev, card_detail_labels, _format_event_deltas(deltas), ev_color)
+		_show_event_result_popup(ev, card_detail_labels, _format_event_deltas(deltas) + ("\n[!] %s" % parts[parts.size() - 1] if ev.has("approacher") else ""), COLOR_WARN if ev.has("approacher") else ev_color)
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"map_event")
 	return ev
@@ -7528,9 +7540,11 @@ func _on_day_advanced(new_day: int) -> void:
 
 func _on_map_player_moved(coord: Vector2i) -> void:
 	_append_log("이동", "(%d, %d) 도착" % [coord.x, coord.y], COLOR_OK)
+	_action_spawned_enemy = false
+	var loud_noise: bool = false
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
 	if foraging != null and foraging.has_method("roll_loud_noise_event"):
-		foraging.call("roll_loud_noise_event", coord, &"move", &"", _game_state, -1.0, -1.0, false)
+		loud_noise = bool((foraging.call("roll_loud_noise_event", coord, &"move", &"", _game_state, -1.0, -1.0, false) as Dictionary).get("triggered", false))
 	if foraging != null and foraging.has_method("apply_road_move_noise"):
 		_noise_event_deferred = true
 		var road_noise: int = int(foraging.call("apply_road_move_noise"))
@@ -7546,7 +7560,22 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 		return
 	if _flush_noise_event():
 		return # 소음 이벤트를 먼저 처리하고, 결과창을 닫으면 _resume_tile_event()가 타일 이벤트를 잇는다
-	_try_run_map_event(coord, &"move")
+	var tile_event: Dictionary = _try_run_map_event(coord, &"move")
+	if not loud_noise and not bool(tile_event.get("triggered", false)) and not has_pending_map_event():
+		_try_move_spawn(coord)
+
+
+## 전투·소음·타일 이벤트가 없던 이동에서만 시야 밖 적의 접근을 굴린다.
+func _try_move_spawn(coord: Vector2i) -> void:
+	if _foraging_system == null or not _foraging_system.has_method("try_move_spawn"):
+		return
+	var spawned: Dictionary = _foraging_system.call("try_move_spawn", coord, _game_state) as Dictionary
+	if spawned.is_empty():
+		return
+	_action_spawned_enemy = true
+	_append_log("위협 출현", "%s 어딘가에서 기척이 느껴집니다" % _get_direction_label(coord, spawned["coord"]), COLOR_WARN)
+	_sync_tile_info_from_map_view()
+	_handle_ironman_autosave(&"move_spawn")
 
 
 func _on_map_tile_focused(summary: Dictionary) -> void:
