@@ -1089,13 +1089,13 @@ func _initialize() -> void:
 	var wil_stat_lbl: Label = hud_v32._stat_labels["willpower"] as Label
 	assert(str_stat_lbl.text.contains("근력(STR)") and wil_stat_lbl.text.contains("정신력(WIL)"), "근력(STR)과 정신력(WIL)이 명확히 분리 표시되어야 함")
 
-	# 로그 링버퍼 (180줄 입력 -> 150줄 보관, 기본 4줄 고정, 펼치기 150줄 표시)
+	# 로그 링버퍼 (180줄 입력 -> 150줄 보관, 기본 1줄, 펼치기 150줄 표시)
 	for log_i: int in range(180):
 		hud_v32._append_log("기록", "테스트 로그 #%d" % log_i, hud_script.COLOR_MUTED)
 	assert(hud_v32.get_log_history().size() == hud_script.MAX_LOG_HISTORY, "로그 링버퍼는 최대 150줄을 보관해야 함")
-	assert(not hud_v32.is_log_expanded() and hud_v32.get_visible_log_count() == 4 and not hud_v32._right_panel.visible, "기본 접힘 상태에서는 최상단 4줄 로그만 표시하고 별도 창은 숨겨야 함")
+	assert(not hud_v32.is_log_expanded() and hud_v32.get_visible_log_count() == 1 and not hud_v32._right_panel.visible, "기본 접힘 상태에서는 최신 1줄 로그만 표시하고 별도 창은 숨겨야 함")
 	assert(hud_v32.toggle_log_expanded() and hud_v32.is_log_inplace_expanded() and not hud_v32._right_panel.visible and hud_v32.get_visible_log_count() == 150 and hud_v32._log_line_labels.size() == 150, "펼치기 시 인플레이스 확장되고 150줄 전체 이력이 표시되어야 함")
-	assert(not hud_v32.toggle_log_expanded() and not hud_v32.is_log_inplace_expanded() and not hud_v32._right_panel.visible and hud_v32.get_visible_log_count() == 4, "접기 시 다시 4줄 고정 표시로 복귀해야 함")
+	assert(not hud_v32.toggle_log_expanded() and not hud_v32.is_log_inplace_expanded() and not hud_v32._right_panel.visible and hud_v32.get_visible_log_count() == 1, "접기 시 다시 1줄 표시로 복귀해야 함")
 
 	# 배낭 카테고리 필터 & 더블클릭 즉시 사용 흐름 확인
 	gs_v32.set_hp(70)
@@ -1299,15 +1299,16 @@ func _initialize() -> void:
 	hud_v35.set_foraging_system(forage_v35)
 	hud_v35.apply_responsive_layout(Vector2(1280.0, 720.0))
 
-	# 1) 기본 4줄 로그 표시 및 최신 4줄 역순 반영 + 펼치기(150줄) / 접기(4줄)
-	assert(hud_script.MAX_COLLAPSED_LOG_LINES == 4 and hud_v35._top_log_preview_labels.size() == 4, "상단 중앙 로그창은 기본 4줄 프리뷰 슬롯을 가져야 함")
+	# 1) 기본 1줄 로그 표시 및 펼쳤을 때 최신순 반영 + 펼치기(150줄) / 접기(1줄)
+	assert(hud_script.MAX_COLLAPSED_LOG_LINES == 1 and hud_v35._top_log_preview_labels.size() == 1, "로그 바는 기본 1줄 프리뷰 슬롯을 가져야 함")
 	for l_idx: int in range(6):
 		hud_v35._append_log("생존", "로그 라인 %d" % l_idx, hud_script.COLOR_TEXT)
-	assert(not hud_v35.is_log_expanded() and hud_v35.get_visible_log_count() == 4, "접힘 상태에서 표시 로그 수는 4줄이어야 함")
+	assert(not hud_v35.is_log_expanded() and hud_v35.get_visible_log_count() == 1, "접힘 상태에서 표시 로그 수는 1줄이어야 함")
 	assert(
-		hud_v35._top_log_preview_labels[0].text.contains("로그 라인 5")
-		and hud_v35._top_log_preview_labels[3].text.contains("로그 라인 2"),
-		"상단 4줄 로그창에 최신 4개 로그가 역순으로 표시되어야 함"
+		hud_v35._top_log_line_label.text.contains("로그 라인 5")
+		and hud_v35._log_line_labels[0].text.contains("로그 라인 5")
+		and hud_v35._log_line_labels[3].text.contains("로그 라인 2"),
+		"로그 바에는 최신 1줄, 펼친 목록에는 최신순으로 표시되어야 함"
 	)
 
 	# 2) 접힘/펼침 로그창 반투명 배경 알파 범위(0.65~0.78) 및 클릭 방해 최소화 mouse_filter 확인
@@ -2170,7 +2171,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	# 33) 배치 4: 우측 액션 패널 유지/닫기, 이벤트 우측 전환·강제 잠금, 로그 바 복원
 	hud2.cancel_loot_offer() # 32번 전투의 전리품 창 정리
 	assert(hud2.open_action_toast() and is_equal_approx(hud2._action_toast_panel.anchor_left, 1.0) and is_equal_approx(hud2._action_toast_panel.offset_right, hud2._event_choice_box.offset_right) and is_equal_approx(hud2._action_toast_panel.offset_left, hud2._event_choice_box.offset_left), "액션·이벤트 패널은 같은 우측 영역에 고정되어야 함")
-	assert(not hud2._top_bar_panel.visible, "가로 화면에서는 우측 패널이 열린 동안 로그 바가 자리를 비켜야 함")
+	assert(hud2._top_bar_panel.visible and hud2._top_bar_panel.offset_right <= hud2._last_responsive_metrics["viewport_size"].x + hud2._action_toast_panel.offset_left, "우측 패널이 열려도 로그 바는 겹치지 않는 폭으로 남아야 함")
 	assert(hud2.open_backpack_modal() and not hud2._action_toast_panel.visible, "배낭이 열리면 액션 패널은 잠시 숨겨져야 함")
 	hud2.close_backpack_modal()
 	assert(hud2.is_action_toast_open(), "배낭을 닫으면 액션 패널이 다시 보여야 함")
@@ -2313,6 +2314,32 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(hud2.is_action_toast_open(), "전투가 끝나면 접어 둔 액션 패널이 돌아와야 함")
 	hud2.close_action_toast()
 	gs.set_difficulty(&"hardcore")
+	# 38) HUD 개편: 클릭 팝오버 토글/전환/ESC·바깥 클릭 닫기, 툴팁 제거, 조각 유무별 스타일
+	gs.add_active_effect("hud_test", "푹 쉼", &"buff", 3, "휴식 보너스")
+	hud2.refresh_from_state()
+	var effect_key: String = "effect:ribbon:hud_test"
+	assert(hud2.toggle_info_popover(effect_key) and hud2.is_info_popover_open() and hud2._popover_title_label.text == "푹 쉼" and hud2._popover_value_label.text.contains("남은 3턴") and hud2._popover_desc_label.text == "휴식 보너스", "효과 칩 팝오버는 명칭·남은 턴·설명을 보여야 함")
+	assert(not hud2.toggle_info_popover(effect_key) and not hud2.is_info_popover_open(), "같은 칩을 다시 누르면 닫혀야 함")
+	# 현재 타일에 시설·위협이 없으면 해당 줄은 숨겨지므로 문구를 채워 놓고 확인한다
+	hud2._focused_tile_summary["poi_label"] = "폐가"
+	hud2._tile_poi_label.text = "시설: 폐가 (파밍 1회 남음)"
+	hud2._tile_entity_label.text = "위협/대상: 좀비(낮음)"
+	for popover_key: String in ["status:day", "status:temp", "status:noise", "status:threat", "status:ap", "vital:hp", "vital:stress", "tile:terrain", "tile:facility", "tile:threat"]:
+		assert(hud2.toggle_info_popover(popover_key) and hud2._popover_key == popover_key and not hud2._popover_title_label.text.is_empty() and not hud2._popover_desc_label.text.is_empty(), "%s 설명 누락" % popover_key)
+	var outside_click: InputEventMouseButton = InputEventMouseButton.new()
+	outside_click.button_index = MOUSE_BUTTON_LEFT
+	outside_click.pressed = true
+	outside_click.position = Vector2(-50.0, -50.0)
+	hud2._on_popover_layer_input(outside_click)
+	assert(not hud2.is_info_popover_open(), "바깥을 누르면 팝오버가 닫혀야 함")
+	var esc_event: InputEventAction = InputEventAction.new()
+	esc_event.action = "ui_cancel"
+	esc_event.pressed = true
+	assert(hud2.toggle_info_popover("vital:hp"), "팝오버 재열기 실패")
+	hud2._input(esc_event)
+	assert(not hud2.is_info_popover_open(), "ESC를 누르면 팝오버가 닫혀야 함")
+	assert(hud2._noise_label.tooltip_text.is_empty() and hud2._threat_level_label.tooltip_text.is_empty() and (hud2._ribbon_chip_row.get_child(0) as Control).tooltip_text.is_empty(), "상태 표시는 호버 툴팁에 의존하면 안 됨")
+	assert(FileAccess.file_exists("res://assets/ui/hud/slices/ribbon_navy.png") == (hud2._top_vitals_ribbon_panel.get_theme_stylebox("panel") is StyleBoxTexture), "리본은 조각이 있으면 9-slice, 없으면 단색 폴백이어야 함")
 	hud2.trigger_reset_retry(true)
 	assert(gs.get_difficulty() == &"hardcore" and gs.max_ap == 4 and gs.target_survival_days == 140, "다시 시작은 고른 난이도를 유지해야 함")
 	hud2.free()
@@ -2324,4 +2351,5 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	print("[PASS] 34. 타일 이벤트 마커 연동·안개/소진 상태·선택지별 효과 분리·세이브 왕복/구버전 폴백 확인")
 	print("[PASS] 35. 소음 이벤트 확률·부분 감쇠·우측 패널, NEW GAME 덮어쓰기 확인창 확인")
 	print("[PASS] 36. 난이도 3단 프리셋·선택 팝업·세이브 왕복/구버전 폴백 확인")
+	print("[PASS] 38. HUD 클릭 팝오버 토글·닫기, 툴팁 제거, 9-slice/폴백 확인")
 	print("[PASS] 37. 전투 UI 타겟 전환·퀵 칩 수량/도주 보정·턴 순서·액션 패널 숨김 확인")

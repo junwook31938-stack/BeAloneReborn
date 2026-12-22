@@ -9,6 +9,7 @@ const OUT_DIR: String = "res://assets/ui/slices/"
 const OUTLINE_LUMA: int = 96      # 이보다 어두우면 요소의 외곽선
 const MIN_AREA: int = 2000        # 이보다 작은 얼룩은 무시
 const PAD: int = 2
+var cut_enclosed_background: bool = true # 요소 안에 갇힌 회색 배경(톱니바퀴 구멍)도 비울지
 const ICON_NAMES: Array[String] = ["icon_new_game", "icon_continue", "icon_records", "icon_settings", "icon_quit", "icon_autosave"]
 
 
@@ -60,7 +61,7 @@ func _scan_sheet(path: String) -> Dictionary:
 		var b: int = rgb[p * 3 + 2]
 		return absi(luma[p] - bg_luma) < 14 and maxi(r, maxi(g, b)) - mini(r, mini(g, b)) < 12
 	var tested: PackedByteArray = outside.duplicate()
-	for p: int in range(w * h):
+	for p: int in range(w * h if cut_enclosed_background else 0):
 		if tested[p] == 0 and is_gray.call(p):
 			var hole: PackedInt32Array = _fill(w * h, w, [p], tested, is_gray)
 			if hole.size() >= 400:
