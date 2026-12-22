@@ -30,6 +30,8 @@ signal map_event_triggered(event_result: Dictionary)
 
 const NOISE_ENCOUNTER_THRESHOLD: int = 6
 const DEFAULT_NOISE_ENCOUNTER_THRESHOLD: int = NOISE_ENCOUNTER_THRESHOLD
+# 도로 노출 보정: 도로 위 채집과 0AP 연속 도로 이동에 더해지는 소음 (누적되면 기존 소음 조우로 이어진다)
+const ROAD_NOISE_BONUS: int = 1
 const FLEE_NOISE_DECAY_MIN: int = 2
 const DEFAULT_MAP_EVENT_CHANCE: float = 0.25
 const REVISIT_CHANCE_PENALTY_PER_VISIT: float = 0.22
@@ -832,6 +834,8 @@ func forage_at(
 	var visit_count: int = int(_hex_grid.call("get_visit_count", coord)) if _hex_grid.has_method("get_visit_count") else 1
 	var success_chance: float = _apply_luck_to_success_chance(get_forage_success_chance_for_visits(visit_count), luck_pct)
 	var noise_gain: int = get_forage_noise(terrain, current_day)
+	if noise_gain > 0 and _is_connected_road(coord):
+		noise_gain += ROAD_NOISE_BONUS
 	var pollution_gain: int = int(POI_FORAGE_POLLUTION.get(poi_type, 0))
 
 	# 재방문 타일 채집 확률 판정 실패 시 AP·소음은 소모되지만 드롭 없음
@@ -1254,6 +1258,18 @@ func import_noise_state(data: Dictionary) -> void:
 		last_loud_noise_event.clear()
 
 	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
+
+
+func _is_connected_road(coord: Vector2i) -> bool:
+	return _hex_grid != null and bool(_hex_grid.get_road_info(coord).get("connected", false))
+
+
+## 직전 이동이 0AP 도로 보너스였다면 노출 소음을 더한다. 더해진 양을 반환한다.
+func apply_road_move_noise() -> int:
+	if _hex_grid == null or not _hex_grid.last_move_used_road_bonus:
+		return 0
+	add_noise(ROAD_NOISE_BONUS, _hex_grid.player_coord)
+	return ROAD_NOISE_BONUS
 
 
 func add_noise(delta: int, source_coord: Vector2i = Vector2i.ZERO) -> int:

@@ -107,6 +107,10 @@ const AXIAL_DIRECTIONS: Array[Vector2i] = [
 var vision_radius: int = DEFAULT_VISION_RADIUS
 var player_coord: Vector2i = Vector2i.ZERO
 var last_player_coord: Vector2i = Vector2i.ZERO
+## 연속 도로 이동 보너스: 도로 1칸(1AP)을 걸으면 이어지는 다음 도로 칸은 0AP로 이동한다.
+var road_bonus_ready: bool = false
+## 직전 이동이 0AP 도로 보너스였는지 (소음 보정 판정용)
+var last_move_used_road_bonus: bool = false
 var map_seed: int = 2026
 var dynamic_expansion_enabled: bool = true
 
@@ -152,6 +156,7 @@ func clear() -> void:
 	_tiles.clear()
 	_visit_counts.clear()
 	player_coord = Vector2i.ZERO
+	road_bonus_ready = false
 	grid_changed.emit()
 
 
@@ -225,7 +230,22 @@ func get_move_cost(coord: Vector2i) -> int:
 	var terrain: StringName = get_terrain(coord)
 	if terrain.is_empty():
 		return -1
+	if road_bonus_ready and is_road_step(player_coord, coord):
+		return 0
 	return int((TERRAIN_TABLE[terrain] as Dictionary).get("move_cost", -1))
+
+
+## 두 타일이 맞닿은 도로 구간인지 (인접한 도로 타일은 항상 서로 연결된다).
+func is_road_step(from_coord: Vector2i, to_coord: Vector2i) -> bool:
+	return hex_distance(from_coord, to_coord) == 1 and is_road_tile(from_coord) and is_road_tile(to_coord)
+
+
+## 정보창용 도로 요약. 도로가 아니면 빈 Dictionary.
+func get_road_info(coord: Vector2i) -> Dictionary:
+	if not is_road_tile(coord):
+		return {}
+	var links: int = get_connected_directions(coord, &"road").size()
+	return {"links": links, "connected": links > 0, "free_now": get_move_cost(coord) == 0}
 
 
 func blocks_vision(coord: Vector2i) -> bool:
@@ -524,6 +544,14 @@ static func get_enemy_turn_steps(entity_type: StringName) -> int:
 			return 1
 
 
+## 실제 턴당 이동력. 방랑 약탈꾼은 도로에서 출발하거나 첫 칸까지 평지로 이어질 때만 2칸 움직인다.
+func get_enemy_steps_for_move(entity_type: StringName, from_coord: Vector2i, first_dest: Vector2i) -> int:
+	if entity_type == &"scavenger":
+		var on_open_ground: bool = get_terrain(from_coord) == TERRAIN_PLAIN and get_terrain(first_dest) == TERRAIN_PLAIN
+		return 2 if is_road_tile(from_coord) or on_open_ground else 1
+	return get_enemy_turn_steps(entity_type)
+
+
 ## 턴 종료(END TURN)마다 맵 위 적대 엔티티를 예상 이동경로에 따라 실제 이동시키고,
 ## 플레이어 타일과 겹친 경우 encounters 배열로 반환한다.
 ## ambush_avoid_chance(0.0~1.0): 플레이어 타일로 파고드는 적을 야간 경계로 막아 인접 칸에 멈추게 할 확률.
@@ -531,6 +559,7 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 	var moved_list: Array[Dictionary] = []
 	var encounter_list: Array[Dictionary] = []
 	var avoided_list: Array[Dictionary] = []
+	road_bonus_ready = false # 하루가 지나면 연속 도로 이동이 끊긴다
 	var snapshot: Array[Dictionary] = get_hostile_entities()
 	if snapshot.is_empty():
 		return {"moved": moved_list, "encounters": encounter_list, "avoided": avoided_list}
@@ -545,8 +574,6 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 		var ent: Dictionary = get_hostile_entity_at(start_coord)
 		if ent.is_empty():
 			continue
-		var ent_type: StringName = StringName(str(ent.get("type", "")))
-		var max_steps: int = steps_override if steps_override > 0 else get_enemy_turn_steps(ent_type)
 
 		# 이미 플레이어와 같은 칸에 있으면 바로 조우 기록
 		if start_coord == player_coord:
@@ -559,33 +586,21 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 
 		var cur_coord: Vector2i = start_coord
 		var steps_taken: int = 0
-		for _step_i: int in range(max_steps):
-			var expected: Array[Vector2i] = get_enemy_expected_path(cur_coord, 1)
-			if expected.size() < 2:
-				break
-			var dest: Vector2i = expected[1]
-			if not has_tile(dest) or not is_passable(dest):
-				break
-			# 다른 적이 점유한 타일은 피한다(단, 플레이어 타일은 겹침 조우 허용)
-			if occupied.has(dest) and dest != player_coord:
-				break
+		# 화살표 표시와 같은 계산을 써서 예상 경로와 실제 이동을 일치시킨다
+		var turn_path: Array[Vector2i] = _plan_enemy_turn_path(start_coord, ent, occupied, steps_override)
+		for step_i: int in range(1, turn_path.size()):
+			var dest: Vector2i = turn_path[step_i]
 			if dest == player_coord and ambush_avoid_chance > 0.0 and randf() < ambush_avoid_chance:
 				avoided_list.append({"from": start_coord, "coord": cur_coord, "entity": ent.duplicate(true)})
 				break
 
 			var moved_ent: Dictionary = ent.duplicate(true)
-			var raw_planned: Variant = moved_ent.get("planned_path", [])
-			if raw_planned is Array and not (raw_planned as Array).is_empty():
-				var next_planned: Array[Vector2i] = []
-				var arr_p: Array = raw_planned as Array
-				var start_idx: int = 1 if (arr_p[0] is Vector2i and (arr_p[0] as Vector2i) == dest) else 0
-				for pi: int in range(start_idx, arr_p.size()):
-					if arr_p[pi] is Vector2i:
-						next_planned.append(arr_p[pi] as Vector2i)
-				moved_ent["planned_path"] = next_planned
+			moved_ent["planned_path"] = _advance_planned_path(moved_ent.get("planned_path", []), cur_coord, dest)
 
 			(_tiles[cur_coord] as Dictionary)["entity"] = {}
-			(_tiles[dest] as Dictionary)["entity"] = moved_ent
+			# 플레이어 칸에 여러 적이 몰리면 먼저 도착한 적을 맵에 남기고, 나머지는 조우 목록으로 함께 전투에 참가한다
+			if get_hostile_entity_at(dest).is_empty():
+				(_tiles[dest] as Dictionary)["entity"] = moved_ent
 			occupied.erase(cur_coord)
 			occupied[dest] = true
 			ent = moved_ent
@@ -733,81 +748,107 @@ func spawn_dynamic_enemies_for_day(day: int, noise_level: int = 0, spawn_seq: in
 	return spawned
 
 
-## GDD v0.3.6: 좀비·약탈꾼 등 적대 엔티티의 예상 이동경로([출발, 1칸, 2칸...])를 계산한다.
-## 플레이어가 숲 은엄폐 타일에 있으면 시야 상실·탐지 차단으로 플레이어 방향 추격 대신 순찰 경로를 선택한다.
-func get_enemy_expected_path(coord: Vector2i, steps: int = 2) -> Array[Vector2i]:
-	var result: Array[Vector2i] = []
-	var ent: Dictionary = get_tile_entity(coord)
-	if ent.is_empty():
-		return result
+## 적대 엔티티가 다음 턴에 실제로 지나갈 경로([출발, 1칸, 2칸])를 반환한다.
+## steps <= 0이면 유닛별 실제 이동력을 쓴다. 이동 불가·점유 칸을 만나면 도달 가능한 칸까지만 담는다.
+func get_enemy_expected_path(coord: Vector2i, steps: int = -1) -> Array[Vector2i]:
+	if get_hostile_entity_at(coord).is_empty():
+		return [] as Array[Vector2i]
+	return _plan_all_enemy_turn_paths(steps)[coord] as Array[Vector2i]
+
+
+## 턴 종료 시 처리 순서대로 모든 적의 이동을 미리 계산한다 (앞선 적이 비우거나 차지한 칸까지 반영).
+func _plan_all_enemy_turn_paths(steps_override: int = -1) -> Dictionary:
+	var snapshot: Array[Dictionary] = get_hostile_entities()
+	var occupied: Dictionary = {}
+	for entry: Dictionary in snapshot:
+		occupied[entry["coord"] as Vector2i] = true
+	var paths: Dictionary = {}
+	for entry: Dictionary in snapshot:
+		var coord: Vector2i = entry["coord"] as Vector2i
+		var path: Array[Vector2i] = _plan_enemy_turn_path(coord, entry["entity"] as Dictionary, occupied, steps_override)
+		paths[coord] = path
+		occupied.erase(coord)
+		occupied[path[path.size() - 1]] = true
+	return paths
+
+
+func _plan_enemy_turn_path(coord: Vector2i, ent: Dictionary, occupied: Dictionary, steps_override: int = -1) -> Array[Vector2i]:
+	var path: Array[Vector2i] = [coord]
+	if coord == player_coord:
+		return path
 	var ent_type: StringName = StringName(str(ent.get("type", "")))
-	if not is_hostile_entity_type(ent_type):
-		return result
-
-	result.append(coord)
-	var planned_v: Variant = ent.get("planned_path", [])
-	if planned_v is Array and not (planned_v as Array).is_empty():
-		for pt_v: Variant in (planned_v as Array):
-			if pt_v is Vector2i and has_tile(pt_v as Vector2i) and is_passable(pt_v as Vector2i):
-				result.append(pt_v as Vector2i)
-		if result.size() >= 2:
-			return result
-
-	var step_limit: int = maxi(1, steps)
-	var detects: bool = can_enemy_detect_target(coord, player_coord, 3)
-	var visited: Dictionary = {coord: true}
+	var planned: Variant = ent.get("planned_path", [])
 	var current: Vector2i = coord
-	for _s: int in range(step_limit):
-		var best_next: Vector2i = current
-		var found: bool = false
-		if detects:
-			var best_dist: int = hex_distance(current, player_coord)
-			for nb: Vector2i in get_neighbors(current):
-				if visited.has(nb) or not has_tile(nb) or not is_passable(nb):
-					continue
-				var d: int = hex_distance(nb, player_coord)
-				if not found or d < best_dist:
-					best_dist = d
-					best_next = nb
-					found = true
-		else:
-			# 은엄폐·시야 상실 시 플레이어 위치를 추적하지 않고 결정적 순찰 방향으로 이동
-			var start_dir: int = posmod(current.x * 3 + current.y * 5 + map_seed, AXIAL_DIRECTIONS.size())
-			for offset: int in range(AXIAL_DIRECTIONS.size()):
-				var dir_i: int = (start_dir + offset) % AXIAL_DIRECTIONS.size()
-				var nb: Vector2i = current + AXIAL_DIRECTIONS[dir_i]
-				if visited.has(nb) or not has_tile(nb) or not is_passable(nb):
-					continue
-				if nb == player_coord and is_cover_tile(player_coord):
-					continue
+	var step_limit: int = maxi(1, steps_override)
+	while path.size() <= step_limit:
+		var dest: Vector2i = _pick_enemy_next_step(current, planned, path)
+		# 다른 적이 점유한 타일 앞에서 멈춘다(단, 플레이어 타일은 겹침 조우 허용)
+		if dest == current or (occupied.has(dest) and dest != player_coord):
+			break
+		if path.size() == 1 and steps_override <= 0:
+			step_limit = get_enemy_steps_for_move(ent_type, coord, dest)
+		planned = _advance_planned_path(planned, current, dest)
+		path.append(dest)
+		current = dest
+		if current == player_coord:
+			break
+	return path
+
+
+## 다음 1칸을 고른다. 갈 곳이 없으면 현재 칸을 반환한다.
+## 플레이어가 숲 은엄폐 타일에 있으면 시야 상실·탐지 차단으로 추격 대신 순찰 경로를 선택한다.
+func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[Vector2i]) -> Vector2i:
+	if planned is Array:
+		for pt_v: Variant in (planned as Array):
+			if pt_v is Vector2i and (pt_v as Vector2i) != current:
+				var pt: Vector2i = pt_v as Vector2i
+				if hex_distance(current, pt) == 1 and has_tile(pt) and is_passable(pt):
+					return pt
+				break # 지정 경로가 막히면 버리고 아래 추격/순찰 판단으로 넘어간다
+	var best_next: Vector2i = current
+	if can_enemy_detect_target(current, player_coord, 3):
+		var best_dist: int = 999999
+		for nb: Vector2i in get_neighbors(current):
+			if visited.has(nb) or not has_tile(nb) or not is_passable(nb):
+				continue
+			var d: int = hex_distance(nb, player_coord)
+			if d < best_dist:
+				best_dist = d
 				best_next = nb
-				found = true
-				break
-		if not found or best_next == current:
-			break
-		visited[best_next] = true
-		result.append(best_next)
-		current = best_next
-		if detects and current == player_coord:
-			break
-	return result
-
-
-func get_all_enemy_expected_paths(visible_only: bool = true, steps: int = 2) -> Array[Dictionary]:
-	var entries: Array[Dictionary] = []
-	for key: Variant in _tiles.keys():
-		if not (key is Vector2i):
+		return best_next
+	# 은엄폐·시야 상실 시 플레이어 위치를 추적하지 않고 결정적 순찰 방향으로 이동
+	var start_dir: int = posmod(current.x * 3 + current.y * 5 + map_seed, AXIAL_DIRECTIONS.size())
+	for offset: int in range(AXIAL_DIRECTIONS.size()):
+		var nb: Vector2i = current + AXIAL_DIRECTIONS[(start_dir + offset) % AXIAL_DIRECTIONS.size()]
+		if visited.has(nb) or not has_tile(nb) or not is_passable(nb):
 			continue
-		var coord: Vector2i = key as Vector2i
+		if nb == player_coord and is_cover_tile(player_coord):
+			continue
+		return nb
+	return current
+
+
+## dest로 이동한 뒤 남는 지정 경로. 지정 경로를 벗어났으면 비운다.
+func _advance_planned_path(planned: Variant, from_coord: Vector2i, dest: Vector2i) -> Array[Vector2i]:
+	var rest: Array[Vector2i] = []
+	if planned is Array:
+		for pt_v: Variant in (planned as Array):
+			if pt_v is Vector2i and (pt_v as Vector2i) != from_coord:
+				rest.append(pt_v as Vector2i)
+	if rest.is_empty() or rest[0] != dest:
+		return [] as Array[Vector2i]
+	rest.remove_at(0)
+	return rest
+
+
+func get_all_enemy_expected_paths(visible_only: bool = true, steps: int = -1) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	var paths: Dictionary = _plan_all_enemy_turn_paths(steps)
+	for coord: Vector2i in paths:
 		if visible_only and get_visibility(coord) != VisibilityState.VISIBLE:
 			continue
 		var ent: Dictionary = get_tile_entity(coord)
-		if ent.is_empty():
-			continue
-		var ent_type: StringName = StringName(str(ent.get("type", "")))
-		if not is_hostile_entity_type(ent_type):
-			continue
-		var path: Array[Vector2i] = get_enemy_expected_path(coord, steps)
+		var path: Array[Vector2i] = paths[coord] as Array[Vector2i]
 		if path.size() < 2:
 			continue
 		entries.append({
@@ -1135,6 +1176,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"drop_count": -1,
 			"depleted": false,
 			"has_road": false,
+			"road": {},
 			"has_campfire": false,
 			"river_mask": 0,
 			"road_mask": 0,
@@ -1154,7 +1196,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 	var visible_entity: Dictionary = get_tile_entity(coord) if vis == VisibilityState.VISIBLE else {}
 	var expected_path: Array[Vector2i] = []
 	if vis == VisibilityState.VISIBLE and not visible_entity.is_empty():
-		expected_path = get_enemy_expected_path(coord, 2)
+		expected_path = get_enemy_expected_path(coord)
 	return {
 		"valid": true,
 		"coord": coord,
@@ -1183,6 +1225,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"drop_count": get_remaining_drop_count(coord),
 		"depleted": is_tile_depleted(coord),
 		"has_road": is_road_tile(coord),
+		"road": get_road_info(coord),
 		"has_campfire": has_tile_campfire(coord),
 		"river_mask": get_river_connection_mask(coord),
 		"road_mask": get_road_connection_mask(coord),
@@ -1198,6 +1241,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	_tiles.clear()
 	_visit_counts.clear()
+	road_bonus_ready = false
 	map_seed = seed_value
 	var effective_radius: int = maxi(1, map_radius)
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -1512,6 +1556,7 @@ func export_tile_progress() -> Dictionary:
 	return {
 		"map_seed": map_seed,
 		"player_coord": [player_coord.x, player_coord.y],
+		"road_bonus_ready": road_bonus_ready,
 		"tiles": tiles_payload,
 	}
 
@@ -1584,6 +1629,7 @@ func import_tile_progress(data: Dictionary) -> bool:
 		var loaded_coord: Vector2i = Vector2i(int((p_variant as Array)[0]), int((p_variant as Array)[1]))
 		if has_tile(loaded_coord):
 			player_coord = loaded_coord
+	road_bonus_ready = bool(data.get("road_bonus_ready", false)) # 구버전 세이브는 보너스 없음
 	update_visibility()
 	grid_changed.emit()
 	return true
@@ -1638,6 +1684,8 @@ func update_visibility_from(origin: Vector2i, radius: int = -1) -> void:
 func set_player_coord(coord: Vector2i, refresh_visibility: bool = true) -> bool:
 	if not has_tile(coord):
 		return false
+	if coord != player_coord:
+		road_bonus_ready = false
 	player_coord = coord
 	increment_visit_count(player_coord)
 	if refresh_visibility:
@@ -1730,6 +1778,8 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 		move_rejected.emit(target_coord, &"insufficient_ap")
 		return false
 
+	last_move_used_road_bonus = cost == 0
+	road_bonus_ready = cost > 0 and is_road_step(player_coord, target_coord)
 	last_player_coord = player_coord
 	player_coord = target_coord
 	increment_visit_count(player_coord)

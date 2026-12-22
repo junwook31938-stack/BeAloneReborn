@@ -200,6 +200,7 @@ var _tile_status_label: Label = null
 var _tile_poi_label: Label = null
 var _tile_entity_label: Label = null
 var _tile_event_label: Label = null
+var _tile_road_label: Label = null
 var _tile_move_button: Button = null
 var _center_player_button: Button = null
 var _tile_intel_button: Button = null
@@ -1644,7 +1645,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 			if item is Dictionary:
 				var card_dict: Dictionary = item as Dictionary
 				card_labels.append(_format_card_reward_label(card_dict, false))
-				card_detail_labels.append(_format_card_reward_label(card_dict, true))
+				card_detail_labels.append(_format_event_card_label(card_dict))
 	if not card_labels.is_empty():
 		parts.append("+%s" % ",".join(card_labels))
 	var added_relic: Dictionary = ev.get("added_relic", {}) as Dictionary
@@ -1682,7 +1683,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 		var started: bool = start_manual_combat(enemy_list, bool(ev.get("encounter_triggered", false)), "이벤트 실패 조우: %s" % title)
 		ev["combat_transitioned"] = started
 	elif not bool(ev.get("encounter_triggered", false)):
-		_show_event_result_popup(ev, card_detail_labels, delta_summary, ev_color)
+		_show_event_result_popup(ev, card_detail_labels, _format_event_deltas(deltas), ev_color)
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"map_event")
 	return ev
@@ -2917,7 +2918,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			lbl.add_theme_font_size_override("font_size", scaled_sz)
 
 	if style_b_clean_board_layout and not is_compact:
-		var side_labels: Array[Label] = [_tile_title_label, _tile_status_label, _tile_poi_label, _tile_entity_label, _tile_event_label, _day_label, _top_temp_label, _noise_label, _threat_level_label, _top_log_title_label, _threat_forecast_label, _save_meta_label]
+		var side_labels: Array[Label] = [_tile_title_label, _tile_status_label, _tile_poi_label, _tile_entity_label, _tile_event_label, _tile_road_label, _day_label, _top_temp_label, _noise_label, _threat_level_label, _top_log_title_label, _threat_forecast_label, _save_meta_label]
 		side_labels.append_array(_log_line_labels)
 		for side_lbl: Label in side_labels:
 			if side_lbl != null and is_instance_valid(side_lbl):
@@ -3625,6 +3626,10 @@ func _build_left_status_panel() -> void:
 	_tile_entity_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tile_entity_label.visible = false
 	tile_vbox.add_child(_tile_entity_label)
+	_tile_road_label = _create_label("", 11, COLOR_TEXT)
+	_tile_road_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tile_road_label.visible = false
+	tile_vbox.add_child(_tile_road_label)
 	_tile_event_label = _create_label("", 11, COLOR_CAUTION)
 	_tile_event_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tile_event_label.visible = false
@@ -5126,6 +5131,7 @@ func update_tile_info(summary: Dictionary) -> void:
 		return
 
 	_refresh_tile_event_line(summary.get("event", {}) as Dictionary)
+	_refresh_tile_road_line(summary.get("road", {}) as Dictionary)
 	if not bool(summary.get("valid", false)):
 		if _tile_info_box != null:
 			_tile_info_box.add_theme_stylebox_override("panel", _create_inset_style())
@@ -5259,9 +5265,11 @@ func update_tile_info(summary: Dictionary) -> void:
 			if not e_lbl.is_empty():
 				entity_parts.append("%s(%s)" % [e_lbl, e_thr] if not e_thr.is_empty() else e_lbl)
 			var exp_path_v: Variant = summary.get("expected_path", [])
-			if exp_path_v is Array and (exp_path_v as Array).size() >= 2 and (exp_path_v as Array)[1] is Vector2i:
-				var next_step: Vector2i = (exp_path_v as Array)[1] as Vector2i
-				entity_parts.append("예상 이동→(%d,%d)" % [next_step.x, next_step.y])
+			if exp_path_v is Array and (exp_path_v as Array).size() >= 2:
+				var route: String = ""
+				for step_c: Vector2i in (exp_path_v as Array).slice(1):
+					route += "→(%d,%d)" % [step_c.x, step_c.y]
+				entity_parts.append("예상 이동 %d칸%s" % [(exp_path_v as Array).size() - 1, route])
 		if not entity_parts.is_empty():
 			_tile_entity_label.text = "위협/대상: %s" % " · ".join(entity_parts)
 			_tile_entity_label.add_theme_color_override("font_color", COLOR_WARN if (ent_v is Dictionary and not (ent_v as Dictionary).is_empty()) else COLOR_CAUTION)
@@ -5272,6 +5280,20 @@ func update_tile_info(summary: Dictionary) -> void:
 
 	_refresh_tile_card_previews(summary, vis_name == &"visible")
 	_refresh_tile_action_buttons()
+
+
+## 선택 타일의 도로 연결 여부와 이동·소음 보정 1줄 요약
+func _refresh_tile_road_line(road: Dictionary) -> void:
+	if _tile_road_label == null:
+		return
+	_tile_road_label.visible = not road.is_empty()
+	if road.is_empty():
+		_tile_road_label.text = ""
+	elif not bool(road.get("connected", false)):
+		_tile_road_label.text = "도로: 끊김 · 보정 없음"
+	else:
+		var move_part: String = "이동 0AP" if bool(road.get("free_now", false)) else "연속 2칸째 0AP"
+		_tile_road_label.text = "도로: %d방향 연결 · %s · 소음+%d" % [int(road["links"]), move_part, ForagingSystem.ROAD_NOISE_BONUS]
 
 
 ## 선택 타일의 이벤트명·예상 위협도·잔여 횟수 1줄 요약
@@ -5313,7 +5335,7 @@ func _refresh_tile_action_buttons() -> void:
 		var can_move: bool = bool(_focused_tile_summary.get("can_move", false))
 		var move_cost: int = int(_focused_tile_summary.get("move_cost", -1))
 		var has_ap: bool = has_state and _get_current_ap() > 0
-		var can_exec_move: bool = has_map and interactive and has_ap and valid and (not is_player_tile) and can_move
+		var can_exec_move: bool = has_map and interactive and (has_ap or move_cost == 0) and valid and (not is_player_tile) and can_move
 		var move_btn_text: String = "이동 (%dAP)" % move_cost if (can_exec_move and move_cost >= 0) else "이동"
 		if _tile_move_button != null:
 			_tile_move_button.disabled = not can_exec_move
@@ -5767,6 +5789,23 @@ func _refresh_event_choice_ui() -> void:
 	var interactive: bool = has_state and _is_player_alive() and not _is_player_victory()
 	_event_safe_button.disabled = not interactive
 	_event_risky_button.disabled = not interactive
+
+
+## 이벤트 결과창 전용 한글 표기. 선택지 효과 문구(ForagingSystem.build_event_choice_hint)와 용어·구분자를 맞춘다.
+func _format_event_deltas(delta_dict: Dictionary) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	for spec: Array in [["hp", "체력"], ["stress", "스트레스"], ["hunger", "허기"], ["thirst", "갈증"], ["infection", "감염"], ["pollution", "오염"]]:
+		var amount: int = int(delta_dict.get(spec[0], 0))
+		if amount != 0:
+			parts.append("%s%s" % [spec[1], _format_signed(amount)])
+	return " · ".join(parts) if not parts.is_empty() else "효과 없음"
+
+
+func _format_event_card_label(card: Dictionary) -> String:
+	var display_name: String = _get_item_display_name(card, true)
+	var effect: Dictionary = card.get("effect", {}) as Dictionary
+	var delta_text: String = _format_event_deltas(effect.get("delta", {}) as Dictionary)
+	return display_name if delta_text == "효과 없음" else "%s(%s)" % [display_name, delta_text]
 
 
 func _show_event_result_popup(
@@ -6372,6 +6411,14 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
 	if foraging != null and foraging.has_method("roll_loud_noise_event"):
 		foraging.call("roll_loud_noise_event", coord, &"move", &"", _game_state, -1.0, -1.0, false)
+	var road_encounter: bool = false
+	if foraging != null and foraging.has_method("apply_road_move_noise"):
+		_encounter_fired_during_forage = false
+		var road_noise: int = int(foraging.call("apply_road_move_noise"))
+		road_encounter = _encounter_fired_during_forage
+		_encounter_fired_during_forage = false
+		if road_noise > 0:
+			_append_log("도로", "연속 도로 이동 0AP · 노출 소음+%d" % road_noise, COLOR_CAUTION)
 	_sync_tile_info_from_map_view()
 	_refresh_active_effects_ui()
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
@@ -6379,6 +6426,8 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 	_handle_ironman_autosave(&"move")
 	if _trigger_map_enemy_overlap_combat(coord, &"player_move"):
 		return
+	if road_encounter:
+		return # 소음 조우 결과를 먼저 보여 주고, 결과창을 닫으면 _resume_tile_event()가 이벤트를 잇는다
 	_try_run_map_event(coord, &"move")
 
 
@@ -7922,6 +7971,7 @@ func _on_load_confirm_cancel_pressed() -> void:
 
 func _on_combat_popup_close_pressed() -> void:
 	_hide_combat_popup()
+	_resume_tile_event()
 
 
 func _on_event_safe_pressed() -> void:

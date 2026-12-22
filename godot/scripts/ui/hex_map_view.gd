@@ -315,7 +315,7 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"road_mask": 0 if is_unexplored else grid.get_road_connection_mask(coord),
 		"entity": grid.get_tile_entity(coord) if is_visible else {},
 		"provides_cover": false if is_unexplored else grid.is_cover_tile(coord),
-		"expected_path": grid.get_enemy_expected_path(coord, 2) if is_visible else [],
+		"expected_path": grid.get_enemy_expected_path(coord) if is_visible else [],
 	}
 
 
@@ -734,7 +734,7 @@ func get_rendered_enemy_path_specs() -> Array[Dictionary]:
 	if grid == null or not grid.has_method("get_all_enemy_expected_paths"):
 		return []
 	var origin: Vector2 = get_map_origin()
-	var raw_entries: Array = grid.call("get_all_enemy_expected_paths", true, 2) as Array
+	var raw_entries: Array = grid.call("get_all_enemy_expected_paths", true) as Array
 	var specs: Array[Dictionary] = []
 	for item: Variant in raw_entries:
 		if not (item is Dictionary):
@@ -754,6 +754,7 @@ func get_rendered_enemy_path_specs() -> Array[Dictionary]:
 			"entity": (entry.get("entity", {}) as Dictionary).duplicate(true),
 			"path": path_coords.duplicate(),
 			"points": points,
+			"steps": points.size() - 1,
 			"detects_player": bool(entry.get("detects_player", false)),
 		})
 	return specs
@@ -789,6 +790,12 @@ func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> 
 			var a_pt: Vector2 = p_from + unit_dir * start_trim
 			var b_pt: Vector2 = p_to - unit_dir * end_trim
 			var tip_pt: Vector2 = b_pt
+			# 중간 칸(1/2)까지는 점선 + 작은 원, 이번 턴 최종 도착 칸은 실선 화살표 + 육각 테두리
+			if seg_i < points.size() - 2:
+				draw_dashed_line(a_pt + Vector2(1.0, 1.0), b_pt + Vector2(1.0, 1.0), shadow_col, shaft_w + 1.4, head_len * 0.7)
+				draw_dashed_line(a_pt, b_pt, arrow_col, shaft_w, head_len * 0.7)
+				continue
+			_draw_enemy_destination_marker(p_to, arrow_col)
 			var shaft_end: Vector2 = tip_pt - unit_dir * (head_len * 0.65)
 			draw_line(a_pt + Vector2(1.0, 1.0), shaft_end + Vector2(1.0, 1.0), shadow_col, shaft_w + 1.4, true)
 			draw_line(a_pt, shaft_end, arrow_col, shaft_w, true)
@@ -801,6 +808,9 @@ func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> 
 				base_center - perp * head_half_w,
 			])
 			draw_colored_polygon(tri, arrow_col)
+		for mid_i: int in range(1, points.size() - 1):
+			draw_circle(points[mid_i], hex_size * 0.13, shadow_col)
+			draw_circle(points[mid_i], hex_size * 0.095, arrow_col)
 
 		# 출발 타일 적대 개체 미니어처 + 베이스 링 렌더링
 		var ent: Dictionary = spec.get("entity", {}) as Dictionary
@@ -820,6 +830,13 @@ func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> 
 			var h_ent: Dictionary = h_entry.get("entity", {}) as Dictionary
 			var h_pos: Vector2 = origin + HexGrid.axial_to_pixel(hc, hex_size)
 			_draw_board_enemy_token(h_pos, h_ent, COLOR_ENEMY_PATH_PATROL, font, font_size)
+
+
+## 이번 턴에 적이 멈추는 칸을 옅은 육각형과 테두리로 강조한다.
+func _draw_enemy_destination_marker(center: Vector2, color: Color) -> void:
+	var corners: PackedVector2Array = HexGrid.get_hex_corners(center, hex_size * 0.86)
+	draw_colored_polygon(corners, Color(color, 0.16))
+	draw_polyline(_close_polygon(corners), Color(color, 0.85), maxf(1.6, hex_size * 0.04), true)
 
 
 func _load_board_piece_texture(path: String) -> Texture2D:

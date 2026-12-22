@@ -281,6 +281,59 @@ func _initialize() -> void:
     assert((rep_t2.get("encounters", []) as Array).size() == 1, "턴 2: 좀비가 (0,0)으로 진입해 플레이어와 겹침(encounters)이 감지되어야 함")
     assert(str(patrol_grid.get_hostile_entity_at(Vector2i(0, 0)).get("type", "")) == "zombie", "턴 2: 좀비 좌표가 (0,0)이어야 함")
 
+    # V2-02: 유닛별 이동력만큼만 예상 경로를 표시하고, 표시 경로와 실제 이동이 일치해야 함
+    for path_case: Array in [
+        [&"zombie", &"plain", false, 1], [&"raider", &"plain", false, 1], [&"infected_brute", &"plain", false, 1], [&"armored_stalker", &"plain", false, 1],
+        [&"feral_dog", &"forest", false, 2], [&"pack_alpha", &"forest", false, 2],
+        [&"scavenger", &"plain", false, 2], [&"scavenger", &"forest", false, 1], [&"scavenger", &"forest", true, 2],
+    ]:
+        var step_grid = hex_script.new()
+        for q_s: int in range(0, 5):
+            step_grid.set_tile(Vector2i(q_s, 0), path_case[1], hex_script.VisibilityState.VISIBLE)
+        if path_case[2]: # 출발 칸만 도로
+            step_grid.set_tile(Vector2i(4, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+            step_grid.set_tile_road(Vector2i(4, 0), true)
+        step_grid.set_tile_entity(Vector2i(4, 0), path_case[0])
+        var step_view = view_script.new()
+        step_view.set_grid(step_grid)
+        var step_specs: Array = step_view.get_rendered_enemy_path_specs()
+        assert(step_specs.size() == 1 and int(step_specs[0]["steps"]) == path_case[3], "예상 경로 칸 수 불일치: %s" % str(path_case))
+        var shown_path: Array = step_specs[0]["path"]
+        step_grid.advance_enemies_turn()
+        assert(not step_grid.get_hostile_entity_at(shown_path[shown_path.size() - 1]).is_empty(), "표시 경로와 실제 도착 칸이 달라서는 안 됨: %s" % str(path_case))
+        step_view.free()
+    var cut_grid = hex_script.new()
+    for q_c: int in range(0, 5):
+        cut_grid.set_tile(Vector2i(q_c, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    cut_grid.set_tile_entity(Vector2i(4, 0), &"feral_dog")
+    cut_grid.set_tile(Vector2i(2, 0), &"mountain", hex_script.VisibilityState.VISIBLE)
+    assert(cut_grid.get_enemy_expected_path(Vector2i(4, 0)).size() == 2, "산에 막히면 1칸까지만 표시되어야 함")
+    cut_grid.set_tile(Vector2i(2, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    cut_grid.set_tile_entity(Vector2i(3, 0), &"zombie")
+    cut_grid.set_tile(Vector2i(1, 0), &"water", hex_script.VisibilityState.VISIBLE)
+    cut_grid.set_tile(Vector2i(2, 0), &"water", hex_script.VisibilityState.VISIBLE)
+    assert(cut_grid.get_enemy_expected_path(Vector2i(4, 0)).size() == 1, "점유된 칸 앞에서는 이동 표시가 없어야 함")
+
+    # V2-10: 도로 연속 이동 1AP → 0AP → 1AP, 도로를 벗어나거나 하루가 지나면 초기화, 세이브 왕복
+    gs.reset_state(false)
+    var road_grid = hex_script.new(gs)
+    road_grid.dynamic_expansion_enabled = false
+    for q_r: int in range(0, 5):
+        road_grid.set_tile(Vector2i(q_r, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+        road_grid.set_tile_road(Vector2i(q_r, 0), q_r <= 3)
+    var ap_start: int = gs.current_ap
+    assert(road_grid.try_move_to(Vector2i(1, 0), gs) and gs.current_ap == ap_start - 1 and road_grid.get_move_cost(Vector2i(2, 0)) == 0, "도로 1칸째는 1AP, 이어지는 칸은 0AP여야 함")
+    var road_saved: Dictionary = JSON.parse_string(JSON.stringify(road_grid.export_tile_progress())) as Dictionary
+    var road_restored = hex_script.new(gs)
+    assert(road_restored.import_tile_progress(road_saved) and road_restored.get_move_cost(Vector2i(2, 0)) == 0, "연속 도로 보너스 세이브 왕복 실패")
+    road_saved.erase("road_bonus_ready")
+    assert(road_restored.import_tile_progress(road_saved) and road_restored.get_move_cost(Vector2i(2, 0)) == 1, "구버전 세이브는 보너스 없이 로드되어야 함")
+    assert(road_grid.try_move_to(Vector2i(2, 0), gs) and gs.current_ap == ap_start - 1 and road_grid.get_move_cost(Vector2i(3, 0)) == 1, "2칸째는 0AP, 3칸째는 다시 1AP여야 함")
+    assert(road_grid.try_move_to(Vector2i(3, 0), gs) and road_grid.get_move_cost(Vector2i(4, 0)) == 1, "도로가 끝나면 할인되지 않아야 함")
+    road_grid.advance_enemies_turn()
+    assert(road_grid.get_move_cost(Vector2i(2, 0)) == 1, "턴이 끝나면 연속 도로 보너스가 초기화되어야 함")
+    print("[PASS] 유닛별 예상 경로 칸 수·차단 절단·표시/실제 이동 일치 및 도로 연속 이동 AP 보정 확인")
+
     # 캠프파이어 타일 설치·직렬화 및 일차·소음 기반 동적 적 스폰 확인
     assert(patrol_grid.set_tile_campfire(Vector2i(0, 0), true) and patrol_grid.has_tile_campfire(Vector2i(0, 0)), "캠프파이어 타일 설정/조회 실패")
     var cf_exported: Dictionary = patrol_grid.export_tile_progress()

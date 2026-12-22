@@ -563,6 +563,23 @@ func _initialize() -> void:
     assert((guarded["encounters"] as Array).is_empty() and (guarded["avoided"] as Array).size() == 1, "기습 회피 성공 시 조우가 없어야 함")
     assert((camp_grid.advance_enemies_turn()["encounters"] as Array).size() == 1, "경계가 없으면 인접 적이 기습해야 함")
 
+    # V2-10: 도로 채집 소음 +1, 0AP 연속 도로 이동에만 노출 소음 +1
+    var road_noise: Array[int] = []
+    for with_road: bool in [false, true]:
+        gs.reset_state(false)
+        var rn_grid = HexGrid.new(gs)
+        for q_n: int in range(0, 3):
+            rn_grid.set_tile(Vector2i(q_n, 0), &"plain", HexGrid.VisibilityState.VISIBLE)
+            rn_grid.set_tile_road(Vector2i(q_n, 0), with_road)
+        var rn_sys = forage_script.new(rn_grid, gs, 7)
+        rn_sys.set_noise_encounter_threshold(0)
+        rn_sys.forage_at(Vector2i.ZERO, true, true, gs)
+        road_noise.append(rn_sys.accumulated_noise)
+        rn_sys.reset_noise()
+        assert(rn_grid.try_move_to(Vector2i(1, 0), gs) and rn_sys.apply_road_move_noise() == 0, "첫 칸 이동은 추가 소음이 없어야 함")
+        assert(rn_grid.try_move_to(Vector2i(2, 0), gs) and rn_sys.apply_road_move_noise() == (1 if with_road else 0), "0AP 도로 이동만 소음이 늘어야 함")
+    assert(road_noise[1] == road_noise[0] + 1, "도로 채집은 소음이 1 더 커야 함")
+
     var relic_rng: RandomNumberGenerator = RandomNumberGenerator.new()
     relic_rng.seed = 17
     for _ri: int in range(gs_script.RELIC_POOL.size() - gs.get_relics().size()):
