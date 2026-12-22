@@ -367,7 +367,9 @@ func compute_flee_chance(target_index: int = -1) -> Dictionary:
 		for e_die: int in range(1, DIE_SIDES + 1):
 			if p_die + flee_power >= e_die + pursuit_power:
 				wins += 1
-	var pct: int = int(roundf(float(wins) * 100.0 / float(DIE_SIDES * DIE_SIDES)))
+	var dice_rate: float = float(wins) / float(DIE_SIDES * DIE_SIDES)
+	var bonus_rate: float = float(player.get("flee_bonus_pct", 0)) / 100.0
+	var pct: int = int(roundf((dice_rate + (1.0 - dice_rate) * bonus_rate) * 100.0))
 	return {
 		"percent": clampi(pct, 0, 100),
 		"flee_power": flee_power,
@@ -800,6 +802,10 @@ func _resolve_flee(target: Dictionary, events: Array[Dictionary]) -> Dictionary:
 	var flee_total: int = flee_die + agi_bonus + 1 + flee_mod
 	var pursuit_total: int = pursuit_die + int(target["agility"])
 	var escaped: bool = flee_total >= pursuit_total
+	# 파생 스탯 도주 보너스(유물): 주사위 도주가 실패하면 보너스 확률로 한 번 더 기회를 준다.
+	var flee_bonus_pct: int = int(player.get("flee_bonus_pct", 0))
+	if not escaped and flee_bonus_pct > 0:
+		escaped = _rng.randi_range(1, 100) <= flee_bonus_pct
 	events.append({
 		"actor": &"player",
 		"action": ACTION_FLEE,
@@ -913,6 +919,13 @@ func apply_to_game_state(
 				else:
 					skipped_cards.append(c.duplicate(true))
 
+	var added_relic: Dictionary = {}
+	if outcome == OUTCOME_VICTORY and state.has_method("try_grant_combat_relic"):
+		for e: Dictionary in enemies:
+			added_relic = state.call("try_grant_combat_relic", StringName(e.get("threat_level", DiceCombat.THREAT_LOW)), _rng) as Dictionary
+			if not added_relic.is_empty():
+				break
+
 	# 적 도감 조우/처치 기록 연동
 	if state.has_method("record_enemy_intel"):
 		for e: Dictionary in enemies:
@@ -933,6 +946,7 @@ func apply_to_game_state(
 		"added_cards": added_cards,
 		"skipped_cards": skipped_cards,
 		"deferred_reward_cards": deferred_rewards,
+		"added_relic": added_relic,
 		"consumed_card_ids": _consumed_card_ids.duplicate(),
 		"ap_spent": _total_ap_spent,
 		"hp_penalty": _total_hp_penalty,
@@ -957,7 +971,8 @@ func _setup_player(player_config: Dictionary) -> void:
 			var eq_b: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
 			player["weapon_bonus"] = maxi(int(player.get("weapon_bonus", 0)), int(eq_b.get("weapon_bonus", 0)))
 			player["defense"] = int(player.get("defense", 1)) + int(eq_b.get("defense_bonus", 0))
-			player["agility"] = int(player.get("agility", 2)) + int(eq_b.get("agility_bonus", 0))
+			# 장비 민첩은 get_effective_stat("agility")에 이미 포함된다.
+		player["flee_bonus_pct"] = DiceCombat.get_flee_bonus_pct(_game_state)
 	for k: Variant in player_config.keys():
 		if k == "weapon_bonus":
 			player[k] = maxi(int(player.get("weapon_bonus", 0)), int(player_config[k]))
@@ -988,7 +1003,8 @@ func sync_from_game_state(hp_delta_applied: int = 0) -> void:
 		var eq_b: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
 		player["weapon_bonus"] = int(eq_b.get("weapon_bonus", 0))
 		player["defense"] = base_def + int(eq_b.get("defense_bonus", 0))
-		player["agility"] = base_agi + int(eq_b.get("agility_bonus", 0))
+	player["agility"] = base_agi
+	player["flee_bonus_pct"] = DiceCombat.get_flee_bonus_pct(_game_state)
 
 
 func _setup_enemies(enemy_configs: Array) -> void:

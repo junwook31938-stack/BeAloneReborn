@@ -93,6 +93,19 @@ static var _items_loaded_from_file: bool = false
 static var _items_loaded_path: String = ""
 static var _item_translations_registered: bool = false
 
+# 표면 오염도 상승 경로 (강가 '씻기'로 제거)
+const WATER_COLLECT_POLLUTION: int = 5
+const POI_FORAGE_POLLUTION: Dictionary = {
+	&"house": 8,
+	&"supply_post": 5,
+	&"tent": 3,
+}
+# 맵 이벤트 분기별 유물 발견 확률
+const EVENT_RELIC_CHANCE: Dictionary = {
+	&"supply_cache": {EVENT_CHOICE_RISKY: 0.20},
+	&"radio_clue": {EVENT_CHOICE_RISKY: 0.15},
+}
+
 # GDD v0.3: 확정 조합/분해 레시피 (RNG 완전 배제, 핵심 재료 내구도 상속 유지)
 const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"spear": {
@@ -128,6 +141,15 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"keep_ingredients": ["campfire"],
 		"output_charges": 3,
 		"tags": ["수분", "용기"],
+	},
+	# 카드를 만들지 않고 현재 타일에 바로 설치해 거점으로 삼는다.
+	&"tent": {
+		"id": "tent",
+		"label": "야영 텐트 설치",
+		"ap_cost": 1,
+		"ingredients": ["branch", "branch", "scrap_cloth", "scrap_cloth", "rope"],
+		"install_poi": &"tent",
+		"tags": ["시설"],
 	},
 }
 const DETERMINISTIC_DISMANTLE_RECIPES: Dictionary = {
@@ -211,7 +233,7 @@ const ITEM_EFFECTS: Dictionary = {
 		"description": "강가에서 채수한 비정수 물. 모닥불·정수 알약으로 정화할 수 있습니다.",
 		"max_charges": 1,
 		"empty_id": "empty_bottle",
-		"delta": {"hp": -5, "stress": 4, "hunger": 0, "thirst": 18},
+		"delta": {"hp": -5, "stress": 4, "hunger": 0, "thirst": 18, "pollution": 10},
 	},
 	"empty_bottle": {
 		"category": &"tool",
@@ -241,6 +263,7 @@ const ITEM_EFFECTS: Dictionary = {
 	"matches": {"category": &"tool", "kind": &"tool", "label": "성냥", "durability": 5},
 	"flint": {"category": &"tool", "kind": &"tool", "label": "부싯돌"},
 	"campfire": {"category": &"tool", "kind": &"tool", "label": "모닥불", "durability": 3},
+	"tent": {"category": &"general", "kind": &"facility", "label": "야영 텐트"},
 	"crowbar": {"category": &"tool", "kind": &"tool", "label": "지렛대", "durability": 12},
 	"snare": {"category": &"tool", "kind": &"tool", "label": "덫", "durability": 4},
 	"lockpick": {"category": &"tool", "kind": &"tool", "label": "자물쇠따개", "durability": 5},
@@ -261,7 +284,7 @@ const MAP_EVENTS: Dictionary = {
 		"reward_pool": ["canned_food", "water_bottle", "chocolate"],
 		"choices": {
 			&"safe": {"label": "신중히 수색", "hint": "보급 1장 · 소음 없음"},
-			&"risky": {"label": "깊숙이 뒤지기", "hint": "보급 2장 · HP-4 소음+2 STR+2"},
+			&"risky": {"label": "깊숙이 뒤지기", "hint": "보급 2장 · HP-4 소음+2 STR+2 POL+6 · 유물 가능성"},
 		},
 	},
 	&"noise_trap": {
@@ -273,7 +296,7 @@ const MAP_EVENTS: Dictionary = {
 		"stress_delta": 4,
 		"choices": {
 			&"safe": {"label": "조심히 우회", "hint": "소음-1 · HUN-2 THI-1 STR+1"},
-			&"risky": {"label": "강행 수거", "hint": "붕대 1장 · HP-6 소음+3 STR+5"},
+			&"risky": {"label": "강행 수거", "hint": "붕대 1장 · HP-6 소음+3 STR+5 POL+4"},
 		},
 	},
 	&"radio_clue": {
@@ -285,7 +308,7 @@ const MAP_EVENTS: Dictionary = {
 		"reward_card_id": "radio_clue",
 		"choices": {
 			&"safe": {"label": "신호만 기록", "hint": "STR-6 소음-1 · 단서 1장"},
-			&"risky": {"label": "응답 송신", "hint": "STR-12 THI-2 소음+2 · 카드 2장"},
+			&"risky": {"label": "응답 송신", "hint": "STR-12 THI-2 소음+2 · 카드 2장 · 유물 가능성"},
 		},
 	},
 }
@@ -638,7 +661,22 @@ func get_forage_success_chance(coord: Vector2i) -> float:
 	if _hex_grid.has_method("is_tile_depleted") and bool(_hex_grid.call("is_tile_depleted", coord)):
 		return 0.0
 	var visits: int = int(_hex_grid.call("get_visit_count", coord)) if _hex_grid.has_method("get_visit_count") else 1
-	return get_forage_success_chance_for_visits(visits)
+	return _apply_luck_to_success_chance(get_forage_success_chance_for_visits(visits), _get_scavenge_luck_pct())
+
+
+## 파생 스탯 '채집 행운'(%)을 조회한다 (스탯·유물·활성 효과 합산).
+func _get_scavenge_luck_pct(game_state_override: Node = null) -> int:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null or not state.has_method("get_derived_combat_stats"):
+		return 0
+	return int((state.call("get_derived_combat_stats") as Dictionary).get("scavenge_luck_pct", 0))
+
+
+## 재방문으로 낮아진 성공률에 채집 행운을 더한다 (최초 방문 100%는 그대로).
+static func _apply_luck_to_success_chance(base_chance: float, luck_pct: int) -> float:
+	if base_chance >= 1.0:
+		return 1.0
+	return clampf(base_chance + float(luck_pct) / 100.0, MIN_REVISIT_FORAGE_CHANCE, 1.0)
 
 
 func forage_current_tile(
@@ -678,7 +716,8 @@ func forage_at(
 
 	var state: Node = _resolve_game_state(game_state_override)
 	var poi_type: StringName = _hex_grid.get_poi_type(coord) if _hex_grid.has_method("get_poi_type") else &""
-	var rolled_card: Dictionary = _roll_drop_card(terrain, poi_type)
+	var luck_pct: int = _get_scavenge_luck_pct(state)
+	var rolled_card: Dictionary = _roll_drop_card(terrain, poi_type, luck_pct)
 	if rolled_card.is_empty():
 		forage_rejected.emit(coord, &"empty_drop_table")
 		return _make_result(false, &"empty_drop_table", coord, terrain, ap_cost, {}, 0)
@@ -689,8 +728,9 @@ func forage_at(
 
 	var current_day: int = _resolve_current_day(state)
 	var visit_count: int = int(_hex_grid.call("get_visit_count", coord)) if _hex_grid.has_method("get_visit_count") else 1
-	var success_chance: float = get_forage_success_chance_for_visits(visit_count)
+	var success_chance: float = _apply_luck_to_success_chance(get_forage_success_chance_for_visits(visit_count), luck_pct)
 	var noise_gain: int = get_forage_noise(terrain, current_day)
+	var pollution_gain: int = int(POI_FORAGE_POLLUTION.get(poi_type, 0))
 
 	# 재방문 타일 채집 확률 판정 실패 시 AP·소음은 소모되지만 드롭 없음
 	if success_chance < 1.0 and _rng.randf() > success_chance:
@@ -699,6 +739,7 @@ func forage_at(
 			and noise_encounter_threshold > 0
 			and (accumulated_noise + noise_gain) >= noise_encounter_threshold
 		)
+		_add_pollution(state, pollution_gain)
 		if noise_gain > 0:
 			add_noise(noise_gain, coord)
 		var miss_loud_event: Dictionary = {}
@@ -712,6 +753,7 @@ func forage_at(
 		miss_result["loud_noise_event"] = miss_loud_event
 		miss_result["noise_status"] = get_noise_status_summary()
 		miss_result["card_deferred"] = false
+		miss_result["pollution_added"] = pollution_gain
 		miss_result["day"] = current_day
 		miss_result["visit_count"] = visit_count
 		miss_result["success_chance"] = success_chance
@@ -727,6 +769,7 @@ func forage_at(
 			forage_rejected.emit(coord, &"add_card_failed")
 			return _make_result(false, &"add_card_failed", coord, terrain, ap_cost, {}, 0)
 
+	_add_pollution(state, pollution_gain)
 	var remaining_drops: int = -1
 	var tile_depleted: bool = false
 	if _hex_grid.has_method("consume_tile_drop"):
@@ -755,12 +798,18 @@ func forage_at(
 	result["loud_noise_event"] = loud_event
 	result["noise_status"] = get_noise_status_summary()
 	result["card_deferred"] = defer_card_add
+	result["pollution_added"] = pollution_gain
 	result["day"] = current_day
 	result["visit_count"] = visit_count
 	result["success_chance"] = success_chance
 	result["remaining_drops"] = remaining_drops
 	result["depleted"] = tile_depleted
 	return result
+
+
+func _add_pollution(state: Node, amount: int) -> void:
+	if amount != 0 and state != null and state.has_method("modify_pollution"):
+		state.call("modify_pollution", amount)
 
 
 func get_poi_drop_table(poi_type: StringName) -> Array[Dictionary]:
@@ -782,7 +831,17 @@ func get_drop_table_for_coord(coord: Vector2i) -> Array[Dictionary]:
 	return get_drop_table(_hex_grid.get_terrain(coord))
 
 
-func _roll_drop_card(terrain: StringName, poi_type: StringName = &"") -> Dictionary:
+func _pick_weighted_drop(table: Array[Dictionary], total_weight: int) -> Dictionary:
+	var roll: int = _rng.randi_range(1, total_weight)
+	var cursor: int = 0
+	for entry: Dictionary in table:
+		cursor += maxi(0, int(entry.get("weight", 0)))
+		if roll <= cursor:
+			return entry
+	return table[0]
+
+
+func _roll_drop_card(terrain: StringName, poi_type: StringName = &"", luck_pct: int = 0) -> Dictionary:
 	var table: Array[Dictionary] = get_poi_drop_table(poi_type) if (poi_type != &"" and POI_DROP_TABLES.has(poi_type)) else get_drop_table(terrain)
 	if table.is_empty():
 		return {}
@@ -793,14 +852,13 @@ func _roll_drop_card(terrain: StringName, poi_type: StringName = &"") -> Diction
 	if total_weight <= 0:
 		return {}
 
-	var roll: int = _rng.randi_range(1, total_weight)
-	var cursor: int = 0
-	var chosen: Dictionary = table[0]
-	for entry: Dictionary in table:
-		cursor += maxi(0, int(entry.get("weight", 0)))
-		if roll <= cursor:
-			chosen = entry
-			break
+	var chosen: Dictionary = _pick_weighted_drop(table, total_weight)
+	# 채집 행운: |행운|% 확률로 한 번 더 뽑아 양수면 더 희귀한(가중치 낮은) 쪽, 음수면 더 흔한 쪽을 택한다.
+	if luck_pct != 0 and _rng.randi_range(1, 100) <= absi(luck_pct):
+		var alt: Dictionary = _pick_weighted_drop(table, total_weight)
+		var weight_diff: int = int(alt.get("weight", 0)) - int(chosen.get("weight", 0))
+		if weight_diff * signi(luck_pct) < 0:
+			chosen = alt
 
 	var card_id: String = str(chosen.get("id", ""))
 	var def: Dictionary = get_item_definition(card_id)
@@ -1660,6 +1718,7 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 	var infection_delta: int = int(delta.get("infection", 0))
 	if infection_delta != 0 and state.has_method("modify_infection"):
 		state.call("modify_infection", infection_delta)
+	_add_pollution(state, int(delta.get("pollution", 0)))
 
 	var remaining_charges: int = 0
 	var replaced_with_empty: bool = false
@@ -1796,12 +1855,14 @@ func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, a
 		if cost > 0 and state.has_method("restore_ap"):
 			state.call("restore_ap", cost)
 		return {"ok": false, "reason": &"missing_empty_bottle", "message": "채수하려면 빈 물병이 필요합니다.", "coord": coord}
+	_add_pollution(state, WATER_COLLECT_POLLUTION)
 	return {
 		"ok": true,
 		"reason": &"",
 		"coord": coord,
 		"ap_cost": cost,
 		"used_empty_bottle": used_empty_bottle,
+		"pollution_added": WATER_COLLECT_POLLUTION,
 		"card": dirty_card,
 	}
 
@@ -1889,6 +1950,7 @@ func resolve_map_event(
 	var stress_delta: int = 0
 	var hunger_delta: int = 0
 	var thirst_delta: int = 0
+	var pollution_delta: int = 0
 	var triggered_encounter: bool = false
 
 	match event_id:
@@ -1903,6 +1965,7 @@ func resolve_map_event(
 				noise_delta = 2
 				stress_delta = 2
 				hunger_delta = -2
+				pollution_delta = 6
 		&"noise_trap":
 			if normalized_choice == EVENT_CHOICE_SAFE:
 				noise_delta = -1
@@ -1913,6 +1976,7 @@ func resolve_map_event(
 				hp_delta = -6
 				noise_delta = 3
 				stress_delta = 5
+				pollution_delta = 4
 				planned_cards.append(_build_item_card("bandage", ["의약품", "일회용"]))
 		&"radio_clue":
 			var clue_id: String = str(def.get("reward_card_id", "radio_clue"))
@@ -1930,6 +1994,13 @@ func resolve_map_event(
 
 	if (hp_delta != 0 or stress_delta != 0 or hunger_delta != 0 or thirst_delta != 0) and state.has_method("apply_vital_deltas"):
 		state.call("apply_vital_deltas", hp_delta, stress_delta, hunger_delta, thirst_delta)
+	_add_pollution(state, pollution_delta)
+
+	var added_relic: Dictionary = {}
+	var relic_chance: float = float((EVENT_RELIC_CHANCE.get(event_id, {}) as Dictionary).get(normalized_choice, 0.0))
+	var survived: bool = not state.has_method("is_alive") or bool(state.call("is_alive"))
+	if relic_chance > 0.0 and survived and state.has_method("try_grant_random_relic"):
+		added_relic = state.call("try_grant_random_relic", relic_chance, _rng) as Dictionary
 
 	var added_cards: Array[Dictionary] = []
 	var skipped_cards: Array[Dictionary] = []
@@ -1966,6 +2037,7 @@ func resolve_map_event(
 		"added_card": first_card,
 		"added_cards": added_cards.duplicate(true),
 		"skipped_cards": skipped_cards.duplicate(true),
+		"added_relic": added_relic,
 		"is_over_card_limit": over_card_limit,
 		"noise_added": maxi(0, noise_delta),
 		"noise_delta": actual_noise_delta,
@@ -1975,6 +2047,7 @@ func resolve_map_event(
 			"stress": stress_delta,
 			"hunger": hunger_delta,
 			"thirst": thirst_delta,
+			"pollution": pollution_delta,
 		},
 		"encounter_triggered": triggered_encounter,
 	}
@@ -2230,6 +2303,19 @@ static func get_craft_recipe(recipe_id: StringName) -> Dictionary:
 	return (DETERMINISTIC_CRAFT_RECIPES[recipe_id] as Dictionary).duplicate(true)
 
 
+## 설치형 레시피(텐트)를 현재 타일에 놓을 수 없는 사유. 일반 레시피는 항상 빈 값을 반환한다.
+func _get_install_block_reason(recipe: Dictionary) -> StringName:
+	if not recipe.has("install_poi"):
+		return &""
+	if _hex_grid == null or not _hex_grid.has_tile(_hex_grid.player_coord):
+		return &"missing_hex_grid"
+	if _hex_grid.get_poi_type(_hex_grid.player_coord) != HexGrid.POI_NONE:
+		return &"tile_occupied"
+	if not _hex_grid.get_hostile_entity_at(_hex_grid.player_coord).is_empty():
+		return &"hostile_present"
+	return &""
+
+
 static func is_card_dismantlable(card_id: String) -> bool:
 	return DETERMINISTIC_DISMANTLE_RECIPES.has(card_id.strip_edges())
 
@@ -2252,6 +2338,7 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 	for raw_ing: Variant in ingredients:
 		if not keep_ingredients.has(str(raw_ing)):
 			consumed_count += 1
+	var output_count: int = 0 if recipe.has("install_poi") else 1
 	var ap_cost: int = maxi(0, int(recipe.get("ap_cost", 1)))
 	var inherit_from: String = str(recipe.get("inherit_durability_from", ""))
 	var inherited_durability: int = int(recipe.get("default_durability", 10))
@@ -2286,7 +2373,7 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 			"output_card": preview_out,
 			"inherits_durability": not inherit_from.is_empty(),
 			"inherited_durability": inherited_durability,
-			"net_card_delta": 1 - consumed_count,
+			"net_card_delta": output_count - consumed_count,
 			"predicted_card_count": 0,
 			"card_limit": 40,
 			"would_exceed_limit": false,
@@ -2334,8 +2421,10 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 		block_reason = &"missing_ingredients"
 	elif ap_cost > 0 and state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", ap_cost)):
 		block_reason = &"insufficient_ap"
+	else:
+		block_reason = _get_install_block_reason(recipe)
 
-	var net_delta: int = 1 - consumed_count
+	var net_delta: int = output_count - consumed_count
 	var card_count: int = int(state.call("get_card_count")) if state.has_method("get_card_count") else cards.size()
 	var card_limit: int = int(state.call("get_card_limit")) if state.has_method("get_card_limit") else 40
 	var predicted_count: int = maxi(0, card_count + net_delta)
@@ -2512,6 +2601,10 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		if int(available_counts.get(req_id, 0)) < int(needed_counts[req_id]):
 			return {"ok": false, "reason": &"missing_ingredients", "recipe_id": recipe_id, "missing_id": str(req_id)}
 
+	var install_block: StringName = _get_install_block_reason(recipe)
+	if not install_block.is_empty():
+		return {"ok": false, "reason": install_block, "recipe_id": recipe_id}
+
 	var cost: int = maxi(0, int(recipe.get("ap_cost", 1)))
 	if cost > 0:
 		if state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", cost)):
@@ -2534,12 +2627,19 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		var out_ch: int = maxi(1, int(recipe.get("output_charges", 1)))
 		output_card["charges"] = out_ch
 		output_card["max_charges"] = out_ch
-	state.call("add_card", output_card, true)
+	var installs_poi: bool = recipe.has("install_poi")
+	if installs_poi:
+		_hex_grid.set_tile_poi(_hex_grid.player_coord, StringName(recipe["install_poi"]), 0)
+		_hex_grid.sync_shelter_state(state)
+		_hex_grid.grid_changed.emit()
+	else:
+		state.call("add_card", output_card, true)
 	return {
 		"ok": true,
 		"reason": &"",
 		"deterministic": true,
 		"recipe_id": recipe_id,
+		"installed": installs_poi,
 		"ap_cost": cost,
 		"output_card": output_card.duplicate(true),
 	}

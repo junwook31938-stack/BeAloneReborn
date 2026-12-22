@@ -415,6 +415,13 @@ static func pick_enemy_preset_for_day(day: int, seq_index: int = 0) -> StringNam
 # ==============================================================================
 # 설정 및 테스트 헬퍼
 # ==============================================================================
+## GameState 파생 스탯의 도주 보너스(%)를 조회한다 (민첩 몫은 주사위 판정에 이미 반영되므로 제외된 값).
+static func get_flee_bonus_pct(state: Node) -> int:
+	if state == null or not state.has_method("get_derived_combat_stats"):
+		return 0
+	return clampi(int((state.call("get_derived_combat_stats") as Dictionary).get("flee_bonus_pct", 0)), 0, 100)
+
+
 func set_game_state(game_state: Node) -> void:
 	_game_state = game_state
 
@@ -451,6 +458,7 @@ func _setup_player(player_config: Dictionary) -> void:
 			player["hp"] = clampi(int(state_hp), 0, int(player["max_hp"]))
 		if state.has_method("get_effective_stat"):
 			player["agility"] = maxi(0, int(state.call("get_effective_stat", "agility")))
+		player["flee_bonus_pct"] = get_flee_bonus_pct(state)
 
 	for key: Variant in player_config.keys():
 		player[key] = player_config[key]
@@ -719,6 +727,9 @@ func _resolve_flee_turn(current_intent: StringName, events: Array[Dictionary]) -
 	var flee_total: int = flee_die + agi_bonus + 1 + flee_modifier
 	var pursuit_total: int = pursuit_die + int(enemy["agility"])
 	var escaped: bool = flee_total >= pursuit_total
+	var flee_bonus_pct: int = int(player.get("flee_bonus_pct", 0))
+	if not escaped and flee_bonus_pct > 0:
+		escaped = _rng.randi_range(1, 100) <= flee_bonus_pct
 
 	events.append({
 		"actor": &"player",
@@ -1052,6 +1063,10 @@ func apply_to_game_state(
 				else:
 					skipped_cards.append(card.duplicate(true))
 
+	var added_relic: Dictionary = {}
+	if outcome == OUTCOME_VICTORY and state.has_method("try_grant_combat_relic"):
+		added_relic = state.call("try_grant_combat_relic", StringName(enemy.get("threat_level", THREAT_LOW)), _rng) as Dictionary
+
 	var alive: bool = true
 	if state.has_method("is_alive"):
 		alive = bool(state.call("is_alive"))
@@ -1071,6 +1086,7 @@ func apply_to_game_state(
 		over_card_limit
 	)
 	summary["deferred_reward_cards"] = deferred_rewards
+	summary["added_relic"] = added_relic
 	result_applied.emit(summary)
 	return summary
 

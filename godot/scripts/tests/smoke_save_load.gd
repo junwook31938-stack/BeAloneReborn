@@ -2017,8 +2017,156 @@ func _initialize() -> void:
 	gs_loop.free()
 	print("[PASS] 29. 캠프파이어 보드 설치 · 턴 종료 동적 적 스폰 · 배낭 조합 레시피 칩 바 확인")
 
+	_run_core_defect_regressions(gs_script, forage_script, hud_script, hex_grid_script)
+
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
 	gs_loaded.free()
 	gs.free()
 	quit(0)
+
+
+func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hud_script: Variant, hex_script: Variant) -> void:
+	# 30-a. B-01: 맵 위험도별 수면 차등 (safe/low -16, medium -10, high -5)
+	var gs = gs_script.new()
+	gs.reset_state(false)
+	var relief_by_risk: Dictionary = {"safe": 16, "low": 16, "medium": 10, "high": 5}
+	for risk: String in relief_by_risk.keys():
+		var zone: Dictionary = gs.evaluate_sleep_zone({"risk_level": risk})
+		assert(int(zone["stress_relief"]) == int(relief_by_risk[risk]) and bool(zone["is_safe"]) == (int(relief_by_risk[risk]) == 16), "수면 위험도 판정 불일치: %s %s" % [risk, str(zone)])
+	assert(not bool(gs.evaluate_sleep_zone({"risk_level": "safe", "nearby_hostile": true})["is_safe"]), "인근 적이 있으면 평지도 위험 구역이어야 함")
+
+	# 30-b. V2-11: 일차 정산만으로 엔딩 확정 + 시그널 1회 + 세이브 왕복, 무한 모드는 거점 필요
+	var wins: Array = []
+	gs.victory_achieved.connect(func(d: int, _t: int): wins.append(d))
+	gs.set_target_survival_days(3)
+	gs.advance_day(false)
+	assert(not gs.ending_achieved and wins.is_empty(), "목표 일수 전에는 엔딩이 확정되면 안 됨")
+	gs.advance_day(false)
+	assert(gs.ending_achieved and gs.is_victory() and wins == [3] and gs.get_end_reason().contains("무사 귀환"), "목표 일수 정산 시 엔딩이 1회 확정되어야 함")
+	var win_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict())) as Dictionary
+	gs.reset_state(false)
+	assert(gs.from_save_dict(win_save, false) and gs.is_victory() and gs.get_end_reason().contains("무사 귀환"), "엔딩 세이브 왕복 불일치")
+	win_save.erase("ending_achieved")
+	win_save.erase("ending_reason")
+	assert(gs.from_save_dict(win_save, false) and gs.is_victory(), "엔딩 키가 없는 구버전 세이브도 목표 일수로 승리 판정되어야 함")
+	gs.reset_state(false)
+	gs.set_game_mode(gs_script.GAME_MODE_ENDLESS_ENDING, 2)
+	gs.advance_day(false)
+	assert(not gs.is_victory(), "무한 모드는 거점 없이 일수만으로 승리하면 안 됨")
+	gs.set_has_shelter(true)
+	gs.advance_day(false)
+	assert(gs.is_victory() and gs.get_end_reason().contains("캠프 정착"), "무한 모드는 목표 일수 + 거점으로 엔딩에 도달해야 함")
+	gs.set_game_mode(gs_script.GAME_MODE_SURVIVAL_DAYS)
+
+	# 30-c. STAT-01/02: 장비·상태이상 보정이 중복 없이 적용·해제되고 세이브 왕복에서도 누적되지 않음
+	gs.reset_state(false)
+	gs.add_card({"id": "spear"}, true)
+	gs.add_card({"id": "compass", "category": "tool"}, true)
+	gs.equip_card_at(0)
+	gs.equip_card_at(0)
+	assert(gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 3, "장비 장착 시 근력(한도 42)·민첩(3)이 반영되어야 함")
+	gs.set_pollution(60)
+	gs.set_pollution(70)
+	assert(gs.get_effective_stat("agility") == 2, "오염 누적 민첩 -1은 1회만 적용되어야 함")
+	var eq_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict())) as Dictionary
+	assert(gs.from_save_dict(eq_save, false) and gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 2, "로드 후 보정이 중복되면 안 됨")
+	eq_save.erase("stat_source_modifiers")
+	eq_save.erase("stat_modifiers")
+	assert(gs.from_save_dict(eq_save, false) and gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 2, "구버전 세이브의 장비 보정이 새로 반영되어야 함")
+	gs.wash_pollution(35)
+	gs.unequip_slot("weapon")
+	gs.unequip_slot("accessory")
+	assert(gs.get_card_limit() == 40 and gs.get_effective_stat("agility") == 2 and gs.get_stat_modifier("agility") == 0, "해제·씻기 후 보정이 0으로 돌아와야 함")
+	gs.apply_sleep_rest_recovery({"is_safe": false, "zone": &"danger"})
+	assert(gs.get_effective_stat("agility") == 1, "불안한 밤은 다음 날 민첩 -1이어야 함")
+	gs.advance_day(false)
+	assert(gs.get_effective_stat("agility") == 2, "불안한 밤 만료 시 민첩이 복구되어야 함")
+
+	# 30-d. N-19: 전투·이벤트 사망이 각각 1회 기록되고, 재로드 후 이어 한 런의 사망도 기록됨
+	var hist_path: String = "user://smoke_death_history_test.json"
+	_cleanup_file(hist_path)
+	gs.reset_state(false)
+	var grid = hex_script.new(gs)
+	grid.set_tile(Vector2i.ZERO, &"plain", hex_script.VisibilityState.VISIBLE)
+	var forage = forage_script.new(grid, gs, 30)
+	forage.set_noise_encounter_threshold(0)
+	var hud = hud_script.new()
+	hud.auto_bind_sibling_map_view = false
+	hud._build_ui()
+	hud.set_game_state(gs)
+	hud.set_foraging_system(forage)
+	hud.enable_auto_save(true, TEST_SAVE_PATH)
+	hud._run_history_path = hist_path
+	assert(bool(hud.trigger_save(TEST_SAVE_PATH).get("ok", false)), "사망 전 세이브 실패")
+	gs.set_hp(15)
+	gs.consume_ap(4)
+	assert(hud.start_manual_combat([{"preset": &"zombie"}], false, "사망 기록 테스트", 30) and not gs.is_alive(), "AP 0 전투 진입 사망 실패")
+	hud.close_manual_combat(true)
+	assert(gs.load_run_history(hist_path).size() == 1 and str(gs.get_latest_run_history_entry(hist_path).get("state", "")) == "game_over", "전투 사망이 1회 기록되어야 함")
+	hud._record_run_end_if_dead()
+	assert(gs.load_run_history(hist_path).size() == 1, "같은 런의 사망은 중복 기록되면 안 됨")
+	assert(bool(hud.trigger_load(TEST_SAVE_PATH).get("ok", false)) and gs.is_alive(), "사망 후 로드 실패")
+	gs.set_hp(5)
+	assert(hud.present_map_event(forage.roll_map_event_offer(Vector2i.ZERO, &"move", &"noise_trap", 1.0)), "이벤트 제시 실패")
+	hud.trigger_resolve_map_event(&"risky")
+	assert(not gs.is_alive() and gs.load_run_history(hist_path).size() == 2, "이벤트 사망이 기록되어야 함")
+	hud.free()
+	_cleanup_file(hist_path)
+
+	# 31) 배치 2: 오염도 리본·변화량·적용 전 미리보기, 스탯 배지, 정보창/로그 바 기본 노출
+	gs.reset_state(false)
+	var hud2 = hud_script.new()
+	hud2.auto_bind_sibling_map_view = false
+	hud2._legacy_log_bar_user_visible = hud2.show_log_bar_on_start
+	hud2._legacy_inspector_user_visible = hud2.show_tile_inspector_on_start
+	hud2._build_ui()
+	hud2.set_game_state(gs)
+	hud2.set_foraging_system(forage)
+	assert(hud2._ribbon_pollution_label.is_visible_in_tree() or hud2._top_vitals_ribbon_panel.is_ancestor_of(hud2._ribbon_pollution_label), "오염도는 상단 리본에 있어야 함")
+	gs.set_pollution(58)
+	assert(hud2._ribbon_pollution_label.text == "오염 58/100" and is_equal_approx(hud2._ribbon_pollution_bar.value, 58.0) and hud2._ribbon_pollution_delta_label.text == "▲58" and hud2._ribbon_pollution_delta_label.visible, "오염도 수치·게이지·변화량 표시 불일치")
+	assert(hud2._day_badge_stats_row.visible and hud2._day_badge_stats_row.get_child_count() == 1, "보정 중인 스탯(민첩)만 배지로 표시되어야 함")
+	assert(hud2._top_bar_panel.visible and not hud2._left_panel.visible, "로그 바는 노출되고 정보창은 타일 선택 전에는 숨겨져야 함")
+	hud2.update_tile_info(grid.get_tile_summary(Vector2i.ZERO))
+	assert(hud2._left_panel.visible, "타일 선택 시 정보창이 노출되어야 함")
+	gs.add_card({"id": "polluted_water"}, true)
+	gs.add_card({"id": "spear"}, true)
+	assert(hud2.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud2.select_backpack_card(0), "배낭 카드 선택 실패")
+	assert(not hud2._left_panel.visible and not hud2._top_bar_panel.visible, "배낭을 열면 보드 패널은 숨겨져야 함")
+	var pol_entry: Dictionary = hud2._backpack_vital_bars["pollution"] as Dictionary
+	assert((pol_entry["preview"] as ColorRect).visible and (pol_entry["val"] as Label).text.contains("(+10)") and hud2._ribbon_pollution_preview.visible, "적용 전 오염도 변화가 반투명 오버레이와 수치로 표시되어야 함")
+	assert(hud2.select_backpack_card(1) and hud2._backpack_stats_summary_label.text.contains("STR 2 (+1)") and gs.get_card_limit() == 40, "장착 전 근력 변화 미리보기는 상태를 바꾸지 않고 표시되어야 함")
+	hud2.close_backpack_modal()
+	assert(not hud2._ribbon_pollution_preview.visible and hud2._left_panel.visible and hud2._top_bar_panel.visible, "배낭을 닫으면 미리보기가 지워지고 보드 패널이 복원되어야 함")
+	# 32) 배치 3: 하단 버튼 순서, X 닫기 버튼(잠금 모달 제외), 60/30% 색 임계치, 시작 시 패널 노출 기본값
+	assert(hud2.show_log_bar_on_start and hud2.show_tile_inspector_on_start, "로그 바·타일 정보창 시작 노출 기본값은 true여야 함")
+	var dock_order: Array = hud2._console_menu_button.get_parent().get_children()
+	assert(dock_order == [hud2._console_menu_button, hud2._backpack_button, hud2._next_day_button, hud2._action_toast_button], "하단 버튼은 MENU/BAG/END TURN/ACTION 순서여야 함")
+	var ok_c: Color = hud_script.COLOR_OK
+	var cau_c: Color = hud_script.COLOR_CAUTION
+	var warn_c: Color = hud_script.COLOR_WARN
+	for spec: Array in [[60, false, ok_c], [59, false, cau_c], [30, false, cau_c], [29, false, warn_c], [29, true, ok_c], [30, true, cau_c], [69, true, cau_c], [70, true, warn_c]]:
+		assert(hud_script.get_vital_bar_color(float(spec[0]), 100.0, bool(spec[1])) == spec[2], "GDD 60/30 색 임계치 불일치: %s" % str(spec))
+	assert(hud2._end_modal_layer.find_child("CornerCloseButton", true, false) == null and hud2._event_modal_layer.find_child("CornerCloseButton", true, false) == null, "게임오버·강제 이벤트 모달에는 X 버튼이 없어야 함")
+	hud2.open_backpack_modal()
+	(hud2._backpack_modal_layer.find_child("CornerCloseButton", true, false) as Button).pressed.emit()
+	assert(not hud2.is_backpack_modal_open(), "배낭 X 버튼으로 닫혀야 함")
+	hud2.open_console_menu_modal()
+	(hud2._console_menu_modal_layer.find_child("CornerCloseButton", true, false) as Button).pressed.emit()
+	assert(not hud2.is_console_menu_open(), "메뉴 X 버튼으로 닫혀야 함")
+	gs.refill_ap()
+	hud2.request_next_day_with_confirmation()
+	var day_before_x: int = gs.day
+	(hud2._end_turn_confirm_layer.find_child("CornerCloseButton", true, false) as Button).pressed.emit()
+	assert(not hud2.is_end_turn_confirm_visible() and gs.day == day_before_x, "턴 종료 확인 X는 취소로 동작해야 함")
+	assert(hud2.start_manual_combat([{"preset": &"zombie", "hp": 1, "max_hp": 1, "agility": -20}], false, "X 버튼 테스트", 32) and not hud2._combat_corner_close_button.visible, "전투 중에는 X 버튼이 숨겨져야 함")
+	hud2.execute_manual_combat_action(&"attack")
+	assert(hud2._combat_corner_close_button.visible, "전투 종료 후 X 버튼이 표시되어야 함")
+	hud2._combat_corner_close_button.pressed.emit()
+	assert(not hud2.is_manual_combat_active(), "전투 종료 후 X 버튼으로 닫혀야 함")
+	hud2.free()
+	gs.free()
+	print("[PASS] 30. 수면 3단계 차등·일차 정산 엔딩·스탯 보정 적용/해제·전투/이벤트 사망 기록 회귀 확인")
+	print("[PASS] 31. 오염도 리본·변화량·적용 전 미리보기, 스탯 배지, 정보창/로그 바 노출 확인")
+	print("[PASS] 32. 하단 버튼 순서·X 닫기 버튼(잠금 모달 제외)·60/30% 색 임계치·시작 노출 기본값 확인")

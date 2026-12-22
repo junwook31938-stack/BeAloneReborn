@@ -88,7 +88,7 @@
       "max_charges": 1,
       "empty_id": "empty_bottle",
       "tags": ["수분", "오염", "용기"],
-      "delta": { "hp": -5, "stress": 4, "hunger": 0, "thirst": 15, "infection": 10 }
+      "delta": { "hp": -5, "stress": 4, "hunger": 0, "thirst": 15, "infection": 10, "pollution": 10 }
     },
     "empty_bottle": {
       "id": "empty_bottle",
@@ -484,6 +484,17 @@
       "icon_path": "",
       "durability": 10,
       "tags": ["무기", "장비"]
+    },
+    "tent": {
+      "id": "tent",
+      "korean_name": "야영 텐트",
+      "label": "야영 텐트",
+      "description": "현재 타일에 설치해 거점으로 삼는 간이 텐트. 안전 수면과 한파 완화 효과가 있습니다.",
+      "category": "general",
+      "kind": "facility",
+      "card_path": "res://assets/pois/card_camp_tent.png",
+      "icon_path": "",
+      "tags": ["시설"]
     },
     "winter_coat": {
       "id": "winter_coat",

@@ -69,10 +69,57 @@ const EFFECT_CATEGORY_PASSIVE: StringName = &"passive"
 const EFFECT_CATEGORY_DEBUFF: StringName = &"debuff"
 const SLEEP_ZONE_SAFE: StringName = &"safe"
 const SLEEP_ZONE_DANGER: StringName = &"danger"
+const SLEEP_ZONE_NORMAL: StringName = &"normal"
 const SLEEP_SAFE_STRESS_RELIEF: int = 16
+const SLEEP_NORMAL_STRESS_RELIEF: int = 10
 const SLEEP_DANGER_STRESS_RELIEF: int = 5
 const SLEEP_SAFE_WELL_RESTED_TURNS: int = 2
 const SLEEP_DANGER_RESTLESS_TURNS: int = 1
+const ENDING_REASON_SAFE_RETURN: String = "무사 귀환"
+const ENDING_REASON_CAMP_SETTLED: String = "캠프 정착"
+
+# STAT-01/02 · N-11/N-12: 활성 효과 ID별 실제 보정값 (ID 기준 조회라 구버전 세이브의 효과에도 그대로 적용된다)
+const EFFECT_STAT_MODIFIERS: Dictionary = {
+	"well_rested": {"agility": 1},
+	"restless_night": {"agility": -1},
+}
+const EFFECT_SCAVENGE_BONUS_PCT: Dictionary = {
+	"scavengers_luck": 15,
+	"well_rested": 5,
+	"restless_night": -10,
+}
+const EFFECT_NIGHT_AMBUSH_AVOID_PCT: Dictionary = {
+	"alert_watch": 20,
+}
+# 바이탈 기반 상태이상(get_active_effects의 cond_* ID)별 스탯 보정. 감염은 get_infection_penalty()가 판정에 이미 반영하므로 제외한다.
+const CONDITION_STAT_MODIFIERS: Dictionary = {
+	"cond_bleeding": {"strength": -1},
+	"cond_hypothermia": {"agility": -1},
+	"cond_pollution": {"agility": -1},
+	"cond_high_stress": {"willpower": -1},
+}
+# 장비 ID별 스탯 보정 (카드에 "<스탯>_bonus" 필드가 있으면 그 값을 우선한다)
+const EQUIPMENT_STAT_BONUSES: Dictionary = {
+	"spear": {"strength": 1},
+	"crowbar": {"strength": 1},
+}
+const BLEEDING_HP_PCT: int = 30
+const POLLUTION_DEBUFF_THRESHOLD: int = 50
+const HIGH_STRESS_THRESHOLD: int = 70
+
+# 이벤트·전투 보상으로 얻을 수 있는 유물 풀 (중복 획득 없음)
+const RELIC_POOL: Array[Dictionary] = [
+	{"id": "hunters_compass", "name": "사냥꾼의 나침반", "desc": "채집 행운 +15% · 도주율 +5%", "scavenge_bonus_pct": 15, "flee_bonus_pct": 5},
+	{"id": "lucky_coin", "name": "행운의 동전", "desc": "채집 행운 +10%", "scavenge_bonus_pct": 10},
+	{"id": "runner_charm", "name": "주자의 부적", "desc": "도주율 +10%", "flee_bonus_pct": 10},
+	{"id": "climber_harness", "name": "등반가의 하네스", "desc": "근력 +1 (카드 한도 +2)", "strength_bonus": 1},
+	{"id": "worn_dancing_shoes", "name": "낡은 무용화", "desc": "민첩 +1 (소음·도주 보정)", "agility_bonus": 1},
+]
+const RELIC_DROP_CHANCE_BY_THREAT: Dictionary = {
+	&"low": 0.0,
+	&"medium": 0.10,
+	&"high": 0.25,
+}
 const DEFAULT_STARTING_ITEMS: Array[Dictionary] = [
 	{
 		"id": "canned_food",
@@ -333,6 +380,9 @@ var stat_modifiers: Dictionary = {
 	"willpower": 0,
 }
 
+# 장비·유물·활성 효과·상태이상에서 온 보정 중 stat_modifiers에 이미 반영된 몫 (중복 적용·해제 누락 방지)
+var _applied_source_mods: Dictionary = {}
+
 # items.json 단일 스키마 기반 카드 인스턴스 목록 (예: {"id": "knife", "durability": 10})
 var _cards: Array[Dictionary] = []
 # Phase 3 장비 3칸 (weapon / armor / accessory)
@@ -345,7 +395,7 @@ var _equipped_items: Dictionary = {
 var _active_effects: Array[Dictionary] = []
 # Phase 2 적 도감(Enemy Intel) 조우/처치 기록: {"zombie": {"count": 1, "defeated": 1, "last_day": 2}}
 var _encountered_enemies: Dictionary = {}
-# 시안 B 유물함(Reliquary): [{"id", "name", "desc", "scavenge_bonus_pct", "defense_bonus", "attack_bonus", "flee_bonus_pct"}]
+# 시안 B 유물함(Reliquary): [{"id", "name", "desc", "scavenge_bonus_pct", "defense_bonus", "attack_bonus", "flee_bonus_pct", "<스탯>_bonus"}]
 var _relics: Array[Dictionary] = []
 
 # TODO(향후 확장 placeholder - 별도 모듈/확정 후 연결):
@@ -412,6 +462,7 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	stat_modifiers = {}
 	for key: String in CORE_STAT_KEYS:
 		stat_modifiers[key] = 0
+	_applied_source_mods.clear()
 	_cards.clear()
 	_equipped_items = {"weapon": {}, "armor": {}, "accessory": {}}
 	_active_effects.clear()
@@ -578,9 +629,21 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	if vitals_dirty:
 		_emit_vitals_changed()
 	day_advanced.emit(day)
-	if is_victory():
+	if not _try_trigger_day_goal_ending() and is_victory():
 		victory_achieved.emit(day, target_survival_days)
 	return day
+
+
+## V2-11: 일차 정산 시 목표 생존 일수 달성 조건을 검사해 기본 엔딩을 확정한다.
+## - 목표 일수 모드: 목표 일수 도달 시 승리 (거점 보유 "캠프 정착" / 미보유 "무사 귀환")
+## - 무한 엔딩 모드: 일수 도달만으로는 승리하지 않으며, 거점까지 확보했을 때 "캠프 정착"
+func _try_trigger_day_goal_ending() -> bool:
+	if ending_achieved or not is_alive() or target_survival_days <= 0 or day < target_survival_days:
+		return false
+	if is_endless_mode() and not has_shelter:
+		return false
+	var ending_name: String = ENDING_REASON_CAMP_SETTLED if has_shelter else ENDING_REASON_SAFE_RETURN
+	return trigger_ending_victory("%s (%d일 생존 달성)" % [ending_name, target_survival_days])
 
 # ==============================================================================
 # 인벤토리 카드 관리 (MAX_CARDS = 40)
@@ -835,7 +898,7 @@ func get_core_stat_details() -> Array[Dictionary]:
 	return list
 
 
-func apply_stat_modifier(stat_name: String, delta: int) -> Dictionary:
+func apply_stat_modifier(stat_name: String, delta: int, emit_signals: bool = true) -> Dictionary:
 	var key: String = stat_name.strip_edges().to_lower()
 	if not DEFAULT_BASE_STATS.has(key):
 		return {"ok": false, "reason": &"unknown_stat", "stat": key}
@@ -845,7 +908,7 @@ func apply_stat_modifier(stat_name: String, delta: int) -> Dictionary:
 	var next_mod: int = clampi(cur_mod + delta, min_mod, max_mod)
 	var capped: bool = (cur_mod + delta) != next_mod
 	stat_modifiers[key] = next_mod
-	if next_mod != cur_mod:
+	if next_mod != cur_mod and emit_signals:
 		if key == "strength":
 			_emit_inventory_changed()
 		stats_changed.emit(get_core_stat_details())
@@ -864,9 +927,56 @@ func clear_stat_modifiers() -> void:
 	stat_modifiers = {}
 	for key: String in CORE_STAT_KEYS:
 		stat_modifiers[key] = 0
-	if prev_str != 0:
+	_applied_source_mods.clear()
+	_sync_source_stat_modifiers(false)
+	if prev_str != get_stat_modifier("strength"):
 		_emit_inventory_changed()
 	stats_changed.emit(get_core_stat_details())
+
+
+## 장비·유물·활성 효과·상태이상이 현재 부여해야 하는 스탯 보정 합계를 계산한다.
+func get_source_stat_modifiers() -> Dictionary:
+	var totals: Dictionary = {}
+	for key: String in CORE_STAT_KEYS:
+		totals[key] = 0
+	var eq_b: Dictionary = get_equipment_bonuses()
+	totals["strength"] += int(eq_b.get("strength_bonus", 0))
+	totals["agility"] += int(eq_b.get("agility_bonus", 0))
+	for relic: Dictionary in _relics:
+		for key: String in CORE_STAT_KEYS:
+			totals[key] += int(relic.get("%s_bonus" % key, 0))
+	for eff: Dictionary in _active_effects:
+		_accumulate_stat_mods(totals, EFFECT_STAT_MODIFIERS.get(str(eff.get("id", "")), {}))
+	if hp > 0 and hp * 100 <= max_hp * BLEEDING_HP_PCT:
+		_accumulate_stat_mods(totals, CONDITION_STAT_MODIFIERS["cond_bleeding"])
+	if body_temp <= BODY_TEMP_HP_LOSS_LOW:
+		_accumulate_stat_mods(totals, CONDITION_STAT_MODIFIERS["cond_hypothermia"])
+	if pollution >= POLLUTION_DEBUFF_THRESHOLD:
+		_accumulate_stat_mods(totals, CONDITION_STAT_MODIFIERS["cond_pollution"])
+	if stress >= HIGH_STRESS_THRESHOLD:
+		_accumulate_stat_mods(totals, CONDITION_STAT_MODIFIERS["cond_high_stress"])
+	return totals
+
+
+func _accumulate_stat_mods(totals: Dictionary, mods: Dictionary) -> void:
+	for key: Variant in mods.keys():
+		totals[key] = int(totals.get(key, 0)) + int(mods[key])
+
+
+## 출처별 보정의 변화분만 apply_stat_modifier로 반영한다. 실제 적용된 양(상·하한 클램프 후)을 기억하므로
+## 여러 번 호출해도 중복되지 않고, 출처가 사라지면 정확히 되돌아간다.
+func _sync_source_stat_modifiers(emit_signals: bool = true) -> void:
+	var desired: Dictionary = get_source_stat_modifiers()
+	for key: String in CORE_STAT_KEYS:
+		var applied: int = int(_applied_source_mods.get(key, 0))
+		var delta: int = int(desired[key]) - applied
+		if delta == 0:
+			continue
+		var before_mod: int = get_stat_modifier(key)
+		# 재진입(시그널 처리 중 재동기화) 시 중복 반영을 막기 위해 적용 예정치를 먼저 기록한다.
+		var next_mod: int = clampi(before_mod + delta, int(STAT_DEBUFF_FLOOR.get(key, -2)), int(STAT_BUFF_CAP.get(key, 3)))
+		_applied_source_mods[key] = applied + next_mod - before_mod
+		apply_stat_modifier(key, delta, emit_signals)
 
 # ==============================================================================
 # 생존 상태 값 (HP, 스트레스, 허기, 갈증)
@@ -1114,6 +1224,7 @@ func apply_vital_deltas(
 	_emit_vitals_changed()
 
 func _emit_vitals_changed() -> void:
+	_sync_source_stat_modifiers()
 	vitals_changed.emit(get_vitals())
 
 
@@ -1464,6 +1575,7 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"is_victory": victory_now,
 		"base_stats": get_base_stats(),
 		"stat_modifiers": get_stat_modifiers(),
+		"stat_source_modifiers": _applied_source_mods.duplicate(true),
 		"active_effects": get_explicit_active_effects(),
 		"encountered_enemies": get_encountered_enemies(),
 		"equipped_items": get_equipped_items(),
@@ -1682,6 +1794,14 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 					int(STAT_DEBUFF_FLOOR.get(key, -2)),
 					int(STAT_BUFF_CAP.get(key, 3))
 				)
+	# 구버전 세이브에는 이 키가 없으므로 빈 값에서 시작해 장비·효과 보정을 새로 반영한다.
+	_applied_source_mods = {}
+	if data.has("stat_source_modifiers") and data["stat_source_modifiers"] is Dictionary:
+		var saved_src: Dictionary = data["stat_source_modifiers"] as Dictionary
+		for key: String in CORE_STAT_KEYS:
+			if saved_src.has(key):
+				_applied_source_mods[key] = int(saved_src[key])
+	_sync_source_stat_modifiers(false)
 
 	if emit_signals:
 		ap_changed.emit(current_ap, max_ap)
@@ -1998,6 +2118,7 @@ func add_active_effect(
 			break
 	if not updated:
 		_active_effects.append(entry)
+	_sync_source_stat_modifiers(emit_signal)
 	if emit_signal:
 		effects_changed.emit(get_active_effects())
 	return true
@@ -2010,6 +2131,7 @@ func remove_active_effect(effect_id: String, emit_signal: bool = true) -> bool:
 	for i: int in range(_active_effects.size()):
 		if str(_active_effects[i].get("id", "")) == clean_id:
 			_active_effects.remove_at(i)
+			_sync_source_stat_modifiers(emit_signal)
 			if emit_signal:
 				effects_changed.emit(get_active_effects())
 			return true
@@ -2020,6 +2142,7 @@ func clear_active_effects(emit_signal: bool = true) -> void:
 	if _active_effects.is_empty():
 		return
 	_active_effects.clear()
+	_sync_source_stat_modifiers(emit_signal)
 	if emit_signal:
 		effects_changed.emit(get_active_effects())
 
@@ -2051,9 +2174,22 @@ func tick_active_effects(emit_signal: bool = true) -> Array[String]:
 		else:
 			kept.append(eff.duplicate(true))
 	_active_effects = kept
+	_sync_source_stat_modifiers(emit_signal)
 	if changed and emit_signal:
 		effects_changed.emit(get_active_effects())
 	return expired
+
+
+func _sum_effect_values(table: Dictionary) -> int:
+	var total: int = 0
+	for eff: Dictionary in _active_effects:
+		total += int(table.get(str(eff.get("id", "")), 0))
+	return total
+
+
+## N-12 야간 경계: 턴 종료 시 적이 플레이어 타일로 파고드는 기습을 막을 확률(%)
+func get_night_ambush_avoid_pct() -> int:
+	return clampi(_sum_effect_values(EFFECT_NIGHT_AMBUSH_AVOID_PCT), 0, 100)
 
 
 func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
@@ -2146,7 +2282,7 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 		})
 
 	# 바이탈 기반 상태이상 디버프
-	if hp > 0 and hp * 100 <= max_hp * 30 and not seen_ids.has("cond_bleeding"):
+	if hp > 0 and hp * 100 <= max_hp * BLEEDING_HP_PCT and not seen_ids.has("cond_bleeding"):
 		debuffs.append({
 			"id": "cond_bleeding",
 			"label": "출혈 위험",
@@ -2170,7 +2306,7 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 			"remaining_turns": -1,
 			"detail": "턴 종료 체력 감소",
 		})
-	if pollution >= 50 and not seen_ids.has("cond_pollution"):
+	if pollution >= POLLUTION_DEBUFF_THRESHOLD and not seen_ids.has("cond_pollution"):
 		debuffs.append({
 			"id": "cond_pollution",
 			"label": "오염 누적",
@@ -2178,7 +2314,7 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 			"remaining_turns": -1,
 			"detail": "강물에서 씻기 권장",
 		})
-	if stress >= 70 and not seen_ids.has("cond_high_stress"):
+	if stress >= HIGH_STRESS_THRESHOLD and not seen_ids.has("cond_high_stress"):
 		debuffs.append({
 			"id": "cond_high_stress",
 			"label": "극심한 불안",
@@ -2208,6 +2344,7 @@ func evaluate_sleep_zone(tile_summary: Dictionary = {}, noise_summary: Dictionar
 	var provides_cover: bool = bool(tile_summary.get("provides_cover", false))
 
 	var is_safe: bool = false
+	var is_normal: bool = false
 	var reason: String = ""
 
 	if has_hostile_here or nearby_hostile:
@@ -2225,16 +2362,26 @@ func evaluate_sleep_zone(tile_summary: Dictionary = {}, noise_summary: Dictionar
 	elif outdoor_temp <= 4.0:
 		is_safe = false
 		reason = "한파 야외 노숙"
-	elif provides_cover and risk_level != &"high":
-		is_safe = true
-		reason = "숲 은엄폐 야영"
-	elif risk_level == &"low":
+	elif risk_level == &"safe" or risk_level == &"low":
+		# HexGrid.RISK_SAFE("safe")가 정본이며 "low"는 구버전 호출 호환용이다.
 		is_safe = true
 		reason = "평온한 지형"
+	elif risk_level == &"medium":
+		is_normal = true
+		reason = "숲 은엄폐 야영" if provides_cover else "보통 위험 지형 야영"
 	else:
 		is_safe = false
 		reason = "위험 지형 야외 노숙" if risk_level == &"high" else "노출된 야외 구역"
 
+	if is_normal:
+		return {
+			"zone": SLEEP_ZONE_NORMAL,
+			"is_safe": false,
+			"zone_label": "보통 구역",
+			"zone_badge": "NORMAL ZONE",
+			"reason": reason,
+			"stress_relief": SLEEP_NORMAL_STRESS_RELIEF,
+		}
 	var zone_id: StringName = SLEEP_ZONE_SAFE if is_safe else SLEEP_ZONE_DANGER
 	var stress_relief: int = SLEEP_SAFE_STRESS_RELIEF if is_safe else SLEEP_DANGER_STRESS_RELIEF
 	return {
@@ -2249,6 +2396,7 @@ func evaluate_sleep_zone(tile_summary: Dictionary = {}, noise_summary: Dictionar
 
 func apply_sleep_rest_recovery(zone_info: Dictionary) -> Dictionary:
 	var is_safe: bool = bool(zone_info.get("is_safe", false))
+	var is_normal: bool = StringName(str(zone_info.get("zone", ""))) == SLEEP_ZONE_NORMAL
 	var requested_relief: int = maxi(0, int(zone_info.get("stress_relief", SLEEP_SAFE_STRESS_RELIEF if is_safe else SLEEP_DANGER_STRESS_RELIEF)))
 	var before_stress: int = stress
 	if requested_relief > 0:
@@ -2263,10 +2411,14 @@ func apply_sleep_rest_recovery(zone_info: Dictionary) -> Dictionary:
 			"숙면",
 			EFFECT_CATEGORY_BUFF,
 			SLEEP_SAFE_WELL_RESTED_TURNS,
-			"안전 구역 수면으로 심신 안정",
+			"민첩 +1 · 채집 행운 +5%",
 			true
 		)
 		applied_effect_label = "▲ 숙면 (%dT)" % SLEEP_SAFE_WELL_RESTED_TURNS
+	elif is_normal:
+		# 보통 구역: 숙면·불안한 밤 모두 부여하지 않고 이전 수면 효과만 정리한다.
+		remove_active_effect("restless_night", false)
+		remove_active_effect("well_rested", true)
 	else:
 		remove_active_effect("well_rested", false)
 		add_active_effect(
@@ -2274,13 +2426,13 @@ func apply_sleep_rest_recovery(zone_info: Dictionary) -> Dictionary:
 			"불안한 밤",
 			EFFECT_CATEGORY_DEBUFF,
 			SLEEP_DANGER_RESTLESS_TURNS,
-			"위험 구역 야영으로 휴식 부족",
+			"민첩 -1 · 채집 행운 -10%",
 			true
 		)
 		applied_effect_label = "▼ 불안한 밤 (%dT)" % SLEEP_DANGER_RESTLESS_TURNS
 
 	return {
-		"zone": SLEEP_ZONE_SAFE if is_safe else SLEEP_ZONE_DANGER,
+		"zone": SLEEP_ZONE_SAFE if is_safe else (SLEEP_ZONE_NORMAL if is_normal else SLEEP_ZONE_DANGER),
 		"is_safe": is_safe,
 		"zone_label": str(zone_info.get("zone_label", "안전 구역" if is_safe else "위험 구역")),
 		"zone_badge": str(zone_info.get("zone_badge", "SAFE ZONE" if is_safe else "DANGER ZONE")),
@@ -2483,29 +2635,63 @@ func get_equipment_bonuses() -> Dictionary:
 	var weapon_bonus: int = 0
 	var defense_bonus: int = 0
 	var agility_bonus: int = 0
+	var strength_bonus: int = 0
 	var equipped_count: int = 0
 
 	var w_item: Dictionary = get_equipped_item("weapon")
 	if not w_item.is_empty():
 		equipped_count += 1
 		weapon_bonus += maxi(1, int(w_item.get("weapon_bonus", 2)))
+		agility_bonus += _get_equipment_stat_bonus(w_item, "agility")
 	var a_item: Dictionary = get_equipped_item("armor")
 	if not a_item.is_empty():
 		equipped_count += 1
 		defense_bonus += maxi(1, int(a_item.get("defense_bonus", 2)))
+		agility_bonus += _get_equipment_stat_bonus(a_item, "agility")
 	var acc_item: Dictionary = get_equipped_item("accessory")
 	if not acc_item.is_empty():
 		equipped_count += 1
 		agility_bonus += int(acc_item.get("agility_bonus", 1))
 		defense_bonus += int(acc_item.get("defense_bonus", 0))
 		weapon_bonus += int(acc_item.get("weapon_bonus", 0))
+	for item: Dictionary in [w_item, a_item, acc_item]:
+		strength_bonus += _get_equipment_stat_bonus(item, "strength")
 
 	return {
 		"weapon_bonus": weapon_bonus,
 		"defense_bonus": defense_bonus,
 		"agility_bonus": agility_bonus,
+		"strength_bonus": strength_bonus,
 		"equipped_count": equipped_count,
 	}
+
+
+func _get_equipment_stat_bonus(item: Dictionary, stat_name: String) -> int:
+	if item.is_empty():
+		return 0
+	var field: String = "%s_bonus" % stat_name
+	if item.has(field):
+		return int(item[field])
+	var defaults: Dictionary = EQUIPMENT_STAT_BONUSES.get(str(item.get("id", "")).to_lower(), {}) as Dictionary
+	return int(defaults.get(stat_name, 0))
+
+
+## 카드를 장착했을 때의 근력·민첩 변화량을 상태 변경 없이 계산한다 (배낭 적용 전 미리보기용).
+func preview_equip_stat_deltas(card: Dictionary) -> Dictionary:
+	var slot_key: String = infer_equipment_slot(card)
+	var deltas: Dictionary = {}
+	if slot_key.is_empty():
+		return deltas
+	var before: Dictionary = get_equipment_bonuses()
+	var prev_item: Variant = _equipped_items[slot_key]
+	_equipped_items[slot_key] = card
+	var after: Dictionary = get_equipment_bonuses()
+	_equipped_items[slot_key] = prev_item
+	for stat_name: String in ["strength", "agility"]:
+		var diff: int = int(after["%s_bonus" % stat_name]) - int(before["%s_bonus" % stat_name])
+		if diff != 0:
+			deltas[stat_name] = diff
+	return deltas
 
 
 func equip_card_at(card_index: int, slot_override: String = "") -> Dictionary:
@@ -2523,6 +2709,7 @@ func equip_card_at(card_index: int, slot_override: String = "") -> Dictionary:
 	if not prev_item.is_empty():
 		_cards.append(prev_item)
 	_equipped_items[slot_key] = target_card
+	_sync_source_stat_modifiers()
 
 	equipment_changed.emit(get_equipped_items())
 	_emit_inventory_changed()
@@ -2544,6 +2731,7 @@ func unequip_slot(slot_key: String) -> Dictionary:
 		return {"ok": false, "reason": &"slot_empty", "slot": sk}
 	_equipped_items[sk] = {}
 	_cards.append(cur_item)
+	_sync_source_stat_modifiers()
 	equipment_changed.emit(get_equipped_items())
 	_emit_inventory_changed()
 	return {
@@ -2567,8 +2755,28 @@ func add_relic(relic: Dictionary) -> bool:
 	var copy: Dictionary = relic.duplicate(true)
 	copy["id"] = rid
 	_relics.append(copy)
+	_sync_source_stat_modifiers()
 	stats_changed.emit(get_core_stat_details())
 	return true
+
+
+## 확률 판정에 성공하면 미보유 유물 1개를 RELIC_POOL에서 뽑아 획득한다. 미획득 시 빈 Dictionary를 반환한다.
+func try_grant_random_relic(chance: float, rng: RandomNumberGenerator) -> Dictionary:
+	if chance <= 0.0 or rng == null or rng.randf() >= chance:
+		return {}
+	var candidates: Array[Dictionary] = []
+	for relic: Dictionary in RELIC_POOL:
+		if not has_relic(str(relic["id"])):
+			candidates.append(relic)
+	if candidates.is_empty():
+		return {}
+	var picked: Dictionary = candidates[rng.randi_range(0, candidates.size() - 1)].duplicate(true)
+	return picked if add_relic(picked) else {}
+
+
+## 전투 승리 시 적 위협도에 따른 유물 드롭을 판정한다.
+func try_grant_combat_relic(threat_level: StringName, rng: RandomNumberGenerator) -> Dictionary:
+	return try_grant_random_relic(float(RELIC_DROP_CHANCE_BY_THREAT.get(threat_level, 0.0)), rng)
 
 
 func get_relics() -> Array[Dictionary]:
@@ -2633,8 +2841,10 @@ func get_derived_combat_stats() -> Dictionary:
 	var rel_b: Dictionary = get_relic_bonuses()
 	var atk_base: int = 1 + str_v + int(eq_b.get("weapon_bonus", 0)) + int(rel_b.get("attack_bonus", 0))
 	var def_val: int = 1 + int(eq_b.get("defense_bonus", 0)) + int(rel_b.get("defense_bonus", 0)) + (2 if has_shelter else 0)
-	var scavenge_luck: int = clampi((inv_v - 2) * 5 + (fin_v - 2) * 3 + int(rel_b.get("scavenge_bonus_pct", 0)), -20, 60)
-	var speed_flee: int = clampi(50 + (agi_v + int(eq_b.get("agility_bonus", 0))) * 6 + int(rel_b.get("flee_bonus_pct", 0)), 15, 95)
+	var scavenge_luck: int = clampi((inv_v - 2) * 5 + (fin_v - 2) * 3 + int(rel_b.get("scavenge_bonus_pct", 0)) + _sum_effect_values(EFFECT_SCAVENGE_BONUS_PCT), -20, 60)
+	# 장비 민첩은 유효 민첩(agi_v)에 이미 포함된다. flee_bonus_pct는 전투 도주 판정에 그대로 더해지는 몫이다.
+	var flee_bonus_pct: int = clampi(int(rel_b.get("flee_bonus_pct", 0)), 0, 50)
+	var speed_flee: int = clampi(50 + agi_v * 6 + flee_bonus_pct, 15, 95)
 	return {
 		"attack_min": maxi(1, atk_base + 1),
 		"attack_max": maxi(2, atk_base + 6),
@@ -2642,5 +2852,6 @@ func get_derived_combat_stats() -> Dictionary:
 		"defense_cover": def_val,
 		"scavenge_luck_pct": scavenge_luck,
 		"speed_flee_pct": speed_flee,
+		"flee_bonus_pct": flee_bonus_pct,
 	}
 

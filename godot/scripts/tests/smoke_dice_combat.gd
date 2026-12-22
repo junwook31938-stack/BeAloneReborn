@@ -425,5 +425,19 @@ func _initialize() -> void:
 	assert(found_raider_intel, "약탈자 도감 항목을 찾을 수 없음")
 	print("[PASS] 10. 시안 B Phase 2+3단계 CombatSession.execute_action() 3버튼·아레나 예측·턴 순서·적 도감 메타 확인")
 
+	# 11) N-13: 유물 도주 보너스가 실제 도주 판정과 표시 확률에 반영됨
+	gs.reset_state(false)
+	var flee_foe: Array = [{"preset": &"pack_alpha", "agility": 20, "apply_day_scaling": false}]
+	var plain_sess = load("res://scripts/core/combat_session.gd").new({}, flee_foe, gs, 11)
+	assert(int(plain_sess.compute_flee_chance().get("percent", -1)) == 0, "보너스가 없으면 도주율 0%여야 함")
+	gs.add_relic({"id": "runner_charm", "flee_bonus_pct": 10})
+	gs.refill_ap()
+	var charm_sess = load("res://scripts/core/combat_session.gd").new({}, flee_foe, gs, 11)
+	assert(int(charm_sess.compute_flee_chance().get("percent", -1)) == 10, "도주율 +10% 유물이 표시 확률에 반영되어야 함")
+	charm_sess.player["flee_bonus_pct"] = 100
+	charm_sess.execute_action(&"flee")
+	assert(charm_sess.outcome == &"fled", "도주 보너스가 실제 판정에 반영되어야 함")
+	print("[PASS] 11. 유물 도주 보너스의 표시 확률·실제 판정 반영 확인")
+
 	gs.free()
 	quit(0)

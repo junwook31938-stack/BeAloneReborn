@@ -528,5 +528,47 @@ func _initialize() -> void:
     assert(sys.accumulated_noise == 2 and sys.get_noise_status_summary().get("level", &"") == forage_script.NOISE_STATE_CAUTION, "구버전 accumulated_noise 전용 세이브 로드 시 caution 상태로 안전 폴백해야 함")
     print("[PASS] 16. v0.3.5 확률적 큰 소음 이벤트·비활성화 방어·반응 대상 메타·상태 요약/직렬화 복원 확인")
 
+    # 17) 오염 상승 -> 씻기, 거점 진입/이탈/설치, 채집 행운·야간 경계·유물 획득 경로
+    gs.reset_state(false)
+    var camp_grid = grid_script.new(gs)
+    camp_grid.dynamic_expansion_enabled = false
+    for cx: int in range(3):
+        camp_grid.set_tile(Vector2i(cx, 0), &"plain", grid_script.VisibilityState.VISIBLE)
+    camp_grid.set_tile(Vector2i(0, 1), &"river", grid_script.VisibilityState.VISIBLE)
+    camp_grid.set_tile_poi(Vector2i(1, 0), &"house", 5)
+    camp_grid.set_player_coord(Vector2i.ZERO, true)
+    var camp_sys = forage_script.new(camp_grid, gs, 17)
+    camp_sys.set_noise_encounter_threshold(0)
+    assert(camp_grid.try_move_to(Vector2i(1, 0), gs) and gs.has_active_shelter(), "폐가 진입 시 거점이 확보되어야 함")
+    assert(bool(camp_sys.forage_current_tile(true, gs).get("ok", false)) and gs.pollution == 8, "폐가 수색 시 오염도가 올라야 함")
+    camp_sys.resolve_map_event(&"supply_cache", &"risky", Vector2i(1, 0), &"move", gs)
+    assert(gs.pollution == 14, "보급 캐시 위험 분기에서 오염도가 올라야 함")
+    assert(int(camp_sys.wash_near_water(Vector2i(0, 0), gs, 0).get("pollution_reduced", 0)) == 14, "씻기로 실제 오염이 제거되어야 함")
+    assert(camp_grid.try_move_to(Vector2i(2, 0), gs) and not gs.has_active_shelter(), "폐가 이탈 시 거점이 해제되어야 함")
+    gs.clear_cards()
+    for mat_id: String in ["branch", "branch", "scrap_cloth", "scrap_cloth", "rope"]:
+        gs.add_card({"id": mat_id}, true)
+    gs.refill_ap()
+    assert(int(camp_sys.preview_craft_deterministic(&"tent", gs).get("net_card_delta", 0)) == -5, "텐트 설치는 카드 5장을 소모해야 함")
+    assert(bool(camp_sys.craft_deterministic(&"tent", gs).get("installed", false)) and gs.has_active_shelter() and gs.get_card_count() == 0, "텐트 설치 시 거점이 확보되어야 함")
+    assert(camp_sys.preview_craft_deterministic(&"tent", gs).get("can_craft", true) == false, "재료·빈 타일 없이는 재설치할 수 없어야 함")
+
+    assert(is_equal_approx(camp_sys._apply_luck_to_success_chance(0.5, 15), 0.65) and camp_sys._get_scavenge_luck_pct(gs) == 0, "채집 행운 기본값/확률 반영 불일치")
+    gs.add_active_effect("scavengers_luck", "탐색의 행운", &"buff", 2)
+    assert(camp_sys._get_scavenge_luck_pct(gs) == 15, "탐색의 행운은 채집 행운 +15%여야 함")
+    gs.add_active_effect("alert_watch", "야간 경계", &"passive", -1)
+    assert(gs.get_night_ambush_avoid_pct() == 20, "야간 경계는 기습 회피 20%여야 함")
+    camp_grid.set_tile_entity(Vector2i(1, 0), &"zombie", "좀비")
+    var guarded: Dictionary = camp_grid.advance_enemies_turn(-1, 1.0)
+    assert((guarded["encounters"] as Array).is_empty() and (guarded["avoided"] as Array).size() == 1, "기습 회피 성공 시 조우가 없어야 함")
+    assert((camp_grid.advance_enemies_turn()["encounters"] as Array).size() == 1, "경계가 없으면 인접 적이 기습해야 함")
+
+    var relic_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+    relic_rng.seed = 17
+    for _ri: int in range(gs_script.RELIC_POOL.size() - gs.get_relics().size()):
+        assert(not gs.try_grant_random_relic(1.0, relic_rng).is_empty(), "미보유 유물이 있으면 획득되어야 함")
+    assert(gs.try_grant_random_relic(1.0, relic_rng).is_empty() and gs.get_relics().size() == gs_script.RELIC_POOL.size(), "유물은 중복 획득되면 안 됨")
+    print("[PASS] 17. 오염 상승·씻기, 거점 진입/설치, 채집 행운·야간 경계, 유물 획득 경로 확인")
+
     gs.free()
     quit(0)

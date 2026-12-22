@@ -65,6 +65,9 @@ const POI_TABLE: Dictionary = {
 	POI_SUPPLY_POST: {"label": "보급 초소", "short": "초", "default_drops": 2},
 }
 
+# 진입·설치 시 거점(GameState.has_shelter)으로 인정하는 POI
+const SHELTER_POI_TYPES: Array[StringName] = [POI_HOUSE, POI_TENT]
+
 # 확정 지형 테이블:
 # - plain: 1 AP, passable = true
 # - forest: 2 AP, passable = true
@@ -447,12 +450,14 @@ static func get_enemy_turn_steps(entity_type: StringName) -> int:
 
 ## 턴 종료(END TURN)마다 맵 위 적대 엔티티를 예상 이동경로에 따라 실제 이동시키고,
 ## 플레이어 타일과 겹친 경우 encounters 배열로 반환한다.
-func advance_enemies_turn(steps_override: int = -1) -> Dictionary:
+## ambush_avoid_chance(0.0~1.0): 플레이어 타일로 파고드는 적을 야간 경계로 막아 인접 칸에 멈추게 할 확률.
+func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float = 0.0) -> Dictionary:
 	var moved_list: Array[Dictionary] = []
 	var encounter_list: Array[Dictionary] = []
+	var avoided_list: Array[Dictionary] = []
 	var snapshot: Array[Dictionary] = get_hostile_entities()
 	if snapshot.is_empty():
-		return {"moved": moved_list, "encounters": encounter_list}
+		return {"moved": moved_list, "encounters": encounter_list, "avoided": avoided_list}
 
 	var occupied: Dictionary = {}
 	for entry: Dictionary in snapshot:
@@ -487,6 +492,9 @@ func advance_enemies_turn(steps_override: int = -1) -> Dictionary:
 				break
 			# 다른 적이 점유한 타일은 피한다(단, 플레이어 타일은 겹침 조우 허용)
 			if occupied.has(dest) and dest != player_coord:
+				break
+			if dest == player_coord and ambush_avoid_chance > 0.0 and randf() < ambush_avoid_chance:
+				avoided_list.append({"from": start_coord, "coord": cur_coord, "entity": ent.duplicate(true)})
 				break
 
 			var moved_ent: Dictionary = ent.duplicate(true)
@@ -531,6 +539,7 @@ func advance_enemies_turn(steps_override: int = -1) -> Dictionary:
 	return {
 		"moved": moved_list,
 		"encounters": encounter_list,
+		"avoided": avoided_list,
 	}
 
 
@@ -804,6 +813,19 @@ func get_poi_type(coord: Vector2i) -> StringName:
 	if not _tiles.has(coord):
 		return POI_NONE
 	return StringName((_tiles[coord] as Dictionary).get("poi_type", POI_NONE))
+
+
+func is_shelter_tile(coord: Vector2i) -> bool:
+	return SHELTER_POI_TYPES.has(get_poi_type(coord))
+
+
+## 플레이어가 서 있는 타일 기준으로 GameState의 거점 플래그를 맞춘다 (진입 시 확보, 이탈 시 해제).
+func sync_shelter_state(game_state_override: Node = null) -> bool:
+	var sheltered: bool = is_shelter_tile(player_coord)
+	var state: Node = _resolve_game_state(game_state_override)
+	if state != null and state.has_method("set_has_shelter"):
+		state.call("set_has_shelter", sheltered)
+	return sheltered
 
 
 func get_poi_label(coord: Vector2i) -> String:
@@ -1616,6 +1638,7 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 	if dynamic_expansion_enabled:
 		expand_around(player_coord, vision_radius + 1)
 	update_visibility()
+	sync_shelter_state(state)
 	player_moved.emit(player_coord)
 	return true
 
