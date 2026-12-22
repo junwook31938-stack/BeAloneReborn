@@ -43,6 +43,10 @@ const TERRAIN_HILL: StringName = &"hill"
 const TERRAIN_MOUNTAIN: StringName = &"mountain"
 const TERRAIN_WATER: StringName = &"water"
 const TERRAIN_RIVER: StringName = &"river"
+const TERRAIN_MARSH: StringName = &"marsh"
+const TERRAIN_RUINS: StringName = &"ruins"
+const TERRAIN_FARMLAND: StringName = &"farmland"
+const TERRAIN_CLIFF: StringName = &"cliff"
 
 const RISK_SAFE: StringName = &"safe"
 const RISK_MEDIUM: StringName = &"medium"
@@ -54,6 +58,14 @@ const RISK_LABELS: Dictionary = {
 	RISK_SAFE: "안전",
 	RISK_MEDIUM: "보통",
 	RISK_HIGH: "위험",
+}
+
+# V2-16 기존 지형 일부를 신규 지형으로 바꾸는 확률: [신규 지형, 누적 확률]
+const TERRAIN_VARIANTS: Dictionary = {
+	TERRAIN_PLAIN: [[TERRAIN_FARMLAND, 0.14], [TERRAIN_RUINS, 0.24]],
+	TERRAIN_FOREST: [[TERRAIN_MARSH, 0.20]],
+	TERRAIN_HILL: [[TERRAIN_RUINS, 0.10]],
+	TERRAIN_MOUNTAIN: [[TERRAIN_CLIFF, 0.40]],
 }
 
 const POI_NONE: StringName = &""
@@ -83,6 +95,10 @@ const TERRAIN_TABLE: Dictionary = {
 	TERRAIN_MOUNTAIN: {"label": "산", "move_cost": -1, "passable": false, "blocks_vision": true, "forageable": false, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0},
 	TERRAIN_WATER: {"label": "강", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0},
 	TERRAIN_RIVER: {"label": "강", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0},
+	TERRAIN_MARSH: {"label": "습지", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 1, "note": "은엄폐 · 채수 가능 · 시야-1"},
+	TERRAIN_RUINS: {"label": "폐허", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 0, "note": "은엄폐 · 폐품 파밍"},
+	TERRAIN_FARMLAND: {"label": "농지", "move_cost": 1, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": false, "vision_penalty": 0, "vision_bonus": 1, "note": "시야+1 · 식량 · 은신 불리"},
+	TERRAIN_CLIFF: {"label": "절벽", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0, "note": "인접한 칸에서 시야+1"},
 }
 
 const VISIBILITY_NAMES: Dictionary = {
@@ -276,8 +292,35 @@ func get_terrain_vision_penalty(coord: Vector2i) -> int:
 
 func get_effective_vision_radius(origin: Vector2i = player_coord, base_radius: int = -1) -> int:
 	var effective_base: int = vision_radius if base_radius < 0 else maxi(1, base_radius)
-	var penalty: int = get_terrain_vision_penalty(origin)
-	return maxi(1, effective_base - penalty)
+	return maxi(1, effective_base - get_terrain_vision_penalty(origin) + get_terrain_vision_bonus(origin))
+
+
+## 농지처럼 트인 지형이거나 절벽과 맞닿은 칸이면 시야 +1 (중첩되지 않음).
+func get_terrain_vision_bonus(coord: Vector2i) -> int:
+	var terrain: StringName = get_terrain(coord)
+	if terrain.is_empty():
+		return 0
+	if int((TERRAIN_TABLE[terrain] as Dictionary).get("vision_bonus", 0)) > 0:
+		return 1
+	for nb: Vector2i in get_neighbors(coord):
+		if get_terrain(nb) == TERRAIN_CLIFF:
+			return 1
+	return 0
+
+
+## 도로·이벤트·시설은 그대로 두고 지형만 신규 지형으로 바꾼다.
+## 좌표별 별도 난수를 써서 기존 시드의 강·도로·적 배치가 바뀌지 않는다.
+func _apply_terrain_variant(coord: Vector2i) -> void:
+	var terrain: StringName = get_terrain(coord)
+	if coord == Vector2i.ZERO or is_road_tile(coord) or not TERRAIN_VARIANTS.has(terrain):
+		return
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, coord.x, coord.y, "terrain_variant"])
+	var roll: float = rng.randf()
+	for option: Array in TERRAIN_VARIANTS[terrain] as Array:
+		if roll < float(option[1]):
+			(_tiles[coord] as Dictionary)["terrain"] = option[0]
+			return
 
 
 ## 적이 target_coord의 대상을 탐지할 수 있는지 판정한다.
@@ -1204,6 +1247,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"visibility_name": get_visibility_name(coord),
 		"terrain": terrain,
 		"terrain_label": get_terrain_label(coord),
+		"terrain_note": str((TERRAIN_TABLE[terrain] as Dictionary).get("note", "")) if TERRAIN_TABLE.has(terrain) else "",
 		"risk_level": risk_level,
 		"risk_label": str(RISK_LABELS.get(risk_level, "보통")),
 		"passable": is_passable(coord),
@@ -1282,6 +1326,9 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 			break
 	if not has_passable_neighbor and has_tile(Vector2i(1, 0)):
 		set_tile(Vector2i(1, 0), TERRAIN_PLAIN, VisibilityState.UNEXPLORED)
+
+	for key: Variant in _tiles.keys():
+		_apply_terrain_variant(key as Vector2i)
 
 	player_coord = Vector2i.ZERO
 	set_visit_count(player_coord, 1)
@@ -1520,6 +1567,7 @@ func _generate_tile_at(coord: Vector2i) -> void:
 			set_tile_poi(coord, POI_TENT)
 		elif poi_roll < 0.17:
 			set_tile_poi(coord, POI_SUPPLY_POST)
+	_apply_terrain_variant(coord)
 
 
 func export_tile_progress() -> Dictionary:
@@ -1784,7 +1832,7 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 	player_coord = target_coord
 	increment_visit_count(player_coord)
 	if dynamic_expansion_enabled:
-		expand_around(player_coord, vision_radius + 1)
+		expand_around(player_coord, maxi(vision_radius, get_effective_vision_radius()) + 1)
 	update_visibility()
 	sync_shelter_state(state)
 	player_moved.emit(player_coord)

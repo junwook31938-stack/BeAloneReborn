@@ -9,7 +9,41 @@ extends CanvasLayer
 ## - GameState 시그널은 존재하는 것만 안전하게 연결하며, Autoload GameState가 없어도 크래시 나지 않는다.
 
 const PANEL_MARGIN: float = 14.0
-const LEFT_PANEL_WIDTH: float = 250.0
+const GAME_TITLE: String = "WildCamp"
+const TITLE_LOGO_PATH: String = "res://assets/ui/WildCamp_Title_Logo_Silhouette.png"
+# 로고 원본(1344x756)에서 장식 테두리를 뺀 엠블럼 영역 (비율)
+const TITLE_LOGO_REGION: Rect2 = Rect2(0.115, 0.125, 0.765, 0.75)
+## 양피지 지도 위에 사각형 배경 없이 얹히도록 종이색을 투명하게 뺀다. 육각 엠블럼 안쪽은 불투명하게 유지한다.
+const TITLE_LOGO_SHADER: String = """
+shader_type canvas_item;
+void fragment() {
+	vec4 c = texture(TEXTURE, UV);
+	float paper = distance(c.rgb, vec3(0.975, 0.945, 0.86));
+	float ink = smoothstep(0.05, 0.22, paper);
+	vec2 p = abs(UV - vec2(0.5, 0.5));
+	float hex_y = mix(0.355, 0.185, clamp(p.x / 0.168, 0.0, 1.0));
+	float inside = step(p.x, 0.168) * step(p.y, hex_y);
+	float corner = step(0.19, p.x) * step(UV.y, 0.205); // 우상단 모서리의 육각 장식선 제외
+	COLOR = vec4(c.rgb, c.a * max(ink * (1.0 - corner), inside));
+}
+"""
+# 이벤트 비네트(1344x756): [파일, 가장자리 투명 여백을 뺀 16:9 표시 영역]
+const EVENT_VIGNETTE_DIR: String = "res://assets/events/"
+const EVENT_VIGNETTE_SOURCE_SIZE: Vector2 = Vector2(1344.0, 756.0)
+const EVENT_VIGNETTES: Dictionary = {
+	&"supply_cache": ["vignette_supply_cache_chest.png", Rect2(165, 100, 1010, 568)],
+	&"noise_trap": ["vignette_bear_trap_snare.png", Rect2(290, 205, 760, 427)],
+	&"radio_clue": ["vignette_field_radio_map.png", Rect2(345, 195, 655, 368)],
+	&"abandoned_car": ["vignette_abandoned_car_wreck.png", Rect2(230, 150, 885, 498)],
+	&"checkpoint": ["vignette_roadblock_barricade.png", Rect2(190, 140, 960, 540)],
+	&"hunting_trail": ["vignette_animal_hunting_trail.png", Rect2(310, 270, 720, 405)],
+	&"shrine_camp": ["vignette_abandoned_campsite.png", Rect2(270, 150, 810, 456)],
+	&"well_spring": ["vignette_old_stone_well.png", Rect2(345, 110, 655, 368)],
+	&"signal_flare": ["vignette_signal_flare_box.png", Rect2(345, 235, 655, 368)],
+	&"quarantine_crate": ["vignette_airdrop_relief_crate.png", Rect2(345, 100, 655, 368)],
+}
+const LEFT_PANEL_WIDTH: float = 360.0
+const LOG_SIDE_PANEL_WIDTH: float = 250.0
 const RIGHT_PANEL_WIDTH: float = 310.0
 const COMBAT_POPUP_WIDTH: float = 360.0
 const BACKPACK_POPUP_WIDTH: float = 620.0
@@ -26,7 +60,7 @@ const COLLAPSED_LOG_SCROLL_HEIGHT: float = 76.0
 const EXPANDED_LOG_SCROLL_HEIGHT: float = 250.0
 const LOG_COLLAPSED_BG_ALPHA: float = 0.72
 const LOG_EXPANDED_BG_ALPHA: float = 0.74
-const CLEAN_RIBBON_HEIGHT: float = 56.0
+const CLEAN_RIBBON_HEIGHT: float = 84.0
 const CLEAN_LOG_EXPANDED_WIDTH_RATIO: float = 1.8
 const POLLUTION_DELTA_SHOW_SECONDS: float = 6.0
 # GDD [UI-04] 생존 막대 색 임계치: 정방향 초록 ≥60% / 노랑 30~59% / 빨강 <30%, 역방향 초록 <30% / 노랑 30~69% / 빨강 ≥70%
@@ -115,7 +149,8 @@ var _foraging_system: RefCounted = null
 var _ui_built: bool = false
 var _next_test_card_seq: int = 1
 var _next_encounter_seq: int = 0
-var _encounter_fired_during_forage: bool = false
+var _noise_event_queued: bool = false # 발동했지만 전리품·전투 처리 뒤로 미뤄진 소음 이벤트
+var _noise_event_deferred: bool = false # 채집·이동·이벤트 처리 중에는 끝난 뒤 한 번에 띄운다
 var _loud_noise_logged_this_step: bool = false
 
 # 런 종료/승리 요약용 누적 집계
@@ -201,6 +236,10 @@ var _tile_poi_label: Label = null
 var _tile_entity_label: Label = null
 var _tile_event_label: Label = null
 var _tile_road_label: Label = null
+var _tile_poi_separator: HSeparator = null
+var _panel_style_tile_info: StyleBoxFlat = null
+var _tile_event_separator: HSeparator = null
+var _tile_entity_separator: HSeparator = null
 var _tile_move_button: Button = null
 var _center_player_button: Button = null
 var _tile_intel_button: Button = null
@@ -224,6 +263,7 @@ var _event_modal_layer: ColorRect = null
 var _event_choice_box: PanelContainer = null
 var _event_title_label: Label = null
 var _event_desc_label: Label = null
+var _event_art_frame: PanelContainer = null
 var _event_safe_hint_label: Label = null
 var _event_risky_hint_label: Label = null
 var _event_safe_button: Button = null
@@ -341,6 +381,12 @@ var _end_turn_no_button: Button = null
 # GDD v0.3.6 메인 메뉴 오버레이 ("NEW GAME / CONTINUE / RECORDS / SETTINGS / QUIT" + 최신 기록 요약 카드)
 var _main_menu_layer: ColorRect = null
 var _main_menu_panel: PanelContainer = null
+var _main_menu_title_anchor: VBoxContainer = null
+var _main_menu_logo_rect: TextureRect = null
+var _new_game_confirm_layer: ColorRect = null
+var _new_game_confirm_body_label: Label = null
+var _new_game_confirm_yes_button: Button = null
+var _new_game_confirm_no_button: Button = null
 var _main_menu_status_label: Label = null
 var _menu_latest_record_card: PanelContainer = null
 var _menu_latest_record_title_label: Label = null
@@ -377,6 +423,8 @@ var _ribbon_hp_label: Label = null
 var _ribbon_pollution_label: Label = null
 var _ribbon_pollution_delta_label: Label = null
 var _ribbon_pollution_bar: ProgressBar = null
+var _ribbon_bars: Dictionary = {} # hp/hunger/thirst/stress/pollution -> ProgressBar
+var _top_ribbon_divider: VSeparator = null
 var _ribbon_pollution_preview: ColorRect = null
 var _ribbon_pollution_delta_tween: Tween = null
 var _last_shown_pollution: int = -1
@@ -472,7 +520,6 @@ var _active_combat_map_enemy_coord: Vector2i = Vector2i(999999, 999999)
 var _active_combat_retreat_coord: Vector2i = Vector2i(999999, 999999)
 var _pending_turn_enemy_encounter: Dictionary = {}
 var _last_enemy_turn_report: Dictionary = {}
-var _resolving_map_event: bool = false
 
 # 시안 B Phase 2 + 리디자인 3단계: 적 상세정보(도감) 창 (검색창, 위험도 별점, 약점·서식지·유물 힌트, 베이스 링 컬러, 행동 패턴, 드롭 보상 xN)
 var _enemy_intel_layer: ColorRect = null
@@ -589,6 +636,7 @@ func _ready() -> void:
 	_legacy_log_bar_user_visible = show_log_bar_on_start
 	_legacy_inspector_user_visible = show_tile_inspector_on_start
 	_build_ui()
+	get_window().title = GAME_TITLE
 	var vp: Viewport = get_viewport()
 	if vp != null and not vp.size_changed.is_connected(_on_viewport_size_changed):
 		vp.size_changed.connect(_on_viewport_size_changed)
@@ -934,8 +982,9 @@ func trigger_forage() -> Dictionary:
 		_append_log("채집", "HexMapView 미연결", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_foraging_system"}
 
-	_encounter_fired_during_forage = false
+	_noise_event_deferred = true
 	var res_variant: Variant = foraging.call("forage_current_tile", true, _game_state, use_loot_confirm_dialog)
+	_noise_event_deferred = false
 	if not (res_variant is Dictionary):
 		return {"ok": false, "reason": &"invalid_forage_result"}
 
@@ -955,9 +1004,8 @@ func trigger_forage() -> Dictionary:
 				_append_log("채집", "고갈된 시설 — 추가 파밍 불가", COLOR_WARN)
 			&"nothing_found":
 				_append_log("채집", "재방문 수색: 소득 없음 (AP-%d)" % int(res.get("ap_cost", 0)), COLOR_CAUTION)
-				if bool(res.get("loud_noise_triggered", false)) and not _encounter_fired_during_forage:
-					_encounter_fired_during_forage = true
-					trigger_test_combat(true)
+				_queue_noise_event_from_forage(res)
+				_flush_noise_event()
 				_handle_ironman_autosave(&"forage")
 			_:
 				_append_log("채집", "거절: %s" % String(reason), COLOR_MUTED)
@@ -970,28 +1018,75 @@ func trigger_forage() -> Dictionary:
 	var ap_cost: int = int(res.get("ap_cost", 0))
 	if bool(res.get("card_deferred", false)) and not card_dict.is_empty():
 		present_loot_offer([card_dict], "채집 전리품")
-	if bool(res.get("loud_noise_triggered", false)) and not _encounter_fired_during_forage:
-		_encounter_fired_during_forage = true
-		trigger_test_combat(true)
-	if _encounter_fired_during_forage:
-		_append_log("채집", "발견:%s (AP-%d, 인카운터 완료)" % [card_display, ap_cost], COLOR_MUTED)
-	else:
-		var noise_status: Dictionary = res.get("noise_status", {}) as Dictionary
-		var noise_short: String = str(noise_status.get("short_label", "소음: 조용함"))
-		_append_log(
-			"채집",
-			"%s%s (AP-%d · %s)" % [
-				"발견:" if bool(res.get("card_deferred", false)) else "+",
-				card_display,
-				ap_cost,
-				noise_short,
-			],
-			COLOR_OK
-		)
+	_queue_noise_event_from_forage(res)
+	var noise_status: Dictionary = res.get("noise_status", {}) as Dictionary
+	var noise_short: String = str(noise_status.get("short_label", "소음: 조용함"))
+	_append_log(
+		"채집",
+		"%s%s (AP-%d · %s)" % [
+			"발견:" if bool(res.get("card_deferred", false)) else "+",
+			card_display,
+			ap_cost,
+			noise_short,
+		],
+		COLOR_OK
+	)
+	if not _flush_noise_event():
 		var coord_val: Vector2i = res.get("coord", Vector2i.ZERO) as Vector2i
 		_try_run_map_event(coord_val, &"forage")
 	_handle_ironman_autosave(&"forage")
 	return res
+
+
+## 채집 중 확률로 터진 '큰 소음'(임계치 미만)도 자동 전투 대신 소음 이벤트로 잇는다. 임계치 도달은 시그널에서 이미 판정했다.
+func _queue_noise_event_from_forage(res: Dictionary) -> void:
+	if bool(res.get("loud_noise_triggered", false)) and not bool(res.get("encounter_triggered", false)):
+		_noise_event_queued = true
+
+
+## 대기 중인 소음 이벤트를 띄운다. 띄웠거나 아직 대기 중이면 true.
+func _flush_noise_event() -> bool:
+	if not _noise_event_queued:
+		return false
+	if not _is_player_alive() or _is_player_victory() or _foraging_system == null or int(_foraging_system.get("accumulated_noise")) <= 0:
+		_noise_event_queued = false # 전투 등으로 소음이 이미 가라앉았다
+		return false
+	if has_pending_map_event() or is_manual_combat_active() or has_pending_loot_offer():
+		return true
+	_noise_event_queued = false
+	var offer: Dictionary = _foraging_system.call("build_noise_event_offer", _get_current_player_coord()) as Dictionary
+	offer["title"] = _tr("ui.noise_event.title", str(offer["title"]))
+	offer["description"] = _tr("ui.noise_event.desc", str(offer["description"]))
+	offer["choices"][&"safe"]["label"] = _tr("ui.noise_event.safe", str(offer["choices"][&"safe"]["label"]))
+	offer["choices"][&"risky"]["label"] = _tr("ui.noise_event.risky", str(offer["choices"][&"risky"]["label"]))
+	return present_map_event(offer)
+
+
+func _resolve_pending_noise_event(choice: StringName, pending: Dictionary, foraging: RefCounted) -> Dictionary:
+	var ev: Dictionary = foraging.call("resolve_noise_event", choice, pending.get("coord", Vector2i.ZERO), _game_state) as Dictionary
+	if not bool(ev.get("ok", false)):
+		return ev
+	ev["title"] = pending["title"]
+	ev["choice_label"] = pending["choices"][ev["choice"]]["label"]
+	_run_event_count += 1
+	var deltas_text: String = _format_event_deltas(ev["vital_deltas"] as Dictionary)
+	var outcome_text: String = "발각되어 전투" if bool(ev["combat_triggered"]) else "위협이 지나감"
+	_last_event_summary = "%s(%s): %s" % [ev["title"], ev["choice_label"], outcome_text]
+	refresh_from_state()
+	_append_log("소음", "%s · %s · 소음%s · %s" % [ev["choice_label"], outcome_text, _format_signed(int(ev["noise_delta"])), deltas_text], COLOR_WARN if bool(ev["combat_triggered"]) else COLOR_OK)
+	ev["combat_transitioned"] = false
+	if bool(ev["combat_triggered"]):
+		ev["combat_transitioned"] = start_manual_combat([], true, "소음 조우")
+		if _active_combat_session != null and is_manual_combat_active():
+			_active_combat_session.set_meta("keep_noise", true) # 이미 부분 감쇠했으므로 전투 후 0으로 지우지 않는다
+			for enemy: Dictionary in _active_combat_session.get("enemies") as Array:
+				enemy["hp"] = maxi(1, ceili(float(enemy["hp"]) * float(ev["enemy_hp_ratio"])))
+			_refresh_manual_combat_ui()
+	else:
+		_show_event_result_popup(ev, PackedStringArray(), deltas_text, COLOR_OK)
+	_record_run_end_if_dead()
+	_handle_ironman_autosave(&"map_event")
+	return ev
 
 
 func _ensure_item_translations_loaded() -> bool:
@@ -1595,6 +1690,8 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 
 	var pending: Dictionary = _pending_map_event.duplicate(true)
 	_clear_pending_map_event()
+	if StringName(pending.get("event_id", &"")) == ForagingSystem.NOISE_EVENT_ID:
+		return _resolve_pending_noise_event(choice, pending, foraging)
 
 	var event_id: StringName = StringName(pending.get("event_id", &""))
 	var coord: Vector2i = pending.get("coord", Vector2i.ZERO) as Vector2i
@@ -1613,9 +1710,9 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 			log_check_result(check_res)
 			check_failed = not bool(check_res.get("success", true))
 
-	_resolving_map_event = true
+	_noise_event_deferred = true
 	var res_variant: Variant = foraging.call("resolve_map_event", event_id, choice, coord, source, _game_state)
-	_resolving_map_event = false
+	_noise_event_deferred = false
 	if not (res_variant is Dictionary):
 		return {"ok": false, "reason": &"invalid_event_result"}
 
@@ -1628,7 +1725,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 		ev["check_result"] = check_res
 		ev["check_failed"] = check_failed
 	var combat_on_fail: bool = bool(pending.get("combat_on_fail", true))
-	var should_start_combat: bool = bool(ev.get("encounter_triggered", false)) or bool(ev.get("combat_triggered", false)) or (check_failed and combat_on_fail)
+	var should_start_combat: bool = bool(ev.get("combat_triggered", false)) or (check_failed and combat_on_fail)
 	ev["combat_triggered"] = should_start_combat
 	ev["combat_transitioned"] = false
 
@@ -1680,9 +1777,10 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 			var single_preset: StringName = StringName(pending.get("fail_enemy_preset", &""))
 			if not single_preset.is_empty():
 				enemy_list = [{"preset": single_preset}]
-		var started: bool = start_manual_combat(enemy_list, bool(ev.get("encounter_triggered", false)), "이벤트 실패 조우: %s" % title)
+		var started: bool = start_manual_combat(enemy_list, false, "이벤트 실패 조우: %s" % title)
 		ev["combat_transitioned"] = started
-	elif not bool(ev.get("encounter_triggered", false)):
+	else:
+		# 소음 이벤트가 함께 발동했으면 결과창을 닫은 뒤 _resume_tile_event()가 이어서 띄운다
 		_show_event_result_popup(ev, card_detail_labels, _format_event_deltas(deltas), ev_color)
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"map_event")
@@ -1717,6 +1815,8 @@ func _try_run_map_event(coord: Vector2i, source: StringName) -> Dictionary:
 
 ## 전투·전리품·로드로 미뤄진 현재 타일의 이벤트를 이어서 띄운다 (마커가 없거나 소진됐으면 아무 일도 없다).
 func _resume_tile_event() -> void:
+	if _flush_noise_event():
+		return
 	var map_grid: Variant = _resolve_active_hex_grid()
 	if map_grid != null:
 		_try_run_map_event(map_grid.get("player_coord") as Vector2i, &"resume")
@@ -1827,6 +1927,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 
 	var did_reset: bool = false
 	_last_shown_pollution = -1
+	_noise_event_queued = false
 	if grant_starter_kit and _game_state.has_method("start_new_run"):
 		_game_state.call("start_new_run", true, true)
 		did_reset = true
@@ -2156,6 +2257,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	_sync_shelter_from_player_tile()
 	# 이미 끝난 런의 세이브면 재기록을 막고, 진행 중인 세이브면 이어 하는 런의 종료를 다시 기록할 수 있게 한다.
 	_run_end_recorded = not _is_player_alive() or _is_player_victory()
+	_noise_event_queued = false
 	_clear_pending_map_event()
 	_clear_pending_loot_offer()
 	_hide_combat_popup()
@@ -2448,6 +2550,7 @@ func _build_ui() -> void:
 	_build_left_status_panel()
 	_build_right_control_panel()
 	_build_bottom_action_panel()
+	_compose_top_status_ribbon()
 	_build_end_modal()
 
 	_ui_built = true
@@ -2505,8 +2608,7 @@ func _layout_clean_log_bar() -> void:
 	var is_compact: bool = bool(_last_responsive_metrics["is_compact"])
 	var margin: float = float(_last_responsive_metrics["margin"])
 	_top_dock_box.vertical = not is_compact
-	_top_status_row.vertical = not is_compact
-	_top_unified_status_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if is_compact else Control.SIZE_FILL
+	_top_unified_status_box.size_flags_horizontal = Control.SIZE_FILL
 	var top: float = _get_clean_side_panel_top()
 	_top_bar_panel.offset_top = top
 	_top_bar_panel.offset_bottom = top
@@ -2521,9 +2623,9 @@ func _layout_clean_log_bar() -> void:
 		if _log_expanded:
 			# 펼침 높이는 하단 독을 덮지 않는 범위로 제한한다 (나머지는 스크롤).
 			var vp_h: float = (_last_responsive_metrics["viewport_size"] as Vector2).y
-			var fixed_h: float = _top_unified_status_box.get_combined_minimum_size().y + float(_last_responsive_metrics["min_button_height"]) * 2.0 + 150.0
+			var fixed_h: float = float(_last_responsive_metrics["min_button_height"]) * 2.0 + 150.0
 			_log_scroll.custom_minimum_size.y = clampf(vp_h - top - fixed_h, COLLAPSED_LOG_SCROLL_HEIGHT, EXPANDED_LOG_SCROLL_HEIGHT)
-		var side_w: float = float(_last_responsive_metrics["left_panel_width"])
+		var side_w: float = roundf(LOG_SIDE_PANEL_WIDTH * float(_last_responsive_metrics["scale_factor"]))
 		_top_bar_panel.offset_left = -(margin + side_w * (CLEAN_LOG_EXPANDED_WIDTH_RATIO if _log_expanded else 1.0))
 
 
@@ -2583,10 +2685,7 @@ func _is_right_event_result_visible() -> bool:
 
 func _get_clean_side_panel_top() -> float:
 	var margin: float = float(_last_responsive_metrics.get("margin", PANEL_MARGIN))
-	var top: float = margin + CLEAN_RIBBON_HEIGHT + 6.0
-	if bool(_last_responsive_metrics.get("is_compact", false)):
-		top += maxf(38.0, float(_last_responsive_metrics["min_button_height"]) * 0.80) + 6.0
-	return top
+	return margin + CLEAN_RIBBON_HEIGHT + 6.0
 
 
 func set_legacy_log_bar_visible(visible_flag: bool) -> void:
@@ -2850,7 +2949,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			_bottom_action_panel.custom_minimum_size = Vector2(right_action_w, 0.0)
 
 	# 시안 B 좌하단 독립 DAY N — MORNING 배지 (큰 폰트에 맞춰 자동 확장)
-	if _day_phase_badge_panel != null and is_instance_valid(_day_phase_badge_panel):
+	if not style_b_clean_board_layout and _day_phase_badge_panel != null and is_instance_valid(_day_phase_badge_panel):
 		_day_phase_badge_panel.anchor_left = 0.0
 		_day_phase_badge_panel.anchor_top = 1.0
 		_day_phase_badge_panel.anchor_right = 0.0
@@ -2865,6 +2964,8 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 
 	_layout_right_parchment_panel(_action_toast_panel)
 	_layout_right_parchment_panel(_event_choice_box)
+	if has_pending_map_event() and _event_art_frame != null:
+		_layout_event_art_frame.call_deferred() # 공용 글자 크기 조정이 끝난 뒤 다시 맞춘다
 
 	# 시안 B 보드 책 모달 와이드 반응형 폭 (모바일 친화 확대 UI에 맞춘 넉넉한 폭)
 	var book_wide_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.88, 760.0, 1120.0)
@@ -2883,16 +2984,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_save_load_modal_panel.custom_minimum_size = Vector2(book_mid_w, 0.0)
 	if _console_menu_modal_panel != null and is_instance_valid(_console_menu_modal_panel):
 		_console_menu_modal_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
-	if _main_menu_panel != null and is_instance_valid(_main_menu_panel):
-		var mm_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.36, 400.0, 480.0)
-		_main_menu_panel.custom_minimum_size = Vector2(mm_w, 0.0)
-	if _menu_latest_record_card != null and is_instance_valid(_menu_latest_record_card):
-		if is_compact:
-			_menu_latest_record_card.visible = false
-		else:
-			_menu_latest_record_card.visible = true
-			var note_w: float = clampf(vp_w * 0.23, 270.0, 320.0)
-			_menu_latest_record_card.custom_minimum_size = Vector2(note_w, 300.0)
+	_layout_main_menu(vp_size, is_compact)
 
 	for holder: Control in _vital_bar_holders:
 		if holder != null and is_instance_valid(holder):
@@ -2918,17 +3010,22 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			lbl.add_theme_font_size_override("font_size", scaled_sz)
 
 	if style_b_clean_board_layout and not is_compact:
-		var side_labels: Array[Label] = [_tile_title_label, _tile_status_label, _tile_poi_label, _tile_entity_label, _tile_event_label, _tile_road_label, _day_label, _top_temp_label, _noise_label, _threat_level_label, _top_log_title_label, _threat_forecast_label, _save_meta_label]
+		var side_labels: Array[Label] = [_tile_title_label, _tile_status_label, _tile_poi_label, _tile_entity_label, _tile_event_label, _tile_road_label, _threat_level_label, _top_log_title_label, _threat_forecast_label, _save_meta_label]
 		side_labels.append_array(_log_line_labels)
 		for side_lbl: Label in side_labels:
 			if side_lbl != null and is_instance_valid(side_lbl):
 				side_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
+		_tile_title_label.add_theme_font_size_override("font_size", 19)
 
 	var btn_font: int = maxi(min_font, int(roundf(float(min_font) * 1.08)))
 	for btn: Button in _responsive_buttons:
 		if btn != null and is_instance_valid(btn):
 			btn.custom_minimum_size = Vector2(btn.custom_minimum_size.x, min_btn_h)
 			btn.add_theme_font_size_override("font_size", btn_font)
+
+	# 정보창 버튼: 가로 화면은 [이동][내 위치] 한 줄 + [적 도감] 아래 줄, 세로 화면은 한 줄
+	for tile_btn: Button in [_tile_move_button, _center_player_button]:
+		tile_btn.custom_minimum_size.x = 0.0 if is_compact else roundf(120.0 * scale_factor)
 
 	# 보드 하단 4대 핵심 버튼은 엄지 터치에 맞춰 한 단계 더 크게 강조
 	for dock_btn: Button in [_console_menu_button, _action_toast_button, _backpack_button, _next_day_button]:
@@ -2939,11 +3036,14 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	# 상단 5대 수치 리본 라벨은 최상단 가독성을 위해 크게 표시
 	for rib_lbl: Label in [_ribbon_hp_label, _ribbon_food_label, _ribbon_water_label, _ribbon_stress_label, _ribbon_pollution_label, _ribbon_ap_label]:
 		if rib_lbl != null and is_instance_valid(rib_lbl):
-			rib_lbl.add_theme_font_size_override("font_size", maxi(20, btn_font + 2))
+			rib_lbl.add_theme_font_size_override("font_size", 18 if rib_lbl == _ribbon_ap_label else 15)
+	if style_b_clean_board_layout:
+		for top_lbl: Label in [_day_label, _top_temp_label, _noise_label, _ribbon_pollution_delta_label]:
+			top_lbl.add_theme_font_size_override("font_size", 14)
 
 	if _active_effects_toggle_button != null and is_instance_valid(_active_effects_toggle_button):
-		_active_effects_toggle_button.custom_minimum_size = Vector2(260.0, maxf(38.0, min_btn_h * 0.80))
-		_active_effects_toggle_button.add_theme_font_size_override("font_size", min_font)
+		_active_effects_toggle_button.custom_minimum_size = Vector2(0.0, 26.0)
+		_active_effects_toggle_button.add_theme_font_size_override("font_size", 13)
 
 	if _active_effects_tray_panel != null and is_instance_valid(_active_effects_tray_panel):
 		# 와이드 클린 보드에서는 좌우 정보창과 겹치지 않도록 트레이를 중앙 폭으로 제한한다.
@@ -2959,18 +3059,11 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 				exec_btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 
 	if _day_phase_label != null and is_instance_valid(_day_phase_label):
-		_day_phase_label.add_theme_font_size_override("font_size", maxi(17, min_font + 1))
+		_day_phase_label.add_theme_font_size_override("font_size", 16 if style_b_clean_board_layout else maxi(17, min_font + 1))
 
 	# 메인 타이틀 우상단 상태 배지는 2줄 콤팩트 크기로 유지해 중앙 타이틀과 겹치지 않게 한다
 	if _main_menu_status_label != null and is_instance_valid(_main_menu_status_label):
 		_main_menu_status_label.add_theme_font_size_override("font_size", 14)
-
-	# 메인 타이틀 5버튼은 시안 B 중앙 카드형 비율에 맞춰 큼직하고 깔끔하게 조정
-	for mm_btn: Button in [_menu_new_game_button, _menu_continue_button, _menu_history_button, _menu_settings_button, _menu_quit_button]:
-		if mm_btn != null and is_instance_valid(mm_btn):
-			var is_quit_btn: bool = (mm_btn == _menu_quit_button)
-			mm_btn.custom_minimum_size = Vector2(mm_btn.custom_minimum_size.x, 54.0 if is_quit_btn else 68.0)
-			mm_btn.add_theme_font_size_override("font_size", maxi(18, btn_font))
 
 	# 배낭 상단 탭·필터·장비 슬롯 버튼은 시안 B 책 비율에 맞춰 720p 세로 안에 완벽 수납되도록 콤팩트 높이 유지
 	var sub_btn_h: float = 32.0
@@ -3045,8 +3138,54 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_loot_accept_button.custom_minimum_size = Vector2(264.0, 40.0)
 		_loot_accept_button.add_theme_font_size_override("font_size", 15)
 
+	_style_main_menu_buttons(vp_size)
 	_refresh_active_effects_ui()
 	return m
+
+
+## V2-11 시안 비율(1152x648 기준): 로고 → 5버튼 세로 스택, 우하단 LATEST RECORD
+func _get_main_menu_scale(vp_size: Vector2) -> float:
+	return clampf(minf(vp_size.x / 1152.0, vp_size.y / 648.0), 0.60, 1.60)
+
+
+func _layout_main_menu(vp_size: Vector2, is_compact: bool) -> void:
+	if _main_menu_panel == null or not is_instance_valid(_main_menu_panel):
+		return
+	var k: float = _get_main_menu_scale(vp_size)
+	var top: float = maxf(0.0, (vp_size.y - 648.0 * k) * 0.5)
+	_main_menu_title_anchor.offset_top = top + 20.0 * k
+	if _main_menu_logo_rect != null:
+		_main_menu_logo_rect.custom_minimum_size = Vector2(498.0, 275.0) * k
+	_main_menu_panel.anchor_top = 0.0
+	_main_menu_panel.anchor_bottom = 0.0
+	_main_menu_panel.grow_vertical = Control.GROW_DIRECTION_END
+	_main_menu_panel.offset_top = top + 306.0 * k
+	_main_menu_panel.offset_bottom = top + 306.0 * k
+	_main_menu_panel.custom_minimum_size = Vector2(minf(392.0 * k, vp_size.x - 24.0), 0.0)
+	if _menu_latest_record_card != null and is_instance_valid(_menu_latest_record_card):
+		_menu_latest_record_card.visible = not is_compact
+		_menu_latest_record_card.custom_minimum_size = Vector2(278.0, 252.0) * k
+		_menu_latest_record_card.offset_right = -34.0 * k
+		_menu_latest_record_card.offset_left = -34.0 * k
+		_menu_latest_record_card.offset_bottom = -32.0 * k
+		_menu_latest_record_card.offset_top = -32.0 * k
+
+
+## 2줄 버튼 5개가 로고 아래에 모두 들어가도록 높이·여백을 줄인다 (공용 버튼 크기 조정 뒤에 적용).
+func _style_main_menu_buttons(vp_size: Vector2) -> void:
+	if _menu_new_game_button == null or not is_instance_valid(_menu_new_game_button):
+		return
+	var k: float = _get_main_menu_scale(vp_size)
+	var body_size: int = maxi(13, int(roundf(15.0 * k)))
+	for mm_btn: Button in [_menu_new_game_button, _menu_continue_button, _menu_history_button, _menu_settings_button, _menu_quit_button]:
+		mm_btn.custom_minimum_size = Vector2(0.0, 54.0 * k)
+		mm_btn.add_theme_font_size_override("font_size", body_size)
+		for state_name: String in ["normal", "hover", "pressed", "disabled"]:
+			var box: StyleBox = mm_btn.get_theme_stylebox(state_name)
+			box.content_margin_top = 3.0
+			box.content_margin_bottom = 3.0
+	_menu_latest_record_title_label.add_theme_font_size_override("font_size", body_size + 3)
+	_menu_latest_record_body_label.add_theme_font_size_override("font_size", body_size)
 
 
 func _on_viewport_size_changed() -> void:
@@ -3236,31 +3375,55 @@ func _build_active_effects_tab() -> void:
 	_top_vitals_ribbon_panel = PanelContainer.new()
 	_top_vitals_ribbon_panel.name = "TopVitalsRibbonPanel"
 	_top_vitals_ribbon_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_top_vitals_ribbon_panel.add_theme_stylebox_override("panel", UiThemeB.create_top_ribbon_style())
+	_top_vitals_ribbon_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_top_vitals_ribbon_panel.custom_minimum_size = Vector2(0.0, CLEAN_RIBBON_HEIGHT)
+	var ribbon_style: StyleBoxFlat = UiThemeB.create_top_ribbon_style()
+	ribbon_style.content_margin_left = 14.0
+	ribbon_style.content_margin_right = 12.0
+	ribbon_style.content_margin_top = 6.0
+	ribbon_style.content_margin_bottom = 6.0
+	_top_vitals_ribbon_panel.add_theme_stylebox_override("panel", ribbon_style)
 	ribbon_center_row.add_child(_top_vitals_ribbon_panel)
 
+	# V2-08: [DAY·온도·소음] | [가로 게이지 5종 + 아래 콤팩트 버프 배지] | [AP]
 	var ribbon_hbox: HBoxContainer = HBoxContainer.new()
-	ribbon_hbox.add_theme_constant_override("separation", 20)
+	ribbon_hbox.name = "TopRibbonContent"
+	ribbon_hbox.add_theme_constant_override("separation", 14)
 	_top_vitals_ribbon_panel.add_child(ribbon_hbox)
 
-	_ribbon_hp_label = _add_ribbon_stat_item(ribbon_hbox, "res://assets/ui/icons/icon_hp.png", "♥", "HP 100/100", UiThemeB.COLOR_WARN)
-	_ribbon_food_label = _add_ribbon_stat_item(ribbon_hbox, "res://assets/ui/icons/icon_food.png", "◆", "Food 85/100", UiThemeB.COLOR_CAUTION)
-	_ribbon_water_label = _add_ribbon_stat_item(ribbon_hbox, "res://assets/ui/icons/icon_water.png", "●", "Water 85/100", UiThemeB.COLOR_INFO)
-	_ribbon_stress_label = _add_ribbon_stat_item(ribbon_hbox, "res://assets/ui/icons/icon_stress.png", "◈", "Stress 10/100", UiThemeB.COLOR_STRESS_PURPLE)
-	_ribbon_pollution_label = _add_ribbon_stat_item(ribbon_hbox, "res://assets/ui/icons/icon_debuff_pollution.png", "☣", "오염 0/100", COLOR_CAUTION)
-	_build_ribbon_pollution_gauge()
-	_ribbon_ap_label = _add_ribbon_stat_item(ribbon_hbox, "res://assets/ui/icons/icon_ap.png", "★", "4/4 AP", UiThemeB.COLOR_GOLD_DARK)
+	var gauge_col: VBoxContainer = VBoxContainer.new()
+	gauge_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gauge_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	gauge_col.add_theme_constant_override("separation", 5)
+	ribbon_hbox.add_child(gauge_col)
+	var gauge_row: HBoxContainer = HBoxContainer.new()
+	gauge_row.add_theme_constant_override("separation", 10)
+	gauge_col.add_child(gauge_row)
+	_ribbon_hp_label = _add_ribbon_gauge(gauge_row, "hp", "res://assets/ui/icons/icon_hp.png", "♥", "체력 100/100")
+	_ribbon_food_label = _add_ribbon_gauge(gauge_row, "hunger", "res://assets/ui/icons/icon_food.png", "◆", "허기 85/100")
+	_ribbon_water_label = _add_ribbon_gauge(gauge_row, "thirst", "res://assets/ui/icons/icon_water.png", "●", "갈증 85/100")
+	_ribbon_pollution_label = _add_ribbon_gauge(gauge_row, "pollution", "res://assets/ui/icons/icon_debuff_pollution.png", "☣", "오염 0/100")
+	_ribbon_stress_label = _add_ribbon_gauge(gauge_row, "stress", "res://assets/ui/icons/icon_stress.png", "◈", "스트레스 10/100")
+	_build_ribbon_pollution_extras()
+
+	var ap_box: PanelContainer = PanelContainer.new()
+	ap_box.name = "RibbonApBadge"
+	ap_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ap_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 2, 8, 10.0, 8.0))
+	ribbon_hbox.add_child(ap_box)
+	var ap_row: HBoxContainer = HBoxContainer.new()
+	ap_box.add_child(ap_row)
+	_ribbon_ap_label = _add_ribbon_stat_item(ap_row, "res://assets/ui/icons/icon_ap.png", "★", "4/4 AP", UiThemeB.COLOR_GOLD_DARK)
 
 	var toggle_row: HBoxContainer = HBoxContainer.new()
 	toggle_row.name = "ActiveEffectsToggleRow"
-	toggle_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	toggle_row.add_theme_constant_override("separation", 10)
 	toggle_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_active_effects_container.add_child(toggle_row)
+	gauge_col.add_child(toggle_row)
 
 	_active_effects_toggle_button = _create_button("ACTIVE EFFECTS ▼ (0)", _on_active_effects_toggle_pressed)
 	_active_effects_toggle_button.name = "ActiveEffectsToggleButton"
-	_active_effects_toggle_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_active_effects_toggle_button.custom_minimum_size = Vector2(260.0, 40.0)
+	_active_effects_toggle_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	UiThemeB.apply_button_theme(_active_effects_toggle_button, &"pill")
 	toggle_row.add_child(_active_effects_toggle_button)
 
@@ -3320,27 +3483,82 @@ func _add_ribbon_stat_item(
 	return val_lbl
 
 
-## 리본의 오염도 수치 아래 미니 게이지(+반투명 예상 변화)와 최근 변화량(▲/▼) 라벨을 붙인다.
-func _build_ribbon_pollution_gauge() -> void:
-	var item_row: Node = _ribbon_pollution_label.get_parent()
-	item_row.remove_child(_ribbon_pollution_label)
-	var col: VBoxContainer = VBoxContainer.new()
-	col.add_theme_constant_override("separation", 0)
-	item_row.add_child(col)
-	col.add_child(_ribbon_pollution_label)
-	_ribbon_pollution_bar = ProgressBar.new()
-	_ribbon_pollution_bar.name = "RibbonPollutionBar"
-	_ribbon_pollution_bar.max_value = 100.0
-	_ribbon_pollution_bar.show_percentage = false
-	_ribbon_pollution_bar.custom_minimum_size = Vector2(0.0, 6.0)
-	_ribbon_pollution_bar.add_theme_stylebox_override("background", UiThemeB.create_bar_bg_style())
-	_ribbon_pollution_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(COLOR_OK))
-	col.add_child(_ribbon_pollution_bar)
-	_ribbon_pollution_preview = _create_preview_overlay(_ribbon_pollution_bar)
+## 아이콘 + 가로 게이지 1칸. 수치 라벨은 게이지 위에 겹쳐 표시한다.
+func _add_ribbon_gauge(parent: HBoxContainer, key: String, icon_path: String, fallback_symbol: String, initial_text: String) -> Label:
+	var holder: HBoxContainer = HBoxContainer.new()
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	holder.size_flags_stretch_ratio = 1.22 if key == "stress" else 1.0 # "스트레스" 글자 폭만큼 넓게
+	parent.add_child(holder)
+	var label: Label = _add_ribbon_stat_item(holder, icon_path, fallback_symbol, initial_text, COLOR_TEXT)
+	var item_row: HBoxContainer = label.get_parent() as HBoxContainer
+	item_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	item_row.remove_child(label)
+	var bar: ProgressBar = ProgressBar.new()
+	bar.name = "RibbonBar_%s" % key
+	bar.max_value = 100.0
+	bar.show_percentage = false
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.custom_minimum_size = Vector2(0.0, 28.0)
+	bar.add_theme_stylebox_override("background", UiThemeB.create_bar_bg_style())
+	item_row.add_child(bar)
+	_ribbon_bars[key] = bar
+	label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_outline_color", Color(UiThemeB.COLOR_CREAM, 0.85))
+	label.add_theme_constant_override("outline_size", 4)
+	bar.add_child(label)
+	_set_ribbon_gauge(key, 0.0, 100.0, COLOR_OK)
+	return label
 
+
+## 수치 라벨이 항상 읽히도록 상태색(초록/주황/빨강)을 밝게 낮춰 채운다.
+func _set_ribbon_gauge(key: String, value: float, max_value: float, state_color: Color) -> void:
+	var bar: ProgressBar = _ribbon_bars.get(key, null) as ProgressBar
+	if bar == null:
+		return
+	bar.max_value = max_value
+	bar.value = value
+	bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(state_color.lightened(0.30)))
+
+
+## 오염도 게이지에 반투명 예상 변화와 최근 변화량(▲/▼) 라벨을 붙인다.
+func _build_ribbon_pollution_extras() -> void:
+	_ribbon_pollution_bar = _ribbon_bars["pollution"] as ProgressBar
+	_ribbon_pollution_preview = _create_preview_overlay(_ribbon_pollution_bar)
+	_ribbon_pollution_bar.move_child(_ribbon_pollution_preview, 0)
 	_ribbon_pollution_delta_label = _create_label("", 13, COLOR_WARN)
 	_ribbon_pollution_delta_label.visible = false
-	item_row.add_child(_ribbon_pollution_delta_label)
+	# 게이지 폭을 밀지 않도록 게이지 바로 아래에 겹쳐 띄운다
+	_ribbon_pollution_delta_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_ribbon_pollution_delta_label.offset_top = 1.0
+	_ribbon_pollution_delta_label.offset_bottom = 26.0
+	_ribbon_pollution_delta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_ribbon_pollution_bar.add_child(_ribbon_pollution_delta_label)
+
+
+## 일자·온도·소음 상태창을 상단 바 왼쪽으로 옮겨, 우측 패널이 열려 로그가 숨어도 항상 보이게 한다.
+func _compose_top_status_ribbon() -> void:
+	if not style_b_clean_board_layout:
+		return
+	var ribbon_row: Node = _active_effects_toggle_button.get_parent().get_parent().get_parent()
+	_top_unified_status_box.reparent(ribbon_row, false)
+	ribbon_row.move_child(_top_unified_status_box, 0)
+	_top_unified_status_box.add_theme_stylebox_override("panel", _panel_style_top_transparent)
+	_top_ribbon_divider = VSeparator.new()
+	ribbon_row.add_child(_top_ribbon_divider)
+	ribbon_row.move_child(_top_ribbon_divider, 1)
+	var status_vbox: VBoxContainer = _top_unified_status_box.get_child(0) as VBoxContainer
+	status_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	status_vbox.add_theme_constant_override("separation", 0)
+	# 1행 DAY N — 시간대 + 목표 일수 / 2행 체온(외기) / 3행 소음
+	_day_phase_badge_panel.add_theme_stylebox_override("panel", _panel_style_top_transparent)
+	_day_phase_badge_panel.reparent(_top_status_row, false)
+	_top_status_row.move_child(_day_phase_badge_panel, 0)
+	_top_temp_label.reparent(status_vbox, false)
+	status_vbox.move_child(_top_temp_label, 1)
+	_day_badge_stats_row.reparent(_active_effects_toggle_button.get_parent(), false)
 
 
 func _create_preview_overlay(bar: ProgressBar) -> ColorRect:
@@ -3356,9 +3574,7 @@ func _create_preview_overlay(bar: ProgressBar) -> ColorRect:
 func _update_ribbon_pollution(value: int, bar_color: Color) -> void:
 	if _ribbon_pollution_label == null:
 		return
-	_ribbon_pollution_label.add_theme_color_override("font_color", COLOR_TEXT if bar_color == COLOR_OK else bar_color)
-	_ribbon_pollution_bar.value = float(value)
-	_ribbon_pollution_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(bar_color))
+	_set_ribbon_gauge("pollution", float(value), 100.0, bar_color)
 	var delta: int = value - _last_shown_pollution
 	var is_first: bool = _last_shown_pollution < 0
 	_last_shown_pollution = value
@@ -3470,7 +3686,7 @@ func _resolve_event_art_path(event_id: StringName, title: String, explicit_path:
 	if not explicit_path.is_empty() and ResourceLoader.exists(explicit_path):
 		return explicit_path
 	var key: String = ("%s %s" % [String(event_id), title]).to_lower()
-	if key.contains("ambush") or key.contains("raider") or key.contains("매복") or key.contains("기습") or key.contains("습격"):
+	if event_id == ForagingSystem.NOISE_EVENT_ID or key.contains("ambush") or key.contains("raider") or key.contains("매복") or key.contains("기습") or key.contains("습격"):
 		return "res://assets/events/event_ambush.png"
 	if key.contains("trap") or key.contains("함정") or key.contains("덫") or key.contains("경보"):
 		return "res://assets/events/event_trap.png"
@@ -3588,7 +3804,8 @@ func _build_left_status_panel() -> void:
 	_left_panel.offset_right = PANEL_MARGIN + LEFT_PANEL_WIDTH
 	_left_panel.custom_minimum_size = Vector2(LEFT_PANEL_WIDTH, 0.0)
 	_left_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_left_panel.add_theme_stylebox_override("panel", _panel_style_normal)
+	_panel_style_tile_info = UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD, 1, 8, 6.0, 6.0)
+	_left_panel.add_theme_stylebox_override("panel", _panel_style_tile_info)
 	_root_control.add_child(_left_panel)
 
 	var content: VBoxContainer = VBoxContainer.new()
@@ -3602,7 +3819,7 @@ func _build_left_status_panel() -> void:
 	content.add_child(_tile_info_box)
 
 	var tile_vbox: VBoxContainer = VBoxContainer.new()
-	tile_vbox.add_theme_constant_override("separation", 4)
+	tile_vbox.add_theme_constant_override("separation", 6)
 	_tile_info_box.add_child(tile_vbox)
 
 	# 1단: 지형 헤더 및 이동/채집 요약
@@ -3615,25 +3832,29 @@ func _build_left_status_panel() -> void:
 	_tile_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tile_vbox.add_child(_tile_status_label)
 
+	_tile_road_label = _create_label("", 11, COLOR_TEXT)
+	_tile_road_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tile_road_label.visible = false
+	tile_vbox.add_child(_tile_road_label)
+
 	# 2단: 시설/POI 슬롯 (해당 타일에 주택·텐트·초소가 있을 때만 노출)
+	_tile_poi_separator = _add_tile_section_separator(tile_vbox)
 	_tile_poi_label = _create_label("", 11, COLOR_OK)
 	_tile_poi_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tile_poi_label.visible = false
 	tile_vbox.add_child(_tile_poi_label)
 
-	# 3단: 적·좀비·생존자·이벤트 슬롯 (존재 시에만 노출)
-	_tile_entity_label = _create_label("", 11, COLOR_WARN)
-	_tile_entity_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tile_entity_label.visible = false
-	tile_vbox.add_child(_tile_entity_label)
-	_tile_road_label = _create_label("", 11, COLOR_TEXT)
-	_tile_road_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tile_road_label.visible = false
-	tile_vbox.add_child(_tile_road_label)
+	# 3단: 이벤트 슬롯 / 4단: 적·좀비·생존자 슬롯 (존재 시에만 노출)
+	_tile_event_separator = _add_tile_section_separator(tile_vbox)
 	_tile_event_label = _create_label("", 11, COLOR_CAUTION)
 	_tile_event_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tile_event_label.visible = false
 	tile_vbox.add_child(_tile_event_label)
+	_tile_entity_separator = _add_tile_section_separator(tile_vbox)
+	_tile_entity_label = _create_label("", 11, COLOR_WARN)
+	_tile_entity_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tile_entity_label.visible = false
+	tile_vbox.add_child(_tile_entity_label)
 
 	# POI / 적 504x710 카드 프리뷰 슬롯 (해당 타일에 POI 또는 적이 존재할 때만 노출)
 	_tile_card_preview_row = HBoxContainer.new()
@@ -3643,10 +3864,13 @@ func _build_left_status_panel() -> void:
 	_tile_card_preview_row.visible = false
 	tile_vbox.add_child(_tile_card_preview_row)
 
+	var actions_margin: MarginContainer = MarginContainer.new()
+	actions_margin.add_theme_constant_override("margin_top", 6)
+	tile_vbox.add_child(actions_margin)
 	var tile_actions_row: HFlowContainer = HFlowContainer.new()
-	tile_actions_row.add_theme_constant_override("h_separation", 6)
-	tile_actions_row.add_theme_constant_override("v_separation", 4)
-	tile_vbox.add_child(tile_actions_row)
+	tile_actions_row.add_theme_constant_override("h_separation", 10)
+	tile_actions_row.add_theme_constant_override("v_separation", 8)
+	actions_margin.add_child(tile_actions_row)
 
 	_tile_move_button = _create_button("이동", _on_tile_move_pressed)
 	_tile_move_button.disabled = true
@@ -3657,6 +3881,25 @@ func _build_left_status_panel() -> void:
 	tile_actions_row.add_child(_tile_move_button)
 	tile_actions_row.add_child(_center_player_button)
 	tile_actions_row.add_child(_tile_intel_button)
+
+
+## 세로 화면은 정보창이 넓은 대신 지도 위쪽을 덮으므로 한 줄로 이어 높이를 줄인다.
+func _get_tile_line_break() -> String:
+	return " · " if bool(_last_responsive_metrics.get("is_compact", false)) else "\n"
+
+
+func _add_tile_section_separator(parent: Control) -> HSeparator:
+	var line: HSeparator = HSeparator.new()
+	line.visible = false
+	parent.add_child(line)
+	return line
+
+
+## 내용이 있는 구획에만 구분선을 보여 준다.
+func _sync_tile_section_separators() -> void:
+	_tile_poi_separator.visible = _tile_poi_label.visible
+	_tile_event_separator.visible = _tile_event_label.visible
+	_tile_entity_separator.visible = _tile_entity_label.visible
 
 
 func _build_right_control_panel() -> void:
@@ -3704,6 +3947,7 @@ func _build_right_control_panel() -> void:
 	event_art_frame.custom_minimum_size = Vector2(0.0, 72.0)
 	event_art_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 3.0, 3.0))
 	event_vbox.add_child(event_art_frame)
+	_event_art_frame = event_art_frame
 
 	_event_art_rect = TextureRect.new()
 	_event_art_rect.name = "EventArtRect"
@@ -4677,17 +4921,17 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	_apply_vital_bar(_pollution_bar, _pollution_label, pollution_text, float(pollution_val), 100.0, pollution_color)
 	_apply_vital_bar(_body_temp_bar, _body_temp_label, body_temp_text, body_temp_val, 42.0, body_temp_color, 30.0)
 	if _ribbon_hp_label != null:
-		_ribbon_hp_label.text = "HP %d/%d" % [hp_val, max_hp_val]
-		_ribbon_hp_label.add_theme_color_override("font_color", COLOR_TEXT if hp_color == COLOR_OK else hp_color)
+		_ribbon_hp_label.text = hp_text
+		_set_ribbon_gauge("hp", float(hp_val), float(max_hp_val), hp_color)
 	if _ribbon_food_label != null:
-		_ribbon_food_label.text = "Food %d/%d" % [hunger_val, max_hunger_val]
-		_ribbon_food_label.add_theme_color_override("font_color", COLOR_TEXT if hunger_color == COLOR_OK else hunger_color)
+		_ribbon_food_label.text = hunger_text
+		_set_ribbon_gauge("hunger", float(hunger_val), float(max_hunger_val), hunger_color)
 	if _ribbon_water_label != null:
-		_ribbon_water_label.text = "Water %d/%d" % [thirst_val, max_thirst_val]
-		_ribbon_water_label.add_theme_color_override("font_color", COLOR_TEXT if thirst_color == COLOR_OK else thirst_color)
+		_ribbon_water_label.text = thirst_text
+		_set_ribbon_gauge("thirst", float(thirst_val), float(max_thirst_val), thirst_color)
 	if _ribbon_stress_label != null:
-		_ribbon_stress_label.text = "Stress %d/%d" % [stress_val, max_stress_val]
-		_ribbon_stress_label.add_theme_color_override("font_color", COLOR_TEXT if stress_color == COLOR_OK else stress_color)
+		_ribbon_stress_label.text = stress_text
+		_set_ribbon_gauge("stress", float(stress_val), float(max_stress_val), stress_color)
 	_update_ribbon_pollution(pollution_val, pollution_color)
 	_refresh_visible_vital_previews()
 	_refresh_condition_cards(vitals)
@@ -4938,7 +5182,7 @@ func _refresh_day_badge_stats() -> void:
 			_day_badge_stats_row.add_child(_create_static_badge_label(str(badge["text"]), Color(badge["color"])))
 	_day_badge_stats_row.visible = _day_badge_stats_row.get_child_count() > 0
 	# 배지가 사라지면 패널이 다시 줄어들도록 크기를 재계산한다.
-	if _day_phase_badge_panel != null:
+	if _day_phase_badge_panel != null and not style_b_clean_board_layout:
 		_day_phase_badge_panel.reset_size()
 
 
@@ -5053,7 +5297,7 @@ func _update_alive_display(is_alive: bool, has_state: bool) -> void:
 		if _game_over_summary_label != null:
 			_game_over_summary_label.text = ""
 		if _left_panel != null:
-			_left_panel.add_theme_stylebox_override("panel", _panel_style_normal)
+			_left_panel.add_theme_stylebox_override("panel", _panel_style_tile_info)
 
 
 func _is_player_alive() -> bool:
@@ -5187,7 +5431,7 @@ func update_tile_info(summary: Dictionary) -> void:
 	var fog_suffix: String = " (안개)" if vis_name == &"explored" else ""
 	var poi_label: String = str(summary.get("poi_label", ""))
 	var poi_suffix: String = " · %s" % poi_label if not poi_label.is_empty() else ""
-	_tile_title_label.text = "(%d,%d) %s%s [%s]%s" % [coord.x, coord.y, terrain_label, poi_suffix, risk_label, fog_suffix]
+	_tile_title_label.text = "%s%s [%s]%s (%d,%d)" % [terrain_label, poi_suffix, risk_label, fog_suffix, coord.x, coord.y]
 	_tile_title_label.add_theme_color_override("font_color", risk_color if vis_name == &"visible" else risk_color.darkened(0.25))
 
 	var is_player_tile: bool = bool(summary.get("is_player_tile", false))
@@ -5222,25 +5466,28 @@ func update_tile_info(summary: Dictionary) -> void:
 	elif drop_count > 0:
 		forage_text = "파밍: %d회 남음" % drop_count
 
-	var status_parts: PackedStringArray = PackedStringArray([
-		move_text,
-		forage_text,
-	])
-	if bool(summary.get("provides_cover", false)):
-		status_parts.append("은엄폐(적 탐지 차단)")
+	var visit_parts: PackedStringArray = PackedStringArray()
 	if bool(summary.get("already_passed", false)):
 		var passed_text: String = str(summary.get("passed_label", "이미 지나간 타일")).strip_edges()
-		status_parts.append(passed_text if not passed_text.is_empty() else "이미 지나간 타일")
+		visit_parts.append(passed_text if not passed_text.is_empty() else "이미 지나간 타일")
 	elif visit_count <= 0 and passable:
-		status_parts.append("미방문")
+		visit_parts.append("미방문")
 	if visit_count >= 2:
 		var pct: int = 100
 		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
 		if foraging_script != null and foraging_script.has_method("get_forage_success_chance_for_visits"):
 			pct = int(roundf(float(foraging_script.get_forage_success_chance_for_visits(visit_count)) * 100.0))
-		status_parts.append("방문 %d회(%d%%)" % [visit_count, pct])
+		visit_parts.append("%d회(채집 %d%%)" % [visit_count, pct])
 
-	_tile_status_label.text = " · ".join(status_parts)
+	# 가로 화면은 항목마다 줄을 나눠 문장이 중간에서 꺾이지 않게 한다: 이동 / 채집·엄폐 / 방문
+	var status_lines: PackedStringArray = PackedStringArray([move_text])
+	var terrain_note: String = str(summary.get("terrain_note", ""))
+	status_lines.append("%s · 은엄폐" % forage_text if bool(summary.get("provides_cover", false)) and terrain_note.is_empty() else forage_text)
+	if not terrain_note.is_empty():
+		status_lines.append("특성: %s" % terrain_note)
+	if not visit_parts.is_empty():
+		status_lines.append("방문: %s" % " · ".join(visit_parts))
+	_tile_status_label.text = _get_tile_line_break().join(status_lines)
 	_tile_status_label.add_theme_color_override("font_color", COLOR_TEXT if vis_name == &"visible" else COLOR_MUTED)
 
 	# 2단: 시설/POI 슬롯 (주택·야영 텐트·보급 초소 존재 시에만 노출)
@@ -5271,7 +5518,7 @@ func update_tile_info(summary: Dictionary) -> void:
 					route += "→(%d,%d)" % [step_c.x, step_c.y]
 				entity_parts.append("예상 이동 %d칸%s" % [(exp_path_v as Array).size() - 1, route])
 		if not entity_parts.is_empty():
-			_tile_entity_label.text = "위협/대상: %s" % " · ".join(entity_parts)
+			_tile_entity_label.text = "위협/대상: %s" % _get_tile_line_break().join(entity_parts)
 			_tile_entity_label.add_theme_color_override("font_color", COLOR_WARN if (ent_v is Dictionary and not (ent_v as Dictionary).is_empty()) else COLOR_CAUTION)
 			_tile_entity_label.visible = true
 		else:
@@ -5292,7 +5539,7 @@ func _refresh_tile_road_line(road: Dictionary) -> void:
 	elif not bool(road.get("connected", false)):
 		_tile_road_label.text = "도로: 끊김 · 보정 없음"
 	else:
-		var move_part: String = "이동 0AP" if bool(road.get("free_now", false)) else "연속 2칸째 0AP"
+		var move_part: String = "이동 0AP" if bool(road.get("free_now", false)) else "2칸째 0AP"
 		_tile_road_label.text = "도로: %d방향 연결 · %s · 소음+%d" % [int(road["links"]), move_part, ForagingSystem.ROAD_NOISE_BONUS]
 
 
@@ -5318,6 +5565,7 @@ func _refresh_tile_event_line(info: Dictionary) -> void:
 func _refresh_tile_action_buttons() -> void:
 	if not _ui_built:
 		return
+	_sync_tile_section_separators()
 	_update_board_side_panels_visibility()
 	var has_map: bool = _hex_map_view != null and is_instance_valid(_hex_map_view)
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
@@ -5767,15 +6015,16 @@ func _refresh_event_choice_ui() -> void:
 	_event_title_label.text = "[이벤트] %s" % title
 	if _event_art_rect != null:
 		var ev_id: StringName = StringName(_pending_map_event.get("event_id", &""))
-		var ev_art_tex: Texture2D = _load_cached_item_texture(_resolve_event_art_path(ev_id, title, str(_pending_map_event.get("art_path", ""))))
-		if ev_art_tex != null:
-			_event_art_rect.texture = _create_item_art_atlas(ev_art_tex)
-			_event_art_rect.visible = true
-		else:
-			_event_art_rect.visible = false
+		var ev_art: Texture2D = _get_event_vignette(ev_id)
+		if ev_art == null: # 비네트가 없으면 기존 카드 그림을 쓴다
+			var ev_art_tex: Texture2D = _load_cached_item_texture(_resolve_event_art_path(ev_id, title, str(_pending_map_event.get("art_path", ""))))
+			ev_art = _create_item_art_atlas(ev_art_tex) if ev_art_tex != null else null
+		_event_art_rect.texture = ev_art
+		_event_art_rect.visible = ev_art != null
 	_event_desc_label.text = desc
-	_event_safe_hint_label.text = "안전 | %s" % str(safe_meta.get("hint", "효과 미상"))
-	_event_risky_hint_label.text = "위험 | %s" % str(risky_meta.get("hint", "효과 미상"))
+	_event_safe_hint_label.text = "%s | %s" % [str(safe_meta.get("tag", "안전")), str(safe_meta.get("hint", "효과 미상"))]
+	_event_risky_hint_label.text = "%s | %s" % [str(risky_meta.get("tag", "위험")), str(risky_meta.get("hint", "효과 미상"))]
+	_layout_event_art_frame()
 	_event_safe_button.text = str(safe_meta.get("label", "안전 선택"))
 	_event_risky_button.text = str(risky_meta.get("label", "위험 선택"))
 	_event_choice_box.visible = true
@@ -5789,6 +6038,57 @@ func _refresh_event_choice_ui() -> void:
 	var interactive: bool = has_state and _is_player_alive() and not _is_player_victory()
 	_event_safe_button.disabled = not interactive
 	_event_risky_button.disabled = not interactive
+
+
+func _get_event_vignette(event_id: StringName) -> Texture2D:
+	if not EVENT_VIGNETTES.has(event_id):
+		return null
+	var tex: Texture2D = _load_cached_item_texture(EVENT_VIGNETTE_DIR + str(EVENT_VIGNETTES[event_id][0]))
+	if tex == null:
+		return null
+	var region: Rect2 = EVENT_VIGNETTES[event_id][1]
+	var unit: Vector2 = tex.get_size() / EVENT_VIGNETTE_SOURCE_SIZE
+	var atlas: AtlasTexture = AtlasTexture.new()
+	atlas.atlas = tex
+	atlas.region = Rect2(region.position * unit, region.size * unit)
+	return atlas
+
+
+## 비네트·소음 이벤트는 상단에 16:9 그림을 크게 둔다. 높이가 부족한 가로 화면에서는 글자와 버튼을 줄여
+## 상단 바와 겹치지 않게 하고, 세로 화면에서는 패널 폭을 꽉 채운다. 비네트가 없는 이벤트는 기존 띠 그림을 쓴다.
+func _layout_event_art_frame() -> void:
+	var event_id: StringName = StringName(_pending_map_event.get("event_id", &""))
+	var is_wide_art: bool = event_id == ForagingSystem.NOISE_EVENT_ID or _get_event_vignette(event_id) != null
+	var is_compact: bool = bool(_last_responsive_metrics.get("is_compact", false))
+	_event_art_frame.custom_minimum_size = Vector2(0.0, 72.0)
+	if is_wide_art:
+		_event_art_frame.custom_minimum_size = Vector2(320.0, 180.0) if is_compact else Vector2(272.0, 153.0)
+	_event_art_frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if is_wide_art else Control.SIZE_FILL
+	if _last_responsive_metrics.is_empty():
+		return
+	var shrink_text: bool = is_wide_art and not is_compact
+	var scale_factor: float = float(_last_responsive_metrics["scale_factor"])
+	var body_size: int = 15 if shrink_text else clampi(roundi(float(MIN_FONT_SIZE) * scale_factor * 1.48), int(_last_responsive_metrics["min_font_size"]), 36)
+	for event_lbl: Label in [_event_desc_label, _event_safe_hint_label, _event_risky_hint_label]:
+		event_lbl.add_theme_font_size_override("font_size", body_size)
+	for event_btn: Button in [_event_safe_button, _event_risky_button]:
+		event_btn.custom_minimum_size.y = 40.0 if shrink_text else float(_last_responsive_metrics["min_button_height"])
+	if shrink_text:
+		_fit_event_art_to_screen()
+
+
+## 설명이 두 줄로 늘어나는 등 패널이 상단 바까지 올라오면, 넘친 만큼만 그림을 16:9 비율로 줄인다.
+func _fit_event_art_to_screen() -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame # 줄바꿈된 글자 높이가 확정된 뒤 잰다
+	await get_tree().process_frame
+	if not has_pending_map_event():
+		return
+	var overflow: float = _get_clean_side_panel_top() - _event_choice_box.get_global_rect().position.y
+	if overflow > 1.0:
+		var art_h: float = maxf(90.0, _event_art_frame.custom_minimum_size.y - overflow)
+		_event_art_frame.custom_minimum_size = Vector2(roundf(art_h * 16.0 / 9.0), art_h)
 
 
 ## 이벤트 결과창 전용 한글 표기. 선택지 효과 문구(ForagingSystem.build_event_choice_hint)와 용어·구분자를 맞춘다.
@@ -6411,12 +6711,10 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
 	if foraging != null and foraging.has_method("roll_loud_noise_event"):
 		foraging.call("roll_loud_noise_event", coord, &"move", &"", _game_state, -1.0, -1.0, false)
-	var road_encounter: bool = false
 	if foraging != null and foraging.has_method("apply_road_move_noise"):
-		_encounter_fired_during_forage = false
+		_noise_event_deferred = true
 		var road_noise: int = int(foraging.call("apply_road_move_noise"))
-		road_encounter = _encounter_fired_during_forage
-		_encounter_fired_during_forage = false
+		_noise_event_deferred = false
 		if road_noise > 0:
 			_append_log("도로", "연속 도로 이동 0AP · 노출 소음+%d" % road_noise, COLOR_CAUTION)
 	_sync_tile_info_from_map_view()
@@ -6426,8 +6724,8 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 	_handle_ironman_autosave(&"move")
 	if _trigger_map_enemy_overlap_combat(coord, &"player_move"):
 		return
-	if road_encounter:
-		return # 소음 조우 결과를 먼저 보여 주고, 결과창을 닫으면 _resume_tile_event()가 이벤트를 잇는다
+	if _flush_noise_event():
+		return # 소음 이벤트를 먼저 처리하고, 결과창을 닫으면 _resume_tile_event()가 타일 이벤트를 잇는다
 	_try_run_map_event(coord, &"move")
 
 
@@ -6548,19 +6846,17 @@ func _on_foraging_loud_noise_triggered(event_info: Dictionary) -> void:
 	_append_log("소음", msg, COLOR_WARN)
 
 
+## 소음 임계치 도달: 자동 전투 대신 15~30% 확률로 소음 이벤트를 연다.
 func _on_foraging_encounter_triggered(_coord: Vector2i, _total_noise: int, _threshold: int) -> void:
-	_encounter_fired_during_forage = true
-	if _resolving_map_event:
-		return
-	if not _loud_noise_logged_this_step:
-		var alert_msg: String = "큰 소음 발생! 주변 위협이 들었습니다"
-		if _foraging_system != null and _foraging_system.has_method("get_noise_status_summary"):
-			var summary_v: Variant = _foraging_system.call("get_noise_status_summary")
-			if summary_v is Dictionary:
-				alert_msg = str((summary_v as Dictionary).get("message", alert_msg))
-		_append_log("소음", "%s — 인카운터!" % alert_msg, COLOR_WARN)
 	_loud_noise_logged_this_step = false
-	trigger_test_combat(true)
+	if _noise_event_queued or _foraging_system == null:
+		return
+	if bool(_foraging_system.call("roll_noise_event", _game_state)):
+		_noise_event_queued = true
+		if not _noise_event_deferred:
+			_flush_noise_event()
+	else:
+		_append_log("소음", "소리가 멀리 퍼졌지만 아직 다가오는 기척은 없습니다", COLOR_CAUTION)
 
 
 func is_action_toast_open() -> bool:
@@ -6610,7 +6906,7 @@ func toggle_action_toast() -> bool:
 func _on_action_toast_button_pressed() -> void:
 	# 우측에 이벤트 결과가 떠 있으면 ACTION 버튼은 먼저 그 결과를 닫는다.
 	if _is_right_event_result_visible():
-		_hide_combat_popup()
+		_on_combat_popup_close_pressed()
 		return
 	toggle_action_toast()
 
@@ -6919,7 +7215,7 @@ func _ensure_main_menu_overlay() -> void:
 	_main_menu_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	status_badge.add_child(_main_menu_status_label)
 
-	# 2) 상단 중앙 대형 타이틀 문장 (BeAlone: Reborn + A TABLETOP SURVIVAL CHRONICLE)
+	# 2) 상단 중앙 타이틀 로고 (WildCamp, 이미지가 없으면 텍스트 폴백)
 	var title_anchor: VBoxContainer = VBoxContainer.new()
 	title_anchor.name = "MainMenuTitleCrest"
 	title_anchor.anchor_left = 0.5
@@ -6932,13 +7228,23 @@ func _ensure_main_menu_overlay() -> void:
 	title_anchor.add_theme_constant_override("separation", 6)
 	title_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_main_menu_layer.add_child(title_anchor)
+	_main_menu_title_anchor = title_anchor
 
-	var logo_tex: Texture2D = _load_cached_item_texture("res://assets/ui/logo_be_alone_reborn.png")
+	var logo_tex: Texture2D = _load_cached_item_texture(TITLE_LOGO_PATH)
 	if logo_tex != null:
 		var logo_rect: TextureRect = TextureRect.new()
 		logo_rect.name = "MainMenuLogoArt"
-		logo_rect.texture = logo_tex
-		logo_rect.custom_minimum_size = Vector2(580.0, 152.0)
+		var logo_atlas: AtlasTexture = AtlasTexture.new()
+		logo_atlas.atlas = logo_tex
+		logo_atlas.region = Rect2(TITLE_LOGO_REGION.position * logo_tex.get_size(), TITLE_LOGO_REGION.size * logo_tex.get_size())
+		logo_rect.texture = logo_atlas
+		var logo_shader: Shader = Shader.new()
+		logo_shader.code = TITLE_LOGO_SHADER
+		var logo_material: ShaderMaterial = ShaderMaterial.new()
+		logo_material.shader = logo_shader
+		logo_rect.material = logo_material
+		logo_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_main_menu_logo_rect = logo_rect
 		logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		title_anchor.add_child(logo_rect)
@@ -6953,7 +7259,7 @@ func _ensure_main_menu_overlay() -> void:
 		title_anchor.add_child(crest_box)
 
 		var crest_title: Label = Label.new()
-		crest_title.text = "BeAlone: Reborn"
+		crest_title.text = GAME_TITLE
 		crest_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		crest_title.add_theme_font_size_override("font_size", 46)
 		crest_title.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
@@ -6990,11 +7296,12 @@ func _ensure_main_menu_overlay() -> void:
 
 	var btn_col: VBoxContainer = VBoxContainer.new()
 	btn_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_col.add_theme_constant_override("separation", 12)
+	btn_col.name = "MainMenuButtonColumn"
+	btn_col.add_theme_constant_override("separation", 8)
 	btn_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_main_menu_panel.add_child(btn_col)
 
-	_menu_new_game_button = _create_button("🧭  NEW GAME\nDay 1 - Begin the Journey", func(): trigger_new_game_from_menu())
+	_menu_new_game_button = _create_button("🧭  NEW GAME\nDay 1 - Begin the Journey", request_new_game_from_menu)
 	_menu_new_game_button.name = "MainMenuNewGameButton"
 	UiThemeB.apply_button_theme(_menu_new_game_button, &"menu_card")
 	_menu_continue_button = _create_button("▶  CONTINUE\n오토세이브 이어하기", func(): trigger_continue_from_menu())
@@ -7006,7 +7313,7 @@ func _ensure_main_menu_overlay() -> void:
 	_menu_settings_button = _create_button("⚙  SETTINGS\nAudio, Display & Gameplay", func(): toggle_menu_settings())
 	_menu_settings_button.name = "MainMenuSettingsButton"
 	UiThemeB.apply_button_theme(_menu_settings_button, &"menu_card")
-	_menu_quit_button = _create_button("🚪  QUIT", _on_main_menu_quit_pressed)
+	_menu_quit_button = _create_button("🚪  QUIT\nExit Game", _on_main_menu_quit_pressed)
 	_menu_quit_button.name = "MainMenuQuitButton"
 	UiThemeB.apply_button_theme(_menu_quit_button, &"menu_card")
 	btn_col.add_child(_menu_new_game_button)
@@ -7140,7 +7447,7 @@ func _ensure_main_menu_overlay() -> void:
 	copy_strip.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 2, 4, 14.0, 6.0))
 	_main_menu_layer.add_child(copy_strip)
 	var copy_lbl: Label = Label.new()
-	copy_lbl.text = "© 2026 BeAlone Studios. All Rights Reserved."
+	copy_lbl.text = "© 2026 WildCamp Studios. All Rights Reserved."
 	copy_lbl.add_theme_font_size_override("font_size", 14)
 	copy_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	copy_strip.add_child(copy_lbl)
@@ -7280,6 +7587,77 @@ func close_main_menu() -> void:
 		_day_phase_badge_panel.visible = true
 	if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel):
 		_bottom_action_panel.visible = true
+
+
+## NEW GAME 버튼: 기존 저장이 있으면 덮어쓰기 확인을 먼저 띄운다.
+func request_new_game_from_menu() -> bool:
+	var save_path: String = _main_menu_save_path if not _main_menu_save_path.is_empty() else DEFAULT_SAVE_PATH
+	if not FileAccess.file_exists(save_path):
+		return trigger_new_game_from_menu()
+	_ensure_new_game_confirm_dialog()
+	var save_line: String = ""
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
+		var meta: Dictionary = _game_state.call("get_save_metadata", save_path) as Dictionary
+		if bool(meta.get("valid", false)):
+			save_line = "기존 저장: Day %d · 체력 %d · 배낭 %d장\n" % [int(meta.get("day", 1)), int(meta.get("hp", 100)), int(meta.get("card_count", 0))]
+	_new_game_confirm_body_label.text = "%s새 게임을 시작하면 다음 자동 저장 때 덮어씁니다.\n새 게임을 시작할까요?" % save_line
+	_new_game_confirm_body_label.add_theme_font_size_override("font_size", 17)
+	_new_game_confirm_layer.move_to_front()
+	_new_game_confirm_layer.visible = true
+	return false
+
+
+func is_new_game_confirm_visible() -> bool:
+	return _new_game_confirm_layer != null and is_instance_valid(_new_game_confirm_layer) and _new_game_confirm_layer.visible
+
+
+func confirm_new_game_dialog() -> bool:
+	cancel_new_game_dialog()
+	return trigger_new_game_from_menu()
+
+
+func cancel_new_game_dialog() -> void:
+	if _new_game_confirm_layer != null and is_instance_valid(_new_game_confirm_layer):
+		_new_game_confirm_layer.visible = false
+
+
+func _ensure_new_game_confirm_dialog() -> void:
+	if _new_game_confirm_layer != null or _root_control == null:
+		return
+	_new_game_confirm_layer = ColorRect.new()
+	_new_game_confirm_layer.name = "NewGameConfirmModalLayer"
+	_new_game_confirm_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_new_game_confirm_layer.color = Color(UiThemeB.COLOR_SCRIM, 0.45)
+	_new_game_confirm_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_new_game_confirm_layer.visible = false
+	_root_control.add_child(_new_game_confirm_layer)
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_new_game_confirm_layer.add_child(center)
+	var panel: PanelContainer = PanelContainer.new()
+	panel.custom_minimum_size = Vector2(minf(480.0, (_last_responsive_metrics["viewport_size"] as Vector2).x - 24.0), 0.0)
+	panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_CAUTION))
+	center.add_child(panel)
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	panel.add_child(vbox)
+	var title: Label = _create_label("새 게임 확인", 15, COLOR_CAUTION)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+	_new_game_confirm_body_label = _create_label("", 12, COLOR_TEXT)
+	_new_game_confirm_body_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_new_game_confirm_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_new_game_confirm_body_label)
+	var btn_row: HBoxContainer = HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(btn_row)
+	_new_game_confirm_yes_button = _create_button("예", confirm_new_game_dialog)
+	_new_game_confirm_no_button = _create_button("아니오", cancel_new_game_dialog)
+	UiThemeB.apply_button_theme(_new_game_confirm_no_button, &"gold")
+	btn_row.add_child(_new_game_confirm_yes_button)
+	btn_row.add_child(_new_game_confirm_no_button)
+	_add_corner_close_button(panel, cancel_new_game_dialog, "취소")
+	apply_responsive_layout()
 
 
 func trigger_new_game_from_menu() -> bool:
@@ -8041,7 +8419,13 @@ func _sync_board_chrome_for_modals() -> void:
 	if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel):
 		_bottom_action_panel.visible = show_board_chrome
 	if _day_phase_badge_panel != null and is_instance_valid(_day_phase_badge_panel):
-		_day_phase_badge_panel.visible = show_board_chrome
+		_day_phase_badge_panel.visible = show_board_chrome or style_b_clean_board_layout
+	# 책 모달이 상단 바와 겹치지 않도록, 모달 중에는 게이지와 AP만 남기고 상단 바를 낮춘다.
+	if style_b_clean_board_layout and _top_vitals_ribbon_panel != null:
+		_top_unified_status_box.visible = show_board_chrome
+		_top_ribbon_divider.visible = show_board_chrome
+		(_active_effects_toggle_button.get_parent() as Control).visible = show_board_chrome
+		_top_vitals_ribbon_panel.custom_minimum_size.y = CLEAN_RIBBON_HEIGHT if show_board_chrome else 54.0
 	if _active_effects_toggle_button != null and is_instance_valid(_active_effects_toggle_button):
 		_active_effects_toggle_button.visible = show_board_chrome
 	if not show_board_chrome and _active_effects_tray_panel != null and is_instance_valid(_active_effects_tray_panel):
@@ -11261,7 +11645,7 @@ func _finalize_manual_combat_session() -> Dictionary:
 	var triggered_noise: bool = bool(_active_combat_session.get("triggered_by_noise"))
 
 	var outcome_val: StringName = StringName(result.get("outcome", &"ongoing"))
-	if _foraging_system != null and _foraging_system.has_method("resolve_noise_after_combat"):
+	if _foraging_system != null and _foraging_system.has_method("resolve_noise_after_combat") and not _active_combat_session.has_meta("keep_noise"):
 		_foraging_system.call("resolve_noise_after_combat", outcome_val)
 
 	# 맵 위 적과 겹쳐서 시작된 전투 후처리: 승리 시 맵에서 적 제거, 도주 시 직전/인접 안전 타일로 후퇴

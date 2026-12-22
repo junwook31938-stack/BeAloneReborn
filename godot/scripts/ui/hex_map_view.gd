@@ -19,6 +19,10 @@ const TERRAIN_COLORS: Dictionary = {
 	&"mountain": Color(0.45, 0.46, 0.50, 1.0),
 	&"water": Color(0.24, 0.45, 0.64, 1.0),
 	&"river": Color(0.18, 0.50, 0.74, 1.0),
+	&"marsh": Color(0.42, 0.52, 0.40, 1.0),
+	&"ruins": Color(0.62, 0.60, 0.55, 1.0),
+	&"farmland": Color(0.80, 0.66, 0.34, 1.0),
+	&"cliff": Color(0.44, 0.43, 0.43, 1.0),
 }
 
 const TERRAIN_SHORT_LABELS: Dictionary = {
@@ -28,6 +32,10 @@ const TERRAIN_SHORT_LABELS: Dictionary = {
 	&"mountain": "M",
 	&"water": "R",
 	&"river": "R",
+	&"marsh": "W",
+	&"ruins": "U",
+	&"farmland": "A",
+	&"cliff": "C",
 }
 
 const COLOR_UNEXPLORED: Color = Color(0.90, 0.86, 0.78, 1.0)
@@ -55,6 +63,23 @@ const COLOR_RIVER_SEAM_BANK: Color = Color(0.85, 0.74, 0.56, 0.85)
 const COLOR_ROAD_SEAM_EDGE: Color = Color(0.68, 0.56, 0.39, 0.82)
 const COLOR_ROAD_SEAM_SURFACE: Color = Color(0.91, 0.84, 0.70, 0.92)
 const TILE_UV_SCALE: float = 0.416
+# 원본 그림 안에서 육각형이 차지하는 크기가 달라 지형별로 확대율을 맞춘다
+const TILE_UV_SCALE_OVERRIDES: Dictionary = {&"marsh": 0.386, &"ruins": 0.365, &"farmland": 0.290, &"cliff": 0.372}
+# V2-14 이벤트 미니어처: [파일, 원본에서 그림이 있는 영역]
+const EVENT_TOKEN_DIRS: Array[String] = ["res://assets/tokens/", "res://assets/miniatures/"]
+const EVENT_TOKENS: Dictionary = {
+	&"supply_cache": ["token_supply_cache_chest.png", Rect2(200, 272, 626, 512)],
+	&"noise_trap": ["token_bear_trap_snare.png", Rect2(150, 260, 750, 540)],
+	&"radio_clue": ["token_field_radio_map.png", Rect2(143, 224, 740, 574)],
+	&"abandoned_car": ["token_abandoned_car_wreck.png", Rect2(125, 320, 773, 424)],
+	&"checkpoint": ["token_roadblock_barricade.png", Rect2(83, 247, 861, 565)],
+	&"hunting_trail": ["token_animal_hunting_trail.png", Rect2(160, 254, 694, 538)],
+	&"shrine_camp": ["token_abandoned_campsite.png", Rect2(130, 273, 760, 502)],
+	&"well_spring": ["token_old_stone_well.png", Rect2(218, 145, 587, 734)],
+	&"signal_flare": ["token_signal_flare_box.png", Rect2(196, 192, 638, 648)],
+	&"quarantine_crate": ["token_airdrop_relief_crate.png", Rect2(137, 257, 776, 547)],
+}
+const EVENT_TOKEN_SOURCE_SIZE: float = 1024.0
 const OVERLAY_SQUARE_UV_SCALE: float = 0.412
 
 const COLOR_RISK_SAFE: Color = Color(0.45, 0.88, 0.55, 0.95)
@@ -607,7 +632,7 @@ func _draw() -> void:
 			var tile_tex: Texture2D = get_tile_texture(base_tex_terrain)
 			if tile_tex != null:
 				var tex_tint: Color = Color.WHITE if visibility == HexGrid.VisibilityState.VISIBLE else Color(0.84, 0.80, 0.73, 1.0)
-				draw_polygon(fill_corners, PackedColorArray([tex_tint]), _build_hex_uvs(fill_corners, center, fill_radius), tile_tex)
+				draw_polygon(fill_corners, PackedColorArray([tex_tint]), _build_hex_uvs(fill_corners, center, fill_radius, float(TILE_UV_SCALE_OVERRIDES.get(base_tex_terrain, TILE_UV_SCALE))), tile_tex)
 
 		# 기본 헥스 선을 강/도로 아래에 먼저 가볍게 그려 강·도로가 타일 경계를 자연스럽게 통과하도록 한다.
 		draw_polyline(_close_polygon(grid_corners), COLOR_BORDER_DEFAULT, 1.1, true)
@@ -847,6 +872,10 @@ func _load_board_piece_texture(path: String) -> Texture2D:
 	var tex: Texture2D = null
 	if ResourceLoader.exists(path):
 		tex = load(path) as Texture2D
+	if tex == null and FileAccess.file_exists(path):
+		var img: Image = Image.load_from_file(ProjectSettings.globalize_path(path)) # 아직 가져오기 전인 이미지
+		if img != null and not img.is_empty():
+			tex = ImageTexture.create_from_image(img)
 	_board_piece_texture_cache[path] = tex
 	return tex
 
@@ -1328,6 +1357,9 @@ func _draw_tile_markers(
 	font: Font,
 	font_size: int
 ) -> void:
+	# 이벤트 마커·미니어처 (시설·말이 있는 칸에서는 왼쪽 위로 비켜 그린다). 위험도·채집 표시를 가리지 않게 먼저 그린다
+	_draw_tile_event(coord, center, alpha, font)
+
 	# 우상단 위험도 배지 (안전 초록 / 보통 노랑 / 위험 빨강 + 고위험 경고 링)
 	var risk: StringName = grid.get_risk_level(coord)
 	var risk_color: Color = _get_risk_color(risk)
@@ -1360,8 +1392,6 @@ func _draw_tile_markers(
 		var forage_color: Color = COLOR_FORAGE_MARK
 		forage_color.a *= alpha
 		draw_colored_polygon(diamond, forage_color)
-
-	_draw_event_marker(grid.get_tile_event_info(coord), center + Vector2(-hex_size * 0.48, -hex_size * 0.28), alpha, font)
 
 	# POI 시설 미니어처 & 고갈 배지 + 캠프파이어 미니어처
 	var poi_type: StringName = grid.get_poi_type(coord)
@@ -1418,12 +1448,45 @@ func _draw_tile_markers(
 		)
 
 
+func get_event_token_texture(event_id: StringName) -> Texture2D:
+	if not EVENT_TOKENS.has(event_id):
+		return null
+	for dir_path: String in EVENT_TOKEN_DIRS:
+		var tex: Texture2D = _load_board_piece_texture(dir_path + str(EVENT_TOKENS[event_id][0]))
+		if tex != null:
+			return tex
+	return null
+
+
+## 토큰 이미지가 있으면 활성은 미니어처 + 위협도 배지, 소진은 반투명 잔해로 그린다. 없거나 안개 속이면 기존 마커를 쓴다.
+func _draw_tile_event(coord: Vector2i, center: Vector2, alpha: float, font: Font) -> void:
+	var info: Dictionary = grid.get_tile_event_info(coord)
+	var state: StringName = StringName(info["state"])
+	var badge_pos: Vector2 = center + Vector2(-hex_size * 0.48, -hex_size * 0.28)
+	var token: Texture2D = get_event_token_texture(StringName(info["id"])) if state == &"active" or state == &"consumed" else null
+	if token == null:
+		_draw_event_marker(info, badge_pos, alpha, font)
+		return
+	var is_shared: bool = coord == grid.player_coord or grid.get_poi_type(coord) != HexGrid.POI_NONE or not grid.get_tile_entity(coord).is_empty()
+	var src: Rect2 = EVENT_TOKENS[info["id"]][1]
+	var unit: float = float(token.get_width()) / EVENT_TOKEN_SOURCE_SIZE
+	var draw_scale: float = hex_size * (0.66 if is_shared else 1.06) / maxf(src.size.x, src.size.y)
+	var draw_size: Vector2 = src.size * draw_scale
+	var token_center: Vector2 = center + (Vector2(-hex_size * 0.42, -hex_size * 0.12) if is_shared else Vector2.ZERO)
+	var tint: Color = Color(0.62, 0.58, 0.52, 0.42 * alpha) if state == &"consumed" else Color(1.0, 1.0, 1.0, alpha)
+	if state == &"active":
+		draw_circle(token_center, draw_scale * maxf(src.size.x, src.size.y) * 0.54, Color(0.99, 0.96, 0.86, 0.45 * alpha)) # 숲·폐허 위에서도 토큰이 묻히지 않게 밝은 받침
+	draw_texture_rect_region(token, Rect2(token_center - draw_size * 0.5, draw_size), Rect2(src.position * unit, src.size * unit), tint)
+	if state == &"active":
+		_draw_event_marker(info, badge_pos + (Vector2(0.0, -hex_size * 0.16) if is_shared else Vector2.ZERO), alpha, font, 0.72)
+
+
 ## 타일 이벤트 마커: 활성(위협도 색 테두리 + !) / 안개 속 미확인(?) / 소진(반투명 잔해)
-func _draw_event_marker(info: Dictionary, pos: Vector2, alpha: float, font: Font) -> void:
+func _draw_event_marker(info: Dictionary, pos: Vector2, alpha: float, font: Font, size_ratio: float = 1.0) -> void:
 	var state: StringName = StringName(info.get("state", &""))
 	if state.is_empty():
 		return
-	var radius: float = maxf(6.5, hex_size * 0.19)
+	var radius: float = maxf(6.5, hex_size * 0.19) * size_ratio
 	if state == &"consumed":
 		var debris: Color = Color(0.32, 0.27, 0.22, 0.50 * alpha)
 		draw_circle(pos, radius * 0.86, Color(0.62, 0.57, 0.49, 0.28 * alpha))
@@ -1535,14 +1598,14 @@ func get_tile_texture(terrain: StringName) -> Texture2D:
 	return loaded
 
 
-func _build_hex_uvs(corners: PackedVector2Array, center: Vector2, radius: float) -> PackedVector2Array:
+func _build_hex_uvs(corners: PackedVector2Array, center: Vector2, radius: float, uv_scale: float = TILE_UV_SCALE) -> PackedVector2Array:
 	var uvs: PackedVector2Array = PackedVector2Array()
 	var safe_radius: float = maxf(1.0, radius)
 	for pt: Vector2 in corners:
 		var local: Vector2 = (pt - center) / safe_radius
 		uvs.append(Vector2(
-			clampf(0.5 + local.x * TILE_UV_SCALE, 0.0, 1.0),
-			clampf(0.5 + local.y * TILE_UV_SCALE, 0.0, 1.0)
+			clampf(0.5 + local.x * uv_scale, 0.0, 1.0),
+			clampf(0.5 + local.y * uv_scale, 0.0, 1.0)
 		))
 	return uvs
 

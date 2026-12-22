@@ -191,6 +191,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.summary.actions": "행동 기록: 공격 %d회 · 도망 %d회 · 식량 %d · 수분 %d",
 		"ui.warning.death_ahead": "죽음 앞에 있다",
 		"ui.warning.event_locked": "이벤트 선택 완료 전까지 행동 잠금",
+		"ui.noise_event.title": "큰 소음 감지",
+		"ui.noise_event.desc": "가까이서 나뭇가지가 부러집니다. 무언가가 소리를 듣고 다가옵니다.",
+		"ui.noise_event.safe": "불 끄고 숨기",
+		"ui.noise_event.risky": "방어 태세·대기",
 		"ui.backpack.title": "배낭 인벤토리",
 		"ui.backpack.tab.use": "사용",
 		"ui.backpack.tab.craft": "조합",
@@ -217,6 +221,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.summary.actions": "Actions: Attacks %d · Flees %d · Food %d · Water %d",
 		"ui.warning.death_ahead": "On the Brink of Death",
 		"ui.warning.event_locked": "Actions locked until event resolved",
+		"ui.noise_event.title": "Loud Noise Detected",
+		"ui.noise_event.desc": "A twig snaps nearby. Something heard you and is closing in.",
+		"ui.noise_event.safe": "Extinguish Fire & Hide",
+		"ui.noise_event.risky": "Prepare Defenses & Wait",
 		"ui.backpack.title": "Backpack Inventory",
 		"ui.backpack.tab.use": "Use",
 		"ui.backpack.tab.craft": "Craft",
@@ -230,6 +238,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] After: %d/%d (Move blocked)",
 	},
 	"ja": {
+		"ui.noise_event.title": "大きな物音",
+		"ui.noise_event.desc": "近くで枝が折れる音。何かが音を聞きつけて近づいてくる。",
+		"ui.noise_event.safe": "火を消して隠れる",
+		"ui.noise_event.risky": "防御態勢で待つ",
 		"ui.mode.normal": "モード: 通常",
 		"ui.mode.ironman": "モード: 鉄人",
 		"ui.mode.normal_desc": "睡眠時に自動保存 · ロード時に睡眠座標へ復帰",
@@ -2259,7 +2271,7 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 	if bool(context.get("in_cover", false)) and not seen_ids.has("passive_cover"):
 		passives.append({
 			"id": "passive_cover",
-			"label": "숲 은엄폐",
+			"label": "지형 은엄폐",
 			"category": EFFECT_CATEGORY_PASSIVE,
 			"remaining_turns": -1,
 			"detail": "적 시야 탐지 차단",
@@ -2368,7 +2380,7 @@ func evaluate_sleep_zone(tile_summary: Dictionary = {}, noise_summary: Dictionar
 		reason = "평온한 지형"
 	elif risk_level == &"medium":
 		is_normal = true
-		reason = "숲 은엄폐 야영" if provides_cover else "보통 위험 지형 야영"
+		reason = "은엄폐 지형 야영" if provides_cover else "보통 위험 지형 야영"
 	else:
 		is_safe = false
 		reason = "위험 지형 야외 노숙" if risk_level == &"high" else "노출된 야외 구역"

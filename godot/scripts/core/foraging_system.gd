@@ -32,6 +32,20 @@ const NOISE_ENCOUNTER_THRESHOLD: int = 6
 const DEFAULT_NOISE_ENCOUNTER_THRESHOLD: int = NOISE_ENCOUNTER_THRESHOLD
 # 도로 노출 보정: 도로 위 채집과 0AP 연속 도로 이동에 더해지는 소음 (누적되면 기존 소음 조우로 이어진다)
 const ROAD_NOISE_BONUS: int = 1
+# V2-17 소음 이벤트: 임계치 도달 시 15~30% 확률로 발동 (일차 단계 + 초과 소음 1당 2%p)
+const NOISE_EVENT_ID: StringName = &"noise_event"
+const NOISE_EVENT_CHANCE_MIN: float = 0.15
+const NOISE_EVENT_CHANCE_MAX: float = 0.30
+const NOISE_EVENT_CHANCE_BY_TIER: Dictionary = {&"calm": 0.15, &"alert": 0.20, &"crisis": 0.25}
+const NOISE_EVENT_HIDE_CHANCE: float = 0.70
+const NOISE_EVENT_HIDE_COVER_BONUS: float = 0.15
+const NOISE_EVENT_HIDE_FARMLAND_PENALTY: float = 0.15
+const NOISE_EVENT_HIDE_STRESS: int = 10
+const NOISE_EVENT_DEFEND_COMBAT_CHANCE: float = 0.50
+const NOISE_EVENT_DEFEND_STRESS: int = 4
+const NOISE_EVENT_DEFEND_ENEMY_HP_RATIO: float = 0.75
+const NOISE_EVENT_DECAY_MAX: float = 0.50 # 숨기 성공
+const NOISE_EVENT_DECAY_MIN: float = 0.35 # 발각 또는 방어 태세
 const FLEE_NOISE_DECAY_MIN: int = 2
 const DEFAULT_MAP_EVENT_CHANCE: float = 0.25
 const REVISIT_CHANCE_PENALTY_PER_VISIT: float = 0.22
@@ -54,6 +68,9 @@ const TERRAIN_LOUD_NOISE_BONUS: Dictionary = {
 	&"forest": 0.05,
 	&"hill": 0.08,
 	&"mountain": 0.06,
+	&"marsh": -0.06,
+	&"ruins": 0.08,
+	&"farmland": 0.0,
 	&"city": 0.12,
 }
 const LOUD_NOISE_DAY_BONUS_PER_TIER: float = 0.06
@@ -458,6 +475,47 @@ const FORAGE_TABLE: Dictionary = {
 			{"id": "branch", "weight": 20, "tags": ["재료"]},
 			{"id": "wild_herb", "weight": 15, "tags": ["식량", "의약품"]},
 		],
+	},
+	&"marsh": {
+		"forageable": true,
+		"ap_cost": 1,
+		"noise": 1,
+		"drops": [
+			{"id": "wild_herb", "weight": 45, "tags": ["식량", "의약품"]},
+			{"id": "wild_berry", "weight": 20, "tags": ["식량", "일회용"]},
+			{"id": "branch", "weight": 20, "tags": ["재료"]},
+			{"id": "water_bottle", "weight": 15, "tags": ["식량", "수분"]},
+		],
+	},
+	&"ruins": {
+		"forageable": true,
+		"ap_cost": 1,
+		"noise": 3,
+		"drops": [
+			{"id": "scrap_metal", "weight": 35, "tags": ["재료"]},
+			{"id": "scrap_cloth", "weight": 25, "tags": ["재료"]},
+			{"id": "rope", "weight": 15, "tags": ["재료"]},
+			{"id": "duct_tape", "weight": 10, "tags": ["재료"]},
+			{"id": "canned_food", "weight": 8, "tags": ["식량", "일회용"]},
+			{"id": "bandage", "weight": 7, "tags": ["의약품", "일회용"]},
+		],
+	},
+	&"farmland": {
+		"forageable": true,
+		"ap_cost": 1,
+		"noise": 2,
+		"drops": [
+			{"id": "wild_berry", "weight": 55, "tags": ["식량", "일회용"]},
+			{"id": "wild_herb", "weight": 20, "tags": ["식량", "의약품"]},
+			{"id": "branch", "weight": 15, "tags": ["재료"]},
+			{"id": "canned_food", "weight": 10, "tags": ["식량", "일회용"]},
+		],
+	},
+	&"cliff": {
+		"forageable": false,
+		"ap_cost": -1,
+		"noise": 0,
+		"drops": [],
 	},
 	&"mountain": {
 		"forageable": false,
@@ -1302,6 +1360,92 @@ func add_noise(delta: int, source_coord: Vector2i = Vector2i.ZERO) -> int:
 	return accumulated_noise
 
 
+func get_noise_event_chance(game_state_override: Node = null) -> float:
+	var tier: StringName = StringName(get_current_day_scaling(game_state_override).get("tier", SCALING_TIER_CALM))
+	var excess: int = maxi(0, accumulated_noise - noise_encounter_threshold)
+	return clampf(float(NOISE_EVENT_CHANCE_BY_TIER.get(tier, NOISE_EVENT_CHANCE_MIN)) + 0.02 * float(excess), NOISE_EVENT_CHANCE_MIN, NOISE_EVENT_CHANCE_MAX)
+
+
+## 임계치에 도달한 상태에서 소음 이벤트가 발동하는지 판정한다. 실패하면 소음은 그대로 남아 다음 소음 때 다시 판정한다.
+func roll_noise_event(game_state_override: Node = null, forced_roll: float = -1.0) -> bool:
+	if not is_noise_threshold_reached():
+		return false
+	var roll: float = forced_roll if forced_roll >= 0.0 else _rng.randf()
+	return roll < get_noise_event_chance(game_state_override)
+
+
+func get_noise_hide_chance(coord: Vector2i) -> float:
+	var chance: float = NOISE_EVENT_HIDE_CHANCE
+	if _hex_grid != null and _hex_grid.has_tile(coord):
+		if _hex_grid.is_cover_tile(coord):
+			chance += NOISE_EVENT_HIDE_COVER_BONUS
+		elif _hex_grid.get_terrain(coord) == HexGrid.TERRAIN_FARMLAND:
+			chance -= NOISE_EVENT_HIDE_FARMLAND_PENALTY
+	return clampf(chance, 0.05, 0.95)
+
+
+## 맵 이벤트와 같은 형식의 선택지를 만든다 (safe = 숨기, risky = 방어 태세).
+func build_noise_event_offer(coord: Vector2i) -> Dictionary:
+	return {
+		"triggered": true,
+		"reason": &"",
+		"source": &"noise",
+		"coord": coord,
+		"event_id": NOISE_EVENT_ID,
+		"title": "큰 소음 감지",
+		"description": "가까이서 나뭇가지가 부러집니다. 무언가가 소리를 듣고 다가옵니다.",
+		"threat": &"high",
+		"art_path": "res://assets/events/event_noise.png",
+		"choices": {
+			EVENT_CHOICE_SAFE: {
+				"label": "불 끄고 숨기",
+				"tag": "회피",
+				"hint": "%d%% 회피 · 스트레스+%d · 실패 시 전투" % [roundi(get_noise_hide_chance(coord) * 100.0), NOISE_EVENT_HIDE_STRESS],
+			},
+			EVENT_CHOICE_RISKY: {
+				"label": "방어 태세·대기",
+				"tag": "대비",
+				"hint": "%d%% 전투(적 체력 -%d%%) · 스트레스+%d" % [roundi(NOISE_EVENT_DEFEND_COMBAT_CHANCE * 100.0), roundi((1.0 - NOISE_EVENT_DEFEND_ENEMY_HP_RATIO) * 100.0), NOISE_EVENT_DEFEND_STRESS],
+			},
+		},
+	}
+
+
+## 소음 이벤트 선택 결과. 소음은 0으로 지우지 않고 35~50%만 줄인다.
+func resolve_noise_event(choice: StringName, coord: Vector2i, game_state_override: Node = null, forced_roll: float = -1.0) -> Dictionary:
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return {"ok": false, "reason": &"missing_game_state", "event_id": NOISE_EVENT_ID}
+	var is_defend: bool = normalize_event_choice(choice) == EVENT_CHOICE_RISKY
+	var roll: float = forced_roll if forced_roll >= 0.0 else _rng.randf()
+	var combat: bool = roll < NOISE_EVENT_DEFEND_COMBAT_CHANCE if is_defend else roll >= get_noise_hide_chance(coord)
+	var stress_delta: int = NOISE_EVENT_DEFEND_STRESS if is_defend else NOISE_EVENT_HIDE_STRESS
+	if state.has_method("apply_vital_deltas"):
+		state.call("apply_vital_deltas", 0, stress_delta, 0, 0)
+	var noise_before: int = accumulated_noise
+	var decay_ratio: float = NOISE_EVENT_DECAY_MIN if is_defend or combat else NOISE_EVENT_DECAY_MAX
+	if noise_before > 0:
+		decay_noise(maxi(1, roundi(float(noise_before) * decay_ratio)))
+	var offer: Dictionary = build_noise_event_offer(coord)
+	var choice_key: StringName = EVENT_CHOICE_RISKY if is_defend else EVENT_CHOICE_SAFE
+	return {
+		"triggered": true,
+		"ok": true,
+		"reason": &"",
+		"source": &"noise",
+		"coord": coord,
+		"event_id": NOISE_EVENT_ID,
+		"choice": choice_key,
+		"choice_label": offer["choices"][choice_key]["label"],
+		"title": offer["title"],
+		"added_cards": [],
+		"noise_delta": accumulated_noise - noise_before,
+		"vital_deltas": {"hp": 0, "stress": stress_delta, "hunger": 0, "thirst": 0, "pollution": 0},
+		"combat_triggered": combat,
+		"enemy_hp_ratio": NOISE_EVENT_DEFEND_ENEMY_HP_RATIO if is_defend else 1.0,
+	}
+
+
 func decay_noise(amount: int) -> int:
 	if amount <= 0 or (accumulated_noise <= 0 and noise_status_level == NOISE_STATE_QUIET):
 		return accumulated_noise
@@ -1923,7 +2067,7 @@ func get_collect_water_block_reason(
 		return &"missing_hex_grid"
 	if not _hex_grid.has_tile(coord):
 		return &"out_of_bounds"
-	if not is_near_river(coord):
+	if not is_near_river(coord) and _hex_grid.get_terrain(coord) != HexGrid.TERRAIN_MARSH:
 		return &"not_near_water"
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:

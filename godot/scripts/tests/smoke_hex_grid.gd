@@ -334,6 +334,25 @@ func _initialize() -> void:
     assert(road_grid.get_move_cost(Vector2i(2, 0)) == 1, "턴이 끝나면 연속 도로 보너스가 초기화되어야 함")
     print("[PASS] 유닛별 예상 경로 칸 수·차단 절단·표시/실제 이동 일치 및 도로 연속 이동 AP 보정 확인")
 
+    # V2-16: 신규 지형 4종 규칙·시야 보정·텍스처, 생성 시 등장, 세이브 왕복
+    var nt_grid = hex_script.new(gs)
+    nt_grid.dynamic_expansion_enabled = false
+    for nt: Array in [[&"marsh", 2, true, 1], [&"ruins", 2, true, 2], [&"farmland", 1, false, 3], [&"cliff", -1, false, 2]]:
+        nt_grid.set_tile(Vector2i(9, 0), nt[0], hex_script.VisibilityState.VISIBLE)
+        assert(nt_grid.get_move_cost(Vector2i(9, 0)) == nt[1] and nt_grid.is_passable(Vector2i(9, 0)) == (nt[1] > 0) and nt_grid.is_cover_tile(Vector2i(9, 0)) == nt[2] and nt_grid.get_effective_vision_radius(Vector2i(9, 0)) == nt[3], "신규 지형 규칙 불일치: %s" % nt[0])
+        assert(auto_view.get_tile_texture_path(nt[0]) == "" or auto_view.get_tile_texture(nt[0]) != null, "신규 지형 텍스처 로드 실패")
+        var nt_back = hex_script.new()
+        assert(nt_back.import_tile_progress(JSON.parse_string(JSON.stringify(nt_grid.export_tile_progress()))) and nt_back.get_terrain(Vector2i(9, 0)) == nt[0], "신규 지형 세이브 왕복 실패")
+    nt_grid.set_tile(Vector2i(8, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    assert(nt_grid.get_effective_vision_radius(Vector2i(8, 0)) == 3, "절벽과 맞닿은 칸은 시야 +1이어야 함")
+    var nt_seen: Dictionary = {}
+    for nt_seed: int in range(20):
+        nt_grid.generate_demo_map(4, nt_seed)
+        for nt_c: Vector2i in nt_grid.get_all_coords():
+            nt_seen[nt_grid.get_terrain(nt_c)] = true
+    assert(nt_seen.has(&"marsh") and nt_seen.has(&"ruins") and nt_seen.has(&"farmland") and nt_seen.has(&"cliff"), "신규 지형이 맵 생성에 등장해야 함")
+    print("[PASS] 신규 지형 4종(습지·폐허·농지·절벽) 규칙·시야·생성·세이브 확인")
+
     # 캠프파이어 타일 설치·직렬화 및 일차·소음 기반 동적 적 스폰 확인
     assert(patrol_grid.set_tile_campfire(Vector2i(0, 0), true) and patrol_grid.has_tile_campfire(Vector2i(0, 0)), "캠프파이어 타일 설정/조회 실패")
     var cf_exported: Dictionary = patrol_grid.export_tile_progress()

@@ -1180,8 +1180,9 @@ func _initialize() -> void:
 	)
 	assert(
 		hud_v33._top_bar_panel.is_ancestor_of(hud_v33._top_log_bar_box)
-		and hud_v33._top_log_bar_box.get_index() == hud_v33._top_unified_status_box.get_index() + 1,
-		"활동 로그 1줄 바는 최상단에서 일차/체온/소음과 저장/로드 버튼 사이에 위치해야 함"
+		and hud_v33._top_vitals_ribbon_panel.is_ancestor_of(hud_v33._top_unified_status_box)
+		and hud_v33._top_unified_status_box.get_index() == 0,
+		"일차/체온/소음은 상단 바 맨 왼쪽에, 활동 로그는 별도 로그 바에 위치해야 함"
 	)
 	assert(
 		hud_v33._left_bottom_dock.is_ancestor_of(hud_v33._bottom_vitals_panel)
@@ -1740,7 +1741,7 @@ func _initialize() -> void:
 	assert(int(derived_b3.get("scavenge_luck_pct", 0)) >= 15, "유물 채집 행운 보너스 반영 실패")
 	assert(str(gs_b3.get_day_time_phase().get("en", "")) == "MORNING", "풀 AP 시 시간대는 MORNING이어야 함")
 	hud_b3.refresh_from_state()
-	assert(hud_b3._top_vitals_ribbon_panel != null and hud_b3._ribbon_hp_label.text.contains("HP 100/100"), "상단 5대 수치 바이탈 리본 바 표시 누락")
+	assert(hud_b3._top_vitals_ribbon_panel != null and hud_b3._ribbon_hp_label.text.contains("체력 100/100"), "상단 5대 수치 바이탈 리본 바 표시 누락")
 	assert(hud_b3._ribbon_ap_label.text.contains("4/4 AP"), "상단 바이탈 리본 바 AP 표시 누락")
 	assert(hud_b3._day_phase_label != null and hud_b3._day_phase_label.text.contains("DAY 1 — MORNING"), "좌하단 DAY-PHASE 배지 표시 누락")
 	assert(hud_b3._backpack_button.text.contains("BAG (") and hud_b3._backpack_button.text.contains("/"), "하단 BAG 버튼 실시간 카드 수 표시 누락")
@@ -2219,6 +2220,34 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(old_a.import_tile_progress(ev_json) and old_b.import_tile_progress(ev_json), "구버전 세이브 로드 실패")
 	assert(old_a.has_event_hint(Vector2i(2, 0)) and old_a.get_active_event_id(Vector2i(2, 0)) == old_b.get_active_event_id(Vector2i(2, 0)), "구버전 마커는 같은 이벤트로 고정 배정되어야 함")
 	assert(not old_a.has_event_hint(ev_c), "구버전에서 이미 밟은 타일의 마커는 비워져야 함")
+	# 35) V2-17·NEW GAME 방어: 임계치 도달은 자동 전투가 아닌 확률 이벤트, 부분 감쇠, 저장 존재 시 확인창
+	hud2._hide_combat_popup()
+	gs.reset_state(false)
+	forage.reset_noise()
+	forage.set_noise_encounter_threshold(6)
+	forage.accumulated_noise = 6
+	assert(is_equal_approx(forage.get_noise_event_chance(gs), 0.15) and forage.roll_noise_event(gs, 0.14) and not forage.roll_noise_event(gs, 0.15), "소음 이벤트 기본 확률은 15%여야 함")
+	forage.accumulated_noise = 60
+	assert(is_equal_approx(forage.get_noise_event_chance(gs), 0.30), "소음 이벤트 확률 상한은 30%여야 함")
+	forage.accumulated_noise = 10
+	assert(forage.resolve_noise_event(&"safe", Vector2i.ZERO, gs, 0.0)["noise_delta"] == -5 and forage.accumulated_noise == 5, "숨기 성공 시 소음 -50%여야 함")
+	forage.accumulated_noise = 20
+	assert(forage.resolve_noise_event(&"risky", Vector2i.ZERO, gs, 0.9)["noise_delta"] == -7, "방어 태세 시 소음 -35%여야 함")
+	hud2._noise_event_queued = true
+	assert(hud2._flush_noise_event() and hud2.has_pending_map_event() and not hud2.is_manual_combat_active() and hud2._event_safe_button.text == "불 끄고 숨기" and is_equal_approx(hud2._event_art_frame.custom_minimum_size.aspect(), 16.0 / 9.0), "소음 이벤트는 전투 대신 우측 16:9 패널로 열려야 함")
+	var noise_ev: Dictionary = hud2.trigger_resolve_map_event(&"risky")
+	assert(forage.accumulated_noise > 0 and bool(noise_ev["combat_triggered"]) == hud2.is_manual_combat_active(), "선택 결과에 따라서만 전투가 열리고 소음은 일부 남아야 함")
+	hud2.close_manual_combat(true)
+	hud2._hide_combat_popup()
+	hud2.open_main_menu(TEST_SAVE_PATH)
+	assert(bool(gs.save_to_file(TEST_SAVE_PATH).get("ok", false)), "새 게임 확인용 저장 실패")
+	gs.set_hp(61)
+	assert(not hud2.request_new_game_from_menu() and hud2.is_new_game_confirm_visible() and gs.hp == 61, "저장이 있으면 NEW GAME은 확인창부터 띄워야 함")
+	hud2._new_game_confirm_no_button.pressed.emit()
+	assert(not hud2.is_new_game_confirm_visible() and gs.hp == 61 and hud2.is_main_menu_open(), "아니오 선택 시 아무것도 바뀌면 안 됨")
+	hud2.request_new_game_from_menu()
+	hud2._new_game_confirm_yes_button.pressed.emit()
+	assert(not hud2.is_main_menu_open() and gs.hp == 100, "예 선택 시 새 게임이 시작되어야 함")
 	hud2.free()
 	gs.free()
 	print("[PASS] 30. 수면 3단계 차등·일차 정산 엔딩·스탯 보정 적용/해제·전투/이벤트 사망 기록 회귀 확인")
@@ -2226,3 +2255,4 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	print("[PASS] 32. 하단 버튼 순서·X 닫기 버튼(잠금 모달 제외)·60/30% 색 임계치·시작 노출 기본값 확인")
 	print("[PASS] 33. 우측 액션 패널 유지·이벤트 우측 전환과 강제 잠금·결과 표시·로그 바 복원 확인")
 	print("[PASS] 34. 타일 이벤트 마커 연동·안개/소진 상태·선택지별 효과 분리·세이브 왕복/구버전 폴백 확인")
+	print("[PASS] 35. 소음 이벤트 확률·부분 감쇠·우측 패널, NEW GAME 덮어쓰기 확인창 확인")
