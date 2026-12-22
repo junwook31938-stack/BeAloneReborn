@@ -610,7 +610,7 @@ func _initialize() -> void:
 
 	# 조건 미충족 시 씻기/모닥불 버튼 비활성화 및 사유 라벨 표시 확인
 	assert(hud_s3._wash_button.disabled and hud_s3._campfire_button.disabled, "강물 비인접·모닥불 미보유 시 두 버튼 모두 비활성화되어야 함")
-	assert(hud_s3._survival_action_hint_label.text.contains("강물 인접 필요") and hud_s3._survival_action_hint_label.text.contains("모닥불 카드 필요"), "비활성화 사유가 힌트 라벨에 표시되어야 함")
+	assert(hud_s3._survival_action_hint_label.text.contains("강물 근처 아님") and hud_s3._survival_action_hint_label.text.contains("모닥불 카드 필요"), "비활성화 사유가 힌트 라벨에 표시되어야 함")
 
 	# 강물 인접 타일 (1,0) 이동 + 모닥불 카드 보유 -> 두 버튼 활성화 및 실행(감염 불변 / AP 1 체온 회복)
 	assert(grid_s3.try_move_to(Vector2i(1, 0), gs_s3), "강물 인접 타일 (1,0) 이동 실패")
@@ -1227,7 +1227,7 @@ func _initialize() -> void:
 
 	# AP 0 도달 시 AP 소모 행동 버튼 전부 비활성화, 턴종료·배낭·저장/로드는 활성 유지
 	map_v33.handle_tile_tap(Vector2i(1, 0)) # 인접 이동 가능 타일 선택
-	assert(not hud_v33._forage_button.disabled and not hud_v33._collect_water_button.disabled and not hud_v33._bottom_move_button.disabled, "AP > 0 상태에서 조사/채수/이동 버튼이 활성화되어야 함")
+	assert(not hud_v33._forage_button.disabled and hud_v33._collect_water_button.disabled and (hud_v33._action_rows["collect_water"]["reason"] as Label).text == "빈 물병 필요" and not hud_v33._bottom_move_button.disabled, "AP > 0 상태에서 조사/이동은 활성화되고, 빈 물병이 없는 채수는 이유와 함께 잠겨야 함")
 	assert(gs_v33.consume_ap(4), "AP 4 전량 소모 실패")
 	assert(
 		hud_v33._forage_button.disabled
@@ -1411,7 +1411,7 @@ func _initialize() -> void:
 		and hud_b1._next_day_button.text == "END TURN",
 		"하단 4버튼(MENU/ACTION/BAG/END TURN) 라벨 불일치"
 	)
-	assert(hud_b1._action_toast_grid.columns == 2 and hud_b1._action_toast_grid.get_child_count() == 4, "ACTION 토스트는 2x2 4버튼 그리드여야 함")
+	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 4 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button, "ACTION 패널은 행 전체가 버튼인 4x1 목록이어야 함")
 	assert(not hud_b1.is_action_toast_open(), "초기 상태에서 ACTION 토스트는 닫혀 있어야 함")
 	assert(hud_b1.toggle_action_toast() and hud_b1.is_action_toast_open(), "ACTION 클릭 시 2x2 토스트가 열려야 함")
 	hud_b1._on_forage_pressed()
@@ -1466,8 +1466,8 @@ func _initialize() -> void:
 	gs_b1.set_pollution(60)
 	gs_b1.set_body_temp(34.5)
 	hud_b1.refresh_from_state()
-	assert(not hud_b1.is_active_effects_expanded() and hud_b1._active_effects_toggle_button.text.contains("ACTIVE EFFECTS ▼"), "ACTIVE EFFECTS 탭은 기본 접힘(▼)이어야 함")
-	assert(hud_b1.toggle_active_effects() and hud_b1.is_active_effects_expanded() and hud_b1._active_effects_toggle_button.text.contains("ACTIVE EFFECTS ▲"), "ACTIVE EFFECTS 클릭 시 펼침(▲)으로 전환되어야 함")
+	assert(not hud_b1.is_active_effects_expanded() and hud_b1._active_effects_toggle_button.text.contains("상태 효과 ▼"), "ACTIVE EFFECTS 탭은 기본 접힘(▼)이어야 함")
+	assert(hud_b1.toggle_active_effects() and hud_b1.is_active_effects_expanded() and hud_b1._active_effects_toggle_button.text.contains("상태 효과 ▲"), "ACTIVE EFFECTS 클릭 시 펼침(▲)으로 전환되어야 함")
 	hud_b1.apply_responsive_layout(Vector2(390.0, 844.0))
 	assert(hud_b1.get_active_effects_snapshot().size() >= 5 and hud_b1.get_active_effects_overflow_count() >= 2 and hud_b1._active_effects_overflow_button.visible and hud_b1._active_effects_overflow_button.text.contains("+"), "모바일 화면에서 4개 이상 효과 시 +N 더보기 버튼이 표시되어야 함")
 	assert(hud_b1.toggle_active_effects_show_all() and hud_b1.get_active_effects_overflow_count() == 0, "+N 더보기 클릭 시 전체 효과가 펼쳐져야 함")
@@ -1744,9 +1744,9 @@ func _initialize() -> void:
 	assert(int(derived_b3.get("scavenge_luck_pct", 0)) >= 15, "유물 채집 행운 보너스 반영 실패")
 	assert(str(gs_b3.get_day_time_phase().get("en", "")) == "MORNING", "풀 AP 시 시간대는 MORNING이어야 함")
 	hud_b3.refresh_from_state()
-	assert(hud_b3._top_vitals_ribbon_panel != null and hud_b3._ribbon_hp_label.text.contains("체력 100/100"), "상단 5대 수치 바이탈 리본 바 표시 누락")
+	assert(hud_b3._top_vitals_ribbon_panel != null and hud_b3.get_ribbon_text("hp") == "100", "상단 5대 수치 바이탈 리본 바 표시 누락")
 	assert(hud_b3._ribbon_ap_label.text.contains("4/4 AP"), "상단 바이탈 리본 바 AP 표시 누락")
-	assert(hud_b3._day_phase_label != null and hud_b3._day_phase_label.text.contains("DAY 1 — MORNING"), "좌하단 DAY-PHASE 배지 표시 누락")
+	assert(hud_b3._day_phase_label != null and hud_b3._day_phase_label.text == "아침" and hud_b3._day_label.text.begins_with("1일차"), "좌하단 DAY-PHASE 배지 표시 누락")
 	assert(hud_b3._backpack_button.text.contains("BAG (") and hud_b3._backpack_button.text.contains("/"), "하단 BAG 버튼 실시간 카드 수 표시 누락")
 	assert(hud_b3.open_action_toast() and hud_b3._action_toast_header_label != null and not hud_b3._action_toast_header_label.text.is_empty(), "말풍선형 2x2 액션 토스트 타일 헤더 누락")
 	hud_b3.close_action_toast()
@@ -2126,9 +2126,9 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud2._build_ui()
 	hud2.set_game_state(gs)
 	hud2.set_foraging_system(forage)
-	assert(hud2._ribbon_pollution_label.is_visible_in_tree() or hud2._top_vitals_ribbon_panel.is_ancestor_of(hud2._ribbon_pollution_label), "오염도는 상단 리본에 있어야 함")
+	assert(hud2._top_vitals_ribbon_panel.is_ancestor_of(hud2._ribbon_cells["pollution"]["label"]), "오염도는 상단 리본에 있어야 함")
 	gs.set_pollution(58)
-	assert(hud2._ribbon_pollution_label.text == "오염 58/100" and is_equal_approx(hud2._ribbon_pollution_bar.value, 58.0) and hud2._ribbon_pollution_delta_label.text == "▲58" and hud2._ribbon_pollution_delta_label.visible, "오염도 수치·게이지·변화량 표시 불일치")
+	assert(hud2.get_ribbon_text("pollution") == "58" and int(hud2._ribbon_cells["pollution"]["value"]) == 58 and (hud2._ribbon_cells["pollution"]["delta"] as Label).text == "▲58", "오염도 수치·변화량 표시 불일치")
 	assert(hud2._day_badge_stats_row.visible and hud2._day_badge_stats_row.get_child_count() == 1, "보정 중인 스탯(민첩)만 배지로 표시되어야 함")
 	assert(hud2._top_bar_panel.visible and not hud2._left_panel.visible, "로그 바는 노출되고 정보창은 타일 선택 전에는 숨겨져야 함")
 	hud2.update_tile_info(grid.get_tile_summary(Vector2i.ZERO))
@@ -2138,10 +2138,10 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(hud2.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud2.select_backpack_card(0), "배낭 카드 선택 실패")
 	assert(not hud2._left_panel.visible and not hud2._top_bar_panel.visible, "배낭을 열면 보드 패널은 숨겨져야 함")
 	var pol_entry: Dictionary = hud2._backpack_vital_bars["pollution"] as Dictionary
-	assert((pol_entry["preview"] as ColorRect).visible and (pol_entry["val"] as Label).text.contains("(+10)") and hud2._ribbon_pollution_preview.visible, "적용 전 오염도 변화가 반투명 오버레이와 수치로 표시되어야 함")
+	assert((pol_entry["preview"] as ColorRect).visible and (pol_entry["val"] as Label).text.contains("(+10)") and (hud2._ribbon_cells["pollution"]["delta"] as Label).text == "+10", "적용 전 오염도 변화가 반투명 오버레이와 수치로 표시되어야 함")
 	assert(hud2.select_backpack_card(1) and hud2._backpack_stats_summary_label.text.contains("STR 2 (+1)") and gs.get_card_limit() == 40, "장착 전 근력 변화 미리보기는 상태를 바꾸지 않고 표시되어야 함")
 	hud2.close_backpack_modal()
-	assert(not hud2._ribbon_pollution_preview.visible and hud2._left_panel.visible and hud2._top_bar_panel.visible, "배낭을 닫으면 미리보기가 지워지고 보드 패널이 복원되어야 함")
+	assert((hud2._ribbon_cells["pollution"]["delta"] as Label).text != "+10" and hud2._left_panel.visible and hud2._top_bar_panel.visible, "배낭을 닫으면 미리보기가 지워지고 보드 패널이 복원되어야 함")
 	# 32) 배치 3: 하단 버튼 순서, X 닫기 버튼(잠금 모달 제외), 60/30% 색 임계치, 시작 시 패널 노출 기본값
 	assert(hud2.show_log_bar_on_start and hud2.show_tile_inspector_on_start, "로그 바·타일 정보창 시작 노출 기본값은 true여야 함")
 	var dock_order: Array = hud2._console_menu_button.get_parent().get_children()
@@ -2355,6 +2355,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	print("[PASS] 37. 전투 UI 타겟 전환·퀵 칩 수량/도주 보정·턴 순서·액션 패널 숨김 확인")
 	_test_load_camera_focus(gs_script, hud_script)
 	_test_mobile_heat_and_export_rules(hud_script)
+	_test_fixed_ribbon_and_action_rows(gs_script, hud_script, forage_script)
 
 
 # 39) V2-15: 모든 로드 경로에서 시점·선택·타일 정보가 저장된 칸으로 복원되고 방문 횟수는 늘지 않는다
@@ -2488,3 +2489,81 @@ func _test_mobile_heat_and_export_rules(hud_script: GDScript) -> void:
 				for pattern: String in excludes:
 					assert(not found.get_string().trim_prefix("res://").match(pattern.strip_edges()), "%s 가 APK 제외 파일 %s 를 참조함" % [file_name, found.get_string()])
 	print("[PASS] 40. V2-19 화면 밖 타일 생략·모바일 프레임 상한·이미지 축소 규칙·APK 제외 목록 확인")
+
+
+# 41) V2-08·V2-21: 값·효과가 바뀌어도 상단 칸 위치 고정, 4x1 액션 행, 언어 전환, 이중 실행 방지
+func _test_fixed_ribbon_and_action_rows(gs_script: GDScript, hud_script: GDScript, forage_script: GDScript) -> void:
+	var gs = gs_script.new()
+	gs.reset_state(false)
+	var grid = load("res://scripts/core/hex_grid.gd").new(gs)
+	grid.generate_demo_map(3, 505)
+	grid.set_tile(Vector2i.ZERO, &"plain")
+	var map_view = load("res://scripts/ui/hex_map_view.gd").new()
+	map_view.set_game_state(gs)
+	map_view.set_grid(grid)
+	var hud = hud_script.new()
+	hud.auto_bind_sibling_map_view = false
+	hud.use_loot_confirm_dialog = false
+	hud._build_ui()
+	hud.set_game_state(gs)
+	hud.bind_hex_map_view(map_view)
+	hud.set_foraging_system(forage_script.new(grid, gs, 7))
+
+	for vp_size: Vector2 in [Vector2(1152, 648), Vector2(1152, 2048)]:
+		hud.apply_responsive_layout(vp_size)
+		var is_portrait: bool = vp_size.y > vp_size.x
+		assert(hud._ribbon_second_row.visible == is_portrait and hud._ribbon_gauge_row.get_parent() == (hud._ribbon_second_row if is_portrait else hud._ribbon_top_row), "세로 화면에서만 리본이 2줄이어야 함")
+		gs.clear_active_effects()
+		gs.set_hp(100)
+		var base_layout: Array = _measure_ribbon(hud, vp_size)
+		for hp_value: int in [9, 90, 0, 100]:
+			hud._set_ribbon_value("hp", hp_value, 100)
+			assert(_measure_ribbon(hud, vp_size) == base_layout, "체력이 %d로 바뀌어도 칸 위치가 같아야 함" % hp_value)
+		hud.set_vital_preview({"pollution": 100, "hp": -35})
+		assert((hud._ribbon_cells["hp"]["delta"] as Label).text == "-35" and _measure_ribbon(hud, vp_size) == base_layout, "미리보기가 칸을 밀면 안 됨")
+		hud.clear_vital_preview()
+		for i: int in 2:
+			gs.add_active_effect("ribbon_test_%d" % i, "아주 긴 이름의 상태 효과", &"buff", 3, "시험")
+			hud.refresh_from_state()
+			assert(_measure_ribbon(hud, vp_size) == base_layout, "효과 칩이 %d개여도 칸 위치가 같아야 함" % (i + 1))
+	hud._set_ribbon_value("hp", 9, 100)
+	assert(hud.get_ribbon_text("hp") == "9!", "위험 단계는 색 외에 ! 로도 표시해야 함")
+	assert(hud.toggle_info_popover("vital:hp") and hud._popover_title_label.text == "체력" and hud._popover_value_label.text == "9 / 100", "설명창은 이름과 현재값/최대값을 유지해야 함")
+	hud.toggle_info_popover("vital:hp")
+	hud.apply_responsive_layout(Vector2(1152, 648))
+
+	assert(hud.open_action_toast(), "액션 패널 열기 실패")
+	var expected: Dictionary = {"ko": ["채집", "씻기", "채수", "모닥불"], "en": ["Forage", "Wash", "Collect Water", "Campfire"], "ja": ["採集", "洗う", "水くみ", "焚き火"]}
+	for code: String in expected:
+		hud.set_locale_code(code)
+		var names: Array = []
+		for action_id: String in ["forage", "wash", "collect_water", "campfire"]:
+			names.append((hud._action_rows[action_id]["name"] as Label).text)
+			assert((hud._action_rows[action_id]["button"] as Button).custom_minimum_size.y >= 48.0, "행동 행은 48px 이상이어야 함")
+		assert(names == expected[code] and hud.is_action_toast_open(), "%s: 열린 패널의 행동 이름이 바로 바뀌어야 함 %s" % [code, names])
+	hud.set_locale_code("ko")
+	for code: String in ["ko", "en", "ja"]:
+		var table: Dictionary = gs_script.I18N_TABLE[code]
+		for key: String in gs_script.I18N_TABLE["ko"]:
+			assert(table.has(key), "%s 번역 누락: %s" % [code, key])
+
+	assert(hud._campfire_button.disabled and (hud._action_rows["campfire"]["reason"] as Label).text == "모닥불 카드 필요", "실행할 수 없는 행은 잠기고 이유를 보여야 함")
+	gs.current_ap = gs.max_ap
+	hud.refresh_from_state()
+	var ap_before: int = gs.current_ap
+	hud._forage_button.pressed.emit()
+	hud._forage_button.pressed.emit()
+	assert(gs.current_ap == ap_before - 1, "연속으로 두 번 눌러도 AP는 한 번만 줄어야 함 (%d → %d)" % [ap_before, gs.current_ap])
+	hud.free()
+	map_view.free()
+	gs.free()
+	print("[PASS] 41. V2-08·V2-21 상단 칸 고정·세로 2줄·4x1 액션 행·3개 언어·이중 실행 방지 확인")
+
+
+## 상단 수치 칸과 AP의 최소 크기로 오른쪽 끝 기준 위치를 계산한다 (씬 트리 밖이라 실제 배치 대신 사용).
+func _measure_ribbon(hud: Node, vp_size: Vector2) -> Array:
+	var sizes: Array = [hud._ribbon_ap_box.get_combined_minimum_size()]
+	for key: String in hud._ribbon_cells:
+		sizes.append((hud._ribbon_cells[key]["holder"] as Control).get_combined_minimum_size())
+	assert(hud._ribbon_vbox.get_combined_minimum_size().x < vp_size.x - 60.0, "리본 내용이 화면 폭을 넘으면 안 됨: %s" % hud._ribbon_vbox.get_combined_minimum_size())
+	return sizes

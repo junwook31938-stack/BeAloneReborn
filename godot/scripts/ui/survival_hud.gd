@@ -77,6 +77,21 @@ const EXPANDED_LOG_SCROLL_HEIGHT: float = 250.0
 const LOG_COLLAPSED_BG_ALPHA: float = 0.78
 const LOG_EXPANDED_BG_ALPHA: float = 0.78
 const CLEAN_RIBBON_HEIGHT: float = 90.0
+const COMPACT_RIBBON_HEIGHT: float = 186.0 # 세로 화면 2줄 리본 (폭 1152 기준, 폭에 비례)
+const RIBBON_MODAL_HEIGHT: float = 54.0
+const RIBBON_NUMBER_SAMPLE: String = "100!" # 칸 폭은 항상 3자리 숫자 + 위험 표시 기준으로 고정한다
+const RIBBON_DELTA_SAMPLE: String = "▼100"
+# 상단 리본에 보일 항목. 순서·아이콘·방향을 바꾸려면 여기만 고친다. 이름과 설명은 ui.vital.<key>.name / .desc
+# inverse: 높을수록 나쁨, show_change: 최근 변화량(▲▼)을 잠시 표시
+const RIBBON_VITALS: Array[Dictionary] = [
+	{"key": "hp", "icon": "icon_hp", "symbol": "♥", "inverse": false, "show_change": false},
+	{"key": "hunger", "icon": "icon_food", "symbol": "◆", "inverse": false, "show_change": false},
+	{"key": "thirst", "icon": "icon_water", "symbol": "●", "inverse": false, "show_change": false},
+	{"key": "stress", "icon": "icon_stress", "symbol": "◈", "inverse": true, "show_change": false},
+	{"key": "pollution", "icon": "res://assets/ui/icons/icon_debuff_pollution.png", "symbol": "☣", "inverse": true, "show_change": true},
+]
+const ACTION_ROW_HEIGHT: float = 52.0
+const ACTION_REPEAT_LOCK_MSEC: int = 350 # 연속 터치 한 번으로 행동이 두 번 실행되지 않게 막는 시간
 const CLEAN_LOG_BAR_WIDTH: float = 600.0
 const CLEAN_LOG_BAR_HEIGHT: float = 38.0
 const RIBBON_INLINE_CHIPS: int = 2
@@ -478,21 +493,19 @@ var _console_menu_toggle_inspector_button: Button = null
 
 # 시안 B: 상단 중앙 5대 수치 바이탈 리본 바 + 접이식 ACTIVE EFFECTS ▼ 탭 + 좌하단 DAY-PHASE 배지
 var _top_vitals_ribbon_panel: PanelContainer = null
-var _ribbon_hp_label: Label = null
-var _ribbon_pollution_label: Label = null
-var _ribbon_pollution_delta_label: Label = null
-var _ribbon_pollution_bar: ProgressBar = null
-var _ribbon_bars: Dictionary = {} # hp/hunger/thirst/stress/pollution -> ProgressBar
+var _ribbon_cells: Dictionary = {} # 항목 key -> {holder, icon, label, delta, value, max, inverse, show_change}
+var _ribbon_last_shown: Dictionary = {} # show_change 항목의 직전 값
+var _ribbon_change_text: Dictionary = {} # 항목 key -> [문구, 색]
+var _ribbon_vbox: VBoxContainer = null
+var _ribbon_top_row: HBoxContainer = null
+var _ribbon_second_row: HBoxContainer = null
+var _ribbon_gauge_row: HBoxContainer = null
+var _ribbon_ap_box: PanelContainer = null
 var _top_ribbon_divider: VSeparator = null
-var _ribbon_pollution_preview: ColorRect = null
-var _ribbon_pollution_delta_tween: Tween = null
-var _last_shown_pollution: int = -1
+var _ribbon_change_tween: Tween = null
 var _day_badge_stats_row: HBoxContainer = null
 var _top_dock_box: BoxContainer = null
 var _top_status_row: BoxContainer = null
-var _ribbon_food_label: Label = null
-var _ribbon_water_label: Label = null
-var _ribbon_stress_label: Label = null
 var _ribbon_ap_label: Label = null
 var _day_phase_badge_panel: PanelContainer = null
 var _day_phase_label: Label = null
@@ -510,7 +523,9 @@ var _last_active_effects_overflow: int = 0
 var _action_toast_button: Button = null
 var _action_toast_panel: PanelContainer = null
 var _action_toast_header_label: Label = null
-var _action_toast_grid: GridContainer = null
+var _action_toast_list: VBoxContainer = null
+var _action_rows: Dictionary = {} # 행동 id -> {button, name, reason, ap}
+var _action_repeat_locked_until: int = 0
 var _action_result_banner: PanelContainer = null
 var _action_result_label: Label = null
 var _action_toast_open: bool = false
@@ -2039,7 +2054,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 		return false
 
 	var did_reset: bool = false
-	_last_shown_pollution = -1
+	_ribbon_last_shown.clear()
 	_noise_event_queued = false
 	if grant_starter_kit and _game_state.has_method("start_new_run"):
 		_game_state.call("start_new_run", true, true)
@@ -2338,7 +2353,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	if target_path.is_empty():
 		target_path = DEFAULT_SAVE_PATH
 
-	_last_shown_pollution = -1 # 로드로 바뀐 오염도는 '최근 변화량'으로 표시하지 않는다
+	_ribbon_last_shown.clear() # 로드로 바뀐 오염도는 '최근 변화량'으로 표시하지 않는다
 	var res_variant: Variant = _game_state.call("load_from_file", target_path, true)
 	if not (res_variant is Dictionary):
 		_append_log("로드", "실패: 잘못된 반환값", COLOR_WARN)
@@ -2795,6 +2810,8 @@ func _layout_clean_log_bar() -> void:
 func _get_right_parchment_width() -> float:
 	var vp_w: float = (_last_responsive_metrics["viewport_size"] as Vector2).x
 	var margin: float = float(_last_responsive_metrics["margin"])
+	if _is_compact_layout():
+		return minf(vp_w - margin * 2.0, maxf(340.0, vp_w * 0.62))
 	return minf(vp_w - margin * 2.0, maxf(340.0, RIGHT_PARCHMENT_PANEL_WIDTH * float(_last_responsive_metrics["scale_factor"])))
 
 
@@ -2847,7 +2864,7 @@ func _is_right_event_result_visible() -> bool:
 
 func _get_clean_side_panel_top() -> float:
 	var margin: float = float(_last_responsive_metrics.get("margin", PANEL_MARGIN))
-	return margin + CLEAN_RIBBON_HEIGHT + 6.0
+	return margin + _get_ribbon_height() + 6.0
 
 
 func set_legacy_log_bar_visible(visible_flag: bool) -> void:
@@ -3198,17 +3215,11 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			dock_btn.add_theme_font_size_override("font_size", btn_font + 2)
 			_style_dock_button(dock_btn, min_btn_h + 10.0)
 
-	# 상단 5대 수치 리본 라벨은 최상단 가독성을 위해 크게 표시
-	for rib_lbl: Label in [_ribbon_hp_label, _ribbon_food_label, _ribbon_water_label, _ribbon_stress_label, _ribbon_pollution_label, _ribbon_ap_label]:
-		if rib_lbl != null and is_instance_valid(rib_lbl):
-			rib_lbl.add_theme_font_size_override("font_size", 17 if rib_lbl == _ribbon_ap_label else 12)
 	if style_b_clean_board_layout:
-		for top_lbl: Label in [_day_label, _top_temp_label, _noise_label, _ribbon_pollution_delta_label, _threat_level_label]:
-			top_lbl.add_theme_font_size_override("font_size", 12 if top_lbl == _day_label else 13)
+		_threat_level_label.add_theme_font_size_override("font_size", 13)
 
 	if _active_effects_toggle_button != null and is_instance_valid(_active_effects_toggle_button):
 		_active_effects_toggle_button.custom_minimum_size = Vector2(0.0, 26.0)
-		_active_effects_toggle_button.add_theme_font_size_override("font_size", 13)
 		_active_effects_overflow_button.custom_minimum_size = Vector2(74.0, 26.0)
 		_active_effects_overflow_button.add_theme_font_size_override("font_size", 13)
 
@@ -3219,14 +3230,18 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_active_effects_tray_panel.custom_minimum_size = Vector2(maxf(320.0, vp_w - (left_w + margin * 2.0) * 2.0) if limit_tray else 0.0, 0.0)
 
 	# 우측 액션 패널은 [이동]·결과 배너까지 나와도 상단 리본에 닿지 않도록 실행 버튼 높이를 콤팩트하게 유지
-	if not is_compact:
-		for exec_btn: Button in [_forage_button, _wash_button, _collect_water_button, _campfire_button]:
-			if exec_btn != null and is_instance_valid(exec_btn):
-				exec_btn.custom_minimum_size = Vector2(0.0, 38.0)
-				exec_btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
+	# 세로 화면은 화면 전체가 축소되어 보이므로 행을 그만큼 키운다
+	var row_k: float = maxf(1.0, 1.9 * _get_ribbon_width_scale()) if is_compact else 1.0
+	for row: Dictionary in _action_rows.values():
+		(row["button"] as Button).custom_minimum_size = Vector2(0.0, roundf(ACTION_ROW_HEIGHT * row_k))
+		(row["icon"] as Control).custom_minimum_size = Vector2(34.0, 34.0) * row_k
+		(row["name"] as Label).add_theme_font_size_override("font_size", int(16.0 * row_k))
+		(row["reason"] as Label).add_theme_font_size_override("font_size", int(13.0 * row_k))
+		(row["ap"] as Label).add_theme_font_size_override("font_size", int(14.0 * row_k))
 
 	if _day_phase_label != null and is_instance_valid(_day_phase_label):
 		_day_phase_label.add_theme_font_size_override("font_size", 15 if style_b_clean_board_layout else maxi(17, min_font + 1))
+	_layout_status_ribbon()
 
 	# 메인 타이틀 우상단 상태 배지는 2줄 콤팩트 크기로 유지해 중앙 타이틀과 겹치지 않게 한다
 
@@ -3736,7 +3751,18 @@ func _build_active_effects_tab() -> void:
 	var ribbon_hbox: HBoxContainer = HBoxContainer.new()
 	ribbon_hbox.name = "TopRibbonContent"
 	ribbon_hbox.add_theme_constant_override("separation", 8)
-	_top_vitals_ribbon_panel.add_child(ribbon_hbox)
+	_ribbon_vbox = VBoxContainer.new()
+	_ribbon_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_ribbon_vbox.add_theme_constant_override("separation", 4)
+	_top_vitals_ribbon_panel.add_child(_ribbon_vbox)
+	_ribbon_vbox.add_child(ribbon_hbox)
+	_ribbon_top_row = ribbon_hbox
+	_ribbon_top_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_ribbon_second_row = HBoxContainer.new() # 세로 화면에서만 수치와 AP가 옮겨 오는 둘째 줄
+	_ribbon_second_row.name = "TopRibbonSecondRow"
+	_ribbon_second_row.visible = false
+	_ribbon_second_row.add_theme_constant_override("separation", 10)
+	_ribbon_vbox.add_child(_ribbon_second_row)
 
 	# [ACTIVE EFFECTS 제목 · 스탯 보정 배지] + [효과 칩 최대 2개]
 	_ribbon_effects_col = VBoxContainer.new()
@@ -3750,7 +3776,7 @@ func _build_active_effects_tab() -> void:
 	toggle_row.add_theme_constant_override("separation", 6)
 	toggle_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ribbon_effects_col.add_child(toggle_row)
-	_active_effects_toggle_button = _create_button("ACTIVE EFFECTS ▼ (0)", _on_active_effects_toggle_pressed)
+	_active_effects_toggle_button = _create_button("상태 효과 ▼ (0)", _on_active_effects_toggle_pressed)
 	_active_effects_toggle_button.name = "ActiveEffectsToggleButton"
 	_active_effects_toggle_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_apply_navy_text_button(_active_effects_toggle_button)
@@ -3761,16 +3787,18 @@ func _build_active_effects_tab() -> void:
 	_ribbon_chip_row.add_theme_constant_override("separation", 6)
 	_ribbon_effects_col.add_child(_ribbon_chip_row)
 
-	var gauge_row: HBoxContainer = HBoxContainer.new()
-	gauge_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gauge_row.add_theme_constant_override("separation", 8)
-	ribbon_hbox.add_child(gauge_row)
-	_ribbon_hp_label = _add_ribbon_gauge(gauge_row, "hp", "icon_hp", "♥", "체력 100/100")
-	_ribbon_food_label = _add_ribbon_gauge(gauge_row, "hunger", "icon_food", "◆", "허기 85/100")
-	_ribbon_water_label = _add_ribbon_gauge(gauge_row, "thirst", "icon_water", "●", "갈증 85/100")
-	_ribbon_stress_label = _add_ribbon_gauge(gauge_row, "stress", "icon_stress", "◈", "스트레스 10/100")
-	_ribbon_pollution_label = _add_ribbon_gauge(gauge_row, "pollution", "", "☣", "오염 0/100")
-	_build_ribbon_pollution_extras()
+	# 수치 칸은 고정 폭으로 오른쪽에 붙인다. 왼쪽 상태·효과 문구가 길어져도 칸 위치가 움직이지 않는다.
+	_ribbon_effects_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ribbon_effects_col.clip_contents = true
+	_active_effects_toggle_button.clip_text = true
+	_active_effects_toggle_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_active_effects_toggle_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_ribbon_gauge_row = HBoxContainer.new()
+	_ribbon_gauge_row.name = "RibbonGaugeRow"
+	_ribbon_gauge_row.add_theme_constant_override("separation", 4)
+	ribbon_hbox.add_child(_ribbon_gauge_row)
+	for spec: Dictionary in RIBBON_VITALS:
+		_add_ribbon_cell(spec)
 
 	var ap_box: PanelContainer = PanelContainer.new()
 	ap_box.name = "RibbonApBadge"
@@ -3778,7 +3806,9 @@ func _build_active_effects_tab() -> void:
 	var ap_style: StyleBox = _create_menu_slice_style("hud/button_hover", 0.22, 72.0, 72.0, Vector4(12.0, 10.0, 12.0, 10.0))
 	ap_box.add_theme_stylebox_override("panel", ap_style if ap_style != null else UiThemeB.create_panel_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 2, 8, 10.0, 8.0))
 	ribbon_hbox.add_child(ap_box)
+	_ribbon_ap_box = ap_box
 	_ribbon_ap_label = _create_label("4/4 AP", 14, COLOR_TEXT)
+	_ribbon_ap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ap_box.add_child(_ribbon_ap_label)
 
 	_active_effects_tray_panel = PanelContainer.new()
@@ -3809,58 +3839,155 @@ func _build_active_effects_tab() -> void:
 	tray_hbox.add_child(_active_effects_overflow_button)
 
 
-## 아이콘 + [이름·수치 위 / 게이지 아래] 1칸. 라벨은 적용 전 미리보기 문구가 붙어도 폭을 밀지 않게 자른다.
-func _add_ribbon_gauge(parent: HBoxContainer, key: String, icon_name: String, fallback_symbol: String, initial_text: String) -> Label:
+## 아이콘 + 숫자 + 변화량 1칸. 세 부분 모두 고정 폭이라 값이나 이웃 칸이 바뀌어도 움직이지 않는다.
+func _add_ribbon_cell(spec: Dictionary) -> void:
+	var key: String = str(spec["key"])
 	var holder: HBoxContainer = HBoxContainer.new()
-	holder.name = "RibbonGauge_%s" % key
-	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	holder.size_flags_stretch_ratio = {"hp": 1.12, "stress": 1.32}.get(key, 1.0) # "체력 100/100", "스트레스" 글자 폭만큼 넓게
-	holder.add_theme_constant_override("separation", 4)
-	parent.add_child(holder)
-	var icon_tex: Texture2D = _get_hud_icon(icon_name) if not icon_name.is_empty() else _load_cached_item_texture("res://assets/ui/icons/icon_debuff_%s.png" % key)
-	if icon_tex != null:
-		holder.add_child(_create_icon_rect(icon_tex, 26.0))
-	else:
-		holder.add_child(_create_label(fallback_symbol, 16, COLOR_NAVY_TEXT))
-	var col: VBoxContainer = VBoxContainer.new()
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override("separation", 2)
-	holder.add_child(col)
-	var label: Label = _create_label(initial_text, 14, COLOR_NAVY_TEXT)
-	label.clip_text = true
-	col.add_child(label)
-	var bar: ProgressBar = ProgressBar.new()
-	bar.name = "RibbonBar_%s" % key
-	bar.max_value = 100.0
-	bar.show_percentage = false
-	bar.custom_minimum_size = Vector2(0.0, 15.0)
-	var track: StyleBox = _create_menu_slice_style("hud/bar_track", 0.082, 60.0, 60.0, Vector4.ZERO)
-	bar.add_theme_stylebox_override("background", track if track != null else UiThemeB.create_panel_style(COLOR_NAVY.darkened(0.35), COLOR_BRASS, 1, 5, 0.0, 0.0))
-	col.add_child(bar)
-	_ribbon_bars[key] = bar
-	_set_ribbon_gauge(key, 0.0, 100.0, COLOR_OK)
-	return label
+	holder.name = "RibbonCell_%s" % key
+	holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	holder.add_theme_constant_override("separation", 3)
+	_ribbon_gauge_row.add_child(holder)
+	var icon_name: String = str(spec["icon"])
+	var icon_tex: Texture2D = _load_cached_item_texture(icon_name) if icon_name.begins_with("res://") else _get_hud_icon(icon_name)
+	var icon: Control = _create_icon_rect(icon_tex, 30.0) if icon_tex != null else _create_label(str(spec["symbol"]), 18, COLOR_NAVY_TEXT)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(icon)
+	var labels: Array[Label] = []
+	for font_size: int in [20, 12]:
+		var label: Label = Label.new()
+		label.clip_text = true
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.add_theme_font_size_override("font_size", font_size)
+		label.add_theme_color_override("font_color", COLOR_NAVY_TEXT)
+		holder.add_child(label)
+		labels.append(label)
+	_ribbon_cells[key] = {
+		"holder": holder, "icon": icon, "label": labels[0], "delta": labels[1],
+		"value": 0, "max": 100, "inverse": bool(spec["inverse"]), "show_change": bool(spec["show_change"]),
+	}
 
 
-## 게이지는 항목 고유색으로 채우고, 상태 단계(양호/주의/위험)는 숫자 색으로 알린다.
-func _set_ribbon_gauge(key: String, value: float, max_value: float, state_color: Color) -> void:
-	var bar: ProgressBar = _ribbon_bars.get(key, null) as ProgressBar
-	if bar == null:
+func get_ribbon_text(key: String) -> String:
+	return (_ribbon_cells[key]["label"] as Label).text if _ribbon_cells.has(key) else ""
+
+
+func _get_vital_name(key: String) -> String:
+	return _tr("ui.vital.%s.name" % key, key)
+
+
+func _get_vital_state_color(value: float, max_value: float, inverse: bool) -> Color:
+	return get_vital_bar_color(value, max_value, inverse)
+
+
+## 상태 단계는 숫자 색으로, 위험 단계는 숫자 뒤의 ! 로도 알린다.
+func _set_ribbon_value(key: String, value: int, max_value: int) -> void:
+	if not _ribbon_cells.has(key):
 		return
-	bar.max_value = max_value
-	bar.value = value
-	var tint: Color = VITAL_TINTS[key]
-	var fill: StyleBoxTexture = _create_menu_slice_style("hud/bar_fill", 0.10, 60.0, 40.0, Vector4.ZERO)
-	if fill != null:
-		fill.modulate_color = tint
-		for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
-			fill.set_expand_margin(side, -2.0) # 트랙 테두리 안쪽에만 채운다
-		bar.add_theme_stylebox_override("fill", fill)
-	else:
-		bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(tint))
-	var label: Label = bar.get_parent().get_child(0) as Label
+	var cell: Dictionary = _ribbon_cells[key]
+	cell["value"] = value
+	cell["max"] = max_value
+	var state_color: Color = _get_vital_state_color(float(value), float(max_value), bool(cell["inverse"]))
+	var label: Label = cell["label"] as Label
+	label.text = "%d%s" % [value, "!" if state_color == COLOR_WARN else ""]
 	label.add_theme_color_override("font_color", COLOR_NAVY_TEXT if state_color == COLOR_OK else _navy_ink(state_color))
+	if bool(cell["show_change"]):
+		_note_ribbon_change(key, value)
+	_refresh_ribbon_delta(key)
+
+
+func _note_ribbon_change(key: String, value: int) -> void:
+	var had_previous: bool = _ribbon_last_shown.has(key)
+	var delta: int = value - int(_ribbon_last_shown.get(key, value))
+	_ribbon_last_shown[key] = value
+	if not had_previous:
+		_ribbon_change_text.erase(key)
+	elif delta != 0:
+		var is_worse: bool = (delta > 0) == bool(_ribbon_cells[key]["inverse"])
+		_ribbon_change_text[key] = ["%s%d" % ["▲" if delta > 0 else "▼", absi(delta)], COLOR_WARN if is_worse else COLOR_OK]
+		if _ribbon_change_tween != null and _ribbon_change_tween.is_valid():
+			_ribbon_change_tween.kill()
+		if is_inside_tree():
+			_ribbon_change_tween = create_tween()
+			_ribbon_change_tween.tween_interval(POLLUTION_DELTA_SHOW_SECONDS)
+			_ribbon_change_tween.tween_callback(_clear_ribbon_changes)
+
+
+func _clear_ribbon_changes() -> void:
+	_ribbon_change_text.clear()
+	for key: String in _ribbon_cells:
+		_refresh_ribbon_delta(key)
+
+
+## 숫자 옆 고정 칸: 적용 전 미리보기(+10)가 있으면 그것을, 없으면 최근 변화량(▲10)을 보인다.
+func _refresh_ribbon_delta(key: String) -> void:
+	var cell: Dictionary = _ribbon_cells[key]
+	var label: Label = cell["delta"] as Label
+	var preview: int = int(_active_vital_preview.get(key, 0))
+	if preview != 0:
+		label.text = _format_signed(preview)
+		label.add_theme_color_override("font_color", _navy_ink(COLOR_WARN if (preview > 0) == bool(cell["inverse"]) else COLOR_OK))
+	elif _ribbon_change_text.has(key):
+		label.text = str(_ribbon_change_text[key][0])
+		label.add_theme_color_override("font_color", _navy_ink(_ribbon_change_text[key][1]))
+	else:
+		label.text = ""
+
+
+func _is_compact_layout() -> bool:
+	return bool(_last_responsive_metrics.get("is_compact", false))
+
+
+func _get_ribbon_width_scale() -> float:
+	var vp_size: Vector2 = _last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE)
+	return clampf(vp_size.x / 1152.0, 0.5, 1.3)
+
+
+func _get_ribbon_height() -> float:
+	return roundf(COMPACT_RIBBON_HEIGHT * _get_ribbon_width_scale()) if _is_compact_layout() else CLEAN_RIBBON_HEIGHT
+
+
+## 가로 화면은 한 줄, 세로 화면은 [상태·효과] / [수치·AP] 두 줄로 나누고 글자를 키운다.
+func _layout_status_ribbon() -> void:
+	if not style_b_clean_board_layout or _ribbon_gauge_row == null:
+		return
+	var is_compact: bool = _is_compact_layout()
+	var k: float = _get_ribbon_width_scale() if is_compact else 1.0
+	var modal_open: bool = _is_any_book_modal_open()
+	var target_row: HBoxContainer = _ribbon_second_row if is_compact else _ribbon_top_row
+	for node: Control in [_ribbon_gauge_row, _ribbon_ap_box]:
+		if node.get_parent() != target_row:
+			node.reparent(target_row, false)
+	_ribbon_top_row.visible = not (is_compact and modal_open)
+	_ribbon_second_row.visible = is_compact
+	# 상태·효과 칸이 숨는 동안(책 모달)이나 둘째 줄에서는 수치 묶음을 가운데에 둔다
+	_ribbon_gauge_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL if (is_compact or modal_open) else Control.SIZE_SHRINK_END
+	_ribbon_gauge_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_ribbon_gauge_row.add_theme_constant_override("separation", int(8.0 * k) if is_compact else 4)
+	_top_vitals_ribbon_panel.custom_minimum_size.y = (72.0 * k if is_compact else RIBBON_MODAL_HEIGHT) if modal_open else _get_ribbon_height()
+
+	var number_size: int = maxi(12, int(36.0 * k)) if is_compact else 20
+	var delta_size: int = maxi(9, int(20.0 * k)) if is_compact else 12
+	var icon_px: float = 48.0 * k if is_compact else 30.0
+	var font: Font = _ribbon_ap_label.get_theme_font("font")
+	var number_w: float = ceilf(font.get_string_size(RIBBON_NUMBER_SAMPLE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
+	var delta_w: float = ceilf(font.get_string_size(RIBBON_DELTA_SAMPLE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, delta_size).x) + 2.0
+	for key: String in _ribbon_cells:
+		var cell: Dictionary = _ribbon_cells[key]
+		(cell["icon"] as Control).custom_minimum_size = Vector2(icon_px, icon_px)
+		(cell["label"] as Label).custom_minimum_size.x = number_w
+		(cell["label"] as Label).add_theme_font_size_override("font_size", number_size)
+		(cell["delta"] as Label).custom_minimum_size.x = delta_w
+		(cell["delta"] as Label).add_theme_font_size_override("font_size", delta_size)
+	var ap_size: int = maxi(12, int(30.0 * k)) if is_compact else 17
+	_ribbon_ap_label.add_theme_font_size_override("font_size", ap_size)
+	_ribbon_ap_label.custom_minimum_size.x = ceilf(font.get_string_size("10/10 AP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, ap_size).x)
+	var status_size: int = maxi(MIN_FONT_SIZE, int(22.0 * k)) if is_compact else 13
+	for status_label: Label in [_day_phase_label, _day_label, _top_temp_label, _noise_label]:
+		status_label.add_theme_font_size_override("font_size", status_size + (1 if status_label == _day_phase_label else 0))
+	_active_effects_toggle_button.add_theme_font_size_override("font_size", status_size)
+	_top_unified_status_box.custom_minimum_size.x = roundf(420.0 * k) if is_compact else 196.0
 
 
 func _create_icon_rect(tex: Texture2D, px: float) -> TextureRect:
@@ -3929,20 +4056,6 @@ func _apply_navy_text_button(button: Button) -> void:
 		button.add_theme_color_override(color_key, Color(0.95, 0.83, 0.55))
 
 
-## 오염도 게이지에 반투명 예상 변화와 최근 변화량(▲/▼) 라벨을 붙인다.
-func _build_ribbon_pollution_extras() -> void:
-	_ribbon_pollution_bar = _ribbon_bars["pollution"] as ProgressBar
-	_ribbon_pollution_preview = _create_preview_overlay(_ribbon_pollution_bar)
-	_ribbon_pollution_delta_label = _create_label("", 13, COLOR_WARN)
-	_ribbon_pollution_delta_label.visible = false
-	# 게이지 폭을 밀지 않도록 게이지 바로 아래에 겹쳐 띄운다
-	_ribbon_pollution_delta_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_ribbon_pollution_delta_label.offset_top = 1.0
-	_ribbon_pollution_delta_label.offset_bottom = 26.0
-	_ribbon_pollution_delta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_ribbon_pollution_bar.add_child(_ribbon_pollution_delta_label)
-
-
 ## 일자·온도·소음 상태창을 상단 바 왼쪽으로 옮겨, 우측 패널이 열려 로그가 숨어도 항상 보이게 한다.
 func _compose_top_status_ribbon() -> void:
 	if not style_b_clean_board_layout:
@@ -3988,32 +4101,6 @@ func _create_preview_overlay(bar: ProgressBar) -> ColorRect:
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(rect)
 	return rect
-
-
-func _update_ribbon_pollution(value: int, bar_color: Color) -> void:
-	if _ribbon_pollution_label == null:
-		return
-	_set_ribbon_gauge("pollution", float(value), 100.0, bar_color)
-	var delta: int = value - _last_shown_pollution
-	var is_first: bool = _last_shown_pollution < 0
-	_last_shown_pollution = value
-	if is_first:
-		_hide_pollution_delta()
-	elif delta != 0:
-		_ribbon_pollution_delta_label.text = "%s%d" % ["▲" if delta > 0 else "▼", absi(delta)]
-		_ribbon_pollution_delta_label.add_theme_color_override("font_color", _navy_ink(COLOR_WARN if delta > 0 else COLOR_OK))
-		_ribbon_pollution_delta_label.visible = true
-		if _ribbon_pollution_delta_tween != null and _ribbon_pollution_delta_tween.is_valid():
-			_ribbon_pollution_delta_tween.kill()
-		if is_inside_tree():
-			_ribbon_pollution_delta_tween = create_tween()
-			_ribbon_pollution_delta_tween.tween_interval(POLLUTION_DELTA_SHOW_SECONDS)
-			_ribbon_pollution_delta_tween.tween_callback(_hide_pollution_delta)
-
-
-func _hide_pollution_delta() -> void:
-	if _ribbon_pollution_delta_label != null and is_instance_valid(_ribbon_pollution_delta_label):
-		_ribbon_pollution_delta_label.visible = false
 
 
 func is_active_effects_expanded() -> bool:
@@ -4339,25 +4426,15 @@ func _register_status_popovers() -> void:
 		var fc: Dictionary = get_current_threat_forecast()
 		return {"icon": _get_hud_icon("icon_defense"), "title": "위협: %s" % str(fc["tier_label"]), "value": "Day %d · 적 %s" % [int(fc["day"]), str(fc["threat_label"])], "desc": str(fc["forecast"])}
 	)
-	var vital_notes: Dictionary = {
-		"hp": ["icon_hp", "체력", "0이 되면 사망합니다. 붕대·구급상자 같은 의약품으로 회복합니다."],
-		"hunger": ["icon_food", "허기", "행동과 턴 종료 때 줄어듭니다. 20 이하면 턴마다 체력이 줄어듭니다."],
-		"thirst": ["icon_water", "갈증", "행동과 턴 종료 때 줄어듭니다. 20 이하면 턴마다 체력이 줄어듭니다."],
-		"stress": ["icon_stress", "스트레스", "높을수록 나쁩니다. 전투와 이벤트로 오르고, 휴식과 일부 아이템으로 내려갑니다."],
-		"pollution": ["", "오염도", "높을수록 나쁩니다. 강물 근처에서 씻으면 내려갑니다."],
-	}
-	for key: String in vital_notes:
-		var note: Array = vital_notes[key]
-		var bar: ProgressBar = _ribbon_bars[key] as ProgressBar
-		_register_popover_target("vital:%s" % key, bar.get_parent().get_parent() as Control, func() -> Dictionary: return {
-			"icon": _get_hud_icon(note[0]) if not str(note[0]).is_empty() else _load_cached_item_texture("res://assets/ui/icons/icon_debuff_pollution.png"),
-			"title": note[1], "value": "%d / %d" % [int(bar.value), int(bar.max_value)], "desc": note[2],
+	for key: String in _ribbon_cells:
+		var cell: Dictionary = _ribbon_cells[key]
+		_register_popover_target("vital:%s" % key, cell["holder"] as Control, func() -> Dictionary: return {
+			"icon": (cell["icon"] as TextureRect).texture if cell["icon"] is TextureRect else null,
+			"title": _get_vital_name(key), "value": "%d / %d" % [int(cell["value"]), int(cell["max"])], "desc": _tr("ui.vital.%s.desc" % key),
 		})
-		(bar.get_parent() as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_register_popover_target("status:ap", _ribbon_ap_label.get_parent() as Control, func() -> Dictionary: return {
-		"icon": _get_hud_icon("icon_ap"), "title": "행동력 (AP)", "value": _ribbon_ap_label.text,
-		"desc": "이동·채집·전투 돌입에 씁니다. 턴을 마치면 모두 회복됩니다.",
+		"icon": _get_hud_icon("icon_ap"), "title": _tr("ui.top.ap.name", "행동력"), "value": _ribbon_ap_label.text,
+		"desc": _tr("ui.top.ap.desc", "이동·채집·전투 돌입에 씁니다. 턴을 마치면 모두 회복됩니다."),
 	})
 	_register_popover_target("tile:terrain", _tile_terrain_icon, _get_terrain_popover)
 	_register_popover_target("tile:facility", _tile_poi_row.get_child(0) as Control, func() -> Dictionary: return {
@@ -4406,7 +4483,7 @@ func _refresh_active_effects_ui() -> void:
 
 	var total_count: int = effects.size()
 	var arrow: String = "▲" if _active_effects_expanded else "▼"
-	_active_effects_toggle_button.text = "ACTIVE EFFECTS %s (%d)" % [arrow, total_count]
+	_active_effects_toggle_button.text = "%s %s (%d)" % [_tr("ui.top.effects", "상태 효과"), arrow, total_count]
 	if _active_effects_tray_panel != null:
 		_active_effects_tray_panel.visible = _active_effects_expanded
 	_update_board_side_panels_visibility()
@@ -4437,7 +4514,7 @@ func _refresh_active_effects_ui() -> void:
 	_clear_container_children(_ribbon_chip_row)
 	for i: int in range(mini(total_count, RIBBON_INLINE_CHIPS)):
 		var inline_eff: Dictionary = effects[i]
-		var inline_chip: Control = _create_effect_chip(inline_eff, StringName(str(inline_eff.get("category", "buff")).to_lower()), 12, "ribbon")
+		var inline_chip: Control = _create_effect_chip(inline_eff, StringName(str(inline_eff.get("category", "buff")).to_lower()), 20 if is_compact else 12, "ribbon")
 		inline_chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_ribbon_chip_row.add_child(inline_chip)
 
@@ -4903,7 +4980,7 @@ func _build_bottom_action_panel() -> void:
 	four_btn_row.add_child(_next_day_button)
 	four_btn_row.add_child(_action_toast_button)
 
-	# 시안 B ACTION 2x2 액션 패널: 우측 고정, 실행 후에도 유지되며 ACTION 재클릭 또는 X로만 닫는다 (V2-06)
+	# ACTION 4x1 액션 패널: 우측 고정, 실행 후에도 유지되며 ACTION 재클릭 또는 X로만 닫는다 (V2-06)
 	_action_toast_panel = PanelContainer.new()
 	_action_toast_panel.name = "ActionToastPanel"
 	_action_toast_panel.visible = false
@@ -4919,18 +4996,16 @@ func _build_bottom_action_panel() -> void:
 	toast_hdr_row.add_theme_constant_override("separation", 6)
 	toast_vbox.add_child(toast_hdr_row)
 
-	_action_toast_header_label = _create_label("현재 타일 · TILE ACTIONS", 12, UiThemeB.COLOR_WOOD_DARK)
+	_action_toast_header_label = _create_label("행동 선택", 12, UiThemeB.COLOR_WOOD_DARK)
 	_action_toast_header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	toast_hdr_row.add_child(_action_toast_header_label)
 
 	_add_corner_close_button(toast_hdr_row, close_action_toast)
 
-	_action_toast_grid = GridContainer.new()
-	_action_toast_grid.name = "ActionToastGrid2x2"
-	_action_toast_grid.columns = 2
-	_action_toast_grid.add_theme_constant_override("h_separation", 6)
-	_action_toast_grid.add_theme_constant_override("v_separation", 6)
-	toast_vbox.add_child(_action_toast_grid)
+	_action_toast_list = VBoxContainer.new()
+	_action_toast_list.name = "ActionToastList4x1"
+	_action_toast_list.add_theme_constant_override("separation", 6)
+	toast_vbox.add_child(_action_toast_list)
 
 	# 액션 실행 결과 피드백 배너 (패널 안에서 바로 확인하고 이어서 조작)
 	_action_result_banner = PanelContainer.new()
@@ -4943,11 +5018,11 @@ func _build_bottom_action_panel() -> void:
 	_action_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_action_result_banner.add_child(_action_result_label)
 
-	_forage_button = _add_action_toast_card(_action_toast_grid, "FORAGE / 수풀 채집", "1 AP", "DO / 실행", _on_forage_pressed, "res://assets/ui/icons/icon_forage.png")
-	_wash_button = _add_action_toast_card(_action_toast_grid, "WASH / 강물 씻기", "1 AP", "DO / 실행", _on_wash_pressed, "res://assets/ui/icons/icon_water.png")
-	_collect_water_button = _add_action_toast_card(_action_toast_grid, "WATER / 강물 채수", "1 AP", "DO / 실행", _on_collect_water_pressed, "res://assets/items/water_bottle.png")
-	_collect_water_button.disabled = true
-	_campfire_button = _add_action_toast_card(_action_toast_grid, "CAMPFIRE / 모닥불", "1 AP", "DO / 실행", _on_campfire_pressed, "res://assets/items/campfire.png")
+	_forage_button = _add_action_row("forage", _on_forage_pressed, "res://assets/ui/icons/icon_forage.png")
+	_wash_button = _add_action_row("wash", _on_wash_pressed, "res://assets/ui/icons/icon_water.png")
+	_collect_water_button = _add_action_row("collect_water", _on_collect_water_pressed, "res://assets/items/water_bottle.png")
+	_campfire_button = _add_action_row("campfire", _on_campfire_pressed, "res://assets/items/campfire.png")
+	_refresh_action_row_texts()
 
 	# 선택 타일 이동 버튼(기존 호환용, 이동 가능 타일 선택 시 토스트 하단에 1줄로 노출)
 	_bottom_move_button = _create_button("이동", _on_tile_move_pressed)
@@ -4972,51 +5047,74 @@ func _apply_button_icon(btn: Button, icon_path: String, max_icon_px: int = 22) -
 		btn.add_theme_constant_override("icon_max_width", max_icon_px)
 
 
-func _add_action_toast_card(
-	grid: GridContainer,
-	title_text: String,
-	cost_text: String,
-	btn_text: String,
-	callback: Callable,
-	icon_path: String = ""
-) -> Button:
-	var card: PanelContainer = PanelContainer.new()
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", UiThemeB.create_toast_card_style())
-	grid.add_child(card)
-
-	var card_vbox: VBoxContainer = VBoxContainer.new()
-	card_vbox.add_theme_constant_override("separation", 4)
-	card.add_child(card_vbox)
+## 행 전체가 버튼 하나: [아이콘] 행동명 (불가 이유) · AP. 누르면 바로 실행한다.
+func _add_action_row(action_id: String, callback: Callable, icon_path: String) -> Button:
+	var button: Button = _create_button("", _run_action_once.bind(callback))
+	button.name = "ActionRow_%s" % action_id
+	button.custom_minimum_size = Vector2(0.0, ACTION_ROW_HEIGHT)
+	_action_toast_list.add_child(button)
 
 	var row: HBoxContainer = HBoxContainer.new()
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 6)
-	card_vbox.add_child(row)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 10)
+	button.add_child(row)
+	var icon_tex: Texture2D = _load_cached_item_texture(icon_path)
+	var icon: TextureRect = _create_icon_rect(icon_tex, 34.0)
+	row.add_child(icon)
+	var labels: Array[Label] = []
+	for spec: Array in [[16, COLOR_TEXT, HORIZONTAL_ALIGNMENT_LEFT], [13, COLOR_WARN, HORIZONTAL_ALIGNMENT_RIGHT], [14, UiThemeB.COLOR_GOLD_DARK, HORIZONTAL_ALIGNMENT_RIGHT]]:
+		var label: Label = Label.new()
+		label.add_theme_font_size_override("font_size", spec[0])
+		label.add_theme_color_override("font_color", spec[1])
+		label.horizontal_alignment = spec[2]
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(label)
+		labels.append(label)
+	labels[1].size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	labels[1].clip_text = true
+	labels[1].text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_action_rows[action_id] = {"button": button, "icon": icon, "name": labels[0], "reason": labels[1], "ap": labels[2]}
+	button.draw.connect(func() -> void:
+		icon.modulate.a = 0.45 if button.disabled else 1.0
+		labels[0].modulate.a = 0.55 if button.disabled else 1.0
+	)
+	return button
 
-	if not icon_path.is_empty():
-		var ic_tex: Texture2D = _load_cached_item_texture(icon_path)
-		if ic_tex != null:
-			var ic_rect: TextureRect = TextureRect.new()
-			ic_rect.texture = ic_tex
-			ic_rect.custom_minimum_size = Vector2(30.0, 30.0)
-			ic_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			ic_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			ic_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			row.add_child(ic_rect)
 
-	var txt_vbox: VBoxContainer = VBoxContainer.new()
-	txt_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	txt_vbox.add_theme_constant_override("separation", 1)
-	row.add_child(txt_vbox)
+func _get_action_name(action_id: String) -> String:
+	return _tr("ui.action.%s" % action_id, action_id)
 
-	var title_lbl: Label = _create_label(title_text.replace(" / ", "\n"), 11, COLOR_TEXT)
-	txt_vbox.add_child(title_lbl)
 
-	var exec_btn: Button = _create_button("%s (%s)" % [btn_text, cost_text], callback)
-	UiThemeB.apply_button_theme(exec_btn, &"secondary")
-	card_vbox.add_child(exec_btn)
-	return exec_btn
+func _refresh_action_row_texts() -> void:
+	for action_id: String in _action_rows:
+		(_action_rows[action_id]["name"] as Label).text = _get_action_name(action_id)
+		(_action_rows[action_id]["ap"] as Label).text = _tr("ui.action.ap_cost", "%d AP", [_get_action_ap_cost(action_id)])
+
+
+func _get_action_ap_cost(action_id: String) -> int:
+	if action_id == "forage" and _foraging_system != null and _foraging_system.has_method("get_forage_cost"):
+		return maxi(1, int(_foraging_system.call("get_forage_cost", _get_current_player_coord())))
+	return 1
+
+
+func _set_action_row_state(action_id: String, reason: StringName) -> void:
+	var row: Dictionary = _action_rows.get(action_id, {}) as Dictionary
+	if row.is_empty():
+		return
+	(row["button"] as Button).disabled = not reason.is_empty()
+	(row["reason"] as Label).text = "" if reason.is_empty() else _format_survival_block_reason(reason)
+
+
+## 버튼을 빠르게 두 번 눌러도 행동은 한 번만 실행한다 (AP 이중 차감 방지).
+func _run_action_once(callback: Callable) -> void:
+	var now: int = Time.get_ticks_msec()
+	if now < _action_repeat_locked_until:
+		return
+	_action_repeat_locked_until = now + ACTION_REPEAT_LOCK_MSEC
+	callback.call()
 
 
 func _build_end_modal() -> void:
@@ -5230,8 +5328,6 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 	var combat_locked: bool = is_manual_combat_active()
 	var modal_locked: bool = event_locked or combat_locked
 	var action_interactive: bool = interactive and not modal_locked
-	var has_ap: bool = has_state and _get_current_ap() > 0
-	var ap_action_interactive: bool = action_interactive and has_ap
 	if _add_one_button != null:
 		_add_one_button.disabled = not action_interactive
 	if _add_five_button != null:
@@ -5253,8 +5349,6 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 		_action_toast_button.disabled = not action_interactive
 		if not interactive and _action_toast_open:
 			close_action_toast()
-	if _forage_button != null:
-		_forage_button.disabled = not ap_action_interactive
 	if _next_day_button != null:
 		_next_day_button.disabled = not action_interactive
 	if _test_combat_button != null:
@@ -5298,38 +5392,20 @@ func _get_current_player_coord() -> Vector2i:
 
 
 func _format_survival_block_reason(reason: StringName) -> String:
-	match reason:
-		&"":
-			return "가능"
-		&"not_near_water":
-			return "강물 인접 필요"
-		&"missing_empty_bottle":
-			return "빈 물병 필요"
-		&"has_shelter":
-			return "거점 보유 중"
-		&"missing_campfire":
-			return "모닥불 카드 필요"
-		&"insufficient_ap":
-			return "AP 부족"
-		&"missing_hex_grid", &"missing_foraging_system":
-			return "맵 미연결"
-		&"player_dead", &"already_victory":
-			return "런 종료"
-		&"pending_map_event":
-			return "이벤트 선택 대기"
-		_:
-			return String(reason)
+	if reason.is_empty():
+		return _tr("ui.reason.ok", "가능")
+	return _tr("ui.reason.%s" % reason, String(reason))
 
 
 func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	if not _ui_built or _wash_button == null or _campfire_button == null:
 		return
 	_refresh_action_panel_header()
+	_refresh_action_row_texts()
 	if not action_interactive:
-		_wash_button.disabled = true
-		if _collect_water_button != null:
-			_collect_water_button.disabled = true
-		_campfire_button.disabled = true
+		var locked_reason: StringName = &"pending_map_event" if has_pending_map_event() else (&"in_combat" if is_manual_combat_active() else &"player_dead")
+		for action_id: String in _action_rows:
+			_set_action_row_state(action_id, locked_reason)
 		if _survival_action_hint_label != null:
 			if has_pending_map_event():
 				_survival_action_hint_label.text = _tr("ui.warning.event_locked", "이벤트 선택 완료 전까지 행동 잠금")
@@ -5340,11 +5416,14 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 		return
 
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	var forage_reason: StringName = &"" # 맵 연결은 실행할 때 확인한다
 	var wash_reason: StringName = &"missing_foraging_system"
 	var collect_reason: StringName = &"missing_foraging_system"
 	var camp_reason: StringName = &"missing_foraging_system"
 	var coord: Vector2i = _get_current_player_coord()
 	if foraging != null:
+		if foraging.has_method("get_forage_block_reason"):
+			forage_reason = StringName(foraging.call("get_forage_block_reason", coord, true, true, _game_state))
 		if foraging.has_method("get_wash_block_reason"):
 			wash_reason = StringName(foraging.call("get_wash_block_reason", coord, _game_state, 1))
 		if foraging.has_method("get_collect_water_block_reason"):
@@ -5360,6 +5439,8 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 
 	var has_ap: bool = _get_current_ap() > 0
 	if not has_ap:
+		if forage_reason.is_empty():
+			forage_reason = &"insufficient_ap"
 		if wash_reason.is_empty():
 			wash_reason = &"insufficient_ap"
 		if collect_reason.is_empty():
@@ -5367,19 +5448,13 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 		if camp_reason.is_empty():
 			camp_reason = &"insufficient_ap"
 
-	_wash_button.disabled = (not has_ap) or (not wash_reason.is_empty())
-	if _collect_water_button != null:
-		# 강물 인접 + AP > 0 상태에서 빈 물병 미보유 시에도 클릭 가능하게 두어 즉시 '빈 물병 필요' 안내 로그를 제공한다.
-		var collect_allowed_click: bool = has_ap and (collect_reason.is_empty() or collect_reason == &"missing_empty_bottle")
-		_collect_water_button.disabled = not collect_allowed_click
-	_campfire_button.disabled = (not has_ap) or (not camp_reason.is_empty())
+	_set_action_row_state("forage", forage_reason)
+	_set_action_row_state("wash", wash_reason)
+	_set_action_row_state("collect_water", collect_reason)
+	_set_action_row_state("campfire", camp_reason)
 	var wash_hint: String = _format_survival_block_reason(wash_reason)
 	var collect_hint: String = _format_survival_block_reason(collect_reason)
 	var camp_hint: String = _format_survival_block_reason(camp_reason)
-	_wash_button.tooltip_text = "강물 근처 오염 제거(감염 불변, AP 1): %s" % wash_hint
-	if _collect_water_button != null:
-		_collect_water_button.tooltip_text = "강물 근처 오염된 물 채수(빈 물병 필요, AP 1): %s" % collect_hint
-	_campfire_button.tooltip_text = "거점 없을 때 체온 회복(AP 1): %s" % camp_hint
 	if _survival_action_hint_label != null:
 		if not has_ap:
 			_survival_action_hint_label.text = "행동력 0 — [턴종료] 또는 [배낭] 이용"
@@ -5398,10 +5473,10 @@ func _update_day_display(day_value: int) -> void:
 		return
 	var is_endless: bool = _is_endless_game_mode()
 	if is_endless:
-		_day_label.text = "%d일차 (무한)" % day_value
+		_day_label.text = _tr("ui.top.day_endless", "%d일차 (무한)", [day_value])
 	else:
 		var target_days: int = _get_target_survival_days()
-		_day_label.text = "%d일차 / %d일" % [day_value, target_days]
+		_day_label.text = _tr("ui.top.day", "%d일차 / %d일", [day_value, target_days])
 	_day_label.add_theme_color_override("font_color", _navy_ink(COLOR_OK if _is_player_victory() else COLOR_TEXT))
 	_refresh_day_phase_badge(day_value)
 
@@ -5410,13 +5485,13 @@ func _refresh_day_phase_badge(day_override: int = -1) -> void:
 	if _day_phase_label == null:
 		return
 	var cur_day: int = day_override if day_override > 0 else (int(_game_state.get("day")) if (_game_state != null and is_instance_valid(_game_state) and _game_state.get("day") != null) else 1)
-	var phase_en: String = "MORNING"
+	var phase_id: String = "morning"
 	var phase_ko: String = "아침"
 	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_day_time_phase"):
 		var ph: Dictionary = _game_state.call("get_day_time_phase") as Dictionary
-		phase_en = str(ph.get("en", "MORNING"))
+		phase_id = str(ph.get("id", "morning"))
 		phase_ko = str(ph.get("ko", "아침"))
-	_day_phase_label.text = "DAY %d — %s" % [cur_day, phase_en]
+	_day_phase_label.text = _tr("ui.phase.%s" % phase_id, phase_ko)
 
 
 ## 현재 일차 기준 난이도 스케일링 및 다음 날 위기 예고 요약 딕셔너리를 반환한다.
@@ -5593,19 +5668,11 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	_apply_vital_bar(_stress_bar, _stress_label, stress_text, float(stress_val), float(max_stress_val), stress_color)
 	_apply_vital_bar(_pollution_bar, _pollution_label, pollution_text, float(pollution_val), 100.0, pollution_color)
 	_apply_vital_bar(_body_temp_bar, _body_temp_label, body_temp_text, body_temp_val, 42.0, body_temp_color, 30.0)
-	if _ribbon_hp_label != null:
-		_ribbon_hp_label.text = hp_text
-		_set_ribbon_gauge("hp", float(hp_val), float(max_hp_val), hp_color)
-	if _ribbon_food_label != null:
-		_ribbon_food_label.text = hunger_text
-		_set_ribbon_gauge("hunger", float(hunger_val), float(max_hunger_val), hunger_color)
-	if _ribbon_water_label != null:
-		_ribbon_water_label.text = thirst_text
-		_set_ribbon_gauge("thirst", float(thirst_val), float(max_thirst_val), thirst_color)
-	if _ribbon_stress_label != null:
-		_ribbon_stress_label.text = stress_text
-		_set_ribbon_gauge("stress", float(stress_val), float(max_stress_val), stress_color)
-	_update_ribbon_pollution(pollution_val, pollution_color)
+	_set_ribbon_value("hp", hp_val, max_hp_val)
+	_set_ribbon_value("hunger", hunger_val, max_hunger_val)
+	_set_ribbon_value("thirst", thirst_val, max_thirst_val)
+	_set_ribbon_value("stress", stress_val, max_stress_val)
+	_set_ribbon_value("pollution", pollution_val, 100)
 	_refresh_visible_vital_previews()
 	_refresh_condition_cards(vitals)
 
@@ -5616,7 +5683,7 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 		_outdoor_temp_label.text = "외기 %.1f℃" % outdoor_temp_val
 		_outdoor_temp_label.add_theme_color_override("font_color", outdoor_color)
 	if _top_temp_label != null:
-		_top_temp_label.text = "체온 %.1f℃ (외기 %.1f℃)" % [body_temp_val, outdoor_temp_val]
+		_top_temp_label.text = _tr("ui.top.temp", "체온 %.1f℃ (외기 %.1f℃)", [body_temp_val, outdoor_temp_val])
 		_top_temp_label.add_theme_color_override("font_color", _navy_ink(body_temp_color))
 
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
@@ -5682,12 +5749,8 @@ func clear_vital_preview() -> void:
 
 ## 화면에 실제로 보이는 게이지(상단 리본 오염도, 배낭 바이탈 바)에 적용 전 예상 변화를 반투명으로 겹쳐 표시한다.
 func _refresh_visible_vital_previews() -> void:
-	if _ribbon_pollution_label != null and _last_shown_pollution >= 0:
-		var pol_delta: int = int(_active_vital_preview.get("pollution", 0))
-		_apply_preview_overlay(_ribbon_pollution_bar, _ribbon_pollution_preview, float(pol_delta), true)
-		_ribbon_pollution_label.text = "오염 %d/100%s" % [_last_shown_pollution, _format_preview_suffix(pol_delta)]
-		if pol_delta != 0:
-			_hide_pollution_delta()
+	for ribbon_key: String in _ribbon_cells:
+		_refresh_ribbon_delta(ribbon_key)
 	for key: String in _backpack_vital_bars.keys():
 		var entry: Dictionary = _backpack_vital_bars[key] as Dictionary
 		var delta: int = int(_active_vital_preview.get(key, 0))
@@ -6356,6 +6419,9 @@ func _update_noise_display(noise_override: int = -1, threshold_override: int = -
 			var full_msg: String = str(summary.get("message", short_label))
 			_noise_label.text = short_label
 			_noise_detail_text = full_msg
+			if get_locale_code() != "ko": # 소음 문구 원본은 한국어라 다른 언어는 단계별 문구로 바꾼다
+				_noise_label.text = _tr("ui.noise.%s" % level, short_label)
+				_noise_detail_text = _tr("ui.noise.%s.desc" % level, full_msg)
 			if level == &"loud":
 				_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_WARN))
 			elif level == &"caution":
@@ -7624,12 +7690,14 @@ func open_action_toast() -> bool:
 func _refresh_action_panel_header() -> void:
 	if not _action_toast_open or _action_toast_header_label == null:
 		return
-	var tile_title: String = "현재 타일 · TILE ACTIONS"
+	var tile_title: String = _tr("ui.action.header", "%s · 행동 선택", [_tr("ui.terrain.outdoor", "야외")])
 	var t_sum: Dictionary = _get_current_tile_summary_for_sleep()
 	if not t_sum.is_empty():
-		var t_lbl: String = str(t_sum.get("terrain_label", t_sum.get("terrain", "야외")))
+		var t_lbl: String = _tr("ui.terrain.%s" % str(t_sum.get("terrain", "outdoor")), str(t_sum.get("terrain_label", "야외")))
 		var p_lbl: String = str(t_sum.get("poi_label", "")).strip_edges()
-		tile_title = "%s%s · 행동 선택" % [t_lbl, (" (" + p_lbl + ")" if not p_lbl.is_empty() else "")]
+		if not p_lbl.is_empty():
+			t_lbl += " (%s)" % _tr("ui.poi.%s" % str(t_sum.get("poi_type", "")), p_lbl)
+		tile_title = _tr("ui.action.header", "%s · 행동 선택", [t_lbl])
 	_action_toast_header_label.text = tile_title
 
 
@@ -7678,9 +7746,9 @@ func _on_forage_pressed() -> void:
 	var res: Dictionary = trigger_forage()
 	if bool(res.get("ok", false)):
 		var card_d: Dictionary = res.get("card", {}) as Dictionary
-		_show_action_result_feedback("조사", true, "%s 획득 (AP-%d)" % [_get_item_display_name(card_d, true), int(res.get("ap_cost", 1))])
+		_show_action_result_feedback(_get_action_name("forage"), true, _tr("ui.action.gained", "%s 획득 (AP-%d)", [_get_item_display_name(card_d, true), int(res.get("ap_cost", 1))]))
 	else:
-		_show_action_result_feedback("조사", false, _format_survival_block_reason(StringName(res.get("reason", &""))))
+		_show_action_result_feedback(_get_action_name("forage"), false, _format_survival_block_reason(StringName(res.get("reason", &""))))
 
 
 func _on_next_day_pressed() -> void:
@@ -9232,7 +9300,7 @@ func _sync_board_chrome_for_modals() -> void:
 		_top_ribbon_divider.visible = show_board_chrome
 		_ribbon_effects_col.visible = show_board_chrome
 		(_top_ribbon_divider.get_parent().get_child(_ribbon_effects_col.get_index() + 1) as Control).visible = show_board_chrome
-		_top_vitals_ribbon_panel.custom_minimum_size.y = CLEAN_RIBBON_HEIGHT if show_board_chrome else 54.0
+		_layout_status_ribbon()
 	if _active_effects_toggle_button != null and is_instance_valid(_active_effects_toggle_button):
 		_active_effects_toggle_button.visible = show_board_chrome
 	if not show_board_chrome and _active_effects_tray_panel != null and is_instance_valid(_active_effects_tray_panel):
@@ -11546,26 +11614,26 @@ func _on_death_warning_confirm_pressed() -> void:
 func _on_wash_pressed() -> void:
 	var res: Dictionary = trigger_wash()
 	if bool(res.get("ok", false)):
-		_show_action_result_feedback("씻기", true, "오염 %d→%d (AP-%d)" % [int(res.get("pollution_before", 0)), int(res.get("pollution_after", 0)), int(res.get("ap_cost", 1))])
+		_show_action_result_feedback(_get_action_name("wash"), true, _tr("ui.action.wash_done", "오염 %d→%d (AP-%d)", [int(res.get("pollution_before", 0)), int(res.get("pollution_after", 0)), int(res.get("ap_cost", 1))]))
 	else:
-		_show_action_result_feedback("씻기", false, _format_survival_block_reason(StringName(res.get("reason", &""))))
+		_show_action_result_feedback(_get_action_name("wash"), false, _format_survival_block_reason(StringName(res.get("reason", &""))))
 
 
 func _on_collect_water_pressed() -> void:
 	var res: Dictionary = trigger_collect_water()
 	if bool(res.get("ok", false)):
 		var card_d: Dictionary = res.get("card", {}) as Dictionary
-		_show_action_result_feedback("채수", true, "%s 획득 (AP-%d)" % [_get_item_display_name(card_d, true), int(res.get("ap_cost", 1))])
+		_show_action_result_feedback(_get_action_name("collect_water"), true, _tr("ui.action.gained", "%s 획득 (AP-%d)", [_get_item_display_name(card_d, true), int(res.get("ap_cost", 1))]))
 	else:
-		_show_action_result_feedback("채수", false, _format_survival_block_reason(StringName(res.get("reason", &""))))
+		_show_action_result_feedback(_get_action_name("collect_water"), false, _format_survival_block_reason(StringName(res.get("reason", &""))))
 
 
 func _on_campfire_pressed() -> void:
 	var res: Dictionary = trigger_use_campfire()
 	if bool(res.get("ok", false)):
-		_show_action_result_feedback("모닥불", true, "체온 %.1f→%.1f℃ (AP-%d)" % [float(res.get("body_temp_before", 36.5)), float(res.get("body_temp_after", 36.5)), int(res.get("ap_cost", 1))])
+		_show_action_result_feedback(_get_action_name("campfire"), true, _tr("ui.action.campfire_done", "체온 %.1f→%.1f℃ (AP-%d)", [float(res.get("body_temp_before", 36.5)), float(res.get("body_temp_after", 36.5)), int(res.get("ap_cost", 1))]))
 	else:
-		_show_action_result_feedback("모닥불", false, _format_survival_block_reason(StringName(res.get("reason", &""))))
+		_show_action_result_feedback(_get_action_name("campfire"), false, _format_survival_block_reason(StringName(res.get("reason", &""))))
 
 
 # ==============================================================================
