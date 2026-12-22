@@ -35,6 +35,7 @@ const VITAL_WARN_RATIO: float = 0.30
 const INVERSE_VITAL_CAUTION_RATIO: float = 0.30
 const INVERSE_VITAL_WARN_RATIO: float = 0.70
 const CORNER_CLOSE_BUTTON_SIZE: Vector2 = Vector2(32.0, 30.0)
+const RIGHT_PARCHMENT_PANEL_WIDTH: float = 400.0
 const MAX_POPUP_ROLL_LINES: int = 4
 const POPUP_FADE_DURATION: float = 0.16
 const BACKPACK_TAB_USE: StringName = &"use"
@@ -402,6 +403,7 @@ var _action_toast_grid: GridContainer = null
 var _action_result_banner: PanelContainer = null
 var _action_result_label: Label = null
 var _action_toast_open: bool = false
+var _popup_on_right: bool = false
 
 # 시안 B + 리디자인 4단계: 수면/휴식 결과 2열 모달 (장소 일러스트, STAT CHANGES + NIGHT EVENTS, GAME AUTO-SAVED 리본, 새벽 목표)
 var _sleep_modal_layer: ColorRect = null
@@ -810,7 +812,6 @@ func trigger_next_day() -> int:
 	if not _game_state.has_method("advance_day"):
 		return -1
 
-	close_action_toast()
 	var before_vitals: Dictionary = _game_state.call("get_vitals") as Dictionary if _game_state.has_method("get_vitals") else {}
 	var sleep_tile_summary: Dictionary = _get_current_tile_summary_for_sleep()
 	var sleep_noise_summary: Dictionary = _get_current_noise_summary_for_sleep()
@@ -2460,8 +2461,15 @@ func _update_board_side_panels_visibility() -> void:
 		return
 	var clean: bool = style_b_clean_board_layout
 	var chrome_visible: bool = not is_main_menu_open() and not _is_any_book_modal_open()
+	var event_active: bool = has_pending_map_event()
+	var result_on_right: bool = _is_right_event_result_visible()
+	# 액션 패널은 사용자가 닫기 전까지 열린 상태(_action_toast_open)를 기억하고, 이벤트·책 모달 동안에만 잠시 자리를 비운다.
+	if _action_toast_panel != null and is_instance_valid(_action_toast_panel):
+		_action_toast_panel.visible = _action_toast_open and chrome_visible and not event_active and not result_on_right
+	var right_area_used: bool = event_active or result_on_right or is_action_toast_open()
+	var log_yields: bool = right_area_used and not bool(_last_responsive_metrics.get("is_compact", false))
 	if _top_bar_panel != null and is_instance_valid(_top_bar_panel):
-		_top_bar_panel.visible = (not clean) or (_legacy_log_bar_user_visible and chrome_visible)
+		_top_bar_panel.visible = (not clean) or (_legacy_log_bar_user_visible and chrome_visible and not log_yields)
 	if _left_panel != null and is_instance_valid(_left_panel):
 		var has_tile: bool = bool(_focused_tile_summary.get("valid", false))
 		# 세로 화면에서 로그를 펼치면 같은 자리를 쓰므로 정보창을 잠시 접는다.
@@ -2496,6 +2504,60 @@ func _layout_clean_log_bar() -> void:
 			_log_scroll.custom_minimum_size.y = clampf(vp_h - top - fixed_h, COLLAPSED_LOG_SCROLL_HEIGHT, EXPANDED_LOG_SCROLL_HEIGHT)
 		var side_w: float = float(_last_responsive_metrics["left_panel_width"])
 		_top_bar_panel.offset_left = -(margin + side_w * (CLEAN_LOG_EXPANDED_WIDTH_RATIO if _log_expanded else 1.0))
+
+
+## V2-06/07: 액션·이벤트·이벤트 결과가 공유하는 우측 영역의 폭과 하단 독 위 여백
+func _get_right_parchment_width() -> float:
+	var vp_w: float = (_last_responsive_metrics["viewport_size"] as Vector2).x
+	var margin: float = float(_last_responsive_metrics["margin"])
+	return minf(vp_w - margin * 2.0, maxf(340.0, RIGHT_PARCHMENT_PANEL_WIDTH * float(_last_responsive_metrics["scale_factor"])))
+
+
+func _get_right_parchment_bottom() -> float:
+	return -(maxf(80.0, float(_last_responsive_metrics["min_button_height"]) + 32.0) + float(_last_responsive_metrics["margin"]) + 10.0)
+
+
+## 하단 ACTION 버튼 바로 위 우측에 고정하고 내용에 따라 위로 늘어나게 배치한다.
+func _layout_right_parchment_panel(panel: PanelContainer) -> void:
+	if panel == null or not is_instance_valid(panel):
+		return
+	var margin: float = float(_last_responsive_metrics["margin"])
+	var width: float = _get_right_parchment_width()
+	panel.anchor_left = 1.0
+	panel.anchor_top = 1.0
+	panel.anchor_right = 1.0
+	panel.anchor_bottom = 1.0
+	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	panel.offset_left = -(width + margin)
+	panel.offset_right = -margin
+	panel.offset_top = _get_right_parchment_bottom()
+	panel.offset_bottom = _get_right_parchment_bottom()
+	panel.custom_minimum_size = Vector2(width, 0.0)
+
+
+## 결과 팝업 위치: 맵 이벤트 결과는 우측 영역, 전투·클리어 결과는 기존 중앙
+func _place_combat_popup(on_right: bool) -> void:
+	_popup_on_right = on_right
+	if _combat_popup_layer == null or not is_instance_valid(_combat_popup_layer) or _last_responsive_metrics.is_empty():
+		return
+	_combat_popup_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var width: float = float(_last_responsive_metrics["popup_width"])
+	if on_right:
+		var margin: float = float(_last_responsive_metrics["margin"])
+		width = _get_right_parchment_width()
+		_combat_popup_layer.anchor_left = 1.0
+		_combat_popup_layer.offset_left = -(width + margin)
+		_combat_popup_layer.offset_right = -margin
+		_combat_popup_layer.anchor_top = 1.0
+		_combat_popup_layer.offset_top = _get_right_parchment_bottom()
+		_combat_popup_layer.offset_bottom = _get_right_parchment_bottom()
+	_combat_popup_layer.grow_vertical = Control.GROW_DIRECTION_BEGIN if on_right else Control.GROW_DIRECTION_BOTH
+	_combat_popup_panel.custom_minimum_size = Vector2(width, 0.0)
+
+
+func _is_right_event_result_visible() -> bool:
+	return _popup_on_right and _combat_popup_layer != null and is_instance_valid(_combat_popup_layer) and _combat_popup_layer.visible
 
 
 func _get_clean_side_panel_top() -> float:
@@ -2780,46 +2842,8 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_day_phase_badge_panel.offset_top = badge_bottom
 		_day_phase_badge_panel.offset_bottom = badge_bottom
 
-	if _action_toast_panel != null and is_instance_valid(_action_toast_panel):
-		var toast_bottom_offset: float = -(dock_h_est + margin + 10.0) if style_b_clean_board_layout else -(margin + min_btn_h * 2.6 + 24.0)
-		if is_compact:
-			_action_toast_panel.anchor_left = 0.0
-			_action_toast_panel.anchor_top = 1.0
-			_action_toast_panel.anchor_right = 1.0
-			_action_toast_panel.anchor_bottom = 1.0
-			_action_toast_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-			_action_toast_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-			_action_toast_panel.offset_left = margin
-			_action_toast_panel.offset_right = -margin
-			_action_toast_panel.offset_top = toast_bottom_offset
-			_action_toast_panel.offset_bottom = toast_bottom_offset
-			_action_toast_panel.custom_minimum_size = Vector2(right_action_w, 0.0)
-		elif style_b_clean_board_layout:
-			var toast_w: float = clampf(vp_w * 0.54, 520.0, 700.0)
-			_action_toast_panel.anchor_left = 0.5
-			_action_toast_panel.anchor_top = 1.0
-			_action_toast_panel.anchor_right = 0.5
-			_action_toast_panel.anchor_bottom = 1.0
-			_action_toast_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-			_action_toast_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-			_action_toast_panel.offset_left = -toast_w * 0.5
-			_action_toast_panel.offset_right = toast_w * 0.5
-			_action_toast_panel.offset_top = toast_bottom_offset
-			_action_toast_panel.offset_bottom = toast_bottom_offset
-			_action_toast_panel.custom_minimum_size = Vector2(toast_w, 0.0)
-		else:
-			var toast_w: float = clampf(roundf(290.0 * scale_factor), 250.0, right_action_w)
-			_action_toast_panel.anchor_left = 1.0
-			_action_toast_panel.anchor_top = 1.0
-			_action_toast_panel.anchor_right = 1.0
-			_action_toast_panel.anchor_bottom = 1.0
-			_action_toast_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-			_action_toast_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-			_action_toast_panel.offset_left = -(toast_w + margin)
-			_action_toast_panel.offset_right = -margin
-			_action_toast_panel.offset_top = toast_bottom_offset
-			_action_toast_panel.offset_bottom = toast_bottom_offset
-			_action_toast_panel.custom_minimum_size = Vector2(toast_w, 0.0)
+	_layout_right_parchment_panel(_action_toast_panel)
+	_layout_right_parchment_panel(_event_choice_box)
 
 	# 시안 B 보드 책 모달 와이드 반응형 폭 (모바일 친화 확대 UI에 맞춘 넉넉한 폭)
 	var book_wide_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.88, 760.0, 1120.0)
@@ -2854,7 +2878,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			holder.custom_minimum_size = Vector2(holder.custom_minimum_size.x, vital_bar_h)
 
 	if _combat_popup_panel != null and is_instance_valid(_combat_popup_panel):
-		_combat_popup_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
+		_place_combat_popup(_popup_on_right)
 	if _backpack_popup_panel != null and is_instance_valid(_backpack_popup_panel):
 		var bp_wide_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.90, 920.0, 1180.0)
 		_backpack_popup_panel.custom_minimum_size = Vector2(bp_wide_w, 0.0)
@@ -2862,8 +2886,6 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_backpack_grid.columns = int(m["grid_columns"])
 	if _death_warning_panel != null and is_instance_valid(_death_warning_panel):
 		_death_warning_panel.custom_minimum_size = Vector2(float(m["death_warning_width"]), 0.0)
-	if _event_choice_box != null and is_instance_valid(_event_choice_box):
-		_event_choice_box.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
 	if _loot_popup_panel != null and is_instance_valid(_loot_popup_panel):
 		_loot_popup_panel.custom_minimum_size = Vector2(book_mid_w, 0.0)
 
@@ -2907,6 +2929,13 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		var limit_tray: bool = style_b_clean_board_layout and not is_compact
 		_active_effects_tray_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if limit_tray else Control.SIZE_FILL
 		_active_effects_tray_panel.custom_minimum_size = Vector2(maxf(320.0, vp_w - (left_w + margin * 2.0) * 2.0) if limit_tray else 0.0, 0.0)
+
+	# 우측 액션 패널은 [이동]·결과 배너까지 나와도 상단 리본에 닿지 않도록 실행 버튼 높이를 콤팩트하게 유지
+	if not is_compact:
+		for exec_btn: Button in [_forage_button, _wash_button, _collect_water_button, _campfire_button]:
+			if exec_btn != null and is_instance_valid(exec_btn):
+				exec_btn.custom_minimum_size = Vector2(0.0, 38.0)
+				exec_btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 
 	if _day_phase_label != null and is_instance_valid(_day_phase_label):
 		_day_phase_label.add_theme_font_size_override("font_size", maxi(17, min_font + 1))
@@ -3618,34 +3647,30 @@ func _build_right_control_panel() -> void:
 	_right_panel.add_theme_stylebox_override("panel", _panel_style_log_expanded)
 	_root_control.add_child(_right_panel)
 
-	# 맵 이벤트 2지선다 강제 모달 (시안 B 통일: 선택지 처리 전까지 이동·채집·카드 버튼 잠금, 실패 시 전투 전환)
+	# V2-07 맵 이벤트 2지선다: 액션과 같은 우측 양피지 패널에 표시하되, 전체 화면 레이어로 입력을 막아
+	# 선택 전까지 이동·채집·전투·카드·턴 종료를 잠근다 (강제 선택이므로 X 버튼 없음).
 	_event_modal_layer = ColorRect.new()
 	_event_modal_layer.name = "EventModalLayer"
 	_event_modal_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_event_modal_layer.color = UiThemeB.COLOR_SCRIM
+	_event_modal_layer.color = Color(UiThemeB.COLOR_SCRIM, 0.24)
 	_event_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_event_modal_layer.visible = false
 	_root_control.add_child(_event_modal_layer)
-
-	var event_center: CenterContainer = CenterContainer.new()
-	event_center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	event_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_event_modal_layer.add_child(event_center)
 
 	_event_choice_box = PanelContainer.new()
 	_event_choice_box.name = "EventModalPanel"
 	_event_choice_box.custom_minimum_size = Vector2(COMBAT_POPUP_WIDTH, 0.0)
 	_event_choice_box.mouse_filter = Control.MOUSE_FILTER_STOP
 	_event_choice_box.visible = false
-	_event_choice_box.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_GOLD))
-	event_center.add_child(_event_choice_box)
+	_event_choice_box.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(12.0, 10.0))
+	_event_modal_layer.add_child(_event_choice_box)
 
 	var event_vbox: VBoxContainer = VBoxContainer.new()
 	event_vbox.add_theme_constant_override("separation", 8)
 	_event_choice_box.add_child(event_vbox)
 
 	var event_art_frame: PanelContainer = PanelContainer.new()
-	event_art_frame.custom_minimum_size = Vector2(0.0, 148.0)
+	event_art_frame.custom_minimum_size = Vector2(0.0, 112.0)
 	event_art_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 3.0, 3.0))
 	event_vbox.add_child(event_art_frame)
 
@@ -3665,8 +3690,9 @@ func _build_right_control_panel() -> void:
 	_event_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	event_vbox.add_child(_event_desc_label)
 
-	var event_btn_row: HBoxContainer = HBoxContainer.new()
-	event_btn_row.add_theme_constant_override("separation", 8)
+	# 하단 ACTION 버튼에서 이어지는 손동선에 맞춰 선택지를 패널 맨 아래에 세로로 쌓는다.
+	var event_btn_row: VBoxContainer = VBoxContainer.new()
+	event_btn_row.add_theme_constant_override("separation", 6)
 	event_vbox.add_child(event_btn_row)
 
 	_event_safe_button = _create_button("안전 선택", _on_event_safe_pressed)
@@ -3881,18 +3907,6 @@ func _build_bottom_action_panel() -> void:
 	_survival_action_hint_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	vbox.add_child(_survival_action_hint_label)
 
-	# 1회 액션 실행 결과 짧은 피드백 배너 (토스트 닫힘 후 표시)
-	_action_result_banner = PanelContainer.new()
-	_action_result_banner.name = "ActionResultBanner"
-	_action_result_banner.visible = false
-	_action_result_banner.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
-	vbox.add_child(_action_result_banner)
-
-	_action_result_label = _create_label("", 11, COLOR_TEXT)
-	_action_result_label.clip_text = true
-	_action_result_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_action_result_banner.add_child(_action_result_label)
-
 	# 시안 B 하단 4버튼: MENU / BAG / END TURN / ACTION
 	var four_btn_row: HBoxContainer = HBoxContainer.new()
 	four_btn_row.name = "BottomFourButtonBar"
@@ -3924,7 +3938,7 @@ func _build_bottom_action_panel() -> void:
 	four_btn_row.add_child(_next_day_button)
 	four_btn_row.add_child(_action_toast_button)
 
-	# 시안 B ACTION 2x2 말풍선형 콤팩트 토스트 (타일 헤더 + 각 칸 DO / 실행 버튼, 1회 실행 -> 결과 -> 재클릭)
+	# 시안 B ACTION 2x2 액션 패널: 우측 고정, 실행 후에도 유지되며 ACTION 재클릭 또는 X로만 닫는다 (V2-06)
 	_action_toast_panel = PanelContainer.new()
 	_action_toast_panel.name = "ActionToastPanel"
 	_action_toast_panel.visible = false
@@ -3944,12 +3958,7 @@ func _build_bottom_action_panel() -> void:
 	_action_toast_header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	toast_hdr_row.add_child(_action_toast_header_label)
 
-	var toast_close_btn: Button = _create_button("✕", close_action_toast)
-	toast_close_btn.name = "ActionToastCloseButton"
-	toast_close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	toast_close_btn.custom_minimum_size = Vector2(26.0, 24.0)
-	UiThemeB.apply_button_theme(toast_close_btn, &"pill")
-	toast_hdr_row.add_child(toast_close_btn)
+	_add_corner_close_button(toast_hdr_row, close_action_toast)
 
 	_action_toast_grid = GridContainer.new()
 	_action_toast_grid.name = "ActionToastGrid2x2"
@@ -3957,6 +3966,17 @@ func _build_bottom_action_panel() -> void:
 	_action_toast_grid.add_theme_constant_override("h_separation", 6)
 	_action_toast_grid.add_theme_constant_override("v_separation", 6)
 	toast_vbox.add_child(_action_toast_grid)
+
+	# 액션 실행 결과 피드백 배너 (패널 안에서 바로 확인하고 이어서 조작)
+	_action_result_banner = PanelContainer.new()
+	_action_result_banner.name = "ActionResultBanner"
+	_action_result_banner.visible = false
+	_action_result_banner.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
+	toast_vbox.add_child(_action_result_banner)
+
+	_action_result_label = _create_label("", 11, COLOR_TEXT)
+	_action_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_action_result_banner.add_child(_action_result_label)
 
 	_forage_button = _add_action_toast_card(_action_toast_grid, "FORAGE / 수풀 채집", "1 AP", "DO / 실행", _on_forage_pressed, "res://assets/ui/icons/icon_forage.png")
 	_wash_button = _add_action_toast_card(_action_toast_grid, "WASH / 강물 씻기", "1 AP", "DO / 실행", _on_wash_pressed, "res://assets/ui/icons/icon_water.png")
@@ -4000,9 +4020,14 @@ func _add_action_toast_card(
 	card.add_theme_stylebox_override("panel", UiThemeB.create_toast_card_style())
 	grid.add_child(card)
 
+	var card_vbox: VBoxContainer = VBoxContainer.new()
+	card_vbox.add_theme_constant_override("separation", 4)
+	card.add_child(card_vbox)
+
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	card.add_child(row)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 6)
+	card_vbox.add_child(row)
 
 	if not icon_path.is_empty():
 		var ic_tex: Texture2D = _load_cached_item_texture(icon_path)
@@ -4020,16 +4045,12 @@ func _add_action_toast_card(
 	txt_vbox.add_theme_constant_override("separation", 1)
 	row.add_child(txt_vbox)
 
-	var title_lbl: Label = _create_label(title_text, 11, COLOR_TEXT)
+	var title_lbl: Label = _create_label(title_text.replace(" / ", "\n"), 11, COLOR_TEXT)
 	txt_vbox.add_child(title_lbl)
-	var cost_lbl: Label = _create_label(cost_text, 10, COLOR_MUTED)
-	txt_vbox.add_child(cost_lbl)
 
-	var exec_btn: Button = _create_button(btn_text, callback)
-	exec_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	exec_btn.custom_minimum_size = Vector2(108.0, 44.0)
+	var exec_btn: Button = _create_button("%s (%s)" % [btn_text, cost_text], callback)
 	UiThemeB.apply_button_theme(exec_btn, &"secondary")
-	row.add_child(exec_btn)
+	card_vbox.add_child(exec_btn)
 	return exec_btn
 
 
@@ -4265,7 +4286,7 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 		_backpack_button.disabled = not action_interactive
 	if _action_toast_button != null:
 		_action_toast_button.disabled = not action_interactive
-		if not action_interactive and _action_toast_open:
+		if not interactive and _action_toast_open:
 			close_action_toast()
 	if _forage_button != null:
 		_forage_button.disabled = not ap_action_interactive
@@ -4282,6 +4303,7 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 	if _game_mode_button != null:
 		_game_mode_button.disabled = not action_interactive
 	_refresh_survival_action_buttons(action_interactive)
+	_update_board_side_panels_visibility()
 	_refresh_tile_action_buttons()
 	var can_choose_event: bool = interactive and event_locked
 	if _event_safe_button != null:
@@ -4337,6 +4359,7 @@ func _format_survival_block_reason(reason: StringName) -> String:
 func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	if not _ui_built or _wash_button == null or _campfire_button == null:
 		return
+	_refresh_action_panel_header()
 	if not action_interactive:
 		_wash_button.disabled = true
 		if _collect_water_button != null:
@@ -5271,7 +5294,6 @@ func trigger_center_on_player() -> bool:
 
 
 func _on_tile_move_pressed() -> void:
-	close_action_toast()
 	trigger_move_to_focused_tile()
 
 
@@ -5627,6 +5649,7 @@ func _show_combat_popup(
 			int(run_summary.get("card_limit", 40)),
 		]
 
+	_place_combat_popup(false)
 	_combat_popup_layer.visible = true
 	if _popup_tween != null and _popup_tween.is_valid():
 		_popup_tween.kill()
@@ -5652,6 +5675,7 @@ func _refresh_event_choice_ui() -> void:
 		_event_choice_box.visible = false
 		if _event_modal_layer != null:
 			_event_modal_layer.visible = false
+		_update_board_side_panels_visibility()
 		if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("set_interaction_locked"):
 			_hex_map_view.call("set_interaction_locked", false)
 		return
@@ -5682,6 +5706,7 @@ func _refresh_event_choice_ui() -> void:
 	_event_choice_box.visible = true
 	if _event_modal_layer != null:
 		_event_modal_layer.visible = true
+	_hide_combat_popup() # 같은 우측 영역을 쓰는 이전 결과 팝업을 정리한다 (패널 표시 상태도 함께 갱신)
 	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("set_interaction_locked"):
 		_hex_map_view.call("set_interaction_locked", true)
 
@@ -5742,7 +5767,9 @@ func _show_event_result_popup(
 			int(run_summary.get("card_limit", 40)),
 		]
 
+	_place_combat_popup(true)
 	_combat_popup_layer.visible = true
+	_update_board_side_panels_visibility()
 	if _popup_tween != null and _popup_tween.is_valid():
 		_popup_tween.kill()
 		_popup_tween = null
@@ -5788,6 +5815,7 @@ func _show_victory_popup(current_day: int, target_days: int) -> void:
 	_popup_loot_label.text = "축하합니다! 닫기 후 좌상단 Reset / Retry로 새 회차를 시작할 수 있습니다."
 	_popup_gameover_hint_label.visible = false
 
+	_place_combat_popup(false)
 	_combat_popup_layer.visible = true
 	if _popup_tween != null and _popup_tween.is_valid():
 		_popup_tween.kill()
@@ -5807,6 +5835,7 @@ func _hide_combat_popup() -> void:
 		_popup_tween = null
 	if _combat_popup_layer != null:
 		_combat_popup_layer.visible = false
+	_update_board_side_panels_visibility()
 
 
 func _format_dice_rolls_summary(result: Dictionary) -> String:
@@ -6442,26 +6471,31 @@ func open_action_toast() -> bool:
 	if _game_state == null or not is_instance_valid(_game_state) or not _is_player_alive() or _is_player_victory() or has_pending_map_event():
 		return false
 	_action_toast_open = true
-	if _action_toast_header_label != null:
-		var tile_title: String = "현재 타일 · TILE ACTIONS"
-		var t_sum: Dictionary = _get_current_tile_summary_for_sleep()
-		if not t_sum.is_empty():
-			var t_lbl: String = str(t_sum.get("terrain_label", t_sum.get("terrain", "야외")))
-			var p_lbl: String = str(t_sum.get("poi_label", "")).strip_edges()
-			tile_title = "%s%s · 행동 선택" % [t_lbl, (" (" + p_lbl + ")" if not p_lbl.is_empty() else "")]
-		_action_toast_header_label.text = tile_title
-	_action_toast_panel.visible = true
+	_refresh_action_panel_header()
 	if _action_toast_button != null:
 		_action_toast_button.text = "ACTION ▲"
-	return true
+	_update_board_side_panels_visibility()
+	return is_action_toast_open()
+
+
+func _refresh_action_panel_header() -> void:
+	if not _action_toast_open or _action_toast_header_label == null:
+		return
+	var tile_title: String = "현재 타일 · TILE ACTIONS"
+	var t_sum: Dictionary = _get_current_tile_summary_for_sleep()
+	if not t_sum.is_empty():
+		var t_lbl: String = str(t_sum.get("terrain_label", t_sum.get("terrain", "야외")))
+		var p_lbl: String = str(t_sum.get("poi_label", "")).strip_edges()
+		tile_title = "%s%s · 행동 선택" % [t_lbl, (" (" + p_lbl + ")" if not p_lbl.is_empty() else "")]
+	_action_toast_header_label.text = tile_title
 
 
 func close_action_toast() -> void:
 	_action_toast_open = false
-	if _action_toast_panel != null and is_instance_valid(_action_toast_panel):
-		_action_toast_panel.visible = false
+	_clear_action_result_feedback()
 	if _action_toast_button != null and is_instance_valid(_action_toast_button):
 		_action_toast_button.text = "ACTION"
+	_update_board_side_panels_visibility()
 
 
 func toggle_action_toast() -> bool:
@@ -6472,6 +6506,10 @@ func toggle_action_toast() -> bool:
 
 
 func _on_action_toast_button_pressed() -> void:
+	# 우측에 이벤트 결과가 떠 있으면 ACTION 버튼은 먼저 그 결과를 닫는다.
+	if _is_right_event_result_visible():
+		_hide_combat_popup()
+		return
 	toggle_action_toast()
 
 
@@ -6495,7 +6533,6 @@ func _show_action_result_feedback(action_label: String, ok: bool, detail: String
 
 func _on_forage_pressed() -> void:
 	var res: Dictionary = trigger_forage()
-	close_action_toast()
 	if bool(res.get("ok", false)):
 		var card_d: Dictionary = res.get("card", {}) as Dictionary
 		_show_action_result_feedback("조사", true, "%s 획득 (AP-%d)" % [_get_item_display_name(card_d, true), int(res.get("ap_cost", 1))])
@@ -6504,7 +6541,6 @@ func _on_forage_pressed() -> void:
 
 
 func _on_next_day_pressed() -> void:
-	close_action_toast()
 	request_next_day_with_confirmation()
 
 
@@ -6526,7 +6562,6 @@ func _on_load_pressed() -> void:
 
 
 func _on_console_menu_pressed() -> void:
-	close_action_toast()
 	if is_console_menu_open():
 		close_console_menu_modal()
 	else:
@@ -7918,7 +7953,6 @@ func open_backpack_modal(initial_tab: StringName = &"") -> bool:
 	_ensure_backpack_modal()
 	if _backpack_modal_layer == null:
 		return false
-	close_action_toast()
 	_backpack_modal_layer.move_to_front()
 	_backpack_modal_layer.visible = true
 	_sync_board_chrome_for_modals()
@@ -10076,7 +10110,6 @@ func _on_backpack_empty_pressed() -> void:
 
 
 func _on_backpack_button_pressed() -> void:
-	close_action_toast()
 	toggle_backpack_modal()
 
 
@@ -10218,7 +10251,6 @@ func _on_death_warning_confirm_pressed() -> void:
 
 func _on_wash_pressed() -> void:
 	var res: Dictionary = trigger_wash()
-	close_action_toast()
 	if bool(res.get("ok", false)):
 		_show_action_result_feedback("씻기", true, "오염 %d→%d (AP-%d)" % [int(res.get("pollution_before", 0)), int(res.get("pollution_after", 0)), int(res.get("ap_cost", 1))])
 	else:
@@ -10227,7 +10259,6 @@ func _on_wash_pressed() -> void:
 
 func _on_collect_water_pressed() -> void:
 	var res: Dictionary = trigger_collect_water()
-	close_action_toast()
 	if bool(res.get("ok", false)):
 		var card_d: Dictionary = res.get("card", {}) as Dictionary
 		_show_action_result_feedback("채수", true, "%s 획득 (AP-%d)" % [_get_item_display_name(card_d, true), int(res.get("ap_cost", 1))])
@@ -10237,7 +10268,6 @@ func _on_collect_water_pressed() -> void:
 
 func _on_campfire_pressed() -> void:
 	var res: Dictionary = trigger_use_campfire()
-	close_action_toast()
 	if bool(res.get("ok", false)):
 		_show_action_result_feedback("모닥불", true, "체온 %.1f→%.1f℃ (AP-%d)" % [float(res.get("body_temp_before", 36.5)), float(res.get("body_temp_after", 36.5)), int(res.get("ap_cost", 1))])
 	else:
@@ -11067,7 +11097,6 @@ func start_manual_combat(
 	var entry_hp_pen: int = int(entry_cost_d.get("hp_penalty", 0))
 	var entry_cost_msg: String = "돌입 AP -%d" % entry_ap_spent if entry_ap_spent > 0 else ("AP 부족 강행 HP -%d" % entry_hp_pen if entry_hp_pen > 0 else "주사위 판정")
 
-	close_action_toast()
 	close_backpack_modal()
 	if _ui_built and _root_control != null:
 		_ensure_manual_combat_modal()
