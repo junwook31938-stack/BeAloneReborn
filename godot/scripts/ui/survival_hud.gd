@@ -87,8 +87,8 @@ const RIBBON_VITALS: Array[Dictionary] = [
 	{"key": "hp", "icon": "icon_hp", "symbol": "♥", "inverse": false, "show_change": false},
 	{"key": "hunger", "icon": "icon_food", "symbol": "◆", "inverse": false, "show_change": false},
 	{"key": "thirst", "icon": "icon_water", "symbol": "●", "inverse": false, "show_change": false},
-	{"key": "stress", "icon": "icon_stress", "symbol": "◈", "inverse": true, "show_change": false},
-	{"key": "pollution", "icon": "res://assets/ui/icons/icon_debuff_pollution.png", "symbol": "☣", "inverse": true, "show_change": true},
+	{"key": "stress", "icon": "icon_stress", "symbol": "◈", "inverse": false, "show_change": false},
+	{"key": "infection", "icon": "res://assets/ui/icons/icon_debuff_infection.png", "symbol": "☣", "inverse": true, "show_change": true},
 ]
 const ACTION_ROW_HEIGHT: float = 52.0
 const ACTION_REPEAT_LOCK_MSEC: int = 350 # 연속 터치 한 번으로 행동이 두 번 실행되지 않게 막는 시간
@@ -102,7 +102,7 @@ const COLOR_NAVY_TEXT: Color = Color(0.957, 0.922, 0.827, 1.0)
 # 게이지 고유색 (위험 단계는 숫자 색으로 따로 알린다)
 const VITAL_TINTS: Dictionary = {
 	"hp": Color(0.93, 0.36, 0.34), "hunger": Color(0.96, 0.68, 0.28), "thirst": Color(0.36, 0.70, 0.95),
-	"stress": Color(0.72, 0.52, 0.88), "pollution": Color(0.60, 0.74, 0.36),
+	"stress": Color(0.72, 0.52, 0.88), "infection": Color(0.60, 0.74, 0.36),
 }
 const POLLUTION_DELTA_SHOW_SECONDS: float = 6.0
 # GDD [UI-04] 생존 막대 색 임계치: 정방향 초록 ≥60% / 노랑 30~59% / 빨강 <30%, 역방향 초록 <30% / 노랑 30~69% / 빨강 ≥70%
@@ -177,7 +177,7 @@ const STAT_DISPLAY_ORDER: Array[Dictionary] = [
 	{"key": "investigation", "label": "조사(INV)"},
 	{"key": "medicine", "label": "의술(MED)"},
 	{"key": "finesse", "label": "손재주(FIN)"},
-	{"key": "willpower", "label": "정신력(WIL)"},
+	{"key": "willpower", "label": "의지(WIL)"},
 ]
 
 @export var auto_bind_sibling_map_view: bool = true
@@ -280,8 +280,9 @@ var _hunger_bar: ProgressBar = null
 var _hunger_label: Label = null
 var _thirst_bar: ProgressBar = null
 var _thirst_label: Label = null
-var _pollution_bar: ProgressBar = null
-var _pollution_label: Label = null
+var _infection_bar: ProgressBar = null
+var _infection_label: Label = null
+var _last_infection_stage: StringName = &"" # 단계가 바뀔 때만 로그를 남긴다
 var _body_temp_bar: ProgressBar = null
 var _body_temp_label: Label = null
 var _outdoor_temp_label: Label = null
@@ -806,11 +807,11 @@ func refresh_from_state() -> void:
 		if _top_temp_label != null:
 			_top_temp_label.text = "체온 -.-℃ (외기 -.-℃)"
 		_hp_label.text = "체력 -/-"
-		_stress_label.text = "스트레스 -/-"
+		_stress_label.text = "정신력 -/-"
 		_hunger_label.text = "허기 -/-"
 		_thirst_label.text = "갈증 -/-"
-		if _pollution_label != null:
-			_pollution_label.text = "오염도 -/-"
+		if _infection_label != null:
+			_infection_label.text = "감염 -/-"
 		if _body_temp_label != null:
 			_body_temp_label.text = "체온 -.-℃"
 		if _outdoor_temp_label != null:
@@ -1048,7 +1049,7 @@ func trigger_next_day() -> int:
 		var tier_label: String = str(fc.get("tier_label", "평온"))
 		var zone_tag: String = str(_last_sleep_summary.get("zone_label", "안전 구역"))
 		var stress_d: int = int(_last_sleep_summary.get("stress_delta", 0))
-		_append_log("일차", "Day %d 시작 (%s · 스트레스%s · 위협:%s)" % [next_day, zone_tag, _format_signed(stress_d), tier_label], COLOR_OK)
+		_append_log("일차", "Day %d 시작 (%s · 정신력%s · 위협:%s)" % [next_day, zone_tag, _format_signed(GameStateScript.to_sanity_delta(stress_d)), tier_label], COLOR_OK)
 		if show_sleep_summary_on_rest and _ui_built:
 			_pending_turn_enemy_encounter = enemy_encounter_info
 			show_sleep_summary_modal(_last_sleep_summary)
@@ -1110,8 +1111,8 @@ func trigger_forage() -> Dictionary:
 				_append_log("채집", "거절: %s" % String(reason), COLOR_MUTED)
 		return res
 
-	if int(res.get("pollution_added", 0)) > 0:
-		_append_log("오염", "폐허 수색으로 표면 오염 +%d" % int(res["pollution_added"]), COLOR_CAUTION)
+	if int(res.get("infection_added", 0)) > 0:
+		_append_log("감염", "시설 수색으로 감염 +%d" % int(res["infection_added"]), COLOR_CAUTION)
 	var card_dict: Dictionary = res.get("card", {}) as Dictionary
 	var card_display: String = _get_item_display_name(card_dict, true)
 	var ap_cost: int = int(res.get("ap_cost", 0))
@@ -1563,7 +1564,7 @@ func trigger_collect_water() -> Dictionary:
 	var filled_note: String = "빈 물병에 채움" if bool(res.get("used_empty_bottle", false)) else "신규 획득"
 	_append_log(
 		"채수",
-		"%s (%s, AP-%d · 오염 +%d)" % [_get_item_display_name(card_d, true), filled_note, int(res.get("ap_cost", 1)), int(res.get("pollution_added", 0))],
+		"%s (%s, AP-%d · 감염 +%d)" % [_get_item_display_name(card_d, true), filled_note, int(res.get("ap_cost", 1)), int(res.get("infection_added", 0))],
 		COLOR_OK
 	)
 	_handle_ironman_autosave(&"collect_water")
@@ -1602,9 +1603,8 @@ func trigger_wash() -> Dictionary:
 
 	_append_log(
 		"씻기",
-		"오염 %d→%d (감염 %d 유지, AP-%d)" % [
-			int(res.get("pollution_before", 0)),
-			int(res.get("pollution_after", 0)),
+		"감염 %d→%d (AP-%d)" % [
+			int(res.get("infection_before", 0)),
 			int(res.get("infection_after", 0)),
 			int(res.get("ap_cost", 1)),
 		],
@@ -1772,6 +1772,8 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 	elif int(res.get("remaining_charges", 0)) > 0:
 		charge_note = " · 잔여 %d회" % int(res.get("remaining_charges", 0))
 	_append_log("사용", "%s (%s%s)" % [item_label, delta_summary, charge_note], COLOR_OK)
+	if bool(res.get("infection_treated", false)):
+		_append_log("감염", _tr("ui.infection.treated", "감염 %d → %d · 진행 억제 %d일", [int(res["infection_before"]), int(res["infection_after"]), int(_game_state.get("infection_suppressed_days"))]), COLOR_OK)
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"use_card")
 	return res
@@ -2353,7 +2355,8 @@ func trigger_load(path: String = "") -> Dictionary:
 	if target_path.is_empty():
 		target_path = DEFAULT_SAVE_PATH
 
-	_ribbon_last_shown.clear() # 로드로 바뀐 오염도는 '최근 변화량'으로 표시하지 않는다
+	_last_infection_stage = &""
+	_ribbon_last_shown.clear() # 로드로 바뀐 감염은 '최근 변화량'으로 표시하지 않는다
 	var res_variant: Variant = _game_state.call("load_from_file", target_path, true)
 	if not (res_variant is Dictionary):
 		_append_log("로드", "실패: 잘못된 반환값", COLOR_WARN)
@@ -3877,8 +3880,32 @@ func _get_vital_name(key: String) -> String:
 	return _tr("ui.vital.%s.name" % key, key)
 
 
-func _get_vital_state_color(value: float, max_value: float, inverse: bool) -> Color:
-	return get_vital_bar_color(value, max_value, inverse)
+func _get_vital_state_color(key: String, value: float, max_value: float) -> Color:
+	return get_infection_color(int(value)) if key == "infection" else get_vital_bar_color(value, max_value, false)
+
+
+## 감염은 60/30% 비율이 아니라 단계 시작값(30/70)으로 색을 정한다.
+static func get_infection_color(value: int) -> Color:
+	if value >= GameStateScript.INFECTION_STAGE_SEVERE:
+		return COLOR_WARN
+	return COLOR_CAUTION if value >= GameStateScript.INFECTION_STAGE_INFECTED else COLOR_OK
+
+
+## 화면에 보일 미리보기 변화량. stress는 정신력으로 부호를 뒤집고, 구버전 카드의 오염은 감염으로 합친다.
+static func _get_display_delta(deltas: Dictionary, key: String) -> float:
+	if key == "stress":
+		return float(GameStateScript.to_sanity_delta(int(deltas.get("stress", 0))))
+	if key == "infection":
+		return float(GameStateScript.get_infection_delta(deltas))
+	return float(deltas.get(key, 0.0))
+
+
+func _log_infection_stage_change(value: int) -> void:
+	var stage: StringName = GameStateScript.get_infection_stage(value)
+	if not _last_infection_stage.is_empty() and stage != _last_infection_stage:
+		var text: String = _tr("ui.infection.stage_changed", "감염 단계: %s → %s", [_tr("ui.infection.%s" % _last_infection_stage), _tr("ui.infection.%s" % stage)])
+		_append_log("감염", text, get_infection_color(value))
+	_last_infection_stage = stage
 
 
 ## 상태 단계는 숫자 색으로, 위험 단계는 숫자 뒤의 ! 로도 알린다.
@@ -3888,7 +3915,7 @@ func _set_ribbon_value(key: String, value: int, max_value: int) -> void:
 	var cell: Dictionary = _ribbon_cells[key]
 	cell["value"] = value
 	cell["max"] = max_value
-	var state_color: Color = _get_vital_state_color(float(value), float(max_value), bool(cell["inverse"]))
+	var state_color: Color = _get_vital_state_color(key, float(value), float(max_value))
 	var label: Label = cell["label"] as Label
 	label.text = "%d%s" % [value, "!" if state_color == COLOR_WARN else ""]
 	label.add_theme_color_override("font_color", COLOR_NAVY_TEXT if state_color == COLOR_OK else _navy_ink(state_color))
@@ -3924,7 +3951,7 @@ func _clear_ribbon_changes() -> void:
 func _refresh_ribbon_delta(key: String) -> void:
 	var cell: Dictionary = _ribbon_cells[key]
 	var label: Label = cell["delta"] as Label
-	var preview: int = int(_active_vital_preview.get(key, 0))
+	var preview: int = int(_get_display_delta(_active_vital_preview, key))
 	if preview != 0:
 		label.text = _format_signed(preview)
 		label.add_theme_color_override("font_color", _navy_ink(COLOR_WARN if (preview > 0) == bool(cell["inverse"]) else COLOR_OK))
@@ -4177,8 +4204,6 @@ func _resolve_active_effect_icon_path(eff: Dictionary) -> String:
 		return "res://assets/ui/icons/icon_debuff_hypothermia.png"
 	if eid.contains("infect"):
 		return "res://assets/ui/icons/icon_debuff_infection.png"
-	if eid.contains("pollut"):
-		return "res://assets/ui/icons/icon_debuff_pollution.png"
 	if eid.contains("restless"):
 		return "res://assets/ui/icons/icon_debuff_restless.png"
 	if cat == &"passive":
@@ -4838,17 +4863,17 @@ func _build_bottom_action_panel() -> void:
 	(thirst_row["container"] as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vitals_grid.add_child(thirst_row["container"] as Control)
 
-	var stress_row: Dictionary = _create_vital_bar_row("스트레스 10/100", 10.0, 100.0, 0.0, "stress", true)
+	var stress_row: Dictionary = _create_vital_bar_row("정신력 100/100", 100.0, 100.0, 0.0, "stress", false)
 	_stress_bar = stress_row["bar"] as ProgressBar
 	_stress_label = stress_row["label"] as Label
 	(stress_row["container"] as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vitals_grid.add_child(stress_row["container"] as Control)
 
-	var pollution_row: Dictionary = _create_vital_bar_row("오염도 0/100", 0.0, 100.0, 0.0, "pollution", true)
-	_pollution_bar = pollution_row["bar"] as ProgressBar
-	_pollution_label = pollution_row["label"] as Label
-	(pollution_row["container"] as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vitals_grid.add_child(pollution_row["container"] as Control)
+	var infection_row: Dictionary = _create_vital_bar_row("감염 0/100", 0.0, 100.0, 0.0, "infection", true)
+	_infection_bar = infection_row["bar"] as ProgressBar
+	_infection_label = infection_row["label"] as Label
+	(infection_row["container"] as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vitals_grid.add_child(infection_row["container"] as Control)
 
 	var body_temp_bar_row: Dictionary = _create_vital_bar_row("체온 36.5℃", 36.5, 42.0, 30.0, "body_temp", false)
 	_body_temp_bar = body_temp_bar_row["bar"] as ProgressBar
@@ -5630,49 +5655,50 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 
 	var hp_val: int = int(vitals.get("hp", 0))
 	var max_hp_val: int = maxi(1, int(vitals.get("max_hp", 100)))
-	var stress_val: int = int(vitals.get("stress", 0))
 	var max_stress_val: int = maxi(1, int(vitals.get("max_stress", 100)))
+	var sanity_val: int = GameStateScript.to_sanity(int(vitals.get("stress", 0)), max_stress_val)
 	var hunger_val: int = int(vitals.get("hunger", 0))
 	var max_hunger_val: int = maxi(1, int(vitals.get("max_hunger", 100)))
 	var thirst_val: int = int(vitals.get("thirst", 0))
 	var max_thirst_val: int = maxi(1, int(vitals.get("max_thirst", 100)))
-	var pollution_val: int = int(vitals.get("pollution", 0))
+	var infection_val: int = int(vitals.get("infection", 0))
 	var outdoor_temp_val: float = float(vitals.get("outdoor_temp", 20.0))
 	var body_temp_val: float = float(vitals.get("body_temp", 36.5))
 
 	var hp_color: Color = get_vital_bar_color(float(hp_val), float(max_hp_val), false)
 	var hunger_color: Color = get_vital_bar_color(float(hunger_val), float(max_hunger_val), false)
 	var thirst_color: Color = get_vital_bar_color(float(thirst_val), float(max_thirst_val), false)
-	var stress_color: Color = get_vital_bar_color(float(stress_val), float(max_stress_val), true)
-	var pollution_color: Color = get_vital_bar_color(float(pollution_val), 100.0, true)
+	var stress_color: Color = get_vital_bar_color(float(sanity_val), float(max_stress_val), false)
+	var infection_color: Color = get_infection_color(infection_val)
 	var body_temp_color: Color = get_body_temp_color(body_temp_val)
 	var outdoor_color: Color = COLOR_WARN if outdoor_temp_val <= 0.0 else (COLOR_CAUTION if outdoor_temp_val <= 10.0 else COLOR_OK)
 
 	var hp_text: String = "체력 %d/%d" % [hp_val, max_hp_val]
 	var hunger_text: String = "허기 %d/%d" % [hunger_val, max_hunger_val]
 	var thirst_text: String = "갈증 %d/%d" % [thirst_val, max_thirst_val]
-	var stress_text: String = "스트레스 %d/%d" % [stress_val, max_stress_val]
-	var pollution_text: String = "오염도 %d/100" % pollution_val
+	var stress_text: String = "정신력 %d/%d" % [sanity_val, max_stress_val]
+	var infection_text: String = "감염 %d/100" % infection_val
 	var body_temp_text: String = "체온 %.1f℃" % body_temp_val
 
 	_base_vital_texts["hp"] = hp_text
 	_base_vital_texts["hunger"] = hunger_text
 	_base_vital_texts["thirst"] = thirst_text
 	_base_vital_texts["stress"] = stress_text
-	_base_vital_texts["pollution"] = pollution_text
+	_base_vital_texts["infection"] = infection_text
 	_base_vital_texts["body_temp"] = body_temp_text
 
 	_apply_vital_bar(_hp_bar, _hp_label, hp_text, float(hp_val), float(max_hp_val), hp_color)
 	_apply_vital_bar(_hunger_bar, _hunger_label, hunger_text, float(hunger_val), float(max_hunger_val), hunger_color)
 	_apply_vital_bar(_thirst_bar, _thirst_label, thirst_text, float(thirst_val), float(max_thirst_val), thirst_color)
-	_apply_vital_bar(_stress_bar, _stress_label, stress_text, float(stress_val), float(max_stress_val), stress_color)
-	_apply_vital_bar(_pollution_bar, _pollution_label, pollution_text, float(pollution_val), 100.0, pollution_color)
+	_apply_vital_bar(_stress_bar, _stress_label, stress_text, float(sanity_val), float(max_stress_val), stress_color)
+	_apply_vital_bar(_infection_bar, _infection_label, infection_text, float(infection_val), 100.0, infection_color)
 	_apply_vital_bar(_body_temp_bar, _body_temp_label, body_temp_text, body_temp_val, 42.0, body_temp_color, 30.0)
 	_set_ribbon_value("hp", hp_val, max_hp_val)
 	_set_ribbon_value("hunger", hunger_val, max_hunger_val)
 	_set_ribbon_value("thirst", thirst_val, max_thirst_val)
-	_set_ribbon_value("stress", stress_val, max_stress_val)
-	_set_ribbon_value("pollution", pollution_val, 100)
+	_set_ribbon_value("stress", sanity_val, max_stress_val)
+	_set_ribbon_value("infection", infection_val, 100)
+	_log_infection_stage_change(infection_val)
 	_refresh_visible_vital_previews()
 	_refresh_condition_cards(vitals)
 
@@ -5747,14 +5773,14 @@ func clear_vital_preview() -> void:
 	_update_stats_display()
 
 
-## 화면에 실제로 보이는 게이지(상단 리본 오염도, 배낭 바이탈 바)에 적용 전 예상 변화를 반투명으로 겹쳐 표시한다.
+## 화면에 실제로 보이는 게이지(배낭 바이탈 바)와 상단 리본에 적용 전 예상 변화를 반투명으로 겹쳐 표시한다.
 func _refresh_visible_vital_previews() -> void:
 	for ribbon_key: String in _ribbon_cells:
 		_refresh_ribbon_delta(ribbon_key)
 	for key: String in _backpack_vital_bars.keys():
 		var entry: Dictionary = _backpack_vital_bars[key] as Dictionary
-		var delta: int = int(_active_vital_preview.get(key, 0))
-		_apply_preview_overlay(entry["bar"] as ProgressBar, entry["preview"] as ColorRect, float(delta), key == "stress" or key == "pollution")
+		var delta: int = int(_get_display_delta(_active_vital_preview, key))
+		_apply_preview_overlay(entry["bar"] as ProgressBar, entry["preview"] as ColorRect, float(delta), key == "infection")
 		(entry["val"] as Label).text = "%s%s" % [str(entry["base_text"]), _format_preview_suffix(delta)]
 
 
@@ -5787,7 +5813,7 @@ func set_vital_preview(vital_deltas: Dictionary, stat_deltas: Dictionary = {}) -
 		var is_inverse: bool = bool(entry.get("inverse", false))
 		var base_txt: String = str(_base_vital_texts.get(key, lbl.text if lbl != null else ""))
 
-		var delta: float = float(vital_deltas.get(key, 0.0))
+		var delta: float = _get_display_delta(vital_deltas, key)
 		if bar == null or prev_rect == null or is_zero_approx(delta):
 			if prev_rect != null and is_instance_valid(prev_rect):
 				prev_rect.visible = false
@@ -6464,7 +6490,7 @@ func _clear_combat_summary() -> void:
 		_combat_source_label.text = "대기"
 		_combat_source_label.add_theme_color_override("font_color", COLOR_MUTED)
 	if _combat_deltas_label != null:
-		_combat_deltas_label.text = "체력 0 | 스트레스 0 | 허기 0 | 갈증 0"
+		_combat_deltas_label.text = "체력 0 | 정신력 0 | 허기 0 | 갈증 0"
 		_combat_deltas_label.add_theme_color_override("font_color", COLOR_MUTED)
 	if _combat_loot_label != null:
 		_combat_loot_label.text = "획득: 없음 · 소모: 없음"
@@ -6507,9 +6533,9 @@ func _display_combat_summary(
 	var title_line: String = "[%s] %s · %d턴" % [outcome_text, enemy_display, turns]
 	var source_text: String = "소음 인카운터!" if triggered_by_noise else "일반 전투"
 	var source_color: Color = COLOR_WARN if triggered_by_noise else COLOR_MUTED
-	var deltas_line: String = "HP %s | STR %s | HUN %s | THI %s" % [
+	var deltas_line: String = "체력 %s | 정신력 %s | 허기 %s | 갈증 %s" % [
 		_format_signed(hp_d),
-		_format_signed(str_d),
+		_format_signed(GameStateScript.to_sanity_delta(str_d)),
 		_format_signed(hun_d),
 		_format_signed(thi_d),
 	]
@@ -6578,7 +6604,7 @@ func _display_combat_summary(
 	var log_prefix: String = "소음전투" if triggered_by_noise else "전투"
 	_append_log(
 		log_prefix,
-		"[%s] %s HP%s STR%s" % [outcome_text, enemy_display, _format_signed(hp_d), _format_signed(str_d)],
+		"[%s] %s 체력%s 정신력%s" % [outcome_text, enemy_display, _format_signed(hp_d), _format_signed(GameStateScript.to_sanity_delta(str_d))],
 		color
 	)
 
@@ -6673,7 +6699,7 @@ func _ensure_combat_popup() -> void:
 	_popup_rolls_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rolls_vbox.add_child(_popup_rolls_label)
 
-	_popup_deltas_label = _create_label("생존 변화: HP 0 | STR 0 | HUN 0 | THI 0", 12, COLOR_TEXT)
+	_popup_deltas_label = _create_label("생존 변화: 체력 0 | 정신력 0 | 허기 0 | 갈증 0", 12, COLOR_TEXT)
 	_popup_deltas_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_popup_deltas_label)
 
@@ -6896,8 +6922,8 @@ func _fit_event_art_to_screen() -> void:
 ## 이벤트 결과창 전용 한글 표기. 선택지 효과 문구(ForagingSystem.build_event_choice_hint)와 용어·구분자를 맞춘다.
 func _format_event_deltas(delta_dict: Dictionary) -> String:
 	var parts: PackedStringArray = PackedStringArray()
-	for spec: Array in [["hp", "체력"], ["stress", "스트레스"], ["hunger", "허기"], ["thirst", "갈증"], ["infection", "감염"], ["pollution", "오염"]]:
-		var amount: int = int(delta_dict.get(spec[0], 0))
+	for spec: Array in [["hp", "체력"], ["stress", "정신력"], ["hunger", "허기"], ["thirst", "갈증"], ["infection", "감염"]]:
+		var amount: int = int(_get_display_delta(delta_dict, spec[0]))
 		if amount != 0:
 			parts.append("%s%s" % [spec[1], _format_signed(amount)])
 	return " · ".join(parts) if not parts.is_empty() else "효과 없음"
@@ -6984,7 +7010,7 @@ func _show_victory_popup(current_day: int, target_days: int) -> void:
 		return
 
 	var hp_val: int = int(_game_state.get("hp")) if _game_state != null else 0
-	var str_val: int = int(_game_state.get("stress")) if _game_state != null else 0
+	var str_val: int = int(_game_state.call("get_sanity")) if _game_state != null else 0
 	var hun_val: int = int(_game_state.get("hunger")) if _game_state != null else 0
 	var thi_val: int = int(_game_state.get("thirst")) if _game_state != null else 0
 	var run_summary: Dictionary = get_run_summary()
@@ -6995,7 +7021,7 @@ func _show_victory_popup(current_day: int, target_days: int) -> void:
 	_popup_source_label.text = "%d / %d일 생존" % [current_day, target_days]
 	_popup_source_label.add_theme_color_override("font_color", COLOR_OK)
 	_popup_subtitle_label.text = "종료 사유: %s" % str(run_summary.get("end_reason", "%d일 생존 달성" % target_days))
-	_popup_rolls_label.text = "%s\n최종 바이탈: HP %d | STR %d | HUN %d | THI %d" % [
+	_popup_rolls_label.text = "%s\n최종 상태: 체력 %d | 정신력 %d | 허기 %d | 갈증 %d" % [
 		_format_run_summary_lines(run_summary),
 		hp_val,
 		str_val,
@@ -7189,24 +7215,10 @@ func _update_usable_card_hint() -> void:
 
 func _format_effect_deltas(delta_dict: Dictionary) -> String:
 	var parts: PackedStringArray = PackedStringArray()
-	var hp_d: int = int(delta_dict.get("hp", 0))
-	var str_d: int = int(delta_dict.get("stress", 0))
-	var hun_d: int = int(delta_dict.get("hunger", 0))
-	var thi_d: int = int(delta_dict.get("thirst", 0))
-	var inf_d: int = int(delta_dict.get("infection", 0))
-	var pol_d: int = int(delta_dict.get("pollution", 0))
-	if hp_d != 0:
-		parts.append("HP%s" % _format_signed(hp_d))
-	if str_d != 0:
-		parts.append("STR%s" % _format_signed(str_d))
-	if hun_d != 0:
-		parts.append("HUN%s" % _format_signed(hun_d))
-	if thi_d != 0:
-		parts.append("THI%s" % _format_signed(thi_d))
-	if inf_d != 0:
-		parts.append("INF%s" % _format_signed(inf_d))
-	if pol_d != 0:
-		parts.append("POL%s" % _format_signed(pol_d))
+	for spec: Array in [["hp", "체력"], ["stress", "정신력"], ["hunger", "허기"], ["thirst", "갈증"], ["infection", "감염"]]:
+		var amount: int = int(_get_display_delta(delta_dict, spec[0]))
+		if amount != 0:
+			parts.append("%s%s" % [spec[1], _format_signed(amount)])
 	return " ".join(parts) if not parts.is_empty() else "효과 없음"
 
 
@@ -8794,7 +8806,7 @@ func _ensure_sleep_summary_modal() -> void:
 	stat_hdr_box.add_child(stat_hdr_lbl)
 
 	_sleep_stress_label = Label.new()
-	_sleep_stress_label.text = "◈ 스트레스: 10 → 0 (-10)"
+	_sleep_stress_label.text = "◈ 정신력: 90 → 100 (+10)"
 	_sleep_stress_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sleep_stress_label.add_theme_font_size_override("font_size", 14)
 	_sleep_stress_label.add_theme_color_override("font_color", COLOR_OK)
@@ -9002,8 +9014,8 @@ func show_sleep_summary_modal(summary: Dictionary) -> bool:
 	_sleep_zone_reason_label.text = "%s · 판정: %s" % [safety_txt, reason if not reason.is_empty() else zone_label]
 
 	# 좌측 STAT CHANGES
-	var relief_tag: String = "%s -%d" % ["안전 보너스" if is_safe else ("보통 휴식" if is_normal else "위험 감쇠"), req_relief]
-	_sleep_stress_label.text = "◈ 스트레스: %d → %d (%s · %s)" % [st_before, st_after, _format_signed(st_delta), relief_tag]
+	var relief_tag: String = "%s +%d" % ["안전 보너스" if is_safe else ("보통 휴식" if is_normal else "위험 감쇠"), req_relief]
+	_sleep_stress_label.text = "◈ 정신력: %d → %d (%s · %s)" % [GameStateScript.to_sanity(st_before), GameStateScript.to_sanity(st_after), _format_signed(GameStateScript.to_sanity_delta(st_delta)), relief_tag]
 	_sleep_stress_label.add_theme_color_override("font_color", COLOR_OK if is_safe else COLOR_CAUTION)
 	if _sleep_ap_label != null:
 		_sleep_ap_label.text = "★ 행동력 (AP): %d / %d AP (완전 회복!)" % [cur_ap_val, max_ap_val]
@@ -9804,8 +9816,8 @@ func _ensure_backpack_modal() -> void:
 	_add_backpack_vital_bar_row(vitals_col, "hp", "♥", "HP", UiThemeB.COLOR_WARN)
 	_add_backpack_vital_bar_row(vitals_col, "hunger", "◆", "Food", UiThemeB.COLOR_CAUTION)
 	_add_backpack_vital_bar_row(vitals_col, "thirst", "●", "Water", UiThemeB.COLOR_INFO)
-	_add_backpack_vital_bar_row(vitals_col, "stress", "◈", "Stress", UiThemeB.COLOR_STRESS_PURPLE)
-	_add_backpack_vital_bar_row(vitals_col, "pollution", "☣", "오염", UiThemeB.COLOR_WOOD_FRAME)
+	_add_backpack_vital_bar_row(vitals_col, "stress", "◈", "Sanity", UiThemeB.COLOR_STRESS_PURPLE)
+	_add_backpack_vital_bar_row(vitals_col, "infection", "☣", "Infection", UiThemeB.COLOR_WOOD_FRAME)
 
 	_backpack_char_ap_label = Label.new()
 	_backpack_char_ap_label.text = "★ Action Points (AP): 4 / 4"
@@ -11090,21 +11102,21 @@ func _refresh_backpack_stats_and_equipment() -> void:
 		var hp_max: int = maxi(1, int(v.get("max_hp", 100)))
 		var hun_v: int = int(v.get("hunger", 85))
 		var thi_v: int = int(v.get("thirst", 85))
-		var str_v: int = int(v.get("stress", 10))
-		var pol_v: int = int(v.get("pollution", 0))
+		var str_v: int = GameStateScript.to_sanity(int(v.get("stress", 0)))
+		var inf_v: int = int(v.get("infection", 0))
 		var hp_tag: String = _pick_vital_tag(hp_v, hp_max, false, ["Healthy", "Wounded", "Critical"])
 		var hun_tag: String = _pick_vital_tag(hun_v, 100, false, ["Satisfied", "Hungry", "Starving"])
 		var thi_tag: String = _pick_vital_tag(thi_v, 100, false, ["Hydrated", "Thirsty", "Parched"])
-		var str_tag: String = _pick_vital_tag(str_v, 100, true, ["Calm", "Tense", "Panic"])
-		var pol_tag: String = _pick_vital_tag(pol_v, 100, true, ["Clean", "Dirty", "Contaminated"])
+		var str_tag: String = _pick_vital_tag(str_v, 100, false, ["Calm", "Tense", "Panic"])
+		var inf_tag: String = _tr("ui.infection.%s" % GameStateScript.get_infection_stage(inf_v))
 		if _backpack_char_vitals_label != null:
-			_backpack_char_vitals_label.text = "HP %d/%d (%s)\nFood %d · Water %d · Stress %d (%s)" % [hp_v, hp_max, hp_tag, hun_v, thi_v, str_v, str_tag]
+			_backpack_char_vitals_label.text = "HP %d/%d (%s)\nFood %d · Water %d · Sanity %d (%s)" % [hp_v, hp_max, hp_tag, hun_v, thi_v, str_v, str_tag]
 		var bar_updates: Dictionary = {
 			"hp": [hp_v, hp_max, hp_tag],
 			"hunger": [hun_v, 100, hun_tag],
 			"thirst": [thi_v, 100, thi_tag],
 			"stress": [str_v, 100, str_tag],
-			"pollution": [pol_v, 100, pol_tag],
+			"infection": [inf_v, 100, inf_tag],
 		}
 		for bk: String in bar_updates.keys():
 			if _backpack_vital_bars.has(bk):
@@ -11118,7 +11130,7 @@ func _refresh_backpack_stats_and_equipment() -> void:
 				entry["base_text"] = "%s: %d / %d" % [str(entry["prefix"]), int(pair[0]), int(pair[1])]
 				v_node.text = str(entry["base_text"])
 				s_node.text = str(pair[2])
-				var tag_color: Color = get_vital_bar_color(float(pair[0]), float(pair[1]), bk == "stress" or bk == "pollution")
+				var tag_color: Color = _get_vital_state_color(bk, float(pair[0]), float(pair[1]))
 				s_node.add_theme_color_override("font_color", COLOR_MUTED if tag_color == COLOR_OK else tag_color)
 		_refresh_visible_vital_previews()
 	if _backpack_char_ap_label != null:
@@ -11507,7 +11519,7 @@ func evaluate_critical_danger(vitals_override: Dictionary = {}) -> Dictionary:
 	if thirst_val <= CRITICAL_THIRST_THRESHOLD:
 		reasons.append("극심한 탈수 (%d)" % thirst_val)
 	if stress_val >= CRITICAL_STRESS_THRESHOLD:
-		reasons.append("정신 한계 임박 (%d)" % stress_val)
+		reasons.append("정신력 고갈 임박 (%d)" % GameStateScript.to_sanity(stress_val))
 	if body_temp_val <= CRITICAL_BODY_TEMP_LOW:
 		reasons.append("저체온 위험 (%.1f℃)" % body_temp_val)
 	elif body_temp_val >= CRITICAL_BODY_TEMP_HIGH:
@@ -11614,7 +11626,7 @@ func _on_death_warning_confirm_pressed() -> void:
 func _on_wash_pressed() -> void:
 	var res: Dictionary = trigger_wash()
 	if bool(res.get("ok", false)):
-		_show_action_result_feedback(_get_action_name("wash"), true, _tr("ui.action.wash_done", "오염 %d→%d (AP-%d)", [int(res.get("pollution_before", 0)), int(res.get("pollution_after", 0)), int(res.get("ap_cost", 1))]))
+		_show_action_result_feedback(_get_action_name("wash"), true, _tr("ui.action.wash_done", "감염 %d→%d (AP-%d)", [int(res.get("infection_before", 0)), int(res.get("infection_after", 0)), int(res.get("ap_cost", 1))]))
 	else:
 		_show_action_result_feedback(_get_action_name("wash"), false, _format_survival_block_reason(StringName(res.get("reason", &""))))
 
@@ -11662,8 +11674,8 @@ static func _build_default_loot_draft_cards() -> Array[Dictionary]:
 			"korean_name": "응급 정비",
 			"label": "QUICK REPAIR",
 			"category": "general",
-			"description": "즉시 체력 +8 · 스트레스 -6 안정",
-			"skill_effect": {"id": "quick_repair", "label": "장비 정비 완료", "category": &"buff", "remaining_turns": 1, "detail": "즉시 HP +8 · STR -6", "hp_delta": 8, "stress_delta": -6},
+			"description": "즉시 체력 +8 · 정신력 +6 안정",
+			"skill_effect": {"id": "quick_repair", "label": "장비 정비 완료", "category": &"buff", "remaining_turns": 1, "detail": "즉시 체력 +8 · 정신력 +6", "hp_delta": 8, "stress_delta": -6},
 		},
 		{
 			"id": "alert_watch",
@@ -12862,7 +12874,7 @@ func _format_quick_item_effect_hint(effect: Dictionary) -> String:
 	if int(d.get("thirst", 0)) != 0:
 		parts.append("수분 %s" % _format_signed(int(d.get("thirst", 0))))
 	if int(d.get("stress", 0)) != 0:
-		parts.append("스트레스 %s" % _format_signed(int(d.get("stress", 0))))
+		parts.append("정신력 %s" % _format_signed(GameStateScript.to_sanity_delta(int(d.get("stress", 0)))))
 	return ", ".join(parts) if not parts.is_empty() else "효과 발동"
 
 
@@ -13948,7 +13960,7 @@ func _ensure_enemy_intel_modal() -> void:
 	_add_intel_stat_cell(stat_grid, "atk", "⚔ Attack")
 	_add_intel_stat_cell(stat_grid, "def", "🛡 Armor / AGI")
 	_add_intel_stat_cell(stat_grid, "flee", "💨 Escape Penalty")
-	_add_intel_stat_cell(stat_grid, "record", "📋 Encounter / Stress")
+	_add_intel_stat_cell(stat_grid, "record", "📋 Encounter / Sanity")
 
 	# 기존 테스트 호환용 스탯 요약 라벨 (숨김 유지하되 데이터 최신 갱신)
 	_enemy_intel_stats_label = Label.new()
@@ -14231,7 +14243,7 @@ func _refresh_enemy_intel_modal() -> void:
 	var stress_v: int = int(selected_entry.get("stress_on_hit", 5))
 	var enc_v: int = int(selected_entry.get("encounter_count", 0))
 	var defc_v: int = int(selected_entry.get("defeated_count", 0))
-	_enemy_intel_stats_label.text = "HP %d · 이동 %d칸/턴 · 공격 %d · 방어 %d · 민첩 %d\n도주보정 %s · 피격 스트레스 +%d (조우 %d · 처치 %d)" % [
+	_enemy_intel_stats_label.text = "HP %d · 이동 %d칸/턴 · 공격 %d · 방어 %d · 민첩 %d\n도주보정 %s · 피격 정신력 -%d (조우 %d · 처치 %d)" % [
 		max_hp_v, mv_v, atk_v, def_v, agi_v, _format_signed(flee_v), stress_v, enc_v, defc_v
 	]
 	if _enemy_intel_stat_cells.has("hp"):
@@ -14245,7 +14257,7 @@ func _refresh_enemy_intel_modal() -> void:
 	if _enemy_intel_stat_cells.has("flee"):
 		(_enemy_intel_stat_cells["flee"] as Label).text = "도주 %s" % _format_signed(flee_v)
 	if _enemy_intel_stat_cells.has("record"):
-		(_enemy_intel_stat_cells["record"] as Label).text = "조우 %d·처치 %d (스트레스 +%d)" % [enc_v, defc_v, stress_v]
+		(_enemy_intel_stat_cells["record"] as Label).text = "조우 %d·처치 %d (정신력 -%d)" % [enc_v, defc_v, stress_v]
 
 	if _enemy_intel_weakness_label != null:
 		_enemy_intel_weakness_label.text = "🔥 약점 · 대응 팁: %s" % str(selected_entry.get("weakness", "정면 교전 주의"))
@@ -14503,12 +14515,12 @@ func _format_slot_meta_line(meta: Dictionary, include_relics: bool = false) -> S
 	var saved_at: String = str(meta.get("saved_at", "")).strip_edges()
 	var time_part: String = saved_at.substr(0, 16).replace("T", " ") if saved_at.length() >= 16 else (saved_at if not saved_at.is_empty() else "방금 전")
 	var seed_code: String = str(meta.get("world_seed_code", str(int(meta.get("world_seed", 2026)))))
-	var line: String = "Status: HP %d/%d · 식량 %d · 수분 %d · 스트레스 %d · 카드 %d장\nTimestamp: %s · Seed %s" % [
+	var line: String = "Status: HP %d/%d · 식량 %d · 수분 %d · 정신력 %d · 카드 %d장\nTimestamp: %s · Seed %s" % [
 		int(meta.get("hp", 100)),
 		maxi(1, int(meta.get("max_hp", 100))),
 		int(meta.get("hunger", 100)),
 		int(meta.get("thirst", 100)),
-		int(meta.get("stress", 0)),
+		GameStateScript.to_sanity(int(meta.get("stress", 0))),
 		int(meta.get("card_count", 0)),
 		time_part,
 		seed_code,

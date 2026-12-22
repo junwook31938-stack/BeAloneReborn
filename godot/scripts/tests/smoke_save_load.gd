@@ -482,22 +482,21 @@ func _initialize() -> void:
 	gs_stat.free()
 	print("[PASS] 11. 근력 카드 한도 보정·6대 스탯 세이브 왕복·HUD ▲/▼ 및 판정 분해 로그 확인")
 
-	# 12) GDD v0.3: outdoor_temp 20℃ 시작·일차 하강, 씻기(오염 감소·감염 불변), 저장/복원 왕복 및 구버전 폴백 확인
+	# 12) GDD v0.3: outdoor_temp 20℃ 시작·일차 하강, 씻기(감염 30 미만 -10), 저장/복원 왕복 및 구버전 폴백 확인
 	var gs_env = gs_script.new()
 	gs_env.reset_state(false)
 	assert(is_equal_approx(gs_env.outdoor_temp, 20.0), "초기 외기온(outdoor_temp)은 20.0℃로 시작해야 함")
 	assert(is_equal_approx(gs_env.body_temp, 36.5), "초기 체온(body_temp)은 36.5℃여야 함")
-	assert(gs_env.pollution == 0 and gs_env.infection == 0, "초기 오염/감염은 0이어야 함")
+	assert(gs_env.infection == 0 and gs_env.get_sanity() == 100, "초기 감염은 0, 정신력은 100이어야 함")
 
 	gs_env.advance_day(false)
 	assert(gs_env.outdoor_temp < 20.0, "일차 진행 시 outdoor_temp는 점차 하강해야 함")
 
 	gs_env.set_body_temp(35.8)
-	gs_env.set_pollution(55)
+	gs_env.set_infection(29)
+	assert(bool(gs_env.wash_infection().get("ok", false)) and gs_env.infection == 19, "감염 29는 씻기로 19가 되어야 함")
 	gs_env.set_infection(35)
-	var env_wash: Dictionary = gs_env.wash_pollution(30)
-	assert(bool(env_wash.get("ok", false)) and gs_env.pollution == 25, "씻기 후 pollution은 감소(55->25)해야 함")
-	assert(gs_env.infection == 35, "씻기 후 infection은 불변(35)이어야 함")
+	assert(not bool(gs_env.wash_infection().get("ok", true)) and gs_env.infection == 35, "감염 30 이상은 씻기로 변하지 않아야 함")
 
 	var expected_outdoor: float = gs_env.outdoor_temp
 	var expected_body: float = gs_env.body_temp
@@ -507,9 +506,8 @@ func _initialize() -> void:
 	assert(
 		is_equal_approx(gs_env.outdoor_temp, expected_outdoor)
 		and is_equal_approx(gs_env.body_temp, expected_body)
-		and gs_env.pollution == 25
 		and gs_env.infection == 35,
-		"세이브/로드 왕복 후 outdoor_temp/body_temp/pollution/infection 복원 불일치"
+		"세이브/로드 왕복 후 outdoor_temp/body_temp/infection 복원 불일치"
 	)
 
 	# 구버전 세이브(새 필드 누락) 로드 시 안전 기본값 폴백 확인
@@ -522,14 +520,13 @@ func _initialize() -> void:
 	assert(
 		is_equal_approx(gs_env.outdoor_temp, 20.0)
 		and is_equal_approx(gs_env.body_temp, 36.5)
-		and gs_env.pollution == 0
 		and gs_env.infection == 0,
-		"구버전 세이브 누락 시 outdoor_temp/body_temp/pollution/infection 기본값 폴백 불일치"
+		"구버전 세이브 누락 시 outdoor_temp/body_temp/infection 기본값 폴백 불일치"
 	)
 	gs_env.free()
-	print("[PASS] 12. 기온 20℃ 시작·일차 하강, 씻기(오염 감소·감염 불변), 저장/복원 왕복 및 구버전 폴백 확인")
+	print("[PASS] 12. 기온 20℃ 시작·일차 하강, 씻기(감염 30 미만 -10), 저장/복원 왕복 및 구버전 폴백 확인")
 
-	# 13) GDD [UI-02]~[UI-06]: 반응형 스케일링, 배낭 행렬 모달, 생존 막대 색상·온도, 치명 경고 팝업, 정신력 포함 6대 스탯
+	# 13) GDD [UI-02]~[UI-06]: 반응형 스케일링, 배낭 행렬 모달, 생존 막대 색상·온도, 치명 경고 팝업, 의지 포함 6대 스탯
 	var gs_ui = gs_script.new()
 	gs_ui.reset_state(false)
 	var hud_ui = hud_script.new()
@@ -574,11 +571,11 @@ func _initialize() -> void:
 	gs_ui.set_hp(15)
 	assert(hud_ui.is_death_warning_visible(), "정상 복구 후 다시 치명 임계치 진입 시 경고 팝업이 재노출되어야 함")
 
-	# [UI-06] 6대 판정 스탯(정신력 포함) 라벨 및 ▲/▼ 색상 확인
+	# [UI-06] 6대 판정 스탯(의지 포함) 라벨 및 ▲/▼ 색상 확인
 	var will_lbl: Label = hud_ui._stat_labels["willpower"] as Label
-	assert(will_lbl.text.contains("정신력"), "willpower 표시 라벨은 '정신력'이어야 함")
+	assert(will_lbl.text.contains("의지"), "willpower 표시 라벨은 '의지'여야 함")
 	gs_ui.apply_stat_modifier("willpower", -1)
-	assert(will_lbl.text.contains("▼") and will_lbl.get_theme_color("font_color") == hud_script.COLOR_WARN, "정신력 디버프 시 ▼ + 빨강으로 표시되어야 함")
+	assert(will_lbl.text.contains("▼") and will_lbl.get_theme_color("font_color") == hud_script.COLOR_WARN, "의지 디버프 시 ▼ + 빨강으로 표시되어야 함")
 
 	hud_ui.free()
 	gs_ui.free()
@@ -612,9 +609,8 @@ func _initialize() -> void:
 	assert(hud_s3._wash_button.disabled and hud_s3._campfire_button.disabled, "강물 비인접·모닥불 미보유 시 두 버튼 모두 비활성화되어야 함")
 	assert(hud_s3._survival_action_hint_label.text.contains("강물 근처 아님") and hud_s3._survival_action_hint_label.text.contains("모닥불 카드 필요"), "비활성화 사유가 힌트 라벨에 표시되어야 함")
 
-	# 강물 인접 타일 (1,0) 이동 + 모닥불 카드 보유 -> 두 버튼 활성화 및 실행(감염 불변 / AP 1 체온 회복)
+	# 강물 인접 타일 (1,0) 이동 + 모닥불 카드 보유 -> 두 버튼 활성화 및 실행(감염 -10 / AP 1 체온 회복)
 	assert(grid_s3.try_move_to(Vector2i(1, 0), gs_s3), "강물 인접 타일 (1,0) 이동 실패")
-	gs_s3.set_pollution(50)
 	gs_s3.set_infection(25)
 	gs_s3.set_body_temp(34.8)
 	gs_s3.add_card({"id": "campfire", "tags": ["시설", "불"], "durability": 3}, true)
@@ -622,7 +618,7 @@ func _initialize() -> void:
 	assert(not hud_s3._wash_button.disabled and not hud_s3._campfire_button.disabled, "강물 인접 및 모닥불 보유 시 두 버튼이 활성화되어야 함")
 
 	var hud_wash_res: Dictionary = hud_s3.trigger_wash()
-	assert(bool(hud_wash_res.get("ok", false)) and gs_s3.pollution == 15 and gs_s3.infection == 25, "HUD 씻기 실행 시 pollution만 감소(50->15)하고 infection(25)은 불변이어야 함")
+	assert(bool(hud_wash_res.get("ok", false)) and gs_s3.infection == 15, "HUD 씻기 실행 시 감염이 10 줄어야 함(25->15)")
 	var hud_camp_res: Dictionary = hud_s3.trigger_use_campfire()
 	assert(bool(hud_camp_res.get("ok", false)) and is_equal_approx(gs_s3.body_temp, 36.3), "HUD 모닥불 실행 시 AP 1 소모 및 체온 회복(34.8->36.3)되어야 함")
 
@@ -820,7 +816,6 @@ func _initialize() -> void:
 	gs_bak.advance_day(false) # Day 2
 	gs_bak.set_hp(77)
 	gs_bak.set_save_mode(&"ironman")
-	gs_bak.set_pollution(30)
 	gs_bak.set_infection(15)
 	gs_bak.add_card({"id": "canned_food", "tags": ["식량"]}, true)
 
@@ -843,7 +838,7 @@ func _initialize() -> void:
 	var bak_path: String = gs_script.get_backup_path(TEST_SAVE_PATH)
 	assert(bool(bak_save2.get("ok", false)) and bool(bak_save2.get("backup_created", false)) and FileAccess.file_exists(bak_path), "덮어쓰기 저장 시 직전 정상 세이브 백업 파일(.bak.json)이 생성되어야 함")
 
-	# 주 세이브 파일 손상 -> 로드 시 백업(Day 2, HP 77, ironman, 오염 30/감염 15)에서 자동 폴백 복구
+	# 주 세이브 파일 손상 -> 로드 시 백업(Day 2, HP 77, ironman, 감염 15)에서 자동 폴백 복구
 	var corrupt_f := FileAccess.open(TEST_SAVE_PATH, FileAccess.WRITE)
 	corrupt_f.store_string("{ corrupted primary save !!!")
 	corrupt_f.close()
@@ -855,10 +850,9 @@ func _initialize() -> void:
 		gs_bak.day == 2
 		and gs_bak.hp == 77
 		and gs_bak.is_ironman_mode()
-		and gs_bak.pollution == 30
 		and gs_bak.infection == 15
 		and gs_bak.get_card_count() == 1,
-		"백업 복구 후 상태(Day 2, HP 77, ironman, 오염 30, 감염 15, 카드 1장)가 일치해야 함"
+		"백업 복구 후 상태(Day 2, HP 77, ironman, 감염 15, 카드 1장)가 일치해야 함"
 	)
 	assert(hud_bak._save_meta_label.text.contains("Day 2") and hud_bak._save_meta_label.text.contains("[백업복구]"), "HUD 저장 메타 라벨에 [백업복구] 표시가 반영되어야 함")
 	var disk_meta: Dictionary = gs_bak.get_save_metadata(TEST_SAVE_PATH)
@@ -1076,18 +1070,18 @@ func _initialize() -> void:
 	assert(hud_v32._game_over_box.get_parent().get_parent() == hud_v32._end_modal_layer, "종료 요약 박스는 좌측 패널이 아닌 중앙 종료 모달에 일원화되어야 함")
 	assert(hud_v32._threat_box.get_parent() != hud_v32._log_scroll and hud_v32._top_log_bar_box.is_ancestor_of(hud_v32._threat_box), "위협 공지 배너는 스크롤 밖 최상단 로그 바에 고정되어야 함")
 
-	# 한글 상태창 및 근력(STR) vs 정신력(WIL) 분리 확인
+	# 한글 상태창 및 근력(STR) vs 의지(WIL) 분리 확인
 	assert(
 		hud_v32._hp_label.text.begins_with("체력")
 		and hud_v32._hunger_label.text.begins_with("허기")
 		and hud_v32._thirst_label.text.begins_with("갈증")
-		and hud_v32._stress_label.text.begins_with("스트레스")
+		and hud_v32._stress_label.text.begins_with("정신력")
 		and not hud_v32._stress_label.text.contains("STR"),
-		"상태창 라벨이 전부 한글화되고 스트레스가 STR로 표기되지 않아야 함"
+		"상태창 라벨이 전부 한글화되고 정신력이 STR로 표기되지 않아야 함"
 	)
 	var str_stat_lbl: Label = hud_v32._stat_labels["strength"] as Label
 	var wil_stat_lbl: Label = hud_v32._stat_labels["willpower"] as Label
-	assert(str_stat_lbl.text.contains("근력(STR)") and wil_stat_lbl.text.contains("정신력(WIL)"), "근력(STR)과 정신력(WIL)이 명확히 분리 표시되어야 함")
+	assert(str_stat_lbl.text.contains("근력(STR)") and wil_stat_lbl.text.contains("의지(WIL)"), "근력(STR)과 의지(WIL)가 명확히 분리 표시되어야 함")
 
 	# 로그 링버퍼 (180줄 입력 -> 150줄 보관, 기본 1줄, 펼치기 150줄 표시)
 	for log_i: int in range(180):
@@ -1462,8 +1456,7 @@ func _initialize() -> void:
 	# 4) 상단 HUD 아래 접이식 'ACTIVE EFFECTS ▼' 탭(버프/패시브/디버프 잔여 턴 + 모바일 +N 더보기) + 세이브 왕복
 	gs_b1.add_active_effect("well_rested", "숙면", gs_script.EFFECT_CATEGORY_BUFF, 2, "안전 수면")
 	gs_b1.set_has_shelter(true)
-	gs_b1.set_infection(35)
-	gs_b1.set_pollution(60)
+	gs_b1.set_infection(60)
 	gs_b1.set_body_temp(34.5)
 	hud_b1.refresh_from_state()
 	assert(not hud_b1.is_active_effects_expanded() and hud_b1._active_effects_toggle_button.text.contains("상태 효과 ▼"), "ACTIVE EFFECTS 탭은 기본 접힘(▼)이어야 함")
@@ -2069,18 +2062,18 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	gs.equip_card_at(0)
 	gs.equip_card_at(0)
 	assert(gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 3, "장비 장착 시 근력(한도 42)·민첩(3)이 반영되어야 함")
-	gs.set_pollution(60)
-	gs.set_pollution(70)
-	assert(gs.get_effective_stat("agility") == 2, "오염 누적 민첩 -1은 1회만 적용되어야 함")
+	gs.set_infection(60)
+	gs.set_infection(70)
+	assert(gs.get_effective_stat("agility") == 2, "감염 악화 민첩 -1은 1회만 적용되어야 함")
 	var eq_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict())) as Dictionary
 	assert(gs.from_save_dict(eq_save, false) and gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 2, "로드 후 보정이 중복되면 안 됨")
 	eq_save.erase("stat_source_modifiers")
 	eq_save.erase("stat_modifiers")
 	assert(gs.from_save_dict(eq_save, false) and gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 2, "구버전 세이브의 장비 보정이 새로 반영되어야 함")
-	gs.wash_pollution(35)
+	gs.set_infection(20)
 	gs.unequip_slot("weapon")
 	gs.unequip_slot("accessory")
-	assert(gs.get_card_limit() == 40 and gs.get_effective_stat("agility") == 2 and gs.get_stat_modifier("agility") == 0, "해제·씻기 후 보정이 0으로 돌아와야 함")
+	assert(gs.get_card_limit() == 40 and gs.get_effective_stat("agility") == 2 and gs.get_stat_modifier("agility") == 0, "해제·치료 후 보정이 0으로 돌아와야 함")
 	gs.apply_sleep_rest_recovery({"is_safe": false, "zone": &"danger"})
 	assert(gs.get_effective_stat("agility") == 1, "불안한 밤은 다음 날 민첩 -1이어야 함")
 	gs.advance_day(false)
@@ -2126,9 +2119,9 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud2._build_ui()
 	hud2.set_game_state(gs)
 	hud2.set_foraging_system(forage)
-	assert(hud2._top_vitals_ribbon_panel.is_ancestor_of(hud2._ribbon_cells["pollution"]["label"]), "오염도는 상단 리본에 있어야 함")
-	gs.set_pollution(58)
-	assert(hud2.get_ribbon_text("pollution") == "58" and int(hud2._ribbon_cells["pollution"]["value"]) == 58 and (hud2._ribbon_cells["pollution"]["delta"] as Label).text == "▲58", "오염도 수치·변화량 표시 불일치")
+	assert(hud2._top_vitals_ribbon_panel.is_ancestor_of(hud2._ribbon_cells["infection"]["label"]), "감염은 상단 리본에 있어야 함")
+	gs.set_infection(58)
+	assert(hud2.get_ribbon_text("infection") == "58" and int(hud2._ribbon_cells["infection"]["value"]) == 58 and (hud2._ribbon_cells["infection"]["delta"] as Label).text == "▲58", "감염 수치·변화량 표시 불일치")
 	assert(hud2._day_badge_stats_row.visible and hud2._day_badge_stats_row.get_child_count() == 1, "보정 중인 스탯(민첩)만 배지로 표시되어야 함")
 	assert(hud2._top_bar_panel.visible and not hud2._left_panel.visible, "로그 바는 노출되고 정보창은 타일 선택 전에는 숨겨져야 함")
 	hud2.update_tile_info(grid.get_tile_summary(Vector2i.ZERO))
@@ -2137,11 +2130,11 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	gs.add_card({"id": "spear"}, true)
 	assert(hud2.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud2.select_backpack_card(0), "배낭 카드 선택 실패")
 	assert(not hud2._left_panel.visible and not hud2._top_bar_panel.visible, "배낭을 열면 보드 패널은 숨겨져야 함")
-	var pol_entry: Dictionary = hud2._backpack_vital_bars["pollution"] as Dictionary
-	assert((pol_entry["preview"] as ColorRect).visible and (pol_entry["val"] as Label).text.contains("(+10)") and (hud2._ribbon_cells["pollution"]["delta"] as Label).text == "+10", "적용 전 오염도 변화가 반투명 오버레이와 수치로 표시되어야 함")
+	var pol_entry: Dictionary = hud2._backpack_vital_bars["infection"] as Dictionary
+	assert((pol_entry["preview"] as ColorRect).visible and (pol_entry["val"] as Label).text.contains("(+10)") and (hud2._ribbon_cells["infection"]["delta"] as Label).text == "+10", "적용 전 감염 변화가 반투명 오버레이와 수치로 표시되어야 함")
 	assert(hud2.select_backpack_card(1) and hud2._backpack_stats_summary_label.text.contains("STR 2 (+1)") and gs.get_card_limit() == 40, "장착 전 근력 변화 미리보기는 상태를 바꾸지 않고 표시되어야 함")
 	hud2.close_backpack_modal()
-	assert((hud2._ribbon_cells["pollution"]["delta"] as Label).text != "+10" and hud2._left_panel.visible and hud2._top_bar_panel.visible, "배낭을 닫으면 미리보기가 지워지고 보드 패널이 복원되어야 함")
+	assert((hud2._ribbon_cells["infection"]["delta"] as Label).text != "+10" and hud2._left_panel.visible and hud2._top_bar_panel.visible, "배낭을 닫으면 미리보기가 지워지고 보드 패널이 복원되어야 함")
 	# 32) 배치 3: 하단 버튼 순서, X 닫기 버튼(잠금 모달 제외), 60/30% 색 임계치, 시작 시 패널 노출 기본값
 	assert(hud2.show_log_bar_on_start and hud2.show_tile_inspector_on_start, "로그 바·타일 정보창 시작 노출 기본값은 true여야 함")
 	var dock_order: Array = hud2._console_menu_button.get_parent().get_children()
@@ -2345,7 +2338,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud2.free()
 	gs.free()
 	print("[PASS] 30. 수면 3단계 차등·일차 정산 엔딩·스탯 보정 적용/해제·전투/이벤트 사망 기록 회귀 확인")
-	print("[PASS] 31. 오염도 리본·변화량·적용 전 미리보기, 스탯 배지, 정보창/로그 바 노출 확인")
+	print("[PASS] 31. 감염 리본·변화량·적용 전 미리보기, 스탯 배지, 정보창/로그 바 노출 확인")
 	print("[PASS] 32. 하단 버튼 순서·X 닫기 버튼(잠금 모달 제외)·60/30% 색 임계치·시작 노출 기본값 확인")
 	print("[PASS] 33. 우측 액션 패널 유지·이벤트 우측 전환과 강제 잠금·결과 표시·로그 바 복원 확인")
 	print("[PASS] 34. 타일 이벤트 마커 연동·안개/소진 상태·선택지별 효과 분리·세이브 왕복/구버전 폴백 확인")
@@ -2356,6 +2349,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	_test_load_camera_focus(gs_script, hud_script)
 	_test_mobile_heat_and_export_rules(hud_script)
 	_test_fixed_ribbon_and_action_rows(gs_script, hud_script, forage_script)
+	_test_sanity_and_infection(gs_script, hud_script, forage_script)
 
 
 # 39) V2-15: 모든 로드 경로에서 시점·선택·타일 정보가 저장된 칸으로 복원되고 방문 횟수는 늘지 않는다
@@ -2519,7 +2513,7 @@ func _test_fixed_ribbon_and_action_rows(gs_script: GDScript, hud_script: GDScrip
 		for hp_value: int in [9, 90, 0, 100]:
 			hud._set_ribbon_value("hp", hp_value, 100)
 			assert(_measure_ribbon(hud, vp_size) == base_layout, "체력이 %d로 바뀌어도 칸 위치가 같아야 함" % hp_value)
-		hud.set_vital_preview({"pollution": 100, "hp": -35})
+		hud.set_vital_preview({"infection": 100, "hp": -35})
 		assert((hud._ribbon_cells["hp"]["delta"] as Label).text == "-35" and _measure_ribbon(hud, vp_size) == base_layout, "미리보기가 칸을 밀면 안 됨")
 		hud.clear_vital_preview()
 		for i: int in 2:
@@ -2567,3 +2561,75 @@ func _measure_ribbon(hud: Node, vp_size: Vector2) -> Array:
 		sizes.append((hud._ribbon_cells[key]["holder"] as Control).get_combined_minimum_size())
 	assert(hud._ribbon_vbox.get_combined_minimum_size().x < vp_size.x - 60.0, "리본 내용이 화면 폭을 넘으면 안 됨: %s" % hud._ribbon_vbox.get_combined_minimum_size())
 	return sizes
+
+
+# 42) V2-18: 정신력 표시(내부 stress 유지), 감염 단계 경계·약 억제·씻기 조건·구버전 변환
+func _test_sanity_and_infection(gs_script: GDScript, hud_script: GDScript, forage_script: GDScript) -> void:
+	var gs = gs_script.new()
+	gs.reset_state(false)
+	assert(gs.stress == 0 and gs.get_sanity() == 100, "새 게임은 정신력 100이어야 함")
+	# [감염, 판정, 하루 체력 손실, 민첩, 씻기 가능, 다음 날 감염]
+	for spec: Array in [[29, 0, 0, 2, true, 29], [30, -1, 0, 2, false, 35], [49, -1, 0, 2, false, 54], [50, -1, 0, 1, false, 55], [69, -1, 0, 1, false, 74], [70, -2, 5, 1, false, 75], [99, -2, 5, 1, false, 100], [100, -2, 10, 1, false, 100]]:
+		gs.reset_state(false)
+		gs.set_infection(spec[0])
+		assert(gs.get_infection_penalty() == spec[1] and gs.get_infection_daily_hp_loss() == spec[2] and gs.get_effective_stat("agility") == spec[3] and gs.can_wash_infection() == spec[4], "감염 %d 단계 효과 불일치" % spec[0])
+		gs.advance_day(false)
+		assert(gs.infection == spec[5], "감염 %d의 다음 날 값 불일치: %d" % [spec[0], gs.infection])
+	gs.reset_state(false)
+	gs.set_infection(75)
+	gs.advance_day(false)
+	assert(gs.hp == 95, "중증은 하루 체력 -5여야 함: %d" % gs.hp)
+	gs.set_infection(100)
+	gs.advance_day(false)
+	assert(gs.hp == 85, "위독은 하루 체력 -10여야 함: %d" % gs.hp)
+	gs.set_hp(10)
+	gs.advance_day(false)
+	assert(not gs.is_alive() and gs.get_end_reason().contains("감염"), "감염으로 죽으면 종료 원인에 표시해야 함: %s" % gs.get_end_reason())
+
+	# 약: 즉시 감소 + 2일 억제, 중복 복용은 2일로 갱신
+	gs.reset_state(false)
+	gs.set_infection(80)
+	var foraging = forage_script.new(null, gs, 3)
+	gs.add_card({"id": "antibiotics"}, true)
+	gs.add_card({"id": "disinfectant"}, true)
+	assert(bool(foraging.use_card_at(0, gs).get("infection_treated", false)) and gs.infection == 45 and gs.infection_suppressed_days == 2, "항생제는 감염 -35와 2일 억제여야 함")
+	gs.advance_day(false)
+	assert(gs.infection == 45 and gs.infection_suppressed_days == 1, "억제 중에는 감염이 늘면 안 됨")
+	foraging.use_card_at(0, gs)
+	assert(gs.infection == 25 and gs.infection_suppressed_days == 2, "소독제는 감염 -20, 억제는 2일로 갱신되어야 함")
+	gs.set_infection(40)
+	gs.advance_day(false)
+	gs.advance_day(false)
+	assert(gs.infection == 40, "억제 2일 동안 감염이 그대로여야 함")
+	gs.advance_day(false)
+	assert(gs.infection == 45, "억제가 끝나면 다시 늘어야 함")
+
+	# 오염수: 신·구 카드 모두 합산하지 않고 큰 값 하나만 적용
+	assert(gs_script.get_infection_delta({"infection": 10, "pollution": 10}) == 10 and gs_script.get_infection_delta({"pollution": 10}) == 5 and gs_script.get_infection_delta({"pollution": 1}) == 1 and gs_script.get_infection_delta({"infection": -35}) == -35, "감염 변화량 변환 불일치")
+
+	# 구버전 세이브: 오염을 한 번만 변환하고, 다시 저장·로드해도 정신력과 감염이 그대로
+	gs.reset_state(false)
+	var legacy: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict())) as Dictionary
+	legacy.erase("infection_suppressed_days")
+	legacy["vitals"]["stress"] = 37
+	legacy["pollution"] = 61
+	legacy["infection"] = 12
+	assert(gs.from_save_dict(legacy, false) and gs.infection == 31 and gs.get_sanity() == 63 and gs.infection_suppressed_days == 0, "구버전 오염 61은 감염 31이 되어야 함: %d" % gs.infection)
+	for i: int in 3:
+		var again: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict())) as Dictionary
+		assert(int(again["pollution"]) == 0 and gs.from_save_dict(again, false) and gs.infection == 31 and gs.get_sanity() == 63, "저장·로드를 반복해도 값이 같아야 함")
+
+	# 화면: stress 40 → 정신력 60, 변화량 부호 반전, 색 기준 60/30
+	var hud = hud_script.new()
+	hud.auto_bind_sibling_map_view = false
+	hud._build_ui()
+	hud.set_game_state(gs)
+	for pair: Array in [[40, "60", hud_script.COLOR_NAVY_TEXT], [41, "59", hud_script._navy_ink(hud_script.COLOR_CAUTION)], [70, "30", hud_script._navy_ink(hud_script.COLOR_CAUTION)], [71, "29!", hud_script._navy_ink(hud_script.COLOR_WARN)]]:
+		gs.set_stress(pair[0])
+		assert(hud.get_ribbon_text("stress") == pair[1] and (hud._ribbon_cells["stress"]["label"] as Label).get_theme_color("font_color") == pair[2], "stress %d 표시 불일치: %s" % [pair[0], hud.get_ribbon_text("stress")])
+	hud.set_vital_preview({"stress": -16})
+	assert((hud._ribbon_cells["stress"]["delta"] as Label).text == "+16", "stress -16은 정신력 +16으로 보여야 함")
+	assert(hud._format_effect_deltas({"stress": 4}) == "정신력-4", "stress +4는 정신력 -4로 보여야 함")
+	hud.free()
+	gs.free()
+	print("[PASS] 42. V2-18 정신력 표시·감염 단계 경계·약 억제·씻기 조건·구버전 변환 확인")

@@ -52,7 +52,7 @@ const THREAT_RING_SPEC: Dictionary = {
 const ENEMY_BEHAVIOR_PATTERNS: Dictionary = {
 	&"zombie": [
 		"할퀴기: 기본 근접 공격 (피해 보통)",
-		"물어뜯기: 명중 +1 · 피격 시 스트레스 +3 추가",
+		"물어뜯기: 명중 +1 · 피격 시 정신력 -3 추가",
 		"느린 추격: 민첩 1 · 도주 판정 보통",
 	],
 	&"raider": [
@@ -67,7 +67,7 @@ const ENEMY_BEHAVIOR_PATTERNS: Dictionary = {
 	],
 	&"infected_brute": [
 		"묵직한 강타: 공격 5 · 피해 +2 고위력",
-		"공포 유발: 피격 시 스트레스 +10 누적",
+		"공포 유발: 피격 시 정신력 -10 누적",
 		"둔중한 추격: 민첩 1 · 도주 보정 +2 유리",
 	],
 	&"scavenger": [
@@ -78,12 +78,12 @@ const ENEMY_BEHAVIOR_PATTERNS: Dictionary = {
 	&"armored_stalker": [
 		"장갑 돌파: 방어 3 · 높은 내구력",
 		"집요한 추적: 도주 보정 -1 · 민첩 3",
-		"정밀 강타: 피격 시 스트레스 +9",
+		"정밀 강타: 피격 시 정신력 -9",
 	],
 	&"pack_alpha": [
 		"무리 지휘 강타: 공격 5 · 민첩 4 선공",
 		"포위 추격: 도주 보정 -2 (이탈 매우 어려움)",
-		"광포한 물어뜯기: 높은 명중과 스트레스 압박",
+		"광포한 물어뜯기: 높은 명중과 정신력 압박",
 	],
 }
 

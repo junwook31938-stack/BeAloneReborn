@@ -196,16 +196,17 @@ func _initialize() -> void:
     assert(str(disarm_check.get("summary_line", "")).contains("장치 해제"), "판정 한 줄 요약 문구 누락")
     print("[PASS] 8. 민첩 소음 감쇠 보정 및 독립 판정(문 강제 개방·장치 해제) 분해 확인")
 
-    # 9) GDD v0.3: 강물 근처 씻기(오염만 감소·감염 불변), 감염 백그라운드 보정, 확정 조합/분해(RNG 배제)
+    # 9) GDD v0.3: 강물 근처 씻기(감염 30 미만만 감소, 30 이상은 약 필요), 감염 백그라운드 보정, 확정 조합/분해(RNG 배제)
     gs.reset_state(false)
-    gs.set_pollution(60)
-    gs.set_infection(40)
+    gs.set_infection(25)
     var ap_before_wash: int = gs.current_ap
     var wash_ok: Dictionary = sys.wash_near_water(forage_coord, gs)
     assert(bool(wash_ok.get("ok", false)), "강물 인접 타일에서는 씻기가 성공해야 함")
     assert(gs.current_ap == ap_before_wash - 1, "씻기 시 AP 1이 소모되어야 함")
-    assert(gs.pollution < 60 and gs.pollution == 25, "씻기 후 pollution은 감소(60->25)해야 함")
-    assert(gs.infection == 40, "씻기 후 infection은 절대 감소/변경되지 않아야 함")
+    assert(gs.infection == 15, "잠복 단계 씻기는 감염을 10 낮춰야 함(25->15)")
+    gs.set_infection(40)
+    var ap_before_refusal: int = gs.current_ap
+    assert(sys.wash_near_water(forage_coord, gs).get("reason", &"") == &"needs_medicine" and gs.infection == 40 and gs.current_ap == ap_before_refusal, "감염 30 이상은 씻기로 낮출 수 없고 AP도 쓰지 않아야 함")
 
     # 감염(40 >= 30) 백그라운드 보정(-1)이 독립 판정에 반영되는지 확인
     var inf_check: Dictionary = sys.roll_check(&"force_door", {"forced_die": 4, "dc": 10}, gs)
@@ -218,7 +219,7 @@ func _initialize() -> void:
     var dry_sys = forage_script.new(dry_grid, gs, 7)
     var wash_fail: Dictionary = dry_sys.wash_near_water(Vector2i.ZERO, gs)
     assert(not bool(wash_fail.get("ok", true)) and wash_fail.get("reason", &"") == &"not_near_water", "강물 비인접 타일 씻기는 not_near_water로 거절되어야 함")
-    assert(gs.pollution == 25 and gs.infection == 40, "씻기 거절 시 pollution/infection이 변하면 안 됨")
+    assert(gs.infection == 40, "씻기 거절 시 감염이 변하면 안 됨")
 
     # 확정 조합/분해 (RNG 배제 + 내구도 상속 유지)
     gs.reset_state(false)
@@ -235,7 +236,7 @@ func _initialize() -> void:
         if str(card.get("id", "")) == "knife":
             found_knife_dur = int(card.get("durability", -1))
     assert(found_knife_dur == 7, "창 확정 분해 시 칼 내구도(7)가 그대로 유지되어야 함")
-    print("[PASS] 9. 강물 씻기(오염 감소·감염 불변)·감염 보정·확정 조합/분해 확인")
+    print("[PASS] 9. 강물 씻기(감염 30 미만 -10)·감염 보정·확정 조합/분해 확인")
 
     # 10) 강물(river) 인접 씻기 + 나뭇가지 확정 조합 모닥불(AP 1) 체온 회복 및 거점 보유 차단 확인
     gs.reset_state(false)
@@ -244,10 +245,9 @@ func _initialize() -> void:
     river_grid.set_tile(Vector2i(1, 0), &"river", grid_script.VisibilityState.VISIBLE)
     var river_sys = forage_script.new(river_grid, gs, 99)
     assert(river_sys.is_near_river(Vector2i(0, 0)), "river 인접 타일은 is_near_river가 true여야 함")
-    gs.set_pollution(70)
-    gs.set_infection(50)
+    gs.set_infection(29)
     var river_wash: Dictionary = river_sys.wash_near_water(Vector2i(0, 0), gs, 1)
-    assert(bool(river_wash.get("ok", false)) and gs.pollution == 35 and gs.infection == 50, "river 인접 씻기는 pollution만 감소(70->35)하고 infection(50)은 불변이어야 함")
+    assert(bool(river_wash.get("ok", false)) and gs.infection == 19, "river 인접 씻기는 감염을 10 낮춰야 함(29->19)")
 
     # 나뭇가지 2개로 모닥불 확정 조합 (RNG 배제) -> 저체온 상태에서 거점 없을 때 AP 1 체온 회복
     gs.reset_state(false)
@@ -266,7 +266,7 @@ func _initialize() -> void:
     var camp_blocked: Dictionary = river_sys.use_campfire(gs, 1, 1.5)
     assert(not bool(camp_blocked.get("ok", true)) and camp_blocked.get("reason", &"") == &"has_shelter", "거점 보유 중에는 모닥불 사용이 has_shelter로 거절되어야 함")
     assert(gs.current_ap == 2 and is_equal_approx(gs.body_temp, 36.0), "모닥불 거절 시 AP와 체온이 변하면 안 됨")
-    print("[PASS] 10. river 씻기(감염 불변)·나뭇가지 모닥불 확정 조합 및 AP 1 체온 회복·거점 차단 확인")
+    print("[PASS] 10. river 씻기(잠복 감염 -10)·나뭇가지 모닥불 확정 조합 및 AP 1 체온 회복·거점 차단 확인")
 
     # 11) 재방문 채집 확률 감소 및 1회성 POI 고갈 차단 회귀 확인
     gs.reset_state(false)
@@ -528,7 +528,7 @@ func _initialize() -> void:
     assert(sys.accumulated_noise == 2 and sys.get_noise_status_summary().get("level", &"") == forage_script.NOISE_STATE_CAUTION, "구버전 accumulated_noise 전용 세이브 로드 시 caution 상태로 안전 폴백해야 함")
     print("[PASS] 16. v0.3.5 확률적 큰 소음 이벤트·비활성화 방어·반응 대상 메타·상태 요약/직렬화 복원 확인")
 
-    # 17) 오염 상승 -> 씻기, 거점 진입/이탈/설치, 채집 행운·야간 경계·유물 획득 경로
+    # 17) 감염 상승 -> 씻기, 거점 진입/이탈/설치, 채집 행운·야간 경계·유물 획득 경로
     gs.reset_state(false)
     var camp_grid = grid_script.new(gs)
     camp_grid.dynamic_expansion_enabled = false
@@ -540,10 +540,10 @@ func _initialize() -> void:
     var camp_sys = forage_script.new(camp_grid, gs, 17)
     camp_sys.set_noise_encounter_threshold(0)
     assert(camp_grid.try_move_to(Vector2i(1, 0), gs) and gs.has_active_shelter(), "폐가 진입 시 거점이 확보되어야 함")
-    assert(bool(camp_sys.forage_current_tile(true, gs).get("ok", false)) and gs.pollution == 8, "폐가 수색 시 오염도가 올라야 함")
+    assert(bool(camp_sys.forage_current_tile(true, gs).get("ok", false)) and gs.infection == 4, "폐가 수색 시 감염이 4 올라야 함")
     camp_sys.resolve_map_event(&"supply_cache", &"risky", Vector2i(1, 0), &"move", gs)
-    assert(gs.pollution == 14, "보급 캐시 위험 분기에서 오염도가 올라야 함")
-    assert(int(camp_sys.wash_near_water(Vector2i(0, 0), gs, 0).get("pollution_reduced", 0)) == 14, "씻기로 실제 오염이 제거되어야 함")
+    assert(gs.infection == 7, "보급 캐시 위험 분기에서 감염이 3 올라야 함")
+    assert(int(camp_sys.wash_near_water(Vector2i(0, 0), gs, 0).get("infection_reduced", 0)) == 7, "씻기로 실제 감염이 줄어야 함")
     assert(camp_grid.try_move_to(Vector2i(2, 0), gs) and not gs.has_active_shelter(), "폐가 이탈 시 거점이 해제되어야 함")
     gs.clear_cards()
     for mat_id: String in ["branch", "branch", "scrap_cloth", "scrap_cloth", "rope"]:
@@ -601,13 +601,13 @@ func _initialize() -> void:
             assert(camp_sys.get_tile_event_offer(ev_coord).get("reason", &"") == &"no_tile_event", "소진된 타일은 이벤트가 다시 발생하면 안 됨")
             if new_ids.has(ev_id):
                 var out: Dictionary = ev_offer["choices"][ch]["outcome"]
-                for dk: String in ["hp", "stress", "hunger", "thirst", "pollution"]:
+                for dk: String in ["hp", "stress", "hunger", "thirst", "infection"]:
                     assert(int(ev_done["vital_deltas"][dk]) == int(out.get(dk, 0)), "%s/%s %s 결과가 표시와 다름" % [ev_id, ch, dk])
                 assert((ev_done["added_cards"] as Array).size() == (out.get("cards", []) as Array).size() + (1 if out.has("pool") else 0), "%s/%s 보상 장수가 표시와 다름" % [ev_id, ch])
                 for card_v: Variant in ev_done["added_cards"]:
                     assert(not forage_script.get_item_definition(str(card_v["id"])).is_empty(), "%s 보상 아이템 미정의" % card_v["id"])
     assert(StringName(camp_sys.roll_map_event_offer(ev_coord, &"move", &"checkpoint").get("fail_enemy_preset", &"")) == &"raider", "검문소 판정 실패 적은 약탈자여야 함")
-    print("[PASS] 17. 오염 상승·씻기, 거점 진입/설치, 채집 행운·야간 경계, 유물 획득 경로 확인")
+    print("[PASS] 17. 감염 상승·씻기, 거점 진입/설치, 채집 행운·야간 경계, 유물 획득 경로 확인")
     print("[PASS] 18. 인카운터 10종 2지선다·효과 요약 일치·타일 마커 소진 확인")
 
     gs.free()

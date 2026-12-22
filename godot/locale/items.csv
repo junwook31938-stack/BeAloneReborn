@@ -12,7 +12,7 @@ ITEM_BANDAGE_DESC,"체력 +20 회복\n지혈 의약품","+20 HP\nStops bleeding"
 ITEM_DISINFECTANT_NAME,소독약,Disinfectant,消毒薬
 ITEM_DISINFECTANT_DESC,"체력 +12 · 위생 개선\n상처 소독","+12 HP · Hygiene\nAntiseptic","HP +12 · 衛生改善\n傷口消毒"
 ITEM_PAINKILLER_NAME,진통제,Painkiller,鎮痛剤
-ITEM_PAINKILLER_DESC,"체력 +8 · 스트레스 -12\n통증 완화","+8 HP · -12 Stress\nRelieves pain","HP +8 · ストレス -12\n鎮痛手当て"
+ITEM_PAINKILLER_DESC,"체력 +8 · 정신력 +12\n통증 완화","+8 HP · +12 Sanity\nRelieves pain","HP +8 · 正気度 +12\n鎮痛手当て"
 ITEM_DUCT_TAPE_NAME,덕트 테이프,Duct Tape,ダクトテープ
 ITEM_DUCT_TAPE_DESC,"접착·수리\n제작용","Repair & binding\nCrafting","補修・固定\nクラフト用"
 ITEM_ROPE_NAME,밧줄,Rope,ロープ

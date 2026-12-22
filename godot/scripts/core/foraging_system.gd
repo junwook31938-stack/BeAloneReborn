@@ -113,11 +113,12 @@ static var _items_loaded_path: String = ""
 static var _item_translations_registered: bool = false
 
 # 표면 오염도 상승 경로 (강가 '씻기'로 제거)
-const WATER_COLLECT_POLLUTION: int = 5
-const POI_FORAGE_POLLUTION: Dictionary = {
-	&"house": 8,
-	&"supply_post": 5,
-	&"tent": 3,
+const GameStateScript: GDScript = preload("res://scripts/core/game_state.gd")
+const WATER_COLLECT_INFECTION: int = 3
+const POI_FORAGE_INFECTION: Dictionary = {
+	&"house": 4,
+	&"supply_post": 3,
+	&"tent": 2,
 }
 # 맵 이벤트 분기별 유물 발견 확률
 const EVENT_RELIC_CHANCE: Dictionary = {
@@ -256,7 +257,7 @@ const ITEM_EFFECTS: Dictionary = {
 		"description": "강가에서 채수한 비정수 물. 모닥불·정수 알약으로 정화할 수 있습니다.",
 		"max_charges": 1,
 		"empty_id": "empty_bottle",
-		"delta": {"hp": -5, "stress": 4, "hunger": 0, "thirst": 18, "pollution": 10},
+		"delta": {"hp": -5, "stress": 4, "hunger": 0, "thirst": 18, "infection": 10},
 	},
 	"empty_bottle": {
 		"category": &"tool",
@@ -313,7 +314,7 @@ const MAP_EVENTS: Dictionary = {
 		"reward_pool": ["canned_food", "water_bottle", "chocolate"],
 		"choices": {
 			&"safe": {"label": "신중히 수색", "hint": "식량/식수 1장 · 소음 없음"},
-			&"risky": {"label": "깊숙이 뒤지기", "hint": "보급 2장 · 체력-4 · 스트레스+2 · 허기-2 · 오염+6 · 소음+2 · 유물 가능성"},
+			&"risky": {"label": "깊숙이 뒤지기", "hint": "보급 2장 · 체력-4 · 정신력-2 · 허기-2 · 감염+3 · 소음+2 · 유물 가능성"},
 		},
 	},
 	&"noise_trap": {
@@ -325,8 +326,8 @@ const MAP_EVENTS: Dictionary = {
 		"noise": 2,
 		"stress_delta": 4,
 		"choices": {
-			&"safe": {"label": "조심히 우회", "hint": "스트레스+1 · 허기-2 · 갈증-1 · 소음-1"},
-			&"risky": {"label": "강행 수거", "hint": "붕대 · 체력-6 · 스트레스+5 · 오염+4 · 소음+3"},
+			&"safe": {"label": "조심히 우회", "hint": "정신력-1 · 허기-2 · 갈증-1 · 소음-1"},
+			&"risky": {"label": "강행 수거", "hint": "붕대 · 체력-6 · 정신력-5 · 감염+2 · 소음+3"},
 		},
 	},
 	&"radio_clue": {
@@ -338,8 +339,8 @@ const MAP_EVENTS: Dictionary = {
 		"stress_delta": -6,
 		"reward_card_id": "radio_clue",
 		"choices": {
-			&"safe": {"label": "신호만 기록", "hint": "무전 단서 · 스트레스-6 · 소음-1"},
-			&"risky": {"label": "응답 송신", "hint": "무전 단서, 초콜릿 · 스트레스-12 · 갈증-2 · 소음+2 · 유물 가능성"},
+			&"safe": {"label": "신호만 기록", "hint": "무전 단서 · 정신력+6 · 소음-1"},
+			&"risky": {"label": "응답 송신", "hint": "무전 단서, 초콜릿 · 정신력+12 · 갈증-2 · 소음+2 · 유물 가능성"},
 		},
 	},
 	&"abandoned_car": {
@@ -393,7 +394,7 @@ const MAP_EVENTS: Dictionary = {
 		"art_path": "res://assets/pois/card_camp_ruin.png",
 		"choices": {
 			&"safe": {"label": "잠시 숨 고르기", "outcome": {"stress": -8, "hunger": -1}},
-			&"risky": {"label": "남은 짐 뒤지기", "outcome": {"cards": ["matches", "cloth"], "stress": 4, "pollution": 4}},
+			&"risky": {"label": "남은 짐 뒤지기", "outcome": {"cards": ["matches", "cloth"], "stress": 4, "infection": 2}},
 		},
 	},
 	&"well_spring": {
@@ -404,8 +405,8 @@ const MAP_EVENTS: Dictionary = {
 		"threat": &"low",
 		"art_path": "res://assets/items/card_water_bottle.png",
 		"choices": {
-			&"safe": {"label": "천으로 걸러 마시기", "outcome": {"thirst": 15, "pollution": 2}},
-			&"risky": {"label": "우물 안으로 내려가기", "outcome": {"cards": ["water_bottle", "purification_tablet"], "hp": -5, "pollution": 8}},
+			&"safe": {"label": "천으로 걸러 마시기", "outcome": {"thirst": 15, "infection": 1}},
+			&"risky": {"label": "우물 안으로 내려가기", "outcome": {"cards": ["water_bottle", "purification_tablet"], "hp": -5, "infection": 4}},
 		},
 	},
 	&"signal_flare": {
@@ -428,8 +429,8 @@ const MAP_EVENTS: Dictionary = {
 		"threat": &"high",
 		"art_path": "res://assets/events/event_cache.png",
 		"choices": {
-			&"safe": {"label": "바깥 포장만 회수", "outcome": {"cards": ["canned_food"], "pollution": 3}},
-			&"risky": {"label": "봉인 해제", "outcome": {"cards": ["antibiotics", "medkit"], "hp": -4, "pollution": 15, "noise": 2}},
+			&"safe": {"label": "바깥 포장만 회수", "outcome": {"cards": ["canned_food"], "infection": 2}},
+			&"risky": {"label": "봉인 해제", "outcome": {"cards": ["antibiotics", "medkit"], "hp": -4, "infection": 8, "noise": 2}},
 		},
 	},
 }
@@ -895,7 +896,7 @@ func forage_at(
 	var noise_gain: int = get_forage_noise(terrain, current_day)
 	if noise_gain > 0 and _is_connected_road(coord):
 		noise_gain += ROAD_NOISE_BONUS
-	var pollution_gain: int = int(POI_FORAGE_POLLUTION.get(poi_type, 0))
+	var infection_gain: int = int(POI_FORAGE_INFECTION.get(poi_type, 0))
 
 	# 재방문 타일 채집 확률 판정 실패 시 AP·소음은 소모되지만 드롭 없음
 	if success_chance < 1.0 and _rng.randf() > success_chance:
@@ -904,7 +905,7 @@ func forage_at(
 			and noise_encounter_threshold > 0
 			and (accumulated_noise + noise_gain) >= noise_encounter_threshold
 		)
-		_add_pollution(state, pollution_gain)
+		_add_infection(state, infection_gain)
 		if noise_gain > 0:
 			add_noise(noise_gain, coord)
 		var miss_loud_event: Dictionary = {}
@@ -918,7 +919,7 @@ func forage_at(
 		miss_result["loud_noise_event"] = miss_loud_event
 		miss_result["noise_status"] = get_noise_status_summary()
 		miss_result["card_deferred"] = false
-		miss_result["pollution_added"] = pollution_gain
+		miss_result["infection_added"] = infection_gain
 		miss_result["day"] = current_day
 		miss_result["visit_count"] = visit_count
 		miss_result["success_chance"] = success_chance
@@ -934,7 +935,7 @@ func forage_at(
 			forage_rejected.emit(coord, &"add_card_failed")
 			return _make_result(false, &"add_card_failed", coord, terrain, ap_cost, {}, 0)
 
-	_add_pollution(state, pollution_gain)
+	_add_infection(state, infection_gain)
 	var remaining_drops: int = -1
 	var tile_depleted: bool = false
 	if _hex_grid.has_method("consume_tile_drop"):
@@ -963,7 +964,7 @@ func forage_at(
 	result["loud_noise_event"] = loud_event
 	result["noise_status"] = get_noise_status_summary()
 	result["card_deferred"] = defer_card_add
-	result["pollution_added"] = pollution_gain
+	result["infection_added"] = infection_gain
 	result["day"] = current_day
 	result["visit_count"] = visit_count
 	result["success_chance"] = success_chance
@@ -972,9 +973,9 @@ func forage_at(
 	return result
 
 
-func _add_pollution(state: Node, amount: int) -> void:
-	if amount != 0 and state != null and state.has_method("modify_pollution"):
-		state.call("modify_pollution", amount)
+func _add_infection(state: Node, amount: int) -> void:
+	if amount != 0 and state != null and state.has_method("modify_infection"):
+		state.call("modify_infection", amount)
 
 
 func get_poi_drop_table(poi_type: StringName) -> Array[Dictionary]:
@@ -1413,12 +1414,12 @@ func build_noise_event_offer(coord: Vector2i) -> Dictionary:
 			EVENT_CHOICE_SAFE: {
 				"label": "불 끄고 숨기",
 				"tag": "회피",
-				"hint": "%d%% 회피 · 스트레스+%d · 실패 시 전투" % [roundi(get_noise_hide_chance(coord) * 100.0), NOISE_EVENT_HIDE_STRESS],
+				"hint": "%d%% 회피 · 정신력-%d · 실패 시 전투" % [roundi(get_noise_hide_chance(coord) * 100.0), NOISE_EVENT_HIDE_STRESS],
 			},
 			EVENT_CHOICE_RISKY: {
 				"label": "방어 태세·대기",
 				"tag": "대비",
-				"hint": "%d%% 전투(적 체력 -%d%%) · 아니면 적이 1칸 접근 · 스트레스+%d" % [roundi(NOISE_EVENT_DEFEND_COMBAT_CHANCE * 100.0), roundi((1.0 - NOISE_EVENT_DEFEND_ENEMY_HP_RATIO) * 100.0), NOISE_EVENT_DEFEND_STRESS],
+				"hint": "%d%% 전투(적 체력 -%d%%) · 아니면 적이 1칸 접근 · 정신력-%d" % [roundi(NOISE_EVENT_DEFEND_COMBAT_CHANCE * 100.0), roundi((1.0 - NOISE_EVENT_DEFEND_ENEMY_HP_RATIO) * 100.0), NOISE_EVENT_DEFEND_STRESS],
 			},
 		},
 	}
@@ -1460,7 +1461,7 @@ func resolve_noise_event(choice: StringName, coord: Vector2i, game_state_overrid
 		"title": offer["title"],
 		"added_cards": [],
 		"noise_delta": accumulated_noise - noise_before,
-		"vital_deltas": {"hp": 0, "stress": stress_delta, "hunger": 0, "thirst": 0, "pollution": 0},
+		"vital_deltas": {"hp": 0, "stress": stress_delta, "hunger": 0, "thirst": 0, "infection": 0},
 		"combat_triggered": combat,
 		"approach_steps": 1 if is_defend and not combat else 0, # 전투면 같은 칸까지 들어오고, 숨기에 성공하면 제자리에 머문다
 		"enemy_hp_ratio": NOISE_EVENT_DEFEND_ENEMY_HP_RATIO if is_defend else 1.0,
@@ -1738,7 +1739,7 @@ static func get_item_description(card_or_id: Variant) -> String:
 			if int(d.get("thirst", 0)) != 0:
 				parts.append("갈증 %+d" % int(d.get("thirst", 0)))
 			if int(d.get("stress", 0)) != 0:
-				parts.append("스트레스 %+d" % int(d.get("stress", 0)))
+				parts.append("정신력 %+d" % GameStateScript.to_sanity_delta(int(d.get("stress", 0))))
 			if not parts.is_empty():
 				return ", ".join(parts)
 		if (card_or_id as Dictionary).has("durability"):
@@ -2004,10 +2005,13 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 		int(delta.get("hunger", 0)),
 		int(delta.get("thirst", 0))
 	)
-	var infection_delta: int = int(delta.get("infection", 0))
-	if infection_delta != 0 and state.has_method("modify_infection"):
-		state.call("modify_infection", infection_delta)
-	_add_pollution(state, int(delta.get("pollution", 0)))
+	var infection_before: int = int(state.get("infection")) if state.get("infection") != null else 0
+	var infection_delta: int = GameStateScript.get_infection_delta(delta)
+	var is_treatment: bool = infection_delta < 0 and state.has_method("treat_infection")
+	if is_treatment:
+		state.call("treat_infection", -infection_delta)
+	else:
+		_add_infection(state, infection_delta)
 
 	var remaining_charges: int = 0
 	var replaced_with_empty: bool = false
@@ -2041,6 +2045,9 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 		"remaining_charges": remaining_charges,
 		"replaced_with_empty": replaced_with_empty,
 		"became_empty": replaced_with_empty,
+		"infection_treated": is_treatment,
+		"infection_before": infection_before,
+		"infection_after": int(state.get("infection")) if state.get("infection") != null else 0,
 	}
 
 
@@ -2144,14 +2151,14 @@ func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, a
 		if cost > 0 and state.has_method("restore_ap"):
 			state.call("restore_ap", cost)
 		return {"ok": false, "reason": &"missing_empty_bottle", "message": "채수하려면 빈 물병이 필요합니다.", "coord": coord}
-	_add_pollution(state, WATER_COLLECT_POLLUTION)
+	_add_infection(state, WATER_COLLECT_INFECTION)
 	return {
 		"ok": true,
 		"reason": &"",
 		"coord": coord,
 		"ap_cost": cost,
 		"used_empty_bottle": used_empty_bottle,
-		"pollution_added": WATER_COLLECT_POLLUTION,
+		"infection_added": WATER_COLLECT_INFECTION,
 		"card": dirty_card,
 	}
 
@@ -2210,8 +2217,10 @@ static func build_event_choice_hint(event_id: StringName, choice: StringName) ->
 		names.append("%s 중 1장" % "/".join(pool_names))
 	if not names.is_empty():
 		parts.append(", ".join(names))
-	for spec: Array in [["hp", "체력"], ["stress", "스트레스"], ["hunger", "허기"], ["thirst", "갈증"], ["pollution", "오염"], ["noise", "소음"]]:
+	for spec: Array in [["hp", "체력"], ["stress", "정신력"], ["hunger", "허기"], ["thirst", "갈증"], ["infection", "감염"], ["noise", "소음"]]:
 		var amount: int = int(outcome.get(spec[0], 0))
+		if spec[0] == "stress":
+			amount = GameStateScript.to_sanity_delta(amount)
 		if amount != 0:
 			parts.append("%s%+d" % [spec[1], amount])
 	if float((EVENT_RELIC_CHANCE.get(event_id, {}) as Dictionary).get(choice, 0.0)) > 0.0:
@@ -2314,7 +2323,7 @@ func resolve_map_event(
 	var stress_delta: int = 0
 	var hunger_delta: int = 0
 	var thirst_delta: int = 0
-	var pollution_delta: int = 0
+	var infection_delta: int = 0
 	var triggered_encounter: bool = false
 
 	match event_id:
@@ -2329,7 +2338,7 @@ func resolve_map_event(
 				noise_delta = 2
 				stress_delta = 2
 				hunger_delta = -2
-				pollution_delta = 6
+				infection_delta = 3
 		&"noise_trap":
 			if normalized_choice == EVENT_CHOICE_SAFE:
 				noise_delta = -1
@@ -2340,7 +2349,7 @@ func resolve_map_event(
 				hp_delta = -6
 				noise_delta = 3
 				stress_delta = 5
-				pollution_delta = 4
+				infection_delta = 2
 				planned_cards.append(_build_item_card("bandage", ["의약품", "일회용"]))
 		&"radio_clue":
 			var clue_id: String = str(def.get("reward_card_id", "radio_clue"))
@@ -2360,7 +2369,7 @@ func resolve_map_event(
 			hunger_delta = int(outcome.get("hunger", 0))
 			thirst_delta = int(outcome.get("thirst", 0))
 			noise_delta = int(outcome.get("noise", 0))
-			pollution_delta = int(outcome.get("pollution", 0))
+			infection_delta = int(outcome.get("infection", 0))
 			var card_ids: Array = (outcome.get("cards", []) as Array).duplicate()
 			var outcome_pool: Array = outcome.get("pool", []) as Array
 			if not outcome_pool.is_empty():
@@ -2370,7 +2379,7 @@ func resolve_map_event(
 
 	if (hp_delta != 0 or stress_delta != 0 or hunger_delta != 0 or thirst_delta != 0) and state.has_method("apply_vital_deltas"):
 		state.call("apply_vital_deltas", hp_delta, stress_delta, hunger_delta, thirst_delta)
-	_add_pollution(state, pollution_delta)
+	_add_infection(state, infection_delta)
 
 	var added_relic: Dictionary = {}
 	var relic_chance: float = float((EVENT_RELIC_CHANCE.get(event_id, {}) as Dictionary).get(normalized_choice, 0.0))
@@ -2423,7 +2432,7 @@ func resolve_map_event(
 			"stress": stress_delta,
 			"hunger": hunger_delta,
 			"thirst": thirst_delta,
-			"pollution": pollution_delta,
+			"infection": infection_delta,
 		},
 		"encounter_triggered": triggered_encounter,
 	}
@@ -2626,8 +2635,10 @@ func get_wash_block_reason(
 		return &"player_dead"
 	if state.has_method("is_victory") and bool(state.call("is_victory")):
 		return &"already_victory"
-	if not state.has_method("wash_pollution"):
+	if not state.has_method("wash_infection"):
 		return &"invalid_game_state"
+	if not bool(state.call("can_wash_infection")):
+		return &"needs_medicine"
 	var cost: int = maxi(0, ap_cost)
 	if cost > 0 and state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", cost)):
 		return &"insufficient_ap"
@@ -2639,12 +2650,12 @@ func can_wash_at(coord: Vector2i, game_state_override: Node = null, ap_cost: int
 
 
 ## 강물(water) 인접 타일에서 '씻기'를 실행한다.
-## pollution만 감소시키며 infection은 절대 변경하지 않는다.
+## 감염 30 미만일 때만 감염을 낮춘다.
 func wash_near_water(
 	coord: Vector2i,
 	game_state_override: Node = null,
 	ap_cost: int = 1,
-	reduction: int = 35
+	reduction: int = 10
 ) -> Dictionary:
 	if _hex_grid == null:
 		return {"ok": false, "reason": &"missing_hex_grid", "coord": coord}
@@ -2656,8 +2667,10 @@ func wash_near_water(
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
 		return {"ok": false, "reason": &"missing_game_state", "coord": coord}
-	if not state.has_method("wash_pollution"):
+	if not state.has_method("wash_infection"):
 		return {"ok": false, "reason": &"invalid_game_state", "coord": coord}
+	if not bool(state.call("can_wash_infection")):
+		return {"ok": false, "reason": &"needs_medicine", "coord": coord}
 
 	var cost: int = maxi(0, ap_cost)
 	if cost > 0:
@@ -2666,15 +2679,13 @@ func wash_near_water(
 		if not state.has_method("consume_ap") or not bool(state.call("consume_ap", cost)):
 			return {"ok": false, "reason": &"insufficient_ap", "coord": coord}
 
-	var wash_res: Dictionary = state.call("wash_pollution", maxi(0, reduction)) as Dictionary
+	var wash_res: Dictionary = state.call("wash_infection", maxi(0, reduction)) as Dictionary
 	return {
 		"ok": bool(wash_res.get("ok", false)),
 		"reason": &"",
 		"coord": coord,
 		"ap_cost": cost,
-		"pollution_before": int(wash_res.get("pollution_before", 0)),
-		"pollution_after": int(wash_res.get("pollution_after", 0)),
-		"pollution_reduced": int(wash_res.get("pollution_reduced", 0)),
+		"infection_reduced": int(wash_res.get("infection_reduced", 0)),
 		"infection_before": int(wash_res.get("infection_before", 0)),
 		"infection_after": int(wash_res.get("infection_after", 0)),
 	}

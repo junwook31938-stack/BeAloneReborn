@@ -99,11 +99,11 @@ const EFFECT_SCAVENGE_BONUS_PCT: Dictionary = {
 const EFFECT_NIGHT_AMBUSH_AVOID_PCT: Dictionary = {
 	"alert_watch": 20,
 }
-# 바이탈 기반 상태이상(get_active_effects의 cond_* ID)별 스탯 보정. 감염은 get_infection_penalty()가 판정에 이미 반영하므로 제외한다.
+# 바이탈 기반 상태이상(get_active_effects의 cond_* ID)별 스탯 보정. 감염의 판정 보정은 get_infection_penalty()가 따로 반영하고 여기서는 악화 단계의 민첩만 다룬다.
 const CONDITION_STAT_MODIFIERS: Dictionary = {
 	"cond_bleeding": {"strength": -1},
 	"cond_hypothermia": {"agility": -1},
-	"cond_pollution": {"agility": -1},
+	"cond_infection_worse": {"agility": -1},
 	"cond_high_stress": {"willpower": -1},
 }
 # 장비 ID별 스탯 보정 (카드에 "<스탯>_bonus" 필드가 있으면 그 값을 우선한다)
@@ -112,7 +112,6 @@ const EQUIPMENT_STAT_BONUSES: Dictionary = {
 	"crowbar": {"strength": 1},
 }
 const BLEEDING_HP_PCT: int = 30
-const POLLUTION_DEBUFF_THRESHOLD: int = 50
 const HIGH_STRESS_THRESHOLD: int = 70
 
 # 이벤트·전투 보상으로 얻을 수 있는 유물 풀 (중복 획득 없음)
@@ -186,6 +185,14 @@ const DEFAULT_RUN_RECORDS: Dictionary = {
 # 다국어화(i18n) 최소 키 사전 (누락 시 기본 문자열 폴백)
 const I18N_TABLE: Dictionary = {
 	"ko": {
+		"ui.reason.needs_medicine": "약이 필요합니다",
+		"ui.infection.stage_changed": "감염 단계: %s → %s",
+		"ui.infection.treated": "감염 %d → %d · 진행 억제 %d일",
+		"ui.infection.latent": "잠복",
+		"ui.infection.infected": "진행",
+		"ui.infection.worse": "악화",
+		"ui.infection.severe": "중증",
+		"ui.infection.critical": "위독",
 		"ui.poi.house": "폐가",
 		"ui.poi.tent": "야영 텐트",
 		"ui.poi.supply_post": "보급 초소",
@@ -195,10 +202,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.hunger.desc": "행동과 턴 종료 때 줄어듭니다. 20 이하면 턴마다 체력이 줄어듭니다.",
 		"ui.vital.thirst.name": "갈증",
 		"ui.vital.thirst.desc": "행동과 턴 종료 때 줄어듭니다. 20 이하면 턴마다 체력이 줄어듭니다.",
-		"ui.vital.stress.name": "스트레스",
-		"ui.vital.stress.desc": "높을수록 나쁩니다. 전투와 이벤트로 오르고, 휴식과 일부 아이템으로 내려갑니다.",
-		"ui.vital.pollution.name": "오염도",
-		"ui.vital.pollution.desc": "높을수록 나쁩니다. 강물 근처에서 씻으면 내려갑니다.",
+		"ui.vital.stress.name": "정신력",
+		"ui.vital.stress.desc": "0에 가까울수록 위험합니다. 전투와 이벤트로 줄고, 휴식과 일부 아이템으로 회복합니다.",
+		"ui.vital.infection.name": "감염",
+		"ui.vital.infection.desc": "30 이상이면 날마다 나빠지고 판정이 불리해집니다. 70부터는 체력이 줄어듭니다. 30 미만은 강물에 씻고, 그 이상은 항생제·소독약으로 치료합니다.",
 		"ui.top.ap.name": "행동력",
 		"ui.top.ap.desc": "이동·채집·전투 돌입에 씁니다. 턴을 마치면 모두 회복됩니다.",
 		"ui.top.effects": "상태 효과",
@@ -222,7 +229,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.ap_cost": "%d AP",
 		"ui.action.header": "%s · 행동 선택",
 		"ui.action.gained": "%s 획득 (AP-%d)",
-		"ui.action.wash_done": "오염 %d→%d (AP-%d)",
+		"ui.action.wash_done": "감염 %d→%d (AP-%d)",
 		"ui.action.campfire_done": "체온 %.1f→%.1f℃ (AP-%d)",
 		"ui.reason.ok": "가능",
 		"ui.reason.not_near_water": "강물 근처 아님",
@@ -284,6 +291,14 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] 완료 후 %d/%d장 (이동 차단)",
 	},
 	"en": {
+		"ui.reason.needs_medicine": "Needs medicine",
+		"ui.infection.stage_changed": "Infection stage: %s → %s",
+		"ui.infection.treated": "Infection %d → %d · held for %d days",
+		"ui.infection.latent": "Latent",
+		"ui.infection.infected": "Active",
+		"ui.infection.worse": "Worse",
+		"ui.infection.severe": "Severe",
+		"ui.infection.critical": "Critical",
 		"ui.poi.house": "Abandoned House",
 		"ui.poi.tent": "Camp Tent",
 		"ui.poi.supply_post": "Supply Post",
@@ -293,10 +308,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.hunger.desc": "Drops with actions and at end of turn. At 20 or less you lose HP every turn.",
 		"ui.vital.thirst.name": "Thirst",
 		"ui.vital.thirst.desc": "Drops with actions and at end of turn. At 20 or less you lose HP every turn.",
-		"ui.vital.stress.name": "Stress",
-		"ui.vital.stress.desc": "Higher is worse. Rises in combat and events, falls with rest and some items.",
-		"ui.vital.pollution.name": "Pollution",
-		"ui.vital.pollution.desc": "Higher is worse. Wash near a river to lower it.",
+		"ui.vital.stress.name": "Sanity",
+		"ui.vital.stress.desc": "The closer to 0, the more dangerous. Falls in combat and events, recovers with rest and some items.",
+		"ui.vital.infection.name": "Infection",
+		"ui.vital.infection.desc": "At 30 or more it worsens daily and hurts your rolls; from 70 you lose HP. Below 30 wash in a river, above that use antibiotics or disinfectant.",
 		"ui.top.ap.name": "Action Points",
 		"ui.top.ap.desc": "Spent on moving, foraging and entering combat. Fully restored at end of turn.",
 		"ui.top.effects": "Effects",
@@ -320,7 +335,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.ap_cost": "%d AP",
 		"ui.action.header": "%s · Choose an action",
 		"ui.action.gained": "Got %s (AP-%d)",
-		"ui.action.wash_done": "Pollution %d→%d (AP-%d)",
+		"ui.action.wash_done": "Infection %d→%d (AP-%d)",
 		"ui.action.campfire_done": "Body temp %.1f→%.1f℃ (AP-%d)",
 		"ui.reason.ok": "Ready",
 		"ui.reason.not_near_water": "Not near a river",
@@ -382,6 +397,14 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] After: %d/%d (Move blocked)",
 	},
 	"ja": {
+		"ui.reason.needs_medicine": "薬が必要",
+		"ui.infection.stage_changed": "感染段階: %s → %s",
+		"ui.infection.treated": "感染 %d → %d · 進行抑制 %d日",
+		"ui.infection.latent": "潜伏",
+		"ui.infection.infected": "進行",
+		"ui.infection.worse": "悪化",
+		"ui.infection.severe": "重症",
+		"ui.infection.critical": "危篤",
 		"ui.poi.house": "廃屋",
 		"ui.poi.tent": "野営テント",
 		"ui.poi.supply_post": "補給所",
@@ -391,10 +414,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.hunger.desc": "行動とターン終了で減ります。20以下になるとターンごとに体力が減ります。",
 		"ui.vital.thirst.name": "渇き",
 		"ui.vital.thirst.desc": "行動とターン終了で減ります。20以下になるとターンごとに体力が減ります。",
-		"ui.vital.stress.name": "ストレス",
-		"ui.vital.stress.desc": "高いほど悪化します。戦闘やイベントで上がり、休息や一部のアイテムで下がります。",
-		"ui.vital.pollution.name": "汚染",
-		"ui.vital.pollution.desc": "高いほど悪化します。川の近くで体を洗うと下がります。",
+		"ui.vital.stress.name": "正気度",
+		"ui.vital.stress.desc": "0に近いほど危険です。戦闘やイベントで減り、休息や一部のアイテムで回復します。",
+		"ui.vital.infection.name": "感染",
+		"ui.vital.infection.desc": "30以上になると毎日悪化し、判定が不利になります。70からは体力が減ります。30未満は川で洗い、それ以上は抗生物質か消毒薬で治療します。",
 		"ui.top.ap.name": "行動力",
 		"ui.top.ap.desc": "移動・採集・戦闘開始に使います。ターン終了で全回復します。",
 		"ui.top.effects": "状態効果",
@@ -418,7 +441,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.ap_cost": "%d AP",
 		"ui.action.header": "%s · 行動を選択",
 		"ui.action.gained": "%s を入手 (AP-%d)",
-		"ui.action.wash_done": "汚染 %d→%d (AP-%d)",
+		"ui.action.wash_done": "感染 %d→%d (AP-%d)",
 		"ui.action.campfire_done": "体温 %.1f→%.1f℃ (AP-%d)",
 		"ui.reason.ok": "可能",
 		"ui.reason.not_near_water": "川の近くではない",
@@ -529,13 +552,13 @@ const MIN_VITAL: int = 0
 const DEFAULT_MAX_HP: int = 100
 const DEFAULT_START_HP: int = 100
 const DEFAULT_MAX_STRESS: int = 100    # 0 = 안정, 100 = 한계 (단계형 임계치 추후 확정)
-const DEFAULT_START_STRESS: int = 10   # 초반 긴장감 반영 (주의 임계 50 미만)
+const DEFAULT_START_STRESS: int = 0    # 화면에는 정신력(max_stress - stress)으로 보이므로 정신력 100에서 시작한다
 const DEFAULT_MAX_HUNGER: int = 100    # 100 = 포만, 0 = 굶주림
 const DEFAULT_START_HUNGER: int = 85   # 식량 사용 여지 확보
 const DEFAULT_MAX_THIRST: int = 100    # 100 = 수분 충분, 0 = 탈수
 const DEFAULT_START_THIRST: int = 85   # 수분 보충 여지 확보
 
-# GDD v0.3 환경·체온·오염·감염 상태
+# GDD v0.3 환경·체온·감염 상태
 const DEFAULT_OUTDOOR_TEMP: float = 20.0
 const MIN_OUTDOOR_TEMP: float = -20.0
 const MAX_OUTDOOR_TEMP: float = 40.0
@@ -543,14 +566,21 @@ const DAILY_OUTDOOR_TEMP_DROP: float = 0.6
 const DEFAULT_BODY_TEMP: float = 36.5
 const MIN_BODY_TEMP: float = 30.0
 const MAX_BODY_TEMP: float = 42.0
-const MIN_POLLUTION: int = 0
-const MAX_POLLUTION: int = 100
-const DEFAULT_START_POLLUTION: int = 0
-const WASH_POLLUTION_REDUCTION: int = 35
+const LEGACY_POLLUTION_TO_INFECTION: float = 0.5 # 구버전 오염 수치를 감염으로 바꾸는 비율
 const MIN_INFECTION: int = 0
 const MAX_INFECTION: int = 100
 const DEFAULT_START_INFECTION: int = 0
 const DAILY_INFECTION_GROWTH: int = 5
+# V2-18 감염 단계 시작값과 단계별 효과
+const INFECTION_STAGE_INFECTED: int = 30 # 자연 증가 시작, 판정 -1, 씻기 불가
+const INFECTION_STAGE_WORSE: int = 50 # 민첩 -1
+const INFECTION_STAGE_SEVERE: int = 70 # 판정 -2, 하루 체력 감소
+const INFECTION_STAGE_CRITICAL: int = 100
+const INFECTION_SEVERE_HP_LOSS: int = 5
+const INFECTION_CRITICAL_HP_LOSS: int = 10
+const INFECTION_SUPPRESS_DAYS: int = 2 # 약을 먹은 뒤 자연 증가가 멈추는 날 수
+const WASH_INFECTION_REDUCTION: int = 10
+const INFECTION_STAGE_LABELS: Dictionary = {&"latent": "잠복", &"infected": "진행", &"worse": "악화", &"severe": "중증", &"critical": "위독"}
 const DEFAULT_CAMPFIRE_TEMP_GAIN: float = 1.5
 const CAMPFIRE_MAX_BODY_TEMP: float = 37.0
 
@@ -580,8 +610,9 @@ var max_thirst: int = DEFAULT_MAX_THIRST
 var thirst: int = DEFAULT_START_THIRST
 var outdoor_temp: float = DEFAULT_OUTDOOR_TEMP
 var body_temp: float = DEFAULT_BODY_TEMP
-var pollution: int = DEFAULT_START_POLLUTION
 var infection: int = DEFAULT_START_INFECTION
+var infection_suppressed_days: int = 0
+var died_of_infection: bool = false
 # 거점(주택/텐트) 보유 여부: 거점이 없을 때만 모닥불(AP 1) 체온 회복 사용 가능
 var has_shelter: bool = false
 
@@ -676,8 +707,9 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	thirst = DEFAULT_START_THIRST
 	outdoor_temp = DEFAULT_OUTDOOR_TEMP
 	body_temp = DEFAULT_BODY_TEMP
-	pollution = DEFAULT_START_POLLUTION
 	infection = DEFAULT_START_INFECTION
+	infection_suppressed_days = 0
+	died_of_infection = false
 	has_shelter = false
 	saved_coord = Vector2i.ZERO
 	has_saved_coord = false
@@ -884,11 +916,12 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 		if not is_equal_approx(mild_body, body_temp):
 			body_temp = mild_body
 			vitals_dirty = true
-	if infection > MIN_INFECTION:
-		var next_infection: int = clampi(infection + DAILY_INFECTION_GROWTH, MIN_INFECTION, MAX_INFECTION)
-		if next_infection != infection:
-			infection = next_infection
-			vitals_dirty = true
+	if infection_suppressed_days > 0:
+		infection_suppressed_days -= 1
+		vitals_dirty = true
+	elif infection >= INFECTION_STAGE_INFECTED and infection < MAX_INFECTION:
+		infection = mini(MAX_INFECTION, infection + DAILY_INFECTION_GROWTH)
+		vitals_dirty = true
 	if turn_end_vital_drain_enabled:
 		var prev_hunger: int = hunger
 		var prev_thirst: int = thirst
@@ -902,6 +935,11 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 			if next_hp != hp:
 				hp = next_hp
 				vitals_dirty = true
+		var infection_loss: int = get_infection_daily_hp_loss()
+		if infection_loss > 0 and hp > MIN_VITAL:
+			hp = maxi(MIN_VITAL, hp - infection_loss)
+			died_of_infection = hp <= MIN_VITAL
+			vitals_dirty = true
 	# TODO(밸런스 미확정 placeholder):
 	# - 야외 캠핑 기습/AP 회복 감소 규칙 (GDD [T-04])
 	# - 소음 누적에 따른 추적자 전진 판정 (GDD [T-03])
@@ -1232,8 +1270,8 @@ func get_source_stat_modifiers() -> Dictionary:
 		_accumulate_stat_mods(totals, CONDITION_STAT_MODIFIERS["cond_bleeding"])
 	if body_temp <= BODY_TEMP_HP_LOSS_LOW:
 		_accumulate_stat_mods(totals, CONDITION_STAT_MODIFIERS["cond_hypothermia"])
-	if pollution >= POLLUTION_DEBUFF_THRESHOLD:
-		_accumulate_stat_mods(totals, CONDITION_STAT_MODIFIERS["cond_pollution"])
+	if infection >= INFECTION_STAGE_WORSE:
+		_accumulate_stat_mods(totals, CONDITION_STAT_MODIFIERS["cond_infection_worse"])
 	if stress >= HIGH_STRESS_THRESHOLD:
 		_accumulate_stat_mods(totals, CONDITION_STAT_MODIFIERS["cond_high_stress"])
 	return totals
@@ -1274,7 +1312,6 @@ func get_vitals() -> Dictionary:
 		"max_thirst": max_thirst,
 		"outdoor_temp": outdoor_temp,
 		"body_temp": body_temp,
-		"pollution": pollution,
 		"infection": infection,
 	}
 
@@ -1331,7 +1368,9 @@ func get_end_reason() -> String:
 		if thirst <= MIN_VITAL:
 			causes.append("탈수")
 		if stress >= max_stress:
-			causes.append("스트레스 한계")
+			causes.append("정신력 고갈")
+		if died_of_infection:
+			causes.append("감염")
 		return " · ".join(causes)
 	return "진행 중"
 
@@ -1409,15 +1448,6 @@ func set_body_temp(value: float) -> void:
 func modify_body_temp(delta: float) -> void:
 	set_body_temp(body_temp + delta)
 
-func set_pollution(value: int) -> void:
-	var next_pollution: int = clampi(value, MIN_POLLUTION, MAX_POLLUTION)
-	if next_pollution != pollution:
-		pollution = next_pollution
-		_emit_vitals_changed()
-
-func modify_pollution(delta: int) -> void:
-	set_pollution(pollution + delta)
-
 func set_infection(value: int) -> void:
 	var next_infection: int = clampi(value, MIN_INFECTION, MAX_INFECTION)
 	if next_infection != infection:
@@ -1427,32 +1457,79 @@ func set_infection(value: int) -> void:
 func modify_infection(delta: int) -> void:
 	set_infection(infection + delta)
 
+static func get_infection_stage(value: int) -> StringName:
+	if value >= INFECTION_STAGE_CRITICAL:
+		return &"critical"
+	if value >= INFECTION_STAGE_SEVERE:
+		return &"severe"
+	if value >= INFECTION_STAGE_WORSE:
+		return &"worse"
+	if value >= INFECTION_STAGE_INFECTED:
+		return &"infected"
+	return &"latent"
+
+
 func get_infection_penalty() -> int:
-	# 감염(infection)은 백그라운드 보정/디버프로만 작용하며 씻기로 직접 감소하지 않는다.
-	if infection >= 70:
+	if infection >= INFECTION_STAGE_SEVERE:
 		return -2
-	if infection >= 30:
+	if infection >= INFECTION_STAGE_INFECTED:
 		return -1
 	return 0
 
-func wash_pollution(amount: int = WASH_POLLUTION_REDUCTION) -> Dictionary:
-	# 강물 근처 '씻기' 전용: pollution만 감소시키고 infection은 절대 건드리지 않는다.
-	var reduction: int = maxi(0, amount)
-	var before_pollution: int = pollution
-	var before_infection: int = infection
-	var after_pollution: int = clampi(pollution - reduction, MIN_POLLUTION, MAX_POLLUTION)
-	var actual_reduced: int = before_pollution - after_pollution
-	if after_pollution != pollution:
-		pollution = after_pollution
+
+func get_infection_daily_hp_loss() -> int:
+	if infection >= INFECTION_STAGE_CRITICAL:
+		return INFECTION_CRITICAL_HP_LOSS
+	if infection >= INFECTION_STAGE_SEVERE:
+		return INFECTION_SEVERE_HP_LOSS
+	return 0
+
+
+## 항생제·소독제: 감염을 낮추고 자연 증가를 멈춘다. 다시 먹으면 남은 날을 처음 값으로 되돌린다.
+func treat_infection(amount: int) -> void:
+	infection_suppressed_days = INFECTION_SUPPRESS_DAYS
+	infection = clampi(infection - maxi(0, amount), MIN_INFECTION, MAX_INFECTION)
+	_emit_vitals_changed()
+
+
+## 구버전 오염 수치 → 감염 수치 (절반, 반올림, 최소 1)
+static func pollution_to_infection(pollution_amount: int) -> int:
+	return maxi(1, roundi(float(pollution_amount) * LEGACY_POLLUTION_TO_INFECTION)) if pollution_amount > 0 else 0
+
+
+## 효과 delta의 감염 변화량. 구버전 카드처럼 오염과 감염이 함께 있으면 더하지 않고 큰 값 하나만 쓴다.
+static func get_infection_delta(delta: Dictionary) -> int:
+	var infection_amount: int = int(delta.get("infection", 0))
+	return maxi(infection_amount, pollution_to_infection(int(delta["pollution"]))) if int(delta.get("pollution", 0)) > 0 else infection_amount
+
+
+## 내부 stress(0=안정, 100=한계)를 화면용 정신력(100=안정, 0=한계)으로 바꾸는 유일한 함수. 저장값과 아이템·이벤트 delta는 stress 그대로 둔다.
+static func to_sanity(stress_value: int, max_value: int = DEFAULT_MAX_STRESS) -> int:
+	return clampi(max_value - stress_value, MIN_VITAL, max_value)
+
+
+static func to_sanity_delta(stress_delta: int) -> int:
+	return -stress_delta
+
+
+func get_sanity() -> int:
+	return to_sanity(stress, max_stress)
+
+
+## 강물 근처 '씻기': 감염 30 미만(잠복)일 때만 감염을 낮춘다. 그 이상은 약이 필요하다.
+func wash_infection(amount: int = WASH_INFECTION_REDUCTION) -> Dictionary:
+	var before: int = infection
+	if not can_wash_infection():
+		return {"ok": false, "reason": &"needs_medicine", "infection_before": before, "infection_after": before, "infection_reduced": 0}
+	infection = maxi(MIN_INFECTION, infection - maxi(0, amount))
+	if infection != before:
 		_emit_vitals_changed()
-	return {
-		"ok": true,
-		"pollution_before": before_pollution,
-		"pollution_after": pollution,
-		"pollution_reduced": actual_reduced,
-		"infection_before": before_infection,
-		"infection_after": infection,
-	}
+	return {"ok": true, "reason": &"", "infection_before": before, "infection_after": infection, "infection_reduced": before - infection}
+
+
+func can_wash_infection() -> bool:
+	return infection < INFECTION_STAGE_INFECTED
+
 
 func set_has_shelter(enabled: bool) -> void:
 	if has_shelter != enabled:
@@ -1848,8 +1925,10 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"vitals": get_vitals(),
 		"outdoor_temp": outdoor_temp,
 		"body_temp": body_temp,
-		"pollution": pollution,
+		"pollution": 0, # 감염으로 통합됨. 0으로 남겨 다시 불러와도 두 번 변환되지 않게 한다
 		"infection": infection,
+		"infection_suppressed_days": infection_suppressed_days,
+		"died_of_infection": died_of_infection,
 		"has_shelter": has_shelter,
 		"save_mode": String(save_mode),
 		"saved_coord": {"x": saved_coord.x, "y": saved_coord.y},
@@ -1918,10 +1997,10 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	var next_outdoor_temp: float = clampf(float(raw_outdoor), MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
 	var raw_body: Variant = data.get("body_temp", vitals_src.get("body_temp", DEFAULT_BODY_TEMP))
 	var next_body_temp: float = clampf(float(raw_body), MIN_BODY_TEMP, MAX_BODY_TEMP)
-	var raw_pollution: Variant = data.get("pollution", vitals_src.get("pollution", DEFAULT_START_POLLUTION))
-	var next_pollution: int = clampi(int(raw_pollution), MIN_POLLUTION, MAX_POLLUTION)
+	var legacy_pollution: int = clampi(int(data.get("pollution", vitals_src.get("pollution", 0))), 0, 100)
 	var raw_infection: Variant = data.get("infection", vitals_src.get("infection", DEFAULT_START_INFECTION))
-	var next_infection: int = clampi(int(raw_infection), MIN_INFECTION, MAX_INFECTION)
+	var next_infection: int = maxi(clampi(int(raw_infection), MIN_INFECTION, MAX_INFECTION), pollution_to_infection(legacy_pollution))
+	var next_suppressed_days: int = clampi(int(data.get("infection_suppressed_days", 0)), 0, INFECTION_SUPPRESS_DAYS)
 	var next_has_shelter: bool = bool(data.get("has_shelter", false))
 
 	var raw_mode: StringName = StringName(str(data.get("save_mode", String(SAVE_MODE_NORMAL))).strip_edges().to_lower())
@@ -2052,8 +2131,9 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	thirst = next_thirst
 	outdoor_temp = next_outdoor_temp
 	body_temp = next_body_temp
-	pollution = next_pollution
 	infection = next_infection
+	infection_suppressed_days = next_suppressed_days
+	died_of_infection = bool(data.get("died_of_infection", false))
 	has_shelter = next_has_shelter
 	save_mode = next_save_mode
 	saved_coord = next_saved_coord
@@ -2512,7 +2592,7 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 		"investigation": "조사",
 		"medicine": "의술",
 		"finesse": "손재주",
-		"willpower": "정신력",
+		"willpower": "의지",
 	}
 	for key: String in CORE_STAT_KEYS:
 		var mod: int = get_stat_modifier(key)
@@ -2582,13 +2662,21 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 			"remaining_turns": -1,
 			"detail": "체력 30% 이하",
 		})
-	if infection > MIN_INFECTION and not seen_ids.has("cond_infection"):
+	if infection >= INFECTION_STAGE_INFECTED and not seen_ids.has("cond_infection"):
 		debuffs.append({
 			"id": "cond_infection",
-			"label": "감염 %d%%" % infection,
+			"label": "감염 %s" % INFECTION_STAGE_LABELS[get_infection_stage(infection)],
 			"category": EFFECT_CATEGORY_DEBUFF,
 			"remaining_turns": -1,
-			"detail": "판정 보정 %d" % get_infection_penalty(),
+			"detail": _describe_infection_effects(),
+		})
+	if infection_suppressed_days > 0 and not seen_ids.has("infection_suppressed"):
+		buffs.append({
+			"id": "infection_suppressed",
+			"label": "감염 억제 %d일" % infection_suppressed_days,
+			"category": EFFECT_CATEGORY_BUFF,
+			"remaining_turns": -1,
+			"detail": "약효로 감염이 자연 증가하지 않습니다",
 		})
 	if body_temp <= BODY_TEMP_HP_LOSS_LOW and not seen_ids.has("cond_hypothermia"):
 		debuffs.append({
@@ -2598,21 +2686,13 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 			"remaining_turns": -1,
 			"detail": "턴 종료 체력 감소",
 		})
-	if pollution >= POLLUTION_DEBUFF_THRESHOLD and not seen_ids.has("cond_pollution"):
-		debuffs.append({
-			"id": "cond_pollution",
-			"label": "오염 누적",
-			"category": EFFECT_CATEGORY_DEBUFF,
-			"remaining_turns": -1,
-			"detail": "강물에서 씻기 권장",
-		})
 	if stress >= HIGH_STRESS_THRESHOLD and not seen_ids.has("cond_high_stress"):
 		debuffs.append({
 			"id": "cond_high_stress",
 			"label": "극심한 불안",
 			"category": EFFECT_CATEGORY_DEBUFF,
 			"remaining_turns": -1,
-			"detail": "스트레스 위험 단계",
+			"detail": "정신력 위험 단계 · 의지 -1",
 		})
 
 	var merged: Array[Dictionary] = []
@@ -2620,6 +2700,17 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 	merged.append_array(passives)
 	merged.append_array(debuffs)
 	return merged
+
+
+func _describe_infection_effects() -> String:
+	var parts: PackedStringArray = PackedStringArray(["판정 %d" % get_infection_penalty()])
+	if infection >= INFECTION_STAGE_WORSE:
+		parts.append("민첩 -1")
+	if get_infection_daily_hp_loss() > 0:
+		parts.append("하루 체력 -%d" % get_infection_daily_hp_loss())
+	if infection_suppressed_days <= 0 and infection < MAX_INFECTION:
+		parts.append("하루 감염 +%d" % DAILY_INFECTION_GROWTH)
+	return " · ".join(parts)
 
 
 func evaluate_sleep_zone(tile_summary: Dictionary = {}, noise_summary: Dictionary = {}) -> Dictionary:
