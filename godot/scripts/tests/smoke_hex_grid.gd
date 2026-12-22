@@ -353,6 +353,34 @@ func _initialize() -> void:
     assert(nt_seen.has(&"marsh") and nt_seen.has(&"ruins") and nt_seen.has(&"farmland") and nt_seen.has(&"cliff"), "신규 지형이 맵 생성에 등장해야 함")
     print("[PASS] 신규 지형 4종(습지·폐허·농지·절벽) 규칙·시야·생성·세이브 확인")
 
+    # V2-17: 소음 접근 스폰 — 거리 2~3칸·시야 밖(또는 숲/폐허/도로)·상한 준수, 1칸 접근과 동일 칸 진입
+    for ns_seed: int in range(30):
+        var ns_grid = hex_script.new(gs)
+        ns_grid.generate_demo_map(4, ns_seed)
+        for ns_e: Dictionary in ns_grid.get_hostile_entities():
+            ns_grid.clear_tile_entity(ns_e["coord"])
+        var ns_hit: Dictionary = ns_grid.spawn_noise_approacher(Vector2i.ZERO, 1, 6, ns_seed)
+        if ns_hit.is_empty():
+            continue
+        var ns_c: Vector2i = ns_hit["coord"]
+        var ns_d: int = hex_script.hex_distance(Vector2i.ZERO, ns_c)
+        assert(ns_d >= 2 and ns_d <= 3 and ns_grid.is_passable(ns_c), "접근 스폰은 2~3칸 거리의 통행 가능 칸이어야 함")
+        assert(ns_grid.get_visibility(ns_c) != hex_script.VisibilityState.VISIBLE or [&"forest", &"ruins"].has(ns_grid.get_terrain(ns_c)) or ns_grid.is_road_tile(ns_c), "보이는 칸에는 숲·폐허·도로에만 스폰되어야 함")
+        var ns_next: Vector2i = ns_grid.approach_player(ns_c, 1)
+        assert(hex_script.hex_distance(ns_c, ns_next) == 1 and not ns_grid.get_hostile_entity_at(ns_next).is_empty() and ns_grid.get_hostile_entity_at(ns_c).is_empty() and ns_grid.noise_alert["enemy"] == ns_next, "방어 태세 후 적은 정확히 1칸 다가와야 함")
+        assert(ns_grid.approach_player(ns_next, 99) == Vector2i.ZERO and not ns_grid.get_hostile_entity_at(Vector2i.ZERO).is_empty(), "발각 시 적이 플레이어 칸까지 들어와야 함")
+    var cap_grid = hex_script.new(gs)
+    for q_cap: int in range(-3, 4):
+        for r_cap: int in range(-3, 4):
+            cap_grid.set_tile(Vector2i(q_cap, r_cap), &"plain", hex_script.VisibilityState.EXPLORED)
+    for cap_c: Vector2i in [Vector2i(3, 0), Vector2i(-3, 0), Vector2i(0, 2)]:
+        cap_grid.set_tile_entity(cap_c, &"zombie", "좀비")
+    var cap_hit: Dictionary = cap_grid.spawn_noise_approacher(Vector2i.ZERO, 1, 6)
+    assert(cap_grid.get_hostile_entities().size() == hex_script.get_enemy_cap(1, 6) and not bool(cap_hit["is_new"]) and cap_hit["coord"] == Vector2i(0, 2), "상한에서는 새로 만들지 않고 가장 가까운 기존 적이 접근해야 함")
+    cap_grid.advance_enemies_turn()
+    assert(cap_grid.noise_alert.is_empty() and not cap_grid.export_tile_progress().has("noise_alert"), "소음 표시는 턴 종료 시 사라지고 저장되지 않아야 함")
+    print("[PASS] 소음 접근 스폰 거리·은폐·상한·1칸 접근·동일 칸 진입 확인")
+
     # 캠프파이어 타일 설치·직렬화 및 일차·소음 기반 동적 적 스폰 확인
     assert(patrol_grid.set_tile_campfire(Vector2i(0, 0), true) and patrol_grid.has_tile_campfire(Vector2i(0, 0)), "캠프파이어 타일 설정/조회 실패")
     var cf_exported: Dictionary = patrol_grid.export_tile_progress()

@@ -42,6 +42,7 @@ const EVENT_VIGNETTES: Dictionary = {
 	&"signal_flare": ["vignette_signal_flare_box.png", Rect2(345, 235, 655, 368)],
 	&"quarantine_crate": ["vignette_airdrop_relief_crate.png", Rect2(345, 100, 655, 368)],
 }
+const NO_NOISE_SOURCE: Vector2i = Vector2i(999999, 999999)
 const LEFT_PANEL_WIDTH: float = 360.0
 const LOG_SIDE_PANEL_WIDTH: float = 250.0
 const RIGHT_PANEL_WIDTH: float = 310.0
@@ -150,6 +151,7 @@ var _ui_built: bool = false
 var _next_test_card_seq: int = 1
 var _next_encounter_seq: int = 0
 var _noise_event_queued: bool = false # 발동했지만 전리품·전투 처리 뒤로 미뤄진 소음 이벤트
+var _noise_event_source: Vector2i = NO_NOISE_SOURCE
 var _noise_event_deferred: bool = false # 채집·이동·이벤트 처리 중에는 끝난 뒤 한 번에 띄운다
 var _loud_noise_logged_this_step: bool = false
 
@@ -1042,6 +1044,7 @@ func trigger_forage() -> Dictionary:
 func _queue_noise_event_from_forage(res: Dictionary) -> void:
 	if bool(res.get("loud_noise_triggered", false)) and not bool(res.get("encounter_triggered", false)):
 		_noise_event_queued = true
+		_noise_event_source = res.get("coord", NO_NOISE_SOURCE) as Vector2i
 
 
 ## 대기 중인 소음 이벤트를 띄운다. 띄웠거나 아직 대기 중이면 true.
@@ -1054,12 +1057,25 @@ func _flush_noise_event() -> bool:
 	if has_pending_map_event() or is_manual_combat_active() or has_pending_loot_offer():
 		return true
 	_noise_event_queued = false
+	var source: Vector2i = _noise_event_source if _noise_event_source != NO_NOISE_SOURCE else _get_current_player_coord()
+	_noise_event_source = NO_NOISE_SOURCE
 	var offer: Dictionary = _foraging_system.call("build_noise_event_offer", _get_current_player_coord()) as Dictionary
 	offer["title"] = _tr("ui.noise_event.title", str(offer["title"]))
 	offer["description"] = _tr("ui.noise_event.desc", str(offer["description"]))
 	offer["choices"][&"safe"]["label"] = _tr("ui.noise_event.safe", str(offer["choices"][&"safe"]["label"]))
 	offer["choices"][&"risky"]["label"] = _tr("ui.noise_event.risky", str(offer["choices"][&"risky"]["label"]))
+	var approacher: Dictionary = _foraging_system.call("spawn_noise_approacher", source, _next_encounter_seq, _game_state) as Dictionary
+	if not approacher.is_empty():
+		_next_encounter_seq += 1
+		offer["approacher"] = approacher["coord"]
+		_append_log("소음", "%s %d칸 거리에서 기척이 다가옵니다" % [_get_direction_label(source, approacher["coord"]), HexGrid.hex_distance(source, approacher["coord"])], COLOR_WARN)
 	return present_map_event(offer)
+
+
+## 화면 기준 방위 (타일 좌표 대신 플레이어가 바로 알아볼 수 있는 방향)
+func _get_direction_label(from_coord: Vector2i, to_coord: Vector2i) -> String:
+	var angle: float = HexGrid.axial_to_pixel(to_coord - from_coord, 1.0).angle()
+	return ["동쪽", "남동쪽", "남쪽", "남서쪽", "서쪽", "북서쪽", "북쪽", "북동쪽"][posmod(roundi(angle / (PI / 4.0)), 8)]
 
 
 func _resolve_pending_noise_event(choice: StringName, pending: Dictionary, foraging: RefCounted) -> Dictionary:
@@ -1070,20 +1086,35 @@ func _resolve_pending_noise_event(choice: StringName, pending: Dictionary, forag
 	ev["choice_label"] = pending["choices"][ev["choice"]]["label"]
 	_run_event_count += 1
 	var deltas_text: String = _format_event_deltas(ev["vital_deltas"] as Dictionary)
-	var outcome_text: String = "발각되어 전투" if bool(ev["combat_triggered"]) else "위협이 지나감"
+	var is_combat: bool = bool(ev["combat_triggered"])
+	var map_grid: Variant = _resolve_active_hex_grid()
+	var enemy_coord: Vector2i = pending.get("approacher", NO_NOISE_SOURCE) as Vector2i
+	var has_map_enemy: bool = map_grid != null and enemy_coord != NO_NOISE_SOURCE
+	var outcome_text: String = "발각되어 전투" if is_combat else "추적을 따돌림"
+	if has_map_enemy and not is_combat and int(ev["approach_steps"]) > 0:
+		var moved_to: Vector2i = map_grid.call("approach_player", enemy_coord, int(ev["approach_steps"])) as Vector2i
+		outcome_text = "적이 1칸 다가옴" if moved_to != enemy_coord else "적이 다가오지 못함"
+	elif not is_combat and int(ev["approach_steps"]) > 0:
+		outcome_text = "위협이 지나감"
 	_last_event_summary = "%s(%s): %s" % [ev["title"], ev["choice_label"], outcome_text]
 	refresh_from_state()
 	_append_log("소음", "%s · %s · 소음%s · %s" % [ev["choice_label"], outcome_text, _format_signed(int(ev["noise_delta"])), deltas_text], COLOR_WARN if bool(ev["combat_triggered"]) else COLOR_OK)
 	ev["combat_transitioned"] = false
 	if bool(ev["combat_triggered"]):
-		ev["combat_transitioned"] = start_manual_combat([], true, "소음 조우")
+		# 맵에 배치된 적이 플레이어 칸까지 들어와 싸운다. 배치된 적이 없거나 길이 막혔으면 맵과 무관한 조우로 대신한다.
+		if has_map_enemy and (map_grid.call("approach_player", enemy_coord, 99) as Vector2i) == _get_current_player_coord():
+			ev["combat_transitioned"] = _trigger_map_enemy_overlap_combat(_get_current_player_coord(), &"noise")
+		if not bool(ev["combat_transitioned"]):
+			ev["combat_transitioned"] = start_manual_combat([], true, "소음 조우")
 		if _active_combat_session != null and is_manual_combat_active():
 			_active_combat_session.set_meta("keep_noise", true) # 이미 부분 감쇠했으므로 전투 후 0으로 지우지 않는다
 			for enemy: Dictionary in _active_combat_session.get("enemies") as Array:
 				enemy["hp"] = maxi(1, ceili(float(enemy["hp"]) * float(ev["enemy_hp_ratio"])))
 			_refresh_manual_combat_ui()
+		if map_grid != null:
+			map_grid.get("noise_alert").clear()
 	else:
-		_show_event_result_popup(ev, PackedStringArray(), deltas_text, COLOR_OK)
+		_show_event_result_popup(ev, PackedStringArray(), "%s · %s" % [outcome_text, deltas_text], COLOR_OK)
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"map_event")
 	return ev
@@ -3683,7 +3714,7 @@ func _resolve_active_effect_icon_path(eff: Dictionary) -> String:
 
 
 func _resolve_event_art_path(event_id: StringName, title: String, explicit_path: String = "") -> String:
-	if not explicit_path.is_empty() and ResourceLoader.exists(explicit_path):
+	if not explicit_path.is_empty() and (ResourceLoader.exists(explicit_path) or FileAccess.file_exists(explicit_path)):
 		return explicit_path
 	var key: String = ("%s %s" % [String(event_id), title]).to_lower()
 	if event_id == ForagingSystem.NOISE_EVENT_ID or key.contains("ambush") or key.contains("raider") or key.contains("매복") or key.contains("기습") or key.contains("습격"):
@@ -6018,7 +6049,8 @@ func _refresh_event_choice_ui() -> void:
 		var ev_art: Texture2D = _get_event_vignette(ev_id)
 		if ev_art == null: # 비네트가 없으면 기존 카드 그림을 쓴다
 			var ev_art_tex: Texture2D = _load_cached_item_texture(_resolve_event_art_path(ev_id, title, str(_pending_map_event.get("art_path", ""))))
-			ev_art = _create_item_art_atlas(ev_art_tex) if ev_art_tex != null else null
+			if ev_art_tex != null:
+				ev_art = _crop_transparent_margin(ev_art_tex) if ev_id == ForagingSystem.NOISE_EVENT_ID and ev_art_tex.get_width() > ev_art_tex.get_height() else _create_item_art_atlas(ev_art_tex)
 		_event_art_rect.texture = ev_art
 		_event_art_rect.visible = ev_art != null
 	_event_desc_label.text = desc
@@ -6038,6 +6070,33 @@ func _refresh_event_choice_ui() -> void:
 	var interactive: bool = has_state and _is_player_alive() and not _is_player_victory()
 	_event_safe_button.disabled = not interactive
 	_event_risky_button.disabled = not interactive
+
+
+## 가로형 소음 그림(event_noise.png)에 투명 여백이 있으면 불투명한 안쪽만 16:9로 잘라 쓴다. 여백이 없으면 그대로 쓴다.
+func _crop_transparent_margin(tex: Texture2D) -> Texture2D:
+	var img: Image = tex.get_image()
+	if img == null or img.is_empty() or (img.is_compressed() and img.decompress() != OK) or img.detect_alpha() == Image.ALPHA_NONE:
+		return tex
+	var mid: Vector2i = img.get_size() / 2
+	var left: int = mid.x
+	var right: int = mid.x
+	var top: int = mid.y
+	var bottom: int = mid.y
+	while left > 0 and img.get_pixel(left - 1, mid.y).a > 0.9: left -= 1
+	while right < img.get_width() - 1 and img.get_pixel(right + 1, mid.y).a > 0.9: right += 1
+	while top > 0 and img.get_pixel(mid.x, top - 1).a > 0.9: top -= 1
+	while bottom < img.get_height() - 1 and img.get_pixel(mid.x, bottom + 1).a > 0.9: bottom += 1
+	var inner: Vector2 = Vector2(right - left, bottom - top)
+	if inner.x < 64.0 or inner.y < 36.0:
+		return tex
+	if left > 0 or right < img.get_width() - 1 or top > 0 or bottom < img.get_height() - 1:
+		inner *= 0.90 # 울퉁불퉁한 물감 가장자리까지 제외
+	var crop_w: float = minf(inner.x, inner.y * 16.0 / 9.0)
+	var crop: Vector2 = Vector2(crop_w, crop_w * 9.0 / 16.0)
+	var atlas: AtlasTexture = AtlasTexture.new()
+	atlas.atlas = tex
+	atlas.region = Rect2(Vector2(left + right, top + bottom) * 0.5 - crop * 0.5, crop)
+	return atlas
 
 
 func _get_event_vignette(event_id: StringName) -> Texture2D:
@@ -6847,12 +6906,13 @@ func _on_foraging_loud_noise_triggered(event_info: Dictionary) -> void:
 
 
 ## 소음 임계치 도달: 자동 전투 대신 15~30% 확률로 소음 이벤트를 연다.
-func _on_foraging_encounter_triggered(_coord: Vector2i, _total_noise: int, _threshold: int) -> void:
+func _on_foraging_encounter_triggered(coord: Vector2i, _total_noise: int, _threshold: int) -> void:
 	_loud_noise_logged_this_step = false
 	if _noise_event_queued or _foraging_system == null:
 		return
 	if bool(_foraging_system.call("roll_noise_event", _game_state)):
 		_noise_event_queued = true
+		_noise_event_source = coord
 		if not _noise_event_deferred:
 			_flush_noise_event()
 	else:
@@ -11822,7 +11882,7 @@ func _trigger_map_enemy_overlap_combat(
 	if enemy_configs.is_empty():
 		return false
 
-	var prefix: String = "적 기습 조우" if cause == &"enemy_turn" else "맵 조우"
+	var prefix: String = "적 기습 조우" if cause == &"enemy_turn" else ("소음 조우" if cause == &"noise" else "맵 조우")
 	var src_text: String = "%s: %s" % [prefix, " & ".join(enemy_names)]
 	var started: bool = start_manual_combat(enemy_configs, false, src_text)
 	if started:

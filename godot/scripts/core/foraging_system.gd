@@ -1405,10 +1405,17 @@ func build_noise_event_offer(coord: Vector2i) -> Dictionary:
 			EVENT_CHOICE_RISKY: {
 				"label": "방어 태세·대기",
 				"tag": "대비",
-				"hint": "%d%% 전투(적 체력 -%d%%) · 스트레스+%d" % [roundi(NOISE_EVENT_DEFEND_COMBAT_CHANCE * 100.0), roundi((1.0 - NOISE_EVENT_DEFEND_ENEMY_HP_RATIO) * 100.0), NOISE_EVENT_DEFEND_STRESS],
+				"hint": "%d%% 전투(적 체력 -%d%%) · 아니면 적이 1칸 접근 · 스트레스+%d" % [roundi(NOISE_EVENT_DEFEND_COMBAT_CHANCE * 100.0), roundi((1.0 - NOISE_EVENT_DEFEND_ENEMY_HP_RATIO) * 100.0), NOISE_EVENT_DEFEND_STRESS],
 			},
 		},
 	}
+
+
+## 소음 이벤트가 발동한 순간 주변에 접근할 적을 배치한다 (맵이 없거나 자리가 없으면 빈 Dictionary).
+func spawn_noise_approacher(source: Vector2i, spawn_seq: int = 0, game_state_override: Node = null) -> Dictionary:
+	if _hex_grid == null or not _hex_grid.has_tile(source):
+		return {}
+	return _hex_grid.spawn_noise_approacher(source, _resolve_current_day(game_state_override), accumulated_noise, spawn_seq)
 
 
 ## 소음 이벤트 선택 결과. 소음은 0으로 지우지 않고 35~50%만 줄인다.
@@ -1442,6 +1449,7 @@ func resolve_noise_event(choice: StringName, coord: Vector2i, game_state_overrid
 		"noise_delta": accumulated_noise - noise_before,
 		"vital_deltas": {"hp": 0, "stress": stress_delta, "hunger": 0, "thirst": 0, "pollution": 0},
 		"combat_triggered": combat,
+		"approach_steps": 1 if is_defend and not combat else 0, # 전투면 같은 칸까지 들어오고, 숨기에 성공하면 제자리에 머문다
 		"enemy_hp_ratio": NOISE_EVENT_DEFEND_ENEMY_HP_RATIO if is_defend else 1.0,
 	}
 

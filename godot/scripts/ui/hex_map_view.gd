@@ -91,6 +91,7 @@ const COLOR_COVER_RING: Color = Color(0.36, 0.90, 0.56, 0.92)
 const COLOR_ENEMY_TOKEN_BG: Color = Color(0.14, 0.06, 0.08, 0.92)
 const COLOR_ENEMY_PATH_CHASE: Color = Color(0.96, 0.30, 0.28, 0.92)
 const COLOR_ENEMY_PATH_PATROL: Color = Color(0.95, 0.72, 0.28, 0.86)
+const COLOR_NOISE_ALERT: Color = Color(0.86, 0.36, 0.14, 1.0)
 const COLOR_RIVER_BANK: Color = Color(0.24, 0.33, 0.28, 0.90)
 const COLOR_RIVER_FLOW: Color = Color(0.22, 0.46, 0.58, 0.95)
 const COLOR_RIVER_HIGHLIGHT: Color = Color(0.62, 0.80, 0.88, 0.42)
@@ -733,6 +734,7 @@ func _draw() -> void:
 
 	# GDD v0.3.6: 좀비·약탈꾼 예상 이동경로 화살표 및 적 미니어처 말 렌더링 (가시 타일만)
 	_draw_enemy_expected_paths(origin, font, font_size)
+	_draw_noise_alert(origin)
 
 	# 시안 B 플레이어 미니어처 말 (황금 베이스 링 + 생존자 피규어)
 	if grid.has_tile(grid.player_coord):
@@ -783,6 +785,32 @@ func get_rendered_enemy_path_specs() -> Array[Dictionary]:
 			"detects_player": bool(entry.get("detects_player", false)),
 		})
 	return specs
+
+
+## 소음 이벤트: 소리가 난 칸의 물결 링 + 적이 있는 방향 화살표. 시야 밖 적의 정확한 위치는 드러내지 않는다.
+func _draw_noise_alert(origin: Vector2) -> void:
+	if grid == null or not grid.noise_alert.has("source"):
+		return
+	var center: Vector2 = origin + HexGrid.axial_to_pixel(grid.noise_alert["source"] as Vector2i, hex_size)
+	for ring_i: int in range(3):
+		var radius: float = hex_size * (0.72 + 0.26 * float(ring_i))
+		var fade: float = 0.85 - 0.24 * float(ring_i)
+		draw_arc(center, radius, 0.0, TAU, 48, Color(1.0, 0.97, 0.86, fade * 0.8), 4.5, true)
+		draw_arc(center, radius, 0.0, TAU, 48, Color(COLOR_NOISE_ALERT, fade), 2.2, true)
+	if not grid.noise_alert.has("enemy") or grid.get_hostile_entity_at(grid.noise_alert["enemy"] as Vector2i).is_empty():
+		return
+	var toward: Vector2 = origin + HexGrid.axial_to_pixel(grid.noise_alert["enemy"] as Vector2i, hex_size) - center
+	if toward.length() < 1.0:
+		return
+	var dir: Vector2 = toward.normalized()
+	var side: Vector2 = dir.orthogonal()
+	# 화살표 2개를 겹쳐 적이 안쪽으로 다가오는 방향을 나타낸다
+	for arrow_i: int in range(2):
+		var tip: Vector2 = center + dir * hex_size * (1.36 + 0.26 * float(arrow_i))
+		var tail: Vector2 = tip + dir * hex_size * 0.26
+		var arrow: PackedVector2Array = PackedVector2Array([tip, tail + side * hex_size * 0.22, tail - dir * hex_size * 0.08, tail - side * hex_size * 0.22])
+		draw_colored_polygon(arrow, Color(COLOR_NOISE_ALERT, 0.95 - 0.3 * float(arrow_i)))
+		draw_polyline(PackedVector2Array([arrow[0], arrow[1], arrow[2], arrow[3], arrow[0]]), Color(1.0, 0.97, 0.86, 0.9), 1.4, true)
 
 
 func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> void:

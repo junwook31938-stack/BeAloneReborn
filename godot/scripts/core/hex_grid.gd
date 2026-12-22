@@ -127,6 +127,8 @@ var last_player_coord: Vector2i = Vector2i.ZERO
 var road_bonus_ready: bool = false
 ## 직전 이동이 0AP 도로 보너스였는지 (소음 보정 판정용)
 var last_move_used_road_bonus: bool = false
+## 소음 이벤트 표시 정보 {"source": 소리가 난 칸, "enemy": 접근 중인 적의 칸}. 턴이 끝나면 사라지며 저장하지 않는다.
+var noise_alert: Dictionary = {}
 var map_seed: int = 2026
 var dynamic_expansion_enabled: bool = true
 
@@ -172,6 +174,7 @@ func clear() -> void:
 	_tiles.clear()
 	_visit_counts.clear()
 	player_coord = Vector2i.ZERO
+	noise_alert.clear()
 	road_bonus_ready = false
 	grid_changed.emit()
 
@@ -602,6 +605,7 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 	var moved_list: Array[Dictionary] = []
 	var encounter_list: Array[Dictionary] = []
 	var avoided_list: Array[Dictionary] = []
+	noise_alert.clear()
 	road_bonus_ready = false # 하루가 지나면 연속 도로 이동이 끊긴다
 	var snapshot: Array[Dictionary] = get_hostile_entities()
 	if snapshot.is_empty():
@@ -708,11 +712,134 @@ func has_tile_campfire(coord: Vector2i) -> bool:
 	return bool((_tiles[coord] as Dictionary).get("has_campfire", false))
 
 
+## 맵 위 적 상한 (일차·소음에 따라 2~5체). 턴 종료 스폰과 소음 접근 스폰이 함께 지킨다.
+static func get_enemy_cap(day: int, noise_level: int = 0) -> int:
+	return clampi(2 + int((maxi(1, day) - 1) / 2) + (1 if noise_level >= 6 else 0), 2, 5)
+
+
+static func _get_enemy_pool(cur_day: int) -> Array[Dictionary]:
+	var enemy_pool: Array[Dictionary] = []
+	if cur_day <= 1:
+		enemy_pool = [
+			{"type": &"zombie", "label": "좀비", "threat": "낮음"},
+			{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
+			{"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"},
+		]
+	elif cur_day <= 3:
+		enemy_pool = [
+			{"type": &"zombie", "label": "좀비", "threat": "낮음"},
+			{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
+			{"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"},
+			{"type": &"scavenger", "label": "방랑 약탈꾼", "threat": "보통"},
+			{"type": &"infected_brute", "label": "감염된 거구", "threat": "높음"},
+		]
+	else:
+		enemy_pool = [
+			{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
+			{"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"},
+			{"type": &"infected_brute", "label": "감염된 거구", "threat": "높음"},
+			{"type": &"armored_stalker", "label": "장갑 추적자", "threat": "높음"},
+			{"type": &"pack_alpha", "label": "무리 우두머리", "threat": "높음"},
+		]
+	return enemy_pool
+
+
+## V2-17: 소리가 난 칸에서 2~3칸 떨어진 곳에 접근할 적 1체를 정한다. 시야 밖을 먼저 쓰고, 없으면 숲·폐허·도로를 쓴다.
+## 상한에 도달했으면 새로 만들지 않고 가까운 기존 적이 소리를 듣는다. 마땅한 적이 없으면 빈 Dictionary.
+func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_seq: int = 0) -> Dictionary:
+	noise_alert = {"source": source}
+	var reachable: Dictionary = _get_walk_distances(player_coord, 6)
+	var hostiles: Array[Dictionary] = get_hostile_entities()
+	var enemy_coord: Vector2i = player_coord
+	var is_new: bool = hostiles.size() < get_enemy_cap(day, noise_level)
+	if is_new:
+		var hidden: Array[Vector2i] = []
+		var covered: Array[Vector2i] = []
+		for c: Vector2i in reachable:
+			var dist: int = hex_distance(source, c)
+			if dist < 2 or dist > 3 or hex_distance(player_coord, c) < 2 or not get_tile_entity(c).is_empty() or has_tile_campfire(c):
+				continue
+			if get_visibility(c) != VisibilityState.VISIBLE:
+				hidden.append(c)
+			elif get_terrain(c) == TERRAIN_FOREST or get_terrain(c) == TERRAIN_RUINS or is_road_tile(c):
+				covered.append(c)
+		var pool_coords: Array[Vector2i] = hidden if not hidden.is_empty() else covered
+		if pool_coords.is_empty():
+			is_new = false
+		else:
+			pool_coords.sort()
+			var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+			rng.seed = hash([map_seed, source.x, source.y, day, noise_level, spawn_seq, "noise_spawn"])
+			enemy_coord = pool_coords[rng.randi_range(0, pool_coords.size() - 1)]
+			var enemy_pool: Array[Dictionary] = _get_enemy_pool(maxi(1, day))
+			var spec: Dictionary = enemy_pool[rng.randi_range(0, enemy_pool.size() - 1)]
+			set_tile_entity(enemy_coord, spec["type"], str(spec["label"]), str(spec["threat"]))
+	if not is_new:
+		var best: int = 5
+		for entry: Dictionary in hostiles:
+			var c: Vector2i = entry["coord"] as Vector2i
+			if c != player_coord and reachable.has(c) and hex_distance(source, c) < best:
+				best = hex_distance(source, c)
+				enemy_coord = c
+	if enemy_coord == player_coord:
+		grid_changed.emit()
+		return {}
+	noise_alert["enemy"] = enemy_coord
+	grid_changed.emit()
+	return {"coord": enemy_coord, "entity": get_tile_entity(enemy_coord), "is_new": is_new}
+
+
+## 적을 플레이어 쪽으로 최단 경로를 따라 steps칸 옮기고 도착한 칸을 반환한다 (소리를 들었으므로 은엄폐를 무시한다).
+func approach_player(enemy_coord: Vector2i, steps: int) -> Vector2i:
+	var ent: Dictionary = get_hostile_entity_at(enemy_coord)
+	if ent.is_empty():
+		return enemy_coord
+	var distances: Dictionary = _get_walk_distances(player_coord, 99)
+	var current: Vector2i = enemy_coord
+	for _i: int in range(steps):
+		var next: Vector2i = current
+		for nb: Vector2i in get_neighbors(current):
+			var is_free: bool = nb == player_coord or get_tile_entity(nb).is_empty()
+			if is_free and distances.has(nb) and int(distances[nb]) < int(distances.get(next, 9999)):
+				next = nb
+		if next == current:
+			break
+		current = next
+		if current == player_coord:
+			break
+	if current != enemy_coord:
+		ent["planned_path"] = [] as Array[Vector2i]
+		(_tiles[enemy_coord] as Dictionary)["entity"] = {}
+		if get_tile_entity(current).is_empty():
+			(_tiles[current] as Dictionary)["entity"] = ent
+		if noise_alert.get("enemy", null) == enemy_coord:
+			noise_alert["enemy"] = current
+		grid_changed.emit()
+	return current
+
+
+## from에서 걸어서 갈 수 있는 칸과 걸음 수. 다른 적이 막은 칸은 도착만 가능하고 지나갈 수 없다.
+func _get_walk_distances(from: Vector2i, max_steps: int) -> Dictionary:
+	var distances: Dictionary = {from: 0}
+	var queue: Array[Vector2i] = [from]
+	var head: int = 0
+	while head < queue.size():
+		var cur: Vector2i = queue[head]
+		head += 1
+		if int(distances[cur]) >= max_steps or (cur != from and not get_tile_entity(cur).is_empty()):
+			continue
+		for nb: Vector2i in get_neighbors(cur):
+			if has_tile(nb) and is_passable(nb) and not distances.has(nb):
+				distances[nb] = int(distances[cur]) + 1
+				queue.append(nb)
+	return distances
+
+
 ## 일차·소음 기반 동적 적 스폰 (처치 후 맵이 비지 않고 일차 진행에 맞춰 외곽에 새 위협 출현)
 func spawn_dynamic_enemies_for_day(day: int, noise_level: int = 0, spawn_seq: int = 0) -> Array[Dictionary]:
 	var spawned: Array[Dictionary] = []
 	var cur_day: int = maxi(1, day)
-	var target_cap: int = clampi(2 + int((cur_day - 1) / 2) + (1 if noise_level >= 6 else 0), 2, 5)
+	var target_cap: int = get_enemy_cap(cur_day, noise_level)
 	var existing_hostiles: Array[Dictionary] = get_hostile_entities()
 	var deficit: int = mini(2, maxi(0, target_cap - existing_hostiles.size()))
 	if deficit <= 0:
@@ -744,29 +871,7 @@ func spawn_dynamic_enemies_for_day(day: int, noise_level: int = 0, spawn_seq: in
 	if pool_coords.is_empty():
 		return spawned
 
-	var enemy_pool: Array[Dictionary] = []
-	if cur_day <= 1:
-		enemy_pool = [
-			{"type": &"zombie", "label": "좀비", "threat": "낮음"},
-			{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
-			{"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"},
-		]
-	elif cur_day <= 3:
-		enemy_pool = [
-			{"type": &"zombie", "label": "좀비", "threat": "낮음"},
-			{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
-			{"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"},
-			{"type": &"scavenger", "label": "방랑 약탈꾼", "threat": "보통"},
-			{"type": &"infected_brute", "label": "감염된 거구", "threat": "높음"},
-		]
-	else:
-		enemy_pool = [
-			{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
-			{"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"},
-			{"type": &"infected_brute", "label": "감염된 거구", "threat": "높음"},
-			{"type": &"armored_stalker", "label": "장갑 추적자", "threat": "높음"},
-			{"type": &"pack_alpha", "label": "무리 우두머리", "threat": "높음"},
-		]
+	var enemy_pool: Array[Dictionary] = _get_enemy_pool(cur_day)
 
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = int(map_seed) ^ (cur_day * 9973) ^ (spawn_seq * 131) ^ (noise_level * 37)
@@ -1285,6 +1390,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	_tiles.clear()
 	_visit_counts.clear()
+	noise_alert.clear()
 	road_bonus_ready = false
 	map_seed = seed_value
 	var effective_radius: int = maxi(1, map_radius)
@@ -1628,6 +1734,7 @@ func _import_tile_event(coord: Vector2i, t_dict: Dictionary) -> void:
 func import_tile_progress(data: Dictionary) -> bool:
 	if data.is_empty():
 		return false
+	noise_alert.clear()
 	if data.has("map_seed"):
 		map_seed = int(data.get("map_seed", map_seed))
 	var tiles_variant: Variant = data.get("tiles", null)
