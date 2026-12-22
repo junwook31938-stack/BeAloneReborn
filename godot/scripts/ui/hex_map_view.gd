@@ -100,6 +100,8 @@ const COLOR_ROAD_SURFACE: Color = Color(0.60, 0.54, 0.44, 0.88)
 const COLOR_FOG_RIVER_DOT: Color = Color(0.30, 0.55, 0.68, 0.85)
 const COLOR_FOG_ROAD_DOT: Color = Color(0.62, 0.45, 0.25, 0.85)
 const DEFAULT_DRAG_THRESHOLD_PX: float = 12.0
+# 화면 밖 타일은 그리지 않되, 가장자리에서 이음새·안개 점·말이 잘리지 않게 타일 1칸(세로 지름 = hex_size * 2)만큼 더 그린다
+const VIEW_CULL_MARGIN_IN_HEX_SIZE: float = 2.0
 const TILE_TEXTURE_DIR: String = "res://assets/tiles/"
 const OVERLAY_TEXTURE_DIR: String = "res://assets/overlays/"
 const OVERLAY_SHAPES: Array[StringName] = [
@@ -157,6 +159,8 @@ var _board_piece_texture_cache: Dictionary = {}
 
 
 func _ready() -> void:
+	# 큰 그림을 작게 줄여 그리므로 밉맵을 쓴다. 밉맵이 없는 텍스처는 엔진이 일반 선형 필터로 처리한다.
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_bind_game_state(_find_autoload_game_state())
 
 	if grid == null:
@@ -437,6 +441,27 @@ func get_map_origin() -> Vector2:
 	return base_origin + _pan_offset
 
 
+## 화면(여유 1칸 포함)에 걸치는 타일만 원래 그리기 순서대로 반환한다. 씬 트리 밖에서는 화면 크기를 알 수 없어 전체를 반환한다.
+func get_visible_tile_coords() -> Array[Vector2i]:
+	if grid == null:
+		return []
+	var coords: Array[Vector2i] = grid.get_all_coords()
+	if not is_inside_tree():
+		return coords
+	var view_rect: Rect2 = get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()
+	return _filter_coords_in_view(coords, view_rect)
+
+
+func _filter_coords_in_view(coords: Array[Vector2i], view_rect: Rect2) -> Array[Vector2i]:
+	var draw_rect_px: Rect2 = view_rect.grow(hex_size * VIEW_CULL_MARGIN_IN_HEX_SIZE)
+	draw_rect_px.position -= get_map_origin()
+	var visible_coords: Array[Vector2i] = []
+	for coord: Vector2i in coords:
+		if draw_rect_px.has_point(HexGrid.axial_to_pixel(coord, hex_size)):
+			visible_coords.append(coord)
+	return visible_coords
+
+
 func pixel_to_coord(local_position: Vector2) -> Vector2i:
 	return HexGrid.pixel_to_axial(local_position - get_map_origin(), hex_size)
 
@@ -621,7 +646,7 @@ func _draw() -> void:
 		return
 
 	var origin: Vector2 = get_map_origin()
-	var coords: Array[Vector2i] = grid.get_all_coords()
+	var coords: Array[Vector2i] = get_visible_tile_coords()
 
 	var font: Font = ThemeDB.fallback_font
 	var font_size: int = maxi(10, int(roundf(hex_size * 0.24)))

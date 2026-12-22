@@ -19,6 +19,11 @@ const COMBAT_QUICK_ICONS: Dictionary = {
 	"knife": "knife", "flare": "flare", "syringe": "syringe", "rope": "rope_hook",
 }
 const COMBAT_CHIP_LIMIT: int = 3
+# V2-19 발열: 턴제 화면이라 모바일은 30fps로 충분하다. 데스크톱의 Engine.max_fps는 건드리지 않는다.
+const MOBILE_MAX_FPS: int = 30
+const MOBILE_BACKGROUND_MAX_FPS: int = 5
+# 시험용. 일부 Android 기기에서 화면이 깜빡인 사례가 있어 실기기 확인 전에는 켜지 않는다.
+const MOBILE_LOW_PROCESSOR_MODE: bool = false
 const MENU_SLICE_DIR: String = "res://assets/ui/slices/" # tools/slice_main_menu_kit.gd 가 만든다
 const TITLE_BADGE_PATH: String = MENU_SLICE_DIR + "logo_badge.png"
 const TITLE_LOGO_PATH: String = "res://assets/ui/WildCamp_Title_Logo_Silhouette.png"
@@ -689,10 +694,12 @@ var _tile_card_preview_row: HBoxContainer = null
 
 
 func _ready() -> void:
+	_apply_mobile_frame_limit(false)
 	_ensure_item_translations_loaded()
 	_legacy_log_bar_user_visible = show_log_bar_on_start
 	_legacy_inspector_user_visible = show_tile_inspector_on_start
 	_build_ui()
+	_root_control.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS # 하위 컨트롤이 물려받는다
 	get_window().title = GAME_TITLE
 	var vp: Viewport = get_viewport()
 	if vp != null and not vp.size_changed.is_connected(_on_viewport_size_changed):
@@ -709,6 +716,26 @@ func _ready() -> void:
 	if auto_open_main_menu_on_ready and is_inside_tree():
 		auto_save_enabled = true
 		call_deferred("open_main_menu", _main_menu_save_path)
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_apply_mobile_frame_limit(true)
+		NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN:
+			_apply_mobile_frame_limit(false)
+
+
+static func get_mobile_frame_limit(in_background: bool) -> int:
+	return MOBILE_BACKGROUND_MAX_FPS if in_background else MOBILE_MAX_FPS
+
+
+func _apply_mobile_frame_limit(in_background: bool, is_mobile: bool = OS.has_feature("mobile")) -> void:
+	if not is_mobile:
+		return
+	Engine.max_fps = get_mobile_frame_limit(in_background)
+	if MOBILE_LOW_PROCESSOR_MODE:
+		OS.low_processor_usage_mode = true
 
 
 func _exit_tree() -> void:

@@ -2354,6 +2354,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	print("[PASS] 38. HUD 클릭 팝오버 토글·닫기, 툴팁 제거, 9-slice/폴백 확인")
 	print("[PASS] 37. 전투 UI 타겟 전환·퀵 칩 수량/도주 보정·턴 순서·액션 패널 숨김 확인")
 	_test_load_camera_focus(gs_script, hud_script)
+	_test_mobile_heat_and_export_rules(hud_script)
 
 
 # 39) V2-15: 모든 로드 경로에서 시점·선택·타일 정보가 저장된 칸으로 복원되고 방문 횟수는 늘지 않는다
@@ -2430,3 +2431,60 @@ func _test_load_camera_focus(gs_script: GDScript, hud_script: GDScript) -> void:
 	_cleanup_file(TEST_SAVE_PATH)
 	_cleanup_file(slot_path)
 	print("[PASS] 39. V2-15 로드 4경로 시점·선택·타일 정보 복원, 방문 횟수 불변 확인")
+
+
+# 40) V2-19: 화면 밖 타일 생략, 모바일 프레임 상한, 이미지 축소 규칙, APK 제외 목록
+func _test_mobile_heat_and_export_rules(hud_script: GDScript) -> void:
+	# 그리는 타일 수는 탐험한 크기가 아니라 화면 크기로 정해지고, 화면에 걸친 타일은 하나도 빠지지 않는다
+	var screen: Rect2 = Rect2(-576.0, -324.0, 1152.0, 648.0)
+	var drawn_counts: Array[int] = []
+	for radius: int in [3, 12, 20]:
+		var grid = load("res://scripts/core/hex_grid.gd").new()
+		grid.generate_demo_map(radius, 505)
+		var map_view = load("res://scripts/ui/hex_map_view.gd").new()
+		map_view.set_grid(grid)
+		var all_coords: Array[Vector2i] = grid.get_all_coords()
+		var drawn: Array[Vector2i] = map_view._filter_coords_in_view(all_coords, screen)
+		for coord: Vector2i in all_coords:
+			var bounds: Rect2 = Rect2(map_view.coord_to_pixel(coord), Vector2.ZERO).grow(map_view.hex_size)
+			assert(not bounds.intersects(screen) or drawn.has(coord), "화면에 걸친 %s 타일이 그리기에서 빠지면 안 됨" % coord)
+		assert(map_view.get_visible_tile_coords().size() == all_coords.size(), "씬 트리 밖에서는 전체 타일을 반환해야 함")
+		drawn_counts.append(drawn.size())
+		map_view.free()
+	# 여유 1칸을 포함한 화면 면적 / 타일 면적(가로 sqrt(3) * 54, 세로 간격 81). 전체 타일은 반경 20에서 1261개
+	var screen_capacity: float = (1152.0 + 216.0) * (648.0 + 216.0) / (sqrt(3.0) * 54.0 * 81.0)
+	assert(drawn_counts[0] == 37 and drawn_counts[1] == drawn_counts[2] and float(drawn_counts[2]) < screen_capacity * 1.1, "맵이 커져도 그리는 타일 수는 같아야 함: %s" % [drawn_counts])
+
+	var hud = hud_script.new()
+	var fps_before: int = Engine.max_fps
+	hud._apply_mobile_frame_limit(true, false)
+	assert(Engine.max_fps == fps_before, "데스크톱의 프레임 상한은 바꾸면 안 됨")
+	hud._apply_mobile_frame_limit(false, true)
+	assert(Engine.max_fps == 30, "모바일은 30fps로 제한해야 함")
+	hud._apply_mobile_frame_limit(true, true)
+	assert(Engine.max_fps == hud_script.MOBILE_BACKGROUND_MAX_FPS and Engine.max_fps < 30, "백그라운드에서는 상한을 더 낮춰야 함")
+	hud._apply_mobile_frame_limit(false, true)
+	assert(Engine.max_fps == 30 and not OS.low_processor_usage_mode, "돌아오면 30fps로 복구하고 절전 모드는 꺼져 있어야 함")
+	Engine.max_fps = fps_before
+	hud.free()
+
+	# 픽셀 좌표로 자르는 조각은 축소 대상이 아니어야 한다
+	var limits = load("res://scripts/tools/apply_image_import_limits.gd")
+	for path: String in ["res://assets/ui/hud/slices/dock_normal.png", "res://assets/ui/hud/slices/popover_pointer.png", "res://assets/ui/slices/button_normal.png", "res://assets/ui/hud/hud_9slice_kit.png"]:
+		assert(limits.find_rule(path).is_empty(), "%s 는 축소하면 안 됨" % path)
+	assert(limits.limited_size(Vector2i(2048, 2048), 512) == Vector2i(512, 512) and limits.limited_size(Vector2i(1690, 2368), 1024) == Vector2i(730, 1024) and limits.limited_size(Vector2i(504, 710), 1024) == Vector2i(504, 710), "긴 변 기준 축소 크기 계산 오류")
+
+	# APK에서 뺀 파일을 실행 코드나 데이터가 참조하면 휴대폰에서만 그림이 사라진다
+	var presets: ConfigFile = ConfigFile.new()
+	assert(presets.load("res://export_presets.cfg") == OK, "export_presets.cfg 읽기 실패")
+	var excludes: PackedStringArray = str(presets.get_value("preset.0", "exclude_filter")).split(",", false)
+	assert(not excludes.is_empty(), "APK 제외 목록이 비어 있음")
+	var path_regex: RegEx = RegEx.create_from_string("res://[A-Za-z0-9_./]+")
+	for dir_path: String in ["res://scripts/core", "res://scripts/ui", "res://data", "res://scenes"]:
+		for file_name: String in DirAccess.get_files_at(dir_path):
+			if not file_name.get_extension() in ["gd", "json", "tscn"]:
+				continue
+			for found: RegExMatch in path_regex.search_all(FileAccess.get_file_as_string(dir_path.path_join(file_name))):
+				for pattern: String in excludes:
+					assert(not found.get_string().trim_prefix("res://").match(pattern.strip_edges()), "%s 가 APK 제외 파일 %s 를 참조함" % [file_name, found.get_string()])
+	print("[PASS] 40. V2-19 화면 밖 타일 생략·모바일 프레임 상한·이미지 축소 규칙·APK 제외 목록 확인")
