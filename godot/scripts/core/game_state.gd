@@ -30,6 +30,14 @@ const DEFAULT_TARGET_SURVIVAL_DAYS: int = 100 # 프로스트펑크형 목표 일
 const GAME_MODE_SURVIVAL_DAYS: StringName = &"survival_days"
 const GAME_MODE_ENDLESS_ENDING: StringName = &"endless_ending"
 const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동력 4
+## V2-11: 3단 난이도 프리셋. 배율은 %(정수)로 두며, 보통(100%)은 기존 수치와 완전히 같다.
+const DEFAULT_DIFFICULTY: StringName = &"normal"
+const DIFFICULTY_IDS: Array[StringName] = [&"easy", &"normal", &"hardcore"]
+const DIFFICULTY_PRESETS: Dictionary = {
+	&"easy": {"label": "쉬움", "max_ap": 5, "vital_drain_pct": 60, "outdoor_drop_pct": 70, "noise_threshold_pct": 120, "zero_ap_hp_penalty": 10, "threat_pct": 70, "target_days": 70},
+	&"normal": {"label": "보통", "max_ap": DEFAULT_MAX_AP, "vital_drain_pct": 100, "outdoor_drop_pct": 100, "noise_threshold_pct": 100, "zero_ap_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY, "threat_pct": 100, "target_days": DEFAULT_TARGET_SURVIVAL_DAYS},
+	&"hardcore": {"label": "하드코어", "max_ap": 4, "vital_drain_pct": 140, "outdoor_drop_pct": 150, "noise_threshold_pct": 75, "zero_ap_hp_penalty": 30, "threat_pct": 130, "target_days": 140},
+}
 const AP_HUNGER_DRAIN_PER_AP: int = 2        # AP 1 소모당 시간 경과 허기 소폭 감소
 const AP_THIRST_DRAIN_PER_AP: int = 3        # AP 1 소모당 시간 경과 갈증 소폭 감소
 const TURN_END_HP_DRAIN: int = 0             # v0.3.6: 정상 상태 턴 종료 시 기본 HP 감소 없음 (임계치 이하 시에만 연동)
@@ -348,6 +356,9 @@ const CAMPFIRE_MAX_BODY_TEMP: float = 37.0
 var day: int = DEFAULT_START_DAY
 var target_survival_days: int = DEFAULT_TARGET_SURVIVAL_DAYS
 var game_mode: StringName = GAME_MODE_SURVIVAL_DAYS
+var difficulty: StringName = DEFAULT_DIFFICULTY
+var _hunger_drain_carry: int = 0 # 난이도 배율로 생긴 1 미만 감소분(1/100 단위)
+var _thirst_drain_carry: int = 0
 var ending_achieved: bool = false
 var ending_reason: String = ""
 var max_ap: int = DEFAULT_MAX_AP
@@ -447,11 +458,9 @@ func start_new_run(emit_signals: bool = true, grant_starter_kit: bool = true) ->
 
 func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> void:
 	day = DEFAULT_START_DAY
-	target_survival_days = DEFAULT_TARGET_SURVIVAL_DAYS
+	set_difficulty(difficulty) # 다시 시작은 고른 난이도를 유지한다
 	ending_achieved = false
 	ending_reason = ""
-	max_ap = DEFAULT_MAX_AP
-	current_ap = max_ap
 	_applying_ap_vital_drain = false
 	max_hp = DEFAULT_MAX_HP
 	hp = DEFAULT_START_HP
@@ -492,6 +501,65 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 		day_advanced.emit(day)
 
 # ==============================================================================
+# 난이도 (V2-11)
+# ==============================================================================
+static func normalize_difficulty(raw: Variant) -> StringName:
+	var id: StringName = StringName(str(raw).strip_edges().to_lower())
+	return id if DIFFICULTY_PRESETS.has(id) else DEFAULT_DIFFICULTY
+
+
+static func get_difficulty_preset(id: StringName) -> Dictionary:
+	return (DIFFICULTY_PRESETS[normalize_difficulty(id)] as Dictionary).duplicate()
+
+
+## 난이도를 정하고 일일 행동력·목표 일수를 프리셋 값으로 맞춘다. 새 회차를 시작할 때만 쓴다.
+func set_difficulty(id: StringName) -> void:
+	difficulty = normalize_difficulty(id)
+	var preset: Dictionary = DIFFICULTY_PRESETS[difficulty] as Dictionary
+	max_ap = int(preset["max_ap"])
+	current_ap = max_ap
+	target_survival_days = int(preset["target_days"])
+	_hunger_drain_carry = 0
+	_thirst_drain_carry = 0
+
+
+func get_difficulty() -> StringName:
+	return difficulty
+
+
+func get_difficulty_label() -> String:
+	return str((DIFFICULTY_PRESETS[difficulty] as Dictionary)["label"])
+
+
+func _get_difficulty_int(key: String) -> int:
+	return int((DIFFICULTY_PRESETS[difficulty] as Dictionary)[key])
+
+
+## 적 능력치·출현 상한·소음 조우 확률에 곱하는 배율
+func get_threat_multiplier() -> float:
+	return float(_get_difficulty_int("threat_pct")) / 100.0
+
+
+func get_zero_ap_hp_penalty() -> int:
+	return _get_difficulty_int("zero_ap_hp_penalty")
+
+
+func get_scaled_noise_threshold(base_threshold: int) -> int:
+	return maxi(1, roundi(float(base_threshold * _get_difficulty_int("noise_threshold_pct")) / 100.0))
+
+
+## 허기·갈증 감소에 난이도 배율을 적용한다. 1 미만은 버리지 않고 다음 감소로 넘겨 누적 배율을 정확히 지킨다.
+func _apply_scaled_hunger_thirst_drain(hunger_base: int, thirst_base: int) -> void:
+	var pct: int = _get_difficulty_int("vital_drain_pct")
+	var hunger_total: int = hunger_base * pct + _hunger_drain_carry
+	var thirst_total: int = thirst_base * pct + _thirst_drain_carry
+	_hunger_drain_carry = hunger_total % 100
+	_thirst_drain_carry = thirst_total % 100
+	hunger = clampi(hunger - floori(hunger_total / 100.0), MIN_VITAL, max_hunger)
+	thirst = clampi(thirst - floori(thirst_total / 100.0), MIN_VITAL, max_thirst)
+
+
+# ==============================================================================
 # 행동력(AP) 및 일차 전환
 # ==============================================================================
 func can_consume_ap(cost: int) -> bool:
@@ -521,11 +589,8 @@ func apply_ap_time_passage_drain(ap_spent: int) -> Dictionary:
 	_applying_ap_vital_drain = true
 	var prev_hunger: int = hunger
 	var prev_thirst: int = thirst
-	var next_hunger: int = clampi(hunger - ap_spent * AP_HUNGER_DRAIN_PER_AP, MIN_VITAL, max_hunger)
-	var next_thirst: int = clampi(thirst - ap_spent * AP_THIRST_DRAIN_PER_AP, MIN_VITAL, max_thirst)
-	var changed: bool = (next_hunger != prev_hunger) or (next_thirst != prev_thirst)
-	hunger = next_hunger
-	thirst = next_thirst
+	_apply_scaled_hunger_thirst_drain(ap_spent * AP_HUNGER_DRAIN_PER_AP, ap_spent * AP_THIRST_DRAIN_PER_AP)
+	var changed: bool = hunger != prev_hunger or thirst != prev_thirst
 	_applying_ap_vital_drain = false
 	if changed:
 		_emit_vitals_changed()
@@ -552,7 +617,7 @@ func refill_ap(force_emit: bool = false) -> void:
 		current_ap = max_ap
 		ap_changed.emit(current_ap, max_ap)
 
-## 전투 진입/반영 시 AP 1을 강제 소모하고, AP가 0 이하이면 대신 HP 20을 차감(0 하한 클램프)한다.
+## 전투 진입/반영 시 AP 1을 강제 소모하고, AP가 0 이하이면 대신 난이도별 HP(보통 20)를 차감(0 하한 클램프)한다.
 func consume_combat_entry_cost() -> Dictionary:
 	if current_ap >= COMBAT_ENTRY_AP_COST:
 		consume_ap(COMBAT_ENTRY_AP_COST)
@@ -562,11 +627,12 @@ func consume_combat_entry_cost() -> Dictionary:
 			"is_alive": is_alive(),
 		}
 	var before_hp: int = hp
-	apply_vital_deltas(-COMBAT_ZERO_AP_HP_PENALTY, 0, 0, 0)
+	var penalty: int = get_zero_ap_hp_penalty()
+	apply_vital_deltas(-penalty, 0, 0, 0)
 	return {
 		"ap_spent": 0,
 		"hp_penalty": maxi(0, before_hp - hp),
-		"requested_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY,
+		"requested_hp_penalty": penalty,
 		"is_alive": is_alive(),
 	}
 
@@ -599,7 +665,7 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	# GDD v0.3.6: 완만한 외기 온도 하강(0.6℃/일), 저온 노출 시 체온 점진 하강,
 	# 그리고 허기·갈증·체온 임계치 이하 시에만 HP 감소를 연동한다.
 	var vitals_dirty: bool = false
-	var next_outdoor: float = clampf(outdoor_temp - DAILY_OUTDOOR_TEMP_DROP, MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
+	var next_outdoor: float = clampf(outdoor_temp - DAILY_OUTDOOR_TEMP_DROP * float(_get_difficulty_int("outdoor_drop_pct")) / 100.0, MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
 	if not is_equal_approx(next_outdoor, outdoor_temp):
 		outdoor_temp = next_outdoor
 		vitals_dirty = true
@@ -620,11 +686,10 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 			infection = next_infection
 			vitals_dirty = true
 	if turn_end_vital_drain_enabled:
-		var next_hunger: int = clampi(hunger - TURN_END_HUNGER_DRAIN, MIN_VITAL, max_hunger)
-		var next_thirst: int = clampi(thirst - TURN_END_THIRST_DRAIN, MIN_VITAL, max_thirst)
-		if next_hunger != hunger or next_thirst != thirst:
-			hunger = next_hunger
-			thirst = next_thirst
+		var prev_hunger: int = hunger
+		var prev_thirst: int = thirst
+		_apply_scaled_hunger_thirst_drain(TURN_END_HUNGER_DRAIN, TURN_END_THIRST_DRAIN)
+		if hunger != prev_hunger or thirst != prev_thirst:
 			vitals_dirty = true
 		var hp_pen_info: Dictionary = compute_vital_threshold_hp_loss()
 		var hp_loss: int = maxi(0, int(hp_pen_info.get("hp_loss", 0)))
@@ -1518,6 +1583,7 @@ static func extract_save_meta(parsed: Dictionary) -> Dictionary:
 	return {
 		"saved_at": saved_at,
 		"schema_version": schema_ver,
+		"difficulty": normalize_difficulty(parsed.get("difficulty", DEFAULT_DIFFICULTY)),
 		"day": meta_day,
 		"hp": meta_hp,
 		"max_hp": meta_max_hp,
@@ -1562,7 +1628,10 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 			"victory": victory_now,
 			"world_seed": world_seed,
 			"world_seed_code": get_world_seed_code(),
+			"difficulty": String(difficulty),
 		},
+		"difficulty": String(difficulty),
+		"vital_drain_carry": {"hunger": _hunger_drain_carry, "thirst": _thirst_drain_carry},
 		"day": day,
 		"world_seed": world_seed,
 		"world_seed_code": world_seed_code,
@@ -1610,12 +1679,16 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 		return false
 
 	var next_day: int = maxi(DEFAULT_START_DAY, int(data.get("day", DEFAULT_START_DAY)))
-	var next_target_days: int = maxi(1, int(data.get("target_survival_days", DEFAULT_TARGET_SURVIVAL_DAYS)))
+	# 구버전 세이브에는 difficulty 키가 없으므로 "normal"로 읽는다. 저장된 AP·목표 일수가 있으면 그 값을 우선한다.
+	var next_difficulty: StringName = normalize_difficulty(data.get("difficulty", DEFAULT_DIFFICULTY))
+	var next_preset: Dictionary = DIFFICULTY_PRESETS[next_difficulty] as Dictionary
+	var next_drain_carry: Dictionary = data["vital_drain_carry"] as Dictionary if data.get("vital_drain_carry", null) is Dictionary else {}
+	var next_target_days: int = maxi(1, int(data.get("target_survival_days", next_preset["target_days"])))
 	var raw_game_mode: StringName = StringName(str(data.get("game_mode", String(GAME_MODE_SURVIVAL_DAYS))).strip_edges().to_lower())
 	var next_game_mode: StringName = raw_game_mode if (raw_game_mode == GAME_MODE_SURVIVAL_DAYS or raw_game_mode == GAME_MODE_ENDLESS_ENDING) else GAME_MODE_SURVIVAL_DAYS
 	var next_ending_achieved: bool = bool(data.get("ending_achieved", false))
 	var next_ending_reason: String = str(data.get("ending_reason", "")).strip_edges()
-	var next_max_ap: int = maxi(1, int(data.get("max_ap", DEFAULT_MAX_AP)))
+	var next_max_ap: int = maxi(1, int(data.get("max_ap", next_preset["max_ap"])))
 	var next_current_ap: int = clampi(int(data.get("current_ap", next_max_ap)), 0, next_max_ap)
 
 	var vitals_src: Dictionary = data
@@ -1756,6 +1829,9 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 			next_cards.append(normalized)
 
 	day = next_day
+	difficulty = next_difficulty
+	_hunger_drain_carry = clampi(int(next_drain_carry.get("hunger", 0)), 0, 99)
+	_thirst_drain_carry = clampi(int(next_drain_carry.get("thirst", 0)), 0, 99)
 	target_survival_days = next_target_days
 	game_mode = next_game_mode
 	ending_achieved = next_ending_achieved

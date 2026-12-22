@@ -561,6 +561,7 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "purification_tablet", "weight": 20, "tags": ["의약품", "정수", "일회용"]},
 		{"id": "water_bottle", "weight": 20, "tags": ["수분", "용기"]},
 		{"id": "antibiotics", "weight": 15, "tags": ["의약품", "일회용"]},
+		{"id": "smoke_bomb", "weight": 15, "tags": ["전투", "일회용"]},
 	],
 }
 
@@ -1128,7 +1129,7 @@ func get_loud_noise_chance(
 	var day_bonus: float = float(tier_steps) * LOUD_NOISE_DAY_BONUS_PER_TIER
 	var agi_offset: int = _get_agility_noise_decay_bonus(game_state_override)
 	var agi_suppress: float = float(agi_offset) * LOUD_NOISE_AGILITY_SUPPRESS_PER_POINT
-	return clampf(base + terrain_bonus + day_bonus - agi_suppress, MIN_LOUD_NOISE_CHANCE, MAX_LOUD_NOISE_CHANCE)
+	return clampf((base + terrain_bonus + day_bonus - agi_suppress) * _get_threat_multiplier(game_state_override), MIN_LOUD_NOISE_CHANCE, MAX_LOUD_NOISE_CHANCE)
 
 
 func _pick_loud_noise_listener(forced_listener_id: StringName = &"") -> Dictionary:
@@ -1360,10 +1361,22 @@ func add_noise(delta: int, source_coord: Vector2i = Vector2i.ZERO) -> int:
 	return accumulated_noise
 
 
+func _get_threat_multiplier(game_state_override: Node = null) -> float:
+	var state: Node = _resolve_game_state(game_state_override)
+	return float(state.call("get_threat_multiplier")) if state != null and state.has_method("get_threat_multiplier") else 1.0
+
+
+## V2-11: 난이도별 소음 임계치(기준 6)를 맞춘다. 0(소음 조우 끔)은 유지한다.
+func sync_noise_threshold_to_difficulty(game_state_override: Node = null) -> void:
+	var state: Node = _resolve_game_state(game_state_override)
+	if noise_encounter_threshold > 0 and state != null and state.has_method("get_scaled_noise_threshold"):
+		set_noise_encounter_threshold(int(state.call("get_scaled_noise_threshold", NOISE_ENCOUNTER_THRESHOLD)))
+
+
 func get_noise_event_chance(game_state_override: Node = null) -> float:
 	var tier: StringName = StringName(get_current_day_scaling(game_state_override).get("tier", SCALING_TIER_CALM))
 	var excess: int = maxi(0, accumulated_noise - noise_encounter_threshold)
-	return clampf(float(NOISE_EVENT_CHANCE_BY_TIER.get(tier, NOISE_EVENT_CHANCE_MIN)) + 0.02 * float(excess), NOISE_EVENT_CHANCE_MIN, NOISE_EVENT_CHANCE_MAX)
+	return clampf(float(NOISE_EVENT_CHANCE_BY_TIER.get(tier, NOISE_EVENT_CHANCE_MIN)) + 0.02 * float(excess), NOISE_EVENT_CHANCE_MIN, NOISE_EVENT_CHANCE_MAX) * _get_threat_multiplier(game_state_override)
 
 
 ## 임계치에 도달한 상태에서 소음 이벤트가 발동하는지 판정한다. 실패하면 소음은 그대로 남아 다음 소음 때 다시 판정한다.
@@ -1931,6 +1944,12 @@ static func get_card_effect(card: Dictionary) -> Dictionary:
 	if embedded is Dictionary and (embedded as Dictionary).has("delta"):
 		return (embedded as Dictionary).duplicate(true)
 	return get_item_effect_by_id(str(card.get("id", "")))
+
+
+## 전투에서만 쓰는 효과 (예: {"flee_pct": 40}). 없으면 빈 Dictionary.
+static func get_combat_effect(card: Dictionary) -> Dictionary:
+	var combat_v: Variant = get_item_definition(str(card.get("id", ""))).get("combat", {})
+	return (combat_v as Dictionary).duplicate() if combat_v is Dictionary else {}
 
 
 static func is_card_usable(card: Dictionary) -> bool:

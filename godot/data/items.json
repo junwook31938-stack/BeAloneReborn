@@ -158,6 +158,20 @@
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 20, "stress": -3, "hunger": 0, "thirst": 0 }
     },
+    "smoke_bomb": {
+      "id": "smoke_bomb",
+      "name_key": "ITEM_SMOKE_BOMB_NAME",
+      "desc_key": "ITEM_SMOKE_BOMB_DESC",
+      "korean_name": "연막탄",
+      "label": "연막탄",
+      "description": "전투 중에 터뜨리면 그 전투가 끝날 때까지 도주 성공률이 40%p 오릅니다.",
+      "category": "tool",
+      "kind": "combat",
+      "card_path": "res://assets/combat/quick_icons/smoke_bomb.png",
+      "icon_path": "res://assets/combat/quick_icons/smoke_bomb.png",
+      "tags": ["전투", "일회용"],
+      "combat": { "flee_pct": 40 }
+    },
     "medkit": {
       "id": "medkit",
       "name_key": "ITEM_MEDKIT_NAME",

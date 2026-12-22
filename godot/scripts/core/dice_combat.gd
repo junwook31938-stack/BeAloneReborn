@@ -392,6 +392,20 @@ static func get_day_combat_scaling(day: int) -> Dictionary:
 	}
 
 
+## V2-11: 난이도 위협 배율을 적 체력·공격력에 곱한다. config에 직접 지정한 값은 건드리지 않는다.
+static func apply_difficulty_scaling(target_enemy: Dictionary, config: Dictionary, state: Node) -> void:
+	if state == null or not is_instance_valid(state) or not state.has_method("get_threat_multiplier"):
+		return
+	var mult: float = float(state.call("get_threat_multiplier"))
+	if is_equal_approx(mult, 1.0):
+		return
+	if not config.has("hp") and not config.has("max_hp"):
+		target_enemy["max_hp"] = maxi(1, roundi(float(target_enemy.get("max_hp", 14)) * mult))
+		target_enemy["hp"] = int(target_enemy["max_hp"])
+	if not config.has("attack"):
+		target_enemy["attack"] = maxi(1, roundi(float(target_enemy.get("attack", 3)) * mult))
+
+
 static func get_preset_pool_for_day(day: int) -> Array[StringName]:
 	var scaling: Dictionary = get_day_combat_scaling(day)
 	var pool_variant: Variant = scaling.get("preset_pool", [])
@@ -520,6 +534,7 @@ func _setup_enemy(enemy_config: Dictionary) -> void:
 				enemy["threat_level"] = THREAT_HIGH
 			enemy["threat_label"] = str(THREAT_LABELS.get(enemy["threat_level"], "높음"))
 
+	apply_difficulty_scaling(enemy, enemy_config, _resolve_game_state(null))
 	enemy["scaled_day"] = scale_day
 	enemy["max_hp"] = maxi(1, int(enemy.get("max_hp", 14)))
 	enemy["hp"] = clampi(int(enemy.get("hp", enemy["max_hp"])), 0, int(enemy["max_hp"]))

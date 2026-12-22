@@ -434,6 +434,11 @@ func _initialize() -> void:
 	gs.refill_ap()
 	var charm_sess = load("res://scripts/core/combat_session.gd").new({}, flee_foe, gs, 11)
 	assert(int(charm_sess.compute_flee_chance().get("percent", -1)) == 10, "도주율 +10% 유물이 표시 확률에 반영되어야 함")
+	# 연막탄 +40%p: 주사위 승률 0%·유물 10%에 그대로 더해지고, 실제 재도전 확률도 같아야 함
+	charm_sess.player["item_flee_bonus_pct"] = 40
+	var smoke_flee: Dictionary = charm_sess.compute_flee_chance()
+	assert(int(smoke_flee.get("percent", -1)) == 50 and int(smoke_flee.get("retry_pct", -1)) == 50, "연막탄 도주 보정 계산 불일치")
+	charm_sess.player["item_flee_bonus_pct"] = 0
 	charm_sess.player["flee_bonus_pct"] = 100
 	charm_sess.execute_action(&"flee")
 	assert(charm_sess.outcome == &"fled", "도주 보너스가 실제 판정에 반영되어야 함")

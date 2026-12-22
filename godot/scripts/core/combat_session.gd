@@ -368,9 +368,13 @@ func compute_flee_chance(target_index: int = -1) -> Dictionary:
 			if p_die + flee_power >= e_die + pursuit_power:
 				wins += 1
 	var dice_rate: float = float(wins) / float(DIE_SIDES * DIE_SIDES)
+	# 유물 보너스는 주사위 실패 시 재도전 확률, 연막탄은 그 결과에 그대로 더하는 %p
 	var bonus_rate: float = float(player.get("flee_bonus_pct", 0)) / 100.0
-	var pct: int = int(roundf((dice_rate + (1.0 - dice_rate) * bonus_rate) * 100.0))
+	var item_rate: float = float(player.get("item_flee_bonus_pct", 0)) / 100.0
+	var total_rate: float = minf(1.0, dice_rate + (1.0 - dice_rate) * bonus_rate + item_rate)
+	var pct: int = int(roundf(total_rate * 100.0))
 	return {
+		"retry_pct": roundi((total_rate - dice_rate) / (1.0 - dice_rate) * 100.0) if dice_rate < 1.0 else 0,
 		"percent": clampi(pct, 0, 100),
 		"flee_power": flee_power,
 		"pursuit_power": pursuit_power,
@@ -403,32 +407,42 @@ func compute_expected_damage(target_index: int = -1) -> Dictionary:
 	}
 
 
+## 실제 판정 순서: 선택한 적보다 민첩이 같거나 높으면 생존자가 먼저, 아니면 살아 있는 적들이 먼저 차례대로 움직인다.
+## 처치된 적은 빠지고, 이름이 같은 적은 번호로 구분한다.
 func get_turn_order_names() -> Array[String]:
-	var actors: Array[Dictionary] = [
-		{"name": "생존자", "agility": int(player.get("agility", 2)), "priority": 0},
-	]
-	for i: int in range(enemies.size()):
-		var e: Dictionary = enemies[i]
-		if bool(e.get("alive", false)) and int(e.get("hp", 0)) > 0:
-			actors.append({
-				"name": str(e.get("name", "적")),
-				"agility": int(e.get("agility", 1)),
-				"priority": i + 1,
-			})
-	actors.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var ag_a: int = int(a.get("agility", 0))
-		var ag_b: int = int(b.get("agility", 0))
-		if ag_a != ag_b:
-			return ag_a > ag_b
-		return int(a.get("priority", 0)) < int(b.get("priority", 0))
-	)
 	var names: Array[String] = []
-	for act: Dictionary in actors:
-		names.append(str(act.get("name", "")))
+	for i: int in range(enemies.size()):
+		if bool(enemies[i].get("alive", false)) and int(enemies[i].get("hp", 0)) > 0:
+			names.append(get_enemy_display_name(i))
+	var target: Dictionary = get_selected_target()
+	if target.is_empty() or int(player.get("agility", 2)) >= int(target.get("agility", 1)):
+		names.push_front("생존자")
+	else:
+		names.append("생존자")
 	return names
 
 
-## 전투 돌입 시 AP 1 소모(AP 0이면 HP -20 차감)를 세션당 1회만 적용한다.
+## 같은 이름이 여럿이면 "좀비 2"처럼 번호를 붙인다.
+func get_enemy_display_name(index: int) -> String:
+	if index < 0 or index >= enemies.size():
+		return ""
+	var base_name: String = str(enemies[index].get("name", "적"))
+	var order: int = 0
+	var total: int = 0
+	for i: int in range(enemies.size()):
+		if str(enemies[i].get("name", "적")) == base_name:
+			total += 1
+			if i <= index:
+				order += 1
+	return "%s %d" % [base_name, order] if total > 1 else base_name
+
+
+func _get_zero_ap_hp_penalty() -> int:
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_zero_ap_hp_penalty"):
+		return int(_game_state.call("get_zero_ap_hp_penalty"))
+	return ZERO_AP_HP_PENALTY
+
+
 func apply_combat_entry_cost() -> Dictionary:
 	if _entry_cost_applied:
 		return {
@@ -446,11 +460,11 @@ func apply_combat_entry_cost() -> Dictionary:
 			player["ap"] = maxi(0, cur_ap - ENTRY_AP_COST)
 		else:
 			var before_hp: int = int(player["hp"])
-			var after_hp: int = maxi(0, before_hp - ZERO_AP_HP_PENALTY)
+			var after_hp: int = maxi(0, before_hp - _get_zero_ap_hp_penalty())
 			hp_penalty = maxi(0, before_hp - after_hp)
 			player["hp"] = after_hp
 			if _game_state.has_method("apply_vital_deltas"):
-				_game_state.call("apply_vital_deltas", -ZERO_AP_HP_PENALTY, 0, 0, 0)
+				_game_state.call("apply_vital_deltas", -_get_zero_ap_hp_penalty(), 0, 0, 0)
 			# 이미 GameState HP에 즉시 차감되었으므로 _initial_player_hp도 동기화해 apply 시 이중 차감 방지
 			_initial_player_hp = maxi(0, _initial_player_hp - hp_penalty)
 	else:
@@ -460,7 +474,7 @@ func apply_combat_entry_cost() -> Dictionary:
 			ap_spent = ENTRY_AP_COST
 		else:
 			var before_local: int = int(player["hp"])
-			player["hp"] = maxi(0, before_local - ZERO_AP_HP_PENALTY)
+			player["hp"] = maxi(0, before_local - _get_zero_ap_hp_penalty())
 			hp_penalty = maxi(0, before_local - int(player["hp"]))
 			_initial_player_hp = maxi(0, _initial_player_hp - hp_penalty)
 
@@ -595,6 +609,11 @@ func _execute_use_item_action(options: Dictionary) -> Dictionary:
 		return {"ok": false, "reason": &"missing_foraging_system", "outcome": outcome, "turn": turn_count}
 
 	var card_index: int = int(options.get("card_index", -1))
+	var cards: Array = _game_state.call("get_cards") as Array
+	if card_index >= 0 and card_index < cards.size():
+		var flee_pct: int = int((foraging_script.call("get_combat_effect", cards[card_index]) as Dictionary).get("flee_pct", 0))
+		if flee_pct > 0:
+			return _use_flee_item(card_index, cards[card_index] as Dictionary, flee_pct, foraging_script)
 	var res_v: Variant = f_inst.call("use_card_at", card_index, _game_state) if card_index >= 0 else f_inst.call("use_first_usable_card", _game_state)
 	if not (res_v is Dictionary) or not bool((res_v as Dictionary).get("ok", false)):
 		return {"ok": false, "reason": &"no_usable_item", "outcome": outcome, "turn": turn_count}
@@ -642,6 +661,43 @@ func _execute_use_item_action(options: Dictionary) -> Dictionary:
 	return report
 
 
+## 연막탄류: 1장을 쓰고 이번 전투 동안 도주율을 올린다. 효과가 이미 있으면 소모하지 않는다.
+func _use_flee_item(card_index: int, card: Dictionary, flee_pct: int, foraging_script: Variant) -> Dictionary:
+	if int(player.get("item_flee_bonus_pct", 0)) >= flee_pct:
+		return {"ok": false, "reason": &"already_active", "outcome": outcome, "turn": turn_count}
+	_game_state.call("remove_card_at", card_index)
+	player["item_flee_bonus_pct"] = flee_pct
+	var item_label: String = str(foraging_script.call("get_item_label", card, false))
+	last_dice_snapshot = {
+		"action": ACTION_USE_ITEM,
+		"item_id": str(card.get("id", "")),
+		"item_label": item_label,
+		"player_die": 0,
+		"enemy_die": 0,
+		"damage_die": 0,
+		"hit": true,
+		"summary": "%s 사용: 이번 전투 동안 도주율 +%d%%p (AP 0)" % [item_label, flee_pct],
+	}
+	var report: Dictionary = {
+		"ok": true,
+		"reason": &"",
+		"turn": turn_count,
+		"action": ACTION_USE_ITEM,
+		"ap_spent": 0,
+		"hp_penalty": 0,
+		"item_card": card,
+		"item_label": item_label,
+		"flee_bonus_pct": flee_pct,
+		"player_hp": int(player["hp"]),
+		"outcome": outcome,
+		"events": [{"actor": &"player", "action": ACTION_USE_ITEM, "item_label": item_label, "flee_pct": flee_pct}],
+		"dice": last_dice_snapshot.duplicate(true),
+	}
+	_turn_log.append(report.duplicate(true))
+	action_resolved.emit(report)
+	return report
+
+
 func _consume_action_ap_or_hp() -> Dictionary:
 	var ap_spent: int = 0
 	var hp_penalty: int = 0
@@ -651,11 +707,11 @@ func _consume_action_ap_or_hp() -> Dictionary:
 			ap_spent = ACTION_AP_COST
 		else:
 			var before_hp: int = int(player["hp"])
-			var after_hp: int = maxi(0, before_hp - ZERO_AP_HP_PENALTY)
+			var after_hp: int = maxi(0, before_hp - _get_zero_ap_hp_penalty())
 			hp_penalty = maxi(0, before_hp - after_hp)
 			player["hp"] = after_hp
 			if _game_state.has_method("apply_vital_deltas"):
-				_game_state.call("apply_vital_deltas", -ZERO_AP_HP_PENALTY, 0, 0, 0)
+				_game_state.call("apply_vital_deltas", -_get_zero_ap_hp_penalty(), 0, 0, 0)
 			# 이미 GameState HP에 즉시 차감되었으므로 _initial_player_hp도 동기화해 apply 시 이중 차감 방지
 			_initial_player_hp = maxi(0, _initial_player_hp - hp_penalty)
 	else:
@@ -666,7 +722,7 @@ func _consume_action_ap_or_hp() -> Dictionary:
 			ap_spent = ACTION_AP_COST
 		else:
 			var before_local: int = int(player["hp"])
-			player["hp"] = maxi(0, before_local - ZERO_AP_HP_PENALTY)
+			player["hp"] = maxi(0, before_local - _get_zero_ap_hp_penalty())
 			hp_penalty = maxi(0, before_local - int(player["hp"]))
 	_total_ap_spent += ap_spent
 	_total_hp_penalty += hp_penalty
@@ -802,8 +858,8 @@ func _resolve_flee(target: Dictionary, events: Array[Dictionary]) -> Dictionary:
 	var flee_total: int = flee_die + agi_bonus + 1 + flee_mod
 	var pursuit_total: int = pursuit_die + int(target["agility"])
 	var escaped: bool = flee_total >= pursuit_total
-	# 파생 스탯 도주 보너스(유물): 주사위 도주가 실패하면 보너스 확률로 한 번 더 기회를 준다.
-	var flee_bonus_pct: int = int(player.get("flee_bonus_pct", 0))
+	# 유물·연막탄 보너스: 주사위 도주가 실패하면 한 번 더 기회를 줘 표시된 도주율과 실제 확률을 맞춘다.
+	var flee_bonus_pct: int = int(compute_flee_chance(enemies.find(target)).get("retry_pct", 0))
 	if not escaped and flee_bonus_pct > 0:
 		escaped = _rng.randi_range(1, 100) <= flee_bonus_pct
 	events.append({
@@ -1035,6 +1091,7 @@ func _setup_enemies(enemy_configs: Array) -> void:
 				e["hp"] = int(e["max_hp"])
 			if not cfg.has("attack"):
 				e["attack"] = int(e.get("attack", 3)) + int(sc.get("attack_bonus", 0))
+		DiceCombat.apply_difficulty_scaling(e, cfg, _game_state)
 		var threat: StringName = StringName(e.get("threat_level", DiceCombat.THREAT_LOW))
 		var ring_spec: Dictionary = get_ring_spec_for_threat(threat)
 		e["index"] = idx

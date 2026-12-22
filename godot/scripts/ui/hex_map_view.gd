@@ -97,6 +97,8 @@ const COLOR_RIVER_FLOW: Color = Color(0.22, 0.46, 0.58, 0.95)
 const COLOR_RIVER_HIGHLIGHT: Color = Color(0.62, 0.80, 0.88, 0.42)
 const COLOR_ROAD_EDGE: Color = Color(0.32, 0.28, 0.22, 0.78)
 const COLOR_ROAD_SURFACE: Color = Color(0.60, 0.54, 0.44, 0.88)
+const COLOR_FOG_RIVER_DOT: Color = Color(0.30, 0.55, 0.68, 0.85)
+const COLOR_FOG_ROAD_DOT: Color = Color(0.62, 0.45, 0.25, 0.85)
 const DEFAULT_DRAG_THRESHOLD_PX: float = 12.0
 const TILE_TEXTURE_DIR: String = "res://assets/tiles/"
 const OVERLAY_TEXTURE_DIR: String = "res://assets/overlays/"
@@ -108,14 +110,8 @@ const OVERLAY_SHAPES: Array[StringName] = [
 	&"hub",
 ]
 # res://assets/overlays/ 5종 시트(river_*.png, road_*.png)는 하단(+90°, 6시) 기준으로 제작되어
-# pointy-top dir 0(동쪽, 0°)에 정렬하기 위한 기본 회전 오프셋(-90°)을 적용한다.
-const OVERLAY_BASE_ROTATION_OFFSET_DEG: Dictionary = {
-	&"cap": -90.0,
-	&"straight": -90.0,
-	&"curve_wide": -90.0,
-	&"curve_sharp": -90.0,
-	&"hub": -90.0,
-}
+# 모든 조각은 pointy-top dir 0(동쪽) 기준 -90° + 60°*k 로만 회전한다.
+const OVERLAY_BASE_ROTATION_DEG: float = -90.0
 const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 	&"water": [&"water", &"lake", &"river"],
 }
@@ -339,6 +335,8 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"has_road": false if is_unexplored else grid.is_road_tile(coord),
 		"river_mask": 0 if is_unexplored else grid.get_river_connection_mask(coord),
 		"road_mask": 0 if is_unexplored else grid.get_road_connection_mask(coord),
+		"river_fog_mask": 0 if is_unexplored else grid.get_fog_connection_mask(coord, &"river"),
+		"road_fog_mask": 0 if is_unexplored else grid.get_fog_connection_mask(coord, &"road"),
 		"entity": grid.get_tile_entity(coord) if is_visible else {},
 		"provides_cover": false if is_unexplored else grid.is_cover_tile(coord),
 		"expected_path": grid.get_enemy_expected_path(coord) if is_visible else [],
@@ -646,7 +644,13 @@ func _draw() -> void:
 			"visibility": visibility,
 		})
 
-	# Pass 2: 연속 강물 및 평지 도로 오버레이 (타일 경계 이음새 브릿지 + 모듈형 오버레이 합성)
+	# Pass 2: 연속 강물 및 평지 도로 오버레이 (변마다 이음새 1회 → 타일마다 조각 합성 → 미발견 구간 표시)
+	for item: Dictionary in tile_cache:
+		var seam_spec: Dictionary = item["spec"] as Dictionary
+		var seam_visible: bool = int(item["visibility"]) == HexGrid.VisibilityState.VISIBLE
+		for kind: StringName in [&"river", &"road"]:
+			var known_mask: int = int(seam_spec["%s_mask" % kind]) & ~int(seam_spec["%s_fog_mask" % kind])
+			_draw_edge_seams(item["center"] as Vector2, known_mask, kind, seam_visible)
 	for item: Dictionary in tile_cache:
 		var visibility: HexGrid.VisibilityState = int(item["visibility"]) as HexGrid.VisibilityState
 		if visibility == HexGrid.VisibilityState.UNEXPLORED:
@@ -662,6 +666,8 @@ func _draw() -> void:
 		var road_mask: int = int(spec.get("road_mask", 0))
 		if bool(spec.get("has_road", false)) and road_mask != 0:
 			_draw_connected_road(coord, center, fill_corners, origin, road_mask, is_vis_tile)
+		_draw_fog_continuation(center, int(spec["river_fog_mask"]), &"river")
+		_draw_fog_continuation(center, int(spec["road_fog_mask"]), &"road")
 
 	# Pass 3: Fog of War · 특수 테두리(이동 가능/차단) · 마커 · 라벨
 	for item: Dictionary in tile_cache:
@@ -1039,7 +1045,7 @@ static func get_modular_overlay_spec(mask: int, kind: StringName = &"river") -> 
 		else:
 			step_k = _dir_to_rotation_step(dirs[0])
 
-	var base_offset_deg: float = float(OVERLAY_BASE_ROTATION_OFFSET_DEG.get(shape, -90.0))
+	var base_offset_deg: float = OVERLAY_BASE_ROTATION_DEG
 	var step_deg: float = 60.0 * float(step_k)
 	var final_deg: float = step_deg + base_offset_deg
 	return {
@@ -1053,6 +1059,34 @@ static func get_modular_overlay_spec(mask: int, kind: StringName = &"river") -> 
 		"dirs": dirs,
 		"kind": kind,
 	}
+
+
+## 한 타일에 그릴 조각 목록 [{shape, rotation_deg}]. 연결된 방향마다 정확히 한 조각만 담당해 겹쳐 그리지 않는다.
+## 중앙 매듭(hub)은 120° 간격 3방향일 때 쓰고, 그 밖의 3방향 이상은 끝단 조각 위에 직선·곡선 하나를 얹는다.
+static func get_overlay_pieces(mask: int) -> Array[Dictionary]:
+	var pieces: Array[Dictionary] = []
+	var spec: Dictionary = get_modular_overlay_spec(mask)
+	var dirs: Array[int] = []
+	dirs.assign(spec["dirs"] as Array)
+	if dirs.is_empty():
+		return pieces
+	if dirs.size() <= 2 or bool(spec["is_symmetric_hub"]):
+		pieces.append({"shape": spec["shape"], "rotation_deg": spec["rotation_deg"]})
+		return pieces
+	# 가장 곧게 이어지는 두 방향을 본선으로 삼는다
+	var main_mask: int = 0
+	var main_gap: int = 0
+	for a: int in dirs:
+		for b: int in dirs:
+			var gap: int = mini(posmod(a - b, 6), posmod(b - a, 6))
+			if gap > main_gap:
+				main_gap = gap
+				main_mask = (1 << a) | (1 << b)
+	for d: int in dirs:
+		if (main_mask & (1 << d)) == 0:
+			pieces.append({"shape": &"cap", "rotation_deg": 60.0 * float(_dir_to_rotation_step(d)) + OVERLAY_BASE_ROTATION_DEG})
+	pieces.append_array(get_overlay_pieces(main_mask))
+	return pieces
 
 
 static func _dir_to_rotation_step(dir_idx: int) -> int:
@@ -1165,33 +1199,14 @@ func _try_draw_modular_overlay(
 	kind: StringName,
 	is_visible_tile: bool
 ) -> bool:
-	var spec: Dictionary = get_modular_overlay_spec(mask, kind)
-	var shape: StringName = StringName(spec.get("shape", &"none"))
-	if shape == &"none":
-		return false
-	var tint: Color = Color.WHITE if is_visible_tile else Color(0.68, 0.72, 0.78, 0.94)
-
-	if shape == &"hub":
-		if bool(spec.get("is_symmetric_hub", false)) and kind == &"river":
-			var hub_tex: Texture2D = get_overlay_texture(kind, &"hub")
-			if hub_tex != null:
-				_draw_overlay_polygon(corners, center, hub_tex, float(spec.get("rotation_rad", 0.0)), tint, kind)
-				return true
-		var cap_tex: Texture2D = get_overlay_texture(kind, &"cap")
-		if cap_tex == null:
+	var pieces: Array[Dictionary] = get_overlay_pieces(mask)
+	for piece: Dictionary in pieces:
+		if get_overlay_texture(kind, StringName(piece["shape"])) == null:
 			return false
-		var cap_offset: float = float(OVERLAY_BASE_ROTATION_OFFSET_DEG.get(&"cap", -90.0))
-		for d_val: Variant in (spec.get("dirs", []) as Array):
-			var d_step: int = _dir_to_rotation_step(int(d_val))
-			var d_rot: float = deg_to_rad(60.0 * float(d_step) + cap_offset)
-			_draw_overlay_polygon(corners, center, cap_tex, d_rot, tint, kind)
-		return true
-
-	var tex: Texture2D = get_overlay_texture(kind, shape)
-	if tex == null:
-		return false
-	_draw_overlay_polygon(corners, center, tex, float(spec.get("rotation_rad", 0.0)), tint, kind)
-	return true
+	var tint: Color = Color.WHITE if is_visible_tile else Color(0.68, 0.72, 0.78, 0.94)
+	for piece: Dictionary in pieces:
+		_draw_overlay_polygon(corners, center, get_overlay_texture(kind, StringName(piece["shape"])), deg_to_rad(float(piece["rotation_deg"])), tint, kind)
+	return not pieces.is_empty()
 
 
 func _sample_quad_bezier(p0: Vector2, p1: Vector2, p2: Vector2, steps: int = 10) -> PackedVector2Array:
@@ -1204,30 +1219,32 @@ func _sample_quad_bezier(p0: Vector2, p1: Vector2, p2: Vector2, steps: int = 10)
 	return pts
 
 
-func _draw_edge_seam_connectors(
-	coord: Vector2i,
-	center: Vector2,
-	origin: Vector2,
-	mask: int,
-	outer_col: Color,
-	inner_col: Color,
-	outer_w: float,
-	inner_w: float,
-	alpha: float
-) -> void:
-	var c_out: Color = outer_col
-	var c_in: Color = inner_col
+## 이웃 타일과 맞닿는 변 중점에 짧은 이음새를 깐다. 변마다 한 번만(방향 0~2) 그리고, 조각은 그 위에 덮인다.
+func _draw_edge_seams(center: Vector2, mask: int, kind: StringName, is_visible_tile: bool) -> void:
+	var is_river: bool = kind == &"river"
+	var c_out: Color = COLOR_RIVER_SEAM_BANK if is_river else COLOR_ROAD_SEAM_EDGE
+	var c_in: Color = COLOR_RIVER_SEAM_WATER if is_river else COLOR_ROAD_SEAM_SURFACE
+	var alpha: float = 1.0 if is_visible_tile else 0.70
 	c_out.a *= alpha
 	c_in.a *= alpha
-	for i: int in range(HexGrid.AXIAL_DIRECTIONS.size()):
+	for i: int in range(3):
 		if (mask & (1 << i)) == 0:
 			continue
-		var nb_center: Vector2 = origin + HexGrid.axial_to_pixel(coord + HexGrid.AXIAL_DIRECTIONS[i], hex_size)
-		# 타일 경계(0.50) 안쪽(0.36)부터 바깥쪽(0.54)까지 미세하게 브릿지해 이웃 타일의 강/도로와 이음새 없이 이어지도록 보강한다.
-		var p_in: Vector2 = center.lerp(nb_center, 0.36)
-		var p_out: Vector2 = center.lerp(nb_center, 0.54)
-		draw_line(p_in, p_out, c_out, outer_w, true)
-		draw_line(p_in, p_out, c_in, inner_w, true)
+		var step: Vector2 = HexGrid.axial_to_pixel(HexGrid.AXIAL_DIRECTIONS[i], hex_size)
+		draw_line(center + step * 0.46, center + step * 0.54, c_out, hex_size * (0.36 if is_river else 0.24), true)
+		draw_line(center + step * 0.46, center + step * 0.54, c_in, hex_size * (0.24 if is_river else 0.16), true)
+
+
+## 길이 미발견 칸으로 이어질 때 그 칸 안쪽에 점점 옅어지는 점 3개를 찍는다. 실제로 끝난 길은 둥근 끝단만 보인다.
+func _draw_fog_continuation(center: Vector2, fog_mask: int, kind: StringName) -> void:
+	for i: int in range(6):
+		if (fog_mask & (1 << i)) == 0:
+			continue
+		var step: Vector2 = HexGrid.axial_to_pixel(HexGrid.AXIAL_DIRECTIONS[i], hex_size)
+		for k: int in range(3):
+			var col: Color = COLOR_FOG_RIVER_DOT if kind == &"river" else COLOR_FOG_ROAD_DOT
+			col.a *= 1.0 - 0.28 * float(k)
+			draw_circle(center + step * (0.56 + 0.085 * float(k)), hex_size * (0.075 - 0.012 * float(k)), col)
 
 
 func _draw_connected_river(
@@ -1239,17 +1256,6 @@ func _draw_connected_river(
 	is_visible_tile: bool
 ) -> void:
 	var alpha: float = 1.0 if is_visible_tile else 0.72
-	_draw_edge_seam_connectors(
-		coord,
-		center,
-		origin,
-		river_mask,
-		COLOR_RIVER_SEAM_BANK,
-		COLOR_RIVER_SEAM_WATER,
-		maxf(12.0, hex_size * 0.36),
-		maxf(8.0, hex_size * 0.24),
-		alpha
-	)
 	if _try_draw_modular_overlay(center, corners, river_mask, &"river", is_visible_tile):
 		return
 	var bank_col: Color = COLOR_RIVER_BANK
@@ -1287,18 +1293,11 @@ func _draw_connected_river(
 		draw_polyline(cap_curve, hi_col, hi_w, true)
 		return
 
-	# 3방향 이상 합류점: 쌍별 부드러운 2차 베지어 곡선 + 중앙 수면 풀
-	draw_circle(center, bank_w * 0.56, bank_col)
-	for idx_a: int in range(mids.size()):
-		for idx_b: int in range(idx_a + 1, mids.size()):
-			var hub_curve: PackedVector2Array = _sample_quad_bezier(mids[idx_a], center, mids[idx_b], 10)
-			draw_polyline(hub_curve, bank_col, bank_w, true)
-	draw_circle(center, flow_w * 0.54, flow_col)
-	for idx_a: int in range(mids.size()):
-		for idx_b: int in range(idx_a + 1, mids.size()):
-			var hub_curve: PackedVector2Array = _sample_quad_bezier(mids[idx_a], center, mids[idx_b], 10)
-			draw_polyline(hub_curve, flow_col, flow_w, true)
-			draw_polyline(hub_curve, hi_col, hi_w, true)
+	# 3방향 이상 합류점: 중앙에서 각 변 중점까지 한 번씩만 잇는다
+	for pass_spec: Array in [[bank_w, bank_col], [flow_w, flow_col]]:
+		draw_circle(center, float(pass_spec[0]) * 0.55, pass_spec[1])
+		for mid: Vector2 in mids:
+			draw_line(center, mid, pass_spec[1], float(pass_spec[0]), true)
 
 
 func _draw_connected_road(
@@ -1310,17 +1309,6 @@ func _draw_connected_road(
 	is_visible_tile: bool
 ) -> void:
 	var alpha: float = 1.0 if is_visible_tile else 0.68
-	_draw_edge_seam_connectors(
-		coord,
-		center,
-		origin,
-		road_mask,
-		COLOR_ROAD_SEAM_EDGE,
-		COLOR_ROAD_SEAM_SURFACE,
-		maxf(8.5, hex_size * 0.24),
-		maxf(5.5, hex_size * 0.16),
-		alpha
-	)
 	if _try_draw_modular_overlay(center, corners, road_mask, &"road", is_visible_tile):
 		return
 	var edge_col: Color = COLOR_ROAD_EDGE
@@ -1351,16 +1339,10 @@ func _draw_connected_road(
 		draw_polyline(end_curve, surf_col, surf_w, true)
 		return
 
-	draw_circle(center, edge_w * 0.52, edge_col)
-	for idx_a: int in range(mids.size()):
-		for idx_b: int in range(idx_a + 1, mids.size()):
-			var r_curve: PackedVector2Array = _sample_quad_bezier(mids[idx_a], center, mids[idx_b], 10)
-			draw_polyline(r_curve, edge_col, edge_w, true)
-	draw_circle(center, surf_w * 0.50, surf_col)
-	for idx_a: int in range(mids.size()):
-		for idx_b: int in range(idx_a + 1, mids.size()):
-			var r_curve: PackedVector2Array = _sample_quad_bezier(mids[idx_a], center, mids[idx_b], 10)
-			draw_polyline(r_curve, surf_col, surf_w, true)
+	for pass_spec: Array in [[edge_w, edge_col], [surf_w, surf_col]]:
+		draw_circle(center, float(pass_spec[0]) * 0.52, pass_spec[1])
+		for mid: Vector2 in mids:
+			draw_line(center, mid, pass_spec[1], float(pass_spec[0]), true)
 
 
 func _draw_impassable_hatch(center: Vector2, is_visible_tile: bool) -> void:

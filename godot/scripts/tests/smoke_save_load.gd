@@ -1395,6 +1395,8 @@ func _initialize() -> void:
 		and hud_b1._menu_latest_record_card != null,
 		"메인 메뉴 5버튼 및 최신 기록 요약 카드가 모두 구성되어야 함"
 	)
+	assert(FileAccess.file_exists("res://assets/ui/slices/button_normal.png") == (hud_b1._menu_new_game_button.get_theme_stylebox("normal") is StyleBoxTexture), "키트 조각이 있으면 9-slice, 없으면 기존 StyleBox를 써야 함")
+	assert(hud_b1._create_menu_slice_style("missing_slice", 0.3, 1.0, 1.0, Vector4.ZERO) == null, "없는 조각은 null 폴백이어야 함")
 	assert(hud_b1._menu_continue_button.disabled, "오토세이브 없을 때 CONTINUE 버튼은 비활성화되어야 함")
 	assert(hud_b1.toggle_menu_settings() and hud_b1._menu_settings_box.visible, "메인 메뉴 SETTINGS 패널 토글 실패")
 	assert(hud_b1.toggle_menu_history() and hud_b1._menu_history_box.visible and not hud_b1._menu_settings_box.visible, "메인 메뉴 RECORDS 토글 시 SETTINGS는 닫히고 RECORDS가 열려야 함")
@@ -2248,6 +2250,71 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud2.request_new_game_from_menu()
 	hud2._new_game_confirm_yes_button.pressed.emit()
 	assert(not hud2.is_main_menu_open() and gs.hp == 100, "예 선택 시 새 게임이 시작되어야 함")
+	# 36) V2-11: 난이도 프리셋 수치·팝업 연동·세이브 왕복·구버전 폴백
+	assert(gs.get_difficulty() == &"normal" and gs.max_ap == 4 and gs.target_survival_days == 100 and forage.noise_encounter_threshold == 6, "기본 난이도는 보통이어야 함")
+	# [난이도, AP, 목표, 임계치, AP 0 패널티, AP 10 소모 시 허기·갈증, 외기 하강, 5일차 적 상한, 기준 적(체력 20·공격 5)]
+	for row: Array in [[&"easy", 5, 70, 7, 10, 12, 18, 0.42, 3, 14, 4], [&"normal", 4, 100, 6, 20, 20, 30, 0.6, 4, 20, 5], [&"hardcore", 4, 140, 5, 30, 28, 42, 0.9, 5, 26, 7]]:
+		hud2.open_main_menu(TEST_SAVE_PATH)
+		hud2.request_new_game_from_menu()
+		assert(hud2._new_game_difficulty == &"normal", "팝업 기본 선택은 보통이어야 함")
+		assert(FileAccess.file_exists("res://assets/ui/slices/panel_record.png") == (hud2._new_game_confirm_panel.get_theme_stylebox("panel") is StyleBoxTexture), "난이도 창도 조각이 있으면 9-slice, 없으면 기존 StyleBox를 써야 함")
+		(hud2._new_game_difficulty_buttons[row[0]] as Button).pressed.emit()
+		hud2._new_game_confirm_yes_button.pressed.emit()
+		assert(gs.get_difficulty() == row[0] and gs.max_ap == row[1] and gs.current_ap == row[1] and gs.target_survival_days == row[2] and forage.noise_encounter_threshold == row[3], "%s AP/목표/임계치 불일치" % row[0])
+		var vit_before: Vector2i = Vector2i(gs.hunger, gs.thirst)
+		for _i: int in range(10):
+			gs.apply_ap_time_passage_drain(1)
+		assert(vit_before - Vector2i(gs.hunger, gs.thirst) == Vector2i(row[5], row[6]), "%s 허기·갈증 배율 불일치" % row[0])
+		var temp_before: float = gs.outdoor_temp
+		gs.advance_day(false)
+		assert(is_equal_approx(temp_before - gs.outdoor_temp, row[7]), "%s 외기 하강 불일치" % row[0])
+		assert(hex_script.get_enemy_cap(5, 0, gs.get_threat_multiplier()) == row[8], "%s 적 상한 불일치" % row[0])
+		var foe: Dictionary = {"max_hp": 20, "hp": 20, "attack": 5}
+		load("res://scripts/core/dice_combat.gd").apply_difficulty_scaling(foe, {}, gs)
+		assert(foe["hp"] == row[9] and foe["attack"] == row[10], "%s 적 위협 배율 불일치" % row[0])
+		gs.set_hp(90)
+		gs.current_ap = 0
+		assert(gs.consume_combat_entry_cost()["hp_penalty"] == row[4], "%s AP 0 패널티 불일치" % row[0])
+		var diff_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict())) as Dictionary
+		var diff_gs: Node = load("res://scripts/core/game_state.gd").new()
+		assert(diff_gs.from_save_dict(diff_save, false) and diff_gs.get_difficulty() == row[0] and diff_gs.max_ap == row[1] and diff_gs.target_survival_days == row[2], "%s 세이브 왕복 불일치" % row[0])
+		for old_key: String in ["difficulty", "vital_drain_carry", "max_ap", "target_survival_days"]:
+			diff_save.erase(old_key)
+		assert(diff_gs.from_save_dict(diff_save, false) and diff_gs.get_difficulty() == &"normal" and diff_gs.max_ap == 4 and diff_gs.target_survival_days == 100, "difficulty 키가 없으면 보통으로 폴백해야 함")
+		diff_gs.free()
+	# 37) 전투 UI: 액션 패널 숨김/복원, 다중 적 타겟 전환, 퀵 칩 수량·도주 보정, 구버전 세이브 영향 없음
+	gs.set_difficulty(&"normal")
+	hud2.trigger_reset_retry(true)
+	hud2.close_main_menu()
+	for combat_card: String in ["bandage", "bandage", "smoke_bomb"]:
+		gs.add_card(forage._build_item_card(combat_card, []))
+	assert(hud2.open_action_toast(), "액션 패널 열기 실패")
+	assert(hud2.start_manual_combat([{"preset": &"zombie"}, {"preset": &"zombie"}, {"preset": &"feral_dog"}], false, "전투 UI 검사", 5) and not hud2.is_action_toast_open() and not hud2.open_action_toast(), "전투 중에는 우측 액션 패널이 닫혀 있어야 함")
+	var ui_sess = hud2.get_active_combat_session()
+	hud2.select_combat_target(0)
+	var dog_dmg: String = hud2._combat_callout_hit_label.text
+	assert(hud2._combat_target_buttons.size() == 3 and hud2.select_combat_target(2) and hud2._combat_callout_hit_label.text != dog_dmg and hud2._combat_target_buttons[2].text.contains("[TARGET]") and not hud2._combat_target_buttons[0].text.contains("[TARGET]"), "타겟 전환 시 명중률과 강조가 즉시 바뀌어야 함")
+	assert(hud2._combat_turn_order_label.text.contains("좀비 1 → 좀비 2 → 야생 들개") and hud2._combat_targets_row.get_child(0).get_child(0).text == "Click to Target", "턴 순서 유닛 구분/타겟 힌트 표시 불일치")
+	var chip_list: Array[Dictionary] = hud2.get_combat_chip_entries()
+	assert(chip_list.size() == 3 and chip_list[0]["id"] == "bandage" and chip_list[0]["count"] == 2 and chip_list[1]["id"] == "smoke_bomb", "퀵 칩은 최대 3개이고 수량이 묶여야 함")
+	var flee_before: int = int(ui_sess.compute_flee_chance()["percent"])
+	var cards_before: int = gs.get_card_count()
+	hud2._on_quick_combat_item_pressed(int(chip_list[1]["index"]))
+	assert(int(ui_sess.compute_flee_chance()["percent"]) == mini(100, flee_before + 40) and gs.get_card_count() == cards_before - 1 and hud2._combat_flee_sub_label.text.begins_with("%d%%" % mini(100, flee_before + 40)), "연막탄은 1장 소모되고 도주율이 40%p 올라야 함")
+	gs.set_hp(50)
+	ui_sess.player["hp"] = 50
+	hud2._on_quick_combat_item_pressed(int(hud2.get_combat_chip_entries()[0]["index"]))
+	assert(gs.hp == 70 and int(ui_sess.player["hp"]) == 70 and hud2.get_combat_chip_entries()[0]["count"] == 1, "붕대 칩은 체력 +20과 수량 차감이 반영되어야 함")
+	ui_sess.enemies[0]["hp"] = 0
+	ui_sess.enemies[0]["alive"] = false
+	hud2._refresh_manual_combat_ui()
+	assert(not hud2._combat_turn_order_label.text.contains("좀비 1"), "처치된 적은 턴 순서에서 빠져야 함")
+	hud2.close_manual_combat(true)
+	assert(hud2.is_action_toast_open(), "전투가 끝나면 접어 둔 액션 패널이 돌아와야 함")
+	hud2.close_action_toast()
+	gs.set_difficulty(&"hardcore")
+	hud2.trigger_reset_retry(true)
+	assert(gs.get_difficulty() == &"hardcore" and gs.max_ap == 4 and gs.target_survival_days == 140, "다시 시작은 고른 난이도를 유지해야 함")
 	hud2.free()
 	gs.free()
 	print("[PASS] 30. 수면 3단계 차등·일차 정산 엔딩·스탯 보정 적용/해제·전투/이벤트 사망 기록 회귀 확인")
@@ -2256,3 +2323,5 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	print("[PASS] 33. 우측 액션 패널 유지·이벤트 우측 전환과 강제 잠금·결과 표시·로그 바 복원 확인")
 	print("[PASS] 34. 타일 이벤트 마커 연동·안개/소진 상태·선택지별 효과 분리·세이브 왕복/구버전 폴백 확인")
 	print("[PASS] 35. 소음 이벤트 확률·부분 감쇠·우측 패널, NEW GAME 덮어쓰기 확인창 확인")
+	print("[PASS] 36. 난이도 3단 프리셋·선택 팝업·세이브 왕복/구버전 폴백 확인")
+	print("[PASS] 37. 전투 UI 타겟 전환·퀵 칩 수량/도주 보정·턴 순서·액션 패널 숨김 확인")

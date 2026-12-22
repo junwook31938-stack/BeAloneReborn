@@ -413,5 +413,63 @@ func _initialize() -> void:
     print("[PASS] 자유 드래그 패닝·center_on_player()·2단계 탭·타일 인스펙터/[이동]/[내 위치] 확인")
     print("[PASS] v0.3.4 연속 강/도로 5종 모듈형 오버레이 분류·사선 해치 제거·타일 엔티티 직렬화 확인")
     print("[PASS] 적 턴 이동(advance_enemies_turn) 및 플레이어 겹침 조우 판정 확인")
+    # V2-16) 강·도로: 시드별 길이·폐곡선·연결, 확장/세이브 일관성, 구버전 맵 보존, 안개 구분, 조각 중복 없음
+    for path_seed: int in [2026, 7, 99, 1234, 31]:
+        var pg = hex_script.new()
+        pg.generate_demo_map(3, path_seed)
+        assert(pg.get_road_connection_mask(Vector2i.ZERO) != 0, "시작 칸에서 도로가 이어져야 함")
+        var path_json: Dictionary = JSON.parse_string(JSON.stringify(pg.export_tile_progress())) as Dictionary
+        pg.expand_around(Vector2i.ZERO, 14)
+        assert(not pg.has_river_closed_loop(), "강은 폐곡선을 만들면 안 됨 (시드 %d)" % path_seed)
+        var pg_loaded = hex_script.new()
+        assert(pg_loaded.import_tile_progress(path_json), "강·도로 계획 세이브 로드 실패")
+        pg_loaded.expand_around(Vector2i.ZERO, 14)
+        path_json.erase("path_plans")
+        var pg_old = hex_script.new()
+        assert(pg_old.import_tile_progress(path_json), "구버전 세이브 로드 실패")
+        var old_terrain: Dictionary = {}
+        for pc: Vector2i in pg_old.get_all_coords():
+            old_terrain[pc] = [pg_old.get_terrain(pc), pg_old.is_road_tile(pc)]
+        pg_old.expand_around(Vector2i.ZERO, 14)
+        assert(not pg_old.has_river_closed_loop(), "구버전 맵 확장도 강 폐곡선이 없어야 함")
+        for pc: Vector2i in old_terrain:
+            assert([pg_old.get_terrain(pc), pg_old.is_road_tile(pc)] == old_terrain[pc], "구버전 맵의 기존 타일은 바뀌면 안 됨")
+        for pc: Vector2i in pg.get_all_coords():
+            assert(pg.get_terrain(pc) == pg_loaded.get_terrain(pc) and pg.is_road_tile(pc) == pg_loaded.is_road_tile(pc), "저장 후 이어서 확장해도 같은 강·도로가 나와야 함")
+            if hex_script.hex_distance(Vector2i.ZERO, pc) > 8:
+                continue
+            if pg.get_terrain(pc) == &"river":
+                assert(pg.get_river_chain_length_at(pc) >= hex_script.MIN_RIVER_LENGTH and pg.get_river_chain_length_at(pc) <= hex_script.MAX_RIVER_LENGTH and pg.get_river_connection_mask(pc) != 0, "강 길이는 5~15칸이어야 함")
+            if pg.is_road_tile(pc):
+                var links: Array = pg.get_connected_directions(pc, &"road")
+                assert(not links.is_empty(), "고립된 도로 칸이 없어야 함")
+                for ld: int in links:
+                    var lnb: Vector2i = pc + hex_script.AXIAL_DIRECTIONS[ld]
+                    assert((pg.get_road_connection_mask(lnb) & (1 << posmod(ld + 3, 6))) != 0, "도로 연결은 양쪽 칸에서 같아야 함")
+                    assert(links.size() > 1 or pg.get_connected_directions(lnb, &"road").size() > 1, "2칸짜리 도로 조각이 없어야 함")
+    var tri_grid = hex_script.new()
+    for tc: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1)]:
+        tri_grid.set_tile(tc, &"plain", hex_script.VisibilityState.VISIBLE)
+        tri_grid.set_tile_road(tc, true)
+    var tri_links: int = 0
+    for tc: Vector2i in tri_grid.get_all_coords():
+        tri_links += tri_grid.get_connected_directions(tc, &"road").size()
+    assert(tri_links == 4, "맞닿은 세 도로는 두 변만 이어 삼각형을 만들지 않아야 함")
+    assert(tri_grid.get_fog_connection_mask(Vector2i.ZERO, &"road") == 0, "발견한 이웃은 안개 연결이 아니어야 함")
+    var fog_total: int = 0
+    tri_grid._tiles[Vector2i(1, 0)]["visibility"] = hex_script.VisibilityState.UNEXPLORED
+    for tc: Vector2i in [Vector2i(0, 0), Vector2i(0, 1)]:
+        fog_total |= tri_grid.get_fog_connection_mask(tc, &"road")
+    assert(fog_total != 0, "미발견 이웃으로 이어지는 도로는 안개 연결로 구분되어야 함")
+    for piece_mask: int in range(1, 64):
+        var bits: int = 0
+        for b: int in range(6):
+            bits += (piece_mask >> b) & 1
+        var pieces: Array = view_script.get_overlay_pieces(piece_mask)
+        var has_hub: bool = pieces.any(func(p: Dictionary) -> bool: return p["shape"] == &"hub")
+        assert(pieces.size() == (1 if bits <= 2 or has_hub else bits - 1) and (not has_hub or bits >= 3), "마스크 %d: 조각이 겹치거나 hub가 잘못 쓰임" % piece_mask)
+        for p: Dictionary in pieces:
+            assert(is_zero_approx(fposmod(float(p["rotation_deg"]) + 90.0, 60.0)), "조각 회전은 -90° + 60°*k여야 함")
+    print("[PASS] V2-16. 강·도로 생성·연결·안개 구분·구버전 세이브 확장 확인")
     print("[PASS] 캠프파이어 타일 직렬화 및 일차·소음 기반 동적 적 스폰 확인")
     quit(0)

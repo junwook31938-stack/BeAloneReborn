@@ -25,7 +25,15 @@ enum VisibilityState {
 }
 
 const DEFAULT_VISION_RADIUS: int = 2
-const DEFAULT_RIVER_CHAIN_LENGTH: int = 5
+# V2-16: 강·도로는 PATH_REGION_SIZE칸 구역마다 한 번 계획하고, 타일은 생성될 때 계획을 따른다.
+const PATH_REGION_SIZE: int = 13
+const PATH_REGION_HALF: int = 6
+const RIVER_MARGIN: int = 4        # 강은 구역 안쪽 9×9에만 두어 이웃 구역의 강과 닿지 않는다
+const MIN_RIVER_LENGTH: int = 5
+const MAX_RIVER_LENGTH: int = 15
+const RIVER_REGION_CHANCE: float = 0.75
+const ROAD_GATE_CHANCE: float = 0.65 # 이웃 구역과 도로가 이어질 확률
+const MIN_ROAD_COMPONENT: int = 3
 const SQRT3: float = 1.7320508075688772
 const HOSTILE_ENTITY_TYPES: Array[StringName] = [
 	&"zombie",
@@ -124,6 +132,8 @@ var vision_radius: int = DEFAULT_VISION_RADIUS
 var player_coord: Vector2i = Vector2i.ZERO
 var last_player_coord: Vector2i = Vector2i.ZERO
 ## 연속 도로 이동 보너스: 도로 1칸(1AP)을 걸으면 이어지는 다음 도로 칸은 0AP로 이동한다.
+# 구역(Vector2i) -> {"river": {좌표: true}, "road": {좌표: true}}
+var _path_plans: Dictionary = {}
 var road_bonus_ready: bool = false
 ## 직전 이동이 0AP 도로 보너스였는지 (소음 보정 판정용)
 var last_move_used_road_bonus: bool = false
@@ -713,8 +723,15 @@ func has_tile_campfire(coord: Vector2i) -> bool:
 
 
 ## 맵 위 적 상한 (일차·소음에 따라 2~5체). 턴 종료 스폰과 소음 접근 스폰이 함께 지킨다.
-static func get_enemy_cap(day: int, noise_level: int = 0) -> int:
-	return clampi(2 + int((maxi(1, day) - 1) / 2) + (1 if noise_level >= 6 else 0), 2, 5)
+static func get_enemy_cap(day: int, noise_level: int = 0, density_mult: float = 1.0) -> int:
+	var base_cap: int = clampi(2 + int((maxi(1, day) - 1) / 2) + (1 if noise_level >= 6 else 0), 2, 5)
+	return maxi(1, roundi(float(base_cap) * density_mult))
+
+
+## V2-11: 난이도별 적 밀도 배율 (GameState가 없으면 1.0)
+func _get_enemy_density_mult() -> float:
+	var state: Node = get_game_state()
+	return float(state.call("get_threat_multiplier")) if state != null and state.has_method("get_threat_multiplier") else 1.0
 
 
 static func _get_enemy_pool(cur_day: int) -> Array[Dictionary]:
@@ -751,7 +768,7 @@ func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_
 	var reachable: Dictionary = _get_walk_distances(player_coord, 6)
 	var hostiles: Array[Dictionary] = get_hostile_entities()
 	var enemy_coord: Vector2i = player_coord
-	var is_new: bool = hostiles.size() < get_enemy_cap(day, noise_level)
+	var is_new: bool = hostiles.size() < get_enemy_cap(day, noise_level, _get_enemy_density_mult())
 	if is_new:
 		var hidden: Array[Vector2i] = []
 		var covered: Array[Vector2i] = []
@@ -839,7 +856,7 @@ func _get_walk_distances(from: Vector2i, max_steps: int) -> Dictionary:
 func spawn_dynamic_enemies_for_day(day: int, noise_level: int = 0, spawn_seq: int = 0) -> Array[Dictionary]:
 	var spawned: Array[Dictionary] = []
 	var cur_day: int = maxi(1, day)
-	var target_cap: int = get_enemy_cap(cur_day, noise_level)
+	var target_cap: int = get_enemy_cap(cur_day, noise_level, _get_enemy_density_mult())
 	var existing_hostiles: Array[Dictionary] = get_hostile_entities()
 	var deficit: int = mini(2, maxi(0, target_cap - existing_hostiles.size()))
 	if deficit <= 0:
@@ -1178,26 +1195,53 @@ func is_road_tile(coord: Vector2i) -> bool:
 
 ## 6방향 인접 강/물 타일 연결 비트마스크를 반환한다 (AXIAL_DIRECTIONS 인덱스 기준).
 func get_river_connection_mask(coord: Vector2i) -> int:
-	if not _tiles.has(coord) or not is_river_terrain(get_terrain(coord)):
-		return 0
-	var mask: int = 0
-	for i: int in range(AXIAL_DIRECTIONS.size()):
-		var neighbor: Vector2i = coord + AXIAL_DIRECTIONS[i]
-		if has_tile(neighbor) and is_river_terrain(get_terrain(neighbor)):
-			mask |= (1 << i)
-	return mask
+	return _get_path_connection_mask(coord, &"river")
 
 
 ## 6방향 인접 평지 도로 타일 연결 비트마스크를 반환한다 (AXIAL_DIRECTIONS 인덱스 기준).
 func get_road_connection_mask(coord: Vector2i) -> int:
-	if not is_road_tile(coord):
+	return _get_path_connection_mask(coord, &"road")
+
+
+## 연결된 방향 중 이웃 칸이 아직 미발견인 방향만 담은 비트마스크 (길이 끝난 것과 안개에 가려진 것을 구분한다).
+func get_fog_connection_mask(coord: Vector2i, kind: StringName) -> int:
+	var mask: int = _get_path_connection_mask(coord, kind)
+	for i: int in range(AXIAL_DIRECTIONS.size()):
+		if get_visibility(coord + AXIAL_DIRECTIONS[i]) != VisibilityState.UNEXPLORED:
+			mask &= ~(1 << i)
+	return mask
+
+
+func _is_path_tile(coord: Vector2i, kind: StringName) -> bool:
+	return has_tile(coord) and (is_river_terrain(get_terrain(coord)) if kind == &"river" else is_road_tile(coord))
+
+
+## 세 칸이 서로 맞닿은 삼각형에서는 한 변을 빼서 엉킴을 막는다.
+## 세 변 중 순서가 가장 뒤인 변만 빼므로 양쪽 칸의 판단이 항상 같고, 전체 연결은 끊기지 않는다.
+func _get_path_connection_mask(coord: Vector2i, kind: StringName) -> int:
+	if not _is_path_tile(coord, kind):
 		return 0
 	var mask: int = 0
 	for i: int in range(AXIAL_DIRECTIONS.size()):
-		var neighbor: Vector2i = coord + AXIAL_DIRECTIONS[i]
-		if is_road_tile(neighbor):
+		var nb: Vector2i = coord + AXIAL_DIRECTIONS[i]
+		if not _is_path_tile(nb, kind):
+			continue
+		var is_redundant: bool = false
+		for side: int in [1, 5]:
+			var third: Vector2i = coord + AXIAL_DIRECTIONS[(i + side) % 6]
+			if _is_path_tile(third, kind) and _is_edge_after(coord, nb, coord, third) and _is_edge_after(coord, nb, nb, third):
+				is_redundant = true
+		if not is_redundant:
 			mask |= (1 << i)
 	return mask
+
+
+static func _is_edge_after(a1: Vector2i, a2: Vector2i, b1: Vector2i, b2: Vector2i) -> bool:
+	var a_low: Vector2i = a1 if a1 < a2 else a2
+	var b_low: Vector2i = b1 if b1 < b2 else b2
+	if a_low != b_low:
+		return a_low > b_low
+	return (a2 if a1 < a2 else a1) > (b2 if b1 < b2 else b1)
 
 
 func get_connected_directions(coord: Vector2i, kind: StringName) -> Array[int]:
@@ -1390,6 +1434,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	_tiles.clear()
 	_visit_counts.clear()
+	_path_plans.clear()
 	noise_alert.clear()
 	road_bonus_ready = false
 	map_seed = seed_value
@@ -1417,14 +1462,12 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 			if coord != Vector2i.ZERO and is_passable(coord) and rng.randf() < TILE_EVENT_CHANCE:
 				set_tile_event_hint(coord, true)
 
-	# 시작 지점(0, 0)을 평지로 확보하고, WX 제거/RX 단일화된 약 5타일 펼침 강 체인(폐곡선 금지)과 평지 도로를 연결한다.
+	# 시작 지점(0, 0)을 평지로 확보하고, 구역 계획에 따라 강과 도로를 놓는다.
 	set_tile(Vector2i.ZERO, TERRAIN_PLAIN, VisibilityState.UNEXPLORED)
-	_carve_river_chain(effective_radius, rng)
-	_carve_plain_roads(rng)
+	_apply_path_plans_to_new_map()
 	_seed_demo_patrol_entities(effective_radius, rng)
 
 	# 시작 지점(0, 0)과 최소 1개 인접 타일은 이동 가능하도록 보장한다.
-	set_tile(Vector2i.ZERO, TERRAIN_PLAIN, VisibilityState.UNEXPLORED)
 	var has_passable_neighbor: bool = false
 	for neighbor: Vector2i in get_neighbors(Vector2i.ZERO):
 		if has_tile(neighbor) and is_passable(neighbor):
@@ -1442,8 +1485,44 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	grid_changed.emit()
 
 
-## GDD v0.3.6: WX 제거 및 RX 단일화 + 약 5타일 길이의 펼쳐진 강(ㄱ/ㄴ/ㄷ자 허용, ㅁ자/삼각형 등 폐곡선 금지) 생성.
-## 모든 신규 강 타일은 기존 체인 타일 중 정확히 1개(현재 끝점)에만 인접하도록 유도 경로(induced simple path) 불변식을 유지한다.
+# ==============================================================================
+# V2-16 강·도로 구역 계획
+# ==============================================================================
+static func _get_path_region(coord: Vector2i) -> Vector2i:
+	return Vector2i(floori(float(coord.x + PATH_REGION_HALF) / PATH_REGION_SIZE), floori(float(coord.y + PATH_REGION_HALF) / PATH_REGION_SIZE))
+
+
+## 구역 계획을 돌려준다. 처음 쓰는 구역이면 만든다. 이미 놓인 타일은 바꾸지 않고, 비어 있는 칸만 계획에 쓴다.
+func _get_path_plan(region: Vector2i) -> Dictionary:
+	if not _path_plans.has(region):
+		_path_plans[region] = _build_path_plan(region, false)
+	return _path_plans[region] as Dictionary
+
+
+## 새 맵 전용: 방금 뿌린 지형 위에 계획된 강·도로를 덮어쓴다.
+func _apply_path_plans_to_new_map() -> void:
+	var coords: Array[Vector2i] = get_all_coords()
+	for coord: Vector2i in coords:
+		var region: Vector2i = _get_path_region(coord)
+		if not _path_plans.has(region):
+			_path_plans[region] = _build_path_plan(region, true)
+	for coord: Vector2i in coords:
+		var plan: Dictionary = _path_plans[_get_path_region(coord)] as Dictionary
+		if (plan["river"] as Dictionary).has(coord):
+			set_tile(coord, TERRAIN_RIVER, VisibilityState.UNEXPLORED)
+		elif (plan["road"] as Dictionary).has(coord):
+			(_tiles[coord] as Dictionary)["terrain"] = TERRAIN_PLAIN
+			set_tile_road(coord, true)
+
+
+func _build_path_plan(region: Vector2i, is_new_map: bool) -> Dictionary:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, region.x, region.y, "path_plan"])
+	var center: Vector2i = region * PATH_REGION_SIZE
+	var river: Dictionary = _plan_river(center, rng, is_new_map)
+	return {"river": river, "road": _plan_roads(region, center, river, is_new_map)}
+
+
 func _count_chain_neighbors(coord: Vector2i, chain_set: Dictionary) -> int:
 	var count: int = 0
 	for nb: Vector2i in get_neighbors(coord):
@@ -1452,92 +1531,263 @@ func _count_chain_neighbors(coord: Vector2i, chain_set: Dictionary) -> int:
 	return count
 
 
-func _carve_river_chain(effective_radius: int, rng: RandomNumberGenerator) -> void:
-	var target_len: int = DEFAULT_RIVER_CHAIN_LENGTH if effective_radius >= 2 else 3
-	var start_candidates: Array[Vector2i] = []
-	for key: Variant in _tiles.keys():
-		if not (key is Vector2i):
+## 방향을 유지하며 조금씩 꺾는 랜덤 워크로 강을 만든다.
+## 새 칸은 항상 현재 끝점 1칸에만 맞닿고, 처음 방향에서 180° 넘게 돌지 않아 ㄱ/ㄴ/ㄷ자는 되지만 폐곡선은 생기지 않는다.
+func _plan_river(center: Vector2i, rng: RandomNumberGenerator, is_new_map: bool) -> Dictionary:
+	var is_home: bool = center == Vector2i.ZERO
+	if not is_home and rng.randf() >= RIVER_REGION_CHANCE:
+		return {}
+	var target_len: int = rng.randi_range(MIN_RIVER_LENGTH + 2, MAX_RIVER_LENGTH)
+	var best: Dictionary = {}
+	var best_score: int = 0
+	for _attempt: int in range(24):
+		var start_range: int = 2 if is_home else 3
+		var start: Vector2i = center + Vector2i(rng.randi_range(-start_range, start_range), rng.randi_range(-start_range, start_range))
+		if not _can_place_river(start, center, is_new_map):
 			continue
-		var c: Vector2i = key as Vector2i
-		if c == Vector2i.ZERO:
-			continue
-		var dist: int = hex_distance(Vector2i.ZERO, c)
-		if dist >= 1 and dist <= effective_radius:
-			start_candidates.append(c)
-	if start_candidates.is_empty():
-		return
-
-	# 시작점 근처(거리 1~2)를 우선 후보로 삼되, 실패 시 전체 후보를 시도해 펼쳐진 5타일 경로를 보장한다.
-	var near_candidates: Array[Vector2i] = []
-	var far_candidates: Array[Vector2i] = []
-	for c: Vector2i in start_candidates:
-		if hex_distance(Vector2i.ZERO, c) <= mini(2, effective_radius):
-			near_candidates.append(c)
-		else:
-			far_candidates.append(c)
-	var ordered_starts: Array[Vector2i] = []
-	if not near_candidates.is_empty():
-		var start_offset: int = rng.randi_range(0, near_candidates.size() - 1)
-		for idx: int in range(near_candidates.size()):
-			ordered_starts.append(near_candidates[(start_offset + idx) % near_candidates.size()])
-	for fc: Vector2i in far_candidates:
-		ordered_starts.append(fc)
-
-	var best_chain: Array[Vector2i] = []
-	for start_coord: Vector2i in ordered_starts:
-		var chain: Array[Vector2i] = [start_coord]
-		var chain_set: Dictionary = {start_coord: true}
-		var current: Vector2i = start_coord
-		var prev_dir_idx: int = rng.randi_range(0, AXIAL_DIRECTIONS.size() - 1)
-
-		for _step: int in range(target_len - 1):
-			var candidates: Array[Dictionary] = []
-			for i: int in range(AXIAL_DIRECTIONS.size()):
-				var nb: Vector2i = current + AXIAL_DIRECTIONS[i]
-				if nb == Vector2i.ZERO or not has_tile(nb) or chain_set.has(nb):
-					continue
-				# 폐곡선(삼각형·ㅁ자·덩어리) 완전 차단: 기존 체인 타일 중 현재 끝점 1개에만 인접해야 함
-				if _count_chain_neighbors(nb, chain_set) != 1:
-					continue
-				var turn_diff: int = mini(absi(i - prev_dir_idx), 6 - absi(i - prev_dir_idx))
-				# turn_diff 0(직진) 또는 1(120도 완만 굽이 -> ㄱ/ㄴ/ㄷ자)을 우선 선택
-				candidates.append({"coord": nb, "dir": i, "turn": turn_diff})
-			if candidates.is_empty():
-				break
-			candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-				return int(a["turn"]) < int(b["turn"])
-			)
-			var pick_limit: int = mini(2, candidates.size())
-			var chosen: Dictionary = candidates[rng.randi_range(0, pick_limit - 1)]
-			current = chosen["coord"] as Vector2i
-			prev_dir_idx = int(chosen["dir"])
-			chain_set[current] = true
-			chain.append(current)
-
-		# 끝단 막힘 시 반대쪽 끝(chain[0])에서도 동일 불변식으로 확장해 목표 길이를 채운다.
-		while chain.size() < target_len:
-			var head_cur: Vector2i = chain[0]
-			var added_head: bool = false
-			for i: int in range(AXIAL_DIRECTIONS.size()):
-				var nb: Vector2i = head_cur + AXIAL_DIRECTIONS[i]
-				if nb == Vector2i.ZERO or not has_tile(nb) or chain_set.has(nb):
-					continue
-				if _count_chain_neighbors(nb, chain_set) != 1:
-					continue
-				chain_set[nb] = true
-				chain.insert(0, nb)
-				added_head = true
-				break
-			if not added_head:
-				break
-
-		if chain.size() > best_chain.size():
-			best_chain = chain
-		if best_chain.size() >= target_len:
+		var chain: Dictionary = {start: true}
+		var main_dir: int = rng.randi_range(0, 5)
+		var tail_len: int = target_len / 2 if is_home else 0
+		for heading: int in [main_dir, main_dir + 3]: # 시작 칸에서 양쪽으로 뻗는다
+			var current: Vector2i = start
+			var turn_sum: int = 0
+			var limit: int = target_len - tail_len if heading == main_dir else target_len
+			while chain.size() < limit:
+				var options: Array[int] = []
+				for turn: int in [0, 0, 0, -1, -1, 1, 1]:
+					var nb: Vector2i = current + AXIAL_DIRECTIONS[posmod(heading + turn_sum + turn, 6)]
+					if absi(turn_sum + turn) <= 3 and not chain.has(nb) and _can_place_river(nb, center, is_new_map) and _count_chain_neighbors(nb, chain) == 1:
+						options.append(turn)
+				if options.is_empty():
+					break
+				turn_sum += options[rng.randi_range(0, options.size() - 1)]
+				current += AXIAL_DIRECTIONS[posmod(heading + turn_sum, 6)]
+				chain[current] = true
+		var score: int = chain.size()
+		if is_home: # 시작 화면(반경 3) 안에 강이 충분히 보이는 쪽을 고른다
+			for c: Vector2i in chain:
+				score += 3 if hex_distance(Vector2i.ZERO, c) <= 3 else 0
+		if chain.size() >= MIN_RIVER_LENGTH and score > best_score:
+			best = chain
+			best_score = score
+		if not is_home and best.size() >= target_len:
 			break
+	return best
 
-	for c: Vector2i in best_chain:
-		set_tile(c, TERRAIN_RIVER, VisibilityState.UNEXPLORED)
+
+func _can_place_river(coord: Vector2i, center: Vector2i, is_new_map: bool) -> bool:
+	var offset: Vector2i = coord - center
+	if coord == Vector2i.ZERO or maxi(absi(offset.x), absi(offset.y)) > RIVER_MARGIN:
+		return false
+	if is_new_map:
+		return true
+	if has_tile(coord):
+		return false
+	for nb: Vector2i in get_neighbors(coord):
+		if has_tile(nb) and is_river_terrain(get_terrain(nb)):
+			return false
+	return true
+
+
+## 주요 시설·시작 지점·이웃 구역 관문을 최소 신장 트리(MST)로 잇고, 각 간선은 최단 비용 경로로 놓는다.
+func _plan_roads(region: Vector2i, center: Vector2i, river: Dictionary, is_new_map: bool) -> Dictionary:
+	var nodes: Array[Vector2i] = _pick_road_nodes(region, center, river, is_new_map)
+	var roads: Dictionary = {}
+	if nodes.size() < 2:
+		return roads
+	var linked: Array[Vector2i] = [nodes[0]]
+	var pending: Array[Vector2i] = nodes.slice(1)
+	while not pending.is_empty():
+		var from: Vector2i = linked[0]
+		var to: Vector2i = pending[0]
+		for a: Vector2i in linked:
+			for b: Vector2i in pending:
+				if hex_distance(a, b) < hex_distance(from, to):
+					from = a
+					to = b
+		for c: Vector2i in _find_road_path(from, to, center, river, roads, is_new_map):
+			roads[c] = true
+		pending.erase(to)
+		linked.append(to)
+	_clean_road_plan(roads, nodes)
+	return roads
+
+
+func _pick_road_nodes(region: Vector2i, center: Vector2i, river: Dictionary, is_new_map: bool) -> Array[Vector2i]:
+	var nodes: Array[Vector2i] = []
+	if is_new_map and region == Vector2i.ZERO:
+		nodes.append(Vector2i.ZERO)
+	var pois: Array[Dictionary] = []
+	var frontier: Array[Vector2i] = []
+	for dq: int in range(-PATH_REGION_HALF + 1, PATH_REGION_HALF):
+		for dr: int in range(-PATH_REGION_HALF + 1, PATH_REGION_HALF):
+			var c: Vector2i = center + Vector2i(dq, dr)
+			if has_tile(c):
+				# 구버전 맵: 미생성 칸과 맞닿은 기존 도로 끝을 이어 붙인다
+				if not is_new_map and is_road_tile(c) and get_neighbors(c).any(func(nb: Vector2i) -> bool: return not has_tile(nb)):
+					frontier.append(c)
+				continue
+			if river.has(c):
+				continue
+			var rng: RandomNumberGenerator = _make_tile_rng(c)
+			if _pick_base_terrain(rng.randf()) == TERRAIN_MOUNTAIN:
+				continue
+			rng.randf() # 이벤트 판정 몫
+			var rank: int = [POI_SUPPLY_POST, POI_HOUSE, POI_TENT].find(_pick_poi(rng.randf()))
+			if rank >= 0:
+				pois.append({"coord": c, "order": rank * 1000 + posmod(hash([map_seed, c.x, c.y]), 1000)})
+	if not frontier.is_empty():
+		nodes.append(frontier[0])
+		if hex_distance(frontier[0], frontier[-1]) >= 3:
+			nodes.append(frontier[-1])
+	pois.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["order"]) < int(b["order"]))
+	var poi_count: int = 0
+	for poi: Dictionary in pois:
+		var pc: Vector2i = poi["coord"] as Vector2i
+		if poi_count < 3 and nodes.all(func(n: Vector2i) -> bool: return hex_distance(n, pc) >= 4):
+			nodes.append(pc)
+			poi_count += 1
+	for side: int in range(4):
+		var gate: Vector2i = _get_road_gate(region, side)
+		if gate != center and not has_tile(gate):
+			nodes.append(gate)
+	# 이을 곳이 하나뿐이면 구역 안쪽까지 연장해 1~2칸짜리 조각을 만들지 않는다
+	if nodes.size() == 1:
+		for offset: Vector2i in [Vector2i.ZERO, Vector2i(5, -1), Vector2i(-5, 1), Vector2i(1, 5), Vector2i(-1, -5)]:
+			var c: Vector2i = center + offset
+			if not has_tile(c) and not river.has(c) and hex_distance(nodes[0], c) >= MIN_ROAD_COMPONENT:
+				nodes.append(c)
+				break
+	return nodes
+
+
+## 이웃 구역과 맞닿는 도로 관문 (side 0:+q, 1:-q, 2:+r, 3:-r). 경계별 난수라 양쪽 구역이 같은 자리를 고른다. 없으면 구역 중심.
+func _get_road_gate(region: Vector2i, side: int) -> Vector2i:
+	var center: Vector2i = region * PATH_REGION_SIZE
+	var is_q: bool = side < 2
+	var is_far_side: bool = side % 2 == 0
+	var owner_region: Vector2i = region if is_far_side else region - (Vector2i(1, 0) if is_q else Vector2i(0, 1))
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, owner_region.x, owner_region.y, is_q, "road_gate"])
+	if rng.randf() >= ROAD_GATE_CHANCE:
+		return center
+	var along: int = rng.randi_range(-3, 3)
+	var across: int = PATH_REGION_HALF if is_far_side else -PATH_REGION_HALF
+	return center + (Vector2i(across, along) if is_q else Vector2i(along, across))
+
+
+## 다익스트라 최소 비용 경로. 강은 건너지 못하고, 기존 도로는 싸게 재사용하며, 나란히 붙는 길은 피한다.
+func _find_road_path(from: Vector2i, to: Vector2i, center: Vector2i, river: Dictionary, roads: Dictionary, is_new_map: bool) -> Array[Vector2i]:
+	var costs: Dictionary = {from: 0.0}
+	var came_from: Dictionary = {}
+	var open: Array[Vector2i] = [from]
+	while not open.is_empty():
+		var current: Vector2i = open[0]
+		for c: Vector2i in open:
+			if float(costs[c]) < float(costs[current]):
+				current = c
+		if current == to:
+			break
+		open.erase(current)
+		for nb: Vector2i in get_neighbors(current):
+			var offset: Vector2i = nb - center
+			if river.has(nb) or (nb != to and maxi(absi(offset.x), absi(offset.y)) >= PATH_REGION_HALF):
+				continue
+			var is_old_road: bool = roads.has(nb) or (not is_new_map and is_road_tile(nb))
+			if has_tile(nb) and not is_new_map and not is_old_road:
+				continue
+			var step: float = 0.2
+			if not is_old_road:
+				var terrain: StringName = get_terrain(nb) if has_tile(nb) else _pick_base_terrain(_make_tile_rng(nb).randf())
+				step = 1.0 if terrain == TERRAIN_PLAIN else (3.5 if terrain == TERRAIN_MOUNTAIN else 1.5)
+				for side: Vector2i in get_neighbors(nb):
+					if side != current and (roads.has(side) or is_road_tile(side)):
+						step += 1.2
+			var next_cost: float = float(costs[current]) + step
+			if not costs.has(nb) or next_cost < float(costs[nb]):
+				costs[nb] = next_cost
+				came_from[nb] = current
+				if not open.has(nb):
+					open.append(nb)
+	var path: Array[Vector2i] = []
+	if not costs.has(to):
+		return path
+	var cursor: Vector2i = to
+	while cursor != from:
+		path.append(cursor)
+		cursor = came_from[cursor] as Vector2i
+	path.append(from)
+	return path
+
+
+## 지름길이 있는 삼각형 모서리와 목적지 없는 끝단을 지우고, 이어지지 못한 1~2칸 조각을 정리한다.
+func _clean_road_plan(roads: Dictionary, nodes: Array[Vector2i]) -> void:
+	var is_changed: bool = true
+	while is_changed:
+		is_changed = false
+		for c: Vector2i in roads.keys():
+			if nodes.has(c) or has_tile(c) and is_road_tile(c):
+				continue
+			var links: Array[Vector2i] = _get_road_links(c, roads)
+			if links.size() <= 1 or (links.size() == 2 and hex_distance(links[0], links[1]) == 1):
+				roads.erase(c)
+				is_changed = true
+	var checked: Dictionary = {}
+	for start: Vector2i in roads.keys():
+		if checked.has(start):
+			continue
+		var group: Array[Vector2i] = [start]
+		checked[start] = true
+		var head: int = 0
+		while head < group.size():
+			for nb: Vector2i in _get_road_links(group[head], roads):
+				if not checked.has(nb):
+					checked[nb] = true
+					group.append(nb)
+			head += 1
+		if group.size() < MIN_ROAD_COMPONENT:
+			for c: Vector2i in group:
+				roads.erase(c)
+
+
+func _get_road_links(coord: Vector2i, roads: Dictionary) -> Array[Vector2i]:
+	var links: Array[Vector2i] = []
+	for nb: Vector2i in get_neighbors(coord):
+		if roads.has(nb) or is_road_tile(nb):
+			links.append(nb)
+	return links
+
+
+func _export_path_plans() -> Dictionary:
+	var payload: Dictionary = {}
+	for region: Vector2i in _path_plans:
+		var entry: Dictionary = {}
+		for kind: String in ["river", "road"]:
+			var list: Array = []
+			for c: Vector2i in (_path_plans[region] as Dictionary)[kind] as Dictionary:
+				list.append([c.x, c.y])
+			entry[kind] = list
+		payload["%d,%d" % [region.x, region.y]] = entry
+	return payload
+
+
+func _import_path_plans(raw: Variant) -> void:
+	_path_plans.clear()
+	if not (raw is Dictionary):
+		return
+	for key: Variant in raw as Dictionary:
+		var parts: PackedStringArray = str(key).split(",")
+		var entry_v: Variant = (raw as Dictionary)[key]
+		if parts.size() != 2 or not (entry_v is Dictionary):
+			continue
+		var plan: Dictionary = {"river": {}, "road": {}}
+		for kind: String in ["river", "road"]:
+			var list_v: Variant = (entry_v as Dictionary).get(kind, [])
+			if list_v is Array:
+				for pair: Variant in list_v as Array:
+					if pair is Array and (pair as Array).size() >= 2:
+						(plan[kind] as Dictionary)[Vector2i(int(pair[0]), int(pair[1]))] = true
+		_path_plans[Vector2i(int(parts[0]), int(parts[1]))] = plan
 
 
 ## GDD v0.3.6: 데모 맵에 좀비·약탈꾼 순찰 개체를 배치해 예상 이동경로 화살표를 즉시 확인할 수 있게 한다.
@@ -1565,47 +1815,6 @@ func _seed_demo_patrol_entities(effective_radius: int, rng: RandomNumberGenerato
 		set_tile_entity(r_coord, &"raider", "약탈꾼", "위험")
 
 
-## 인접한 평지(TERRAIN_PLAIN) 타일끼리 도로(has_road)로 연결한다.
-func _carve_plain_roads(rng: RandomNumberGenerator) -> void:
-	var plain_coords: Array[Vector2i] = []
-	for key: Variant in _tiles.keys():
-		if not (key is Vector2i):
-			continue
-		var c: Vector2i = key as Vector2i
-		if get_terrain(c) == TERRAIN_PLAIN:
-			plain_coords.append(c)
-	if plain_coords.size() < 2:
-		return
-
-	# 시작점 (0,0)과 연결되는 평지 도로 체인 우선 형성
-	var current: Vector2i = Vector2i.ZERO
-	var visited: Dictionary = {current: true}
-	var road_chain: Array[Vector2i] = [current]
-	var max_steps: int = mini(6, plain_coords.size())
-	for _i: int in range(max_steps):
-		var next_plains: Array[Vector2i] = []
-		for nb: Vector2i in get_neighbors(current):
-			if has_tile(nb) and not visited.has(nb) and get_terrain(nb) == TERRAIN_PLAIN:
-				next_plains.append(nb)
-		if next_plains.is_empty():
-			break
-		current = next_plains[rng.randi_range(0, next_plains.size() - 1)]
-		visited[current] = true
-		road_chain.append(current)
-
-	if road_chain.size() >= 2:
-		for c: Vector2i in road_chain:
-			set_tile_road(c, true)
-	else:
-		# (0,0) 주변에 인접 평지가 없으면 임의의 인접 평지 쌍을 도로로 연결한다.
-		for c: Vector2i in plain_coords:
-			for nb: Vector2i in get_neighbors(c):
-				if has_tile(nb) and get_terrain(nb) == TERRAIN_PLAIN:
-					set_tile_road(c, true)
-					set_tile_road(nb, true)
-					return
-
-
 ## 시야 경계 도달/이동 시 center 주변 반경(기본 vision_radius + 1)의 미생성 타일을 동적으로 확장한다.
 func expand_around(center: Vector2i, expand_radius: int = -1) -> int:
 	var effective_radius: int = (vision_radius + 1) if expand_radius < 0 else maxi(1, expand_radius)
@@ -1623,6 +1832,28 @@ func expand_around(center: Vector2i, expand_radius: int = -1) -> int:
 	return created_count
 
 
+func _make_tile_rng(coord: Vector2i) -> RandomNumberGenerator:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = absi((map_seed * 73856093) ^ (coord.x * 19349663) ^ (coord.y * 83492791)) + 1
+	return rng
+
+
+static func _pick_base_terrain(roll: float) -> StringName:
+	if roll < 0.46:
+		return TERRAIN_PLAIN
+	if roll < 0.72:
+		return TERRAIN_FOREST
+	return TERRAIN_HILL if roll < 0.88 else TERRAIN_MOUNTAIN
+
+
+static func _pick_poi(roll: float) -> StringName:
+	if roll < 0.08:
+		return POI_HOUSE
+	if roll < 0.14:
+		return POI_TENT
+	return POI_SUPPLY_POST if roll < 0.17 else POI_NONE
+
+
 func _generate_tile_at(coord: Vector2i) -> void:
 	if _tiles.has(coord):
 		return
@@ -1630,49 +1861,23 @@ func _generate_tile_at(coord: Vector2i) -> void:
 		set_tile(coord, TERRAIN_PLAIN, VisibilityState.UNEXPLORED)
 		return
 
-	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	var coord_hash: int = (map_seed * 73856093) ^ (coord.x * 19349663) ^ (coord.y * 83492791)
-	rng.seed = absi(coord_hash) + 1
-
-	var roll: float = rng.randf()
-	var terrain: StringName = TERRAIN_PLAIN
-	var adj_river_count: int = 0
-	var adj_river_coord: Vector2i = Vector2i.ZERO
-	var adj_road_count: int = 0
-	for nb: Vector2i in get_neighbors(coord):
-		if has_tile(nb):
-			if is_river_terrain(get_terrain(nb)):
-				adj_river_count += 1
-				adj_river_coord = nb
-			if is_road_tile(nb):
-				adj_road_count += 1
-
-	# GDD v0.3.6: WX 제거·RX 단일화. 인접 강물이 정확히 1칸(폐곡선 불가)이고 길이가 5 미만일 때만 강을 연장한다.
-	if adj_river_count == 1 and get_river_chain_length_at(adj_river_coord) < DEFAULT_RIVER_CHAIN_LENGTH and roll < 0.35:
-		terrain = TERRAIN_RIVER
-	elif roll < 0.46:
-		terrain = TERRAIN_PLAIN
-	elif roll < 0.72:
-		terrain = TERRAIN_FOREST
-	elif roll < 0.88:
-		terrain = TERRAIN_HILL
-	else:
-		terrain = TERRAIN_MOUNTAIN
-
-	set_tile(coord, terrain, VisibilityState.UNEXPLORED)
-	if terrain == TERRAIN_PLAIN and adj_road_count >= 1 and rng.randf() < 0.55:
+	var plan: Dictionary = _get_path_plan(_get_path_region(coord))
+	if (plan["river"] as Dictionary).has(coord):
+		set_tile(coord, TERRAIN_RIVER, VisibilityState.UNEXPLORED)
+		return
+	var is_road: bool = (plan["road"] as Dictionary).has(coord)
+	var rng: RandomNumberGenerator = _make_tile_rng(coord)
+	var terrain: StringName = _pick_base_terrain(rng.randf())
+	set_tile(coord, TERRAIN_PLAIN if is_road else terrain, VisibilityState.UNEXPLORED)
+	if is_road:
 		set_tile_road(coord, true)
 	if is_passable(coord):
 		var event_bonus: float = float(ForagingSystem.get_day_scaling(_get_current_day()).get("event_chance_bonus", 0.0))
 		if rng.randf() < TILE_EVENT_CHANCE + event_bonus:
 			set_tile_event_hint(coord, true)
-		var poi_roll: float = rng.randf()
-		if poi_roll < 0.08:
-			set_tile_poi(coord, POI_HOUSE)
-		elif poi_roll < 0.14:
-			set_tile_poi(coord, POI_TENT)
-		elif poi_roll < 0.17:
-			set_tile_poi(coord, POI_SUPPLY_POST)
+		var poi: StringName = _pick_poi(rng.randf())
+		if poi != POI_NONE:
+			set_tile_poi(coord, poi)
 	_apply_terrain_variant(coord)
 
 
@@ -1711,6 +1916,7 @@ func export_tile_progress() -> Dictionary:
 		"map_seed": map_seed,
 		"player_coord": [player_coord.x, player_coord.y],
 		"road_bonus_ready": road_bonus_ready,
+		"path_plans": _export_path_plans(),
 		"tiles": tiles_payload,
 	}
 
@@ -1737,7 +1943,13 @@ func import_tile_progress(data: Dictionary) -> bool:
 	noise_alert.clear()
 	if data.has("map_seed"):
 		map_seed = int(data.get("map_seed", map_seed))
+	_import_path_plans(data.get("path_plans", null)) # 구버전 세이브는 비워 두고, 기존 타일을 건드리지 않게 새로 계획한다
 	var tiles_variant: Variant = data.get("tiles", null)
+	var saved_player: Variant = data.get("player_coord", null)
+	if tiles_variant is Dictionary and saved_player is Array and (saved_player as Array).size() >= 2 and (tiles_variant as Dictionary).has("%d,%d" % [int(saved_player[0]), int(saved_player[1])]):
+		# 불러오기 직전 맵의 타일이 섞이면 강·도로가 어긋나므로 온전한 세이브는 비우고 채운다
+		_tiles.clear()
+		_visit_counts.clear()
 	if tiles_variant is Dictionary:
 		for raw_key: Variant in (tiles_variant as Dictionary).keys():
 			var parts: PackedStringArray = str(raw_key).split(",")

@@ -8,8 +8,19 @@ extends CanvasLayer
 ## - 최근 로그는 MAX_LOG_LINES(6줄)로 고정해 패널 크기가 커지지 않도록 유지한다.
 ## - GameState 시그널은 존재하는 것만 안전하게 연결하며, Autoload GameState가 없어도 크래시 나지 않는다.
 
+const GameStateScript := preload("res://scripts/core/game_state.gd")
 const PANEL_MARGIN: float = 14.0
 const GAME_TITLE: String = "WildCamp"
+const COMBAT_ART_DIRS: Array[String] = ["res://assets/ui/combat/", "res://assets/combat/"] # 앞쪽 폴더를 먼저 찾는다
+# 아이템 id -> 퀵 아이콘 (tools/slice_combat_kit.gd 가 만든다). 없는 아이템은 기존 아이콘을 쓴다.
+const COMBAT_QUICK_ICONS: Dictionary = {
+	"bandage": "bandage", "smoke_bomb": "smoke_bomb", "antibiotics": "pill_bottle", "painkiller": "pill_bottle",
+	"medkit": "syringe", "med_kit": "syringe", "canned_food": "canned_food", "ration_pack": "canned_food",
+	"knife": "knife", "flare": "flare", "syringe": "syringe", "rope": "rope_hook",
+}
+const COMBAT_CHIP_LIMIT: int = 3
+const MENU_SLICE_DIR: String = "res://assets/ui/slices/" # tools/slice_main_menu_kit.gd 가 만든다
+const TITLE_BADGE_PATH: String = MENU_SLICE_DIR + "logo_badge.png"
 const TITLE_LOGO_PATH: String = "res://assets/ui/WildCamp_Title_Logo_Silhouette.png"
 # 로고 원본(1344x756)에서 장식 테두리를 뺀 엠블럼 영역 (비율)
 const TITLE_LOGO_REGION: Rect2 = Rect2(0.115, 0.125, 0.765, 0.75)
@@ -386,13 +397,27 @@ var _main_menu_panel: PanelContainer = null
 var _main_menu_title_anchor: VBoxContainer = null
 var _main_menu_logo_rect: TextureRect = null
 var _new_game_confirm_layer: ColorRect = null
+var _new_game_confirm_panel: PanelContainer = null
+var _new_game_confirm_title_label: Label = null
+var _new_game_confirm_close_button: Button = null
 var _new_game_confirm_body_label: Label = null
 var _new_game_confirm_yes_button: Button = null
 var _new_game_confirm_no_button: Button = null
+var _new_game_difficulty: StringName = &"normal"
+var _new_game_difficulty_buttons: Dictionary = {}
+var _new_game_difficulty_desc_label: Label = null
 var _main_menu_status_label: Label = null
 var _menu_latest_record_card: PanelContainer = null
 var _menu_latest_record_title_label: Label = null
-var _menu_latest_record_body_label: Label = null
+var _menu_latest_record_body_label: RichTextLabel = null
+var _menu_latest_record_version_label: Label = null
+var _main_menu_status_badge: PanelContainer = null
+var _main_menu_status_icon: TextureRect = null
+var _main_menu_copy_strip: PanelContainer = null
+var _main_menu_has_badge_logo: bool = false
+var _menu_button_parts: Dictionary = {} # Button -> {"title", "sub", "icon"}
+var _menu_slice_cache: Dictionary = {}
+var _menu_title_font: Font = null
 var _menu_new_game_button: Button = null
 var _menu_continue_button: Button = null
 var _menu_history_button: Button = null
@@ -491,8 +516,6 @@ var _combat_callout_hit_label: Label = null
 var _combat_targets_row: HBoxContainer = null
 var _combat_target_buttons: Array[Button] = []
 var _combat_hit_chance_label: Label = null
-var _combat_flee_chance_label: Label = null
-var _combat_hit_chance_bar: ProgressBar = null
 var _combat_expected_dmg_label: Label = null
 var _combat_dice_player_label: Label = null
 var _combat_dice_enemy_label: Label = null
@@ -509,6 +532,11 @@ var _combat_quick_item_open: bool = false
 var _combat_action_buttons_row: HBoxContainer = null
 var _combat_attack_button: Button = null
 var _combat_use_item_button: Button = null
+var _combat_chip_box: VBoxContainer = null
+var _combat_modifier_label: Label = null
+var _combat_turn_prompt_label: Label = null
+var _combat_action_sub_row: HBoxContainer = null
+var _reopen_action_after_combat: bool = false
 var _combat_flee_button: Button = null
 var _combat_attack_sub_label: Label = null
 var _combat_flee_sub_label: Label = null
@@ -2002,6 +2030,8 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 			_foraging_system.call("set_seed", active_seed)
 		if _foraging_system.has_method("reset_noise"):
 			_foraging_system.call("reset_noise")
+		if _foraging_system.has_method("sync_noise_threshold_to_difficulty"):
+			_foraging_system.call("sync_noise_threshold_to_difficulty", _game_state)
 
 	if did_reset:
 		_sync_shelter_from_player_tile()
@@ -2038,7 +2068,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 		_clear_combat_summary()
 		_log_entries.clear()
 		var seed_tag: String = str(_game_state.call("get_world_seed_code")) if _game_state.has_method("get_world_seed_code") else str(active_seed)
-		_append_log("초기화", "Day 1 생존 시작 (Seed: %s)" % seed_tag, COLOR_OK)
+		_append_log("초기화", "Day 1 생존 시작 (난이도: %s · 목표 %d일 · Seed: %s)" % [_get_difficulty_label(), _get_target_survival_days(), seed_tag], COLOR_OK)
 		refresh_from_state()
 	return did_reset
 
@@ -2326,6 +2356,8 @@ func _sync_foraging_noise_from_extra(extra: Dictionary) -> void:
 	if foraging == null:
 		return
 
+	if foraging.has_method("sync_noise_threshold_to_difficulty"):
+		foraging.call("sync_noise_threshold_to_difficulty", _game_state)
 	if foraging.has_method("import_noise_state"):
 		var noise_state_v: Variant = extra.get("noise_state", {})
 		if noise_state_v is Dictionary and not (noise_state_v as Dictionary).is_empty():
@@ -3093,8 +3125,6 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_day_phase_label.add_theme_font_size_override("font_size", 16 if style_b_clean_board_layout else maxi(17, min_font + 1))
 
 	# 메인 타이틀 우상단 상태 배지는 2줄 콤팩트 크기로 유지해 중앙 타이틀과 겹치지 않게 한다
-	if _main_menu_status_label != null and is_instance_valid(_main_menu_status_label):
-		_main_menu_status_label.add_theme_font_size_override("font_size", 14)
 
 	# 배낭 상단 탭·필터·장비 슬롯 버튼은 시안 B 책 비율에 맞춰 720p 세로 안에 완벽 수납되도록 콤팩트 높이 유지
 	var sub_btn_h: float = 32.0
@@ -3123,8 +3153,8 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	# 전투 · 적 도감 모달 버튼들은 720p 책 프레임 비율에 맞춰 정돈된 크기로 유지
 	for c_btn: Button in [_combat_attack_button, _combat_use_item_button, _combat_flee_button]:
 		if c_btn != null and is_instance_valid(c_btn):
-			c_btn.custom_minimum_size = Vector2(c_btn.custom_minimum_size.x, 54.0)
-			c_btn.add_theme_font_size_override("font_size", 17)
+			c_btn.custom_minimum_size = Vector2(c_btn.custom_minimum_size.x, 84.0)
+			c_btn.add_theme_font_size_override("font_size", 16)
 	for c_pill: Button in [_combat_bag_shortcut_button, _combat_intel_shortcut_button, _enemy_intel_filter_all_button, _enemy_intel_filter_met_button]:
 		if c_pill != null and is_instance_valid(c_pill):
 			c_pill.custom_minimum_size = Vector2(maxf(62.0, c_pill.custom_minimum_size.x), 30.0)
@@ -3170,12 +3200,15 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_loot_accept_button.add_theme_font_size_override("font_size", 15)
 
 	_style_main_menu_buttons(vp_size)
+	_style_new_game_dialog()
 	_refresh_active_effects_ui()
 	return m
 
 
 ## V2-11 시안 비율(1152x648 기준): 로고 → 5버튼 세로 스택, 우하단 LATEST RECORD
 func _get_main_menu_scale(vp_size: Vector2) -> float:
+	if vp_size.y > vp_size.x: # 세로 화면은 옆에 기록 패널이 없으므로 터치하기 좋게 키운다
+		return clampf(minf(vp_size.x / 640.0, vp_size.y / 900.0), 0.60, 1.80)
 	return clampf(minf(vp_size.x / 1152.0, vp_size.y / 648.0), 0.60, 1.60)
 
 
@@ -3184,39 +3217,212 @@ func _layout_main_menu(vp_size: Vector2, is_compact: bool) -> void:
 		return
 	var k: float = _get_main_menu_scale(vp_size)
 	var top: float = maxf(0.0, (vp_size.y - 648.0 * k) * 0.5)
-	_main_menu_title_anchor.offset_top = top + 20.0 * k
+	var buttons_top: float = top + (346.0 if _main_menu_has_badge_logo else 306.0) * k
+	_main_menu_title_anchor.offset_top = top + (36.0 if _main_menu_has_badge_logo else 20.0) * k
 	if _main_menu_logo_rect != null:
-		_main_menu_logo_rect.custom_minimum_size = Vector2(498.0, 275.0) * k
+		_main_menu_logo_rect.custom_minimum_size = (Vector2(300.0, 304.0) if _main_menu_has_badge_logo else Vector2(498.0, 275.0)) * k
 	_main_menu_panel.anchor_top = 0.0
 	_main_menu_panel.anchor_bottom = 0.0
 	_main_menu_panel.grow_vertical = Control.GROW_DIRECTION_END
-	_main_menu_panel.offset_top = top + 306.0 * k
-	_main_menu_panel.offset_bottom = top + 306.0 * k
-	_main_menu_panel.custom_minimum_size = Vector2(minf(392.0 * k, vp_size.x - 24.0), 0.0)
+	_main_menu_panel.offset_top = buttons_top
+	_main_menu_panel.offset_bottom = buttons_top
+	_main_menu_panel.custom_minimum_size = Vector2(minf(300.0 * k, vp_size.x - 24.0), 0.0)
+	# 넓은 화면에서는 배경 그림의 양피지 테두리 안쪽에, 좁은 화면에서는 모서리에 붙인다
+	var inset: Vector2 = Vector2(18.0, 14.0) if is_compact else Vector2(54.0, 46.0) * k
+	var side: float = inset.x if is_compact else 82.0 * k
+	_main_menu_status_badge.offset_top = inset.y
+	_main_menu_status_badge.offset_left = -side
+	_main_menu_status_badge.offset_right = -side
+	_main_menu_copy_strip.offset_left = side
+	_main_menu_copy_strip.offset_top = -inset.y
+	_main_menu_copy_strip.offset_bottom = -inset.y
 	if _menu_latest_record_card != null and is_instance_valid(_menu_latest_record_card):
 		_menu_latest_record_card.visible = not is_compact
-		_menu_latest_record_card.custom_minimum_size = Vector2(278.0, 252.0) * k
-		_menu_latest_record_card.offset_right = -34.0 * k
-		_menu_latest_record_card.offset_left = -34.0 * k
-		_menu_latest_record_card.offset_bottom = -32.0 * k
-		_menu_latest_record_card.offset_top = -32.0 * k
+		_menu_latest_record_card.custom_minimum_size = Vector2(268.0, 314.0) * k
+		_menu_latest_record_card.offset_right = -46.0 * k
+		_menu_latest_record_card.offset_left = -46.0 * k
+		_menu_latest_record_card.offset_bottom = -38.0 * k
+		_menu_latest_record_card.offset_top = -38.0 * k
 
 
-## 2줄 버튼 5개가 로고 아래에 모두 들어가도록 높이·여백을 줄인다 (공용 버튼 크기 조정 뒤에 적용).
+## 화면 배율에 맞춰 메뉴 키트 그림·글자 크기를 다시 입힌다 (공용 버튼 크기 조정 뒤에 적용).
 func _style_main_menu_buttons(vp_size: Vector2) -> void:
 	if _menu_new_game_button == null or not is_instance_valid(_menu_new_game_button):
 		return
 	var k: float = _get_main_menu_scale(vp_size)
-	var body_size: int = maxi(13, int(roundf(15.0 * k)))
-	for mm_btn: Button in [_menu_new_game_button, _menu_continue_button, _menu_history_button, _menu_settings_button, _menu_quit_button]:
-		mm_btn.custom_minimum_size = Vector2(0.0, 54.0 * k)
-		mm_btn.add_theme_font_size_override("font_size", body_size)
-		for state_name: String in ["normal", "hover", "pressed", "disabled"]:
-			var box: StyleBox = mm_btn.get_theme_stylebox(state_name)
-			box.content_margin_top = 3.0
-			box.content_margin_bottom = 3.0
-	_menu_latest_record_title_label.add_theme_font_size_override("font_size", body_size + 3)
-	_menu_latest_record_body_label.add_theme_font_size_override("font_size", body_size)
+	for mm_btn: Button in _menu_button_parts:
+		mm_btn.custom_minimum_size = Vector2(0.0, 46.0 * k)
+		var parts: Dictionary = _menu_button_parts[mm_btn] as Dictionary
+		# 긴 제목이 오른쪽 아이콘과 겹치지 않을 때까지 글자를 줄인다 (서체는 기기마다 다르다)
+		var title_label: Label = parts["title"] as Label
+		var title_size: int = roundi(16.0 * k)
+		var title_room: float = _main_menu_panel.custom_minimum_size.x - 104.0 * k
+		while title_size > 10 and _get_menu_title_font().get_string_size(title_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x > title_room:
+			title_size -= 1
+		title_label.add_theme_font_size_override("font_size", title_size)
+		(parts["sub"] as Label).add_theme_font_size_override("font_size", maxi(9, roundi(11.5 * k)))
+		var icon: TextureRect = parts["icon"] as TextureRect
+		icon.offset_left = -46.0 * k
+		icon.offset_right = -20.0 * k
+		icon.offset_top = -13.0 * k
+		icon.offset_bottom = 13.0 * k
+		for state: Array in [["normal", "button_normal"], ["hover", "button_hover"], ["pressed", "button_pressed"], ["disabled", "button_normal"]]:
+			var style: StyleBoxTexture = _create_menu_slice_style(String(state[1]), 0.235 * k, 66.0, 66.0, Vector4(12.0, 2.0, 12.0, 2.0) * k)
+			if style != null:
+				if state[0] == "disabled":
+					style.modulate_color = Color(0.80, 0.78, 0.74, 0.72)
+				mm_btn.add_theme_stylebox_override(String(state[0]), style)
+			else:
+				var box: StyleBox = mm_btn.get_theme_stylebox(String(state[0]))
+				box.content_margin_top = 3.0
+				box.content_margin_bottom = 3.0
+	var body_size: int = maxi(11, roundi(12.0 * k))
+	_menu_latest_record_title_label.add_theme_font_size_override("font_size", roundi(17.0 * k))
+	for size_key: String in ["normal_font_size", "bold_font_size"]:
+		_menu_latest_record_body_label.add_theme_font_size_override(size_key, body_size)
+	_menu_latest_record_version_label.add_theme_font_size_override("font_size", maxi(9, roundi(10.0 * k)))
+	var card_style: StyleBoxTexture = _create_menu_slice_style("panel_record", 0.38 * k, 90.0, 90.0, Vector4(35.0, 28.0, 32.0, 34.0) * k)
+	if card_style != null:
+		_menu_latest_record_card.add_theme_stylebox_override("panel", card_style)
+	for drawer: PanelContainer in [_menu_history_box, _menu_settings_box]:
+		var drawer_style: StyleBoxTexture = _create_menu_slice_style("panel_record", 0.38 * k, 90.0, 90.0, Vector4(28.0, 26.0, 28.0, 24.0) * k)
+		if drawer_style != null:
+			drawer.add_theme_stylebox_override("panel", drawer_style)
+	_main_menu_status_label.add_theme_font_size_override("font_size", maxi(11, roundi(12.5 * k)))
+	if _main_menu_status_icon != null:
+		_main_menu_status_icon.custom_minimum_size = Vector2(26.0, 20.0) * k
+	var ribbon_style: StyleBoxTexture = _create_menu_slice_style("ribbon_badge", 0.38 * k, 130.0, 50.0, Vector4(38.0, 3.0, 38.0, 17.0) * k)
+	if ribbon_style != null:
+		_main_menu_status_badge.add_theme_stylebox_override("panel", ribbon_style)
+		_main_menu_status_badge.custom_minimum_size = Vector2(266.0, 61.0) * k
+
+
+## 키트 조각을 화면 크기에 맞게 줄인 텍스처. 조각 파일이 없으면 null (호출부는 기존 StyleBox를 그대로 쓴다).
+func _get_menu_slice_texture(slice_name: String, slice_scale: float) -> Texture2D:
+	var key: String = "%s@%.3f" % [slice_name, slice_scale]
+	if _menu_slice_cache.has(key):
+		return _menu_slice_cache[key] as Texture2D
+	var scaled: Texture2D = null
+	var source: Texture2D = _load_cached_item_texture(MENU_SLICE_DIR + slice_name + ".png")
+	var img: Image = source.get_image() if source != null else null
+	if img != null and not img.is_empty():
+		if img.is_compressed():
+			img.decompress()
+		img.resize(maxi(1, roundi(img.get_width() * slice_scale)), maxi(1, roundi(img.get_height() * slice_scale)), Image.INTERPOLATE_LANCZOS)
+		scaled = ImageTexture.create_from_image(img)
+	_menu_slice_cache[key] = scaled
+	return scaled
+
+
+## 9-slice 스타일. margin_x/y는 원본 조각의 모서리 크기(px), content는 안쪽 여백(왼·위·오른·아래).
+func _create_menu_slice_style(slice_name: String, slice_scale: float, margin_x: float, margin_y: float, content: Vector4) -> StyleBoxTexture:
+	var tex: Texture2D = _get_menu_slice_texture(slice_name, slice_scale)
+	if tex == null:
+		return null
+	var style: StyleBoxTexture = StyleBoxTexture.new()
+	style.texture = tex
+	style.texture_margin_left = margin_x * slice_scale
+	style.texture_margin_right = margin_x * slice_scale
+	style.texture_margin_top = margin_y * slice_scale
+	style.texture_margin_bottom = margin_y * slice_scale
+	style.content_margin_left = content.x
+	style.content_margin_top = content.y
+	style.content_margin_right = content.z
+	style.content_margin_bottom = content.w
+	return style
+
+
+## 글자가 하나뿐인 일반 버튼에 메뉴 키트 그림을 입힌다. 강조 버튼은 평소에도 금색 조각을 쓴다.
+func _apply_menu_slice_button(button: Button, is_highlighted: bool, fixed_scale: float = 0.0) -> void:
+	var k: float = fixed_scale if fixed_scale > 0.0 else _get_main_menu_scale(_last_responsive_metrics["viewport_size"] as Vector2)
+	for state: Array in [["normal", "button_hover" if is_highlighted else "button_normal"], ["hover", "button_hover"], ["pressed", "button_pressed"], ["disabled", "button_normal"]]:
+		var style: StyleBoxTexture = _create_menu_slice_style(String(state[1]), 0.235 * k, 66.0, 66.0, Vector4(14.0, 6.0, 14.0, 6.0) * k)
+		if style == null:
+			return # 조각이 없으면 기존 StyleBox 유지
+		if state[0] == "disabled":
+			style.modulate_color = Color(0.80, 0.78, 0.74, 0.72)
+		button.add_theme_stylebox_override(String(state[0]), style)
+	button.add_theme_color_override("font_color", UiThemeB.COLOR_INK)
+	button.add_theme_color_override("font_hover_color", UiThemeB.COLOR_INK)
+	button.add_theme_color_override("font_pressed_color", UiThemeB.COLOR_CREAM)
+
+
+## 난이도 선택 창도 메인 메뉴와 같은 배율·테두리·버튼을 쓴다.
+func _style_new_game_dialog() -> void:
+	if _new_game_confirm_panel == null or not is_instance_valid(_new_game_confirm_panel):
+		return
+	var vp_size: Vector2 = _last_responsive_metrics["viewport_size"] as Vector2
+	var k: float = _get_main_menu_scale(vp_size)
+	_new_game_confirm_panel.custom_minimum_size = Vector2(minf(500.0 * k, vp_size.x - 24.0), 0.0)
+	var frame: StyleBoxTexture = _create_menu_slice_style("panel_record", 0.42 * k, 90.0, 90.0, Vector4(44.0, 38.0, 44.0, 38.0) * k)
+	if frame != null:
+		_new_game_confirm_panel.add_theme_stylebox_override("panel", frame)
+	_new_game_confirm_title_label.add_theme_font_size_override("font_size", roundi(20.0 * k))
+	for label: Label in [_new_game_difficulty_desc_label, _new_game_confirm_body_label]:
+		label.add_theme_font_size_override("font_size", roundi(15.0 * k))
+	for id: StringName in _new_game_difficulty_buttons:
+		_apply_menu_slice_button(_new_game_difficulty_buttons[id] as Button, id == _new_game_difficulty)
+	_new_game_confirm_close_button.custom_minimum_size = CORNER_CLOSE_BUTTON_SIZE * maxf(1.0, k)
+	_new_game_confirm_close_button.add_theme_font_size_override("font_size", roundi(14.0 * maxf(1.0, k)))
+	_apply_menu_slice_button(_new_game_confirm_yes_button, false)
+	_apply_menu_slice_button(_new_game_confirm_no_button, true)
+	for button: Button in _new_game_difficulty_buttons.values() + [_new_game_confirm_yes_button, _new_game_confirm_no_button]:
+		button.custom_minimum_size = Vector2(0.0, 44.0 * k)
+		button.add_theme_font_size_override("font_size", roundi(16.0 * k))
+
+
+func _get_menu_title_font() -> Font:
+	if _menu_title_font == null:
+		var serif: SystemFont = SystemFont.new()
+		serif.font_names = PackedStringArray(["Georgia", "Noto Serif", "DejaVu Serif", "serif"])
+		serif.font_weight = 700
+		_menu_title_font = serif
+	return _menu_title_font
+
+
+## 메인 메뉴 버튼: 가운데 제목·설명 2줄 + 오른쪽 아이콘. 상태별 글자색은 버튼을 그릴 때 함께 바꾼다.
+func _create_main_menu_button(title: String, sub: String, icon_name: String, fallback_theme: StringName, handler: Callable) -> Button:
+	var button: Button = _create_button("", handler)
+	button.accessibility_name = title
+	UiThemeB.apply_button_theme(button, fallback_theme)
+	var text_box: VBoxContainer = VBoxContainer.new()
+	text_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	text_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	text_box.add_theme_constant_override("separation", -4)
+	text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(text_box)
+	var title_label: Label = Label.new()
+	title_label.text = title
+	title_label.add_theme_font_override("font", _get_menu_title_font())
+	var sub_label: Label = Label.new()
+	sub_label.text = sub
+	for label: Label in [title_label, sub_label]:
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		text_box.add_child(label)
+	var icon: TextureRect = TextureRect.new()
+	icon.texture = _get_menu_slice_texture(icon_name, 0.4)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.anchor_left = 1.0
+	icon.anchor_right = 1.0
+	icon.anchor_top = 0.5
+	icon.anchor_bottom = 0.5
+	button.add_child(icon)
+	_menu_button_parts[button] = {"title": title_label, "sub": sub_label, "icon": icon}
+	button.draw.connect(func() -> void:
+		var mode: BaseButton.DrawMode = button.get_draw_mode()
+		var ink: Color = UiThemeB.COLOR_INK
+		if mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED:
+			ink = UiThemeB.COLOR_CREAM
+		elif mode == BaseButton.DRAW_DISABLED:
+			ink = Color(UiThemeB.COLOR_INK_MUTED, 0.80)
+		title_label.add_theme_color_override("font_color", ink)
+		sub_label.add_theme_color_override("font_color", ink)
+		icon.modulate.a = 0.45 if mode == BaseButton.DRAW_DISABLED else 1.0
+	)
+	return button
 
 
 func _on_viewport_size_changed() -> void:
@@ -4835,6 +5041,9 @@ func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
 		enemy_mod_text = "적 HP+%d ATK+%d" % [enemy_hp_bonus, enemy_atk_bonus]
 	elif enemy_hp_bonus > 0:
 		enemy_mod_text = "적 HP+%d" % enemy_hp_bonus
+	var threat_mult: float = float(_game_state.call("get_threat_multiplier")) if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_threat_multiplier") else 1.0
+	if not is_equal_approx(threat_mult, 1.0):
+		enemy_mod_text += " (x%.1f)" % threat_mult
 
 	var short_summary: String = "소음+%d · 이벤트 %d%% · %s" % [noise_bonus, event_pct, enemy_mod_text]
 	var forecast_text: String = short_summary if next_day_warning.is_empty() else "%s\n%s" % [short_summary, next_day_warning]
@@ -5347,6 +5556,10 @@ func _is_player_victory() -> bool:
 	if _game_state.has_method("has_won"):
 		return bool(_game_state.call("has_won"))
 	return false
+
+
+func _get_difficulty_label() -> String:
+	return str(_game_state.call("get_difficulty_label")) if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_difficulty_label") else "보통"
 
 
 func _get_target_survival_days() -> int:
@@ -6880,6 +7093,8 @@ func _bind_foraging_system(foraging_system: RefCounted) -> void:
 		_foraging_system.connect("loud_noise_triggered", _on_foraging_loud_noise_triggered)
 	if _foraging_system.has_signal("encounter_triggered") and not _foraging_system.is_connected("encounter_triggered", _on_foraging_encounter_triggered):
 		_foraging_system.connect("encounter_triggered", _on_foraging_encounter_triggered)
+	if _foraging_system.has_method("sync_noise_threshold_to_difficulty"):
+		_foraging_system.call("sync_noise_threshold_to_difficulty", _game_state)
 
 
 func _unbind_foraging_system() -> void:
@@ -6926,7 +7141,7 @@ func is_action_toast_open() -> bool:
 func open_action_toast() -> bool:
 	if not _ui_built or _action_toast_panel == null or not is_instance_valid(_action_toast_panel):
 		return false
-	if _game_state == null or not is_instance_valid(_game_state) or not _is_player_alive() or _is_player_victory() or has_pending_map_event():
+	if _game_state == null or not is_instance_valid(_game_state) or not _is_player_alive() or _is_player_victory() or has_pending_map_event() or is_manual_combat_active():
 		return false
 	_action_toast_open = true
 	_refresh_action_panel_header()
@@ -7242,10 +7457,10 @@ func _ensure_main_menu_overlay() -> void:
 	_main_menu_layer.visible = false
 	_root_control.add_child(_main_menu_layer)
 
-	# 시안 B 풀스크린 일러스트 배경 (bg_main_menu_b.png 우선, main_menu_bg.png 폴백)
-	var bg_tex: Texture2D = _load_cached_item_texture("res://assets/ui/bg_main_menu_b.png")
+	# 풀스크린 일러스트 배경 (WildCamp 시안 main_menu_bg.png 우선, 이전 bg_main_menu_b.png 폴백)
+	var bg_tex: Texture2D = _load_cached_item_texture("res://assets/ui/main_menu_bg.png")
 	if bg_tex == null:
-		bg_tex = _load_cached_item_texture("res://assets/ui/main_menu_bg.png")
+		bg_tex = _load_cached_item_texture("res://assets/ui/bg_main_menu_b.png")
 	if bg_tex != null:
 		_main_menu_layer.color = Color(0.0, 0.0, 0.0, 0.0)
 		var bg_rect: TextureRect = TextureRect.new()
@@ -7270,10 +7485,24 @@ func _ensure_main_menu_overlay() -> void:
 	status_badge.offset_left = -18.0
 	status_badge.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 16.0, 8.0))
 	_main_menu_layer.add_child(status_badge)
+	_main_menu_status_badge = status_badge
 
-	_main_menu_status_label = _create_label("☁ 자동 저장 기록 없음", 11, UiThemeB.COLOR_WOOD_DARK)
-	_main_menu_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	status_badge.add_child(_main_menu_status_label)
+	var status_row: HBoxContainer = HBoxContainer.new()
+	status_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	status_row.add_theme_constant_override("separation", 6)
+	status_badge.add_child(status_row)
+	var cloud_tex: Texture2D = _get_menu_slice_texture("icon_autosave", 0.4)
+	if cloud_tex != null:
+		_main_menu_status_icon = TextureRect.new()
+		_main_menu_status_icon.texture = cloud_tex
+		_main_menu_status_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_main_menu_status_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		status_row.add_child(_main_menu_status_icon)
+	_main_menu_status_label = _create_label("자동 저장 기록 없음", 11, UiThemeB.COLOR_INK)
+	_main_menu_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_main_menu_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_main_menu_status_label.add_theme_constant_override("line_spacing", -2)
+	status_row.add_child(_main_menu_status_label)
 
 	# 2) 상단 중앙 타이틀 로고 (WildCamp, 이미지가 없으면 텍스트 폴백)
 	var title_anchor: VBoxContainer = VBoxContainer.new()
@@ -7290,8 +7519,19 @@ func _ensure_main_menu_overlay() -> void:
 	_main_menu_layer.add_child(title_anchor)
 	_main_menu_title_anchor = title_anchor
 
-	var logo_tex: Texture2D = _load_cached_item_texture(TITLE_LOGO_PATH)
-	if logo_tex != null:
+	var badge_tex: Texture2D = _load_cached_item_texture(TITLE_BADGE_PATH)
+	var logo_tex: Texture2D = _load_cached_item_texture(TITLE_LOGO_PATH) if badge_tex == null else null
+	_main_menu_has_badge_logo = badge_tex != null
+	if badge_tex != null:
+		_main_menu_logo_rect = TextureRect.new()
+		_main_menu_logo_rect.name = "MainMenuLogoArt"
+		_main_menu_logo_rect.texture = badge_tex
+		_main_menu_logo_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		_main_menu_logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_main_menu_logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_main_menu_logo_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		title_anchor.add_child(_main_menu_logo_rect)
+	elif logo_tex != null:
 		var logo_rect: TextureRect = TextureRect.new()
 		logo_rect.name = "MainMenuLogoArt"
 		var logo_atlas: AtlasTexture = AtlasTexture.new()
@@ -7357,25 +7597,20 @@ func _ensure_main_menu_overlay() -> void:
 	var btn_col: VBoxContainer = VBoxContainer.new()
 	btn_col.alignment = BoxContainer.ALIGNMENT_CENTER
 	btn_col.name = "MainMenuButtonColumn"
-	btn_col.add_theme_constant_override("separation", 8)
+	btn_col.add_theme_constant_override("separation", 5)
 	btn_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_main_menu_panel.add_child(btn_col)
 
-	_menu_new_game_button = _create_button("🧭  NEW GAME\nDay 1 - Begin the Journey", request_new_game_from_menu)
+	_menu_new_game_button = _create_main_menu_button("NEW GAME", "Day 1 - Begin the Journey", "icon_new_game", &"menu_card", request_new_game_from_menu)
 	_menu_new_game_button.name = "MainMenuNewGameButton"
-	UiThemeB.apply_button_theme(_menu_new_game_button, &"menu_card")
-	_menu_continue_button = _create_button("▶  CONTINUE\n오토세이브 이어하기", func(): trigger_continue_from_menu())
+	_menu_continue_button = _create_main_menu_button("CONTINUE", "오토세이브 이어하기", "icon_continue", &"menu_gold", func(): trigger_continue_from_menu())
 	_menu_continue_button.name = "MainMenuContinueButton"
-	UiThemeB.apply_button_theme(_menu_continue_button, &"menu_gold")
-	_menu_history_button = _create_button("🏅  RECORDS & LEADERBOARD\nSurvival History & Ranks", func(): toggle_menu_history())
+	_menu_history_button = _create_main_menu_button("RECORDS & LEADERBOARD", "Survival History & Ranks", "icon_records", &"menu_card", func(): toggle_menu_history())
 	_menu_history_button.name = "MainMenuRecordsButton"
-	UiThemeB.apply_button_theme(_menu_history_button, &"menu_card")
-	_menu_settings_button = _create_button("⚙  SETTINGS\nAudio, Display & Gameplay", func(): toggle_menu_settings())
+	_menu_settings_button = _create_main_menu_button("SETTINGS", "Audio, Display & Gameplay", "icon_settings", &"menu_card", func(): toggle_menu_settings())
 	_menu_settings_button.name = "MainMenuSettingsButton"
-	UiThemeB.apply_button_theme(_menu_settings_button, &"menu_card")
-	_menu_quit_button = _create_button("🚪  QUIT\nExit Game", _on_main_menu_quit_pressed)
+	_menu_quit_button = _create_main_menu_button("QUIT", "Exit Game", "icon_quit", &"menu_card", _on_main_menu_quit_pressed)
 	_menu_quit_button.name = "MainMenuQuitButton"
-	UiThemeB.apply_button_theme(_menu_quit_button, &"menu_card")
 	btn_col.add_child(_menu_new_game_button)
 	btn_col.add_child(_menu_continue_button)
 	btn_col.add_child(_menu_history_button)
@@ -7400,27 +7635,31 @@ func _ensure_main_menu_overlay() -> void:
 	_menu_latest_record_card.add_theme_stylebox_override("panel", UiThemeB.create_pinned_note_style())
 
 	var card_vbox: VBoxContainer = VBoxContainer.new()
-	card_vbox.add_theme_constant_override("separation", 8)
+	card_vbox.add_theme_constant_override("separation", 4)
 	_menu_latest_record_card.add_child(card_vbox)
 
-	_menu_latest_record_title_label = _create_label("📌 LATEST RECORD", 14, UiThemeB.COLOR_WOOD_DARK)
+	_menu_latest_record_title_label = _create_label("LATEST RECORD", 14, UiThemeB.COLOR_INK)
+	_menu_latest_record_title_label.add_theme_font_override("font", _get_menu_title_font())
 	_menu_latest_record_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	card_vbox.add_child(_menu_latest_record_title_label)
 
-	_menu_latest_record_body_label = _create_label("아직 기록된 생존 여정이 없습니다.", 11, COLOR_TEXT)
-	_menu_latest_record_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_menu_latest_record_body_label = RichTextLabel.new()
+	_menu_latest_record_body_label.bbcode_enabled = true
+	_menu_latest_record_body_label.text = "아직 기록된 생존 여정이 없습니다."
 	_menu_latest_record_body_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_menu_latest_record_body_label.add_theme_color_override("default_color", UiThemeB.COLOR_INK)
+	_menu_latest_record_body_label.add_theme_constant_override("line_separation", -2)
+	var bold_font: FontVariation = FontVariation.new()
+	bold_font.base_font = ThemeDB.fallback_font
+	bold_font.variation_embolden = 0.45
+	_menu_latest_record_body_label.add_theme_font_override("bold_font", bold_font)
 	card_vbox.add_child(_menu_latest_record_body_label)
 
-	var ver_box: PanelContainer = PanelContainer.new()
-	ver_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_SAND_DEEP, 1, 6, 10.0, 6.0))
-	card_vbox.add_child(ver_box)
-	var ver_lbl: Label = Label.new()
-	ver_lbl.text = "Current Version: v0.4.0\n(Godot Edition)"
-	ver_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ver_lbl.add_theme_font_size_override("font_size", 14)
-	ver_lbl.add_theme_color_override("font_color", COLOR_MUTED)
-	ver_box.add_child(ver_lbl)
+	_menu_latest_record_version_label = Label.new()
+	_menu_latest_record_version_label.text = "Version v0.4.0 (Godot Edition)"
+	_menu_latest_record_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_menu_latest_record_version_label.add_theme_color_override("font_color", COLOR_MUTED)
+	card_vbox.add_child(_menu_latest_record_version_label)
 
 	# 5) 좌측 플로팅 RECORDS / SETTINGS 드로어 (버튼 클릭 시에만 좌측 빈 지도 위에 깔끔히 표시)
 	_menu_history_box = PanelContainer.new()
@@ -7504,11 +7743,15 @@ func _ensure_main_menu_overlay() -> void:
 	copy_strip.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	copy_strip.offset_left = 0.0
 	copy_strip.offset_bottom = 0.0
-	copy_strip.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 2, 4, 14.0, 6.0))
+	copy_strip.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	copy_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_main_menu_copy_strip = copy_strip
 	_main_menu_layer.add_child(copy_strip)
 	var copy_lbl: Label = Label.new()
 	copy_lbl.text = "© 2026 WildCamp Studios. All Rights Reserved."
-	copy_lbl.add_theme_font_size_override("font_size", 14)
+	copy_lbl.add_theme_font_size_override("font_size", 12)
+	copy_lbl.add_theme_constant_override("outline_size", 5)
+	copy_lbl.add_theme_color_override("font_outline_color", Color(UiThemeB.COLOR_CREAM, 0.80))
 	copy_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	copy_strip.add_child(copy_lbl)
 
@@ -7549,7 +7792,7 @@ func open_main_menu(save_path: String = "") -> bool:
 		_main_menu_save_path = DEFAULT_SAVE_PATH
 
 	var has_save: bool = false
-	var save_summary: String = "☁ Local Save Ready\nNEW GAME으로 시작"
+	var save_summary: String = "Local Save Ready\nNEW GAME으로 시작"
 	var card_lines: PackedStringArray = PackedStringArray()
 	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
 		var meta_v: Variant = _game_state.call("get_save_metadata", _main_menu_save_path)
@@ -7558,12 +7801,13 @@ func open_main_menu(save_path: String = "") -> bool:
 			has_save = true
 			var saved_at: String = str(dm.get("saved_at", "")).strip_edges()
 			var time_part: String = saved_at.substr(0, 16).replace("T", " ") if saved_at.length() >= 16 else (saved_at if not saved_at.is_empty() else "방금 전")
-			save_summary = "☁ Auto-Save Synced\nDay %d · HP %d · 카드 %d장" % [
+			save_summary = "Auto-Save Synced\nDay %d · HP %d · 카드 %d장" % [
 				int(dm.get("day", 1)),
 				int(dm.get("hp", 100)),
 				int(dm.get("card_count", 0)),
 			]
-			card_lines.append("진행 중 오토세이브: Day %d · 체력 %d · 배낭 %d장 (%s)" % [
+			card_lines.append("[b]진행 중 오토세이브[/b]\n%s · Day %d · 체력 %d · 배낭 %d장 (%s)" % [
+				str(GameStateScript.get_difficulty_preset(StringName(dm.get("difficulty", &"normal")))["label"]),
 				int(dm.get("day", 1)),
 				int(dm.get("hp", 100)),
 				int(dm.get("card_count", 0)),
@@ -7578,7 +7822,7 @@ func open_main_menu(save_path: String = "") -> bool:
 	if not latest_hist.is_empty():
 		var st: String = str(latest_hist.get("state", "ended"))
 		var st_label: String = "생존 승리" if st == "victory" else ("사망" if st == "game_over" else "중단")
-		card_lines.append("최근 종료 기록: [%s] Day %d · %s" % [
+		card_lines.append("[b]최근 종료 기록[/b]\n[lb]%s] Day %d · %s" % [
 			st_label,
 			int(latest_hist.get("day", 1)),
 			str(latest_hist.get("end_reason", "기록 완료")),
@@ -7610,9 +7854,8 @@ func open_main_menu(save_path: String = "") -> bool:
 				relic_names.append(_get_item_display_name(ev as Dictionary, false))
 
 	var final_lines: PackedStringArray = PackedStringArray([
-		"Best Survival: %d Days" % best_days,
-		"Key Relics: %s" % (", ".join(relic_names) if not relic_names.is_empty() else "없음"),
-		"",
+		"[b]Best Survival[/b]\n%d Days" % best_days,
+		"[b]Key Relics[/b]\n%s" % (", ".join(relic_names) if not relic_names.is_empty() else "없음"),
 	])
 	final_lines.append_array(card_lines)
 
@@ -7622,7 +7865,7 @@ func open_main_menu(save_path: String = "") -> bool:
 		_menu_latest_record_body_label.text = "\n".join(final_lines)
 	if _menu_continue_button != null:
 		_menu_continue_button.disabled = not has_save
-		_menu_continue_button.text = "▶  CONTINUE\n%s" % continue_sub
+		((_menu_button_parts[_menu_continue_button] as Dictionary)["sub"] as Label).text = continue_sub
 	_refresh_menu_history_display()
 	_refresh_menu_settings_display()
 	_main_menu_layer.visible = true
@@ -7652,16 +7895,16 @@ func close_main_menu() -> void:
 ## NEW GAME 버튼: 기존 저장이 있으면 덮어쓰기 확인을 먼저 띄운다.
 func request_new_game_from_menu() -> bool:
 	var save_path: String = _main_menu_save_path if not _main_menu_save_path.is_empty() else DEFAULT_SAVE_PATH
-	if not FileAccess.file_exists(save_path):
-		return trigger_new_game_from_menu()
 	_ensure_new_game_confirm_dialog()
 	var save_line: String = ""
-	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
+	var has_save: bool = FileAccess.file_exists(save_path)
+	if has_save and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
 		var meta: Dictionary = _game_state.call("get_save_metadata", save_path) as Dictionary
 		if bool(meta.get("valid", false)):
-			save_line = "기존 저장: Day %d · 체력 %d · 배낭 %d장\n" % [int(meta.get("day", 1)), int(meta.get("hp", 100)), int(meta.get("card_count", 0))]
-	_new_game_confirm_body_label.text = "%s새 게임을 시작하면 다음 자동 저장 때 덮어씁니다.\n새 게임을 시작할까요?" % save_line
-	_new_game_confirm_body_label.add_theme_font_size_override("font_size", 17)
+			save_line = "기존 저장: %s · Day %d · 체력 %d · 배낭 %d장\n" % [str(GameStateScript.get_difficulty_preset(StringName(meta.get("difficulty", &"normal")))["label"]), int(meta.get("day", 1)), int(meta.get("hp", 100)), int(meta.get("card_count", 0))]
+	_new_game_confirm_body_label.text = ("%s새 게임을 시작하면 다음 자동 저장 때 덮어씁니다.\n" % save_line if has_save else "") + "이 난이도로 새 게임을 시작할까요?"
+	select_new_game_difficulty(&"normal")
+	_style_new_game_dialog()
 	_new_game_confirm_layer.move_to_front()
 	_new_game_confirm_layer.visible = true
 	return false
@@ -7673,7 +7916,23 @@ func is_new_game_confirm_visible() -> bool:
 
 func confirm_new_game_dialog() -> bool:
 	cancel_new_game_dialog()
-	return trigger_new_game_from_menu()
+	return trigger_new_game_from_menu(_new_game_difficulty)
+
+
+## V2-11: 새 게임 팝업에서 난이도를 고른다. 실제 적용은 '예'를 누를 때 한다.
+func select_new_game_difficulty(id: StringName) -> void:
+	_new_game_difficulty = GameStateScript.normalize_difficulty(id)
+	var p: Dictionary = GameStateScript.get_difficulty_preset(_new_game_difficulty)
+	for key: StringName in _new_game_difficulty_buttons:
+		var btn: Button = _new_game_difficulty_buttons[key] as Button
+		var is_on: bool = key == _new_game_difficulty
+		btn.text = ("✔ " if is_on else "") + str(GameStateScript.get_difficulty_preset(key)["label"])
+		UiThemeB.apply_button_theme(btn, &"gold" if is_on else &"secondary")
+		_apply_menu_slice_button(btn, is_on)
+	_new_game_difficulty_desc_label.text = "목표 %d일 · 하루 행동력 %d\n허기·갈증 감소 x%.1f · 추위 x%.1f\n소음 한계 %d%% · 적 위협 x%.1f\n행동력 0에서 전투 시 체력 -%d" % [
+		int(p["target_days"]), int(p["max_ap"]), int(p["vital_drain_pct"]) / 100.0, int(p["outdoor_drop_pct"]) / 100.0,
+		int(p["noise_threshold_pct"]), int(p["threat_pct"]) / 100.0, int(p["zero_ap_hp_penalty"]),
+	]
 
 
 func cancel_new_game_dialog() -> void:
@@ -7698,12 +7957,27 @@ func _ensure_new_game_confirm_dialog() -> void:
 	panel.custom_minimum_size = Vector2(minf(480.0, (_last_responsive_metrics["viewport_size"] as Vector2).x - 24.0), 0.0)
 	panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_CAUTION))
 	center.add_child(panel)
+	_new_game_confirm_panel = panel
 	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 10)
 	panel.add_child(vbox)
-	var title: Label = _create_label("새 게임 확인", 15, COLOR_CAUTION)
+	var title: Label = _create_label("새 게임 · 난이도 선택", 15, UiThemeB.COLOR_INK)
+	title.add_theme_font_override("font", _get_menu_title_font())
+	_new_game_confirm_title_label = title
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
+	var diff_row: HBoxContainer = HBoxContainer.new()
+	diff_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(diff_row)
+	for diff_id: StringName in GameStateScript.DIFFICULTY_IDS:
+		var diff_btn: Button = _create_button("", select_new_game_difficulty.bind(diff_id))
+		diff_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		diff_row.add_child(diff_btn)
+		_new_game_difficulty_buttons[diff_id] = diff_btn
+	_new_game_difficulty_desc_label = _create_label("", 12, COLOR_TEXT)
+	_new_game_difficulty_desc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_new_game_difficulty_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_new_game_difficulty_desc_label)
 	_new_game_confirm_body_label = _create_label("", 12, COLOR_TEXT)
 	_new_game_confirm_body_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_new_game_confirm_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -7716,11 +7990,13 @@ func _ensure_new_game_confirm_dialog() -> void:
 	UiThemeB.apply_button_theme(_new_game_confirm_no_button, &"gold")
 	btn_row.add_child(_new_game_confirm_yes_button)
 	btn_row.add_child(_new_game_confirm_no_button)
-	_add_corner_close_button(panel, cancel_new_game_dialog, "취소")
+	_new_game_confirm_close_button = _add_corner_close_button(panel, cancel_new_game_dialog, "취소")
 	apply_responsive_layout()
 
 
-func trigger_new_game_from_menu() -> bool:
+func trigger_new_game_from_menu(new_difficulty: StringName = &"") -> bool:
+	if not new_difficulty.is_empty() and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("set_difficulty"):
+		_game_state.call("set_difficulty", new_difficulty)
 	var ok: bool = trigger_reset_retry(true, true)
 	close_main_menu()
 	return ok
@@ -7768,7 +8044,7 @@ func _refresh_menu_settings_display() -> void:
 		if _is_endless_game_mode():
 			_menu_settings_game_mode_button.text = "규칙: 무한엔딩"
 		else:
-			_menu_settings_game_mode_button.text = "규칙: %d일" % _get_target_survival_days()
+			_menu_settings_game_mode_button.text = "규칙: %d일 (%s)" % [_get_target_survival_days(), _get_difficulty_label()]
 	if _menu_settings_locale_button != null:
 		_menu_settings_locale_button.text = _format_locale_button_text(get_locale_code())
 
@@ -11565,7 +11841,7 @@ func _update_game_mode_display() -> void:
 	else:
 		var target_days: int = _get_target_survival_days()
 		_game_mode_button.text = "규칙: %d일" % target_days
-		_game_mode_button.tooltip_text = "%d일 목표 생존 모드" % target_days
+		_game_mode_button.tooltip_text = "%d일 목표 생존 모드 (난이도: %s)" % [target_days, _get_difficulty_label()]
 		_game_mode_button.add_theme_color_override("font_color", COLOR_OK)
 
 
@@ -11647,6 +11923,9 @@ func start_manual_combat(
 	var entry_cost_msg: String = "돌입 AP -%d" % entry_ap_spent if entry_ap_spent > 0 else ("AP 부족 강행 HP -%d" % entry_hp_pen if entry_hp_pen > 0 else "주사위 판정")
 
 	close_backpack_modal()
+	# 우측 ACTION 패널이 전투 창과 겹치지 않게 접어 두고, 전투가 끝나면 되돌린다
+	_reopen_action_after_combat = _reopen_action_after_combat or is_action_toast_open()
+	close_action_toast()
 	if _ui_built and _root_control != null:
 		_ensure_manual_combat_modal()
 		if _combat_session_layer != null:
@@ -11759,6 +12038,10 @@ func close_manual_combat(clear_session: bool = true) -> void:
 		_combat_session_layer.visible = false
 	_sync_board_chrome_for_modals()
 	refresh_from_state()
+	if clear_session:
+		if _reopen_action_after_combat:
+			open_action_toast()
+		_reopen_action_after_combat = false
 
 
 func get_last_enemy_turn_report() -> Dictionary:
@@ -11897,13 +12180,48 @@ func is_combat_quick_items_open() -> bool:
 	return _combat_quick_item_open and _combat_quick_item_panel != null and is_instance_valid(_combat_quick_item_panel) and _combat_quick_item_panel.visible
 
 
+## 전투에서 쓸 수 있는 가방 아이템: 일반 소비품 + 연막탄 같은 전투 전용품. [{"index", "card", "effect", "flee_pct"}]
+func get_combat_item_entries() -> Array[Dictionary]:
+	var entries: Array[Dictionary] = get_usable_card_entries()
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("get_cards"):
+		return entries
+	var cards: Array = _game_state.call("get_cards") as Array
+	for i: int in range(cards.size()):
+		var flee_pct: int = int(ForagingSystem.get_combat_effect(cards[i] as Dictionary).get("flee_pct", 0)) if cards[i] is Dictionary else 0
+		if flee_pct > 0:
+			entries.append({"index": i, "card": cards[i], "effect": {}, "flee_pct": flee_pct})
+	return entries
+
+
+## USE ITEM 옆 칩: 같은 아이템은 수량으로 묶고, 회복량이 큰 것과 도주 보정을 앞에 둔다.
+func get_combat_chip_entries() -> Array[Dictionary]:
+	var groups: Dictionary = {}
+	for entry: Dictionary in get_combat_item_entries():
+		var hp_gain: int = int(((entry["effect"] as Dictionary).get("delta", {}) as Dictionary).get("hp", 0))
+		var flee_pct: int = int(entry.get("flee_pct", 0))
+		if hp_gain <= 0 and flee_pct <= 0:
+			continue
+		var id: String = str((entry["card"] as Dictionary).get("id", ""))
+		if groups.has(id):
+			groups[id]["count"] += 1
+		else:
+			groups[id] = {"id": id, "index": entry["index"], "card": entry["card"], "hp": hp_gain, "flee_pct": flee_pct, "count": 1}
+	var chips: Array[Dictionary] = []
+	chips.assign(groups.values())
+	chips.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["hp"]) > int(b["hp"]))
+	var flee_pos: int = chips.find_custom(func(c: Dictionary) -> bool: return int(c["flee_pct"]) > 0)
+	if flee_pos > 1:
+		chips.insert(1, chips.pop_at(flee_pos)) # 회복품이 많아도 도주 보정은 항상 보이게 한다
+	return chips.slice(0, COMBAT_CHIP_LIMIT)
+
+
 func set_combat_quick_items_open(open_flag: bool) -> bool:
 	if _active_combat_session == null or bool(_active_combat_session.call("is_finished")):
 		_combat_quick_item_open = false
 		if _combat_quick_item_panel != null and is_instance_valid(_combat_quick_item_panel):
 			_combat_quick_item_panel.visible = false
 		return false
-	if open_flag and get_usable_card_entries().is_empty():
+	if open_flag and get_combat_item_entries().is_empty():
 		_combat_quick_item_open = false
 		if _combat_quick_item_panel != null and is_instance_valid(_combat_quick_item_panel):
 			_combat_quick_item_panel.visible = false
@@ -11915,6 +12233,81 @@ func set_combat_quick_items_open(open_flag: bool) -> bool:
 
 func toggle_combat_quick_items() -> bool:
 	return set_combat_quick_items_open(not _combat_quick_item_open)
+
+
+func _get_combat_art(file_name: String) -> Texture2D:
+	for dir: String in COMBAT_ART_DIRS:
+		var tex: Texture2D = _load_cached_item_texture(dir + file_name)
+		if tex != null:
+			return tex
+	return null
+
+
+func _get_combat_item_icon(card: Dictionary) -> Texture2D:
+	var icon_name: String = str(COMBAT_QUICK_ICONS.get(str(card.get("id", "")), ""))
+	var tex: Texture2D = _get_combat_art("quick_icons/%s.png" % icon_name) if not icon_name.is_empty() else null
+	return tex if tex != null else _get_item_icon_texture(card)
+
+
+## 선택한 적의 발밑 헥스 레티클. 그림이 없으면 코드로 육각형을 그린다.
+func _build_target_reticle() -> Control:
+	var tex: Texture2D = _get_combat_art("slices/target_reticle.png")
+	if tex == null:
+		tex = _get_combat_art("slices/reticle_hex.png")
+	if tex != null:
+		var rect: TextureRect = TextureRect.new()
+		rect.texture = tex
+		rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		rect.stretch_mode = TextureRect.STRETCH_SCALE # 바닥에 놓인 것처럼 세로로 눌러 그린다
+		return rect
+	var shape: Control = Control.new()
+	shape.draw.connect(func() -> void:
+		var pts: PackedVector2Array = PackedVector2Array()
+		for i: int in range(7):
+			pts.append(shape.size * 0.5 + Vector2.from_angle(deg_to_rad(60.0 * i - 90.0)) * shape.size * 0.48)
+		shape.draw_polyline(pts, COLOR_WARN, 2.5, true)
+	)
+	return shape
+
+
+## 선택한 적을 둘러싸는 코너 브래킷. 모서리 조각 → 통짜 그림 → 코드 순으로 대신한다.
+func _build_target_brackets() -> Control:
+	var layer: Control = Control.new()
+	var corners: Array[Texture2D] = []
+	for corner: String in ["tl", "tr", "bl", "br"]:
+		corners.append(_get_combat_art("slices/bracket_%s.png" % corner))
+	var whole: Texture2D = _get_combat_art("slices/target_bracket.png")
+	if whole == null:
+		whole = _get_combat_art("target_bracket.png")
+	if not corners.has(null):
+		for i: int in range(4):
+			var rect: TextureRect = TextureRect.new()
+			rect.texture = corners[i]
+			rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			rect.anchor_left = 0.0 if i % 2 == 0 else 0.76
+			rect.anchor_right = rect.anchor_left + 0.24
+			rect.anchor_top = 0.0 if i < 2 else 0.76
+			rect.anchor_bottom = rect.anchor_top + 0.24
+			rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			layer.add_child(rect)
+	elif whole != null:
+		var frame: TextureRect = TextureRect.new()
+		frame.texture = whole
+		frame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		layer.add_child(frame)
+	else:
+		layer.draw.connect(func() -> void:
+			var arm: float = layer.size.x * 0.20
+			for corner_pos: Vector2 in [Vector2.ZERO, Vector2(1, 0), Vector2(0, 1), Vector2.ONE]:
+				var at: Vector2 = corner_pos * layer.size
+				var inward: Vector2 = Vector2.ONE - corner_pos * 2.0
+				layer.draw_polyline(PackedVector2Array([at + Vector2(arm * inward.x, 0.0), at, at + Vector2(0.0, arm * inward.y)]), COLOR_WARN, 3.0, true)
+		)
+	return layer
 
 
 func _format_quick_item_effect_hint(effect: Dictionary) -> String:
@@ -12027,6 +12420,18 @@ func _build_miniature_piece_widget(piece_tex: Texture2D, ring_tex: Texture2D, wi
 	return box
 
 
+func _create_combat_strip_label(text: String, font_size: int, color: Color) -> Label:
+	var label: Label = Label.new()
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.add_theme_constant_override("line_spacing", -2)
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	return label
+
+
 func _ensure_manual_combat_modal() -> void:
 	if _combat_session_panel != null or not _ui_built or _root_control == null:
 		return
@@ -12053,7 +12458,8 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_session_panel.name = "ManualCombatModalPanel"
 	_combat_session_panel.custom_minimum_size = Vector2(maxf(960.0, float(m.get("backpack_width", BACKPACK_POPUP_WIDTH))), 0.0)
 	_combat_session_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_combat_session_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(14.0, 10.0))
+	var frame: StyleBox = _create_menu_slice_style("panel_record", 0.34, 90.0, 90.0, Vector4(22.0, 18.0, 22.0, 18.0))
+	_combat_session_panel.add_theme_stylebox_override("panel", frame if frame != null else UiThemeB.create_board_book_frame_style(14.0, 10.0))
 	center.add_child(_combat_session_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
@@ -12067,14 +12473,16 @@ func _ensure_manual_combat_modal() -> void:
 
 	var hdr_plaque: PanelContainer = PanelContainer.new()
 	hdr_plaque.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hdr_plaque.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.84, 0.67, 0.48, 1.0), UiThemeB.COLOR_WOOD_DARK, 2, 8, 12.0, 3.0))
+	var plaque_style: StyleBox = _create_menu_slice_style("button_pressed", 0.19, 66.0, 66.0, Vector4(16.0, 4.0, 16.0, 4.0))
+	hdr_plaque.add_theme_stylebox_override("panel", plaque_style if plaque_style != null else UiThemeB.create_panel_style(Color(0.84, 0.67, 0.48, 1.0), UiThemeB.COLOR_WOOD_DARK, 2, 8, 12.0, 3.0))
 	hdr_row.add_child(hdr_plaque)
 
 	_combat_header_label = Label.new()
 	_combat_header_label.text = "COMBAT · 수동 전투 (Turn 1)"
 	_combat_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_combat_header_label.add_theme_font_size_override("font_size", 18)
-	_combat_header_label.add_theme_color_override("font_color", Color(0.20, 0.12, 0.06, 1.0))
+	_combat_header_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_combat_header_label.add_theme_color_override("font_color", UiThemeB.COLOR_CREAM if plaque_style != null else Color(0.20, 0.12, 0.06, 1.0))
 	hdr_plaque.add_child(_combat_header_label)
 
 	_combat_ap_status_label = Label.new()
@@ -12101,26 +12509,38 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_corner_close_button = _add_corner_close_button(hdr_row, _on_combat_close_pressed, "전투 종료 확인")
 	_combat_corner_close_button.visible = false
 
-	# 시안 B 전투 아레나 보드: 좌측 생존자 말 vs 중앙 예상 피해 콜아웃 vs 우측 다중 적 말 미니어처
+	# 전투 스테이지: 헥스 배경 위에 생존자 말 · 예상 피해 · 적 1~N명을 세우고, 아래에 판정 스트립을 붙인다
 	var arena_panel: PanelContainer = PanelContainer.new()
 	arena_panel.name = "CombatArenaPanel"
-	arena_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 10.0))
+	arena_panel.clip_contents = true
+	arena_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 6, 2.0, 2.0))
 	vbox.add_child(arena_panel)
+	var bg_tex: Texture2D = _get_combat_art("combat_hex_bg.png")
+	if bg_tex != null:
+		var bg_rect: TextureRect = TextureRect.new()
+		bg_rect.name = "CombatHexBackground"
+		bg_rect.texture = bg_tex
+		bg_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		bg_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		bg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		arena_panel.add_child(bg_rect)
 
 	var arena_vbox: VBoxContainer = VBoxContainer.new()
-	arena_vbox.add_theme_constant_override("separation", 8)
+	arena_vbox.add_theme_constant_override("separation", 4)
 	arena_panel.add_child(arena_vbox)
 
 	var arena_row: HBoxContainer = HBoxContainer.new()
 	arena_row.name = "CombatArenaRow"
 	arena_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	arena_row.add_theme_constant_override("separation", 18)
+	arena_row.add_theme_constant_override("separation", 8)
+	arena_row.custom_minimum_size = Vector2(0.0, 216.0)
 	arena_vbox.add_child(arena_row)
 
 	# 좌측: 생존자 미니어처 말 + 베이스 링
 	var player_piece_box: VBoxContainer = VBoxContainer.new()
 	player_piece_box.name = "CombatPlayerPieceBox"
-	player_piece_box.custom_minimum_size = Vector2(180.0, 0.0)
+	player_piece_box.custom_minimum_size = Vector2(190.0, 0.0)
 	player_piece_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	player_piece_box.add_theme_constant_override("separation", 4)
 	arena_row.add_child(player_piece_box)
@@ -12128,7 +12548,7 @@ func _ensure_manual_combat_modal() -> void:
 	var p_mini: Control = _build_miniature_piece_widget(
 		_get_enemy_piece_texture("player"),
 		_get_base_ring_texture("player"),
-		Vector2(118.0, 118.0)
+		Vector2(136.0, 136.0)
 	)
 	player_piece_box.add_child(p_mini)
 
@@ -12142,7 +12562,7 @@ func _ensure_manual_combat_modal() -> void:
 	# 중앙: 시안 B 예상 피해 & 명중률 강조 콜아웃
 	var callout_vbox: VBoxContainer = VBoxContainer.new()
 	callout_vbox.name = "CombatCalloutVBox"
-	callout_vbox.custom_minimum_size = Vector2(180.0, 0.0)
+	callout_vbox.custom_minimum_size = Vector2(150.0, 0.0)
 	callout_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	callout_vbox.add_theme_constant_override("separation", 2)
 	arena_row.add_child(callout_vbox)
@@ -12173,140 +12593,79 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_targets_row.name = "CombatTargetsRow"
 	_combat_targets_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_combat_targets_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_combat_targets_row.add_theme_constant_override("separation", 14)
+	_combat_targets_row.add_theme_constant_override("separation", 6)
 	arena_row.add_child(_combat_targets_row)
 
-	# 아레나 하단 중앙: 주사위 수정치 · 명중률 · 3주사위 띠 (#F5EBE0 샌드 바)
+	# 판정 스트립: 수정치 | d6 3개 | 예상 피해·치명 | 명중률
+	var strip_margin: MarginContainer = MarginContainer.new()
+	for side: String in ["margin_left", "margin_right"]:
+		strip_margin.add_theme_constant_override(side, 70)
+	strip_margin.add_theme_constant_override("margin_bottom", 6)
+	arena_vbox.add_child(strip_margin)
 	var dice_panel: PanelContainer = PanelContainer.new()
 	dice_panel.name = "CombatDiceBarPanel"
-	dice_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_SAND_DEEP.darkened(0.15), 1, 8, 12.0, 7.0))
-	arena_vbox.add_child(dice_panel)
-
+	dice_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(UiThemeB.COLOR_SAND, 0.94), UiThemeB.COLOR_WOOD_LIGHT, 1, 8, 14.0, 5.0))
+	strip_margin.add_child(dice_panel)
 	var dice_vbox: VBoxContainer = VBoxContainer.new()
-	dice_vbox.add_theme_constant_override("separation", 5)
+	dice_vbox.add_theme_constant_override("separation", 2)
 	dice_panel.add_child(dice_vbox)
+	var strip_row: HBoxContainer = HBoxContainer.new()
+	strip_row.name = "CombatDiceRollRow"
+	strip_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	strip_row.add_theme_constant_override("separation", 14)
+	dice_vbox.add_child(strip_row)
 
-	var chance_row: HBoxContainer = HBoxContainer.new()
-	chance_row.add_theme_constant_override("separation", 10)
-	dice_vbox.add_child(chance_row)
+	_combat_modifier_label = _create_combat_strip_label("공격 수정치 +0", 14, UiThemeB.COLOR_INK)
+	strip_row.add_child(_combat_modifier_label)
+	strip_row.add_child(VSeparator.new())
+	var die_parts: Array[Dictionary] = []
+	for i: int in range(3):
+		var die_box: HBoxContainer = HBoxContainer.new()
+		die_box.add_theme_constant_override("separation", 4)
+		strip_row.add_child(die_box)
+		var die_icon: TextureRect = TextureRect.new()
+		die_icon.custom_minimum_size = Vector2(34.0, 34.0)
+		die_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		die_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		die_box.add_child(die_icon)
+		var die_label: Label = _create_combat_strip_label("", 12, COLOR_TEXT)
+		die_label.size_flags_horizontal = Control.SIZE_FILL
+		die_label.custom_minimum_size = Vector2(34.0, 0.0)
+		die_box.add_child(die_label)
+		die_parts.append({"icon": die_icon, "label": die_label})
+	_combat_dice_player_icon = die_parts[0]["icon"]
+	_combat_dice_player_label = die_parts[0]["label"]
+	_combat_dice_enemy_icon = die_parts[1]["icon"]
+	_combat_dice_enemy_label = die_parts[1]["label"]
+	_combat_dice_damage_icon = die_parts[2]["icon"]
+	_combat_dice_damage_label = die_parts[2]["label"]
+	strip_row.add_child(VSeparator.new())
+	_combat_expected_dmg_label = _create_combat_strip_label("예상 피해 4", 14, UiThemeB.COLOR_INK)
+	strip_row.add_child(_combat_expected_dmg_label)
+	strip_row.add_child(VSeparator.new())
+	_combat_hit_chance_label = _create_combat_strip_label("75%", 24, COLOR_OK)
+	_combat_hit_chance_label.size_flags_horizontal = Control.SIZE_FILL
+	strip_row.add_child(_combat_hit_chance_label)
+	var hit_caption: Label = _create_combat_strip_label("명중률", 12, COLOR_MUTED)
+	hit_caption.size_flags_horizontal = Control.SIZE_FILL
+	strip_row.add_child(hit_caption)
 
-	_combat_hit_chance_label = Label.new()
-	_combat_hit_chance_label.text = "명중률 75% (맨손)"
-	_combat_hit_chance_label.add_theme_font_size_override("font_size", 14)
-	_combat_hit_chance_label.add_theme_color_override("font_color", COLOR_OK)
-	chance_row.add_child(_combat_hit_chance_label)
-
-	_combat_expected_dmg_label = Label.new()
-	_combat_expected_dmg_label.text = "공격 수정치 +0 · 예상 피해 1-6 DMG (평균 4 · 치명 17% on 6)"
-	_combat_expected_dmg_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_combat_expected_dmg_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_combat_expected_dmg_label.add_theme_font_size_override("font_size", 13)
-	_combat_expected_dmg_label.add_theme_color_override("font_color", UiThemeB.COLOR_INK)
-	chance_row.add_child(_combat_expected_dmg_label)
-
-	_combat_flee_chance_label = Label.new()
-	_combat_flee_chance_label.text = "도주율 70%"
-	_combat_flee_chance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_combat_flee_chance_label.add_theme_font_size_override("font_size", 14)
-	_combat_flee_chance_label.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK)
-	chance_row.add_child(_combat_flee_chance_label)
-
-	_combat_hit_chance_bar = ProgressBar.new()
-	_combat_hit_chance_bar.name = "CombatHitChanceBar"
-	_combat_hit_chance_bar.min_value = 0.0
-	_combat_hit_chance_bar.max_value = 100.0
-	_combat_hit_chance_bar.value = 75.0
-	_combat_hit_chance_bar.show_percentage = false
-	_combat_hit_chance_bar.custom_minimum_size = Vector2(0.0, 9.0)
-	_combat_hit_chance_bar.add_theme_stylebox_override("background", UiThemeB.create_bar_bg_style())
-	_combat_hit_chance_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(COLOR_OK))
-	dice_vbox.add_child(_combat_hit_chance_bar)
-
-	var dice_row: HBoxContainer = HBoxContainer.new()
-	dice_row.name = "CombatDiceRollRow"
-	dice_row.add_theme_constant_override("separation", 8)
-	dice_vbox.add_child(dice_row)
-
-	var p_die_box: PanelContainer = PanelContainer.new()
-	p_die_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p_die_box.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD, 8.0, 3.0))
-	dice_row.add_child(p_die_box)
-	var p_die_hbox: HBoxContainer = HBoxContainer.new()
-	p_die_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	p_die_hbox.add_theme_constant_override("separation", 6)
-	p_die_box.add_child(p_die_hbox)
-	_combat_dice_player_icon = TextureRect.new()
-	_combat_dice_player_icon.custom_minimum_size = Vector2(24.0, 24.0)
-	_combat_dice_player_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_combat_dice_player_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_combat_dice_player_icon.texture = _load_cached_item_texture("res://assets/ui/dice/die_d6_6.png")
-	_combat_dice_player_icon.modulate = Color(1.0, 1.0, 1.0, 0.55)
-	p_die_hbox.add_child(_combat_dice_player_icon)
-	_combat_dice_player_label = Label.new()
-	_combat_dice_player_label.text = "아군 d6: -"
-	_combat_dice_player_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_combat_dice_player_label.add_theme_font_size_override("font_size", 13)
-	_combat_dice_player_label.add_theme_color_override("font_color", COLOR_TEXT)
-	p_die_hbox.add_child(_combat_dice_player_label)
-
-	var e_die_box: PanelContainer = PanelContainer.new()
-	e_die_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	e_die_box.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_CREAM, COLOR_WARN, 8.0, 3.0))
-	dice_row.add_child(e_die_box)
-	var e_die_hbox: HBoxContainer = HBoxContainer.new()
-	e_die_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	e_die_hbox.add_theme_constant_override("separation", 6)
-	e_die_box.add_child(e_die_hbox)
-	_combat_dice_enemy_icon = TextureRect.new()
-	_combat_dice_enemy_icon.custom_minimum_size = Vector2(24.0, 24.0)
-	_combat_dice_enemy_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_combat_dice_enemy_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_combat_dice_enemy_icon.texture = _load_cached_item_texture("res://assets/ui/dice/die_d6_3.png")
-	_combat_dice_enemy_icon.modulate = Color(1.0, 1.0, 1.0, 0.55)
-	e_die_hbox.add_child(_combat_dice_enemy_icon)
-	_combat_dice_enemy_label = Label.new()
-	_combat_dice_enemy_label.text = "적 d6: -"
-	_combat_dice_enemy_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_combat_dice_enemy_label.add_theme_font_size_override("font_size", 13)
-	_combat_dice_enemy_label.add_theme_color_override("font_color", COLOR_TEXT)
-	e_die_hbox.add_child(_combat_dice_enemy_label)
-
-	var d_die_box: PanelContainer = PanelContainer.new()
-	d_die_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	d_die_box.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD_DARK, 8.0, 3.0))
-	dice_row.add_child(d_die_box)
-	var d_die_hbox: HBoxContainer = HBoxContainer.new()
-	d_die_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	d_die_hbox.add_theme_constant_override("separation", 6)
-	d_die_box.add_child(d_die_hbox)
-	_combat_dice_damage_icon = TextureRect.new()
-	_combat_dice_damage_icon.custom_minimum_size = Vector2(24.0, 24.0)
-	_combat_dice_damage_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_combat_dice_damage_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_combat_dice_damage_icon.texture = _load_cached_item_texture("res://assets/ui/dice/die_d6_4.png")
-	_combat_dice_damage_icon.modulate = Color(1.0, 1.0, 1.0, 0.55)
-	d_die_hbox.add_child(_combat_dice_damage_icon)
-	_combat_dice_damage_label = Label.new()
-	_combat_dice_damage_label.text = "피해 d6: -"
-	_combat_dice_damage_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_combat_dice_damage_label.add_theme_font_size_override("font_size", 13)
-	_combat_dice_damage_label.add_theme_color_override("font_color", COLOR_TEXT)
-	d_die_hbox.add_child(_combat_dice_damage_label)
-
-	_combat_dice_summary_label = Label.new()
-	_combat_dice_summary_label.text = "공격·아이템 사용·도주 중 행동을 선택하세요."
-	_combat_dice_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_combat_dice_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_combat_dice_summary_label.add_theme_font_size_override("font_size", 13)
-	_combat_dice_summary_label.add_theme_color_override("font_color", COLOR_MUTED)
+	_combat_dice_summary_label = _create_combat_strip_label("", 12, COLOR_MUTED)
+	_combat_dice_summary_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	dice_vbox.add_child(_combat_dice_summary_label)
 
 	# 시안 B 3단계: 인라인 퀵 아이템 팝오버 (3버튼 행 바깥에 배치해 3버튼 규격 엄수)
 	_combat_quick_item_panel = PanelContainer.new()
 	_combat_quick_item_panel.name = "CombatQuickItemPanel"
 	_combat_quick_item_panel.visible = false
-	_combat_quick_item_panel.add_theme_stylebox_override("panel", UiThemeB.create_toast_card_style())
-	vbox.add_child(_combat_quick_item_panel)
+	_combat_quick_item_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_WOOD_FRAME))
+	# 창 높이를 밀어 올리지 않도록 화면 가운데에 띄운다
+	_combat_quick_item_panel.custom_minimum_size = Vector2(620.0, 0.0)
+	var quick_center: CenterContainer = CenterContainer.new()
+	quick_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	quick_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_combat_session_layer.add_child(quick_center)
+	quick_center.add_child(_combat_quick_item_panel)
 
 	var quick_vbox: VBoxContainer = VBoxContainer.new()
 	quick_vbox.add_theme_constant_override("separation", 5)
@@ -12335,11 +12694,11 @@ func _ensure_manual_combat_modal() -> void:
 	# 하단 플레이어 턴 행동 카드 (PLAYER TURN — Select Target & Action)
 	var action_deck: PanelContainer = PanelContainer.new()
 	action_deck.name = "CombatActionDeckPanel"
-	action_deck.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 8.0))
+	action_deck.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 0.75), UiThemeB.COLOR_WOOD_FRAME, 2, 6, 12.0, 4.0))
 	vbox.add_child(action_deck)
 
 	var deck_vbox: VBoxContainer = VBoxContainer.new()
-	deck_vbox.add_theme_constant_override("separation", 5)
+	deck_vbox.add_theme_constant_override("separation", 3)
 	action_deck.add_child(deck_vbox)
 
 	var turn_prompt: Label = Label.new()
@@ -12348,6 +12707,7 @@ func _ensure_manual_combat_modal() -> void:
 	turn_prompt.add_theme_font_size_override("font_size", 14)
 	turn_prompt.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	deck_vbox.add_child(turn_prompt)
+	_combat_turn_prompt_label = turn_prompt
 
 	# 시안 B 수동 전투 3버튼 (DEFEND 제외): ATTACK(AP 1) / USE ITEM / FLEE(AP 1)
 	_combat_action_buttons_row = HBoxContainer.new()
@@ -12367,11 +12727,29 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_flee_button.name = "CombatFleeButton"
 	UiThemeB.apply_button_theme(_combat_flee_button, &"menu_card")
 	_apply_button_icon(_combat_flee_button, "res://assets/ui/icons/icon_flee.png", 26)
+	for act_btn: Button in [_combat_attack_button, _combat_use_item_button, _combat_flee_button]:
+		act_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		act_btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		act_btn.add_theme_constant_override("icon_max_width", 34)
+		_apply_menu_slice_button(act_btn, act_btn == _combat_attack_button, 1.0)
+	# 가운데 칸 = USE ITEM 버튼 + 바로 쓰는 아이템 칩
+	var item_cell: HBoxContainer = HBoxContainer.new()
+	item_cell.name = "CombatUseItemCell"
+	item_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	item_cell.size_flags_stretch_ratio = 1.45
+	item_cell.add_theme_constant_override("separation", 6)
+	item_cell.add_child(_combat_use_item_button)
+	_combat_chip_box = VBoxContainer.new()
+	_combat_chip_box.name = "CombatItemChips"
+	_combat_chip_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_combat_chip_box.add_theme_constant_override("separation", 2)
+	item_cell.add_child(_combat_chip_box)
 	_combat_action_buttons_row.add_child(_combat_attack_button)
-	_combat_action_buttons_row.add_child(_combat_use_item_button)
+	_combat_action_buttons_row.add_child(item_cell)
 	_combat_action_buttons_row.add_child(_combat_flee_button)
 
 	var sub_row: HBoxContainer = HBoxContainer.new()
+	_combat_action_sub_row = sub_row
 	sub_row.add_theme_constant_override("separation", 12)
 	deck_vbox.add_child(sub_row)
 
@@ -12386,6 +12764,7 @@ func _ensure_manual_combat_modal() -> void:
 	var item_sub_lbl: Label = Label.new()
 	item_sub_lbl.text = "AP 0 즉시 소비 · 공유 인벤토리"
 	item_sub_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	item_sub_lbl.size_flags_stretch_ratio = 1.45
 	item_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	item_sub_lbl.add_theme_font_size_override("font_size", 12)
 	item_sub_lbl.add_theme_color_override("font_color", COLOR_MUTED)
@@ -12415,6 +12794,127 @@ func _ensure_manual_combat_modal() -> void:
 	apply_responsive_layout()
 
 
+func _build_enemy_slot(index: int, e: Dictionary, is_target: bool, finished: bool, slot_width: float) -> Control:
+	var is_alive: bool = bool(e.get("alive", false)) and int(e.get("hp", 0)) > 0
+	var e_name: String = str(_active_combat_session.call("get_enemy_display_name", index))
+	var slot: VBoxContainer = VBoxContainer.new()
+	slot.name = "EnemyUnitCard_%d" % index
+	slot.custom_minimum_size = Vector2(slot_width, 0.0)
+	slot.alignment = BoxContainer.ALIGNMENT_CENTER
+	slot.add_theme_constant_override("separation", 2)
+
+	var tag: Label = _create_combat_strip_label("", 12, COLOR_MUTED)
+	if not is_alive:
+		tag.text = "처치됨"
+	elif is_target:
+		tag.text = "TARGET"
+		tag.add_theme_color_override("font_color", COLOR_WARN)
+	elif not finished:
+		tag.text = "Click to Target"
+	slot.add_child(tag)
+
+	var piece_px: float = minf(slot_width - 10.0, 126.0 if is_target else 106.0)
+	var stage: Control = Control.new()
+	stage.custom_minimum_size = Vector2(piece_px, 126.0)
+	stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	slot.add_child(stage)
+	if is_target:
+		var reticle: Control = _build_target_reticle()
+		reticle.anchor_left = -0.06
+		reticle.anchor_right = 1.06
+		reticle.anchor_top = 0.60
+		reticle.anchor_bottom = 1.04
+		reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		stage.add_child(reticle)
+	var mini_widget: Control = _build_miniature_piece_widget(
+		_get_enemy_piece_texture(str(e.get("id", "zombie"))),
+		_get_base_ring_texture(e.get("threat_level", e.get("threat_label", "low"))),
+		Vector2(piece_px, piece_px)
+	)
+	mini_widget.anchor_top = 1.0
+	mini_widget.anchor_bottom = 1.0
+	mini_widget.offset_top = -piece_px - 4.0
+	mini_widget.offset_bottom = -4.0
+	if not is_alive:
+		mini_widget.modulate = Color(0.65, 0.62, 0.58, 0.55)
+	stage.add_child(mini_widget)
+	if is_target:
+		var brackets: Control = _build_target_brackets()
+		brackets.set_anchors_preset(Control.PRESET_FULL_RECT)
+		brackets.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		stage.add_child(brackets)
+	if is_alive and not finished:
+		stage.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		stage.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				select_combat_target.call_deferred(index) # 슬롯을 다시 만들므로 입력 처리가 끝난 뒤 바꾼다
+		)
+
+	var btn: Button = Button.new()
+	btn.name = "EnemyTarget_%d" % index
+	btn.clip_text = true
+	btn.disabled = not is_alive or finished
+	btn.text = "%s%s\nHP %d/%d" % ["[TARGET] " if is_target else "", e_name, int(e.get("hp", 0)), maxi(1, int(e.get("max_hp", 14)))]
+	btn.add_theme_font_size_override("font_size", 13)
+	btn.add_theme_constant_override("line_spacing", -2)
+	var hover_style: StyleBox = UiThemeB.create_button_style(Color(UiThemeB.COLOR_GOLD_SOFT, 0.8), UiThemeB.COLOR_GOLD, 1, 6, 2.0, 1.0)
+	var flat_style: StyleBox = UiThemeB.create_button_style(Color(UiThemeB.COLOR_CREAM, 0.0), Color(UiThemeB.COLOR_GOLD, 0.0), 1, 6, 2.0, 1.0)
+	for state: String in ["normal", "disabled", "focus"]:
+		btn.add_theme_stylebox_override(state, flat_style)
+	for state: String in ["hover", "pressed"]:
+		btn.add_theme_stylebox_override(state, hover_style)
+	for color_key: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		btn.add_theme_color_override(color_key, UiThemeB.COLOR_INK)
+	btn.add_theme_color_override("font_disabled_color", COLOR_MUTED)
+	btn.pressed.connect(func() -> void: select_combat_target.call_deferred(index))
+	slot.add_child(btn)
+	_combat_target_buttons.append(btn)
+
+	var intent: Label = _create_combat_strip_label(_format_combat_intent_label(StringName(e.get("next_intent", &"strike"))) if is_alive and not finished else "", 11, COLOR_CAUTION)
+	intent.clip_text = true
+	slot.add_child(intent)
+	return slot
+
+
+## 하단 USE ITEM 옆 칩 버튼 (썸네일 · 이름 x수량 · 효과). 누르면 바로 1개를 쓴다.
+func _refresh_combat_item_chips(finished: bool) -> void:
+	_clear_container_children(_combat_chip_box)
+	var chips: Array[Dictionary] = []
+	if not finished:
+		chips = get_combat_chip_entries()
+	_combat_chip_box.visible = not chips.is_empty()
+	var active_flee: int = int((_active_combat_session.get("player") as Dictionary).get("item_flee_bonus_pct", 0))
+	for chip: Dictionary in chips:
+		var flee_pct: int = int(chip["flee_pct"])
+		var is_used: bool = flee_pct > 0 and active_flee >= flee_pct
+		var btn: Button = Button.new()
+		btn.name = "CombatChip_%s" % str(chip["id"])
+		btn.icon = _get_combat_item_icon(chip["card"] as Dictionary)
+		btn.expand_icon = true
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.custom_minimum_size = Vector2(178.0, 27.0)
+		btn.disabled = is_used
+		btn.text = "%s x%d · %s" % [_get_item_display_name(chip["card"], false), int(chip["count"]), "사용 중" if is_used else ("도주 +%d%%" % flee_pct if flee_pct > 0 else "체력 +%d" % int(chip["hp"]))]
+		UiThemeB.apply_button_theme(btn, &"pill")
+		for state: String in ["normal", "hover", "pressed", "disabled"]:
+			var box: StyleBox = btn.get_theme_stylebox(state)
+			box.content_margin_top = 1.0
+			box.content_margin_bottom = 1.0
+			box.content_margin_left = 6.0
+			box.content_margin_right = 6.0
+		btn.add_theme_constant_override("icon_max_width", 24)
+		btn.add_theme_font_size_override("font_size", 12)
+		btn.pressed.connect(_on_quick_combat_item_pressed.bind(int(chip["index"])), CONNECT_DEFERRED)
+		_combat_chip_box.add_child(btn)
+
+
+func _get_combat_weapon_name(weapon_bonus: int) -> String:
+	var weapon: Variant = _game_state.call("get_equipped_item", "weapon") if _game_state != null and _game_state.has_method("get_equipped_item") else {}
+	if weapon is Dictionary and not (weapon as Dictionary).is_empty():
+		return _get_item_display_name(weapon, false)
+	return "소지 무기" if weapon_bonus > 0 else "맨손"
+
+
 func _refresh_manual_combat_ui() -> void:
 	if not _ui_built or _combat_session_panel == null or _active_combat_session == null:
 		return
@@ -12434,10 +12934,14 @@ func _refresh_manual_combat_ui() -> void:
 				title_suffix = "도주 성공"
 			&"defeat":
 				title_suffix = "패배"
-	_combat_header_label.text = "%s · %s" % [src_lbl, title_suffix]
+	var foe_names: PackedStringArray = PackedStringArray()
+	for i: int in range((_active_combat_session.get("enemies") as Array).size()):
+		foe_names.append(str(_active_combat_session.call("get_enemy_display_name", i)))
+	_combat_header_label.text = "COMBAT: %s · %s" % [" & ".join(foe_names), title_suffix]
+	_combat_header_label.tooltip_text = src_lbl
 
 	if cur_ap <= 0:
-		_combat_ap_status_label.text = "AP 0/%d (행동 시 HP -20)" % max_ap_val
+		_combat_ap_status_label.text = "AP 0/%d (행동 시 HP -%d)" % [max_ap_val, int(_game_state.call("get_zero_ap_hp_penalty")) if _game_state != null and _game_state.has_method("get_zero_ap_hp_penalty") else 20]
 		_combat_ap_status_label.add_theme_color_override("font_color", COLOR_WARN)
 	else:
 		_combat_ap_status_label.text = "AP %d/%d" % [cur_ap, max_ap_val]
@@ -12450,88 +12954,18 @@ func _refresh_manual_combat_ui() -> void:
 	if _combat_player_piece_label != null:
 		_combat_player_piece_label.text = "SURVIVOR\nHP %d/%d · AP %d/%d" % [p_hp, p_max_hp, cur_ap, max_ap_val]
 
-	# 적 말 미니어처 + 타겟 버튼 재구성
+	# 적 1~N명 슬롯 재구성 (인원이 많으면 폭을 나눠 줄인다)
 	_clear_container_children(_combat_targets_row)
 	_combat_target_buttons.clear()
 	var enemies_arr: Array = _active_combat_session.get("enemies") as Array
 	var sel_idx: int = int(_active_combat_session.get("selected_target_index"))
 	var selected_enemy_name: String = "적"
+	var slot_width: float = clampf(630.0 / float(maxi(1, enemies_arr.size())) - 6.0, 92.0, 190.0)
 	for i: int in range(enemies_arr.size()):
-		var e: Dictionary = enemies_arr[i] as Dictionary
-		var e_id: String = str(e.get("id", "zombie"))
-		var e_alive: bool = bool(e.get("alive", false)) and int(e.get("hp", 0)) > 0
-		var is_selected: bool = (i == sel_idx) and e_alive
-		var ring_col: Color = Color(e.get("ring_color", COLOR_OK))
-		var e_name: String = str(e.get("name", "적"))
-		var e_hp: int = int(e.get("hp", 0))
-		var e_max_hp: int = maxi(1, int(e.get("max_hp", 14)))
-		var threat_val: Variant = e.get("threat_level", e.get("threat_label", "low"))
-		var intent_txt: String = _format_combat_intent_label(StringName(e.get("next_intent", &"strike")))
-		if is_selected:
-			selected_enemy_name = e_name
-
-		var unit_card: PanelContainer = PanelContainer.new()
-		unit_card.name = "EnemyUnitCard_%d" % i
-		unit_card.custom_minimum_size = Vector2(196.0, 0.0)
-		unit_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var card_bg: Color = UiThemeB.COLOR_GOLD_SOFT if is_selected else Color(0.99, 0.98, 0.95, 1.0)
-		var card_border: Color = UiThemeB.COLOR_GOLD_DARK if is_selected else (ring_col if e_alive else COLOR_MUTED)
-		unit_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(card_bg, card_border, 3 if is_selected else 1, 10, 8.0, 6.0))
-		_combat_targets_row.add_child(unit_card)
-
-		var unit_vbox: VBoxContainer = VBoxContainer.new()
-		unit_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-		unit_vbox.add_theme_constant_override("separation", 3)
-		unit_card.add_child(unit_vbox)
-
-		var top_tag_lbl: Label = Label.new()
-		top_tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		top_tag_lbl.add_theme_font_size_override("font_size", 12)
-		if not e_alive:
-			top_tag_lbl.text = "DEFEATED · 처치됨"
-			top_tag_lbl.add_theme_color_override("font_color", COLOR_MUTED)
-		elif is_selected:
-			top_tag_lbl.text = "🎯 TARGET: %s" % e_name
-			top_tag_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WARN)
-		else:
-			top_tag_lbl.text = "Click to Target"
-			top_tag_lbl.add_theme_color_override("font_color", COLOR_MUTED)
-		unit_vbox.add_child(top_tag_lbl)
-
-		var mini_holder: PanelContainer = PanelContainer.new()
-		mini_holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		mini_holder.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-		var captured_i: int = i
-		if e_alive and not finished:
-			mini_holder.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-			mini_holder.gui_input.connect(func(ev: InputEvent):
-				if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-					select_combat_target(captured_i)
-			)
-		var e_mini: Control = _build_miniature_piece_widget(
-			_get_enemy_piece_texture(e_id),
-			_get_base_ring_texture(threat_val),
-			Vector2(104.0, 102.0)
-		)
-		if not e_alive:
-			e_mini.modulate = Color(0.65, 0.62, 0.58, 0.55)
-		mini_holder.add_child(e_mini)
-		unit_vbox.add_child(mini_holder)
-
-		var target_tag: String = "[TARGET] " if is_selected else ""
-		var t_btn: Button = Button.new()
-		t_btn.name = "EnemyTarget_%d" % i
-		t_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		t_btn.disabled = (not e_alive) or finished
-		t_btn.text = "%s%s · HP %d/%d\n%s" % [target_tag, e_name, e_hp, e_max_hp, intent_txt if e_alive else "처치됨"]
-		t_btn.add_theme_font_size_override("font_size", 12)
-		t_btn.add_theme_stylebox_override("normal", UiThemeB.create_button_style(UiThemeB.COLOR_CREAM, border_col_for_combat_btn(is_selected, ring_col), 2 if is_selected else 1, 6, 6.0, 4.0))
-		t_btn.add_theme_stylebox_override("hover", UiThemeB.create_button_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 2, 6, 6.0, 4.0))
-		t_btn.add_theme_stylebox_override("disabled", UiThemeB.create_button_style(UiThemeB.COLOR_SAND, COLOR_MUTED, 1, 6, 6.0, 4.0))
-		t_btn.add_theme_color_override("font_color", COLOR_TEXT if e_alive else COLOR_MUTED)
-		t_btn.pressed.connect(func(): select_combat_target(captured_i))
-		unit_vbox.add_child(t_btn)
-		_combat_target_buttons.append(t_btn)
+		var is_target: bool = i == sel_idx and bool((enemies_arr[i] as Dictionary).get("alive", false)) and not finished
+		if i == sel_idx:
+			selected_enemy_name = str(_active_combat_session.call("get_enemy_display_name", i))
+		_combat_targets_row.add_child(_build_enemy_slot(i, enemies_arr[i] as Dictionary, is_target, finished, slot_width))
 
 	# 명중률·도주율·예상 피해 바 & 중앙 콜아웃
 	var hit_info: Dictionary = _active_combat_session.call("compute_hit_chance") as Dictionary
@@ -12539,13 +12973,11 @@ func _refresh_manual_combat_ui() -> void:
 	var hit_pct: int = int(hit_info.get("percent", 0))
 	var flee_pct: int = int(flee_info.get("percent", 0))
 	var w_bonus: int = int(hit_info.get("weapon_bonus", 0))
-	var weapon_str: String = "무기 +%d" % w_bonus if w_bonus > 0 else "맨손"
-	_combat_hit_chance_label.text = "명중률 %d%% (%s)" % [hit_pct, weapon_str]
-	_combat_flee_chance_label.text = "도주율 %d%%" % flee_pct
+	var attack_power: int = int(hit_info.get("attack_power", 0))
+	_combat_modifier_label.text = "공격 수정치 +%d\n근력 +%d · %s +%d" % [attack_power, attack_power - w_bonus, _get_combat_weapon_name(w_bonus), w_bonus]
+	_combat_hit_chance_label.text = "%d%%" % hit_pct
 	var hit_color: Color = COLOR_OK if hit_pct >= 65 else (COLOR_CAUTION if hit_pct >= 40 else COLOR_WARN)
 	_combat_hit_chance_label.add_theme_color_override("font_color", hit_color)
-	_combat_hit_chance_bar.value = float(hit_pct)
-	_combat_hit_chance_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(hit_color))
 
 	var min_d: int = 1
 	var max_d: int = 6
@@ -12556,13 +12988,7 @@ func _refresh_manual_combat_ui() -> void:
 		max_d = int(exp_dmg.get("max_dmg", 6))
 		need_d = int(exp_dmg.get("need_die", 3))
 		if _combat_expected_dmg_label != null:
-			_combat_expected_dmg_label.text = "공격 수정치 +%d · 예상 피해 %d-%d DMG (평균 %d · 치명 %d%% on 6)" % [
-				w_bonus,
-				min_d,
-				max_d,
-				int(exp_dmg.get("avg_dmg", 0)),
-				int(exp_dmg.get("crit_chance_pct", 17)),
-			]
+			_combat_expected_dmg_label.text = "예상 피해 %d (%d-%d)\n치명 %d%% (눈금 6)" % [int(exp_dmg.get("avg_dmg", 0)), min_d, max_d, int(exp_dmg.get("crit_chance_pct", 17))]
 	if _combat_callout_dmg_label != null:
 		_combat_callout_dmg_label.text = "%d-%d" % [min_d, max_d]
 	if _combat_callout_hit_label != null:
@@ -12579,9 +13005,9 @@ func _refresh_manual_combat_ui() -> void:
 		var ec_d: Dictionary = _active_combat_session.call("get_entry_cost_info") as Dictionary if _active_combat_session.has_method("get_entry_cost_info") else {}
 		var ec_hp: int = int(ec_d.get("hp_penalty", 0))
 		var ec_ap: int = int(ec_d.get("ap_spent", 0))
-		_combat_dice_player_label.text = "아군 d6: -"
-		_combat_dice_enemy_label.text = "적 d6: -"
-		_combat_dice_damage_label.text = "피해 d6: -"
+		_combat_dice_player_label.text = "공격\n-"
+		_combat_dice_enemy_label.text = "회피\n-"
+		_combat_dice_damage_label.text = "피해\n-"
 		_set_combat_die_icon(_combat_dice_player_icon, 0, 6)
 		_set_combat_die_icon(_combat_dice_enemy_icon, 0, 3)
 		_set_combat_die_icon(_combat_dice_damage_icon, 0, 4)
@@ -12595,16 +13021,16 @@ func _refresh_manual_combat_ui() -> void:
 		var p_die: int = int(snap.get("player_die", 0))
 		var e_die: int = int(snap.get("enemy_die", 0))
 		var d_die: int = int(snap.get("damage_die", 0))
-		_combat_dice_player_label.text = "아군 d6: %s" % (str(p_die) if p_die > 0 else "-")
-		_combat_dice_enemy_label.text = "적 d6: %s" % (str(e_die) if e_die > 0 else "-")
-		_combat_dice_damage_label.text = "피해 d6: %s" % ("%d (%d)" % [d_die, int(snap.get("damage", 0))] if d_die > 0 else "-")
+		_combat_dice_player_label.text = "공격\n%s" % (str(p_die) if p_die > 0 else "-")
+		_combat_dice_enemy_label.text = "회피\n%s" % (str(e_die) if e_die > 0 else "-")
+		_combat_dice_damage_label.text = "피해\n%s" % ("%d (%d)" % [d_die, int(snap.get("damage", 0))] if d_die > 0 else "-")
 		_set_combat_die_icon(_combat_dice_player_icon, p_die, 6)
 		_set_combat_die_icon(_combat_dice_enemy_icon, e_die, 3)
 		_set_combat_die_icon(_combat_dice_damage_icon, d_die, 4)
 		_combat_dice_summary_label.text = str(snap.get("summary", ""))
 
 	# 인라인 퀵 아이템 팝오버 갱신
-	var usable_entries: Array[Dictionary] = get_usable_card_entries()
+	var usable_entries: Array[Dictionary] = get_combat_item_entries()
 	var usable_count: int = usable_entries.size()
 	if _combat_quick_item_panel != null and _combat_quick_item_flow != null:
 		if finished or usable_count <= 0:
@@ -12617,11 +13043,14 @@ func _refresh_manual_combat_ui() -> void:
 				var card_d: Dictionary = entry.get("card", {}) as Dictionary
 				var eff_d: Dictionary = entry.get("effect", {}) as Dictionary
 				var item_lbl: String = _get_item_display_name(card_d, false)
-				var eff_hint: String = _format_quick_item_effect_hint(eff_d)
+				var eff_hint: String = "도주 +%d%%" % int(entry["flee_pct"]) if entry.has("flee_pct") else _format_quick_item_effect_hint(eff_d)
 				var q_btn: Button = Button.new()
 				q_btn.name = "QuickItem_%d" % inv_idx
 				q_btn.text = "%s (%s)" % [item_lbl, eff_hint]
 				UiThemeB.apply_button_theme(q_btn, &"pill")
+				q_btn.icon = _get_combat_item_icon(card_d)
+				q_btn.add_theme_constant_override("icon_max_width", 26)
+				q_btn.disabled = entry.has("flee_pct") and int(p_dict.get("item_flee_bonus_pct", 0)) >= int(entry["flee_pct"])
 				var cap_idx: int = inv_idx
 				q_btn.pressed.connect(func(): _on_quick_combat_item_pressed(cap_idx))
 				_combat_quick_item_flow.add_child(q_btn)
@@ -12633,6 +13062,11 @@ func _refresh_manual_combat_ui() -> void:
 	_combat_attack_button.disabled = finished
 	_combat_use_item_button.disabled = finished or (usable_count <= 0)
 	_combat_flee_button.disabled = finished
+	_refresh_combat_item_chips(finished)
+	# 전투가 끝나면 행동 버튼 자리를 종료 확인 버튼이 대신한다
+	_combat_action_buttons_row.visible = not finished
+	_combat_action_sub_row.visible = not finished
+	_combat_turn_prompt_label.text = "전투 종료" if finished else "PLAYER TURN — Select Target & Action"
 
 	# 턴 순서 바 갱신
 	if _combat_turn_order_label != null and _active_combat_session.has_method("get_turn_order_names"):
@@ -12640,14 +13074,11 @@ func _refresh_manual_combat_ui() -> void:
 		var joined_order: PackedStringArray = PackedStringArray()
 		for n_v: Variant in order_names:
 			joined_order.append(str(n_v))
+		_combat_turn_order_label.visible = not finished
 		_combat_turn_order_label.text = "Turn Order: %s" % (" → ".join(joined_order) if not joined_order.is_empty() else "생존자")
 
 	_combat_session_close_button.visible = finished
 	_combat_corner_close_button.visible = finished
-
-
-static func border_col_for_combat_btn(is_selected: bool, ring_col: Color) -> Color:
-	return UiThemeB.COLOR_GOLD_DARK if is_selected else ring_col
 
 
 func _set_combat_die_icon(rect: TextureRect, die_value: int, idle_face: int = 6) -> void:
@@ -12669,12 +13100,12 @@ func _on_manual_combat_attack_pressed() -> void:
 
 
 func _on_manual_combat_use_item_pressed() -> void:
-	var usable_entries: Array[Dictionary] = get_usable_card_entries()
+	var usable_entries: Array[Dictionary] = get_combat_item_entries()
 	if usable_entries.size() >= 2:
 		toggle_combat_quick_items()
 		return
 	_combat_quick_item_open = false
-	execute_manual_combat_action(&"use_item")
+	execute_manual_combat_action(&"use_item", {"card_index": int(usable_entries[0]["index"])} if usable_entries.size() == 1 else {})
 
 
 func _on_quick_combat_item_pressed(card_index: int) -> void:
