@@ -2353,3 +2353,80 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	print("[PASS] 36. 난이도 3단 프리셋·선택 팝업·세이브 왕복/구버전 폴백 확인")
 	print("[PASS] 38. HUD 클릭 팝오버 토글·닫기, 툴팁 제거, 9-slice/폴백 확인")
 	print("[PASS] 37. 전투 UI 타겟 전환·퀵 칩 수량/도주 보정·턴 순서·액션 패널 숨김 확인")
+	_test_load_camera_focus(gs_script, hud_script)
+
+
+# 39) V2-15: 모든 로드 경로에서 시점·선택·타일 정보가 저장된 칸으로 복원되고 방문 횟수는 늘지 않는다
+func _test_load_camera_focus(gs_script: GDScript, hud_script: GDScript) -> void:
+	var slot_path: String = "user://smoke_v215_slot1.json"
+	_cleanup_file(TEST_SAVE_PATH)
+	_cleanup_file(slot_path)
+	var gs = gs_script.new()
+	gs.reset_state(false)
+	var grid = load("res://scripts/core/hex_grid.gd").new(gs)
+	grid.generate_demo_map(3, 505)
+	var sleep_coord: Vector2i = Vector2i(1, 0)
+	var awake_coord: Vector2i = Vector2i(2, 0)
+	grid.set_tile(sleep_coord, &"plain")
+	grid.set_tile(awake_coord, &"plain")
+	var map_view = load("res://scripts/ui/hex_map_view.gd").new()
+	map_view.set_game_state(gs)
+	map_view.set_grid(grid)
+	var hud = hud_script.new()
+	hud.auto_bind_sibling_map_view = false
+	hud._build_ui()
+	hud.set_game_state(gs)
+	hud.bind_hex_map_view(map_view)
+
+	# 수면 좌표(1,0)에서 떨어진 (2,0)에서 저장: 일반 모드는 수면 좌표로 복귀한다
+	grid.set_player_coord(sleep_coord, true)
+	gs.set_saved_coord(sleep_coord)
+	grid.set_player_coord(awake_coord, true)
+	var saved_visits: int = grid.get_visit_count(sleep_coord)
+	hud._save_load_autosave_path = TEST_SAVE_PATH
+	hud._save_load_manual_paths[0] = slot_path
+	assert(bool(hud.trigger_save(TEST_SAVE_PATH).get("ok", false)) and bool(hud.trigger_save(TEST_SAVE_PATH).get("ok", false)) and bool(hud.trigger_save(slot_path).get("ok", false)), "V2-15 저장 실패")
+
+	var load_paths: Dictionary = {
+		"CONTINUE": func() -> Dictionary: return hud.trigger_continue_from_menu(TEST_SAVE_PATH),
+		"자동 저장": func() -> Dictionary: return hud.trigger_load_autosave_slot(),
+		"수동 슬롯": func() -> Dictionary: return hud.trigger_load_manual_slot(1),
+		"백업 복구": func() -> Dictionary: return hud.trigger_load(TEST_SAVE_PATH),
+	}
+	for path_name: String in load_paths:
+		if path_name == "백업 복구":
+			var broken := FileAccess.open(TEST_SAVE_PATH, FileAccess.WRITE)
+			broken.store_string("{ broken")
+			broken.close()
+		grid.player_coord = awake_coord
+		map_view.handle_tile_tap(Vector2i(0, 1))
+		map_view.handle_pointer_move(map_view.coord_to_pixel(Vector2i(-1, 0)))
+		map_view.handle_pointer_press(Vector2.ZERO)
+		map_view.handle_pointer_move(Vector2(420.0, -260.0))
+		var res: Dictionary = (load_paths[path_name] as Callable).call()
+		assert(bool(res.get("ok", false)) and grid.player_coord == sleep_coord, "%s: 저장된 칸으로 복귀해야 함" % path_name)
+		assert(bool(res.get("recovered_from_backup", false)) == (path_name == "백업 복구"), "%s: 백업 복구 여부 불일치" % path_name)
+		# 패닝 0일 때의 맵 원점이 뷰포트 중앙이다
+		var screen_center: Vector2 = map_view.get_map_origin() - map_view.get_pan_offset()
+		assert(map_view.coord_to_pixel(grid.player_coord).is_equal_approx(screen_center), "%s: 플레이어 칸이 화면 중앙이어야 함" % path_name)
+		assert(map_view.get_selected_coord() == sleep_coord and map_view.get_focused_tile_summary()["coord"] == sleep_coord and hud._focused_tile_summary["coord"] == sleep_coord, "%s: 선택 타일과 타일 정보창이 복원된 칸이어야 함" % path_name)
+		assert(grid.get_visit_count(sleep_coord) == saved_visits, "%s: 로드가 방문 횟수를 바꾸면 안 됨" % path_name)
+
+	# 로드 후 자유 드래그와 [내 위치]는 그대로 동작한다
+	map_view.handle_pointer_press(Vector2.ZERO)
+	map_view.handle_pointer_move(Vector2(90.0, 40.0))
+	map_view.handle_pointer_release(Vector2(90.0, 40.0))
+	assert(map_view.coord_to_pixel(sleep_coord).is_equal_approx(map_view.get_map_origin() - map_view.get_pan_offset() + Vector2(90.0, 40.0)), "로드 후에도 드래그한 만큼 화면이 움직여야 함")
+	assert(hud.trigger_center_on_player() and map_view.coord_to_pixel(sleep_coord).is_equal_approx(map_view.get_map_origin() - map_view.get_pan_offset()), "로드 후에도 [내 위치]가 동작해야 함")
+
+	for i: int in 3:
+		grid.player_coord = awake_coord
+		assert(bool(hud.trigger_save(TEST_SAVE_PATH).get("ok", false)) and bool(hud.trigger_load(TEST_SAVE_PATH).get("ok", false)), "V2-15 반복 저장·로드 실패")
+		assert(grid.get_visit_count(sleep_coord) == saved_visits, "저장·로드를 반복해도 방문 횟수가 변하면 안 됨 (%d회차)" % (i + 1))
+
+	hud.free()
+	map_view.free()
+	gs.free()
+	_cleanup_file(TEST_SAVE_PATH)
+	_cleanup_file(slot_path)
+	print("[PASS] 39. V2-15 로드 4경로 시점·선택·타일 정보 복원, 방문 횟수 불변 확인")

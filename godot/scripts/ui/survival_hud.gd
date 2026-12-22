@@ -2242,9 +2242,10 @@ func _restore_saved_coord_to_map() -> bool:
 	if grid_obj != null and grid_obj.has_method("set_player_coord") and bool(grid_obj.call("has_tile", target_coord)):
 		var cur_p: Variant = grid_obj.get("player_coord")
 		if not (cur_p is Vector2i) or (cur_p as Vector2i) != target_coord:
+			# 위치 복원은 새 방문이 아니다. set_player_coord()가 올린 방문 횟수를 저장 당시 값으로 되돌린다.
+			var saved_visits: int = int(grid_obj.call("get_visit_count", target_coord))
 			grid_obj.call("set_player_coord", target_coord, true)
-		if _hex_map_view != null and is_instance_valid(_hex_map_view):
-			_hex_map_view.call("queue_redraw")
+			grid_obj.call("set_visit_count", target_coord, maxi(1, saved_visits))
 		return true
 	return false
 
@@ -2343,6 +2344,9 @@ func trigger_load(path: String = "") -> Dictionary:
 	_sync_tile_progress_after_load(extra)
 	var coord_restored: bool = _restore_saved_coord_to_map()
 	_sync_shelter_from_player_tile()
+	# CONTINUE·자동 저장·수동 슬롯·백업 복구가 모두 이 함수를 거치므로 시점 복원은 여기 한 곳에서 한다.
+	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("focus_player_tile"):
+		_hex_map_view.call("focus_player_tile")
 	# 이미 끝난 런의 세이브면 재기록을 막고, 진행 중인 세이브면 이어 하는 런의 종료를 다시 기록할 수 있게 한다.
 	_run_end_recorded = not _is_player_alive() or _is_player_victory()
 	_noise_event_queued = false

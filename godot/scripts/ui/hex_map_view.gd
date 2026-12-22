@@ -389,6 +389,20 @@ func center_on_player() -> Vector2:
 	return _pan_offset
 
 
+## 로드 직후 이전 화면의 드래그·호버·선택을 비우고 플레이어 칸을 선택해 화면 중앙에 둔다 (트윈 없음).
+func focus_player_tile() -> void:
+	_is_pointer_down = false
+	_is_dragging = false
+	_active_touch_index = -1
+	_has_hovered_coord = false
+	_has_selected_coord = grid != null and grid.has_tile(grid.player_coord)
+	if _has_selected_coord:
+		_selected_coord = grid.player_coord
+	center_on_player()
+	if _has_selected_coord:
+		tile_selected.emit(get_tile_summary(_selected_coord))
+
+
 func has_selected_coord() -> bool:
 	return _has_selected_coord and grid != null and grid.has_tile(_selected_coord)
 
