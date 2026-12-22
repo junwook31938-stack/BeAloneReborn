@@ -11,6 +11,8 @@ extends CanvasLayer
 const GameStateScript := preload("res://scripts/core/game_state.gd")
 const CombatFx := preload("res://scripts/ui/combat_fx.gd")
 const UserSettings := preload("res://scripts/ui/user_settings.gd")
+const AudioManager := preload("res://scripts/ui/audio_manager.gd")
+const SILENT_LAYERS: Array[String] = ["MainMenuOverlayLayer", "InfoPopoverLayer"] # 열고 닫을 때 창 소리를 내지 않는 층
 const NOISE_PULSE_RATIO: float = 0.75 # 소음이 한계의 이 비율을 넘으면 말 주변 링이 맥동한다
 const PANEL_MARGIN: float = 14.0
 const GAME_TITLE: String = "WildCamp"
@@ -411,6 +413,8 @@ var _backpack_recipe_selector: OptionButton = null
 var _settings_path: String = UserSettings.PATH
 var _user_settings: Dictionary = UserSettings.DEFAULTS.duplicate()
 var _motion_buttons: Array[Button] = []
+var _audio: AudioManager = null # 화면 트리 안에서만 만든다
+var _sound_controls: Array[Dictionary] = []
 # V2-12·13 연출: 판정은 이미 끝난 상태이고, 연출이 끝날 때까지 입력막을 덮고 새로 열린 창을 가려 둔다
 var motion_enabled: bool = DisplayServer.get_name() != "headless"
 var _combat_fx: CombatFx = CombatFx.new()
@@ -737,6 +741,7 @@ var _tile_card_preview_row: HBoxContainer = null
 func _ready() -> void:
 	_apply_mobile_frame_limit(false)
 	_user_settings = UserSettings.load_all(_settings_path)
+	_setup_audio()
 	_ensure_item_translations_loaded()
 	_legacy_log_bar_user_visible = show_log_bar_on_start
 	_legacy_inspector_user_visible = show_tile_inspector_on_start
@@ -764,8 +769,12 @@ func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
 			_apply_mobile_frame_limit(true)
+			if _audio != null:
+				_audio.set_paused(true)
 		NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN:
 			_apply_mobile_frame_limit(false)
+			if _audio != null:
+				_audio.set_paused(false)
 
 
 static func get_mobile_frame_limit(in_background: bool) -> int:
@@ -788,6 +797,8 @@ func _exit_tree() -> void:
 		_popup_tween.kill()
 		_popup_tween = null
 	skip_motion()
+	if get_tree().node_added.is_connected(_on_tree_node_added):
+		get_tree().node_added.disconnect(_on_tree_node_added)
 	_unbind_foraging_system()
 	_unbind_game_state()
 	_unbind_hex_map_view()
@@ -891,6 +902,7 @@ func refresh_from_state() -> void:
 	_sync_tile_info_from_map_view()
 	_refresh_active_effects_ui()
 	_update_alive_display(_is_player_alive(), true)
+	_update_bgm()
 
 
 # ==============================================================================
@@ -1119,6 +1131,7 @@ func trigger_forage() -> Dictionary:
 	var res: Dictionary = res_variant as Dictionary
 	if bool(res.get("ok", false)):
 		_run_forage_count += 1
+		_play_sfx(&"sfx_forage")
 	refresh_from_state()
 
 	if not bool(res.get("ok", false)):
@@ -1445,6 +1458,7 @@ func set_locale_code(next_locale: String) -> String:
 	TranslationServer.set_locale(code)
 	refresh_localization()
 	_apply_motion_setting()
+	_refresh_sound_controls()
 	return code
 
 
@@ -1676,6 +1690,7 @@ func trigger_use_campfire() -> Dictionary:
 		_append_log("모닥불", "불가: %s" % _format_survival_block_reason(reason), COLOR_WARN)
 		return res
 
+	_play_sfx(&"sfx_campfire_ignite")
 	var map_grid_cf: Variant = _resolve_active_hex_grid()
 	if map_grid_cf != null and map_grid_cf.has_method("set_tile_campfire"):
 		map_grid_cf.call("set_tile_campfire", _get_current_player_coord(), true)
@@ -1801,6 +1816,7 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 	elif int(res.get("remaining_charges", 0)) > 0:
 		charge_note = " · 잔여 %d회" % int(res.get("remaining_charges", 0))
 	_append_log("사용", "%s (%s%s)" % [item_label, delta_summary, charge_note], COLOR_OK)
+	_play_sfx(&"sfx_card_use")
 	if bool(res.get("infection_treated", false)):
 		_append_log("감염", _tr("ui.infection.treated", "감염 %d → %d · 진행 억제 %d일", [int(res["infection_before"]), int(res["infection_after"]), int(_game_state.get("infection_suppressed_days"))]), COLOR_OK)
 	_record_run_end_if_dead()
@@ -7057,6 +7073,7 @@ func _show_victory_popup(current_day: int, target_days: int) -> void:
 	var hun_val: int = int(_game_state.get("hunger")) if _game_state != null else 0
 	var thi_val: int = int(_game_state.get("thirst")) if _game_state != null else 0
 	var run_summary: Dictionary = get_run_summary()
+	_play_sfx(&"sfx_ending_safe")
 
 	_combat_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_OK))
 	_popup_outcome_label.text = "SURVIVAL CLEAR!"
@@ -7594,6 +7611,8 @@ func _on_day_advanced(new_day: int) -> void:
 
 func _on_map_player_moved(coord: Vector2i) -> void:
 	_append_log("이동", "(%d, %d) 도착" % [coord.x, coord.y], COLOR_OK)
+	var move_grid: Variant = _resolve_active_hex_grid()
+	_play_sfx(&"sfx_move_road" if move_grid != null and bool(move_grid.call("is_road_tile", coord)) else &"sfx_move_grass")
 	_action_spawned_enemy = false
 	var loud_noise: bool = false
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
@@ -7746,6 +7765,7 @@ func _on_noise_changed(current_noise: int, threshold: int) -> void:
 	_last_noise = current_noise
 	if is_near_limit and _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("pulse_noise"):
 		_hex_map_view.call("pulse_noise")
+		_play_sfx(&"sfx_noise_alert")
 
 
 func _on_foraging_loud_noise_triggered(event_info: Dictionary) -> void:
@@ -7956,7 +7976,7 @@ func _build_console_menu_modal() -> void:
 
 	_locale_button = _create_button(_format_locale_button_text(get_locale_code()), _on_locale_button_pressed)
 	vbox.add_child(_locale_button)
-	vbox.add_child(_create_motion_button())
+	_add_sound_and_motion_settings(vbox)
 
 	_console_menu_intel_button = _create_button("ENEMY INTEL · 적 도감", func():
 		close_console_menu_modal()
@@ -8369,7 +8389,7 @@ func _ensure_main_menu_overlay() -> void:
 	settings_vbox.add_child(_menu_settings_save_mode_button)
 	settings_vbox.add_child(_menu_settings_game_mode_button)
 	settings_vbox.add_child(_menu_settings_locale_button)
-	settings_vbox.add_child(_create_motion_button())
+	_add_sound_and_motion_settings(settings_vbox)
 
 	# 6) 좌하단 저작권 양피지 스트립
 	var copy_strip: PanelContainer = PanelContainer.new()
@@ -8508,6 +8528,7 @@ func open_main_menu(save_path: String = "") -> bool:
 	_refresh_menu_history_display()
 	_refresh_menu_settings_display()
 	_main_menu_layer.visible = true
+	_update_bgm()
 	_update_board_side_panels_visibility()
 	if style_b_clean_board_layout:
 		if _active_effects_container != null and is_instance_valid(_active_effects_container):
@@ -8522,6 +8543,7 @@ func open_main_menu(save_path: String = "") -> bool:
 func close_main_menu() -> void:
 	if _main_menu_layer != null and is_instance_valid(_main_menu_layer):
 		_main_menu_layer.visible = false
+	_update_bgm()
 	_update_board_side_panels_visibility()
 	if _active_effects_container != null and is_instance_valid(_active_effects_container):
 		_active_effects_container.visible = true
@@ -9386,6 +9408,112 @@ func _is_any_book_modal_open() -> bool:
 	return is_backpack_modal_open() or is_manual_combat_active() or is_enemy_intel_open() or is_save_load_modal_open() or is_sleep_summary_visible() or is_loot_dialog_visible()
 
 
+func _setup_audio() -> void:
+	_audio = AudioManager.new()
+	add_child(_audio)
+	_audio.apply_settings(_user_settings)
+	get_tree().node_added.connect(_on_tree_node_added)
+
+
+## 버튼과 창이 나중에 만들어져도 클릭음·창 소리가 붙도록 트리에 들어올 때 한 번 연결한다.
+func _on_tree_node_added(node: Node) -> void:
+	if node is BaseButton:
+		var button: BaseButton = node as BaseButton
+		if not button.pressed.is_connected(_on_any_button_pressed):
+			button.pressed.connect(_on_any_button_pressed)
+	elif node is Control and node.get_parent() == _root_control and String(node.name).ends_with("Layer") and not SILENT_LAYERS.has(String(node.name)):
+		var layer: Control = node as Control
+		if not layer.visibility_changed.is_connected(_on_modal_visibility_changed):
+			layer.visibility_changed.connect(_on_modal_visibility_changed.bind(layer))
+
+
+func _on_any_button_pressed() -> void:
+	_play_sfx(&"sfx_ui_click")
+
+
+func _on_modal_visibility_changed(layer: Control) -> void:
+	# 이동 연출 중에 열린 창은 착지해서 보일 때 소리를 낸다
+	if layer.visible and is_motion_locked():
+		return
+	_play_sfx(&"sfx_ui_popup_open" if layer.visible else &"sfx_ui_popup_close")
+
+
+func _play_sfx(key: StringName) -> void:
+	if _audio != null:
+		_audio.play_sfx(key)
+
+
+func get_wanted_bgm() -> StringName:
+	if is_main_menu_open():
+		return &"bgm_title"
+	if is_manual_combat_active():
+		return &"bgm_combat_tension"
+	var phase: Dictionary = _game_state.call("get_day_time_phase") as Dictionary if _game_state != null and is_instance_valid(_game_state) else {}
+	return &"bgm_night_camp" if str(phase.get("id", "")) == "dusk" else &"bgm_day_explore"
+
+
+func _update_bgm() -> void:
+	if _audio != null:
+		_audio.play_bgm(get_wanted_bgm())
+
+
+func _set_sound_setting(key: String, value: Variant, should_save: bool) -> void:
+	_user_settings[key] = value
+	if _audio != null:
+		_audio.apply_settings(_user_settings)
+	if should_save:
+		UserSettings.save_all(_user_settings, _settings_path)
+	_refresh_sound_controls()
+
+
+## 메인 메뉴 설정과 게임 중 메뉴가 함께 쓰는 음량 2줄 + [연출][음소거] 버튼
+func _add_sound_and_motion_settings(parent: Container) -> void:
+	var controls: Dictionary = {}
+	for key: String in ["bgm_volume", "sfx_volume"]:
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		parent.add_child(row)
+		var label: Label = _create_label("", 13, COLOR_TEXT)
+		label.custom_minimum_size = Vector2(56.0, 0.0)
+		row.add_child(label)
+		var slider: HSlider = HSlider.new()
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.05
+		slider.custom_minimum_size = Vector2(0.0, 30.0)
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider.value_changed.connect(func(value: float) -> void: _set_sound_setting(key, value, false))
+		slider.drag_ended.connect(func(_is_changed: bool) -> void:
+			UserSettings.save_all(_user_settings, _settings_path)
+			_play_sfx(&"sfx_ui_click")
+		)
+		row.add_child(slider)
+		var percent: Label = _create_label("", 13, COLOR_TEXT)
+		percent.custom_minimum_size = Vector2(42.0, 0.0)
+		percent.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(percent)
+		controls[key] = {"label": label, "slider": slider, "percent": percent}
+	var button_row: HBoxContainer = HBoxContainer.new()
+	button_row.add_theme_constant_override("separation", 6)
+	parent.add_child(button_row)
+	button_row.add_child(_create_motion_button())
+	controls["mute"] = _create_button("", func() -> void: _set_sound_setting("muted", not bool(_user_settings["muted"]), true))
+	button_row.add_child(controls["mute"])
+	_sound_controls.append(controls)
+	_refresh_sound_controls()
+
+
+func _refresh_sound_controls() -> void:
+	for controls: Dictionary in _sound_controls:
+		for spec: Array in [["bgm_volume", "ui.settings.bgm", "배경음"], ["sfx_volume", "ui.settings.sfx", "효과음"]]:
+			var row: Dictionary = controls[spec[0]]
+			var value: float = float(_user_settings[spec[0]])
+			(row["label"] as Label).text = _tr(spec[1], spec[2])
+			(row["slider"] as HSlider).set_value_no_signal(value)
+			(row["percent"] as Label).text = "%d%%" % roundi(value * 100.0)
+		(controls["mute"] as Button).text = _tr("ui.settings.sound_off", "소리: 끔") if bool(_user_settings["muted"]) else _tr("ui.settings.sound_on", "소리: 켬")
+
+
 ## 연출 중에는 투명한 막이 입력을 받는다. 다시 탭하거나 키를 누르면 연출을 건너뛴다.
 func is_motion_locked() -> bool:
 	return _motion_shield != null and is_instance_valid(_motion_shield) and _motion_shield.visible
@@ -9395,6 +9523,8 @@ func skip_motion() -> void:
 	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("finish_motion"):
 		_hex_map_view.call("finish_motion")
 	_combat_fx.finish_all()
+	if _audio != null:
+		_audio.cancel_delayed()
 	_end_motion_lock()
 
 
@@ -9463,13 +9593,19 @@ func _end_motion_lock() -> void:
 	for layer: CanvasItem in _veiled_layers:
 		if is_instance_valid(layer):
 			layer.modulate.a = 1.0
+	if not _veiled_layers.is_empty():
+		_play_sfx(&"sfx_ui_popup_open")
 	_veiled_layers.clear()
 	_sync_board_chrome_for_modals()
 
 
 ## 끝난 판정(report)을 순서대로 보여 준다. target_index는 행동하기 전에 고른 적이다.
 func _play_combat_fx(report: Dictionary, target_index: int) -> void:
-	if not _can_play_motion() or not is_inside_tree() or not is_manual_combat_active():
+	if not is_inside_tree() or not is_manual_combat_active():
+		return
+	if not _can_play_motion():
+		if (report["events"] as Array).any(func(event: Dictionary) -> bool: return bool(event.get("hit", false))):
+			_play_sfx(&"sfx_hit_light")
 		return
 	_combat_fx.finish_all()
 	for icon: Control in [_combat_dice_player_icon, _combat_dice_enemy_icon, _combat_dice_damage_icon]:
@@ -9485,6 +9621,8 @@ func _play_combat_fx(report: Dictionary, target_index: int) -> void:
 		var is_heavy: bool = int(event["damage_die"]) == 6 or int(event["target_hp"]) <= 0
 		var attacker: Control = _combat_player_mini if is_player else enemy_mini
 		var target: Control = enemy_mini if is_player else _combat_player_mini
+		if bool(event["hit"]) and _audio != null:
+			_audio.play_sfx_after(&"sfx_hit_light", at_sec + CombatFx.LUNGE_READY_SEC + CombatFx.LUNGE_DASH_SEC)
 		at_sec = _combat_fx.play_strike(attacker, target, 1.0 if is_player else -1.0, int(event["damage"]), is_heavy and bool(event["hit"]), miss_text, at_sec)
 	if at_sec <= 0.0:
 		return
@@ -9701,6 +9839,7 @@ func trigger_backpack_primary_action() -> Dictionary:
 		var craft_res: Dictionary = foraging.call("craft_deterministic", _backpack_selected_recipe_id, _game_state) as Dictionary
 		refresh_from_state()
 		if bool(craft_res.get("ok", false)):
+			_play_sfx(&"sfx_craft_ok")
 			var out_c: Dictionary = craft_res.get("output_card", {}) as Dictionary
 			var dur_str: String = " (내구 %d)" % int(out_c.get("durability", 0)) if out_c.has("durability") else ""
 			if bool(craft_res.get("installed", false)):
@@ -9727,6 +9866,7 @@ func trigger_backpack_primary_action() -> Dictionary:
 	_backpack_selected_card_index = -1
 	refresh_from_state()
 	if bool(dis_res.get("ok", false)):
+		_play_sfx(&"sfx_craft_ok")
 		var out_labels: PackedStringArray = PackedStringArray()
 		for item: Variant in (dis_res.get("outputs", []) as Array):
 			if item is Dictionary:
@@ -12110,6 +12250,8 @@ func accept_loot_offer(allow_overflow: bool = false) -> Dictionary:
 			_game_state.call("apply_vital_deltas", hp_d, st_d, 0, 0)
 
 	_clear_pending_loot_offer()
+	if not added.is_empty():
+		_play_sfx(&"sfx_card_draw")
 	refresh_from_state()
 	var stacked_added: Array[Dictionary] = format_stacked_loot_items(added)
 	var added_names: PackedStringArray = PackedStringArray()
@@ -12756,6 +12898,10 @@ func execute_manual_combat_action(action: StringName, options: Dictionary = {}) 
 		return report
 
 	var dice_d: Dictionary = report.get("dice", {}) as Dictionary
+	if int(dice_d.get("player_die", 0)) > 0:
+		_play_sfx(&"sfx_dice_roll")
+	elif StringName(report["action"]) == &"use_item":
+		_play_sfx(&"sfx_card_use")
 	var dice_summary: String = str(dice_d.get("summary", ""))
 	if not dice_summary.is_empty():
 		var act_color: Color = COLOR_OK if bool(dice_d.get("hit", false)) else COLOR_CAUTION

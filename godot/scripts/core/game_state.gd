@@ -185,6 +185,10 @@ const DEFAULT_RUN_RECORDS: Dictionary = {
 # 다국어화(i18n) 최소 키 사전 (누락 시 기본 문자열 폴백)
 const I18N_TABLE: Dictionary = {
 	"ko": {
+		"ui.settings.bgm": "배경음",
+		"ui.settings.sfx": "효과음",
+		"ui.settings.sound_on": "소리: 켬",
+		"ui.settings.sound_off": "소리: 끔",
 		"ui.settings.motion_full": "연출: 보통",
 		"ui.settings.motion_reduced": "연출: 줄이기",
 		"ui.combat.miss": "빗나감",
@@ -305,6 +309,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] 완료 후 %d/%d장 (이동 차단)",
 	},
 	"en": {
+		"ui.settings.bgm": "Music",
+		"ui.settings.sfx": "Sound",
+		"ui.settings.sound_on": "Sound: On",
+		"ui.settings.sound_off": "Sound: Off",
 		"ui.settings.motion_full": "Motion: Full",
 		"ui.settings.motion_reduced": "Motion: Reduced",
 		"ui.combat.miss": "Miss",
@@ -425,6 +433,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] After: %d/%d (Move blocked)",
 	},
 	"ja": {
+		"ui.settings.bgm": "BGM",
+		"ui.settings.sfx": "効果音",
+		"ui.settings.sound_on": "音: オン",
+		"ui.settings.sound_off": "音: オフ",
 		"ui.settings.motion_full": "演出: 標準",
 		"ui.settings.motion_reduced": "演出: 控えめ",
 		"ui.combat.miss": "ミス",

@@ -2016,6 +2016,7 @@ func _initialize() -> void:
 
 	_run_core_defect_regressions(gs_script, forage_script, hud_script, hex_grid_script)
 	await _test_motion(gs_script, hud_script)
+	await _test_audio(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2947,3 +2948,79 @@ func _test_motion(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(half > 0 and results.size() % 2 == 0, "비교할 전투 기록이 있어야 함")
 	_cleanup_file(TEST_SETTINGS_PATH)
 	print("[PASS] 45. V2-12·13 이동·전투 연출: 결과 불변, 입력 잠금·건너뛰기, 중단 시 잔여물 없음, 연출 줄이기 확인")
+
+
+# 46) 배치 8: 음원 유무와 관계없는 재생 구조
+func _test_audio(gs_script: GDScript, hud_script: GDScript) -> void:
+	_cleanup_file(TEST_SETTINGS_PATH)
+	var gs = gs_script.new()
+	gs.reset_state(false)
+	var hud = hud_script.new()
+	hud.auto_bind_sibling_map_view = false
+	hud.auto_open_main_menu_on_ready = false
+	hud._settings_path = TEST_SETTINGS_PATH
+	hud.set_game_state(gs)
+	root.add_child(hud)
+	var audio = hud._audio
+	assert(audio != null and AudioServer.get_bus_index(&"BGM") > 0 and AudioServer.get_bus_index(&"SFX") > 0, "BGM/SFX 버스가 실행 시 만들어져야 함")
+	assert(audio.BGM_KEYS.size() == 4 and audio.SFX_KEYS.size() == 14 and audio.get_stream_path(&"sfx_dice_roll") == "res://assets/audio/sfx/sfx_dice_roll.ogg", "음원 목록·경로 불일치")
+
+	# 화면 상태에 따른 곡 선택
+	assert(audio.get_bgm_key() == &"bgm_day_explore", "낮에는 탐색 곡이어야 함: %s" % audio.get_bgm_key())
+	hud.open_main_menu(TEST_SAVE_PATH)
+	assert(audio.get_bgm_key() == &"bgm_title", "메뉴에서는 타이틀 곡이어야 함")
+	hud.close_main_menu()
+	gs.current_ap = 0
+	hud.refresh_from_state()
+	assert(audio.get_bgm_key() == &"bgm_night_camp", "황혼(하루의 마지막 시간대)에는 야영 곡이어야 함")
+	gs.refill_ap()
+	assert(hud.start_manual_combat([{"preset": &"zombie", "hp": 90, "max_hp": 90}], false, "소리 검사", 3) and audio.get_bgm_key() == &"bgm_combat_tension", "전투에서는 전투 곡이어야 함")
+	hud.close_manual_combat(true)
+	assert(audio.get_bgm_key() == &"bgm_day_explore", "전투가 끝나면 원래 곡으로 돌아와야 함")
+
+	# 음원이 없을 때: 조용히 넘어간다
+	audio._streams[&"sfx_forage"] = null
+	assert(not audio.play_sfx(&"sfx_forage"), "없는 음원은 재생하지 않고 넘어가야 함")
+
+	# 음원이 있을 때: 겹침 방지, 동시 재생 수, 같은 곡 유지, 일시정지
+	var tone: AudioStreamWAV = AudioStreamWAV.new()
+	tone.format = AudioStreamWAV.FORMAT_16_BITS
+	tone.mix_rate = 22050
+	var silence: PackedByteArray = PackedByteArray()
+	silence.resize(22050 * 2 * 3)
+	tone.data = silence
+	for key: StringName in audio.BGM_KEYS + audio.SFX_KEYS:
+		audio._streams[key] = tone
+	for player: AudioStreamPlayer in audio._sfx_players:
+		player.stop()
+	audio._sfx_last_msec.clear()
+	assert(audio.play_sfx(&"sfx_ui_click") and not audio.play_sfx(&"sfx_ui_click"), "같은 소리는 짧은 간격으로 겹치면 안 됨")
+	var played: int = 1
+	for key: StringName in audio.SFX_KEYS:
+		played += 1 if audio.play_sfx(key) else 0
+	assert(played == audio.SFX_MAX_VOICES, "동시 재생 수가 %d개로 제한되어야 함: %d" % [audio.SFX_MAX_VOICES, played])
+	audio.play_bgm(&"bgm_title")
+	var title_player: AudioStreamPlayer = audio._bgm_players[audio._bgm_active]
+	audio.play_bgm(&"bgm_title")
+	assert(audio._bgm_players[audio._bgm_active] == title_player and title_player.playing, "같은 곡이면 다시 시작하지 않아야 함")
+	audio._bgm_fade.custom_step(5.0)
+	assert(is_equal_approx(title_player.volume_linear, 1.0) and not audio._bgm_players[1 - audio._bgm_active].playing, "전환이 끝나면 앞 곡은 멈춰야 함")
+	hud.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	assert(title_player.stream_paused, "백그라운드에서는 멈춰야 함")
+	hud.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	assert(not title_player.stream_paused, "돌아오면 이어서 재생해야 함")
+
+	# 설정: 두 메뉴가 같은 값을 보이고 저장된다
+	hud.open_console_menu_modal()
+	hud._ensure_main_menu_overlay()
+	assert(hud._sound_controls.size() == 2, "메인 메뉴와 게임 중 메뉴 모두 음량 조절이 있어야 함")
+	(hud._sound_controls[0]["bgm_volume"]["slider"] as HSlider).value = 0.5
+	(hud._sound_controls[0]["mute"] as Button).pressed.emit()
+	assert(is_equal_approx((hud._sound_controls[1]["bgm_volume"]["slider"] as HSlider).value, 0.5) and AudioServer.is_bus_mute(AudioServer.get_bus_index(&"BGM")), "음량·음소거가 바로 적용되어야 함")
+	var saved: Dictionary = load("res://scripts/ui/user_settings.gd").load_all(TEST_SETTINGS_PATH)
+	assert(is_equal_approx(float(saved["bgm_volume"]), 0.5) and bool(saved["muted"]), "소리 설정이 저장되어야 함")
+	audio.apply_settings(load("res://scripts/ui/user_settings.gd").DEFAULTS)
+	hud.free()
+	gs.free()
+	_cleanup_file(TEST_SETTINGS_PATH)
+	print("[PASS] 46. 배치 8 소리: 버스·곡 전환·음원 없음 처리·겹침/동시 재생 제한·일시정지·설정 저장 확인")
