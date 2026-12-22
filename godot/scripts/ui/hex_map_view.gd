@@ -299,6 +299,7 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"show_impassable_hatch": (not is_unexplored) and (not passable) and (not is_water_like),
 		"show_forage_marker": (not is_unexplored) and grid.is_forageable(coord),
 		"show_event_marker": is_visible and grid.has_event_hint(coord),
+		"event_state": grid.get_tile_event_info(coord)["state"],
 		"label_text": label_text,
 		"is_player_tile": coord == grid.player_coord,
 		"already_passed": is_tile_passed(coord),
@@ -1343,18 +1344,7 @@ func _draw_tile_markers(
 		forage_color.a *= alpha
 		draw_colored_polygon(diamond, forage_color)
 
-	# 좌상단 이벤트 징후 마커 (현재 가시 타일에서만 노출)
-	if visibility == HexGrid.VisibilityState.VISIBLE and grid.has_event_hint(coord) and font != null:
-		var ev_pos: Vector2 = center + Vector2(-hex_size * 0.42, -hex_size * 0.24)
-		_draw_shadowed_string(
-			font,
-			ev_pos,
-			"!",
-			HORIZONTAL_ALIGNMENT_LEFT,
-			-1.0,
-			maxi(10, font_size - 1),
-			COLOR_EVENT_HINT
-		)
+	_draw_event_marker(grid.get_tile_event_info(coord), center + Vector2(-hex_size * 0.48, -hex_size * 0.28), alpha, font)
 
 	# POI 시설 미니어처 & 고갈 배지 + 캠프파이어 미니어처
 	var poi_type: StringName = grid.get_poi_type(coord)
@@ -1411,6 +1401,43 @@ func _draw_tile_markers(
 		)
 
 
+## 타일 이벤트 마커: 활성(위협도 색 테두리 + !) / 안개 속 미확인(?) / 소진(반투명 잔해)
+func _draw_event_marker(info: Dictionary, pos: Vector2, alpha: float, font: Font) -> void:
+	var state: StringName = StringName(info.get("state", &""))
+	if state.is_empty():
+		return
+	var radius: float = maxf(6.5, hex_size * 0.19)
+	if state == &"consumed":
+		var debris: Color = Color(0.32, 0.27, 0.22, 0.50 * alpha)
+		draw_circle(pos, radius * 0.86, Color(0.62, 0.57, 0.49, 0.28 * alpha))
+		for seg: Array in [[-0.55, -0.45, 0.50, 0.50], [0.50, -0.50, -0.45, 0.55], [-0.65, 0.60, 0.65, 0.60]]:
+			draw_line(pos + Vector2(seg[0], seg[1]) * radius, pos + Vector2(seg[2], seg[3]) * radius, debris, maxf(1.4, radius * 0.20), true)
+		return
+	var is_active: bool = state == &"active"
+	var ring: Color = Color(0.50, 0.44, 0.36, 0.80 * alpha)
+	var fill: Color = Color(0.86, 0.81, 0.71, 0.75 * alpha)
+	if is_active:
+		ring = _get_event_threat_color(StringName(info.get("threat", &"")))
+		fill = COLOR_EVENT_HINT
+		draw_circle(pos, radius * 1.55, Color(fill, 0.26))
+		draw_circle(pos, radius * 1.22, Color(0.16, 0.11, 0.07, 0.92))
+	draw_circle(pos, radius * (1.08 if is_active else 1.0), ring)
+	draw_circle(pos, radius * 0.78, fill)
+	if font != null:
+		var mark_size: int = maxi(10, int(radius * 1.45))
+		var mark_w: float = radius * 2.0
+		draw_string(font, pos + Vector2(-radius, float(mark_size) * 0.36), "!" if is_active else "?", HORIZONTAL_ALIGNMENT_CENTER, mark_w, mark_size, Color(0.16, 0.10, 0.05, 1.0 if is_active else 0.75 * alpha))
+
+
+func _get_event_threat_color(threat: StringName) -> Color:
+	match threat:
+		&"high":
+			return COLOR_RISK_HIGH
+		&"low":
+			return COLOR_RISK_SAFE
+	return COLOR_RISK_MEDIUM
+
+
 func _get_risk_color(risk_level: StringName) -> Color:
 	if risk_level == HexGrid.RISK_MEDIUM:
 		return COLOR_RISK_MEDIUM
@@ -1449,7 +1476,7 @@ func _draw_compact_legend(font: Font) -> void:
 	_draw_shadowed_string(
 		font,
 		legend_rect.position + Vector2(6.0, 14.0),
-		"[노란테]이동 [주황테]차단 [◆]채집 [●]위험 [!]이벤트",
+		"[노란테]이동 [주황테]차단 [◆]채집 [●]위험 [!]이벤트 [?]미확인 [×]소진",
 		HORIZONTAL_ALIGNMENT_CENTER,
 		legend_rect.size.x - 12.0,
 		10,

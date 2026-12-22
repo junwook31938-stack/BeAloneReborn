@@ -2180,9 +2180,49 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(not hud2._is_right_event_result_visible() and hud2.is_action_toast_open(), "결과를 닫으면 열어 둔 액션 패널이 복원되어야 함")
 	(hud2._action_toast_panel.find_child("CornerCloseButton", true, false) as Button).pressed.emit()
 	assert(not hud2.is_action_toast_open() and hud2._top_bar_panel.visible, "X로 닫으면 로그 바가 복원되어야 함")
+	# 34) V2-14: 마커 = 실제 이벤트, 안개 비공개, 소진 표시, 선택지별 효과 분리, 세이브 왕복·구버전 폴백
+	gs.reset_state(false)
+	forage.reset_noise()
+	var ev_c: Vector2i = Vector2i(1, 0)
+	grid.set_tile(ev_c, &"plain", hex_script.VisibilityState.VISIBLE)
+	assert(not hud2._try_run_map_event(ev_c, &"move").get("triggered", true), "마커 없는 타일에서는 이벤트가 발생하면 안 됨")
+	assert(grid.set_tile_event(ev_c, &"well_spring", &"high"), "이벤트 배정 실패")
+	hud2.update_tile_info(grid.get_tile_summary(ev_c))
+	assert(hud2._tile_event_label.visible and hud2._tile_event_label.text == "이벤트: 오래된 우물 · 위협 높음 · 남은 1회", "정보창 이벤트 요약 불일치: %s" % hud2._tile_event_label.text)
+	(grid._tiles[ev_c] as Dictionary)["visibility"] = hex_script.VisibilityState.EXPLORED
+	var ev_fog: Dictionary = grid.get_tile_event_info(ev_c)
+	assert(ev_fog["state"] == &"unknown" and str(ev_fog["label"]).is_empty(), "안개 속 이벤트는 이름 없이 미확인(?)이어야 함")
+	(grid._tiles[ev_c] as Dictionary)["visibility"] = hex_script.VisibilityState.UNEXPLORED
+	assert(grid.get_tile_event_info(ev_c)["state"] == &"", "미탐사 타일은 이벤트 존재를 알리면 안 됨")
+	(grid._tiles[ev_c] as Dictionary)["visibility"] = hex_script.VisibilityState.VISIBLE
+	assert(bool(hud2._try_run_map_event(ev_c, &"move").get("triggered", false)) and hud2.has_pending_map_event(), "마커 타일 진입 시 해당 이벤트가 발생해야 함")
+	assert(hud2._event_safe_hint_label.text.contains("갈증+15") and not hud2._event_safe_hint_label.text.contains("체력") and hud2._event_risky_hint_label.text.contains("체력-5") and not hud2._event_desc_label.text.contains("A:"), "선택지 효과는 각 버튼에 나뉘어 표시되어야 함")
+	hud2.trigger_resolve_map_event(&"safe")
+	assert(grid.get_tile_event_info(ev_c)["state"] == &"consumed", "선택 완료 후 마커가 소진되어야 함")
+	assert(not hud2._try_run_map_event(ev_c, &"move").get("triggered", true), "소진된 이벤트는 재발생하면 안 됨")
+	grid.set_tile(Vector2i(2, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+	grid.set_tile_event(Vector2i(2, 0), &"quarantine_crate", &"low")
+	var ev_json: Dictionary = JSON.parse_string(JSON.stringify(grid.export_tile_progress())) as Dictionary
+	var ev_grid = hex_script.new(gs)
+	ev_grid.import_tile_progress(ev_json)
+	var t1: Dictionary = ev_grid._tiles[ev_c] as Dictionary
+	var t2: Dictionary = ev_grid._tiles[Vector2i(2, 0)] as Dictionary
+	assert(t1["event_id"] == &"well_spring" and t1["event_consumed"] and t1["event_threat"] == &"high" and t2["event_id"] == &"quarantine_crate" and not t2["event_consumed"] and t2["event_threat"] == &"low", "event_id/event_consumed/event_threat 세이브 왕복 불일치")
+	for tk: String in ["1,0", "2,0"]:
+		for ek: String in ["event_id", "event_consumed", "event_threat"]:
+			(ev_json["tiles"][tk] as Dictionary).erase(ek)
+		ev_json["tiles"][tk]["has_event_hint"] = true
+	ev_json["tiles"]["1,0"]["visit_count"] = 1
+	ev_json["tiles"]["2,0"]["visit_count"] = 0
+	var old_a = hex_script.new(gs)
+	var old_b = hex_script.new(gs)
+	assert(old_a.import_tile_progress(ev_json) and old_b.import_tile_progress(ev_json), "구버전 세이브 로드 실패")
+	assert(old_a.has_event_hint(Vector2i(2, 0)) and old_a.get_active_event_id(Vector2i(2, 0)) == old_b.get_active_event_id(Vector2i(2, 0)), "구버전 마커는 같은 이벤트로 고정 배정되어야 함")
+	assert(not old_a.has_event_hint(ev_c), "구버전에서 이미 밟은 타일의 마커는 비워져야 함")
 	hud2.free()
 	gs.free()
 	print("[PASS] 30. 수면 3단계 차등·일차 정산 엔딩·스탯 보정 적용/해제·전투/이벤트 사망 기록 회귀 확인")
 	print("[PASS] 31. 오염도 리본·변화량·적용 전 미리보기, 스탯 배지, 정보창/로그 바 노출 확인")
 	print("[PASS] 32. 하단 버튼 순서·X 닫기 버튼(잠금 모달 제외)·60/30% 색 임계치·시작 노출 기본값 확인")
 	print("[PASS] 33. 우측 액션 패널 유지·이벤트 우측 전환과 강제 잠금·결과 표시·로그 바 복원 확인")
+	print("[PASS] 34. 타일 이벤트 마커 연동·안개/소진 상태·선택지별 효과 분리·세이브 왕복/구버전 폴백 확인")

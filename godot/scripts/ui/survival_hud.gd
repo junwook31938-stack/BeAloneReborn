@@ -199,6 +199,7 @@ var _tile_title_label: Label = null
 var _tile_status_label: Label = null
 var _tile_poi_label: Label = null
 var _tile_entity_label: Label = null
+var _tile_event_label: Label = null
 var _tile_move_button: Button = null
 var _center_player_button: Button = null
 var _tile_intel_button: Button = null
@@ -222,6 +223,8 @@ var _event_modal_layer: ColorRect = null
 var _event_choice_box: PanelContainer = null
 var _event_title_label: Label = null
 var _event_desc_label: Label = null
+var _event_safe_hint_label: Label = null
+var _event_risky_hint_label: Label = null
 var _event_safe_button: Button = null
 var _event_risky_button: Button = null
 
@@ -1662,6 +1665,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	var detail_text: String = " · ".join(parts) if not parts.is_empty() else "변화 없음"
 	_last_event_summary = "%s(%s): %s" % [title, choice_label, detail_text]
 	refresh_from_state()
+	_sync_tile_info_from_map_view() # 소진된 마커를 정보창에 반영
 
 	var ev_color: Color = COLOR_WARN if should_start_combat or noise_delta > 0 or int(deltas.get("hp", 0)) < 0 else COLOR_OK
 	_append_log("이벤트", "%s(%s): %s%s" % [title, choice_label, detail_text, " → 전투 돌입!" if should_start_combat else ""], ev_color)
@@ -1692,10 +1696,13 @@ func _try_run_map_event(coord: Vector2i, source: StringName) -> Dictionary:
 	if has_pending_map_event():
 		return {"triggered": false, "reason": &"event_already_pending"}
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
-	if foraging == null or not foraging.has_method("roll_map_event_offer"):
+	if foraging == null or not foraging.has_method("get_tile_event_offer"):
 		return {"triggered": false}
+	# 전투·전리품 처리 중이면 마커를 남겨 두고, 끝난 뒤 _resume_tile_event()가 이어서 띄운다.
+	if is_manual_combat_active() or has_pending_loot_offer():
+		return {"triggered": false, "reason": &"busy"}
 
-	var offer_variant: Variant = foraging.call("roll_map_event_offer", coord, source, &"")
+	var offer_variant: Variant = foraging.call("get_tile_event_offer", coord, source)
 	if not (offer_variant is Dictionary):
 		return {"triggered": false}
 
@@ -1705,6 +1712,18 @@ func _try_run_map_event(coord: Vector2i, source: StringName) -> Dictionary:
 
 	present_map_event(offer)
 	return offer
+
+
+## 전투·전리품·로드로 미뤄진 현재 타일의 이벤트를 이어서 띄운다 (마커가 없거나 소진됐으면 아무 일도 없다).
+func _resume_tile_event() -> void:
+	var map_grid: Variant = _resolve_active_hex_grid()
+	if map_grid != null:
+		_try_run_map_event(map_grid.get("player_coord") as Vector2i, &"resume")
+
+
+func _on_combat_close_pressed() -> void:
+	close_manual_combat(true)
+	_resume_tile_event()
 
 
 func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
@@ -2164,6 +2183,7 @@ func trigger_load(path: String = "") -> Dictionary:
 		"복원%s (Day %d, HP %d, 카드 %d장%s)" % [bak_msg, loaded_day, loaded_hp, loaded_cards, coord_msg],
 		COLOR_CAUTION if recovered_from_backup else COLOR_OK
 	)
+	_resume_tile_event()
 	return res
 
 
@@ -2897,7 +2917,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			lbl.add_theme_font_size_override("font_size", scaled_sz)
 
 	if style_b_clean_board_layout and not is_compact:
-		var side_labels: Array[Label] = [_tile_title_label, _tile_status_label, _tile_poi_label, _tile_entity_label, _day_label, _top_temp_label, _noise_label, _threat_level_label, _top_log_title_label, _threat_forecast_label, _save_meta_label]
+		var side_labels: Array[Label] = [_tile_title_label, _tile_status_label, _tile_poi_label, _tile_entity_label, _tile_event_label, _day_label, _top_temp_label, _noise_label, _threat_level_label, _top_log_title_label, _threat_forecast_label, _save_meta_label]
 		side_labels.append_array(_log_line_labels)
 		for side_lbl: Label in side_labels:
 			if side_lbl != null and is_instance_valid(side_lbl):
@@ -3445,7 +3465,9 @@ func _resolve_active_effect_icon_path(eff: Dictionary) -> String:
 	return "res://assets/ui/icons/icon_buff_stat_up.png"
 
 
-func _resolve_event_art_path(event_id: StringName, title: String) -> String:
+func _resolve_event_art_path(event_id: StringName, title: String, explicit_path: String = "") -> String:
+	if not explicit_path.is_empty() and ResourceLoader.exists(explicit_path):
+		return explicit_path
 	var key: String = ("%s %s" % [String(event_id), title]).to_lower()
 	if key.contains("ambush") or key.contains("raider") or key.contains("매복") or key.contains("기습") or key.contains("습격"):
 		return "res://assets/events/event_ambush.png"
@@ -3603,6 +3625,10 @@ func _build_left_status_panel() -> void:
 	_tile_entity_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tile_entity_label.visible = false
 	tile_vbox.add_child(_tile_entity_label)
+	_tile_event_label = _create_label("", 11, COLOR_CAUTION)
+	_tile_event_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tile_event_label.visible = false
+	tile_vbox.add_child(_tile_event_label)
 
 	# POI / 적 504x710 카드 프리뷰 슬롯 (해당 타일에 POI 또는 적이 존재할 때만 노출)
 	_tile_card_preview_row = HBoxContainer.new()
@@ -3670,7 +3696,7 @@ func _build_right_control_panel() -> void:
 	_event_choice_box.add_child(event_vbox)
 
 	var event_art_frame: PanelContainer = PanelContainer.new()
-	event_art_frame.custom_minimum_size = Vector2(0.0, 112.0)
+	event_art_frame.custom_minimum_size = Vector2(0.0, 72.0)
 	event_art_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 3.0, 3.0))
 	event_vbox.add_child(event_art_frame)
 
@@ -3692,15 +3718,30 @@ func _build_right_control_panel() -> void:
 
 	# 하단 ACTION 버튼에서 이어지는 손동선에 맞춰 선택지를 패널 맨 아래에 세로로 쌓는다.
 	var event_btn_row: VBoxContainer = VBoxContainer.new()
-	event_btn_row.add_theme_constant_override("separation", 6)
+	event_btn_row.add_theme_constant_override("separation", 8)
 	event_vbox.add_child(event_btn_row)
 
 	_event_safe_button = _create_button("안전 선택", _on_event_safe_pressed)
 	UiThemeB.apply_button_theme(_event_safe_button, &"secondary")
 	_event_risky_button = _create_button("위험 선택", _on_event_risky_pressed)
 	UiThemeB.apply_button_theme(_event_risky_button, &"gold")
-	event_btn_row.add_child(_event_safe_button)
-	event_btn_row.add_child(_event_risky_button)
+	_event_safe_hint_label = _add_event_choice_card(event_btn_row, _event_safe_button)
+	_event_risky_hint_label = _add_event_choice_card(event_btn_row, _event_risky_button)
+
+
+## 선택지 1개 = 효과 요약 + 버튼을 한 칸에 묶어, 해당 버튼의 결과만 바로 위에 보여 준다.
+func _add_event_choice_card(parent: Control, button: Button) -> Label:
+	var card: PanelContainer = PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _create_inset_style())
+	parent.add_child(card)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	card.add_child(box)
+	var hint: Label = _create_label("", 11, COLOR_TEXT)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(hint)
+	box.add_child(button)
+	return hint
 
 
 func _build_bottom_action_panel() -> void:
@@ -5084,6 +5125,7 @@ func update_tile_info(summary: Dictionary) -> void:
 	if not _ui_built or _tile_title_label == null or _tile_status_label == null:
 		return
 
+	_refresh_tile_event_line(summary.get("event", {}) as Dictionary)
 	if not bool(summary.get("valid", false)):
 		if _tile_info_box != null:
 			_tile_info_box.add_theme_stylebox_override("panel", _create_inset_style())
@@ -5148,7 +5190,6 @@ func update_tile_info(summary: Dictionary) -> void:
 	var block_reason: StringName = StringName(summary.get("move_block_reason", &""))
 	var move_cost: int = int(summary.get("move_cost", -1))
 	var forageable: bool = bool(summary.get("forageable", false))
-	var has_event: bool = bool(summary.get("has_event_hint", false))
 	var visit_count: int = int(summary.get("visit_count", 0))
 	var drop_count: int = int(summary.get("drop_count", -1))
 	var depleted: bool = bool(summary.get("depleted", false))
@@ -5192,8 +5233,6 @@ func update_tile_info(summary: Dictionary) -> void:
 		if foraging_script != null and foraging_script.has_method("get_forage_success_chance_for_visits"):
 			pct = int(roundf(float(foraging_script.get_forage_success_chance_for_visits(visit_count)) * 100.0))
 		status_parts.append("방문 %d회(%d%%)" % [visit_count, pct])
-	if has_event:
-		status_parts.append("이벤트 징후!")
 
 	_tile_status_label.text = " · ".join(status_parts)
 	_tile_status_label.add_theme_color_override("font_color", COLOR_TEXT if vis_name == &"visible" else COLOR_MUTED)
@@ -5209,7 +5248,7 @@ func update_tile_info(summary: Dictionary) -> void:
 			_tile_poi_label.text = ""
 			_tile_poi_label.visible = false
 
-	# 3단: 적·좀비·생존자·이벤트 징후 슬롯 (존재 시에만 노출)
+	# 3단: 적·좀비·생존자 슬롯 (존재 시에만 노출)
 	if _tile_entity_label != null:
 		var entity_parts: PackedStringArray = PackedStringArray()
 		var ent_v: Variant = summary.get("entity", null)
@@ -5223,8 +5262,6 @@ func update_tile_info(summary: Dictionary) -> void:
 			if exp_path_v is Array and (exp_path_v as Array).size() >= 2 and (exp_path_v as Array)[1] is Vector2i:
 				var next_step: Vector2i = (exp_path_v as Array)[1] as Vector2i
 				entity_parts.append("예상 이동→(%d,%d)" % [next_step.x, next_step.y])
-		if has_event:
-			entity_parts.append("미확인 이벤트 징후(!)")
 		if not entity_parts.is_empty():
 			_tile_entity_label.text = "위협/대상: %s" % " · ".join(entity_parts)
 			_tile_entity_label.add_theme_color_override("font_color", COLOR_WARN if (ent_v is Dictionary and not (ent_v as Dictionary).is_empty()) else COLOR_CAUTION)
@@ -5235,6 +5272,25 @@ func update_tile_info(summary: Dictionary) -> void:
 
 	_refresh_tile_card_previews(summary, vis_name == &"visible")
 	_refresh_tile_action_buttons()
+
+
+## 선택 타일의 이벤트명·예상 위협도·잔여 횟수 1줄 요약
+func _refresh_tile_event_line(info: Dictionary) -> void:
+	if _tile_event_label == null:
+		return
+	var line: String = ""
+	var line_color: Color = COLOR_MUTED
+	match StringName(info.get("state", &"")):
+		&"active":
+			line = "이벤트: %s · 위협 %s · 남은 %d회" % [info["label"], info["threat_label"], int(info["remaining"])]
+			line_color = COLOR_WARN if StringName(info["threat"]) == &"high" else (COLOR_OK if StringName(info["threat"]) == &"low" else COLOR_CAUTION)
+		&"unknown":
+			line = "이벤트: 미확인(?) · 시야에 들어오면 표시"
+		&"consumed":
+			line = "이벤트: %s · 소진 · 남은 0회" % info["label"]
+	_tile_event_label.text = line
+	_tile_event_label.visible = not line.is_empty()
+	_tile_event_label.add_theme_color_override("font_color", line_color)
 
 
 func _refresh_tile_action_buttons() -> void:
@@ -5689,18 +5745,15 @@ func _refresh_event_choice_ui() -> void:
 	_event_title_label.text = "[이벤트] %s" % title
 	if _event_art_rect != null:
 		var ev_id: StringName = StringName(_pending_map_event.get("event_id", &""))
-		var ev_art_tex: Texture2D = _load_cached_item_texture(_resolve_event_art_path(ev_id, title))
+		var ev_art_tex: Texture2D = _load_cached_item_texture(_resolve_event_art_path(ev_id, title, str(_pending_map_event.get("art_path", ""))))
 		if ev_art_tex != null:
 			_event_art_rect.texture = _create_item_art_atlas(ev_art_tex)
 			_event_art_rect.visible = true
 		else:
 			_event_art_rect.visible = false
-	var hint_text: String = "%s\nA: %s / B: %s" % [
-		desc,
-		str(safe_meta.get("hint", "안전")),
-		str(risky_meta.get("hint", "위험")),
-	]
-	_event_desc_label.text = hint_text
+	_event_desc_label.text = desc
+	_event_safe_hint_label.text = "안전 | %s" % str(safe_meta.get("hint", "효과 미상"))
+	_event_risky_hint_label.text = "위험 | %s" % str(risky_meta.get("hint", "효과 미상"))
 	_event_safe_button.text = str(safe_meta.get("label", "안전 선택"))
 	_event_risky_button.text = str(risky_meta.get("label", "위험 선택"))
 	_event_choice_box.visible = true
@@ -10504,6 +10557,7 @@ func accept_loot_offer(allow_overflow: bool = false) -> Dictionary:
 	if not rejected.is_empty():
 		msg += " (한도 초과 %d장 제외)" % rejected.size()
 	_append_log("전리품", msg, COLOR_OK if rejected.is_empty() else COLOR_CAUTION)
+	_resume_tile_event()
 	return {
 		"ok": true,
 		"reason": &"",
@@ -10522,6 +10576,7 @@ func cancel_loot_offer() -> Dictionary:
 	var count: int = (_pending_loot_offer.get("cards", []) as Array).size()
 	_clear_pending_loot_offer()
 	_append_log("전리품", "%s %d장 건너뛰기(SKIP)" % [source_label, count], COLOR_MUTED)
+	_resume_tile_event()
 	return {"ok": true, "reason": &"", "cancelled_count": count}
 
 
@@ -11549,7 +11604,7 @@ func _ensure_manual_combat_modal() -> void:
 	UiThemeB.apply_button_theme(_combat_intel_shortcut_button, &"pill")
 	hdr_row.add_child(_combat_intel_shortcut_button)
 	# 전투 도중에는 닫을 수 없도록 종료 후에만 노출한다 (_refresh_manual_combat_ui에서 갱신)
-	_combat_corner_close_button = _add_corner_close_button(hdr_row, func(): close_manual_combat(true), "전투 종료 확인")
+	_combat_corner_close_button = _add_corner_close_button(hdr_row, _on_combat_close_pressed, "전투 종료 확인")
 	_combat_corner_close_button.visible = false
 
 	# 시안 B 전투 아레나 보드: 좌측 생존자 말 vs 중앙 예상 피해 콜아웃 vs 우측 다중 적 말 미니어처
@@ -11858,7 +11913,7 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_turn_order_label.add_theme_color_override("font_color", COLOR_MUTED)
 	deck_vbox.add_child(_combat_turn_order_label)
 
-	_combat_session_close_button = _create_button("↩  전투 종료 확인 · CLOSE", func(): close_manual_combat(true))
+	_combat_session_close_button = _create_button("↩  전투 종료 확인 · CLOSE", _on_combat_close_pressed)
 	_combat_session_close_button.name = "CombatSessionCloseButton"
 	_combat_session_close_button.visible = false
 	UiThemeB.apply_button_theme(_combat_session_close_button, &"menu_gold")

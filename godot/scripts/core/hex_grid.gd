@@ -48,6 +48,8 @@ const RISK_SAFE: StringName = &"safe"
 const RISK_MEDIUM: StringName = &"medium"
 const RISK_HIGH: StringName = &"high"
 
+# 타일 이벤트 마커 배치 확률 (신규 생성 타일은 일차별 event_chance_bonus가 더해진다)
+const TILE_EVENT_CHANCE: float = 0.22
 const RISK_LABELS: Dictionary = {
 	RISK_SAFE: "안전",
 	RISK_MEDIUM: "보통",
@@ -174,6 +176,9 @@ func set_tile(
 		"has_road": false,
 		"has_campfire": false,
 		"entity": {},
+		"event_id": &"",
+		"event_consumed": false,
+		"event_threat": &"",
 	}
 	return true
 
@@ -323,15 +328,86 @@ func get_risk_label(coord: Vector2i) -> String:
 func has_event_hint(coord: Vector2i) -> bool:
 	if not _tiles.has(coord):
 		return false
-	return bool((_tiles[coord] as Dictionary).get("has_event_hint", false))
+	return not get_active_event_id(coord).is_empty()
 
 
 func set_tile_event_hint(coord: Vector2i, enabled: bool) -> bool:
 	if not _tiles.has(coord):
 		return false
+	if not enabled:
+		return set_tile_event(coord, &"")
+	if has_event_hint(coord):
+		return true
+	return set_tile_event(coord, _pick_tile_event_id(coord))
+
+
+# ==============================================================================
+# 타일 이벤트 (마커 = 실제 발생 이벤트). 이벤트 정의·가중치는 ForagingSystem.MAP_EVENTS가 단일 기준이다.
+# ==============================================================================
+## event_id가 비어 있으면 이벤트를 제거한다. threat가 비어 있으면 이벤트 기본 위협도를 쓴다.
+func set_tile_event(coord: Vector2i, event_id: StringName, threat: StringName = &"", consumed: bool = false) -> bool:
+	if not _tiles.has(coord) or (not event_id.is_empty() and not ForagingSystem.has_map_event(event_id)):
+		return false
 	var tile: Dictionary = _tiles[coord] as Dictionary
-	tile["has_event_hint"] = enabled
+	tile["event_id"] = event_id
+	tile["event_consumed"] = consumed and not event_id.is_empty()
+	if event_id.is_empty():
+		tile["event_threat"] = &""
+	else:
+		tile["event_threat"] = threat if ForagingSystem.EVENT_THREAT_LABELS.has(threat) else ForagingSystem.get_map_event_threat(event_id)
 	return true
+
+
+## 아직 소진되지 않은 이벤트 ID (없으면 빈 값).
+func get_active_event_id(coord: Vector2i) -> StringName:
+	if not _tiles.has(coord):
+		return &""
+	var tile: Dictionary = _tiles[coord] as Dictionary
+	return &"" if bool(tile.get("event_consumed", false)) else StringName(tile.get("event_id", &""))
+
+
+func consume_tile_event(coord: Vector2i) -> bool:
+	if get_active_event_id(coord).is_empty():
+		return false
+	(_tiles[coord] as Dictionary)["event_consumed"] = true
+	grid_changed.emit()
+	return true
+
+
+## 시야 상태에 맞춰 공개 가능한 이벤트 정보만 반환한다.
+## state: "" 없음/미탐사, "unknown" 안개 속 미확인(?), "active" 활성, "consumed" 소진
+func get_tile_event_info(coord: Vector2i) -> Dictionary:
+	var info: Dictionary = {"state": &"", "id": &"", "label": "", "threat": &"", "threat_label": "", "remaining": 0}
+	if not _tiles.has(coord):
+		return info
+	var tile: Dictionary = _tiles[coord] as Dictionary
+	var event_id: StringName = StringName(tile.get("event_id", &""))
+	var vis: VisibilityState = get_visibility(coord)
+	if event_id.is_empty() or vis == VisibilityState.UNEXPLORED:
+		return info
+	var consumed: bool = bool(tile.get("event_consumed", false))
+	if vis != VisibilityState.VISIBLE and not consumed:
+		info["state"] = &"unknown"
+		return info
+	info["state"] = &"consumed" if consumed else &"active"
+	info["id"] = event_id
+	info["label"] = ForagingSystem.get_map_event_title(event_id)
+	info["threat"] = StringName(tile.get("event_threat", &""))
+	info["threat_label"] = str(ForagingSystem.EVENT_THREAT_LABELS.get(info["threat"], "보통"))
+	info["remaining"] = 0 if consumed else 1
+	return info
+
+
+func _get_current_day() -> int:
+	var state: Node = get_game_state()
+	return maxi(1, int(state.get("day"))) if state != null and state.get("day") != null else 1
+
+
+## 시드와 좌표로 고정 배정한다 (맵 생성 난수열을 소비하지 않아 기존 시드의 지형이 바뀌지 않는다).
+func _pick_tile_event_id(coord: Vector2i) -> StringName:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, coord.x, coord.y, "tile_event"])
+	return ForagingSystem.pick_map_event_id(rng.randf(), _get_current_day())
 
 
 ## GDD v0.3.4~v0.3.6: 타일 위 적·좀비·약탈자·생존자 엔티티 및 예상 이동경로 설정/조회
@@ -1046,6 +1122,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"move_block_reason": &"unexplored",
 			"forageable": false,
 			"has_event_hint": false,
+			"event": get_tile_event_info(coord),
 			"is_player_tile": is_player_tile,
 			"visit_count": 0,
 			"visited": false,
@@ -1093,6 +1170,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"move_block_reason": block_reason,
 		"forageable": is_forageable(coord),
 		"has_event_hint": has_event_hint(coord) if vis == VisibilityState.VISIBLE else false,
+		"event": get_tile_event_info(coord),
 		"is_player_tile": is_player_tile,
 		"visit_count": visit_count,
 		"visited": visit_count > 0,
@@ -1142,7 +1220,7 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 				else:
 					terrain = TERRAIN_MOUNTAIN
 			set_tile(coord, terrain, VisibilityState.UNEXPLORED)
-			if coord != Vector2i.ZERO and is_passable(coord) and rng.randf() < 0.22:
+			if coord != Vector2i.ZERO and is_passable(coord) and rng.randf() < TILE_EVENT_CHANCE:
 				set_tile_event_hint(coord, true)
 
 	# 시작 지점(0, 0)을 평지로 확보하고, WX 제거/RX 단일화된 약 5타일 펼침 강 체인(폐곡선 금지)과 평지 도로를 연결한다.
@@ -1388,7 +1466,8 @@ func _generate_tile_at(coord: Vector2i) -> void:
 	if terrain == TERRAIN_PLAIN and adj_road_count >= 1 and rng.randf() < 0.55:
 		set_tile_road(coord, true)
 	if is_passable(coord):
-		if rng.randf() < 0.22:
+		var event_bonus: float = float(ForagingSystem.get_day_scaling(_get_current_day()).get("event_chance_bonus", 0.0))
+		if rng.randf() < TILE_EVENT_CHANCE + event_bonus:
 			set_tile_event_hint(coord, true)
 		var poi_roll: float = rng.randf()
 		if poi_roll < 0.08:
@@ -1422,7 +1501,10 @@ func export_tile_progress() -> Dictionary:
 			"poi_type": String(tile.get("poi_type", POI_NONE)),
 			"drop_count": int(tile.get("drop_count", -1)),
 			"depleted": bool(tile.get("depleted", false)),
-			"has_event_hint": bool(tile.get("has_event_hint", false)),
+			"has_event_hint": has_event_hint(coord),
+			"event_id": String(tile.get("event_id", &"")),
+			"event_consumed": bool(tile.get("event_consumed", false)),
+			"event_threat": String(tile.get("event_threat", &"")),
 			"has_road": bool(tile.get("has_road", false)),
 			"has_campfire": bool(tile.get("has_campfire", false)),
 			"entity": ent_export,
@@ -1432,6 +1514,22 @@ func export_tile_progress() -> Dictionary:
 		"player_coord": [player_coord.x, player_coord.y],
 		"tiles": tiles_payload,
 	}
+
+
+## 구버전 세이브(event_id 없음)는 has_event_hint만 있으므로 시드로 이벤트를 배정한다.
+## 단, 이미 밟은 타일은 이벤트 기회가 지난 것으로 보고 마커를 지운다.
+func _import_tile_event(coord: Vector2i, t_dict: Dictionary) -> void:
+	var has_hint: bool = bool(t_dict.get("has_event_hint", false))
+	if t_dict.has("event_id"):
+		var saved_id: StringName = StringName(str(t_dict.get("event_id", "")))
+		if saved_id.is_empty():
+			return
+		if set_tile_event(coord, saved_id, StringName(str(t_dict.get("event_threat", ""))), bool(t_dict.get("event_consumed", false))):
+			return
+	elif get_visit_count(coord) > 0:
+		return
+	if has_hint:
+		set_tile_event_hint(coord, true)
 
 
 func import_tile_progress(data: Dictionary) -> bool:
@@ -1464,7 +1562,7 @@ func import_tile_progress(data: Dictionary) -> bool:
 				(_tiles[coord] as Dictionary)["depleted"] = true
 				if poi_name != POI_NONE:
 					(_tiles[coord] as Dictionary)["drop_count"] = 0
-			set_tile_event_hint(coord, bool(t_dict.get("has_event_hint", false)))
+			_import_tile_event(coord, t_dict)
 			if bool(t_dict.get("has_road", false)):
 				set_tile_road(coord, true)
 			if bool(t_dict.get("has_campfire", false)):

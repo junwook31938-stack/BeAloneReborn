@@ -568,7 +568,30 @@ func _initialize() -> void:
     for _ri: int in range(gs_script.RELIC_POOL.size() - gs.get_relics().size()):
         assert(not gs.try_grant_random_relic(1.0, relic_rng).is_empty(), "미보유 유물이 있으면 획득되어야 함")
     assert(gs.try_grant_random_relic(1.0, relic_rng).is_empty() and gs.get_relics().size() == gs_script.RELIC_POOL.size(), "유물은 중복 획득되면 안 됨")
+    # 18) V2-14: 인카운터 10종이 모두 2지선다·개별 효과 요약을 갖고, 결과 적용 시 해당 타일 마커만 소진됨
+    var new_ids: Array[StringName] = [&"abandoned_car", &"checkpoint", &"hunting_trail", &"shrine_camp", &"well_spring", &"signal_flare", &"quarantine_crate"]
+    assert(forage_script.get_map_event_ids().size() == 10, "맵 이벤트는 10종이어야 함")
+    var ev_coord: Vector2i = Vector2i(1, 0)
+    for ev_id: StringName in forage_script.get_map_event_ids():
+        for ch: StringName in [&"safe", &"risky"]:
+            gs.reset_state(false)
+            camp_sys.reset_noise()
+            assert(camp_grid.set_tile_event(ev_coord, ev_id), "%s 마커 배정 실패" % ev_id)
+            var ev_offer: Dictionary = camp_sys.get_tile_event_offer(ev_coord)
+            assert(ev_offer.get("event_id", &"") == ev_id and not str(ev_offer["choices"][ch].get("hint", "")).is_empty(), "%s 오퍼/효과 요약 누락" % ev_id)
+            var ev_done: Dictionary = camp_sys.resolve_map_event(ev_id, ch, ev_coord, &"move", gs)
+            assert(bool(ev_done.get("ok", false)) and not camp_grid.has_event_hint(ev_coord), "%s 해결 후 마커가 소진되어야 함" % ev_id)
+            assert(camp_sys.get_tile_event_offer(ev_coord).get("reason", &"") == &"no_tile_event", "소진된 타일은 이벤트가 다시 발생하면 안 됨")
+            if new_ids.has(ev_id):
+                var out: Dictionary = ev_offer["choices"][ch]["outcome"]
+                for dk: String in ["hp", "stress", "hunger", "thirst", "pollution"]:
+                    assert(int(ev_done["vital_deltas"][dk]) == int(out.get(dk, 0)), "%s/%s %s 결과가 표시와 다름" % [ev_id, ch, dk])
+                assert((ev_done["added_cards"] as Array).size() == (out.get("cards", []) as Array).size() + (1 if out.has("pool") else 0), "%s/%s 보상 장수가 표시와 다름" % [ev_id, ch])
+                for card_v: Variant in ev_done["added_cards"]:
+                    assert(not forage_script.get_item_definition(str(card_v["id"])).is_empty(), "%s 보상 아이템 미정의" % card_v["id"])
+    assert(StringName(camp_sys.roll_map_event_offer(ev_coord, &"move", &"checkpoint").get("fail_enemy_preset", &"")) == &"raider", "검문소 판정 실패 적은 약탈자여야 함")
     print("[PASS] 17. 오염 상승·씻기, 거점 진입/설치, 채집 행운·야간 경계, 유물 획득 경로 확인")
+    print("[PASS] 18. 인카운터 10종 2지선다·효과 요약 일치·타일 마커 소진 확인")
 
     gs.free()
     quit(0)

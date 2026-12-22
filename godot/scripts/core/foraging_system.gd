@@ -104,6 +104,10 @@ const POI_FORAGE_POLLUTION: Dictionary = {
 const EVENT_RELIC_CHANCE: Dictionary = {
 	&"supply_cache": {EVENT_CHOICE_RISKY: 0.20},
 	&"radio_clue": {EVENT_CHOICE_RISKY: 0.15},
+	&"checkpoint": {EVENT_CHOICE_RISKY: 0.15},
+	&"shrine_camp": {EVENT_CHOICE_RISKY: 0.10},
+	&"signal_flare": {EVENT_CHOICE_RISKY: 0.10},
+	&"quarantine_crate": {EVENT_CHOICE_RISKY: 0.15},
 }
 
 # GDD v0.3: 확정 조합/분해 레시피 (RNG 완전 배제, 핵심 재료 내구도 상속 유지)
@@ -274,17 +278,23 @@ const ITEM_EFFECTS: Dictionary = {
 	"winter_coat": {"category": &"equipment", "kind": &"armor", "label": "방한 외투", "durability": 15},
 }
 
-# 이동/채집 훅에서 발동 가능한 최소 맵 이벤트 3종 (2지선다 분기 지원)
+# 타일 이벤트 마커에 배정되는 맵 이벤트 10종 (안전/위험 2지선다)
+# - threat: 타일 정보창·마커에 쓰는 예상 위협도(low/medium/high)
+# - choices[].outcome: 결과 데이터. hint가 없으면 outcome에서 효과 요약을 자동 생성해 표시와 실제 결과를 일치시킨다.
+#   (기존 3종은 resolve_map_event()의 전용 분기와 수기 hint를 유지한다)
+# - outcome.check: 위험 분기 판정. 실패 시 enemy 프리셋과 전투로 전환한다.
+const EVENT_THREAT_LABELS: Dictionary = {&"low": "낮음", &"medium": "보통", &"high": "높음"}
 const MAP_EVENTS: Dictionary = {
 	&"supply_cache": {
 		"id": &"supply_cache",
 		"title": "보급품 캐시",
 		"description": "무너진 창고 틈에 보급 상자가 보입니다.",
 		"weight": 40,
+		"threat": &"medium",
 		"reward_pool": ["canned_food", "water_bottle", "chocolate"],
 		"choices": {
-			&"safe": {"label": "신중히 수색", "hint": "보급 1장 · 소음 없음"},
-			&"risky": {"label": "깊숙이 뒤지기", "hint": "보급 2장 · HP-4 소음+2 STR+2 POL+6 · 유물 가능성"},
+			&"safe": {"label": "신중히 수색", "hint": "식량/식수 1장 · 소음 없음"},
+			&"risky": {"label": "깊숙이 뒤지기", "hint": "보급 2장 · 체력-4 · 스트레스+2 · 허기-2 · 오염+6 · 소음+2 · 유물 가능성"},
 		},
 	},
 	&"noise_trap": {
@@ -292,11 +302,12 @@ const MAP_EVENTS: Dictionary = {
 		"title": "소음 함정",
 		"description": "발밑에 녹슨 깡통과 철사 함정이 걸려 있습니다.",
 		"weight": 35,
+		"threat": &"medium",
 		"noise": 2,
 		"stress_delta": 4,
 		"choices": {
-			&"safe": {"label": "조심히 우회", "hint": "소음-1 · HUN-2 THI-1 STR+1"},
-			&"risky": {"label": "강행 수거", "hint": "붕대 1장 · HP-6 소음+3 STR+5 POL+4"},
+			&"safe": {"label": "조심히 우회", "hint": "스트레스+1 · 허기-2 · 갈증-1 · 소음-1"},
+			&"risky": {"label": "강행 수거", "hint": "붕대 · 체력-6 · 스트레스+5 · 오염+4 · 소음+3"},
 		},
 	},
 	&"radio_clue": {
@@ -304,11 +315,102 @@ const MAP_EVENTS: Dictionary = {
 		"title": "무전 단서",
 		"description": "잡음 섞인 비상 무전 신호가 잡힙니다.",
 		"weight": 25,
+		"threat": &"low",
 		"stress_delta": -6,
 		"reward_card_id": "radio_clue",
 		"choices": {
-			&"safe": {"label": "신호만 기록", "hint": "STR-6 소음-1 · 단서 1장"},
-			&"risky": {"label": "응답 송신", "hint": "STR-12 THI-2 소음+2 · 카드 2장 · 유물 가능성"},
+			&"safe": {"label": "신호만 기록", "hint": "무전 단서 · 스트레스-6 · 소음-1"},
+			&"risky": {"label": "응답 송신", "hint": "무전 단서, 초콜릿 · 스트레스-12 · 갈증-2 · 소음+2 · 유물 가능성"},
+		},
+	},
+	&"abandoned_car": {
+		"id": &"abandoned_car",
+		"title": "방치 차량",
+		"description": "문이 반쯤 열린 차량이 길가에 버려져 있습니다.",
+		"weight": 20,
+		"threat": &"medium",
+		"art_path": "res://assets/items/card_crowbar.png",
+		"choices": {
+			&"safe": {"label": "겉만 살피기", "outcome": {"cards": ["scrap_metal"], "hunger": -1}},
+			&"risky": {"label": "트렁크 강제 개방", "outcome": {"cards": ["duct_tape"], "pool": ["crowbar", "rope", "matches"], "hp": -4, "noise": 3}},
+		},
+	},
+	&"checkpoint": {
+		"id": &"checkpoint",
+		"title": "검문소 잔해",
+		"description": "바리케이드 너머로 인기척이 납니다.",
+		"weight": 12,
+		"threat": &"high",
+		"art_path": "res://assets/pois/card_checkpoint.png",
+		"choices": {
+			&"safe": {"label": "외곽 초소만 수색", "outcome": {"cards": ["bandage"], "stress": 2}},
+			&"risky": {"label": "안쪽 막사 진입", "outcome": {
+				"cards": ["medkit", "ration_pack"], "stress": 4, "noise": 1,
+				"check": {"type": &"event_stealth", "label": "은밀 진입", "stat": "agility", "stat_label": "민첩", "dc": 6, "enemy": &"raider", "enemy_label": "약탈자"},
+			}},
+		},
+	},
+	&"hunting_trail": {
+		"id": &"hunting_trail",
+		"title": "동물 흔적",
+		"description": "진흙 위로 갓 찍힌 발자국이 수풀까지 이어집니다.",
+		"weight": 18,
+		"threat": &"medium",
+		"art_path": "res://assets/items/card_snare.png",
+		"choices": {
+			&"safe": {"label": "주변 열매만 채집", "outcome": {"cards": ["wild_berry"], "stress": -2}},
+			&"risky": {"label": "끝까지 추적", "outcome": {
+				"cards": ["dried_meat", "dried_meat"], "hunger": -3, "thirst": -3,
+				"check": {"type": &"event_tracking", "label": "추적", "stat": "agility", "stat_label": "민첩", "dc": 6, "enemy": &"feral_dog", "enemy_label": "야생 들개"},
+			}},
+		},
+	},
+	&"shrine_camp": {
+		"id": &"shrine_camp",
+		"title": "야영지 흔적",
+		"description": "누군가 머물다 떠난 야영지에 온기가 남아 있습니다.",
+		"weight": 15,
+		"threat": &"low",
+		"art_path": "res://assets/pois/card_camp_ruin.png",
+		"choices": {
+			&"safe": {"label": "잠시 숨 고르기", "outcome": {"stress": -8, "hunger": -1}},
+			&"risky": {"label": "남은 짐 뒤지기", "outcome": {"cards": ["matches", "cloth"], "stress": 4, "pollution": 4}},
+		},
+	},
+	&"well_spring": {
+		"id": &"well_spring",
+		"title": "오래된 우물",
+		"description": "이끼 낀 우물 바닥에서 물소리가 들립니다.",
+		"weight": 15,
+		"threat": &"low",
+		"art_path": "res://assets/items/card_water_bottle.png",
+		"choices": {
+			&"safe": {"label": "천으로 걸러 마시기", "outcome": {"thirst": 15, "pollution": 2}},
+			&"risky": {"label": "우물 안으로 내려가기", "outcome": {"cards": ["water_bottle", "purification_tablet"], "hp": -5, "pollution": 8}},
+		},
+	},
+	&"signal_flare": {
+		"id": &"signal_flare",
+		"title": "조명탄 상자",
+		"description": "구조대 표식이 찍힌 조명탄 상자를 발견했습니다.",
+		"weight": 10,
+		"threat": &"medium",
+		"art_path": "res://assets/events/event_signal.png",
+		"choices": {
+			&"safe": {"label": "조명탄만 챙기기", "outcome": {"cards": ["torch"]}},
+			&"risky": {"label": "쏘아 올려 신호하기", "outcome": {"cards": ["radio_clue", "ration_pack"], "stress": -10, "noise": 4}},
+		},
+	},
+	&"quarantine_crate": {
+		"id": &"quarantine_crate",
+		"title": "구호품 낙하",
+		"description": "격리 표식이 붙은 구호품 상자가 낙하산에 걸려 있습니다.",
+		"weight": 10,
+		"threat": &"high",
+		"art_path": "res://assets/events/event_cache.png",
+		"choices": {
+			&"safe": {"label": "바깥 포장만 회수", "outcome": {"cards": ["canned_food"], "pollution": 3}},
+			&"risky": {"label": "봉인 해제", "outcome": {"cards": ["antibiotics", "medkit"], "hp": -4, "pollution": 15, "noise": 2}},
 		},
 	},
 }
@@ -1868,13 +1970,69 @@ func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, a
 
 
 # ==============================================================================
-# 최소 맵 이벤트 훅 (보급품 캐시 / 소음 함정 / 무전 단서 + 2지선다 분기)
+# 맵 이벤트 훅 (타일 이벤트 마커 10종 + 2지선다 분기)
 # ==============================================================================
 static func get_map_event_ids() -> Array[StringName]:
 	var ids: Array[StringName] = []
 	for key: Variant in MAP_EVENTS.keys():
 		ids.append(StringName(key))
 	return ids
+
+
+static func has_map_event(event_id: StringName) -> bool:
+	return MAP_EVENTS.has(event_id)
+
+
+static func get_map_event_title(event_id: StringName) -> String:
+	return str((MAP_EVENTS.get(event_id, {}) as Dictionary).get("title", String(event_id)))
+
+
+static func get_map_event_threat(event_id: StringName) -> StringName:
+	return StringName((MAP_EVENTS.get(event_id, {}) as Dictionary).get("threat", &"medium"))
+
+
+## 0.0~1.0 값과 일차 가중치로 이벤트 ID를 고른다 (타일 생성 시 시드 고정 배정용).
+static func pick_map_event_id(unit_roll: float, day: int) -> StringName:
+	var weights: Dictionary = get_event_weights_for_day(day)
+	var total: int = 0
+	for key: Variant in weights.keys():
+		total += maxi(0, int(weights[key]))
+	var cursor: float = clampf(unit_roll, 0.0, 0.999999) * float(total)
+	for key: Variant in weights.keys():
+		cursor -= float(maxi(0, int(weights[key])))
+		if cursor < 0.0:
+			return StringName(key)
+	return &"supply_cache"
+
+
+## 선택지 하나의 효과 요약. 수기 hint가 없으면 outcome 데이터에서 만든다.
+static func build_event_choice_hint(event_id: StringName, choice: StringName) -> String:
+	var choices: Dictionary = (MAP_EVENTS.get(event_id, {}) as Dictionary).get("choices", {}) as Dictionary
+	var meta: Dictionary = choices.get(choice, {}) as Dictionary
+	if meta.has("hint"):
+		return str(meta["hint"])
+	var outcome: Dictionary = meta.get("outcome", {}) as Dictionary
+	var parts: PackedStringArray = PackedStringArray()
+	var names: PackedStringArray = PackedStringArray()
+	for cid: Variant in outcome.get("cards", []) as Array:
+		names.append(get_item_label(str(cid), false))
+	var pool_names: PackedStringArray = PackedStringArray()
+	for cid: Variant in outcome.get("pool", []) as Array:
+		pool_names.append(get_item_label(str(cid), false))
+	if not pool_names.is_empty():
+		names.append("%s 중 1장" % "/".join(pool_names))
+	if not names.is_empty():
+		parts.append(", ".join(names))
+	for spec: Array in [["hp", "체력"], ["stress", "스트레스"], ["hunger", "허기"], ["thirst", "갈증"], ["pollution", "오염"], ["noise", "소음"]]:
+		var amount: int = int(outcome.get(spec[0], 0))
+		if amount != 0:
+			parts.append("%s%+d" % [spec[1], amount])
+	if float((EVENT_RELIC_CHANCE.get(event_id, {}) as Dictionary).get(choice, 0.0)) > 0.0:
+		parts.append("유물 가능성")
+	var check: Dictionary = outcome.get("check", {}) as Dictionary
+	if not check.is_empty():
+		parts.append("%s 판정 %d+ 실패 시 %s 전투" % [check["stat_label"], int(check["dc"]), check["enemy_label"]])
+	return " · ".join(parts) if not parts.is_empty() else "변화 없음"
 
 
 static func normalize_event_choice(choice: StringName) -> StringName:
@@ -1906,8 +2064,10 @@ func roll_map_event_offer(
 		return {"triggered": false, "reason": &"unknown_event", "event_id": chosen_id}
 
 	var def: Dictionary = MAP_EVENTS[chosen_id] as Dictionary
-	var raw_choices: Dictionary = def.get("choices", {}) as Dictionary
-	return {
+	var offer_choices: Dictionary = (def.get("choices", {}) as Dictionary).duplicate(true)
+	for choice_key: Variant in offer_choices.keys():
+		(offer_choices[choice_key] as Dictionary)["hint"] = build_event_choice_hint(chosen_id, StringName(choice_key))
+	var offer: Dictionary = {
 		"triggered": true,
 		"reason": &"",
 		"source": trigger_source,
@@ -1915,8 +2075,25 @@ func roll_map_event_offer(
 		"event_id": chosen_id,
 		"title": str(def.get("title", String(chosen_id))),
 		"description": str(def.get("description", "")),
-		"choices": raw_choices.duplicate(true),
+		"threat": get_map_event_threat(chosen_id),
+		"art_path": str(def.get("art_path", "")),
+		"choices": offer_choices,
 	}
+	var risky_outcome: Dictionary = (offer_choices.get(EVENT_CHOICE_RISKY, {}) as Dictionary).get("outcome", {}) as Dictionary
+	var check: Dictionary = risky_outcome.get("check", {}) as Dictionary
+	if not check.is_empty():
+		offer["check_type"] = StringName(check["type"])
+		offer["check_options"] = {"label": check["label"], "stat": check["stat"], "stat_label": check["stat_label"], "dc": check["dc"]}
+		offer["fail_enemy_preset"] = StringName(check["enemy"])
+	return offer
+
+
+## 해당 타일에 남아 있는 이벤트 마커의 선택지를 만든다. 마커가 없거나 소진됐으면 발생하지 않는다.
+func get_tile_event_offer(coord: Vector2i, trigger_source: StringName = &"move") -> Dictionary:
+	var event_id: StringName = _hex_grid.get_active_event_id(coord) if _hex_grid != null else &""
+	if event_id.is_empty():
+		return {"triggered": false, "reason": &"no_tile_event", "event_id": &""}
+	return roll_map_event_offer(coord, trigger_source, event_id)
 
 
 ## 선택된 분기(safe/risky 또는 choice_a/choice_b)에 따라 맵 이벤트 결과를 적용한다.
@@ -1990,7 +2167,19 @@ func resolve_map_event(
 				noise_delta = 2
 				planned_cards.append(_build_item_card("chocolate", ["식량", "일회용"]))
 		_:
-			pass
+			var outcome: Dictionary = choice_meta.get("outcome", {}) as Dictionary
+			hp_delta = int(outcome.get("hp", 0))
+			stress_delta = int(outcome.get("stress", 0))
+			hunger_delta = int(outcome.get("hunger", 0))
+			thirst_delta = int(outcome.get("thirst", 0))
+			noise_delta = int(outcome.get("noise", 0))
+			pollution_delta = int(outcome.get("pollution", 0))
+			var card_ids: Array = (outcome.get("cards", []) as Array).duplicate()
+			var outcome_pool: Array = outcome.get("pool", []) as Array
+			if not outcome_pool.is_empty():
+				card_ids.append(outcome_pool[_rng.randi_range(0, outcome_pool.size() - 1)])
+			for cid: Variant in card_ids:
+				planned_cards.append(_build_item_card(str(cid), _get_event_card_tags(str(cid))))
 
 	if (hp_delta != 0 or stress_delta != 0 or hunger_delta != 0 or thirst_delta != 0) and state.has_method("apply_vital_deltas"):
 		state.call("apply_vital_deltas", hp_delta, stress_delta, hunger_delta, thirst_delta)
@@ -2051,8 +2240,23 @@ func resolve_map_event(
 		},
 		"encounter_triggered": triggered_encounter,
 	}
+	if _hex_grid != null and _hex_grid.get_active_event_id(coord) == event_id:
+		_hex_grid.consume_tile_event(coord)
 	map_event_triggered.emit(event_result.duplicate(true))
 	return event_result
+
+
+func _get_event_card_tags(card_id: String) -> Array:
+	match get_item_category(card_id):
+		ITEM_CATEGORY_FOOD:
+			return ["식량", "일회용"]
+		ITEM_CATEGORY_MEDICINE:
+			return ["의약품", "일회용"]
+		ITEM_CATEGORY_TOOL:
+			return ["도구"]
+		ITEM_CATEGORY_EQUIPMENT:
+			return ["장비"]
+	return ["단서", "일회용"] if card_id == "radio_clue" else ["재료"]
 
 
 ## 이동/채집 후 확률 또는 강제 ID로 맵 이벤트를 1회 발동한다.
@@ -2082,6 +2286,8 @@ func try_trigger_map_event(
 		return {"triggered": false, "reason": &"unknown_event", "event_id": chosen_id}
 
 	var normalized_choice: StringName = normalize_event_choice(choice)
+	if normalized_choice.is_empty() and not [&"supply_cache", &"noise_trap", &"radio_clue"].has(chosen_id):
+		normalized_choice = EVENT_CHOICE_SAFE # 신규 이벤트는 선택 없이 호출되면 안전 분기를 기본 결과로 쓴다
 	if not normalized_choice.is_empty():
 		return resolve_map_event(chosen_id, normalized_choice, coord, trigger_source, state)
 
