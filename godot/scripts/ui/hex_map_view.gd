@@ -11,6 +11,14 @@ signal tile_hovered(summary: Dictionary)
 signal tile_selected(summary: Dictionary)
 signal player_moved(coord: Vector2i)
 signal move_rejected(coord: Vector2i, reason: StringName)
+signal motion_started
+signal motion_finished
+
+const BoardMotion := preload("res://scripts/ui/board_motion.gd")
+const PLAYER_PIECE_PATH: String = "res://assets/enemies/piece_player.png"
+const PLAYER_RING_PATH: String = "res://assets/pieces/base_ring_player.png"
+const PLAYER_PIECE_SCALE: float = 1.24
+const ENEMY_PIECE_SCALE: float = 1.16
 
 const TERRAIN_COLORS: Dictionary = {
 	&"plain": Color(0.56, 0.67, 0.43, 1.0),
@@ -156,6 +164,10 @@ var _tile_texture_path_cache: Dictionary = {}
 var _overlay_texture_cache: Dictionary = {}
 var _overlay_texture_path_cache: Dictionary = {}
 var _board_piece_texture_cache: Dictionary = {}
+# 화면이 없는 테스트에서는 연출 없이 바로 도착한다. '연출 줄이기'를 켜도 끈다.
+var motion_enabled: bool = DisplayServer.get_name() != "headless"
+var _motion: BoardMotion = null
+var _move_from: Variant = null # 플레이어가 직접 이동할 때만 출발 좌표. 로드·후퇴·재배치는 null
 
 
 func _ready() -> void:
@@ -182,6 +194,7 @@ func _exit_tree() -> void:
 
 
 func set_grid(new_grid: HexGrid) -> void:
+	finish_motion()
 	_unbind_grid_signals()
 	grid = new_grid
 	if grid == null:
@@ -240,6 +253,7 @@ func is_interaction_locked() -> bool:
 
 
 func reset_visited_tiles() -> void:
+	finish_motion()
 	_visited_coords.clear()
 	if grid != null:
 		if grid.has_method("reset_visit_history"):
@@ -394,7 +408,71 @@ func center_on_player() -> Vector2:
 
 
 ## 로드 직후 이전 화면의 드래그·호버·선택을 비우고 플레이어 칸을 선택해 화면 중앙에 둔다 (트윈 없음).
+## 방금 끝난 적 이동(advance_enemies_turn의 moved 목록)을 동시에 보여 준다. 보이지 않는 적은 제외한다.
+func animate_enemy_moves(moved: Array) -> void:
+	if not motion_enabled or grid == null:
+		return
+	finish_motion()
+	for entry: Dictionary in moved:
+		var from: Vector2i = entry["from"]
+		var to: Vector2i = entry["to"]
+		if grid.get_visibility(from) != HexGrid.VisibilityState.VISIBLE or grid.get_visibility(to) != HexGrid.VisibilityState.VISIBLE:
+			continue
+		var entity: Dictionary = entry["entity"]
+		var enemy_type: String = str(entity.get("type", "zombie"))
+		_get_motion().add_piece(from, to, _load_board_piece_texture(_resolve_enemy_board_piece_path(enemy_type)), _load_board_piece_texture(_resolve_enemy_board_ring_path(str(entity.get("threat", "")), enemy_type)), hex_size * ENEMY_PIECE_SCALE, false)
+	_announce_motion()
+
+
+## 소음이 한계에 가까울 때 플레이어 말 주변의 링을 두 번 넓힌다.
+func pulse_noise() -> void:
+	if motion_enabled and grid != null:
+		_get_motion().pulse_noise(grid.player_coord)
+
+
+func is_motion_playing() -> bool:
+	return _motion != null and _motion.is_moving()
+
+
+func finish_motion() -> void:
+	if _motion != null and is_instance_valid(_motion):
+		_motion.finish()
+
+
+func _get_motion() -> BoardMotion:
+	if _motion == null:
+		_motion = BoardMotion.new()
+		_motion.finished.connect(func() -> void:
+			queue_redraw()
+			motion_finished.emit()
+		)
+		add_child(_motion)
+	return _motion
+
+
+func _animate_player_move(from: Vector2i, to: Vector2i) -> void:
+	if not motion_enabled:
+		return
+	finish_motion()
+	_get_motion().add_piece(from, to, _load_board_piece_texture(PLAYER_PIECE_PATH), _load_board_piece_texture(PLAYER_RING_PATH), hex_size * PLAYER_PIECE_SCALE, true)
+	_announce_motion()
+
+
+func _announce_motion() -> void:
+	if is_motion_playing():
+		queue_redraw()
+		motion_started.emit()
+
+
+func _try_player_move(target: Vector2i) -> bool:
+	_move_from = grid.player_coord
+	var moved: bool = grid.try_move_to(target, _game_state)
+	_move_from = null
+	return moved
+
+
 func focus_player_tile() -> void:
+	finish_motion()
 	_is_pointer_down = false
 	_is_dragging = false
 	_active_touch_index = -1
@@ -426,7 +504,7 @@ func try_move_to_selected() -> bool:
 		return false
 	if not has_selected_coord() or _selected_coord == grid.player_coord:
 		return false
-	var moved: bool = grid.try_move_to(_selected_coord, _game_state)
+	var moved: bool = _try_player_move(_selected_coord)
 	tile_selected.emit(get_tile_summary(_selected_coord))
 	queue_redraw()
 	return moved
@@ -536,7 +614,7 @@ func handle_tile_tap(clicked_coord: Vector2i) -> Dictionary:
 
 	if two_step_tap_move:
 		if was_already_selected and clicked_coord != grid.player_coord:
-			var moved: bool = grid.try_move_to(clicked_coord, _game_state)
+			var moved: bool = _try_player_move(clicked_coord)
 			tile_selected.emit(get_tile_summary(_selected_coord))
 			queue_redraw()
 			return {"action": &"move", "dragged": false, "moved": moved, "coord": clicked_coord}
@@ -544,7 +622,7 @@ func handle_tile_tap(clicked_coord: Vector2i) -> Dictionary:
 		queue_redraw()
 		return {"action": &"select", "dragged": false, "moved": false, "coord": clicked_coord}
 
-	var moved_direct: bool = grid.try_move_to(clicked_coord, _game_state)
+	var moved_direct: bool = _try_player_move(clicked_coord)
 	tile_selected.emit(get_tile_summary(_selected_coord))
 	queue_redraw()
 	return {"action": &"move", "dragged": false, "moved": moved_direct, "coord": clicked_coord}
@@ -782,14 +860,14 @@ func _draw() -> void:
 	_draw_noise_alert(origin)
 
 	# 시안 B 플레이어 미니어처 말 (황금 베이스 링 + 생존자 피규어)
-	if grid.has_tile(grid.player_coord):
+	if grid.has_tile(grid.player_coord) and not (is_motion_playing() and _motion.hides_player()):
 		var player_pos: Vector2 = origin + HexGrid.axial_to_pixel(grid.player_coord, hex_size)
 		if grid.has_method("is_player_in_cover") and bool(grid.call("is_player_in_cover")):
 			draw_arc(player_pos, hex_size * 0.42, 0.0, TAU, 24, COLOR_COVER_RING, 2.4, true)
-		var p_piece_tex: Texture2D = _load_board_piece_texture("res://assets/enemies/piece_player.png")
-		var p_ring_tex: Texture2D = _load_board_piece_texture("res://assets/pieces/base_ring_player.png")
+		var p_piece_tex: Texture2D = _load_board_piece_texture(PLAYER_PIECE_PATH)
+		var p_ring_tex: Texture2D = _load_board_piece_texture(PLAYER_RING_PATH)
 		if p_piece_tex != null:
-			_draw_board_miniature_piece(player_pos, p_piece_tex, p_ring_tex, hex_size * 1.24, 1.0)
+			_draw_board_miniature_piece(player_pos, p_piece_tex, p_ring_tex, hex_size * PLAYER_PIECE_SCALE, 1.0)
 		else:
 			draw_circle(player_pos + Vector2(2.0, 4.0), hex_size * 0.28, COLOR_PLAYER_HALO)
 			draw_circle(player_pos, hex_size * 0.27, COLOR_PLAYER_OUTER)
@@ -864,7 +942,7 @@ func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> 
 	var specs: Array[Dictionary] = get_rendered_enemy_path_specs()
 	for spec: Dictionary in specs:
 		var points: PackedVector2Array = spec.get("points", PackedVector2Array()) as PackedVector2Array
-		if points.size() < 2:
+		if points.size() < 2 or (is_motion_playing() and _motion.hides_enemy(spec["coord"])):
 			continue
 		var detects: bool = bool(spec.get("detects_player", false))
 		var arrow_col: Color = COLOR_ENEMY_PATH_CHASE if detects else COLOR_ENEMY_PATH_PATROL
@@ -923,7 +1001,7 @@ func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> 
 			drawn_coords[spec_d.get("coord", Vector2i.ZERO) as Vector2i] = true
 		for h_entry: Dictionary in (grid.call("get_hostile_entities") as Array):
 			var hc: Vector2i = h_entry.get("coord", Vector2i.ZERO) as Vector2i
-			if drawn_coords.has(hc) or grid.get_visibility(hc) != HexGrid.VisibilityState.VISIBLE:
+			if drawn_coords.has(hc) or (is_motion_playing() and _motion.hides_enemy(hc)) or grid.get_visibility(hc) != HexGrid.VisibilityState.VISIBLE:
 				continue
 			var h_ent: Dictionary = h_entry.get("entity", {}) as Dictionary
 			var h_pos: Vector2 = origin + HexGrid.axial_to_pixel(hc, hex_size)
@@ -1010,7 +1088,7 @@ func _draw_board_enemy_token(
 	var e_piece_tex: Texture2D = _load_board_piece_texture(_resolve_enemy_board_piece_path(ent_type))
 	var e_ring_tex: Texture2D = _load_board_piece_texture(_resolve_enemy_board_ring_path(threat_txt, ent_type))
 	if e_piece_tex != null:
-		_draw_board_miniature_piece(pos, e_piece_tex, e_ring_tex, hex_size * 1.16, 1.0)
+		_draw_board_miniature_piece(pos, e_piece_tex, e_ring_tex, hex_size * ENEMY_PIECE_SCALE, 1.0)
 	else:
 		var badge_pos: Vector2 = pos + Vector2(0.0, -hex_size * 0.28)
 		draw_circle(badge_pos, maxf(7.5, hex_size * 0.17), COLOR_ENEMY_TOKEN_BG)
@@ -1736,6 +1814,8 @@ func _on_grid_player_moved(coord: Vector2i) -> void:
 	_has_selected_coord = true
 	_selected_coord = coord
 	_visited_coords[coord] = true
+	if _move_from != null:
+		_animate_player_move(_move_from as Vector2i, coord)
 	player_moved.emit(coord)
 	tile_selected.emit(get_tile_summary(coord))
 	queue_redraw()

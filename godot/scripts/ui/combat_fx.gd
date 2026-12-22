@@ -1,0 +1,127 @@
+extends RefCounted
+## 전투 창 연출 (V2-13). 판정이 끝나고 화면이 갱신된 뒤 결과만 보여 준다.
+## 트윈은 움직이는 노드에 묶여 있어 창이 닫히거나 슬롯이 다시 만들어지면 함께 사라진다.
+
+const LUNGE_READY_SEC: float = 0.08
+const LUNGE_DASH_SEC: float = 0.09
+const LUNGE_RETURN_SEC: float = 0.14
+const LUNGE_PULL_PX: float = 6.0
+const LUNGE_PX: float = 26.0
+const HIT_SEC: float = 0.26
+const HIT_KNOCKBACK_MIN_PX: float = 12.0
+const HIT_KNOCKBACK_MAX_PX: float = 18.0
+const HIT_HEAVY_DAMAGE: float = 10.0 # 이 피해부터 넉백이 최대
+const HIT_SHAKE_COUNT: int = 3
+const HIT_SHAKE_PX: float = 4.0
+const HIT_FLASH: Color = Color(1.9, 1.6, 1.5, 1.0)
+const HIT_FLASH_SEC: float = 0.12
+const HIT_STOP_SEC: float = 0.05 # 치명타·처치 때 닿은 순간을 잠깐 붙잡는다
+const DIE_POP_SCALE: float = 1.25
+const DIE_POP_SEC: float = 0.22
+const DAMAGE_RISE_PX: float = 24.0
+const DAMAGE_SEC: float = 0.6
+const COUNTER_STAGGER_SEC: float = 0.12
+
+var _tweens: Array[Tween] = []
+
+
+func has_running() -> bool:
+	return _tweens.any(func(tween: Tween) -> bool: return tween.is_valid())
+
+
+## 남은 연출을 끝 상태로 보낸다.
+func finish_all() -> void:
+	for tween: Tween in _tweens:
+		if tween.is_valid():
+			tween.custom_step(60.0)
+			tween.kill()
+	_tweens.clear()
+
+
+## 한 번의 공격. 돌려주는 값은 연출이 끝나는 시각이다. direction: 1 오른쪽, -1 왼쪽
+func play_strike(attacker: Control, target: Control, direction: float, damage: int, is_heavy: bool, miss_text: String, start_sec: float) -> float:
+	var hold_sec: float = HIT_STOP_SEC if is_heavy else 0.0
+	play_attack_lunge(attacker, direction, start_sec, hold_sec)
+	var contact_sec: float = start_sec + LUNGE_READY_SEC + LUNGE_DASH_SEC
+	if damage > 0:
+		play_hit_reaction(target, direction, damage, contact_sec + hold_sec)
+	_float_text(target, ("-%d" % damage) if damage > 0 else miss_text, damage > 0, is_heavy, contact_sec + hold_sec)
+	return contact_sec + hold_sec + maxf(LUNGE_RETURN_SEC, HIT_SEC)
+
+
+func play_attack_lunge(piece: Control, direction: float, delay_sec: float = 0.0, hold_sec: float = 0.0) -> void:
+	var tween: Tween = _create_tween(piece, delay_sec)
+	if tween == null:
+		return
+	var move: Callable = _offset_mover(piece)
+	tween.tween_method(move, Vector2.ZERO, Vector2(-direction * LUNGE_PULL_PX, 0.0), LUNGE_READY_SEC).set_ease(Tween.EASE_OUT)
+	tween.tween_method(move, Vector2(-direction * LUNGE_PULL_PX, 0.0), Vector2(direction * LUNGE_PX, 0.0), LUNGE_DASH_SEC).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	if hold_sec > 0.0:
+		tween.tween_interval(hold_sec)
+	tween.tween_method(move, Vector2(direction * LUNGE_PX, 0.0), Vector2.ZERO, LUNGE_RETURN_SEC).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+
+
+func play_hit_reaction(piece: Control, direction: float, damage: int, delay_sec: float = 0.0) -> void:
+	var tween: Tween = _create_tween(piece, delay_sec)
+	if tween == null:
+		return
+	var move: Callable = _offset_mover(piece)
+	var knockback: float = lerpf(HIT_KNOCKBACK_MIN_PX, HIT_KNOCKBACK_MAX_PX, clampf(float(damage) / HIT_HEAVY_DAMAGE, 0.0, 1.0))
+	tween.tween_method(func(t: float) -> void:
+		var fade: float = 1.0 - t
+		move.call(Vector2(direction * knockback * fade * minf(1.0, t * 6.0), sin(t * TAU * float(HIT_SHAKE_COUNT)) * HIT_SHAKE_PX * fade)), 0.0, 1.0, HIT_SEC)
+	var flash: Tween = _create_tween(piece, delay_sec)
+	var base_color: Color = piece.modulate
+	flash.tween_property(piece, "modulate", base_color * HIT_FLASH, HIT_FLASH_SEC * 0.3)
+	flash.tween_property(piece, "modulate", base_color, HIT_FLASH_SEC * 0.7)
+
+
+func pop_die(icon: Control) -> void:
+	var tween: Tween = _create_tween(icon, 0.0)
+	if tween == null:
+		return
+	tween.tween_method(func(value: float) -> void:
+		icon.pivot_offset = icon.size * 0.5
+		icon.scale = Vector2.ONE * value, DIE_POP_SCALE, 1.0, DIE_POP_SEC).set_ease(Tween.EASE_OUT)
+
+
+func _float_text(target: Control, text: String, is_hit: bool, is_heavy: bool, delay_sec: float) -> void:
+	if target == null or not target.is_inside_tree():
+		return
+	var label: Label = Label.new()
+	label.name = "DamageFloat"
+	label.text = text
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.anchor_left = 0.0
+	label.anchor_right = 1.0
+	label.add_theme_font_size_override("font_size", (34 if is_heavy else 28) if is_hit else 18)
+	label.add_theme_color_override("font_color", Color(0.78, 0.16, 0.10) if is_hit else Color(0.36, 0.29, 0.20))
+	label.add_theme_color_override("font_outline_color", Color(1.0, 0.97, 0.88))
+	label.add_theme_constant_override("outline_size", 6)
+	label.modulate.a = 0.0
+	target.get_parent().add_child(label) # 말과 함께 흔들리지 않도록 말이 놓인 칸에 붙인다
+	var tween: Tween = _create_tween(label, delay_sec)
+	tween.tween_method(func(t: float) -> void:
+		label.position.y = -DAMAGE_RISE_PX * t
+		label.modulate.a = 1.0 - maxf(0.0, t - 0.5) * 2.0, 0.0, 1.0, DAMAGE_SEC)
+	tween.tween_callback(label.queue_free)
+
+
+## 컨테이너 배치가 끝난 뒤의 자리를 기준으로 움직이도록 첫 호출 때 원래 자리를 기억한다.
+func _offset_mover(piece: Control) -> Callable:
+	var state: Dictionary = {}
+	return func(offset: Vector2) -> void:
+		if not state.has("base"):
+			state["base"] = piece.position
+		piece.position = (state["base"] as Vector2) + offset
+
+
+func _create_tween(node: Control, delay_sec: float) -> Tween:
+	if node == null or not is_instance_valid(node) or not node.is_inside_tree():
+		return null
+	var tween: Tween = node.create_tween()
+	if delay_sec > 0.0:
+		tween.tween_interval(delay_sec)
+	_tweens.append(tween)
+	return tween

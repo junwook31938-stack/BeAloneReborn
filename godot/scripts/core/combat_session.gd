@@ -811,7 +811,9 @@ func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dict
 
 
 func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int = 0) -> void:
+	var enemy_index: int = -1
 	for e: Dictionary in enemies:
+		enemy_index += 1
 		if int(player["hp"]) <= 0:
 			break
 		if not bool(e.get("alive", false)) or int(e.get("hp", 0)) <= 0:
@@ -837,6 +839,7 @@ func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int 
 			_vital_deltas["stress"] = int(_vital_deltas["stress"]) + int(e.get("stress_on_hit", 5)) + str_bonus
 		events.append({
 			"actor": &"enemy",
+			"enemy_index": enemy_index,
 			"enemy_name": str(e.get("name", "적")),
 			"action": intent,
 			"hit": hit,

@@ -2015,6 +2015,7 @@ func _initialize() -> void:
 	print("[PASS] 29. 캠프파이어 보드 설치 · 턴 종료 동적 적 스폰 · 배낭 조합 레시피 칩 바 확인")
 
 	_run_core_defect_regressions(gs_script, forage_script, hud_script, hex_grid_script)
+	await _test_motion(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2834,3 +2835,115 @@ func _test_card_screens(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.free()
 	gs.free()
 	print("[PASS] 44. V2-22 원본 아이콘·공용 카드·조합/분해 목록·새 분해 레시피·이중 실행/실패 복구 확인")
+
+
+# 45) V2-12·13: 연출은 결과를 바꾸지 않고, 끝나거나 끊겨도 남는 것이 없다
+const TEST_SETTINGS_PATH: String = "user://smoke_settings_test.cfg"
+
+
+func _test_motion(gs_script: GDScript, hud_script: GDScript) -> void:
+	_cleanup_file(TEST_SETTINGS_PATH)
+	await process_frame
+	var results: Array = []
+	for use_motion: bool in [false, true]:
+		var gs = gs_script.new()
+		gs.reset_state(false)
+		var map = load("res://scripts/ui/hex_map_view.gd").new()
+		map.auto_generate_demo_map = false
+		var grid = load("res://scripts/core/hex_grid.gd").new(gs)
+		for q: int in range(-3, 4):
+			for r: int in range(-3, 4):
+				grid.set_tile(Vector2i(q, r), &"plain", 2)
+		root.add_child(map) # _ready()가 오토로드를 연결하므로 그 뒤에 시험용 상태를 넣는다
+		map.set_game_state(gs)
+		map.set_grid(grid)
+		var hud = hud_script.new()
+		hud.auto_bind_sibling_map_view = false
+		hud.auto_open_main_menu_on_ready = false
+		hud._settings_path = TEST_SETTINGS_PATH
+		hud.motion_enabled = use_motion
+		hud.set_game_state(gs)
+		root.add_child(hud)
+		hud._bind_hex_map_view(map)
+		assert(map.motion_enabled == use_motion, "연출 설정이 지도에 전달되어야 함")
+
+		# 이동: 좌표는 곧바로 확정되고 그림만 뒤따라온다
+		map._selected_coord = Vector2i(1, 0)
+		map._has_selected_coord = true
+		assert(map.try_move_to_selected() and grid.player_coord == Vector2i(1, 0), "이동 결과는 연출과 무관하게 바로 확정되어야 함")
+		if use_motion:
+			assert(map.is_motion_playing() and hud.is_motion_locked(), "연출 중에는 입력이 잠겨야 함")
+			var lift: Node2D = map._motion._pieces[0]["lift"]
+			map._motion.advance(map._motion.PLAYER_MOVE_SEC * 0.5)
+			assert(lift.position.y < 0.0 and absf(lift.scale.x - 1.15) < 0.001 and absf(absf(lift.rotation_degrees) - 5.0) < 0.001, "가운데에서 가장 높고 크고 기울어야 함")
+			map._motion.advance(map._motion.PLAYER_MOVE_SEC * 0.5 + 0.0001)
+			assert(lift.scale.x > 1.05 and lift.scale.y < 0.95, "착지 순간 납작해져야 함")
+			map._motion.advance(1.0)
+			assert(not map.is_motion_playing() and not hud.is_motion_locked() and map._motion.get_child_count() == 0 and not map._motion.is_processing(), "끝나면 노드·입력 잠금·매 프레임 처리가 남지 않아야 함")
+
+			# 이동 중 창 가림, 탭으로 건너뛰기, 로드·리셋으로 끊기
+			map._try_player_move(Vector2i(2, 0))
+			hud.show_sleep_summary_modal({"day": 2})
+			await process_frame
+			assert(hud._sleep_modal_layer.visible and hud._sleep_modal_layer.modulate.a == 0.0, "착지 전에 열린 창은 가려져야 함")
+			var tap: InputEventMouseButton = InputEventMouseButton.new()
+			tap.button_index = MOUSE_BUTTON_LEFT
+			tap.pressed = true
+			hud._motion_shield.gui_input.emit(tap)
+			assert(not hud.is_motion_locked() and hud._sleep_modal_layer.modulate.a == 1.0 and not map.is_motion_playing(), "다시 탭하면 건너뛰고 창이 나타나야 함")
+			hud.close_sleep_summary_modal()
+			map._try_player_move(Vector2i(1, 0))
+			map.focus_player_tile()
+			assert(not map.is_motion_playing() and not hud.is_motion_locked() and map._motion.get_child_count() == 0, "로드하면 이동 연출이 끊겨야 함")
+			map.pulse_noise()
+			map._motion.advance(0.1)
+			assert(map._motion.get_child_count() == 2 and not hud.is_motion_locked(), "소음 링은 2번이고 입력을 막지 않아야 함")
+			map._motion.advance(2.0)
+			assert(map._motion.get_child_count() == 0 and not map._motion.is_processing(), "소음 링이 남으면 안 됨")
+
+			# 보이는 적만 동시에 움직인다
+			for c: Vector2i in [Vector2i(-2, 0), Vector2i(-1, 0), Vector2i(0, 2), Vector2i(0, 1), Vector2i(2, 0)]:
+				grid.set_tile(c, &"plain", 2)
+			grid.set_tile(Vector2i(3, 0), &"plain", 1)
+			map.animate_enemy_moves([{"from": Vector2i(-2, 0), "to": Vector2i(-1, 0), "entity": {"type": "zombie"}}, {"from": Vector2i(0, 2), "to": Vector2i(0, 1), "entity": {"type": "wolf"}}, {"from": Vector2i(3, 0), "to": Vector2i(2, 0), "entity": {"type": "zombie"}}])
+			assert(map._motion._pieces.size() == 2 and map._motion.hides_enemy(Vector2i(-1, 0)) and not map._motion.hides_enemy(Vector2i(2, 0)), "시야 밖 적은 연출에서 빠져야 함")
+			hud.skip_motion()
+		else:
+			assert(not map.is_motion_playing() and map._motion == null, "연출을 끄면 노드를 만들지 않아야 함")
+			map._try_player_move(Vector2i(2, 0))
+			map._try_player_move(Vector2i(1, 0))
+
+		# 전투: 같은 난수면 연출 유무와 관계없이 결과가 같다
+		assert(hud.start_manual_combat([{"preset": &"zombie"}, {"preset": &"zombie"}], false, "연출 비교", 77), "전투 시작 실패")
+		await process_frame
+		for i: int in range(3):
+			if bool(hud.get_active_combat_session().is_finished()):
+				break
+			var report: Dictionary = hud.execute_manual_combat_action(&"attack")
+			assert(hud.is_motion_locked() == use_motion, "공격 연출 중에만 입력이 잠겨야 함")
+			results.append([use_motion, i, report["events"], gs.hp])
+			if use_motion:
+				await process_frame
+				hud.skip_motion()
+				assert(not hud._combat_fx.has_running() and not hud.is_motion_locked() and hud._combat_dice_player_icon.scale == Vector2.ONE, "건너뛰면 전투 연출이 모두 끝나야 함")
+				await process_frame
+				assert(hud._combat_session_layer.find_children("DamageFloat", "", true, false).is_empty(), "피해 숫자가 남으면 안 됨")
+		if use_motion and not bool(hud.get_active_combat_session().is_finished()):
+			hud.execute_manual_combat_action(&"attack")
+			hud.close_manual_combat(true)
+			assert(not hud.is_motion_locked() and not hud._combat_fx.has_running(), "연출 중 전투 창을 닫아도 잠금이 남으면 안 됨")
+
+		if use_motion:
+			hud.set_reduce_motion(true)
+			assert(not map.motion_enabled and bool(load("res://scripts/ui/user_settings.gd").load_all(TEST_SETTINGS_PATH)["reduce_motion"]), "'연출 줄이기'는 바로 적용되고 저장되어야 함")
+			map._try_player_move(Vector2i(0, 0))
+			assert(not map.is_motion_playing() and not hud.is_motion_locked(), "'연출 줄이기'면 즉시 이동해야 함")
+		hud.free()
+		map.free()
+		gs.free()
+	var half: int = results.size() / 2
+	for i: int in range(half):
+		assert(results[i].slice(1) == results[half + i].slice(1), "연출 유무로 전투 결과가 달라지면 안 됨")
+	assert(half > 0 and results.size() % 2 == 0, "비교할 전투 기록이 있어야 함")
+	_cleanup_file(TEST_SETTINGS_PATH)
+	print("[PASS] 45. V2-12·13 이동·전투 연출: 결과 불변, 입력 잠금·건너뛰기, 중단 시 잔여물 없음, 연출 줄이기 확인")

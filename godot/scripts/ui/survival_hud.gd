@@ -9,6 +9,9 @@ extends CanvasLayer
 ## - GameState 시그널은 존재하는 것만 안전하게 연결하며, Autoload GameState가 없어도 크래시 나지 않는다.
 
 const GameStateScript := preload("res://scripts/core/game_state.gd")
+const CombatFx := preload("res://scripts/ui/combat_fx.gd")
+const UserSettings := preload("res://scripts/ui/user_settings.gd")
+const NOISE_PULSE_RATIO: float = 0.75 # 소음이 한계의 이 비율을 넘으면 말 주변 링이 맥동한다
 const PANEL_MARGIN: float = 14.0
 const GAME_TITLE: String = "WildCamp"
 const COMBAT_ART_DIRS: Array[String] = ["res://assets/ui/combat/", "res://assets/combat/"] # 앞쪽 폴더를 먼저 찾는다
@@ -405,6 +408,17 @@ var _backpack_category_filter: StringName = BACKPACK_FILTER_ALL
 var _backpack_filter_row: HBoxContainer = null
 var _backpack_recipe_row: HBoxContainer = null
 var _backpack_recipe_selector: OptionButton = null
+var _settings_path: String = UserSettings.PATH
+var _user_settings: Dictionary = UserSettings.DEFAULTS.duplicate()
+var _motion_buttons: Array[Button] = []
+# V2-12·13 연출: 판정은 이미 끝난 상태이고, 연출이 끝날 때까지 입력막을 덮고 새로 열린 창을 가려 둔다
+var motion_enabled: bool = DisplayServer.get_name() != "headless"
+var _combat_fx: CombatFx = CombatFx.new()
+var _combat_fx_timer: Tween = null
+var _motion_shield: Control = null
+var _veiled_layers: Array[CanvasItem] = []
+var _combat_player_mini: Control = null
+var _last_noise: int = 0
 var _backpack_materials_box: VBoxContainer = null
 var _backpack_materials_label: Label = null
 var _backpack_materials_flow: HFlowContainer = null
@@ -722,6 +736,7 @@ var _tile_card_preview_row: HBoxContainer = null
 
 func _ready() -> void:
 	_apply_mobile_frame_limit(false)
+	_user_settings = UserSettings.load_all(_settings_path)
 	_ensure_item_translations_loaded()
 	_legacy_log_bar_user_visible = show_log_bar_on_start
 	_legacy_inspector_user_visible = show_tile_inspector_on_start
@@ -772,6 +787,7 @@ func _exit_tree() -> void:
 	if _popup_tween != null and _popup_tween.is_valid():
 		_popup_tween.kill()
 		_popup_tween = null
+	skip_motion()
 	_unbind_foraging_system()
 	_unbind_game_state()
 	_unbind_hex_map_view()
@@ -1428,6 +1444,7 @@ func set_locale_code(next_locale: String) -> String:
 		_game_state.call("set_locale", code)
 	TranslationServer.set_locale(code)
 	refresh_localization()
+	_apply_motion_setting()
 	return code
 
 
@@ -4447,6 +4464,10 @@ func _on_popover_layer_input(event: InputEvent) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if is_motion_locked() and event is InputEventKey and event.is_pressed():
+		skip_motion()
+		get_viewport().set_input_as_handled()
+		return
 	if is_info_popover_open() and event.is_action_pressed(&"ui_cancel"):
 		close_info_popover()
 		if is_inside_tree():
@@ -7498,6 +7519,10 @@ func _bind_hex_map_view(map_view: Node) -> void:
 		_hex_map_view.connect("tile_hovered", _on_map_tile_focused)
 	if _hex_map_view.has_signal("tile_selected") and not _hex_map_view.is_connected("tile_selected", _on_map_tile_focused):
 		_hex_map_view.connect("tile_selected", _on_map_tile_focused)
+	if _hex_map_view.has_signal("motion_started"):
+		_hex_map_view.connect("motion_started", _begin_motion_lock)
+		_hex_map_view.connect("motion_finished", _end_motion_lock)
+	_apply_motion_setting()
 
 
 func _unbind_hex_map_view() -> void:
@@ -7513,6 +7538,9 @@ func _unbind_hex_map_view() -> void:
 		_hex_map_view.disconnect("tile_hovered", _on_map_tile_focused)
 	if _hex_map_view.has_signal("tile_selected") and _hex_map_view.is_connected("tile_selected", _on_map_tile_focused):
 		_hex_map_view.disconnect("tile_selected", _on_map_tile_focused)
+	if _hex_map_view.has_signal("motion_started"):
+		_hex_map_view.disconnect("motion_started", _begin_motion_lock)
+		_hex_map_view.disconnect("motion_finished", _end_motion_lock)
 	_hex_map_view = null
 
 
@@ -7714,6 +7742,10 @@ func _unbind_foraging_system() -> void:
 
 func _on_noise_changed(current_noise: int, threshold: int) -> void:
 	_update_noise_display(current_noise, threshold)
+	var is_near_limit: bool = current_noise > _last_noise and float(current_noise) >= float(threshold) * NOISE_PULSE_RATIO
+	_last_noise = current_noise
+	if is_near_limit and _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("pulse_noise"):
+		_hex_map_view.call("pulse_noise")
 
 
 func _on_foraging_loud_noise_triggered(event_info: Dictionary) -> void:
@@ -7924,6 +7956,7 @@ func _build_console_menu_modal() -> void:
 
 	_locale_button = _create_button(_format_locale_button_text(get_locale_code()), _on_locale_button_pressed)
 	vbox.add_child(_locale_button)
+	vbox.add_child(_create_motion_button())
 
 	_console_menu_intel_button = _create_button("ENEMY INTEL · 적 도감", func():
 		close_console_menu_modal()
@@ -8336,6 +8369,7 @@ func _ensure_main_menu_overlay() -> void:
 	settings_vbox.add_child(_menu_settings_save_mode_button)
 	settings_vbox.add_child(_menu_settings_game_mode_button)
 	settings_vbox.add_child(_menu_settings_locale_button)
+	settings_vbox.add_child(_create_motion_button())
 
 	# 6) 좌하단 저작권 양피지 스트립
 	var copy_strip: PanelContainer = PanelContainer.new()
@@ -9352,8 +9386,121 @@ func _is_any_book_modal_open() -> bool:
 	return is_backpack_modal_open() or is_manual_combat_active() or is_enemy_intel_open() or is_save_load_modal_open() or is_sleep_summary_visible() or is_loot_dialog_visible()
 
 
+## 연출 중에는 투명한 막이 입력을 받는다. 다시 탭하거나 키를 누르면 연출을 건너뛴다.
+func is_motion_locked() -> bool:
+	return _motion_shield != null and is_instance_valid(_motion_shield) and _motion_shield.visible
+
+
+func skip_motion() -> void:
+	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("finish_motion"):
+		_hex_map_view.call("finish_motion")
+	_combat_fx.finish_all()
+	_end_motion_lock()
+
+
+func set_reduce_motion(enabled: bool) -> void:
+	_user_settings["reduce_motion"] = enabled
+	UserSettings.save_all(_user_settings, _settings_path)
+	skip_motion()
+	_apply_motion_setting()
+
+
+func _can_play_motion() -> bool:
+	return motion_enabled and not bool(_user_settings["reduce_motion"])
+
+
+func _apply_motion_setting() -> void:
+	if _hex_map_view != null and is_instance_valid(_hex_map_view) and "motion_enabled" in _hex_map_view:
+		_hex_map_view.set("motion_enabled", _can_play_motion())
+	for button: Button in _motion_buttons:
+		if is_instance_valid(button):
+			button.text = _tr("ui.settings.motion_reduced", "연출: 줄이기") if bool(_user_settings["reduce_motion"]) else _tr("ui.settings.motion_full", "연출: 보통")
+
+
+func _create_motion_button() -> Button:
+	var button: Button = _create_button("", func() -> void: set_reduce_motion(not bool(_user_settings["reduce_motion"])))
+	_motion_buttons.append(button)
+	_apply_motion_setting()
+	return button
+
+
+func _begin_motion_lock() -> void:
+	if _root_control == null:
+		return
+	if _motion_shield == null:
+		_motion_shield = Control.new()
+		_motion_shield.name = "MotionShield"
+		_motion_shield.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_motion_shield.mouse_filter = Control.MOUSE_FILTER_STOP
+		_motion_shield.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and event.pressed:
+				skip_motion()
+		)
+		_root_control.add_child(_motion_shield)
+	_motion_shield.visible = true
+	_motion_shield.move_to_front()
+	_veil_new_modals.call_deferred() # 같은 프레임에서 열리는 전투·이벤트·결과 창을 그리기 전에 가린다
+
+
+func _veil_new_modals() -> void:
+	if not is_motion_locked():
+		return
+	_motion_shield.move_to_front()
+	var is_board_motion: bool = not _combat_fx.has_running()
+	for layer: CanvasItem in [_event_modal_layer, _loot_modal_layer, _sleep_modal_layer, _death_warning_layer, _end_modal_layer, _combat_session_layer if is_board_motion else null]:
+		if layer != null and layer.visible and not _veiled_layers.has(layer):
+			layer.modulate.a = 0.0
+			_veiled_layers.append(layer)
+
+
+func _end_motion_lock() -> void:
+	if not is_motion_locked():
+		return
+	_motion_shield.visible = false
+	if _combat_fx_timer != null:
+		_combat_fx_timer.kill()
+		_combat_fx_timer = null
+	for layer: CanvasItem in _veiled_layers:
+		if is_instance_valid(layer):
+			layer.modulate.a = 1.0
+	_veiled_layers.clear()
+	_sync_board_chrome_for_modals()
+
+
+## 끝난 판정(report)을 순서대로 보여 준다. target_index는 행동하기 전에 고른 적이다.
+func _play_combat_fx(report: Dictionary, target_index: int) -> void:
+	if not _can_play_motion() or not is_inside_tree() or not is_manual_combat_active():
+		return
+	_combat_fx.finish_all()
+	for icon: Control in [_combat_dice_player_icon, _combat_dice_enemy_icon, _combat_dice_damage_icon]:
+		if int((report["dice"] as Dictionary).get("player_die", 0)) > 0:
+			_combat_fx.pop_die(icon)
+	var miss_text: String = _tr("ui.combat.miss", "빗나감")
+	var at_sec: float = 0.0
+	for event: Dictionary in report["events"]:
+		if not event.has("hit_die"):
+			continue
+		var is_player: bool = event["actor"] == &"player"
+		var enemy_mini: Control = _get_combat_enemy_mini(target_index if is_player else int(event["enemy_index"]))
+		var is_heavy: bool = int(event["damage_die"]) == 6 or int(event["target_hp"]) <= 0
+		var attacker: Control = _combat_player_mini if is_player else enemy_mini
+		var target: Control = enemy_mini if is_player else _combat_player_mini
+		at_sec = _combat_fx.play_strike(attacker, target, 1.0 if is_player else -1.0, int(event["damage"]), is_heavy and bool(event["hit"]), miss_text, at_sec)
+	if at_sec <= 0.0:
+		return
+	_begin_motion_lock()
+	_combat_fx_timer = create_tween()
+	_combat_fx_timer.tween_interval(at_sec)
+	_combat_fx_timer.tween_callback(_end_motion_lock)
+
+
+func _get_combat_enemy_mini(index: int) -> Control:
+	var slot: Node = _combat_targets_row.get_node_or_null("EnemyUnitCard_%d" % index)
+	return slot.find_child("MiniPiece", true, false) as Control if slot != null else null
+
+
 func _sync_board_chrome_for_modals() -> void:
-	if is_main_menu_open():
+	if is_main_menu_open() or is_motion_locked(): # 연출이 끝나면 _end_motion_lock()이 다시 부른다
 		return
 	_update_board_side_panels_visibility()
 	var show_board_chrome: bool = not (style_b_clean_board_layout and _is_any_book_modal_open())
@@ -12599,6 +12746,7 @@ func select_combat_target(target_index: int) -> bool:
 func execute_manual_combat_action(action: StringName, options: Dictionary = {}) -> Dictionary:
 	if _active_combat_session == null or not _active_combat_session.has_method("execute_action"):
 		return {"ok": false, "reason": &"no_active_combat"}
+	var target_index: int = int(_active_combat_session.get("selected_target_index"))
 	var report_v: Variant = _active_combat_session.call("execute_action", action, options)
 	if not (report_v is Dictionary):
 		return {"ok": false, "reason": &"invalid_combat_report"}
@@ -12618,6 +12766,7 @@ func execute_manual_combat_action(action: StringName, options: Dictionary = {}) 
 	else:
 		refresh_from_state()
 		_refresh_manual_combat_ui()
+	_play_combat_fx(report, target_index)
 	return report
 
 
@@ -12673,6 +12822,8 @@ func _finalize_manual_combat_session() -> Dictionary:
 
 
 func close_manual_combat(clear_session: bool = true) -> void:
+	if _combat_fx.has_running():
+		skip_motion()
 	_combat_quick_item_open = false
 	if clear_session:
 		_active_combat_session = null
@@ -12763,6 +12914,8 @@ func _advance_map_enemies_on_turn_end() -> Dictionary:
 		_append_log("적 이동", "%s → (%d, %d)%s" % [e_lbl, to_c.x, to_c.y, extra_s], COLOR_CAUTION)
 		if _hex_map_view != null and is_instance_valid(_hex_map_view):
 			_hex_map_view.call("queue_redraw")
+			if _hex_map_view.has_method("animate_enemy_moves"):
+				_hex_map_view.call("animate_enemy_moves", moved_arr)
 		_sync_tile_info_from_map_view()
 	return rep
 
@@ -13026,6 +13179,7 @@ func _get_base_ring_texture(threat_level: Variant) -> Texture2D:
 
 func _build_miniature_piece_widget(piece_tex: Texture2D, ring_tex: Texture2D, widget_size: Vector2) -> Control:
 	var box: Control = Control.new()
+	box.name = "MiniPiece"
 	box.custom_minimum_size = widget_size
 	box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -13188,7 +13342,14 @@ func _ensure_manual_combat_modal() -> void:
 		_get_base_ring_texture("player"),
 		Vector2(136.0, 136.0)
 	)
-	player_piece_box.add_child(p_mini)
+	# 컨테이너가 자리를 되돌리지 않도록 빈 칸 안에 넣어 움직인다
+	var p_stage: Control = Control.new()
+	p_stage.custom_minimum_size = p_mini.custom_minimum_size
+	p_stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	p_mini.size = p_mini.custom_minimum_size
+	p_stage.add_child(p_mini)
+	player_piece_box.add_child(p_stage)
+	_combat_player_mini = p_mini
 
 	_combat_player_piece_label = Label.new()
 	_combat_player_piece_label.text = "SURVIVOR\nHP 100/100 · AP 4/4"

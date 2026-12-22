@@ -185,6 +185,9 @@ const DEFAULT_RUN_RECORDS: Dictionary = {
 # 다국어화(i18n) 최소 키 사전 (누락 시 기본 문자열 폴백)
 const I18N_TABLE: Dictionary = {
 	"ko": {
+		"ui.settings.motion_full": "연출: 보통",
+		"ui.settings.motion_reduced": "연출: 줄이기",
+		"ui.combat.miss": "빗나감",
 		"ui.backpack.craftable": "제작 가능",
 		"ui.backpack.materials": "재료 (보유/필요)",
 		"ui.backpack.keep": "유지",
@@ -302,6 +305,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] 완료 후 %d/%d장 (이동 차단)",
 	},
 	"en": {
+		"ui.settings.motion_full": "Motion: Full",
+		"ui.settings.motion_reduced": "Motion: Reduced",
+		"ui.combat.miss": "Miss",
 		"ui.backpack.craftable": "Craftable",
 		"ui.backpack.materials": "Materials (have/need)",
 		"ui.backpack.keep": "Kept",
@@ -419,6 +425,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] After: %d/%d (Move blocked)",
 	},
 	"ja": {
+		"ui.settings.motion_full": "演出: 標準",
+		"ui.settings.motion_reduced": "演出: 控えめ",
+		"ui.combat.miss": "ミス",
 		"ui.backpack.craftable": "作成可能",
 		"ui.backpack.materials": "素材 (所持/必要)",
 		"ui.backpack.keep": "維持",
