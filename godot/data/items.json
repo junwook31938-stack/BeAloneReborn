@@ -12,7 +12,7 @@
       "category": "food",
       "kind": "consumable",
       "card_path": "res://assets/items/card_canned_food.png",
-      "icon_path": "res://assets/items/item_canned_food.png",
+      "icon_path": "res://assets/items/canned_food.png",
       "tags": ["식량", "일회용"],
       "delta": { "hp": 4, "stress": -2, "hunger": 22, "thirst": 4 }
     },
@@ -26,7 +26,7 @@
       "category": "food",
       "kind": "consumable",
       "card_path": "res://assets/items/card_dried_meat.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/dried_meat.png",
       "tags": ["식량", "일회용"],
       "delta": { "hp": 2, "stress": -1, "hunger": 25, "thirst": -4 }
     },
@@ -40,7 +40,7 @@
       "category": "food",
       "kind": "consumable",
       "card_path": "res://assets/items/card_ration_pack.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/ration_pack.png",
       "tags": ["식량", "일회용"],
       "delta": { "hp": 6, "stress": -6, "hunger": 40, "thirst": 6 }
     },
@@ -54,7 +54,7 @@
       "category": "food",
       "kind": "consumable",
       "card_path": "res://assets/items/card_wild_berries.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/wild_berry.png",
       "tags": ["식량", "일회용"],
       "delta": { "hp": 0, "stress": -1, "hunger": 12, "thirst": 8 }
     },
@@ -68,7 +68,7 @@
       "category": "food",
       "kind": "consumable",
       "card_path": "res://assets/items/card_water_bottle.png",
-      "icon_path": "res://assets/items/item_water_bottle.png",
+      "icon_path": "res://assets/items/water_bottle.png",
       "max_charges": 3,
       "empty_id": "empty_bottle",
       "tags": ["수분", "용기"],
@@ -84,7 +84,7 @@
       "category": "food",
       "kind": "consumable",
       "card_path": "res://assets/items/card_polluted_water.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/polluted_water.png",
       "max_charges": 1,
       "empty_id": "empty_bottle",
       "tags": ["수분", "오염", "용기"],
@@ -100,7 +100,7 @@
       "category": "tool",
       "kind": "tool",
       "card_path": "res://assets/items/card_empty_bottle.png",
-      "icon_path": "res://assets/items/item_empty_bottle.png",
+      "icon_path": "res://assets/items/empty_bottle.png",
       "tags": ["용기", "도구"]
     },
     "purification_tablet": {
@@ -113,7 +113,7 @@
       "category": "medicine",
       "kind": "medicine",
       "card_path": "res://assets/items/card_purification_tablets.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/purification_tablet.png",
       "tags": ["의약품", "정수", "일회용"]
     },
     "chocolate": {
@@ -126,7 +126,7 @@
       "category": "food",
       "kind": "luxury",
       "card_path": "res://assets/items/card_chocolate.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/chocolate.png",
       "tags": ["식량", "기호품", "일회용"],
       "delta": { "hp": 0, "stress": -16, "hunger": 10, "thirst": -2 }
     },
@@ -140,7 +140,7 @@
       "category": "medicine",
       "kind": "medicine",
       "card_path": "res://assets/items/card_wild_herbs.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/wild_herb.png",
       "tags": ["의약품", "식량"],
       "delta": { "hp": 10, "stress": -4, "hunger": 2, "thirst": 0 }
     },
@@ -154,7 +154,7 @@
       "category": "medicine",
       "kind": "medicine",
       "card_path": "res://assets/items/card_bandage.png",
-      "icon_path": "res://assets/items/item_bandage.png",
+      "icon_path": "res://assets/items/bandage.png",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 20, "stress": -3, "hunger": 0, "thirst": 0 }
     },
@@ -182,7 +182,7 @@
       "category": "medicine",
       "kind": "medicine",
       "card_path": "res://assets/items/card_medkit.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/medkit.png",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 45, "stress": -6, "hunger": 0, "thirst": 0 }
     },
@@ -196,7 +196,7 @@
       "category": "medicine",
       "kind": "medicine",
       "card_path": "res://assets/items/card_medkit.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/medkit.png",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 35, "stress": -6, "hunger": 0, "thirst": 0 }
     },
@@ -210,7 +210,7 @@
       "category": "medicine",
       "kind": "medicine",
       "card_path": "res://assets/items/card_antibiotics.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/antibiotics.png",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 15, "stress": -4, "hunger": 0, "thirst": 0, "infection": -35 }
     },
@@ -224,7 +224,7 @@
       "category": "medicine",
       "kind": "medicine",
       "card_path": "res://assets/items/card_disinfectant.png",
-      "icon_path": "res://assets/items/item_disinfectant.png",
+      "icon_path": "res://assets/items/disinfectant.png",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 12, "stress": -2, "hunger": 0, "thirst": 0, "infection": -20 }
     },
@@ -238,7 +238,7 @@
       "category": "medicine",
       "kind": "medicine",
       "card_path": "res://assets/items/card_painkiller.png",
-      "icon_path": "res://assets/items/item_painkiller.png",
+      "icon_path": "res://assets/items/painkiller.png",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 8, "stress": -12, "hunger": 0, "thirst": -2 }
     },
@@ -252,7 +252,7 @@
       "category": "general",
       "kind": "clue",
       "card_path": "res://assets/items/card_radio_clue.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/radio_clue.png",
       "tags": ["단서", "일회용"],
       "delta": { "hp": 0, "stress": -8, "hunger": 0, "thirst": 0 }
     },
@@ -266,7 +266,7 @@
       "category": "general",
       "kind": "material",
       "card_path": "res://assets/items/card_branch.png",
-      "icon_path": "res://assets/items/item_branch.png",
+      "icon_path": "res://assets/items/branch.png",
       "tags": ["재료"]
     },
     "rope": {
@@ -279,7 +279,7 @@
       "category": "general",
       "kind": "material",
       "card_path": "res://assets/items/card_rope.png",
-      "icon_path": "res://assets/items/item_rope.png",
+      "icon_path": "res://assets/items/rope.png",
       "tags": ["재료"]
     },
     "duct_tape": {
@@ -292,7 +292,7 @@
       "category": "general",
       "kind": "material",
       "card_path": "res://assets/items/card_duct_tape.png",
-      "icon_path": "res://assets/items/item_duct_tape.png",
+      "icon_path": "res://assets/items/duct_tape.png",
       "tags": ["재료", "수리"]
     },
     "scrap_metal": {
@@ -305,7 +305,7 @@
       "category": "general",
       "kind": "material",
       "card_path": "res://assets/items/card_scrap_metal.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/scrap_metal.png",
       "tags": ["재료", "수리"]
     },
     "cloth": {
@@ -318,7 +318,7 @@
       "category": "general",
       "kind": "material",
       "card_path": "res://assets/items/card_cloth.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/cloth.png",
       "tags": ["재료"]
     },
     "stone": {
@@ -331,7 +331,7 @@
       "category": "general",
       "kind": "material",
       "card_path": "res://assets/items/card_stone.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/stone.png",
       "tags": ["재료"]
     },
     "scrap_cloth": {
@@ -344,7 +344,7 @@
       "category": "general",
       "kind": "material",
       "card_path": "res://assets/items/card_cloth.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/cloth.png",
       "tags": ["재료"]
     },
     "wood_log": {
@@ -357,7 +357,7 @@
       "category": "general",
       "kind": "material",
       "card_path": "res://assets/items/card_wood_log.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/wood_log.png",
       "tags": ["재료"]
     },
     "matches": {
@@ -370,7 +370,7 @@
       "category": "tool",
       "kind": "tool",
       "card_path": "res://assets/items/card_matches.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/matches.png",
       "durability": 5,
       "tags": ["도구", "불", "재료"]
     },
@@ -384,7 +384,7 @@
       "category": "tool",
       "kind": "tool",
       "card_path": "res://assets/items/card_flint.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/flint.png",
       "tags": ["도구", "재료"]
     },
     "campfire": {
@@ -397,7 +397,7 @@
       "category": "tool",
       "kind": "tool",
       "card_path": "res://assets/items/card_campfire.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/campfire.png",
       "durability": 3,
       "tags": ["시설", "불", "도구"]
     },
@@ -411,7 +411,7 @@
       "category": "tool",
       "kind": "tool",
       "card_path": "res://assets/items/card_crowbar.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/crowbar.png",
       "durability": 12,
       "tags": ["도구", "무기"]
     },
@@ -425,7 +425,7 @@
       "category": "tool",
       "kind": "tool",
       "card_path": "res://assets/items/card_snare.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/snare.png",
       "durability": 4,
       "tags": ["도구", "사냥"]
     },
@@ -439,7 +439,7 @@
       "category": "tool",
       "kind": "tool",
       "card_path": "res://assets/items/card_lockpick.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/lockpick.png",
       "durability": 5,
       "tags": ["도구"]
     },
@@ -453,7 +453,7 @@
       "category": "tool",
       "kind": "tool",
       "card_path": "res://assets/items/card_torch.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/torch.png",
       "durability": 4,
       "tags": ["도구", "불"]
     },
@@ -467,7 +467,7 @@
       "category": "equipment",
       "kind": "weapon",
       "card_path": "res://assets/items/card_knife.png",
-      "icon_path": "res://assets/items/item_knife.png",
+      "icon_path": "res://assets/items/knife.png",
       "durability": 10,
       "tags": ["무기", "장비"]
     },
@@ -481,7 +481,7 @@
       "category": "equipment",
       "kind": "weapon",
       "card_path": "res://assets/items/card_knife.png",
-      "icon_path": "res://assets/items/item_knife.png",
+      "icon_path": "res://assets/items/knife.png",
       "durability": 8,
       "tags": ["무기", "장비"]
     },
@@ -495,7 +495,7 @@
       "category": "equipment",
       "kind": "weapon",
       "card_path": "res://assets/items/card_spear.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/spear.png",
       "durability": 10,
       "tags": ["무기", "장비"]
     },
@@ -507,7 +507,7 @@
       "category": "general",
       "kind": "facility",
       "card_path": "res://assets/pois/card_camp_tent.png",
-      "icon_path": "",
+      "icon_path": "res://assets/miniatures/poi_tent.png",
       "tags": ["시설"]
     },
     "winter_coat": {
@@ -520,7 +520,7 @@
       "category": "equipment",
       "kind": "armor",
       "card_path": "res://assets/items/card_winter_coat.png",
-      "icon_path": "",
+      "icon_path": "res://assets/items/winter_coat.png",
       "durability": 15,
       "tags": ["장비", "방한"]
     }

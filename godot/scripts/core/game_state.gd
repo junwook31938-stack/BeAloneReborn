@@ -185,6 +185,17 @@ const DEFAULT_RUN_RECORDS: Dictionary = {
 # 다국어화(i18n) 최소 키 사전 (누락 시 기본 문자열 폴백)
 const I18N_TABLE: Dictionary = {
 	"ko": {
+		"ui.backpack.craftable": "제작 가능",
+		"ui.backpack.materials": "재료 (보유/필요)",
+		"ui.backpack.keep": "유지",
+		"ui.backpack.short": "부족",
+		"ui.backpack.no_dismantle": "분해할 수 있는 아이템이 없습니다.\n창·모닥불·횃불·방한복·올가미를 분해할 수 있습니다.",
+		"ui.backpack.reason.exceeds_card_limit": "카드 상한 초과",
+		"ui.backpack.info.category": "분류: %s",
+		"ui.backpack.info.count": "수량: %d장",
+		"ui.backpack.info.durability": "내구도: %d",
+		"ui.backpack.info.effect": "효과: %s",
+		"ui.backpack.info.after": "사용 후: %s",
 		"ui.reason.needs_medicine": "약이 필요합니다",
 		"ui.infection.stage_changed": "감염 단계: %s → %s",
 		"ui.infection.treated": "감염 %d → %d · 진행 억제 %d일",
@@ -291,6 +302,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] 완료 후 %d/%d장 (이동 차단)",
 	},
 	"en": {
+		"ui.backpack.craftable": "Craftable",
+		"ui.backpack.materials": "Materials (have/need)",
+		"ui.backpack.keep": "Kept",
+		"ui.backpack.short": "Missing",
+		"ui.backpack.no_dismantle": "Nothing to dismantle.\nSpears, campfires, torches, winter coats and snares can be dismantled.",
+		"ui.backpack.reason.exceeds_card_limit": "Over card limit",
+		"ui.backpack.info.category": "Type: %s",
+		"ui.backpack.info.count": "Count: %d",
+		"ui.backpack.info.durability": "Durability: %d",
+		"ui.backpack.info.effect": "Effect: %s",
+		"ui.backpack.info.after": "After use: %s",
 		"ui.reason.needs_medicine": "Needs medicine",
 		"ui.infection.stage_changed": "Infection stage: %s → %s",
 		"ui.infection.treated": "Infection %d → %d · held for %d days",
@@ -397,6 +419,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] After: %d/%d (Move blocked)",
 	},
 	"ja": {
+		"ui.backpack.craftable": "作成可能",
+		"ui.backpack.materials": "素材 (所持/必要)",
+		"ui.backpack.keep": "維持",
+		"ui.backpack.short": "不足",
+		"ui.backpack.no_dismantle": "分解できるアイテムがありません。\n槍・焚き火・松明・防寒着・くくり罠を分解できます。",
+		"ui.backpack.reason.exceeds_card_limit": "カード上限超過",
+		"ui.backpack.info.category": "分類: %s",
+		"ui.backpack.info.count": "数量: %d枚",
+		"ui.backpack.info.durability": "耐久: %d",
+		"ui.backpack.info.effect": "効果: %s",
+		"ui.backpack.info.after": "使用後: %s",
 		"ui.reason.needs_medicine": "薬が必要",
 		"ui.infection.stage_changed": "感染段階: %s → %s",
 		"ui.infection.treated": "感染 %d → %d · 進行抑制 %d日",
@@ -1022,6 +1055,14 @@ func get_card_at(index: int) -> Dictionary:
 	if index < 0 or index >= _cards.size():
 		return {}
 	return _cards[index].duplicate(true)
+
+
+## 조합·분해가 중간에 실패했을 때 실행 전 인벤토리로 되돌린다.
+func restore_cards(snapshot: Array) -> void:
+	_cards.clear()
+	for card: Variant in snapshot:
+		_cards.append((card as Dictionary).duplicate(true))
+	_emit_inventory_changed()
 
 
 func count_cards_by_id(card_id: String) -> int:

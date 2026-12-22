@@ -91,6 +91,13 @@ const RIBBON_VITALS: Array[Dictionary] = [
 	{"key": "infection", "icon": "res://assets/ui/icons/icon_debuff_infection.png", "symbol": "☣", "inverse": true, "show_change": true},
 ]
 const ACTION_ROW_HEIGHT: float = 52.0
+# 가방·조합·분해 공용 카드. 테두리 그림에서 실제 카드가 있는 영역(비율)만 잘라 쓴다.
+const CARD_FRAME_STANDARD: Array = ["res://assets/cards/frame_card_standard.png", Rect2(0.055, 0.045, 0.89, 0.91)]
+const CARD_FRAME_GOLD: Array = ["res://assets/cards/frame_card_gold.png", Rect2(0.095, 0.062, 0.81, 0.876)]
+const ITEM_ART_REGION: Rect2 = Rect2(0.10, 0.10, 0.80, 0.80) # 원본 그림의 빈 가장자리를 뺀 영역
+const ITEM_CARD_ASPECT: float = 1.40 # 높이 / 폭
+const BACKPACK_CARD_COLUMNS_WIDE: int = 4
+const BACKPACK_CARD_COLUMNS_COMPACT: int = 5
 const ACTION_REPEAT_LOCK_MSEC: int = 350 # 연속 터치 한 번으로 행동이 두 번 실행되지 않게 막는 시간
 const CLEAN_LOG_BAR_WIDTH: float = 600.0
 const CLEAN_LOG_BAR_HEIGHT: float = 38.0
@@ -390,8 +397,6 @@ var _backpack_char_ap_label: Label = null
 var _backpack_active_effects_label: Label = null
 var _backpack_vital_bars: Dictionary = {}
 var _backpack_derived_stats_label: Label = null
-var _backpack_detail_icon_rect: TextureRect = null
-var _backpack_detail_icon_fallback: Label = null
 var _backpack_detail_name_label: Label = null
 var _backpack_detail_cat_label: Label = null
 var _backpack_item_atlas_cache: Dictionary = {}
@@ -400,7 +405,12 @@ var _backpack_category_filter: StringName = BACKPACK_FILTER_ALL
 var _backpack_filter_row: HBoxContainer = null
 var _backpack_recipe_row: HBoxContainer = null
 var _backpack_recipe_selector: OptionButton = null
-var _backpack_recipe_chips_flow: HFlowContainer = null
+var _backpack_materials_box: VBoxContainer = null
+var _backpack_materials_label: Label = null
+var _backpack_materials_flow: HFlowContainer = null
+var _backpack_two_col: BoxContainer = null
+var _backpack_card_width: float = 92.0
+var _card_region_cache: Dictionary = {}
 var _backpack_scroll: ScrollContainer = null
 var _backpack_grid: GridContainer = null
 var _backpack_preview_box: PanelContainer = null
@@ -3190,7 +3200,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		var bp_wide_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.90, 920.0, 1180.0)
 		_backpack_popup_panel.custom_minimum_size = Vector2(bp_wide_w, 0.0)
 	if _backpack_grid != null and is_instance_valid(_backpack_grid):
-		_backpack_grid.columns = int(m["grid_columns"])
+		_layout_backpack()
 	if _death_warning_panel != null and is_instance_valid(_death_warning_panel):
 		_death_warning_panel.custom_minimum_size = Vector2(float(m["death_warning_width"]), 0.0)
 	if _loot_popup_panel != null and is_instance_valid(_loot_popup_panel):
@@ -7225,6 +7235,22 @@ func _update_usable_card_hint() -> void:
 	_usable_card_hint_label.add_theme_color_override("font_color", COLOR_OK)
 
 
+## 사용 전 → 후 수치 (정신력은 뒤집힌 값, 감염은 합친 값 기준)
+func _format_vitals_after(delta_dict: Dictionary) -> String:
+	var vitals: Dictionary = _game_state.call("get_vitals") as Dictionary
+	var parts: PackedStringArray = PackedStringArray()
+	for key: String in ["hp", "stress", "hunger", "thirst", "infection"]:
+		var delta: int = int(_get_display_delta(delta_dict, key))
+		if delta == 0:
+			continue
+		var max_value: int = int(vitals.get("max_%s" % key, 100))
+		var current: int = int(vitals.get(key, 0))
+		if key == "stress":
+			current = GameStateScript.to_sanity(current, max_value)
+		parts.append("%s %d→%d" % [_get_vital_name(key), current, clampi(current + delta, 0, max_value)])
+	return " · ".join(parts)
+
+
 func _format_effect_deltas(delta_dict: Dictionary) -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	for spec: Array in [["hp", "체력"], ["stress", "정신력"], ["hunger", "허기"], ["thirst", "갈증"], ["infection", "감염"]]:
@@ -9318,7 +9344,7 @@ func select_backpack_recipe(recipe_id: StringName) -> bool:
 		if pos >= 0 and pos < _backpack_recipe_selector.item_count:
 			_backpack_recipe_selector.select(pos)
 	if is_backpack_modal_open():
-		_refresh_backpack_preview_and_action()
+		_refresh_backpack_modal()
 	return true
 
 
@@ -9610,6 +9636,8 @@ func _format_backpack_block_reason(reason: StringName) -> String:
 	match reason:
 		&"missing_ingredients":
 			return "재료 부족"
+		&"exceeds_card_limit":
+			return _tr("ui.backpack.reason.exceeds_card_limit", "카드 상한 초과")
 		&"tile_occupied":
 			return "이미 시설이 있는 타일"
 		&"hostile_present":
@@ -9783,7 +9811,8 @@ func _ensure_backpack_modal() -> void:
 	tab_row.add_child(_backpack_tab_reliquary_button)
 
 	# 시안 B 좌우 2페이지 펼침 구조: 좌측 캐릭터 프로필+바이탈바+파생스탯+장비 3칸 | 우측 배낭 슬롯 그리드 + 선택 아이템 상세 카드
-	var two_col_hbox: HBoxContainer = HBoxContainer.new()
+	var two_col_hbox: BoxContainer = BoxContainer.new()
+	_backpack_two_col = two_col_hbox
 	two_col_hbox.name = "BackpackTwoColBody"
 	two_col_hbox.add_theme_constant_override("separation", 8)
 	vbox.add_child(two_col_hbox)
@@ -9905,7 +9934,7 @@ func _ensure_backpack_modal() -> void:
 		var eq_btn: Button = _create_button("%s\n(비어 있음)" % sl, _on_backpack_equip_slot_pressed.bind(sk))
 		eq_btn.name = "EquipSlot_%s" % sk
 		eq_btn.disabled = true
-		eq_btn.custom_minimum_size = Vector2(0.0, 68.0)
+		eq_btn.custom_minimum_size = Vector2(0.0, 56.0)
 		UiThemeB.apply_button_theme(eq_btn, &"secondary")
 		equip_row.add_child(eq_btn)
 		_backpack_equip_slot_buttons[sk] = eq_btn
@@ -9995,14 +10024,6 @@ func _ensure_backpack_modal() -> void:
 	_backpack_recipe_selector.item_selected.connect(_on_backpack_recipe_selected)
 	_backpack_recipe_row.add_child(_backpack_recipe_selector)
 
-	# 조합 탭 빠른 선택 레시피 카드 칩 바
-	_backpack_recipe_chips_flow = HFlowContainer.new()
-	_backpack_recipe_chips_flow.name = "BackpackRecipeChipsFlow"
-	_backpack_recipe_chips_flow.visible = false
-	_backpack_recipe_chips_flow.add_theme_constant_override("h_separation", 6)
-	_backpack_recipe_chips_flow.add_theme_constant_override("v_separation", 4)
-	right_col.add_child(_backpack_recipe_chips_flow)
-
 	# 우측 페이지 내부 2분할: 좌측 아이템 슬롯 그리드 | 우측 선택 아이템 상세 카드 (시안 B 핵심 레이아웃!)
 	var right_split: HBoxContainer = HBoxContainer.new()
 	right_split.name = "BackpackGridDetailSplit"
@@ -10024,11 +10045,23 @@ func _ensure_backpack_modal() -> void:
 	grid_holder.add_child(_backpack_scroll)
 
 	_backpack_grid = GridContainer.new()
-	_backpack_grid.columns = int(m.get("grid_columns", 3))
 	_backpack_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_backpack_grid.add_theme_constant_override("h_separation", 7)
 	_backpack_grid.add_theme_constant_override("v_separation", 7)
 	_backpack_scroll.add_child(_backpack_grid)
+
+	# 조합 탭: 고른 레시피의 재료 카드 줄
+	_backpack_materials_box = VBoxContainer.new()
+	_backpack_materials_box.name = "BackpackMaterials"
+	_backpack_materials_box.visible = false
+	_backpack_materials_box.add_theme_constant_override("separation", 3)
+	grid_holder.add_child(_backpack_materials_box)
+	_backpack_materials_label = Label.new()
+	_backpack_materials_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+	_backpack_materials_box.add_child(_backpack_materials_label)
+	_backpack_materials_flow = HFlowContainer.new()
+	_backpack_materials_flow.add_theme_constant_override("h_separation", 6)
+	_backpack_materials_box.add_child(_backpack_materials_flow)
 
 	# 시안 B RELIQUARY(유물함) 패널
 	_backpack_reliquary_box = PanelContainer.new()
@@ -10055,24 +10088,6 @@ func _ensure_backpack_modal() -> void:
 	var detail_vbox: VBoxContainer = VBoxContainer.new()
 	detail_vbox.add_theme_constant_override("separation", 4)
 	_backpack_preview_box.add_child(detail_vbox)
-
-	var icon_frame: PanelContainer = PanelContainer.new()
-	icon_frame.custom_minimum_size = Vector2(0.0, 76.0)
-	icon_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD, 1, 8, 5.0, 5.0))
-	detail_vbox.add_child(icon_frame)
-
-	_backpack_detail_icon_rect = TextureRect.new()
-	_backpack_detail_icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_backpack_detail_icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_backpack_detail_icon_rect.visible = false
-	icon_frame.add_child(_backpack_detail_icon_rect)
-
-	_backpack_detail_icon_fallback = Label.new()
-	_backpack_detail_icon_fallback.text = "🎒"
-	_backpack_detail_icon_fallback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_backpack_detail_icon_fallback.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_backpack_detail_icon_fallback.add_theme_font_size_override("font_size", 32)
-	icon_frame.add_child(_backpack_detail_icon_fallback)
 
 	_backpack_detail_name_label = Label.new()
 	_backpack_detail_name_label.text = "아이템 선택"
@@ -10163,6 +10178,148 @@ func _ensure_backpack_modal() -> void:
 	apply_responsive_layout()
 
 
+## 가방·조합·분해가 함께 쓰는 카드 1장: 테두리 + 원본 그림 + 이름 + 보조 문구 + 수량 배지 + 선택 체크.
+## spec: name, card, width, title, sub, badge, selected, dimmed, warn
+func _create_item_card(spec: Dictionary) -> Control:
+	var width: float = float(spec.get("width", _backpack_card_width))
+	var is_selected: bool = bool(spec.get("selected", false))
+	var card: Dictionary = spec.get("card", {}) as Dictionary
+	var root: Control = Control.new()
+	root.name = str(spec.get("name", "ItemCard"))
+	root.custom_minimum_size = Vector2(width, roundf(width * ITEM_CARD_ASPECT))
+	root.clip_contents = true
+	if bool(spec.get("dimmed", false)):
+		root.modulate = Color(1.0, 1.0, 1.0, 0.55)
+
+	var frame_tex: Texture2D = _get_texture_region(CARD_FRAME_GOLD if is_selected else CARD_FRAME_STANDARD)
+	if frame_tex != null:
+		var frame: TextureRect = _create_card_texture_rect("CardFrame", frame_tex, TextureRect.STRETCH_SCALE)
+		frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+		root.add_child(frame)
+	else:
+		var fallback_frame: Panel = Panel.new()
+		fallback_frame.name = "CardFrame"
+		fallback_frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+		fallback_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		fallback_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD_DARK if is_selected else UiThemeB.COLOR_WOOD_FRAME, 3 if is_selected else 1, 8, 4.0, 4.0))
+		root.add_child(fallback_frame)
+
+	var icon_path: String = ForagingSystem.get_item_original_icon_path(card)
+	var icon_tex: Texture2D = _get_texture_region([icon_path, ITEM_ART_REGION]) if icon_path.begins_with("res://assets/items/") or icon_path.begins_with("res://assets/miniatures/") else _load_cached_item_texture(icon_path)
+	if icon_tex != null:
+		var icon: TextureRect = _create_card_texture_rect("ItemIcon", icon_tex, TextureRect.STRETCH_KEEP_ASPECT_CENTERED)
+		_anchor_card_part(icon, Rect2(0.13, 0.12, 0.74, 0.43))
+		root.add_child(icon)
+	else:
+		var category: StringName = ForagingSystem.get_item_category(card)
+		root.add_child(_create_card_label("ItemIconPlaceholder", "[%s]" % _get_category_display_label(category), width * 0.13, _get_category_fallback_color(category), Rect2(0.1, 0.12, 0.8, 0.43)))
+
+	root.add_child(_create_card_label("CardNameLabel", str(spec.get("title", _get_item_display_name(card, true))), width * 0.135, COLOR_WARN if bool(spec.get("warn", false)) else UiThemeB.COLOR_WOOD_DARK, Rect2(0.06, 0.645, 0.88, 0.16)))
+	root.add_child(_create_card_label("CardDescLabel", str(spec.get("sub", "")), width * 0.112, COLOR_WARN if bool(spec.get("warn", false)) else COLOR_MUTED, Rect2(0.06, 0.79, 0.88, 0.14)))
+	var badge_text: String = str(spec.get("badge", ""))
+	if not badge_text.is_empty():
+		root.add_child(_create_card_badge("StackBadge", "StackCountLabel", badge_text, width, false))
+	if is_selected:
+		root.add_child(_create_card_badge("SelectedCheck", "SelectedCheckLabel", "✓", width, true))
+	return root
+
+
+func _create_card_texture_rect(node_name: String, tex: Texture2D, stretch: TextureRect.StretchMode) -> TextureRect:
+	var rect: TextureRect = TextureRect.new()
+	rect.name = node_name
+	rect.texture = tex
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.stretch_mode = stretch
+	rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return rect
+
+
+func _create_card_label(node_name: String, text: String, font_size: float, color: Color, area: Rect2) -> Label:
+	var label: Label = Label.new()
+	label.name = node_name
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("font_size", maxi(10, roundi(font_size)))
+	label.add_theme_color_override("font_color", color)
+	_anchor_card_part(label, area)
+	return label
+
+
+func _create_card_badge(node_name: String, label_name: String, text: String, card_width: float, on_left: bool) -> PanelContainer:
+	var badge: PanelContainer = PanelContainer.new()
+	badge.name = node_name
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.anchor_left = 0.03 if on_left else 0.97
+	badge.anchor_right = badge.anchor_left
+	badge.anchor_top = 0.02
+	badge.grow_horizontal = Control.GROW_DIRECTION_END if on_left else Control.GROW_DIRECTION_BEGIN
+	badge.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_GOLD if on_left else UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 5.0, 0.0))
+	var label: Label = Label.new()
+	label.name = label_name
+	label.text = text
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("font_size", maxi(11, roundi(card_width * 0.13)))
+	label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+	badge.add_child(label)
+	return badge
+
+
+func _anchor_card_part(part: Control, area: Rect2) -> void:
+	part.anchor_left = area.position.x
+	part.anchor_top = area.position.y
+	part.anchor_right = area.end.x
+	part.anchor_bottom = area.end.y
+
+
+## [경로, 비율 영역]의 부분 텍스처. 가져오기 크기가 바뀌어도 맞도록 비율로 자른다.
+func _get_texture_region(spec: Array) -> Texture2D:
+	var path: String = str(spec[0])
+	if _card_region_cache.has(path):
+		return _card_region_cache[path] as Texture2D
+	var source: Texture2D = _load_cached_item_texture(path)
+	var atlas: AtlasTexture = null
+	if source != null:
+		var region: Rect2 = spec[1]
+		atlas = AtlasTexture.new()
+		atlas.atlas = source
+		atlas.region = Rect2(region.position * source.get_size(), region.size * source.get_size())
+	_card_region_cache[path] = atlas
+	return atlas
+
+
+## 가로 화면은 [캐릭터 | 카드 | 상세] 한 줄, 세로 화면은 캐릭터를 위로 올리고 카드를 크게 보인다.
+func _layout_backpack() -> void:
+	if _backpack_two_col == null or not is_instance_valid(_backpack_two_col):
+		return
+	var is_compact: bool = _is_compact_layout()
+	var k: float = _get_ribbon_width_scale() if is_compact else 1.0
+	var vp_size: Vector2 = _last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE)
+	_backpack_two_col.vertical = is_compact
+	_backpack_modal_layer.offset_top = (float(_last_responsive_metrics.get("margin", PANEL_MARGIN)) + 72.0 * k + 8.0) if is_compact else 64.0
+	var is_craft: bool = _backpack_active_tab == BACKPACK_TAB_CRAFT
+	var use_five: bool = is_compact or is_craft # 조합 결과물 5장이 한 줄에 보이게 한다
+	_backpack_grid.columns = BACKPACK_CARD_COLUMNS_COMPACT if use_five else BACKPACK_CARD_COLUMNS_WIDE
+	_backpack_card_width = roundf(134.0 * k) if is_compact else (74.0 if is_craft else 92.0)
+	var area_h: float = maxf(300.0, vp_size.y * 0.40) if is_compact else clampf(vp_size.y - 368.0, 220.0, 420.0)
+	var materials_h: float = roundf(_backpack_card_width * 0.86 * ITEM_CARD_ASPECT) + 30.0
+	_backpack_scroll.custom_minimum_size = Vector2(0.0, maxf(136.0, area_h - materials_h) if is_craft else area_h)
+	_backpack_reliquary_box.custom_minimum_size = Vector2(0.0, area_h)
+	_backpack_preview_box.custom_minimum_size.x = 330.0 * k if is_compact else 200.0
+	var text_k: float = maxf(1.0, 1.6 * k) if is_compact else 1.0
+	var buttons: Array = [_backpack_tab_use_button, _backpack_tab_craft_button, _backpack_tab_dismantle_button, _backpack_tab_reliquary_button, _backpack_action_button, _backpack_equip_button, _backpack_empty_button, _backpack_discard_button, _backpack_close_button]
+	for button: Button in buttons + _backpack_filter_buttons.values():
+		button.custom_minimum_size.y = 72.0 * k if is_compact else 0.0
+		if is_compact:
+			button.add_theme_font_size_override("font_size", roundi(20.0 * k))
+	for spec: Array in [[_backpack_detail_name_label, 16.0], [_backpack_detail_cat_label, 12.0], [_backpack_preview_body_label, 12.0], [_backpack_ap_guide_label, 11.0], [_backpack_materials_label, 12.0], [_backpack_weight_label, 14.0], [_backpack_derived_stats_label, 13.0], [_backpack_stats_summary_label, 12.0], [_backpack_active_effects_label, 12.0]]:
+		(spec[0] as Label).add_theme_font_size_override("font_size", roundi(float(spec[1]) * text_k))
+
+
 func _refresh_backpack_modal() -> void:
 	if _backpack_grid == null or not is_instance_valid(_backpack_grid):
 		return
@@ -10186,17 +10343,14 @@ func _refresh_backpack_modal() -> void:
 	var is_reliquary: bool = (_backpack_active_tab == BACKPACK_TAB_RELIQUARY)
 	var is_craft_tab: bool = (_backpack_active_tab == BACKPACK_TAB_CRAFT)
 	if _backpack_filter_row != null:
-		_backpack_filter_row.visible = (not is_craft_tab and not is_reliquary)
+		_backpack_filter_row.visible = _backpack_active_tab == BACKPACK_TAB_USE
 	if _backpack_recipe_row != null:
 		# 시안 B에서는 레시피 칩 바가 드롭다운 역할을 대체하여 720p 세로 높이(CLOSE 버튼) 잘림을 방지한다.
 		_backpack_recipe_row.visible = false
-	if _backpack_recipe_chips_flow != null:
-		_backpack_recipe_chips_flow.visible = is_craft_tab
-		if is_craft_tab:
-			_refresh_backpack_recipe_chips()
+	if _backpack_materials_box != null:
+		_backpack_materials_box.visible = is_craft_tab
 	if _backpack_scroll != null:
 		_backpack_scroll.visible = not is_reliquary
-		_backpack_scroll.custom_minimum_size = Vector2(0.0, 310.0)
 	if _backpack_reliquary_box != null:
 		_backpack_reliquary_box.visible = is_reliquary
 		if is_reliquary:
@@ -10248,164 +10402,80 @@ func _refresh_backpack_modal() -> void:
 
 	_refresh_backpack_stats_and_equipment()
 
-	var font_sz: int = maxi(MIN_FONT_SIZE, int(_last_responsive_metrics.get("min_font_size", MIN_FONT_SIZE)))
-	var stacked_entries: Array[Dictionary] = get_stacked_backpack_cards()
-	if stacked_entries.is_empty():
-		var empty_lbl: Label = Label.new()
-		empty_lbl.text = "보유 카드가 없습니다." if cards.is_empty() else "선택한 카테고리에 해당하는 카드가 없습니다."
-		empty_lbl.add_theme_font_size_override("font_size", font_sz)
-		empty_lbl.add_theme_color_override("font_color", COLOR_MUTED)
-		_backpack_grid.add_child(empty_lbl)
-		_refresh_backpack_preview_and_action()
-		return
-
-	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
-	if _backpack_selected_card_index < 0 and not stacked_entries.is_empty():
-		_backpack_selected_card_index = int(stacked_entries[0].get("primary_index", 0))
-
-	for stack_entry: Dictionary in stacked_entries:
-		var i: int = int(stack_entry.get("primary_index", 0))
-		var stack_count: int = maxi(1, int(stack_entry.get("count", 1)))
-		var stack_indices: Array = stack_entry.get("indices", [i]) as Array
-		var card: Dictionary = stack_entry.get("card", {}) as Dictionary
-		var card_id: String = str(card.get("id", "?"))
-		var is_overflow_slot: bool = i >= card_limit
-		var is_selected_slot: bool = stack_indices.has(_backpack_selected_card_index)
-		var icon_tex: Texture2D = _get_item_card_texture(card, foraging_script)
-
-		# 시안 B 밝은 크림 정사각형 아이템 슬롯 타일 (상단 수채화 아이콘 + xN 배지 + 하단 아이템명/효과)
-		var tile_panel: PanelContainer = PanelContainer.new()
-		tile_panel.name = "UnifiedCardSlot_%d" % i
-		tile_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tile_panel.custom_minimum_size = Vector2(118.0, 128.0)
-		tile_panel.clip_contents = true
-		var tile_bg: Color = UiThemeB.COLOR_GOLD_SOFT if is_selected_slot else Color(0.99, 0.975, 0.935, 1.0)
-		var tile_border: Color = UiThemeB.COLOR_GOLD_DARK if is_selected_slot else (COLOR_WARN if is_overflow_slot else UiThemeB.COLOR_SAND_DEEP.darkened(0.14))
-		tile_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(tile_bg, tile_border, 3 if is_selected_slot else 1, 8, 6.0, 6.0))
-		tile_panel.gui_input.connect(_on_backpack_tile_gui_input.bind(i))
-
-		var slot_vbox: VBoxContainer = VBoxContainer.new()
-		slot_vbox.add_theme_constant_override("separation", 3)
-		slot_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tile_panel.add_child(slot_vbox)
-
-		# 상단 일러스트 영역 + 우상단 xN 스택 배지
-		var art_box: Control = Control.new()
-		art_box.custom_minimum_size = Vector2(0.0, 64.0)
-		art_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		art_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		slot_vbox.add_child(art_box)
-
-		if icon_tex != null:
-			var icon_rect: TextureRect = TextureRect.new()
-			icon_rect.name = "ItemIcon"
-			icon_rect.texture = _create_item_art_atlas(icon_tex)
-			icon_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-			icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			art_box.add_child(icon_rect)
-		else:
-			var cat_name: StringName = foraging_script.get_item_category(card) if (foraging_script != null and foraging_script.has_method("get_item_category")) else &"general"
-			var fallback_color: Color = _get_category_fallback_color(cat_name)
-			var fallback_badge: PanelContainer = PanelContainer.new()
-			fallback_badge.name = "ItemColorFallbackBadge"
-			fallback_badge.set_anchors_preset(Control.PRESET_CENTER)
-			fallback_badge.custom_minimum_size = Vector2(72.0, 40.0)
-			fallback_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			fallback_badge.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, fallback_color, 1, 6, 4.0, 2.0))
-			var placeholder_lbl: Label = Label.new()
-			placeholder_lbl.name = "ItemIconPlaceholder"
-			placeholder_lbl.text = "[%s]" % _get_category_display_label(cat_name)
-			placeholder_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			placeholder_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			placeholder_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			placeholder_lbl.add_theme_font_size_override("font_size", 12)
-			placeholder_lbl.add_theme_color_override("font_color", fallback_color)
-			fallback_badge.add_child(placeholder_lbl)
-			art_box.add_child(fallback_badge)
-
-		if stack_count > 1:
-			var stack_badge: PanelContainer = PanelContainer.new()
-			stack_badge.name = "StackBadge"
-			stack_badge.anchor_left = 1.0
-			stack_badge.anchor_top = 0.0
-			stack_badge.anchor_right = 1.0
-			stack_badge.anchor_bottom = 0.0
-			stack_badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-			stack_badge.offset_left = -36.0
-			stack_badge.offset_top = 0.0
-			stack_badge.offset_right = 0.0
-			stack_badge.offset_bottom = 22.0
-			stack_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			stack_badge.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 5.0, 1.0))
-			var stack_lbl: Label = Label.new()
-			stack_lbl.name = "StackCountLabel"
-			stack_lbl.text = "x%d" % stack_count
-			stack_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			stack_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			stack_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			stack_lbl.add_theme_font_size_override("font_size", 12)
-			stack_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
-			stack_badge.add_child(stack_lbl)
-			art_box.add_child(stack_badge)
-
-		# 분해 탭일 때 분해 가능한 카드에 좌상단 '⚙ 분해' 배지 표시
-		if _backpack_active_tab == BACKPACK_TAB_DISMANTLE and _foraging_system != null and _foraging_system.has_method("preview_dismantle_card"):
-			var dis_p: Dictionary = _foraging_system.call("preview_dismantle_card", i, _game_state) as Dictionary
-			if bool(dis_p.get("can_dismantle", false)):
-				var dis_badge: PanelContainer = PanelContainer.new()
-				dis_badge.name = "DismantleReadyBadge"
-				dis_badge.anchor_left = 0.0
-				dis_badge.anchor_top = 0.0
-				dis_badge.offset_left = 0.0
-				dis_badge.offset_top = 0.0
-				dis_badge.offset_right = 46.0
-				dis_badge.offset_bottom = 20.0
-				dis_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				dis_badge.add_theme_stylebox_override("panel", UiThemeB.create_pill_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 4.0, 1.0))
-				var dis_lbl: Label = Label.new()
-				dis_lbl.text = "⚙ 분해"
-				dis_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-				dis_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-				dis_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				dis_lbl.add_theme_font_size_override("font_size", 10)
-				dis_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
-				dis_badge.add_child(dis_lbl)
-				art_box.add_child(dis_badge)
-
-		# 하단 아이템 이름 + 1줄 요약 효과
-		var title_lbl: Label = Label.new()
-		title_lbl.name = "CardNameLabel"
-		title_lbl.text = _get_item_display_name(card, true)
-		title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		title_lbl.clip_text = true
-		title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		title_lbl.add_theme_font_size_override("font_size", 13)
-		title_lbl.add_theme_color_override("font_color", COLOR_WARN if is_overflow_slot else UiThemeB.COLOR_WOOD_DARK)
-		slot_vbox.add_child(title_lbl)
-
-		var cat_id_tile: StringName = foraging_script.get_item_category(card) if (foraging_script != null and foraging_script.has_method("get_item_category")) else &"general"
-		var eff_short: String = _get_category_display_label(cat_id_tile)
-		if foraging_script != null and foraging_script.has_method("get_card_effect"):
-			var eff_v: Variant = foraging_script.get_card_effect(card)
-			if eff_v is Dictionary and not (eff_v as Dictionary).is_empty():
-				eff_short = _format_quick_item_effect_hint(eff_v as Dictionary)
-		var sub_lbl: Label = Label.new()
-		sub_lbl.name = "CardDescLabel"
-		sub_lbl.text = eff_short
-		sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		sub_lbl.clip_text = true
-		sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		sub_lbl.add_theme_font_size_override("font_size", 11)
-		sub_lbl.add_theme_color_override("font_color", COLOR_MUTED)
-		slot_vbox.add_child(sub_lbl)
-
-		_backpack_grid.add_child(tile_panel)
-
+	_layout_backpack()
+	if _backpack_active_tab == BACKPACK_TAB_CRAFT:
+		_fill_craft_cards()
+	else:
+		_fill_inventory_cards(cards.is_empty(), card_limit)
 	_refresh_backpack_preview_and_action()
+
+
+func _add_backpack_message(text: String) -> void:
+	var label: Label = Label.new()
+	label.name = "BackpackEmptyMessage"
+	label.text = text
+	label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(_last_responsive_metrics.get("min_font_size", MIN_FONT_SIZE))))
+	label.add_theme_color_override("font_color", COLOR_MUTED)
+	_backpack_grid.columns = 1
+	_backpack_grid.add_child(label)
+
+
+## 사용 탭은 보유 카드 전체, 분해 탭은 분해할 수 있는 카드만 (장착 중인 장비는 인벤토리에 없으므로 나오지 않는다)
+func _fill_inventory_cards(is_inventory_empty: bool, card_limit: int) -> void:
+	var is_dismantle: bool = _backpack_active_tab == BACKPACK_TAB_DISMANTLE
+	var entries: Array[Dictionary] = get_stacked_backpack_cards(BACKPACK_FILTER_ALL if is_dismantle else &"")
+	if is_dismantle:
+		entries = entries.filter(func(entry: Dictionary) -> bool: return ForagingSystem.is_card_dismantlable(str(entry["id"])))
+	if entries.is_empty():
+		if is_dismantle:
+			_backpack_selected_card_index = -1
+			_add_backpack_message(_tr("ui.backpack.no_dismantle", "분해할 수 있는 아이템이 없습니다."))
+		else:
+			_add_backpack_message("보유 카드가 없습니다." if is_inventory_empty else "선택한 카테고리에 해당하는 카드가 없습니다.")
+		return
+	var is_selection_listed: bool = entries.any(func(entry: Dictionary) -> bool: return (entry["indices"] as Array).has(_backpack_selected_card_index))
+	if _backpack_selected_card_index < 0 or (is_dismantle and not is_selection_listed):
+		_backpack_selected_card_index = int(entries[0]["primary_index"])
+	for entry: Dictionary in entries:
+		var index: int = int(entry["primary_index"])
+		var card: Dictionary = entry["card"] as Dictionary
+		var effect: Dictionary = ForagingSystem.get_card_effect(card)
+		var sub: String = _format_quick_item_effect_hint(effect) if not effect.is_empty() else _get_category_display_label(ForagingSystem.get_item_category(card))
+		if card.has("durability"):
+			sub = _tr("ui.backpack.info.durability", "내구도: %d", [int(card["durability"])])
+		var tile: Control = _create_item_card({
+			"name": "UnifiedCardSlot_%d" % index, "card": card, "sub": sub, "badge": "x%d" % int(entry["count"]) if int(entry["count"]) > 1 else "",
+			"selected": (entry["indices"] as Array).has(_backpack_selected_card_index), "warn": index >= card_limit,
+		})
+		tile.gui_input.connect(_on_backpack_tile_gui_input.bind(index))
+		_backpack_grid.add_child(tile)
+
+
+## 만들 수 있는 결과물을 앞에 두고, 못 만드는 것은 흐리게 하되 고를 수는 있게 한다.
+func _fill_craft_cards() -> void:
+	var foraging: RefCounted = _resolve_backpack_foraging()
+	if foraging == null:
+		return
+	var ready_ids: Array[StringName] = []
+	var blocked_ids: Array[StringName] = []
+	var previews: Dictionary = {}
+	for recipe_id: StringName in _backpack_recipe_ids:
+		previews[recipe_id] = foraging.call("preview_craft_deterministic", recipe_id, _game_state)
+		(ready_ids if bool(previews[recipe_id]["can_craft"]) else blocked_ids).append(recipe_id)
+	for recipe_id: StringName in ready_ids + blocked_ids:
+		var preview: Dictionary = previews[recipe_id]
+		var can_craft: bool = bool(preview["can_craft"])
+		var tile: Control = _create_item_card({
+			"name": "RecipeCard_%s" % recipe_id, "card": preview["output_card"], "title": str(preview["label"]),
+			"sub": _tr("ui.backpack.craftable", "제작 가능") if can_craft else _format_backpack_block_reason(StringName(preview["reason"])),
+			"selected": recipe_id == _backpack_selected_recipe_id, "dimmed": not can_craft,
+		})
+		tile.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+				select_backpack_recipe(recipe_id)
+		)
+		_backpack_grid.add_child(tile)
+	_refresh_backpack_materials()
 
 
 func _clear_container_children(container: Node) -> void:
@@ -10987,7 +11057,7 @@ func _refresh_backpack_preview_and_action() -> void:
 			lines.append("상태: %s" % _format_backpack_block_reason(reason))
 	elif _backpack_active_tab == BACKPACK_TAB_DISMANTLE:
 		_backpack_action_button.text = _tr("ui.backpack.execute.dismantle", "확정 분해 실행")
-		if bool(preview.get("can_dismantle", false)):
+		if not (preview.get("outputs", []) as Array).is_empty():
 			var out_strs: PackedStringArray = PackedStringArray()
 			for out_v: Variant in (preview.get("outputs", []) as Array):
 				if out_v is Dictionary:
@@ -10998,7 +11068,7 @@ func _refresh_backpack_preview_and_action() -> void:
 			lines.append("결과: %s" % ", ".join(out_strs))
 			if bool(preview.get("inherits_durability", false)):
 				lines.append(_tr("ui.backpack.preview.durability_inherit", "핵심 재료 내구도 상속: %d", [int(preview.get("inherited_durability", 0))]))
-		else:
+		if not bool(preview.get("can_dismantle", false)):
 			lines.append("상태: %s" % _format_backpack_block_reason(StringName(preview.get("reason", &"card_not_found"))))
 	else:
 		_backpack_action_button.text = _tr("ui.backpack.execute.use", "선택 카드 사용")
@@ -11007,10 +11077,10 @@ func _refresh_backpack_preview_and_action() -> void:
 			var e_dict: Dictionary = preview.get("effect", {}) as Dictionary
 			var d_dict: Dictionary = e_dict.get("delta", {}) as Dictionary
 			var d_str: String = _format_effect_deltas(d_dict)
-			var disp_name: String = _get_item_display_name(c_dict, true)
-			lines.append("%s (AP 0)" % disp_name)
-			if not d_str.is_empty():
-				lines.append("효과: %s" % d_str)
+			lines.append(_tr("ui.backpack.info.effect", "효과: %s", [d_str]))
+			var after_text: String = _format_vitals_after(d_dict)
+			if not after_text.is_empty():
+				lines.append(_tr("ui.backpack.info.after", "사용 후: %s", [after_text]))
 			if is_backpack_modal_open():
 				preview_vital_deltas = d_dict.duplicate(true)
 				if e_dict.has("stat_delta") and e_dict["stat_delta"] is Dictionary:
@@ -11018,8 +11088,14 @@ func _refresh_backpack_preview_and_action() -> void:
 			if foraging_script != null and foraging_script.has_method("can_empty_container") and bool(foraging_script.can_empty_container(c_dict)):
 				show_empty_btn = true
 				can_empty_btn = can_exec
-		else:
+		elif _backpack_selected_card_index < 0:
 			lines.append(_tr("ui.backpack.preview.empty", "대상 카드 또는 레시피를 선택하세요."))
+	if _backpack_active_tab != BACKPACK_TAB_CRAFT and _backpack_selected_card_index >= 0:
+		var owned: Dictionary = _game_state.call("get_card_at", _backpack_selected_card_index) as Dictionary
+		if not owned.is_empty():
+			lines.append(_tr("ui.backpack.info.count", "수량: %d장", [int(_game_state.call("count_cards_by_id", str(owned["id"])))]))
+			if owned.has("durability"):
+				lines.append(_tr("ui.backpack.info.durability", "내구도: %d", [int(owned["durability"])]))
 
 	if bool(preview.get("would_exceed_limit", false)):
 		lines.append(_tr("ui.backpack.preview.limit_warn", "[!] 완료 후 %d/%d장 (이동 차단)", [
@@ -11035,28 +11111,17 @@ func _refresh_backpack_preview_and_action() -> void:
 			var all_c: Array = _game_state.call("get_cards") as Array
 			if _backpack_selected_card_index < all_c.size() and all_c[_backpack_selected_card_index] is Dictionary:
 				sel_card = all_c[_backpack_selected_card_index] as Dictionary
-		if not sel_card.is_empty():
+		if _backpack_active_tab == BACKPACK_TAB_CRAFT:
+			_backpack_detail_name_label.text = str(preview.get("label", ""))
+			_backpack_detail_cat_label.text = _backpack_preview_title_label.text
+		elif not sel_card.is_empty():
 			_backpack_detail_name_label.text = _get_item_display_name(sel_card, true)
 			var cat_s: StringName = foraging_script.get_item_category(sel_card) if (foraging_script != null and foraging_script.has_method("get_item_category")) else &"general"
 			var desc_short: String = _get_item_display_description(sel_card).strip_edges()
-			_backpack_detail_cat_label.text = _get_category_display_label(cat_s) + (" · " + desc_short if not desc_short.is_empty() and desc_short.length() <= 24 else "")
-			var sel_tex: Texture2D = _get_item_card_texture(sel_card, foraging_script)
-			if _backpack_detail_icon_rect != null and _backpack_detail_icon_fallback != null:
-				if sel_tex != null:
-					_backpack_detail_icon_rect.texture = _create_item_art_atlas(sel_tex)
-					_backpack_detail_icon_rect.visible = true
-					_backpack_detail_icon_fallback.visible = false
-				else:
-					_backpack_detail_icon_rect.visible = false
-					_backpack_detail_icon_fallback.visible = true
-					_backpack_detail_icon_fallback.text = "[%s]" % _get_category_display_label(cat_s)
+			_backpack_detail_cat_label.text = _tr("ui.backpack.info.category", "분류: %s", [_get_category_display_label(cat_s)]) + ("\n" + desc_short.replace("\n", " · ") if not desc_short.is_empty() else "")
 		else:
 			_backpack_detail_name_label.text = "아이템 선택"
 			_backpack_detail_cat_label.text = "좌측 슬롯에서 아이템을 선택하세요"
-			if _backpack_detail_icon_rect != null and _backpack_detail_icon_fallback != null:
-				_backpack_detail_icon_rect.visible = false
-				_backpack_detail_icon_fallback.visible = true
-				_backpack_detail_icon_fallback.text = "🎒"
 
 	_backpack_action_button.disabled = not can_exec
 	if _backpack_empty_button != null:
@@ -11072,14 +11137,14 @@ func _refresh_backpack_preview_and_action() -> void:
 			and not _is_player_victory()
 			and not has_pending_map_event()
 		)
-		_backpack_equip_button.visible = not equip_slot.is_empty()
+		_backpack_equip_button.visible = not equip_slot.is_empty() and _backpack_active_tab != BACKPACK_TAB_CRAFT
 		_backpack_equip_button.disabled = not can_equip
 		if not equip_slot.is_empty():
 			var slot_kr: String = "무기" if equip_slot == "weapon" else ("방어구" if equip_slot == "armor" else "도구")
 			_backpack_equip_button.text = "장착 (%s)" % slot_kr
 	if _backpack_discard_button != null:
 		var has_selected_card: bool = (_backpack_selected_card_index >= 0 and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_card_count") and _backpack_selected_card_index < int(_game_state.call("get_card_count")))
-		_backpack_discard_button.visible = has_selected_card and _backpack_active_tab != BACKPACK_TAB_RELIQUARY
+		_backpack_discard_button.visible = has_selected_card and _backpack_active_tab != BACKPACK_TAB_RELIQUARY and _backpack_active_tab != BACKPACK_TAB_CRAFT
 		_backpack_discard_button.disabled = (not has_selected_card) or has_pending_map_event() or not _is_player_alive() or _is_player_victory()
 		var has_companion_btn: bool = show_empty_btn or (_backpack_equip_button != null and _backpack_equip_button.visible)
 		_backpack_discard_button.text = "버리기" if has_companion_btn else "DISCARD · 버리기"
@@ -11482,7 +11547,7 @@ func _on_backpack_tile_gui_input(event: InputEvent, card_index: int) -> void:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 			if mb.double_click:
-				activate_backpack_card(card_index)
+				_run_action_once(activate_backpack_card.bind(card_index))
 			else:
 				select_backpack_card(card_index)
 
@@ -11505,7 +11570,7 @@ func _on_backpack_recipe_selected(index: int) -> void:
 
 
 func _on_backpack_action_pressed() -> void:
-	trigger_backpack_primary_action()
+	_run_action_once(trigger_backpack_primary_action)
 
 
 func _on_backpack_empty_pressed() -> void:
@@ -12655,31 +12720,24 @@ func _spawn_dynamic_map_enemies_on_turn_end(day_val: int) -> Array[Dictionary]:
 	return spawned
 
 
-func _refresh_backpack_recipe_chips() -> void:
-	if _backpack_recipe_chips_flow == null or not is_instance_valid(_backpack_recipe_chips_flow):
-		return
-	_clear_container_children(_backpack_recipe_chips_flow)
-	var foraging: RefCounted = _resolve_backpack_foraging()
-	var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
-	for rid: StringName in _backpack_recipe_ids:
-		var r_label: String = String(rid)
-		if foraging_script != null and foraging_script.has_method("get_craft_recipe"):
-			var rd: Dictionary = foraging_script.get_craft_recipe(rid) as Dictionary
-			r_label = str(rd.get("label", String(rid)))
-		var can_craft_now: bool = false
-		if foraging != null and foraging.has_method("preview_craft_recipe"):
-			var prev: Dictionary = foraging.call("preview_craft_recipe", rid, _game_state) as Dictionary
-			can_craft_now = bool(prev.get("can_craft", false))
-		var is_sel_r: bool = (rid == _backpack_selected_recipe_id)
-		var chip_btn: Button = Button.new()
-		chip_btn.name = "RecipeChip_%s" % String(rid)
-		chip_btn.text = "%s %s" % ["✓" if can_craft_now else "•", r_label]
-		chip_btn.custom_minimum_size = Vector2(0.0, 28.0)
-		chip_btn.add_theme_font_size_override("font_size", 12)
-		UiThemeB.apply_button_theme(chip_btn, &"gold" if is_sel_r else (&"ok" if can_craft_now else &"secondary"))
-		var cap_rid: StringName = rid
-		chip_btn.pressed.connect(func(): select_backpack_recipe(cap_rid))
-		_backpack_recipe_chips_flow.add_child(chip_btn)
+## 조합 탭: 고른 레시피의 재료를 '보유/필요'로 보이고, 소모될 카드는 골드 테두리와 체크로 강조한다.
+func _refresh_backpack_materials() -> void:
+	_clear_container_children(_backpack_materials_flow)
+	var preview: Dictionary = get_backpack_action_preview()
+	var needed: Dictionary = {}
+	for raw_id: Variant in preview.get("ingredients", []) as Array:
+		needed[str(raw_id)] = int(needed.get(str(raw_id), 0)) + 1
+	_backpack_materials_label.text = _tr("ui.backpack.materials", "재료 (보유/필요)")
+	for card_id: String in needed:
+		var have: int = int(_game_state.call("count_cards_by_id", card_id))
+		var need: int = int(needed[card_id])
+		var is_enough: bool = have >= need
+		var is_kept: bool = (preview.get("keep_ingredients", []) as Array).has(card_id)
+		var note: String = _tr("ui.backpack.short", "부족") if not is_enough else (_tr("ui.backpack.keep", "유지") if is_kept else "")
+		_backpack_materials_flow.add_child(_create_item_card({
+			"name": "Material_%s" % card_id, "card": {"id": card_id}, "width": _backpack_card_width * 0.86,
+			"badge": "%d/%d" % [have, need], "sub": note, "selected": is_enough and not is_kept, "dimmed": not is_enough, "warn": not is_enough,
+		}))
 
 
 func _advance_map_enemies_on_turn_end() -> Dictionary:

@@ -183,6 +183,10 @@ const DETERMINISTIC_DISMANTLE_RECIPES: Dictionary = {
 			{"id": "knife", "tags": ["무기"], "inherit_durability": true},
 		],
 	},
+	"campfire": {"outputs": [{"id": "branch", "tags": ["재료"]}]},
+	"torch": {"outputs": [{"id": "branch", "tags": ["재료"]}]},
+	"winter_coat": {"outputs": [{"id": "cloth", "tags": ["재료"]}, {"id": "cloth", "tags": ["재료"]}]},
+	"snare": {"outputs": [{"id": "rope", "tags": ["재료"]}]},
 }
 
 # 카드/아이템 기본 폴백 테이블 (외부 res://data/items.json 로딩 실패 시 안전 폴백)
@@ -1980,6 +1984,15 @@ static func get_item_card_path(card_or_id: Variant, require_exists: bool = false
 	return ""
 
 
+## 카드 그림(card_*.png)이 아닌 원본 아이템 그림. 가방·조합·분해 카드가 쓴다. 없으면 빈 문자열.
+static func get_item_original_icon_path(card_or_id: Variant) -> String:
+	var card_id: String = str((card_or_id as Dictionary).get("id", "")) if card_or_id is Dictionary else str(card_or_id)
+	for candidate: String in [str(get_item_definition(card_id).get("icon_path", "")), "%s%s.png" % [ITEM_ICON_DIR, card_id.strip_edges().to_lower()]]:
+		if not candidate.is_empty() and _asset_path_exists(candidate):
+			return candidate
+	return ""
+
+
 static func get_item_icon_path(card_or_id: Variant, require_exists: bool = false) -> String:
 	return get_item_card_path(card_or_id, require_exists)
 
@@ -3003,6 +3016,9 @@ func preview_dismantle_deterministic(card_index_or_id: Variant, game_state_overr
 		predicted_count = int(delta_info.get("predicted_count", predicted_count))
 		card_limit = int(delta_info.get("card_limit", card_limit))
 
+	if block_reason.is_empty() and net_delta > 0 and predicted_count > card_limit:
+		block_reason = &"exceeds_card_limit"
+
 	return {
 		"ok": true,
 		"can_dismantle": block_reason.is_empty(),
@@ -3075,6 +3091,7 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		if not state.has_method("consume_ap") or not bool(state.call("consume_ap", cost)):
 			return {"ok": false, "reason": &"insufficient_ap", "recipe_id": recipe_id}
 
+	var backup: Array = state.call("get_cards") as Array
 	var keep_ingredients: Array = recipe.get("keep_ingredients", []) as Array
 	for raw_id: Variant in ingredients:
 		var req_str: String = str(raw_id)
@@ -3095,8 +3112,11 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		_hex_grid.set_tile_poi(_hex_grid.player_coord, StringName(recipe["install_poi"]), 0)
 		_hex_grid.sync_shelter_state(state)
 		_hex_grid.grid_changed.emit()
-	else:
-		state.call("add_card", output_card, true)
+	elif not bool(state.call("add_card", output_card, true)):
+		state.call("restore_cards", backup)
+		if cost > 0:
+			state.call("restore_ap", cost)
+		return {"ok": false, "reason": &"add_card_failed", "recipe_id": recipe_id}
 	return {
 		"ok": true,
 		"reason": &"",
@@ -3122,6 +3142,7 @@ func dismantle_deterministic_at(card_index: int, game_state_override: Node = nul
 	if state == null or not state.has_method("remove_card_at") or not state.has_method("add_card"):
 		return {"ok": false, "reason": &"invalid_game_state", "deterministic": true, "card_index": card_index}
 
+	var backup: Array = state.call("get_cards") as Array
 	var removed: Variant = state.call("remove_card_at", int(preview.get("card_index", card_index)))
 	if not (removed is Dictionary) or (removed as Dictionary).is_empty():
 		return {"ok": false, "reason": &"remove_failed", "deterministic": true, "card_index": card_index}
@@ -3130,8 +3151,10 @@ func dismantle_deterministic_at(card_index: int, game_state_override: Node = nul
 	for out_item: Variant in (preview.get("outputs", []) as Array):
 		if out_item is Dictionary:
 			var out_copy: Dictionary = (out_item as Dictionary).duplicate(true)
-			if bool(state.call("add_card", out_copy, true)):
-				added_outputs.append(out_copy)
+			if not bool(state.call("add_card", out_copy, true)):
+				state.call("restore_cards", backup)
+				return {"ok": false, "reason": &"add_card_failed", "deterministic": true, "card_index": card_index}
+			added_outputs.append(out_copy)
 
 	return {
 		"ok": true,
@@ -3145,55 +3168,14 @@ func dismantle_deterministic_at(card_index: int, game_state_override: Node = nul
 	}
 
 
-## 확정 분해(RNG 완전 배제): 대상 카드를 분해하고 핵심 재료에 내구도를 그대로 상속한다.
 func dismantle_deterministic(card_id: String, game_state_override: Node = null) -> Dictionary:
 	var key: String = card_id.strip_edges()
 	if not DETERMINISTIC_DISMANTLE_RECIPES.has(key):
 		return {"ok": false, "reason": &"unknown_dismantle_recipe", "card_id": key}
-	var state: Node = _resolve_game_state(game_state_override)
-	if state == null:
-		return {"ok": false, "reason": &"missing_game_state", "card_id": key}
-	if state.has_method("is_alive") and not bool(state.call("is_alive")):
-		return {"ok": false, "reason": &"player_dead", "card_id": key}
-	if state.has_method("is_victory") and bool(state.call("is_victory")):
-		return {"ok": false, "reason": &"already_victory", "card_id": key}
-	if not state.has_method("get_cards") or not state.has_method("remove_card_by_id") or not state.has_method("add_card"):
-		return {"ok": false, "reason": &"invalid_game_state", "card_id": key}
-
-	var target_card: Dictionary = {}
-	for raw_card: Variant in (state.call("get_cards") as Array):
-		if raw_card is Dictionary and str((raw_card as Dictionary).get("id", "")) == key:
-			target_card = (raw_card as Dictionary).duplicate(true)
-			break
-	if target_card.is_empty():
-		return {"ok": false, "reason": &"card_not_found", "card_id": key}
-
-	if not bool(state.call("remove_card_by_id", key)):
-		return {"ok": false, "reason": &"remove_failed", "card_id": key}
-
-	var recipe: Dictionary = DETERMINISTIC_DISMANTLE_RECIPES[key] as Dictionary
-	var outputs_spec: Array = recipe.get("outputs", []) as Array
-	var added_outputs: Array[Dictionary] = []
-	for raw_out: Variant in outputs_spec:
-		if not (raw_out is Dictionary):
-			continue
-		var spec: Dictionary = raw_out as Dictionary
-		var out_card: Dictionary = {
-			"id": str(spec.get("id", "")),
-			"tags": (spec.get("tags", []) as Array).duplicate(),
-		}
-		if bool(spec.get("inherit_durability", false)) and target_card.has("durability"):
-			out_card["durability"] = maxi(0, int(target_card.get("durability", 0)))
-		if bool(state.call("add_card", out_card, true)):
-			added_outputs.append(out_card.duplicate(true))
-
-	return {
-		"ok": true,
-		"reason": &"",
-		"deterministic": true,
-		"card_id": key,
-		"outputs": added_outputs,
-	}
+	var preview: Dictionary = preview_dismantle_deterministic(key, game_state_override)
+	if not preview.has("card_index"):
+		return {"ok": false, "reason": StringName(preview.get("reason", &"card_not_found")), "card_id": key}
+	return dismantle_deterministic_at(int(preview["card_index"]), game_state_override)
 
 
 # ==============================================================================

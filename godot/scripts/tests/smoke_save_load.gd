@@ -916,6 +916,7 @@ func _initialize() -> void:
 	var limit_prev: Dictionary = hud_bp.get_backpack_action_preview()
 	assert(bool(limit_prev.get("would_exceed_limit", false)) and int(limit_prev.get("predicted_card_count", 0)) == 45 and int(limit_prev.get("card_limit", 0)) == 44, "분해 후 45/44 초과 예상이 감지되어야 함")
 	assert(hud_bp._backpack_preview_body_label.text.contains("45/44"), "미리보기 UI에 45/44 한도 초과 경고가 표시되어야 함")
+	assert(not bool(limit_prev["can_execute"]) and hud_bp._backpack_preview_body_label.text.contains("카드 상한 초과") and not bool(hud_bp.trigger_backpack_primary_action().get("ok", true)) and gs_bp.get_card_count() == 44, "상한을 넘는 분해는 이유와 함께 막히고 카드가 그대로여야 함")
 
 	# i18n 키 조회 확인 (en 전환 시 탭 라벨 갱신)
 	gs_bp.set_locale("en")
@@ -2004,8 +2005,8 @@ func _initialize() -> void:
 
 	# 29-c. 배낭 조합 탭 빠른 레시피 선택 칩 바 노출 확인
 	assert(hud_loop.open_backpack_modal(hud_script.BACKPACK_TAB_CRAFT), "배낭 조합 탭 열기 실패")
-	assert(hud_loop._backpack_recipe_chips_flow != null and hud_loop._backpack_recipe_chips_flow.visible and hud_loop._backpack_recipe_chips_flow.get_child_count() >= 1, "조합 탭에 빠른 레시피 선택 칩이 표시되어야 함")
-	assert(hud_loop.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and not hud_loop._backpack_recipe_chips_flow.visible, "사용 탭 전환 시 조합 레시피 칩 바는 숨겨져야 함")
+	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 5 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 5장과 재료 카드가 표시되어야 함")
+	assert(hud_loop.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and not hud_loop._backpack_materials_box.visible, "사용 탭 전환 시 조합 재료 줄은 숨겨져야 함")
 	hud_loop.close_backpack_modal()
 
 	hud_loop.free()
@@ -2349,6 +2350,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	_test_load_camera_focus(gs_script, hud_script)
 	_test_mobile_heat_and_export_rules(hud_script)
 	_test_fixed_ribbon_and_action_rows(gs_script, hud_script, forage_script)
+	_test_card_screens(gs_script, hud_script)
 	_test_spawn_pressure(gs_script, hud_script, load("res://scripts/core/foraging_system.gd"))
 	_test_sanity_and_infection(gs_script, hud_script, forage_script)
 
@@ -2734,3 +2736,101 @@ func _make_spawn_grid(hex_script: GDScript, gs: Node) -> RefCounted:
 				grid.set_tile(Vector2i(q, r), &"forest" if (q + r) % 2 == 0 and q != 0 else &"plain")
 	grid.set_player_coord(Vector2i.ZERO, true)
 	return grid
+
+
+# 44) V2-22: 아이콘 경로, 공용 카드, 조합·분해 목록, 새 분해 레시피, 이중 실행·실패 복구
+class FailingAddState extends "res://scripts/core/game_state.gd":
+	var fail_after: int = -1
+	func add_card(card: Dictionary, allow_overflow: bool = false) -> bool:
+		if fail_after == 0:
+			return false
+		fail_after -= 1
+		return super.add_card(card, allow_overflow)
+
+
+func _test_card_screens(gs_script: GDScript, hud_script: GDScript) -> void:
+	var forage_script: GDScript = load("res://scripts/core/foraging_system.gd")
+	for item_id: String in forage_script.load_items_table():
+		var icon_path: String = str(forage_script.get_item_definition(item_id).get("icon_path", ""))
+		assert(FileAccess.file_exists(icon_path) and not icon_path.get_file().begins_with("card_"), "%s의 icon_path가 실제 원본 그림이어야 함: %s" % [item_id, icon_path])
+
+	# 새 분해 레시피와 반복 조합·분해로 재료가 늘지 않는지
+	var gs = gs_script.new()
+	gs.reset_state(false)
+	var foraging = forage_script.new(null, gs, 3)
+	for spec: Array in [["campfire", ["branch"]], ["torch", ["branch"]], ["winter_coat", ["cloth", "cloth"]], ["snare", ["rope"]]]:
+		gs.clear_cards()
+		gs.add_card({"id": spec[0], "durability": 3}, true)
+		assert(bool(foraging.dismantle_deterministic_at(0, gs).get("ok", false)), "%s 분해 실패" % spec[0])
+		var ids: Array = gs.get_cards().map(func(c: Dictionary) -> String: return str(c["id"]))
+		assert(ids == spec[1] and not gs.get_cards()[0].has("durability"), "%s 분해 결과 불일치: %s" % [spec[0], ids])
+	for recipe_id: StringName in forage_script.get_craft_recipe_ids():
+		var recipe: Dictionary = forage_script.get_craft_recipe(recipe_id)
+		var out_id: String = str(recipe["id"])
+		if recipe.has("install_poi") or not forage_script.is_card_dismantlable(out_id):
+			continue
+		gs.clear_cards()
+		for raw_id: Variant in recipe["ingredients"]:
+			gs.add_card({"id": str(raw_id), "durability": 6} if str(raw_id) == "knife" else {"id": str(raw_id)}, true)
+		var before_count: int = gs.get_card_count()
+		gs.refill_ap()
+		assert(bool(foraging.craft_deterministic(recipe_id, gs).get("ok", false)) and bool(foraging.dismantle_deterministic(out_id, gs).get("ok", false)) and gs.get_card_count() < before_count, "%s 조합·분해를 반복해도 재료가 늘면 안 됨" % recipe_id)
+		for card: Dictionary in gs.get_cards():
+			assert(int(card.get("durability", 0)) <= 6, "내구도가 늘면 안 됨")
+	gs.free()
+
+	# 결과 카드를 넣지 못하면 재료와 AP가 그대로 남는다
+	var failing = FailingAddState.new()
+	failing.reset_state(false)
+	for id: String in ["branch", "branch", "winter_coat"]:
+		failing.add_card({"id": id}, true)
+	var fail_forage = forage_script.new(null, failing, 3)
+	failing.fail_after = 0
+	assert(fail_forage.craft_deterministic(&"campfire", failing).get("reason", &"") == &"add_card_failed" and failing.get_card_count() == 3 and failing.current_ap == failing.max_ap, "조합이 실패하면 재료와 AP가 복구되어야 함")
+	failing.fail_after = 1
+	assert(fail_forage.dismantle_deterministic_at(2, failing).get("reason", &"") == &"add_card_failed" and failing.get_card_count() == 3 and str(failing.get_card_at(2)["id"]) == "winter_coat", "분해가 중간에 실패하면 원래 카드가 복구되어야 함")
+	failing.free()
+
+	# 화면: 가능한 레시피 먼저, 재료 보유/필요, 이중 실행 방지, 분해 목록
+	gs = gs_script.new()
+	gs.reset_state(false)
+	for id: String in ["branch", "branch", "branch", "canned_food", "snare"]:
+		gs.add_card({"id": id}, true)
+	var hud = hud_script.new()
+	hud.auto_bind_sibling_map_view = false
+	hud._build_ui()
+	hud.set_game_state(gs)
+	hud.set_foraging_system(forage_script.new(null, gs, 3))
+	assert(hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE), "배낭 열기 실패")
+	var first_card: Node = hud._backpack_grid.get_child(0)
+	var icon_atlas: AtlasTexture = (first_card.find_child("ItemIcon", true, false) as TextureRect).texture as AtlasTexture
+	assert(icon_atlas.atlas.resource_path == "res://assets/items/branch.png" and (first_card.find_child("StackCountLabel", true, false) as Label).text == "x3" and first_card.find_child("SelectedCheck", true, false) != null, "가방 카드는 원본 그림·수량·선택 체크를 보여야 함")
+	# ScrollContainer가 자체로 갖는 스크롤 힌트 TextureRect는 부모가 ScrollContainer이므로 제외한다
+	var detail_images: Array = hud._backpack_preview_box.find_children("*", "TextureRect", true, false).filter(func(n: Node) -> bool: return not (n.get_parent() is ScrollContainer))
+	assert(detail_images.is_empty(), "우측 상세는 글자만 보여야 함: %s" % [detail_images])
+	assert(hud.select_backpack_card(3) and hud._backpack_preview_body_label.text.contains("허기 85→100") and hud._backpack_preview_body_label.text.contains("수량: 1장"), "상세에 사용 전후와 수량이 있어야 함: %s" % hud._backpack_preview_body_label.text)
+
+	assert(hud.set_backpack_tab(hud_script.BACKPACK_TAB_CRAFT) and hud.select_backpack_recipe(&"spear"), "조합 탭 열기 실패")
+	assert(hud._backpack_grid.get_child(0).name == "RecipeCard_campfire" and hud._backpack_grid.get_child(0).modulate.a == 1.0, "가능한 결과물이 맨 앞이어야 함")
+	assert(hud._backpack_action_button.disabled and (hud._backpack_materials_flow.find_child("Material_knife", false, false).find_child("StackCountLabel", true, false) as Label).text == "0/1", "부족한 재료는 0/1로 표시하고 조합을 막아야 함")
+	assert(hud._backpack_materials_flow.find_child("Material_branch", false, false).find_child("SelectedCheck", true, false) != null, "소모될 재료는 강조되어야 함")
+	gs.add_card({"id": "polluted_water"}, true)
+	gs.add_card({"id": "campfire", "durability": 3}, true)
+	assert(hud.select_backpack_recipe(&"boil_water_campfire") and (hud._backpack_materials_flow.find_child("Material_campfire", false, false).find_child("CardDescLabel", true, false) as Label).text == "유지", "유지되는 재료는 '유지'로 표시해야 함")
+	assert(hud.select_backpack_recipe(&"campfire") and not hud._backpack_action_button.disabled, "모닥불 조합이 가능해야 함")
+	assert(not hud._backpack_discard_button.visible, "조합 탭에서는 보이지 않는 카드를 버릴 수 없어야 함")
+	hud._action_repeat_locked_until = 0
+	var ap_before: int = gs.current_ap
+	hud._backpack_action_button.pressed.emit()
+	hud._backpack_action_button.pressed.emit()
+	assert(gs.count_cards_by_id("branch") == 1 and gs.count_cards_by_id("campfire") == 2 and gs.current_ap == ap_before - 1, "빠르게 두 번 눌러도 재료가 한 번만 소모되어야 함")
+
+	assert(hud.set_backpack_tab(hud_script.BACKPACK_TAB_DISMANTLE) and hud._backpack_grid.get_child_count() == 2, "분해 탭은 분해할 수 있는 카드(올가미·모닥불)만 보여야 함: %d" % hud._backpack_grid.get_child_count())
+	assert(hud.get_backpack_action_preview().get("card_id", "") == "snare" and hud._backpack_preview_body_label.text.contains("밧줄"), "고른 카드의 분해 결과를 미리 보여야 함")
+	gs.clear_cards()
+	gs.add_card({"id": "stone"}, true)
+	hud.set_backpack_tab(hud_script.BACKPACK_TAB_DISMANTLE)
+	assert(hud._backpack_grid.get_child(0).name == "BackpackEmptyMessage" and hud._backpack_action_button.disabled, "분해할 것이 없으면 안내 문구를 보여야 함")
+	hud.free()
+	gs.free()
+	print("[PASS] 44. V2-22 원본 아이콘·공용 카드·조합/분해 목록·새 분해 레시피·이중 실행/실패 복구 확인")
