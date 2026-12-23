@@ -830,7 +830,7 @@ func _initialize() -> void:
 	assert(bool(bak_save1.get("ok", false)), "1차 저장 실패")
 	var meta1: Dictionary = bak_save1.get("meta", {}) as Dictionary
 	assert(not str(meta1.get("saved_at", "")).is_empty() and int(meta1.get("day", 0)) == 2 and int(meta1.get("hp", 0)) == 77 and int(meta1.get("card_count", -1)) == 1, "1차 저장 메타(saved_at/day/hp/card_count) 불일치")
-	assert(hud_bak._save_meta_label.text.contains("Day 2") and hud_bak._save_meta_label.text.contains("1장"), "HUD 저장 메타 라벨 갱신 불일치")
+	assert(hud_bak._save_meta_label.text.contains("2일차") and hud_bak._save_meta_label.text.contains("1장"), "HUD 저장 메타 라벨 갱신 불일치")
 
 	# 2차 저장 -> 직전 정상 1차 세이브가 .bak.json으로 자동 백업되어야 함
 	gs_bak.advance_day(false) # Day 3
@@ -855,7 +855,7 @@ func _initialize() -> void:
 		and gs_bak.get_card_count() == 1,
 		"백업 복구 후 상태(Day 2, HP 77, ironman, 감염 15, 카드 1장)가 일치해야 함"
 	)
-	assert(hud_bak._save_meta_label.text.contains("Day 2") and hud_bak._save_meta_label.text.contains("[백업복구]"), "HUD 저장 메타 라벨에 [백업복구] 표시가 반영되어야 함")
+	assert(hud_bak._save_meta_label.text.contains("2일차") and hud_bak._save_meta_label.text.contains("[백업복구]"), "HUD 저장 메타 라벨에 [백업복구] 표시가 반영되어야 함")
 	var disk_meta: Dictionary = gs_bak.get_save_metadata(TEST_SAVE_PATH)
 	assert(bool(disk_meta.get("valid", false)) and bool(disk_meta.get("from_backup", false)) and int(disk_meta.get("day", 0)) == 2, "get_save_metadata()도 주 세이브 손상 시 백업 메타로 폴백해야 함")
 
@@ -945,7 +945,7 @@ func _initialize() -> void:
 
 	var fc1: Dictionary = hud_sc.get_current_threat_forecast()
 	assert(fc1.get("tier", &"") == &"calm" and int(fc1.get("noise_bonus", -1)) == 0 and int(fc1.get("event_chance_percent", 0)) == 25, "Day 1 위기 예고(calm, 25%) 불일치")
-	assert(str(fc1.get("next_day_warning", "")).contains("Day 2"), "Day 1에는 Day 2 경계 진입 예고가 표시되어야 함")
+	assert(str(fc1.get("next_day_warning", "")).contains("2일차"), "Day 1에는 Day 2 경계 진입 예고가 표시되어야 함")
 	assert(hud_sc._threat_level_label.text.contains("평온"), "Day 1 HUD 위기 배지에 '평온'이 표시되어야 함")
 
 	var temp_d1: float = gs_sc.outdoor_temp
@@ -956,7 +956,7 @@ func _initialize() -> void:
 
 	gs_sc.advance_day() # Day 3
 	var fc3: Dictionary = hud_sc.get_current_threat_forecast()
-	assert(str(fc3.get("next_day_warning", "")).contains("Day 4"), "Day 3에는 Day 4 위기 진입 예고가 표시되어야 함")
+	assert(str(fc3.get("next_day_warning", "")).contains("4일차"), "Day 3에는 Day 4 위기 진입 예고가 표시되어야 함")
 
 	gs_sc.advance_day() # Day 4
 	var fc4: Dictionary = hud_sc.get_current_threat_forecast()
@@ -1401,9 +1401,9 @@ func _initialize() -> void:
 
 	# 2) 하단 3버튼(MENU/BAG/ACTION)과 [다음 날로] 및 ACTION 2x2 콤팩트 토스트(설명 생략, 1회 실행 -> 결과 -> 재클릭)
 	assert(
-		hud_b1._console_menu_button.text == "MENU"
-		and hud_b1._action_toast_button.text == "ACTION"
-		and hud_b1._backpack_button.text.begins_with("BAG")
+		hud_b1._console_menu_button.text == "메뉴"
+		and hud_b1._action_toast_button.text == "행동"
+		and hud_b1._backpack_button.text.begins_with("가방")
 		and hud_b1._dock_end_turn_label.text == "턴 종료",
 		"하단 버튼과 [다음 날로] 라벨 불일치"
 	)
@@ -1437,7 +1437,7 @@ func _initialize() -> void:
 	# 오토세이브 생성 후 메인 메뉴 CONTINUE 활성화 및 최신 기록 카드 반영 확인
 	gs_b1.append_run_history(gs_b1.build_run_history_entry(&"victory"), test_hist_path)
 	assert(hud_b1.open_main_menu(TEST_SAVE_PATH) and not hud_b1._menu_continue_button.disabled, "오토세이브 생성 후 CONTINUE 버튼이 활성화되어야 함")
-	assert(hud_b1._menu_latest_record_body_label.text.contains("Day 2") and hud_b1._menu_latest_record_body_label.text.contains("생존 승리"), "최신 기록 요약 카드에 오토세이브 및 최신 런 이력이 함께 표시되어야 함")
+	assert(hud_b1._menu_latest_record_body_label.text.contains("2일차") and hud_b1._menu_latest_record_body_label.text.contains("생존 승리"), "최신 기록 요약 카드에 오토세이브 및 최신 런 이력이 함께 표시되어야 함")
 	hud_b1.close_main_menu()
 
 	# 위험 구역 수면 (거점 없음 + 위험 언덕 타일)
@@ -1541,13 +1541,13 @@ func _initialize() -> void:
 	# 2) 수동 전투 UI: DEFEND 제외 3버튼, 적 말 타겟팅, 명중률·주사위 바, AP 1 / AP 0 HP -20
 	assert(
 		hud_b2._combat_action_buttons_row.get_child_count() == 3
-		and hud_b2._combat_attack_button.text.begins_with("ATTACK")
-		and hud_b2._combat_use_item_button.text.begins_with("USE ITEM")
-		and hud_b2._combat_flee_button.text.begins_with("FLEE"),
+		and hud_b2._combat_attack_button.text.begins_with("공격")
+		and hud_b2._combat_use_item_button.text.begins_with("아이템 사용")
+		and hud_b2._combat_flee_button.text.begins_with("도주"),
 		"수동 전투 UI는 DEFEND 제외 ATTACK / USE ITEM / FLEE 3버튼만 제공해야 함"
 	)
 	assert(hud_b2._combat_target_buttons.size() == 2 and hud_b2.select_combat_target(1), "적 말 2체 타겟팅 및 #1 전환 실패")
-	assert(hud_b2._combat_target_buttons[1].text.contains("[TARGET]") and hud_b2._combat_hit_chance_label.text.contains("%"), "선택 타겟 강조 및 명중률 표기 불일치")
+	assert(hud_b2._combat_target_buttons[1].text.begins_with("▶") and hud_b2._combat_hit_chance_label.text.contains("%"), "선택 타겟 강조 및 명중률 표기 불일치")
 
 	var combat_sess = hud_b2.get_active_combat_session()
 	assert(int(combat_sess.get_entry_cost_info().get("ap_spent", 0)) == 1 and gs_b2.current_ap == 3, "전투 돌입 시 AP 1이 1회 소모(4->3)되어야 함")
@@ -1699,7 +1699,7 @@ func _initialize() -> void:
 	assert(hud_b3.is_loot_dialog_visible(), "루팅 모달이 표시되어야 함")
 	assert(hud_b3._loot_body_label.text.contains("x2") and hud_b3._loot_body_label.text.contains("x1"), "루팅 모달 획득 아이템이 xN 스택으로 표시되어야 함")
 	assert(hud_b3._loot_draft_buttons.size() == 3, "PICK 1 SURVIVAL CARD 드래프트 버튼은 3장이어야 함")
-	assert(hud_b3._loot_accept_button.text.contains("TAKE ALL") and hud_b3._loot_cancel_button.text.contains("SKIP"), "TAKE ALL / SKIP 버튼 라벨 누락")
+	assert(hud_b3._loot_accept_button.text.contains("모두 가방에 담기") and hud_b3._loot_cancel_button.text.contains("건너뛰기"), "TAKE ALL / SKIP 버튼 라벨 누락")
 	assert(hud_b3.select_loot_draft_card(1), "생존 카드 드래프트 선택 실패")
 	var take_all_res: Dictionary = hud_b3.accept_loot_offer(false)
 	assert(bool(take_all_res.get("ok", false)), "TAKE ALL 실행 실패")
@@ -1742,10 +1742,10 @@ func _initialize() -> void:
 	assert(hud_b3._top_vitals_ribbon_panel != null and hud_b3.get_ribbon_text("hp") == "100", "상단 5대 수치 바이탈 리본 바 표시 누락")
 	assert(hud_b3._ribbon_ap_label.text.contains("4/4 AP") and hud_b3._dock_ap_label.text == "4/4 AP", "상단 바이탈 리본 바 AP 표시 누락")
 	assert(hud_b3._day_phase_label != null and hud_b3._day_phase_label.text == "아침" and hud_b3._day_label.text.begins_with("1일차"), "좌하단 DAY-PHASE 배지 표시 누락")
-	assert(hud_b3._backpack_button.text.contains("BAG (") and hud_b3._backpack_button.text.contains("/"), "하단 BAG 버튼 실시간 카드 수 표시 누락")
+	assert(hud_b3._backpack_button.text.contains("가방 (") and hud_b3._backpack_button.text.contains("/"), "하단 BAG 버튼 실시간 카드 수 표시 누락")
 	assert(hud_b3.open_action_toast() and hud_b3._action_toast_header_label != null and not hud_b3._action_toast_header_label.text.is_empty(), "말풍선형 2x2 액션 토스트 타일 헤더 누락")
 	hud_b3.close_action_toast()
-	assert(hud_b3.open_main_menu() and hud_b3._menu_latest_record_body_label.text.contains("Best Survival") and hud_b3._menu_latest_record_body_label.text.contains("사냥꾼의 나침반"), "메인 메뉴 LATEST RECORD 유물/최고 생존일 표시 누락")
+	assert(hud_b3.open_main_menu() and hud_b3._menu_latest_record_body_label.text.contains("최고 생존") and hud_b3._menu_latest_record_body_label.text.contains("사냥꾼의 나침반"), "메인 메뉴 LATEST RECORD 유물/최고 생존일 표시 누락")
 	hud_b3.close_main_menu()
 
 	# 26-f. 시안 B 리디자인 2단계(2열 가방+파생스탯+RELIQUARY 탭+DISCARD, 루팅 개별 선택 토글+생존 보너스 스킬 버프 발동, 신규 카드 매핑)
@@ -1789,7 +1789,7 @@ func _initialize() -> void:
 	assert(hud_b3._combat_action_buttons_row.get_child_count() == 3, "3단계에서도 전투 3버튼 규격(DEFEND 제외)이 유지되어야 함")
 	assert(hud_b3._combat_player_piece_label != null and hud_b3._combat_player_piece_label.text.contains("HP 65/100"), "아레나 좌측 생존자 말 HP 표시 누락")
 	assert(hud_b3._combat_expected_dmg_label != null and hud_b3._combat_expected_dmg_label.text.contains("예상 피해"), "예상 피해·치명타 바 표시 누락")
-	assert(hud_b3._combat_turn_order_label != null and hud_b3._combat_turn_order_label.text.contains("Turn Order:"), "최하단 턴 순서 바 표시 누락")
+	assert(hud_b3._combat_turn_order_label != null and hud_b3._combat_turn_order_label.text.contains("턴 순서:"), "최하단 턴 순서 바 표시 누락")
 	assert(hud_b3.toggle_combat_quick_items() and hud_b3.is_combat_quick_items_open(), "인라인 퀵 아이템 팝오버 열기 실패")
 	assert(hud_b3._combat_quick_item_flow.get_child_count() >= 2, "퀵 아이템 팝오버에 보유 소비품 버튼이 생성되어야 함")
 	var first_quick_btn: Button = hud_b3._combat_quick_item_flow.get_child(0) as Button
@@ -1834,9 +1834,9 @@ func _initialize() -> void:
 	assert(gs_b3.get_world_seed() == gs_script.parse_world_seed_text("4829-X92-WOLF"), "문자열 시드 코드 결정론적 정수 변환 불일치")
 	assert(bool(hud_b3.trigger_save(test_auto_s4).get("ok", false)), "4단계 오토세이브 저장 실패")
 	assert(hud_b3.open_save_load_modal(test_auto_s4, test_manual_s4), "4단계 SAVE & LOAD CHRONICLE 열기 실패")
-	assert(hud_b3._save_load_auto_meta_label.text.contains("식량") and hud_b3._save_load_auto_meta_label.text.contains("Key Relics") and hud_b3._save_load_auto_meta_label.text.contains("사냥꾼의 나침반"), "AUTO-SAVE 카드에 전체 바이탈 및 유물 요약이 표시되어야 함")
-	assert(hud_b3._save_load_slot_overwrite_buttons[2].text == "SAVE NEW", "빈 수동 슬롯은 SAVE NEW 버튼 라벨을 표시해야 함")
-	assert(bool(hud_b3.trigger_save_manual_slot(3).get("ok", false)) and hud_b3._save_load_slot_overwrite_buttons[2].text == "OVERWRITE", "저장 후 수동 슬롯은 OVERWRITE로 전환되어야 함")
+	assert(hud_b3._save_load_auto_meta_label.text.contains("식량") and hud_b3._save_load_auto_meta_label.text.contains("유물:") and hud_b3._save_load_auto_meta_label.text.contains("사냥꾼의 나침반"), "AUTO-SAVE 카드에 전체 바이탈 및 유물 요약이 표시되어야 함")
+	assert(hud_b3._save_load_slot_overwrite_buttons[2].text == "새로 저장", "빈 수동 슬롯은 SAVE NEW 버튼 라벨을 표시해야 함")
+	assert(bool(hud_b3.trigger_save_manual_slot(3).get("ok", false)) and hud_b3._save_load_slot_overwrite_buttons[2].text == "덮어쓰기", "저장 후 수동 슬롯은 OVERWRITE로 전환되어야 함")
 	hud_b3.close_save_load_modal()
 	_cleanup_file(test_auto_s4)
 	for sp4: String in test_manual_s4:
@@ -2029,6 +2029,7 @@ func _initialize() -> void:
 	_test_endings(gs_script, hud_script)
 	await _test_mockup_windows(gs_script, hud_script)
 	await _test_dice_roll(gs_script, hud_script)
+	await _test_screen_language(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2302,14 +2303,14 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	var ui_sess = hud2.get_active_combat_session()
 	hud2.select_combat_target(0)
 	var dog_dmg: String = hud2._combat_callout_hit_label.text
-	assert(hud2._combat_target_buttons.size() == 3 and hud2.select_combat_target(2) and hud2._combat_callout_hit_label.text != dog_dmg and hud2._combat_target_buttons[2].text.contains("[TARGET]") and not hud2._combat_target_buttons[0].text.contains("[TARGET]"), "타겟 전환 시 명중률과 강조가 즉시 바뀌어야 함")
-	assert(hud2._combat_turn_order_label.text.contains("좀비 1 → 좀비 2 → 야생 들개") and hud2._combat_targets_row.get_child(0).get_child(0).text == "Click to Target", "턴 순서 유닛 구분/타겟 힌트 표시 불일치")
+	assert(hud2._combat_target_buttons.size() == 3 and hud2.select_combat_target(2) and hud2._combat_callout_hit_label.text != dog_dmg and hud2._combat_target_buttons[2].text.begins_with("▶") and not hud2._combat_target_buttons[0].text.begins_with("▶"), "타겟 전환 시 명중률과 강조가 즉시 바뀌어야 함")
+	assert(hud2._combat_turn_order_label.text.contains("좀비 1 → 좀비 2 → 야생 들개") and hud2._combat_targets_row.get_child(0).get_child(0).text == "눌러서 지정", "턴 순서 유닛 구분/타겟 힌트 표시 불일치")
 	var chip_list: Array[Dictionary] = hud2.get_combat_chip_entries()
 	assert(chip_list.size() == 3 and chip_list[0]["id"] == "bandage" and chip_list[0]["count"] == 2 and chip_list[1]["id"] == "smoke_bomb", "퀵 칩은 최대 3개이고 수량이 묶여야 함")
 	var flee_before: int = int(ui_sess.compute_flee_chance()["percent"])
 	var cards_before: int = gs.get_card_count()
 	hud2._on_quick_combat_item_pressed(int(chip_list[1]["index"]))
-	assert(int(ui_sess.compute_flee_chance()["percent"]) == mini(100, flee_before + 40) and gs.get_card_count() == cards_before - 1 and hud2._combat_flee_sub_label.text.begins_with("%d%%" % mini(100, flee_before + 40)), "연막탄은 1장 소모되고 도주율이 40%p 올라야 함")
+	assert(int(ui_sess.compute_flee_chance()["percent"]) == mini(100, flee_before + 40) and gs.get_card_count() == cards_before - 1 and hud2._combat_flee_sub_label.text.begins_with("성공률 %d%%" % mini(100, flee_before + 40)), "연막탄은 1장 소모되고 도주율이 40%p 올라야 함")
 	gs.set_hp(50)
 	ui_sess.player["hp"] = 50
 	hud2._on_quick_combat_item_pressed(int(hud2.get_combat_chip_entries()[0]["index"]))
@@ -3773,3 +3774,37 @@ func _test_dice_roll(gs_script: GDScript, hud_script: GDScript) -> void:
 		_free_board(board)
 	assert(outcomes[0] == outcomes[1], "연출이 판정 결과를 바꾸면 안 됨: %s" % [outcomes])
 	print("[PASS] 57. 주사위 굴림 연출 확인")
+
+
+# 58) 화면 글자: 한국어에서는 영어 낱말이 남지 않고, 언어를 바꾸면 열린 창도 함께 바뀐다
+func _test_screen_language(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	board["gs"].set_locale("ko")
+	hud.refresh_localization()
+	hud.open_main_menu(TEST_SAVE_PATH)
+	hud.open_save_load_modal(TEST_SAVE_PATH, PackedStringArray())
+	hud.present_loot_offer([{"id": "branch"}], "시험")
+	hud.open_enemy_intel_modal()
+	hud.open_console_menu_modal()
+	hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE)
+	hud.show_sleep_summary_modal({"day": 2})
+	assert(hud.start_manual_combat([{"preset": &"zombie"}, {"preset": &"wolf"}], false, "시험", 7), "전투 시작 실패")
+	await process_frame
+	var word: RegEx = RegEx.create_from_string("[A-Za-z]{3,}")
+	var allowed: RegEx = RegEx.create_from_string("^(© 2026 WildCamp|WildCamp|WILDCAMP|베이스 링: |시드 코드: )|시드|-WOLF|\\((STR|AGI|INV|MED|FIN|WIL)\\)")
+	var leftovers: Array[String] = []
+	for node: Node in hud.find_children("*", "", true, false):
+		var text: String = str(node.get("text")) if node is Label or node is Button or node is RichTextLabel else ""
+		text = text.replace("[b]", "").replace("[/b]", "")
+		if word.search(text) != null and allowed.search(text) == null:
+			leftovers.append("%s: %s" % [node.name, text.left(60)])
+	assert(leftovers.is_empty(), "한국어 화면에 영어가 남음: %s" % ["\n".join(leftovers)])
+	hud.set_locale_code("en")
+	assert([hud._console_menu_button.text, hud._combat_attack_button.text, hud._combat_flee_button.text, hud._loot_accept_button.text] == ["Menu", "Attack (dice)", "Flee (dice)", "🎒  Take all"] and hud._combat_turn_prompt_label.text.begins_with("Your turn"), "언어를 바꾸면 이미 만든 버튼도 바뀌어야 함")
+	hud.set_locale_code("ko")
+	assert(hud._combat_attack_button.text == "공격 (주사위)", "한국어로 되돌아와야 함")
+	for button: Button in [hud._combat_attack_button, hud._combat_use_item_button, hud._combat_flee_button, hud._world_seed_random_button]:
+		assert(button.get_theme_constant("icon_max_width") == int(hud_script.KIT_ICON_SIZE), "버튼 아이콘 크기가 같아야 함: %s" % button.name)
+	_free_board(board)
+	print("[PASS] 58. 화면 언어·버튼 아이콘 크기 확인")

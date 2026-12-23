@@ -135,7 +135,7 @@ const INVERSE_VITAL_CAUTION_RATIO: float = 0.30
 const INVERSE_VITAL_WARN_RATIO: float = 0.70
 const COLOR_KIT_SCRIM: Color = Color(0.93, 0.87, 0.77, 0.62) # 새 창 뒤를 덮는 밝은 양피지색
 const BODY_TEMP_BAR_RANGE: Vector2 = Vector2(30.0, 42.0) # 체온 막대 양 끝(℃)
-const KIT_ICON_SIZE: float = 24.0 # 새 창 버튼 왼쪽 기호 크기
+const KIT_ICON_SIZE: float = 26.0 # 버튼 아이콘 공통 크기 (V2-04)
 const CORNER_CLOSE_BUTTON_SIZE: Vector2 = Vector2(32.0, 30.0)
 const RIGHT_PARCHMENT_PANEL_WIDTH: float = 400.0
 const MAX_POPUP_ROLL_LINES: int = 4
@@ -435,6 +435,8 @@ var _sound_controls: Array[Dictionary] = []
 var motion_enabled: bool = DisplayServer.get_name() != "headless"
 var _combat_fx: CombatFx = CombatFx.new()
 var _dice_card: DiceRollCard = null
+var _bound_texts: Array[Dictionary] = []
+var _trimmed_icons: Dictionary = {} # 경로 -> 투명 여백을 잘라 낸 아이콘
 var _combat_dice_strip: Control = null
 var _combat_fx_timer: Tween = null
 var _motion_shield: Control = null
@@ -1014,10 +1016,10 @@ func trigger_next_day() -> int:
 		_append_log("일차", "GameState 없음", COLOR_WARN)
 		return -1
 	if not _is_player_alive():
-		_append_log("일차", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		_append_log("일차", "게임 오버: 다시 시작해야 합니다", COLOR_WARN)
 		return -1
 	if _is_player_victory():
-		_append_log("일차", "이미 클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		_append_log("일차", "이미 클리어 완료: 새 회차를 시작하세요", COLOR_OK)
 		return -1
 	if has_pending_map_event():
 		_append_log("일차", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
@@ -1110,7 +1112,7 @@ func trigger_next_day() -> int:
 		close_sleep_summary_modal()
 		_record_run_history_once(&"victory")
 		var target_days: int = _get_target_survival_days()
-		_append_log("클리어", "%d/%d일 생존 달성! (SURVIVAL CLEAR)" % [next_day, target_days], COLOR_OK)
+		_append_log("클리어", "%d/%d일 생존 달성!" % [next_day, target_days], COLOR_OK)
 		_show_victory_popup(next_day, target_days)
 	else:
 		var fc: Dictionary = get_current_threat_forecast(next_day)
@@ -1118,7 +1120,7 @@ func trigger_next_day() -> int:
 		var zone_tag: String = str(_last_sleep_summary.get("zone_label", "안전 구역"))
 		var stress_d: int = int(_last_sleep_summary.get("stress_delta", 0))
 		_mutation_due = _foraging_system != null and EndingSystem.should_mutate(_game_state, float(_foraging_system.call("roll_unit")))
-		_append_log("일차", "Day %d 시작 (%s · 정신력%s · 위협:%s)" % [next_day, zone_tag, _format_signed(GameStateScript.to_sanity_delta(stress_d)), tier_label], COLOR_OK)
+		_append_log("일차", "%d일차 시작 (%s · 정신력%s · 위협:%s)" % [next_day, zone_tag, _format_signed(GameStateScript.to_sanity_delta(stress_d)), tier_label], COLOR_OK)
 		if show_sleep_summary_on_rest and _ui_built:
 			_pending_turn_enemy_encounter = enemy_encounter_info
 			show_sleep_summary_modal(_last_sleep_summary)
@@ -1139,10 +1141,10 @@ func trigger_forage() -> Dictionary:
 		_append_log("채집", "GameState 없음", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_game_state"}
 	if not _is_player_alive():
-		_append_log("채집", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		_append_log("채집", "게임 오버: 다시 시작해야 합니다", COLOR_WARN)
 		return {"ok": false, "reason": &"player_dead"}
 	if _is_player_victory():
-		_append_log("채집", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		_append_log("채집", "클리어 완료: 새 회차를 시작하세요", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
 	if has_pending_map_event():
 		_append_log("채집", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
@@ -1170,7 +1172,7 @@ func trigger_forage() -> Dictionary:
 		var reason: StringName = StringName(res.get("reason", &""))
 		match reason:
 			&"insufficient_ap":
-				_append_log("채집", "실패: AP 부족 (Next Day 필요)", COLOR_WARN)
+				_append_log("채집", "실패: AP 부족 (턴 종료 필요)", COLOR_WARN)
 			&"not_forageable":
 				_append_log("채집", "실패: 채집 불가 지형", COLOR_WARN)
 			&"tile_depleted":
@@ -1534,7 +1536,10 @@ func refresh_localization() -> void:
 	if not _ui_built:
 		return
 	_update_locale_buttons()
+	_refresh_bound_texts()
 	refresh_from_state()
+	_render_log_lines()
+	_refresh_manual_combat_ui()
 	if _backpack_popup_panel != null and is_instance_valid(_backpack_popup_panel):
 		_refresh_backpack_modal()
 	if _loot_popup_panel != null and is_instance_valid(_loot_popup_panel) and not _pending_loot_offer.is_empty():
@@ -1612,10 +1617,10 @@ func trigger_collect_water() -> Dictionary:
 		_append_log("채수", "GameState 없음", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_game_state"}
 	if not _is_player_alive():
-		_append_log("채수", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		_append_log("채수", "게임 오버: 다시 시작해야 합니다", COLOR_WARN)
 		return {"ok": false, "reason": &"player_dead"}
 	if _is_player_victory():
-		_append_log("채수", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		_append_log("채수", "클리어 완료: 새 회차를 시작하세요", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
 	if has_pending_map_event():
 		_append_log("채수", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
@@ -1656,10 +1661,10 @@ func trigger_wash() -> Dictionary:
 		_append_log("씻기", "GameState 없음", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_game_state"}
 	if not _is_player_alive():
-		_append_log("씻기", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		_append_log("씻기", "게임 오버: 다시 시작해야 합니다", COLOR_WARN)
 		return {"ok": false, "reason": &"player_dead"}
 	if _is_player_victory():
-		_append_log("씻기", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		_append_log("씻기", "클리어 완료: 새 회차를 시작하세요", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
 	if has_pending_map_event():
 		_append_log("씻기", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
@@ -1699,10 +1704,10 @@ func trigger_use_campfire() -> Dictionary:
 		_append_log("모닥불", "GameState 없음", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_game_state"}
 	if not _is_player_alive():
-		_append_log("모닥불", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		_append_log("모닥불", "게임 오버: 다시 시작해야 합니다", COLOR_WARN)
 		return {"ok": false, "reason": &"player_dead"}
 	if _is_player_victory():
-		_append_log("모닥불", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		_append_log("모닥불", "클리어 완료: 새 회차를 시작하세요", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
 	if has_pending_map_event():
 		_append_log("모닥불", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
@@ -1791,10 +1796,10 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 		_append_log("사용", "GameState 없음", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_game_state"}
 	if not _is_player_alive():
-		_append_log("사용", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		_append_log("사용", "게임 오버: 다시 시작해야 합니다", COLOR_WARN)
 		return {"ok": false, "reason": &"player_dead"}
 	if _is_player_victory():
-		_append_log("사용", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		_append_log("사용", "클리어 완료: 새 회차를 시작하세요", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
 	if has_pending_map_event():
 		_append_log("사용", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
@@ -1889,10 +1894,10 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 		_append_log("이벤트", "GameState 없음", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_game_state"}
 	if not _is_player_alive():
-		_append_log("이벤트", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		_append_log("이벤트", "게임 오버: 다시 시작해야 합니다", COLOR_WARN)
 		return {"ok": false, "reason": &"player_dead"}
 	if _is_player_victory():
-		_append_log("이벤트", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		_append_log("이벤트", "클리어 완료: 새 회차를 시작하세요", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
 	if _pending_map_event.is_empty():
 		return {"ok": false, "reason": &"no_pending_event"}
@@ -2218,10 +2223,10 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 		_append_log("전투", "GameState 없음", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_game_state"}
 	if not _is_player_alive():
-		_append_log("전투", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		_append_log("전투", "게임 오버: 다시 시작해야 합니다", COLOR_WARN)
 		return {"ok": false, "reason": &"player_dead"}
 	if _is_player_victory():
-		_append_log("전투", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		_append_log("전투", "클리어 완료: 새 회차를 시작하세요", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
 	if not triggered_by_noise and has_pending_map_event():
 		_append_log("전투", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
@@ -2396,7 +2401,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 		_clear_combat_summary()
 		_log_entries.clear()
 		var seed_tag: String = str(_game_state.call("get_world_seed_code")) if _game_state.has_method("get_world_seed_code") else str(active_seed)
-		_append_log("초기화", "Day 1 생존 시작 (난이도: %s · 목표 %d일 · Seed: %s)" % [_get_difficulty_label(), _get_target_survival_days(), seed_tag], COLOR_OK)
+		_append_log("초기화", "1일차 생존 시작 (난이도: %s · 목표 %d일 · 시드: %s)" % [_get_difficulty_label(), _get_target_survival_days(), seed_tag], COLOR_OK)
 		refresh_from_state()
 	return did_reset
 
@@ -2444,6 +2449,18 @@ func _tr(key: String, fallback: String = "", args: Array = []) -> String:
 	if args.is_empty():
 		return template
 	return template % args
+
+
+## 만들 때 한 번만 쓰는 글자를 번역 키에 묶는다. 언어를 바꾸면 _refresh_bound_texts()가 다시 채운다.
+func _bind_tr(node: Control, key: String, fallback: String) -> void:
+	node.set("text", _tr(key, fallback))
+	_bound_texts.append({"node": node, "key": key, "fallback": fallback})
+
+
+func _refresh_bound_texts() -> void:
+	for bound: Dictionary in _bound_texts:
+		if is_instance_valid(bound["node"]):
+			(bound["node"] as Control).set("text", _tr(bound["key"], bound["fallback"]))
 
 
 func _resolve_active_hex_grid() -> Variant:
@@ -2594,7 +2611,7 @@ func trigger_save(path: String = "") -> Dictionary:
 		var cur_day: int = int(_game_state.get("day"))
 		var cur_cards: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
 		var bak_suffix: String = " · 백업 생성" if bool(res.get("backup_created", false)) else ""
-		_append_log("저장", "완료 (Day %d, 카드 %d장%s)" % [cur_day, cur_cards, bak_suffix], COLOR_OK)
+		_append_log("저장", "완료 (%d일차, 카드 %d장%s)" % [cur_day, cur_cards, bak_suffix], COLOR_OK)
 	else:
 		_append_log("저장", "실패 (%s)" % String(res.get("reason", &"unknown")), COLOR_WARN)
 	return res
@@ -2677,7 +2694,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	var bak_msg: String = " [백업복구]" if recovered_from_backup else ""
 	_append_log(
 		"로드",
-		"복원%s (Day %d, HP %d, 카드 %d장%s)" % [bak_msg, loaded_day, loaded_hp, loaded_cards, coord_msg],
+		"복원%s (%d일차, HP %d, 카드 %d장%s)" % [bak_msg, loaded_day, loaded_hp, loaded_cards, coord_msg],
 		COLOR_CAUTION if recovered_from_backup else COLOR_OK
 	)
 	_resume_tile_event()
@@ -2894,7 +2911,7 @@ func _format_save_meta_brief() -> String:
 	var saved_at: String = str(meta.get("saved_at", "")).strip_edges()
 	var time_part: String = saved_at.substr(11, 8) if saved_at.length() >= 19 else (saved_at if not saved_at.is_empty() else "시각 미기록")
 	var bak_tag: String = " [백업복구]" if bool(meta.get("recovered_from_backup", meta.get("from_backup", false))) else ""
-	return "최근 저장: Day %d · %d장 · %s%s" % [
+	return "최근 저장: %d일차 · %d장 · %s%s" % [
 		int(meta.get("day", 1)),
 		int(meta.get("card_count", 0)),
 		time_part,
@@ -3759,7 +3776,7 @@ func _get_menu_title_font() -> Font:
 
 
 ## 메인 메뉴 버튼: 가운데 제목·설명 2줄 + 오른쪽 아이콘. 상태별 글자색은 버튼을 그릴 때 함께 바꾼다.
-func _create_main_menu_button(title: String, sub: String, icon_name: String, fallback_theme: StringName, handler: Callable) -> Button:
+func _create_main_menu_button(id: String, title: String, sub: String, icon_name: String, fallback_theme: StringName, handler: Callable) -> Button:
 	var button: Button = _create_button("", handler)
 	button.accessibility_name = title
 	UiThemeB.apply_button_theme(button, fallback_theme)
@@ -3770,10 +3787,10 @@ func _create_main_menu_button(title: String, sub: String, icon_name: String, fal
 	text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(text_box)
 	var title_label: Label = Label.new()
-	title_label.text = title
+	_bind_tr(title_label, "ui.title.%s" % id, title)
 	title_label.add_theme_font_override("font", _get_menu_title_font())
 	var sub_label: Label = Label.new()
-	sub_label.text = sub
+	_bind_tr(sub_label, "ui.title.%s_sub" % id, sub)
 	for label: Label in [title_label, sub_label]:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3911,7 +3928,7 @@ func _build_top_dock_bar() -> void:
 	_top_log_line_label.add_theme_font_size_override("font_size", 14)
 	log_hdr_row.add_child(_top_log_line_label)
 
-	_log_expand_button = _create_button("EXPAND ▼", _on_log_expand_pressed)
+	_log_expand_button = _create_button("", _on_log_expand_pressed)
 	_apply_navy_text_button(_log_expand_button)
 	_log_expand_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_log_expand_button.custom_minimum_size = Vector2(58.0, 0.0)
@@ -4853,7 +4870,7 @@ func _build_left_status_panel() -> void:
 	tile_vbox.add_theme_constant_override("separation", 6)
 	_tile_info_box.add_child(tile_vbox)
 	var caption: Label = Label.new()
-	caption.text = "SELECTED TILE INFO"
+	_bind_tr(caption, "ui.tile_info.title", "선택한 타일")
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.add_theme_font_override("font", _get_menu_title_font())
 	caption.add_theme_font_size_override("font_size", 13)
@@ -5252,17 +5269,20 @@ func _build_bottom_action_panel() -> void:
 	dock_btn_row.add_theme_constant_override("separation", 8)
 	vbox.add_child(dock_btn_row)
 
-	_console_menu_button = _create_button("MENU", _on_console_menu_pressed)
+	_console_menu_button = _create_button("", _on_console_menu_pressed)
+	_bind_tr(_console_menu_button, "ui.dock.menu", "메뉴")
 	_console_menu_button.name = "MenuButton"
 	_console_menu_button.size_flags_stretch_ratio = 0.85
 	UiThemeB.apply_button_theme(_console_menu_button, &"secondary")
 	_add_dock_socket_icon(_console_menu_button, "icon_menu")
-	_action_toast_button = _create_button("ACTION", _on_action_toast_button_pressed)
+	_action_toast_button = _create_button("", _on_action_toast_button_pressed)
+	_bind_tr(_action_toast_button, "ui.dock.action", "행동")
 	_action_toast_button.name = "ActionButton"
 	_action_toast_button.size_flags_stretch_ratio = 1.25
 	UiThemeB.apply_button_theme(_action_toast_button, &"gold")
 	_add_dock_socket_icon(_action_toast_button, "icon_ap")
-	_backpack_button = _create_button("BAG", _on_backpack_button_pressed)
+	_backpack_button = _create_button("", _on_backpack_button_pressed)
+	_bind_tr(_backpack_button, "ui.dock.bag", "가방")
 	_backpack_button.name = "BagButton"
 	_backpack_button.size_flags_stretch_ratio = 1.45
 	UiThemeB.apply_button_theme(_backpack_button, &"secondary")
@@ -5349,10 +5369,39 @@ func _build_bottom_action_panel() -> void:
 	_build_console_menu_modal()
 
 
-func _apply_button_icon(btn: Button, icon_path: String, max_icon_px: int = 22) -> void:
+## 그림마다 둘레의 투명 여백이 달라 같은 크기로 넣어도 작아 보인다. 보이는 부분만 정사각형으로 잘라 쓴다.
+func _get_trimmed_icon(icon_path: String) -> Texture2D:
+	if _trimmed_icons.has(icon_path):
+		return _trimmed_icons[icon_path]
+	var tex: Texture2D = _load_cached_item_texture(icon_path)
+	var image: Image = tex.get_image() if tex != null else null
+	if image == null or image.is_empty():
+		return tex
+	if image.is_compressed():
+		image.decompress()
+	image.resize(64, 64, Image.INTERPOLATE_BILINEAR)
+	var used: Rect2 = Rect2()
+	for y: int in range(64):
+		for x: int in range(64):
+			if image.get_pixel(x, y).a > 0.2:
+				var cell: Rect2 = Rect2(x, y, 1, 1)
+				used = cell if used.size == Vector2.ZERO else used.merge(cell)
+	var side: float = maxf(used.size.x, used.size.y)
+	if side > 0.0 and side < 60.0:
+		var atlas: AtlasTexture = AtlasTexture.new()
+		atlas.atlas = tex
+		var unit: Vector2 = tex.get_size() / 64.0
+		var origin: Vector2 = (used.get_center() - Vector2.ONE * side * 0.5).clamp(Vector2.ZERO, Vector2.ONE * (64.0 - side))
+		atlas.region = Rect2(origin * unit, Vector2.ONE * side * unit)
+		tex = atlas
+	_trimmed_icons[icon_path] = tex
+	return tex
+
+
+func _apply_button_icon(btn: Button, icon_path: String, max_icon_px: int = int(KIT_ICON_SIZE)) -> void:
 	if btn == null or not is_instance_valid(btn) or icon_path.is_empty():
 		return
-	var tex: Texture2D = _load_cached_item_texture(icon_path)
+	var tex: Texture2D = _get_trimmed_icon(icon_path)
 	if tex != null:
 		btn.icon = tex
 		btn.expand_icon = true
@@ -5510,7 +5559,7 @@ func _build_end_modal() -> void:
 	_game_over_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	game_over_vbox.add_child(_game_over_summary_label)
 
-	_retry_button = _create_button("Retry / 재시작", _on_retry_pressed)
+	_retry_button = _create_button(_tr("ui.end.retry", "다시 시작"), _on_retry_pressed)
 	_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.68, 0.20, 0.18, 1.0)))
 	_retry_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.80, 0.26, 0.24, 1.0)))
 	_retry_button.add_theme_stylebox_override("pressed", _create_accent_button_style(Color(0.54, 0.15, 0.14, 1.0)))
@@ -6063,9 +6112,9 @@ func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
 	var next_day_warning: String = ""
 	if cur_day < target_days:
 		if cur_day == 1:
-			next_day_warning = _tr("ui.threat.warn_day2", "예고: 내일(Day 2) 경계 진입 (소음+1 · 적 HP+3)")
+			next_day_warning = _tr("ui.threat.warn_day2", "예고: 내일(2일차) 경계 진입 (소음+1 · 적 HP+3)")
 		elif cur_day == 3:
-			next_day_warning = _tr("ui.threat.warn_day4", "예고: 내일(Day 4) 위기 진입 (소음+2 · 적 HP+6 ATK+1)")
+			next_day_warning = _tr("ui.threat.warn_day4", "예고: 내일(4일차) 위기 진입 (소음+2 · 적 HP+6 공격+1)")
 
 	var enemy_mod_text: String = "적 기본"
 	if enemy_hp_bonus > 0 and enemy_atk_bonus > 0:
@@ -6319,10 +6368,6 @@ func _refresh_visible_vital_previews() -> void:
 		delta_label.add_theme_color_override("font_color", Color(0.80, 1.0, 0.78) if (delta < 0.0) == (key == "infection") else Color(1.0, 0.80, 0.74))
 
 
-func _format_preview_suffix(delta: int) -> String:
-	return " (%s)" % _format_signed(delta) if delta != 0 else ""
-
-
 func _apply_preview_overlay(bar: ProgressBar, rect: ColorRect, delta: float, is_inverse: bool) -> void:
 	var span: float = maxf(1.0, bar.max_value - bar.min_value)
 	var cur_ratio: float = bar.ratio
@@ -6407,11 +6452,6 @@ static func get_vital_bar_color(current: float, maximum: float, inverse: bool = 
 
 
 ## 막대 색과 같은 임계치로 상태 문구([양호, 주의, 위험])를 고른다.
-static func _pick_vital_tag(value: int, max_value: int, inverse: bool, tags: Array[String]) -> String:
-	var color: Color = get_vital_bar_color(float(value), float(max_value), inverse)
-	return tags[0] if color == COLOR_OK else (tags[1] if color == COLOR_CAUTION else tags[2])
-
-
 static func get_body_temp_color(body_temp: float) -> Color:
 	if body_temp <= CRITICAL_BODY_TEMP_LOW or body_temp >= 38.5:
 		return COLOR_WARN
@@ -6547,10 +6587,10 @@ func trigger_skill_check(check_type: StringName, options: Dictionary = {}) -> Di
 		_append_log("판정", "GameState 없음", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_game_state"}
 	if not _is_player_alive():
-		_append_log("판정", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		_append_log("판정", "게임 오버: 다시 시작해야 합니다", COLOR_WARN)
 		return {"ok": false, "reason": &"player_dead"}
 	if _is_player_victory():
-		_append_log("판정", "클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		_append_log("판정", "클리어 완료: 새 회차를 시작하세요", COLOR_OK)
 		return {"ok": false, "reason": &"already_victory"}
 
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
@@ -6593,7 +6633,7 @@ func _update_alive_display(is_alive: bool, has_state: bool) -> void:
 		if _game_over_summary_label != null:
 			_game_over_summary_label.text = _format_run_summary_lines(run_summary)
 			_game_over_summary_label.add_theme_color_override("font_color", COLOR_TEXT)
-		_retry_button.text = "Retry / 재시작"
+		_retry_button.text = _tr("ui.end.retry", "다시 시작")
 		_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.68, 0.20, 0.18, 1.0)))
 		_retry_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.80, 0.26, 0.24, 1.0)))
 		_retry_button.add_theme_stylebox_override("pressed", _create_accent_button_style(Color(0.54, 0.15, 0.14, 1.0)))
@@ -6612,7 +6652,7 @@ func _update_alive_display(is_alive: bool, has_state: bool) -> void:
 		if _game_over_summary_label != null:
 			_game_over_summary_label.text = _format_run_summary_lines(run_summary)
 			_game_over_summary_label.add_theme_color_override("font_color", COLOR_TEXT)
-		_retry_button.text = "Retry / 새 회차"
+		_retry_button.text = _tr("ui.end.new_run", "새 회차 시작")
 		_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.18, 0.56, 0.30, 1.0)))
 		_retry_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.24, 0.68, 0.38, 1.0)))
 		_retry_button.add_theme_stylebox_override("pressed", _create_accent_button_style(Color(0.14, 0.44, 0.24, 1.0)))
@@ -7257,7 +7297,7 @@ func _ensure_combat_popup() -> void:
 	_popup_loot_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_popup_loot_label)
 
-	_popup_gameover_hint_label = _create_label("HP가 0입니다. 닫기 후 좌상단 Reset / Retry로 재시작하세요.", 11, COLOR_WARN)
+	_popup_gameover_hint_label = _create_label("HP가 0입니다. 닫은 뒤 다시 시작하세요.", 11, COLOR_WARN)
 	_popup_gameover_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_popup_gameover_hint_label.visible = false
 	vbox.add_child(_popup_gameover_hint_label)
@@ -7314,7 +7354,7 @@ func _show_combat_popup(
 	_popup_gameover_hint_label.visible = is_dead
 	if is_dead:
 		var run_summary: Dictionary = get_run_summary()
-		_popup_gameover_hint_label.text = "종료 사유: %s · Day %d/%d · 채집 %d · 전투 %d(처치 %d) · 카드 %d/%d\n닫기 후 좌상단 Reset / Retry로 재시작하세요." % [
+		_popup_gameover_hint_label.text = "종료 사유: %s · %d/%d일차 · 채집 %d · 전투 %d(처치 %d) · 카드 %d/%d\n닫은 뒤 다시 시작하세요." % [
 			str(run_summary.get("end_reason", "HP 소진")),
 			int(run_summary.get("day", 1)),
 			int(run_summary.get("target_days", 5)),
@@ -7565,7 +7605,7 @@ func _show_event_result_popup(
 	_popup_gameover_hint_label.visible = is_dead
 	if is_dead:
 		var run_summary: Dictionary = get_run_summary()
-		_popup_gameover_hint_label.text = "종료 사유: %s · Day %d/%d · 채집 %d · 전투 %d(처치 %d) · 카드 %d/%d\n닫기 후 좌상단 Reset / Retry로 재시작하세요." % [
+		_popup_gameover_hint_label.text = "종료 사유: %s · %d/%d일차 · 채집 %d · 전투 %d(처치 %d) · 카드 %d/%d\n닫은 뒤 다시 시작하세요." % [
 			str(run_summary.get("end_reason", "HP 소진")),
 			int(run_summary.get("day", 1)),
 			int(run_summary.get("target_days", 5)),
@@ -7607,7 +7647,7 @@ func _show_victory_popup(current_day: int, target_days: int) -> void:
 
 	_combat_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_OK))
 	var ending_id: StringName = _game_state.call("get_ending_id") if _game_state != null else EndingSystem.ENDING_SURVIVAL
-	_popup_outcome_label.text = "SURVIVAL CLEAR!" if ending_id == EndingSystem.ENDING_SURVIVAL else _tr("ui.ending.clear", "엔딩: %s", [_get_ending_title(ending_id)])
+	_popup_outcome_label.text = _tr("ui.end.survival_clear", "생존 성공!") if ending_id == EndingSystem.ENDING_SURVIVAL else _tr("ui.ending.clear", "엔딩: %s", [_get_ending_title(ending_id)])
 	_popup_outcome_label.add_theme_color_override("font_color", COLOR_OK)
 	_popup_source_label.text = "%d / %d일 생존" % [current_day, target_days]
 	_popup_source_label.add_theme_color_override("font_color", COLOR_OK)
@@ -7620,7 +7660,7 @@ func _show_victory_popup(current_day: int, target_days: int) -> void:
 		thi_val,
 	]
 	_popup_deltas_label.text = _tr("ui.ending.%s.body" % ending_id, "")
-	_popup_loot_label.text = "닫기 후 좌상단 Reset / Retry로 새 회차를 시작할 수 있습니다."
+	_popup_loot_label.text = "닫은 뒤 새 회차를 시작할 수 있습니다."
 	_popup_gameover_hint_label.visible = false
 
 	_place_combat_popup(false)
@@ -7725,7 +7765,7 @@ func _update_inventory_display(card_count: int, max_cards: int, is_over_limit: b
 
 	_cards_label.text = "배낭 %d / %d" % [card_count, max_cards]
 	if _backpack_button != null:
-		_backpack_button.text = "BAG (%d/%d)" % [card_count, max_cards]
+		_backpack_button.text = _tr("ui.dock.bag_count", "가방 (%d/%d)", [card_count, max_cards])
 	if can_move:
 		_cards_label.add_theme_color_override("font_color", COLOR_TEXT)
 		_move_warning_label.text = "이동 가능 (%d장 이하)" % max_cards
@@ -7893,7 +7933,7 @@ func _render_log_lines() -> void:
 	if _top_log_title_label != null:
 		_top_log_title_label.text = "활동 로그 (%d / %d)" % [entry_count, MAX_LOG_HISTORY]
 	if _log_expand_button != null:
-		_log_expand_button.text = "CLOSE ▲" if _log_expanded else "EXPAND ▼"
+		_log_expand_button.text = _tr("ui.log.close", "접기 ▲") if _log_expanded else _tr("ui.log.expand", "펼치기 ▼")
 	_top_log_title_label.visible = _log_expanded
 	_top_log_line_label.visible = not _log_expanded
 	_log_scroll.visible = _log_expanded
@@ -8186,7 +8226,7 @@ func _on_map_move_rejected(_coord: Vector2i, reason: StringName) -> void:
 		&"inventory_over_limit":
 			_append_log("이동", "차단: 카드 40장 초과", COLOR_WARN)
 		&"insufficient_ap":
-			_append_log("이동", "차단: AP 부족 (Next Day 필요)", COLOR_WARN)
+			_append_log("이동", "차단: AP 부족 (턴 종료 필요)", COLOR_WARN)
 		&"impassable":
 			_append_log("이동", "불가: 통행 불가 지형", COLOR_WARN)
 		&"not_adjacent":
@@ -8327,7 +8367,7 @@ func open_action_toast() -> bool:
 	_action_toast_open = true
 	_refresh_action_panel_header()
 	if _action_toast_button != null:
-		_action_toast_button.text = "ACTION ▲"
+		_action_toast_button.text = "%s ▲" % _tr("ui.dock.action", "행동")
 	_update_board_side_panels_visibility()
 	return is_action_toast_open()
 
@@ -8350,7 +8390,7 @@ func close_action_toast() -> void:
 	_action_toast_open = false
 	_clear_action_result_feedback()
 	if _action_toast_button != null and is_instance_valid(_action_toast_button):
-		_action_toast_button.text = "ACTION"
+		_action_toast_button.text = _tr("ui.dock.action", "행동")
 	_update_board_side_panels_visibility()
 
 
@@ -8644,10 +8684,10 @@ func request_next_day_with_confirmation() -> Dictionary:
 		_append_log("일차", "GameState 없음", COLOR_WARN)
 		return {"ok": false, "needs_confirm": false, "advanced": false, "reason": &"missing_game_state"}
 	if not _is_player_alive():
-		_append_log("일차", "게임오버: Reset/Retry 필요", COLOR_WARN)
+		_append_log("일차", "게임 오버: 다시 시작해야 합니다", COLOR_WARN)
 		return {"ok": false, "needs_confirm": false, "advanced": false, "reason": &"player_dead"}
 	if _is_player_victory():
-		_append_log("일차", "이미 클리어 완료: Reset/Retry로 새 회차", COLOR_OK)
+		_append_log("일차", "이미 클리어 완료: 새 회차를 시작하세요", COLOR_OK)
 		return {"ok": false, "needs_confirm": false, "advanced": false, "reason": &"already_victory"}
 	if has_pending_map_event():
 		_append_log("일차", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
@@ -8804,7 +8844,7 @@ func _ensure_main_menu_overlay() -> void:
 		sub_ribbon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		sub_ribbon.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 22.0, 4.0))
 		var sub_lbl: Label = Label.new()
-		sub_lbl.text = "A TABLETOP SURVIVAL CHRONICLE"
+		_bind_tr(sub_lbl, "ui.title.tagline", "테이블 위의 생존 기록")
 		sub_lbl.add_theme_font_size_override("font_size", 16)
 		sub_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 		sub_ribbon.add_child(sub_lbl)
@@ -8833,15 +8873,15 @@ func _ensure_main_menu_overlay() -> void:
 	btn_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_main_menu_panel.add_child(btn_col)
 
-	_menu_new_game_button = _create_main_menu_button("NEW GAME", "Day 1 - Begin the Journey", "icon_new_game", &"menu_card", request_new_game_from_menu)
+	_menu_new_game_button = _create_main_menu_button("new", "새 게임", "1일차부터 시작", "icon_new_game", &"menu_card", request_new_game_from_menu)
 	_menu_new_game_button.name = "MainMenuNewGameButton"
-	_menu_continue_button = _create_main_menu_button("CONTINUE", "오토세이브 이어하기", "icon_continue", &"menu_gold", func(): trigger_continue_from_menu())
+	_menu_continue_button = _create_main_menu_button("continue", "이어하기", "자동 저장 불러오기", "icon_continue", &"menu_gold", func(): trigger_continue_from_menu())
 	_menu_continue_button.name = "MainMenuContinueButton"
-	_menu_history_button = _create_main_menu_button("RECORDS & LEADERBOARD", "Survival History & Ranks", "icon_records", &"menu_card", func(): toggle_menu_history())
+	_menu_history_button = _create_main_menu_button("records", "생존 기록", "지난 회차와 엔딩", "icon_records", &"menu_card", func(): toggle_menu_history())
 	_menu_history_button.name = "MainMenuRecordsButton"
-	_menu_settings_button = _create_main_menu_button("SETTINGS", "Audio, Display & Gameplay", "icon_settings", &"menu_card", func(): toggle_menu_settings())
+	_menu_settings_button = _create_main_menu_button("settings", "설정", "소리 · 언어 · 게임 규칙", "icon_settings", &"menu_card", func(): toggle_menu_settings())
 	_menu_settings_button.name = "MainMenuSettingsButton"
-	_menu_quit_button = _create_main_menu_button("QUIT", "Exit Game", "icon_quit", &"menu_card", _on_main_menu_quit_pressed)
+	_menu_quit_button = _create_main_menu_button("quit", "종료", "게임 끝내기", "icon_quit", &"menu_card", _on_main_menu_quit_pressed)
 	_menu_quit_button.name = "MainMenuQuitButton"
 	btn_col.add_child(_menu_new_game_button)
 	btn_col.add_child(_menu_continue_button)
@@ -8870,7 +8910,8 @@ func _ensure_main_menu_overlay() -> void:
 	card_vbox.add_theme_constant_override("separation", 4)
 	_menu_latest_record_card.add_child(card_vbox)
 
-	_menu_latest_record_title_label = _create_label("LATEST RECORD", 14, UiThemeB.COLOR_INK)
+	_menu_latest_record_title_label = _create_label("", 14, UiThemeB.COLOR_INK)
+	_bind_tr(_menu_latest_record_title_label, "ui.title.latest", "최근 기록")
 	_menu_latest_record_title_label.add_theme_font_override("font", _get_menu_title_font())
 	_menu_latest_record_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	card_vbox.add_child(_menu_latest_record_title_label)
@@ -8888,7 +8929,7 @@ func _ensure_main_menu_overlay() -> void:
 	card_vbox.add_child(_menu_latest_record_body_label)
 
 	_menu_latest_record_version_label = Label.new()
-	_menu_latest_record_version_label.text = "Version v0.4.0 (Godot Edition)"
+	_menu_latest_record_version_label.text = "v0.4.0"
 	_menu_latest_record_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_menu_latest_record_version_label.add_theme_color_override("font_color", COLOR_MUTED)
 	card_vbox.add_child(_menu_latest_record_version_label)
@@ -8913,7 +8954,9 @@ func _ensure_main_menu_overlay() -> void:
 	hist_vbox.add_theme_constant_override("separation", 6)
 	_menu_history_box.add_child(hist_vbox)
 	_add_corner_close_button(_menu_history_box, toggle_menu_history)
-	hist_vbox.add_child(_create_label("🏅 RECORDS · 생존 기록", 13, UiThemeB.COLOR_WOOD_DARK))
+	var hist_title: Label = _create_label("", 13, UiThemeB.COLOR_WOOD_DARK)
+	_bind_tr(hist_title, "ui.title.records_title", "🏅 생존 기록")
+	hist_vbox.add_child(hist_title)
 
 	var hist_scroll: ScrollContainer = ScrollContainer.new()
 	hist_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -8947,7 +8990,9 @@ func _ensure_main_menu_overlay() -> void:
 	_menu_settings_box.add_child(settings_vbox)
 	_add_corner_close_button(_menu_settings_box, toggle_menu_settings)
 
-	settings_vbox.add_child(_create_label("⚙ SETTINGS · 게임 설정", 13, UiThemeB.COLOR_WOOD_DARK))
+	var settings_title: Label = _create_label("", 13, UiThemeB.COLOR_WOOD_DARK)
+	_bind_tr(settings_title, "ui.title.settings_title", "⚙ 게임 설정")
+	settings_vbox.add_child(settings_title)
 	_menu_settings_save_mode_button = _create_button("모드: 일반", func():
 		trigger_toggle_save_mode()
 		_refresh_menu_settings_display()
@@ -9025,7 +9070,7 @@ func open_main_menu(save_path: String = "") -> bool:
 		_main_menu_save_path = DEFAULT_SAVE_PATH
 
 	var has_save: bool = false
-	var save_summary: String = "Local Save Ready\nNEW GAME으로 시작"
+	var save_summary: String = _tr("ui.title.no_save", "저장된 게임이 없습니다\n새 게임으로 시작하세요")
 	var card_lines: PackedStringArray = PackedStringArray()
 	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
 		var meta_v: Variant = _game_state.call("get_save_metadata", _main_menu_save_path)
@@ -9034,18 +9079,18 @@ func open_main_menu(save_path: String = "") -> bool:
 			has_save = true
 			var saved_at: String = str(dm.get("saved_at", "")).strip_edges()
 			var time_part: String = saved_at.substr(0, 16).replace("T", " ") if saved_at.length() >= 16 else (saved_at if not saved_at.is_empty() else "방금 전")
-			save_summary = "Auto-Save Synced\nDay %d · HP %d · 카드 %d장" % [
+			save_summary = _tr("ui.title.save_summary", "자동 저장됨\n%d일차 · 체력 %d · 카드 %d장", [
 				int(dm.get("day", 1)),
 				int(dm.get("hp", 100)),
 				int(dm.get("card_count", 0)),
-			]
-			card_lines.append("[b]진행 중 오토세이브[/b]\n%s · Day %d · 체력 %d · 배낭 %d장 (%s)" % [
+			])
+			card_lines.append(_tr("ui.title.in_progress", "[b]진행 중인 게임[/b]\n%s · %d일차 · 체력 %d · 가방 %d장 (%s)", [
 				str(GameStateScript.get_difficulty_preset(StringName(dm.get("difficulty", &"normal")))["label"]),
 				int(dm.get("day", 1)),
 				int(dm.get("hp", 100)),
 				int(dm.get("card_count", 0)),
 				time_part,
-			])
+			]))
 
 	var latest_hist: Dictionary = {}
 	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_latest_run_history_entry"):
@@ -9054,25 +9099,25 @@ func open_main_menu(save_path: String = "") -> bool:
 			latest_hist = lh_v as Dictionary
 	if not latest_hist.is_empty():
 		var st: String = str(latest_hist.get("state", "ended"))
-		var st_label: String = "생존 승리" if st == "victory" else ("사망" if st == "game_over" else "중단")
-		card_lines.append("[b]최근 종료 기록[/b]\n[lb]%s] Day %d · %s" % [
+		var st_label: String = _tr("ui.title.won", "생존 승리") if st == "victory" else (_tr("ui.title.died", "사망") if st == "game_over" else _tr("ui.title.stopped", "중단"))
+		card_lines.append(_tr("ui.title.last_run", "[b]지난 회차[/b]\n[lb]%s] %d일차 · %s", [
 			st_label,
 			int(latest_hist.get("day", 1)),
 			str(latest_hist.get("end_reason", "기록 완료")),
-		])
+		]))
 
 	if card_lines.is_empty():
-		card_lines.append("아직 기록된 생존 여정이 없습니다.\nNEW GAME을 눌러 생존 기록을 시작하세요.")
+		card_lines.append(_tr("ui.title.no_history", "아직 생존 기록이 없습니다.\n새 게임을 눌러 시작하세요."))
 
 	var best_days: int = 1
 	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_best_survival_days"):
 		best_days = int(_game_state.call("get_best_survival_days", _run_history_path))
-	var continue_sub: String = "오토세이브 없음"
+	var continue_sub: String = _tr("ui.title.continue_none", "자동 저장 없음")
 	if has_save and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
 		var dm2: Dictionary = _game_state.call("get_save_metadata", _main_menu_save_path) as Dictionary
 		var d_num: int = int(dm2.get("day", 1))
 		best_days = maxi(best_days, d_num)
-		continue_sub = "Day %d · Auto-Save" % d_num
+		continue_sub = _tr("ui.title.continue_day", "%d일차 · 자동 저장", [d_num])
 
 	var relic_names: PackedStringArray = PackedStringArray()
 	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_relics"):
@@ -9087,8 +9132,8 @@ func open_main_menu(save_path: String = "") -> bool:
 				relic_names.append(_get_item_display_name(ev as Dictionary, false))
 
 	var final_lines: PackedStringArray = PackedStringArray([
-		"[b]Best Survival[/b]\n%d Days" % best_days,
-		"[b]Key Relics[/b]\n%s" % (", ".join(relic_names) if not relic_names.is_empty() else "없음"),
+		_tr("ui.title.best", "[b]최고 생존[/b]\n%d일", [best_days]),
+		_tr("ui.title.relics", "[b]주요 유물[/b]\n%s", [", ".join(relic_names) if not relic_names.is_empty() else _tr("ui.common.none", "없음")]),
 	])
 	final_lines.append_array(card_lines)
 
@@ -11159,7 +11204,7 @@ func _ensure_backpack_modal() -> void:
 		var r_label: String = String(rid)
 		if foraging_script != null and foraging_script.has_method("get_craft_recipe"):
 			var r_dict: Dictionary = foraging_script.get_craft_recipe(rid) as Dictionary
-			r_label = "%s (%s)" % [str(r_dict.get("label", String(rid))), String(rid)]
+			r_label = str(r_dict.get("label", String(rid)))
 		_backpack_recipe_selector.add_item(r_label)
 	_backpack_recipe_selector.item_selected.connect(_on_backpack_recipe_selected)
 	_backpack_recipe_row.add_child(_backpack_recipe_selector)
@@ -12161,7 +12206,7 @@ func _refresh_backpack_preview_and_action() -> void:
 	if _backpack_preview_body_label == null or _backpack_action_button == null:
 		return
 
-	_backpack_preview_title_label.text = _tr("ui.backpack.preview.header", "결과 미리보기 (확정 · RNG 없음)")
+	_backpack_preview_title_label.text = _tr("ui.backpack.preview.header", "결과 미리보기 (확정)")
 	var preview: Dictionary = get_backpack_action_preview()
 	var can_exec: bool = bool(preview.get("can_execute", false))
 	var lines: PackedStringArray = PackedStringArray()
@@ -12390,7 +12435,7 @@ func _refresh_backpack_stats_and_equipment() -> void:
 				btn.text = "%s\n%s" % [sl, _tr("ui.slot.empty", "비어 있음")]
 				btn.disabled = true
 				UiThemeB.apply_button_theme(btn, &"secondary")
-				_apply_button_icon(btn, str(slot_empty_icons.get(sk, "")), 26)
+				_apply_button_icon(btn, str(slot_empty_icons.get(sk, "")))
 			else:
 				btn.text = "%s\n%s" % [_get_item_display_name(item_d, false), _tr("ui.slot.unequip", "눌러서 해제")]
 				btn.disabled = has_pending_map_event() or not _is_player_alive() or _is_player_victory()
@@ -12399,9 +12444,9 @@ func _refresh_backpack_stats_and_equipment() -> void:
 				if eq_tex != null:
 					btn.icon = eq_tex
 					btn.expand_icon = true
-					btn.add_theme_constant_override("icon_max_width", 28)
+					btn.add_theme_constant_override("icon_max_width", int(KIT_ICON_SIZE))
 				else:
-					_apply_button_icon(btn, str(slot_empty_icons.get(sk, "")), 26)
+					_apply_button_icon(btn, str(slot_empty_icons.get(sk, "")))
 
 
 ## 배낭 스탯 배지: 보정 중인 스탯은 ▲/▼와 색으로, 적용 전 예상 변화는 +n으로 표시한다.
@@ -13100,7 +13145,7 @@ func cancel_loot_offer() -> Dictionary:
 	var source_label: String = str(_pending_loot_offer.get("source", "전리품"))
 	var count: int = (_pending_loot_offer.get("cards", []) as Array).size()
 	_clear_pending_loot_offer()
-	_append_log("전리품", "%s %d장 건너뛰기(SKIP)" % [source_label, count], COLOR_MUTED)
+	_append_log("전리품", "%s %d장 건너뛰기" % [source_label, count], COLOR_MUTED)
 	_resume_tile_event()
 	return {"ok": true, "reason": &"", "cancelled_count": count}
 
@@ -13166,7 +13211,7 @@ func _ensure_loot_dialog() -> void:
 	vbox.add_child(hdr_plaque)
 
 	_loot_title_label = Label.new()
-	_loot_title_label.text = "LOOT & REWARDS — VICTORY / SCAVENGE"
+	_loot_title_label.text = ""
 	_loot_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_loot_title_label.add_theme_font_size_override("font_size", 18)
 	_loot_title_label.add_theme_color_override("font_color", Color(0.20, 0.12, 0.06, 1.0))
@@ -13184,7 +13229,7 @@ func _ensure_loot_dialog() -> void:
 	page_card.add_child(page_vbox)
 
 	var sub_hdr: Label = Label.new()
-	sub_hdr.text = "Search Completed · Secure Items into Backpack"
+	_bind_tr(sub_hdr, "ui.loot.sub", "수색 완료 · 가방에 담을 물품을 고르세요")
 	sub_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub_hdr.add_theme_font_size_override("font_size", 13)
 	sub_hdr.add_theme_color_override("font_color", COLOR_MUTED)
@@ -13201,7 +13246,7 @@ func _ensure_loot_dialog() -> void:
 	loot_card.add_child(loot_card_vbox)
 
 	var found_title: Label = Label.new()
-	found_title.text = "FOUND ITEMS (발견된 물품)"
+	_bind_tr(found_title, "ui.loot.found", "발견한 물품")
 	found_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	found_title.add_theme_font_size_override("font_size", 15)
 	found_title.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
@@ -13213,13 +13258,13 @@ func _ensure_loot_dialog() -> void:
 	loot_card_vbox.add_child(found_hdr_row)
 
 	var cap_prefix: Label = Label.new()
-	cap_prefix.text = "Backpack Capacity:"
+	_bind_tr(cap_prefix, "ui.loot.capacity", "가방")
 	cap_prefix.add_theme_font_size_override("font_size", 12)
 	cap_prefix.add_theme_color_override("font_color", COLOR_MUTED)
 	found_hdr_row.add_child(cap_prefix)
 
 	_loot_weight_label = Label.new()
-	_loot_weight_label.text = "0 / 40 Cards"
+	_loot_weight_label.text = ""
 	_loot_weight_label.add_theme_font_size_override("font_size", 12)
 	_loot_weight_label.add_theme_color_override("font_color", COLOR_OK)
 	found_hdr_row.add_child(_loot_weight_label)
@@ -13258,14 +13303,14 @@ func _ensure_loot_dialog() -> void:
 	draft_box.add_child(draft_vbox)
 
 	_loot_draft_title_label = Label.new()
-	_loot_draft_title_label.text = "PICK 1 SURVIVAL CARD (보너스 카드 1장 선택)"
+	_bind_tr(_loot_draft_title_label, "ui.loot.pick", "생존 카드 1장 고르기")
 	_loot_draft_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_loot_draft_title_label.add_theme_font_size_override("font_size", 15)
 	_loot_draft_title_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	draft_vbox.add_child(_loot_draft_title_label)
 
 	var draft_sub: Label = Label.new()
-	draft_sub.text = "Draft 1 card to add to your survival deck:"
+	_bind_tr(draft_sub, "ui.loot.pick_sub", "보너스 카드 1장을 받습니다.")
 	draft_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	draft_sub.add_theme_font_size_override("font_size", 12)
 	draft_sub.add_theme_color_override("font_color", COLOR_MUTED)
@@ -13278,7 +13323,7 @@ func _ensure_loot_dialog() -> void:
 	draft_vbox.add_child(_loot_draft_row)
 
 	_loot_capacity_label = Label.new()
-	_loot_capacity_label.text = "Click Card to Select · 인벤토리: 0 / 40장"
+	_loot_capacity_label.text = ""
 	_loot_capacity_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_loot_capacity_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_loot_capacity_label.add_theme_font_size_override("font_size", 12)
@@ -13291,14 +13336,16 @@ func _ensure_loot_dialog() -> void:
 	btn_row.add_theme_constant_override("separation", 16)
 	vbox.add_child(btn_row)
 
-	_loot_cancel_button = _create_button("SKIP / CONTINUE", _on_loot_cancel_pressed)
+	_loot_cancel_button = _create_button("", _on_loot_cancel_pressed)
+	_bind_tr(_loot_cancel_button, "ui.loot.skip", "건너뛰기")
 	_loot_cancel_button.name = "LootSkipButton"
 	_loot_cancel_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_loot_cancel_button.custom_minimum_size = Vector2(226.0, 40.0)
 	UiThemeB.apply_button_theme(_loot_cancel_button, &"secondary")
 	btn_row.add_child(_loot_cancel_button)
 
-	_loot_accept_button = _create_button("🎒  TAKE ALL TO BACKPACK", _on_loot_accept_pressed)
+	_loot_accept_button = _create_button("", _on_loot_accept_pressed)
+	_bind_tr(_loot_accept_button, "ui.loot.take_all", "🎒  모두 가방에 담기")
 	_loot_accept_button.name = "LootTakeAllButton"
 	_loot_accept_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_loot_accept_button.custom_minimum_size = Vector2(264.0, 40.0)
@@ -13416,7 +13463,7 @@ func _refresh_loot_dialog() -> void:
 		var max_lc: int = maxi(1, int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40)
 		var l_ratio: float = float(cur_lc) / float(max_lc)
 		var l_color: Color = COLOR_WARN if cur_lc > max_lc else (COLOR_CAUTION if l_ratio >= 0.75 else COLOR_OK)
-		_loot_weight_label.text = "%d / %d Cards" % [cur_lc, max_lc]
+		_loot_weight_label.text = _tr("ui.loot.cards", "%d / %d장", [cur_lc, max_lc])
 		_loot_weight_label.add_theme_color_override("font_color", l_color)
 		_loot_weight_bar.max_value = float(max_lc)
 		_loot_weight_bar.value = clampf(float(cur_lc), 0.0, float(max_lc))
@@ -13431,10 +13478,12 @@ func _refresh_loot_dialog() -> void:
 		for idx: int in range(drafts.size()):
 			var dc: Dictionary = drafts[idx]
 			var is_sel: bool = (idx == _selected_loot_draft_index)
-			var d_name: String = str(dc.get("label", _get_item_display_name(dc, false)))
+			var d_name: String = _tr("ui.skill.%s" % dc["id"], str(dc["korean_name"])) if dc.has("skill_effect") else str(dc.get("label", _get_item_display_name(dc, false)))
 			if is_sel:
 				selected_draft_name = d_name
 			var d_sub: String = str(dc.get("description", "")).strip_edges()
+			if dc.has("skill_effect"):
+				d_sub = _tr("ui.skill.%s.desc" % dc["id"], d_sub)
 			if d_sub.is_empty():
 				var d_eff: Dictionary = dc.get("effect", {}) as Dictionary if dc.get("effect", null) is Dictionary else {}
 				d_sub = _format_effect_deltas(d_eff.get("delta", {}) as Dictionary) if not d_eff.is_empty() else "생존 보너스 카드"
@@ -13468,7 +13517,7 @@ func _refresh_loot_dialog() -> void:
 			d_card.add_child(dv)
 
 			var tag_l: Label = Label.new()
-			tag_l.text = "★ %s · SELECTED" % letter_tags[idx % 3] if is_sel else letter_tags[idx % 3]
+			tag_l.text = "★ %s · %s" % [letter_tags[idx % 3], _tr("ui.loot.selected", "선택됨")] if is_sel else letter_tags[idx % 3]
 			tag_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			tag_l.add_theme_font_size_override("font_size", 11)
 			tag_l.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK if is_sel else COLOR_MUTED)
@@ -13512,7 +13561,7 @@ func _refresh_loot_dialog() -> void:
 
 			var btn: Button = Button.new()
 			btn.name = "LootDraftCard_%d" % idx
-			btn.text = "✓ 선택됨" if is_sel else "카드 선택"
+			btn.text = "✓ " + _tr("ui.loot.selected", "선택됨") if is_sel else _tr("ui.loot.choose", "카드 선택")
 			btn.custom_minimum_size = Vector2(0.0, 26.0)
 			btn.add_theme_font_size_override("font_size", 12)
 			UiThemeB.apply_button_theme(btn, &"gold" if is_sel else &"secondary")
@@ -13527,16 +13576,16 @@ func _refresh_loot_dialog() -> void:
 	var after_count: int = cur_count + add_total
 	var would_exceed: bool = after_count > card_limit
 
-	_loot_title_label.text = "LOOT & REWARDS — %s" % source_label
+	_loot_title_label.text = _tr("ui.loot.title", "전리품 · %s", [source_label])
 	_loot_body_label.text = " · ".join(lines)
 	if would_exceed:
 		_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(COLOR_WARN))
-		_loot_capacity_label.text = "[!] 한도 초과 예상 (%d + %d > %d장) — 한도 내 카드만 획득 가능" % [cur_count, add_total, card_limit]
+		_loot_capacity_label.text = _tr("ui.loot.over", "[!] 한도 초과 (%d + %d > %d장) · 한도까지만 담깁니다", [cur_count, add_total, card_limit])
 		_loot_capacity_label.add_theme_color_override("font_color", COLOR_WARN)
 	else:
 		_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(12.0, 8.0))
-		var sel_txt: String = "Selected: %s" % selected_draft_name if not selected_draft_name.is_empty() else "Click Card to Select"
-		_loot_capacity_label.text = "%s  |  인벤토리: %d → %d / %d장" % [sel_txt, cur_count, after_count, card_limit]
+		var sel_txt: String = _tr("ui.loot.selected_name", "선택: %s", [selected_draft_name]) if not selected_draft_name.is_empty() else _tr("ui.loot.tap_card", "카드를 눌러 고르세요")
+		_loot_capacity_label.text = _tr("ui.loot.after", "%s  |  가방: %d → %d / %d장", [sel_txt, cur_count, after_count, card_limit])
 		_loot_capacity_label.add_theme_color_override("font_color", COLOR_OK)
 
 
@@ -14086,16 +14135,16 @@ func _format_quick_item_effect_hint(effect: Dictionary) -> String:
 	return ", ".join(parts) if not parts.is_empty() else "효과 발동"
 
 
-static func _format_combat_intent_label(intent: StringName) -> String:
+func _format_combat_intent_label(intent: StringName) -> String:
 	match intent:
 		&"heavy_strike":
-			return "강타 예고 (피해+2)"
+			return _tr("ui.combat.intent_heavy_strike", "강타 예고 (피해+2)")
 		&"bite":
-			return "물어뜯기 예고 (명중+1)"
+			return _tr("ui.combat.intent_bite", "물어뜯기 예고 (명중+1)")
 		&"guard":
-			return "방어 태세 예고"
+			return _tr("ui.combat.intent_guard", "방어 태세 예고")
 		_:
-			return "공격 예고"
+			return _tr("ui.combat.intent_strike", "공격 예고")
 
 
 func _get_enemy_piece_texture(enemy_id: String) -> Texture2D:
@@ -14238,7 +14287,7 @@ func _ensure_manual_combat_modal() -> void:
 	hdr_row.add_child(hdr_plaque)
 
 	_combat_header_label = Label.new()
-	_combat_header_label.text = "COMBAT · 수동 전투 (Turn 1)"
+	_combat_header_label.text = ""
 	_combat_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_combat_header_label.add_theme_font_size_override("font_size", 18)
 	_combat_header_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -14252,14 +14301,16 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_ap_status_label.add_theme_color_override("font_color", COLOR_OK)
 	hdr_row.add_child(_combat_ap_status_label)
 
-	_combat_bag_shortcut_button = _create_button("BAG", func(): open_backpack_modal(&"use"))
+	_combat_bag_shortcut_button = _create_button("", func(): open_backpack_modal(&"use"))
+	_bind_tr(_combat_bag_shortcut_button, "ui.dock.bag", "가방")
 	_combat_bag_shortcut_button.name = "CombatBagButton"
 	_combat_bag_shortcut_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_combat_bag_shortcut_button.custom_minimum_size = Vector2(62.0, 30.0)
 	UiThemeB.apply_button_theme(_combat_bag_shortcut_button, &"pill")
 	hdr_row.add_child(_combat_bag_shortcut_button)
 
-	_combat_intel_shortcut_button = _create_button("INTEL", _on_combat_intel_pressed)
+	_combat_intel_shortcut_button = _create_button("", _on_combat_intel_pressed)
+	_bind_tr(_combat_intel_shortcut_button, "ui.combat.intel", "적 정보")
 	_combat_intel_shortcut_button.name = "CombatIntelButton"
 	_combat_intel_shortcut_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_combat_intel_shortcut_button.custom_minimum_size = Vector2(68.0, 30.0)
@@ -14320,7 +14371,7 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_player_mini = p_mini
 
 	_combat_player_piece_label = Label.new()
-	_combat_player_piece_label.text = "SURVIVOR\nHP 100/100 · AP 4/4"
+	_combat_player_piece_label.text = ""
 	_combat_player_piece_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_combat_player_piece_label.add_theme_font_size_override("font_size", 14)
 	_combat_player_piece_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
@@ -14335,7 +14386,7 @@ func _ensure_manual_combat_modal() -> void:
 	arena_row.add_child(callout_vbox)
 
 	var exp_cap: Label = Label.new()
-	exp_cap.text = "Expected Damage:"
+	_bind_tr(exp_cap, "ui.combat.expected_damage", "예상 피해")
 	exp_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	exp_cap.add_theme_font_size_override("font_size", 13)
 	exp_cap.add_theme_color_override("font_color", COLOR_MUTED)
@@ -14349,7 +14400,7 @@ func _ensure_manual_combat_modal() -> void:
 	callout_vbox.add_child(_combat_callout_dmg_label)
 
 	_combat_callout_hit_label = Label.new()
-	_combat_callout_hit_label.text = "Hit Chance: 75%\n(Need 3+ on Dice)"
+	_combat_callout_hit_label.text = ""
 	_combat_callout_hit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_combat_callout_hit_label.add_theme_font_size_override("font_size", 13)
 	_combat_callout_hit_label.add_theme_color_override("font_color", COLOR_OK)
@@ -14414,7 +14465,8 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_hit_chance_label = _create_combat_strip_label("75%", 24, COLOR_OK)
 	_combat_hit_chance_label.size_flags_horizontal = Control.SIZE_FILL
 	strip_row.add_child(_combat_hit_chance_label)
-	var hit_caption: Label = _create_combat_strip_label("명중률", 12, COLOR_MUTED)
+	var hit_caption: Label = _create_combat_strip_label("", 12, COLOR_MUTED)
+	_bind_tr(hit_caption, "ui.combat.hit_rate", "명중률")
 	hit_caption.size_flags_horizontal = Control.SIZE_FILL
 	strip_row.add_child(hit_caption)
 
@@ -14442,7 +14494,7 @@ func _ensure_manual_combat_modal() -> void:
 	var quick_hdr: HBoxContainer = HBoxContainer.new()
 	quick_vbox.add_child(quick_hdr)
 	var quick_title: Label = Label.new()
-	quick_title.text = "QUICK ITEM · 즉시 사용할 소비품 선택 (AP 0)"
+	_bind_tr(quick_title, "ui.combat.quick_title", "바로 쓸 소비품 고르기 (AP 0)")
 	quick_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	quick_title.add_theme_font_size_override("font_size", 13)
 	quick_title.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK)
@@ -14470,7 +14522,7 @@ func _ensure_manual_combat_modal() -> void:
 	action_deck.add_child(deck_vbox)
 
 	var turn_prompt: Label = Label.new()
-	turn_prompt.text = "PLAYER TURN — Select Target & Action"
+	turn_prompt.text = ""
 	turn_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	turn_prompt.add_theme_font_size_override("font_size", 14)
 	turn_prompt.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
@@ -14483,22 +14535,22 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_action_buttons_row.add_theme_constant_override("separation", 12)
 	deck_vbox.add_child(_combat_action_buttons_row)
 
-	_combat_attack_button = _create_button("ATTACK (주사위)", _on_manual_combat_attack_pressed)
+	_combat_attack_button = _create_button("", _on_manual_combat_attack_pressed)
+	_bind_tr(_combat_attack_button, "ui.combat.attack", "공격 (주사위)")
 	_combat_attack_button.name = "CombatAttackButton"
 	UiThemeB.apply_button_theme(_combat_attack_button, &"menu_gold")
-	_apply_button_icon(_combat_attack_button, "res://assets/ui/icons/icon_attack.png", 26)
-	_combat_use_item_button = _create_button("USE ITEM", _on_manual_combat_use_item_pressed)
+	_apply_button_icon(_combat_attack_button, "res://assets/ui/icons/icon_attack.png")
+	_combat_use_item_button = _create_button("", _on_manual_combat_use_item_pressed)
 	_combat_use_item_button.name = "CombatUseItemButton"
 	UiThemeB.apply_button_theme(_combat_use_item_button, &"menu_card")
-	_apply_button_icon(_combat_use_item_button, "res://assets/ui/icons/icon_bag.png", 26)
-	_combat_flee_button = _create_button("FLEE (주사위)", _on_manual_combat_flee_pressed)
+	_apply_button_icon(_combat_use_item_button, "res://assets/ui/icons/icon_bag.png")
+	_combat_flee_button = _create_button("", _on_manual_combat_flee_pressed)
+	_bind_tr(_combat_flee_button, "ui.combat.flee", "도주 (주사위)")
 	_combat_flee_button.name = "CombatFleeButton"
 	UiThemeB.apply_button_theme(_combat_flee_button, &"menu_card")
-	_apply_button_icon(_combat_flee_button, "res://assets/ui/icons/icon_flee.png", 26)
+	_apply_button_icon(_combat_flee_button, "res://assets/ui/icons/icon_flee.png")
 	for act_btn: Button in [_combat_attack_button, _combat_use_item_button, _combat_flee_button]:
-		act_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		act_btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		act_btn.add_theme_constant_override("icon_max_width", 34)
+		act_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT # 하단 버튼처럼 왼쪽에 둬야 버튼 높이에 눌려 작아지지 않는다
 		_apply_menu_slice_button(act_btn, act_btn == _combat_attack_button, 1.0)
 	# 가운데 칸 = USE ITEM 버튼 + 바로 쓰는 아이템 칩
 	var item_cell: HBoxContainer = HBoxContainer.new()
@@ -14522,7 +14574,7 @@ func _ensure_manual_combat_modal() -> void:
 	deck_vbox.add_child(sub_row)
 
 	_combat_attack_sub_label = Label.new()
-	_combat_attack_sub_label.text = "Target: 좀비 · Est. 1-6 DMG (75% Hit)"
+	_combat_attack_sub_label.text = ""
 	_combat_attack_sub_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_combat_attack_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_combat_attack_sub_label.add_theme_font_size_override("font_size", 12)
@@ -14530,7 +14582,7 @@ func _ensure_manual_combat_modal() -> void:
 	sub_row.add_child(_combat_attack_sub_label)
 
 	var item_sub_lbl: Label = Label.new()
-	item_sub_lbl.text = "AP 0 즉시 소비 · 공유 인벤토리"
+	_bind_tr(item_sub_lbl, "ui.combat.item_sub", "AP 0 · 바로 사용")
 	item_sub_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	item_sub_lbl.size_flags_stretch_ratio = 1.45
 	item_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -14539,7 +14591,7 @@ func _ensure_manual_combat_modal() -> void:
 	sub_row.add_child(item_sub_lbl)
 
 	_combat_flee_sub_label = Label.new()
-	_combat_flee_sub_label.text = "70% Success (Retreat to adjacent hex)"
+	_combat_flee_sub_label.text = ""
 	_combat_flee_sub_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_combat_flee_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_combat_flee_sub_label.add_theme_font_size_override("font_size", 12)
@@ -14547,14 +14599,15 @@ func _ensure_manual_combat_modal() -> void:
 	sub_row.add_child(_combat_flee_sub_label)
 
 	_combat_turn_order_label = Label.new()
-	_combat_turn_order_label.text = "Turn Order: 생존자"
+	_combat_turn_order_label.text = ""
 	_combat_turn_order_label.name = "CombatTurnOrderLabel"
 	_combat_turn_order_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_combat_turn_order_label.add_theme_font_size_override("font_size", 12)
 	_combat_turn_order_label.add_theme_color_override("font_color", COLOR_MUTED)
 	deck_vbox.add_child(_combat_turn_order_label)
 
-	_combat_session_close_button = _create_button("↩  전투 종료 확인 · CLOSE", _on_combat_close_pressed)
+	_combat_session_close_button = _create_button("", _on_combat_close_pressed)
+	_bind_tr(_combat_session_close_button, "ui.combat.close", "↩  전투 종료 확인")
 	_combat_session_close_button.name = "CombatSessionCloseButton"
 	_combat_session_close_button.visible = false
 	UiThemeB.apply_button_theme(_combat_session_close_button, &"menu_gold")
@@ -14573,12 +14626,12 @@ func _build_enemy_slot(index: int, e: Dictionary, is_target: bool, finished: boo
 
 	var tag: Label = _create_combat_strip_label("", 12, COLOR_MUTED)
 	if not is_alive:
-		tag.text = "처치됨"
+		tag.text = _tr("ui.combat.defeated", "처치됨")
 	elif is_target:
-		tag.text = "TARGET"
+		tag.text = _tr("ui.combat.target", "대상")
 		tag.add_theme_color_override("font_color", COLOR_WARN)
 	elif not finished:
-		tag.text = "Click to Target"
+		tag.text = _tr("ui.combat.click_target", "눌러서 지정")
 	slot.add_child(tag)
 
 	var piece_px: float = minf(slot_width - 10.0, 126.0 if is_target else 106.0)
@@ -14622,7 +14675,7 @@ func _build_enemy_slot(index: int, e: Dictionary, is_target: bool, finished: boo
 	btn.name = "EnemyTarget_%d" % index
 	btn.clip_text = true
 	btn.disabled = not is_alive or finished
-	btn.text = "%s%s\nHP %d/%d" % ["[TARGET] " if is_target else "", e_name, int(e.get("hp", 0)), maxi(1, int(e.get("max_hp", 14)))]
+	btn.text = "%s%s\nHP %d/%d" % ["▶ " if is_target else "", e_name, int(e.get("hp", 0)), maxi(1, int(e.get("max_hp", 14)))]
 	btn.add_theme_font_size_override("font_size", 13)
 	btn.add_theme_constant_override("line_spacing", -2)
 	var hover_style: StyleBox = UiThemeB.create_button_style(Color(UiThemeB.COLOR_GOLD_SOFT, 0.8), UiThemeB.COLOR_GOLD, 1, 6, 2.0, 1.0)
@@ -14662,7 +14715,7 @@ func _refresh_combat_item_chips(finished: bool) -> void:
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.custom_minimum_size = Vector2(178.0, 27.0)
 		btn.disabled = is_used
-		btn.text = "%s x%d · %s" % [_get_item_display_name(chip["card"], false), int(chip["count"]), "사용 중" if is_used else ("도주 +%d%%" % flee_pct if flee_pct > 0 else "체력 +%d" % int(chip["hp"]))]
+		btn.text = "%s x%d · %s" % [_get_item_display_name(chip["card"], false), int(chip["count"]), _tr("ui.combat.in_use", "사용 중") if is_used else (_tr("ui.combat.flee_bonus", "도주 +%d%%", [flee_pct]) if flee_pct > 0 else _tr("ui.combat.hp_bonus", "체력 +%d", [int(chip["hp"])]))]
 		UiThemeB.apply_button_theme(btn, &"pill")
 		for state: String in ["normal", "hover", "pressed", "disabled"]:
 			var box: StyleBox = btn.get_theme_stylebox(state)
@@ -14670,7 +14723,7 @@ func _refresh_combat_item_chips(finished: bool) -> void:
 			box.content_margin_bottom = 1.0
 			box.content_margin_left = 6.0
 			box.content_margin_right = 6.0
-		btn.add_theme_constant_override("icon_max_width", 24)
+		btn.add_theme_constant_override("icon_max_width", int(KIT_ICON_SIZE))
 		btn.add_theme_font_size_override("font_size", 12)
 		btn.pressed.connect(_on_quick_combat_item_pressed.bind(int(chip["index"])), CONNECT_DEFERRED)
 		_combat_chip_box.add_child(btn)
@@ -14680,7 +14733,7 @@ func _get_combat_weapon_name(weapon_bonus: int) -> String:
 	var weapon: Variant = _game_state.call("get_equipped_item", "weapon") if _game_state != null and _game_state.has_method("get_equipped_item") else {}
 	if weapon is Dictionary and not (weapon as Dictionary).is_empty():
 		return _get_item_display_name(weapon, false)
-	return "소지 무기" if weapon_bonus > 0 else "맨손"
+	return _tr("ui.combat.held_weapon", "소지 무기") if weapon_bonus > 0 else _tr("ui.combat.unarmed", "맨손")
 
 
 func _refresh_manual_combat_ui() -> void:
@@ -14693,23 +14746,23 @@ func _refresh_manual_combat_ui() -> void:
 	var cur_ap: int = _get_current_ap()
 	var max_ap_val: int = int(_game_state.get("max_ap")) if (_game_state != null and _game_state.get("max_ap") != null) else 4
 
-	var title_suffix: String = "Turn %d" % maxi(1, turn_num + (0 if finished else 1))
+	var title_suffix: String = _tr("ui.combat.turn", "%d턴", [maxi(1, turn_num + (0 if finished else 1))])
 	if finished:
 		match outcome_val:
 			&"victory":
-				title_suffix = "승리!"
+				title_suffix = _tr("ui.combat.victory", "승리!")
 			&"fled":
-				title_suffix = "도주 성공"
+				title_suffix = _tr("ui.dice.escaped", "도주 성공")
 			&"defeat":
-				title_suffix = "패배"
+				title_suffix = _tr("ui.combat.defeat", "패배")
 	var foe_names: PackedStringArray = PackedStringArray()
 	for i: int in range((_active_combat_session.get("enemies") as Array).size()):
 		foe_names.append(str(_active_combat_session.call("get_enemy_display_name", i)))
-	_combat_header_label.text = "COMBAT: %s · %s" % [" & ".join(foe_names), title_suffix]
+	_combat_header_label.text = _tr("ui.combat.title", "전투: %s · %s", [" & ".join(foe_names), title_suffix])
 	_combat_header_label.tooltip_text = src_lbl
 
 	if cur_ap <= 0:
-		_combat_ap_status_label.text = "AP 0/%d (행동 시 HP -%d)" % [max_ap_val, int(_game_state.call("get_zero_ap_hp_penalty")) if _game_state != null and _game_state.has_method("get_zero_ap_hp_penalty") else 20]
+		_combat_ap_status_label.text = _tr("ui.combat.no_ap", "AP 0/%d (행동 시 HP -%d)", [max_ap_val, int(_game_state.call("get_zero_ap_hp_penalty")) if _game_state != null and _game_state.has_method("get_zero_ap_hp_penalty") else 20])
 		_combat_ap_status_label.add_theme_color_override("font_color", COLOR_WARN)
 	else:
 		_combat_ap_status_label.text = "AP %d/%d" % [cur_ap, max_ap_val]
@@ -14720,7 +14773,7 @@ func _refresh_manual_combat_ui() -> void:
 	var p_hp: int = int(p_dict.get("hp", 0))
 	var p_max_hp: int = maxi(1, int(p_dict.get("max_hp", 100)))
 	if _combat_player_piece_label != null:
-		_combat_player_piece_label.text = "SURVIVOR\nHP %d/%d · AP %d/%d" % [p_hp, p_max_hp, cur_ap, max_ap_val]
+		_combat_player_piece_label.text = _tr("ui.combat.survivor", "생존자\nHP %d/%d · AP %d/%d", [p_hp, p_max_hp, cur_ap, max_ap_val])
 
 	# 적 1~N명 슬롯 재구성 (인원이 많으면 폭을 나눠 줄인다)
 	_clear_container_children(_combat_targets_row)
@@ -14742,7 +14795,7 @@ func _refresh_manual_combat_ui() -> void:
 	var flee_pct: int = int(flee_info.get("percent", 0))
 	var w_bonus: int = int(hit_info.get("weapon_bonus", 0))
 	var attack_power: int = int(hit_info.get("attack_power", 0))
-	_combat_modifier_label.text = "공격 수정치 +%d\n근력 +%d · %s +%d" % [attack_power, attack_power - w_bonus, _get_combat_weapon_name(w_bonus), w_bonus]
+	_combat_modifier_label.text = _tr("ui.combat.modifier", "공격 수정치 +%d\n근력 +%d · %s +%d", [attack_power, attack_power - w_bonus, _get_combat_weapon_name(w_bonus), w_bonus])
 	_combat_hit_chance_label.text = "%d%%" % hit_pct
 	var hit_color: Color = COLOR_OK if hit_pct >= 65 else (COLOR_CAUTION if hit_pct >= 40 else COLOR_WARN)
 	_combat_hit_chance_label.add_theme_color_override("font_color", hit_color)
@@ -14756,16 +14809,16 @@ func _refresh_manual_combat_ui() -> void:
 		max_d = int(exp_dmg.get("max_dmg", 6))
 		need_d = int(exp_dmg.get("need_die", 3))
 		if _combat_expected_dmg_label != null:
-			_combat_expected_dmg_label.text = "예상 피해 %d (%d-%d)\n치명 %d%% (눈금 6)" % [int(exp_dmg.get("avg_dmg", 0)), min_d, max_d, int(exp_dmg.get("crit_chance_pct", 17))]
+			_combat_expected_dmg_label.text = _tr("ui.combat.expected_line", "예상 피해 %d (%d-%d)\n치명 %d%% (눈금 6)", [int(exp_dmg.get("avg_dmg", 0)), min_d, max_d, int(exp_dmg.get("crit_chance_pct", 17))])
 	if _combat_callout_dmg_label != null:
 		_combat_callout_dmg_label.text = "%d-%d" % [min_d, max_d]
 	if _combat_callout_hit_label != null:
-		_combat_callout_hit_label.text = "Hit Chance: %d%%\n(Need %d+ on Dice)" % [hit_pct, need_d]
+		_combat_callout_hit_label.text = _tr("ui.combat.hit_callout", "명중률 %d%%\n(주사위 %d 이상)", [hit_pct, need_d])
 		_combat_callout_hit_label.add_theme_color_override("font_color", hit_color)
 	if _combat_attack_sub_label != null:
-		_combat_attack_sub_label.text = "Target: %s · Est. %d-%d DMG (%d%% Hit)" % [selected_enemy_name, min_d, max_d, hit_pct]
+		_combat_attack_sub_label.text = _tr("ui.combat.attack_sub", "대상: %s · 피해 %d-%d (명중 %d%%)", [selected_enemy_name, min_d, max_d, hit_pct])
 	if _combat_flee_sub_label != null:
-		_combat_flee_sub_label.text = "%d%% Success (Retreat to adjacent hex)" % flee_pct
+		_combat_flee_sub_label.text = _tr("ui.combat.flee_sub", "성공률 %d%% (옆 칸으로 후퇴)", [flee_pct])
 
 	# 주사위 바 스냅샷 (전용 나무 주사위 PNG 6면 실시간 연동)
 	var snap: Dictionary = _active_combat_session.get("last_dice_snapshot") as Dictionary
@@ -14773,25 +14826,25 @@ func _refresh_manual_combat_ui() -> void:
 		var ec_d: Dictionary = _active_combat_session.call("get_entry_cost_info") as Dictionary if _active_combat_session.has_method("get_entry_cost_info") else {}
 		var ec_hp: int = int(ec_d.get("hp_penalty", 0))
 		var ec_ap: int = int(ec_d.get("ap_spent", 0))
-		_combat_dice_player_label.text = "공격\n-"
-		_combat_dice_enemy_label.text = "회피\n-"
-		_combat_dice_damage_label.text = "피해\n-"
+		_combat_dice_player_label.text = _tr("ui.combat.die_attack", "공격\n%s", ["-"])
+		_combat_dice_enemy_label.text = _tr("ui.combat.die_evade", "회피\n%s", ["-"])
+		_combat_dice_damage_label.text = _tr("ui.combat.die_damage", "피해\n%s", ["-"])
 		_set_combat_die_icon(_combat_dice_player_icon, 0, 6)
 		_set_combat_die_icon(_combat_dice_enemy_icon, 0, 3)
 		_set_combat_die_icon(_combat_dice_damage_icon, 0, 4)
 		if ec_hp > 0:
-			_combat_dice_summary_label.text = "전투 돌입 (AP 부족 HP -%d) · 이후 공격/도주는 주사위 판정(AP 0)" % ec_hp
+			_combat_dice_summary_label.text = _tr("ui.combat.entry_hp", "전투 돌입 (AP 부족 HP -%d) · 공격과 도주는 AP 없이 주사위로 판정합니다.", [ec_hp])
 		elif ec_ap > 0:
-			_combat_dice_summary_label.text = "전투 돌입 (AP -%d) · 공격/도주는 주사위 굴림(AP 0)으로 판정합니다." % ec_ap
+			_combat_dice_summary_label.text = _tr("ui.combat.entry_ap", "전투 돌입 (AP -%d) · 공격과 도주는 AP 없이 주사위로 판정합니다.", [ec_ap])
 		else:
-			_combat_dice_summary_label.text = "공격·아이템 사용·도주 중 행동을 선택하세요. (주사위 판정 · AP 0)"
+			_combat_dice_summary_label.text = _tr("ui.combat.pick_action", "공격, 아이템 사용, 도주 중에서 고르세요. (AP 0)")
 	else:
 		var p_die: int = int(snap.get("player_die", 0))
 		var e_die: int = int(snap.get("enemy_die", 0))
 		var d_die: int = int(snap.get("damage_die", 0))
-		_combat_dice_player_label.text = "공격\n%s" % (str(p_die) if p_die > 0 else "-")
-		_combat_dice_enemy_label.text = "회피\n%s" % (str(e_die) if e_die > 0 else "-")
-		_combat_dice_damage_label.text = "피해\n%s" % ("%d (%d)" % [d_die, int(snap.get("damage", 0))] if d_die > 0 else "-")
+		_combat_dice_player_label.text = _tr("ui.combat.die_attack", "공격\n%s", [str(p_die) if p_die > 0 else "-"])
+		_combat_dice_enemy_label.text = _tr("ui.combat.die_evade", "회피\n%s", [str(e_die) if e_die > 0 else "-"])
+		_combat_dice_damage_label.text = _tr("ui.combat.die_damage", "피해\n%s", ["%d (%d)" % [d_die, int(snap.get("damage", 0))] if d_die > 0 else "-"])
 		_set_combat_die_icon(_combat_dice_player_icon, p_die, 6)
 		_set_combat_die_icon(_combat_dice_enemy_icon, e_die, 3)
 		_set_combat_die_icon(_combat_dice_damage_icon, d_die, 4)
@@ -14811,22 +14864,20 @@ func _refresh_manual_combat_ui() -> void:
 				var card_d: Dictionary = entry.get("card", {}) as Dictionary
 				var eff_d: Dictionary = entry.get("effect", {}) as Dictionary
 				var item_lbl: String = _get_item_display_name(card_d, false)
-				var eff_hint: String = "도주 +%d%%" % int(entry["flee_pct"]) if entry.has("flee_pct") else _format_quick_item_effect_hint(eff_d)
+				var eff_hint: String = _tr("ui.combat.flee_bonus", "도주 +%d%%", [int(entry["flee_pct"])]) if entry.has("flee_pct") else _format_quick_item_effect_hint(eff_d)
 				var q_btn: Button = Button.new()
 				q_btn.name = "QuickItem_%d" % inv_idx
 				q_btn.text = "%s (%s)" % [item_lbl, eff_hint]
 				UiThemeB.apply_button_theme(q_btn, &"pill")
 				q_btn.icon = _get_combat_item_icon(card_d)
-				q_btn.add_theme_constant_override("icon_max_width", 26)
+				q_btn.add_theme_constant_override("icon_max_width", int(KIT_ICON_SIZE))
 				q_btn.disabled = entry.has("flee_pct") and int(p_dict.get("item_flee_bonus_pct", 0)) >= int(entry["flee_pct"])
 				var cap_idx: int = inv_idx
 				q_btn.pressed.connect(func(): _on_quick_combat_item_pressed(cap_idx))
 				_combat_quick_item_flow.add_child(q_btn)
 
 	# 3버튼 상태 갱신 (DEFEND 제외! 전투 중 공격/도주는 주사위 판정·AP 소모 0)
-	_combat_attack_button.text = "ATTACK (주사위)"
-	_combat_use_item_button.text = "USE ITEM (%d)" % usable_count
-	_combat_flee_button.text = "FLEE (주사위)"
+	_combat_use_item_button.text = _tr("ui.combat.use_item", "아이템 사용 (%d)", [usable_count])
 	_combat_attack_button.disabled = finished
 	_combat_use_item_button.disabled = finished or (usable_count <= 0)
 	_combat_flee_button.disabled = finished
@@ -14834,7 +14885,7 @@ func _refresh_manual_combat_ui() -> void:
 	# 전투가 끝나면 행동 버튼 자리를 종료 확인 버튼이 대신한다
 	_combat_action_buttons_row.visible = not finished
 	_combat_action_sub_row.visible = not finished
-	_combat_turn_prompt_label.text = "전투 종료" if finished else "PLAYER TURN — Select Target & Action"
+	_combat_turn_prompt_label.text = _tr("ui.combat.over", "전투 종료") if finished else _tr("ui.combat.your_turn", "내 차례 · 대상과 행동을 고르세요")
 
 	# 턴 순서 바 갱신
 	if _combat_turn_order_label != null and _active_combat_session.has_method("get_turn_order_names"):
@@ -14843,7 +14894,7 @@ func _refresh_manual_combat_ui() -> void:
 		for n_v: Variant in order_names:
 			joined_order.append(str(n_v))
 		_combat_turn_order_label.visible = not finished
-		_combat_turn_order_label.text = "Turn Order: %s" % (" → ".join(joined_order) if not joined_order.is_empty() else "생존자")
+		_combat_turn_order_label.text = _tr("ui.combat.turn_order", "턴 순서: %s", [" → ".join(joined_order)])
 
 	_combat_session_close_button.visible = finished
 	_combat_corner_close_button.visible = finished
@@ -15040,7 +15091,7 @@ func _add_intel_stat_cell(grid: GridContainer, key: String, title_txt: String) -
 	cell.add_child(cv)
 
 	var t_lbl: Label = Label.new()
-	t_lbl.text = title_txt
+	_bind_tr(t_lbl, "ui.intel.stat_%s" % key, title_txt)
 	t_lbl.add_theme_font_size_override("font_size", 11)
 	t_lbl.add_theme_color_override("font_color", COLOR_MUTED)
 	cv.add_child(t_lbl)
@@ -15098,7 +15149,7 @@ func _ensure_enemy_intel_modal() -> void:
 	hdr_row.add_child(hdr_plaque)
 
 	var title_lbl: Label = Label.new()
-	title_lbl.text = "ENEMY INTEL & BESTIARY"
+	_bind_tr(title_lbl, "ui.intel.title", "적 정보 도감")
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_lbl.add_theme_font_size_override("font_size", 18)
 	title_lbl.add_theme_color_override("font_color", Color(0.20, 0.12, 0.06, 1.0))
@@ -15131,7 +15182,7 @@ func _ensure_enemy_intel_modal() -> void:
 	list_panel.add_child(list_col)
 
 	_enemy_intel_list_header_label = Label.new()
-	_enemy_intel_list_header_label.text = "MUTANTS & MONSTERS (0 Encountered)"
+	_enemy_intel_list_header_label.text = ""
 	_enemy_intel_list_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_enemy_intel_list_header_label.add_theme_font_size_override("font_size", 14)
 	_enemy_intel_list_header_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
@@ -15207,11 +15258,11 @@ func _ensure_enemy_intel_modal() -> void:
 
 	_enemy_intel_stat_cells.clear()
 	_add_intel_stat_cell(stat_grid, "hp", "♥ HP")
-	_add_intel_stat_cell(stat_grid, "move", "🏃 Movement")
-	_add_intel_stat_cell(stat_grid, "atk", "⚔ Attack")
-	_add_intel_stat_cell(stat_grid, "def", "🛡 Armor / AGI")
-	_add_intel_stat_cell(stat_grid, "flee", "💨 Escape Penalty")
-	_add_intel_stat_cell(stat_grid, "record", "📋 Encounter / Sanity")
+	_add_intel_stat_cell(stat_grid, "move", "이동")
+	_add_intel_stat_cell(stat_grid, "atk", "공격")
+	_add_intel_stat_cell(stat_grid, "def", "방어 · 민첩")
+	_add_intel_stat_cell(stat_grid, "flee", "도주 보정")
+	_add_intel_stat_cell(stat_grid, "record", "조우 기록 · 정신력")
 
 	# 기존 테스트 호환용 스탯 요약 라벨 (숨김 유지하되 데이터 최신 갱신)
 	_enemy_intel_stats_label = Label.new()
@@ -15339,7 +15390,8 @@ func _ensure_enemy_intel_modal() -> void:
 	bottom_bar.alignment = BoxContainer.ALIGNMENT_END
 	vbox.add_child(bottom_bar)
 
-	_enemy_intel_close_button = _create_button("↩  CLOSE (BACK TO BATTLE / MAP)", close_enemy_intel_modal)
+	_enemy_intel_close_button = _create_button("", close_enemy_intel_modal)
+	_bind_tr(_enemy_intel_close_button, "ui.intel.close", "↩  돌아가기")
 	_enemy_intel_close_button.name = "EnemyIntelCloseButton"
 	_enemy_intel_close_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	UiThemeB.apply_button_theme(_enemy_intel_close_button, &"menu_gold")
@@ -15355,7 +15407,7 @@ func _refresh_enemy_intel_modal() -> void:
 
 	var all_met_count: int = get_enemy_intel_entries(true, "").size()
 	if _enemy_intel_list_header_label != null:
-		_enemy_intel_list_header_label.text = "MUTANTS & MONSTERS (%d Encountered)" % all_met_count
+		_enemy_intel_list_header_label.text = _tr("ui.intel.met", "변이체와 괴물 (%d종 조우)", [all_met_count])
 
 	var entries: Array[Dictionary] = get_enemy_intel_entries(_enemy_intel_filter_encountered_only, _enemy_intel_search_query)
 	_clear_container_children(_enemy_intel_list_vbox)
@@ -15500,7 +15552,7 @@ func _refresh_enemy_intel_modal() -> void:
 	if _enemy_intel_stat_cells.has("hp"):
 		(_enemy_intel_stat_cells["hp"] as Label).text = "%d / %d" % [max_hp_v, max_hp_v]
 	if _enemy_intel_stat_cells.has("move"):
-		(_enemy_intel_stat_cells["move"] as Label).text = "%d Hex / turn" % mv_v
+		(_enemy_intel_stat_cells["move"] as Label).text = _tr("ui.intel.move", "한 턴에 %d칸", [mv_v])
 	if _enemy_intel_stat_cells.has("atk"):
 		(_enemy_intel_stat_cells["atk"] as Label).text = "공격력 %d" % atk_v
 	if _enemy_intel_stat_cells.has("def"):
@@ -15704,7 +15756,7 @@ func trigger_set_world_seed(seed_value: int) -> int:
 	if _world_seed_input != null and is_instance_valid(_world_seed_input):
 		_world_seed_input.text = str(applied)
 	_update_world_seed_code_label()
-	_append_log("시드", "WORLD SEED 설정: %d" % applied, COLOR_OK)
+	_append_log("시드", "월드 시드 설정: %d" % applied, COLOR_OK)
 	return applied
 
 
@@ -15729,7 +15781,7 @@ func trigger_set_world_seed_text(seed_text: String) -> Dictionary:
 	if _world_seed_input != null and is_instance_valid(_world_seed_input):
 		_world_seed_input.text = applied_code if is_custom_code else str(applied_seed)
 	_update_world_seed_code_label()
-	_append_log("시드", "WORLD SEED 설정: %s (%d)" % [applied_code, applied_seed], COLOR_OK)
+	_append_log("시드", "월드 시드 설정: %s (%d)" % [applied_code, applied_seed], COLOR_OK)
 	return {"ok": true, "seed": applied_seed, "code": applied_code, "is_custom_code": is_custom_code}
 
 
@@ -15747,7 +15799,7 @@ func trigger_randomize_world_seed() -> int:
 	if _world_seed_input != null and is_instance_valid(_world_seed_input):
 		_world_seed_input.text = str(next_seed)
 	_update_world_seed_code_label()
-	_append_log("시드", "WORLD SEED 무작위 생성: %d" % next_seed, COLOR_OK)
+	_append_log("시드", "월드 시드 무작위 생성: %d" % next_seed, COLOR_OK)
 	return next_seed
 
 
@@ -15762,11 +15814,11 @@ func _update_world_seed_code_label() -> void:
 
 func _format_slot_meta_line(meta: Dictionary, include_relics: bool = false) -> String:
 	if not bool(meta.get("valid", false)):
-		return "저장된 기록이 없습니다."
+		return _tr("ui.save.none", "저장된 기록이 없습니다.")
 	var saved_at: String = str(meta.get("saved_at", "")).strip_edges()
-	var time_part: String = saved_at.substr(0, 16).replace("T", " ") if saved_at.length() >= 16 else (saved_at if not saved_at.is_empty() else "방금 전")
+	var time_part: String = saved_at.substr(0, 16).replace("T", " ") if saved_at.length() >= 16 else (saved_at if not saved_at.is_empty() else _tr("ui.save.just_now", "방금 전"))
 	var seed_code: String = str(meta.get("world_seed_code", str(int(meta.get("world_seed", 2026)))))
-	var line: String = "Status: HP %d/%d · 식량 %d · 수분 %d · 정신력 %d · 카드 %d장\nTimestamp: %s · Seed %s" % [
+	var line: String = _tr("ui.save.meta", "체력 %d/%d · 식량 %d · 수분 %d · 정신력 %d · 카드 %d장\n저장 시각 %s · 시드 %s", [
 		int(meta.get("hp", 100)),
 		maxi(1, int(meta.get("max_hp", 100))),
 		int(meta.get("hunger", 100)),
@@ -15775,16 +15827,16 @@ func _format_slot_meta_line(meta: Dictionary, include_relics: bool = false) -> S
 		int(meta.get("card_count", 0)),
 		time_part,
 		seed_code,
-	]
+	])
 	if include_relics:
 		var r_names: Array = meta.get("relic_names", []) as Array
 		if not r_names.is_empty():
 			var joined_r: PackedStringArray = PackedStringArray()
 			for rv: Variant in r_names:
 				joined_r.append(str(rv))
-			line += "\nKey Relics: %s" % ", ".join(joined_r)
+			line += "\n" + _tr("ui.save.relics", "유물: %s", [", ".join(joined_r)])
 		else:
-			line += "\nKey Relics: 없음"
+			line += "\n" + _tr("ui.save.relics", "유물: %s", [_tr("ui.common.none", "없음")])
 	return line
 
 
@@ -15829,7 +15881,7 @@ func _ensure_save_load_modal() -> void:
 	vbox.add_child(hdr_plaque)
 
 	var title_lbl: Label = Label.new()
-	title_lbl.text = "SAVE & LOAD CHRONICLE"
+	_bind_tr(title_lbl, "ui.save.title", "저장 · 불러오기")
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_lbl.add_theme_font_size_override("font_size", 18)
 	title_lbl.add_theme_color_override("font_color", Color(0.20, 0.12, 0.06, 1.0))
@@ -15879,19 +15931,20 @@ func _ensure_save_load_modal() -> void:
 	auto_hbox.add_child(auto_info_vbox)
 
 	_save_load_auto_title_label = Label.new()
-	_save_load_auto_title_label.text = "AUTO-SAVE (Sleep Slot) · 자동 수면 슬롯"
+	_save_load_auto_title_label.text = ""
 	_save_load_auto_title_label.add_theme_font_size_override("font_size", 15)
 	_save_load_auto_title_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	auto_info_vbox.add_child(_save_load_auto_title_label)
 
 	_save_load_auto_meta_label = Label.new()
-	_save_load_auto_meta_label.text = "[EMPTY SLOT] 저장된 기록이 없습니다."
+	_save_load_auto_meta_label.text = ""
 	_save_load_auto_meta_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_save_load_auto_meta_label.add_theme_font_size_override("font_size", 12)
 	_save_load_auto_meta_label.add_theme_color_override("font_color", COLOR_TEXT)
 	auto_info_vbox.add_child(_save_load_auto_meta_label)
 
-	_save_load_auto_load_button = _create_button("LOAD", func(): trigger_load_autosave_slot())
+	_save_load_auto_load_button = _create_button("", func(): trigger_load_autosave_slot())
+	_bind_tr(_save_load_auto_load_button, "ui.save.load", "불러오기")
 	_save_load_auto_load_button.name = "AutoSaveLoadButton"
 	_save_load_auto_load_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_save_load_auto_load_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -15946,14 +15999,12 @@ func _ensure_save_load_modal() -> void:
 		slot_hbox.add_child(slot_info_vbox)
 
 		var s_title: Label = Label.new()
-		s_title.text = "SLOT %d: [EMPTY SLOT]" % s_idx
 		s_title.add_theme_font_size_override("font_size", 14)
 		s_title.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 		slot_info_vbox.add_child(s_title)
 		_save_load_slot_title_labels.append(s_title)
 
 		var meta_lbl: Label = Label.new()
-		meta_lbl.text = "No save data recorded."
 		meta_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		meta_lbl.add_theme_font_size_override("font_size", 12)
 		meta_lbl.add_theme_color_override("font_color", COLOR_MUTED)
@@ -15966,15 +16017,17 @@ func _ensure_save_load_modal() -> void:
 		slot_hbox.add_child(btn_row)
 
 		var captured_slot: int = s_idx
-		var load_btn: Button = _create_button("LOAD", func(): trigger_load_manual_slot(captured_slot))
+		var load_btn: Button = _create_button("", func(): trigger_load_manual_slot(captured_slot))
+		_bind_tr(load_btn, "ui.save.load", "불러오기")
 		load_btn.name = "Slot%dLoadButton" % s_idx
 		load_btn.custom_minimum_size = Vector2(78.0, 34.0)
 		UiThemeB.apply_button_theme(load_btn, &"secondary")
-		var ow_btn: Button = _create_button("SAVE NEW", func(): trigger_save_manual_slot(captured_slot))
+		var ow_btn: Button = _create_button("", func(): trigger_save_manual_slot(captured_slot))
 		ow_btn.name = "Slot%dOverwriteButton" % s_idx
 		ow_btn.custom_minimum_size = Vector2(106.0, 34.0)
 		UiThemeB.apply_button_theme(ow_btn, &"gold")
-		var del_btn: Button = _create_button("DELETE", func(): trigger_delete_manual_slot(captured_slot))
+		var del_btn: Button = _create_button("", func(): trigger_delete_manual_slot(captured_slot))
+		_bind_tr(del_btn, "ui.save.delete", "삭제")
 		del_btn.name = "Slot%dDeleteButton" % s_idx
 		del_btn.custom_minimum_size = Vector2(88.0, 34.0)
 		UiThemeB.apply_button_theme(del_btn, &"danger")
@@ -15993,7 +16046,8 @@ func _ensure_save_load_modal() -> void:
 	footer_row.add_theme_constant_override("separation", 12)
 	page_vbox.add_child(footer_row)
 
-	_save_load_cancel_button = _create_button("CANCEL", close_save_load_modal)
+	_save_load_cancel_button = _create_button("", close_save_load_modal)
+	_bind_tr(_save_load_cancel_button, "ui.common.cancel", "취소")
 	_save_load_cancel_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_save_load_cancel_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_save_load_cancel_button.custom_minimum_size = Vector2(108.0, 36.0)
@@ -16011,7 +16065,7 @@ func _ensure_save_load_modal() -> void:
 	seed_center_vbox.add_child(seed_row)
 
 	var seed_lbl: Label = Label.new()
-	seed_lbl.text = "WORLD SEED:"
+	_bind_tr(seed_lbl, "ui.save.seed", "월드 시드")
 	seed_lbl.add_theme_font_size_override("font_size", 14)
 	seed_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	seed_row.add_child(seed_lbl)
@@ -16027,12 +16081,13 @@ func _ensure_save_load_modal() -> void:
 	_world_seed_input.text_submitted.connect(_on_world_seed_submitted)
 	seed_row.add_child(_world_seed_input)
 
-	_world_seed_random_button = _create_button("RANDOM", func(): trigger_randomize_world_seed())
+	_world_seed_random_button = _create_button("", func(): trigger_randomize_world_seed())
+	_bind_tr(_world_seed_random_button, "ui.save.random", "무작위")
 	_world_seed_random_button.name = "WorldSeedRandomButton"
 	_world_seed_random_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_world_seed_random_button.custom_minimum_size = Vector2(114.0, 34.0)
 	UiThemeB.apply_button_theme(_world_seed_random_button, &"secondary")
-	_apply_button_icon(_world_seed_random_button, "res://assets/ui/dice/die_d6_5.png", 20)
+	_apply_button_icon(_world_seed_random_button, "res://assets/ui/dice/die_d6_5.png")
 	seed_row.add_child(_world_seed_random_button)
 
 	_world_seed_code_label = Label.new()
@@ -16042,7 +16097,8 @@ func _ensure_save_load_modal() -> void:
 	_world_seed_code_label.add_theme_color_override("font_color", COLOR_MUTED)
 	seed_center_vbox.add_child(_world_seed_code_label)
 
-	_save_load_close_button = _create_button("CLOSE", close_save_load_modal)
+	_save_load_close_button = _create_button("", close_save_load_modal)
+	_bind_tr(_save_load_close_button, "ui.common.close", "닫기")
 	_save_load_close_button.name = "SaveLoadCloseButton"
 	_save_load_close_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_save_load_close_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -16068,10 +16124,10 @@ func _refresh_save_load_modal() -> void:
 	var auto_valid: bool = bool(auto_meta.get("valid", false))
 	if _save_load_auto_title_label != null:
 		if auto_valid:
-			var a_loc: String = "거점 쉼터" if bool(auto_meta.get("has_shelter", false)) else "야외 캠프"
-			_save_load_auto_title_label.text = "AUTO-SAVE (Sleep Slot) — Day %d · %s" % [int(auto_meta.get("day", 1)), a_loc]
+			var a_loc: String = _tr("ui.save.at_shelter", "거점 쉼터") if bool(auto_meta.get("has_shelter", false)) else _tr("ui.save.outdoors", "야외")
+			_save_load_auto_title_label.text = _tr("ui.save.auto_title", "자동 저장 · %d일차 · %s", [int(auto_meta.get("day", 1)), a_loc])
 		else:
-			_save_load_auto_title_label.text = "AUTO-SAVE (Sleep Slot) — [EMPTY SLOT]"
+			_save_load_auto_title_label.text = _tr("ui.save.auto_empty", "자동 저장 · 비어 있음")
 	if _save_load_auto_meta_label != null:
 		_save_load_auto_meta_label.text = _format_slot_meta_line(auto_meta, true)
 		_save_load_auto_meta_label.add_theme_color_override("font_color", COLOR_TEXT if auto_valid else COLOR_MUTED)
@@ -16085,11 +16141,11 @@ func _refresh_save_load_modal() -> void:
 		var s_num: int = i + 1
 		if i < _save_load_slot_title_labels.size():
 			if svalid:
-				var loc_s: String = "거점 쉼터" if bool(smeta.get("has_shelter", false)) else "야외 탐험"
-				_save_load_slot_title_labels[i].text = "SLOT %d — Day %d · %s" % [s_num, int(smeta.get("day", 1)), loc_s]
+				var loc_s: String = _tr("ui.save.at_shelter", "거점 쉼터") if bool(smeta.get("has_shelter", false)) else _tr("ui.save.outdoors", "야외")
+				_save_load_slot_title_labels[i].text = _tr("ui.save.slot_title", "슬롯 %d · %d일차 · %s", [s_num, int(smeta.get("day", 1)), loc_s])
 				_save_load_slot_title_labels[i].add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 			else:
-				_save_load_slot_title_labels[i].text = "SLOT %d: [EMPTY SLOT]" % s_num
+				_save_load_slot_title_labels[i].text = _tr("ui.save.slot_empty", "슬롯 %d · 비어 있음", [s_num])
 				_save_load_slot_title_labels[i].add_theme_color_override("font_color", COLOR_MUTED)
 		if i < _save_load_slot_cards.size():
 			_save_load_slot_cards[i].add_theme_stylebox_override(
@@ -16113,7 +16169,7 @@ func _refresh_save_load_modal() -> void:
 		if i < _save_load_slot_delete_buttons.size():
 			_save_load_slot_delete_buttons[i].disabled = not svalid
 		if i < _save_load_slot_overwrite_buttons.size():
-			_save_load_slot_overwrite_buttons[i].text = "OVERWRITE" if svalid else "SAVE NEW"
+			_save_load_slot_overwrite_buttons[i].text = _tr("ui.save.overwrite", "덮어쓰기") if svalid else _tr("ui.save.new", "새로 저장")
 			_save_load_slot_overwrite_buttons[i].disabled = (_game_state == null or not is_instance_valid(_game_state))
 			UiThemeB.apply_button_theme(_save_load_slot_overwrite_buttons[i], &"gold" if svalid else &"secondary")
 
