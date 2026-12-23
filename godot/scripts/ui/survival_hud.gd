@@ -9,6 +9,7 @@ extends CanvasLayer
 ## - GameState 시그널은 존재하는 것만 안전하게 연결하며, Autoload GameState가 없어도 크래시 나지 않는다.
 
 const GameStateScript := preload("res://scripts/core/game_state.gd")
+const PhraseTranslation = preload("res://scripts/core/phrase_translation.gd")
 const CombatFx := preload("res://scripts/ui/combat_fx.gd")
 const UserSettings := preload("res://scripts/ui/user_settings.gd")
 const AudioManager := preload("res://scripts/ui/audio_manager.gd")
@@ -89,7 +90,7 @@ const LOG_COLLAPSED_BG_ALPHA: float = 0.78
 const LOG_EXPANDED_BG_ALPHA: float = 0.78
 const CLEAN_RIBBON_HEIGHT: float = 90.0
 const COMPACT_RIBBON_HEIGHT: float = 186.0 # 세로 화면 2줄 리본 (폭 1152 기준, 폭에 비례)
-const RIBBON_MODAL_HEIGHT: float = 54.0
+const RIBBON_MODAL_HEIGHT: float = 58.0
 const RIBBON_NUMBER_SAMPLE: String = "100!" # 칸 폭은 항상 3자리 숫자 + 위험 표시 기준으로 고정한다
 const RIBBON_DELTA_SAMPLE: String = "▼100"
 # 상단 리본에 보일 항목. 순서·아이콘·방향을 바꾸려면 여기만 고친다. 이름과 설명은 ui.vital.<key>.name / .desc
@@ -135,6 +136,7 @@ const INVERSE_VITAL_CAUTION_RATIO: float = 0.30
 const INVERSE_VITAL_WARN_RATIO: float = 0.70
 const COLOR_KIT_SCRIM: Color = Color(0.93, 0.87, 0.77, 0.62) # 새 창 뒤를 덮는 밝은 양피지색
 const BODY_TEMP_BAR_RANGE: Vector2 = Vector2(30.0, 42.0) # 체온 막대 양 끝(℃)
+const COMBAT_END_HOLD_SEC: float = 0.8 # 마지막 타격 뒤 보상·결과 창이 열리기까지
 const KIT_ICON_SIZE: float = 26.0 # 버튼 아이콘 공통 크기 (V2-04)
 const CORNER_CLOSE_BUTTON_SIZE: Vector2 = Vector2(32.0, 30.0)
 const RIGHT_PARCHMENT_PANEL_WIDTH: float = 400.0
@@ -435,9 +437,9 @@ var _sound_controls: Array[Dictionary] = []
 var motion_enabled: bool = DisplayServer.get_name() != "headless"
 var _combat_fx: CombatFx = CombatFx.new()
 var _dice_card: DiceRollCard = null
+var _is_combat_motion: bool = false # 전투 연출 중. 끝날 때까지 전투 창을 행동 전 모습으로 붙잡고 결과 창을 가린다
 var _bound_texts: Array[Dictionary] = []
 var _trimmed_icons: Dictionary = {} # 경로 -> 투명 여백을 잘라 낸 아이콘
-var _combat_dice_strip: Control = null
 var _combat_fx_timer: Tween = null
 var _motion_shield: Control = null
 var _veiled_layers: Array[CanvasItem] = []
@@ -767,6 +769,7 @@ func _ready() -> void:
 	_user_settings = UserSettings.load_all(_settings_path)
 	_setup_audio()
 	_ensure_item_translations_loaded()
+	PhraseTranslation.install()
 	_legacy_log_bar_user_visible = show_log_bar_on_start
 	_legacy_inspector_user_visible = show_tile_inspector_on_start
 	_build_ui()
@@ -4123,7 +4126,7 @@ func _add_ribbon_cell(spec: Dictionary) -> void:
 	holder.add_theme_constant_override("separation", 3)
 	_ribbon_gauge_row.add_child(holder)
 	var icon_name: String = str(spec["icon"])
-	var icon_tex: Texture2D = _load_cached_item_texture(icon_name) if icon_name.begins_with("res://") else _get_hud_icon(icon_name)
+	var icon_tex: Texture2D = _get_trimmed_icon(icon_name) if icon_name.begins_with("res://") else _get_hud_icon(icon_name)
 	var icon: Control = _create_icon_rect(icon_tex, 30.0) if icon_tex != null else _create_label(str(spec["symbol"]), 18, COLOR_NAVY_TEXT)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(icon)
@@ -4136,8 +4139,12 @@ func _add_ribbon_cell(spec: Dictionary) -> void:
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		label.add_theme_font_size_override("font_size", font_size)
 		label.add_theme_color_override("font_color", COLOR_NAVY_TEXT)
-		holder.add_child(label)
 		labels.append(label)
+	holder.add_child(labels[0])
+	# 변화량은 숫자 바로 아래에 겹쳐 둔다. 옆 칸을 차지하지 않는 만큼 아이콘과 숫자를 키운다.
+	labels[0].clip_text = false
+	labels[0].add_child(labels[1])
+	labels[1].set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_ribbon_cells[key] = {
 		"holder": holder, "icon": icon, "label": labels[0], "delta": labels[1],
 		"value": 0, "max": 100, "inverse": bool(spec["inverse"]), "show_change": bool(spec["show_change"]),
@@ -4274,12 +4281,12 @@ func _layout_status_ribbon() -> void:
 	# 상태·효과 칸이 숨는 동안(책 모달)이나 둘째 줄에서는 수치 묶음을 가운데에 둔다
 	_ribbon_gauge_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL if (is_compact or modal_open) else Control.SIZE_SHRINK_END
 	_ribbon_gauge_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_ribbon_gauge_row.add_theme_constant_override("separation", int(5.0 * k) if is_compact else 2)
+	_ribbon_gauge_row.add_theme_constant_override("separation", int(5.0 * k) if is_compact else 8)
 	_top_vitals_ribbon_panel.custom_minimum_size.y = (72.0 * k if is_compact else RIBBON_MODAL_HEIGHT) if modal_open else _get_ribbon_height()
 
-	var number_size: int = maxi(12, int(31.0 * k)) if is_compact else 18
-	var delta_size: int = maxi(9, int(17.0 * k)) if is_compact else 11
-	var icon_px: float = 40.0 * k if is_compact else 26.0
+	var number_size: int = maxi(12, int(31.0 * k)) if is_compact else 26
+	var delta_size: int = maxi(9, int(17.0 * k)) if is_compact else (15 if modal_open else 12)
+	var icon_px: float = 40.0 * k if is_compact else 40.0
 	var font: Font = _ribbon_ap_label.get_theme_font("font")
 	var number_w: float = ceilf(font.get_string_size(RIBBON_NUMBER_SAMPLE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
 	var temp_w: float = ceilf(font.get_string_size("36.5!", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
@@ -4289,8 +4296,22 @@ func _layout_status_ribbon() -> void:
 		(cell["icon"] as Control).custom_minimum_size = Vector2(icon_px, icon_px)
 		(cell["label"] as Label).custom_minimum_size.x = temp_w if key == "body_temp" else number_w
 		(cell["label"] as Label).add_theme_font_size_override("font_size", number_size)
-		(cell["delta"] as Label).custom_minimum_size.x = delta_w
-		(cell["delta"] as Label).add_theme_font_size_override("font_size", delta_size)
+		var delta_label: Label = cell["delta"] as Label
+		delta_label.add_theme_font_size_override("font_size", delta_size)
+		var number_box: float = (cell["label"] as Label).custom_minimum_size.x
+		if modal_open and not is_compact: # 낮은 띠에서는 숫자 옆에, 지도에서는 숫자 아래에 둔다
+			(cell["label"] as Label).custom_minimum_size.x = number_box + delta_w
+			delta_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+			delta_label.offset_left = number_box + (4.0 if key == "body_temp" else -6.0)
+			delta_label.offset_top = 0.0
+			delta_label.offset_right = 0.0
+			delta_label.offset_bottom = 0.0
+		else:
+			delta_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+			delta_label.offset_left = 0.0
+			delta_label.offset_right = maxf(0.0, delta_w - number_box)
+			delta_label.offset_top = -float(number_size) * 0.38
+			delta_label.offset_bottom = delta_label.offset_top + delta_size * 1.4
 	var ap_size: int = maxi(12, int(30.0 * k)) if is_compact else 17
 	_ribbon_ap_label.add_theme_font_size_override("font_size", ap_size)
 	_ribbon_ap_box.visible = modal_open # 지도에서는 하단 턴 종료 버튼이 보여 주고, 그 버튼이 가려지는 창에서만 위에 나온다
@@ -6365,7 +6386,7 @@ func _refresh_visible_vital_previews() -> void:
 		_apply_preview_overlay(entry["bar"] as ProgressBar, entry["preview"] as ColorRect, delta, key == "infection")
 		var delta_label: Label = entry["delta"] as Label
 		delta_label.text = "" if is_zero_approx(delta) else ("%+.1f" % delta if key == "body_temp" else _format_signed(int(delta)))
-		delta_label.add_theme_color_override("font_color", Color(0.80, 1.0, 0.78) if (delta < 0.0) == (key == "infection") else Color(1.0, 0.80, 0.74))
+		delta_label.add_theme_color_override("font_color", COLOR_OK if (delta < 0.0) == (key == "infection") else COLOR_WARN)
 
 
 func _apply_preview_overlay(bar: ProgressBar, rect: ColorRect, delta: float, is_inverse: bool) -> void:
@@ -9449,6 +9470,7 @@ func _ensure_sleep_summary_modal() -> void:
 	frame.add_child(title["root"] as Control)
 	var page: PanelContainer = PanelContainer.new()
 	page.name = "SleepPageCard"
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_theme_stylebox_override("panel", _create_kit_page_style(14.0, 11.0))
 	frame.add_child(page)
 	var body: VBoxContainer = VBoxContainer.new()
@@ -9468,13 +9490,14 @@ func _ensure_sleep_summary_modal() -> void:
 	# 2) 상태 변화 | 야간 이벤트
 	var two_col: HBoxContainer = HBoxContainer.new()
 	two_col.name = "SleepTwoColRow"
+	two_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	two_col.add_theme_constant_override("separation", 10)
 	body.add_child(two_col)
 	var stat_box: VBoxContainer = _create_sleep_section(two_col, "SleepStatChangesCard")
 	_sleep_stat_header_label = stat_box.get_meta("header") as Label
 	_sleep_stat_rows.clear()
 	for spec: Array in [["hp", "icon_hp"], ["hunger", "icon_food"], ["thirst", "icon_water"], ["stress", "icon_stress"], ["body_temp", ""], ["ap", "icon_ap"]]:
-		var icon: Control = UiGlyph.make(&"thermometer", 20.0, Color(0.74, 0.27, 0.20)) if spec[0] == "body_temp" else _create_icon_rect(_get_hud_icon(spec[1]), 20.0)
+		var icon: Control = UiGlyph.make(&"thermometer", 34.0, Color(0.74, 0.27, 0.20)) if spec[0] == "body_temp" else _create_icon_rect(_get_hud_icon(spec[1]), 34.0)
 		_add_sleep_stat_row(stat_box, spec[0], icon)
 	_sleep_ap_label = _sleep_stat_rows["ap"]["value"] as Label
 
@@ -9485,7 +9508,7 @@ func _ensure_sleep_summary_modal() -> void:
 	night_row.add_theme_constant_override("separation", 12)
 	night_box.add_child(night_row)
 	var art_frame: PanelContainer = PanelContainer.new()
-	art_frame.custom_minimum_size = Vector2(168.0, 124.0)
+	art_frame.custom_minimum_size = Vector2(206.0, 168.0)
 	art_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	art_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, COLOR_BRASS, 3, 4, 4.0, 4.0))
 	night_row.add_child(art_frame)
@@ -9517,7 +9540,7 @@ func _ensure_sleep_summary_modal() -> void:
 	_sleep_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	goal_box.add_child(_sleep_objective_label)
 
-	# 4) 왼쪽 구석 저장 표시 + 가운데 황동 버튼
+	# 4) 왼쪽 저장 표시 + 오른쪽 황동 버튼
 	var footer: HBoxContainer = HBoxContainer.new()
 	body.add_child(footer)
 	_sleep_autosave_badge_label = _create_kit_label("", 12, COLOR_MUTED)
@@ -9528,13 +9551,10 @@ func _ensure_sleep_summary_modal() -> void:
 	footer.add_child(_sleep_autosave_badge_label)
 	_sleep_confirm_button = _create_button("", close_sleep_summary_modal)
 	_sleep_confirm_button.name = "SleepSummaryConfirmButton"
-	_sleep_confirm_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_sleep_confirm_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_sleep_confirm_button.custom_minimum_size.x = 320.0
 	_apply_kit_button(_sleep_confirm_button, true, 50.0, 18, &"sun")
 	footer.add_child(_sleep_confirm_button)
-	var balance: Control = Control.new()
-	balance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	footer.add_child(balance)
 	_add_round_close_button(_sleep_modal_panel, close_sleep_summary_modal)
 	apply_responsive_layout()
 
@@ -9613,16 +9633,18 @@ func _add_sleep_stat_row(parent: VBoxContainer, key: String, icon: Control) -> v
 		line.custom_minimum_size = Vector2(0.0, 1.0)
 		parent.add_child(line)
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	row.add_theme_constant_override("separation", 12)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.custom_minimum_size.y = 38.0
 	parent.add_child(row)
 	row.add_child(icon)
-	var name_label: Label = _create_kit_label("", 14, COLOR_TEXT)
+	var name_label: Label = _create_kit_label("", 18, COLOR_TEXT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_label)
-	var value_label: Label = _create_kit_label("", 14, COLOR_TEXT)
+	var value_label: Label = _create_kit_label("", 22, COLOR_TEXT)
 	row.add_child(value_label)
-	var delta_label: Label = _create_kit_label("", 14, COLOR_MUTED)
-	delta_label.custom_minimum_size.x = 58.0
+	var delta_label: Label = _create_kit_label("", 20, COLOR_MUTED)
+	delta_label.custom_minimum_size.x = 84.0
 	delta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(delta_label)
 	_sleep_stat_rows[key] = {"name": name_label, "value": value_label, "delta": delta_label}
@@ -10348,8 +10370,8 @@ func _veil_new_modals() -> void:
 	if not is_motion_locked():
 		return
 	_motion_shield.move_to_front()
-	var is_board_motion: bool = not _combat_fx.has_running()
-	for layer: CanvasItem in [_event_modal_layer, _loot_modal_layer, _sleep_modal_layer, _death_warning_layer, _end_modal_layer, _combat_session_layer if is_board_motion else null, _combat_popup_layer if _is_dice_rolling() else null]:
+	var is_board_motion: bool = not _is_combat_motion
+	for layer: CanvasItem in [_event_modal_layer, _loot_modal_layer, _sleep_modal_layer, _death_warning_layer, _end_modal_layer, _combat_session_layer if is_board_motion else null, _combat_popup_layer if _is_combat_motion or _is_dice_rolling() else null]:
 		if layer != null and layer.visible and not _veiled_layers.has(layer):
 			layer.modulate.a = 0.0
 			_veiled_layers.append(layer)
@@ -10362,6 +10384,14 @@ func _end_motion_lock() -> void:
 	if _combat_fx_timer != null:
 		_combat_fx_timer.kill()
 		_combat_fx_timer = null
+	if _is_combat_motion:
+		_is_combat_motion = false
+		if _combat_player_mini != null and is_instance_valid(_combat_player_mini): # 적 말은 새로 만들어지지만 생존자 말은 계속 쓴다
+			_combat_player_mini.rotation_degrees = 0.0
+			_combat_player_mini.modulate = Color.WHITE
+		_refresh_manual_combat_ui()
+		if not _veiled_layers.is_empty() and _dice_card != null:
+			_dice_card.hide_card() # 보상 창 위에 주사위가 남지 않게 한다
 	for layer: CanvasItem in _veiled_layers:
 		if is_instance_valid(layer):
 			layer.modulate.a = 1.0
@@ -10382,13 +10412,7 @@ func _show_dice_card(spec: Dictionary) -> float:
 	if _dice_card == null:
 		_dice_card = DiceRollCard.new()
 		_root_control.add_child(_dice_card)
-		_dice_card.landed.connect(func() -> void:
-			if _combat_dice_strip != null and is_instance_valid(_combat_dice_strip):
-				_combat_dice_strip.modulate.a = 1.0
-		)
 	var is_animated: bool = _can_play_motion()
-	if _combat_dice_strip != null and is_instance_valid(_combat_dice_strip):
-		_combat_dice_strip.modulate.a = 0.0 if is_animated else 1.0 # 굴리는 동안 아래 기록 줄이 결과를 먼저 알려 주지 않게 한다
 	_dice_card.play(spec, is_animated)
 	# 전투에서는 두 말 사이, 맵 이벤트에서는 화면 가운데에 띄운다
 	_dice_card.set_anchors_preset(Control.PRESET_CENTER)
@@ -10485,9 +10509,28 @@ func _play_combat_fx(report: Dictionary, target_index: int) -> void:
 		var target: Control = enemy_mini if is_player else _combat_player_mini
 		if bool(event["hit"]) and _audio != null:
 			_audio.play_sfx_after(&"sfx_hit_light", at_sec + CombatFx.LUNGE_READY_SEC + CombatFx.LUNGE_DASH_SEC)
+		var strike_sec: float = at_sec
 		at_sec = _combat_fx.play_strike(attacker, target, 1.0 if is_player else -1.0, int(event["damage"]), is_heavy and bool(event["hit"]), miss_text, at_sec)
+		if bool(event["hit"]):
+			var contact_sec: float = strike_sec + CombatFx.LUNGE_READY_SEC + CombatFx.LUNGE_DASH_SEC
+			_combat_fx.call_after(target, contact_sec, _show_combat_hp.bind(target_index if is_player else -1, int(event["target_hp"])))
+			if int(event["target_hp"]) <= 0:
+				at_sec = _combat_fx.play_defeat(target, 1.0 if is_player else -1.0, at_sec)
+	if at_sec > 0.0 and bool(_active_combat_session.call("is_finished")):
+		at_sec += COMBAT_END_HOLD_SEC
 	if at_sec > 0.0:
 		_hold_motion_lock(at_sec)
+
+
+## 맞는 순간 말 아래의 HP만 먼저 바꾼다. index가 -1이면 생존자다.
+func _show_combat_hp(index: int, hp: int) -> void:
+	if index < 0:
+		var lines: PackedStringArray = _combat_player_piece_label.text.split("\n")
+		var player: Dictionary = _active_combat_session.get("player") as Dictionary
+		_combat_player_piece_label.text = "%s\nHP %d/%d" % [lines[0], hp, int(player["max_hp"])]
+	elif index < _combat_target_buttons.size():
+		var enemy: Dictionary = (_active_combat_session.get("enemies") as Array)[index] as Dictionary
+		_combat_target_buttons[index].text = "%s\nHP %d/%d" % [_combat_target_buttons[index].text.get_slice("\n", 0), hp, int(enemy["max_hp"])]
 
 
 func _get_combat_enemy_mini(index: int) -> Control:
@@ -10830,13 +10873,27 @@ func _create_item_art_atlas(tex: Texture2D) -> Texture2D:
 	return tex
 
 
-## 상태창 한 줄: [아이콘][막대: 안쪽 수치 + 오른쪽 예상 변화]. 체온만 파랑→빨강 띠 위에 바늘로 표시한다.
-func _add_backpack_vital_bar_row(parent: VBoxContainer, key: String, icon: Control, bar_color: Color) -> void:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	parent.add_child(row)
-	row.add_child(icon)
+## 상태창 한 칸: 윗줄 [아이콘 이름 … 수치 예상 변화], 아랫줄 얇은 막대. 체온은 파랑→빨강 띠 위에 바늘로 표시한다.
+func _add_backpack_vital_cell(parent: GridContainer, key: String, icon: Control, bar_color: Color) -> void:
+	var cell: VBoxContainer = VBoxContainer.new()
+	cell.name = "VitalCell_%s" % key
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cell.alignment = BoxContainer.ALIGNMENT_CENTER
+	cell.add_theme_constant_override("separation", 3)
+	parent.add_child(cell)
+	var head: HBoxContainer = HBoxContainer.new()
+	head.add_theme_constant_override("separation", 6)
+	cell.add_child(head)
+	head.add_child(icon)
+	var name_label: Label = _create_kit_label("", 13, COLOR_MUTED)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.clip_text = true
+	head.add_child(name_label)
+	var delta_label: Label = _create_kit_label("", 13, COLOR_OK)
+	head.add_child(delta_label)
+	var value_label: Label = _create_kit_label("", 17, COLOR_TEXT)
+	head.add_child(value_label)
 
 	var is_temp: bool = key == "body_temp"
 	var bar: ProgressBar = ProgressBar.new()
@@ -10845,23 +10902,17 @@ func _add_backpack_vital_bar_row(parent: VBoxContainer, key: String, icon: Contr
 	bar.step = 0.1
 	bar.show_percentage = false
 	bar.clip_contents = true
-	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bar.custom_minimum_size = Vector2(0.0, 22.0)
+	bar.custom_minimum_size = Vector2(0.0, 7.0)
 	bar.mouse_filter = Control.MOUSE_FILTER_PASS
-	var track: StyleBoxFlat = UiThemeB.create_panel_style(bar_color.lerp(UiThemeB.COLOR_SAND, 0.72), bar_color.darkened(0.35), 1, 6, 0.0, 0.0)
-	var fill: StyleBoxFlat = UiThemeB.create_panel_style(bar_color, bar_color.darkened(0.35), 1, 6, 0.0, 0.0)
-	for style: StyleBoxFlat in [track, fill]:
-		style.shadow_size = 0
-	bar.add_theme_stylebox_override("background", track)
-	bar.add_theme_stylebox_override("fill", fill)
-	row.add_child(bar)
+	bar.add_theme_stylebox_override("background", _create_flat_style(Color(UiThemeB.COLOR_SAND_DEEP, 0.75), 4))
+	bar.add_theme_stylebox_override("fill", _create_flat_style(bar_color, 4))
+	cell.add_child(bar)
 
 	var needle: ColorRect = null
 	if is_temp:
 		var gradient: Gradient = Gradient.new()
 		gradient.offsets = PackedFloat32Array([0.0, 0.40, 0.58, 1.0])
-		gradient.colors = PackedColorArray([Color(0.28, 0.58, 0.82), Color(0.60, 0.80, 0.78), Color(0.95, 0.82, 0.48), Color(0.90, 0.36, 0.24)])
+		gradient.colors = PackedColorArray([Color(0.42, 0.62, 0.76), Color(0.66, 0.78, 0.74), Color(0.90, 0.80, 0.56), Color(0.82, 0.46, 0.36)])
 		var band_tex: GradientTexture2D = GradientTexture2D.new()
 		band_tex.gradient = gradient
 		band_tex.height = 4
@@ -10871,74 +10922,79 @@ func _add_backpack_vital_bar_row(parent: VBoxContainer, key: String, icon: Contr
 		bar.add_theme_stylebox_override("fill", StyleBoxEmpty.new())
 		needle = ColorRect.new()
 		needle.color = COLOR_NAVY
-		needle.anchor_top = 0.66 # 가운데 수치를 가리지 않게 아래쪽에만 그린다
 		needle.anchor_bottom = 1.0
-		needle.offset_left = -2.5
-		needle.offset_right = 2.5
+		needle.offset_left = -2.0
+		needle.offset_right = 2.0
 		needle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
 	var preview: ColorRect = _create_preview_overlay(bar)
 	if needle != null:
 		bar.add_child(needle)
-	var value_label: Label = _create_bar_label(HORIZONTAL_ALIGNMENT_CENTER)
-	bar.add_child(value_label)
-	var delta_label: Label = _create_bar_label(HORIZONTAL_ALIGNMENT_RIGHT)
-	delta_label.offset_right = -6.0
-	bar.add_child(delta_label)
-	_backpack_vital_bars[key] = {"bar": bar, "val": value_label, "delta": delta_label, "preview": preview, "needle": needle}
+	_backpack_vital_bars[key] = {"bar": bar, "name": name_label, "val": value_label, "delta": delta_label, "preview": preview, "needle": needle}
 
 
-func _create_bar_label(alignment: HorizontalAlignment) -> Label:
-	var label: Label = _create_kit_label("", 13, UiThemeB.COLOR_CREAM)
-	label.set_anchors_preset(Control.PRESET_FULL_RECT)
-	label.horizontal_alignment = alignment
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_color_override("font_outline_color", UiThemeB.COLOR_INK.darkened(0.35))
-	label.add_theme_constant_override("outline_size", 6)
-	return label
+## 테두리와 그림자가 없는 단색 바탕
+func _create_flat_style(color: Color, radius: int, pad: Vector2 = Vector2.ZERO) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = color
+	style.set_corner_radius_all(radius)
+	style.content_margin_left = pad.x
+	style.content_margin_right = pad.x
+	style.content_margin_top = pad.y
+	style.content_margin_bottom = pad.y
+	return style
 
 
-## 스탯창 배지: 네이비 방패 기호 + 이름 + 수치. 버프는 초록 ▲, 디버프는 빨강 ▼.
+## 좁은 칸에 쓰는 스탯 이름. 영어는 낱말이 길어 STR, AGI처럼 줄인다.
+func _get_stat_short_name(stat_key: String) -> String:
+	if get_locale_code() == "en":
+		for spec: Dictionary in STAT_DISPLAY_ORDER:
+			if str(spec["key"]) == stat_key:
+				return str(spec["label"]).get_slice("(", 1).trim_suffix(")")
+	return _tr("ui.stat.willpower_short", "의지") if stat_key == "willpower" else _tr("ui.stat.%s" % stat_key, stat_key)
+
+
+func _create_hairline() -> ColorRect:
+	var line: ColorRect = ColorRect.new()
+	line.color = Color(UiThemeB.COLOR_SAND_DEEP.darkened(0.12), 0.8)
+	line.custom_minimum_size = Vector2(0.0, 1.0)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return line
+
+
+## 스탯창 한 칸: 기호 + 이름 + 수치. 버프는 초록 ▲, 디버프는 빨강 ▼.
 func _create_backpack_stat_badge(stat_key: String) -> Control:
 	var plate: PanelContainer = PanelContainer.new()
 	plate.name = "StatBadge_%s" % stat_key
 	plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	plate.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	plate.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, COLOR_NAVY, 2, 6, 3.0, 1.0))
+	plate.add_theme_stylebox_override("panel", _create_flat_style(Color(UiThemeB.COLOR_SAND, 0.75), 7, Vector2(9.0, 4.0)))
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 5)
 	plate.add_child(row)
-	var shield: UiGlyph = UiGlyph.make(&"shield", 30.0, COLOR_NAVY)
-	row.add_child(shield)
-	var mark: UiGlyph = UiGlyph.make(StringName(stat_key), 16.0, UiGlyph.BRASS_LIGHT)
-	mark.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
-	shield.add_child(mark)
-	var name_label: Label = _create_kit_label("", 13, UiThemeB.COLOR_WOOD_DARK)
+	row.add_child(UiGlyph.make(StringName(stat_key), 16.0, UiThemeB.COLOR_WOOD_FRAME))
+	var name_label: Label = _create_kit_label("", 13, COLOR_MUTED)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.clip_text = true
 	row.add_child(name_label)
-	var value_label: Label = _create_kit_label("", 16, COLOR_TEXT)
-	row.add_child(value_label)
-	var delta_label: Label = _create_kit_label("", 13, COLOR_OK)
+	var delta_label: Label = _create_kit_label("", 12, COLOR_OK)
 	row.add_child(delta_label)
+	var value_label: Label = _create_kit_label("", 17, COLOR_TEXT)
+	row.add_child(value_label)
 	_backpack_stat_badges[stat_key] = {"plate": plate, "name": name_label, "value": value_label, "delta": delta_label}
 	return plate
 
 
-## 파생 수치 칸: 기호 + 숫자. 이름은 길게 누르거나 마우스를 올리면 나온다.
-func _create_backpack_derived_chip(key: String, glyph: StringName) -> Control:
-	var chip: PanelContainer = PanelContainer.new()
+## 파생 수치 한 칸: 작은 이름 위에 숫자
+func _create_backpack_derived_chip(key: String) -> Control:
+	var chip: VBoxContainer = VBoxContainer.new()
 	chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	chip.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_SAND_DEEP.darkened(0.12), 1, 5, 5.0, 1.0))
-	var row: HBoxContainer = HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 4)
-	chip.add_child(row)
-	row.add_child(UiGlyph.make(glyph, 15.0, UiThemeB.COLOR_WOOD_DARK))
-	var label: Label = _create_kit_label("", 12, COLOR_TEXT)
-	row.add_child(label)
-	_backpack_derived_chips[key] = {"chip": chip, "label": label}
+	chip.add_theme_constant_override("separation", -2)
+	var name_label: Label = _create_kit_label("", 12, COLOR_MUTED)
+	var label: Label = _create_kit_label("", 16, UiThemeB.COLOR_WOOD_DARK)
+	for part: Label in [name_label, label]:
+		part.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		part.clip_text = true
+		chip.add_child(part)
+	_backpack_derived_chips[key] = {"chip": chip, "name": name_label, "label": label}
 	return chip
 
 
@@ -11008,7 +11064,7 @@ func _ensure_backpack_modal() -> void:
 	two_col_hbox.add_theme_constant_override("separation", 8)
 	vbox.add_child(two_col_hbox)
 
-	# ==================== 좌측 페이지: 상태창 40% / 스탯창 40% / 장비창 20% ====================
+	# ==================== 좌측 페이지: 상태창 / 스탯창 / 장비창 ====================
 	var status_equip_card: PanelContainer = PanelContainer.new()
 	status_equip_card.name = "BackpackStatsEquipPanel"
 	status_equip_card.custom_minimum_size = Vector2(370.0, 0.0)
@@ -11022,79 +11078,78 @@ func _ensure_backpack_modal() -> void:
 	se_vbox.add_theme_constant_override("separation", 6)
 	status_equip_card.add_child(se_vbox)
 
-	# 상태창: 초상화 메달 + 막대 6종
+	# 상태창: 초상화 + 이름·상태 효과, 아래에 수치 6종을 2열로 둔다
+	var vitals_section: VBoxContainer = VBoxContainer.new()
+	vitals_section.name = "BackpackVitalsSection"
+	vitals_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vitals_section.size_flags_stretch_ratio = 5.0
+	vitals_section.add_theme_constant_override("separation", 4)
+	se_vbox.add_child(vitals_section)
 	var char_hdr: HBoxContainer = HBoxContainer.new()
-	char_hdr.name = "BackpackVitalsSection"
-	char_hdr.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	char_hdr.size_flags_stretch_ratio = 4.0
-	char_hdr.add_theme_constant_override("separation", 8)
-	se_vbox.add_child(char_hdr)
+	char_hdr.add_theme_constant_override("separation", 12)
+	vitals_section.add_child(char_hdr)
 
 	var portrait_frame: PanelContainer = PanelContainer.new()
-	portrait_frame.custom_minimum_size = Vector2(84.0, 84.0)
-	portrait_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	portrait_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, COLOR_BRASS, 3, 42, 5.0, 5.0))
+	portrait_frame.custom_minimum_size = Vector2(62.0, 62.0)
+	portrait_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_LIGHT, 2, 31, 4.0, 4.0))
 	char_hdr.add_child(portrait_frame)
-
 	var portrait_tex: Texture2D = _load_cached_item_texture("res://assets/ui/portrait_survivor.png")
 	if portrait_tex == null:
 		portrait_tex = _load_cached_item_texture("res://assets/enemies/piece_player.png")
 	if portrait_tex != null:
-		var p_rect: TextureRect = TextureRect.new()
-		p_rect.texture = portrait_tex
-		p_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		p_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		portrait_frame.add_child(p_rect)
-	else:
-		var p_emblem: Label = Label.new()
-		p_emblem.text = "🧭"
-		p_emblem.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		p_emblem.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		p_emblem.add_theme_font_size_override("font_size", 38)
-		portrait_frame.add_child(p_emblem)
+		portrait_frame.add_child(_create_icon_rect(portrait_tex, 50.0))
 
-	var vitals_col: VBoxContainer = VBoxContainer.new()
-	vitals_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vitals_col.add_theme_constant_override("separation", 2)
-	char_hdr.add_child(vitals_col)
+	var title_col: VBoxContainer = VBoxContainer.new()
+	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_col.add_theme_constant_override("separation", 1)
+	char_hdr.add_child(title_col)
+	var survivor_label: Label = _create_kit_label("", 19, UiThemeB.COLOR_WOOD_DARK)
+	_bind_tr(survivor_label, "ui.backpack.survivor", "생존자")
+	title_col.add_child(survivor_label)
+	_backpack_active_effects_label = _create_kit_label("", 13, COLOR_OK)
+	_backpack_active_effects_label.clip_text = true
+	_backpack_active_effects_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title_col.add_child(_backpack_active_effects_label)
 
+	var vital_grid: GridContainer = GridContainer.new()
+	vital_grid.columns = 2
+	vital_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vital_grid.add_theme_constant_override("h_separation", 18)
+	vital_grid.add_theme_constant_override("v_separation", 2)
+	vitals_section.add_child(vital_grid)
 	_backpack_vital_bars.clear()
-	_add_backpack_vital_bar_row(vitals_col, "hp", _create_icon_rect(_get_hud_icon("icon_hp"), 22.0), Color(0.80, 0.29, 0.25))
-	_add_backpack_vital_bar_row(vitals_col, "hunger", _create_icon_rect(_get_hud_icon("icon_food"), 22.0), Color(0.80, 0.54, 0.18))
-	_add_backpack_vital_bar_row(vitals_col, "thirst", _create_icon_rect(_get_hud_icon("icon_water"), 22.0), Color(0.24, 0.50, 0.68))
-	_add_backpack_vital_bar_row(vitals_col, "stress", _create_icon_rect(_get_hud_icon("icon_stress"), 22.0), UiThemeB.COLOR_STRESS_PURPLE)
-	_add_backpack_vital_bar_row(vitals_col, "infection", UiGlyph.make(&"infection", 22.0, Color(0.44, 0.47, 0.13)), Color(0.55, 0.58, 0.18))
-	_add_backpack_vital_bar_row(vitals_col, "body_temp", UiGlyph.make(&"thermometer", 22.0, Color(0.74, 0.27, 0.20)), Color(0.60, 0.72, 0.74))
-	se_vbox.add_child(_create_kit_divider())
+	_add_backpack_vital_cell(vital_grid, "hp", _create_icon_rect(_get_hud_icon("icon_hp"), 20.0), Color(0.78, 0.40, 0.36))
+	_add_backpack_vital_cell(vital_grid, "stress", _create_icon_rect(_get_hud_icon("icon_stress"), 20.0), Color(0.58, 0.48, 0.68))
+	_add_backpack_vital_cell(vital_grid, "hunger", _create_icon_rect(_get_hud_icon("icon_food"), 20.0), Color(0.80, 0.60, 0.32))
+	_add_backpack_vital_cell(vital_grid, "thirst", _create_icon_rect(_get_hud_icon("icon_water"), 20.0), Color(0.40, 0.60, 0.72))
+	_add_backpack_vital_cell(vital_grid, "infection", UiGlyph.make(&"infection", 20.0, Color(0.50, 0.53, 0.24)), Color(0.58, 0.61, 0.30))
+	_add_backpack_vital_cell(vital_grid, "body_temp", UiGlyph.make(&"thermometer", 20.0, Color(0.72, 0.38, 0.32)), Color(0.60, 0.72, 0.74))
+	se_vbox.add_child(_create_hairline())
 
-	# 스탯창: 6대 스탯 방패 배지 2열 3행 + 파생 수치 + 효과
+	# 스탯창: 6대 스탯 3열 2행 + 파생 수치 한 줄
 	var stats_section: VBoxContainer = VBoxContainer.new()
 	stats_section.name = "BackpackStatsSection"
 	stats_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stats_section.size_flags_stretch_ratio = 4.0
+	stats_section.size_flags_stretch_ratio = 3.0
 	stats_section.alignment = BoxContainer.ALIGNMENT_CENTER
-	stats_section.add_theme_constant_override("separation", 5)
+	stats_section.add_theme_constant_override("separation", 8)
 	se_vbox.add_child(stats_section)
 	var stat_grid: GridContainer = GridContainer.new()
 	stat_grid.name = "BackpackStatGrid"
-	stat_grid.columns = 2
-	stat_grid.add_theme_constant_override("h_separation", 8)
-	stat_grid.add_theme_constant_override("v_separation", 4)
+	stat_grid.columns = 3
+	stat_grid.add_theme_constant_override("h_separation", 6)
+	stat_grid.add_theme_constant_override("v_separation", 6)
 	stats_section.add_child(stat_grid)
 	_backpack_stat_badges.clear()
 	for stat_spec: Dictionary in STAT_DISPLAY_ORDER:
 		stat_grid.add_child(_create_backpack_stat_badge(str(stat_spec["key"])))
 	var derived_row: HBoxContainer = HBoxContainer.new()
-	derived_row.add_theme_constant_override("separation", 5)
 	stats_section.add_child(derived_row)
 	_backpack_derived_chips.clear()
-	for chip_spec: Array in [["attack", &"weapon"], ["defense", &"shield"], ["luck", &"investigation"], ["flee", &"agility"]]:
-		derived_row.add_child(_create_backpack_derived_chip(chip_spec[0], chip_spec[1]))
-	_backpack_active_effects_label = _create_kit_label("", 12, COLOR_OK)
-	_backpack_active_effects_label.clip_text = true
-	_backpack_active_effects_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	stats_section.add_child(_backpack_active_effects_label)
-	se_vbox.add_child(_create_kit_divider())
+	for chip_key: String in ["attack", "defense", "luck", "flee"]:
+		derived_row.add_child(_create_backpack_derived_chip(chip_key))
+	se_vbox.add_child(_create_hairline())
 
 	# 하단 장비 3칸 가로 나란히 3카드 (Main Hand / Clothing / Accessory)
 	var equip_row: HBoxContainer = HBoxContainer.new()
@@ -12381,13 +12436,17 @@ func _refresh_backpack_stats_and_equipment() -> void:
 			var bar: ProgressBar = entry["bar"] as ProgressBar
 			bar.max_value = float(values[key][1])
 			bar.value = float(values[key][0])
-			(entry["val"] as Label).text = "%d / %d" % values[key]
+			(entry["name"] as Label).text = _get_vital_name(key)
+			(entry["val"] as Label).text = str(values[key][0])
+			var state_color: Color = _get_vital_state_color(key, bar.value, bar.max_value)
+			(entry["val"] as Label).add_theme_color_override("font_color", COLOR_TEXT if state_color == COLOR_OK else state_color)
 			bar.tooltip_text = "%s %d / %d" % [_tr("ui.vital.%s.name" % key, key), values[key][0], values[key][1]]
 		if infection > 0:
-			(_backpack_vital_bars["infection"]["val"] as Label).text += " · %s" % _tr("ui.infection.%s" % GameStateScript.get_infection_stage(infection))
+			(_backpack_vital_bars["infection"]["name"] as Label).text += " · %s" % _tr("ui.infection.%s" % GameStateScript.get_infection_stage(infection))
 		var temp_entry: Dictionary = _backpack_vital_bars["body_temp"] as Dictionary
 		var temp_bar: ProgressBar = temp_entry["bar"] as ProgressBar
 		temp_bar.value = float(_game_state.get("body_temp"))
+		(temp_entry["name"] as Label).text = _get_vital_name("body_temp")
 		(temp_entry["val"] as Label).text = "%.1f℃" % float(_game_state.get("body_temp"))
 		temp_bar.tooltip_text = "%s %.1f℃" % [_tr("ui.vital.body_temp.name", "체온"), float(_game_state.get("body_temp"))]
 		var needle: ColorRect = temp_entry["needle"] as ColorRect
@@ -12413,6 +12472,7 @@ func _refresh_backpack_stats_and_equipment() -> void:
 		["flee", "%d%%" % int(ds.get("speed_flee_pct", 62)), "ui.derived.flee", "도주 확률"],
 	]:
 		var chip: Dictionary = _backpack_derived_chips[chip_spec[0]] as Dictionary
+		(chip["name"] as Label).text = _tr(chip_spec[2], chip_spec[3])
 		(chip["label"] as Label).text = chip_spec[1]
 		(chip["chip"] as Control).tooltip_text = "%s %s" % [_tr(chip_spec[2], chip_spec[3]), chip_spec[1]]
 	_refresh_backpack_stats_summary()
@@ -12459,7 +12519,7 @@ func _refresh_backpack_stats_summary() -> void:
 		var modifier: int = int(detail.get("modifier", 0))
 		var preview: int = int(_active_stat_preview.get(stat_key, 0))
 		var state_color: Color = COLOR_OK if modifier > 0 else (COLOR_WARN if modifier < 0 else COLOR_TEXT)
-		(badge["name"] as Label).text = _tr("ui.stat.willpower_short", "의지") if stat_key == "willpower" else _tr("ui.stat.%s" % stat_key, stat_key)
+		(badge["name"] as Label).text = _get_stat_short_name(stat_key)
 		(badge["value"] as Label).text = "%d%s" % [int(detail.get("effective", 2)), "▲" if modifier > 0 else ("▼" if modifier < 0 else "")]
 		(badge["value"] as Label).add_theme_color_override("font_color", state_color)
 		(badge["delta"] as Label).text = _format_signed(preview) if preview != 0 else ""
@@ -13437,8 +13497,6 @@ func _refresh_loot_dialog() -> void:
 
 			var sl: Label = Label.new()
 			var raw_eff: String = _get_item_display_description({"id": cid}).replace("\n", " ").strip_edges()
-			if raw_eff.length() > 10:
-				raw_eff = raw_eff.substr(0, 10) + "…"
 			sl.text = "x%d · %s" % [qty, raw_eff if not raw_eff.is_empty() else "아이템"]
 			sl.clip_text = true
 			sl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -13778,12 +13836,18 @@ func execute_manual_combat_action(action: StringName, options: Dictionary = {}) 
 		var act_color: Color = COLOR_OK if bool(dice_d.get("hit", false)) else COLOR_CAUTION
 		_append_log("전투", dice_summary, act_color)
 
-	if bool(_active_combat_session.call("is_finished")):
+	# 주사위를 굴린 행동은 연출이 끝난 뒤에 전투 창을 새로 그린다. 그전에 그리면 맞기도 전에 적이 쓰러져 보인다.
+	_is_combat_motion = _can_play_motion() and is_inside_tree() and int(dice_d.get("player_die", 0)) > 0
+	var is_finished: bool = bool(_active_combat_session.call("is_finished"))
+	if is_finished:
 		_finalize_manual_combat_session()
 	else:
 		refresh_from_state()
 		_refresh_manual_combat_ui()
 	_play_combat_fx(report, target_index)
+	if is_finished and motion_enabled and not is_motion_locked():
+		_is_combat_motion = true # '연출 줄이기'에서도 쓰러진 적을 잠깐 보여 준 뒤 보상 창을 연다
+		_hold_motion_lock(COMBAT_END_HOLD_SEC)
 	return report
 
 
@@ -13839,7 +13903,7 @@ func _finalize_manual_combat_session() -> Dictionary:
 
 
 func close_manual_combat(clear_session: bool = true) -> void:
-	if _combat_fx.has_running() or _is_dice_rolling():
+	if _combat_fx.has_running() or _is_dice_rolling() or _is_combat_motion:
 		skip_motion()
 	_combat_quick_item_open = false
 	if clear_session:
@@ -14425,7 +14489,6 @@ func _ensure_manual_combat_modal() -> void:
 	dice_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(UiThemeB.COLOR_SAND, 0.94), UiThemeB.COLOR_WOOD_LIGHT, 1, 8, 14.0, 5.0))
 	strip_margin.add_child(dice_panel)
 	var dice_vbox: VBoxContainer = VBoxContainer.new()
-	_combat_dice_strip = dice_vbox
 	dice_vbox.add_theme_constant_override("separation", 2)
 	dice_panel.add_child(dice_vbox)
 	var strip_row: HBoxContainer = HBoxContainer.new()
@@ -14737,7 +14800,7 @@ func _get_combat_weapon_name(weapon_bonus: int) -> String:
 
 
 func _refresh_manual_combat_ui() -> void:
-	if not _ui_built or _combat_session_panel == null or _active_combat_session == null:
+	if not _ui_built or _combat_session_panel == null or _active_combat_session == null or _is_combat_motion:
 		return
 	var finished: bool = bool(_active_combat_session.call("is_finished"))
 	var turn_num: int = int(_active_combat_session.get("turn_count"))

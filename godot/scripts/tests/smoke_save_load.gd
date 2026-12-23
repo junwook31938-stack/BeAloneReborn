@@ -2030,6 +2030,8 @@ func _initialize() -> void:
 	await _test_mockup_windows(gs_script, hud_script)
 	await _test_dice_roll(gs_script, hud_script)
 	await _test_screen_language(gs_script, hud_script)
+	await _test_combat_ending_view(gs_script, hud_script)
+	await _test_phrase_translation(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -3691,18 +3693,20 @@ func _test_mockup_windows(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.set_locale_code("ko")
 	hud.close_console_menu_modal()
 
-	# 가방: 왼쪽 40/40/20, 막대 6종, 배지 6개
+	# 가방: 왼쪽 50/30/20, 막대 6종(수치는 막대 밖), 스탯 6개
 	gs.apply_stat_modifier("agility", 1)
 	gs.apply_stat_modifier("finesse", -1)
 	hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE)
 	for i: int in range(3):
 		await process_frame
-	assert(hud._backpack_vital_bars.size() == 6 and (hud._backpack_vital_bars["body_temp"]["val"] as Label).text == "36.5℃" and (hud._backpack_vital_bars["hp"]["val"] as Label).text == "100 / 100", "상태창은 막대 안에 수치 6종을 보여야 함")
+	assert(hud._backpack_vital_bars.size() == 6 and (hud._backpack_vital_bars["body_temp"]["val"] as Label).text == "36.5℃" and (hud._backpack_vital_bars["hp"]["val"] as Label).text == "100", "상태창은 수치 6종을 보여야 함")
+	for vital: Dictionary in hud._backpack_vital_bars.values():
+		assert(vital["bar"].size.y <= 10.0 and vital["val"].get_global_rect().end.y <= vital["bar"].global_position.y + 1.0, "글자는 얇은 막대 위쪽에 있어야 함")
 	assert(hud._backpack_stat_badges.size() == 6 and (hud._backpack_stat_badges["agility"]["value"] as Label).text == "3▲" and (hud._backpack_stat_badges["finesse"]["value"] as Label).text == "1▼", "버프·디버프 화살표 불일치")
 	var sections: Node = hud._backpack_popup_panel.find_child("BackpackLeftSections", true, false)
 	var heights: Array = ["BackpackVitalsSection", "BackpackStatsSection", "BackpackEquipmentSlotsRow"].map(func(n: String) -> float: return (sections.find_child(n, false, false) as Control).size.y)
 	var total: float = heights[0] + heights[1] + heights[2]
-	assert(absf(heights[0] / total - 0.4) < 0.02 and absf(heights[1] / total - 0.4) < 0.02 and absf(heights[2] / total - 0.2) < 0.02, "왼쪽 칸 비율은 40/40/20이어야 함: %s" % [heights])
+	assert(absf(heights[0] / total - 0.5) < 0.03 and absf(heights[1] / total - 0.3) < 0.03 and absf(heights[2] / total - 0.2) < 0.03, "왼쪽 칸 비율은 50/30/20이어야 함: %s" % [heights])
 	hud.close_backpack_modal()
 
 	# 수면: 경고 단계
@@ -3762,12 +3766,12 @@ func _test_dice_roll(gs_script: GDScript, hud_script: GDScript) -> void:
 			hud.skip_motion()
 			assert(not hud.is_motion_locked() and not hud._dice_card.is_rolling() and hud._combat_popup_layer.modulate.a == 1.0, "탭하면 결과로 건너뛰어야 함")
 
-		# 전투: 두 주사위, 굴리는 동안 아래 기록 줄은 숨긴다
+		# 전투: 두 주사위, 연출이 끝날 때까지 창은 행동 전 모습을 유지한다
 		assert(hud.start_manual_combat([{"preset": &"zombie"}], false, "주사위", 30), "전투 시작 실패")
 		hud.execute_manual_combat_action(&"attack")
-		assert(hud._dice_card._dice.size() == 2 and hud._combat_dice_strip.modulate.a == (0.0 if use_motion else 1.0), "전투는 주사위 2개를 굴려야 함")
+		assert(hud._dice_card._dice.size() == 2 and hud._is_combat_motion == use_motion, "전투는 주사위 2개를 굴려야 함")
 		hud.skip_motion()
-		assert(hud._combat_dice_strip.modulate.a == 1.0 and not hud.is_motion_locked(), "굴림이 끝나면 기록 줄이 보여야 함")
+		assert(not hud._is_combat_motion and not hud.is_motion_locked(), "굴림이 끝나면 전투 창이 결과로 바뀌어야 함")
 		hud.execute_manual_combat_action(&"attack")
 		hud.close_manual_combat()
 		assert(not hud.is_motion_locked() and not hud._dice_card.is_rolling(), "굴리는 중 전투를 닫아도 잠금이 남으면 안 됨")
@@ -3808,3 +3812,84 @@ func _test_screen_language(gs_script: GDScript, hud_script: GDScript) -> void:
 		assert(button.get_theme_constant("icon_max_width") == int(hud_script.KIT_ICON_SIZE), "버튼 아이콘 크기가 같아야 함: %s" % button.name)
 	_free_board(board)
 	print("[PASS] 58. 화면 언어·버튼 아이콘 크기 확인")
+
+
+# 59) 막타 연출이 끝난 뒤에만 보상 창이 열린다. 상단 수치 크기와 다음 날 버튼 위치도 확인한다
+func _test_combat_ending_view(gs_script: GDScript, hud_script: GDScript) -> void:
+	for is_reduced: bool in [false, true]:
+		var board: Dictionary = _make_board(gs_script, hud_script)
+		var hud = board["hud"]
+		hud._settings_path = "user://smoke_settings_59.cfg"
+		hud.motion_enabled = true
+		hud.set_reduce_motion(is_reduced)
+		assert(hud.start_manual_combat([{"preset": &"zombie"}], false, "막타", 30), "전투 시작 실패")
+		var rounds: int = 0
+		while not hud._active_combat_session.is_finished() and rounds < 30:
+			hud.skip_motion()
+			hud._active_combat_session.enemies[0]["hp"] = 1
+			hud._active_combat_session.player["hp"] = 100
+			hud.execute_manual_combat_action(&"attack")
+			rounds += 1
+		assert(hud._active_combat_session.outcome == &"victory" and hud.has_pending_loot_offer(), "막타로 이겨야 함")
+		await process_frame
+		assert(hud.is_motion_locked() and hud._combat_session_layer.visible and hud._loot_modal_layer.modulate.a == 0.0, "막타를 보여 주는 동안 보상 창이 가려져야 함 (연출 줄이기 %s)" % is_reduced)
+		if not is_reduced:
+			assert(hud._combat_fx_timer.is_valid() and hud._combat_target_buttons[0].text.contains("HP 1/"), "맞기 전에는 적의 체력이 그대로 보여야 함")
+			hud._combat_fx.finish_all()
+			assert(hud._combat_target_buttons[0].text.contains("HP 0/") and hud._get_combat_enemy_mini(0).rotation_degrees > 45.0, "막타를 맞은 적은 쓰러져야 함")
+		hud.skip_motion()
+		assert(not hud.is_motion_locked() and hud._loot_modal_layer.modulate.a == 1.0 and not hud._dice_card.visible, "연출이 끝나면 주사위 없이 보상 창이 보여야 함")
+		if is_reduced:
+			hud.close_manual_combat()
+			hud._layout_status_ribbon()
+			for cell: Dictionary in hud._ribbon_cells.values():
+				assert(cell["icon"].custom_minimum_size.x >= 40.0 and cell["label"].get_theme_font_size("font_size") >= 26, "상단 상태 아이콘과 숫자는 크게 보여야 함")
+			hud.show_sleep_summary_modal({"day": 2})
+			for i: int in range(3):
+				await process_frame
+			assert(hud._sleep_confirm_button.get_global_rect().position.x > hud._sleep_modal_panel.get_global_rect().get_center().x, "다음 날 시작 버튼은 오른쪽에 있어야 함")
+		_free_board(board)
+	DirAccess.remove_absolute("user://smoke_settings_59.cfg")
+	print("[PASS] 59. 막타 연출 뒤 보상 창·상단 수치·다음 날 버튼 확인")
+
+
+# 60) 번역 키가 없는 문구(적 이름·도감·타일·로그)도 영어와 일본어로 보이고, 원문은 한국어로 남는다
+func _test_phrase_translation(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	hud.set_locale_code("en")
+	var samples: Dictionary = {
+		"[전투] 명중! d6(4)+3 vs d6(2)+1 → 피해 5": "[Combat] Hit! d6(4)+3 vs d6(2)+1 → 5 damage",
+		"좀비 1 & 약탈자 2": "Zombie 1 & Raider 2",
+		"실패 시 보상 없음, 체력-7, 소음+4": "On failure: no reward, HP -7, Noise +4",
+		"Zombie": "Zombie",
+	}
+	for source: String in samples:
+		assert(tr(source) == samples[source], "영어 번역 불일치: %s" % tr(source))
+	var spec: RegEx = RegEx.create_from_string("%(?:\\.\\d)?[dsf]")
+	var phrases: Dictionary = load("res://scripts/core/phrase_table.gd").PHRASES
+	for source: String in phrases:
+		var count: int = spec.search_all(source.replace("%%", "")).size()
+		for translated: String in phrases[source]:
+			assert(not translated.is_empty() and hangul.search(translated) == null and spec.search_all(translated.replace("%%", "")).size() == count, "번역 표 오류: %s" % source)
+	hud._append_log("채집", "실패: 채집 불가 지형")
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		hud.open_enemy_intel_modal()
+		hud.update_tile_info(board["grid"].get_tile_summary(board["grid"].player_coord))
+		assert(hud.start_manual_combat([{"preset": &"raider"}, {"preset": &"wolf"}], false, "맵 조우", 7), "전투 시작 실패")
+		var leftovers: Array[String] = []
+		for panel: Control in [hud._enemy_intel_layer, hud._combat_session_layer, hud._tile_title_label.get_parent()]:
+			for node: Node in panel.find_children("*", "", true, false):
+				if (node is Label or node is Button) and hangul.search(node.atr(node.text)) != null:
+					leftovers.append("%s: %s" % [node.name, node.atr(node.text).left(80)])
+		for entry: Dictionary in hud.get_log_history():
+			if hangul.search(tr(entry["text"])) != null:
+				leftovers.append(tr(entry["text"]))
+		assert(leftovers.is_empty(), "%s 화면에 한국어가 남음: %s" % [locale, "\n".join(leftovers)])
+		hud.close_manual_combat()
+	hud.set_locale_code("ko")
+	assert(tr("좀비") == "좀비" and str(hud.get_log_history()[-1]["text"]).begins_with("["), "한국어에서는 원문을 그대로 보여야 함")
+	_free_board(board)
+	print("[PASS] 60. 적 이름·도감·타일·로그 번역 확인")

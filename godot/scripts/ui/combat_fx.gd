@@ -18,6 +18,8 @@ const HIT_FLASH_SEC: float = 0.12
 const HIT_STOP_SEC: float = 0.05 # 치명타·처치 때 닿은 순간을 잠깐 붙잡는다
 const DAMAGE_RISE_PX: float = 24.0
 const DAMAGE_SEC: float = 0.6
+const DEFEAT_SEC: float = 0.42
+const DEFEAT_TILT_DEG: float = 78.0
 const COUNTER_STAGGER_SEC: float = 0.12
 
 var _tweens: Array[Tween] = []
@@ -72,6 +74,23 @@ func play_hit_reaction(piece: Control, direction: float, damage: int, delay_sec:
 	var base_color: Color = piece.modulate
 	flash.tween_property(piece, "modulate", base_color * HIT_FLASH, HIT_FLASH_SEC * 0.3)
 	flash.tween_property(piece, "modulate", base_color, HIT_FLASH_SEC * 0.7)
+
+
+## 쓰러지는 모습. 맞은 방향으로 넘어지며 흐려진다. 돌려주는 값은 끝나는 시각이다.
+func play_defeat(piece: Control, direction: float, start_sec: float) -> float:
+	var tween: Tween = _create_tween(piece, start_sec)
+	if tween == null:
+		return start_sec
+	piece.pivot_offset = Vector2(piece.size.x * 0.5, piece.size.y * 0.88)
+	tween.tween_property(piece, "rotation_degrees", DEFEAT_TILT_DEG * direction, DEFEAT_SEC).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_BACK)
+	tween.parallel().tween_property(piece, "modulate", Color(0.65, 0.62, 0.58, 0.55), DEFEAT_SEC)
+	return start_sec + DEFEAT_SEC
+
+
+func call_after(node: Control, delay_sec: float, callback: Callable) -> void:
+	var tween: Tween = _create_tween(node, delay_sec)
+	if tween != null:
+		tween.tween_callback(callback)
 
 
 func _float_text(target: Control, text: String, is_hit: bool, is_heavy: bool, delay_sec: float) -> void:

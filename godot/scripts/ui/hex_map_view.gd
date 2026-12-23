@@ -50,7 +50,7 @@ const TERRAIN_SHORT_LABELS: Dictionary = {
 	&"lake": "L",
 }
 
-const COLOR_UNEXPLORED: Color = Color(0.90, 0.86, 0.78, 1.0)
+const COLOR_UNEXPLORED: Color = Color(0.94, 0.89, 0.79, 1.0)
 const COLOR_FOG_OVERLAY: Color = Color(0.82, 0.76, 0.65, 0.34)
 const COLOR_BORDER_DEFAULT: Color = Color(0.45, 0.36, 0.26, 0.44)
 const COLOR_BORDER_IMPASSABLE: Color = Color(0.36, 0.30, 0.24, 0.60)
@@ -64,12 +64,8 @@ const COLOR_PLAYER_HALO: Color = Color(0.28, 0.20, 0.12, 0.42)
 const COLOR_PLAYER_OUTER: Color = Color(0.83, 0.68, 0.22, 1.0)
 const COLOR_PLAYER_INNER: Color = Color(0.98, 0.96, 0.91, 1.0)
 
-const COLOR_TABLE_WOOD_BASE: Color = Color(0.84, 0.71, 0.54, 1.0)
-const COLOR_TABLE_WOOD_PLANK: Color = Color(0.75, 0.60, 0.42, 0.45)
-const COLOR_BOOK_WOOD_FRAME: Color = Color(0.55, 0.38, 0.23, 1.0)
-const COLOR_BOOK_WOOD_DARK: Color = Color(0.37, 0.24, 0.14, 1.0)
-const COLOR_BOOK_PARCHMENT: Color = Color(0.97, 0.95, 0.91, 1.0)
-const COLOR_BOOK_BRASS: Color = Color(0.83, 0.69, 0.22, 1.0)
+const BACKDROP_TEXTURE_PATH: String = "res://assets/combat/combat_hex_bg.png"
+const COLOR_BOARD_PARCHMENT: Color = Color(0.96, 0.92, 0.84, 1.0)
 const COLOR_RIVER_SEAM_WATER: Color = Color(0.55, 0.74, 0.80, 0.92)
 const COLOR_RIVER_SEAM_BANK: Color = Color(0.85, 0.74, 0.56, 0.85)
 const COLOR_ROAD_SEAM_EDGE: Color = Color(0.68, 0.56, 0.39, 0.82)
@@ -145,6 +141,7 @@ const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 @export var show_tile_labels: bool = false
 @export var show_legend: bool = false
 @export var show_tabletop_backdrop: bool = true
+var _backdrop_texture: Texture2D = null
 
 var grid: HexGrid = null
 var _game_state: Node = null
@@ -699,53 +696,14 @@ func _draw_tabletop_board_backdrop() -> void:
 	if vp.x <= 10.0 or vp.y <= 10.0:
 		return
 
-	# 1) 따뜻한 오크 우드 테이블 배경 + 나뭇결 판자선
-	draw_rect(Rect2(Vector2.ZERO, vp), COLOR_TABLE_WOOD_BASE, true)
-	var plank_h: float = maxf(54.0, vp.y / 9.0)
-	var y_pos: float = plank_h
-	while y_pos < vp.y:
-		draw_line(Vector2(0.0, y_pos), Vector2(vp.x, y_pos), COLOR_TABLE_WOOD_PLANK, 1.4, true)
-		draw_line(Vector2(0.0, y_pos + 2.0), Vector2(vp.x, y_pos + 2.0), Color(0.95, 0.86, 0.72, 0.28), 1.0, true)
-		y_pos += plank_h
-
-	# 2) 중앙 펼쳐진 양피지 보드 책 프레임
-	var pad_x: float = clampf(vp.x * 0.045, 18.0, 62.0)
-	var pad_top: float = clampf(vp.y * 0.132, 78.0, 108.0)
-	var pad_bot: float = clampf(vp.y * 0.145, 88.0, 118.0)
-	var book_rect: Rect2 = Rect2(pad_x, pad_top, maxf(240.0, vp.x - pad_x * 2.0), maxf(200.0, vp.y - pad_top - pad_bot))
-
-	# 그림자
-	draw_rect(Rect2(book_rect.position + Vector2(6.0, 8.0), book_rect.size), Color(0.24, 0.16, 0.09, 0.28), true)
-	# 외곽 우드 보드 프레임
-	draw_rect(book_rect, COLOR_BOOK_WOOD_FRAME, true)
-	draw_rect(book_rect, COLOR_BOOK_WOOD_DARK, false, 3.0)
-
-	# 내부 크림 양피지 페이지
-	var page_rect: Rect2 = book_rect.grow(-12.0)
-	draw_rect(page_rect, COLOR_BOOK_PARCHMENT, true)
-	draw_rect(page_rect, Color(0.75, 0.65, 0.50, 0.75), false, 1.5)
-	draw_rect(page_rect.grow(-6.0), Color(0.83, 0.69, 0.22, 0.38), false, 1.0)
-
-	# 책 중앙 접힘선(미세한 세로 그림자)
-	var spine_x: float = page_rect.position.x + page_rect.size.x * 0.5
-	draw_rect(Rect2(spine_x - 10.0, page_rect.position.y, 20.0, page_rect.size.y), Color(0.68, 0.58, 0.44, 0.10), true)
-	draw_line(Vector2(spine_x, page_rect.position.y), Vector2(spine_x, page_rect.position.y + page_rect.size.y), Color(0.55, 0.44, 0.30, 0.22), 1.4, true)
-
-	# 4모서리 황동 브래킷 장식
-	var b_len: float = 22.0
-	var b_thick: float = 5.0
-	var tl: Vector2 = book_rect.position
-	var tr: Vector2 = Vector2(book_rect.position.x + book_rect.size.x, book_rect.position.y)
-	var bl: Vector2 = Vector2(book_rect.position.x, book_rect.position.y + book_rect.size.y)
-	var br: Vector2 = book_rect.position + book_rect.size
-	draw_rect(Rect2(tl, Vector2(b_len, b_thick)), COLOR_BOOK_BRASS, true)
-	draw_rect(Rect2(tl, Vector2(b_thick, b_len)), COLOR_BOOK_BRASS, true)
-	draw_rect(Rect2(tr + Vector2(-b_len, 0.0), Vector2(b_len, b_thick)), COLOR_BOOK_BRASS, true)
-	draw_rect(Rect2(tr + Vector2(-b_thick, 0.0), Vector2(b_thick, b_len)), COLOR_BOOK_BRASS, true)
-	draw_rect(Rect2(bl + Vector2(0.0, -b_thick), Vector2(b_len, b_thick)), COLOR_BOOK_BRASS, true)
-	draw_rect(Rect2(bl + Vector2(0.0, -b_len), Vector2(b_thick, b_len)), COLOR_BOOK_BRASS, true)
-	draw_rect(Rect2(br + Vector2(-b_len, -b_thick), Vector2(b_len, b_thick)), COLOR_BOOK_BRASS, true)
-	draw_rect(Rect2(br + Vector2(-b_thick, -b_len), Vector2(b_thick, b_len)), COLOR_BOOK_BRASS, true)
+	# 전투 화면과 같은 헥스 양피지를 비율을 지켜 화면 전체에 채운다. 그림이 없으면 양피지 단색으로 둔다.
+	draw_rect(Rect2(Vector2.ZERO, vp), COLOR_BOARD_PARCHMENT, true)
+	if _backdrop_texture == null and ResourceLoader.exists(BACKDROP_TEXTURE_PATH):
+		_backdrop_texture = load(BACKDROP_TEXTURE_PATH) as Texture2D
+	if _backdrop_texture != null:
+		var tex_size: Vector2 = _backdrop_texture.get_size()
+		var source_size: Vector2 = vp / maxf(vp.x / tex_size.x, vp.y / tex_size.y)
+		draw_texture_rect_region(_backdrop_texture, Rect2(Vector2.ZERO, vp), Rect2((tex_size - source_size) * 0.5, source_size))
 
 
 func _draw() -> void:
@@ -866,7 +824,7 @@ func _draw() -> void:
 			draw_string(
 				font,
 				center + Vector2(-hex_size * 0.45, label_y_offset),
-				label,
+				tr(label),
 				HORIZONTAL_ALIGNMENT_CENTER,
 				hex_size * 0.9,
 				maxi(9, font_size - (1 if is_player_tile else 0)),
@@ -1716,6 +1674,7 @@ func _draw_shadowed_string(
 	font_size: int,
 	color: Color
 ) -> void:
+	text = tr(text) # 직접 그리는 글자는 자동 번역이 걸리지 않는다
 	var shadow_color: Color = COLOR_TEXT_SHADOW
 	shadow_color.a *= color.a
 	draw_string(font, pos + Vector2(1.0, 1.0), text, alignment, width, font_size, shadow_color)

@@ -4,8 +4,6 @@ extends PanelContainer
 ## 주사위 판정 연출. 이미 정해진 결과를 0.5초 안에 보여 줄 뿐, 난수나 게임 상태는 건드리지 않는다.
 ## 면 바꾸기·회전 → 착지 튕김 → 보정치 → 합계·성패 순서이고, 끝난 뒤에는 입력을 막지 않고 잠시 남았다 사라진다.
 
-signal landed # 결과가 모두 드러난 순간
-
 const TUMBLE_SEC: float = 0.26
 const PUNCH_SEC: float = 0.10
 const BONUS_AT_SEC: float = 0.32
@@ -76,8 +74,6 @@ func play(spec: Dictionary, animated: bool) -> void:
 	_time = 0.0 if animated else ROLL_SEC
 	_apply_pose()
 	set_process(true)
-	if not animated:
-		landed.emit()
 
 
 func is_rolling() -> bool:
@@ -89,7 +85,6 @@ func finish_roll() -> void:
 	if is_rolling():
 		_time = ROLL_SEC
 		_apply_pose()
-		landed.emit()
 
 
 func hide_card() -> void:
@@ -102,10 +97,7 @@ func _process(delta: float) -> void:
 
 
 func advance(delta: float) -> void:
-	var was_rolling: bool = is_rolling()
 	_time += delta
-	if was_rolling and _time >= ROLL_SEC:
-		landed.emit()
 	if _time >= ROLL_SEC + _hold_sec + FADE_SEC:
 		hide_card()
 		return
