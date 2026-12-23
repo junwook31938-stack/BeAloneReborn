@@ -199,6 +199,10 @@ func _initialize() -> void:
 
     # 평지 그림 10장: 모두 쓰이고, 맞닿은 칸끼리는 다르고, 다시 불러도 같은 그림이어야 함
     assert(ux_view.get_tile_variant_count(&"plain") == 10 and ux_view.get_tile_variant_key(&"nonexistent_terrain_xyz", Vector2i.ZERO) == &"nonexistent_terrain_xyz", "평지 그림은 10장이고, 여러 장이 없는 지형은 원래 그림을 써야 함")
+    for sheet_terrain: StringName in [&"city", &"cliff", &"farmland", &"forest", &"hill", &"lake", &"lake_open", &"marsh", &"mountain", &"ruins"]:
+        assert(ux_view.get_tile_variant_count(sheet_terrain) == 10, "%s 그림은 10장이어야 함" % sheet_terrain)
+        for sheet_index: int in range(1, 11):
+            assert(ux_view.get_tile_texture(StringName("%s_v4_%02d" % [sheet_terrain, sheet_index])) != null, "%s 그림 %d번이 불러와져야 함" % [sheet_terrain, sheet_index])
     var variant_view: Node2D = ux_view.get_script().new()
     variant_view.grid = ux_view.grid
     var used_variants: Dictionary = {}

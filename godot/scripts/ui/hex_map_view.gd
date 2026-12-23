@@ -763,7 +763,7 @@ func _draw() -> void:
 			var tile_tex: Texture2D = get_tile_texture(get_tile_variant_key(base_tex_terrain, coord))
 			var lake_mask: int = _get_lake_neighbor_mask(coord) if tile_terrain == HexGrid.TERRAIN_LAKE else 0
 			if lake_mask != 0 and tile_tex != null and get_tile_texture(LAKE_OPEN_KEY) != null:
-				_draw_connected_lake(center, fill_radius, lake_mask, visibility == HexGrid.VisibilityState.VISIBLE)
+				_draw_connected_lake(coord, center, fill_radius, lake_mask, visibility == HexGrid.VisibilityState.VISIBLE)
 			elif tile_tex != null:
 				var tex_tint: Color = Color.WHITE if visibility == HexGrid.VisibilityState.VISIBLE else Color(0.84, 0.80, 0.73, 1.0)
 				draw_polygon(fill_corners, PackedColorArray([tex_tint]), _build_hex_uvs(fill_corners, center, fill_radius), tile_tex)
@@ -1501,12 +1501,12 @@ func _get_lake_neighbor_mask(coord: Vector2i) -> int:
 
 
 ## 이어진 호수 칸: 물만 있는 그림을 깔고, 뭍과 맞닿은 변에만 기존 호수 그림의 물가를 안쪽으로 옅어지게 얹는다.
-func _draw_connected_lake(center: Vector2, radius: float, lake_mask: int, is_visible_tile: bool) -> void:
+func _draw_connected_lake(coord: Vector2i, center: Vector2, radius: float, lake_mask: int, is_visible_tile: bool) -> void:
 	var tint: Color = Color.WHITE if is_visible_tile else Color(0.84, 0.80, 0.73, 1.0)
 	var clear: Color = Color(tint, 0.0)
 	var corners: PackedVector2Array = HexGrid.get_hex_corners(center, radius)
-	draw_polygon(corners, PackedColorArray([tint]), _build_hex_uvs(corners, center, radius), get_tile_texture(LAKE_OPEN_KEY))
-	var shore_tex: Texture2D = get_tile_texture(HexGrid.TERRAIN_LAKE)
+	draw_polygon(corners, PackedColorArray([tint]), _build_hex_uvs(corners, center, radius), get_tile_texture(get_tile_variant_key(LAKE_OPEN_KEY, coord)))
+	var shore_tex: Texture2D = get_tile_texture(get_tile_variant_key(HexGrid.TERRAIN_LAKE, coord))
 	for i: int in range(corners.size()):
 		if lake_mask & (1 << _get_edge_direction(corners, center, i)) != 0:
 			continue
