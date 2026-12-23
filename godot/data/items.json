@@ -424,7 +424,7 @@
       "desc_key": "ITEM_SNARE_DESC",
       "korean_name": "덫",
       "label": "덫",
-      "description": "소형 사냥감을 포획해 식량을 수급하는 설치형 사냥 도구입니다.",
+      "description": "바닥에 설치하면 좀비·들개가 밟아 다칩니다. 사람은 알아보고 돌아갑니다.",
       "category": "tool",
       "kind": "tool",
       "card_path": "res://assets/items/card_snare.png",

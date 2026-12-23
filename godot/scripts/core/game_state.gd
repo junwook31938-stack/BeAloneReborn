@@ -207,6 +207,45 @@ const DEFAULT_RUN_RECORDS: Dictionary = {
 # 다국어화(i18n) 최소 키 사전 (누락 시 기본 문자열 폴백)
 const I18N_TABLE: Dictionary = {
 	"ko": {
+		"ui.sleep.attackers": "%s 외 %d체",
+		"ui.stat_source.equipment": "장비",
+		"ui.stat_source.relic": "유물",
+		"ui.stat_source.effect": "효과",
+		"ui.stat_source.condition": "상태 이상",
+		"ui.stat_source.cap": "보정 한도로 조정",
+		"ui.stat_source.none": "지금은 올리거나 내리는 효과가 없습니다.",
+		"ui.stat_source.base": "기본 %d · 보정 %s",
+		"ui.stat_use.strength": "근력은 공격력과 카드 한도를 올립니다.",
+		"ui.stat_use.agility": "민첩은 선공, 회피, 도주에 쓰입니다.",
+		"ui.stat_use.investigation": "조사는 탐색 운과 수색 판정을 올립니다.",
+		"ui.stat_use.medicine": "의술은 의료 이벤트 판정에 쓰입니다.",
+		"ui.stat_use.finesse": "손재주는 함정 해체와 탐색 운에 쓰입니다.",
+		"ui.stat_use.willpower": "의지는 정신력을 시험하는 판정에 쓰입니다.",
+		"ui.derived.base": "기본",
+		"ui.derived.attack_die": "합계 %d + 주사위 1~6 = %d~%d",
+		"ui.derived.attack_bag_weapon": "가방에 든 무기 +2 (전투에서만)",
+		"ui.derived.attack_unarmed": "맨손입니다. 무기를 장착하면 오릅니다.",
+		"ui.derived.attack_note": "모두 더한 값에서 적의 방어를 뺀 만큼 피해를 줍니다.",
+		"ui.derived.shelter": "거점 확보",
+		"ui.derived.defense_note": "적에게 받는 피해를 이만큼 줄입니다.",
+		"ui.derived.luck_note": "채집할 때 좋은 물건이 나올 확률에 더해집니다.",
+		"ui.derived.flee_note": "실제 도주는 적의 민첩에 따라 달라집니다.",
+		"ui.backpack.execute.trap": "덫 설치 (AP 1)",
+		"ui.action.trap": "덫 설치",
+		"ui.action.trap_pick": "덫 거두기",
+		"ui.action.trap_done": "남은 횟수 %d",
+		"ui.reason.no_trap": "덫 없음",
+		"ui.reason.trap_present": "이미 덫이 있음",
+		"ui.log.trap_placed": "덫을 놓았습니다 (남은 횟수 %d). 좀비나 들개를 이쪽으로 끌어들이세요",
+		"ui.log.trap_picked": "덫을 거두었습니다 (남은 횟수 %d)",
+		"ui.log.trap_far": "멀리서 덫이 닫히는 소리가 들립니다",
+		"ui.log.trap_killed": "%s이(가) 덫에 걸려 쓰러졌습니다",
+		"ui.log.trap_hit": "%s이(가) 덫을 밟아 %d 피해 (체력 %d/%d)",
+		"ui.log.trap_broke": "덫이 망가졌습니다",
+		"ui.log.sunk": "%s이(가) 늪에 완전히 가라앉았습니다",
+		"ui.tile.trap": "덫: 남은 %d회 · 좀비·들개 피해 %d · 사람은 비켜 감",
+		"ui.tile.enemy_hurt": "다친 %s: 체력 %d/%d",
+		"ui.tile.enemy_stuck": "늪에 빠진 좀비: %d턴 뒤 가라앉음",
 		"ui.dock.menu": "메뉴",
 		"ui.dock.action": "행동",
 		"ui.dock.bag": "가방",
@@ -663,6 +702,45 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] 완료 후 %d/%d장 (이동 차단)",
 	},
 	"en": {
+		"ui.sleep.attackers": "%s and %d more",
+		"ui.stat_source.equipment": "Gear",
+		"ui.stat_source.relic": "Relic",
+		"ui.stat_source.effect": "Effect",
+		"ui.stat_source.condition": "Condition",
+		"ui.stat_source.cap": "Capped",
+		"ui.stat_source.none": "Nothing is raising or lowering it now.",
+		"ui.stat_source.base": "Base %d · Modifier %s",
+		"ui.stat_use.strength": "Strength raises attack and card limit.",
+		"ui.stat_use.agility": "Agility affects initiative, dodging and fleeing.",
+		"ui.stat_use.investigation": "Investigation raises scavenge luck and search checks.",
+		"ui.stat_use.medicine": "Medicine is used in medical event checks.",
+		"ui.stat_use.finesse": "Finesse helps with traps and scavenge luck.",
+		"ui.stat_use.willpower": "Willpower is used in checks that test your sanity.",
+		"ui.derived.base": "Base",
+		"ui.derived.attack_die": "Total %d + die 1-6 = %d-%d",
+		"ui.derived.attack_bag_weapon": "Weapon in bag +2 (combat only)",
+		"ui.derived.attack_unarmed": "Unarmed. Equip a weapon to raise it.",
+		"ui.derived.attack_note": "Damage is the total minus the enemy's defense.",
+		"ui.derived.shelter": "Shelter secured",
+		"ui.derived.defense_note": "Reduces the damage you take by this much.",
+		"ui.derived.luck_note": "Added to the chance of good finds when foraging.",
+		"ui.derived.flee_note": "The actual chance depends on the enemy's agility.",
+		"ui.backpack.execute.trap": "Set Trap (AP 1)",
+		"ui.action.trap": "Set Trap",
+		"ui.action.trap_pick": "Pick Up Trap",
+		"ui.action.trap_done": "%d uses left",
+		"ui.reason.no_trap": "No trap",
+		"ui.reason.trap_present": "Trap already set",
+		"ui.log.trap_placed": "Trap set (%d uses). Lure zombies or dogs over it",
+		"ui.log.trap_picked": "Trap picked up (%d uses left)",
+		"ui.log.trap_far": "You hear a trap snap shut in the distance",
+		"ui.log.trap_killed": "%s was killed by the trap",
+		"ui.log.trap_hit": "%s stepped on the trap: %d damage (HP %d/%d)",
+		"ui.log.trap_broke": "The trap broke",
+		"ui.log.sunk": "%s sank into the swamp",
+		"ui.tile.trap": "Trap: %d uses · %d dmg to zombies/dogs · humans avoid it",
+		"ui.tile.enemy_hurt": "Wounded %s: HP %d/%d",
+		"ui.tile.enemy_stuck": "Zombie stuck in swamp: sinks in %d turns",
 		"ui.dock.menu": "Menu",
 		"ui.dock.action": "Actions",
 		"ui.dock.bag": "Bag",
@@ -1119,6 +1197,45 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] After: %d/%d (Move blocked)",
 	},
 	"ja": {
+		"ui.sleep.attackers": "%s ほか%d体",
+		"ui.stat_source.equipment": "装備",
+		"ui.stat_source.relic": "遺物",
+		"ui.stat_source.effect": "効果",
+		"ui.stat_source.condition": "状態異常",
+		"ui.stat_source.cap": "補正上限で調整",
+		"ui.stat_source.none": "今は上げ下げする効果がありません。",
+		"ui.stat_source.base": "基本%d · 補正%s",
+		"ui.stat_use.strength": "筋力は攻撃力とカード上限を上げます。",
+		"ui.stat_use.agility": "敏捷は先攻・回避・逃走に使います。",
+		"ui.stat_use.investigation": "調査は探索運と捜索判定を上げます。",
+		"ui.stat_use.medicine": "医術は医療イベントの判定に使います。",
+		"ui.stat_use.finesse": "器用さは罠の解除と探索運に使います。",
+		"ui.stat_use.willpower": "意志は精神力を試す判定に使います。",
+		"ui.derived.base": "基本",
+		"ui.derived.attack_die": "合計%d + ダイス1~6 = %d~%d",
+		"ui.derived.attack_bag_weapon": "バッグの武器 +2 (戦闘のみ)",
+		"ui.derived.attack_unarmed": "素手です。武器を装備すると上がります。",
+		"ui.derived.attack_note": "合計から敵の防御を引いた分のダメージを与えます。",
+		"ui.derived.shelter": "拠点確保",
+		"ui.derived.defense_note": "敵から受けるダメージをこの分減らします。",
+		"ui.derived.luck_note": "採集で良い物が出る確率に加わります。",
+		"ui.derived.flee_note": "実際の逃走は敵の敏捷によって変わります。",
+		"ui.backpack.execute.trap": "罠を設置 (AP 1)",
+		"ui.action.trap": "罠を設置",
+		"ui.action.trap_pick": "罠を回収",
+		"ui.action.trap_done": "残り%d回",
+		"ui.reason.no_trap": "罠なし",
+		"ui.reason.trap_present": "設置済み",
+		"ui.log.trap_placed": "罠を設置しました (残り%d回)。ゾンビや野犬をおびき寄せよう",
+		"ui.log.trap_picked": "罠を回収しました (残り%d回)",
+		"ui.log.trap_far": "遠くで罠が閉じる音がします",
+		"ui.log.trap_killed": "%sが罠にかかって倒れました",
+		"ui.log.trap_hit": "%sが罠を踏んで%dダメージ (HP %d/%d)",
+		"ui.log.trap_broke": "罠が壊れました",
+		"ui.log.sunk": "%sが沼に完全に沈みました",
+		"ui.tile.trap": "罠: 残り%d回 · ゾンビ・野犬に%dダメージ · 人間は避ける",
+		"ui.tile.enemy_hurt": "負傷した%s: HP %d/%d",
+		"ui.tile.enemy_stuck": "沼にはまったゾンビ: %dターン後に沈む",
 		"ui.dock.menu": "メニュー",
 		"ui.dock.action": "行動",
 		"ui.dock.bag": "バッグ",
@@ -2404,6 +2521,34 @@ func get_source_stat_modifiers() -> Dictionary:
 	if stress >= HIGH_STRESS_THRESHOLD:
 		_accumulate_stat_mods(totals, CONDITION_STAT_MODIFIERS["cond_high_stress"])
 	return totals
+
+
+## 지금 스탯을 올리거나 내리는 출처를 하나씩 나눈 목록: [{"kind", "id", "label", "amount"}]. 합계는 get_source_stat_modifiers()와 같다.
+func get_stat_modifier_sources(stat_name: String) -> Array[Dictionary]:
+	var key: String = stat_name.strip_edges().to_lower()
+	var sources: Array[Dictionary] = []
+	for slot_key: String in EQUIPMENT_SLOT_KEYS:
+		var item: Dictionary = get_equipped_item(slot_key)
+		var amount: int = 0
+		if key == "agility" and slot_key == "accessory" and not item.is_empty():
+			amount = int(item.get("agility_bonus", 1))
+		elif key == "strength" or key == "agility":
+			amount = _get_equipment_stat_bonus(item, key)
+		sources.append({"kind": &"equipment", "id": str(item.get("id", "")), "label": str(item.get("label", "")), "amount": amount})
+	for relic: Dictionary in _relics:
+		sources.append({"kind": &"relic", "id": str(relic.get("id", "")), "label": str(relic.get("name", "")), "amount": int(relic.get("%s_bonus" % key, 0))})
+	for eff: Dictionary in _active_effects:
+		var mods: Dictionary = EFFECT_STAT_MODIFIERS.get(str(eff.get("id", "")), {}) as Dictionary
+		sources.append({"kind": &"effect", "id": str(eff.get("id", "")), "label": str(eff.get("label", "")), "amount": int(mods.get(key, 0))})
+	for condition: Array in [
+		["cond_bleeding", "출혈 위험 (체력 30% 이하)", hp > 0 and hp * 100 <= max_hp * BLEEDING_HP_PCT],
+		["cond_hypothermia", "저체온증", body_temp <= BODY_TEMP_HP_LOSS_LOW],
+		["cond_infection_worse", "감염 악화", infection >= INFECTION_STAGE_WORSE],
+		["cond_high_stress", "극심한 불안", stress >= HIGH_STRESS_THRESHOLD],
+	]:
+		if bool(condition[2]):
+			sources.append({"kind": &"condition", "id": condition[0], "label": condition[1], "amount": int((CONDITION_STAT_MODIFIERS[condition[0]] as Dictionary).get(key, 0))})
+	return sources.filter(func(source: Dictionary) -> bool: return int(source["amount"]) != 0)
 
 
 func _accumulate_stat_mods(totals: Dictionary, mods: Dictionary) -> void:

@@ -11,6 +11,11 @@ const LAND_SEC: float = 0.10
 const HOP_HEIGHT: float = 0.55 # hex_size 배수
 const HOP_SCALE: float = 1.15
 const TILT_DEG: float = 5.0
+const SHAKE_SEC: float = 0.45 # 덫을 밟은 말이 좌우로 흔들리는 시간
+const SHAKE_HOLD_SEC: float = 0.45 # 흔들린 뒤 피해 숫자를 읽을 시간
+const SHAKE_SWING: float = 0.09 # 말 크기 배수
+const SHAKE_COUNT: float = 4.0
+const HURT_TINT: Color = Color(1.0, 0.55, 0.48)
 const LAND_SQUASH: Vector2 = Vector2(1.10, 0.90)
 const SHADOW_ALPHA: float = 0.30
 const SHADOW_SPREAD: float = 0.35 # 가장 높이 떴을 때 그림자가 넓어지는 비율
@@ -31,7 +36,7 @@ func _init() -> void:
 
 
 ## coord_to_position: 타일 좌표를 지금 화면 위치로 바꾸는 함수. 연출 중 지도를 끌어도 말이 따라간다.
-func add_piece(from: Vector2i, to: Vector2i, piece_tex: Texture2D, ring_tex: Texture2D, piece_size: float, is_player: bool) -> void:
+func add_piece(from: Vector2i, to: Vector2i, piece_tex: Texture2D, ring_tex: Texture2D, piece_size: float, is_player: bool, trap: Dictionary = {}) -> void:
 	if piece_tex == null:
 		return
 	var root: Node2D = Node2D.new()
@@ -46,7 +51,9 @@ func add_piece(from: Vector2i, to: Vector2i, piece_tex: Texture2D, ring_tex: Tex
 		lift.add_child(_create_sprite("RingSprite", ring_tex, piece_size * 0.72, 0.34))
 	lift.add_child(_create_sprite("PieceSprite", piece_tex, piece_size * 0.88, 0.72))
 	add_child(root)
-	_pieces.append({"root": root, "shadow": shadow, "lift": lift, "from": from, "to": to, "size": piece_size, "is_player": is_player, "sec": PLAYER_MOVE_SEC if is_player else ENEMY_MOVE_SEC, "t": 0.0})
+	_pieces.append({"root": root, "shadow": shadow, "lift": lift, "from": from, "to": to, "size": piece_size, "is_player": is_player, "sec": 0.01 if from == to else (PLAYER_MOVE_SEC if is_player else ENEMY_MOVE_SEC), "t": 0.0, "trap": trap})
+	if not trap.is_empty():
+		_pieces[-1]["damage_label"] = _create_damage_label(int(trap["damage"]), root)
 	_place_piece(_pieces[-1])
 	set_process(true)
 
@@ -105,7 +112,7 @@ func advance(delta: float) -> void:
 	for piece: Dictionary in _pieces:
 		piece["t"] = float(piece["t"]) + delta
 		_place_piece(piece)
-		is_done = is_done and float(piece["t"]) >= float(piece["sec"]) + LAND_SEC
+		is_done = is_done and float(piece["t"]) >= float(piece["sec"]) + LAND_SEC + (0.0 if (piece["trap"] as Dictionary).is_empty() else SHAKE_SEC + SHAKE_HOLD_SEC)
 	if is_done:
 		var rings: Array[Dictionary] = _rings
 		_rings = []
@@ -135,6 +142,37 @@ func _place_piece(piece: Dictionary) -> void:
 	lift.scale = Vector2.ONE * lerpf(1.0, HOP_SCALE, height)
 	if elapsed > float(piece["sec"]):
 		lift.scale = LAND_SQUASH.lerp(Vector2.ONE, clampf((elapsed - float(piece["sec"])) / LAND_SEC, 0.0, 1.0))
+	if not (piece["trap"] as Dictionary).is_empty():
+		_place_hurt_piece(piece, elapsed - float(piece["sec"]) - LAND_SEC)
+
+
+## 덫을 밟은 말: 좌우로 흔들리며 붉어지고 피해 숫자가 떠오른다. 쓰러졌으면 끝에서 사라진다.
+func _place_hurt_piece(piece: Dictionary, elapsed: float) -> void:
+	var label: Label = piece["damage_label"] as Label
+	label.visible = elapsed > 0.0
+	if elapsed <= 0.0:
+		return
+	var lift: Node2D = piece["lift"] as Node2D
+	var t: float = clampf(elapsed / SHAKE_SEC, 0.0, 1.0)
+	lift.position.x = sin(t * TAU * SHAKE_COUNT) * float(piece["size"]) * SHAKE_SWING * (1.0 - t)
+	lift.modulate = HURT_TINT.lerp(Color.WHITE, t * t)
+	label.position = Vector2(-label.size.x * 0.5, -float(piece["size"]) * lerpf(0.72, 0.98, smoothstep(0.0, 1.0, t)) - label.size.y * 0.5)
+	if bool((piece["trap"] as Dictionary).get("killed", false)):
+		(piece["root"] as Node2D).modulate.a = 1.0 - clampf((elapsed - SHAKE_SEC) / SHAKE_HOLD_SEC, 0.0, 1.0)
+
+
+func _create_damage_label(damage: int, root: Node2D) -> Label:
+	var label: Label = Label.new()
+	label.name = "TrapDamageLabel"
+	label.text = "-%d" % damage
+	label.add_theme_font_size_override("font_size", maxi(18, int(_get_hex_size() * 0.42)))
+	label.add_theme_color_override("font_color", RING_COLOR.darkened(0.12))
+	label.add_theme_color_override("font_outline_color", Color(1.0, 0.98, 0.92))
+	label.add_theme_constant_override("outline_size", 8)
+	label.visible = false
+	root.add_child(label)
+	label.size = label.get_combined_minimum_size()
+	return label
 
 
 func _advance_rings(delta: float) -> void:

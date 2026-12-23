@@ -395,7 +395,7 @@ const MAP_EVENTS: Dictionary = {
 		"stress_delta": 4,
 		"choices": {
 			&"safe": {"label": "조심히 우회", "hint": "정신력-1 · 허기-2 · 갈증-1 · 소음-1"},
-			&"risky": {"label": "강행 수거", "hint": "붕대 · 체력-6 · 정신력-5 · 감염+2 · 소음+3"},
+			&"risky": {"label": "강행 수거", "hint": "덫 · 체력-6 · 정신력-5 · 감염+2 · 소음+3"},
 		},
 	},
 	&"radio_clue": {
@@ -2583,7 +2583,7 @@ func resolve_map_event(
 				noise_delta = 3
 				stress_delta = 5
 				infection_delta = 2
-				planned_cards.append(_build_item_card("bandage", ["의약품", "일회용"]))
+				planned_cards.append(_build_item_card("snare", ["도구", "사냥"])) # 걷은 함정은 다시 설치할 수 있다
 		&"radio_clue":
 			var clue_id: String = str(def.get("reward_card_id", "radio_clue"))
 			planned_cards.append(_build_item_card(clue_id, ["단서", "일회용"]))

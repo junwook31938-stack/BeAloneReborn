@@ -368,7 +368,9 @@ func _initialize() -> void:
         assert(ns_grid.get_visibility(ns_c) != hex_script.VisibilityState.VISIBLE or [&"forest", &"ruins"].has(ns_grid.get_terrain(ns_c)) or ns_grid.is_road_tile(ns_c), "보이는 칸에는 숲·폐허·도로에만 스폰되어야 함")
         var ns_next: Vector2i = ns_grid.approach_player(ns_c, 1)
         assert(hex_script.hex_distance(ns_c, ns_next) == 1 and not ns_grid.get_hostile_entity_at(ns_next).is_empty() and ns_grid.get_hostile_entity_at(ns_c).is_empty() and ns_grid.noise_alert["enemy"] == ns_next, "방어 태세 후 적은 정확히 1칸 다가와야 함")
-        assert(ns_grid.approach_player(ns_next, 99) == Vector2i.ZERO and not ns_grid.get_hostile_entity_at(Vector2i.ZERO).is_empty(), "발각 시 적이 플레이어 칸까지 들어와야 함")
+        var ns_end: Vector2i = ns_grid.approach_player(ns_next, 99)
+        var ns_stuck: bool = ns_grid.is_stuck_in_marsh(ns_end, ns_grid.get_hostile_entity_at(ns_end)) # v2.5: 좀비는 가는 길에 늪에 빠지면 멈춘다
+        assert((ns_end == Vector2i.ZERO or ns_stuck) and not ns_grid.get_hostile_entity_at(ns_end).is_empty(), "발각 시 적이 플레이어 칸까지 들어와야 함")
     var cap_grid = hex_script.new(gs)
     for q_cap: int in range(-3, 4):
         for r_cap: int in range(-3, 4):

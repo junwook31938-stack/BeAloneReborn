@@ -137,8 +137,8 @@ func _initialize() -> void:
     var hp_before_trap_risky: int = gs.hp
     var trap_risky: Dictionary = sys.resolve_map_event(&"noise_trap", &"risky", forage_coord, &"move", gs)
     assert(bool(trap_risky.get("ok", false)) and sys.accumulated_noise == 3 and gs.hp < hp_before_trap_risky and gs.get_card_count() == 1, "소음 함정 risky 분기는 HP 감소·소음+3·보상 카드 1장이어야 함")
-    var trap_card_effect: Dictionary = (trap_risky.get("added_card", {}) as Dictionary).get("effect", {}) as Dictionary
-    assert(trap_card_effect.get("kind", &"") == &"medicine", "소음 함정 risky 보상 카드는 medicine 메타를 가져야 함")
+    var trap_card: Dictionary = trap_risky.get("added_card", {}) as Dictionary
+    assert(str(trap_card.get("id", "")) == "snare" and int(trap_card.get("durability", 0)) == 4, "소음 함정을 걷으면 다시 설치할 수 있는 덫을 얻어야 함")
 
     gs.reset_state(false)
     sys.reset_noise()

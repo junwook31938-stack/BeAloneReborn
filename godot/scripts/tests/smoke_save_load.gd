@@ -1407,7 +1407,7 @@ func _initialize() -> void:
 		and hud_b1._dock_end_turn_label.text == "턴 종료",
 		"하단 버튼과 [다음 날로] 라벨 불일치"
 	)
-	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 5 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button and hud_b1._action_toast_list.get_child(4) == hud_b1._cross_button, "ACTION 패널은 행 전체가 버튼인 5x1 목록이고 도하는 마지막 행이어야 함")
+	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 6 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button and hud_b1._action_toast_list.get_child(4) == hud_b1._trap_button and hud_b1._action_toast_list.get_child(5) == hud_b1._cross_button and not hud_b1._trap_button.visible, "ACTION 패널은 행 전체가 버튼인 목록이고, 덫은 가졌을 때만 나오며 도하는 마지막 행이어야 함")
 	assert(not hud_b1.is_action_toast_open(), "초기 상태에서 ACTION 토스트는 닫혀 있어야 함")
 	assert(hud_b1.toggle_action_toast() and hud_b1.is_action_toast_open(), "ACTION 클릭 시 2x2 토스트가 열려야 함")
 	hud_b1._on_forage_pressed()
@@ -2032,6 +2032,9 @@ func _initialize() -> void:
 	await _test_screen_language(gs_script, hud_script)
 	await _test_combat_ending_view(gs_script, hud_script)
 	await _test_phrase_translation(gs_script, hud_script)
+	await _test_enemy_group(gs_script, hud_script)
+	await _test_stat_sources_and_bag(gs_script, hud_script)
+	await _test_trap_and_swamp(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2843,6 +2846,9 @@ func _test_card_screens(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(gs.count_cards_by_id("branch") == 1 and gs.count_cards_by_id("campfire") == 2 and gs.current_ap == ap_before - 1, "빠르게 두 번 눌러도 재료가 한 번만 소모되어야 함")
 
 	assert(hud.set_backpack_tab(hud_script.BACKPACK_TAB_DISMANTLE) and hud._backpack_grid.get_child_count() == 2, "분해 탭은 분해할 수 있는 카드(올가미·모닥불)만 보여야 함: %d" % hud._backpack_grid.get_child_count())
+	# v2.5: 같은 분류 안에서 종류·이름 순으로 정렬하므로 모닥불이 맨 앞이다. 덫은 직접 고른다
+	assert(hud.get_backpack_action_preview().get("card_id", "") == "campfire", "맨 앞 카드가 골라져 있어야 함")
+	hud.select_backpack_card(range(gs.get_card_count()).filter(func(i: int) -> bool: return gs.get_card_at(i)["id"] == "snare")[0])
 	assert(hud.get_backpack_action_preview().get("card_id", "") == "snare" and hud._backpack_preview_body_label.text.contains("밧줄"), "고른 카드의 분해 결과를 미리 보여야 함")
 	gs.clear_cards()
 	gs.add_card({"id": "stone"}, true)
@@ -3893,3 +3899,161 @@ func _test_phrase_translation(gs_script: GDScript, hud_script: GDScript) -> void
 	assert(tr("좀비") == "좀비" and str(hud.get_log_history()[-1]["text"]).begins_with("["), "한국어에서는 원문을 그대로 보여야 함")
 	_free_board(board)
 	print("[PASS] 60. 적 이름·도감·타일·로그 번역 확인")
+
+
+# 61) 여럿에게 둘러싸였다가 도망쳐도 적의 수와 깎인 체력이 지도에 남는다
+func _test_enemy_group(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var grid = board["grid"]
+	for entry: Dictionary in grid.get_hostile_entities():
+		grid.clear_tile_entity(entry["coord"])
+	grid.set_player_coord(Vector2i.ZERO, false)
+	for i: int in range(-3, 4):
+		for j: int in range(-3, 4):
+			grid.set_tile(Vector2i(i, j), &"plain", HexGrid.VisibilityState.VISIBLE)
+	grid.set_tile_entity(Vector2i(1, 0), &"zombie", "좀비", "낮음")
+	grid.set_tile_entity(Vector2i(-1, 0), &"raider", "약탈꾼", "보통")
+	grid.set_tile_entity(Vector2i(0, 1), &"feral_dog", "야생 들개", "낮음")
+	var report: Dictionary = grid.advance_enemies_turn()
+	assert((report["encounters"] as Array).size() == 3 and grid.get_hostile_entities().size() == 1 and grid.get_hostile_count() == 3, "세 방향에서 온 적은 말 하나에 셋으로 모여야 함")
+	assert(hud._trigger_map_enemy_overlap_combat(Vector2i.ZERO, &"enemy_turn", report["encounters"]) and hud._active_combat_session.enemies.size() == 3, "3대1 전투가 시작되어야 함")
+	for enemy: Dictionary in hud._active_combat_session.enemies:
+		if enemy["preset_id"] == &"feral_dog":
+			enemy["hp"] = 5
+		elif enemy["preset_id"] == &"raider":
+			enemy["hp"] = 0
+			enemy["alive"] = false
+	hud._active_combat_session.outcome = &"fled"
+	hud._finalize_manual_combat_session()
+	hud.close_manual_combat()
+	var left: Array[Dictionary] = HexGrid.get_entity_members(grid.get_hostile_entity_at(Vector2i.ZERO))
+	assert(grid.player_coord != Vector2i.ZERO and left.size() == 2 and left[0]["type"] == "feral_dog" and left[1]["type"] == "zombie", "도망치면 살아남은 둘이 그대로 남아야 함")
+	var loaded: HexGrid = HexGrid.new()
+	loaded.set_game_state(board["gs"])
+	assert(loaded.import_tile_progress(JSON.parse_string(JSON.stringify(grid.export_tile_progress()))) and HexGrid.get_entity_members(loaded.get_hostile_entity_at(Vector2i.ZERO)) == left, "무리와 다친 체력은 저장되어야 함")
+	assert(hud._trigger_map_enemy_overlap_combat(Vector2i.ZERO, &"player_move") and int(hud._active_combat_session.enemies[0]["hp"]) == 5 and hud._active_combat_session.enemies.size() == 2, "다시 만나면 깎인 체력 그대로 싸워야 함")
+	hud._active_combat_session.outcome = &"victory"
+	hud._finalize_manual_combat_session()
+	assert(grid.get_hostile_count() == 0, "이기면 무리가 모두 사라져야 함")
+	var crowd: Array[Dictionary] = []
+	for i: int in range(7):
+		crowd.append({"type": "zombie", "label": "좀비", "threat": "낮음"})
+	grid.set_tile_entity_members(Vector2i(2, 0), crowd)
+	hud._refresh_tile_enemy_icons(grid.get_tile_summary(Vector2i(2, 0)))
+	assert(hud._tile_enemy_icon_row.get_child_count() == 5 and (hud._tile_enemy_icon_row.get_child(4) as Button).text == "+3", "넷이 넘으면 아이콘 4개와 +n이어야 함")
+	_free_board(board)
+	print("[PASS] 61. 도주 뒤 적 무리 유지·저장·아이콘 +n 확인")
+
+
+# 62) 스탯과 공격력의 출처를 풀어 보여 주고, 아이템을 쓴 뒤에도 선택이 남으며, 목록은 카테고리 순서다
+func _test_stat_sources_and_bag(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var gs = board["gs"]
+	while gs.get_card_count() > 0:
+		gs.remove_card_at(0)
+	for id: String in ["knife", "rope", "bandage", "crowbar", "canned_food", "bandage", "branch", "spear"]:
+		gs.add_card({"id": id})
+	gs.set_body_temp(33.0)
+	gs.set_hp(20)
+	gs.equip_card_at(gs.get_card_count() - 1)
+	for stat_key: String in gs_script.CORE_STAT_KEYS:
+		var total: int = 0
+		for source: Dictionary in gs.get_stat_modifier_sources(stat_key):
+			total += int(source["amount"])
+		assert(total == int(gs.get_source_stat_modifiers()[stat_key]), "출처 합계가 실제 보정과 같아야 함: %s" % stat_key)
+	hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE)
+	assert(str(hud._build_stat_popover("agility")["desc"]).contains("▼ 상태 이상 · 저체온증 -1"), "민첩이 낮아진 이유가 보여야 함")
+	var attack: Dictionary = hud._build_derived_popover("attack")
+	assert(str(attack["value"]).contains("근력 ") and str(attack["value"]).contains("▲ 장비 · 창 +1") and str(attack["value"]).contains("▼ 상태 이상 · 출혈 위험") and str(attack["value"]).contains("무기 · 창 +2"), "공격력은 근력과 무기로 풀어 써야 함: %s" % attack["value"])
+	assert(str(attack["title"]).contains("%d-%d" % [gs.get_derived_combat_stats()["attack_min"], gs.get_derived_combat_stats()["attack_max"]]), "공격력 제목은 화면 수치와 같아야 함")
+	assert(hud.toggle_info_popover("bag:derived:attack") and hud.is_info_popover_open(), "공격력을 누르면 설명이 열려야 함")
+	hud.close_info_popover()
+
+	var order: Array = hud.get_stacked_backpack_cards(&"all").map(func(entry: Dictionary) -> String: return str(entry["category"]))
+	var ranks: Array = order.map(func(category: String) -> int: return ["general", "food", "medicine", "tool", "equipment"].find(category))
+	var sorted_ranks: Array = ranks.duplicate()
+	sorted_ranks.sort()
+	assert(ranks == sorted_ranks and ranks.min() < ranks.max(), "전체 목록은 카테고리 순서여야 함: %s" % [order])
+	var bandage: int = -1
+	for i: int in range(gs.get_card_count()):
+		if gs.get_card_at(i)["id"] == "bandage":
+			bandage = i
+			break
+	hud.select_backpack_card(bandage)
+	assert(bool(hud.trigger_backpack_primary_action()["ok"]) and gs.get_card_at(hud._backpack_selected_card_index).get("id", "") == "bandage", "붕대가 남아 있으면 계속 골라져 있어야 함")
+	hud.trigger_backpack_primary_action()
+	assert(_count_id(gs, "bandage") == 0 and gs.get_card_at(hud._backpack_selected_card_index).get("id", "") != "bandage", "다 쓰면 선택이 풀려야 함")
+	_free_board(board)
+	print("[PASS] 62. 스탯·공격력 출처, 가방 선택 유지·카테고리 정렬 확인")
+
+
+# 63) 덫: 설치·회수·저장, 짐승과 좀비는 밟아 다치고 사람은 피해 간다. 늪: 좀비만 빠져 가라앉는다
+func _test_trap_and_swamp(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var map = board["map"]
+	var reset_ground: Callable = func() -> void:
+		for i: int in range(-4, 5):
+			for j: int in range(-4, 5):
+				grid.set_tile(Vector2i(i, j), &"plain", HexGrid.VisibilityState.VISIBLE)
+		grid.set_player_coord(Vector2i.ZERO, false)
+	reset_ground.call()
+	gs.current_ap = 4
+	gs.add_card({"id": "snare", "durability": 4})
+	hud.refresh_from_state()
+	assert(hud._trap_button.visible and bool(hud.trigger_place_trap()["ok"]) and grid.get_tile_trap(Vector2i.ZERO) == 4 and _count_id(gs, "snare") == 0 and gs.current_ap == 3, "덫을 놓으면 카드가 타일로 옮겨져야 함")
+	assert(hud._get_action_name("trap") == "덫 거두기" and hud.trigger_place_trap()["reason"] != &"", "덫 위에서는 거두기만 할 수 있어야 함")
+	assert(bool(hud.trigger_pick_up_trap()["ok"]) and _count_id(gs, "snare") == 1 and grid.get_tile_trap(Vector2i.ZERO) == 0, "덫을 다시 거둘 수 있어야 함")
+
+	grid.set_tile_trap(Vector2i(1, 0), 4)
+	grid.set_tile_entity(Vector2i(3, 0), &"feral_dog", "야생 들개", "낮음", [Vector2i(2, 0), Vector2i(1, 0)])
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(grid.export_tile_progress()))
+	assert(int(saved["tiles"]["1,0"]["trap"]) == 4, "덫은 저장되어야 함")
+	map.motion_enabled = true
+	var report: Dictionary = hud._advance_map_enemies_on_turn_end()
+	var hit: Dictionary = report["moved"][0]["trap"]
+	assert(report["moved"][0]["to"] == Vector2i(1, 0) and int(hit["damage"]) == HexGrid.TRAP_DAMAGE and grid.get_tile_trap(Vector2i(1, 0)) == 3, "들개는 덫을 밟고 멈춰야 함")
+	assert(map.is_motion_playing(), "시야 안에서 밟으면 움직임을 보여 줘야 함")
+	var motion = map._motion
+	var swings: Array[float] = []
+	var saw_label: bool = false
+	for i: int in range(60):
+		if not map.is_motion_playing():
+			break
+		swings.append((motion._pieces[0]["lift"] as Node2D).position.x)
+		saw_label = saw_label or (motion._pieces[0]["damage_label"] as Label).visible
+		motion.advance(0.02)
+	assert(swings.max() > 1.0 and swings.min() < -1.0 and saw_label, "덫을 밟은 말은 좌우로 흔들리고 피해 숫자가 보여야 함")
+	map.finish_motion()
+	grid.set_player_coord(Vector2i(1, 0), false)
+	assert(hud._trigger_map_enemy_overlap_combat(Vector2i(1, 0), &"player_move") and int(hud._active_combat_session.enemies[0]["hp"]) == int(hud._active_combat_session.enemies[0]["max_hp"]) - HexGrid.TRAP_DAMAGE, "덫에 다친 적은 체력이 깎인 채 싸워야 함")
+	hud.close_manual_combat()
+
+	reset_ground.call()
+	grid.set_tile_trap(Vector2i(1, 0), 4)
+	grid.set_tile_entity(Vector2i(2, 0), &"raider", "약탈꾼", "보통")
+	report = grid.advance_enemies_turn()
+	assert(report["moved"][0]["to"] != Vector2i(1, 0) and grid.get_tile_trap(Vector2i(1, 0)) == 4, "사람은 덫을 피해 돌아가야 함")
+
+	reset_ground.call()
+	grid.set_tile_trap(Vector2i(1, 0), 1)
+	grid.set_tile_entity_members(Vector2i(2, 0), [{"type": "zombie", "label": "좀비", "threat": "낮음", "hp_damage": 13}] as Array[Dictionary])
+	(grid._tiles[Vector2i(2, 0)]["entity"] as Dictionary)["planned_path"] = [Vector2i(1, 0)] as Array[Vector2i]
+	report = grid.advance_enemies_turn()
+	assert(bool(report["moved"][0]["trap"]["killed"]) and grid.get_hostile_count() == 0 and grid.get_tile_trap(Vector2i(1, 0)) == 0, "체력이 다하면 덫에서 쓰러지고 덫은 망가져야 함")
+
+	reset_ground.call()
+	grid.set_tile(Vector2i(2, 0), &"marsh", HexGrid.VisibilityState.VISIBLE)
+	grid.set_tile_entity_members(Vector2i(2, 0), [{"type": "zombie", "label": "좀비", "threat": "낮음"}, {"type": "feral_dog", "label": "야생 들개", "threat": "낮음"}] as Array[Dictionary])
+	assert(grid.is_stuck_in_marsh(Vector2i(2, 0), {"type": "zombie"}) and not grid.is_stuck_in_marsh(Vector2i(2, 0), {"type": "feral_dog"}), "늪에는 좀비만 빠져야 함")
+	report = grid.advance_enemies_turn(1)
+	assert(grid.get_hostile_entity_at(Vector2i(2, 0))["type"] == "zombie" and int(grid.get_hostile_entity_at(Vector2i(2, 0)).get("count", 1)) == 1 and report["moved"][0]["entity"]["type"] == "feral_dog", "들개는 늪을 벗어나고 좀비만 남아야 함")
+	assert(grid.get_enemy_expected_path(Vector2i(2, 0)).size() == 1, "늪에 빠진 좀비는 이동 예고가 없어야 함")
+	report = grid.advance_enemies_turn(1)
+	assert((report["sunk"] as Array).size() == 1 and grid.get_hostile_entity_at(Vector2i(2, 0)).is_empty(), "늪에 빠진 좀비는 %d턴 뒤 사라져야 함" % HexGrid.MARSH_SINK_TURNS)
+	_free_board(board)
+	print("[PASS] 63. 덫 설치·회피·피해 연출과 늪에 빠지는 좀비 확인")

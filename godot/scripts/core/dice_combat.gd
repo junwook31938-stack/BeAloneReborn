@@ -406,6 +406,14 @@ static func apply_difficulty_scaling(target_enemy: Dictionary, config: Dictionar
 		target_enemy["attack"] = maxi(1, roundi(float(target_enemy.get("attack", 3)) * mult))
 
 
+## 다치지 않은 적의 최대 체력 (일차 보너스와 난이도 배율 포함). 지도 위 적의 남은 체력을 셀 때 쓴다.
+static func get_enemy_max_hp(preset_id: StringName, day: int, state: Node = null) -> int:
+	var enemy: Dictionary = get_enemy_preset(preset_id)
+	enemy["max_hp"] = int(enemy.get("max_hp", 14)) + (int(get_day_combat_scaling(day)["hp_bonus"]) if day > 1 else 0)
+	apply_difficulty_scaling(enemy, {}, state)
+	return maxi(1, int(enemy["max_hp"]))
+
+
 static func get_preset_pool_for_day(day: int) -> Array[StringName]:
 	var scaling: Dictionary = get_day_combat_scaling(day)
 	var pool_variant: Variant = scaling.get("preset_pool", [])

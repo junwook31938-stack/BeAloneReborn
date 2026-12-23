@@ -45,6 +45,13 @@ const HOSTILE_ENTITY_TYPES: Array[StringName] = [
 	&"armored_stalker",
 	&"pack_alpha",
 ]
+# 덫을 알아보고 피해 가는 적. 나머지(좀비·들개·거구)는 그대로 밟는다.
+const TRAP_AWARE_TYPES: Array[StringName] = [&"raider", &"scavenger", &"armored_stalker"]
+# 습지에 들어가면 빠져나오지 못하는 적
+const MARSH_STUCK_TYPES: Array[StringName] = [&"zombie"]
+const MARSH_SINK_TURNS: int = 2 # 습지에 빠진 뒤 이만큼 턴이 끝나면 가라앉아 사라진다
+const TRAP_DAMAGE: int = 8
+const ENTITY_MEMBER_KEYS: Array[String] = ["type", "label", "threat", "hp_damage", "stuck_turns"]
 
 const TERRAIN_PLAIN: StringName = &"plain"
 const TERRAIN_FOREST: StringName = &"forest"
@@ -123,7 +130,7 @@ const TERRAIN_TABLE: Dictionary = {
 	TERRAIN_MOUNTAIN: {"label": "산", "move_cost": -1, "passable": false, "blocks_vision": true, "forageable": false, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0},
 	TERRAIN_WATER: {"label": "강", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0},
 	TERRAIN_RIVER: {"label": "강", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0},
-	TERRAIN_MARSH: {"label": "습지", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 1, "note": "은엄폐 · 채수 가능 · 시야-1"},
+	TERRAIN_MARSH: {"label": "습지", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 1, "note": "은엄폐 · 채수 가능 · 시야-1 · 좀비가 빠짐"},
 	TERRAIN_RUINS: {"label": "폐허", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 0, "note": "은엄폐 · 폐품 파밍"},
 	TERRAIN_FARMLAND: {"label": "농지", "move_cost": 1, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": false, "vision_penalty": 0, "vision_bonus": 1, "note": "시야+1 · 식량 · 은신 불리"},
 	TERRAIN_CLIFF: {"label": "절벽", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0, "note": "인접한 칸에서 시야+1"},
@@ -153,6 +160,7 @@ const AXIAL_DIRECTIONS: Array[Vector2i] = [
 var vision_radius: int = DEFAULT_VISION_RADIUS
 var player_coord: Vector2i = Vector2i.ZERO
 var last_witness_count: int = 0 # 마지막 이동에서 플레이어가 숲으로 들어가는 것을 본 적의 수
+var last_approach_trap: Dictionary = {} # 마지막 approach_player에서 덫을 밟은 결과 (_spring_trap 참고)
 var last_scout_count: int = 0 # 방금 이동에서 풍차로 새로 드러난 칸 수
 var last_river_crossing: Dictionary = {} # 마지막 이동이 도하였으면 {"river", "item_id", "broke"}
 var last_player_coord: Vector2i = Vector2i.ZERO
@@ -248,6 +256,7 @@ func set_tile(
 		"depleted": false,
 		"has_road": false,
 		"has_campfire": false,
+		"trap": 0,
 		"entity": {},
 		"event_id": &"",
 		"event_consumed": false,
@@ -613,6 +622,58 @@ func get_hostile_entity_at(coord: Vector2i) -> Dictionary:
 	return ent
 
 
+## 한 칸에 모인 적을 한 명씩 나눈 목록. 말은 하나지만 entity의 members에 나머지 적이 들어 있다.
+static func get_entity_members(ent: Dictionary) -> Array[Dictionary]:
+	var members: Array[Dictionary] = []
+	if ent.is_empty():
+		return members
+	for source: Variant in [ent] + (ent.get("members", []) as Array):
+		var member: Dictionary = {}
+		for key: String in ENTITY_MEMBER_KEYS:
+			if (source as Dictionary).has(key):
+				member[key] = source[key]
+		members.append(member)
+	return members
+
+
+## 적 목록을 말 하나로 묶는다. 첫 번째 적이 말의 모습이 되고, 경로 같은 나머지 값은 base에서 가져온다.
+static func build_entity_group(members: Array[Dictionary], base: Dictionary = {}) -> Dictionary:
+	if members.is_empty():
+		return {}
+	var ent: Dictionary = base.duplicate(true)
+	for key: String in ENTITY_MEMBER_KEYS + (["members", "count"] as Array[String]):
+		ent.erase(key)
+	ent.merge(members[0], true)
+	if not ent.has("planned_path"):
+		ent["planned_path"] = [] as Array[Vector2i]
+	if members.size() > 1:
+		ent["members"] = members.slice(1).duplicate(true)
+		ent["count"] = members.size()
+	return ent
+
+
+## 칸에 있는 적을 이 목록으로 바꾼다. 비어 있으면 적을 치운다.
+func set_tile_entity_members(coord: Vector2i, members: Array[Dictionary]) -> void:
+	if not _tiles.has(coord):
+		return
+	(_tiles[coord] as Dictionary)["entity"] = build_entity_group(members, get_hostile_entity_at(coord))
+	grid_changed.emit()
+
+
+## 이미 적이 있는 칸이면 같은 말에 합치고, 빈 칸이면 그대로 놓는다.
+func _join_tile_entity(coord: Vector2i, ent: Dictionary) -> void:
+	var present: Dictionary = get_hostile_entity_at(coord)
+	(_tiles[coord] as Dictionary)["entity"] = ent if present.is_empty() else build_entity_group(get_entity_members(present) + get_entity_members(ent), present)
+
+
+## 맵 위 적의 머릿수 (한 칸에 모인 적도 각각 센다)
+func get_hostile_count() -> int:
+	var total: int = 0
+	for entry: Dictionary in get_hostile_entities():
+		total += maxi(1, int((entry["entity"] as Dictionary).get("count", 1)))
+	return total
+
+
 func get_hostile_entities() -> Array[Dictionary]:
 	var coords: Array[Vector2i] = []
 	for key: Variant in _tiles.keys():
@@ -659,8 +720,9 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 	noise_alert.clear()
 	road_bonus_ready = false # 하루가 지나면 연속 도로 이동이 끊긴다
 	var snapshot: Array[Dictionary] = get_hostile_entities()
+	var sunk_list: Array[Dictionary] = []
 	if snapshot.is_empty():
-		return {"moved": moved_list, "encounters": encounter_list, "avoided": avoided_list}
+		return {"moved": moved_list, "encounters": encounter_list, "avoided": avoided_list, "sunk": sunk_list}
 
 	var occupied: Dictionary = {}
 	for entry: Dictionary in snapshot:
@@ -669,21 +731,23 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 	var any_changed: bool = false
 	for entry: Dictionary in snapshot:
 		var start_coord: Vector2i = entry["coord"] as Vector2i
-		var ent: Dictionary = get_hostile_entity_at(start_coord)
-		if ent.is_empty():
-			continue
 
-		# 이미 플레이어와 같은 칸에 있으면 바로 조우 기록
+		# 이미 플레이어와 같은 칸에 있으면 바로 조우 기록. 이번 턴에 합쳐진 적은 따로 기록되므로 턴 시작 때의 모습을 쓴다
 		if start_coord == player_coord:
 			encounter_list.append({
 				"from": start_coord,
 				"coord": player_coord,
-				"entity": ent.duplicate(true),
+				"entity": (entry["entity"] as Dictionary).duplicate(true),
 			})
 			continue
 
+		var ent: Dictionary = get_hostile_entity_at(start_coord)
+		if ent.is_empty():
+			continue
+		var stuck: Array[Dictionary] = _get_stuck_members(start_coord, ent)
 		var cur_coord: Vector2i = start_coord
 		var steps_taken: int = 0
+		var trap_hit: Dictionary = {}
 		# 화살표 표시와 같은 계산을 써서 예상 경로와 실제 이동을 일치시킨다
 		var turn_path: Array[Vector2i] = _plan_enemy_turn_path(start_coord, ent, occupied, steps_override)
 		for step_i: int in range(1, turn_path.size()):
@@ -693,19 +757,26 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 				break
 
 			var moved_ent: Dictionary = ent.duplicate(true)
+			if step_i == 1 and not stuck.is_empty(): # 습지에 빠진 좀비는 남고 나머지만 떠난다
+				moved_ent = build_entity_group(_get_mobile_members(start_coord, ent), ent)
 			moved_ent["planned_path"] = _advance_planned_path(moved_ent.get("planned_path", []), cur_coord, dest)
 
-			(_tiles[cur_coord] as Dictionary)["entity"] = {}
-			# 플레이어 칸에 여러 적이 몰리면 먼저 도착한 적을 맵에 남기고, 나머지는 조우 목록으로 함께 전투에 참가한다
-			if get_hostile_entity_at(dest).is_empty():
-				(_tiles[dest] as Dictionary)["entity"] = moved_ent
-			occupied.erase(cur_coord)
-			occupied[dest] = true
+			var left_behind: Array[Dictionary] = stuck if step_i == 1 else ([] as Array[Dictionary])
+			(_tiles[cur_coord] as Dictionary)["entity"] = build_entity_group(left_behind)
+			if left_behind.is_empty():
+				occupied.erase(cur_coord)
+			trap_hit = _spring_trap(dest, moved_ent)
+			moved_ent = trap_hit.get("entity", moved_ent) as Dictionary
 			ent = moved_ent
-			_update_last_seen(ent, dest)
 			cur_coord = dest
 			steps_taken += 1
 			any_changed = true
+			if ent.is_empty(): # 덫에 걸려 쓰러졌다
+				break
+			# 플레이어 칸에 여러 적이 몰리면 말 하나로 합친다
+			_join_tile_entity(dest, moved_ent)
+			occupied[dest] = true
+			_update_last_seen(ent, dest)
 
 			if cur_coord == player_coord:
 				encounter_list.append({
@@ -716,13 +787,21 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 				break
 
 		if steps_taken > 0:
-			moved_list.append({
+			var moved_entry: Dictionary = {
 				"from": start_coord,
 				"to": cur_coord,
 				"steps": steps_taken,
-				"entity": ent.duplicate(true),
-			})
+				"entity": (ent if not ent.is_empty() else trap_hit["victim"] as Dictionary).duplicate(true),
+			}
+			if not trap_hit.is_empty():
+				moved_entry["trap"] = trap_hit
+			moved_list.append(moved_entry)
 
+	for entry: Dictionary in snapshot:
+		var sunk: Array[Dictionary] = _sink_stuck_members(entry["coord"] as Vector2i)
+		for member: Dictionary in sunk:
+			sunk_list.append({"coord": entry["coord"], "entity": member})
+			any_changed = true
 	for entry: Dictionary in get_hostile_entities():
 		if ((_tiles[entry["coord"]] as Dictionary)["entity"] as Dictionary).erase("fresh"):
 			any_changed = true
@@ -733,7 +812,79 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 		"moved": moved_list,
 		"encounters": encounter_list,
 		"avoided": avoided_list,
+		"sunk": sunk_list,
 	}
+
+
+# ==============================================================================
+# 덫과 습지
+# ==============================================================================
+## 타일에 설치한 덫의 남은 횟수. 0이면 덫이 없다.
+func get_tile_trap(coord: Vector2i) -> int:
+	return int((_tiles[coord] as Dictionary).get("trap", 0)) if _tiles.has(coord) else 0
+
+
+func set_tile_trap(coord: Vector2i, uses: int) -> bool:
+	if not _tiles.has(coord):
+		return false
+	(_tiles[coord] as Dictionary)["trap"] = maxi(0, uses)
+	grid_changed.emit()
+	return true
+
+
+## 무리에 사람이 하나라도 있으면 덫을 알아보고 피한다.
+static func avoids_trap(ent: Dictionary) -> bool:
+	return get_entity_members(ent).any(func(member: Dictionary) -> bool: return TRAP_AWARE_TYPES.has(StringName(str(member["type"]))))
+
+
+## 덫이 있는 칸에 들어선 무리의 맨 앞 적이 피해를 입는다. 덫이 없거나 피하는 적이면 빈 Dictionary.
+## 결과의 entity는 살아남은 무리(모두 쓰러지면 빈 Dictionary), victim은 밟은 적이다.
+func _spring_trap(coord: Vector2i, ent: Dictionary) -> Dictionary:
+	var uses: int = get_tile_trap(coord)
+	if uses <= 0 or avoids_trap(ent):
+		return {}
+	(_tiles[coord] as Dictionary)["trap"] = uses - 1
+	var members: Array[Dictionary] = get_entity_members(ent)
+	var victim: Dictionary = members[0]
+	var max_hp: int = DiceCombat.get_enemy_max_hp(StringName(str(victim["type"])), _get_current_day(), _resolve_game_state(null))
+	victim["hp_damage"] = int(victim.get("hp_damage", 0)) + TRAP_DAMAGE
+	var hp_left: int = maxi(0, max_hp - int(victim["hp_damage"]))
+	if hp_left <= 0:
+		members.remove_at(0)
+	return {
+		"coord": coord, "damage": TRAP_DAMAGE, "hp_left": hp_left, "max_hp": max_hp, "killed": hp_left <= 0,
+		"uses_left": uses - 1, "victim": victim, "entity": build_entity_group(members, ent),
+	}
+
+
+func _get_stuck_members(coord: Vector2i, ent: Dictionary) -> Array[Dictionary]:
+	return get_entity_members(ent).filter(func(member: Dictionary) -> bool: return is_stuck_in_marsh(coord, member))
+
+
+func _get_mobile_members(coord: Vector2i, ent: Dictionary) -> Array[Dictionary]:
+	return get_entity_members(ent).filter(func(member: Dictionary) -> bool: return not is_stuck_in_marsh(coord, member))
+
+
+func is_stuck_in_marsh(coord: Vector2i, member: Dictionary) -> bool:
+	return get_terrain(coord) == TERRAIN_MARSH and MARSH_STUCK_TYPES.has(StringName(str(member.get("type", ""))))
+
+
+## 턴을 습지에서 시작한 좀비는 조금씩 가라앉고, MARSH_SINK_TURNS가 지나면 사라진다. 플레이어와 맞붙은 칸은 전투가 먼저다.
+func _sink_stuck_members(coord: Vector2i) -> Array[Dictionary]:
+	var sunk: Array[Dictionary] = []
+	var ent: Dictionary = get_hostile_entity_at(coord)
+	if ent.is_empty() or coord == player_coord or _get_stuck_members(coord, ent).is_empty():
+		return sunk
+	var remaining: Array[Dictionary] = []
+	for member: Dictionary in get_entity_members(ent):
+		if is_stuck_in_marsh(coord, member):
+			member["stuck_turns"] = int(member.get("stuck_turns", 0)) + 1
+			if int(member["stuck_turns"]) >= MARSH_SINK_TURNS:
+				sunk.append(member)
+				continue
+		remaining.append(member)
+	(_tiles[coord] as Dictionary)["entity"] = build_entity_group(remaining, ent)
+	return sunk
 
 
 func find_safe_retreat_coord(from_coord: Vector2i, preferred_coord: Vector2i = Vector2i(999999, 999999)) -> Vector2i:
@@ -823,7 +974,7 @@ func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_
 	var reachable: Dictionary = _get_walk_distances(player_coord, 6)
 	var hostiles: Array[Dictionary] = get_hostile_entities()
 	var enemy_coord: Vector2i = player_coord
-	var is_new: bool = allow_new and hostiles.size() < get_current_enemy_cap(day, noise_level)
+	var is_new: bool = allow_new and get_hostile_count() < get_current_enemy_cap(day, noise_level)
 	if is_new:
 		var hidden: Array[Vector2i] = []
 		var covered: Array[Vector2i] = []
@@ -864,7 +1015,7 @@ func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_
 ## 이동 중 스폰: 플레이어에게서 2~4칸 떨어지고 걸어서 올 수 있는 시야 밖 칸에 1체를 놓는다.
 ## 숲·폐허·도로를 먼저 고르고, 시야 밖 칸이 없거나 상한에 닿았으면 놓지 않는다.
 func spawn_hidden_enemy(day: int, noise_level: int, rng: RandomNumberGenerator) -> Dictionary:
-	if get_hostile_entities().size() >= get_current_enemy_cap(day, noise_level):
+	if get_hostile_count() >= get_current_enemy_cap(day, noise_level):
 		return {}
 	var preferred: Array[Vector2i] = []
 	var others: Array[Vector2i] = []
@@ -886,35 +1037,49 @@ func spawn_hidden_enemy(day: int, noise_level: int, rng: RandomNumberGenerator) 
 	return {"coord": coord, "entity": get_tile_entity(coord), "is_new": true}
 
 
+## 좀비를 늪 위에 놓으면 나타나자마자 갇히므로 들개로 바꾼다.
+func _fit_spawn_spec(coord: Vector2i, spec: Dictionary) -> Dictionary:
+	return {"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"} if is_stuck_in_marsh(coord, spec) else spec
+
+
 ## 플레이어 행동 중에 나타난 적은 그 턴 종료 때 다가오기만 하고 공격하지 않는다(fresh). 다음 턴부터 공격할 수 있다.
 func _place_fresh_enemy(coord: Vector2i, spec: Dictionary) -> void:
+	spec = _fit_spawn_spec(coord, spec)
 	set_tile_entity(coord, spec["type"], str(spec["label"]), str(spec["threat"]))
 	((_tiles[coord] as Dictionary)["entity"] as Dictionary)["fresh"] = true
 
 
 ## 적을 플레이어 쪽으로 최단 경로를 따라 steps칸 옮기고 도착한 칸을 반환한다 (소리를 들었으므로 은엄폐를 무시한다).
+## 가는 길에 덫을 밟거나 늪에 빠지면 거기서 멈춘다. 덫에 걸린 결과는 last_approach_trap에 남긴다.
 func approach_player(enemy_coord: Vector2i, steps: int) -> Vector2i:
+	last_approach_trap = {}
 	var ent: Dictionary = get_hostile_entity_at(enemy_coord)
-	if ent.is_empty():
+	var mobile: Array[Dictionary] = _get_mobile_members(enemy_coord, ent)
+	if mobile.is_empty():
 		return enemy_coord
+	var stuck: Array[Dictionary] = _get_stuck_members(enemy_coord, ent)
+	ent = build_entity_group(mobile, ent)
+	var avoid_trap: bool = avoids_trap(ent)
 	var distances: Dictionary = _get_walk_distances(player_coord, 99)
 	var current: Vector2i = enemy_coord
 	for _i: int in range(steps):
 		var next: Vector2i = current
 		for nb: Vector2i in get_neighbors(current):
 			var is_free: bool = nb == player_coord or get_tile_entity(nb).is_empty()
-			if is_free and distances.has(nb) and int(distances[nb]) < int(distances.get(next, 9999)):
+			if is_free and distances.has(nb) and int(distances[nb]) < int(distances.get(next, 9999)) and not _is_trap_blocked(nb, avoid_trap):
 				next = nb
 		if next == current:
 			break
 		current = next
-		if current == player_coord:
+		last_approach_trap = _spring_trap(current, ent)
+		if current == player_coord or not last_approach_trap.is_empty() or not _get_stuck_members(current, ent).is_empty():
 			break
 	if current != enemy_coord:
-		ent["planned_path"] = [] as Array[Vector2i]
-		(_tiles[enemy_coord] as Dictionary)["entity"] = {}
-		if get_tile_entity(current).is_empty():
-			(_tiles[current] as Dictionary)["entity"] = ent
+		ent = last_approach_trap.get("entity", ent) as Dictionary
+		(_tiles[enemy_coord] as Dictionary)["entity"] = build_entity_group(stuck)
+		if not ent.is_empty():
+			ent["planned_path"] = [] as Array[Vector2i]
+			_join_tile_entity(current, ent)
 		if noise_alert.get("enemy", null) == enemy_coord:
 			noise_alert["enemy"] = current
 		grid_changed.emit()
@@ -943,8 +1108,7 @@ func spawn_dynamic_enemies_for_day(day: int, noise_level: int = 0, spawn_seq: in
 	var spawned: Array[Dictionary] = []
 	var cur_day: int = maxi(1, day)
 	var target_cap: int = get_current_enemy_cap(cur_day, noise_level)
-	var existing_hostiles: Array[Dictionary] = get_hostile_entities()
-	var deficit: int = mini(int(_get_balance("enemy_spawn_per_turn", ENEMY_SPAWN_PER_TURN)), maxi(0, target_cap - existing_hostiles.size()))
+	var deficit: int = mini(int(_get_balance("enemy_spawn_per_turn", ENEMY_SPAWN_PER_TURN)), maxi(0, target_cap - get_hostile_count()))
 	if deficit <= 0:
 		return spawned
 
@@ -985,7 +1149,7 @@ func spawn_dynamic_enemies_for_day(day: int, noise_level: int = 0, spawn_seq: in
 		var pick_c_idx: int = rng.randi_range(0, pool_coords.size() - 1)
 		var spawn_coord: Vector2i = pool_coords[pick_c_idx]
 		pool_coords.remove_at(pick_c_idx)
-		var spec: Dictionary = enemy_pool[rng.randi_range(0, enemy_pool.size() - 1)]
+		var spec: Dictionary = _fit_spawn_spec(spawn_coord, enemy_pool[rng.randi_range(0, enemy_pool.size() - 1)])
 		var etype: StringName = spec["type"] as StringName
 		var elabel: String = str(spec["label"])
 		var ethreat: String = str(spec["threat"])
@@ -1018,8 +1182,10 @@ func _plan_all_enemy_turn_paths(steps_override: int = -1) -> Dictionary:
 		var coord: Vector2i = entry["coord"] as Vector2i
 		var path: Array[Vector2i] = _plan_enemy_turn_path(coord, entry["entity"] as Dictionary, occupied, steps_override)
 		paths[coord] = path
-		occupied.erase(coord)
-		occupied[path[path.size() - 1]] = true
+		if path.size() > 1 and _get_stuck_members(coord, entry["entity"] as Dictionary).is_empty():
+			occupied.erase(coord)
+		if get_tile_trap(path[-1]) <= 0 or not _would_trap_kill(path[-1], entry["entity"] as Dictionary):
+			occupied[path[path.size() - 1]] = true
 	return paths
 
 
@@ -1027,7 +1193,11 @@ func _plan_enemy_turn_path(coord: Vector2i, ent: Dictionary, occupied: Dictionar
 	var path: Array[Vector2i] = [coord]
 	if coord == player_coord:
 		return path
-	var ent_type: StringName = StringName(str(ent.get("type", "")))
+	var mobile: Array[Dictionary] = _get_mobile_members(coord, ent)
+	if mobile.is_empty():
+		return path # 습지에 빠져 움직이지 못한다
+	var avoid_trap: bool = avoids_trap(build_entity_group(mobile))
+	var can_get_stuck: bool = mobile.any(func(member: Dictionary) -> bool: return MARSH_STUCK_TYPES.has(StringName(str(member["type"]))))
 	var planned: Variant = ent.get("planned_path", [])
 	var current: Vector2i = coord
 	var step_limit: int = maxi(1, steps_override)
@@ -1037,38 +1207,51 @@ func _plan_enemy_turn_path(coord: Vector2i, ent: Dictionary, occupied: Dictionar
 			if path.size() > 1 and current == last_seen:
 				break # 목격한 숲에 도착하면 그 턴은 둘러보고 끝낸다
 			last_seen = null
-		var dest: Vector2i = _pick_enemy_next_step(current, planned, path, last_seen)
+		var dest: Vector2i = _pick_enemy_next_step(current, planned, path, last_seen, avoid_trap)
 		# 다른 적이 점유한 타일 앞에서 멈춘다(단, 플레이어 타일은 겹침 조우 허용)
 		if dest == current or (occupied.has(dest) and dest != player_coord):
 			break
 		if path.size() == 1 and steps_override <= 0:
-			step_limit = get_enemy_steps_for_move(ent_type, coord, dest)
+			step_limit = 99
+			for member: Dictionary in mobile: # 무리는 가장 느린 적에게 맞춘다
+				step_limit = mini(step_limit, get_enemy_steps_for_move(StringName(str(member["type"])), coord, dest))
 		planned = _advance_planned_path(planned, current, dest)
 		if dest == player_coord and bool(ent.get("fresh", false)):
 			break
 		path.append(dest)
 		current = dest
-		if current == player_coord:
-			break
+		if current == player_coord or (get_tile_trap(current) > 0 and not avoid_trap) or (can_get_stuck and get_terrain(current) == TERRAIN_MARSH):
+			break # 덫을 밟거나 늪에 빠지면 그 턴은 거기서 끝난다
 	return path
+
+
+func _would_trap_kill(coord: Vector2i, ent: Dictionary) -> bool:
+	if avoids_trap(ent) or int(ent.get("count", 1)) > 1:
+		return false
+	return int(ent.get("hp_damage", 0)) + TRAP_DAMAGE >= DiceCombat.get_enemy_max_hp(StringName(str(ent.get("type", ""))), _get_current_day(), _resolve_game_state(null))
+
+
+## 덫을 알아보는 적은 그 칸을 막힌 칸으로 본다. 플레이어가 서 있는 칸은 덫을 피해 돌아 들어와 공격한다.
+func _is_trap_blocked(coord: Vector2i, avoid_trap: bool) -> bool:
+	return avoid_trap and coord != player_coord and get_tile_trap(coord) > 0
 
 
 ## 다음 1칸을 고른다. 갈 곳이 없으면 현재 칸을 반환한다.
 ## 플레이어가 숲 은엄폐 타일에 있으면 시야 상실·탐지 차단으로 추격 대신 순찰 경로를 선택한다.
 ## last_seen은 플레이어가 숨어 들어가는 것을 본 숲 칸이다. 보이지 않는 동안에는 그 칸을 향해 간다.
-func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[Vector2i], last_seen: Variant = null) -> Vector2i:
+func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[Vector2i], last_seen: Variant = null, avoid_trap: bool = false) -> Vector2i:
 	if planned is Array:
 		for pt_v: Variant in (planned as Array):
 			if pt_v is Vector2i and (pt_v as Vector2i) != current:
 				var pt: Vector2i = pt_v as Vector2i
-				if hex_distance(current, pt) == 1 and has_tile(pt) and is_passable(pt):
+				if hex_distance(current, pt) == 1 and has_tile(pt) and is_passable(pt) and not _is_trap_blocked(pt, avoid_trap):
 					return pt
 				break # 지정 경로가 막히면 버리고 아래 추격/순찰 판단으로 넘어간다
 	var best_next: Vector2i = current
 	if can_enemy_detect_target(current, player_coord, ENEMY_DETECT_RANGE):
 		var best_dist: int = 999999
 		for nb: Vector2i in get_neighbors(current):
-			if visited.has(nb) or not has_tile(nb) or not is_passable(nb):
+			if visited.has(nb) or not has_tile(nb) or not is_passable(nb) or _is_trap_blocked(nb, avoid_trap):
 				continue
 			var d: int = hex_distance(nb, player_coord)
 			if d < best_dist:
@@ -1079,7 +1262,7 @@ func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[V
 		var distances: Dictionary = _get_walk_distances(last_seen, LAST_SEEN_SEARCH_STEPS)
 		var best_walk: int = int(distances.get(current, 9999))
 		for nb: Vector2i in get_neighbors(current):
-			if not visited.has(nb) and int(distances.get(nb, 9999)) < best_walk:
+			if not visited.has(nb) and not _is_trap_blocked(nb, avoid_trap) and int(distances.get(nb, 9999)) < best_walk:
 				best_walk = int(distances[nb])
 				best_next = nb
 		if best_next != current:
@@ -1088,7 +1271,7 @@ func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[V
 	var start_dir: int = posmod(current.x * 3 + current.y * 5 + map_seed, AXIAL_DIRECTIONS.size())
 	for offset: int in range(AXIAL_DIRECTIONS.size()):
 		var nb: Vector2i = current + AXIAL_DIRECTIONS[(start_dir + offset) % AXIAL_DIRECTIONS.size()]
-		if visited.has(nb) or not has_tile(nb) or not is_passable(nb):
+		if visited.has(nb) or not has_tile(nb) or not is_passable(nb) or _is_trap_blocked(nb, avoid_trap):
 			continue
 		if nb == player_coord and is_cover_tile(player_coord):
 			continue
@@ -1502,6 +1685,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"has_road": false,
 			"road": {},
 			"has_campfire": false,
+			"trap": 0,
 			"river_mask": 0,
 			"road_mask": 0,
 			"entity": {},
@@ -1555,6 +1739,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"has_road": is_road_tile(coord),
 		"road": get_road_info(coord),
 		"has_campfire": has_tile_campfire(coord),
+		"trap": get_tile_trap(coord),
 		"river_mask": get_river_connection_mask(coord),
 		"road_mask": get_road_connection_mask(coord),
 		"entity": visible_entity,
@@ -2000,7 +2185,8 @@ func _seed_demo_patrol_entities(effective_radius: int, rng: RandomNumberGenerato
 			dist3_tiles.append(c)
 	if not dist2_tiles.is_empty():
 		var z_coord: Vector2i = dist2_tiles[rng.randi_range(0, dist2_tiles.size() - 1)]
-		set_tile_entity(z_coord, &"zombie", "좀비", "보통")
+		var z_spec: Dictionary = _fit_spawn_spec(z_coord, {"type": &"zombie", "label": "좀비", "threat": "보통"})
+		set_tile_entity(z_coord, z_spec["type"], z_spec["label"], z_spec["threat"])
 	if not dist3_tiles.is_empty():
 		var r_coord: Vector2i = dist3_tiles[rng.randi_range(0, dist3_tiles.size() - 1)]
 		set_tile_entity(r_coord, &"raider", "약탈꾼", "위험")
@@ -2035,10 +2221,10 @@ func _try_seed_wanderer(coord: Vector2i) -> void:
 	var chance: float = CITY_ENEMY_CHANCE if is_city else _get_balance("wander_spawn_pct", WANDER_SPAWN_CHANCE * 100.0) / 100.0
 	if rng.randf() >= chance * _get_enemy_density_mult():
 		return
-	if get_hostile_entities().size() >= get_current_enemy_cap(day):
+	if get_hostile_count() >= get_current_enemy_cap(day):
 		return
 	var pool: Array[Dictionary] = _get_enemy_pool(day)
-	var spec: Dictionary = pool[rng.randi_range(0, pool.size() - 1)]
+	var spec: Dictionary = _fit_spawn_spec(coord, pool[rng.randi_range(0, pool.size() - 1)])
 	set_tile_entity(coord, spec["type"], str(spec["label"]), str(spec["threat"]))
 
 
@@ -2184,6 +2370,7 @@ func export_tile_progress() -> Dictionary:
 			"event_threat": String(tile.get("event_threat", &"")),
 			"has_road": bool(tile.get("has_road", false)),
 			"has_campfire": bool(tile.get("has_campfire", false)),
+			"trap": int(tile.get("trap", 0)),
 			"entity": ent_export,
 		}
 	return {
@@ -2253,6 +2440,7 @@ func import_tile_progress(data: Dictionary) -> bool:
 				set_tile_road(coord, true)
 			if bool(t_dict.get("has_campfire", false)):
 				set_tile_campfire(coord, true)
+			(_tiles[coord] as Dictionary)["trap"] = maxi(0, int(t_dict.get("trap", 0))) # 구버전 세이브에는 없다
 			var ent_v: Variant = t_dict.get("entity", null)
 			if ent_v is Dictionary and not (ent_v as Dictionary).is_empty():
 				var ed: Dictionary = ent_v as Dictionary
@@ -2264,6 +2452,16 @@ func import_tile_progress(data: Dictionary) -> bool:
 					str(ed.get("threat", "")),
 					raw_path
 				)
+				var saved_members: Array[Dictionary] = []
+				for raw_member: Variant in [ed] + (ed.get("members", []) as Array if ed.get("members", null) is Array else []):
+					if raw_member is Dictionary and is_hostile_entity_type(StringName(str(raw_member.get("type", "")))):
+						var member: Dictionary = {"type": str(raw_member["type"]), "label": str(raw_member.get("label", "")), "threat": str(raw_member.get("threat", ""))}
+						for number_key: String in ["hp_damage", "stuck_turns"]:
+							if raw_member.has(number_key):
+								member[number_key] = maxi(0, int(raw_member[number_key]))
+						saved_members.append(member)
+				if not saved_members.is_empty():
+					set_tile_entity_members(coord, saved_members)
 				if bool(ed.get("fresh", false)):
 					((_tiles[coord] as Dictionary)["entity"] as Dictionary)["fresh"] = true
 				var raw_seen: Variant = ed.get("last_seen_coord", null)

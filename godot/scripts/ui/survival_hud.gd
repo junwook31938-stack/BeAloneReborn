@@ -70,6 +70,8 @@ const EVENT_VIGNETTES: Dictionary = {
 	&"quarantine_crate": ["vignette_airdrop_relief_crate.png", Rect2(345, 100, 655, 368)],
 }
 const RELIC_ICON_DIR: String = "res://assets/relics/" # 그림이 없으면 별표로 보여 준다
+const TRAP_ITEM_ID: String = "snare"
+const TRAP_DEFAULT_USES: int = 4
 const NO_NOISE_SOURCE: Vector2i = Vector2i(999999, 999999)
 const LEFT_PANEL_WIDTH: float = 368.0
 const RIGHT_PANEL_WIDTH: float = 310.0
@@ -726,6 +728,7 @@ var _bottom_move_button: Button = null
 var _wash_button: Button = null
 var _collect_water_button: Button = null
 var _campfire_button: Button = null
+var _trap_button: Button = null
 var _survival_action_hint_label: Label = null
 var _dock_end_turn_button: Button = null # 행동력 표시 겸 턴 종료
 var _dock_ap_label: Label = null
@@ -1275,6 +1278,7 @@ func _resolve_pending_noise_event(choice: StringName, pending: Dictionary, forag
 	var outcome_text: String = "발각되어 전투" if is_combat else "추적을 따돌림"
 	if has_map_enemy and not is_combat and int(ev["approach_steps"]) > 0:
 		var moved_to: Vector2i = map_grid.call("approach_player", enemy_coord, int(ev["approach_steps"])) as Vector2i
+		_show_approach_trap(map_grid)
 		outcome_text = "적이 1칸 다가옴" if moved_to != enemy_coord else "적이 다가오지 못함"
 	elif not is_combat and int(ev["approach_steps"]) > 0:
 		outcome_text = "위협이 지나감"
@@ -1286,6 +1290,8 @@ func _resolve_pending_noise_event(choice: StringName, pending: Dictionary, forag
 		# 맵에 배치된 적이 플레이어 칸까지 들어와 싸운다. 배치된 적이 없거나 길이 막혔으면 맵과 무관한 조우로 대신한다.
 		if has_map_enemy and (map_grid.call("approach_player", enemy_coord, 99) as Vector2i) == _get_current_player_coord():
 			ev["combat_transitioned"] = _trigger_map_enemy_overlap_combat(_get_current_player_coord(), &"noise")
+		if has_map_enemy:
+			_show_approach_trap(map_grid)
 		if not bool(ev["combat_transitioned"]):
 			ev["combat_transitioned"] = start_manual_combat([], true, "소음 조우")
 		if _active_combat_session != null and is_manual_combat_active():
@@ -1754,6 +1760,93 @@ func trigger_use_campfire() -> Dictionary:
 	)
 	_handle_ironman_autosave(&"campfire")
 	return res
+
+
+func get_place_trap_block_reason() -> StringName:
+	var grid: Variant = _resolve_active_hex_grid()
+	if grid == null or not grid.has_method("get_tile_trap"):
+		return &"missing_hex_grid"
+	if is_manual_combat_active():
+		return &"in_combat"
+	if int(_game_state.call("count_cards_by_id", TRAP_ITEM_ID)) <= 0:
+		return &"no_trap"
+	if int(grid.call("get_tile_trap", _get_current_player_coord())) > 0:
+		return &"trap_present"
+	return &"insufficient_ap" if _get_current_ap() < 1 else &""
+
+
+## 지금 서 있는 칸에 덫을 놓는다. 남은 내구도가 덫이 버티는 횟수가 된다.
+func trigger_place_trap(card_index: int = -1) -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state) or not _is_player_alive() or _is_player_victory() or has_pending_map_event():
+		return {"ok": false, "reason": &"action_blocked"}
+	var reason: StringName = get_place_trap_block_reason()
+	if not reason.is_empty():
+		return {"ok": false, "reason": reason}
+	var cards: Array = _game_state.call("get_cards") as Array
+	if card_index < 0 or card_index >= cards.size() or str(cards[card_index].get("id", "")) != TRAP_ITEM_ID:
+		card_index = cards.find_custom(func(card: Dictionary) -> bool: return str(card.get("id", "")) == TRAP_ITEM_ID)
+	if not bool(_game_state.call("consume_ap", 1)):
+		return {"ok": false, "reason": &"insufficient_ap"}
+	var uses: int = maxi(1, int(cards[card_index].get("durability", TRAP_DEFAULT_USES)))
+	_game_state.call("remove_card_at", card_index)
+	_resolve_active_hex_grid().call("set_tile_trap", _get_current_player_coord(), uses)
+	_append_log("덫", _tr("ui.log.trap_placed", "덫을 놓았습니다 (남은 횟수 %d). 좀비나 들개를 이쪽으로 끌어들이세요", [uses]), COLOR_OK)
+	_finish_trap_action()
+	return {"ok": true, "reason": &"", "uses": uses}
+
+
+## 놓아둔 덫을 AP 없이 다시 챙긴다. 쓴 만큼 닳은 채로 돌아온다.
+func trigger_pick_up_trap() -> Dictionary:
+	var grid: Variant = _resolve_active_hex_grid()
+	if grid == null or not _is_player_alive() or has_pending_map_event() or is_manual_combat_active():
+		return {"ok": false, "reason": &"action_blocked"}
+	var uses: int = int(grid.call("get_tile_trap", _get_current_player_coord()))
+	if uses <= 0:
+		return {"ok": false, "reason": &"no_trap"}
+	_game_state.call("add_card", {"id": TRAP_ITEM_ID, "durability": uses})
+	grid.call("set_tile_trap", _get_current_player_coord(), 0)
+	_append_log("덫", _tr("ui.log.trap_picked", "덫을 거두었습니다 (남은 횟수 %d)", [uses]), COLOR_OK)
+	_finish_trap_action()
+	return {"ok": true, "reason": &"", "uses": uses}
+
+
+func _finish_trap_action() -> void:
+	_play_sfx(&"sfx_card_use")
+	refresh_from_state()
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		_hex_map_view.call("queue_redraw")
+	_sync_tile_info_from_map_view()
+	_handle_ironman_autosave(&"trap")
+
+
+func _is_on_own_trap() -> bool:
+	var grid: Variant = _resolve_active_hex_grid()
+	return grid != null and grid.has_method("get_tile_trap") and int(grid.call("get_tile_trap", _get_current_player_coord())) > 0
+
+
+func _on_trap_pressed() -> void:
+	var is_pick_up: bool = _is_on_own_trap()
+	var action_name: String = _get_action_name("trap")
+	var res: Dictionary = trigger_pick_up_trap() if is_pick_up else trigger_place_trap()
+	var is_ok: bool = bool(res["ok"])
+	_show_action_result_feedback(action_name, is_ok, _tr("ui.action.trap_done", "남은 횟수 %d", [int(res["uses"])]) if is_ok else _format_survival_block_reason(res["reason"]))
+
+
+## 적이 덫을 밟은 결과를 활동 로그에 남긴다. 보이지 않는 곳에서 걸렸으면 소리만 들린다.
+func _log_trap_hit(hit: Dictionary) -> void:
+	if hit.is_empty():
+		return
+	var victim: String = str((hit["victim"] as Dictionary).get("label", "적"))
+	var grid: Variant = _resolve_active_hex_grid()
+	if int(grid.call("get_visibility", hit["coord"])) != HexGrid.VisibilityState.VISIBLE:
+		_append_log("덫", _tr("ui.log.trap_far", "멀리서 덫이 닫히는 소리가 들립니다"), COLOR_CAUTION)
+	elif bool(hit["killed"]):
+		_append_log("덫", _tr("ui.log.trap_killed", "%s이(가) 덫에 걸려 쓰러졌습니다", [victim]), COLOR_OK)
+	else:
+		_append_log("덫", _tr("ui.log.trap_hit", "%s이(가) 덫을 밟아 %d 피해 (체력 %d/%d)", [victim, int(hit["damage"]), int(hit["hp_left"]), int(hit["max_hp"])]), COLOR_OK)
+	if int(hit["uses_left"]) <= 0:
+		_append_log("덫", _tr("ui.log.trap_broke", "덫이 망가졌습니다"), COLOR_CAUTION)
+	_play_sfx(&"sfx_hit_light")
 
 
 func get_usable_card_entries() -> Array[Dictionary]:
@@ -5373,6 +5466,8 @@ func _build_bottom_action_panel() -> void:
 	_wash_button = _add_action_row("wash", _on_wash_pressed, "res://assets/ui/icons/icon_water.png")
 	_collect_water_button = _add_action_row("collect_water", _on_collect_water_pressed, "res://assets/items/water_bottle.png")
 	_campfire_button = _add_action_row("campfire", _on_campfire_pressed, "res://assets/items/campfire.png")
+	_trap_button = _add_action_row("trap", _on_trap_pressed, "res://assets/items/snare.png")
+	_trap_button.visible = false # 덫을 가졌거나 덫 위에 있을 때만 나온다
 	_cross_button = _add_action_row("cross", _on_cross_pressed, "res://assets/combat/quick_icons/rope_hook.png")
 	_cross_button.visible = false # 강 옆에서만 나온다
 	_refresh_action_row_texts()
@@ -5467,6 +5562,8 @@ func _add_action_row(action_id: String, callback: Callable, icon_path: String) -
 
 
 func _get_action_name(action_id: String) -> String:
+	if action_id == "trap" and _is_on_own_trap():
+		return _tr("ui.action.trap_pick", "덫 거두기")
 	return _tr("ui.action.%s" % action_id, action_id)
 
 
@@ -5479,6 +5576,8 @@ func _refresh_action_row_texts() -> void:
 func _get_action_ap_cost(action_id: String) -> int:
 	if action_id == "forage" and _foraging_system != null and _foraging_system.has_method("get_forage_cost"):
 		return maxi(1, int(_foraging_system.call("get_forage_cost", _get_current_player_coord())))
+	if action_id == "trap" and _is_on_own_trap():
+		return 0
 	if action_id == "cross":
 		return maxi(1, int((_get_cross_target()["crossing"] as Dictionary).get("cost", 1)))
 	return 1
@@ -5988,6 +6087,8 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	_refresh_action_row_texts()
 	var crossing: Dictionary = _get_cross_target()["crossing"]
 	_cross_button.visible = not crossing.is_empty()
+	var on_trap: bool = _is_on_own_trap()
+	_trap_button.visible = _game_state != null and is_instance_valid(_game_state) and (on_trap or int(_game_state.call("count_cards_by_id", TRAP_ITEM_ID)) > 0)
 	if not action_interactive:
 		var locked_reason: StringName = &"pending_map_event" if has_pending_map_event() else (&"in_combat" if is_manual_combat_active() else &"player_dead")
 		for action_id: String in _action_rows:
@@ -6038,6 +6139,8 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	_set_action_row_state("wash", wash_reason)
 	_set_action_row_state("collect_water", collect_reason)
 	_set_action_row_state("campfire", camp_reason)
+	if _trap_button.visible:
+		_set_action_row_state("trap", &"" if on_trap else get_place_trap_block_reason())
 	if not crossing.is_empty():
 		_set_action_row_state("cross", _get_cross_block_reason(crossing))
 	var wash_hint: String = _format_survival_block_reason(wash_reason)
@@ -6556,6 +6659,8 @@ func _create_stat_delta_badge(changed: Array[Dictionary]) -> Control:
 		var detail: Dictionary = item["detail"]
 		total += int(detail["modifier"])
 		lines.append("%s %d (보정 %+d)" % [item["label"], int(detail.get("effective", 2)), int(detail["modifier"])])
+		for source_line: String in _format_stat_source_lines(str(detail["stat"])):
+			lines.append("   " + source_line)
 	var is_up: bool = total > 0
 	var color: Color = COLOR_OK if is_up else COLOR_WARN
 	var badge: PanelContainer = PanelContainer.new()
@@ -6893,6 +6998,8 @@ func update_tile_info(summary: Dictionary) -> void:
 	status_lines.append("%s · 은엄폐" % forage_text if bool(summary.get("provides_cover", false)) and terrain_note.is_empty() else forage_text)
 	if not terrain_note.is_empty():
 		status_lines.append("특성: %s" % terrain_note)
+	if int(summary.get("trap", 0)) > 0:
+		status_lines.append(_tr("ui.tile.trap", "덫: 남은 %d회 · 좀비·들개 피해 %d · 사람은 비켜 감", [int(summary["trap"]), HexGrid.TRAP_DAMAGE]))
 	if not visit_parts.is_empty():
 		status_lines.append("방문: %s" % " · ".join(visit_parts))
 	_tile_status_label.text = _get_tile_line_break().join(status_lines)
@@ -6919,6 +7026,7 @@ func update_tile_info(summary: Dictionary) -> void:
 			var e_thr: String = str(ent.get("threat", "")).strip_edges()
 			if not e_lbl.is_empty():
 				entity_parts.append("%s(%s)" % [e_lbl, e_thr] if not e_thr.is_empty() else e_lbl)
+			entity_parts.append_array(_describe_enemy_condition(summary.get("coord", Vector2i.ZERO), ent))
 			if ent.has("last_seen_coord"):
 				entity_parts.append(_tr("ui.tile.enemy_searching", "숲에 숨는 모습을 보고 찾아오는 중"))
 			var exp_path_v: Variant = summary.get("expected_path", [])
@@ -6937,6 +7045,23 @@ func update_tile_info(summary: Dictionary) -> void:
 
 	_refresh_tile_card_previews(summary, vis_name == &"visible")
 	_refresh_tile_action_buttons()
+
+
+## 다친 적의 남은 체력과 늪에 빠진 좀비가 가라앉기까지 남은 턴
+func _describe_enemy_condition(coord: Vector2i, ent: Dictionary) -> PackedStringArray:
+	var parts: PackedStringArray = PackedStringArray()
+	var grid: Variant = _resolve_active_hex_grid()
+	var sink_turns: int = -1
+	for member: Dictionary in HexGrid.get_entity_members(ent):
+		if int(member.get("hp_damage", 0)) > 0:
+			var max_hp: int = DiceCombat.get_enemy_max_hp(StringName(str(member["type"])), int(_game_state.get("day")), _game_state)
+			parts.append(_tr("ui.tile.enemy_hurt", "다친 %s: 체력 %d/%d", [str(member.get("label", "적")), maxi(1, max_hp - int(member["hp_damage"])), max_hp]))
+		if grid != null and grid.has_method("is_stuck_in_marsh") and bool(grid.call("is_stuck_in_marsh", coord, member)):
+			var left: int = HexGrid.MARSH_SINK_TURNS - int(member.get("stuck_turns", 0))
+			sink_turns = left if sink_turns < 0 else mini(sink_turns, left)
+	if sink_turns >= 0:
+		parts.append(_tr("ui.tile.enemy_stuck", "늪에 빠진 좀비: %d턴 뒤 가라앉음", [sink_turns]))
+	return parts
 
 
 ## 선택 타일의 도로 연결 여부와 이동·소음 보정 1줄 요약
@@ -9718,7 +9843,13 @@ func show_sleep_summary_modal(summary: Dictionary) -> bool:
 	if not encounter.is_empty():
 		var attackers: Array = encounter.get("encounters", []) as Array
 		var entity: Dictionary = (attackers[0] as Dictionary).get("entity", {}) as Dictionary if not attackers.is_empty() and attackers[0] is Dictionary else {}
-		_sleep_night_event_label.text = _tr("ui.sleep.night_ambush", "야간 상태: 적의 기습 (%s)\n일어나는 즉시 전투가 시작됩니다!", [str(entity.get("label", entity.get("type", "적")))])
+		var attacker_count: int = 0
+		for attacker: Dictionary in attackers:
+			attacker_count += HexGrid.get_entity_members(attacker.get("entity", {}) as Dictionary).size()
+		var attacker_text: String = str(entity.get("label", entity.get("type", "적")))
+		if attacker_count > 1:
+			attacker_text = _tr("ui.sleep.attackers", "%s 외 %d체", [attacker_text, attacker_count - 1])
+		_sleep_night_event_label.text = _tr("ui.sleep.night_ambush", "야간 상태: 적의 기습 (%s)\n일어나는 즉시 전투가 시작됩니다!", [attacker_text])
 	elif is_safe:
 		_sleep_night_event_label.text = _tr("ui.sleep.night_safe", "야간 상태: 평온한 밤\n침입 없이 푹 쉬었습니다.")
 	else:
@@ -10652,6 +10783,14 @@ func get_backpack_action_preview() -> Dictionary:
 		return preview
 
 	# [사용] 탭
+	var selected_card: Dictionary = _game_state.call("get_card_at", _backpack_selected_card_index) as Dictionary if has_state and _backpack_selected_card_index >= 0 else {}
+	if str(selected_card.get("id", "")) == TRAP_ITEM_ID:
+		var trap_reason: StringName = get_place_trap_block_reason()
+		return {
+			"tab": BACKPACK_TAB_USE, "ok": true, "is_trap": true, "can_use": trap_reason.is_empty(), "can_execute": run_interactive and trap_reason.is_empty(),
+			"deterministic": true, "reason": trap_reason, "card_index": _backpack_selected_card_index, "card": selected_card.duplicate(true), "effect": {},
+			"ap_cost": 1, "predicted_card_count": card_count - 1, "card_limit": card_limit, "would_exceed_limit": card_count - 1 > card_limit,
+		}
 	var use_entry: Dictionary = _resolve_selected_usable_entry()
 	if use_entry.is_empty():
 		return {
@@ -10724,8 +10863,10 @@ func trigger_backpack_primary_action() -> Dictionary:
 		var preview: Dictionary = get_backpack_action_preview()
 		if not bool(preview.get("can_use", false)):
 			return {"ok": false, "reason": &"no_usable_card"}
-		var res: Dictionary = trigger_use_card(int(preview.get("card_index", -1)))
-		_backpack_selected_card_index = -1
+		var used_index: int = int(preview.get("card_index", -1))
+		var used_id: String = str((_game_state.call("get_card_at", used_index) as Dictionary).get("id", ""))
+		var res: Dictionary = trigger_place_trap(used_index) if bool(preview.get("is_trap", false)) else trigger_use_card(used_index)
+		_reselect_backpack_card(used_index, used_id, bool(res.get("became_empty", false)))
 		if is_backpack_modal_open():
 			_refresh_backpack_modal()
 		return res
@@ -10764,7 +10905,7 @@ func trigger_backpack_primary_action() -> Dictionary:
 	if not foraging.has_method("dismantle_deterministic_at"):
 		return {"ok": false, "reason": &"unsupported_foraging"}
 	var dis_res: Dictionary = foraging.call("dismantle_deterministic_at", target_idx, _game_state) as Dictionary
-	_backpack_selected_card_index = -1
+	_reselect_backpack_card(target_idx, str(dis_res.get("card_id", "")))
 	refresh_from_state()
 	if bool(dis_res.get("ok", false)):
 		_play_sfx(&"sfx_craft_ok")
@@ -10781,6 +10922,20 @@ func trigger_backpack_primary_action() -> Dictionary:
 	if is_backpack_modal_open():
 		_refresh_backpack_modal()
 	return dis_res
+
+
+## 쓴 뒤에도 같은 아이템이 남아 있으면 계속 고른 채로 둔다. 다 썼을 때만 선택을 푼다.
+## is_same_slot: 생수병이 빈 물병이 된 것처럼 그 자리의 아이템이 모습만 바뀐 경우
+func _reselect_backpack_card(card_index: int, card_id: String, is_same_slot: bool = false) -> void:
+	var cards: Array = _game_state.call("get_cards") as Array
+	_backpack_selected_card_index = -1
+	if card_index >= 0 and card_index < cards.size() and (is_same_slot or str(cards[card_index].get("id", "")) == card_id):
+		_backpack_selected_card_index = card_index
+		return
+	for i: int in range(cards.size()):
+		if str(cards[i].get("id", "")) == card_id:
+			_backpack_selected_card_index = i
+			return
 
 
 func trigger_empty_selected_container(card_index: int = -1) -> Dictionary:
@@ -10979,6 +11134,7 @@ func _create_backpack_stat_badge(stat_key: String) -> Control:
 	row.add_child(delta_label)
 	var value_label: Label = _create_kit_label("", 17, COLOR_TEXT)
 	row.add_child(value_label)
+	_register_popover_target("bag:stat:%s" % stat_key, plate, _build_stat_popover.bind(stat_key))
 	_backpack_stat_badges[stat_key] = {"plate": plate, "name": name_label, "value": value_label, "delta": delta_label}
 	return plate
 
@@ -10994,8 +11150,105 @@ func _create_backpack_derived_chip(key: String) -> Control:
 		part.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		part.clip_text = true
 		chip.add_child(part)
+		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_register_popover_target("bag:derived:%s" % key, chip, _build_derived_popover.bind(key))
 	_backpack_derived_chips[key] = {"chip": chip, "name": name_label, "label": label}
 	return chip
+
+
+## 스탯을 올리거나 내린 출처를 한 줄씩 적는다: "▼ 상태 이상 · 저체온증 -1"
+func _format_stat_source_lines(stat_key: String) -> PackedStringArray:
+	var kinds: Dictionary = {
+		&"equipment": _tr("ui.stat_source.equipment", "장비"), &"relic": _tr("ui.stat_source.relic", "유물"),
+		&"effect": _tr("ui.stat_source.effect", "효과"), &"condition": _tr("ui.stat_source.condition", "상태 이상"),
+	}
+	var lines: PackedStringArray = PackedStringArray()
+	var total: int = 0
+	for source: Dictionary in _game_state.call("get_stat_modifier_sources", stat_key) as Array:
+		var amount: int = int(source["amount"])
+		var label: String = _get_item_display_name({"id": source["id"]}, false) if source["kind"] == &"equipment" else str(source["label"])
+		lines.append("%s %s · %s %+d" % ["▲" if amount > 0 else "▼", kinds[source["kind"]], label, amount])
+		total += amount
+	var rest: int = int(_game_state.call("get_stat_modifier", stat_key)) - total
+	if rest != 0:
+		lines.append("%s %s %+d" % ["▲" if rest > 0 else "▼", _tr("ui.stat_source.cap", "보정 한도로 조정"), rest])
+	return lines
+
+
+func _build_stat_popover(stat_key: String) -> Dictionary:
+	var detail: Dictionary = _game_state.call("get_stat_detail", stat_key) as Dictionary
+	var modifier: int = int(detail["modifier"])
+	var lines: PackedStringArray = _format_stat_source_lines(stat_key)
+	if lines.is_empty():
+		lines.append(_tr("ui.stat_source.none", "지금은 올리거나 내리는 효과가 없습니다."))
+	lines.append(_tr("ui.stat_use.%s" % stat_key, ""))
+	return {
+		"icon": _load_cached_item_texture("res://assets/ui/icons/icon_%s.png" % ("buff_stat_up" if modifier > 0 else "debuff_stat_down")) if modifier != 0 else null,
+		"title": "%s %d" % [_tr("ui.stat.%s" % stat_key, stat_key), int(detail["effective"])],
+		"value": _tr("ui.stat_source.base", "기본 %d · 보정 %s", [int(detail["base"]), _format_signed(modifier)]),
+		"desc": "\n".join(lines),
+	}
+
+
+## 공격력·방어·탐색 운·도주 확률이 어떤 값을 더해 나온 수치인지 풀어 쓴다. 식은 GameState.get_derived_combat_stats()와 같다.
+func _build_derived_popover(key: String) -> Dictionary:
+	var stats: Dictionary = _game_state.call("get_derived_combat_stats") as Dictionary
+	var relics: Dictionary = _game_state.call("get_relic_bonuses") as Dictionary
+	var lines: PackedStringArray = PackedStringArray()
+	var add_line: Callable = func(text: String, amount: int, unit: String = "") -> void:
+		if amount != 0:
+			lines.append("%s %+d%s" % [text, amount, unit])
+	var add_stat: Callable = func(stat_key: String, amount: int, unit: String = "") -> void:
+		var source_lines: PackedStringArray = _format_stat_source_lines(stat_key)
+		var stat_name: String = _tr("ui.stat.%s" % stat_key, stat_key)
+		if amount != 0 or not source_lines.is_empty():
+			lines.append("%s %+d%s" % [stat_name if unit.is_empty() else "%s %d ·" % [stat_name, int(_game_state.call("get_effective_stat", stat_key))], amount, unit])
+		for source_line: String in source_lines:
+			lines.append("   " + source_line)
+	var add_gear: Callable = func(field: String) -> void:
+		var equipped: Dictionary = _game_state.call("get_equipped_items") as Dictionary
+		for slot: Array in [["weapon", "weapon_bonus", _tr("ui.slot.weapon", "무기")], ["armor", "defense_bonus", _tr("ui.slot.armor", "방어구")], ["accessory", "", _tr("ui.slot.accessory", "도구")]]:
+			var item: Dictionary = equipped.get(slot[0], {}) as Dictionary
+			if item.is_empty() or (slot[0] != "accessory" and slot[1] != field):
+				continue
+			add_line.call("%s · %s" % [slot[2], _get_item_display_name(item, false)], int(item.get(field, 0)) if slot[0] == "accessory" else maxi(1, int(item.get(field, 2))))
+	var relic_name: String = _tr("ui.stat_source.relic", "유물")
+	var base_name: String = _tr("ui.derived.base", "기본")
+	var title: String = ""
+	var note: String = ""
+	match key:
+		"attack":
+			title = "%s %d-%d" % [_tr("ui.derived.attack", "공격력"), int(stats["attack_min"]), int(stats["attack_max"])]
+			add_line.call(base_name, 1)
+			add_stat.call("strength", int(_game_state.call("get_effective_stat", "strength")))
+			add_gear.call("weapon_bonus")
+			add_line.call(relic_name, int(relics["attack_bonus"]))
+			lines.append(_tr("ui.derived.attack_die", "합계 %d + 주사위 1~6 = %d~%d", [int(stats["attack_min"]) - 1, int(stats["attack_min"]), int(stats["attack_max"])]))
+			if (_game_state.call("get_equipped_item", "weapon") as Dictionary).is_empty():
+				lines.append(_tr("ui.derived.attack_bag_weapon", "가방에 든 무기 +2 (전투에서만)") if _has_weapon_card() else _tr("ui.derived.attack_unarmed", "맨손입니다. 무기를 장착하면 오릅니다."))
+			note = _tr("ui.derived.attack_note", "모두 더한 값에서 적의 방어를 뺀 만큼 피해를 줍니다.")
+		"defense":
+			title = "%s %d" % [_tr("ui.derived.defense", "방어"), int(stats["defense_cover"])]
+			add_line.call(base_name, 1)
+			add_gear.call("defense_bonus")
+			add_line.call(relic_name, int(relics["defense_bonus"]))
+			add_line.call(_tr("ui.derived.shelter", "거점 확보"), 2 if bool(_game_state.get("has_shelter")) else 0)
+			note = _tr("ui.derived.defense_note", "적에게 받는 피해를 이만큼 줄입니다.")
+		"luck":
+			title = "%s %+d%%" % [_tr("ui.derived.luck", "탐색 운"), int(stats["scavenge_luck_pct"])]
+			add_stat.call("investigation", (int(_game_state.call("get_effective_stat", "investigation")) - 2) * 5, "%")
+			add_stat.call("finesse", (int(_game_state.call("get_effective_stat", "finesse")) - 2) * 3, "%")
+			add_line.call(relic_name, int(relics["scavenge_bonus_pct"]), "%")
+			for effect: Dictionary in _game_state.call("get_active_effects") as Array:
+				add_line.call(str(effect.get("label", "")), int(GameStateScript.EFFECT_SCAVENGE_BONUS_PCT.get(str(effect.get("id", "")), 0)), "%")
+			note = _tr("ui.derived.luck_note", "채집할 때 좋은 물건이 나올 확률에 더해집니다.")
+		"flee":
+			title = "%s %d%%" % [_tr("ui.derived.flee", "도주 확률"), int(stats["speed_flee_pct"])]
+			add_line.call(base_name, 50, "%")
+			add_stat.call("agility", int(_game_state.call("get_effective_stat", "agility")) * 6, "%")
+			add_line.call(relic_name, int(stats["flee_bonus_pct"]), "%")
+			note = _tr("ui.derived.flee_note", "실제 도주는 적의 민첩에 따라 달라집니다.")
+	return {"icon": null, "title": title, "value": "\n".join(lines), "desc": note}
 
 
 func _ensure_backpack_modal() -> void:
@@ -12309,6 +12562,10 @@ func _refresh_backpack_preview_and_action() -> void:
 			lines.append("상태: %s" % _format_backpack_block_reason(StringName(preview.get("reason", &"card_not_found"))))
 	else:
 		_backpack_action_button.text = _tr("ui.backpack.execute.use", "선택 카드 사용")
+		if bool(preview.get("is_trap", false)):
+			_backpack_action_button.text = _tr("ui.backpack.execute.trap", "덫 설치 (AP 1)")
+			if not StringName(preview["reason"]).is_empty():
+				lines.append(_format_survival_block_reason(preview["reason"]))
 		if bool(preview.get("can_use", false)):
 			var c_dict: Dictionary = preview.get("card", {}) as Dictionary
 			var e_dict: Dictionary = preview.get("effect", {}) as Dictionary
@@ -12604,7 +12861,7 @@ func trigger_discard_selected_card(card_index: int = -1) -> Dictionary:
 	var removed: Variant = _game_state.call("remove_card_at", target_idx)
 	if not (removed is Dictionary) or (removed as Dictionary).is_empty():
 		return {"ok": false, "reason": &"card_not_found"}
-	_backpack_selected_card_index = -1
+	_reselect_backpack_card(target_idx, str((removed as Dictionary).get("id", "")))
 	_append_log("버리기", "%s 폐기 완료" % _get_item_display_name(removed as Dictionary, false), COLOR_MUTED)
 	refresh_from_state()
 	if is_backpack_modal_open():
@@ -12703,6 +12960,13 @@ func get_filtered_backpack_cards(category_override: StringName = &"") -> Array[D
 				"category": cat,
 				"card": card,
 			})
+	# 위쪽 카테고리 버튼과 같은 순서로, 같은 분류 안에서는 같은 종류끼리 모은다
+	var category_order: Array = BACKPACK_CATEGORY_FILTERS.map(func(spec: Dictionary) -> StringName: return StringName(spec["id"]))
+	var sort_keys: Dictionary = {}
+	for entry: Dictionary in result:
+		var card_id: String = str((entry["card"] as Dictionary).get("id", ""))
+		sort_keys[entry["index"]] = [category_order.find(entry["category"]), str(ForagingSystem.get_item_definition(card_id).get("kind", "")), card_id, int(entry["index"])]
+	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return sort_keys[a["index"]] < sort_keys[b["index"]])
 	return result
 
 
@@ -13872,6 +14136,7 @@ func _finalize_manual_combat_session() -> Dictionary:
 				_append_log("전투", "맵의 적(%s)을 처치해 타일이 확보되었습니다." % str(result.get("enemy_name", "적")), COLOR_OK)
 			elif outcome_val == &"fled":
 				var cur_p: Vector2i = _get_current_player_coord()
+				_store_surviving_map_enemies(map_grid, _active_combat_map_enemy_coord)
 				var retreat_c: Vector2i = cur_p
 				if map_grid.has_method("find_safe_retreat_coord"):
 					retreat_c = map_grid.call("find_safe_retreat_coord", cur_p, _active_combat_retreat_coord) as Vector2i
@@ -13900,6 +14165,19 @@ func _finalize_manual_combat_session() -> Dictionary:
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"combat")
 	return summary
+
+
+## 도망치면 살아남은 적이 다친 만큼 체력이 깎인 채 지도에 그대로 남는다.
+func _store_surviving_map_enemies(map_grid: Variant, coord: Vector2i) -> void:
+	var members: Array[Dictionary] = HexGrid.get_entity_members(map_grid.call("get_hostile_entity_at", coord) as Dictionary)
+	var enemies: Array = _active_combat_session.get("enemies") as Array
+	var survivors: Array[Dictionary] = []
+	for i: int in range(mini(members.size(), enemies.size())):
+		var enemy: Dictionary = enemies[i] as Dictionary
+		if bool(enemy.get("alive", true)) and int(enemy["hp"]) > 0:
+			members[i]["hp_damage"] = maxi(0, int(enemy["max_hp"]) - int(enemy["hp"]))
+			survivors.append(members[i])
+	map_grid.call("set_tile_entity_members", coord, survivors)
 
 
 func close_manual_combat(clear_session: bool = true) -> void:
@@ -13998,7 +14276,23 @@ func _advance_map_enemies_on_turn_end() -> Dictionary:
 			if _hex_map_view.has_method("animate_enemy_moves"):
 				_hex_map_view.call("animate_enemy_moves", moved_arr)
 		_sync_tile_info_from_map_view()
+	for sunk_v: Variant in rep.get("sunk", []) as Array:
+		var sunk: Dictionary = sunk_v as Dictionary
+		if int(map_grid.call("get_visibility", sunk["coord"])) == HexGrid.VisibilityState.VISIBLE:
+			_append_log("늪", _tr("ui.log.sunk", "%s이(가) 늪에 완전히 가라앉았습니다", [str((sunk["entity"] as Dictionary).get("label", "좀비"))]), COLOR_OK)
+	for moved_v: Variant in moved_arr:
+		_log_trap_hit((moved_v as Dictionary).get("trap", {}) as Dictionary)
 	return rep
+
+
+## 소리를 듣고 다가오던 적이 덫을 밟았으면 기록하고 흔들리는 모습을 보여 준다.
+func _show_approach_trap(map_grid: Variant) -> void:
+	var hit: Dictionary = map_grid.get("last_approach_trap") as Dictionary
+	if hit.is_empty():
+		return
+	_log_trap_hit(hit)
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		_hex_map_view.call("animate_enemy_moves", [{"from": hit["coord"], "to": hit["coord"], "entity": hit["victim"], "trap": hit}])
 
 
 func _trigger_map_enemy_overlap_combat(
@@ -14012,27 +14306,23 @@ func _trigger_map_enemy_overlap_combat(
 	if map_grid == null:
 		return false
 
+	var members: Array[Dictionary] = HexGrid.get_entity_members(map_grid.call("get_hostile_entity_at", coord) as Dictionary)
+	var arrived: Array[Dictionary] = []
+	for enc_v: Variant in explicit_encounters:
+		if enc_v is Dictionary:
+			arrived.append_array(HexGrid.get_entity_members((enc_v as Dictionary).get("entity", {}) as Dictionary))
+	arrived = arrived.filter(func(member: Dictionary) -> bool: return not str(member.get("type", "")).is_empty())
+	if arrived.size() > members.size(): # 조우한 적이 모두 지도에 남아 있어야 도망친 뒤에도 수가 줄지 않는다
+		members = arrived
+		map_grid.call("set_tile_entity_members", coord, members)
+
 	var enemy_configs: Array = []
 	var enemy_names: PackedStringArray = PackedStringArray()
 	var cur_day: int = maxi(1, int(_game_state.get("day"))) if (_game_state != null and _game_state.get("day") != null) else 1
-
-	if not explicit_encounters.is_empty():
-		for enc_v: Variant in explicit_encounters:
-			if not (enc_v is Dictionary):
-				continue
-			var ent_d: Dictionary = (enc_v as Dictionary).get("entity", {}) as Dictionary
-			var etype: String = str(ent_d.get("type", "")).strip_edges().to_lower()
-			if etype.is_empty():
-				continue
-			enemy_configs.append({"preset": StringName(etype), "day": cur_day})
-			enemy_names.append(str(ent_d.get("label", etype)))
-	elif map_grid.has_method("get_hostile_entity_at"):
-		var ent: Dictionary = map_grid.call("get_hostile_entity_at", coord) as Dictionary
-		if not ent.is_empty():
-			var etype: String = str(ent.get("type", "")).strip_edges().to_lower()
-			if not etype.is_empty():
-				enemy_configs.append({"preset": StringName(etype), "day": cur_day})
-				enemy_names.append(str(ent.get("label", etype)))
+	for member: Dictionary in members:
+		var etype: String = str(member["type"]).strip_edges().to_lower()
+		enemy_configs.append({"preset": StringName(etype), "day": cur_day, "hp_damage": int(member.get("hp_damage", 0))})
+		enemy_names.append(str(member.get("label", etype)))
 
 	if enemy_configs.is_empty():
 		return false
@@ -15106,8 +15396,9 @@ static func get_tile_enemy_list(summary: Dictionary) -> Array[Dictionary]:
 	for source: Variant in sources:
 		if not (source is Dictionary) or not HexGrid.HOSTILE_ENTITY_TYPES.has(StringName((source as Dictionary).get("type", &""))):
 			continue
-		for i: int in range(maxi(1, int((source as Dictionary).get("count", 1)))):
-			list.append(source)
+		var members: Array[Dictionary] = HexGrid.get_entity_members(source as Dictionary)
+		for i: int in range(maxi(members.size(), int((source as Dictionary).get("count", 1)))):
+			list.append(members[mini(i, members.size() - 1)])
 	return list
 
 

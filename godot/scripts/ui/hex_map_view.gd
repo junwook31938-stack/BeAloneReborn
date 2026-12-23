@@ -18,6 +18,7 @@ const BoardMotion := preload("res://scripts/ui/board_motion.gd")
 const PLAYER_PIECE_PATH: String = "res://assets/enemies/piece_player.png"
 const PLAYER_RING_PATH: String = "res://assets/pieces/base_ring_player.png"
 const PLAYER_PIECE_SCALE: float = 1.24
+const GROUP_ICON_MAX: int = 4 # 한 칸에 모인 적의 얼굴은 여기까지 그리고 나머지는 +n으로 줄인다
 const ENEMY_PIECE_SCALE: float = 1.16
 
 const TERRAIN_COLORS: Dictionary = {
@@ -433,11 +434,16 @@ func animate_enemy_moves(moved: Array) -> void:
 	for entry: Dictionary in moved:
 		var from: Vector2i = entry["from"]
 		var to: Vector2i = entry["to"]
-		if grid.get_visibility(from) != HexGrid.VisibilityState.VISIBLE or grid.get_visibility(to) != HexGrid.VisibilityState.VISIBLE:
+		var trap: Dictionary = entry.get("trap", {}) as Dictionary
+		if grid.get_visibility(to) != HexGrid.VisibilityState.VISIBLE:
 			continue
+		if grid.get_visibility(from) != HexGrid.VisibilityState.VISIBLE:
+			if trap.is_empty():
+				continue
+			from = to # 시야 밖에서 들어와 덫을 밟은 적은 그 칸에서 흔들리는 모습만 보인다
 		var entity: Dictionary = entry["entity"]
 		var enemy_type: String = str(entity.get("type", "zombie"))
-		_get_motion().add_piece(from, to, _load_board_piece_texture(_resolve_enemy_board_piece_path(enemy_type)), _load_board_piece_texture(_resolve_enemy_board_ring_path(str(entity.get("threat", "")), enemy_type)), hex_size * ENEMY_PIECE_SCALE, false)
+		_get_motion().add_piece(from, to, _load_board_piece_texture(_resolve_enemy_board_piece_path(enemy_type)), _load_board_piece_texture(_resolve_enemy_board_ring_path(str(entity.get("threat", "")), enemy_type)), hex_size * ENEMY_PIECE_SCALE, false, trap)
 	_announce_motion()
 
 
@@ -980,7 +986,7 @@ func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> 
 		var ent: Dictionary = spec.get("entity", {}) as Dictionary
 		var start_coord: Vector2i = spec.get("coord", Vector2i.ZERO) as Vector2i
 		var start_pos: Vector2 = origin + HexGrid.axial_to_pixel(start_coord, hex_size)
-		_draw_board_enemy_token(start_pos, ent, arrow_col, font, font_size)
+		_draw_board_enemy_token(start_pos, ent, arrow_col, font, font_size, grid.is_stuck_in_marsh(start_coord, ent))
 
 	# 경로가 막혀 예상 경로 화살표가 없는 가시 적대 개체도 누락 없이 렌더링
 	if grid.has_method("get_hostile_entities"):
@@ -993,7 +999,7 @@ func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> 
 				continue
 			var h_ent: Dictionary = h_entry.get("entity", {}) as Dictionary
 			var h_pos: Vector2 = origin + HexGrid.axial_to_pixel(hc, hex_size)
-			_draw_board_enemy_token(h_pos, h_ent, COLOR_ENEMY_PATH_PATROL, font, font_size)
+			_draw_board_enemy_token(h_pos, h_ent, COLOR_ENEMY_PATH_PATROL, font, font_size, grid.is_stuck_in_marsh(hc, h_ent))
 
 
 ## 이번 턴에 적이 멈추는 칸을 옅은 육각형과 테두리로 강조한다.
@@ -1080,13 +1086,16 @@ func _draw_board_enemy_token(
 	ent: Dictionary,
 	accent_col: Color,
 	font: Font,
-	font_size: int
+	font_size: int,
+	is_stuck: bool = false
 ) -> void:
 	var ent_type: String = str(ent.get("type", "zombie"))
 	var threat_txt: String = str(ent.get("threat", ""))
 	var e_piece_tex: Texture2D = _load_board_piece_texture(_resolve_enemy_board_piece_path(ent_type))
 	var e_ring_tex: Texture2D = _load_board_piece_texture(_resolve_enemy_board_ring_path(threat_txt, ent_type))
-	if e_piece_tex != null:
+	if e_piece_tex != null and is_stuck:
+		_draw_sinking_piece(pos, e_piece_tex)
+	elif e_piece_tex != null:
 		_draw_board_miniature_piece(pos, e_piece_tex, e_ring_tex, hex_size * ENEMY_PIECE_SCALE, 1.0)
 	else:
 		var badge_pos: Vector2 = pos + Vector2(0.0, -hex_size * 0.28)
@@ -1104,6 +1113,58 @@ func _draw_board_enemy_token(
 				maxi(9, font_size - 2),
 				accent_col
 			)
+	_draw_enemy_group_icons(pos, ent, font)
+
+
+## 늪에 빠진 좀비: 말을 낮게 내리고 하반신을 진흙으로 덮는다.
+func _draw_sinking_piece(pos: Vector2, piece_tex: Texture2D) -> void:
+	var side: float = hex_size * ENEMY_PIECE_SCALE * 0.88
+	var shown: float = 0.74 # 위에서부터 이만큼만 보인다
+	draw_texture_rect_region(piece_tex, Rect2(pos.x - side * 0.5, pos.y - side * 0.48, side, side * shown), Rect2(Vector2.ZERO, piece_tex.get_size() * Vector2(1.0, shown)), Color(0.90, 0.92, 0.82))
+	var mud_center: Vector2 = pos + Vector2(0.0, side * (shown - 0.50))
+	for layer: Array in [[0.40, Color(0.30, 0.31, 0.19, 0.95)], [0.30, Color(0.42, 0.43, 0.27, 0.95)]]:
+		var mud: PackedVector2Array = PackedVector2Array()
+		for i: int in range(24):
+			mud.append(mud_center + Vector2.from_angle(TAU * float(i) / 24.0) * Vector2(side, side * 0.36) * float(layer[0]))
+		draw_colored_polygon(mud, layer[1])
+
+
+## 한 칸에 적이 둘 이상이면 말 아래에 얼굴 아이콘을 늘어놓는다. 넷이 넘으면 4개와 +n으로 줄인다.
+func _draw_enemy_group_icons(pos: Vector2, ent: Dictionary, font: Font) -> void:
+	var members: Array[Dictionary] = HexGrid.get_entity_members(ent)
+	if members.size() < 2:
+		return
+	var shown: int = mini(members.size(), GROUP_ICON_MAX)
+	var radius: float = hex_size * 0.225
+	var step: float = radius * 1.55
+	var slots: int = shown + (1 if members.size() > shown else 0)
+	var row_center: Vector2 = pos + Vector2(0.0, hex_size * 0.44)
+	for i: int in range(slots):
+		var center: Vector2 = row_center + Vector2((float(i) - float(slots - 1) * 0.5) * step, 0.0)
+		draw_circle(center, radius * 1.14, Color(0.55, 0.36, 0.22))
+		draw_circle(center, radius, Color(0.98, 0.95, 0.88))
+		if i == shown:
+			_draw_shadowed_string(font, center + Vector2(-radius, radius * 0.42), "+%d" % (members.size() - shown), HORIZONTAL_ALIGNMENT_CENTER, radius * 2.0, maxi(10, int(radius * 1.15)), Color(0.62, 0.16, 0.12))
+			continue
+		var portrait: Texture2D = _get_enemy_portrait(str(members[i].get("type", "")))
+		if portrait != null:
+			draw_texture_rect(portrait, Rect2(center - Vector2.ONE * radius * 0.92, Vector2.ONE * radius * 1.84), false)
+
+
+## 말 그림과 같은 종류의 얼굴 (piece_zombie → portrait_zombie). 원본이 커서 밉맵이 있는 작은 그림으로 줄여 둔다.
+func _get_enemy_portrait(ent_type: String) -> Texture2D:
+	var path: String = _resolve_enemy_board_piece_path(ent_type).replace("piece_", "portrait_")
+	var cache_key: String = path + "#small"
+	if not _board_piece_texture_cache.has(cache_key):
+		var source: Texture2D = _load_board_piece_texture(path)
+		var image: Image = source.get_image() if source != null else null
+		if image != null and image.is_compressed():
+			image.decompress()
+		if image != null and not image.is_empty():
+			image.resize(96, 96, Image.INTERPOLATE_LANCZOS)
+			image.generate_mipmaps()
+		_board_piece_texture_cache[cache_key] = ImageTexture.create_from_image(image) if image != null and not image.is_empty() else null
+	return _board_piece_texture_cache[cache_key] as Texture2D
 
 
 ## GDD v0.3.5: 6방향 연결 비트마스크를 5종 모듈형 회전 오버레이 조각(cap/straight/curve_wide/curve_sharp/hub)과
@@ -1555,6 +1616,8 @@ func _draw_tile_markers(
 			var c_offset: Vector2 = Vector2(hex_size * 0.34, hex_size * 0.16) if (coord == grid.player_coord or poi_type != HexGrid.POI_NONE) else Vector2.ZERO
 			var c_rect: Rect2 = Rect2(center.x + c_offset.x - c_sz * 0.5, center.y + c_offset.y - c_sz * 0.58, c_sz, c_sz)
 			draw_texture_rect(camp_tex, c_rect, false, Color(1.0, 1.0, 1.0, alpha))
+	if grid.get_tile_trap(coord) > 0:
+		_draw_tile_trap(coord, center, alpha)
 	if _is_evac_coord(coord):
 		draw_arc(center, hex_size * 0.62, 0.0, TAU, 40, COLOR_PLAYER_OUTER, maxf(2.5, hex_size * 0.07), true)
 		if font != null:
@@ -1585,6 +1648,20 @@ func _draw_tile_markers(
 			maxi(8, font_size - 3),
 			visit_color
 		)
+
+
+## 플레이어가 설치한 덫. 빈 칸이면 가운데에, 말이나 시설이 있으면 앞쪽에 작게 그린다.
+func _draw_tile_trap(coord: Vector2i, center: Vector2, alpha: float) -> void:
+	var token: Texture2D = get_event_token_texture(&"noise_trap")
+	if token == null:
+		draw_arc(center + Vector2(0.0, hex_size * 0.30), hex_size * 0.18, 0.0, TAU, 20, Color(0.36, 0.28, 0.20, alpha), maxf(2.0, hex_size * 0.05), true)
+		return
+	var src: Rect2 = EVENT_TOKENS[&"noise_trap"][1]
+	var unit: float = float(token.get_width()) / EVENT_TOKEN_SOURCE_SIZE
+	var is_shared: bool = coord == grid.player_coord or grid.get_poi_type(coord) != HexGrid.POI_NONE or grid.has_tile_campfire(coord) or not grid.get_tile_entity(coord).is_empty()
+	var size: Vector2 = src.size * hex_size * (0.56 if is_shared else 0.86) / src.size.x
+	var trap_center: Vector2 = center + (Vector2(-hex_size * 0.36, hex_size * 0.36) if is_shared else Vector2.ZERO)
+	draw_texture_rect_region(token, Rect2(trap_center - size * 0.5, size), Rect2(src.position * unit, src.size * unit), Color(1.0, 1.0, 1.0, alpha))
 
 
 func get_event_token_texture(event_id: StringName) -> Texture2D:

@@ -36,7 +36,7 @@ ITEM_CLOTH_DESC,"붕대·방한 재료\n직물","Bandage/warmth mat.\nFabric","�
 ITEM_CROWBAR_NAME,지렛대,Crowbar,バール
 ITEM_CROWBAR_DESC,"강제 개방·공격 +7\n수색/전투","Prying & +7 ATK\nBreach & combat","こじ開け・攻撃 +7\n探索・戦闘"
 ITEM_SNARE_NAME,덫,Snare Trap,罠
-ITEM_SNARE_DESC,"소형 사냥 설치\n식량 수급","Small game trap\nFood foraging","小型狩猟ワナ\n食料確保"
+ITEM_SNARE_DESC,"설치: 좀비·들개 피해 8\n사람은 비켜 감","Set: 8 dmg to zombies/dogs\nHumans avoid it","設置: ゾンビ・野犬に8ダメージ\n人間は避ける"
 ITEM_RATION_PACK_NAME,전투식량,Ration Pack,レーション
 ITEM_RATION_PACK_DESC,"허기 +40·사기 유지\n비상 식량","+40 Hunger\nEmergency ration","空腹 +40\n非常食"
 ITEM_SMOKE_BOMB_NAME,연막탄,Smoke Bomb,煙幕弾

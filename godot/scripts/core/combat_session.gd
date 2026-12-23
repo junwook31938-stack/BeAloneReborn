@@ -1107,6 +1107,8 @@ func _setup_enemies(enemy_configs: Array) -> void:
 		e["id"] = str(e.get("id", String(preset_id)))
 		e["max_hp"] = maxi(1, int(e.get("max_hp", 14)))
 		e["hp"] = clampi(int(e.get("hp", e["max_hp"])), 0, int(e["max_hp"]))
+		if int(cfg.get("hp_damage", 0)) > 0: # 덫이나 앞선 전투에서 다친 채로 만난 적
+			e["hp"] = maxi(1, int(e["max_hp"]) - int(cfg["hp_damage"]))
 		e["alive"] = int(e["hp"]) > 0
 		e["threat_level"] = threat
 		e["threat_label"] = str(ring_spec.get("label", "낮음"))
