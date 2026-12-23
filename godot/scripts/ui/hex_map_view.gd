@@ -130,6 +130,8 @@ const OVERLAY_SHAPES: Array[StringName] = [
 # res://assets/overlays/ 5종 시트(river_*.png, road_*.png)는 하단(+90°, 6시) 기준으로 제작되어
 # 모든 조각은 pointy-top dir 0(동쪽) 기준 -90° + 60°*k 로만 회전한다.
 const OVERLAY_BASE_ROTATION_DEG: float = -90.0
+# 같은 지형의 그림 여러 장: tile_{지형}_v4_01.png부터 번호가 이어지는 만큼 자동으로 쓴다
+const TILE_VARIANT_FORMAT: String = "%s_v4_%02d"
 const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 	&"water": [&"water", &"lake", &"river"],
 	&"hill": [&"hill_v3", &"hill_v2", &"hill"],
@@ -180,6 +182,7 @@ var _drag_last_pos: Vector2 = Vector2.ZERO
 var _active_touch_index: int = -1
 var _tile_texture_cache: Dictionary = {}
 var _tile_texture_path_cache: Dictionary = {}
+var _tile_variant_count_cache: Dictionary = {}
 var _overlay_texture_cache: Dictionary = {}
 var _overlay_texture_path_cache: Dictionary = {}
 var _board_piece_texture_cache: Dictionary = {}
@@ -351,7 +354,7 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		var short_code: String = str(TERRAIN_SHORT_LABELS.get(terrain, "?"))
 		var cost: int = grid.get_move_cost(coord)
 		label_text = "%s %d" % [short_code, cost] if cost >= 0 else "%s X" % short_code
-		tex_path = get_tile_texture_path(terrain)
+		tex_path = get_tile_texture_path(get_tile_variant_key(terrain, coord))
 		has_tex = get_tile_texture(terrain) != null
 
 	var is_water_like: bool = (not is_unexplored) and HexGrid.is_water_terrain(grid.get_terrain(coord))
@@ -753,7 +756,7 @@ func _draw() -> void:
 			var tile_terrain: StringName = grid.get_terrain(coord)
 			# 연결된 강 타일(river_mask != 0)은 기존 S자 그림이 그려진 tile_river.png와 겹치지 않도록 평지 바탕 위에 연결 물줄기를 합성한다.
 			var base_tex_terrain: StringName = HexGrid.TERRAIN_PLAIN if (tile_terrain == HexGrid.TERRAIN_RIVER and int(spec.get("river_mask", 0)) != 0) else tile_terrain
-			var tile_tex: Texture2D = get_tile_texture(base_tex_terrain)
+			var tile_tex: Texture2D = get_tile_texture(get_tile_variant_key(base_tex_terrain, coord))
 			var lake_mask: int = _get_lake_neighbor_mask(coord) if tile_terrain == HexGrid.TERRAIN_LAKE else 0
 			if lake_mask != 0 and tile_tex != null and get_tile_texture(LAKE_OPEN_KEY) != null:
 				_draw_connected_lake(center, fill_radius, lake_mask, visibility == HexGrid.VisibilityState.VISIBLE)
@@ -1900,10 +1903,34 @@ func _draw_compact_legend(font: Font) -> void:
 	)
 
 
+func get_tile_variant_count(terrain: StringName) -> int:
+	if not _tile_variant_count_cache.has(terrain):
+		var count: int = 0
+		while ResourceLoader.exists("%stile_%s.png" % [TILE_TEXTURE_DIR, TILE_VARIANT_FORMAT % [terrain, count + 1]]):
+			count += 1
+		_tile_variant_count_cache[terrain] = count
+	return int(_tile_variant_count_cache[terrain])
+
+
+# 칸 좌표와 맵 시드로만 고르므로 저장하고 이어해도 같은 그림이 나온다.
+# 맞닿은 칸은 (q - r)을 3으로 나눈 나머지가 항상 달라서, 그림을 세 묶음으로 나누면 이웃끼리 겹치지 않는다.
+func get_tile_variant_key(terrain: StringName, coord: Vector2i) -> StringName:
+	var count: int = get_tile_variant_count(terrain)
+	if count == 0:
+		return terrain
+	var roll: int = hash([grid.map_seed if grid != null else 0, coord.x, coord.y, "tile_variant"])
+	var index: int = posmod(roll, count)
+	if count >= 3:
+		var group: int = posmod(coord.x - coord.y, 3)
+		index = group + 3 * posmod(roll, ceili(float(count - group) / 3.0))
+	return StringName(TILE_VARIANT_FORMAT % [terrain, index + 1])
+
+
 func get_tile_texture_path(terrain: StringName) -> String:
 	if _tile_texture_path_cache.has(terrain):
 		return str(_tile_texture_path_cache[terrain])
-	var candidates: Array = TERRAIN_TEXTURE_FALLBACKS.get(terrain, [terrain]) as Array
+	var candidates: Array = [TILE_VARIANT_FORMAT % [terrain, 1]]
+	candidates.append_array(TERRAIN_TEXTURE_FALLBACKS.get(terrain, [terrain]) as Array)
 	for item: Variant in candidates:
 		var key_str: String = String(item).strip_edges().to_lower()
 		if key_str.is_empty():

@@ -197,6 +197,22 @@ func _initialize() -> void:
     assert(ux_view.get_tile_texture(&"water") != null, "water 지형은 tile_lake.png 등 폴백 텍스처를 로드해야 함")
     assert(ux_view.get_tile_texture(&"nonexistent_terrain_xyz") == null, "없는 지형 텍스처는 null 폴백이어야 함")
 
+    # 평지 그림 10장: 모두 쓰이고, 맞닿은 칸끼리는 다르고, 다시 불러도 같은 그림이어야 함
+    assert(ux_view.get_tile_variant_count(&"plain") == 10 and ux_view.get_tile_variant_key(&"nonexistent_terrain_xyz", Vector2i.ZERO) == &"nonexistent_terrain_xyz", "평지 그림은 10장이고, 여러 장이 없는 지형은 원래 그림을 써야 함")
+    var variant_view: Node2D = ux_view.get_script().new()
+    variant_view.grid = ux_view.grid
+    var used_variants: Dictionary = {}
+    for vq: int in range(-12, 13):
+        for vr: int in range(-12, 13):
+            var variant_coord: Vector2i = Vector2i(vq, vr)
+            var variant_key: StringName = ux_view.get_tile_variant_key(&"plain", variant_coord)
+            used_variants[variant_key] = true
+            assert(ux_view.get_tile_texture(variant_key) != null and variant_view.get_tile_variant_key(&"plain", variant_coord) == variant_key, "같은 칸은 늘 같은 평지 그림이어야 함")
+            for near_coord: Vector2i in hex_script.get_neighbors(variant_coord):
+                assert(ux_view.get_tile_variant_key(&"plain", near_coord) != variant_key, "맞닿은 평지는 서로 다른 그림이어야 함")
+    assert(used_variants.size() == 10, "평지 그림 10장이 모두 쓰여야 함")
+    variant_view.free()
+
     ux_hud.free()
     # v0.3.3: 최소 3타일 연속 강물 체인 및 평지 도로 자동 타일링 비트마스크·진행도 직렬화 확인
     var auto_grid = hex_script.new()

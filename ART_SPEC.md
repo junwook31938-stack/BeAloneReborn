@@ -47,6 +47,7 @@
 - 영문 소문자 snake_case, `.png`. 이름은 `godot/data/*.json`의 `id`와 같게 한다.
 - 아이템은 `item_`이나 `card_`를 붙이지 않는다. 가방·조합·분해 화면이 `{id}.png`에 카드 틀을 씌우므로 완성 카드를 따로 만들지 않는다. `items.json`의 `icon_path`도 맞춘다.
 - 타일은 `tile_{terrain}.png` 이름만 맞으면 자동으로 읽힌다.
+- 같은 지형을 여러 그림으로 섞을 때는 `tile_{terrain}_v4_01.png`부터 번호를 이어 붙인다. 있는 만큼 자동으로 섞이고, 맞닿은 칸끼리는 겹치지 않는다. Gemini에는 5열 2행 시트(회색 배경)로 요청하고 Claude가 자른다. 평지 10장 적용됨(2026-12-23).
 - 파일만 넣어서는 나오지 않는 것:
   - 적 말: `hex_map_view.gd`의 `_resolve_enemy_board_piece_path()`
   - 이벤트 토큰: `hex_map_view.gd`의 토큰 표(파일명과 그림 영역)
