@@ -16,8 +16,6 @@ const HIT_SHAKE_PX: float = 4.0
 const HIT_FLASH: Color = Color(1.9, 1.6, 1.5, 1.0)
 const HIT_FLASH_SEC: float = 0.12
 const HIT_STOP_SEC: float = 0.05 # 치명타·처치 때 닿은 순간을 잠깐 붙잡는다
-const DIE_POP_SCALE: float = 1.25
-const DIE_POP_SEC: float = 0.22
 const DAMAGE_RISE_PX: float = 24.0
 const DAMAGE_SEC: float = 0.6
 const COUNTER_STAGGER_SEC: float = 0.12
@@ -74,15 +72,6 @@ func play_hit_reaction(piece: Control, direction: float, damage: int, delay_sec:
 	var base_color: Color = piece.modulate
 	flash.tween_property(piece, "modulate", base_color * HIT_FLASH, HIT_FLASH_SEC * 0.3)
 	flash.tween_property(piece, "modulate", base_color, HIT_FLASH_SEC * 0.7)
-
-
-func pop_die(icon: Control) -> void:
-	var tween: Tween = _create_tween(icon, 0.0)
-	if tween == null:
-		return
-	tween.tween_method(func(value: float) -> void:
-		icon.pivot_offset = icon.size * 0.5
-		icon.scale = Vector2.ONE * value, DIE_POP_SCALE, 1.0, DIE_POP_SEC).set_ease(Tween.EASE_OUT)
 
 
 func _float_text(target: Control, text: String, is_hit: bool, is_heavy: bool, delay_sec: float) -> void:

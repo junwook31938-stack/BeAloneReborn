@@ -2028,6 +2028,7 @@ func _initialize() -> void:
 	_test_relics(gs_script, hud_script)
 	_test_endings(gs_script, hud_script)
 	await _test_mockup_windows(gs_script, hud_script)
+	await _test_dice_roll(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -3711,3 +3712,64 @@ func _test_mockup_windows(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.close_sleep_summary_modal()
 	_free_board(board)
 	print("[PASS] 56. 시안 v2 창 4종(턴 종료·메뉴·가방·수면) 확인")
+
+
+# 57) 주사위 굴림: 0.35~0.5초, 최종 눈금 = 판정값, 연출 줄이기 즉시 표시, 건너뛰기
+func _test_dice_roll(gs_script: GDScript, hud_script: GDScript) -> void:
+	assert(DiceRollCard.ROLL_SEC >= 0.35 and DiceRollCard.ROLL_SEC <= 0.5, "굴림은 0.35~0.5초여야 함")
+	var card: DiceRollCard = DiceRollCard.new()
+	root.add_child(card)
+	card.set_process(false)
+	for face: int in range(1, 7):
+		card.play({"dice": [{"face": face, "caption": ""}], "bonuses": ["+1"], "total": "합계", "result": "성공", "color": Color.GREEN}, true)
+		card.set_process(false)
+		var die: TextureRect = card._dice[0]["rect"]
+		var seen: Dictionary = {}
+		for i: int in range(12):
+			card.advance(0.02)
+			seen[die.texture.resource_path] = true
+		assert(seen.size() >= 4 and not seen.has(DiceRollCard.FACE_PATH % face), "구르는 동안 다른 면이 빠르게 바뀌고 결과 면은 미리 보이면 안 됨: %s" % [seen.keys()])
+		assert(card._total_label.modulate.a == 0.0 and card._bonus_row.get_child(0).modulate.a == 0.0, "보정치와 합계는 착지 뒤에 나와야 함")
+		card.advance(DiceRollCard.TUMBLE_SEC - 0.24 + 0.001)
+		assert(die.texture.resource_path == DiceRollCard.FACE_PATH % face and die.scale.x > 1.2 and die.rotation == 0.0, "착지 순간 결과 면이 크게 튕겨야 함")
+		card.advance(DiceRollCard.ROLL_SEC)
+		assert(not card.is_rolling() and die.scale == Vector2.ONE and card._total_label.modulate.a == 1.0 and card._result_label.modulate.a == 1.0, "굴림이 끝나면 합계와 성패가 모두 보여야 함")
+	card.advance(5.0)
+	assert(not card.visible and not card.is_processing(), "표시가 끝나면 카드가 사라져야 함")
+	card.free()
+
+	# 맵 이벤트: 결과 창은 굴림이 끝날 때까지 가려지고, 판정 결과는 연출과 무관하게 같다
+	var outcomes: Array = []
+	for use_motion: bool in [true, false]:
+		var board: Dictionary = _make_board(gs_script, hud_script)
+		var hud = board["hud"]
+		var gs = board["gs"]
+		hud.set_foraging_system(load("res://scripts/core/foraging_system.gd").new(board["grid"], gs, 5))
+		hud.motion_enabled = use_motion
+		hud._apply_motion_setting()
+		var offer: Dictionary = hud._foraging_system.roll_map_event_offer(board["grid"].player_coord, &"move", &"abandoned_car")
+		offer["check_options"]["forced_die"] = 5
+		hud.present_map_event(offer)
+		var result: Dictionary = hud.trigger_resolve_map_event(&"risky")
+		var check: Dictionary = result["check_result"]
+		outcomes.append([check["die"], check["total"], check["success"], gs.hp, gs.stress, gs.infection])
+		assert(hud._dice_card.visible and int(hud._dice_card._dice[0]["face"]) == int(check["die"]) and hud._dice_card._result_label.text == "판정 성공", "카드의 눈금과 성패가 판정과 같아야 함")
+		assert(hud._dice_card.is_rolling() == use_motion and hud.is_motion_locked() == use_motion, "연출 줄이기면 결과를 바로 보이고 입력을 막지 않아야 함")
+		if use_motion:
+			await process_frame
+			assert(hud._combat_popup_layer.visible and hud._combat_popup_layer.modulate.a == 0.0, "결과 창이 주사위보다 먼저 보이면 안 됨")
+			hud.skip_motion()
+			assert(not hud.is_motion_locked() and not hud._dice_card.is_rolling() and hud._combat_popup_layer.modulate.a == 1.0, "탭하면 결과로 건너뛰어야 함")
+
+		# 전투: 두 주사위, 굴리는 동안 아래 기록 줄은 숨긴다
+		assert(hud.start_manual_combat([{"preset": &"zombie"}], false, "주사위", 30), "전투 시작 실패")
+		hud.execute_manual_combat_action(&"attack")
+		assert(hud._dice_card._dice.size() == 2 and hud._combat_dice_strip.modulate.a == (0.0 if use_motion else 1.0), "전투는 주사위 2개를 굴려야 함")
+		hud.skip_motion()
+		assert(hud._combat_dice_strip.modulate.a == 1.0 and not hud.is_motion_locked(), "굴림이 끝나면 기록 줄이 보여야 함")
+		hud.execute_manual_combat_action(&"attack")
+		hud.close_manual_combat()
+		assert(not hud.is_motion_locked() and not hud._dice_card.is_rolling(), "굴리는 중 전투를 닫아도 잠금이 남으면 안 됨")
+		_free_board(board)
+	assert(outcomes[0] == outcomes[1], "연출이 판정 결과를 바꾸면 안 됨: %s" % [outcomes])
+	print("[PASS] 57. 주사위 굴림 연출 확인")

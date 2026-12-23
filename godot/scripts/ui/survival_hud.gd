@@ -434,6 +434,8 @@ var _sound_controls: Array[Dictionary] = []
 # V2-12·13 연출: 판정은 이미 끝난 상태이고, 연출이 끝날 때까지 입력막을 덮고 새로 열린 창을 가려 둔다
 var motion_enabled: bool = DisplayServer.get_name() != "headless"
 var _combat_fx: CombatFx = CombatFx.new()
+var _dice_card: DiceRollCard = null
+var _combat_dice_strip: Control = null
 var _combat_fx_timer: Tween = null
 var _motion_shield: Control = null
 var _veiled_layers: Array[CanvasItem] = []
@@ -1929,6 +1931,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 			if check_opts.has("bonus_items"):
 				check_res["summary_line"] = _format_event_check_result(check_res)
 			log_check_result(check_res)
+			_play_check_dice(check_res)
 			check_failed = not bool(check_res.get("success", true))
 
 	_noise_event_deferred = true
@@ -2089,6 +2092,7 @@ func _resolve_pending_story_event(choice: StringName, pending: Dictionary, forag
 		check_res = foraging.call("roll_check", event_id, pending["check_options"], _game_state)
 		check_res["summary_line"] = _format_event_check_result(check_res)
 		log_check_result(check_res)
+		_play_check_dice(check_res)
 	if event_id == EndingSystem.EVENT_LAB:
 		_lab_visit_done = true
 	_noise_event_deferred = true
@@ -10239,6 +10243,8 @@ func skip_motion() -> void:
 	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("finish_motion"):
 		_hex_map_view.call("finish_motion")
 	_combat_fx.finish_all()
+	if _dice_card != null:
+		_dice_card.finish_roll()
 	if _audio != null:
 		_audio.cancel_delayed()
 	_end_motion_lock()
@@ -10298,7 +10304,7 @@ func _veil_new_modals() -> void:
 		return
 	_motion_shield.move_to_front()
 	var is_board_motion: bool = not _combat_fx.has_running()
-	for layer: CanvasItem in [_event_modal_layer, _loot_modal_layer, _sleep_modal_layer, _death_warning_layer, _end_modal_layer, _combat_session_layer if is_board_motion else null]:
+	for layer: CanvasItem in [_event_modal_layer, _loot_modal_layer, _sleep_modal_layer, _death_warning_layer, _end_modal_layer, _combat_session_layer if is_board_motion else null, _combat_popup_layer if _is_dice_rolling() else null]:
 		if layer != null and layer.visible and not _veiled_layers.has(layer):
 			layer.modulate.a = 0.0
 			_veiled_layers.append(layer)
@@ -10320,20 +10326,110 @@ func _end_motion_lock() -> void:
 	_sync_board_chrome_for_modals()
 
 
+func _is_dice_rolling() -> bool:
+	return _dice_card != null and _dice_card.is_rolling()
+
+
+## 이미 정해진 판정을 주사위 카드로 보여 주고, 입력을 막을 시간(초)을 돌려준다. '연출 줄이기'면 결과만 바로 띄우고 0이다.
+func _show_dice_card(spec: Dictionary) -> float:
+	if not _ui_built or _root_control == null or not is_inside_tree():
+		return 0.0
+	if _dice_card == null:
+		_dice_card = DiceRollCard.new()
+		_root_control.add_child(_dice_card)
+		_dice_card.landed.connect(func() -> void:
+			if _combat_dice_strip != null and is_instance_valid(_combat_dice_strip):
+				_combat_dice_strip.modulate.a = 1.0
+		)
+	var is_animated: bool = _can_play_motion()
+	if _combat_dice_strip != null and is_instance_valid(_combat_dice_strip):
+		_combat_dice_strip.modulate.a = 0.0 if is_animated else 1.0 # 굴리는 동안 아래 기록 줄이 결과를 먼저 알려 주지 않게 한다
+	_dice_card.play(spec, is_animated)
+	# 전투에서는 두 말 사이, 맵 이벤트에서는 화면 가운데에 띄운다
+	_dice_card.set_anchors_preset(Control.PRESET_CENTER)
+	_dice_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_dice_card.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_dice_card.offset_left = 0.0
+	_dice_card.offset_right = 0.0
+	_dice_card.offset_top = -76.0 if is_manual_combat_active() else -20.0
+	_dice_card.offset_bottom = _dice_card.offset_top
+	_dice_card.move_to_front()
+	return DiceRollCard.ROLL_SEC if is_animated else 0.0
+
+
+## 맵 이벤트 판정: 주사위 1개 + 능력치·아이템 보정. 굴리는 동안 뒤이어 열리는 창은 가려 둔다.
+func _play_check_dice(check_res: Dictionary) -> void:
+	if int(check_res.get("die", 0)) <= 0:
+		return
+	var is_success: bool = bool(check_res.get("success", false))
+	var bonuses: Array[String] = ["%s %s" % [_get_stat_label(str(check_res.get("stat", ""))), _format_signed(int(check_res.get("stat_bonus", 0)))]]
+	var parts: Dictionary = check_res.get("breakdown", {}) as Dictionary
+	if int(parts.get("tool_bonus", 0)) != 0:
+		bonuses.append("%s %s" % [_get_item_display_name({"id": parts["tool_source"]}, false), _format_signed(int(parts["tool_bonus"]))])
+	if int(parts.get("infection_penalty", 0)) != 0:
+		bonuses.append("%s %s" % [_tr("ui.event.check_infection", "감염"), _format_signed(int(parts["infection_penalty"]))])
+	_play_sfx(&"sfx_dice_roll")
+	var lock_sec: float = _show_dice_card({
+		"dice": [{"face": check_res["die"], "caption": _tr("ui.dice.roll", "주사위 %d", [int(check_res["die"])])}],
+		"bonuses": bonuses,
+		"total": _tr("ui.dice.vs_target", "%d / 목표 %d", [int(check_res.get("total", 0)), int(check_res.get("dc", 0))]),
+		"result": _tr("ui.event.check_success", "판정 성공") if is_success else _tr("ui.event.check_fail", "판정 실패"),
+		"color": COLOR_OK if is_success else COLOR_WARN,
+	})
+	if lock_sec > 0.0:
+		_hold_motion_lock(lock_sec)
+
+
+## 전투 판정: 내 주사위와 적 주사위를 함께 굴린다. 공격 연출이 시작될 시각을 돌려준다.
+func _play_combat_dice(dice: Dictionary) -> float:
+	var my_die: int = int(dice.get("player_die", 0))
+	if my_die <= 0:
+		return 0.0
+	var enemy_die: int = int(dice.get("enemy_die", 0))
+	var my_total: int = int(dice.get("attack_total", my_die))
+	var enemy_total: int = int(dice.get("evade_total", enemy_die))
+	var is_flee: bool = StringName(dice.get("action", &"")) == &"flee"
+	var is_success: bool = bool(dice.get("hit", false))
+	var bonuses: Array[String] = ["%s %s" % [_tr("ui.dice.agility", "민첩 보정") if is_flee else _tr("ui.dice.attack", "공격 보정"), _format_signed(my_total - my_die)]]
+	if enemy_total != enemy_die:
+		bonuses.append("%s %s" % [_tr("ui.dice.enemy", "적 보정"), _format_signed(enemy_total - enemy_die)])
+	if is_flee and is_success and my_total < enemy_total:
+		bonuses.append(_tr("ui.dice.second_chance", "아이템 재도전"))
+	var result_text: String = _tr("ui.dice.escaped", "도주 성공") if is_success else _tr("ui.dice.caught", "도주 실패")
+	if not is_flee:
+		result_text = _tr("ui.dice.hit", "명중! 피해 %d", [int(dice.get("damage", 0))]) if is_success else _tr("ui.combat.miss", "빗나감")
+	return _show_dice_card({
+		"dice": [{"face": my_die, "caption": _tr("ui.dice.mine", "나 %d", [my_die])}, {"face": enemy_die, "caption": _tr("ui.dice.theirs", "적 %d", [enemy_die])}],
+		"bonuses": bonuses,
+		"total": _tr("ui.dice.versus", "%d 대 %d", [my_total, enemy_total]),
+		"result": result_text,
+		"color": COLOR_OK if is_success else COLOR_WARN,
+	})
+
+
+## sec 동안 입력을 막고 새 창을 가린 뒤 푼다. 지도 이동 연출이 아직 남아 있으면 그쪽이 끝날 때 풀린다.
+func _hold_motion_lock(sec: float) -> void:
+	_begin_motion_lock()
+	_dice_card.move_to_front()
+	if _combat_fx_timer != null:
+		_combat_fx_timer.kill()
+	_combat_fx_timer = create_tween()
+	_combat_fx_timer.tween_interval(sec)
+	_combat_fx_timer.tween_callback(_end_motion_lock)
+
+
 ## 끝난 판정(report)을 순서대로 보여 준다. target_index는 행동하기 전에 고른 적이다.
 func _play_combat_fx(report: Dictionary, target_index: int) -> void:
 	if not is_inside_tree() or not is_manual_combat_active():
 		return
+	var dice_sec: float = _play_combat_dice(report["dice"] as Dictionary)
 	if not _can_play_motion():
 		if (report["events"] as Array).any(func(event: Dictionary) -> bool: return bool(event.get("hit", false))):
 			_play_sfx(&"sfx_hit_light")
 		return
 	_combat_fx.finish_all()
-	for icon: Control in [_combat_dice_player_icon, _combat_dice_enemy_icon, _combat_dice_damage_icon]:
-		if int((report["dice"] as Dictionary).get("player_die", 0)) > 0:
-			_combat_fx.pop_die(icon)
 	var miss_text: String = _tr("ui.combat.miss", "빗나감")
-	var at_sec: float = 0.0
+	var at_sec: float = dice_sec # 주사위가 멈춘 뒤에 말이 움직인다
 	for event: Dictionary in report["events"]:
 		if not event.has("hit_die"):
 			continue
@@ -10345,12 +10441,8 @@ func _play_combat_fx(report: Dictionary, target_index: int) -> void:
 		if bool(event["hit"]) and _audio != null:
 			_audio.play_sfx_after(&"sfx_hit_light", at_sec + CombatFx.LUNGE_READY_SEC + CombatFx.LUNGE_DASH_SEC)
 		at_sec = _combat_fx.play_strike(attacker, target, 1.0 if is_player else -1.0, int(event["damage"]), is_heavy and bool(event["hit"]), miss_text, at_sec)
-	if at_sec <= 0.0:
-		return
-	_begin_motion_lock()
-	_combat_fx_timer = create_tween()
-	_combat_fx_timer.tween_interval(at_sec)
-	_combat_fx_timer.tween_callback(_end_motion_lock)
+	if at_sec > 0.0:
+		_hold_motion_lock(at_sec)
 
 
 func _get_combat_enemy_mini(index: int) -> Control:
@@ -13698,7 +13790,7 @@ func _finalize_manual_combat_session() -> Dictionary:
 
 
 func close_manual_combat(clear_session: bool = true) -> void:
-	if _combat_fx.has_running():
+	if _combat_fx.has_running() or _is_dice_rolling():
 		skip_motion()
 	_combat_quick_item_open = false
 	if clear_session:
@@ -14282,6 +14374,7 @@ func _ensure_manual_combat_modal() -> void:
 	dice_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(UiThemeB.COLOR_SAND, 0.94), UiThemeB.COLOR_WOOD_LIGHT, 1, 8, 14.0, 5.0))
 	strip_margin.add_child(dice_panel)
 	var dice_vbox: VBoxContainer = VBoxContainer.new()
+	_combat_dice_strip = dice_vbox
 	dice_vbox.add_theme_constant_override("separation", 2)
 	dice_panel.add_child(dice_vbox)
 	var strip_row: HBoxContainer = HBoxContainer.new()
