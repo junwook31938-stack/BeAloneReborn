@@ -1406,7 +1406,7 @@ func _initialize() -> void:
 		and hud_b1._next_day_button.text == "다음 날로",
 		"하단 버튼과 [다음 날로] 라벨 불일치"
 	)
-	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 4 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button, "ACTION 패널은 행 전체가 버튼인 4x1 목록이어야 함")
+	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 5 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button and hud_b1._action_toast_list.get_child(4) == hud_b1._cross_button, "ACTION 패널은 행 전체가 버튼인 5x1 목록이고 도하는 마지막 행이어야 함")
 	assert(not hud_b1.is_action_toast_open(), "초기 상태에서 ACTION 토스트는 닫혀 있어야 함")
 	assert(hud_b1.toggle_action_toast() and hud_b1.is_action_toast_open(), "ACTION 클릭 시 2x2 토스트가 열려야 함")
 	hud_b1._on_forage_pressed()
@@ -2005,7 +2005,7 @@ func _initialize() -> void:
 
 	# 29-c. 배낭 조합 탭 빠른 레시피 선택 칩 바 노출 확인
 	assert(hud_loop.open_backpack_modal(hud_script.BACKPACK_TAB_CRAFT), "배낭 조합 탭 열기 실패")
-	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 5 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 5장과 재료 카드가 표시되어야 함")
+	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 8 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 8장과 재료 카드가 표시되어야 함")
 	assert(hud_loop.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and not hud_loop._backpack_materials_box.visible, "사용 탭 전환 시 조합 재료 줄은 숨겨져야 함")
 	hud_loop.close_backpack_modal()
 
@@ -2020,6 +2020,7 @@ func _initialize() -> void:
 	await _test_dialog_touch_lock(gs_script, hud_script)
 	_test_legacy_item_ids(gs_script)
 	await _test_batch_b(gs_script, hud_script)
+	await _test_batch_c(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2253,7 +2254,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	# 36) V2-11: 난이도 프리셋 수치·팝업 연동·세이브 왕복·구버전 폴백
 	assert(gs.get_difficulty() == &"normal" and gs.max_ap == 4 and gs.target_survival_days == 100 and forage.noise_encounter_threshold == 6, "기본 난이도는 보통이어야 함")
 	# [난이도, AP, 목표, 임계치, AP 0 패널티, AP 10 소모 시 허기·갈증, 외기 하강, 5일차 적 상한, 기준 적(체력 20·공격 5)]
-	for row: Array in [[&"easy", 5, 70, 7, 10, 12, 18, 0.42, 3, 14, 4], [&"normal", 4, 100, 6, 20, 20, 30, 0.6, 4, 20, 5], [&"hardcore", 4, 140, 5, 30, 28, 42, 0.9, 5, 26, 7]]:
+	for row: Array in [[&"easy", 5, 70, 7, 10, 12, 18, 0.42, 4, 14, 4], [&"normal", 4, 100, 6, 20, 20, 30, 0.6, 6, 20, 5], [&"hardcore", 4, 140, 5, 30, 28, 42, 0.9, 8, 26, 7]]:
 		hud2.open_main_menu(TEST_SAVE_PATH)
 		hud2.request_new_game_from_menu()
 		assert(hud2._new_game_difficulty == &"normal", "팝업 기본 선택은 보통이어야 함")
@@ -2653,23 +2654,23 @@ func _test_spawn_pressure(gs_script: GDScript, hud_script: GDScript, forage_scri
 	foraging.set_noise_encounter_threshold(6)
 	var here: Vector2i = Vector2i.ZERO
 
-	# 확률: 기본 5%, 도로 +3%p, 소음 절반 이상 +3%p, 난이도 배율
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.05), "기본 확률은 5%여야 함")
+	# 확률: 기본 10%, 도로 +5%p, 소음 절반 이상 +5%p, 난이도 배율
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.10), "기본 확률은 10%여야 함")
 	grid.set_tile_road(here, true)
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.08), "도로는 +3%p여야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.15), "도로는 +5%p여야 함")
 	foraging.accumulated_noise = 2
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.08), "소음이 절반 미만이면 그대로여야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.15), "소음이 절반 미만이면 그대로여야 함")
 	foraging.accumulated_noise = 3
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.11), "소음이 절반 이상이면 +3%p여야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.20), "소음이 절반 이상이면 +5%p여야 함")
 	gs.set_difficulty(&"hardcore")
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.11 * 1.3), "난이도 위협 배율을 곱해야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.20 * 1.3), "난이도 위협 배율을 곱해야 함")
 	gs.set_difficulty(&"normal")
 
 	# 1일차 금지, 경계값, 하루 1체, 다음 날 다시 가능
 	assert(foraging.try_move_spawn(here, gs, 0.0).is_empty(), "1일차에는 나타나면 안 됨")
 	gs.day = 2
-	assert(foraging.try_move_spawn(here, gs, 0.11).is_empty(), "확률 경계값과 같으면 나타나면 안 됨")
-	var first: Dictionary = foraging.try_move_spawn(here, gs, 0.1099)
+	assert(foraging.try_move_spawn(here, gs, 0.20).is_empty(), "확률 경계값과 같으면 나타나면 안 됨")
+	var first: Dictionary = foraging.try_move_spawn(here, gs, 0.1999)
 	assert(not first.is_empty() and grid.get_hostile_entities().size() == 1, "경계값 바로 아래면 1체가 나타나야 함")
 	var first_dist: int = hex_script.hex_distance(here, first["coord"])
 	assert(first_dist >= 2 and first_dist <= 4 and grid.get_visibility(first["coord"]) != hex_script.VisibilityState.VISIBLE and grid.get_terrain(first["coord"]) == &"forest", "2~4칸 밖 보이지 않는 숲에 나타나야 함")
@@ -3216,3 +3217,76 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	await process_frame
 	_free_board(board)
 	print("[PASS] 49. Batch B 개발자 모드·수면 소모·체온 연동·턴 종료 조작·가방 설명·적 아이콘 확인")
+
+
+# 50) Batch C: 적 상한 4~8체, 숲으로 숨는 모습을 본 적의 추적·포기, 도구로 강 건너기
+func _test_batch_c(gs_script: GDScript, hud_script: GDScript) -> void:
+	var hex_script: GDScript = load("res://scripts/core/hex_grid.gd")
+	assert(hex_script.get_enemy_cap(1) == 4 and hex_script.get_enemy_cap(30, 9) == 8, "적 상한은 4체에서 시작해 8체까지여야 함")
+	var b: Dictionary = _make_board(gs_script, hud_script, 6)
+	var gs = b["gs"]
+	var grid = b["grid"]
+	var hud = b["hud"]
+	gs.set_dev_options(true, {"enemy_cap_min": 1, "enemy_cap_max": 2})
+	assert(grid.get_current_enemy_cap(30, 9) == 2, "개발자 모드의 상한 조절값이 적용되어야 함")
+	gs.set_dev_options(false, {})
+	assert(grid.get_current_enemy_cap(1) == 4, "개발자 모드를 끄면 기본 상한으로 돌아와야 함")
+
+	# 숲 추적: 들어가는 모습을 본 적은 그 숲까지 온다
+	grid.dynamic_expansion_enabled = false
+	grid.set_tile(Vector2i(0, 1), &"forest", 1)
+	grid.set_player_coord(Vector2i.ZERO, true)
+	grid.set_tile_entity(Vector2i(3, 0), &"zombie", "좀비")
+	gs.current_ap = 4
+	assert(grid.try_move_to(Vector2i(0, 1), gs) and grid.last_witness_count == 1, "숲으로 숨는 모습을 적이 봐야 함")
+	assert(not grid.can_enemy_detect_target(Vector2i(3, 0), grid.player_coord, 3) and grid.get_tile_entity(Vector2i(3, 0))["last_seen_coord"] == Vector2i(0, 1), "보이지 않아도 들어간 숲을 기억해야 함")
+	var kept: Dictionary = JSON.parse_string(JSON.stringify(grid.export_tile_progress())) as Dictionary
+	assert(grid.import_tile_progress(kept) and grid.get_tile_entity(Vector2i(3, 0))["last_seen_coord"] == Vector2i(0, 1), "목격 위치는 저장·로드로 사라지면 안 됨")
+	assert(bool(grid.get_all_enemy_expected_paths(false)[0]["is_searching"]), "경로 표시에서 추적 중임을 알 수 있어야 함")
+	# 플레이어가 몰래 떠난 뒤에는 도착해서 포기한다
+	grid.set_player_coord(Vector2i(-5, 1), false)
+	var at: Vector2i = Vector2i(3, 0)
+	var reached: bool = false
+	for _i: int in range(8):
+		var expected: Array = grid.get_enemy_expected_path(at)
+		grid.advance_enemies_turn()
+		at = grid.get_hostile_entities()[0]["coord"]
+		if not reached:
+			assert(expected.has(at) and at == expected[expected.size() - 1], "화살표와 실제 추적 이동이 같아야 함")
+		reached = reached or at == Vector2i(0, 1)
+		if reached:
+			break
+	assert(reached and not grid.get_tile_entity(at).has("last_seen_coord"), "그 숲에 도착해 못 찾으면 추적을 멈춰야 함")
+	grid.clear_tile_entity(at)
+
+	# 강 건너기: 도구 없음, 갈고리(AP 2), 뗏목(AP 1, 내구도), 상륙지 없음
+	var river: Vector2i = Vector2i(1, 0)
+	grid.set_player_coord(Vector2i.ZERO, true)
+	assert(hud._get_cross_target()["crossing"].is_empty(), "강 옆이 아니면 도하 대상이 없어야 함")
+	grid.set_tile(river, &"river", 1)
+	gs.current_ap = 4
+	assert(not grid.try_move_to(river, gs) and gs.current_ap == 4 and grid.player_coord == Vector2i.ZERO, "도구가 없으면 강을 건널 수 없어야 함")
+	hud._refresh_survival_action_buttons(true)
+	assert(hud._cross_button.visible and hud.trigger_cross_river()["reason"] == &"no_river_tool", "강 옆 ACTION에 도하 행과 필요한 도구가 나와야 함")
+	gs.add_card({"id": "grappling_hook", "category": "tool"})
+	assert(grid.get_river_crossing(river, gs)["cost"] == 2 and hud._get_action_ap_cost("cross") == 2, "갈고리 밧줄 도하는 AP 2여야 함")
+	assert(bool(hud.trigger_cross_river()["ok"]) and grid.player_coord == Vector2i(2, 0) and gs.current_ap == 2 and _count_id(gs, "grappling_hook") == 1, "갈고리로 맞은편에 내리고 도구는 남아야 함")
+	gs.remove_card_at(gs.get_cards().find_custom(func(c: Dictionary) -> bool: return c["id"] == "grappling_hook"))
+	gs.add_card({"id": "raft", "category": "general", "durability": 2})
+	assert(grid.try_move_to(river, gs) and grid.player_coord == Vector2i.ZERO and gs.current_ap == 1, "뗏목이 있으면 AP 1로 건너야 함")
+	assert(grid.try_move_to(river, gs) and _count_id(gs, "raft") == 0 and bool(grid.last_river_crossing.get("broke", false)), "뗏목은 두 번 쓰면 부서져야 함")
+	gs.add_card({"id": "grappling_hook", "category": "tool"})
+	gs.current_ap = 1
+	assert(grid.get_move_block_reason(river, gs) == &"insufficient_ap" and not grid.try_move_to(river, gs), "AP가 모자라면 건널 수 없어야 함")
+	gs.current_ap = 4
+	for c: Vector2i in [Vector2i.ZERO, Vector2i(0, 1), Vector2i(1, -1)]:
+		grid.set_tile(c, &"river", 1)
+	assert(not bool(grid.get_river_crossing(river, gs)["has_landing"]) and not grid.try_move_to(river, gs) and gs.current_ap == 4, "내릴 땅이 없으면 AP를 쓰지 않고 막아야 함")
+	for recipe: String in ["raft", "raft_branch", "grappling_hook"]:
+		assert(load("res://scripts/core/foraging_system.gd").DETERMINISTIC_CRAFT_RECIPES.has(recipe), "%s 조합식이 있어야 함" % recipe)
+	_free_board(b)
+	print("[PASS] 50. 적 상한·숲 추적·강 건너기 확인")
+
+
+func _count_id(gs: Node, id: String) -> int:
+	return gs.get_cards().filter(func(c: Dictionary) -> bool: return str(c.get("id", "")) == id).size()

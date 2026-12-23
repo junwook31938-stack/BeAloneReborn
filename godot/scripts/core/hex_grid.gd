@@ -130,6 +130,8 @@ const AXIAL_DIRECTIONS: Array[Vector2i] = [
 # ==============================================================================
 var vision_radius: int = DEFAULT_VISION_RADIUS
 var player_coord: Vector2i = Vector2i.ZERO
+var last_witness_count: int = 0 # 마지막 이동에서 플레이어가 숲으로 들어가는 것을 본 적의 수
+var last_river_crossing: Dictionary = {} # 마지막 이동이 도하였으면 {"river", "item_id", "broke"}
 var last_player_coord: Vector2i = Vector2i.ZERO
 ## 연속 도로 이동 보너스: 도로 1칸(1AP)을 걸으면 이어지는 다음 도로 칸은 0AP로 이동한다.
 # 구역(Vector2i) -> {"river": {좌표: true}, "road": {좌표: true}}
@@ -141,6 +143,20 @@ var last_move_used_road_bonus: bool = false
 var noise_alert: Dictionary = {}
 var map_seed: int = 2026
 var dynamic_expansion_enabled: bool = true
+
+# 적 출현량. 개발자 모드 밸런스 패널에서 바꿀 수 있다 (GameState.BALANCE_PARAMS)
+const ENEMY_CAP_MIN: int = 4
+const ENEMY_CAP_MAX: int = 8
+const ENEMY_SPAWN_PER_TURN: int = 2
+const WANDER_SPAWN_CHANCE: float = 0.04 # 새로 밝혀지는 칸에 배회하는 적이 있을 확률
+const WANDER_SPAWN_FIRST_DAY: int = 2
+const ENEMY_DETECT_RANGE: int = 3
+const LAST_SEEN_SEARCH_STEPS: int = 12 # 목격한 숲까지 걸어갈 수 있는지 찾아보는 최대 걸음 수
+# 강을 건너는 도구. 앞에 있는 것부터 쓴다. wears: 쓸 때마다 내구도가 1 줄어든다
+const RIVER_CROSS_TOOLS: Array[Dictionary] = [
+	{"id": "grappling_hook", "ap": 2, "wears": false},
+	{"id": "raft", "ap": 1, "wears": true},
+]
 
 # key: Vector2i(q, r) -> value: {"coord", "terrain", "visibility", "visit_count", "poi_type", "drop_count", "depleted", ...}
 var _tiles: Dictionary = {}
@@ -661,6 +677,7 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 			occupied.erase(cur_coord)
 			occupied[dest] = true
 			ent = moved_ent
+			_update_last_seen(ent, dest)
 			cur_coord = dest
 			steps_taken += 1
 			any_changed = true
@@ -725,10 +742,20 @@ func has_tile_campfire(coord: Vector2i) -> bool:
 	return bool((_tiles[coord] as Dictionary).get("has_campfire", false))
 
 
-## 맵 위 적 상한 (일차·소음에 따라 2~5체). 턴 종료 스폰과 소음 접근 스폰이 함께 지킨다.
-static func get_enemy_cap(day: int, noise_level: int = 0, density_mult: float = 1.0) -> int:
-	var base_cap: int = clampi(2 + int((maxi(1, day) - 1) / 2) + (1 if noise_level >= 6 else 0), 2, 5)
+## 맵 위 적 상한 (일차·소음에 따라 4~8체 × 난이도). 모든 스폰이 함께 지킨다.
+static func get_enemy_cap(day: int, noise_level: int = 0, density_mult: float = 1.0, cap_min: int = ENEMY_CAP_MIN, cap_max: int = ENEMY_CAP_MAX) -> int:
+	var base_cap: int = clampi(cap_min + int((maxi(1, day) - 1) / 2) + (1 if noise_level >= 6 else 0), cap_min, maxi(cap_min, cap_max))
 	return maxi(1, roundi(float(base_cap) * density_mult))
+
+
+## 지금 게임에 적용되는 상한 (난이도 배율과 개발자 모드 조절값 포함)
+func get_current_enemy_cap(day: int, noise_level: int = 0) -> int:
+	return get_enemy_cap(day, noise_level, _get_enemy_density_mult(), int(_get_balance("enemy_cap_min", ENEMY_CAP_MIN)), int(_get_balance("enemy_cap_max", ENEMY_CAP_MAX)))
+
+
+func _get_balance(key: String, fallback: float) -> float:
+	var state: Node = get_game_state()
+	return float(state.call("get_balance", key)) if state != null and state.has_method("get_balance") else fallback
 
 
 ## V2-11: 난이도별 적 밀도 배율 (GameState가 없으면 1.0)
@@ -771,7 +798,7 @@ func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_
 	var reachable: Dictionary = _get_walk_distances(player_coord, 6)
 	var hostiles: Array[Dictionary] = get_hostile_entities()
 	var enemy_coord: Vector2i = player_coord
-	var is_new: bool = allow_new and hostiles.size() < get_enemy_cap(day, noise_level, _get_enemy_density_mult())
+	var is_new: bool = allow_new and hostiles.size() < get_current_enemy_cap(day, noise_level)
 	if is_new:
 		var hidden: Array[Vector2i] = []
 		var covered: Array[Vector2i] = []
@@ -812,7 +839,7 @@ func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_
 ## 이동 중 스폰: 플레이어에게서 2~4칸 떨어지고 걸어서 올 수 있는 시야 밖 칸에 1체를 놓는다.
 ## 숲·폐허·도로를 먼저 고르고, 시야 밖 칸이 없거나 상한에 닿았으면 놓지 않는다.
 func spawn_hidden_enemy(day: int, noise_level: int, rng: RandomNumberGenerator) -> Dictionary:
-	if get_hostile_entities().size() >= get_enemy_cap(day, noise_level, _get_enemy_density_mult()):
+	if get_hostile_entities().size() >= get_current_enemy_cap(day, noise_level):
 		return {}
 	var preferred: Array[Vector2i] = []
 	var others: Array[Vector2i] = []
@@ -890,9 +917,9 @@ func _get_walk_distances(from: Vector2i, max_steps: int) -> Dictionary:
 func spawn_dynamic_enemies_for_day(day: int, noise_level: int = 0, spawn_seq: int = 0) -> Array[Dictionary]:
 	var spawned: Array[Dictionary] = []
 	var cur_day: int = maxi(1, day)
-	var target_cap: int = get_enemy_cap(cur_day, noise_level, _get_enemy_density_mult())
+	var target_cap: int = get_current_enemy_cap(cur_day, noise_level)
 	var existing_hostiles: Array[Dictionary] = get_hostile_entities()
-	var deficit: int = mini(2, maxi(0, target_cap - existing_hostiles.size()))
+	var deficit: int = mini(int(_get_balance("enemy_spawn_per_turn", ENEMY_SPAWN_PER_TURN)), maxi(0, target_cap - existing_hostiles.size()))
 	if deficit <= 0:
 		return spawned
 
@@ -979,8 +1006,13 @@ func _plan_enemy_turn_path(coord: Vector2i, ent: Dictionary, occupied: Dictionar
 	var planned: Variant = ent.get("planned_path", [])
 	var current: Vector2i = coord
 	var step_limit: int = maxi(1, steps_override)
+	var last_seen: Variant = ent.get("last_seen_coord", null)
 	while path.size() <= step_limit:
-		var dest: Vector2i = _pick_enemy_next_step(current, planned, path)
+		if last_seen is Vector2i and (current == last_seen or can_enemy_detect_target(current, player_coord, ENEMY_DETECT_RANGE)):
+			if path.size() > 1 and current == last_seen:
+				break # 목격한 숲에 도착하면 그 턴은 둘러보고 끝낸다
+			last_seen = null
+		var dest: Vector2i = _pick_enemy_next_step(current, planned, path, last_seen)
 		# 다른 적이 점유한 타일 앞에서 멈춘다(단, 플레이어 타일은 겹침 조우 허용)
 		if dest == current or (occupied.has(dest) and dest != player_coord):
 			break
@@ -998,7 +1030,8 @@ func _plan_enemy_turn_path(coord: Vector2i, ent: Dictionary, occupied: Dictionar
 
 ## 다음 1칸을 고른다. 갈 곳이 없으면 현재 칸을 반환한다.
 ## 플레이어가 숲 은엄폐 타일에 있으면 시야 상실·탐지 차단으로 추격 대신 순찰 경로를 선택한다.
-func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[Vector2i]) -> Vector2i:
+## last_seen은 플레이어가 숨어 들어가는 것을 본 숲 칸이다. 보이지 않는 동안에는 그 칸을 향해 간다.
+func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[Vector2i], last_seen: Variant = null) -> Vector2i:
 	if planned is Array:
 		for pt_v: Variant in (planned as Array):
 			if pt_v is Vector2i and (pt_v as Vector2i) != current:
@@ -1007,7 +1040,7 @@ func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[V
 					return pt
 				break # 지정 경로가 막히면 버리고 아래 추격/순찰 판단으로 넘어간다
 	var best_next: Vector2i = current
-	if can_enemy_detect_target(current, player_coord, 3):
+	if can_enemy_detect_target(current, player_coord, ENEMY_DETECT_RANGE):
 		var best_dist: int = 999999
 		for nb: Vector2i in get_neighbors(current):
 			if visited.has(nb) or not has_tile(nb) or not is_passable(nb):
@@ -1017,6 +1050,15 @@ func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[V
 				best_dist = d
 				best_next = nb
 		return best_next
+	if last_seen is Vector2i:
+		var distances: Dictionary = _get_walk_distances(last_seen, LAST_SEEN_SEARCH_STEPS)
+		var best_walk: int = int(distances.get(current, 9999))
+		for nb: Vector2i in get_neighbors(current):
+			if not visited.has(nb) and int(distances.get(nb, 9999)) < best_walk:
+				best_walk = int(distances[nb])
+				best_next = nb
+		if best_next != current:
+			return best_next
 	# 은엄폐·시야 상실 시 플레이어 위치를 추적하지 않고 결정적 순찰 방향으로 이동
 	var start_dir: int = posmod(current.x * 3 + current.y * 5 + map_seed, AXIAL_DIRECTIONS.size())
 	for offset: int in range(AXIAL_DIRECTIONS.size()):
@@ -1027,6 +1069,25 @@ func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[V
 			continue
 		return nb
 	return current
+
+
+## 플레이어가 숲으로 들어가면, 들어가기 직전까지 보고 있던 적에게 그 숲 칸을 기억시킨다.
+func _record_forest_witnesses(from_coord: Vector2i, to_coord: Vector2i) -> void:
+	last_witness_count = 0
+	if get_terrain(to_coord) != TERRAIN_FOREST or not is_cover_tile(to_coord):
+		return
+	for entry: Dictionary in get_hostile_entities():
+		if can_enemy_detect_target(entry["coord"], from_coord, ENEMY_DETECT_RANGE):
+			var ent: Dictionary = (_tiles[entry["coord"]] as Dictionary)["entity"]
+			ent["last_seen_coord"] = to_coord
+			ent["planned_path"] = [] as Array[Vector2i]
+			last_witness_count += 1
+
+
+## 목격한 숲에 도착했거나 플레이어를 다시 발견하면 기억을 지운다.
+func _update_last_seen(ent: Dictionary, coord: Vector2i) -> void:
+	if ent.has("last_seen_coord") and (coord == ent["last_seen_coord"] or can_enemy_detect_target(coord, player_coord, ENEMY_DETECT_RANGE)):
+		ent.erase("last_seen_coord")
 
 
 ## dest로 이동한 뒤 남는 지정 경로. 지정 경로를 벗어났으면 비운다.
@@ -1056,7 +1117,8 @@ func get_all_enemy_expected_paths(visible_only: bool = true, steps: int = -1) ->
 			"coord": coord,
 			"entity": ent,
 			"path": path,
-			"detects_player": can_enemy_detect_target(coord, player_coord, 3),
+			"detects_player": can_enemy_detect_target(coord, player_coord, ENEMY_DETECT_RANGE),
+			"is_searching": ent.has("last_seen_coord"),
 		})
 	return entries
 
@@ -1413,6 +1475,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"cover_label": "",
 			"vision_penalty": 0,
 			"expected_path": ([] as Array[Vector2i]),
+			"river_crossing": {},
 		}
 
 	var terrain: StringName = get_terrain(coord)
@@ -1421,6 +1484,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 	var visit_count: int = get_visit_count(coord)
 	var already_passed: bool = is_already_passed(coord)
 	var provides_cover: bool = is_cover_tile(coord)
+	var crossing: Dictionary = get_river_crossing(coord, _resolve_game_state(game_state_override))
 	var visible_entity: Dictionary = get_tile_entity(coord) if vis == VisibilityState.VISIBLE else {}
 	var expected_path: Array[Vector2i] = []
 	if vis == VisibilityState.VISIBLE and not visible_entity.is_empty():
@@ -1436,7 +1500,8 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"risk_level": risk_level,
 		"risk_label": str(RISK_LABELS.get(risk_level, "보통")),
 		"passable": is_passable(coord),
-		"move_cost": get_move_cost(coord),
+		"move_cost": int(crossing["cost"]) if bool(crossing.get("has_route", false)) else get_move_cost(coord),
+		"river_crossing": crossing,
 		"can_move": block_reason == &"",
 		"move_block_reason": block_reason,
 		"forageable": is_forageable(coord),
@@ -1863,9 +1928,26 @@ func expand_around(center: Vector2i, expand_radius: int = -1) -> int:
 			if not _tiles.has(coord):
 				_generate_tile_at(coord)
 				created_count += 1
+				_try_seed_wanderer(coord)
 	if created_count > 0:
 		grid_changed.emit()
 	return created_count
+
+
+## 새로 생긴 칸에 배회하는 적을 놓는다. 좌표마다 정해진 난수를 써서 다시 불러와도 결과가 같다.
+func _try_seed_wanderer(coord: Vector2i) -> void:
+	var day: int = _get_current_day()
+	if day < WANDER_SPAWN_FIRST_DAY or not is_passable(coord) or hex_distance(player_coord, coord) < 2 or not get_poi_type(coord).is_empty():
+		return
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, coord.x, coord.y, "wander"])
+	if rng.randf() >= _get_balance("wander_spawn_pct", WANDER_SPAWN_CHANCE * 100.0) / 100.0 * _get_enemy_density_mult():
+		return
+	if get_hostile_entities().size() >= get_current_enemy_cap(day):
+		return
+	var pool: Array[Dictionary] = _get_enemy_pool(day)
+	var spec: Dictionary = pool[rng.randi_range(0, pool.size() - 1)]
+	set_tile_entity(coord, spec["type"], str(spec["label"]), str(spec["threat"]))
 
 
 func _make_tile_rng(coord: Vector2i) -> RandomNumberGenerator:
@@ -1933,6 +2015,8 @@ func export_tile_progress() -> Dictionary:
 					var pv: Vector2i = pt_v as Vector2i
 					serialized_path.append([pv.x, pv.y])
 			ent_export["planned_path"] = serialized_path
+		if ent_export.get("last_seen_coord", null) is Vector2i:
+			ent_export["last_seen_coord"] = [ent_export["last_seen_coord"].x, ent_export["last_seen_coord"].y]
 		tiles_payload[coord_key] = {
 			"terrain": String(tile.get("terrain", TERRAIN_PLAIN)),
 			"visibility": int(tile.get("visibility", VisibilityState.UNEXPLORED)),
@@ -2028,6 +2112,9 @@ func import_tile_progress(data: Dictionary) -> bool:
 				)
 				if bool(ed.get("fresh", false)):
 					((_tiles[coord] as Dictionary)["entity"] as Dictionary)["fresh"] = true
+				var raw_seen: Variant = ed.get("last_seen_coord", null)
+				if raw_seen is Array and (raw_seen as Array).size() >= 2:
+					((_tiles[coord] as Dictionary)["entity"] as Dictionary)["last_seen_coord"] = Vector2i(int(raw_seen[0]), int(raw_seen[1]))
 
 	var p_variant: Variant = data.get("player_coord", null)
 	if p_variant is Array and (p_variant as Array).size() >= 2:
@@ -2105,10 +2192,11 @@ func get_move_block_reason(target_coord: Vector2i, game_state_override: Node = n
 		return &"out_of_bounds"
 	if hex_distance(player_coord, target_coord) != 1:
 		return &"not_adjacent"
-	if not is_passable(target_coord):
+	var state: Node = _resolve_game_state(game_state_override)
+	var crossing: Dictionary = get_river_crossing(target_coord, state)
+	if not is_passable(target_coord) and not bool(crossing.get("has_route", false)):
 		return &"impassable"
 
-	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
 		return &"missing_game_state"
 	if state.has_method("is_alive") and not bool(state.call("is_alive")):
@@ -2120,7 +2208,7 @@ func get_move_block_reason(target_coord: Vector2i, game_state_override: Node = n
 	if not bool(state.call("can_move_with_inventory")):
 		return &"inventory_over_limit"
 
-	var cost: int = get_move_cost(target_coord)
+	var cost: int = int(crossing["cost"]) if not crossing.is_empty() else get_move_cost(target_coord)
 	if cost < 0:
 		return &"impassable"
 	if state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", cost)):
@@ -2151,11 +2239,12 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 	if hex_distance(player_coord, target_coord) != 1:
 		move_rejected.emit(target_coord, &"not_adjacent")
 		return false
-	if not is_passable(target_coord):
+	var state: Node = _resolve_game_state(game_state_override)
+	var crossing: Dictionary = get_river_crossing(target_coord, state)
+	if not is_passable(target_coord) and not bool(crossing.get("has_route", false)):
 		move_rejected.emit(target_coord, &"impassable")
 		return false
 
-	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
 		push_warning("HexGrid.try_move_to: GameState를 찾을 수 없어 이동을 중단합니다.")
 		move_rejected.emit(target_coord, &"missing_game_state")
@@ -2175,7 +2264,7 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 		move_rejected.emit(target_coord, &"inventory_over_limit")
 		return false
 
-	var cost: int = get_move_cost(target_coord)
+	var cost: int = int(crossing["cost"]) if not crossing.is_empty() else get_move_cost(target_coord)
 	if cost < 0:
 		move_rejected.emit(target_coord, &"impassable")
 		return false
@@ -2183,10 +2272,16 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 		move_rejected.emit(target_coord, &"insufficient_ap")
 		return false
 
+	last_river_crossing = {}
+	var arrival: Vector2i = target_coord
+	if not crossing.is_empty():
+		arrival = crossing["landing"]
+		last_river_crossing = {"river": target_coord, "item_id": crossing["item_id"], "broke": _wear_river_tool(crossing, state)}
 	last_move_used_road_bonus = cost == 0
-	road_bonus_ready = cost > 0 and is_road_step(player_coord, target_coord)
+	road_bonus_ready = cost > 0 and is_road_step(player_coord, arrival)
+	_record_forest_witnesses(player_coord, arrival)
 	last_player_coord = player_coord
-	player_coord = target_coord
+	player_coord = arrival
 	increment_visit_count(player_coord)
 	if dynamic_expansion_enabled:
 		expand_around(player_coord, maxi(vision_radius, get_effective_vision_radius()) + 1)
@@ -2194,6 +2289,74 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 	sync_shelter_state(state)
 	player_moved.emit(player_coord)
 	return true
+
+
+# ==============================================================================
+# 도하: 옆에 있는 강 칸을 고르면 도구를 써서 맞은편 칸으로 건너간다 (강 위에 멈춰 서지 않는다)
+# ==============================================================================
+## 강 칸이 아니거나 플레이어 옆이 아니면 빈 Dictionary. has_route: 도구와 내릴 곳이 모두 있다.
+func get_river_crossing(river_coord: Vector2i, state: Node) -> Dictionary:
+	if not has_tile(river_coord) or not is_river_terrain(get_terrain(river_coord)) or hex_distance(player_coord, river_coord) != 1:
+		return {}
+	var landing: Variant = _find_river_landing(river_coord)
+	var tool: Dictionary = _find_river_tool(state)
+	return {
+		"has_route": landing is Vector2i and not tool.is_empty(),
+		"has_landing": landing is Vector2i,
+		"has_tool": not tool.is_empty(),
+		"landing": landing if landing is Vector2i else river_coord,
+		"cost": int(tool.get("ap", -1)),
+		"item_id": str(tool.get("id", "")),
+		"card_index": int(tool.get("card_index", -1)),
+		"wears": bool(tool.get("wears", false)),
+	}
+
+
+## 곧장 맞은편을 먼저 보고, 막혀 있으면 그 양옆 칸을 본다.
+func _find_river_landing(river_coord: Vector2i) -> Variant:
+	var dir_index: int = AXIAL_DIRECTIONS.find(river_coord - player_coord)
+	for offset: int in [0, 1, -1]:
+		var landing: Vector2i = river_coord + AXIAL_DIRECTIONS[posmod(dir_index + offset, AXIAL_DIRECTIONS.size())]
+		if has_tile(landing) and is_passable(landing):
+			return landing
+	return null
+
+
+func _find_river_tool(state: Node) -> Dictionary:
+	if state == null or not state.has_method("get_cards"):
+		return {}
+	var cards: Array = state.call("get_cards")
+	var equipped: Dictionary = state.call("get_equipped_item", "accessory") if state.has_method("get_equipped_item") else {}
+	var ap: int = int(state.get("current_ap")) if state.get("current_ap") != null else 0
+	var fallback: Dictionary = {}
+	for spec: Dictionary in RIVER_CROSS_TOOLS:
+		var found: Dictionary = {}
+		if str(equipped.get("id", "")) == spec["id"]:
+			found = spec.duplicate()
+		for i: int in range(cards.size()):
+			if found.is_empty() and str((cards[i] as Dictionary).get("id", "")) == spec["id"]:
+				found = spec.duplicate()
+				found["card_index"] = i
+		if not found.is_empty() and ap >= int(spec["ap"]):
+			return found
+		if fallback.is_empty():
+			fallback = found
+	return fallback
+
+
+## 뗏목처럼 닳는 도구의 내구도를 1 줄이고, 다 닳아 없어졌으면 true를 돌려준다.
+func _wear_river_tool(crossing: Dictionary, state: Node) -> bool:
+	var index: int = int(crossing["card_index"])
+	if not bool(crossing["wears"]) or index < 0:
+		return false
+	var card: Dictionary = (state.call("get_cards") as Array)[index]
+	var left: int = int(card.get("durability", 1)) - 1
+	if left <= 0:
+		state.call("remove_card_at", index)
+		return true
+	card["durability"] = left
+	state.call("update_card_at", index, card)
+	return false
 
 
 # ==============================================================================

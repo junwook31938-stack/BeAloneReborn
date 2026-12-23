@@ -22,7 +22,7 @@ const COMBAT_ART_DIRS: Array[String] = ["res://assets/ui/combat/", "res://assets
 const COMBAT_QUICK_ICONS: Dictionary = {
 	"bandage": "bandage", "smoke_bomb": "smoke_bomb", "antibiotics": "pill_bottle", "painkiller": "pill_bottle",
 	"medkit": "syringe", "canned_food": "canned_food", "ration_pack": "canned_food",
-	"knife": "knife", "flare": "flare", "syringe": "syringe", "rope": "rope_hook",
+	"knife": "knife", "flare": "flare", "syringe": "syringe", "grappling_hook": "rope_hook",
 }
 const COMBAT_CHIP_LIMIT: int = 3
 # V2-19 발열: 턴제 화면이라 모바일은 30fps로 충분하다. 데스크톱의 Engine.max_fps는 건드리지 않는다.
@@ -563,6 +563,7 @@ var _action_toast_button: Button = null
 var _action_toast_panel: PanelContainer = null
 var _action_toast_header_label: Label = null
 var _action_toast_list: VBoxContainer = null
+var _cross_button: Button = null
 var _action_rows: Dictionary = {} # 행동 id -> {button, name, reason, ap}
 var _action_repeat_locked_until: int = 0
 var _action_result_banner: PanelContainer = null
@@ -5157,6 +5158,8 @@ func _build_bottom_action_panel() -> void:
 	_wash_button = _add_action_row("wash", _on_wash_pressed, "res://assets/ui/icons/icon_water.png")
 	_collect_water_button = _add_action_row("collect_water", _on_collect_water_pressed, "res://assets/items/water_bottle.png")
 	_campfire_button = _add_action_row("campfire", _on_campfire_pressed, "res://assets/items/campfire.png")
+	_cross_button = _add_action_row("cross", _on_cross_pressed, "res://assets/combat/quick_icons/rope_hook.png")
+	_cross_button.visible = false # 강 옆에서만 나온다
 	_refresh_action_row_texts()
 
 	# 선택 타일 이동 버튼(기존 호환용, 이동 가능 타일 선택 시 토스트 하단에 1줄로 노출)
@@ -5232,7 +5235,50 @@ func _refresh_action_row_texts() -> void:
 func _get_action_ap_cost(action_id: String) -> int:
 	if action_id == "forage" and _foraging_system != null and _foraging_system.has_method("get_forage_cost"):
 		return maxi(1, int(_foraging_system.call("get_forage_cost", _get_current_player_coord())))
+	if action_id == "cross":
+		return maxi(1, int((_get_cross_target()["crossing"] as Dictionary).get("cost", 1)))
 	return 1
+
+
+## 건널 강 칸: 지금 고른 칸이 옆의 강이면 그 칸, 아니면 건널 수 있는 첫 강 칸. 강 옆이 아니면 crossing이 비어 있다.
+func _get_cross_target() -> Dictionary:
+	var grid: Variant = _resolve_active_hex_grid()
+	var target: Dictionary = {"coord": Vector2i.ZERO, "crossing": {}}
+	if grid == null or not grid.has_method("get_river_crossing"):
+		return target
+	var coords: Array = [_focused_tile_summary.get("coord", grid.player_coord)]
+	coords.append_array(HexGrid.get_neighbors(grid.player_coord))
+	for coord: Vector2i in coords:
+		var crossing: Dictionary = grid.get_river_crossing(coord, _game_state)
+		if not crossing.is_empty() and (target["crossing"].is_empty() or (bool(crossing["has_landing"]) and not bool(target["crossing"]["has_landing"]))):
+			target = {"coord": coord, "crossing": crossing}
+	return target
+
+
+func _get_cross_block_reason(crossing: Dictionary) -> StringName:
+	if not bool(crossing.get("has_tool", false)):
+		return &"no_river_tool"
+	if not bool(crossing["has_landing"]):
+		return &"no_landing"
+	return &"insufficient_ap" if _get_current_ap() < int(crossing["cost"]) else &""
+
+
+func trigger_cross_river() -> Dictionary:
+	var target: Dictionary = _get_cross_target()
+	var crossing: Dictionary = target["crossing"]
+	if crossing.is_empty() or _hex_map_view == null or has_pending_map_event() or is_manual_combat_active():
+		return {"ok": false, "reason": &"no_landing"}
+	var reason: StringName = _get_cross_block_reason(crossing)
+	if not reason.is_empty():
+		return {"ok": false, "reason": reason}
+	var moved: bool = bool(_hex_map_view.call("_try_player_move", target["coord"]))
+	return {"ok": moved, "reason": &"" if moved else &"no_landing", "item_id": crossing["item_id"], "ap_cost": crossing["cost"]}
+
+
+func _on_cross_pressed() -> void:
+	var res: Dictionary = trigger_cross_river()
+	var is_ok: bool = bool(res["ok"])
+	_show_action_result_feedback(_get_action_name("cross"), is_ok, _tr("ui.action.cross_done", "%s(으)로 강을 건넘 (AP-%d)", [_get_item_display_name({"id": res["item_id"]}, false), int(res["ap_cost"])]) if is_ok else _format_survival_block_reason(res["reason"]))
 
 
 func _set_action_row_state(action_id: String, reason: StringName) -> void:
@@ -5536,6 +5582,8 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 		return
 	_refresh_action_panel_header()
 	_refresh_action_row_texts()
+	var crossing: Dictionary = _get_cross_target()["crossing"]
+	_cross_button.visible = not crossing.is_empty()
 	if not action_interactive:
 		var locked_reason: StringName = &"pending_map_event" if has_pending_map_event() else (&"in_combat" if is_manual_combat_active() else &"player_dead")
 		for action_id: String in _action_rows:
@@ -5586,6 +5634,8 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	_set_action_row_state("wash", wash_reason)
 	_set_action_row_state("collect_water", collect_reason)
 	_set_action_row_state("campfire", camp_reason)
+	if not crossing.is_empty():
+		_set_action_row_state("cross", _get_cross_block_reason(crossing))
 	var wash_hint: String = _format_survival_block_reason(wash_reason)
 	var collect_hint: String = _format_survival_block_reason(collect_reason)
 	var camp_hint: String = _format_survival_block_reason(camp_reason)
@@ -6435,6 +6485,17 @@ func update_tile_info(summary: Dictionary) -> void:
 			_:
 				move_text = "이동: 비인접(%dAP)" % move_cost
 
+	var crossing: Dictionary = summary.get("river_crossing", {}) as Dictionary
+	if HexGrid.is_river_terrain(StringName(summary.get("terrain", &""))) and not is_player_tile:
+		if crossing.is_empty():
+			move_text = _tr("ui.tile.cross_far", "도하: 강 바로 옆에서 가능")
+		elif not bool(crossing["has_landing"]):
+			move_text = _tr("ui.tile.cross_blocked", "도하: 맞은편에 내릴 곳이 없음")
+		elif not bool(crossing["has_tool"]):
+			move_text = _tr("ui.tile.cross_need", "도하: 임시 뗏목(1AP) 또는 갈고리 밧줄(2AP) 필요")
+		else:
+			move_text = _tr("ui.tile.cross_ready" if can_move else "ui.tile.cross_no_ap", "도하: %dAP · %s", [int(crossing["cost"]), _get_item_display_name({"id": crossing["item_id"]}, false)])
+
 	var forage_text: String = "채집: 가능" if forageable else "채집: 불가"
 	if depleted:
 		forage_text = "채집: 고갈(불가)"
@@ -6486,6 +6547,8 @@ func update_tile_info(summary: Dictionary) -> void:
 			var e_thr: String = str(ent.get("threat", "")).strip_edges()
 			if not e_lbl.is_empty():
 				entity_parts.append("%s(%s)" % [e_lbl, e_thr] if not e_thr.is_empty() else e_lbl)
+			if ent.has("last_seen_coord"):
+				entity_parts.append(_tr("ui.tile.enemy_searching", "숲에 숨는 모습을 보고 찾아오는 중"))
 			var exp_path_v: Variant = summary.get("expected_path", [])
 			if exp_path_v is Array and (exp_path_v as Array).size() >= 2:
 				var route: String = ""
@@ -6555,6 +6618,8 @@ func _refresh_tile_action_buttons() -> void:
 		var has_ap: bool = has_state and _get_current_ap() > 0
 		var can_exec_move: bool = has_map and interactive and (has_ap or move_cost == 0) and valid and (not is_player_tile) and can_move
 		var move_btn_text: String = "이동 (%dAP)" % move_cost if (can_exec_move and move_cost >= 0) else "이동"
+		if can_exec_move and not (_focused_tile_summary.get("river_crossing", {}) as Dictionary).is_empty():
+			move_btn_text = _tr("ui.tile.cross_button", "도하 (%dAP)", [move_cost])
 		if _tile_move_button != null:
 			_tile_move_button.disabled = not can_exec_move
 			_tile_move_button.text = move_btn_text
@@ -7713,6 +7778,10 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 	_append_log("이동", "(%d, %d) 도착" % [coord.x, coord.y], COLOR_OK)
 	var move_grid: Variant = _resolve_active_hex_grid()
 	_play_sfx(&"sfx_move_road" if move_grid != null and bool(move_grid.call("is_road_tile", coord)) else &"sfx_move_grass")
+	if move_grid != null and int(move_grid.get("last_witness_count")) > 0:
+		_append_log("은엄폐", _tr("ui.log.witness", "숨는 모습을 적 %d체가 봤습니다. 그 숲까지 쫓아옵니다", [int(move_grid.get("last_witness_count"))]), COLOR_CAUTION)
+	if move_grid != null and bool((move_grid.get("last_river_crossing") as Dictionary).get("broke", false)):
+		_append_log("도하", _tr("ui.log.raft_broke", "%s이(가) 부서졌습니다", [_get_item_display_name({"id": move_grid.get("last_river_crossing")["item_id"]}, false)]), COLOR_CAUTION)
 	_action_spawned_enemy = false
 	var loud_noise: bool = false
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()

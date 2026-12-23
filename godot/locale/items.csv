@@ -41,3 +41,7 @@ ITEM_RATION_PACK_NAME,전투식량,Ration Pack,レーション
 ITEM_RATION_PACK_DESC,"허기 +40·사기 유지\n비상 식량","+40 Hunger\nEmergency ration","空腹 +40\n非常食"
 ITEM_SMOKE_BOMB_NAME,연막탄,Smoke Bomb,煙幕弾
 ITEM_SMOKE_BOMB_DESC,"전투 중 도주 성공률 +40%p\n이번 전투 동안 유지","+40% flee chance\nLasts this battle","逃走成功率 +40%\nこの戦闘中のみ"
+ITEM_RAFT_NAME,임시 뗏목,Makeshift Raft,簡易いかだ
+ITEM_RAFT_DESC,"강 건너기 AP 1\n쓸 때마다 내구도 -1","Cross a river for 1 AP\n-1 durability per use","川を渡る AP 1\n使うたび耐久度-1"
+ITEM_GRAPPLING_HOOK_NAME,갈고리 밧줄,Grappling Hook,鉤縄
+ITEM_GRAPPLING_HOOK_DESC,"강 건너기 AP 2\n닳지 않음","Cross a river for 2 AP\nNever wears out","川を渡る AP 2\n壊れない"

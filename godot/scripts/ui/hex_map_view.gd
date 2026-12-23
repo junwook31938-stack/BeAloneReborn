@@ -931,7 +931,7 @@ func get_rendered_enemy_path_specs() -> Array[Dictionary]:
 			"path": path_coords.duplicate(),
 			"points": points,
 			"steps": points.size() - 1,
-			"detects_player": bool(entry.get("detects_player", false)),
+			"detects_player": bool(entry.get("detects_player", false)) or bool(entry.get("is_searching", false)),
 		})
 	return specs
 

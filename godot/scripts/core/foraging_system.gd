@@ -166,6 +166,29 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"output_charges": 3,
 		"tags": ["수분", "용기"],
 	},
+	&"raft": {
+		"id": "raft",
+		"label": "임시 뗏목",
+		"ap_cost": 1,
+		"ingredients": ["wood_log", "wood_log", "rope"],
+		"default_durability": 2,
+		"tags": ["도구", "도하"],
+	},
+	&"raft_branch": {
+		"id": "raft",
+		"label": "임시 뗏목 (나뭇가지)",
+		"ap_cost": 1,
+		"ingredients": ["branch", "branch", "branch", "branch", "rope"],
+		"default_durability": 1,
+		"tags": ["도구", "도하"],
+	},
+	&"grappling_hook": {
+		"id": "grappling_hook",
+		"label": "갈고리 밧줄",
+		"ap_cost": 1,
+		"ingredients": ["rope", "scrap_metal", "scrap_metal"],
+		"tags": ["도구", "도하"],
+	},
 	# 카드를 만들지 않고 현재 타일에 바로 설치해 거점으로 삼는다.
 	&"tent": {
 		"id": "tent",
@@ -186,6 +209,8 @@ const DETERMINISTIC_DISMANTLE_RECIPES: Dictionary = {
 	"campfire": {"outputs": [{"id": "branch", "tags": ["재료"]}]},
 	"torch": {"outputs": [{"id": "branch", "tags": ["재료"]}]},
 	"winter_coat": {"outputs": [{"id": "cloth", "tags": ["재료"]}, {"id": "cloth", "tags": ["재료"]}]},
+	"grappling_hook": {"outputs": [{"id": "rope", "tags": ["재료"]}, {"id": "scrap_metal", "tags": ["재료"]}]},
+	"raft": {"outputs": [{"id": "rope", "tags": ["재료"]}]},
 	"snare": {"outputs": [{"id": "rope", "tags": ["재료"]}]},
 }
 
@@ -284,6 +309,8 @@ const ITEM_EFFECTS: Dictionary = {
 	"matches": {"category": &"tool", "kind": &"tool", "label": "성냥", "durability": 5},
 	"flint": {"category": &"tool", "kind": &"tool", "label": "부싯돌"},
 	"campfire": {"category": &"tool", "kind": &"tool", "label": "모닥불", "durability": 3},
+	"raft": {"category": &"general", "kind": &"facility", "label": "임시 뗏목", "durability": 2},
+	"grappling_hook": {"category": &"tool", "kind": &"tool", "label": "갈고리 밧줄"},
 	"tent": {"category": &"general", "kind": &"facility", "label": "야영 텐트"},
 	"crowbar": {"category": &"tool", "kind": &"tool", "label": "지렛대", "durability": 12},
 	"snare": {"category": &"tool", "kind": &"tool", "label": "덫", "durability": 4},
@@ -301,9 +328,9 @@ const ITEM_EFFECTS: Dictionary = {
 #   (기존 3종은 resolve_map_event()의 전용 분기와 수기 hint를 유지한다)
 # - outcome.check: 위험 분기 판정. 실패 시 enemy 프리셋과 전투로 전환한다.
 # V2-20 이동 중 스폰과 위험 선택지 접근 스폰
-const MOVE_SPAWN_BASE_CHANCE: float = 0.05
-const MOVE_SPAWN_ROAD_BONUS: float = 0.03
-const MOVE_SPAWN_NOISE_BONUS: float = 0.03 # 누적 소음이 임계치의 절반 이상일 때
+const MOVE_SPAWN_BASE_CHANCE: float = 0.10
+const MOVE_SPAWN_ROAD_BONUS: float = 0.05
+const MOVE_SPAWN_NOISE_BONUS: float = 0.05 # 누적 소음이 임계치의 절반 이상일 때
 const MOVE_SPAWN_FIRST_DAY: int = 2
 const EVENT_APPROACH_CHANCE: float = 0.35
 const EVENT_APPROACH_HIGH_CHANCE: float = 0.50 # 위협 high 이벤트와 신호탄
@@ -1437,12 +1464,12 @@ func spawn_noise_approacher(source: Vector2i, spawn_seq: int = 0, game_state_ove
 
 
 func get_move_spawn_chance(coord: Vector2i, game_state_override: Node = null) -> float:
-	var chance: float = MOVE_SPAWN_BASE_CHANCE
+	var state: Node = _resolve_game_state(game_state_override)
+	var chance: float = float(state.call("get_balance", "move_spawn_pct")) / 100.0 if state != null and state.has_method("get_balance") else MOVE_SPAWN_BASE_CHANCE
 	if _hex_grid != null and _hex_grid.is_road_tile(coord):
 		chance += MOVE_SPAWN_ROAD_BONUS
 	if noise_encounter_threshold > 0 and accumulated_noise * 2 >= noise_encounter_threshold:
 		chance += MOVE_SPAWN_NOISE_BONUS
-	var state: Node = _resolve_game_state(game_state_override)
 	return chance * (float(state.call("get_threat_multiplier")) if state != null and state.has_method("get_threat_multiplier") else 1.0)
 
 

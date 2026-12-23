@@ -416,6 +416,33 @@
       "durability": 5,
       "tags": ["도구"]
     },
+    "raft": {
+      "id": "raft",
+      "name_key": "ITEM_RAFT_NAME",
+      "desc_key": "ITEM_RAFT_DESC",
+      "korean_name": "임시 뗏목",
+      "label": "임시 뗏목",
+      "description": "강 옆에서 AP 1로 맞은편에 건너갑니다. 쓸 때마다 내구도가 1 줄어듭니다.",
+      "category": "general",
+      "kind": "facility",
+      "card_path": "res://assets/items/card_wood_log.png",
+      "icon_path": "res://assets/items/wood_log.png",
+      "durability": 2,
+      "tags": ["도구", "도하"]
+    },
+    "grappling_hook": {
+      "id": "grappling_hook",
+      "name_key": "ITEM_GRAPPLING_HOOK_NAME",
+      "desc_key": "ITEM_GRAPPLING_HOOK_DESC",
+      "korean_name": "갈고리 밧줄",
+      "label": "갈고리 밧줄",
+      "description": "강 옆에서 AP 2로 맞은편에 건너갑니다. 닳지 않습니다.",
+      "category": "tool",
+      "kind": "tool",
+      "card_path": "res://assets/combat/quick_icons/rope_hook.png",
+      "icon_path": "res://assets/combat/quick_icons/rope_hook.png",
+      "tags": ["도구", "도하"]
+    },
     "torch": {
       "id": "torch",
       "name_key": "ITEM_TORCH_NAME",
