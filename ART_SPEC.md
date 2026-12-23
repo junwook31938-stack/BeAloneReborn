@@ -78,7 +78,7 @@ Aspect ratio {비율}, high resolution.
 ```
 
 종류에 따라 바꿀 줄:
-- 타일: `single pointy-top hexagon tile seen from above, thin dark ink outline`을 넣고 `frame or border`를 뺀다.
+- 타일: `single pointy-top hexagon tile seen from above, thin dark ink outline`을 넣고 `frame or border`를 뺀다. 산처럼 높이가 있는 지형은 바로 위에서 본 항공 시점 대신 약 30도 기울여 내려다본 시점으로 요청한다. 말과 시설 미니어처와 시점이 맞는다. 하늘과 지평선은 넣지 않는다.
 - 이벤트 삽화: 배경 줄을 `Background: full scene whose edges fade out in soft watercolor washes onto flat solid gray (#808080)`로 바꾸고 `single subject`를 뺀다.
 - 초상화, 카드 틀, 전체 화면 배경: 2절의 구도에 맞춰 배경 줄과 `frame or border`를 고친다.
 
@@ -96,4 +96,4 @@ Aspect ratio {비율}, high resolution.
 
 - 이미지 178장의 `✦` 표시를 지웠다. 새로 받은 이미지에 표시가 있으면 게임에 연결하기 전에 지운다.
 - 시트 원본(`sheets/items_4x3_sheet.png`, 지금은 삭제됨)에서 잘못 잘렸던 `items/` 카드 12장을 다시 잘랐다: `card_campfire`, `card_flint`, `card_lockpick`, `card_purification_tablets`, `card_radio_clue`, `card_spear`, `card_stone`, `card_torch`, `card_wild_berries`, `card_wild_herbs`, `card_winter_coat`, `card_wood_log`.
-- `tile_ruins`, `tile_farmland`, `tile_marsh`는 `_v2`로 교체하고 원본을 지웠다. `tile_cliff`, `tile_hill`, `tile_mountain`은 `_v2`를 쓰고 원본도 남겨 두었다. 타일 확대율은 모두 같다.
+- `tile_ruins`, `tile_farmland`, `tile_marsh`는 `_v2`로 교체하고 원본을 지웠다. `tile_cliff`, `tile_hill`은 `_v2`를 쓰고 원본도 남겨 두었다. 산은 바로 위에서 본 새 그림보다 예전 `tile_mountain`이 낫다는 결정(2026-12-23)에 따라 되돌렸다. 타일 확대율은 모두 같다.
