@@ -127,9 +127,9 @@ const OVERLAY_BASE_ROTATION_DEG: float = -90.0
 const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 	&"water": [&"water", &"lake", &"river"],
 	&"cliff": [&"cliff_v2", &"cliff"],
-	&"ruins": [&"ruins_v2", &"ruins"],
-	&"farmland": [&"farmland_v2", &"farmland"],
-	&"marsh": [&"marsh_v2", &"marsh"],
+	&"ruins": [&"ruins_v2"],
+	&"farmland": [&"farmland_v2"],
+	&"marsh": [&"marsh_v2"],
 }
 
 @export var hex_size: float = 54.0:

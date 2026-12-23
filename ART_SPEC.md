@@ -95,5 +95,5 @@ Aspect ratio {비율}, high resolution.
 ## 7. 기존 에셋 상태 (2026-12-23)
 
 - 이미지 178장의 `✦` 표시를 지웠다. 새로 받은 이미지에 표시가 있으면 게임에 연결하기 전에 지운다.
-- `sheets/items_4x3_sheet.png`에서 잘못 잘렸던 `items/` 카드 12장을 다시 잘랐다: `card_campfire`, `card_flint`, `card_lockpick`, `card_purification_tablets`, `card_radio_clue`, `card_spear`, `card_stone`, `card_torch`, `card_wild_berries`, `card_wild_herbs`, `card_winter_coat`, `card_wood_log`.
-- `tile_farmland`은 다른 타일보다 작게 그려져 있다. 타일 크기의 기준으로 쓰지 않는다.
+- 시트 원본(`sheets/items_4x3_sheet.png`, 지금은 삭제됨)에서 잘못 잘렸던 `items/` 카드 12장을 다시 잘랐다: `card_campfire`, `card_flint`, `card_lockpick`, `card_purification_tablets`, `card_radio_clue`, `card_spear`, `card_stone`, `card_torch`, `card_wild_berries`, `card_wild_herbs`, `card_winter_coat`, `card_wood_log`.
+- `tile_ruins`, `tile_farmland`, `tile_marsh`는 `_v2`로 교체하고 원본을 지웠다. `tile_cliff`는 `_v2`를 쓰고 원본도 남겨 두었다. 타일 확대율은 모두 같다.
