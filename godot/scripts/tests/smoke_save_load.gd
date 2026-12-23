@@ -3730,9 +3730,9 @@ func _test_mockup_windows(gs_script: GDScript, hud_script: GDScript) -> void:
 	print("[PASS] 56. 시안 v2 창 4종(턴 종료·메뉴·가방·수면) 확인")
 
 
-# 57) 주사위 굴림: 0.35~0.5초, 최종 눈금 = 판정값, 연출 줄이기 즉시 표시, 건너뛰기
+# 57) 주사위 굴림: 0.8초, 최종 눈금 = 판정값, 연출 줄이기 즉시 표시, 건너뛰기
 func _test_dice_roll(gs_script: GDScript, hud_script: GDScript) -> void:
-	assert(DiceRollCard.ROLL_SEC >= 0.35 and DiceRollCard.ROLL_SEC <= 0.5, "굴림은 0.35~0.5초여야 함")
+	assert(is_equal_approx(DiceRollCard.ROLL_SEC, 0.8), "굴림은 0.8초여야 함")
 	var card: DiceRollCard = DiceRollCard.new()
 	root.add_child(card)
 	card.set_process(false)

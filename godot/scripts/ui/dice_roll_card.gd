@@ -2,23 +2,23 @@ class_name DiceRollCard
 extends Control
 
 ## 주사위 판정 연출. 상자 없이 전투의 헥스 테이블이나 이벤트 그림(무대) 위로 주사위가 굴러 들어와 멈춘다.
-## 이미 정해진 결과를 0.5초 안에 보여 줄 뿐, 난수나 게임 상태는 건드리지 않는다.
+## 이미 정해진 결과를 0.8초 안에 보여 줄 뿐, 난수나 게임 상태는 건드리지 않는다.
 ## 굴러오며 튕김 → 착지 → 보정치 → 합계·성패 순서이고, 끝난 뒤에는 입력을 막지 않고 잠시 남았다 사라진다.
 
-const TUMBLE_SEC: float = 0.34
+const TUMBLE_SEC: float = 0.58
 const PUNCH_SEC: float = 0.10
-const BONUS_AT_SEC: float = 0.37
+const BONUS_AT_SEC: float = 0.63
 const BONUS_STEP_SEC: float = 0.03
 const BONUS_POP_SEC: float = 0.06
-const TOTAL_AT_SEC: float = 0.43
-const ROLL_SEC: float = 0.5
+const TOTAL_AT_SEC: float = 0.73
+const ROLL_SEC: float = 0.8
 const HOLD_SEC: float = 0.85
 const REDUCED_HOLD_SEC: float = 1.4 # 연출을 줄이면 결과를 읽을 시간을 조금 더 준다
 const FADE_SEC: float = 0.15
-const FACE_SEC: float = 0.04
+const FACE_SEC: float = 0.05
 const PUNCH_SCALE: float = 1.25
 const HOP_PX: float = 46.0
-const HOPS: float = 2.5 # 멈추기 전까지 바닥에 튕기는 횟수
+const HOPS: float = 3.5 # 멈추기 전까지 바닥에 튕기는 횟수
 const DIE_PX: Array[float] = [84.0, 66.0]
 const DICE_GAP: float = 34.0
 const STAGE_BASE_H: float = 216.0 # 무대가 이보다 높으면 주사위도 그만큼 키운다
@@ -151,7 +151,7 @@ func _apply_pose() -> void:
 			face = (face + (int(_time / FACE_SEC) * 2 + i) % 5) % 6 + 1
 		die.texture = _faces[face - 1]
 		die.pivot_offset = die.size * 0.5
-		die.rotation = (1.0 - slide) * TAU * 1.5 * side
+		die.rotation = (1.0 - slide) * TAU * 2.0 * side
 		die.position = ground - die.size * 0.5 - Vector2(0.0, hop)
 		var punch: float = clampf((_time - TUMBLE_SEC) / PUNCH_SEC, 0.0, 1.0)
 		die.scale = Vector2.ONE * (1.0 if is_tumbling else lerpf(PUNCH_SCALE, 1.0, ease(punch, 0.4)))
