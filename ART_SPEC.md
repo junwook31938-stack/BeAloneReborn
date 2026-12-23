@@ -8,6 +8,8 @@
 - 선: 짙은 갈색에 가까운 잉크 외곽선, 안쪽은 가는 펜 선
 - 채색: 번짐과 종이 질감이 있는 수채화, 부드러운 명암
 - 색: 양피지 크림, 나무·가죽 갈색, 올리브 초록이 바탕. 빨강·주황·파랑·보라는 의미가 있는 곳에만 쓴다.
+- 지형 타일의 색은 예외다: 채도를 중간 이상으로 하고, 지형마다 아래 대표색이 타일의 60~70%를 차지하게 한다. 색만 보고 지형을 알아볼 수 있어야 한다(2026-12-23 결정).
+  - 평지 `#C3D46A`, 숲 `#4F7F3A`, 언덕 `#C99A5B`, 산 `#A9B0BF`, 절벽 `#8A5A3C`, 농지 `#E8BC3F`, 폐허 `#A3A58F`, 도시 `#B5564A`, 습지 `#4E8C80`, 호수 `#5BA4D6`
 - 분위기: 낡았지만 아늑한 캠핑. 과한 유혈과 공포는 피한다.
 - 피할 것: 사진풍, 3D 렌더, 픽셀아트, 네온색, 검은 배경, 매끈한 벡터풍
 
@@ -78,7 +80,7 @@ Aspect ratio {비율}, high resolution.
 ```
 
 종류에 따라 바꿀 줄:
-- 타일: `single pointy-top hexagon tile seen from above, thin dark ink outline`을 넣고 `frame or border`를 뺀다. 산처럼 높이가 있는 지형은 바로 위에서 본 항공 시점 대신 약 30도 기울여 내려다본 시점으로 요청한다. 말과 시설 미니어처와 시점이 맞는다. 하늘과 지평선은 넣지 않는다.
+- 타일: `single pointy-top hexagon tile seen from above, thin dark ink outline`을 넣고 `frame or border`를 뺀다. 산처럼 높이가 있는 지형은 바로 위에서 본 항공 시점 대신 약 30도 기울여 내려다본 시점으로 요청한다. 말과 시설 미니어처와 시점이 맞는다. 하늘과 지평선은 넣지 않는다. 길과 강은 게임이 그리므로 넣지 않고, 색은 테두리까지 채운다. `desaturated`, `low saturation`, `muted`는 쓰지 않는다.
 - 이벤트 삽화: 배경 줄을 `Background: full scene whose edges fade out in soft watercolor washes onto flat solid gray (#808080)`로 바꾸고 `single subject`를 뺀다.
 - 초상화, 카드 틀, 전체 화면 배경: 2절의 구도에 맞춰 배경 줄과 `frame or border`를 고친다.
 
