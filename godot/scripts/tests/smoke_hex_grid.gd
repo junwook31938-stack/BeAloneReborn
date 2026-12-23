@@ -264,9 +264,16 @@ func _initialize() -> void:
     assert(hub_odd_spec.get("shape", &"") == &"hub" and bool(hub_odd_spec.get("is_symmetric_hub", false)) and int(hub_odd_spec.get("rotation_step", -1)) == 5, "홀수 3방향 Y 합류는 대칭 hub(k=5)여야 함")
 
     for shape_name: StringName in view_script.OVERLAY_SHAPES:
-        var expected_path: String = "res://assets/overlays/river_%s.png" % String(shape_name)
+        var expected_path: String = "res://assets/overlays/river_%s_v4_01.png" % String(shape_name)
         assert(auto_view.get_overlay_texture_path(&"river", shape_name) == expected_path, "강 오버레이 경로 불일치: " + expected_path)
         assert(auto_view.get_overlay_texture(&"river", shape_name) != null, "강 오버레이 텍스처 로드 실패: " + expected_path)
+        for overlay_kind: StringName in [&"river", &"road"]:
+            var seen_overlays: Dictionary = {}
+            for oc: int in range(60):
+                var overlay_key: StringName = auto_view.get_overlay_variant_key(overlay_kind, shape_name, Vector2i(oc, oc / 7))
+                seen_overlays[overlay_key] = true
+                assert(auto_view.get_overlay_texture(overlay_kind, overlay_key) != null, "강·도로 그림이 모두 불러와져야 함: %s_%s" % [overlay_kind, overlay_key])
+            assert(seen_overlays.size() >= 3, "강·도로 모양마다 그림이 여러 장 섞여야 함")
     assert(auto_view.get_overlay_texture(&"river", &"missing_shape_xyz") == null, "미존재 오버레이 형태는 null로 안전 스킵되어야 함")
     assert(auto_view.get_overlay_texture(&"missing_kind_xyz", &"cap") == null, "미존재 오버레이 종류는 null로 안전 스킵되어야 함")
 
@@ -478,6 +485,7 @@ func _initialize() -> void:
     move_state.free()
 
     # V2-16) 강·도로: 시드별 길이·폐곡선·연결, 확장/세이브 일관성, 구버전 맵 보존, 안개 구분, 조각 중복 없음
+    var bridge_count: int = 0
     for path_seed: int in [2026, 7, 99, 1234, 31]:
         var pg = hex_script.new()
         pg.generate_demo_map(3, path_seed)
@@ -503,7 +511,14 @@ func _initialize() -> void:
             if hex_script.hex_distance(Vector2i.ZERO, pc) > 8:
                 continue
             if pg.get_terrain(pc) == &"river":
-                assert(pg.get_river_chain_length_at(pc) >= hex_script.MIN_RIVER_LENGTH and pg.get_river_chain_length_at(pc) <= hex_script.MAX_RIVER_LENGTH and pg.get_river_connection_mask(pc) != 0, "강 길이는 5~15칸이어야 함")
+                assert(pg.get_river_chain_length_at(pc) >= hex_script.MIN_RIVER_LENGTH and pg.get_river_chain_length_at(pc) <= hex_script.MAX_RIVER_LENGTH + hex_script.RIVER_BRANCH_MAX and pg.get_river_connection_mask(pc) != 0, "강 길이는 5~15칸이고 지류는 4칸까지여야 함")
+            assert(pg.is_bridge_tile(pc) == pg_loaded.is_bridge_tile(pc), "다리는 저장 후에도 같아야 함")
+            if pg.is_bridge_tile(pc):
+                bridge_count += 1
+                var bridge_dir: int = pg.get_bridge_direction(pc)
+                assert(bridge_dir >= 0 and pg.is_passable(pc) and pg.get_move_cost(pc) >= 0, "다리 칸은 걸어서 지날 수 있어야 함")
+                for bridge_end: Vector2i in [pc + hex_script.AXIAL_DIRECTIONS[bridge_dir], pc - hex_script.AXIAL_DIRECTIONS[bridge_dir]]:
+                    assert(pg.is_passable(bridge_end) and not hex_script.is_river_terrain(pg.get_terrain(bridge_end)), "다리 양 끝은 내릴 수 있는 땅이어야 함 (시드 %d)" % path_seed)
             if pg.is_road_tile(pc):
                 var links: Array = pg.get_connected_directions(pc, &"road")
                 assert(not links.is_empty(), "고립된 도로 칸이 없어야 함")
@@ -511,6 +526,7 @@ func _initialize() -> void:
                     var lnb: Vector2i = pc + hex_script.AXIAL_DIRECTIONS[ld]
                     assert((pg.get_road_connection_mask(lnb) & (1 << posmod(ld + 3, 6))) != 0, "도로 연결은 양쪽 칸에서 같아야 함")
                     assert(links.size() > 1 or pg.get_connected_directions(lnb, &"road").size() > 1, "2칸짜리 도로 조각이 없어야 함")
+    assert(bridge_count > 0, "갈라지는 강에는 다리가 있어야 함")
     var tri_grid = hex_script.new()
     for tc: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1)]:
         tri_grid.set_tile(tc, &"plain", hex_script.VisibilityState.VISIBLE)

@@ -28,11 +28,14 @@ const DEFAULT_VISION_RADIUS: int = 2
 # V2-16: 강·도로는 PATH_REGION_SIZE칸 구역마다 한 번 계획하고, 타일은 생성될 때 계획을 따른다.
 const PATH_REGION_SIZE: int = 13
 const PATH_REGION_HALF: int = 6
-const PATH_PLAN_KINDS: Array[String] = ["river", "road", "lake", "city"]
+const PATH_PLAN_KINDS: Array[String] = ["river", "road", "lake", "city", "bridge", "landing"]
 const RIVER_MARGIN: int = 4        # 강은 구역 안쪽 9×9에만 두어 이웃 구역의 강과 닿지 않는다
 const MIN_RIVER_LENGTH: int = 5
 const MAX_RIVER_LENGTH: int = 15
 const RIVER_REGION_CHANCE: float = 0.75
+const RIVER_BRANCH_CHANCE: float = 0.6 # 시작 구역이 아닌 강이 세 갈래로 갈라질 확률
+const RIVER_BRANCH_MIN: int = 3
+const RIVER_BRANCH_MAX: int = 4
 const ROAD_GATE_CHANCE: float = 0.65 # 이웃 구역과 도로가 이어질 확률
 const MIN_ROAD_COMPONENT: int = 3
 const SQRT3: float = 1.7320508075688772
@@ -167,7 +170,7 @@ const TERRAIN_TRAITS: Dictionary = { # [겪은 일의 이름(discover_trait), �
 	TERRAIN_RUINS: [["enter:ruins", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["ruins_ambush", "2일차부터 처음 들어갈 때 15% 확률로 숨어 있던 좀비가 덤빕니다"]],
 	TERRAIN_FARMLAND: [["farmland_scent", "들개와 무리 우두머리가 냄새를 맡아 5칸 떨어진 곳에서도 알아챕니다"], ["farmland_noise", "소음이 났을 때 숨기 어렵습니다"], ["tracks", TRACKS_TRAIT], ["snare_catch", SNARE_TRAIT]],
 	TERRAIN_CITY: [["enter:city", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["city_noise", "큰 소음이 나면 5칸 안의 적이 모두 몰려옵니다"]],
-	TERRAIN_RIVER: [["near:river", "옆 칸에서 물을 뜨고 씻을 수 있습니다"], ["cross:river", "뗏목이나 갈고리 밧줄이 있으면 건널 수 있습니다"]],
+	TERRAIN_RIVER: [["near:river", "옆 칸에서 물을 뜨고 씻을 수 있습니다"], ["cross:river", "뗏목이나 갈고리 밧줄이 있으면 건널 수 있습니다"], ["bridge:river", "다리가 놓인 칸은 도구 없이 걸어서 건널 수 있습니다"]],
 	TERRAIN_LAKE: [["near:lake", "건널 수 없지만 옆 칸에서 물을 뜨고 씻을 수 있습니다"]],
 	TERRAIN_MOUNTAIN: [["near:mountain", "시야를 가립니다"], ["cross:mountain", "갈고리 밧줄이 있으면 넘을 수 있습니다"]],
 	TERRAIN_CLIFF: [["near:cliff", "옆 칸에 서면 더 멀리 보입니다"], ["cross:cliff", "갈고리 밧줄이 있으면 넘을 수 있습니다"]],
@@ -298,6 +301,7 @@ func set_tile(
 		"drop_count": -1,
 		"depleted": false,
 		"has_road": false,
+		"has_bridge": false,
 		"has_campfire": false,
 		"trap": 0,
 		"entity": {},
@@ -343,7 +347,7 @@ func is_passable(coord: Vector2i) -> bool:
 	var terrain: StringName = get_terrain(coord)
 	if terrain.is_empty():
 		return false
-	return bool((TERRAIN_TABLE[terrain] as Dictionary).get("passable", false))
+	return bool((TERRAIN_TABLE[terrain] as Dictionary).get("passable", false)) or is_bridge_tile(coord)
 
 
 func get_move_cost(coord: Vector2i) -> int:
@@ -352,6 +356,8 @@ func get_move_cost(coord: Vector2i) -> int:
 		return -1
 	if road_bonus_ready and is_road_step(player_coord, coord):
 		return 0
+	if is_bridge_tile(coord):
+		terrain = TERRAIN_PLAIN
 	return int((TERRAIN_TABLE[terrain] as Dictionary).get("move_cost", -1))
 
 
@@ -491,7 +497,7 @@ func _discover(trait_id: String) -> void:
 
 ## 서 있는 칸과 옆 칸, 눈에 보이는 적에게서 알 수 있는 특징을 도감에 연다.
 func _discover_surroundings() -> void:
-	_discover("enter:%s" % get_terrain(player_coord))
+	_discover("bridge:river" if is_bridge_tile(player_coord) else "enter:%s" % get_terrain(player_coord))
 	for neighbor: Vector2i in get_neighbors(player_coord):
 		if has_tile(neighbor) and not is_passable(neighbor):
 			_discover("near:%s" % (TERRAIN_RIVER if get_terrain(neighbor) == TERRAIN_WATER else get_terrain(neighbor)))
@@ -530,6 +536,8 @@ func get_terrain_label(coord: Vector2i) -> String:
 	var terrain: StringName = get_terrain(coord)
 	if terrain.is_empty() or not TERRAIN_TABLE.has(terrain):
 		return "알 수 없음"
+	if is_bridge_tile(coord):
+		return "나무다리"
 	return str((TERRAIN_TABLE[terrain] as Dictionary).get("label", String(terrain)))
 
 
@@ -1684,6 +1692,41 @@ func set_tile_road(coord: Vector2i, enabled: bool) -> bool:
 	return true
 
 
+func set_tile_bridge(coord: Vector2i, enabled: bool) -> bool:
+	if not is_river_terrain(get_terrain(coord)):
+		return false
+	(_tiles[coord] as Dictionary)["has_bridge"] = enabled
+	return true
+
+
+func is_bridge_tile(coord: Vector2i) -> bool:
+	return _tiles.has(coord) and bool((_tiles[coord] as Dictionary).get("has_bridge", false)) and is_river_terrain(get_terrain(coord))
+
+
+## 다리가 놓인 방향(AXIAL_DIRECTIONS 번호). 그 방향과 반대 방향의 칸이 다리 양 끝이다. 다리가 없으면 -1.
+func get_bridge_direction(coord: Vector2i) -> int:
+	if not is_bridge_tile(coord):
+		return -1
+	var options: Array[int] = _get_bridge_options(get_river_connection_mask(coord))
+	for dir_index: int in options:
+		var ends: Array[Vector2i] = [coord + AXIAL_DIRECTIONS[dir_index], coord + AXIAL_DIRECTIONS[(dir_index + 3) % 6]]
+		if ends.all(func(c: Vector2i) -> bool: return is_passable(c) and not is_river_terrain(get_terrain(c))):
+			return dir_index
+	return options[0] if not options.is_empty() else -1
+
+
+## 곧은 물길이나 완만한 굽이를 가로지르는 방향들. 그 밖의 모양에는 다리를 놓지 않는다.
+static func _get_bridge_options(river_mask: int) -> Array[int]:
+	var options: Array[int] = []
+	for i: int in range(3):
+		if river_mask == (1 << i) | (1 << (i + 3)):
+			options.assign([(i + 1) % 3, (i + 2) % 3])
+	for i: int in range(6):
+		if river_mask == (1 << i) | (1 << ((i + 2) % 6)):
+			options.assign([(i + 1) % 3])
+	return options
+
+
 func is_road_tile(coord: Vector2i) -> bool:
 	if not _tiles.has(coord):
 		return false
@@ -2015,6 +2058,7 @@ func _apply_path_plans_to_new_map() -> void:
 		var plan: Dictionary = _path_plans[_get_path_region(coord)] as Dictionary
 		if (plan["river"] as Dictionary).has(coord):
 			set_tile(coord, TERRAIN_RIVER, VisibilityState.UNEXPLORED)
+			set_tile_bridge(coord, (plan["bridge"] as Dictionary).has(coord))
 		elif (plan["road"] as Dictionary).has(coord):
 			(_tiles[coord] as Dictionary)["terrain"] = TERRAIN_PLAIN
 			set_tile_road(coord, true)
@@ -2022,6 +2066,8 @@ func _apply_path_plans_to_new_map() -> void:
 			set_tile(coord, TERRAIN_LAKE, VisibilityState.UNEXPLORED)
 		elif (plan["city"] as Dictionary).has(coord):
 			(_tiles[coord] as Dictionary)["terrain"] = TERRAIN_CITY
+		elif (plan["landing"] as Dictionary).has(coord):
+			(_tiles[coord] as Dictionary)["terrain"] = TERRAIN_PLAIN
 
 
 func _build_path_plan(region: Vector2i, is_new_map: bool) -> Dictionary:
@@ -2029,11 +2075,87 @@ func _build_path_plan(region: Vector2i, is_new_map: bool) -> Dictionary:
 	rng.seed = hash([map_seed, region.x, region.y, "path_plan"])
 	var center: Vector2i = region * PATH_REGION_SIZE
 	var river: Dictionary = _plan_river(center, rng, is_new_map)
+	var crossing: Dictionary = _plan_river_branch(region, center, river, is_new_map)
 	var road: Dictionary = _plan_roads(region, center, river, is_new_map)
 	var blocked: Dictionary = river.merged(road)
+	blocked.merge(crossing["landing"])
 	var lake: Dictionary = _plan_lake(region, center, river, blocked, is_new_map)
 	blocked.merge(lake)
-	return {"river": river, "road": road, "lake": lake, "city": _plan_city(region, center, blocked, is_new_map)}
+	return {"river": river, "road": road, "lake": lake, "city": _plan_city(region, center, blocked, is_new_map), "bridge": crossing["bridge"], "landing": crossing["landing"]}
+
+
+## 완만하게 굽은 칸에서 물길 하나를 더 뻗어 세 갈래로 만들고, 갈라진 땅이 끊기지 않게 본류와 지류에 다리를 하나씩 놓는다.
+## 다리 두 개를 놓을 수 없으면 갈라지지 않는다. river에 지류를 더하고 {"bridge", "landing"}을 돌려준다.
+func _plan_river_branch(region: Vector2i, center: Vector2i, river: Dictionary, is_new_map: bool) -> Dictionary:
+	var none: Dictionary = {"bridge": {}, "landing": {}}
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, region.x, region.y, "river_branch"])
+	if river.is_empty() or (region != Vector2i.ZERO and rng.randf() >= RIVER_BRANCH_CHANCE):
+		return none
+	var main: Array = river.keys()
+	var first: int = rng.randi_range(0, main.size() - 1)
+	for step: int in range(main.size()):
+		var hub: Vector2i = main[(first + step) % main.size()]
+		var mask: int = _get_chain_mask(hub, river)
+		for i: int in range(6):
+			if mask != (1 << i) | (1 << ((i + 2) % 6)):
+				continue
+			for _attempt: int in range(6):
+				var branch: Dictionary = _grow_river_branch(hub, (i + 4) % 6, river, center, rng, is_new_map)
+				if branch.is_empty():
+					continue
+				var merged: Dictionary = river.merged(branch)
+				var plan: Dictionary = {"bridge": {}, "landing": {}}
+				if _plan_bridge(main, hub, merged, plan, rng, is_new_map) and _plan_bridge(branch.keys(), hub, merged, plan, rng, is_new_map):
+					river.merge(branch)
+					return plan
+	return none
+
+
+func _grow_river_branch(hub: Vector2i, heading: int, river: Dictionary, center: Vector2i, rng: RandomNumberGenerator, is_new_map: bool) -> Dictionary:
+	var target_len: int = rng.randi_range(RIVER_BRANCH_MIN, RIVER_BRANCH_MAX)
+	var branch: Dictionary = {}
+	var all: Dictionary = river.duplicate()
+	var current: Vector2i = hub
+	while branch.size() < target_len:
+		var turns: Array[int] = [0]
+		if not branch.is_empty():
+			turns.assign([0, 0, -1, 1])
+		var dir_index: int = posmod(heading + turns[rng.randi_range(0, turns.size() - 1)], 6)
+		var next: Vector2i = current + AXIAL_DIRECTIONS[dir_index]
+		if all.has(next) or not _can_place_river(next, center, is_new_map) or _count_chain_neighbors(next, all) != 1:
+			break
+		branch[next] = true
+		all[next] = true
+		current = next
+	return branch if branch.size() >= RIVER_BRANCH_MIN else {}
+
+
+## cells 가운데 한 칸에 다리를 놓고, 양 끝에 내릴 땅을 남긴다. 갈림목과 그 옆 칸은 되도록 피한다.
+func _plan_bridge(cells: Array, hub: Vector2i, river: Dictionary, plan: Dictionary, rng: RandomNumberGenerator, is_new_map: bool) -> bool:
+	var first: int = rng.randi_range(0, cells.size() - 1)
+	for min_distance: int in [2, 1]:
+		for step: int in range(cells.size()):
+			var cell: Vector2i = cells[(first + step) % cells.size()]
+			if hex_distance(cell, hub) < min_distance:
+				continue
+			for dir_index: int in _get_bridge_options(_get_chain_mask(cell, river)):
+				var ends: Array[Vector2i] = [cell + AXIAL_DIRECTIONS[dir_index], cell + AXIAL_DIRECTIONS[dir_index + 3]]
+				if ends.any(func(c: Vector2i) -> bool: return river.has(c) or (has_tile(c) and not is_new_map and not is_passable(c))):
+					continue
+				plan["bridge"][cell] = true
+				for c: Vector2i in ends:
+					plan["landing"][c] = true
+				return true
+	return false
+
+
+func _get_chain_mask(coord: Vector2i, chain_set: Dictionary) -> int:
+	var mask: int = 0
+	for i: int in range(AXIAL_DIRECTIONS.size()):
+		if chain_set.has(coord + AXIAL_DIRECTIONS[i]):
+			mask |= 1 << i
+	return mask
 
 
 ## 강 끝에 맞닿는 3~6칸 호수. 강 끝이 아닌 다른 강 칸에는 붙지 않게 해 물길이 엉키지 않는다.
@@ -2342,8 +2464,8 @@ func _import_path_plans(raw: Variant) -> void:
 		var entry_v: Variant = (raw as Dictionary)[key]
 		if parts.size() != 2 or not (entry_v is Dictionary):
 			continue
-		var plan: Dictionary = {"river": {}, "road": {}, "lake": {}, "city": {}}
-		for kind: String in PATH_PLAN_KINDS: # 구버전 세이브의 구역에는 호수·도시가 없다
+		var plan: Dictionary = {"river": {}, "road": {}, "lake": {}, "city": {}, "bridge": {}, "landing": {}}
+		for kind: String in PATH_PLAN_KINDS: # 구버전 세이브의 구역에는 호수·도시·다리가 없다
 			var list_v: Variant = (entry_v as Dictionary).get(kind, [])
 			if list_v is Array:
 				for pair: Variant in list_v as Array:
@@ -2473,6 +2595,7 @@ func _generate_tile_at(coord: Vector2i) -> void:
 	var plan: Dictionary = _get_path_plan(_get_path_region(coord))
 	if (plan["river"] as Dictionary).has(coord):
 		set_tile(coord, TERRAIN_RIVER, VisibilityState.UNEXPLORED)
+		set_tile_bridge(coord, (plan["bridge"] as Dictionary).has(coord))
 		return
 	if (plan["lake"] as Dictionary).has(coord):
 		set_tile(coord, TERRAIN_LAKE, VisibilityState.UNEXPLORED)
@@ -2483,6 +2606,8 @@ func _generate_tile_at(coord: Vector2i) -> void:
 	var terrain: StringName = _get_base_terrain(coord)
 	if (plan["city"] as Dictionary).has(coord):
 		terrain = TERRAIN_CITY
+	elif (plan["landing"] as Dictionary).has(coord):
+		terrain = TERRAIN_PLAIN # 다리 끝은 늘 걸어 나올 수 있는 땅이어야 한다
 	set_tile(coord, TERRAIN_PLAIN if is_road else terrain, VisibilityState.UNEXPLORED)
 	if is_road:
 		set_tile_road(coord, true)
@@ -2583,6 +2708,7 @@ func export_tile_progress() -> Dictionary:
 			"event_consumed": bool(tile.get("event_consumed", false)),
 			"event_threat": String(tile.get("event_threat", &"")),
 			"has_road": bool(tile.get("has_road", false)),
+			"has_bridge": bool(tile.get("has_bridge", false)),
 			"has_campfire": bool(tile.get("has_campfire", false)),
 			"trap": int(tile.get("trap", 0)),
 			"entity": ent_export,
@@ -2656,6 +2782,8 @@ func import_tile_progress(data: Dictionary) -> bool:
 			_import_tile_event(coord, t_dict)
 			if bool(t_dict.get("has_road", false)):
 				set_tile_road(coord, true)
+			if bool(t_dict.get("has_bridge", false)):
+				set_tile_bridge(coord, true)
 			if bool(t_dict.get("has_campfire", false)):
 				set_tile_campfire(coord, true)
 			(_tiles[coord] as Dictionary)["trap"] = maxi(0, int(t_dict.get("trap", 0))) # 구버전 세이브에는 없다
@@ -2897,7 +3025,7 @@ func get_river_crossing(river_coord: Vector2i, state: Node) -> Dictionary:
 	if not has_tile(river_coord) or hex_distance(player_coord, river_coord) != 1:
 		return {}
 	var is_climb: bool = get_terrain(river_coord) in [TERRAIN_MOUNTAIN, TERRAIN_CLIFF]
-	if not is_climb and not is_river_terrain(get_terrain(river_coord)):
+	if not is_climb and (not is_river_terrain(get_terrain(river_coord)) or is_bridge_tile(river_coord)):
 		return {}
 	var landing: Variant = _find_river_landing(river_coord)
 	var tool: Dictionary = _find_river_tool(state, is_climb)

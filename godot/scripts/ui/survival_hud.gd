@@ -7311,7 +7311,7 @@ func update_tile_info(summary: Dictionary) -> void:
 	var crossing: Dictionary = summary.get("river_crossing", {}) as Dictionary
 	if bool(crossing.get("is_climb", false)):
 		move_text = _tr("ui.tile.climb_ready", "넘어가기: %dAP · %s", [int(crossing["cost"]), _get_item_display_name({"id": crossing["item_id"]}, false)]) if bool(crossing["has_landing"]) else _tr("ui.tile.climb_blocked", "넘어가기: 반대편에 설 곳이 없음")
-	elif HexGrid.is_river_terrain(StringName(summary.get("terrain", &""))) and not is_player_tile:
+	elif HexGrid.is_river_terrain(StringName(summary.get("terrain", &""))) and not is_player_tile and not passable:
 		if crossing.is_empty():
 			move_text = _tr("ui.tile.cross_far", "도하: 강 바로 옆에서 가능")
 		elif not bool(crossing["has_landing"]):

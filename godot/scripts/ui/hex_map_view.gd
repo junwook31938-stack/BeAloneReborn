@@ -69,8 +69,12 @@ const COLOR_PLAYER_INNER: Color = Color(0.98, 0.96, 0.91, 1.0)
 
 const BACKDROP_TEXTURE_PATH: String = "res://assets/combat/combat_hex_bg.png"
 const COLOR_BOARD_PARCHMENT: Color = Color(0.96, 0.92, 0.84, 1.0)
-const COLOR_RIVER_SEAM_WATER: Color = Color(0.55, 0.74, 0.80, 0.92)
+const COLOR_RIVER_SEAM_WATER: Color = Color(0.55, 0.71, 0.78, 0.92)
 const COLOR_RIVER_SEAM_BANK: Color = Color(0.85, 0.74, 0.56, 0.85)
+const BRIDGE_PLANKS: int = 9
+const COLOR_BRIDGE_INK: Color = Color(0.27, 0.18, 0.12)
+const COLOR_BRIDGE_RAIL: Color = Color(0.60, 0.42, 0.26)
+const COLOR_BRIDGE_PLANKS: Array[Color] = [Color(0.76, 0.58, 0.38), Color(0.70, 0.52, 0.33), Color(0.80, 0.63, 0.43)]
 const COLOR_ROAD_SEAM_EDGE: Color = Color(0.68, 0.56, 0.39, 0.82)
 const COLOR_ROAD_SEAM_SURFACE: Color = Color(0.91, 0.84, 0.70, 0.92)
 const TILE_UV_SCALE: float = 0.416
@@ -130,7 +134,7 @@ const OVERLAY_SHAPES: Array[StringName] = [
 # res://assets/overlays/ 5종 시트(river_*.png, road_*.png)는 하단(+90°, 6시) 기준으로 제작되어
 # 모든 조각은 pointy-top dir 0(동쪽) 기준 -90° + 60°*k 로만 회전한다.
 const OVERLAY_BASE_ROTATION_DEG: float = -90.0
-# 같은 지형의 그림 여러 장: tile_{지형}_v4_01.png부터 번호가 이어지는 만큼 자동으로 쓴다
+# 같은 지형·물길의 그림 여러 장: tile_{지형}_v4_01.png, river_{모양}_v4_01.png부터 번호가 이어지는 만큼 자동으로 쓴다
 const TILE_VARIANT_FORMAT: String = "%s_v4_%02d"
 const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 	&"water": [&"water", &"lake", &"river"],
@@ -794,6 +798,8 @@ func _draw() -> void:
 		var river_mask: int = int(spec.get("river_mask", 0))
 		if river_mask != 0:
 			_draw_connected_river(coord, center, fill_corners, origin, river_mask, is_vis_tile)
+		if grid.is_bridge_tile(coord):
+			_draw_bridge(center, fill_corners, grid.get_bridge_direction(coord), is_vis_tile)
 		var road_mask: int = int(spec.get("road_mask", 0))
 		if bool(spec.get("has_road", false)) and road_mask != 0:
 			_draw_connected_road(coord, center, fill_corners, origin, road_mask, is_vis_tile)
@@ -1322,6 +1328,7 @@ func get_overlay_texture_path(kind: StringName, shape: StringName) -> String:
 	if _overlay_texture_path_cache.has(key):
 		return str(_overlay_texture_path_cache[key])
 	var candidates: Array[String] = [
+		"%s%s.png" % [OVERLAY_TEXTURE_DIR, TILE_VARIANT_FORMAT % [key, 1]],
 		"%s%s.png" % [OVERLAY_TEXTURE_DIR, key],
 		"%soverlay_%s.png" % [TILE_TEXTURE_DIR, key],
 	]
@@ -1406,9 +1413,12 @@ func _try_draw_modular_overlay(
 	corners: PackedVector2Array,
 	mask: int,
 	kind: StringName,
-	is_visible_tile: bool
+	is_visible_tile: bool,
+	coord: Vector2i
 ) -> bool:
 	var pieces: Array[Dictionary] = get_overlay_pieces(mask)
+	for piece: Dictionary in pieces:
+		piece["shape"] = get_overlay_variant_key(kind, StringName(piece["shape"]), coord)
 	for piece: Dictionary in pieces:
 		if get_overlay_texture(kind, StringName(piece["shape"])) == null:
 			return false
@@ -1416,6 +1426,32 @@ func _try_draw_modular_overlay(
 	for piece: Dictionary in pieces:
 		_draw_overlay_polygon(corners, center, get_overlay_texture(kind, StringName(piece["shape"])), deg_to_rad(float(piece["rotation_deg"])), tint, kind)
 	return not pieces.is_empty()
+
+
+## 강을 가로지르는 나무다리. overlays/bridge_wood.png(위아래로 놓인 그림)가 있으면 그것을, 없으면 널빤지를 직접 그린다.
+func _draw_bridge(center: Vector2, corners: PackedVector2Array, dir_index: int, is_visible_tile: bool) -> void:
+	if dir_index < 0:
+		return
+	var tint: Color = Color.WHITE if is_visible_tile else Color(0.68, 0.72, 0.78, 0.94)
+	var tex: Texture2D = get_overlay_texture(&"bridge", &"wood")
+	if tex != null:
+		_draw_overlay_polygon(corners, center, tex, deg_to_rad(60.0 * float(_dir_to_rotation_step(dir_index)) + OVERLAY_BASE_ROTATION_DEG), tint, &"bridge")
+		return
+	var along: Vector2 = Vector2.from_angle(deg_to_rad(_dir_to_angle_deg(dir_index))) * hex_size
+	var side: Vector2 = along.orthogonal() * 0.21
+	var ink: Color = COLOR_BRIDGE_INK * tint
+	var line: float = maxf(1.0, hex_size * 0.018)
+	draw_colored_polygon(PackedVector2Array([center - along * 0.52 - side, center + along * 0.52 - side, center + along * 0.52 + side, center - along * 0.52 + side]), Color(ink, 0.85))
+	for i: int in range(BRIDGE_PLANKS):
+		var from: Vector2 = center + along * lerpf(-0.52, 0.52, float(i) / BRIDGE_PLANKS)
+		var to: Vector2 = center + along * lerpf(-0.52, 0.52, float(i + 1) / BRIDGE_PLANKS)
+		var wide: Vector2 = side * (1.0 + 0.10 * float(posmod(i * 7, 3) - 1))
+		var plank: PackedVector2Array = PackedVector2Array([from - wide, to - wide, to + wide, from + wide])
+		draw_colored_polygon(plank, COLOR_BRIDGE_PLANKS[posmod(i * 5, COLOR_BRIDGE_PLANKS.size())] * tint)
+		draw_polyline(_close_polygon(plank), ink, line, true)
+	for rail: Vector2 in [side * 0.94, -side * 0.94]:
+		draw_line(center - along * 0.56 + rail, center + along * 0.56 + rail, ink, line * 3.2, true)
+		draw_line(center - along * 0.55 + rail, center + along * 0.55 + rail, COLOR_BRIDGE_RAIL * tint, line * 1.4, true)
 
 
 func _sample_quad_bezier(p0: Vector2, p1: Vector2, p2: Vector2, steps: int = 10) -> PackedVector2Array:
@@ -1510,7 +1546,7 @@ func _draw_connected_river(
 	is_visible_tile: bool
 ) -> void:
 	var alpha: float = 1.0 if is_visible_tile else 0.72
-	if _try_draw_modular_overlay(center, corners, river_mask, &"river", is_visible_tile):
+	if _try_draw_modular_overlay(center, corners, river_mask, &"river", is_visible_tile, coord):
 		return
 	var bank_col: Color = COLOR_RIVER_BANK
 	var flow_col: Color = COLOR_RIVER_FLOW
@@ -1563,7 +1599,7 @@ func _draw_connected_road(
 	is_visible_tile: bool
 ) -> void:
 	var alpha: float = 1.0 if is_visible_tile else 0.68
-	if _try_draw_modular_overlay(center, corners, road_mask, &"road", is_visible_tile):
+	if _try_draw_modular_overlay(center, corners, road_mask, &"road", is_visible_tile, coord):
 		return
 	var edge_col: Color = COLOR_ROAD_EDGE
 	var surf_col: Color = COLOR_ROAD_SURFACE
@@ -1904,26 +1940,37 @@ func _draw_compact_legend(font: Font) -> void:
 
 
 func get_tile_variant_count(terrain: StringName) -> int:
-	if not _tile_variant_count_cache.has(terrain):
+	return _count_variants("%stile_%s" % [TILE_TEXTURE_DIR, terrain])
+
+
+func _count_variants(base_path: String) -> int:
+	if not _tile_variant_count_cache.has(base_path):
 		var count: int = 0
-		while ResourceLoader.exists("%stile_%s.png" % [TILE_TEXTURE_DIR, TILE_VARIANT_FORMAT % [terrain, count + 1]]):
+		while ResourceLoader.exists(TILE_VARIANT_FORMAT % [base_path, count + 1] + ".png"):
 			count += 1
-		_tile_variant_count_cache[terrain] = count
-	return int(_tile_variant_count_cache[terrain])
+		_tile_variant_count_cache[base_path] = count
+	return int(_tile_variant_count_cache[base_path])
 
 
 # 칸 좌표와 맵 시드로만 고르므로 저장하고 이어해도 같은 그림이 나온다.
 # 맞닿은 칸은 (q - r)을 3으로 나눈 나머지가 항상 달라서, 그림을 세 묶음으로 나누면 이웃끼리 겹치지 않는다.
 func get_tile_variant_key(terrain: StringName, coord: Vector2i) -> StringName:
-	var count: int = get_tile_variant_count(terrain)
+	return _pick_variant(terrain, get_tile_variant_count(terrain), coord)
+
+
+func get_overlay_variant_key(kind: StringName, shape: StringName, coord: Vector2i) -> StringName:
+	return _pick_variant(shape, _count_variants("%s%s_%s" % [OVERLAY_TEXTURE_DIR, kind, shape]), coord)
+
+
+func _pick_variant(key: StringName, count: int, coord: Vector2i) -> StringName:
 	if count == 0:
-		return terrain
+		return key
 	var roll: int = hash([grid.map_seed if grid != null else 0, coord.x, coord.y, "tile_variant"])
 	var index: int = posmod(roll, count)
 	if count >= 3:
 		var group: int = posmod(coord.x - coord.y, 3)
 		index = group + 3 * posmod(roll, ceili(float(count - group) / 3.0))
-	return StringName(TILE_VARIANT_FORMAT % [terrain, index + 1])
+	return StringName(TILE_VARIANT_FORMAT % [key, index + 1])
 
 
 func get_tile_texture_path(terrain: StringName) -> String:
