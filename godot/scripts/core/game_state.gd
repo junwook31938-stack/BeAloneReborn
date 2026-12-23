@@ -133,6 +133,16 @@ const RELIC_POOL: Array[Dictionary] = [
 	{"id": "runner_charm", "name": "주자의 부적", "desc": "도주율 +10%", "flee_bonus_pct": 10},
 	{"id": "climber_harness", "name": "등반가의 하네스", "desc": "근력 +1 (카드 한도 +2)", "strength_bonus": 1},
 	{"id": "worn_dancing_shoes", "name": "낡은 무용화", "desc": "민첩 +1 (소음·도주 보정)", "agility_bonus": 1},
+	# F-2: *_bonus는 스탯·전투, 나머지 키는 get_relic_effect()로 각 규칙에서 읽는다
+	{"id": "hiking_backpack", "name": "낡은 등산 배낭", "desc": "채집에 성공하면 15% 확률로 1장 더", "forage_extra_pct": 15},
+	{"id": "copper_canteen", "name": "구리 수통", "desc": "밤사이 갈증 -3 덜 소모", "sleep_thirst_relief": 3},
+	{"id": "emergency_matchbox", "name": "비상 성냥갑", "desc": "모닥불 옆에서 잘 때 체감 온도 +4℃", "campfire_warmth": 4},
+	{"id": "brass_compass", "name": "황동 나침반", "desc": "시야 +1칸", "vision_bonus": 1},
+	{"id": "skeleton_keys", "name": "다용도 열쇠뭉치", "desc": "손재주 +1 · 조사 +1", "finesse_bonus": 1, "investigation_bonus": 1},
+	{"id": "dog_tag", "name": "군용 인식표", "desc": "전투 방어 +1", "defense_bonus": 1},
+	{"id": "wool_scarf", "name": "두꺼운 양모 목도리", "desc": "체감 온도 항상 +3℃", "warmth": 3},
+	{"id": "pocket_watch", "name": "낡은 회중시계", "desc": "정신력 +1 · 잠잘 때 정신력 회복 +4", "willpower_bonus": 1, "sleep_sanity": 4},
+	{"id": "medic_badge", "name": "구급대원 배지", "desc": "의술 +1 · 의약품 체력 회복 +5", "medicine_bonus": 1, "medicine_heal": 5},
 ]
 const RELIC_DROP_CHANCE_BY_THREAT: Dictionary = {
 	&"low": 0.0,
@@ -197,6 +207,63 @@ const DEFAULT_RUN_RECORDS: Dictionary = {
 # 다국어화(i18n) 최소 키 사전 (누락 시 기본 문자열 폴백)
 const I18N_TABLE: Dictionary = {
 	"ko": {
+		"ui.ending.dist": "%s %d칸",
+		"ui.ending.panel": "엔딩 단서",
+		"ui.ending.evac": "대피",
+		"ui.ending.here": "현재 위치",
+		"ui.ending.clear": "엔딩: %s",
+		"ui.ending.records": "본 엔딩 %d/%d%s",
+		"ui.ending.survival.title": "목표 기간 생존",
+		"ui.ending.rescue.title": "군인 구출",
+		"ui.ending.survivors.title": "생존자 팀 합류",
+		"ui.ending.vaccine.title": "백신 개발",
+		"ui.ending.hulk.title": "헐크화",
+		"ui.ending.survival.body": "정해 둔 날까지 버텨 냈습니다. 당신은 이 땅에서 살아가는 법을 배웠습니다.",
+		"ui.ending.rescue.body": "붉은 빛을 본 헬기가 내려앉습니다. 군인이 손을 내밀고, 숲이 발아래로 멀어집니다.",
+		"ui.ending.survivors.body": "모닥불 곁에 당신의 자리가 생겼습니다. 이제 혼자가 아닙니다.",
+		"ui.ending.vaccine.body": "시험관 안의 용액이 맑아집니다. 이 한 병이 세상을 되돌릴 첫걸음입니다.",
+		"ui.ending.hulk.body": "감염은 당신을 죽이지 못했습니다. 이제 숲의 괴물들이 당신을 피해 달아납니다.",
+		"ui.ending.rescue.go": "대피 지점으로 이동: %s",
+		"ui.ending.rescue.flare": "무전 단서 확보. 야외에서 조명탄을 쏘아 신호를 보내세요",
+		"ui.ending.rescue.hint": "비상 무전 신호를 찾아보세요",
+		"ui.ending.survivors.progress": "생존자 무리와의 신뢰도 %d/%d",
+		"ui.ending.vaccine.go": "연구소: %s · 항생제와 주사기가 필요합니다",
+		"ui.ending.vaccine.hint": "도시나 폐허를 뒤져 연구소의 단서를 찾아보세요",
+		"ui.ending.hulk.progress": "감염 70 이상에서 찾아오는 변이를 받아들인 횟수 %d/%d",
+		"ui.ending.survival.progress": "%d / %d일 생존",
+		"ui.log.relic_extra": "낡은 등산 배낭: %s 1장 추가",
+		"ui.log.lab_clue": "연구소 위치를 알아냈습니다: %s",
+		"ui.log.evac": "구조대가 응답했습니다. 대피 지점: %s",
+		"ui.poi.lab": "연구소",
+		"ui.reason.missing_materials": "재료 부족",
+		"ui.relic.hunters_compass.name": "사냥꾼의 나침반",
+		"ui.relic.hunters_compass.desc": "채집 행운 +15% · 도주율 +5%",
+		"ui.relic.lucky_coin.name": "행운의 동전",
+		"ui.relic.lucky_coin.desc": "채집 행운 +10%",
+		"ui.relic.runner_charm.name": "주자의 부적",
+		"ui.relic.runner_charm.desc": "도주율 +10%",
+		"ui.relic.climber_harness.name": "등반가의 하네스",
+		"ui.relic.climber_harness.desc": "근력 +1 (카드 한도 +2)",
+		"ui.relic.worn_dancing_shoes.name": "낡은 무용화",
+		"ui.relic.worn_dancing_shoes.desc": "민첩 +1 (소음·도주 보정)",
+		"ui.relic.hiking_backpack.name": "낡은 등산 배낭",
+		"ui.relic.hiking_backpack.desc": "채집에 성공하면 15% 확률로 1장 더",
+		"ui.relic.copper_canteen.name": "구리 수통",
+		"ui.relic.copper_canteen.desc": "밤사이 갈증 -3 덜 소모",
+		"ui.relic.emergency_matchbox.name": "비상 성냥갑",
+		"ui.relic.emergency_matchbox.desc": "모닥불 옆에서 잘 때 체감 온도 +4℃",
+		"ui.relic.brass_compass.name": "황동 나침반",
+		"ui.relic.brass_compass.desc": "시야 +1칸",
+		"ui.relic.skeleton_keys.name": "다용도 열쇠뭉치",
+		"ui.relic.skeleton_keys.desc": "손재주 +1 · 조사 +1",
+		"ui.relic.dog_tag.name": "군용 인식표",
+		"ui.relic.dog_tag.desc": "전투 방어 +1",
+		"ui.relic.wool_scarf.name": "두꺼운 양모 목도리",
+		"ui.relic.wool_scarf.desc": "체감 온도 항상 +3℃",
+		"ui.relic.pocket_watch.name": "낡은 회중시계",
+		"ui.relic.pocket_watch.desc": "정신력 +1 · 잠잘 때 정신력 회복 +4",
+		"ui.relic.medic_badge.name": "구급대원 배지",
+		"ui.relic.medic_badge.desc": "의술 +1 · 의약품 체력 회복 +5",
 		"ui.terrain.city": "도시",
 		"ui.terrain.lake": "호수",
 		"ui.poi.windmill": "풍차",
@@ -375,6 +442,63 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] 완료 후 %d/%d장 (이동 차단)",
 	},
 	"en": {
+		"ui.ending.dist": "%s, %d tiles",
+		"ui.ending.panel": "Endings",
+		"ui.ending.evac": "EVAC",
+		"ui.ending.here": "here",
+		"ui.ending.clear": "Ending: %s",
+		"ui.ending.records": "Endings seen %d/%d%s",
+		"ui.ending.survival.title": "Survived to the Goal",
+		"ui.ending.rescue.title": "Military Rescue",
+		"ui.ending.survivors.title": "Joined the Survivors",
+		"ui.ending.vaccine.title": "Vaccine Developed",
+		"ui.ending.hulk.title": "Became the Hulk",
+		"ui.ending.survival.body": "You held out to the day you set. You have learned to live in this land.",
+		"ui.ending.rescue.body": "A helicopter saw your red light. A soldier reaches out, and the forest falls away below.",
+		"ui.ending.survivors.body": "There is a place for you by the fire. You are no longer alone.",
+		"ui.ending.vaccine.body": "The solution in the vial turns clear. This one bottle is the first step back.",
+		"ui.ending.hulk.body": "The infection could not kill you. Now the monsters of the forest flee from you.",
+		"ui.ending.rescue.go": "Go to the evac point: %s",
+		"ui.ending.rescue.flare": "Radio clue found. Fire a Signal Flare outdoors",
+		"ui.ending.rescue.hint": "Look for an emergency radio signal",
+		"ui.ending.survivors.progress": "Trust with the survivors %d/%d",
+		"ui.ending.vaccine.go": "Lab: %s · needs Antibiotics and a Syringe",
+		"ui.ending.vaccine.hint": "Search cities or ruins for a clue to the lab",
+		"ui.ending.hulk.progress": "Mutations accepted at 70+ infection %d/%d",
+		"ui.ending.survival.progress": "Day %d / %d",
+		"ui.log.relic_extra": "Hiking Backpack: +1 %s",
+		"ui.log.lab_clue": "You learned where the lab is: %s",
+		"ui.log.evac": "Rescue answered. Evac point: %s",
+		"ui.poi.lab": "Laboratory",
+		"ui.reason.missing_materials": "Missing materials",
+		"ui.relic.hunters_compass.name": "Hunter's Compass",
+		"ui.relic.hunters_compass.desc": "Forage luck +15% · Flee +5%",
+		"ui.relic.lucky_coin.name": "Lucky Coin",
+		"ui.relic.lucky_coin.desc": "Forage luck +10%",
+		"ui.relic.runner_charm.name": "Runner's Charm",
+		"ui.relic.runner_charm.desc": "Flee +10%",
+		"ui.relic.climber_harness.name": "Climber's Harness",
+		"ui.relic.climber_harness.desc": "Strength +1 (card limit +2)",
+		"ui.relic.worn_dancing_shoes.name": "Worn Dancing Shoes",
+		"ui.relic.worn_dancing_shoes.desc": "Agility +1 (noise, flee)",
+		"ui.relic.hiking_backpack.name": "Old Hiking Backpack",
+		"ui.relic.hiking_backpack.desc": "15% chance of an extra card when foraging",
+		"ui.relic.copper_canteen.name": "Copper Canteen",
+		"ui.relic.copper_canteen.desc": "Lose 3 less water overnight",
+		"ui.relic.emergency_matchbox.name": "Emergency Matchbox",
+		"ui.relic.emergency_matchbox.desc": "+4℃ felt temp when sleeping by a campfire",
+		"ui.relic.brass_compass.name": "Brass Compass",
+		"ui.relic.brass_compass.desc": "Vision +1 tile",
+		"ui.relic.skeleton_keys.name": "Skeleton Keys",
+		"ui.relic.skeleton_keys.desc": "Finesse +1 · Investigation +1",
+		"ui.relic.dog_tag.name": "Dog Tag",
+		"ui.relic.dog_tag.desc": "Combat defense +1",
+		"ui.relic.wool_scarf.name": "Thick Wool Scarf",
+		"ui.relic.wool_scarf.desc": "Felt temp always +3℃",
+		"ui.relic.pocket_watch.name": "Old Pocket Watch",
+		"ui.relic.pocket_watch.desc": "Willpower +1 · +4 sanity when sleeping",
+		"ui.relic.medic_badge.name": "Medic Badge",
+		"ui.relic.medic_badge.desc": "Medicine +1 · medicine heals +5",
 		"ui.terrain.city": "City",
 		"ui.terrain.lake": "Lake",
 		"ui.poi.windmill": "Windmill",
@@ -553,6 +677,63 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] After: %d/%d (Move blocked)",
 	},
 	"ja": {
+		"ui.ending.dist": "%s %dマス",
+		"ui.ending.panel": "エンディングの手がかり",
+		"ui.ending.evac": "避難",
+		"ui.ending.here": "現在地",
+		"ui.ending.clear": "エンディング: %s",
+		"ui.ending.records": "見たエンディング %d/%d%s",
+		"ui.ending.survival.title": "目標期間の生存",
+		"ui.ending.rescue.title": "軍の救出",
+		"ui.ending.survivors.title": "生存者チームに合流",
+		"ui.ending.vaccine.title": "ワクチン開発",
+		"ui.ending.hulk.title": "ハルク化",
+		"ui.ending.survival.body": "決めた日まで耐え抜いた。この地で生きる術を身につけた。",
+		"ui.ending.rescue.body": "赤い光を見たヘリが降り立つ。兵士が手を差し伸べ、森が足元へ遠ざかる。",
+		"ui.ending.survivors.body": "焚き火のそばにあなたの席ができた。もう一人ではない。",
+		"ui.ending.vaccine.body": "試験管の液が澄んでいく。この一本が世界を取り戻す第一歩だ。",
+		"ui.ending.hulk.body": "感染はあなたを殺せなかった。今や森の怪物たちがあなたから逃げていく。",
+		"ui.ending.rescue.go": "避難地点へ向かう: %s",
+		"ui.ending.rescue.flare": "無線の手がかりを確保。野外で信号弾を撃とう",
+		"ui.ending.rescue.hint": "緊急無線の信号を探そう",
+		"ui.ending.survivors.progress": "生存者たちとの信頼度 %d/%d",
+		"ui.ending.vaccine.go": "研究所: %s · 抗生物質と注射器が必要",
+		"ui.ending.vaccine.hint": "都市や廃墟で研究所の手がかりを探そう",
+		"ui.ending.hulk.progress": "感染70以上で訪れる変異を受け入れた回数 %d/%d",
+		"ui.ending.survival.progress": "%d / %d日生存",
+		"ui.log.relic_extra": "古い登山リュック: %sを1枚追加",
+		"ui.log.lab_clue": "研究所の場所が分かった: %s",
+		"ui.log.evac": "救助隊が応答。避難地点: %s",
+		"ui.poi.lab": "研究所",
+		"ui.reason.missing_materials": "材料不足",
+		"ui.relic.hunters_compass.name": "狩人のコンパス",
+		"ui.relic.hunters_compass.desc": "採集運 +15% · 逃走率 +5%",
+		"ui.relic.lucky_coin.name": "幸運のコイン",
+		"ui.relic.lucky_coin.desc": "採集運 +10%",
+		"ui.relic.runner_charm.name": "走者のお守り",
+		"ui.relic.runner_charm.desc": "逃走率 +10%",
+		"ui.relic.climber_harness.name": "登山家のハーネス",
+		"ui.relic.climber_harness.desc": "筋力 +1 (カード上限 +2)",
+		"ui.relic.worn_dancing_shoes.name": "古いダンスシューズ",
+		"ui.relic.worn_dancing_shoes.desc": "敏捷 +1 (騒音・逃走補正)",
+		"ui.relic.hiking_backpack.name": "古い登山リュック",
+		"ui.relic.hiking_backpack.desc": "採集成功時15%でもう1枚",
+		"ui.relic.copper_canteen.name": "銅の水筒",
+		"ui.relic.copper_canteen.desc": "夜間の渇き消費 -3",
+		"ui.relic.emergency_matchbox.name": "非常用マッチ箱",
+		"ui.relic.emergency_matchbox.desc": "焚き火のそばで眠ると体感温度 +4℃",
+		"ui.relic.brass_compass.name": "真鍮のコンパス",
+		"ui.relic.brass_compass.desc": "視界 +1マス",
+		"ui.relic.skeleton_keys.name": "万能鍵の束",
+		"ui.relic.skeleton_keys.desc": "器用 +1 · 調査 +1",
+		"ui.relic.dog_tag.name": "軍用認識票",
+		"ui.relic.dog_tag.desc": "戦闘防御 +1",
+		"ui.relic.wool_scarf.name": "厚手のウールマフラー",
+		"ui.relic.wool_scarf.desc": "体感温度 常に +3℃",
+		"ui.relic.pocket_watch.name": "古い懐中時計",
+		"ui.relic.pocket_watch.desc": "精神力 +1 · 睡眠時の精神回復 +4",
+		"ui.relic.medic_badge.name": "救急隊員バッジ",
+		"ui.relic.medic_badge.desc": "医術 +1 · 薬品のHP回復 +5",
 		"ui.terrain.city": "都市",
 		"ui.terrain.lake": "湖",
 		"ui.poi.windmill": "風車",
@@ -831,6 +1012,8 @@ var _hunger_drain_carry: int = 0 # 난이도 배율로 생긴 1 미만 감소분
 var _thirst_drain_carry: int = 0
 var ending_achieved: bool = false
 var ending_reason: String = ""
+var ending_id: StringName = &"" # EndingSystem.ENDING_IDS 중 하나. 구버전 세이브는 비어 있다
+var ending_progress: Dictionary = EndingSystem.make_default_progress()
 var max_ap: int = DEFAULT_MAX_AP
 var current_ap: int = DEFAULT_MAX_AP
 var ap_time_vital_drain_enabled: bool = true
@@ -936,6 +1119,8 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	set_difficulty(difficulty) # 다시 시작은 고른 난이도를 유지한다
 	ending_achieved = false
 	ending_reason = ""
+	ending_id = &""
+	ending_progress = EndingSystem.make_default_progress()
 	_applying_ap_vital_drain = false
 	max_hp = DEFAULT_MAX_HP
 	hp = DEFAULT_START_HP
@@ -1160,7 +1345,7 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	if turn_end_vital_drain_enabled:
 		var prev_hunger: int = hunger
 		var prev_thirst: int = thirst
-		_apply_scaled_hunger_thirst_drain(int(get_balance("sleep_hunger")), int(get_balance("sleep_thirst")))
+		_apply_scaled_hunger_thirst_drain(int(get_balance("sleep_hunger")), maxi(0, int(get_balance("sleep_thirst")) - get_relic_effect("sleep_thirst_relief")))
 		if hunger != prev_hunger or thirst != prev_thirst:
 			vitals_dirty = true
 		var hp_pen_info: Dictionary = compute_vital_threshold_hp_loss()
@@ -1190,7 +1375,7 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 
 ## 외기 온도에 방한복·모닥불·거점·동굴 보온을 더한 체감 온도. 거점과 동굴은 겹치지 않는다.
 func get_felt_temp() -> float:
-	var warmth: float = 0.0
+	var warmth: float = float(get_relic_effect("warmth"))
 	if WARMTH_COAT_IDS.has(str(get_equipped_item("armor").get("id", ""))):
 		warmth += WARMTH_COAT
 	if bool(camp_context.get("cave", false)):
@@ -1198,7 +1383,7 @@ func get_felt_temp() -> float:
 	elif has_shelter:
 		warmth += WARMTH_SHELTER
 	if bool(camp_context.get("campfire", false)):
-		warmth += WARMTH_CAMPFIRE
+		warmth += WARMTH_CAMPFIRE + float(get_relic_effect("campfire_warmth"))
 	return outdoor_temp + warmth
 
 
@@ -1232,6 +1417,7 @@ func _try_trigger_day_goal_ending() -> bool:
 	if is_endless_mode() and not has_shelter:
 		return false
 	var ending_name: String = ENDING_REASON_CAMP_SETTLED if has_shelter else ENDING_REASON_SAFE_RETURN
+	ending_id = EndingSystem.ENDING_SURVIVAL
 	return trigger_ending_victory("%s (%d일 생존 달성)" % [ending_name, target_survival_days])
 
 # ==============================================================================
@@ -1369,6 +1555,8 @@ func add_card(card: Dictionary, allow_overflow: bool = true) -> bool:
 	var normalized: Dictionary = card.duplicate(true)
 	normalized["id"] = card_id
 	_cards.append(normalized)
+	if card_id == "radio_clue":
+		ending_progress["radio_clue"] = true # 카드를 써 버려도 구조 신호의 단서는 남는다
 	_emit_inventory_changed()
 	return true
 
@@ -1623,6 +1811,19 @@ func trigger_ending_victory(reason: String = "특수 엔딩 조건 달성") -> b
 	ending_reason = reason.strip_edges() if not reason.strip_edges().is_empty() else "특수 엔딩 조건 달성"
 	victory_achieved.emit(day, 0 if is_endless_mode() else target_survival_days)
 	return true
+
+## 특수 엔딩 달성. 기록 화면과 결과창은 ending_id로 구분한다.
+func trigger_special_ending(id: StringName) -> bool:
+	if not is_alive() or is_victory():
+		return false
+	ending_id = id
+	return trigger_ending_victory(str(EndingSystem.ENDING_TITLES[id]))
+
+## 달성한 엔딩 ID. ending_id가 없는 구버전 승리 세이브는 기간 생존으로 본다.
+func get_ending_id() -> StringName:
+	if not is_victory():
+		return &""
+	return ending_id if not ending_id.is_empty() else EndingSystem.ENDING_SURVIVAL
 
 func is_victory() -> bool:
 	if not is_alive():
@@ -2198,6 +2399,8 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"game_mode": String(game_mode),
 		"ending_achieved": ending_achieved,
 		"ending_reason": ending_reason,
+		"ending_id": String(ending_id),
+		"ending_progress": ending_progress.duplicate(true),
 		"max_ap": max_ap,
 		"current_ap": current_ap,
 		"vitals": get_vitals(),
@@ -2407,6 +2610,8 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	game_mode = next_game_mode
 	ending_achieved = next_ending_achieved
 	ending_reason = next_ending_reason
+	ending_id = StringName(str(data.get("ending_id", "")))
+	ending_progress = EndingSystem.normalize_progress(data.get("ending_progress", null))
 	max_ap = next_max_ap
 	current_ap = next_current_ap
 	max_hp = next_max_hp
@@ -2690,6 +2895,7 @@ func build_run_history_entry(end_state_override: StringName = &"") -> Dictionary
 		"target_survival_days": target_survival_days,
 		"state": String(state_name),
 		"end_reason": get_end_reason(),
+		"ending_id": String(get_ending_id()),
 		"game_mode": String(game_mode),
 		"save_mode": String(save_mode),
 		"card_count": _cards.size(),
@@ -3070,6 +3276,7 @@ func apply_sleep_rest_recovery(zone_info: Dictionary) -> Dictionary:
 	var is_safe: bool = bool(zone_info.get("is_safe", false))
 	var is_normal: bool = StringName(str(zone_info.get("zone", ""))) == SLEEP_ZONE_NORMAL
 	var requested_relief: int = maxi(0, int(zone_info.get("stress_relief", SLEEP_SAFE_STRESS_RELIEF if is_safe else SLEEP_DANGER_STRESS_RELIEF)))
+	requested_relief += get_relic_effect("sleep_sanity")
 	var before_stress: int = stress
 	if requested_relief > 0:
 		modify_stress(-requested_relief)
@@ -3464,6 +3671,14 @@ func has_relic(relic_id: String) -> bool:
 		if str(r.get("id", "")).strip_edges().to_lower() == rid:
 			return true
 	return false
+
+
+## 보유 유물의 key 효과 합계 (RELIC_POOL 참고). 구버전 세이브의 유물에 없는 키는 0이다.
+func get_relic_effect(key: String) -> int:
+	var total: int = 0
+	for relic: Dictionary in _relics:
+		total += int(relic.get(key, 0))
+	return total
 
 
 func get_relic_bonuses() -> Dictionary:

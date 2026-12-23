@@ -62,8 +62,13 @@ const EVENT_VIGNETTES: Dictionary = {
 	&"shrine_camp": ["vignette_abandoned_campsite.png", Rect2(270, 150, 810, 456)],
 	&"well_spring": ["vignette_old_stone_well.png", Rect2(345, 110, 655, 368)],
 	&"signal_flare": ["vignette_signal_flare_box.png", Rect2(345, 235, 655, 368)],
+	# 아직 그림이 없는 이야기 이벤트. 파일이 들어오면 바로 쓰이고, 그 전에는 art_path 그림을 띠로 보여 준다
+	&"survivor_group": ["vignette_survivor_group.png", Rect2(192, 96, 960, 540)],
+	&"lab_research": ["vignette_lab_research.png", Rect2(192, 96, 960, 540)],
+	&"mutation": ["vignette_mutation.png", Rect2(192, 96, 960, 540)],
 	&"quarantine_crate": ["vignette_airdrop_relief_crate.png", Rect2(345, 100, 655, 368)],
 }
+const RELIC_ICON_DIR: String = "res://assets/relics/" # 그림이 없으면 별표로 보여 준다
 const NO_NOISE_SOURCE: Vector2i = Vector2i(999999, 999999)
 const LEFT_PANEL_WIDTH: float = 368.0
 const RIGHT_PANEL_WIDTH: float = 310.0
@@ -339,6 +344,9 @@ var _usable_card_hint_label: Label = null
 var _usable_card_entries: Array[Dictionary] = []
 var _selected_usable_inventory_index: int = -1
 var _pending_map_event: Dictionary = {}
+var _mutation_due: bool = false # 오늘 아침 변이 이벤트가 남아 있다
+var _lab_visit_done: bool = false # 이번에 들어온 연구소에서 이미 선택했다
+var _ending_panel_layer: ColorRect = null
 var _event_modal_layer: ColorRect = null
 var _event_choice_box: PanelContainer = null
 var _event_title_label: Label = null
@@ -665,6 +673,7 @@ var _enemy_intel_drops_label: Label = null
 var _enemy_intel_drops_cards_row: HBoxContainer = null
 var _enemy_intel_card_slot: CenterContainer = null
 var _enemy_intel_close_button: Button = null
+var _console_menu_ending_button: Button = null
 var _console_menu_intel_button: Button = null
 var _console_menu_save_load_button: Button = null
 
@@ -1105,6 +1114,7 @@ func trigger_next_day() -> int:
 		var tier_label: String = str(fc.get("tier_label", "평온"))
 		var zone_tag: String = str(_last_sleep_summary.get("zone_label", "안전 구역"))
 		var stress_d: int = int(_last_sleep_summary.get("stress_delta", 0))
+		_mutation_due = _foraging_system != null and EndingSystem.should_mutate(_game_state, float(_foraging_system.call("roll_unit")))
 		_append_log("일차", "Day %d 시작 (%s · 정신력%s · 위협:%s)" % [next_day, zone_tag, _format_signed(GameStateScript.to_sanity_delta(stress_d)), tier_label], COLOR_OK)
 		if show_sleep_summary_on_rest and _ui_built:
 			_pending_turn_enemy_encounter = enemy_encounter_info
@@ -1116,6 +1126,8 @@ func trigger_next_day() -> int:
 				&"enemy_turn",
 				enemy_encounter_info.get("encounters", []) as Array
 			)
+		elif _mutation_due:
+			_try_story_event(_get_current_player_coord(), false)
 	return next_day
 
 
@@ -1171,6 +1183,12 @@ func trigger_forage() -> Dictionary:
 
 	if int(res.get("infection_added", 0)) > 0:
 		_append_log("감염", "시설 수색으로 감염 +%d" % int(res["infection_added"]), COLOR_CAUTION)
+	if not (res.get("extra_card", {}) as Dictionary).is_empty():
+		_append_log("유물", _tr("ui.log.relic_extra", "낡은 등산 배낭: %s 1장 추가", [_get_item_display_name(res["extra_card"], false)]), COLOR_OK)
+	if res.get("lab_coord", null) is Vector2i:
+		_append_log("단서", _tr("ui.log.lab_clue", "연구소 위치를 알아냈습니다: %s", [_format_target_direction("lab_coord")]), COLOR_OK)
+		if _hex_map_view != null:
+			_hex_map_view.queue_redraw()
 	var card_dict: Dictionary = res.get("card", {}) as Dictionary
 	var card_display: String = _get_item_display_name(card_dict, true)
 	var ap_cost: int = int(res.get("ap_cost", 0))
@@ -1836,6 +1854,8 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 	if not field.is_empty():
 		delta_summary = _tr("ui.log.flare", "주변 %d칸 정찰 · 새로 드러난 칸 %d · 소음 +%d", [int(field["reveal_radius"]), int(res["revealed_tiles"]), int(field["noise"])])
 	_append_log("사용", "%s (%s%s)" % [item_label, delta_summary, charge_note], COLOR_OK)
+	if res.get("evac_coord", null) is Vector2i:
+		_append_log("구조", _tr("ui.log.evac", "구조대가 응답했습니다. 대피 지점: %s", [_format_target_direction("evac_coord")]), COLOR_OK)
 	_play_sfx(&"sfx_card_use")
 	if bool(res.get("infection_treated", false)):
 		_append_log("감염", _tr("ui.infection.treated", "감염 %d → %d · 진행 억제 %d일", [int(res["infection_before"]), int(res["infection_after"]), int(_game_state.get("infection_suppressed_days"))]), COLOR_OK)
@@ -1884,9 +1904,13 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 		return {"ok": false, "reason": &"missing_foraging_system"}
 
 	var pending: Dictionary = _pending_map_event.duplicate(true)
+	if (choice == &"risky" or choice == &"choice_b") and bool((((pending.get("choices", {}) as Dictionary).get(&"risky", {})) as Dictionary).get("disabled", false)):
+		return {"ok": false, "reason": &"missing_materials"}
 	_clear_pending_map_event()
 	if StringName(pending.get("event_id", &"")) == ForagingSystem.NOISE_EVENT_ID:
 		return _resolve_pending_noise_event(choice, pending, foraging)
+	if EndingSystem.is_story_event(StringName(pending.get("event_id", &""))):
+		return _resolve_pending_story_event(choice, pending, foraging)
 
 	var event_id: StringName = StringName(pending.get("event_id", &""))
 	var coord: Vector2i = pending.get("coord", Vector2i.ZERO) as Vector2i
@@ -2026,7 +2050,158 @@ func _resume_tile_event() -> void:
 		return
 	var map_grid: Variant = _resolve_active_hex_grid()
 	if map_grid != null:
-		_try_run_map_event(map_grid.get("player_coord") as Vector2i, &"resume")
+		var here: Vector2i = map_grid.get("player_coord") as Vector2i
+		if _try_finish_special_ending(here):
+			return
+		if not bool(_try_run_map_event(here, &"resume").get("triggered", false)):
+			_try_story_event(here, false)
+
+
+# ==============================================================================
+# F-1 멀티 엔딩: 이야기 이벤트, 엔딩 판정과 결과, 진행 상황 창
+# ==============================================================================
+## 특수 엔딩 도착 여부를 먼저 보고, 변이·연구소·생존자 이벤트를 차례로 확인한다.
+func _try_story_event(coord: Vector2i, just_moved: bool) -> bool:
+	if _game_state == null or _foraging_system == null or not _is_player_alive() or _is_player_victory():
+		return false
+	if has_pending_map_event() or is_manual_combat_active() or has_pending_loot_offer():
+		return false
+	if _try_finish_special_ending(coord):
+		return true
+	var grid: Variant = _resolve_active_hex_grid()
+	var event_id: StringName = &""
+	if _mutation_due:
+		_mutation_due = false
+		event_id = EndingSystem.EVENT_MUTATION
+	elif not _lab_visit_done and grid != null and grid.get_poi_type(coord) == HexGrid.POI_LAB:
+		event_id = EndingSystem.EVENT_LAB
+	elif just_moved and EndingSystem.should_meet_survivors(_game_state, float(_foraging_system.call("roll_unit"))):
+		event_id = EndingSystem.EVENT_SURVIVORS
+	return not event_id.is_empty() and present_map_event(EndingSystem.build_offer(event_id, _game_state, coord))
+
+
+func _resolve_pending_story_event(choice: StringName, pending: Dictionary, foraging: RefCounted) -> Dictionary:
+	var event_id: StringName = pending["event_id"]
+	var coord: Vector2i = pending["coord"]
+	var normalized: StringName = ForagingSystem.normalize_event_choice(choice)
+	var check_res: Dictionary = {}
+	if normalized == ForagingSystem.EVENT_CHOICE_RISKY:
+		check_res = foraging.call("roll_check", event_id, pending["check_options"], _game_state)
+		check_res["summary_line"] = _format_event_check_result(check_res)
+		log_check_result(check_res)
+	if event_id == EndingSystem.EVENT_LAB:
+		_lab_visit_done = true
+	_noise_event_deferred = true
+	var ev: Dictionary = EndingSystem.resolve(event_id, normalized, bool(check_res.get("success", true)), _game_state, foraging, coord)
+	_noise_event_deferred = false
+	if not bool(ev.get("ok", false)):
+		return ev
+	ev["choice_label"] = pending["choices"][normalized]["label"]
+	if not check_res.is_empty():
+		ev["check_result"] = check_res
+		ev["check_failed"] = not bool(check_res["success"])
+	_run_event_count += 1
+	refresh_from_state()
+	var deltas_text: String = _format_event_deltas(ev["vital_deltas"] as Dictionary)
+	if not str(ev["story_note"]).is_empty():
+		deltas_text += "\n%s" % ev["story_note"]
+	var color: Color = COLOR_WARN if bool(ev.get("check_failed", false)) else COLOR_OK
+	_append_log("이야기", "%s(%s): %s" % [ev["title"], ev["choice_label"], deltas_text.replace("\n", " · ")], color)
+	if not _try_finish_special_ending(coord):
+		var card_labels: PackedStringArray = PackedStringArray()
+		for card: Dictionary in ev["added_cards"]:
+			card_labels.append(_format_event_card_label(card))
+		_show_event_result_popup(ev, card_labels, deltas_text, color)
+	_record_run_end_if_dead()
+	_handle_ironman_autosave(&"map_event")
+	return ev
+
+
+func _try_finish_special_ending(coord: Vector2i) -> bool:
+	var id: StringName = EndingSystem.evaluate(_game_state, coord)
+	if id.is_empty() or not bool(_game_state.call("trigger_special_ending", id)):
+		return false
+	refresh_from_state()
+	_record_run_history_once(&"victory")
+	_append_log("엔딩", _get_ending_title(id), COLOR_OK)
+	_show_victory_popup(int(_game_state.get("day")), _get_target_survival_days())
+	_handle_ironman_autosave(&"ending")
+	return true
+
+
+func _get_ending_title(id: StringName) -> String:
+	return _tr("ui.ending.%s.title" % id, str(EndingSystem.ENDING_TITLES.get(id, id)))
+
+
+func is_ending_panel_open() -> bool:
+	return _ending_panel_layer != null and _ending_panel_layer.visible
+
+
+func close_ending_panel() -> void:
+	if _ending_panel_layer != null:
+		_ending_panel_layer.visible = false
+
+
+## 메뉴의 [엔딩 단서]: 엔딩별 진행 상황. 아직 단서가 없는 길은 힌트만 보여 준다.
+func open_ending_panel() -> bool:
+	if not _ui_built or _game_state == null:
+		return false
+	if _ending_panel_layer != null:
+		_ending_panel_layer.free()
+	_ending_panel_layer = ColorRect.new()
+	_ending_panel_layer.name = "EndingPanelLayer"
+	_ending_panel_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ending_panel_layer.color = DIALOG_DIM_COLOR
+	_root_control.add_child(_ending_panel_layer)
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ending_panel_layer.add_child(center)
+	var panel: PanelContainer = PanelContainer.new()
+	panel.custom_minimum_size = Vector2(float(_last_responsive_metrics.get("popup_width", COMBAT_POPUP_WIDTH)), 0.0)
+	panel.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(20.0, 16.0, 20.0, 16.0)))
+	center.add_child(panel)
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	panel.add_child(vbox)
+	var title: Label = _create_dev_label(_tr("ui.ending.panel", "엔딩 단서"), 17)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+	for id: StringName in EndingSystem.ENDING_IDS:
+		vbox.add_child(_create_label(_get_ending_title(id), 14, UiThemeB.COLOR_GOLD_DARK))
+		var line: Label = _create_label(_format_ending_progress(id), 13, COLOR_TEXT)
+		line.name = "Ending_%s" % id
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		vbox.add_child(line)
+	vbox.add_child(_create_button(_tr("ui.common.close", "닫기"), close_ending_panel))
+	return true
+
+
+func _format_ending_progress(id: StringName) -> String:
+	var progress: Dictionary = _game_state.get("ending_progress")
+	match id:
+		EndingSystem.ENDING_RESCUE:
+			if bool(progress["flare_sent"]):
+				return _tr("ui.ending.rescue.go", "대피 지점으로 이동: %s", [_format_target_direction("evac_coord")])
+			if bool(progress["radio_clue"]):
+				return _tr("ui.ending.rescue.flare", "무전 단서 확보. 야외에서 조명탄을 쏘아 신호를 보내세요")
+			return _tr("ui.ending.rescue.hint", "비상 무전 신호를 찾아보세요")
+		EndingSystem.ENDING_SURVIVORS:
+			return _tr("ui.ending.survivors.progress", "생존자 무리와의 신뢰도 %d/%d", [int(progress["trust"]), EndingSystem.TRUST_GOAL])
+		EndingSystem.ENDING_VACCINE:
+			if bool(progress["lab_clue"]):
+				return _tr("ui.ending.vaccine.go", "연구소: %s · 항생제와 주사기가 필요합니다", [_format_target_direction("lab_coord")])
+			return _tr("ui.ending.vaccine.hint", "도시나 폐허를 뒤져 연구소의 단서를 찾아보세요")
+		EndingSystem.ENDING_HULK:
+			return _tr("ui.ending.hulk.progress", "감염 70 이상에서 찾아오는 변이를 받아들인 횟수 %d/%d", [int(progress["mutations"]), EndingSystem.MUTATION_GOAL])
+	return _tr("ui.ending.survival.progress", "%d / %d일 생존", [int(_game_state.get("day")), _get_target_survival_days()])
+
+
+func _format_target_direction(key: String) -> String:
+	var target: Variant = EndingSystem.get_target_coord(_game_state, key)
+	if target == null:
+		return "-"
+	var here: Vector2i = _get_current_player_coord()
+	return _tr("ui.ending.dist", "%s %d칸", [_get_direction_label(here, target), HexGrid.hex_distance(here, target)]) if here != target else _tr("ui.ending.here", "현재 위치")
 
 
 func _on_combat_close_pressed() -> void:
@@ -2196,6 +2371,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 		_death_warning_ack_signature = ""
 		_last_sleep_summary.clear()
 		_pending_turn_enemy_encounter.clear()
+		_mutation_due = false
 		_last_enemy_turn_report.clear()
 		_reset_run_stats()
 		_clear_pending_map_event()
@@ -5556,7 +5732,7 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 	if _event_safe_button != null:
 		_event_safe_button.disabled = not can_choose_event
 	if _event_risky_button != null:
-		_event_risky_button.disabled = not can_choose_event
+		_event_risky_button.disabled = not can_choose_event or bool(((_pending_map_event.get("choices", {}) as Dictionary).get(&"risky", {}) as Dictionary).get("disabled", false))
 	_sync_map_interaction_lock()
 	if is_backpack_modal_open():
 		_refresh_backpack_preview_and_action()
@@ -7087,7 +7263,7 @@ func _refresh_event_choice_ui() -> void:
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	var interactive: bool = has_state and _is_player_alive() and not _is_player_victory()
 	_event_safe_button.disabled = not interactive
-	_event_risky_button.disabled = not interactive
+	_event_risky_button.disabled = not interactive or bool(risky_meta.get("disabled", false))
 
 
 func _format_check_bonus_parts(check_res: Dictionary) -> String:
@@ -7178,14 +7354,14 @@ func _layout_event_art_frame() -> void:
 	_event_art_frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if is_wide_art else Control.SIZE_FILL
 	if _last_responsive_metrics.is_empty():
 		return
-	var shrink_text: bool = is_wide_art and not is_compact
+	var shrink_text: bool = (is_wide_art or EndingSystem.is_story_event(event_id)) and not is_compact
 	var scale_factor: float = float(_last_responsive_metrics["scale_factor"])
 	var body_size: int = 15 if shrink_text else clampi(roundi(float(MIN_FONT_SIZE) * scale_factor * 1.48), int(_last_responsive_metrics["min_font_size"]), 36)
 	for event_lbl: Label in [_event_desc_label, _event_safe_hint_label, _event_risky_hint_label]:
 		event_lbl.add_theme_font_size_override("font_size", body_size)
 	for event_btn: Button in [_event_safe_button, _event_risky_button]:
 		event_btn.custom_minimum_size.y = 40.0 if shrink_text else float(_last_responsive_metrics["min_button_height"])
-	if shrink_text:
+	if shrink_text and is_wide_art:
 		_fit_event_art_to_screen()
 
 
@@ -7304,7 +7480,8 @@ func _show_victory_popup(current_day: int, target_days: int) -> void:
 	_play_sfx(&"sfx_ending_safe")
 
 	_combat_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_OK))
-	_popup_outcome_label.text = "SURVIVAL CLEAR!"
+	var ending_id: StringName = _game_state.call("get_ending_id") if _game_state != null else EndingSystem.ENDING_SURVIVAL
+	_popup_outcome_label.text = "SURVIVAL CLEAR!" if ending_id == EndingSystem.ENDING_SURVIVAL else _tr("ui.ending.clear", "엔딩: %s", [_get_ending_title(ending_id)])
 	_popup_outcome_label.add_theme_color_override("font_color", COLOR_OK)
 	_popup_source_label.text = "%d / %d일 생존" % [current_day, target_days]
 	_popup_source_label.add_theme_color_override("font_color", COLOR_OK)
@@ -7316,11 +7493,8 @@ func _show_victory_popup(current_day: int, target_days: int) -> void:
 		hun_val,
 		thi_val,
 	]
-	_popup_deltas_label.text = "남은 카드: %d / %d장" % [
-		int(run_summary.get("card_count", 0)),
-		int(run_summary.get("card_limit", 40)),
-	]
-	_popup_loot_label.text = "축하합니다! 닫기 후 좌상단 Reset / Retry로 새 회차를 시작할 수 있습니다."
+	_popup_deltas_label.text = _tr("ui.ending.%s.body" % ending_id, "")
+	_popup_loot_label.text = "닫기 후 좌상단 Reset / Retry로 새 회차를 시작할 수 있습니다."
 	_popup_gameover_hint_label.visible = false
 
 	_place_combat_popup(false)
@@ -7826,6 +8000,7 @@ func _on_day_advanced(new_day: int) -> void:
 
 func _on_map_player_moved(coord: Vector2i) -> void:
 	_append_log("이동", "(%d, %d) 도착" % [coord.x, coord.y], COLOR_OK)
+	_lab_visit_done = false
 	var move_grid: Variant = _resolve_active_hex_grid()
 	_play_sfx(&"sfx_move_road" if move_grid != null and bool(move_grid.call("is_road_tile", coord)) else &"sfx_move_grass")
 	if move_grid != null and int(move_grid.get("last_scout_count")) > 0:
@@ -7854,7 +8029,11 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 		return
 	if _flush_noise_event():
 		return # 소음 이벤트를 먼저 처리하고, 결과창을 닫으면 _resume_tile_event()가 타일 이벤트를 잇는다
+	if _try_finish_special_ending(coord):
+		return
 	var tile_event: Dictionary = _try_run_map_event(coord, &"move")
+	if not bool(tile_event.get("triggered", false)) and _try_story_event(coord, not loud_noise):
+		return
 	if not loud_noise and not bool(tile_event.get("triggered", false)) and not has_pending_map_event():
 		_try_move_spawn(coord)
 
@@ -8204,7 +8383,16 @@ func _build_console_menu_modal() -> void:
 		open_enemy_intel_modal()
 	)
 	UiThemeB.apply_button_theme(_console_menu_intel_button, &"gold")
-	vbox.add_child(_console_menu_intel_button)
+	var guide_row: HBoxContainer = HBoxContainer.new()
+	guide_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(guide_row)
+	guide_row.add_child(_console_menu_intel_button)
+	_console_menu_ending_button = _create_button(_tr("ui.ending.panel", "엔딩 단서"), func() -> void:
+		close_console_menu_modal()
+		open_ending_panel()
+	)
+	UiThemeB.apply_button_theme(_console_menu_ending_button, &"gold")
+	guide_row.add_child(_console_menu_ending_button)
 
 	_console_menu_to_main_button = _create_button("메인화면으로", _on_console_main_menu_pressed)
 	var exit_row: HBoxContainer = HBoxContainer.new()
@@ -8228,6 +8416,7 @@ func open_console_menu_modal() -> bool:
 		_build_console_menu_modal()
 	if _console_menu_modal_layer == null:
 		return false
+	_console_menu_ending_button.text = _tr("ui.ending.panel", "엔딩 단서")
 	_console_menu_modal_layer.visible = true
 	return true
 
@@ -9013,6 +9202,8 @@ func close_sleep_summary_modal() -> void:
 				&"enemy_turn",
 				pending.get("encounters", []) as Array
 			)
+	elif _mutation_due:
+		_try_story_event(_get_current_player_coord(), false)
 
 
 func _ensure_sleep_summary_modal() -> void:
@@ -9423,6 +9614,14 @@ func show_sleep_summary_modal(summary: Dictionary) -> bool:
 	return true
 
 
+## 기록의 엔딩 ID. ending_id가 없던 시절의 승리는 기간 생존이다.
+func _get_entry_ending_id(entry: Dictionary) -> StringName:
+	if str(entry.get("state", "")) != "victory":
+		return &""
+	var id: StringName = StringName(str(entry.get("ending_id", "")))
+	return id if EndingSystem.ENDING_IDS.has(id) else EndingSystem.ENDING_SURVIVAL
+
+
 func _refresh_menu_history_display() -> void:
 	if _menu_history_label == null:
 		return
@@ -9435,12 +9634,17 @@ func _refresh_menu_history_display() -> void:
 		_menu_history_label.text = "기록된 생존 이력이 없습니다."
 		return
 	var lines: PackedStringArray = PackedStringArray()
+	var reached: PackedStringArray = PackedStringArray()
+	for id: StringName in EndingSystem.ENDING_IDS:
+		if entries.any(func(e: Variant) -> bool: return e is Dictionary and _get_entry_ending_id(e) == id):
+			reached.append(_get_ending_title(id))
+	lines.append(_tr("ui.ending.records", "본 엔딩 %d/%d%s", [reached.size(), EndingSystem.ENDING_IDS.size(), ": " + ", ".join(reached) if not reached.is_empty() else ""]))
 	for idx: int in range(entries.size()):
 		if not (entries[idx] is Dictionary):
 			continue
 		var e: Dictionary = entries[idx] as Dictionary
 		var st: String = str(e.get("state", "ended"))
-		var st_label: String = "승리" if st == "victory" else ("사망" if st == "game_over" else "중단")
+		var st_label: String = "승리 · %s" % _get_ending_title(_get_entry_ending_id(e)) if st == "victory" else ("사망" if st == "game_over" else "중단")
 		lines.append("#%d [%s] Day %d · %s" % [
 			idx + 1,
 			st_label,
@@ -12123,7 +12327,14 @@ func _refresh_backpack_reliquary_panel() -> void:
 		var r_vbox: VBoxContainer = VBoxContainer.new()
 		r_vbox.add_theme_constant_override("separation", 2)
 		r_card.add_child(r_vbox)
-		r_vbox.add_child(_create_label("★ %s" % str(r.get("name", r.get("id", "유물"))), 12, UiThemeB.COLOR_GOLD_DARK))
+		var rid: String = str(r.get("id", ""))
+		var name_row: HBoxContainer = HBoxContainer.new()
+		r_vbox.add_child(name_row)
+		var icon_path: String = RELIC_ICON_DIR + rid + ".png"
+		var icon_tex: Texture2D = _load_cached_item_texture(icon_path) if ResourceLoader.exists(icon_path) else null
+		if icon_tex != null:
+			name_row.add_child(_create_icon_rect(icon_tex, 30.0))
+		name_row.add_child(_create_label(("" if icon_tex != null else "★ ") + _tr("ui.relic.%s.name" % rid, str(r.get("name", rid))), 13, UiThemeB.COLOR_GOLD_DARK))
 		var b_parts: PackedStringArray = PackedStringArray()
 		if int(r.get("attack_bonus", 0)) != 0:
 			b_parts.append("공격 +%d" % int(r.get("attack_bonus", 0)))
@@ -12133,8 +12344,8 @@ func _refresh_backpack_reliquary_panel() -> void:
 			b_parts.append("채집 행운 +%d%%" % int(r.get("scavenge_bonus_pct", 0)))
 		if int(r.get("flee_bonus_pct", 0)) != 0:
 			b_parts.append("도주율 +%d%%" % int(r.get("flee_bonus_pct", 0)))
-		var desc_text: String = str(r.get("desc", "")).strip_edges()
-		var sub_line: String = " · ".join(b_parts) if not b_parts.is_empty() else (desc_text if not desc_text.is_empty() else "패시브 유물")
+		var desc_text: String = _tr("ui.relic.%s.desc" % rid, str(r.get("desc", ""))).strip_edges()
+		var sub_line: String = desc_text if not desc_text.is_empty() else (" · ".join(b_parts) if not b_parts.is_empty() else "패시브 유물")
 		var sub_lbl: Label = _create_label(sub_line, 11, COLOR_TEXT)
 		sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		r_vbox.add_child(sub_lbl)

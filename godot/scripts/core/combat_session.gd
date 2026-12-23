@@ -1030,7 +1030,7 @@ func _setup_player(player_config: Dictionary) -> void:
 		if _game_state.has_method("get_equipment_bonuses"):
 			var eq_b: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
 			player["weapon_bonus"] = maxi(int(player.get("weapon_bonus", 0)), int(eq_b.get("weapon_bonus", 0)))
-			player["defense"] = int(player.get("defense", 1)) + int(eq_b.get("defense_bonus", 0))
+			player["defense"] = int(player.get("defense", 1)) + int(eq_b.get("defense_bonus", 0)) + _get_relic_defense()
 			# 장비 민첩은 get_effective_stat("agility")에 이미 포함된다.
 		player["flee_bonus_pct"] = DiceCombat.get_flee_bonus_pct(_game_state)
 	for k: Variant in player_config.keys():
@@ -1043,6 +1043,10 @@ func _setup_player(player_config: Dictionary) -> void:
 	_initial_player_hp = int(player["hp"])
 	if _initial_player_hp <= 0:
 		outcome = OUTCOME_DEFEAT
+
+
+func _get_relic_defense() -> int:
+	return int(_game_state.call("get_relic_effect", "defense_bonus")) if _game_state.has_method("get_relic_effect") else 0
 
 
 ## 전투 중 공유 인벤토리(배낭)에서 아이템 사용/장비 변경 시 세션 전투 수치를 즉시 동기화한다.
@@ -1062,7 +1066,7 @@ func sync_from_game_state(hp_delta_applied: int = 0) -> void:
 	if _game_state.has_method("get_equipment_bonuses"):
 		var eq_b: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
 		player["weapon_bonus"] = int(eq_b.get("weapon_bonus", 0))
-		player["defense"] = base_def + int(eq_b.get("defense_bonus", 0))
+		player["defense"] = base_def + int(eq_b.get("defense_bonus", 0)) + _get_relic_defense()
 	player["agility"] = base_agi
 	player["flee_bonus_pct"] = DiceCombat.get_flee_bonus_pct(_game_state)
 

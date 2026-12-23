@@ -2025,6 +2025,8 @@ func _initialize() -> void:
 	await _test_event_checks(gs_script, hud_script)
 	_test_landmarks(gs_script)
 	_test_new_tools(gs_script, hud_script)
+	_test_relics(gs_script, hud_script)
+	_test_endings(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -3460,3 +3462,196 @@ func _test_new_tools(gs_script: GDScript, hud_script: GDScript) -> void:
 		assert(in_drops and forage_script.DETERMINISTIC_CRAFT_RECIPES.has(id) and forage_script.DETERMINISTIC_DISMANTLE_RECIPES.has(id), "%s 드롭·조합·분해 누락" % id)
 	_free_board(b)
 	print("[PASS] 53. 조명탄·주사기·갈고리 밧줄 사용 확인")
+
+
+# 54) Batch F-2: 새 유물 9종의 효과와 RELIQUARY 표시
+func _test_relics(gs_script: GDScript, hud_script: GDScript) -> void:
+	var forage_script: GDScript = load("res://scripts/core/foraging_system.gd")
+	var gs = gs_script.new()
+	gs.reset_state(false)
+	var pool: Dictionary = {}
+	for relic: Dictionary in gs_script.RELIC_POOL:
+		assert(not pool.has(relic["id"]) and not str(relic["desc"]).is_empty(), "유물 ID 중복 또는 설명 누락")
+		pool[relic["id"]] = relic
+		assert(gs_script.I18N_TABLE["en"].has("ui.relic.%s.name" % relic["id"]) and gs_script.I18N_TABLE["ja"].has("ui.relic.%s.desc" % relic["id"]), "%s 번역 누락" % relic["id"])
+	assert(pool.size() == 14, "유물은 기존 5종 + 새 9종이어야 함")
+	var limit: int = gs.get_card_limit()
+
+	# 체온: 목도리 +3, 성냥갑은 모닥불 옆에서만 +4
+	var felt: float = gs.get_felt_temp()
+	gs.add_relic(pool["wool_scarf"])
+	gs.add_relic(pool["emergency_matchbox"])
+	assert(is_equal_approx(gs.get_felt_temp(), felt + 3.0), "목도리는 체감 온도 +3이어야 함")
+	gs.camp_context = {"campfire": true}
+	assert(is_equal_approx(gs.get_felt_temp(), felt + 3.0 + gs_script.WARMTH_CAMPFIRE + 4.0), "성냥갑은 모닥불 옆에서 +4여야 함")
+	# 밤: 수통, 회중시계
+	var thirst: Array[int] = []
+	for id: String in ["", "copper_canteen"]:
+		gs.reset_state(false)
+		if not id.is_empty():
+			gs.add_relic(pool[id])
+		var before: int = gs.thirst
+		gs.advance_day(false)
+		thirst.append(before - gs.thirst)
+	assert(thirst[0] - thirst[1] == 3, "수통은 밤사이 갈증을 3 덜어야 함: %s" % [thirst])
+	gs.set_stress(50)
+	gs.add_relic(pool["pocket_watch"])
+	gs.apply_sleep_rest_recovery({"zone": &"normal", "stress_relief": 10})
+	assert(gs.stress == 36 and gs.get_effective_stat("willpower") == 3, "회중시계는 수면 회복 +4, 정신력 +1이어야 함")
+	# 스탯·전투·의약품
+	gs.add_relic(pool["skeleton_keys"])
+	assert(gs.get_effective_stat("finesse") == 3 and gs.get_effective_stat("investigation") == 3, "열쇠뭉치는 손재주·조사 +1이어야 함")
+	var session_script: GDScript = load("res://scripts/core/combat_session.gd")
+	var def_before: int = int(session_script.new({}, [{"preset": &"zombie"}], gs).player["defense"])
+	gs.add_relic(pool["dog_tag"])
+	assert(int(session_script.new({}, [{"preset": &"zombie"}], gs).player["defense"]) == def_before + 1, "인식표는 실제 전투 방어를 올려야 함")
+	gs.add_relic(pool["medic_badge"])
+	gs.set_hp(40)
+	gs.add_card({"id": "syringe"})
+	forage_script.new(null, gs, 1).use_card_at(0, gs)
+	assert(gs.hp == 70 and gs.get_effective_stat("medicine") == 3, "구급대원 배지는 의약품 회복 +5여야 함")
+	# 시야, 추가 채집
+	var grid = _make_spawn_grid(load("res://scripts/core/hex_grid.gd"), gs)
+	var vision: int = grid.get_effective_vision_radius()
+	gs.add_relic(pool["brass_compass"])
+	assert(grid.get_effective_vision_radius() == vision + 1, "황동 나침반은 시야 +1이어야 함")
+	gs.add_relic(pool["hiking_backpack"])
+	var forage = forage_script.new(grid, gs, 4)
+	var extra: int = 0
+	for _i: int in range(80):
+		gs.current_ap = 4
+		grid.set_visit_count(Vector2i.ZERO, 1)
+		var res: Dictionary = forage.forage_at(Vector2i.ZERO, true, true, gs)
+		extra += 1 if not (res.get("extra_card", {}) as Dictionary).is_empty() else 0
+		while gs.get_card_count() > 0:
+			gs.remove_card_at(0)
+	assert(extra >= 4 and extra <= 24, "등산 배낭 추가 획득은 15%% 안팎이어야 함: %d/80" % extra)
+	assert(gs.get_card_limit() == limit, "새 유물은 40장 제한을 바꾸면 안 됨")
+	var copy = gs_script.new()
+	copy.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict())), false)
+	assert(copy.get_relic_effect("warmth") == 0 and copy.get_relic_effect("vision_bonus") == 1, "유물 효과는 저장·로드로 유지되어야 함")
+	copy.free()
+	var hud = hud_script.new()
+	hud.auto_bind_sibling_map_view = false
+	hud.set_game_state(gs)
+	hud._build_ui()
+	assert(hud.open_backpack_modal(hud_script.BACKPACK_TAB_RELIQUARY) and hud._backpack_reliquary_list_vbox.get_child_count() == gs.get_relics().size() + 1, "RELIQUARY에 보유 유물이 모두 나와야 함")
+	hud.free()
+	gs.free()
+	print("[PASS] 54. 유물 9종 효과와 유물함 표시 확인")
+
+
+# 55) Batch F-1: 특수 엔딩 4종의 조건, 결과창, 기록, 구버전 세이브
+func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
+	var ending: GDScript = load("res://scripts/core/ending_system.gd")
+	var hist: String = "user://test_ending_history.json"
+	_cleanup_file(hist)
+
+	# 군인 구출: 무전 단서 없이는 신호가 되지 않고, 신호 뒤에는 대피 지점까지 가야 한다
+	var b: Dictionary = _make_ending_board(gs_script, hud_script, hist)
+	var gs = b["gs"]
+	var grid = b["grid"]
+	var hud = b["hud"]
+	gs.add_card({"id": "signal_flare"})
+	hud.trigger_use_card(0)
+	assert(not gs.ending_progress["flare_sent"], "무전 단서 없이 쏜 조명탄은 구조 신호가 아니어야 함")
+	gs.add_card({"id": "radio_clue"})
+	gs.remove_card_at(0)
+	gs.add_card({"id": "signal_flare"})
+	hud.trigger_use_card(0)
+	var evac: Variant = ending.get_target_coord(gs, "evac_coord")
+	assert(gs.ending_progress["flare_sent"] and evac is Vector2i and grid.is_passable(evac), "단서가 있으면 조명탄으로 대피 지점이 정해져야 함")
+	assert(ending.evaluate(gs, Vector2i.ZERO) == &"", "대피 지점에 닿기 전에는 엔딩이 아니어야 함")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
+	var copy = gs_script.new()
+	assert(copy.from_save_dict(saved, false) and copy.ending_progress == gs.ending_progress, "엔딩 진행도는 저장·로드로 유지되어야 함")
+	saved.erase("ending_progress")
+	saved.erase("ending_id")
+	assert(copy.from_save_dict(saved, false) and copy.ending_progress == ending.make_default_progress(), "구버전 세이브는 빈 진행도로 읽어야 함")
+	assert(ending.normalize_progress({"trust": 3.0, "evac_coord": "x", "lab_clue": 1})["trust"] == 3, "잘못된 값은 기본값으로 바꿔야 함")
+	copy.free()
+	grid.set_player_coord(evac, true)
+	hud._on_map_player_moved(evac)
+	assert(gs.get_ending_id() == &"rescue" and hud._popup_outcome_label.text.contains("군인 구출"), "대피 지점에서 군인 구출 엔딩이 나와야 함")
+	_free_board(b)
+
+	# 생존자 팀: 식량을 나누면 +1, 함께 수색에 성공하면 +2
+	b = _make_ending_board(gs_script, hud_script, hist)
+	gs = b["gs"]
+	hud = b["hud"]
+	gs.day = 3
+	assert(not ending.should_meet_survivors(gs, 0.99) and ending.should_meet_survivors(gs, 0.0), "생존자는 확률로 만나야 함")
+	for step: int in range(5):
+		var is_risky: bool = step == 4
+		gs.add_card({"id": "canned_food"})
+		var offer: Dictionary = ending.build_offer(&"survivor_group", gs, Vector2i.ZERO)
+		offer["check_options"]["forced_die"] = 6
+		assert(hud.present_map_event(offer) and bool(hud.trigger_resolve_map_event(&"risky" if is_risky else &"safe")["ok"]), "생존자 이벤트 실패")
+		assert(not ending.should_meet_survivors(gs, 0.0), "같은 날 또 만나면 안 됨")
+		assert(gs.is_victory() == is_risky, "신뢰도 %d에서 엔딩 여부 불일치" % int(gs.ending_progress["trust"]))
+		gs.day += 2
+	assert(gs.get_ending_id() == &"survivors" and int(gs.ending_progress["trust"]) == 6, "신뢰도 6에서 합류 엔딩이 나와야 함")
+	_free_board(b)
+
+	# 연구소: 단서, 재료, 실패, 성공
+	b = _make_ending_board(gs_script, hud_script, hist)
+	gs = b["gs"]
+	grid = b["grid"]
+	hud = b["hud"]
+	assert(ending.roll_lab_clue(gs, grid, &"plain", 0.0) == null and ending.roll_lab_clue(gs, grid, &"city", 0.5) == null, "단서는 도시·폐허에서 확률로만 나와야 함")
+	var lab: Variant = ending.roll_lab_clue(gs, grid, &"city", 0.0)
+	assert(lab is Vector2i and grid.get_poi_type(lab) == &"lab" and grid.get_visibility(lab) != 0, "단서를 찾으면 연구소가 지도에 드러나야 함")
+	assert(ending.roll_lab_clue(gs, grid, &"city", 0.0) == null, "연구소는 한 곳이어야 함")
+	grid.set_player_coord(lab, true)
+	hud._on_map_player_moved(lab)
+	assert(hud.has_pending_map_event() and hud._event_risky_button.disabled and hud.trigger_resolve_map_event(&"risky")["reason"] == &"missing_materials", "재료가 없으면 합성이 막혀야 함")
+	hud.trigger_resolve_map_event(&"safe")
+	hud._resume_tile_event()
+	assert(not hud.has_pending_map_event(), "물러난 뒤 같은 자리에서 바로 다시 묻지 않아야 함")
+	for die: int in [1, 6]:
+		while gs.get_card_count() > 0:
+			gs.remove_card_at(0)
+		for id: String in ["antibiotics", "syringe"]:
+			gs.add_card({"id": id})
+		var offer: Dictionary = ending.build_offer(&"lab_research", gs, lab)
+		offer["check_options"]["forced_die"] = die
+		hud.present_map_event(offer)
+		hud.trigger_resolve_map_event(&"risky")
+		assert(_count_id(gs, "syringe") == 0 and _count_id(gs, "antibiotics") == (1 if die == 1 else 0), "실패하면 주사기만, 성공하면 재료를 모두 써야 함")
+	assert(gs.get_ending_id() == &"vaccine", "합성에 성공하면 백신 엔딩이 나와야 함")
+	_free_board(b)
+
+	# 헐크화: 중증 감염에서만, 변이를 두 번 견디면
+	b = _make_ending_board(gs_script, hud_script, hist)
+	gs = b["gs"]
+	hud = b["hud"]
+	assert(not ending.should_mutate(gs, 0.0), "감염이 낮으면 변이가 오지 않아야 함")
+	gs.set_infection(80)
+	assert(ending.should_mutate(gs, 0.0) and not ending.should_mutate(gs, 0.9), "중증이면 확률로 변이가 와야 함")
+	for step: int in range(2):
+		hud._mutation_due = true
+		assert(hud._try_story_event(Vector2i.ZERO, false), "변이 이벤트가 떠야 함")
+		hud._pending_map_event["check_options"]["forced_die"] = 6
+		hud.trigger_resolve_map_event(&"risky")
+		assert(gs.is_victory() == (step == 1), "변이 두 번째에 엔딩이 나와야 함")
+	assert(gs.get_ending_id() == &"hulk" and hud._popup_outcome_label.text.contains("헐크화"), "헐크화 엔딩 결과창 불일치")
+	var entries: Array = gs.load_run_history(hist)
+	assert(entries.size() == 4 and entries.map(func(e: Dictionary) -> String: return e["ending_id"]) == ["hulk", "vaccine", "survivors", "rescue"], "엔딩마다 기록이 한 번씩 남아야 함")
+	hud._ensure_main_menu_overlay()
+	hud.toggle_menu_history()
+	assert(hud._menu_history_label.text.contains("4/5") and hud._menu_history_label.text.contains("승리 · 백신 개발"), "RECORDS에 엔딩 이름이 나와야 함: %s" % hud._menu_history_label.text)
+	assert(hud.open_ending_panel() and hud.is_any_dialog_open(), "엔딩 단서 창이 열려야 함")
+	hud.close_ending_panel()
+	_free_board(b)
+	_cleanup_file(hist)
+	print("[PASS] 55. 특수 엔딩 4종 조건·결과·기록 확인")
+
+
+func _make_ending_board(gs_script: GDScript, hud_script: GDScript, hist: String) -> Dictionary:
+	var b: Dictionary = _make_board(gs_script, hud_script, 9)
+	b["grid"].set_player_coord(Vector2i.ZERO, true)
+	b["hud"].set_foraging_system(load("res://scripts/core/foraging_system.gd").new(b["grid"], b["gs"], 5))
+	b["hud"]._run_history_path = hist
+	b["hud"].auto_save_enabled = true
+	b["hud"]._auto_save_path = TEST_SAVE_PATH
+	return b

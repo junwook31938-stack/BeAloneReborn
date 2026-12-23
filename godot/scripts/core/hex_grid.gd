@@ -85,6 +85,7 @@ const POI_TENT: StringName = &"tent"
 const POI_SUPPLY_POST: StringName = &"supply_post"
 const POI_WINDMILL: StringName = &"windmill"
 const POI_CAVE: StringName = &"cave"
+const POI_LAB: StringName = &"lab"
 
 const POI_TABLE: Dictionary = {
 	POI_HOUSE: {"label": "폐가", "short": "집", "default_drops": 1},
@@ -92,6 +93,7 @@ const POI_TABLE: Dictionary = {
 	POI_SUPPLY_POST: {"label": "보급 초소", "short": "초", "default_drops": 2},
 	POI_WINDMILL: {"label": "풍차", "short": "풍", "default_drops": 2},
 	POI_CAVE: {"label": "동굴", "short": "굴", "default_drops": 1},
+	POI_LAB: {"label": "연구소", "short": "연", "default_drops": 3},
 }
 
 # 진입·설치 시 거점(GameState.has_shelter)으로 인정하는 POI
@@ -342,7 +344,9 @@ func get_terrain_vision_penalty(coord: Vector2i) -> int:
 
 func get_effective_vision_radius(origin: Vector2i = player_coord, base_radius: int = -1) -> int:
 	var effective_base: int = vision_radius if base_radius < 0 else maxi(1, base_radius)
-	return maxi(1, effective_base - get_terrain_vision_penalty(origin) + get_terrain_vision_bonus(origin))
+	var state: Node = get_game_state()
+	var relic_bonus: int = int(state.call("get_relic_effect", "vision_bonus")) if base_radius < 0 and state != null and state.has_method("get_relic_effect") else 0
+	return maxi(1, effective_base - get_terrain_vision_penalty(origin) + get_terrain_vision_bonus(origin) + relic_bonus)
 
 
 ## 농지처럼 트인 지형이거나 절벽과 맞닿은 칸이면 시야 +1 (중첩되지 않음).
@@ -2104,6 +2108,34 @@ func _try_place_landmark(coord: Vector2i, terrain: StringName) -> void:
 		set_tile_poi(coord, POI_CAVE)
 	elif terrain == TERRAIN_PLAIN and roll >= 1.0 - WINDMILL_CHANCE:
 		set_tile_poi(coord, POI_WINDMILL)
+
+
+## 직선으로 min_steps칸 이상 떨어져 있고 걸어서 max_steps칸 안에 닿는 빈 칸 하나를 고르고 지도에 드러낸다. 같은 맵·출발점이면 결과가 같다. 없으면 null.
+func find_walkable_target(from: Vector2i, min_steps: int, max_steps: int, salt: String) -> Variant:
+	if dynamic_expansion_enabled:
+		expand_around(from, max_steps)
+	var steps: Dictionary = {from: 0}
+	var queue: Array[Vector2i] = [from]
+	var candidates: Array[Vector2i] = []
+	var head: int = 0
+	while head < queue.size():
+		var current: Vector2i = queue[head]
+		head += 1
+		if hex_distance(from, current) >= min_steps and get_poi_type(current).is_empty() and get_active_event_id(current).is_empty():
+			candidates.append(current)
+		if int(steps[current]) >= max_steps:
+			continue
+		for nb: Vector2i in get_neighbors(current):
+			if has_tile(nb) and is_passable(nb) and not steps.has(nb):
+				steps[nb] = int(steps[current]) + 1
+				queue.append(nb)
+	if candidates.is_empty():
+		return null
+	var target: Vector2i = candidates[posmod(hash([map_seed, from.x, from.y, salt]), candidates.size())]
+	if get_visibility(target) == VisibilityState.UNEXPLORED:
+		(_tiles[target] as Dictionary)["visibility"] = VisibilityState.EXPLORED
+	visibility_changed.emit()
+	return target
 
 
 ## 주변 radius칸을 한 번 훑어보게 한다. 다음에 시야가 갱신되면 '탐험함'으로 남는다. 새로 드러난 칸 수를 돌려준다.

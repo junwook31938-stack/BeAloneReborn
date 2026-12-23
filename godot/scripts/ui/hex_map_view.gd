@@ -1045,6 +1045,17 @@ func _draw_enemy_destination_marker(center: Vector2, color: Color) -> void:
 	draw_polyline(_close_polygon(corners), Color(color, 0.85), maxf(1.6, hex_size * 0.04), true)
 
 
+## 구조 신호를 보낸 뒤 정해진 대피 지점인지 (엔딩: 군인 구출)
+func _is_evac_coord(coord: Vector2i) -> bool:
+	if _game_state == null or _game_state.get("ending_progress") == null:
+		return false
+	return EndingSystem.get_target_coord(_game_state, "evac_coord") == coord
+
+
+func _get_evac_label() -> String:
+	return str(_game_state.call("t", "ui.ending.evac", "대피", []))
+
+
 func _load_board_piece_texture(path: String) -> Texture2D:
 	if path.is_empty():
 		return null
@@ -1569,6 +1580,10 @@ func _draw_tile_markers(
 				poi_path = "res://assets/miniatures/poi_windmill.png"
 			HexGrid.POI_CAVE:
 				poi_path = "res://assets/miniatures/poi_cave.png"
+			HexGrid.POI_LAB:
+				poi_path = "res://assets/miniatures/poi_lab.png"
+				if _load_board_piece_texture(poi_path) == null: # 연구소 그림이 들어오기 전까지
+					poi_path = "res://assets/miniatures/poi_supply_post.png"
 		var poi_tex: Texture2D = _load_board_piece_texture(poi_path)
 		if poi_tex != null:
 			var p_sz: float = hex_size * 0.96
@@ -1582,6 +1597,10 @@ func _draw_tile_markers(
 			var c_offset: Vector2 = Vector2(hex_size * 0.34, hex_size * 0.16) if (coord == grid.player_coord or poi_type != HexGrid.POI_NONE) else Vector2.ZERO
 			var c_rect: Rect2 = Rect2(center.x + c_offset.x - c_sz * 0.5, center.y + c_offset.y - c_sz * 0.58, c_sz, c_sz)
 			draw_texture_rect(camp_tex, c_rect, false, Color(1.0, 1.0, 1.0, alpha))
+	if _is_evac_coord(coord):
+		draw_arc(center, hex_size * 0.62, 0.0, TAU, 40, COLOR_PLAYER_OUTER, maxf(2.5, hex_size * 0.07), true)
+		if font != null:
+			_draw_shadowed_string(font, center + Vector2(-hex_size * 0.5, hex_size * 0.78), _get_evac_label(), HORIZONTAL_ALIGNMENT_CENTER, hex_size, maxi(12, font_size), COLOR_PLAYER_OUTER)
 	if (not poi_short.is_empty() or is_depleted) and font != null:
 		var badge_text: String = "고갈" if is_depleted else poi_short
 		var badge_color: Color = Color(0.68, 0.70, 0.74, 0.85 * alpha) if is_depleted else Color(0.98, 0.93, 0.74, 0.96 * alpha)

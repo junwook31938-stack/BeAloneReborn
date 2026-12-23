@@ -663,6 +663,12 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "cloth", "weight": 20, "tags": ["재료"]},
 		{"id": "wood_log", "weight": 20, "tags": ["재료"]},
 	],
+	&"lab": [
+		{"id": "antibiotics", "weight": 30, "tags": ["의약품", "일회용"]},
+		{"id": "syringe", "weight": 30, "tags": ["의약품", "일회용"]},
+		{"id": "disinfectant", "weight": 25, "tags": ["의약품", "일회용"]},
+		{"id": "painkiller", "weight": 15, "tags": ["의약품", "일회용"]},
+	],
 	&"cave": [
 		{"id": "flint", "weight": 30, "tags": ["도구", "재료"]},
 		{"id": "stone", "weight": 25, "tags": ["재료"]},
@@ -1041,6 +1047,14 @@ func forage_at(
 			forage_rejected.emit(coord, &"add_card_failed")
 			return _make_result(false, &"add_card_failed", coord, terrain, ap_cost, {}, 0)
 
+	# 유물(낡은 등산 배낭): 카드 한도를 넘기지 않는 선에서 한 장 더 담는다
+	var extra_card: Dictionary = {}
+	var extra_pct: int = int(state.call("get_relic_effect", "forage_extra_pct")) if state.has_method("get_relic_effect") else 0
+	if extra_pct > 0 and _rng.randi_range(1, 100) <= extra_pct:
+		extra_card = _roll_drop_card(terrain, poi_type, luck_pct)
+		if extra_card.is_empty() or not bool(state.call("add_card", extra_card, false)):
+			extra_card = {}
+
 	_add_infection(state, infection_gain)
 	var remaining_drops: int = -1
 	var tile_depleted: bool = false
@@ -1070,6 +1084,8 @@ func forage_at(
 	result["loud_noise_event"] = loud_event
 	result["noise_status"] = get_noise_status_summary()
 	result["card_deferred"] = defer_card_add
+	result["extra_card"] = extra_card
+	result["lab_coord"] = EndingSystem.roll_lab_clue(state, _hex_grid, terrain, _rng.randf()) if EndingSystem.LAB_CLUE_CHANCE.has(terrain) and state.get("ending_progress") != null else null
 	result["infection_added"] = infection_gain
 	result["day"] = current_day
 	result["visit_count"] = visit_count
@@ -2169,6 +2185,8 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 		return {"ok": false, "reason": &"not_usable", "card": target_card, "effect": {}}
 
 	var delta: Dictionary = effect.get("delta", {}) as Dictionary
+	if int(delta.get("hp", 0)) > 0 and get_item_category(target_card) == ITEM_CATEGORY_MEDICINE and state.has_method("get_relic_effect"):
+		delta["hp"] = int(delta["hp"]) + int(state.call("get_relic_effect", "medicine_heal")) # 유물(구급대원 배지)
 	state.call(
 		"apply_vital_deltas",
 		int(delta.get("hp", 0)),
@@ -2212,6 +2230,9 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 	if not field.is_empty() and _hex_grid != null:
 		revealed = _hex_grid.reveal_area(_hex_grid.player_coord, int(field.get("reveal_radius", 0)))
 		add_noise(int(field.get("noise", 0)), _hex_grid.player_coord)
+	var evac_coord: Variant = null
+	if str(target_card.get("id", "")) == "signal_flare" and _hex_grid != null and state.get("ending_progress") != null:
+		evac_coord = EndingSystem.send_rescue_signal(state, _hex_grid)
 	card_used.emit(target_card.duplicate(true), effect.duplicate(true))
 	return {
 		"ok": true,
@@ -2220,6 +2241,7 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 		"effect": effect,
 		"field": field,
 		"revealed_tiles": revealed,
+		"evac_coord": evac_coord,
 		"remaining_charges": remaining_charges,
 		"replaced_with_empty": replaced_with_empty,
 		"became_empty": replaced_with_empty,
@@ -2664,6 +2686,15 @@ func resolve_map_event(
 		_hex_grid.consume_tile_event(coord)
 	map_event_triggered.emit(event_result.duplicate(true))
 	return event_result
+
+
+## 이야기 이벤트용 난수 (시드 고정 테스트를 위해 이 시스템의 난수기를 함께 쓴다)
+func roll_unit() -> float:
+	return _rng.randf()
+
+
+func build_reward_card(card_id: String) -> Dictionary:
+	return _build_item_card(card_id, _get_event_card_tags(card_id))
 
 
 func _get_event_card_tags(card_id: String) -> Array:
