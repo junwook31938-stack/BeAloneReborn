@@ -23,7 +23,7 @@ const DIE_PX: Array[float] = [84.0, 66.0]
 const DICE_GAP: float = 34.0
 const STAGE_BASE_H: float = 216.0 # 무대가 이보다 높으면 주사위도 그만큼 키운다
 const MAX_DIE_SCALE: float = 1.4
-const FACE_PATH: String = "res://assets/ui/dice/die_d6_%d.png"
+const FACE_PATH: String = "res://art/ui/dice/die_d6_%d.png"
 
 var _time: float = 0.0
 var _hold_sec: float = HOLD_SEC

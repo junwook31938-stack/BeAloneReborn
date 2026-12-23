@@ -185,8 +185,8 @@ const DEFAULT_STARTING_ITEMS: Array[Dictionary] = [
 		"label": "통조림",
 		"description": "보존 기간이 긴 비상 식량. 허기를 크게 채우고 체력을 소폭 회복합니다.",
 		"category": "food",
-		"card_path": "res://assets/items/card_canned_food.png",
-		"icon_path": "res://assets/items/item_canned_food.png",
+		"card_path": "res://art/items/card_canned_food.png",
+		"icon_path": "res://art/items/item_canned_food.png",
 		"tags": ["식량", "일회용"],
 		"effect": {"category": &"food", "kind": &"consumable", "label": "통조림", "delta": {"hp": 4, "stress": -2, "hunger": 22, "thirst": 4}},
 	},
@@ -198,8 +198,8 @@ const DEFAULT_STARTING_ITEMS: Array[Dictionary] = [
 		"label": "나뭇가지",
 		"description": "모닥불·창 제작에 쓰이는 기본 목재 재료입니다.",
 		"category": "general",
-		"card_path": "res://assets/items/card_branch.png",
-		"icon_path": "res://assets/items/item_branch.png",
+		"card_path": "res://art/items/card_branch.png",
+		"icon_path": "res://art/items/item_branch.png",
 		"tags": ["재료"],
 	},
 	{
@@ -210,8 +210,8 @@ const DEFAULT_STARTING_ITEMS: Array[Dictionary] = [
 		"label": "생수병",
 		"description": "깨끗한 식수(최대 3회). 다 마시거나 비우면 빈 물병이 남습니다.",
 		"category": "food",
-		"card_path": "res://assets/items/card_water_bottle.png",
-		"icon_path": "res://assets/items/item_water_bottle.png",
+		"card_path": "res://art/items/card_water_bottle.png",
+		"icon_path": "res://art/items/item_water_bottle.png",
 		"charges": 3,
 		"max_charges": 3,
 		"tags": ["수분", "용기"],
@@ -3738,6 +3738,14 @@ func _is_valid_save_payload(data: Dictionary) -> bool:
 	return true
 
 
+## 예전 저장의 카드는 옛 그림 폴더(assets) 경로를 갖고 있다. 이어하기에서도 새 그림(res://art/)이 나오게 바꾼다.
+static func _migrate_saved_art_paths(raw_text: String) -> String:
+	var migrated: String = raw_text
+	for folder: String in ["items", "relics", "conditions", "enemies", "cards", "pois", "miniatures", "tokens", "ui/icons"]:
+		migrated = migrated.replace("res://assets/%s/" % folder, "res://art/%s/" % folder)
+	return migrated
+
+
 func _read_save_file_dict(target_path: String, warn_on_error: bool = true) -> Dictionary:
 	if not FileAccess.file_exists(target_path):
 		return {"ok": false, "reason": &"file_not_found", "data": {}}
@@ -3752,7 +3760,7 @@ func _read_save_file_dict(target_path: String, warn_on_error: bool = true) -> Di
 	file.close()
 
 	var json: JSON = JSON.new()
-	var parse_err: Error = json.parse(raw_text)
+	var parse_err: Error = json.parse(_migrate_saved_art_paths(raw_text))
 	if parse_err != OK or not (json.data is Dictionary):
 		if warn_on_error:
 			push_warning("GameState.load_from_file: JSON 파싱 실패 (%s)." % target_path)

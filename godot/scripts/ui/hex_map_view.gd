@@ -15,8 +15,8 @@ signal motion_started
 signal motion_finished
 
 const BoardMotion := preload("res://scripts/ui/board_motion.gd")
-const PLAYER_PIECE_PATH: String = "res://assets/enemies/piece_player.png"
-const PLAYER_RING_PATH: String = "res://assets/pieces/base_ring_player.png"
+const PLAYER_PIECE_PATH: String = "res://art/enemies/piece_player.png"
+const PLAYER_RING_PATH: String = "res://art/pieces/base_ring_player.png"
 const PLAYER_PIECE_SCALE: float = 1.24
 const GROUP_ICON_MAX: int = 4 # 한 칸에 모인 적의 얼굴은 여기까지 그리고 나머지는 +n으로 줄인다
 const ENEMY_PIECE_SCALE: float = 1.16
@@ -67,7 +67,7 @@ const COLOR_PLAYER_HALO: Color = Color(0.28, 0.20, 0.12, 0.42)
 const COLOR_PLAYER_OUTER: Color = Color(0.83, 0.68, 0.22, 1.0)
 const COLOR_PLAYER_INNER: Color = Color(0.98, 0.96, 0.91, 1.0)
 
-const BACKDROP_TEXTURE_PATH: String = "res://assets/combat/combat_hex_bg.png"
+const BACKDROP_TEXTURE_PATH: String = "res://art/combat/combat_hex_bg.png"
 const COLOR_BOARD_PARCHMENT: Color = Color(0.96, 0.92, 0.84, 1.0)
 const COLOR_RIVER_SEAM_WATER: Color = Color(0.55, 0.71, 0.78, 0.92)
 const COLOR_RIVER_SEAM_BANK: Color = Color(0.85, 0.74, 0.56, 0.85)
@@ -79,7 +79,7 @@ const COLOR_ROAD_SEAM_EDGE: Color = Color(0.68, 0.56, 0.39, 0.82)
 const COLOR_ROAD_SEAM_SURFACE: Color = Color(0.91, 0.84, 0.70, 0.92)
 const TILE_UV_SCALE: float = 0.416
 # V2-14 이벤트 미니어처: [파일, 원본에서 그림이 있는 영역]
-const EVENT_TOKEN_DIRS: Array[String] = ["res://assets/tokens/", "res://assets/miniatures/"]
+const EVENT_TOKEN_DIRS: Array[String] = ["res://art/tokens/", "res://art/miniatures/"]
 const EVENT_TOKENS: Dictionary = {
 	&"supply_cache": ["token_supply_cache_chest.png", Rect2(200, 272, 626, 512)],
 	&"noise_trap": ["token_bear_trap_snare.png", Rect2(150, 260, 750, 540)],
@@ -93,7 +93,7 @@ const EVENT_TOKENS: Dictionary = {
 	&"quarantine_crate": ["token_airdrop_relief_crate.png", Rect2(137, 257, 776, 547)],
 }
 const EVENT_TOKEN_SOURCE_SIZE: float = 1024.0
-const EVAC_TOKEN: Array = ["res://assets/tokens/token_evac_point.png", Rect2(79, 104, 866, 773)]
+const EVAC_TOKEN: Array = ["res://art/tokens/token_evac_point.png", Rect2(79, 104, 866, 773)]
 # 물가 없는 호수 그림. 이어진 호수는 이 그림 위에 뭍과 맞닿은 변에만 물가를 얹는다
 const LAKE_OPEN_KEY: StringName = &"lake_open"
 const OVERLAY_SQUARE_UV_SCALE: float = 0.412
@@ -122,8 +122,8 @@ const COLOR_FOG_ROAD_DOT: Color = Color(0.62, 0.45, 0.25, 0.85)
 const DEFAULT_DRAG_THRESHOLD_PX: float = 12.0
 # 화면 밖 타일은 그리지 않되, 가장자리에서 이음새·안개 점·말이 잘리지 않게 타일 1칸(세로 지름 = hex_size * 2)만큼 더 그린다
 const VIEW_CULL_MARGIN_IN_HEX_SIZE: float = 2.0
-const TILE_TEXTURE_DIR: String = "res://assets/tiles/"
-const OVERLAY_TEXTURE_DIR: String = "res://assets/overlays/"
+const TILE_TEXTURE_DIR: String = "res://art/tiles/"
+const OVERLAY_TEXTURE_DIR: String = "res://art/overlays/"
 const OVERLAY_SHAPES: Array[StringName] = [
 	&"cap",
 	&"straight",
@@ -131,7 +131,7 @@ const OVERLAY_SHAPES: Array[StringName] = [
 	&"curve_sharp",
 	&"hub",
 ]
-# res://assets/overlays/ 5종 시트(river_*.png, road_*.png)는 하단(+90°, 6시) 기준으로 제작되어
+# res://art/overlays/ 5종 시트(river_*.png, road_*.png)는 하단(+90°, 6시) 기준으로 제작되어
 # 모든 조각은 pointy-top dir 0(동쪽) 기준 -90° + 60°*k 로만 회전한다.
 const OVERLAY_BASE_ROTATION_DEG: float = -90.0
 # 같은 지형·물길의 그림 여러 장: tile_{지형}_v4_01.png, river_{모양}_v4_01.png부터 번호가 이어지는 만큼 자동으로 쓴다
@@ -1077,24 +1077,24 @@ func _load_board_piece_texture(path: String) -> Texture2D:
 func _resolve_enemy_board_piece_path(ent_type: String) -> String:
 	var key: String = ent_type.strip_edges().to_lower()
 	if key == "raider" or key == "scavenger":
-		return "res://assets/enemies/piece_raider.png"
+		return "res://art/enemies/piece_raider.png"
 	if key == "feral_dog" or key == "pack_alpha":
-		return "res://assets/enemies/piece_hound.png"
+		return "res://art/enemies/piece_hound.png"
 	if key == "infected_brute":
-		return "res://assets/enemies/piece_horde.png"
+		return "res://art/enemies/piece_horde.png"
 	if key == "armored_stalker":
-		return "res://assets/enemies/piece_seeker.png"
-	return "res://assets/enemies/piece_zombie.png"
+		return "res://art/enemies/piece_seeker.png"
+	return "res://art/enemies/piece_zombie.png"
 
 
 func _resolve_enemy_board_ring_path(threat_label: String, ent_type: String) -> String:
 	var t: String = threat_label.strip_edges().to_lower()
 	var k: String = ent_type.strip_edges().to_lower()
 	if t.contains("높") or t.contains("위험") or t == "high" or k == "infected_brute" or k == "armored_stalker" or k == "pack_alpha":
-		return "res://assets/pieces/base_ring_high.png"
+		return "res://art/pieces/base_ring_high.png"
 	if t.contains("보통") or t == "medium" or k == "raider" or k == "scavenger":
-		return "res://assets/pieces/base_ring_medium.png"
-	return "res://assets/pieces/base_ring_low.png"
+		return "res://art/pieces/base_ring_medium.png"
+	return "res://art/pieces/base_ring_low.png"
 
 
 func _draw_board_miniature_piece(
@@ -1379,7 +1379,7 @@ func _build_rotated_overlay_uvs(
 	var uv_center: Vector2 = Vector2(0.5, 0.5)
 	var sample_r_px: float = minf(tex_w, tex_h) * OVERLAY_SQUARE_UV_SCALE
 	if is_cropped_sheet:
-		# res://assets/overlays/ 크롭 시트(494x604) 내부 헥스 중심과 외곽선 안쪽 안전 반경으로 클리핑해
+		# res://art/overlays/ 크롭 시트(494x604) 내부 헥스 중심과 외곽선 안쪽 안전 반경으로 클리핑해
 		# 검은 헥스 프레임·하단 라벨 잔여물을 제거하고 종횡비를 유지한다.
 		uv_center = Vector2(0.502, 0.528 if kind == &"river" else 0.516)
 		sample_r_px = tex_w * 0.40
@@ -1681,19 +1681,19 @@ func _draw_tile_markers(
 		var poi_path: String = ""
 		match poi_type:
 			HexGrid.POI_HOUSE:
-				poi_path = "res://assets/miniatures/poi_house.png"
+				poi_path = "res://art/miniatures/poi_house.png"
 			HexGrid.POI_TENT:
-				poi_path = "res://assets/miniatures/poi_tent.png"
+				poi_path = "res://art/miniatures/poi_tent.png"
 			HexGrid.POI_SUPPLY_POST:
-				poi_path = "res://assets/miniatures/poi_supply_post.png"
+				poi_path = "res://art/miniatures/poi_supply_post.png"
 			HexGrid.POI_WINDMILL:
-				poi_path = "res://assets/miniatures/poi_windmill.png"
+				poi_path = "res://art/miniatures/poi_windmill.png"
 			HexGrid.POI_CAVE:
-				poi_path = "res://assets/miniatures/poi_cave.png"
+				poi_path = "res://art/miniatures/poi_cave.png"
 			HexGrid.POI_LAB:
-				poi_path = "res://assets/miniatures/poi_lab.png"
+				poi_path = "res://art/miniatures/poi_lab.png"
 				if _load_board_piece_texture(poi_path) == null: # 그림이 없을 때의 대체
-					poi_path = "res://assets/miniatures/poi_supply_post.png"
+					poi_path = "res://art/miniatures/poi_supply_post.png"
 		var poi_tex: Texture2D = _load_board_piece_texture(poi_path)
 		if poi_tex != null:
 			var p_sz: float = hex_size * 0.96
@@ -1701,7 +1701,7 @@ func _draw_tile_markers(
 			var p_alpha: float = alpha * (0.48 if is_depleted else 0.98)
 			draw_texture_rect(poi_tex, p_rect, false, Color(1.0, 1.0, 1.0, p_alpha))
 	if has_camp:
-		var camp_tex: Texture2D = _load_board_piece_texture("res://assets/miniatures/poi_campfire.png")
+		var camp_tex: Texture2D = _load_board_piece_texture("res://art/miniatures/poi_campfire.png")
 		if camp_tex != null:
 			var c_sz: float = hex_size * 0.72
 			var c_offset: Vector2 = Vector2(hex_size * 0.34, hex_size * 0.16) if (coord == grid.player_coord or poi_type != HexGrid.POI_NONE) else Vector2.ZERO
@@ -1776,7 +1776,7 @@ func _draw_animal_trail(origin: Vector2) -> void:
 	if trail["caught"] == null and int(trail["found"]) < path.size() - 2 or grid.get_visibility(animal_coord) == HexGrid.VisibilityState.UNEXPLORED:
 		return
 	var center: Vector2 = origin + HexGrid.axial_to_pixel(animal_coord, hex_size)
-	var piece: Texture2D = _load_board_piece_texture("res://assets/enemies/piece_%s.png" % trail["species"])
+	var piece: Texture2D = _load_board_piece_texture("res://art/enemies/piece_%s.png" % trail["species"])
 	if piece != null:
 		var side: float = hex_size * float(ANIMAL_PIECE_SCALE[trail["species"]])
 		var feet: Vector2 = center + Vector2(0.0, hex_size * 0.38)

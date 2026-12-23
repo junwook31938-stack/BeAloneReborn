@@ -35,14 +35,14 @@ const STORY_EVENTS: Dictionary = {
 		"title": "생존자 무리",
 		"description": "모닥불 연기 너머에서 몇 사람이 손을 흔듭니다. 함께 살아남을 동료가 될지도 모릅니다.",
 		"threat": &"low",
-		"art_path": "res://assets/pois/card_camp_tent.png",
+		"art_path": "res://art/pois/card_camp_tent.png",
 		"check": {"stat": "willpower", "dc": 6, "items": {"medkit": 2, "radio_clue": 1, "chocolate": 1}},
 	},
 	EVENT_LAB: {
 		"title": "버려진 연구소",
 		"description": "비상 전원이 아직 살아 있습니다. 재료만 있으면 백신을 만들어 볼 수 있습니다.",
 		"threat": &"medium",
-		"art_path": "res://assets/pois/card_supply_post.png",
+		"art_path": "res://art/pois/card_supply_post.png",
 		"check": {"stat": "medicine", "dc": 7, "items": {"medkit": 2, "disinfectant": 1}},
 	},
 	EVENT_MUTATION: {

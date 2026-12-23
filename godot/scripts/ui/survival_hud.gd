@@ -18,7 +18,7 @@ const NOISE_PULSE_RATIO: float = 0.75 # 소음이 한계의 이 비율을 넘으
 const PANEL_MARGIN: float = 14.0
 const GAME_TITLE: String = "WildCamp"
 const DIALOG_DIM_COLOR: Color = Color(0.24, 0.16, 0.08, 0.30) # 창 뒤에 까는 갈색 반투명 바탕
-const COMBAT_ART_DIRS: Array[String] = ["res://assets/ui/combat/", "res://assets/combat/"] # 앞쪽 폴더를 먼저 찾는다
+const COMBAT_ART_DIRS: Array[String] = ["res://art/ui/combat/", "res://art/combat/"] # 앞쪽 폴더를 먼저 찾는다
 # 아이템 id -> 퀵 아이콘 (tools/slice_combat_kit.gd 가 만든다). 없는 아이템은 기존 아이콘을 쓴다.
 const COMBAT_QUICK_ICONS: Dictionary = {
 	"bandage": "bandage", "smoke_bomb": "smoke_bomb", "antibiotics": "pill_bottle", "painkiller": "pill_bottle",
@@ -31,7 +31,7 @@ const MOBILE_MAX_FPS: int = 30
 const MOBILE_BACKGROUND_MAX_FPS: int = 5
 # 시험용. 일부 Android 기기에서 화면이 깜빡인 사례가 있어 실기기 확인 전에는 켜지 않는다.
 const MOBILE_LOW_PROCESSOR_MODE: bool = false
-const MENU_SLICE_DIR: String = "res://assets/ui/slices/" # tools/slice_main_menu_kit.gd 가 만든다
+const MENU_SLICE_DIR: String = "res://art/ui/slices/" # tools/slice_main_menu_kit.gd 가 만든다
 const TITLE_BADGE_PATH: String = MENU_SLICE_DIR + "logo_badge.png"
 const TITLE_LOGO_PATH: String = "res://assets/ui/WildCamp_Title_Logo_Silhouette.png"
 # 로고 원본(1344x756)에서 장식 테두리를 뺀 엠블럼 영역 (비율)
@@ -69,7 +69,7 @@ const EVENT_VIGNETTES: Dictionary = {
 	&"mutation": ["vignette_mutation.png", Rect2(112, 63, 1120, 630)],
 	&"quarantine_crate": ["vignette_airdrop_relief_crate.png", Rect2(345, 100, 655, 368)],
 }
-const RELIC_ICON_DIR: String = "res://assets/relics/" # 그림이 없으면 별표로 보여 준다
+const RELIC_ICON_DIR: String = "res://art/relics/" # 그림이 없으면 별표로 보여 준다
 const TRAP_ITEM_ID: String = "snare"
 const TRAP_DEFAULT_USES: int = 4
 const NO_NOISE_SOURCE: Vector2i = Vector2i(999999, 999999)
@@ -110,8 +110,8 @@ const RIBBON_VITALS: Array[Dictionary] = [
 	{"key": "hunger", "icon": "icon_food", "symbol": "◆", "inverse": false, "show_change": false},
 	{"key": "thirst", "icon": "icon_water", "symbol": "●", "inverse": false, "show_change": false},
 	{"key": "stress", "icon": "icon_stress", "symbol": "◈", "inverse": false, "show_change": false},
-	{"key": "infection", "icon": "res://assets/ui/icons/icon_debuff_infection.png", "symbol": "☣", "inverse": true, "show_change": true},
-	{"key": "body_temp", "icon": "res://assets/ui/icons/icon_body_temp.png", "symbol": "℃", "inverse": false, "show_change": true},
+	{"key": "infection", "icon": "res://art/ui/icons/icon_debuff_infection.png", "symbol": "☣", "inverse": true, "show_change": true},
+	{"key": "body_temp", "icon": "res://art/ui/icons/icon_body_temp.png", "symbol": "℃", "inverse": false, "show_change": true},
 ]
 const DOCK_BUTTON_EXTRA_HEIGHT: float = 18.0
 const AP_SPENT_TINT: Color = Color(1.0, 0.62, 0.45)
@@ -119,8 +119,8 @@ const TILE_ENEMY_ICON_MAX: int = 4
 const TILE_ENEMY_ICON_SIZE: Vector2 = Vector2(42.0, 42.0)
 const ACTION_ROW_HEIGHT: float = 52.0
 # 가방·조합·분해 공용 카드. 테두리 그림에서 실제 카드가 있는 영역(비율)만 잘라 쓴다.
-const CARD_FRAME_STANDARD: Array = ["res://assets/cards/frame_card_standard.png", Rect2(0.055, 0.045, 0.89, 0.91)]
-const CARD_FRAME_GOLD: Array = ["res://assets/cards/frame_card_gold.png", Rect2(0.095, 0.062, 0.81, 0.876)]
+const CARD_FRAME_STANDARD: Array = ["res://art/cards/frame_card_standard.png", Rect2(0.055, 0.045, 0.89, 0.91)]
+const CARD_FRAME_GOLD: Array = ["res://art/cards/frame_card_gold.png", Rect2(0.095, 0.062, 0.81, 0.876)]
 const ITEM_ART_REGION: Rect2 = Rect2(0.10, 0.10, 0.80, 0.80) # 원본 그림의 빈 가장자리를 뺀 영역
 const ITEM_CARD_ASPECT: float = 1.20 # 높이 / 폭
 const BACKPACK_CARD_COLUMNS_WIDE: int = 4
@@ -133,7 +133,7 @@ const ACTION_REPEAT_LOCK_MSEC: int = 350 # 연속 터치 한 번으로 행동이
 const CLEAN_LOG_BAR_WIDTH: float = 600.0
 const CLEAN_LOG_BAR_HEIGHT: float = 38.0
 const RIBBON_INLINE_CHIPS: int = 2
-const HUD_SLICE_DIR: String = "res://assets/ui/hud/slices/" # tools/slice_hud_kit.gd 가 만든다
+const HUD_SLICE_DIR: String = "res://art/ui/hud/slices/" # tools/slice_hud_kit.gd 가 만든다
 const COLOR_NAVY: Color = Color(0.137, 0.192, 0.247, 1.0)
 const COLOR_BRASS: Color = Color(0.722, 0.565, 0.302, 1.0)
 const COLOR_NAVY_TEXT: Color = Color(0.957, 0.922, 0.827, 1.0)
@@ -3977,7 +3977,7 @@ func _style_main_menu_buttons(vp_size: Vector2) -> void:
 			var style: StyleBoxTexture = _create_menu_slice_style(String(state[1]), 0.235 * k, 66.0, 66.0, Vector4(12.0, 2.0, 12.0, 2.0) * k)
 			if style != null:
 				if state[0] == "disabled":
-					style.modulate_color = Color(0.80, 0.78, 0.74, 0.72)
+					style.modulate_color = Color(0.80, 0.78, 0.74, 0.96)
 				mm_btn.add_theme_stylebox_override(String(state[0]), style)
 			else:
 				var box: StyleBox = mm_btn.get_theme_stylebox(String(state[0]))
@@ -4652,7 +4652,7 @@ func _get_hud_icon(icon_name: String) -> Texture2D:
 	if tex != null:
 		return tex
 	var legacy_names: Dictionary = {"icon_defense": "icon_passive_cover", "icon_shelter": "icon_passive_shelter", "icon_terrain": "icon_search", "icon_noise": "icon_attack"}
-	return _load_cached_item_texture("res://assets/ui/icons/%s.png" % str(legacy_names.get(icon_name, icon_name)))
+	return _load_cached_item_texture("res://art/ui/icons/%s.png" % str(legacy_names.get(icon_name, icon_name)))
 
 
 ## 양피지용 상태색을 네이비 바탕에서 읽히는 밝은 색으로 바꾼다.
@@ -4805,32 +4805,32 @@ func _resolve_active_effect_icon_path(eff: Dictionary) -> String:
 	var eid: String = str(eff.get("id", "")).strip_edges().to_lower()
 	var cat: StringName = StringName(str(eff.get("category", "buff")).to_lower())
 	if eid.contains("well_rested") or eid.contains("rested"):
-		return "res://assets/ui/icons/icon_buff_well_rested.png"
+		return "res://art/ui/icons/icon_buff_well_rested.png"
 	if eid.contains("shelter"):
-		return "res://assets/ui/icons/icon_passive_shelter.png"
+		return "res://art/ui/icons/icon_passive_shelter.png"
 	if eid.contains("cover"):
-		return "res://assets/ui/icons/icon_passive_cover.png"
+		return "res://art/ui/icons/icon_passive_cover.png"
 	if eid.contains("river"):
-		return "res://assets/ui/icons/icon_passive_river.png"
+		return "res://art/ui/icons/icon_passive_river.png"
 	if eid.contains("ironman"):
-		return "res://assets/ui/icons/icon_passive_ironman.png"
+		return "res://art/ui/icons/icon_passive_ironman.png"
 	if eid.contains("bleed"):
-		return "res://assets/ui/icons/icon_debuff_bleeding.png"
+		return "res://art/ui/icons/icon_debuff_bleeding.png"
 	if eid.contains("stress"):
-		return "res://assets/ui/icons/icon_debuff_high_stress.png"
+		return "res://art/ui/icons/icon_debuff_high_stress.png"
 	if eid == "crisis_horde":
-		return "res://assets/enemies/piece_zombie.png"
+		return "res://art/enemies/piece_zombie.png"
 	if eid.contains("hypothermia") or eid.contains("cold"):
-		return "res://assets/ui/icons/icon_debuff_hypothermia.png"
+		return "res://art/ui/icons/icon_debuff_hypothermia.png"
 	if eid.contains("infect"):
-		return "res://assets/ui/icons/icon_debuff_infection.png"
+		return "res://art/ui/icons/icon_debuff_infection.png"
 	if eid.contains("restless"):
-		return "res://assets/ui/icons/icon_debuff_restless.png"
+		return "res://art/ui/icons/icon_debuff_restless.png"
 	if cat == &"passive":
-		return "res://assets/ui/icons/icon_passive_shelter.png"
+		return "res://art/ui/icons/icon_passive_shelter.png"
 	if cat == &"debuff":
-		return "res://assets/ui/icons/icon_debuff_stat_down.png"
-	return "res://assets/ui/icons/icon_buff_stat_up.png"
+		return "res://art/ui/icons/icon_debuff_stat_down.png"
+	return "res://art/ui/icons/icon_buff_stat_up.png"
 
 
 func _resolve_event_art_path(event_id: StringName, title: String, explicit_path: String = "") -> String:
@@ -5201,7 +5201,7 @@ func _register_status_popovers() -> void:
 		"desc": "목표 일수까지 살아남으면 엔딩을 봅니다. 시간대는 남은 행동력에 따라 바뀝니다.",
 	})
 	_register_popover_target("status:temp", _top_temp_label, func() -> Dictionary: return {
-		"icon": _load_cached_item_texture("res://assets/ui/icons/icon_debuff_hypothermia.png"), "title": "외기", "value": _top_temp_label.text,
+		"icon": _load_cached_item_texture("res://art/ui/icons/icon_debuff_hypothermia.png"), "title": "외기", "value": _top_temp_label.text,
 		"desc": "외기는 날마다 내려갑니다. 밤마다 외기에 따라 체온이 오르내리며, 방한 외투·모닥불·거점·동굴이 추위를 막아 줍니다.",
 	})
 	_register_popover_target("status:noise", _noise_label, func() -> Dictionary: return {
@@ -5827,13 +5827,13 @@ func _build_bottom_action_panel() -> void:
 	_action_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_action_result_banner.add_child(_action_result_label)
 
-	_forage_button = _add_action_row("forage", _on_forage_pressed, "res://assets/ui/icons/icon_forage.png")
-	_wash_button = _add_action_row("wash", _on_wash_pressed, "res://assets/ui/icons/icon_water.png")
-	_collect_water_button = _add_action_row("collect_water", _on_collect_water_pressed, "res://assets/items/water_bottle.png")
-	_campfire_button = _add_action_row("campfire", _on_campfire_pressed, "res://assets/items/campfire.png")
-	_trap_button = _add_action_row("trap", _on_trap_pressed, "res://assets/items/snare.png")
+	_forage_button = _add_action_row("forage", _on_forage_pressed, "res://art/ui/icons/icon_forage.png")
+	_wash_button = _add_action_row("wash", _on_wash_pressed, "res://art/ui/icons/icon_water.png")
+	_collect_water_button = _add_action_row("collect_water", _on_collect_water_pressed, "res://art/items/water_bottle.png")
+	_campfire_button = _add_action_row("campfire", _on_campfire_pressed, "res://art/items/campfire.png")
+	_trap_button = _add_action_row("trap", _on_trap_pressed, "res://art/items/snare.png")
 	_trap_button.visible = false # 덫을 가졌거나 덫 위에 있을 때만 나온다
-	_cross_button = _add_action_row("cross", _on_cross_pressed, "res://assets/combat/quick_icons/rope_hook.png")
+	_cross_button = _add_action_row("cross", _on_cross_pressed, "res://art/combat/quick_icons/rope_hook.png")
 	_cross_button.visible = false # 강 옆에서만 나온다
 	_refresh_action_row_texts()
 
@@ -7087,7 +7087,7 @@ func _create_stat_delta_badge(changed: Array[Dictionary]) -> Control:
 	label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	badge.add_child(label)
 	_register_popover_target("status:stats", badge, func() -> Dictionary: return {
-		"icon": _load_cached_item_texture("res://assets/ui/icons/icon_%s.png" % ("buff_stat_up" if is_up else "debuff_stat_down")),
+		"icon": _load_cached_item_texture("res://art/ui/icons/icon_%s.png" % ("buff_stat_up" if is_up else "debuff_stat_down")),
 		"title": "스탯 보정", "value": "\n".join(lines), "desc": "장비·유물·상태 효과로 바뀐 스탯입니다.",
 	})
 	return badge
@@ -9330,7 +9330,7 @@ func _ensure_main_menu_overlay() -> void:
 	_root_control.add_child(_main_menu_layer)
 
 	# 풀스크린 일러스트 배경 (WildCamp 시안 main_menu_bg.png 우선, 이전 bg_main_menu_b.png 폴백)
-	var bg_tex: Texture2D = _load_cached_item_texture("res://assets/ui/main_menu_bg.png")
+	var bg_tex: Texture2D = _load_cached_item_texture("res://art/ui/main_menu_bg.png")
 	if bg_tex == null:
 		bg_tex = _load_cached_item_texture("res://assets/ui/bg_main_menu_b.png")
 	if bg_tex != null:
@@ -10296,7 +10296,7 @@ func show_sleep_summary_modal(summary: Dictionary) -> bool:
 	# 야간 이벤트
 	_sleep_night_header_label.text = _tr("ui.sleep.night", "야간 이벤트")
 	var art: Texture2D = _load_cached_item_texture("res://assets/ui/sleep_safe_cabin.png" if is_safe else "res://assets/ui/sleep_danger_night.png")
-	_sleep_night_art_rect.texture = art if art != null else _load_cached_item_texture("res://assets/tiles/tile_forest.png")
+	_sleep_night_art_rect.texture = art if art != null else _load_cached_item_texture("res://art/tiles/tile_forest.png")
 	_sleep_zone_label.text = {"safe": _tr("ui.sleep.zone.safe", "안전 구역에서 휴식"), "normal": _tr("ui.sleep.zone.normal", "보통 구역에서 휴식"), "danger": _tr("ui.sleep.zone.danger", "위험 구역에서 휴식")}[zone]
 	_sleep_zone_label.add_theme_color_override("font_color", zone_color)
 	_sleep_zone_reason_label.text = str(summary.get("reason", ""))
@@ -11609,7 +11609,7 @@ func _build_stat_popover(stat_key: String) -> Dictionary:
 		lines.append(_tr("ui.stat_source.none", "지금은 올리거나 내리는 효과가 없습니다."))
 	lines.append(_tr("ui.stat_use.%s" % stat_key, ""))
 	return {
-		"icon": _load_cached_item_texture("res://assets/ui/icons/icon_%s.png" % ("buff_stat_up" if modifier > 0 else "debuff_stat_down")) if modifier != 0 else null,
+		"icon": _load_cached_item_texture("res://art/ui/icons/icon_%s.png" % ("buff_stat_up" if modifier > 0 else "debuff_stat_down")) if modifier != 0 else null,
 		"title": "%s %d" % [_tr("ui.stat.%s" % stat_key, stat_key), int(detail["effective"])],
 		"value": _tr("ui.stat_source.base", "기본 %d · 보정 %s", [int(detail["base"]), _format_signed(modifier)]),
 		"desc": "\n".join(lines),
@@ -12109,7 +12109,7 @@ func _create_item_card(spec: Dictionary) -> Control:
 ## 가방 카드에 쓰는 아이템 원본 그림 (카드 틀 없음)
 func _get_item_art_texture(card: Dictionary) -> Texture2D:
 	var icon_path: String = ForagingSystem.get_item_original_icon_path(card)
-	return _get_texture_region([icon_path, ITEM_ART_REGION]) if icon_path.begins_with("res://assets/items/") or icon_path.begins_with("res://assets/miniatures/") else _load_cached_item_texture(icon_path)
+	return _get_texture_region([icon_path, ITEM_ART_REGION]) if icon_path.begins_with("res://art/items/") or icon_path.begins_with("res://art/miniatures/") else _load_cached_item_texture(icon_path)
 
 
 func _create_card_texture_rect(node_name: String, tex: Texture2D, stretch: TextureRect.StretchMode) -> TextureRect:
@@ -13078,9 +13078,9 @@ func _refresh_backpack_stats_and_equipment() -> void:
 		var eq_map: Dictionary = _game_state.call("get_equipped_items") as Dictionary
 		var slot_names: Dictionary = {"weapon": _tr("ui.slot.weapon", "무기"), "armor": _tr("ui.slot.armor", "방어구"), "accessory": _tr("ui.slot.accessory", "도구")}
 		var slot_empty_icons: Dictionary = {
-			"weapon": "res://assets/ui/icons/slot_weapon.png",
-			"armor": "res://assets/ui/icons/slot_armor.png",
-			"accessory": "res://assets/ui/icons/slot_accessory.png",
+			"weapon": "res://art/ui/icons/slot_weapon.png",
+			"armor": "res://art/ui/icons/slot_armor.png",
+			"accessory": "res://art/ui/icons/slot_accessory.png",
 		}
 		for sk: String in ["weapon", "armor", "accessory"]:
 			var btn: Button = _backpack_equip_slot_buttons.get(sk, null) as Button
@@ -13830,11 +13830,11 @@ func _get_draft_card_art_texture(draft_card: Dictionary, idx: int) -> Texture2D:
 	var did: String = str(draft_card.get("id", "")).strip_edges().to_lower()
 	var candidates: Array[String] = []
 	if did.contains("scavenger") or did.contains("luck") or idx == 0:
-		candidates = ["res://assets/items/compass.png", "res://assets/items/card_compass.png", "res://assets/cards/card_survival_bonus.png"]
+		candidates = ["res://art/items/compass.png", "res://art/items/card_compass.png", "res://art/cards/card_survival_bonus.png"]
 	elif did.contains("repair") or did.contains("craft") or idx == 1:
-		candidates = ["res://assets/items/crowbar.png", "res://assets/items/knife.png", "res://assets/cards/card_survival_bonus.png"]
+		candidates = ["res://art/items/crowbar.png", "res://art/items/knife.png", "res://art/cards/card_survival_bonus.png"]
 	else:
-		candidates = ["res://assets/items/campfire.png", "res://assets/items/torch.png", "res://assets/cards/card_survival_bonus.png"]
+		candidates = ["res://art/items/campfire.png", "res://art/items/torch.png", "res://art/cards/card_survival_bonus.png"]
 	for p: String in candidates:
 		var t: Texture2D = _load_cached_item_texture(p)
 		if t != null:
@@ -14893,33 +14893,33 @@ func _format_combat_intent_label(intent: StringName) -> String:
 
 func _get_enemy_piece_texture(enemy_id: String) -> Texture2D:
 	var eid: String = enemy_id.strip_edges().to_lower()
-	var path: String = "res://assets/enemies/piece_zombie.png"
+	var path: String = "res://art/enemies/piece_zombie.png"
 	if eid == "player" or eid == "survivor":
-		path = "res://assets/enemies/piece_player.png"
+		path = "res://art/enemies/piece_player.png"
 	elif eid == "raider" or eid == "scavenger" or eid.contains("bandit") or eid.contains("raider"):
-		path = "res://assets/enemies/piece_raider.png"
+		path = "res://art/enemies/piece_raider.png"
 	elif eid == "feral_dog" or eid == "pack_alpha" or eid.contains("wolf") or eid.contains("dog") or eid.contains("hound"):
-		path = "res://assets/enemies/piece_hound.png"
+		path = "res://art/enemies/piece_hound.png"
 	elif eid == "infected_brute" or eid.contains("brute") or eid.contains("horde"):
-		path = "res://assets/enemies/piece_horde.png"
+		path = "res://art/enemies/piece_horde.png"
 	elif eid == "armored_stalker" or eid.contains("stalker") or eid.contains("seeker"):
-		path = "res://assets/enemies/piece_seeker.png"
+		path = "res://art/enemies/piece_seeker.png"
 	return _load_cached_item_texture(path)
 
 
 func _get_enemy_portrait_texture(enemy_id: String) -> Texture2D:
 	var eid: String = enemy_id.strip_edges().to_lower()
-	var path: String = "res://assets/enemies/portrait_zombie.png"
+	var path: String = "res://art/enemies/portrait_zombie.png"
 	if eid == "player" or eid == "survivor":
-		path = "res://assets/enemies/portrait_player.png"
+		path = "res://art/enemies/portrait_player.png"
 	elif eid == "raider" or eid == "scavenger" or eid.contains("bandit") or eid.contains("raider"):
-		path = "res://assets/enemies/portrait_raider.png"
+		path = "res://art/enemies/portrait_raider.png"
 	elif eid == "feral_dog" or eid == "pack_alpha" or eid.contains("wolf") or eid.contains("dog") or eid.contains("hound"):
-		path = "res://assets/enemies/portrait_hound.png"
+		path = "res://art/enemies/portrait_hound.png"
 	elif eid == "infected_brute" or eid.contains("brute") or eid.contains("horde"):
-		path = "res://assets/enemies/portrait_horde.png"
+		path = "res://art/enemies/portrait_horde.png"
 	elif eid == "armored_stalker" or eid.contains("stalker") or eid.contains("seeker"):
-		path = "res://assets/enemies/portrait_seeker.png"
+		path = "res://art/enemies/portrait_seeker.png"
 	var tex: Texture2D = _load_cached_item_texture(path)
 	if tex != null:
 		return tex
@@ -14928,13 +14928,13 @@ func _get_enemy_portrait_texture(enemy_id: String) -> Texture2D:
 
 func _get_base_ring_texture(threat_level: Variant) -> Texture2D:
 	var key: String = str(threat_level).strip_edges().to_lower()
-	var path: String = "res://assets/pieces/base_ring_low.png"
+	var path: String = "res://art/pieces/base_ring_low.png"
 	if key == "player" or key == "survivor":
-		path = "res://assets/pieces/base_ring_player.png"
+		path = "res://art/pieces/base_ring_player.png"
 	elif key == "high" or key == "높음" or key == "boss":
-		path = "res://assets/pieces/base_ring_high.png"
+		path = "res://art/pieces/base_ring_high.png"
 	elif key == "medium" or key == "보통":
-		path = "res://assets/pieces/base_ring_medium.png"
+		path = "res://art/pieces/base_ring_medium.png"
 	return _load_cached_item_texture(path)
 
 
@@ -15249,16 +15249,16 @@ func _ensure_manual_combat_modal() -> void:
 	_bind_tr(_combat_attack_button, "ui.combat.attack", "공격 (주사위)")
 	_combat_attack_button.name = "CombatAttackButton"
 	UiThemeB.apply_button_theme(_combat_attack_button, &"menu_gold")
-	_apply_button_icon(_combat_attack_button, "res://assets/ui/icons/icon_attack.png")
+	_apply_button_icon(_combat_attack_button, "res://art/ui/icons/icon_attack.png")
 	_combat_use_item_button = _create_button("", _on_manual_combat_use_item_pressed)
 	_combat_use_item_button.name = "CombatUseItemButton"
 	UiThemeB.apply_button_theme(_combat_use_item_button, &"menu_card")
-	_apply_button_icon(_combat_use_item_button, "res://assets/ui/icons/icon_bag.png")
+	_apply_button_icon(_combat_use_item_button, "res://art/ui/icons/icon_bag.png")
 	_combat_flee_button = _create_button("", _on_manual_combat_flee_pressed)
 	_bind_tr(_combat_flee_button, "ui.combat.flee", "도주 (주사위)")
 	_combat_flee_button.name = "CombatFleeButton"
 	UiThemeB.apply_button_theme(_combat_flee_button, &"menu_card")
-	_apply_button_icon(_combat_flee_button, "res://assets/ui/icons/icon_flee.png")
+	_apply_button_icon(_combat_flee_button, "res://art/ui/icons/icon_flee.png")
 	for act_btn: Button in [_combat_attack_button, _combat_use_item_button, _combat_flee_button]:
 		act_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT # 하단 버튼처럼 왼쪽에 둬야 버튼 높이에 눌려 작아지지 않는다
 		_apply_menu_slice_button(act_btn, act_btn == _combat_attack_button, 1.0)
@@ -15640,7 +15640,7 @@ func _set_combat_die_icon(rect: TextureRect, die_value: int, idle_face: int = 6)
 	if rect == null or not is_instance_valid(rect):
 		return
 	var face: int = clampi(die_value, 1, 6) if die_value >= 1 else clampi(idle_face, 1, 6)
-	var d_tex: Texture2D = _load_cached_item_texture("res://assets/ui/dice/die_d6_%d.png" % face)
+	var d_tex: Texture2D = _load_cached_item_texture("res://art/ui/dice/die_d6_%d.png" % face)
 	if d_tex != null:
 		rect.texture = d_tex
 		rect.visible = true
@@ -15816,7 +15816,7 @@ func _create_tile_enemy_button(enemy: Dictionary, badge_text: String) -> Button:
 	button.tooltip_text = "%s · %s" % [str(enemy.get("label", enemy_type)), _tr("ui.tile.enemy_tip", "누르면 적 도감을 봅니다")]
 	button.custom_minimum_size = TILE_ENEMY_ICON_SIZE
 	UiThemeB.apply_button_theme(button, &"pill")
-	var portrait: Texture2D = _load_cached_item_texture("res://assets/enemies/portrait_%s.png" % resolve_enemy_card_id(enemy_type, str(enemy.get("label", "")))) if badge_text.is_empty() else null
+	var portrait: Texture2D = _load_cached_item_texture("res://art/enemies/portrait_%s.png" % resolve_enemy_card_id(enemy_type, str(enemy.get("label", "")))) if badge_text.is_empty() else null
 	if portrait != null:
 		var icon: TextureRect = _create_icon_rect(portrait, 0.0)
 		icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 3)
@@ -16830,9 +16830,9 @@ func _ensure_save_load_modal() -> void:
 	auto_thumb_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD_DARK, 2, 8, 3.0, 3.0))
 	auto_hbox.add_child(auto_thumb_frame)
 
-	var auto_tex: Texture2D = _load_cached_item_texture("res://assets/miniatures/poi_house.png")
+	var auto_tex: Texture2D = _load_cached_item_texture("res://art/miniatures/poi_house.png")
 	if auto_tex == null:
-		auto_tex = _load_cached_item_texture("res://assets/pois/card_house.png")
+		auto_tex = _load_cached_item_texture("res://art/pois/card_house.png")
 	if auto_tex != null:
 		var auto_rect: TextureRect = TextureRect.new()
 		auto_rect.texture = auto_tex if auto_tex.resource_path.contains("/miniatures/") else _create_item_art_atlas(auto_tex)
@@ -16877,9 +16877,9 @@ func _ensure_save_load_modal() -> void:
 	_save_load_slot_overwrite_buttons.clear()
 	_save_load_slot_delete_buttons.clear()
 	var slot_art_paths: Array[String] = [
-		"res://assets/miniatures/poi_tent.png",
-		"res://assets/miniatures/poi_windmill.png",
-		"res://assets/miniatures/poi_supply_post.png",
+		"res://art/miniatures/poi_tent.png",
+		"res://art/miniatures/poi_windmill.png",
+		"res://art/miniatures/poi_supply_post.png",
 	]
 	for s_idx: int in range(1, 4):
 		var slot_card: PanelContainer = PanelContainer.new()
@@ -17003,7 +17003,7 @@ func _ensure_save_load_modal() -> void:
 	_world_seed_random_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_world_seed_random_button.custom_minimum_size = Vector2(114.0, 34.0)
 	UiThemeB.apply_button_theme(_world_seed_random_button, &"secondary")
-	_apply_button_icon(_world_seed_random_button, "res://assets/ui/dice/die_d6_5.png")
+	_apply_button_icon(_world_seed_random_button, "res://art/ui/dice/die_d6_5.png")
 	seed_row.add_child(_world_seed_random_button)
 
 	_world_seed_code_label = Label.new()

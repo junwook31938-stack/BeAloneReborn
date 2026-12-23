@@ -1436,7 +1436,7 @@ func _initialize() -> void:
 		and hud_b1._menu_latest_record_card != null,
 		"메인 메뉴 5버튼 및 최신 기록 요약 카드가 모두 구성되어야 함"
 	)
-	assert(FileAccess.file_exists("res://assets/ui/slices/button_normal.png") == (hud_b1._menu_new_game_button.get_theme_stylebox("normal") is StyleBoxTexture), "키트 조각이 있으면 9-slice, 없으면 기존 StyleBox를 써야 함")
+	assert(FileAccess.file_exists("res://art/ui/slices/button_normal.png") == (hud_b1._menu_new_game_button.get_theme_stylebox("normal") is StyleBoxTexture), "키트 조각이 있으면 9-slice, 없으면 기존 StyleBox를 써야 함")
 	assert(hud_b1._create_menu_slice_style("missing_slice", 0.3, 1.0, 1.0, Vector4.ZERO) == null, "없는 조각은 null 폴백이어야 함")
 	assert(hud_b1._menu_continue_button.disabled, "오토세이브 없을 때 CONTINUE 버튼은 비활성화되어야 함")
 	assert(hud_b1.toggle_menu_settings() and hud_b1._menu_settings_box.visible, "메인 메뉴 SETTINGS 패널 토글 실패")
@@ -2087,6 +2087,7 @@ func _initialize() -> void:
 	_test_gear_balance(gs_script, hud_script)
 	_test_weapon_repair(gs_script, hud_script)
 	_test_crisis(gs_script, hud_script)
+	_test_art_paths(gs_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2323,7 +2324,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 		hud2.open_main_menu(TEST_SAVE_PATH)
 		hud2.request_new_game_from_menu()
 		assert(hud2._new_game_difficulty == &"normal", "팝업 기본 선택은 보통이어야 함")
-		assert(FileAccess.file_exists("res://assets/ui/slices/panel_record.png") == (hud2._new_game_confirm_panel.get_theme_stylebox("panel") is StyleBoxTexture), "난이도 창도 조각이 있으면 9-slice, 없으면 기존 StyleBox를 써야 함")
+		assert(FileAccess.file_exists("res://art/ui/slices/panel_record.png") == (hud2._new_game_confirm_panel.get_theme_stylebox("panel") is StyleBoxTexture), "난이도 창도 조각이 있으면 9-slice, 없으면 기존 StyleBox를 써야 함")
 		(hud2._new_game_difficulty_buttons[row[0]] as Button).pressed.emit()
 		hud2._new_game_confirm_yes_button.pressed.emit()
 		assert(gs.get_difficulty() == row[0] and gs.max_ap == row[1] and gs.current_ap == row[1] and gs.target_survival_days == row[2] and forage.noise_encounter_threshold == row[3], "%s AP/목표/임계치 불일치" % row[0])
@@ -2404,7 +2405,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud2._input(esc_event)
 	assert(not hud2.is_info_popover_open(), "ESC를 누르면 팝오버가 닫혀야 함")
 	assert(hud2._noise_label.tooltip_text.is_empty() and hud2._threat_level_label.tooltip_text.is_empty() and (hud2._ribbon_chip_row.get_child(0) as Control).tooltip_text.is_empty(), "상태 표시는 호버 툴팁에 의존하면 안 됨")
-	assert(FileAccess.file_exists("res://assets/ui/hud/slices/ribbon_navy.png") == (hud2._top_vitals_ribbon_panel.get_theme_stylebox("panel") is StyleBoxTexture), "리본은 조각이 있으면 9-slice, 없으면 단색 폴백이어야 함")
+	assert(FileAccess.file_exists("res://art/ui/hud/slices/ribbon_navy.png") == (hud2._top_vitals_ribbon_panel.get_theme_stylebox("panel") is StyleBoxTexture), "리본은 조각이 있으면 9-slice, 없으면 단색 폴백이어야 함")
 	hud2.trigger_reset_retry(true)
 	assert(gs.get_difficulty() == &"hardcore" and gs.max_ap == 4 and gs.target_survival_days == 140, "다시 시작은 고른 난이도를 유지해야 함")
 	hud2.free()
@@ -2539,7 +2540,7 @@ func _test_mobile_heat_and_export_rules(hud_script: GDScript) -> void:
 
 	# 픽셀 좌표로 자르는 조각은 축소 대상이 아니어야 한다
 	var limits = load("res://scripts/tools/apply_image_import_limits.gd")
-	for path: String in ["res://assets/ui/hud/slices/dock_normal.png", "res://assets/ui/hud/slices/popover_pointer.png", "res://assets/ui/slices/button_normal.png", "res://assets/ui/hud/hud_9slice_kit.png"]:
+	for path: String in ["res://art/ui/hud/slices/dock_normal.png", "res://art/ui/hud/slices/popover_pointer.png", "res://art/ui/slices/button_normal.png", "res://assets/ui/hud/hud_9slice_kit.png"]:
 		assert(limits.find_rule(path).is_empty(), "%s 는 축소하면 안 됨" % path)
 	assert(limits.limited_size(Vector2i(2048, 2048), 512) == Vector2i(512, 512) and limits.limited_size(Vector2i(1690, 2368), 1024) == Vector2i(730, 1024) and limits.limited_size(Vector2i(504, 710), 1024) == Vector2i(504, 710), "긴 변 기준 축소 크기 계산 오류")
 
@@ -2875,7 +2876,7 @@ func _test_card_screens(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE), "배낭 열기 실패")
 	var first_card: Node = hud._backpack_grid.get_child(0)
 	var icon_atlas: AtlasTexture = (first_card.find_child("ItemIcon", true, false) as TextureRect).texture as AtlasTexture
-	assert(icon_atlas.atlas.resource_path == "res://assets/items/branch.png" and (first_card.find_child("StackCountLabel", true, false) as Label).text == "x3" and first_card.find_child("SelectedCheck", true, false) != null, "가방 카드는 원본 그림·수량·선택 체크를 보여야 함")
+	assert(icon_atlas.atlas.resource_path == "res://art/items/branch.png" and (first_card.find_child("StackCountLabel", true, false) as Label).text == "x3" and first_card.find_child("SelectedCheck", true, false) != null, "가방 카드는 원본 그림·수량·선택 체크를 보여야 함")
 	# ScrollContainer가 자체로 갖는 스크롤 힌트 TextureRect는 부모가 ScrollContainer이므로 제외한다
 	var detail_images: Array = hud._backpack_preview_box.find_children("*", "TextureRect", true, false).filter(func(n: Node) -> bool: return not (n.get_parent() is ScrollContainer))
 	assert(detail_images.is_empty(), "우측 상세는 글자만 보여야 함: %s" % [detail_images])
@@ -3542,7 +3543,7 @@ func _test_relics(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.reset_state(false)
 	var pool: Dictionary = {}
 	for relic: Dictionary in gs_script.RELIC_POOL:
-		assert(ResourceLoader.exists("res://assets/relics/%s.png" % relic["id"]), "유물 그림 누락: %s" % relic["id"])
+		assert(ResourceLoader.exists("res://art/relics/%s.png" % relic["id"]), "유물 그림 누락: %s" % relic["id"])
 		assert(not pool.has(relic["id"]) and not str(relic["desc"]).is_empty(), "유물 ID 중복 또는 설명 누락")
 		pool[relic["id"]] = relic
 		assert(gs_script.I18N_TABLE["en"].has("ui.relic.%s.name" % relic["id"]) and gs_script.I18N_TABLE["ja"].has("ui.relic.%s.desc" % relic["id"]), "%s 번역 누락" % relic["id"])
@@ -4844,3 +4845,24 @@ func _start_crisis_run(board: Dictionary, difficulty: StringName, kind: StringNa
 		gs.world_seed += 1
 	gs.day = day
 	gs.outdoor_temp = 20.0 - 0.6 * gs._get_difficulty_int("outdoor_drop_pct") / 100.0 * (day - 1)
+
+
+# 그림은 res://art/의 새 그림을 쓴다. 데이터가 가리키는 그림이 모두 있고, 예전 저장의 옛 경로는 불러올 때 바뀌어야 한다
+func _test_art_paths(gs_script: GDScript) -> void:
+	var path_regex: RegEx = RegEx.create_from_string("res://(art|assets)/[A-Za-z0-9_/]+\\.png")
+	for file_name: String in DirAccess.get_files_at("res://data"):
+		if file_name.get_extension() != "json":
+			continue
+		for found: RegExMatch in path_regex.search_all(FileAccess.get_file_as_string("res://data/" + file_name)):
+			assert(found.get_string(1) == "art" and ResourceLoader.exists(found.get_string()), "%s 의 그림이 없음: %s" % [file_name, found.get_string()])
+	var old_path: String = "user://smoke_old_art_save.json"
+	var gs: Node = gs_script.new()
+	gs.reset_state(false)
+	gs.add_card({"id": "rope", "card_path": "res://assets/items/card_rope.png", "icon_path": "res://assets/items/rope.png"}, true)
+	FileAccess.open(old_path, FileAccess.WRITE).store_string(JSON.stringify(gs.to_save_dict()))
+	var loaded: Dictionary = gs._read_save_file_dict(old_path)
+	var loaded_text: String = JSON.stringify(loaded["data"])
+	assert(loaded["ok"] and loaded_text.contains("res://art/items/card_rope.png") and not loaded_text.contains("res://assets/items/"), "예전 저장의 그림 경로가 새 경로로 바뀌어야 함")
+	DirAccess.remove_absolute(old_path)
+	gs.free()
+	print("[PASS] 그림 경로와 예전 저장의 그림 경로 확인")

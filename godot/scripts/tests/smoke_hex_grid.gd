@@ -251,7 +251,7 @@ func _initialize() -> void:
     assert(int(river_spec.get("river_mask", 0)) != 0 and not bool(river_spec.get("show_impassable_hatch", true)), "HexMapView 강 타일은 river_mask를 갖고 검은 사선 해치가 제거되어야 함")
     assert(bool(road_spec.get("has_road", false)) and int(road_spec.get("road_mask", 0)) != 0, "HexMapView visual_spec에 has_road/road_mask가 포함되어야 함")
 
-    # v0.3.5: res://assets/overlays/ 강 5종(cap/straight/curve_wide/curve_sharp/hub) 캐시 로드·60° 회전각·Fog 드로우 순서·미존재 폴백 확인
+    # v0.3.5: res://art/overlays/ 강 5종(cap/straight/curve_wide/curve_sharp/hub) 캐시 로드·60° 회전각·Fog 드로우 순서·미존재 폴백 확인
     var cap_spec: Dictionary = view_script.get_modular_overlay_spec(1 << 0, &"river")
     var cap_se_spec: Dictionary = view_script.get_modular_overlay_spec(1 << 5, &"river")
     var straight_spec: Dictionary = view_script.get_modular_overlay_spec((1 << 0) | (1 << 3), &"river")
@@ -268,7 +268,7 @@ func _initialize() -> void:
     assert(hub_odd_spec.get("shape", &"") == &"hub" and bool(hub_odd_spec.get("is_symmetric_hub", false)) and int(hub_odd_spec.get("rotation_step", -1)) == 5, "홀수 3방향 Y 합류는 대칭 hub(k=5)여야 함")
 
     for shape_name: StringName in view_script.OVERLAY_SHAPES:
-        var expected_path: String = "res://assets/overlays/river_%s_v4_01.png" % String(shape_name)
+        var expected_path: String = "res://art/overlays/river_%s_v4_01.png" % String(shape_name)
         assert(auto_view.get_overlay_texture_path(&"river", shape_name) == expected_path, "강 오버레이 경로 불일치: " + expected_path)
         assert(auto_view.get_overlay_texture(&"river", shape_name) != null, "강 오버레이 텍스처 로드 실패: " + expected_path)
         for overlay_kind: StringName in [&"river", &"road"]:

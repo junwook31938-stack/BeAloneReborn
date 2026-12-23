@@ -11,8 +11,8 @@
       "description": "보존 기간이 긴 비상 식량. 허기를 크게 채우고 체력을 소폭 회복합니다.",
       "category": "food",
       "kind": "consumable",
-      "card_path": "res://assets/items/card_canned_food.png",
-      "icon_path": "res://assets/items/canned_food.png",
+      "card_path": "res://art/items/card_canned_food.png",
+      "icon_path": "res://art/items/canned_food.png",
       "tags": ["식량", "일회용"],
       "delta": { "hp": 4, "stress": -2, "hunger": 22, "thirst": 4 }
     },
@@ -25,8 +25,8 @@
       "description": "가볍게 휴대하는 건조 식량. 허기를 크게 채우며 장기 보관에 유리합니다.",
       "category": "food",
       "kind": "consumable",
-      "card_path": "res://assets/items/card_dried_meat.png",
-      "icon_path": "res://assets/items/dried_meat.png",
+      "card_path": "res://art/items/card_dried_meat.png",
+      "icon_path": "res://art/items/dried_meat.png",
       "tags": ["식량", "일회용"],
       "delta": { "hp": 2, "stress": -1, "hunger": 25, "thirst": -4 }
     },
@@ -39,8 +39,8 @@
       "description": "허기를 크게 채우고 사기를 유지해 주는 고열량 비상 식량입니다.",
       "category": "food",
       "kind": "consumable",
-      "card_path": "res://assets/items/card_ration_pack.png",
-      "icon_path": "res://assets/items/ration_pack.png",
+      "card_path": "res://art/items/card_ration_pack.png",
+      "icon_path": "res://art/items/ration_pack.png",
       "tags": ["식량", "일회용"],
       "delta": { "hp": 6, "stress": -6, "hunger": 40, "thirst": 6 }
     },
@@ -53,8 +53,8 @@
       "description": "숲과 들판에서 채집한 열매. 허기와 갈증을 소폭 함께 달랩니다.",
       "category": "food",
       "kind": "consumable",
-      "card_path": "res://assets/items/card_wild_berries.png",
-      "icon_path": "res://assets/items/wild_berry.png",
+      "card_path": "res://art/items/card_wild_berries.png",
+      "icon_path": "res://art/items/wild_berry.png",
       "tags": ["식량", "일회용"],
       "delta": { "hp": 0, "stress": -1, "hunger": 12, "thirst": 8 }
     },
@@ -67,8 +67,8 @@
       "description": "깨끗한 식수(최대 3회). 다 마시거나 비우면 빈 물병이 남습니다.",
       "category": "food",
       "kind": "consumable",
-      "card_path": "res://assets/items/card_water_bottle.png",
-      "icon_path": "res://assets/items/water_bottle.png",
+      "card_path": "res://art/items/card_water_bottle.png",
+      "icon_path": "res://art/items/water_bottle.png",
       "max_charges": 3,
       "empty_id": "empty_bottle",
       "tags": ["수분", "용기"],
@@ -83,8 +83,8 @@
       "description": "강가에서 채수한 비정수 물. 모닥불·정수 알약으로 정화해 마실 수 있습니다.",
       "category": "food",
       "kind": "consumable",
-      "card_path": "res://assets/items/card_polluted_water.png",
-      "icon_path": "res://assets/items/polluted_water.png",
+      "card_path": "res://art/items/card_polluted_water.png",
+      "icon_path": "res://art/items/polluted_water.png",
       "max_charges": 1,
       "empty_id": "empty_bottle",
       "tags": ["수분", "오염", "용기"],
@@ -99,8 +99,8 @@
       "description": "강가 인접 타일에서 오염된 물을 채수할 때 필요한 빈 용기입니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "res://assets/items/card_empty_bottle.png",
-      "icon_path": "res://assets/items/empty_bottle.png",
+      "card_path": "res://art/items/card_empty_bottle.png",
+      "icon_path": "res://art/items/empty_bottle.png",
       "tags": ["용기", "도구"]
     },
     "purification_tablet": {
@@ -112,8 +112,8 @@
       "description": "오염된 물과 확정 조합해 깨끗한 생수병(3/3)으로 정화합니다.",
       "category": "medicine",
       "kind": "medicine",
-      "card_path": "res://assets/items/card_purification_tablets.png",
-      "icon_path": "res://assets/items/purification_tablet.png",
+      "card_path": "res://art/items/card_purification_tablets.png",
+      "icon_path": "res://art/items/purification_tablet.png",
       "tags": ["의약품", "정수", "일회용"]
     },
     "chocolate": {
@@ -125,8 +125,8 @@
       "description": "달콤한 기호품. 정신력을 크게 회복하고 허기를 보충합니다.",
       "category": "food",
       "kind": "luxury",
-      "card_path": "res://assets/items/card_chocolate.png",
-      "icon_path": "res://assets/items/chocolate.png",
+      "card_path": "res://art/items/card_chocolate.png",
+      "icon_path": "res://art/items/chocolate.png",
       "tags": ["식량", "기호품", "일회용"],
       "delta": { "hp": 0, "stress": -16, "hunger": 10, "thirst": -2 }
     },
@@ -139,8 +139,8 @@
       "description": "상처를 진정시키는 자연 약초. 체력과 정신력을 회복합니다.",
       "category": "medicine",
       "kind": "medicine",
-      "card_path": "res://assets/items/card_wild_herbs.png",
-      "icon_path": "res://assets/items/wild_herb.png",
+      "card_path": "res://art/items/card_wild_herbs.png",
+      "icon_path": "res://art/items/wild_herb.png",
       "tags": ["의약품", "식량"],
       "delta": { "hp": 10, "stress": -4, "hunger": 2, "thirst": 0 }
     },
@@ -153,8 +153,8 @@
       "description": "외상을 감싸 지혈하고 체력을 20 회복하는 기본 의약품입니다.",
       "category": "medicine",
       "kind": "medicine",
-      "card_path": "res://assets/items/card_bandage.png",
-      "icon_path": "res://assets/items/bandage.png",
+      "card_path": "res://art/items/card_bandage.png",
+      "icon_path": "res://art/items/bandage.png",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 20, "stress": -3, "hunger": 0, "thirst": 0 }
     },
@@ -167,8 +167,8 @@
       "description": "전투 중에 터뜨리면 그 전투가 끝날 때까지 도주 성공률이 40%p 오릅니다.",
       "category": "tool",
       "kind": "combat",
-      "card_path": "res://assets/combat/quick_icons/smoke_bomb.png",
-      "icon_path": "res://assets/combat/quick_icons/smoke_bomb.png",
+      "card_path": "res://art/combat/quick_icons/smoke_bomb.png",
+      "icon_path": "res://art/combat/quick_icons/smoke_bomb.png",
       "tags": ["전투", "일회용"],
       "combat": { "flee_pct": 40 }
     },
@@ -181,8 +181,8 @@
       "description": "전투에서는 도주율을 60%p 올리고, 밖에서는 주변 4칸을 밝히는 대신 소음을 3 냅니다.",
       "category": "tool",
       "kind": "combat",
-      "card_path": "res://assets/items/signal_flare.png",
-      "icon_path": "res://assets/items/signal_flare.png",
+      "card_path": "res://art/items/signal_flare.png",
+      "icon_path": "res://art/items/signal_flare.png",
       "tags": ["전투", "신호", "일회용"],
       "delta": { "hp": 0, "stress": 0, "hunger": 0, "thirst": 0 },
       "combat": { "flee_pct": 60 },
@@ -197,8 +197,8 @@
       "description": "급할 때 놓는 응급 주사. 체력을 25 회복하고 감염을 20 낮춥니다.",
       "category": "medicine",
       "kind": "medicine",
-      "card_path": "res://assets/combat/quick_icons/syringe.png",
-      "icon_path": "res://assets/combat/quick_icons/syringe.png",
+      "card_path": "res://art/combat/quick_icons/syringe.png",
+      "icon_path": "res://art/combat/quick_icons/syringe.png",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 25, "stress": 0, "hunger": 0, "thirst": 0, "infection": -20 }
     },
@@ -211,8 +211,8 @@
       "description": "전문 응급처치 키트. 체력을 크게 회복하고 출혈을 멎게 하고 정신력을 높입니다.",
       "category": "medicine",
       "kind": "medicine",
-      "card_path": "res://assets/items/card_medkit.png",
-      "icon_path": "res://assets/items/medkit.png",
+      "card_path": "res://art/items/card_medkit.png",
+      "icon_path": "res://art/items/medkit.png",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 45, "stress": -6, "hunger": 0, "thirst": 0 }
     },
@@ -225,8 +225,8 @@
       "description": "중증 감염을 치료하고 체력을 회복하는 희귀 의약품입니다.",
       "category": "medicine",
       "kind": "medicine",
-      "card_path": "res://assets/items/card_antibiotics.png",
-      "icon_path": "res://assets/items/antibiotics.png",
+      "card_path": "res://art/items/card_antibiotics.png",
+      "icon_path": "res://art/items/antibiotics.png",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 15, "stress": -4, "hunger": 0, "thirst": 0, "infection": -35 }
     },
@@ -239,8 +239,8 @@
       "description": "상처 부위를 소독해 체력을 회복하고 감염을 억제합니다.",
       "category": "medicine",
       "kind": "medicine",
-      "card_path": "res://assets/items/card_disinfectant.png",
-      "icon_path": "res://assets/items/disinfectant.png",
+      "card_path": "res://art/items/card_disinfectant.png",
+      "icon_path": "res://art/items/disinfectant.png",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 12, "stress": -2, "hunger": 0, "thirst": 0, "infection": -20 }
     },
@@ -253,8 +253,8 @@
       "description": "고통과 불안감을 빠르게 진정시키는 진통 의약품입니다.",
       "category": "medicine",
       "kind": "medicine",
-      "card_path": "res://assets/items/card_painkiller.png",
-      "icon_path": "res://assets/items/painkiller.png",
+      "card_path": "res://art/items/card_painkiller.png",
+      "icon_path": "res://art/items/painkiller.png",
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 8, "stress": -12, "hunger": 0, "thirst": -2 }
     },
@@ -267,8 +267,8 @@
       "description": "구조 신호의 흔적이 담긴 기록. 확인 시 정신력을 회복합니다.",
       "category": "general",
       "kind": "clue",
-      "card_path": "res://assets/items/card_radio_clue.png",
-      "icon_path": "res://assets/items/radio_clue.png",
+      "card_path": "res://art/items/card_radio_clue.png",
+      "icon_path": "res://art/items/radio_clue.png",
       "tags": ["단서", "일회용"],
       "delta": { "hp": 0, "stress": -8, "hunger": 0, "thirst": 0 }
     },
@@ -281,8 +281,8 @@
       "description": "모닥불·창 제작에 쓰이는 기본 목재 재료입니다.",
       "category": "general",
       "kind": "material",
-      "card_path": "res://assets/items/card_branch.png",
-      "icon_path": "res://assets/items/branch.png",
+      "card_path": "res://art/items/card_branch.png",
+      "icon_path": "res://art/items/branch.png",
       "tags": ["재료"]
     },
     "rope": {
@@ -294,8 +294,8 @@
       "description": "도구와 무기를 묶거나 강제 개방 판정을 보조하는 재료입니다.",
       "category": "general",
       "kind": "material",
-      "card_path": "res://assets/items/card_rope.png",
-      "icon_path": "res://assets/items/rope.png",
+      "card_path": "res://art/items/card_rope.png",
+      "icon_path": "res://art/items/rope.png",
       "tags": ["재료"]
     },
     "duct_tape": {
@@ -307,8 +307,8 @@
       "description": "장비 보강과 수리에 유용한 다용도 접착 테이프입니다.",
       "category": "general",
       "kind": "material",
-      "card_path": "res://assets/items/card_duct_tape.png",
-      "icon_path": "res://assets/items/duct_tape.png",
+      "card_path": "res://art/items/card_duct_tape.png",
+      "icon_path": "res://art/items/duct_tape.png",
       "tags": ["재료", "수리"]
     },
     "scrap_metal": {
@@ -320,8 +320,8 @@
       "description": "무기·도구 제작과 장비 수리에 쓰이는 금속 부품입니다.",
       "category": "general",
       "kind": "material",
-      "card_path": "res://assets/items/card_scrap_metal.png",
-      "icon_path": "res://assets/items/scrap_metal.png",
+      "card_path": "res://art/items/card_scrap_metal.png",
+      "icon_path": "res://art/items/scrap_metal.png",
       "tags": ["재료", "수리"]
     },
     "cloth": {
@@ -333,8 +333,8 @@
       "description": "붕대 제작이나 방한 보강에 활용되는 직물 재료입니다.",
       "category": "general",
       "kind": "material",
-      "card_path": "res://assets/items/card_cloth.png",
-      "icon_path": "res://assets/items/cloth.png",
+      "card_path": "res://art/items/card_cloth.png",
+      "icon_path": "res://art/items/cloth.png",
       "tags": ["재료"]
     },
     "raw_meat": {
@@ -346,8 +346,8 @@
       "description": "사냥으로 얻은 고기. 모닥불로 육포를 만들 수 있고, 날로 먹으면 감염됩니다.",
       "category": "food",
       "kind": "consumable",
-      "card_path": "res://assets/items/raw_meat.png",
-      "icon_path": "res://assets/items/raw_meat.png",
+      "card_path": "res://art/items/raw_meat.png",
+      "icon_path": "res://art/items/raw_meat.png",
       "tags": ["식량", "일회용"],
       "delta": { "hp": 0, "stress": 3, "hunger": 12, "thirst": 0, "infection": 8 }
     },
@@ -360,8 +360,8 @@
       "description": "사냥으로 얻은 가죽. 3장과 밧줄로 방한 외투를 만듭니다.",
       "category": "general",
       "kind": "material",
-      "card_path": "res://assets/items/hide.png",
-      "icon_path": "res://assets/items/hide.png",
+      "card_path": "res://art/items/hide.png",
+      "icon_path": "res://art/items/hide.png",
       "tags": ["재료"]
     },
     "stone": {
@@ -373,8 +373,8 @@
       "description": "임시 도구나 화덕 제작에 쓰이는 단단한 돌 재료입니다.",
       "category": "general",
       "kind": "material",
-      "card_path": "res://assets/items/card_stone.png",
-      "icon_path": "res://assets/items/stone.png",
+      "card_path": "res://art/items/card_stone.png",
+      "icon_path": "res://art/items/stone.png",
       "tags": ["재료"]
     },
     "wood_log": {
@@ -386,8 +386,8 @@
       "description": "묵직한 목재. 화덕·구조물 제작에 사용됩니다.",
       "category": "general",
       "kind": "material",
-      "card_path": "res://assets/items/card_wood_log.png",
-      "icon_path": "res://assets/items/wood_log.png",
+      "card_path": "res://art/items/card_wood_log.png",
+      "icon_path": "res://art/items/wood_log.png",
       "tags": ["재료"]
     },
     "matches": {
@@ -399,8 +399,8 @@
       "description": "모닥불 점화와 제작에 활용하는 휴대용 점화 도구입니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "res://assets/items/card_matches.png",
-      "icon_path": "res://assets/items/matches.png",
+      "card_path": "res://art/items/card_matches.png",
+      "icon_path": "res://art/items/matches.png",
       "durability": 5,
       "tags": ["도구", "불", "재료"]
     },
@@ -413,8 +413,8 @@
       "description": "불꽃을 피우는 착화 도구입니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "res://assets/items/card_flint.png",
-      "icon_path": "res://assets/items/flint.png",
+      "card_path": "res://art/items/card_flint.png",
+      "icon_path": "res://art/items/flint.png",
       "tags": ["도구", "재료"]
     },
     "campfire": {
@@ -426,8 +426,8 @@
       "description": "거점이 없을 때 AP 1로 체온을 회복하고 오염된 물을 끓여 정화합니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "res://assets/items/card_campfire.png",
-      "icon_path": "res://assets/items/campfire.png",
+      "card_path": "res://art/items/card_campfire.png",
+      "icon_path": "res://art/items/campfire.png",
       "durability": 3,
       "tags": ["시설", "불", "도구"]
     },
@@ -440,8 +440,8 @@
       "description": "잠긴 문 강제 개방과 근접 전투에 유리한 튼튼한 도구입니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "res://assets/items/card_crowbar.png",
-      "icon_path": "res://assets/items/crowbar.png",
+      "card_path": "res://art/items/card_crowbar.png",
+      "icon_path": "res://art/items/crowbar.png",
       "durability": 30,
       "tags": ["도구", "무기"]
     },
@@ -454,8 +454,8 @@
       "description": "바닥에 설치하면 좀비·들개가 밟아 다칩니다. 사람은 알아보고 돌아갑니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "res://assets/items/card_snare.png",
-      "icon_path": "res://assets/items/snare.png",
+      "card_path": "res://art/items/card_snare.png",
+      "icon_path": "res://art/items/snare.png",
       "durability": 4,
       "tags": ["도구", "사냥"]
     },
@@ -468,8 +468,8 @@
       "description": "장치 해제와 잠금 장치 개방 판정을 보조하는 정밀 도구입니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "res://assets/items/card_lockpick.png",
-      "icon_path": "res://assets/items/lockpick.png",
+      "card_path": "res://art/items/card_lockpick.png",
+      "icon_path": "res://art/items/lockpick.png",
       "durability": 5,
       "tags": ["도구"]
     },
@@ -482,8 +482,8 @@
       "description": "강 옆에서 AP 1로 맞은편에 건너갑니다. 쓸 때마다 내구도가 1 줄어듭니다.",
       "category": "general",
       "kind": "facility",
-      "card_path": "res://assets/items/raft.png",
-      "icon_path": "res://assets/items/raft.png",
+      "card_path": "res://art/items/raft.png",
+      "icon_path": "res://art/items/raft.png",
       "durability": 2,
       "tags": ["도구", "도하"]
     },
@@ -496,8 +496,8 @@
       "description": "AP 2로 옆의 강·산·절벽을 넘어갑니다. 전투 도주율 +20%p. 닳지 않습니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "res://assets/items/grappling_hook.png",
-      "icon_path": "res://assets/items/grappling_hook.png",
+      "card_path": "res://art/items/grappling_hook.png",
+      "icon_path": "res://art/items/grappling_hook.png",
       "tags": ["도구", "도하"],
       "combat": { "flee_pct": 20, "reusable": true }
     },
@@ -510,8 +510,8 @@
       "description": "어둠을 밝히고 야생 위협을 견제하는 휴대용 불빛 도구입니다.",
       "category": "tool",
       "kind": "tool",
-      "card_path": "res://assets/items/card_torch.png",
-      "icon_path": "res://assets/items/torch.png",
+      "card_path": "res://art/items/card_torch.png",
+      "icon_path": "res://art/items/torch.png",
       "durability": 4,
       "tags": ["도구", "불"]
     },
@@ -524,8 +524,8 @@
       "description": "근접전과 작업에 쓰이는 무기. 창 조합·분해 시 내구도가 상속됩니다.",
       "category": "equipment",
       "kind": "weapon",
-      "card_path": "res://assets/items/card_knife.png",
-      "icon_path": "res://assets/items/knife.png",
+      "card_path": "res://art/items/card_knife.png",
+      "icon_path": "res://art/items/knife.png",
       "durability": 20,
       "tags": ["무기", "장비"]
     },
@@ -538,8 +538,8 @@
       "description": "낡았지만 호신용으로 쓸 만한 임시 단검입니다.",
       "category": "equipment",
       "kind": "weapon",
-      "card_path": "res://assets/items/card_knife.png",
-      "icon_path": "res://assets/items/knife.png",
+      "card_path": "res://art/items/scrap_knife.png",
+      "icon_path": "res://art/items/scrap_knife.png",
       "durability": 12,
       "tags": ["무기", "장비"]
     },
@@ -552,8 +552,8 @@
       "description": "맞으면 크게 아프지만 무거워서 단검보다 잘 빗나가는 무기입니다.",
       "category": "equipment",
       "kind": "weapon",
-      "card_path": "res://assets/items/crowbar.png",
-      "icon_path": "res://assets/items/crowbar.png",
+      "card_path": "res://art/items/axe.png",
+      "icon_path": "res://art/items/axe.png",
       "durability": 24,
       "tags": ["무기", "장비"]
     },
@@ -566,8 +566,8 @@
       "description": "나뭇가지·단검·밧줄로 만든 장병기. 분해 시 단검 내구도를 유지합니다.",
       "category": "equipment",
       "kind": "weapon",
-      "card_path": "res://assets/items/card_spear.png",
-      "icon_path": "res://assets/items/spear.png",
+      "card_path": "res://art/items/card_spear.png",
+      "icon_path": "res://art/items/spear.png",
       "durability": 20,
       "tags": ["무기", "장비"]
     },
@@ -578,8 +578,8 @@
       "description": "현재 타일에 설치해 거점으로 삼는 간이 텐트. 안전 수면과 한파 완화 효과가 있습니다.",
       "category": "general",
       "kind": "facility",
-      "card_path": "res://assets/pois/card_camp_tent.png",
-      "icon_path": "res://assets/miniatures/poi_tent.png",
+      "card_path": "res://art/pois/card_camp_tent.png",
+      "icon_path": "res://art/miniatures/poi_tent.png",
       "tags": ["시설"]
     },
     "winter_coat": {
@@ -591,8 +591,8 @@
       "description": "한파로부터 체온 저하를 줄여 주는 두꺼운 방한 장비입니다.",
       "category": "equipment",
       "kind": "armor",
-      "card_path": "res://assets/items/card_winter_coat.png",
-      "icon_path": "res://assets/items/winter_coat.png",
+      "card_path": "res://art/items/card_winter_coat.png",
+      "icon_path": "res://art/items/winter_coat.png",
       "durability": 15,
       "tags": ["장비", "방한"]
     }

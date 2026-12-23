@@ -1,0 +1,140 @@
+from ink import *
+from multiprocessing import Pool
+from PIL import Image
+import icons as IC, tiles as T, sys, io
+K=15; N_=OUT; W1='#b26f3d'; W2='#8b5a34'; ST='#cfd8df'; GL='#cfe9ee'
+def poly(*q,k=0): return curve([(x,y,1) for x,y in q],True,k)
+def turn(p,a,x=512,y=512): p.c.translate(x,y); p.c.rotate(a); p.c.translate(-x,-y)
+def ins(p,q,f): p.c.save(); p.c.clipPath(q,True); f(); p.c.restore(); p.line(q,K)
+def bottle(p,c,cap,lab=None,mark=None,lv=430,glass=GL,w=150):
+    q=curve([(450,250),(450,330),(512-w,430),(512-w,860),(512-w+40,900),(512+w-40,900),(512+w,860),(512+w,430),(574,330),(574,250)],True,.12); p.shape(q,glass,K,30)
+    if c: ins(p,q,lambda:(p.fill(poly((200,lv),(420,lv-14),(620,lv+12),(830,lv),(830,950),(200,950)),c),p.line([(300,lv+2),(512,lv-6),(724,lv+4)],9,(255,255,255),170)))
+    p.shape(box(512,215,170,110,22),cap,K,20); p.line([(512-w+44,480),(512-w+44,640)],22,(255,255,255),200)
+    if lab: p.shape(box(512,680,2*w+6,210,10),lab,K*.8,16,.2)
+    if mark=='+': p.shape(poly((484,600),(540,600),(540,652),(592,652),(592,708),(540,708),(540,760),(484,760),(484,708),(432,708),(432,652),(484,652)),'#d9503f',8,0,0,0)
+    if mark=='~': p.fill(oval(470,690,20),INK); p.fill(oval(554,690,20),INK); p.fill(oval(512,660,74,60),INK); p.fill(oval(484,660,17),(250,240,215)); p.fill(oval(540,660,17),(250,240,215)); p.fill(box(512,718,60,36,8),INK)
+    if mark=='o': p.shape(oval(480,680,40,26,-20),'#ffffff',8,6); p.shape(oval(556,694,40,26,20),'#e2684f',8,6)
+    if mark=='=': p.line([(420,650),(604,650)],14,(120,90,60)); p.line([(420,700),(560,700)],14,(120,90,60))
+def water_bottle(p): bottle(p,(86,176,226),'#3f7d9b',lv=400)
+def polluted_water(p): bottle(p,(150,150,70),'#7c5a3a',lv=440,mark='~',lab='#f1dfa8')
+def empty_bottle(p): bottle(p,None,'#c98549')
+def antibiotics(p): bottle(p,(236,226,196),'#fdf6e4','#fdf6e4','+',400,'#e39a4a',180)
+def painkiller(p): bottle(p,None,'#e2684f','#fdf6e4','o',400,'#fdf6e4',190)
+def disinfectant(p): bottle(p,(120,196,150),'#f6bf3c','#fdf6e4','+',400)
+def purification_tablet(p):
+    p.shape(box(500,520,520,640,40,-10),'#6fb0c9',K,40); turn(p,-10,500,520)
+    for i in range(6): x,y=390+(i%2)*220,330+(i//2)*190; p.shape(oval(x,y,82,70),'#dff1f4',K*.7,14); p.shape(oval(x,y,48,42),'#ffffff',8,10)
+def bandage(p):
+    p.shape(curve([(420,560),(860,600,1),(900,760,1),(480,850)],True,.1),'#f3e3c0',K,20); p.shape(curve([(200,360),(200,700),(330,800),(500,800),(600,700),(600,360)],True,.14),'#fbf1da',K,40); p.shape(oval(400,350,204,120),'#fdf6e4',K,14); p.line(oval(400,350,130,74),10); p.line(oval(400,350,64,34),10); p.fill(oval(400,350,24,14),INK)
+    for y in(480,580,680): p.line([(214,y),(300,y+50),(410,y+62)],7,INK,90)
+    p.shape(poly((470,560),(530,560),(530,610),(580,610),(580,666),(530,666),(530,716),(470,716),(470,666),(420,666),(420,610),(470,610)),'#d9503f',9,0,0,0)
+def branch(p):
+    for a,b,r in(((170,760),(850,420),34),((190,480),(840,700),32),((260,850),(720,250),30)): p.shape(limb((*a,r),(*b,r*.7)),W1,K,20); p.shape(oval(*a,r*1.02),'#e8c48c',10,6)
+    p.shape(limb((650,520,18),(700,380,12)),W1,K*.8,8); p.shape(curve([(700,390),(720,300),(800,280,1),(780,370)]),'#7da653',10,12); p.shape(curve([(830,430),(870,350),(950,360,1),(910,440)]),'#7da653',10,12)
+def wood_log(p):
+    for x,y in((330,680),(690,680),(510,400)): p.shape(curve([(x-150,y-130),(x+120,y-170),(x+250,y-60),(x+230,y+100),(x-20,y+150)],True,.14),W2,K,30); p.shape(oval(x-50,y+6,140,146),'#ecc890',K,20); p.line(oval(x-50,y+6,90,94),9,(150,96,50)); p.line(oval(x-50,y+6,44,46),9,(150,96,50))
+def stone(p): p.shape(curve([(190,720),(230,440),(420,270),(640,290),(820,480),(850,720),(700,820),(340,830)]),'#aeb6bd',K,90); p.line("420,280 470,430 400,560",11,INK,150); p.line("470,430 620,480",11,INK,150); p.fill(oval(340,470,50,28,-40),(255,255,255),130)
+def flint(p): p.shape(curve([(180,640),(300,380,1),(520,330,1),(640,520),(560,760,1),(300,800,1)],True,.05),'#5e6b78',K,50); p.line("300,390 400,560 300,790",9,(180,196,206)); p.line("400,560 630,520",9,(180,196,206)); p.shape(poly((610,560),(860,430),(900,520),(650,660)),ST,K,20); [p.shape(IC_star(x,y,r),'#ffc83a',9,8) for x,y,r in((700,330,64),(830,250,44),(590,230,40))]
+def IC_star(x,y,R): return curve([(x+(R if i%2==0 else R*.42)*math.sin(i*math.pi/4),y-(R if i%2==0 else R*.42)*math.cos(i*math.pi/4),1) for i in range(8)],True,0)
+def rope(p):
+    for y in(700,600,500): p.shape(oval(500,y,330,170),'#d9b071',K,30); p.shape(oval(500,y-6,190,84),'#8a6236',K*.8,0,0,0)
+    for a in range(0,360,20): t=math.radians(a); p.line([(500+200*math.cos(t),494+94*math.sin(t)),(500+318*math.cos(t+.16),500+160*math.sin(t+.16))],8,INK,140)
+    p.shape(limb((760,560,40),(900,720,38),(820,860,34)),'#d9b071',K,20); p.line("800,850 770,910",12); p.line("826,870 820,930",12); p.line("850,850 880,900",12)
+def duct_tape(p): p.shape(oval(512,560,350,330),'#8f9ba6',K,60); p.shape(oval(512,520,350,310),'#b9c4cc',K,30); p.shape(oval(512,520,170,150),'#d9a866',K,0,0,0); p.shape(oval(512,540,136,116),'#fdf3dc',10,0,0,0); p.shape(poly((770,700),(940,770),(890,880),(690,800)),'#b9c4cc',K,14)
+def scrap_metal(p): p.shape(poly((170,420),(560,260),(640,520),(260,700)),'#9aa6b0',K,40); p.shape(poly((420,480),(860,430),(820,790),(480,840)),'#c4703c',K,40); p.shape(IC.rot(box(512,512,10,10),0),'#ffffff',0,0,0,0); [p.shape(oval(x,y,24),'#e6ecf0',9,6) for x,y in((240,450),(540,330),(490,540),(790,490),(770,740),(520,780))]; g=oval(330,770,110); p.shape(g,'#cfd8df',K,20); p.shape(oval(330,770,44),'#fdf3dc',K*.8,0,0,0)
+def cloth(p):
+    for i,c in enumerate(('#7fa7b8','#e8d9b4','#d98a6a')): p.shape(curve([(200,760-i*130),(230,640-i*130),(780,600-i*130),(830,700-i*130),(800,800-i*130),(260,850-i*130)],True,.1),c,K,26); p.line([(260,740-i*130),(780,690-i*130)],8,INK,90)
+    p.shape(poly((450,330),(540,322),(560,840),(470,850)),'#c9a274',K*.8,10); p.shape(oval(500,350,60,44),'#c9a274',K*.8,10)
+def raw_meat(p): p.shape(curve([(170,560),(260,340),(500,250),(760,330),(870,560),(740,760),(460,800),(250,740)]),'#d9574f',K,60); p.shape(curve([(240,560),(320,410),(510,330),(720,400),(790,560),(680,690),(460,720),(300,670)]),'#ee8b7e',10,0,0,0); p.shape(oval(470,540,92,74),'#fbf0d8',K,14); p.shape(oval(470,540,40,30),'#d9a866',9,0,0,0); p.line("620,430 700,520",20,(251,240,216)); p.line("620,640 720,600",20,(251,240,216))
+def dried_meat(p):
+    for x,a in((330,-12),(520,4),(700,14)): p.shape(IC_r(curve([(x-90,250),(x+70,230),(x+100,520),(x+70,820),(x-70,840),(x-110,560)]),a,x,530),'#a8483a',K,36); [p.line([(x-50+a,y),(x+50+a,y+26)],10,(232,150,120)) for y in(360,480,600,720)]
+    p.line("180,250 512,200 850,250",34); p.line("180,250 512,200 850,250",16,(217,176,113))
+def IC_r(q,a,x,y): q.transform(skia.Matrix().setRotate(a,x,y)); return q
+def can(p,c,f): 
+    q=curve([(230,330),(230,800),(360,880),(664,880),(794,800),(794,330)],True,.1); p.shape(q,ST,K,50); L=curve([(230,430),(360,490),(664,490),(794,430),(794,740),(664,800),(360,800),(230,740)],True,.14); p.shape(L,c,K*.8,40); p.shape(oval(512,320,284,110),'#e6ecf0',K,16); p.line(oval(512,320,220,78),8,INK,150); p.shape(oval(560,310,64,28),'#aeb9c1',10,6); f()
+def canned_food(p): can(p,'#e2684f',lambda:(p.shape(oval(512,650,150,110),'#fdf0d0',10,0,0,0),p.shape(curve([(410,650),(480,590),(570,610),(630,650),(570,700),(480,710)]),'#f0a53a',10,14),p.shape(poly((610,650),(670,600),(664,700)),'#f0a53a',10,6),p.fill(oval(460,640,11),INK)))
+def ration_pack(p): p.shape(curve([(230,260),(790,220),(830,820),(270,870)],True,.05),'#8f9a5a',K,50); p.line("240,330 800,290",9,INK,150); p.line("262,790 822,740",9,INK,150); p.shape(poly((330,430),(700,404),(716,650),(346,680)),'#f1dfb0',K*.8,14); IC_p=p.shape(oval(520,545,86),'#d98a4a',10,16); p.line("452,520 590,508",9); p.line("454,570 590,560",9); p.line("400,640 480,634",10)
+def chocolate(p):
+    turn(p,-14); p.shape(box(512,512,420,680,20),'#7a4630',K,30)
+    for i in range(6): p.shape(box(420+(i%2)*184,260+(i//2)*140,150,106,12),'#96593c',10,14)
+    p.shape(poly((280,560),(360,520),(430,570),(512,520),(590,570),(670,520),(744,560),(744,880),(280,880)),'#e2684f',K,24); p.shape(box(512,730,300,110,14),'#fff0cf',10,0,0,0)
+def wild_berry(p):
+    for x,y in((360,640),(520,720),(660,620),(440,500),(590,490)): p.shape(oval(x,y,112),'#c93a52' if x%40 else '#6d56a8',K,34); p.fill(oval(x-40,y-44,24,16,-30),(255,230,230),220)
+    p.shape(curve([(500,410),(380,360),(300,210,1),(460,230),(530,340)]),'#6aa04a',K,18); p.shape(curve([(540,400),(560,260),(720,170,1),(720,310),(620,400)]),'#7db356',K,18)
+def wild_herb(p):
+    for a,l in((-46,360),(-22,470),(4,540),(28,470),(50,350)):
+        t=math.radians(a); x,y=512+math.sin(t)*l,800-math.cos(t)*l; p.line([(512,800),(512+math.sin(t)*l*.5,800-math.cos(t)*l*.55),(x,y)],26); p.line([(512,800),(512+math.sin(t)*l*.5,800-math.cos(t)*l*.55),(x,y)],10,(110,160,70))
+        for f in(.5,.75,1):
+            u,v=512+math.sin(t)*l*f,800-math.cos(t)*l*f
+            for s in(-1,1): p.shape(IC_r(curve([(u,v,1),(u+s*50,v-46),(u+s*116,v-40,1),(u+s*60,v+14)]),0,u,v),'#78ad52' if f<1 else '#93c264',11,12)
+    p.shape(box(512,790,150,70,18),'#d9b071',K,12)
+def med(p,c): p.shape(poly((484-20,560-90),(560,470),(560,556),(646,556),(646,652),(560,652),(560,738),(464,738),(464,652),(378,652),(378,556),(464,556)),c,12,14)
+def medkit(p): p.line("400,340 420,230 604,230 624,340",60); p.line("400,340 420,230 604,230 624,340",30,(139,90,52)); p.shape(box(512,590,720,520,70),'#e2453c',K,60); p.shape(oval(512,600,180),'#fdf6e4',K,16); med(p,'#e2453c'); p.shape(box(250,360,80,60,10),'#f0c867',K*.8,8); p.shape(box(774,360,80,60,10),'#f0c867',K*.8,8)
+def syringe(p): turn(p,45); p.shape(box(512,560,190,440,20),'#e6f4f6',K,24); p.fill(box(512,640,150,250,8),(226,92,80)); [p.line([(430,y),(490,y)],11) for y in(430,510,590,670)]; p.shape(box(512,250,44,190,8),ST,K,8); p.shape(box(512,150,190,50,16),'#6fb0c9',K,8); p.shape(box(512,340,270,44,14),'#6fb0c9',K,8); p.shape(poly((470,780),(554,780),(530,850),(494,850)),'#6fb0c9',K,6); p.line("512,850 512,1000",18); p.line("512,850 512,990",6,(230,240,244))
+def smoke_bomb(p): p.shape(curve([(560,300),(600,140),(760,120),(860,200),(840,330),(720,390),(620,370)]),'#d9dde0',K,30); p.shape(box(460,620,360,480,50,8),'#6f8f5a',K,50); p.shape(box(448,700,370,90,6,8),'#f6bf3c',K*.7,8); p.shape(box(500,360,190,80,16,8),'#aeb9c1',K,12); p.line("560,340 720,470 700,640",42); p.line("560,340 720,470 700,640",18,(207,216,223)); p.line(oval(380,300,60),24)
+def flare(p): turn(p,38); p.shape(box(512,640,170,500,26),'#e2453c',K,30); p.shape(box(512,700,176,90,4),'#fdf0d0',K*.7,6); p.shape(box(512,380,120,50,8),'#f0c867',K,8); p.shape(IC_star(512,230,190),'#ffb03a',K,20); p.shape(IC_star(512,230,96),'#fff0b0',8,0,0,0)
+def radio_clue(p): p.line("690,340 800,100",34); p.line("690,340 800,100",14,(207,216,223)); p.shape(box(500,580,700,480,60),'#7d8f5a',K,50); p.shape(oval(350,600,150),'#4c5a3c',K,16); [p.line([(260,y),(440,y)],12,(150,166,110)) for y in(540,600,660)]; p.shape(box(650,480,240,110,14),'#f8e3a0',K*.8,0,0,0); p.line("560,500 650,470 740,500",9); p.shape(oval(580,680,56),'#f0c867',K,10); p.shape(oval(730,680,56),'#f0c867',K,10); p.line("580,680 580,640",10); p.line("730,680 760,650",10)
+def matches(p):
+    for i,x in enumerate((420,500,580)): p.shape(box(x,300+i*14,38,320,8),'#ecc890',K*.8,6); p.shape(oval(x,150+i*14,38,52),'#e2453c',K*.8,10)
+    p.shape(poly((230,420),(740,380),(770,820),(270,870)),'#f0b04a',K,36); p.shape(poly((330,520),(660,494),(676,716),(350,746)),'#e2684f',K*.7,10); p.shape(curve([(500,520,1),(580,620),(540,700),(460,706),(430,630)]),'#ffd866',9,10); p.shape(poly((740,380),(840,430),(860,790),(770,820)),'#7c5a3a',K,10)
+def campfire(p):
+    for a,b in(((200,820),(820,700)),((200,700),(820,820))): p.shape(limb((*a,52),(*b,52)),W1,K,24)
+    for x in(200,820): p.shape(oval(x,820 if x<500 else 820,54),'#ecc890',11,8)
+    p.shape(curve([(512,110,1),(660,320),(710,270,1),(770,520),(690,720),(340,720),(250,520),(320,330,1),(390,420)]),'#f0672f',K,60,.2); p.shape(curve([(512,360,1),(610,540),(590,700),(430,700),(410,560)]),'#ffd24a',K*.8,30,.1)
+def crowbar(p): 
+    turn(p,40); q=[(512,900),(512,400),(512,240),(600,170),(690,230)]; p.line(q,104); p.line(q,70,(201,79,60)); p.line([(490,860),(490,300)],12,(240,150,130),220); p.shape(poly((460,860),(564,860),(580,960),(520,930),(446,964)),ST,K,10); p.shape(poly((650,190),(740,210),(730,330),(690,280),(640,290)),ST,K,10)
+def axe(p): turn(p,38); p.shape(limb((512,190,36),(500,560,34),(520,920,42)),W1,K,20); p.shape(curve([(450,190,1),(600,170,1),(760,110,1),(840,300),(770,480,1),(600,390,1),(450,380,1)],True,.1),ST,K,40); p.line("740,150 800,300 750,440",12,(250,252,254)); p.shape(box(512,285,96,230,10),'#c94f3c',K*.8,12)
+def snare(p): p.shape(oval(512,650,360,190),'#8a939b',K,20); p.shape(oval(512,650,280,130),'#e9dfc4',K,0,0,0); [p.shape(poly((x-34,y),(x,y-110),(x+34,y)),'#cfd8df',K*.8,8) for x,y in((240,600),(330,540),(440,515),(560,512),(680,536),(780,600))]; [p.shape(poly((x-34,y),(x,y-100),(x+34,y)),'#e6ecf0',K*.8,8) for x,y in((300,790),(410,826),(530,836),(650,820),(740,780))]; p.shape(oval(512,650,80,44),'#e2684f',K*.8,10); p.line("860,690 940,780 900,870",38); p.line("860,690 940,780 900,870",14,(174,185,193))
+def lockpick(p): p.line(oval(330,330,150),60); p.line(oval(330,330,150),30,(207,216,223)); [(p.line(q,52),p.line(q,24,c)) for q,c in(([(410,450),(720,850),(780,810)],(207,216,223)),([(470,390),(850,640),(860,560)],(240,200,103)))]; p.shape(oval(330,330,40),'#f0c867',10,6)
+def raft(p):
+    for i in range(5): y=380+i*95; p.shape(limb((210+i*8,y+40,46),(820+i*8,y-60,46)),W1 if i%2 else '#c98549',K,20); p.shape(oval(210+i*8,y+40,46),'#ecc890',11,8)
+    for x in(350,680): p.line([(x,330),(x+36,820)],50); p.line([(x,330),(x+36,820)],26,(217,176,113))
+def grappling_hook(p):
+    q="560,900 420,760 600,640 500,480"; p.line(q,52); p.line(q,26,(217,176,113)); 
+    for l in([(500,420),(330,400),(250,220),(330,130)],[(500,420),(690,400),(770,220),(690,130)],[(500,480),(505,280),(510,120)]): p.line(l,84); p.line(l,52,(174,185,193))
+    for x,y,a in((330,130,60),(690,130,-60),(510,110,0)): p.shape(IC_r(poly((x-50,y+30),(x,y-60),(x+50,y+30)),a,x,y),ST,K,8)
+    p.shape(oval(503,470,62),'#aeb9c1',K,12)
+def torch(p): turn(p,24); p.shape(limb((512,470,48),(512,930,34)),W1,K,20); p.shape(box(512,470,150,150,26),'#e8d9b4',K,18); p.line("440,440 584,470",10); p.line("440,490 584,520",10); p.shape(curve([(512,60,1),(620,200),(650,160,1),(690,330),(620,440),(404,440),(340,320),(400,190,1),(440,250)]),'#f0672f',K,40,.2); p.shape(curve([(512,220,1),(576,330),(560,424),(464,424),(450,330)]),'#ffd24a',11,20,.1)
+def knife(p): turn(p,45); p.shape(curve([(440,600,1),(440,220),(512,80,1),(590,240),(590,600,1)],True,.1),ST,K,34); p.line("480,580 480,240",12,(255,255,255)); p.shape(box(514,620,250,56,18),'#f0c867',K,10); p.shape(limb((514,670,54),(514,900,62)),W2,K,20); [p.fill(oval(514,y,16),(240,200,103)) for y in(720,850)]
+def scrap_knife(p): turn(p,45); p.shape(poly((440,600),(420,300),(470,260),(450,180),(560,90),(600,300),(570,380),(600,600)),'#b3a79c',K,34); p.fill(oval(500,420,40,60),(196,112,60),170,6); p.shape(limb((514,640,52),(514,900,56)),'#e8d9b4',K,18); [p.line([(464,y),(566,y+34)],11) for y in(660,730,800,870)]
+def spear(p): turn(p,45); p.shape(limb((512,300,28),(512,980,26)),W1,K,14); p.shape(poly((512,20),(600,200),(560,310),(464,310),(424,200)),ST,K,30); p.line("512,60 512,290",10); p.shape(box(512,350,96,90,12),'#c94f3c',K,10); p.shape(curve([(550,390),(620,440),(600,540,1),(560,460)]),'#c94f3c',K*.8,8)
+def compass(p,c='#f0b94a'): p.shape(box(512,150,120,90,30),'#e0a22e',K,10); p.shape(oval(512,560,360),c,K,60); p.shape(oval(512,560,270),'#fdf6e4',K,24,.2); [p.line([(512+240*math.cos(a*math.pi/2),560+240*math.sin(a*math.pi/2)),(512+190*math.cos(a*math.pi/2),560+190*math.sin(a*math.pi/2))],16) for a in range(4)]; turn(p,32,512,560); p.shape(poly((512,350),(566,560),(458,560)),'#e2453c',11,8); p.shape(poly((512,770),(566,560),(458,560)),'#5f8fb0',11,8); p.shape(oval(512,560,28),'#f0c867',9,4)
+def hide(p): p.shape(curve([(512,150),(620,240),(820,200),(850,330),(730,440),(760,640),(860,780),(730,850),(620,770),(512,890,1),(404,770),(294,850),(164,780),(264,640),(294,440),(174,330),(204,200),(404,240)]),'#c98d58',K,50); [p.fill(oval(x,y,r,r*.7,20),(150,96,56),150,6) for x,y,r in((440,400,56),(600,520,70),(430,640,50))]
+def coat(p,c,f): 
+    for s in(-1,1): X=lambda x:512+s*x; p.shape(limb((X(210),330,86),(X(330),560,78),(X(330),760,70)),c,K,30); p.shape(box(X(330),800,160,70,24),f,K,10)
+    p.shape(curve([(330,260),(512,230),(694,260),(740,560),(740,880),(284,880),(284,560)],True,.1),c,K,50); p.line("512,300 512,870",14); [p.shape(oval(556,y,20),'#f0c867',8,5) for y in(480,600,720)]; p.shape(curve([(320,250),(400,150),(512,130),(624,150),(704,250),(660,350),(512,380),(364,350)]),f,K,24); [p.shape(box(x,740,130,110,14),c,K*.7,12) for x in(390,650)]
+def winter_coat(p): coat(p,'#4f7f9b','#f7ecd4')
+def leather_vest(p): coat(p,'#a4632f','#7c4a2c')
+def necklace(p): p.line("260,150 330,420 512,520 694,420 764,150",30); p.line("260,150 330,420 512,520 694,420 764,150",10,(217,176,113)); p.shape(oval(512,650,150),'#6fb0c9',K,40)
+# 유물
+def dog_tag(p): p.line("300,120 420,330 600,330 740,120",24,(110,118,126)); p.shape(box(470,600,330,500,150,14),ST,K,30); p.shape(oval(524,420,30),'#fdf3dc',10,0,0,0); [p.line([(380,y),(560,y+44)],16,(110,118,126)) for y in(540,620,700)]
+def canteen(p): p.shape(box(512,190,130,110,20),'#7c5a3a',K,10); p.shape(oval(512,560,330,350),'#c9743c',K,60); p.shape(oval(512,560,210,226),'#dd9258',10,20); p.line("200,430 160,700 300,880",30); p.line("824,430 864,700 724,880",30)
+def harness(p): p.line(oval(512,380,240,210),70); p.line(oval(512,380,240,210),40,(226,104,79)); [ (p.line(oval(x,680,150,170),64),p.line(oval(x,680,150,170),36,(63,125,155))) for x in(360,664)]; p.shape(box(512,560,130,110,20),ST,K,12); p.line(oval(512,680,60,80),36); p.line(oval(512,680,60,80),16,(240,200,103))
+def badge(p): p.shape(curve([(512+(400 if i%2==0 else 330)*math.sin(i*math.pi/8),540-(400 if i%2==0 else 330)*math.cos(i*math.pi/8)) for i in range(16)]),'#f0b94a',K,40); p.shape(oval(512,540,270),'#fdf6e4',K,16); p.c.translate(0,-64); med(p,'#e2453c')
+def coin(p): p.shape(oval(530,540,370),'#c98a2c',K,0,0,0); p.shape(oval(500,520,370),'#f6bf3c',K,60); p.line(oval(500,520,290),12,(170,110,30)); IC.K,k=12,IC.K; [p.shape(oval(500+92*math.cos(a),520+92*math.sin(a),88),'#7da653',11,18) for a in(.785,2.356,3.927,5.498)]; p.line("510,560 560,700",22); IC.K=k
+def watch(p): p.shape(oval(512,140,60),'#f0b94a',K,0,0,0); p.fill(oval(512,140,28),(255,255,255),0); compass_face(p)
+def compass_face(p): p.shape(oval(512,560,360),'#e0b04a',K,60); p.shape(oval(512,560,280),'#fdf6e4',K,24,.2); [p.line([(512+250*math.cos(a*math.pi/6),560+250*math.sin(a*math.pi/6)),(512+210*math.cos(a*math.pi/6),560+210*math.sin(a*math.pi/6))],14) for a in range(12)]; p.line("512,560 512,370",26); p.line("512,560 650,640",26); p.fill(oval(512,560,28),(226,69,60))
+def charm(p): p.line("512,110 512,300",26); p.c.translate(0,70); IC.boot2(p)
+def keys(p):
+    p.line(oval(512,260,130),44); p.line(oval(512,260,130),18,(207,216,223))
+    for a,c in((28,'#c98a2c'),(-6,'#f0c867'),(-38,'#aeb9c1')): q=skia.Op(skia.Op(oval(512,470,90),box(512,720,54,440,10),skia.PathOp.kUnion_PathOp),skia.Op(box(570,860,110,50,6),box(560,770,90,46,6),skia.PathOp.kUnion_PathOp),skia.PathOp.kUnion_PathOp); q=skia.Op(q,oval(512,460,38),skia.PathOp.kDifference_PathOp); p.shape(IC_r(q,a,512,350),c,K,16)
+def scarf(p): p.shape(curve([(560,480),(720,520),(700,880),(540,880)],True,.08),'#c94f3c',K,26); [p.line([(556,y),(706,y+8)],34,(253,240,208)) for y in(640,760)]; [p.line([(x,880),(x,940)],14) for x in(570,620,670)]; p.shape(curve([(190,400),(300,260),(512,220),(730,260),(840,400),(740,560),(512,610),(280,560)]),'#e2684f',K,50); p.shape(curve([(320,380),(512,320),(700,380),(512,450)]),'#8d3b30',K,0,0,0); [p.line(q,28,(253,240,208)) for q in("250,480 310,540","420,500 430,590","600,500 600,590","760,460 710,540")]
+def shoes(p): [ (p.c.save(),p.c.translate(dx,dy),p.shape(curve([(200,560),(330,480),(420,560),(620,580),(780,680),(780,760),(200,760)],True,.14),c,K,30),p.shape(box(490,780,600,54,20),'#5c3a24',K,8),p.shape(curve([(350,540),(400,480,1),(430,560),(500,600,1),(420,610)]),'#f6bf3c',K*.8,8),p.c.restore()) for dx,dy,c in((60,-210,'#b0345a'),(-20,30,'#d9486f'))]
+R=dict(brass_compass=compass,climber_harness=harness,copper_canteen=canteen,dog_tag=dog_tag,emergency_matchbox=matches,hiking_backpack=IC.pack,hunters_compass=lambda p:compass(p,'#6f8f4a'),lucky_coin=coin,medic_badge=badge,pocket_watch=watch,runner_charm=charm,skeleton_keys=keys,wool_scarf=scarf,worn_dancing_shoes=shoes)
+IT={k:globals()[k] for k in "antibiotics bandage branch campfire canned_food chocolate cloth compass crowbar disinfectant dried_meat duct_tape empty_bottle flint grappling_hook hide knife leather_vest lockpick matches medkit painkiller polluted_water purification_tablet radio_clue raft ration_pack raw_meat rope scrap_metal scrap_knife axe snare spear stone torch water_bottle wild_berry wild_herb winter_coat wood_log".split()}; IT['signal_flare']=flare
+QK=dict(bandage=bandage,canned_food=canned_food,flare=flare,knife=knife,pill_bottle=antibiotics,rope_hook=grappling_hook,smoke_bomb=smoke_bomb,syringe=syringe)
+def render(f,seed,ss=1,wob=1.4,tex=.7):
+    p=Pic(seed,1200,1200,ss); p.c.translate(88,88); f(p); fn=f'/tmp/r{os.getpid()}.png'; p.save(fn,(1200,1200),wob,tex); im=Image.open(fn).copy(); return im.crop(im.getchannel('A').point(lambda v:255*(v>12)).getbbox())
+import os
+def fit(im,size,box_,anchor=.5):
+    """그림을 box_(x,y,w,h) 안에 비율 그대로 맞춘다"""
+    x,y,w,h=box_; k=min(w/im.width,h/im.height); m=im.resize((max(1,round(im.width*k)),max(1,round(im.height*k))),Image.LANCZOS); o=Image.new('RGBA',size); o.alpha_composite(m,(round(x+(w-m.width)/2),round(y+(h-m.height)*anchor))); return o
+def out(im,fn): os.makedirs(os.path.dirname(N_+fn),exist_ok=True); im.save(N_+fn)
+def job(a):
+    d,n=a; f={'items':IT,'relics':R,'combat/quick_icons':QK}[d][n]; im=render(f,sum(map(ord,n))); z=256 if 'quick' in d else 512
+    m=.15 if d=='items' else .07; out(fit(im,(z,z),(z*m,z*m,z*(1-2*m),z*(1-2*m))),f'{d}/{n}.png')
+def slot(a):
+    n,f=a; im=fit(render(f,5),(256,256),(26,26,204,204)); g=im.convert('L').point(lambda v:round(120+v*.42)); o=Image.merge('RGBA',(g,g.point(lambda v:round(v*.93)),g.point(lambda v:round(v*.82)),im.getchannel('A'))); out(o,f'ui/icons/{n}.png')
+if __name__=='__main__':
+    J=[(d,n) for d,s in(('items',IT),('relics',R),('combat/quick_icons',QK)) for n in s if len(sys.argv)<2 or n in sys.argv[1:]]
+    with Pool(4) as P: P.map(job,J,1); P.map(slot,[('slot_weapon',knife),('slot_armor',winter_coat),('slot_accessory',compass)])

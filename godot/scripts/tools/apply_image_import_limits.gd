@@ -8,28 +8,28 @@ extends SceneTree
 # 여기 없는 파일(ui/slices, ui/hud 9-slice 조각, 원본 시트, 앱 아이콘, 로고)은 픽셀 좌표로 쓰거나 실행 중에 쓰지 않으므로 건드리지 않는다.
 const RULES: Array[Array] = [
 	["res://assets/ui/icons/app_icon_*", -1, "제외"],
-	["res://assets/ui/icons/*.png", 256, "아이콘"],
-	["res://assets/ui/hud/slices/icon_*.png", 256, "아이콘"],
-	["res://assets/combat/quick_icons/*.png", 256, "아이콘"],
-	["res://assets/items/card_*.png", 1024, "카드"],
-	["res://assets/items/*.png", 512, "아이템 원본"],
-	["res://assets/tiles/*.png", 512, "타일"],
+	["res://art/ui/icons/*.png", 256, "아이콘"],
+	["res://art/ui/hud/slices/icon_*.png", 256, "아이콘"],
+	["res://art/combat/quick_icons/*.png", 256, "아이콘"],
+	["res://art/items/card_*.png", 1024, "카드"],
+	["res://art/items/*.png", 512, "아이템 원본"],
+	["res://art/tiles/*.png", 512, "타일"],
 	["res://assets/overlays/sheet.png", -1, "제외"],
-	["res://assets/overlays/*.png", 512, "강·도로"],
-	["res://assets/ui/dice/*.png", 512, "주사위"],
-	["res://assets/miniatures/*.png", 512, "미니어처"],
-	["res://assets/tokens/*.png", 512, "미니어처"],
-	["res://assets/pieces/*.png", 512, "미니어처"],
-	["res://assets/enemies/piece_*.png", 512, "미니어처"],
-	["res://assets/enemies/*.png", 1024, "초상화·카드"],
-	["res://assets/cards/*.png", 1024, "카드"],
-	["res://assets/pois/*.png", 1024, "카드"],
-	["res://assets/conditions/*.png", 1024, "카드"],
-	["res://assets/combat/target_*.png", 512, "전투 표시"],
-	["res://assets/combat/slices/*.png", 0, "전투 표시"],
-	["res://assets/combat/combat_hex_bg.png", 0, "배경"],
+	["res://art/overlays/*.png", 512, "강·도로"],
+	["res://art/ui/dice/*.png", 512, "주사위"],
+	["res://art/miniatures/*.png", 512, "미니어처"],
+	["res://art/tokens/*.png", 512, "미니어처"],
+	["res://art/pieces/*.png", 512, "미니어처"],
+	["res://art/enemies/piece_*.png", 512, "미니어처"],
+	["res://art/enemies/*.png", 1024, "초상화·카드"],
+	["res://art/cards/*.png", 1024, "카드"],
+	["res://art/pois/*.png", 1024, "카드"],
+	["res://art/conditions/*.png", 1024, "카드"],
+	["res://art/combat/target_*.png", 512, "전투 표시"],
+	["res://art/combat/slices/*.png", 0, "전투 표시"],
+	["res://art/combat/combat_hex_bg.png", 0, "배경"],
 	["res://assets/ui/sleep_*.png", 1024, "수면 카드 그림"],
-	["res://assets/ui/main_menu_bg.png", 0, "배경"],
+	["res://art/ui/main_menu_bg.png", 0, "배경"],
 	["res://assets/ui/bg_main_menu_b.png", 0, "배경"],
 	["res://assets/events/*.png", 0, "이벤트 그림"],
 ]
@@ -53,7 +53,7 @@ func _initialize() -> void:
 	var dry_run: bool = OS.get_cmdline_user_args().has("--dry-run")
 	var totals: Dictionary = {}
 	var changed: int = 0
-	for path: String in _list_pngs("res://assets"):
+	for path: String in _list_pngs("res://art") + _list_pngs("res://assets"):
 		var rule: Array = find_rule(path)
 		if rule.is_empty() or int(rule[1]) < 0:
 			continue

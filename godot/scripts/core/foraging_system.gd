@@ -92,7 +92,7 @@ const SCALING_TIER_CRISIS: StringName = &"crisis"
 
 const ITEMS_DATA_PATH: String = "res://data/items.json"
 const ITEMS_LOCALE_CSV_PATH: String = "res://locale/items.csv"
-const ITEM_ICON_DIR: String = "res://assets/items/"
+const ITEM_ICON_DIR: String = "res://art/items/"
 const ITEM_CATEGORY_GENERAL: StringName = &"general"
 const ITEM_CATEGORY_FOOD: StringName = &"food"
 const ITEM_CATEGORY_MEDICINE: StringName = &"medicine"
@@ -456,7 +456,7 @@ const MAP_EVENTS: Dictionary = {
 		"description": "문이 반쯤 열린 차량이 길가에 버려져 있습니다.",
 		"weight": 20,
 		"threat": &"medium",
-		"art_path": "res://assets/items/card_crowbar.png",
+		"art_path": "res://art/items/card_crowbar.png",
 		"choices": {
 			&"safe": {"label": "겉만 살피기", "outcome": {"cards": ["scrap_metal"], "hunger": -1}},
 			&"risky": {"label": "트렁크 강제 개방", "outcome": {"cards": ["duct_tape"], "pool": ["crowbar", "rope", "matches"], "hp": -4, "noise": 3}},
@@ -468,7 +468,7 @@ const MAP_EVENTS: Dictionary = {
 		"description": "바리케이드 너머로 인기척이 납니다.",
 		"weight": 12,
 		"threat": &"high",
-		"art_path": "res://assets/pois/card_checkpoint.png",
+		"art_path": "res://art/pois/card_checkpoint.png",
 		"choices": {
 			&"safe": {"label": "외곽 초소만 수색", "outcome": {"cards": ["bandage"], "stress": 2}},
 			&"risky": {"label": "안쪽 막사 진입", "outcome": {
@@ -482,7 +482,7 @@ const MAP_EVENTS: Dictionary = {
 		"description": "진흙 위로 갓 찍힌 발자국이 수풀까지 이어집니다.",
 		"weight": 18,
 		"threat": &"medium",
-		"art_path": "res://assets/items/card_snare.png",
+		"art_path": "res://art/items/card_snare.png",
 		"choices": {
 			&"safe": {"label": "주변 열매만 채집", "outcome": {"cards": ["wild_berry"], "stress": -2}},
 			&"risky": {"label": "끝까지 추적", "outcome": {
@@ -496,7 +496,7 @@ const MAP_EVENTS: Dictionary = {
 		"description": "누군가 머물다 떠난 야영지에 온기가 남아 있습니다.",
 		"weight": 15,
 		"threat": &"low",
-		"art_path": "res://assets/pois/card_camp_ruin.png",
+		"art_path": "res://art/pois/card_camp_ruin.png",
 		"choices": {
 			&"safe": {"label": "잠시 숨 고르기", "outcome": {"stress": -8, "hunger": -1}},
 			&"risky": {"label": "남은 짐 뒤지기", "outcome": {"cards": ["matches", "cloth"], "stress": 4, "infection": 2}},
@@ -508,7 +508,7 @@ const MAP_EVENTS: Dictionary = {
 		"description": "이끼 낀 우물 바닥에서 물소리가 들립니다.",
 		"weight": 15,
 		"threat": &"low",
-		"art_path": "res://assets/items/card_water_bottle.png",
+		"art_path": "res://art/items/card_water_bottle.png",
 		"choices": {
 			&"safe": {"label": "천으로 걸러 마시기", "outcome": {"thirst": 15, "infection": 1}},
 			&"risky": {"label": "우물 안으로 내려가기", "outcome": {"cards": ["water_bottle", "purification_tablet"], "hp": -5, "infection": 4}},

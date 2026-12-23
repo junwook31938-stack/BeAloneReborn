@@ -9,7 +9,7 @@
       "korean_name": "출혈",
       "description": "깊은 외상으로 체력이 위험 수준까지 떨어졌습니다. 붕대·구급상자가 필요합니다.",
       "severity": "high",
-      "card_path": "res://assets/conditions/card_bleeding.png"
+      "card_path": "res://art/conditions/card_bleeding.png"
     },
     "infection": {
       "id": "infection",
@@ -18,7 +18,7 @@
       "korean_name": "감염",
       "description": "내부 감염이 진행 중이며 판정에 불이익을 줍니다. 항생제·소독약이 필요합니다.",
       "severity": "high",
-      "card_path": "res://assets/conditions/card_infection.png"
+      "card_path": "res://art/conditions/card_infection.png"
     },
     "hypothermia": {
       "id": "hypothermia",
@@ -27,7 +27,7 @@
       "korean_name": "저체온증",
       "description": "체온이 35.0℃ 이하로 떨어져 매 턴 체력이 감소합니다. 모닥불·거점이 필요합니다.",
       "severity": "high",
-      "card_path": "res://assets/conditions/card_hypothermia.png"
+      "card_path": "res://art/conditions/card_hypothermia.png"
     }
   }
 }

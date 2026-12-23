@@ -17,7 +17,7 @@
       "korean_name": "좀비",
       "description": "느리지만 끈질기게 추격하는 감염자입니다.",
       "threat_level": "low",
-      "card_path": "res://assets/enemies/card_zombie.png"
+      "card_path": "res://art/enemies/card_zombie.png"
     },
     "raider": {
       "id": "raider",
@@ -26,7 +26,7 @@
       "korean_name": "약탈자",
       "description": "생존자의 물자를 노리는 무장 약탈자입니다.",
       "threat_level": "medium",
-      "card_path": "res://assets/enemies/card_raider.png"
+      "card_path": "res://art/enemies/card_raider.png"
     },
     "seeker": {
       "id": "seeker",
@@ -35,7 +35,7 @@
       "korean_name": "추적자",
       "description": "소음에 민감하게 반응하며 끈질기게 뒤쫓는 위협체입니다.",
       "threat_level": "high",
-      "card_path": "res://assets/enemies/card_seeker.png"
+      "card_path": "res://art/enemies/card_seeker.png"
     },
     "hound": {
       "id": "hound",
@@ -44,7 +44,7 @@
       "korean_name": "야생 들개",
       "description": "민첩하게 달려들어 도주를 방해하는 야생 사냥개입니다.",
       "threat_level": "low",
-      "card_path": "res://assets/enemies/card_hound.png"
+      "card_path": "res://art/enemies/card_hound.png"
     },
     "horde": {
       "id": "horde",
@@ -53,7 +53,7 @@
       "korean_name": "감염자 무리",
       "description": "압도적인 숫자로 몰려드는 치명적 위협 집단입니다.",
       "threat_level": "high",
-      "card_path": "res://assets/enemies/card_horde.png"
+      "card_path": "res://art/enemies/card_horde.png"
     }
   }
 }

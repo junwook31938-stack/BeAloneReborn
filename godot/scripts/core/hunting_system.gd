@@ -191,7 +191,7 @@ static func build_offer(grid: HexGrid, coord: Vector2i) -> Dictionary:
 		"title": title,
 		"description": "발자국 끝에서 토끼가 풀을 뜯고 있습니다. 아직 이쪽을 보지 못했습니다." if species == &"rabbit" else "발자국 끝에 사슴이 서 있습니다. 귀를 세우고 주위를 살핍니다.",
 		"threat": &"low",
-		"art_path": "res://assets/items/card_snare.png",
+		"art_path": "res://art/items/card_snare.png",
 		"choices": {
 			&"safe": {"label": "그냥 보내 주기", "hint": "정신력+%d" % -LET_GO_STRESS},
 			&"risky": {"label": "사냥하기", "hint": "%s · 소음+%d · 실패 시 달아남" % [describe_cards(spec["cards"]), HUNT_NOISE]},
