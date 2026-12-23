@@ -89,6 +89,10 @@ const EVENT_TOKENS: Dictionary = {
 	&"quarantine_crate": ["token_airdrop_relief_crate.png", Rect2(137, 257, 776, 547)],
 }
 const EVENT_TOKEN_SOURCE_SIZE: float = 1024.0
+const EVAC_TOKEN: Array = ["res://assets/tokens/token_evac_point.png", Rect2(79, 104, 866, 773)]
+# 물가 없는 호수 그림. 이어진 호수는 이 그림 위에 뭍과 맞닿은 변에만 물가를 얹는다
+const LAKE_OPEN_KEY: StringName = &"lake_open"
+const LAKE_OPEN_UV_SCALE: float = 0.43
 const OVERLAY_SQUARE_UV_SCALE: float = 0.412
 
 const COLOR_RISK_SAFE: Color = Color(0.45, 0.88, 0.55, 0.95)
@@ -740,7 +744,10 @@ func _draw() -> void:
 			# 연결된 강 타일(river_mask != 0)은 기존 S자 그림이 그려진 tile_river.png와 겹치지 않도록 평지 바탕 위에 연결 물줄기를 합성한다.
 			var base_tex_terrain: StringName = HexGrid.TERRAIN_PLAIN if (tile_terrain == HexGrid.TERRAIN_RIVER and int(spec.get("river_mask", 0)) != 0) else tile_terrain
 			var tile_tex: Texture2D = get_tile_texture(base_tex_terrain)
-			if tile_tex != null:
+			var lake_mask: int = _get_lake_neighbor_mask(coord) if tile_terrain == HexGrid.TERRAIN_LAKE else 0
+			if lake_mask != 0 and tile_tex != null and get_tile_texture(LAKE_OPEN_KEY) != null:
+				_draw_connected_lake(center, fill_radius, lake_mask, visibility == HexGrid.VisibilityState.VISIBLE)
+			elif tile_tex != null:
 				var tex_tint: Color = Color.WHITE if visibility == HexGrid.VisibilityState.VISIBLE else Color(0.84, 0.80, 0.73, 1.0)
 				draw_polygon(fill_corners, PackedColorArray([tex_tint]), _build_hex_uvs(fill_corners, center, fill_radius, float(TILE_UV_SCALE_OVERRIDES.get(base_tex_terrain, TILE_UV_SCALE))), tile_tex)
 
@@ -1424,6 +1431,51 @@ func _draw_fog_continuation(center: Vector2, fog_mask: int, kind: StringName) ->
 			draw_circle(center + step * (0.56 + 0.085 * float(k)), hex_size * (0.075 - 0.012 * float(k)), col)
 
 
+func _get_lake_neighbor_mask(coord: Vector2i) -> int:
+	var mask: int = 0
+	for i: int in range(HexGrid.AXIAL_DIRECTIONS.size()):
+		if grid.get_terrain(coord + HexGrid.AXIAL_DIRECTIONS[i]) == HexGrid.TERRAIN_LAKE:
+			mask |= 1 << i
+	return mask
+
+
+## 이어진 호수 칸: 물만 있는 그림을 깔고, 뭍과 맞닿은 변에만 기존 호수 그림의 물가를 안쪽으로 옅어지게 얹는다.
+func _draw_connected_lake(center: Vector2, radius: float, lake_mask: int, is_visible_tile: bool) -> void:
+	var tint: Color = Color.WHITE if is_visible_tile else Color(0.84, 0.80, 0.73, 1.0)
+	var clear: Color = Color(tint, 0.0)
+	var corners: PackedVector2Array = HexGrid.get_hex_corners(center, radius)
+	draw_polygon(corners, PackedColorArray([tint]), _build_hex_uvs(corners, center, radius, LAKE_OPEN_UV_SCALE), get_tile_texture(LAKE_OPEN_KEY))
+	var shore_tex: Texture2D = get_tile_texture(HexGrid.TERRAIN_LAKE)
+	for i: int in range(corners.size()):
+		if lake_mask & (1 << _get_edge_direction(corners, center, i)) != 0:
+			continue
+		var from: Vector2 = corners[i]
+		var to: Vector2 = corners[(i + 1) % 6]
+		var fades_from: bool = lake_mask & (1 << _get_edge_direction(corners, center, (i + 5) % 6)) != 0
+		var fades_to: bool = lake_mask & (1 << _get_edge_direction(corners, center, (i + 1) % 6)) != 0
+		# 변을 따라 세 조각으로 나눠, 옆이 호수인 쪽 끝만 투명하게 풀어 준다
+		var stops: Array[float] = [0.0, 0.3, 0.7, 1.0]
+		var alphas: Array[Color] = [clear if fades_from else tint, tint, tint, clear if fades_to else tint]
+		for k: int in range(3):
+			var a: Vector2 = from.lerp(to, stops[k])
+			var b: Vector2 = from.lerp(to, stops[k + 1])
+			for ring: Array in [[1.0, 0.62, false], [0.62, 0.42, true]]:
+				var quad: PackedVector2Array = PackedVector2Array([center.lerp(a, ring[0]), center.lerp(b, ring[0]), center.lerp(b, ring[1]), center.lerp(a, ring[1])])
+				var inner_a: Color = clear if ring[2] else alphas[k]
+				var inner_b: Color = clear if ring[2] else alphas[k + 1]
+				draw_polygon(quad, PackedColorArray([alphas[k], alphas[k + 1], inner_b, inner_a]), _build_hex_uvs(quad, center, radius), shore_tex)
+
+
+## 꼭짓점 i와 i+1 사이 변이 맞닿은 이웃의 AXIAL_DIRECTIONS 번호
+func _get_edge_direction(corners: PackedVector2Array, center: Vector2, i: int) -> int:
+	var outward: Vector2 = (corners[i] + corners[(i + 1) % 6]) * 0.5 - center
+	var best: int = 0
+	for d: int in range(1, 6):
+		if outward.dot(HexGrid.axial_to_pixel(HexGrid.AXIAL_DIRECTIONS[d], 1.0)) > outward.dot(HexGrid.axial_to_pixel(HexGrid.AXIAL_DIRECTIONS[best], 1.0)):
+			best = d
+	return best
+
+
 func _draw_connected_river(
 	coord: Vector2i,
 	center: Vector2,
@@ -1601,7 +1653,7 @@ func _draw_tile_markers(
 				poi_path = "res://assets/miniatures/poi_cave.png"
 			HexGrid.POI_LAB:
 				poi_path = "res://assets/miniatures/poi_lab.png"
-				if _load_board_piece_texture(poi_path) == null: # 연구소 그림이 들어오기 전까지
+				if _load_board_piece_texture(poi_path) == null: # 그림이 없을 때의 대체
 					poi_path = "res://assets/miniatures/poi_supply_post.png"
 		var poi_tex: Texture2D = _load_board_piece_texture(poi_path)
 		if poi_tex != null:
@@ -1619,7 +1671,14 @@ func _draw_tile_markers(
 	if grid.get_tile_trap(coord) > 0:
 		_draw_tile_trap(coord, center, alpha)
 	if _is_evac_coord(coord):
-		draw_arc(center, hex_size * 0.62, 0.0, TAU, 40, COLOR_PLAYER_OUTER, maxf(2.5, hex_size * 0.07), true)
+		var evac_tex: Texture2D = _load_board_piece_texture(EVAC_TOKEN[0])
+		if evac_tex == null:
+			draw_arc(center, hex_size * 0.62, 0.0, TAU, 40, COLOR_PLAYER_OUTER, maxf(2.5, hex_size * 0.07), true)
+		else:
+			var evac_src: Rect2 = EVAC_TOKEN[1]
+			var evac_unit: float = float(evac_tex.get_width()) / EVENT_TOKEN_SOURCE_SIZE
+			var evac_size: Vector2 = evac_src.size * hex_size * 1.30 / evac_src.size.x
+			draw_texture_rect_region(evac_tex, Rect2(center - evac_size * Vector2(0.5, 0.58), evac_size), Rect2(evac_src.position * evac_unit, evac_src.size * evac_unit))
 		if font != null:
 			_draw_shadowed_string(font, center + Vector2(-hex_size * 0.5, hex_size * 0.78), _get_evac_label(), HORIZONTAL_ALIGNMENT_CENTER, hex_size, maxi(12, font_size), COLOR_PLAYER_OUTER)
 	if (not poi_short.is_empty() or is_depleted) and font != null:

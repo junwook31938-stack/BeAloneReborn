@@ -63,10 +63,9 @@ const EVENT_VIGNETTES: Dictionary = {
 	&"shrine_camp": ["vignette_abandoned_campsite.png", Rect2(270, 150, 810, 456)],
 	&"well_spring": ["vignette_old_stone_well.png", Rect2(345, 110, 655, 368)],
 	&"signal_flare": ["vignette_signal_flare_box.png", Rect2(345, 235, 655, 368)],
-	# 아직 그림이 없는 이야기 이벤트. 파일이 들어오면 바로 쓰이고, 그 전에는 art_path 그림을 띠로 보여 준다
-	&"survivor_group": ["vignette_survivor_group.png", Rect2(192, 96, 960, 540)],
-	&"lab_research": ["vignette_lab_research.png", Rect2(192, 96, 960, 540)],
-	&"mutation": ["vignette_mutation.png", Rect2(192, 96, 960, 540)],
+	&"survivor_group": ["vignette_survivor_group.png", Rect2(112, 63, 1120, 630)],
+	&"lab_research": ["vignette_lab_research.png", Rect2(112, 63, 1120, 630)],
+	&"mutation": ["vignette_mutation.png", Rect2(112, 63, 1120, 630)],
 	&"quarantine_crate": ["vignette_airdrop_relief_crate.png", Rect2(345, 100, 655, 368)],
 }
 const RELIC_ICON_DIR: String = "res://assets/relics/" # 그림이 없으면 별표로 보여 준다
@@ -106,7 +105,7 @@ const RIBBON_VITALS: Array[Dictionary] = [
 	{"key": "thirst", "icon": "icon_water", "symbol": "●", "inverse": false, "show_change": false},
 	{"key": "stress", "icon": "icon_stress", "symbol": "◈", "inverse": false, "show_change": false},
 	{"key": "infection", "icon": "res://assets/ui/icons/icon_debuff_infection.png", "symbol": "☣", "inverse": true, "show_change": true},
-	{"key": "body_temp", "icon": "res://assets/ui/icons/icon_debuff_hypothermia.png", "symbol": "℃", "inverse": false, "show_change": true},
+	{"key": "body_temp", "icon": "res://assets/ui/icons/icon_body_temp.png", "symbol": "℃", "inverse": false, "show_change": true},
 ]
 const DOCK_BUTTON_EXTRA_HEIGHT: float = 18.0
 const AP_SPENT_TINT: Color = Color(1.0, 0.62, 0.45)
@@ -12999,15 +12998,17 @@ func _refresh_backpack_reliquary_panel() -> void:
 		r_card.add_theme_stylebox_override("panel", UiThemeB.create_toast_card_style())
 		var r_vbox: VBoxContainer = VBoxContainer.new()
 		r_vbox.add_theme_constant_override("separation", 2)
-		r_card.add_child(r_vbox)
+		r_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var r_row: HBoxContainer = HBoxContainer.new()
+		r_row.add_theme_constant_override("separation", 10)
+		r_card.add_child(r_row)
 		var rid: String = str(r.get("id", ""))
-		var name_row: HBoxContainer = HBoxContainer.new()
-		r_vbox.add_child(name_row)
 		var icon_path: String = RELIC_ICON_DIR + rid + ".png"
 		var icon_tex: Texture2D = _load_cached_item_texture(icon_path) if ResourceLoader.exists(icon_path) else null
 		if icon_tex != null:
-			name_row.add_child(_create_icon_rect(icon_tex, 30.0))
-		name_row.add_child(_create_label(("" if icon_tex != null else "★ ") + _tr("ui.relic.%s.name" % rid, str(r.get("name", rid))), 13, UiThemeB.COLOR_GOLD_DARK))
+			r_row.add_child(_create_icon_rect(icon_tex, 52.0))
+		r_row.add_child(r_vbox)
+		r_vbox.add_child(_create_label(("" if icon_tex != null else "★ ") + _tr("ui.relic.%s.name" % rid, str(r.get("name", rid))), 13, UiThemeB.COLOR_GOLD_DARK))
 		var b_parts: PackedStringArray = PackedStringArray()
 		if int(r.get("attack_bonus", 0)) != 0:
 			b_parts.append("공격 +%d" % int(r.get("attack_bonus", 0)))

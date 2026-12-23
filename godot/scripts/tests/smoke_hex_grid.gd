@@ -351,6 +351,12 @@ func _initialize() -> void:
         for nt_c: Vector2i in nt_grid.get_all_coords():
             nt_seen[nt_grid.get_terrain(nt_c)] = true
     assert(nt_seen.has(&"marsh") and nt_seen.has(&"ruins") and nt_seen.has(&"farmland") and nt_seen.has(&"cliff"), "신규 지형이 맵 생성에 등장해야 함")
+    var lake_view = view_script.new()
+    lake_view.grid = nt_grid
+    for lake_c: Vector2i in [Vector2i(20, 0), Vector2i(21, 0)]:
+        nt_grid.set_tile(lake_c, &"lake", hex_script.VisibilityState.VISIBLE)
+    assert(lake_view.get_tile_texture(&"lake_open") != null and lake_view._get_lake_neighbor_mask(Vector2i(20, 0)) == 1 and lake_view._get_lake_neighbor_mask(Vector2i(21, 0)) == 8, "이어진 호수는 맞닿은 변만 물로 이어져야 함")
+    lake_view.free()
     print("[PASS] 신규 지형 4종(습지·폐허·농지·절벽) 규칙·시야·생성·세이브 확인")
 
     # V2-17: 소음 접근 스폰 — 거리 2~3칸·시야 밖(또는 숲/폐허/도로)·상한 준수, 1칸 접근과 동일 칸 진입

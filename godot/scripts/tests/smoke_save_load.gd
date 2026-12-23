@@ -3491,6 +3491,7 @@ func _test_relics(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.reset_state(false)
 	var pool: Dictionary = {}
 	for relic: Dictionary in gs_script.RELIC_POOL:
+		assert(ResourceLoader.exists("res://assets/relics/%s.png" % relic["id"]), "유물 그림 누락: %s" % relic["id"])
 		assert(not pool.has(relic["id"]) and not str(relic["desc"]).is_empty(), "유물 ID 중복 또는 설명 누락")
 		pool[relic["id"]] = relic
 		assert(gs_script.I18N_TABLE["en"].has("ui.relic.%s.name" % relic["id"]) and gs_script.I18N_TABLE["ja"].has("ui.relic.%s.desc" % relic["id"]), "%s 번역 누락" % relic["id"])
