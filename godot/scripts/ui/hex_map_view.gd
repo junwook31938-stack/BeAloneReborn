@@ -150,6 +150,7 @@ var _has_selected_coord: bool = false
 var _selected_coord: Vector2i = Vector2i.ZERO
 # GDD [UI-01]: 플레이어가 한 번 이상 밟았던 타일 기록 (현재 위치 제외 시 "이미 지나간 타일")
 var _visited_coords: Dictionary = {}
+var show_risk_markers: bool = false
 var _interaction_locked: bool = false
 var _unlocked_frame: int = -1
 
@@ -1512,16 +1513,17 @@ func _draw_tile_markers(
 	# 이벤트 마커·미니어처 (시설·말이 있는 칸에서는 왼쪽 위로 비켜 그린다). 위험도·채집 표시를 가리지 않게 먼저 그린다
 	_draw_tile_event(coord, center, alpha, font)
 
-	# 우상단 위험도 배지 (안전 초록 / 보통 노랑 / 위험 빨강 + 고위험 경고 링)
-	var risk: StringName = grid.get_risk_level(coord)
-	var risk_color: Color = _get_risk_color(risk)
-	risk_color.a *= alpha
-	var risk_pos: Vector2 = center + Vector2(hex_size * 0.36, -hex_size * 0.34)
-	var badge_r: float = maxf(3.6, hex_size * 0.11)
-	draw_circle(risk_pos, badge_r, Color(0.05, 0.06, 0.08, 0.90 * alpha))
-	draw_circle(risk_pos, maxf(2.4, hex_size * 0.078), risk_color)
-	if risk == HexGrid.RISK_HIGH:
-		draw_arc(risk_pos, badge_r + 1.4, 0.0, TAU, 16, risk_color, 1.3, true)
+	# 우상단 위험도 배지 (개발자 모드 전용. 안전 초록 / 보통 노랑 / 위험 빨강 + 고위험 경고 링)
+	if show_risk_markers:
+		var risk: StringName = grid.get_risk_level(coord)
+		var risk_color: Color = _get_risk_color(risk)
+		risk_color.a *= alpha
+		var risk_pos: Vector2 = center + Vector2(hex_size * 0.36, -hex_size * 0.34)
+		var badge_r: float = maxf(3.6, hex_size * 0.11)
+		draw_circle(risk_pos, badge_r, Color(0.05, 0.06, 0.08, 0.90 * alpha))
+		draw_circle(risk_pos, maxf(2.4, hex_size * 0.078), risk_color)
+		if risk == HexGrid.RISK_HIGH:
+			draw_arc(risk_pos, badge_r + 1.4, 0.0, TAU, 16, risk_color, 1.3, true)
 
 	# 좌하단 채집 가능 다이아몬드 마커 (배경 대비 외곽선 포함)
 	if grid.is_forageable(coord):

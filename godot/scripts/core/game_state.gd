@@ -43,8 +43,13 @@ const DIFFICULTY_PRESETS: Dictionary = {
 const AP_HUNGER_DRAIN_PER_AP: int = 2        # AP 1 소모당 시간 경과 허기 소폭 감소
 const AP_THIRST_DRAIN_PER_AP: int = 3        # AP 1 소모당 시간 경과 갈증 소폭 감소
 const TURN_END_HP_DRAIN: int = 0             # v0.3.6: 정상 상태 턴 종료 시 기본 HP 감소 없음 (임계치 이하 시에만 연동)
-const TURN_END_HUNGER_DRAIN: int = 2         # 턴 종료 시 AP 1 수준 허기 소폭 감소
-const TURN_END_THIRST_DRAIN: int = 3         # 턴 종료 시 AP 1 수준 갈증 소폭 감소
+const TURN_END_HUNGER_DRAIN: int = 8         # 하룻밤 자는 동안 줄어드는 허기
+const TURN_END_THIRST_DRAIN: int = 10        # 하룻밤 자는 동안 줄어드는 갈증
+# 개발자 모드 밸런스 패널에 나오는 수치. 항목을 더하면 패널에도 저절로 나온다. 이름은 ui.dev.<key>
+const BALANCE_PARAMS: Dictionary = {
+	"sleep_hunger": {"default": TURN_END_HUNGER_DRAIN, "min": 0, "max": 40, "step": 1},
+	"sleep_thirst": {"default": TURN_END_THIRST_DRAIN, "min": 0, "max": 40, "step": 1},
+}
 const HUNGER_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 허기 20 이하 시 체력 감소 연동
 const THIRST_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 갈증 20 이하 시 체력 감소 연동
 const BODY_TEMP_HP_LOSS_LOW: float = 35.0    # v0.3.6: 저체온(35.0℃ 이하) 시 체력 감소 연동
@@ -187,6 +192,21 @@ const DEFAULT_RUN_RECORDS: Dictionary = {
 # 다국어화(i18n) 최소 키 사전 (누락 시 기본 문자열 폴백)
 const I18N_TABLE: Dictionary = {
 	"ko": {
+		"ui.common.close": "닫기",
+		"ui.top.outdoor": "외기 %.1f℃",
+		"ui.vital.body_temp.name": "체온",
+		"ui.vital.body_temp.desc": "밤마다 외기 온도에 따라 오르내립니다. 방한 외투·모닥불·거점·동굴이 추위를 막아 줍니다. 35℃ 이하에서는 턴마다 체력이 줄어듭니다.",
+		"ui.end_turn.badge": "턴 종료",
+		"ui.end_turn.float": "다음 날로",
+		"ui.dev.toggle_on": "개발자 모드: 켬",
+		"ui.dev.toggle_off": "개발자 모드: 끔",
+		"ui.dev.panel": "밸런스 조절 패널",
+		"ui.dev.title": "밸런스 조절 (개발자 모드)",
+		"ui.dev.note": "바로 적용되고 이 기기에 저장됩니다. 개발자 모드를 끄면 기본값으로 돌아갑니다.",
+		"ui.dev.reset": "기본값으로",
+		"ui.dev.sleep_hunger": "수면 후 허기 소모",
+		"ui.dev.sleep_thirst": "수면 후 갈증 소모",
+		"ui.tile.enemy_tip": "누르면 적 도감을 봅니다",
 		"ui.settings.bgm": "배경음",
 		"ui.settings.sfx": "효과음",
 		"ui.settings.sound_on": "소리: 켬",
@@ -311,6 +331,21 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] 완료 후 %d/%d장 (이동 차단)",
 	},
 	"en": {
+		"ui.common.close": "Close",
+		"ui.top.outdoor": "Outside %.1f℃",
+		"ui.vital.body_temp.name": "Body Temp",
+		"ui.vital.body_temp.desc": "Shifts every night with the outside temperature. A winter coat, campfire, shelter or cave keeps you warm. At 35℃ or less you lose HP every turn.",
+		"ui.end_turn.badge": "END TURN",
+		"ui.end_turn.float": "Next Day",
+		"ui.dev.toggle_on": "Developer mode: On",
+		"ui.dev.toggle_off": "Developer mode: Off",
+		"ui.dev.panel": "Balance panel",
+		"ui.dev.title": "Balance tuning (developer mode)",
+		"ui.dev.note": "Applied at once and stored on this device. Turning developer mode off restores the defaults.",
+		"ui.dev.reset": "Reset to defaults",
+		"ui.dev.sleep_hunger": "Hunger lost per sleep",
+		"ui.dev.sleep_thirst": "Thirst lost per sleep",
+		"ui.tile.enemy_tip": "Tap to open Enemy Intel",
 		"ui.settings.bgm": "Music",
 		"ui.settings.sfx": "Sound",
 		"ui.settings.sound_on": "Sound: On",
@@ -435,6 +470,21 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] After: %d/%d (Move blocked)",
 	},
 	"ja": {
+		"ui.common.close": "閉じる",
+		"ui.top.outdoor": "外気 %.1f℃",
+		"ui.vital.body_temp.name": "体温",
+		"ui.vital.body_temp.desc": "毎晩、外気温によって変化します。防寒コート・焚き火・拠点・洞窟が寒さを防ぎます。35℃以下では毎ターン体力が減ります。",
+		"ui.end_turn.badge": "ターン終了",
+		"ui.end_turn.float": "翌日へ",
+		"ui.dev.toggle_on": "開発者モード: オン",
+		"ui.dev.toggle_off": "開発者モード: オフ",
+		"ui.dev.panel": "バランス調整パネル",
+		"ui.dev.title": "バランス調整(開発者モード)",
+		"ui.dev.note": "すぐに適用され、この端末に保存されます。開発者モードをオフにすると既定値に戻ります。",
+		"ui.dev.reset": "既定値に戻す",
+		"ui.dev.sleep_hunger": "睡眠後の空腹消費",
+		"ui.dev.sleep_thirst": "睡眠後の渇き消費",
+		"ui.tile.enemy_tip": "押すと敵図鑑を開きます",
 		"ui.settings.bgm": "BGM",
 		"ui.settings.sfx": "効果音",
 		"ui.settings.sound_on": "音: オン",
@@ -620,6 +670,14 @@ const MIN_OUTDOOR_TEMP: float = -20.0
 const MAX_OUTDOOR_TEMP: float = 40.0
 const DAILY_OUTDOOR_TEMP_DROP: float = 0.6
 const DEFAULT_BODY_TEMP: float = 36.5
+# 밤사이 체온 변화: 체감 온도(외기 + 보온)가 이 값 미만이면 표의 폭만큼 떨어지고, 가장 따뜻한 줄 이상이면 정상 체온으로 돌아온다.
+const BODY_TEMP_DROP_TABLE: Array = [[-5.0, 0.7], [4.0, 0.45], [10.0, 0.2], [14.0, 0.1]]
+const BODY_TEMP_RECOVER_STEP: float = 0.3
+const WARMTH_COAT: float = 8.0
+const WARMTH_SHELTER: float = 8.0
+const WARMTH_CAVE: float = 8.0
+const WARMTH_CAMPFIRE: float = 10.0
+const WARMTH_COAT_IDS: Array[String] = ["winter_coat"]
 const MIN_BODY_TEMP: float = 30.0
 const MAX_BODY_TEMP: float = 42.0
 const LEGACY_POLLUTION_TO_INFECTION: float = 0.5 # 구버전 오염 수치를 감염으로 바꾸는 비율
@@ -669,6 +727,9 @@ var body_temp: float = DEFAULT_BODY_TEMP
 var infection: int = DEFAULT_START_INFECTION
 var infection_suppressed_days: int = 0
 var died_of_infection: bool = false
+var camp_context: Dictionary = {} # 이번 밤 잠자리: {"campfire": bool, "cave": bool}
+var dev_mode: bool = false # 세이브가 아니라 기기 설정(settings.cfg)에서 온다
+var balance_overrides: Dictionary = {}
 var move_spawn_day: int = 0 # 이동 중 적이 마지막으로 나타난 날 (하루 1체 제한)
 # 거점(주택/텐트) 보유 여부: 거점이 없을 때만 모닥불(AP 1) 체온 회복 사용 가능
 var has_shelter: bool = false
@@ -963,17 +1024,11 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	if not is_equal_approx(next_outdoor, outdoor_temp):
 		outdoor_temp = next_outdoor
 		vitals_dirty = true
-	if outdoor_temp <= 4.0:
-		var severe_drop: float = 0.25 if has_shelter else 0.45
-		var next_body: float = clampf(body_temp - severe_drop, MIN_BODY_TEMP, MAX_BODY_TEMP)
-		if not is_equal_approx(next_body, body_temp):
-			body_temp = next_body
-			vitals_dirty = true
-	elif outdoor_temp <= 10.0 and not has_shelter:
-		var mild_body: float = clampf(body_temp - 0.15, MIN_BODY_TEMP, MAX_BODY_TEMP)
-		if not is_equal_approx(mild_body, body_temp):
-			body_temp = mild_body
-			vitals_dirty = true
+	var body_shift: float = get_overnight_body_temp_shift()
+	camp_context = {} # 잠자리 정보는 그 밤에만 쓴다
+	if not is_zero_approx(body_shift):
+		body_temp = clampf(body_temp + body_shift, MIN_BODY_TEMP, MAX_BODY_TEMP)
+		vitals_dirty = true
 	if infection_suppressed_days > 0:
 		infection_suppressed_days -= 1
 		vitals_dirty = true
@@ -983,7 +1038,7 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	if turn_end_vital_drain_enabled:
 		var prev_hunger: int = hunger
 		var prev_thirst: int = thirst
-		_apply_scaled_hunger_thirst_drain(TURN_END_HUNGER_DRAIN, TURN_END_THIRST_DRAIN)
+		_apply_scaled_hunger_thirst_drain(int(get_balance("sleep_hunger")), int(get_balance("sleep_thirst")))
 		if hunger != prev_hunger or thirst != prev_thirst:
 			vitals_dirty = true
 		var hp_pen_info: Dictionary = compute_vital_threshold_hp_loss()
@@ -1009,6 +1064,41 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	if not _try_trigger_day_goal_ending() and is_victory():
 		victory_achieved.emit(day, target_survival_days)
 	return day
+
+
+## 외기 온도에 방한복·모닥불·거점·동굴 보온을 더한 체감 온도. 거점과 동굴은 겹치지 않는다.
+func get_felt_temp() -> float:
+	var warmth: float = 0.0
+	if WARMTH_COAT_IDS.has(str(get_equipped_item("armor").get("id", ""))):
+		warmth += WARMTH_COAT
+	if bool(camp_context.get("cave", false)):
+		warmth += WARMTH_CAVE
+	elif has_shelter:
+		warmth += WARMTH_SHELTER
+	if bool(camp_context.get("campfire", false)):
+		warmth += WARMTH_CAMPFIRE
+	return outdoor_temp + warmth
+
+
+func get_overnight_body_temp_shift() -> float:
+	var felt: float = get_felt_temp()
+	for row: Array in BODY_TEMP_DROP_TABLE:
+		if felt < float(row[0]):
+			return -float(row[1])
+	return clampf(DEFAULT_BODY_TEMP - body_temp, -BODY_TEMP_RECOVER_STEP, BODY_TEMP_RECOVER_STEP)
+
+
+## 개발자 모드에서 바꾼 값이 있으면 그 값을, 아니면 기본값을 쓴다.
+func get_balance(key: String) -> float:
+	var spec: Dictionary = BALANCE_PARAMS[key]
+	if not dev_mode or not balance_overrides.has(key):
+		return float(spec["default"])
+	return clampf(float(balance_overrides[key]), float(spec["min"]), float(spec["max"]))
+
+
+func set_dev_options(enabled: bool, overrides: Dictionary) -> void:
+	dev_mode = enabled
+	balance_overrides = overrides.duplicate()
 
 
 ## V2-11: 일차 정산 시 목표 생존 일수 달성 조건을 검사해 기본 엔딩을 확정한다.

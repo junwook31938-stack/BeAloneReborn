@@ -1398,13 +1398,13 @@ func _initialize() -> void:
 	assert(hud_b1.toggle_menu_history() and hud_b1._menu_history_box.visible and not hud_b1._menu_settings_box.visible, "메인 메뉴 RECORDS 토글 시 SETTINGS는 닫히고 RECORDS가 열려야 함")
 	hud_b1.close_main_menu()
 
-	# 2) 하단 4버튼(MENU/ACTION/BAG/END TURN) 및 ACTION 2x2 콤팩트 토스트(설명 생략, 1회 실행 -> 결과 -> 재클릭)
+	# 2) 하단 3버튼(MENU/BAG/ACTION)과 [다음 날로] 및 ACTION 2x2 콤팩트 토스트(설명 생략, 1회 실행 -> 결과 -> 재클릭)
 	assert(
 		hud_b1._console_menu_button.text == "MENU"
 		and hud_b1._action_toast_button.text == "ACTION"
 		and hud_b1._backpack_button.text.begins_with("BAG")
-		and hud_b1._next_day_button.text == "END TURN",
-		"하단 4버튼(MENU/ACTION/BAG/END TURN) 라벨 불일치"
+		and hud_b1._next_day_button.text == "다음 날로",
+		"하단 버튼과 [다음 날로] 라벨 불일치"
 	)
 	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 4 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button, "ACTION 패널은 행 전체가 버튼인 4x1 목록이어야 함")
 	assert(not hud_b1.is_action_toast_open(), "초기 상태에서 ACTION 토스트는 닫혀 있어야 함")
@@ -2019,6 +2019,7 @@ func _initialize() -> void:
 	await _test_audio(gs_script, hud_script)
 	await _test_dialog_touch_lock(gs_script, hud_script)
 	_test_legacy_item_ids(gs_script)
+	await _test_batch_b(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2143,7 +2144,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	# 32) 배치 3: 하단 버튼 순서, X 닫기 버튼(잠금 모달 제외), 60/30% 색 임계치, 시작 시 패널 노출 기본값
 	assert(hud2.show_log_bar_on_start and hud2.show_tile_inspector_on_start, "로그 바·타일 정보창 시작 노출 기본값은 true여야 함")
 	var dock_order: Array = hud2._console_menu_button.get_parent().get_children()
-	assert(dock_order == [hud2._console_menu_button, hud2._backpack_button, hud2._next_day_button, hud2._action_toast_button], "하단 버튼은 MENU/BAG/END TURN/ACTION 순서여야 함")
+	assert(dock_order == [hud2._console_menu_button, hud2._backpack_button, hud2._action_toast_button], "하단 버튼은 MENU/BAG/ACTION 순서여야 함")
 	var ok_c: Color = hud_script.COLOR_OK
 	var cau_c: Color = hud_script.COLOR_CAUTION
 	var warn_c: Color = hud_script.COLOR_WARN
@@ -2322,7 +2323,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud2._focused_tile_summary["poi_label"] = "폐가"
 	hud2._tile_poi_label.text = "시설: 폐가 (파밍 1회 남음)"
 	hud2._tile_entity_label.text = "위협/대상: 좀비(낮음)"
-	for popover_key: String in ["status:day", "status:temp", "status:noise", "status:threat", "status:ap", "vital:hp", "vital:stress", "tile:terrain", "tile:facility", "tile:threat"]:
+	for popover_key: String in ["status:day", "status:temp", "status:noise", "status:threat", "vital:hp", "vital:stress", "vital:body_temp", "tile:terrain", "tile:facility", "tile:threat"]:
 		assert(hud2.toggle_info_popover(popover_key) and hud2._popover_key == popover_key and not hud2._popover_title_label.text.is_empty() and not hud2._popover_desc_label.text.is_empty(), "%s 설명 누락" % popover_key)
 	var outside_click: InputEventMouseButton = InputEventMouseButton.new()
 	outside_click.button_index = MOUSE_BUTTON_LEFT
@@ -2812,7 +2813,7 @@ func _test_card_screens(gs_script: GDScript, hud_script: GDScript) -> void:
 	# ScrollContainer가 자체로 갖는 스크롤 힌트 TextureRect는 부모가 ScrollContainer이므로 제외한다
 	var detail_images: Array = hud._backpack_preview_box.find_children("*", "TextureRect", true, false).filter(func(n: Node) -> bool: return not (n.get_parent() is ScrollContainer))
 	assert(detail_images.is_empty(), "우측 상세는 글자만 보여야 함: %s" % [detail_images])
-	assert(hud.select_backpack_card(3) and hud._backpack_preview_body_label.text.contains("허기 85→100") and hud._backpack_preview_body_label.text.contains("수량: 1장"), "상세에 사용 전후와 수량이 있어야 함: %s" % hud._backpack_preview_body_label.text)
+	assert(hud.select_backpack_card(3) and not hud._backpack_preview_body_label.text.contains("→") and hud._backpack_preview_body_label.text.contains("수량: 1장"), "상세에는 수량만 있고 사용 전후 수치가 없어야 함: %s" % hud._backpack_preview_body_label.text)
 
 	assert(hud.set_backpack_tab(hud_script.BACKPACK_TAB_CRAFT) and hud.select_backpack_recipe(&"spear"), "조합 탭 열기 실패")
 	assert(hud._backpack_grid.get_child(0).name == "RecipeCard_campfire" and hud._backpack_grid.get_child(0).modulate.a == 1.0, "가능한 결과물이 맨 앞이어야 함")
@@ -3131,3 +3132,87 @@ func _test_legacy_item_ids(gs_script: GDScript) -> void:
 	assert(items.has("cloth") and items.has("medkit") and not items.has("scrap_cloth") and not items.has("med_kit"), "아이템 정의는 하나씩만 있어야 함")
 	gs.free()
 	print("[PASS] 48. A-2 cloth·medkit id 통일과 옛 세이브 자동 치환 확인")
+
+
+# 49) Batch B: 개발자 모드, 수면 소모, 체온, 턴 종료, 가방 설명, 적 아이콘
+func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var map = board["map"]
+	var gs = board["gs"]
+
+	# B-1: 위험도 점은 개발자 모드에서만 보이고, 조절한 값은 바로 적용·저장된다
+	assert(not map.show_risk_markers and not hud.open_dev_panel(), "평소에는 위험도 점과 패널이 없어야 함")
+	hud.set_dev_mode(true)
+	assert(map.show_risk_markers and hud.open_dev_panel() and map.is_interaction_locked(), "개발자 모드에서 점과 패널이 나와야 함")
+	hud.set_balance_value("sleep_hunger", 25.0)
+	assert(gs.get_balance("sleep_hunger") == 25.0, "조절한 값이 바로 적용되어야 함")
+	var saved: Dictionary = load("res://scripts/ui/user_settings.gd").load_all(TEST_SETTINGS_PATH)
+	assert(bool(saved["dev_mode"]) and float(saved["balance"]["sleep_hunger"]) == 25.0 and not gs.to_save_dict().has("dev_mode"), "기기 설정에만 저장해야 함")
+	gs.set_hunger(80)
+	gs.advance_day(false)
+	assert(gs.hunger == 55, "조절한 허기 소모가 수면에 반영되어야 함: %d" % gs.hunger)
+	hud.set_dev_mode(false)
+	assert(not map.show_risk_markers and not hud.is_dev_panel_open() and gs.get_balance("sleep_hunger") == 8.0, "끄면 기본값으로 돌아가야 함")
+
+	# B-2: 기본 소모량
+	gs.set_hunger(80)
+	gs.set_thirst(80)
+	gs.advance_day(false)
+	assert(gs.hunger == 72 and gs.thirst == 70, "하룻밤에 허기 8, 갈증 10이 줄어야 함: %d/%d" % [gs.hunger, gs.thirst])
+
+	# B-3: 추울수록 많이 떨어지고 방한복·모닥불·동굴·거점이 막아 준다
+	var shifts: Array = []
+	for spec: Array in [[20.0, {}, ""], [12.0, {}, ""], [8.0, {}, ""], [0.0, {}, ""], [-9.0, {}, ""], [0.0, {}, "winter_coat"], [0.0, {"cave": true}, ""], [0.0, {"campfire": true}, "winter_coat"]]:
+		gs.reset_state(false)
+		gs.set_outdoor_temp(spec[0])
+		gs.camp_context = spec[1]
+		if not str(spec[2]).is_empty():
+			gs._equipped_items["armor"] = {"id": spec[2]}
+		shifts.append(snappedf(gs.get_overnight_body_temp_shift(), 0.01))
+	assert(str(shifts) == "[0.0, -0.1, -0.2, -0.45, -0.7, -0.2, -0.2, 0.0]", "체온 변화 불일치: %s" % [shifts])
+	gs.reset_state(false)
+	gs.set_body_temp(35.0)
+	gs.advance_day(false)
+	assert(is_equal_approx(gs.body_temp, 35.3), "따뜻한 밤에는 체온이 돌아와야 함")
+	gs.set_body_temp(33.8)
+	hud.refresh_from_state()
+	assert(hud.get_ribbon_text("body_temp") == "33.8!" and not hud._top_temp_label.text.contains("체온") and hud._ribbon_gauge_row.get_child_count() == 6, "체온은 오른쪽 수치 칸에 있어야 함")
+
+	# B-4: 배지로 일찍 끝내기, 행동력 0이면 [다음 날로]
+	gs.reset_state(false)
+	hud.refresh_from_state()
+	assert(not hud.is_next_day_float_visible() and bool(hud.trigger_ap_badge()["needs_confirm"]) and hud.is_end_turn_confirm_visible(), "행동력이 남으면 배지를 눌렀을 때 확인 창이 떠야 함")
+	assert(not bool(hud.trigger_ap_badge()["ok"]), "창이 떠 있으면 배지가 눌리면 안 됨")
+	hud.cancel_end_turn_dialog()
+	gs.consume_ap(gs.current_ap)
+	assert(hud.is_next_day_float_visible() and hud._ribbon_ap_tween != null, "행동력 0이면 버튼과 배지 강조가 나와야 함")
+	hud.open_backpack_modal()
+	assert(not hud.is_next_day_float_visible(), "가방이 열리면 버튼은 비켜야 함")
+	hud.close_backpack_modal()
+	var day_before: int = gs.day
+	hud._next_day_button.pressed.emit()
+	assert(gs.day == day_before + 1 and not hud.is_next_day_float_visible() and hud._ribbon_ap_tween == null, "버튼을 누르면 확인 없이 다음 날로 가야 함")
+	hud.close_sleep_summary_modal()
+
+	# B-5: 가방 설명에 중복 수치가 없다
+	gs.add_card({"id": "bandage"}, true)
+	hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE)
+	hud.select_backpack_card(gs.get_card_count() - 1)
+	for label: Node in hud._backpack_modal_layer.find_children("*", "Label", true, false):
+		assert(not (label as Label).text.contains("효과: ") and not (label as Label).text.contains("사용 후: "), "가방 설명에 효과·사용 후 줄이 없어야 함")
+	hud.close_backpack_modal()
+
+	# B-6: 적 아이콘 최대 4개 + N, 누르면 도감
+	for spec: Array in [[1, 1, ""], [4, 4, ""], [5, 5, "+1"], [9, 5, "+5"]]:
+		hud.update_tile_info({"valid": true, "visibility_name": &"visible", "entity": {"type": &"raider", "label": "약탈꾼", "count": spec[0]}})
+		var icons: Array = hud._tile_enemy_icon_row.get_children()
+		assert(icons.size() == spec[1] and (icons.back() as Button).text == spec[2], "적 %d체 아이콘 표시 불일치" % spec[0])
+	(hud._tile_enemy_icon_row.get_children().back() as Button).pressed.emit()
+	assert(hud.is_enemy_intel_open(), "+N을 눌러도 적 도감이 열려야 함")
+	hud.close_enemy_intel_modal()
+	hud.update_tile_info({"valid": true, "visibility_name": &"visible", "entity": {"type": &"survivor", "label": "생존자"}})
+	assert(not hud._tile_enemy_icon_row.visible, "생존자는 적 아이콘으로 나오면 안 됨")
+	await process_frame
+	_free_board(board)
+	print("[PASS] 49. Batch B 개발자 모드·수면 소모·체온 연동·턴 종료 조작·가방 설명·적 아이콘 확인")

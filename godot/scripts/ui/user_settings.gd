@@ -3,18 +3,18 @@ extends RefCounted
 
 const PATH: String = "user://settings.cfg"
 const SECTION: String = "options"
-const DEFAULTS: Dictionary = {"reduce_motion": false, "bgm_volume": 0.7, "sfx_volume": 0.8, "muted": false}
+const DEFAULTS: Dictionary = {"reduce_motion": false, "bgm_volume": 0.7, "sfx_volume": 0.8, "muted": false, "dev_mode": false, "balance": {}}
 
 
 static func load_all(path: String = PATH) -> Dictionary:
-	var values: Dictionary = DEFAULTS.duplicate()
+	var values: Dictionary = DEFAULTS.duplicate(true)
 	var config: ConfigFile = ConfigFile.new()
 	if config.load(path) != OK:
 		return values
 	for key: String in DEFAULTS:
 		var saved: Variant = config.get_value(SECTION, key, DEFAULTS[key])
 		if typeof(saved) == typeof(DEFAULTS[key]):
-			values[key] = saved
+			values[key] = saved.duplicate() if saved is Dictionary else saved
 	return values
 
 
