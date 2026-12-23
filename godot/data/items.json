@@ -186,20 +186,6 @@
       "tags": ["의약품", "일회용"],
       "delta": { "hp": 45, "stress": -6, "hunger": 0, "thirst": 0 }
     },
-    "med_kit": {
-      "id": "med_kit",
-      "name_key": "ITEM_MEDKIT_NAME",
-      "desc_key": "ITEM_MEDKIT_DESC",
-      "korean_name": "구급상자",
-      "label": "구급상자",
-      "description": "전문 응급처치 키트. 체력을 크게 회복하고 정신력을 높입니다.",
-      "category": "medicine",
-      "kind": "medicine",
-      "card_path": "res://assets/items/card_medkit.png",
-      "icon_path": "res://assets/items/medkit.png",
-      "tags": ["의약품", "일회용"],
-      "delta": { "hp": 35, "stress": -6, "hunger": 0, "thirst": 0 }
-    },
     "antibiotics": {
       "id": "antibiotics",
       "name_key": "ITEM_ANTIBIOTICS_NAME",
@@ -332,19 +318,6 @@
       "kind": "material",
       "card_path": "res://assets/items/card_stone.png",
       "icon_path": "res://assets/items/stone.png",
-      "tags": ["재료"]
-    },
-    "scrap_cloth": {
-      "id": "scrap_cloth",
-      "name_key": "ITEM_CLOTH_NAME",
-      "desc_key": "ITEM_CLOTH_DESC",
-      "korean_name": "천 조각",
-      "label": "천 조각",
-      "description": "응급 처치나 장비 보수에 활용되는 천 재료입니다.",
-      "category": "general",
-      "kind": "material",
-      "card_path": "res://assets/items/card_cloth.png",
-      "icon_path": "res://assets/items/cloth.png",
       "tags": ["재료"]
     },
     "wood_log": {

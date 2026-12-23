@@ -61,7 +61,7 @@ const CHECK_PRESETS: Dictionary = {
 		"stat_label": "손재주",
 		"dc": 7,
 		"tool_ids": ["lockpick", "multitool", "knife", "scrap_knife"],
-		"item_ids": ["scrap_cloth", "flint"],
+		"item_ids": ["cloth", "flint"],
 	},
 	&"search_clues": {
 		"label": "정밀 조사",
@@ -76,7 +76,7 @@ const CHECK_PRESETS: Dictionary = {
 		"stat": "medicine",
 		"stat_label": "의술",
 		"dc": 6,
-		"tool_ids": ["med_kit", "bandage"],
+		"tool_ids": ["medkit", "bandage"],
 		"item_ids": ["wild_herb", "water_bottle"],
 	},
 	&"resist_panic": {
@@ -112,7 +112,7 @@ const ENEMY_PRESETS: Dictionary = {
 		"flee_modifier": 0,
 		"stress_on_hit": 6,
 		"reward_cards": [
-			{"id": "scrap_cloth", "tags": ["재료"]},
+			{"id": "cloth", "tags": ["재료"]},
 		],
 	},
 	&"raider": {
@@ -238,7 +238,7 @@ const ENEMY_PRESETS: Dictionary = {
 		"stress_on_hit": 9,
 		"reward_cards": [
 			{
-				"id": "med_kit",
+				"id": "medkit",
 				"tags": ["의약품", "일회용"],
 				"effect": {
 					"kind": &"medicine",

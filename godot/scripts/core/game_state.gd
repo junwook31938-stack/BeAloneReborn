@@ -25,6 +25,8 @@ signal equipment_changed(equipment: Dictionary)
 # ==============================================================================
 # 상수
 # ==============================================================================
+## 옛 세이브에 남아 있는 아이템 id와 지금 쓰는 id
+const LEGACY_ITEM_IDS: Dictionary = {"scrap_cloth": "cloth", "med_kit": "medkit"}
 const DEFAULT_START_DAY: int = 1
 const DEFAULT_TARGET_SURVIVAL_DAYS: int = 100 # 프로스트펑크형 목표 일수 생존 기본값(100일)
 const GAME_MODE_SURVIVAL_DAYS: StringName = &"survival_days"
@@ -2018,6 +2020,14 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 	return payload
 
 
+## 이름이 바뀐 아이템의 옛 id를 지금 id로 바꾼다. 옛 세이브를 읽을 때만 쓴다.
+static func _migrate_legacy_card(card: Dictionary) -> Dictionary:
+	var id: String = str(card.get("id", "")).strip_edges()
+	if LEGACY_ITEM_IDS.has(id):
+		card["id"] = LEGACY_ITEM_IDS[id]
+	return card
+
+
 func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	if data.is_empty():
 		push_warning("GameState.from_save_dict: 빈 저장 데이터입니다.")
@@ -2146,7 +2156,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 		for sk: String in EQUIPMENT_SLOT_KEYS:
 			var sv: Variant = src_eq.get(sk, {})
 			if sv is Dictionary and not (sv as Dictionary).is_empty():
-				var item_d: Dictionary = (sv as Dictionary).duplicate(true)
+				var item_d: Dictionary = _migrate_legacy_card((sv as Dictionary).duplicate(true))
 				if not str(item_d.get("id", "")).strip_edges().is_empty():
 					next_equipped_items[sk] = item_d
 
@@ -2172,6 +2182,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 				continue
 			var normalized: Dictionary = card_dict.duplicate(true)
 			normalized["id"] = card_id
+			_migrate_legacy_card(normalized)
 			if normalized.has("durability"):
 				normalized["durability"] = int(normalized["durability"])
 			next_cards.append(normalized)

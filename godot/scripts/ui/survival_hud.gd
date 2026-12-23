@@ -16,11 +16,12 @@ const SILENT_LAYERS: Array[String] = ["MainMenuOverlayLayer", "InfoPopoverLayer"
 const NOISE_PULSE_RATIO: float = 0.75 # 소음이 한계의 이 비율을 넘으면 말 주변 링이 맥동한다
 const PANEL_MARGIN: float = 14.0
 const GAME_TITLE: String = "WildCamp"
+const DIALOG_DIM_COLOR: Color = Color(0.24, 0.16, 0.08, 0.30) # 창 뒤에 까는 갈색 반투명 바탕
 const COMBAT_ART_DIRS: Array[String] = ["res://assets/ui/combat/", "res://assets/combat/"] # 앞쪽 폴더를 먼저 찾는다
 # 아이템 id -> 퀵 아이콘 (tools/slice_combat_kit.gd 가 만든다). 없는 아이템은 기존 아이콘을 쓴다.
 const COMBAT_QUICK_ICONS: Dictionary = {
 	"bandage": "bandage", "smoke_bomb": "smoke_bomb", "antibiotics": "pill_bottle", "painkiller": "pill_bottle",
-	"medkit": "syringe", "med_kit": "syringe", "canned_food": "canned_food", "ration_pack": "canned_food",
+	"medkit": "syringe", "canned_food": "canned_food", "ration_pack": "canned_food",
 	"knife": "knife", "flare": "flare", "syringe": "syringe", "rope": "rope_hook",
 }
 const COMBAT_CHIP_LIMIT: int = 3
@@ -2912,6 +2913,8 @@ func _place_combat_popup(on_right: bool) -> void:
 		_combat_popup_layer.anchor_top = 1.0
 		_combat_popup_layer.offset_top = _get_right_parchment_bottom()
 		_combat_popup_layer.offset_bottom = _get_right_parchment_bottom()
+	(_combat_popup_layer.get_node("DialogBackdrop") as Control).visible = not on_right
+	_sync_map_interaction_lock()
 	_combat_popup_layer.grow_vertical = Control.GROW_DIRECTION_BEGIN if on_right else Control.GROW_DIRECTION_BOTH
 	_combat_popup_panel.custom_minimum_size = Vector2(width, 0.0)
 
@@ -5453,8 +5456,7 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 		_event_safe_button.disabled = not can_choose_event
 	if _event_risky_button != null:
 		_event_risky_button.disabled = not can_choose_event
-	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("set_interaction_locked"):
-		_hex_map_view.call("set_interaction_locked", modal_locked)
+	_sync_map_interaction_lock()
 	if is_backpack_modal_open():
 		_refresh_backpack_preview_and_action()
 
@@ -6706,9 +6708,10 @@ func _ensure_combat_popup() -> void:
 	_combat_popup_layer = CenterContainer.new()
 	_combat_popup_layer.name = "CombatPopupLayer"
 	_combat_popup_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_combat_popup_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_combat_popup_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_combat_popup_layer.visible = false
 	_root_control.add_child(_combat_popup_layer)
+	_combat_popup_layer.add_child(_create_dialog_backdrop())
 
 	_combat_popup_panel = PanelContainer.new()
 	_combat_popup_panel.name = "CombatPopupPanel"
@@ -6861,8 +6864,7 @@ func _refresh_event_choice_ui() -> void:
 		if _event_modal_layer != null:
 			_event_modal_layer.visible = false
 		_update_board_side_panels_visibility()
-		if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("set_interaction_locked"):
-			_hex_map_view.call("set_interaction_locked", false)
+		_sync_map_interaction_lock()
 		return
 
 	var title: String = str(_pending_map_event.get("title", "맵 이벤트"))
@@ -6891,8 +6893,7 @@ func _refresh_event_choice_ui() -> void:
 	if _event_modal_layer != null:
 		_event_modal_layer.visible = true
 	_hide_combat_popup() # 같은 우측 영역을 쓰는 이전 결과 팝업을 정리한다 (패널 표시 상태도 함께 갱신)
-	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("set_interaction_locked"):
-		_hex_map_view.call("set_interaction_locked", true)
+	_sync_map_interaction_lock()
 
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	var interactive: bool = has_state and _is_player_alive() and not _is_player_victory()
@@ -9421,10 +9422,45 @@ func _on_tree_node_added(node: Node) -> void:
 		var button: BaseButton = node as BaseButton
 		if not button.pressed.is_connected(_on_any_button_pressed):
 			button.pressed.connect(_on_any_button_pressed)
-	elif node is Control and node.get_parent() == _root_control and String(node.name).ends_with("Layer") and not SILENT_LAYERS.has(String(node.name)):
+	elif _is_modal_layer(node):
 		var layer: Control = node as Control
-		if not layer.visibility_changed.is_connected(_on_modal_visibility_changed):
+		if not layer.visibility_changed.is_connected(_sync_map_interaction_lock):
+			layer.visibility_changed.connect(_sync_map_interaction_lock)
+			_sync_map_interaction_lock()
+		if not SILENT_LAYERS.has(String(node.name)) and not layer.visibility_changed.is_connected(_on_modal_visibility_changed):
 			layer.visibility_changed.connect(_on_modal_visibility_changed.bind(layer))
+
+
+func _is_modal_layer(node: Node) -> bool:
+	return node is Control and node.get_parent() == _root_control and String(node.name).ends_with("Layer")
+
+
+## 열린 창이 하나라도 있는지 본다. 새 창은 이름이 Layer로 끝나고 _root_control 바로 아래에 있으면 저절로 포함된다.
+func is_any_dialog_open() -> bool:
+	if _root_control == null:
+		return false
+	for child: Node in _root_control.get_children():
+		if child == _combat_popup_layer and _popup_on_right: # 오른쪽 결과 쪽지는 지도를 보면서 읽는 알림이라 막지 않는다
+			continue
+		if _is_modal_layer(child) and (child as Control).visible:
+			return true
+	return false
+
+
+## 지도 잠금은 이 함수에서만 정한다. 모든 창이 닫혀야 풀린다.
+func _sync_map_interaction_lock() -> void:
+	if _hex_map_view == null or not is_instance_valid(_hex_map_view) or not _hex_map_view.has_method("set_interaction_locked"):
+		return
+	_hex_map_view.call("set_interaction_locked", has_pending_map_event() or is_manual_combat_active() or is_any_dialog_open())
+
+
+## 어두운 바탕이 없던 창(CenterContainer)에 반투명 바탕을 깔아 뒤쪽 터치를 막는다.
+func _create_dialog_backdrop() -> ColorRect:
+	var dim: ColorRect = ColorRect.new()
+	dim.name = "DialogBackdrop"
+	dim.color = DIALOG_DIM_COLOR
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	return dim
 
 
 func _on_any_button_pressed() -> void:
@@ -10039,6 +10075,7 @@ func _ensure_backpack_modal() -> void:
 	_backpack_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_backpack_modal_layer.visible = false
 	_root_control.add_child(_backpack_modal_layer)
+	_backpack_modal_layer.add_child(_create_dialog_backdrop())
 
 	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
 
@@ -11965,9 +12002,10 @@ func _ensure_death_warning_popup() -> void:
 	_death_warning_layer = CenterContainer.new()
 	_death_warning_layer.name = "DeathWarningLayer"
 	_death_warning_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_death_warning_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_death_warning_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_death_warning_layer.visible = false
 	_root_control.add_child(_death_warning_layer)
+	_death_warning_layer.add_child(_create_dialog_backdrop())
 
 	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
 
@@ -12323,6 +12361,7 @@ func _ensure_loot_dialog() -> void:
 	_loot_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_loot_modal_layer.visible = false
 	_root_control.add_child(_loot_modal_layer)
+	_loot_modal_layer.add_child(_create_dialog_backdrop())
 
 	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
 

@@ -546,7 +546,7 @@ func _initialize() -> void:
     assert(int(camp_sys.wash_near_water(Vector2i(0, 0), gs, 0).get("infection_reduced", 0)) == 7, "씻기로 실제 감염이 줄어야 함")
     assert(camp_grid.try_move_to(Vector2i(2, 0), gs) and not gs.has_active_shelter(), "폐가 이탈 시 거점이 해제되어야 함")
     gs.clear_cards()
-    for mat_id: String in ["branch", "branch", "scrap_cloth", "scrap_cloth", "rope"]:
+    for mat_id: String in ["branch", "branch", "cloth", "cloth", "rope"]:
         gs.add_card({"id": mat_id}, true)
     gs.refill_ap()
     assert(int(camp_sys.preview_craft_deterministic(&"tent", gs).get("net_card_delta", 0)) == -5, "텐트 설치는 카드 5장을 소모해야 함")

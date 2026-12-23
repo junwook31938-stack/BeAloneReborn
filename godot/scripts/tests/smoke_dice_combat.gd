@@ -202,7 +202,7 @@ func _initialize() -> void:
 
 	var stalker_res: Dictionary = stalker_combat.get_result()
 	var stalker_rewards: Array = stalker_res.get("reward_cards", []) as Array
-	assert(stalker_rewards.size() == 2, "장갑 추적자 보상은 2장(med_kit, canned_food)이어야 함")
+	assert(stalker_rewards.size() == 2, "장갑 추적자 보상은 2장(medkit, canned_food)이어야 함")
 	var first_effect: Dictionary = (stalker_rewards[0] as Dictionary).get("effect", {}) as Dictionary
 	assert(first_effect.get("kind", &"") == &"medicine" and int((first_effect.get("delta", {}) as Dictionary).get("hp", 0)) == 30, "보상 카드 kind/delta 메타 확인")
 

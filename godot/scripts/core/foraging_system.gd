@@ -171,7 +171,7 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"id": "tent",
 		"label": "야영 텐트 설치",
 		"ap_cost": 1,
-		"ingredients": ["branch", "branch", "scrap_cloth", "scrap_cloth", "rope"],
+		"ingredients": ["branch", "branch", "cloth", "cloth", "rope"],
 		"install_poi": &"tent",
 		"tags": ["시설"],
 	},
@@ -220,12 +220,6 @@ const ITEM_EFFECTS: Dictionary = {
 		"kind": &"medicine",
 		"label": "구급상자",
 		"delta": {"hp": 45, "stress": -6, "hunger": 0, "thirst": 0},
-	},
-	"med_kit": {
-		"category": &"medicine",
-		"kind": &"medicine",
-		"label": "구급상자",
-		"delta": {"hp": 35, "stress": -6, "hunger": 0, "thirst": 0},
 	},
 	"antibiotics": {
 		"category": &"medicine",
@@ -286,7 +280,6 @@ const ITEM_EFFECTS: Dictionary = {
 	"stone": {"category": &"general", "kind": &"material", "label": "돌멩이"},
 	"scrap_metal": {"category": &"general", "kind": &"material", "label": "고철"},
 	"cloth": {"category": &"general", "kind": &"material", "label": "천 조각"},
-	"scrap_cloth": {"category": &"general", "kind": &"material", "label": "천 조각"},
 	"wood_log": {"category": &"general", "kind": &"material", "label": "통나무"},
 	"matches": {"category": &"tool", "kind": &"tool", "label": "성냥", "durability": 5},
 	"flint": {"category": &"tool", "kind": &"tool", "label": "부싯돌"},
@@ -462,7 +455,7 @@ const FORAGE_TABLE: Dictionary = {
 		"drops": [
 			{"id": "branch", "weight": 45, "tags": ["재료"]},
 			{"id": "wild_herb", "weight": 30, "tags": ["식량", "의약품"]},
-			{"id": "scrap_cloth", "weight": 15, "tags": ["재료"]},
+			{"id": "cloth", "weight": 15, "tags": ["재료"]},
 			{"id": "wild_berry", "weight": 10, "tags": ["식량", "일회용"]},
 		],
 	},
@@ -505,7 +498,7 @@ const FORAGE_TABLE: Dictionary = {
 		"noise": 3,
 		"drops": [
 			{"id": "scrap_metal", "weight": 35, "tags": ["재료"]},
-			{"id": "scrap_cloth", "weight": 25, "tags": ["재료"]},
+			{"id": "cloth", "weight": 25, "tags": ["재료"]},
 			{"id": "rope", "weight": 15, "tags": ["재료"]},
 			{"id": "duct_tape", "weight": 10, "tags": ["재료"]},
 			{"id": "canned_food", "weight": 8, "tags": ["식량", "일회용"]},
@@ -569,7 +562,7 @@ const POI_DROP_TABLES: Dictionary = {
 	],
 	&"supply_post": [
 		{"id": "canned_food", "weight": 25, "tags": ["식량", "일회용"]},
-		{"id": "med_kit", "weight": 20, "tags": ["의약품", "일회용"]},
+		{"id": "medkit", "weight": 20, "tags": ["의약품", "일회용"]},
 		{"id": "purification_tablet", "weight": 20, "tags": ["의약품", "정수", "일회용"]},
 		{"id": "water_bottle", "weight": 20, "tags": ["수분", "용기"]},
 		{"id": "antibiotics", "weight": 15, "tags": ["의약품", "일회용"]},

@@ -151,6 +151,7 @@ var _selected_coord: Vector2i = Vector2i.ZERO
 # GDD [UI-01]: 플레이어가 한 번 이상 밟았던 타일 기록 (현재 위치 제외 시 "이미 지나간 타일")
 var _visited_coords: Dictionary = {}
 var _interaction_locked: bool = false
+var _unlocked_frame: int = -1
 
 # 자유 시점 드래그 패닝 및 12px 드래그/탭 구분 상태
 var _pan_offset: Vector2 = Vector2.ZERO
@@ -244,8 +245,22 @@ func is_near_river(coord: Vector2i) -> bool:
 	return false
 
 
+## 창이 열려 있는 동안 지도의 탭·드래그·이동을 막는다. 창을 닫은 손짓이 지도로 이어지지 않게 풀린 프레임도 기억한다.
 func set_interaction_locked(locked: bool) -> void:
+	if _interaction_locked and not locked:
+		_unlocked_frame = Engine.get_process_frames()
 	_interaction_locked = locked
+	if locked:
+		_cancel_pointer()
+
+
+func _cancel_pointer() -> void:
+	_is_pointer_down = false
+	_is_dragging = false
+	_active_touch_index = -1
+	if _has_hovered_coord:
+		_has_hovered_coord = false
+		queue_redraw()
 
 
 func is_interaction_locked() -> bool:
@@ -549,6 +564,9 @@ func coord_to_pixel(coord: Vector2i) -> Vector2:
 
 
 func handle_pointer_press(local_pos: Vector2) -> void:
+	if _interaction_locked:
+		_cancel_pointer()
+		return
 	_is_pointer_down = true
 	_is_dragging = false
 	_drag_start_pos = local_pos
@@ -556,6 +574,8 @@ func handle_pointer_press(local_pos: Vector2) -> void:
 
 
 func handle_pointer_move(local_pos: Vector2) -> bool:
+	if _interaction_locked:
+		return false
 	if _is_pointer_down:
 		var threshold: float = maxf(1.0, drag_threshold_px)
 		if not _is_dragging and local_pos.distance_to(_drag_start_pos) >= threshold:
@@ -582,6 +602,9 @@ func handle_pointer_move(local_pos: Vector2) -> bool:
 
 
 func handle_pointer_release(local_pos: Vector2) -> Dictionary:
+	if _interaction_locked:
+		_cancel_pointer()
+		return {"action": &"locked", "dragged": false, "moved": false}
 	if not _is_pointer_down:
 		return {"action": &"none", "dragged": false, "moved": false}
 	var was_dragging: bool = _is_dragging
@@ -630,6 +653,8 @@ func handle_tile_tap(clicked_coord: Vector2i) -> Dictionary:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if grid == null or not is_inside_tree():
+		return
+	if _interaction_locked or _unlocked_frame == Engine.get_process_frames():
 		return
 
 	if event is InputEventScreenTouch:

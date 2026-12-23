@@ -270,7 +270,7 @@ func _initialize() -> void:
 	assert(not bool(blocked_dead_use.get("ok", false)) and blocked_dead_use.get("reason", &"") == &"player_dead", "게임오버 상태에서 카드 사용은 차단되어야 함")
 	print("[PASS] 7. HUD 카드 선택 사용·바이탈 반영·세이브 왕복·종료 잠금 확인")
 
-	# 8) 고위협 전투 보상 카드(med_kit: kind/delta 메타) 세이브·로드 왕복 및 즉시 사용 확인
+	# 8) 고위협 전투 보상 카드(medkit: kind/delta 메타) 세이브·로드 왕복 및 즉시 사용 확인
 	var combat_script := load("res://scripts/core/dice_combat.gd")
 	assert(combat_script != null, "dice_combat.gd 로드 실패")
 	gs_loaded.reset_state(false)
@@ -279,7 +279,7 @@ func _initialize() -> void:
 	var stalker_preset: Dictionary = combat_script.get_enemy_preset(&"armored_stalker")
 	var stalker_rewards: Array = stalker_preset.get("reward_cards", []) as Array
 	assert(not stalker_rewards.is_empty(), "armored_stalker 보상 카드가 존재해야 함")
-	gs_loaded.add_card(stalker_rewards[0] as Dictionary, true) # med_kit (HP+30, STR-6)
+	gs_loaded.add_card(stalker_rewards[0] as Dictionary, true) # medkit (HP+30, STR-6)
 
 	hud.set_game_state(gs_loaded)
 	hud.set_foraging_system(forage_sys)
@@ -291,9 +291,9 @@ func _initialize() -> void:
 
 	var loaded_med: Dictionary = gs_loaded.get_cards()[0] as Dictionary
 	var med_effect: Dictionary = loaded_med.get("effect", {}) as Dictionary
-	assert(str(loaded_med.get("id", "")) == "med_kit" and str(med_effect.get("kind", "")) == "medicine", "보상 카드 kind 메타 왕복 실패")
+	assert(str(loaded_med.get("id", "")) == "medkit" and str(med_effect.get("kind", "")) == "medicine", "보상 카드 kind 메타 왕복 실패")
 	var med_use: Dictionary = hud.trigger_use_card(0)
-	assert(bool(med_use.get("ok", false)) and gs_loaded.hp == 70 and gs_loaded.stress == 14 and gs_loaded.get_card_count() == 0, "로드된 med_kit 사용 시 HP 40->70, STR 20->14, 소모 반영되어야 함")
+	assert(bool(med_use.get("ok", false)) and gs_loaded.hp == 70 and gs_loaded.stress == 14 and gs_loaded.get_card_count() == 0, "로드된 medkit 사용 시 HP 40->70, STR 20->14, 소모 반영되어야 함")
 	print("[PASS] 8. 전투 보상 카드 메타 세이브·로드 왕복 및 사용 확인")
 
 	# 9) HUD 2지선다 맵 이벤트 분기 적용 -> 세이브·로드 왕복 및 종료 상태 잠금 확인
@@ -2017,6 +2017,8 @@ func _initialize() -> void:
 	_run_core_defect_regressions(gs_script, forage_script, hud_script, hex_grid_script)
 	await _test_motion(gs_script, hud_script)
 	await _test_audio(gs_script, hud_script)
+	await _test_dialog_touch_lock(gs_script, hud_script)
+	_test_legacy_item_ids(gs_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -3024,3 +3026,108 @@ func _test_audio(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.free()
 	_cleanup_file(TEST_SETTINGS_PATH)
 	print("[PASS] 46. 배치 8 소리: 버스·곡 전환·음원 없음 처리·겹침/동시 재생 제한·일시정지·설정 저장 확인")
+
+
+## 트리에 붙은 지도와 HUD를 만든다. 쓴 뒤에는 돌려받은 노드를 모두 free 한다.
+func _make_board(gs_script: GDScript, hud_script: GDScript, radius: int = 3) -> Dictionary:
+	var gs = gs_script.new()
+	gs.reset_state(false)
+	var map = load("res://scripts/ui/hex_map_view.gd").new()
+	map.auto_generate_demo_map = false
+	var grid = load("res://scripts/core/hex_grid.gd").new(gs)
+	for q: int in range(-radius, radius + 1):
+		for r: int in range(-radius, radius + 1):
+			grid.set_tile(Vector2i(q, r), &"plain", 1)
+	root.add_child(map)
+	map.set_game_state(gs)
+	map.set_grid(grid)
+	var hud = hud_script.new()
+	hud.auto_bind_sibling_map_view = false
+	hud.auto_open_main_menu_on_ready = false
+	hud._settings_path = TEST_SETTINGS_PATH
+	hud.motion_enabled = false
+	hud.set_game_state(gs)
+	root.add_child(hud)
+	hud._bind_hex_map_view(map)
+	return {"gs": gs, "map": map, "grid": grid, "hud": hud}
+
+
+func _free_board(board: Dictionary) -> void:
+	for key: String in ["hud", "map", "gs"]:
+		board[key].free()
+	_cleanup_file(TEST_SETTINGS_PATH)
+
+
+# 47) A-1: 창이 하나라도 열려 있으면 지도의 탭·드래그·이동이 모두 막힌다
+func _test_dialog_touch_lock(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var map = board["map"]
+	var grid = board["grid"]
+	assert(not map.is_interaction_locked(), "창이 없으면 지도가 풀려 있어야 함")
+	var dialogs: Array = [
+		["가방", hud.open_backpack_modal, hud.close_backpack_modal],
+		["메뉴", hud.open_console_menu_modal, hud.close_console_menu_modal],
+		["저장/로드", hud.open_save_load_modal, hud.close_save_load_modal],
+		["메인 메뉴·설정", hud.open_main_menu.bind(TEST_SAVE_PATH), hud.close_main_menu],
+		["적 도감", hud.open_enemy_intel_modal, hud.close_enemy_intel_modal],
+		["전리품", func() -> void: hud._ensure_loot_dialog(); hud._loot_modal_layer.visible = true, func() -> void: hud._loot_modal_layer.visible = false],
+		["수면", hud.show_sleep_summary_modal.bind({"day": 2}), hud.close_sleep_summary_modal],
+		["턴 종료 확인", hud.request_next_day_with_confirmation, hud.cancel_end_turn_dialog],
+		["사망 경고", func() -> void: hud._ensure_death_warning_popup(); hud._death_warning_layer.visible = true, func() -> void: hud._death_warning_layer.visible = false],
+	]
+	for spec: Array in dialogs:
+		map.focus_player_tile()
+		var tap: Vector2 = map.coord_to_pixel(Vector2i(1, 0))
+		var pan: Vector2 = map.get_pan_offset()
+		map.handle_pointer_press(tap) # 창이 뜨기 전에 누른 손가락도 끊겨야 한다
+		(spec[1] as Callable).call()
+		assert(map.is_interaction_locked(), "%s 창이 열리면 지도가 잠겨야 함" % spec[0])
+		assert(not map.handle_pointer_move(tap + Vector2(90, 0)) and map.get_pan_offset() == pan, "%s 창 뒤에서 지도가 끌리면 안 됨" % spec[0])
+		for i: int in range(2):
+			map.handle_pointer_press(tap)
+			assert(map.handle_pointer_release(tap)["action"] == &"locked", "%s 창 뒤 탭은 막혀야 함" % spec[0])
+		assert(map.handle_tile_tap(Vector2i(1, 0))["action"] == &"locked" and map.get_selected_coord() == Vector2i.ZERO and grid.player_coord == Vector2i.ZERO, "%s 창 뒤에서 선택·이동이 되면 안 됨" % spec[0])
+		(spec[2] as Callable).call()
+		assert(not map.is_interaction_locked(), "%s 창을 닫으면 풀려야 함" % spec[0])
+
+	# 창 두 개가 겹치면 마지막 창까지 닫혀야 풀리고, 상태를 새로 그려도 잠금이 유지된다
+	hud.open_console_menu_modal()
+	hud.open_backpack_modal()
+	hud.close_backpack_modal()
+	hud.refresh_from_state()
+	assert(map.is_interaction_locked(), "남은 창이 있으면 계속 잠겨야 함")
+	hud.close_console_menu_modal()
+
+	# 창을 닫은 그 프레임의 입력은 지도로 이어지지 않는다
+	var press: InputEventMouseButton = InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	map._unhandled_input(press)
+	assert(not map._is_pointer_down, "창을 닫은 손짓이 지도 탭으로 이어지면 안 됨")
+	await process_frame
+	map._unhandled_input(press)
+	assert(map._is_pointer_down, "다음 프레임부터는 지도 입력을 받아야 함")
+
+	# 모든 창 바탕이 화면 뒤쪽 터치를 막는다
+	for child: Node in hud._root_control.get_children():
+		if hud._is_modal_layer(child):
+			assert((child as Control).mouse_filter == Control.MOUSE_FILTER_STOP, "%s 바탕은 STOP이어야 함" % child.name)
+	_free_board(board)
+	print("[PASS] 47. A-1 모든 창에서 지도 탭·드래그·이동 차단과 겹친 창·닫힌 프레임 처리 확인")
+
+
+# 48) A-2: 옛 아이템 id는 불러올 때 지금 id로 바뀐다
+func _test_legacy_item_ids(gs_script: GDScript) -> void:
+	var gs = gs_script.new()
+	gs.reset_state(false)
+	var data: Dictionary = gs.to_save_dict()
+	data["cards"] = [{"id": "scrap_cloth"}, {"id": "med_kit", "effect": {"kind": "medicine", "delta": {"hp": 30}}}, {"id": "cloth"}]
+	data["equipped_items"] = {"weapon": {}, "armor": {}, "accessory": {"id": "med_kit"}}
+	assert(gs.from_save_dict(JSON.parse_string(JSON.stringify(data)), false), "옛 세이브 로드 실패")
+	assert(gs.get_cards().map(func(c: Dictionary) -> String: return str(c["id"])) == ["cloth", "medkit", "cloth"], "옛 id가 바뀌어야 함: %s" % [gs.get_cards()])
+	assert(int(gs.get_cards()[1]["effect"]["delta"]["hp"]) == 30 and str(gs.get_equipped_items()["accessory"]["id"]) == "medkit", "카드 정보는 그대로 두고 장착품 id도 바꿔야 함")
+	var items: Dictionary = load("res://scripts/core/foraging_system.gd").load_items_table()
+	assert(items.has("cloth") and items.has("medkit") and not items.has("scrap_cloth") and not items.has("med_kit"), "아이템 정의는 하나씩만 있어야 함")
+	gs.free()
+	print("[PASS] 48. A-2 cloth·medkit id 통일과 옛 세이브 자동 치환 확인")
