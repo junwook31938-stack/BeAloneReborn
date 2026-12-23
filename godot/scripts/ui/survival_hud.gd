@@ -76,6 +76,8 @@ const NO_NOISE_SOURCE: Vector2i = Vector2i(999999, 999999)
 const LEFT_PANEL_WIDTH: float = 392.0
 const RIGHT_PANEL_WIDTH: float = 310.0
 const COMBAT_POPUP_WIDTH: float = 360.0
+const RESULT_POPUP_WIDTH: float = 960.0 # 게임 오버·승리·전투 결과 창: 가로로 넓혀 버튼이 화면 밖으로 밀리지 않게 한다
+const RESULT_COLUMN_MAX_LINES: int = 10
 const EVENT_ART_WIDTH_RATIO: float = 0.5 # 이벤트 창 그림의 화면 대비 최대 폭과 높이
 const EVENT_ART_HEIGHT_RATIO: float = 0.5
 const BACKPACK_POPUP_WIDTH: float = 620.0
@@ -356,6 +358,8 @@ var _end_modal_layer: ColorRect = null
 var _game_over_box: PanelContainer = null
 var _game_over_label: Label = null
 var _game_over_summary_label: Label = null
+var _game_over_recent_label: Label = null
+var _game_over_columns: BoxContainer = null
 var _retry_button: Button = null
 
 var _cards_label: Label = null
@@ -424,6 +428,9 @@ var _popup_outcome_label: Label = null
 var _popup_source_label: Label = null
 var _popup_subtitle_label: Label = null
 var _popup_rolls_label: Label = null
+var _popup_rolls_title_label: Label = null
+var _popup_recent_label: Label = null
+var _popup_rolls_columns: BoxContainer = null
 var _popup_deltas_label: Label = null
 var _popup_loot_label: Label = null
 var _popup_gameover_hint_label: Label = null
@@ -3141,14 +3148,14 @@ func _record_combat_run_stat(
 	_last_combat_summary = "[%s] %s (%d턴, HP%s)" % [outcome_text, enemy_name, turns, _format_signed(hp_d)]
 
 
+## 회차 기록. 왼쪽 단에는 수치, 오른쪽 단에는 마지막 전투·이벤트처럼 긴 글(_format_run_recent_lines)을 둔다.
 func _format_run_summary_lines(summary: Dictionary) -> String:
 	var rec_v: Variant = summary.get("run_records", {})
 	var rec: Dictionary = rec_v as Dictionary if rec_v is Dictionary else {}
 	var mode_name: StringName = StringName(summary.get("save_mode", &"normal"))
 	var mode_label: String = _tr("ui.mode.ironman", "모드: 철인") if mode_name == &"ironman" else _tr("ui.mode.normal", "모드: 일반")
 	var lines: PackedStringArray = PackedStringArray([
-		"종료 사유: %s" % str(summary.get("end_reason", "진행 중")),
-		_tr("ui.summary.mode", "저장 모드: %s", [mode_label]),
+		_tr("ui.summary.mode", "저장 모드: %s", [mode_label.split(": ")[-1]]),
 		"생존 일수: Day %d / %d" % [int(summary.get("day", 1)), int(summary.get("target_days", 5))],
 		"채집 %d회 · 전투 %d회(처치 %d) · 이벤트 %d회" % [
 			int(summary.get("forage_count", 0)),
@@ -3168,6 +3175,12 @@ func _format_run_summary_lines(summary: Dictionary) -> String:
 			int(rec.get("water_consumed", 0)),
 		]),
 		"남은 카드: %d / %d장" % [int(summary.get("card_count", 0)), int(summary.get("card_limit", 40))],
+	])
+	return "\n".join(lines)
+
+
+func _format_run_recent_lines(summary: Dictionary) -> String:
+	var lines: PackedStringArray = PackedStringArray([
 		"마지막 전투: %s" % str(summary.get("last_combat_summary", "없음")),
 		"마지막 이벤트: %s" % str(summary.get("last_event_summary", "없음")),
 	])
@@ -3412,7 +3425,9 @@ func _place_combat_popup(is_event: bool) -> void:
 		_layout_event_window(_combat_popup_panel, _popup_body, _popup_art_frame, _popup_text_column)
 		return
 	_popup_text_column.custom_minimum_size = Vector2.ZERO
-	_combat_popup_panel.custom_minimum_size = Vector2(float(_last_responsive_metrics["popup_width"]), 0.0)
+	_popup_body.vertical = _is_compact_layout()
+	_popup_rolls_columns.vertical = _popup_body.vertical
+	_combat_popup_panel.custom_minimum_size = Vector2(_get_result_popup_width(), 0.0)
 
 
 ## 이벤트 창과 그 결과 창의 공통 배치: 왼쪽에 큰 16:9 그림, 오른쪽에 글. 세로 화면에서는 위아래로 쌓는다.
@@ -3737,6 +3752,9 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		if holder != null and is_instance_valid(holder):
 			holder.custom_minimum_size = Vector2(holder.custom_minimum_size.x, vital_bar_h)
 
+	if _game_over_box != null and is_instance_valid(_game_over_box):
+		_game_over_box.custom_minimum_size = Vector2(_get_result_popup_width(), 0.0)
+		_game_over_columns.vertical = is_compact
 	if _combat_popup_panel != null and is_instance_valid(_combat_popup_panel):
 		_place_combat_popup(_popup_is_event)
 	if _backpack_popup_panel != null and is_instance_valid(_backpack_popup_panel):
@@ -3755,7 +3773,8 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		var lbl: Label = entry.get("label", null) as Label
 		if lbl != null and is_instance_valid(lbl):
 			var base_sz: int = int(entry.get("base_size", 12))
-			var scaled_sz: int = clampi(int(roundf(float(base_sz) * scale_factor * 1.48)), min_font, 36)
+			# 기본 크기가 이미 최소 18이므로 가로 화면에서는 더 키우지 않는다. 더 키우면 창이 화면보다 커져 버튼이 밀려난다.
+			var scaled_sz: int = clampi(int(roundf(float(base_sz) * scale_factor * 1.48)), min_font, 36) if is_compact else base_sz
 			lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, scaled_sz))
 
 	if style_b_clean_board_layout and not is_compact:
@@ -6009,7 +6028,7 @@ func _build_end_modal() -> void:
 	_game_over_box = PanelContainer.new()
 	_game_over_box.name = "EndGameModalPanel"
 	_game_over_box.visible = false
-	_game_over_box.custom_minimum_size = Vector2(COMBAT_POPUP_WIDTH, 0.0)
+	_game_over_box.custom_minimum_size = Vector2(_get_result_popup_width(), 0.0)
 	_game_over_box.mouse_filter = Control.MOUSE_FILTER_STOP
 	_game_over_box.add_theme_stylebox_override("panel", _create_popup_style(COLOR_WARN))
 	center.add_child(_game_over_box)
@@ -6018,21 +6037,47 @@ func _build_end_modal() -> void:
 	game_over_vbox.add_theme_constant_override("separation", 8)
 	_game_over_box.add_child(game_over_vbox)
 
-	_game_over_label = _create_label("게임 오버 · 체력 소진", 16, COLOR_WARN)
+	_game_over_label = _create_label("게임 오버 · 체력 소진", 24, COLOR_WARN)
 	_game_over_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_game_over_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	game_over_vbox.add_child(_game_over_label)
 
-	_game_over_summary_label = _create_label("", 12, COLOR_TEXT)
-	_game_over_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	game_over_vbox.add_child(_game_over_summary_label)
+	_game_over_columns = _create_result_columns(game_over_vbox)
+	_game_over_summary_label = _add_result_column(_game_over_columns)
+	_game_over_recent_label = _add_result_column(_game_over_columns)
 
 	_retry_button = _create_button(_tr("ui.end.retry", "다시 시작"), _on_retry_pressed)
 	_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.68, 0.20, 0.18, 1.0)))
 	_retry_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.80, 0.26, 0.24, 1.0)))
 	_retry_button.add_theme_stylebox_override("pressed", _create_accent_button_style(Color(0.54, 0.15, 0.14, 1.0)))
 	_retry_button.add_theme_color_override("font_color", Color.WHITE)
+	_retry_button.custom_minimum_size = Vector2(320.0, 58.0)
+	_retry_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	game_over_vbox.add_child(_retry_button)
+
+
+func _get_result_popup_width() -> float:
+	var vp: Vector2 = _last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE)
+	return minf(vp.x - float(_last_responsive_metrics.get("margin", PANEL_MARGIN)) * 2.0, RESULT_POPUP_WIDTH)
+
+
+func _create_result_columns(parent: Control) -> BoxContainer:
+	var columns: BoxContainer = BoxContainer.new()
+	columns.vertical = _is_compact_layout()
+	columns.add_theme_constant_override("separation", 24)
+	parent.add_child(columns)
+	return columns
+
+
+func _add_result_column(columns: BoxContainer) -> Label:
+	var label: Label = _create_label("", MIN_FONT_SIZE, COLOR_TEXT)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.max_lines_visible = RESULT_COLUMN_MAX_LINES
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	columns.add_child(label)
+	return label
 
 
 func _create_panel_style(bg_color: Color, border_color: Color) -> StyleBoxFlat:
@@ -7123,6 +7168,7 @@ func _update_alive_display(is_alive: bool, has_state: bool) -> void:
 		_game_over_label.add_theme_color_override("font_color", COLOR_WARN)
 		if _game_over_summary_label != null:
 			_game_over_summary_label.text = _format_run_summary_lines(run_summary)
+			_game_over_recent_label.text = _format_run_recent_lines(run_summary)
 			_game_over_summary_label.add_theme_color_override("font_color", COLOR_TEXT)
 		_retry_button.text = _tr("ui.end.retry", "다시 시작")
 		_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.68, 0.20, 0.18, 1.0)))
@@ -7142,6 +7188,7 @@ func _update_alive_display(is_alive: bool, has_state: bool) -> void:
 		_game_over_label.add_theme_color_override("font_color", COLOR_OK)
 		if _game_over_summary_label != null:
 			_game_over_summary_label.text = _format_run_summary_lines(run_summary)
+			_game_over_recent_label.text = _format_run_recent_lines(run_summary)
 			_game_over_summary_label.add_theme_color_override("font_color", COLOR_TEXT)
 		_retry_button.text = _tr("ui.end.new_run", "새 회차 시작")
 		_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.18, 0.56, 0.30, 1.0)))
@@ -7786,7 +7833,8 @@ func _ensure_combat_popup() -> void:
 	_popup_enemy_card_slot.name = "CombatEnemyCardSlot"
 	_popup_enemy_card_slot.custom_minimum_size = Vector2(138.0, 194.0)
 	_popup_enemy_card_slot.visible = false
-	vbox.add_child(_popup_enemy_card_slot)
+	_popup_body.add_child(_popup_enemy_card_slot)
+	_popup_body.move_child(_popup_enemy_card_slot, 0) # 글 옆에 두어 창 높이를 늘리지 않는다
 
 	vbox.add_child(HSeparator.new())
 
@@ -7798,11 +7846,14 @@ func _ensure_combat_popup() -> void:
 	rolls_vbox.add_theme_constant_override("separation", 3)
 	rolls_box.add_child(rolls_vbox)
 
-	rolls_vbox.add_child(_create_label("주사위 굴림 요약", 11, COLOR_MUTED))
+	_popup_rolls_title_label = _create_label("주사위 굴림 요약", 11, COLOR_MUTED)
+	rolls_vbox.add_child(_popup_rolls_title_label)
 
-	_popup_rolls_label = _create_label("주사위 기록 없음", 11, COLOR_TEXT)
-	_popup_rolls_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rolls_vbox.add_child(_popup_rolls_label)
+	_popup_rolls_columns = _create_result_columns(rolls_vbox)
+	_popup_rolls_label = _add_result_column(_popup_rolls_columns)
+	_popup_rolls_label.text = "주사위 기록 없음"
+	_popup_recent_label = _add_result_column(_popup_rolls_columns)
+	_popup_recent_label.visible = false
 
 	_popup_deltas_label = _create_label("생존 변화: 체력 0 | 정신력 0 | 허기 0 | 갈증 0", 12, COLOR_TEXT)
 	_popup_deltas_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -7880,6 +7931,8 @@ func _show_combat_popup(
 			int(run_summary.get("card_limit", 40)),
 		]
 
+	_popup_rolls_title_label.visible = true
+	_popup_recent_label.visible = not _popup_rolls_title_label.visible
 	_place_combat_popup(false)
 	_combat_popup_layer.visible = true
 	if _popup_tween != null and _popup_tween.is_valid():
@@ -8116,6 +8169,9 @@ func _show_event_result_popup(
 			int(run_summary.get("card_limit", 40)),
 		]
 
+	_popup_rolls_title_label.visible = true
+	_popup_recent_label.visible = false
+	_popup_enemy_card_slot.visible = false
 	_place_combat_popup(true)
 	_combat_popup_layer.visible = true
 	_update_board_side_panels_visibility()
@@ -8152,6 +8208,7 @@ func _show_victory_popup(current_day: int, target_days: int) -> void:
 	_popup_source_label.text = "%d / %d일 생존" % [current_day, target_days]
 	_popup_source_label.add_theme_color_override("font_color", COLOR_OK)
 	_popup_subtitle_label.text = "종료 사유: %s" % str(run_summary.get("end_reason", "%d일 생존 달성" % target_days))
+	_popup_recent_label.text = _format_run_recent_lines(run_summary)
 	_popup_rolls_label.text = "%s\n최종 상태: 체력 %d | 정신력 %d | 허기 %d | 갈증 %d" % [
 		_format_run_summary_lines(run_summary),
 		hp_val,
@@ -8163,6 +8220,9 @@ func _show_victory_popup(current_day: int, target_days: int) -> void:
 	_popup_loot_label.text = "닫은 뒤 새 회차를 시작할 수 있습니다."
 	_popup_gameover_hint_label.visible = false
 
+	_popup_rolls_title_label.visible = false # 승리 창에는 주사위 대신 회차 기록이 나온다
+	_popup_recent_label.visible = not _popup_rolls_title_label.visible
+	_popup_enemy_card_slot.visible = false # 앞 전투의 적 카드가 남지 않게 한다
 	_place_combat_popup(false)
 	_combat_popup_layer.visible = true
 	if _popup_tween != null and _popup_tween.is_valid():
@@ -9029,7 +9089,7 @@ func _build_console_menu_modal() -> void:
 
 	# 네이비 머리글 / 양피지 본문 / 네이비 발치
 	var frame: VBoxContainer = VBoxContainer.new()
-	frame.add_theme_constant_override("separation", 8)
+	frame.add_theme_constant_override("separation", 4)
 	_console_menu_modal_panel.add_child(frame)
 	var title: Dictionary = _create_kit_title_plate(&"", 18)
 	_console_menu_title_label = title["label"] as Label
@@ -9038,7 +9098,7 @@ func _build_console_menu_modal() -> void:
 	page.add_theme_stylebox_override("panel", _create_kit_page_style(14.0, 9.0))
 	frame.add_child(page)
 	var body: VBoxContainer = VBoxContainer.new()
-	body.add_theme_constant_override("separation", 5)
+	body.add_theme_constant_override("separation", 3)
 	page.add_child(body)
 
 	# 1) 저장·불러오기

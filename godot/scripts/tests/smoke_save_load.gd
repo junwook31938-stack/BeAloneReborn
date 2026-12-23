@@ -418,6 +418,13 @@ func _initialize() -> void:
 	assert(dead_summary.get("state", &"") == &"game_over", "사망 요약 state는 game_over여야 함")
 	assert(str(dead_summary.get("end_reason", "")).contains("HP 소진") and str(dead_summary.get("end_reason", "")).contains("탈수"), "사망 종료 사유에 HP 소진/탈수가 포함되어야 함")
 	assert(hud_run._game_over_box.visible and not hud_run._retry_button.disabled, "게임오버 시 요약 패널과 Reset/Retry 버튼이 활성화되어야 함")
+	hud_run._last_event_summary = "버려진 보급 상자(조심스럽게 연다): " + "상자를 여는 순간 덫이 튀어 올랐습니다. ".repeat(12)
+	hud_run._update_alive_display(false, true)
+	for end_vp: Vector2 in [Vector2(1404.0, 648.0), Vector2(1152.0, 648.0)]:
+		hud_run.apply_responsive_layout(end_vp)
+		var end_size: Vector2 = hud_run._game_over_box.get_combined_minimum_size()
+		assert(end_size.x <= end_vp.x and end_size.y <= end_vp.y and end_size.x > end_size.y, "게임 오버 창은 가로로 길고, 글이 길어도 버튼까지 화면 안에 들어와야 함: %s" % end_size)
+	hud_run.apply_responsive_layout()
 	assert(hud_run._forage_button.disabled and hud_run._backpack_button.disabled and hud_run._event_safe_button.disabled, "게임오버 시 행동·배낭·이벤트 버튼은 잠겨야 함")
 
 	# 최종 Reset / Retry 후 상태·요약·패널·버튼 복구 확인
