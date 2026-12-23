@@ -85,6 +85,7 @@ const RISK_HIGH: StringName = &"high"
 
 # 타일 이벤트 마커 배치 확률 (신규 생성 타일은 일차별 event_chance_bonus가 더해진다)
 const TILE_EVENT_CHANCE: float = 0.22
+const TERRAIN_PATCH_SPACING: int = 2 # 지형 덩어리 중심 사이 간격(칸). 덩어리 평균 크기는 이 값의 제곱이다
 const RISK_LABELS: Dictionary = {
 	RISK_SAFE: "안전",
 	RISK_MEDIUM: "보통",
@@ -201,6 +202,7 @@ var last_player_coord: Vector2i = Vector2i.ZERO
 ## 연속 도로 이동 보너스: 도로 1칸(1AP)을 걸으면 이어지는 다음 도로 칸은 0AP로 이동한다.
 # 구역(Vector2i) -> {"river": {좌표: true}, "road": {좌표: true}}
 var _path_plans: Dictionary = {}
+var is_terrain_clustered: bool = true # 같은 지형을 뭉쳐서 만드는 맵인지. 이 값이 없는 구버전 세이브는 칸마다 따로 뽑던 방식을 이어 쓴다
 var road_bonus_ready: bool = false
 ## 직전 이동이 0AP 도로 보너스였는지 (소음 보정 판정용)
 var last_move_used_road_bonus: bool = false
@@ -412,7 +414,8 @@ func _apply_terrain_variant(coord: Vector2i) -> void:
 	if coord == Vector2i.ZERO or is_road_tile(coord) or not TERRAIN_VARIANTS.has(terrain):
 		return
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = hash([map_seed, coord.x, coord.y, "terrain_variant"])
+	var source: Vector2i = _get_terrain_patch(coord) if is_terrain_clustered else coord # 덩어리째 같은 지형으로 바꾼다
+	rng.seed = hash([map_seed, source.x, source.y, "terrain_variant"])
 	var roll: float = rng.randf()
 	for option: Array in TERRAIN_VARIANTS[terrain] as Array:
 		if roll < float(option[1]):
@@ -1915,6 +1918,7 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	noise_alert.clear()
 	road_bonus_ready = false
 	map_seed = seed_value
+	is_terrain_clustered = true
 	var effective_radius: int = maxi(1, map_radius)
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = map_seed
@@ -1926,15 +1930,7 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 			var coord: Vector2i = Vector2i(q, r)
 			var terrain: StringName = TERRAIN_PLAIN
 			if coord != Vector2i.ZERO:
-				var roll: float = rng.randf()
-				if roll < 0.46:
-					terrain = TERRAIN_PLAIN
-				elif roll < 0.72:
-					terrain = TERRAIN_FOREST
-				elif roll < 0.88:
-					terrain = TERRAIN_HILL
-				else:
-					terrain = TERRAIN_MOUNTAIN
+				terrain = _get_base_terrain(coord)
 			set_tile(coord, terrain, VisibilityState.UNEXPLORED)
 			if coord != Vector2i.ZERO and is_passable(coord) and rng.randf() < TILE_EVENT_CHANCE:
 				set_tile_event_hint(coord, true)
@@ -2163,7 +2159,8 @@ func _pick_road_nodes(region: Vector2i, center: Vector2i, river: Dictionary, is_
 			if river.has(c):
 				continue
 			var rng: RandomNumberGenerator = _make_tile_rng(c)
-			if _pick_base_terrain(rng.randf()) == TERRAIN_MOUNTAIN:
+			rng.randf() # 지형 판정 몫
+			if _get_base_terrain(c) == TERRAIN_MOUNTAIN:
 				continue
 			rng.randf() # 이벤트 판정 몫
 			var rank: int = [POI_SUPPLY_POST, POI_HOUSE, POI_TENT].find(_pick_poi(rng.randf()))
@@ -2231,7 +2228,7 @@ func _find_road_path(from: Vector2i, to: Vector2i, center: Vector2i, river: Dict
 				continue
 			var step: float = 0.2
 			if not is_old_road:
-				var terrain: StringName = get_terrain(nb) if has_tile(nb) else _pick_base_terrain(_make_tile_rng(nb).randf())
+				var terrain: StringName = get_terrain(nb) if has_tile(nb) else _get_base_terrain(nb)
 				step = 1.0 if terrain == TERRAIN_PLAIN else (3.5 if terrain == TERRAIN_MOUNTAIN else 1.5)
 				for side: Vector2i in get_neighbors(nb):
 					if side != current and (roads.has(side) or is_road_tile(side)):
@@ -2391,6 +2388,33 @@ func _make_tile_rng(coord: Vector2i) -> RandomNumberGenerator:
 	return rng
 
 
+## 강·도로·도시를 덮기 전의 바탕 지형. 뭉친 맵은 덩어리마다 한 번만 뽑으므로 지형 비율은 그대로다.
+func _get_base_terrain(coord: Vector2i) -> StringName:
+	if not is_terrain_clustered:
+		return _pick_base_terrain(_make_tile_rng(coord).randf())
+	var patch: Vector2i = _get_terrain_patch(coord)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, patch.x, patch.y, "terrain_patch"])
+	return _pick_base_terrain(rng.randf())
+
+
+## 좌표가 속한 지형 덩어리의 중심 칸. 구획마다 중심을 하나씩 흩어 놓고 가장 가까운 중심에 붙여 평균 4칸짜리 덩어리를 만든다.
+func _get_terrain_patch(coord: Vector2i) -> Vector2i:
+	var block: Vector2i = Vector2i(floori(float(coord.x) / TERRAIN_PATCH_SPACING), floori(float(coord.y) / TERRAIN_PATCH_SPACING))
+	var best: Vector2i = coord
+	var best_score: float = INF
+	for dq: int in range(-1, 2):
+		for dr: int in range(-1, 2):
+			var near: Vector2i = block + Vector2i(dq, dr)
+			var roll: int = hash([map_seed, near.x, near.y, "patch_center"])
+			var patch: Vector2i = near * TERRAIN_PATCH_SPACING + Vector2i(roll % TERRAIN_PATCH_SPACING, (roll >> 8) % TERRAIN_PATCH_SPACING)
+			var score: float = float(hex_distance(coord, patch)) + float((roll >> 16) % 1000) / 1001.0 # 거리가 같으면 구획별 순서로 고른다
+			if score < best_score:
+				best_score = score
+				best = patch
+	return best
+
+
 static func _pick_base_terrain(roll: float) -> StringName:
 	if roll < 0.46:
 		return TERRAIN_PLAIN
@@ -2423,7 +2447,8 @@ func _generate_tile_at(coord: Vector2i) -> void:
 		return
 	var is_road: bool = (plan["road"] as Dictionary).has(coord)
 	var rng: RandomNumberGenerator = _make_tile_rng(coord)
-	var terrain: StringName = _pick_base_terrain(rng.randf())
+	rng.randf() # 지형 판정 몫
+	var terrain: StringName = _get_base_terrain(coord)
 	if (plan["city"] as Dictionary).has(coord):
 		terrain = TERRAIN_CITY
 	set_tile(coord, TERRAIN_PLAIN if is_road else terrain, VisibilityState.UNEXPLORED)
@@ -2446,7 +2471,7 @@ func _try_place_landmark(coord: Vector2i, terrain: StringName) -> void:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = hash([map_seed, coord.x, coord.y, "landmark"])
 	var roll: float = rng.randf()
-	var is_rocky: bool = terrain == TERRAIN_HILL or terrain != TERRAIN_CITY and get_neighbors(coord).any(func(nb: Vector2i) -> bool: return (get_terrain(nb) if has_tile(nb) else _pick_base_terrain(_make_tile_rng(nb).randf())) in [TERRAIN_MOUNTAIN, TERRAIN_CLIFF])
+	var is_rocky: bool = terrain == TERRAIN_HILL or terrain != TERRAIN_CITY and get_neighbors(coord).any(func(nb: Vector2i) -> bool: return (get_terrain(nb) if has_tile(nb) else _get_base_terrain(nb)) in [TERRAIN_MOUNTAIN, TERRAIN_CLIFF])
 	if is_rocky and roll < CAVE_CHANCE:
 		set_tile_poi(coord, POI_CAVE)
 	elif terrain == TERRAIN_PLAIN and roll >= 1.0 - WINDMILL_CHANCE:
@@ -2535,6 +2560,7 @@ func export_tile_progress() -> Dictionary:
 		"player_coord": [player_coord.x, player_coord.y],
 		"road_bonus_ready": road_bonus_ready,
 		"path_plans": _export_path_plans(),
+		"terrain_clustered": is_terrain_clustered,
 		"tiles": tiles_payload,
 	}
 
@@ -2561,6 +2587,7 @@ func import_tile_progress(data: Dictionary) -> bool:
 	noise_alert.clear()
 	if data.has("map_seed"):
 		map_seed = int(data.get("map_seed", map_seed))
+	is_terrain_clustered = bool(data.get("terrain_clustered", false)) # 구버전 세이브의 새 칸은 예전 방식대로 이어 만든다
 	_import_path_plans(data.get("path_plans", null)) # 구버전 세이브는 비워 두고, 기존 타일을 건드리지 않게 새로 계획한다
 	var tiles_variant: Variant = data.get("tiles", null)
 	var saved_player: Variant = data.get("player_coord", null)

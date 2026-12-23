@@ -421,6 +421,42 @@ func _initialize() -> void:
     print("[PASS] 자유 드래그 패닝·center_on_player()·2단계 탭·타일 인스펙터/[이동]/[내 위치] 확인")
     print("[PASS] v0.3.4 연속 강/도로 5종 모듈형 오버레이 분류·사선 해치 제거·타일 엔티티 직렬화 확인")
     print("[PASS] 적 턴 이동(advance_enemies_turn) 및 플레이어 겹침 조우 판정 확인")
+    # 지형 뭉치기: 이웃 칸이 같은 지형인 비율이 구버전 방식보다 뚜렷이 높고, 저장·로드와 구버전 세이브에서 생성 방식이 유지된다
+    var same_rate: Dictionary = {}
+    for is_clustered: bool in [true, false]:
+        var same_count: int = 0
+        var pair_count: int = 0
+        for patch_seed: int in range(1, 9):
+            var patch_grid = hex_script.new()
+            patch_grid.map_seed = patch_seed * 7919
+            patch_grid.is_terrain_clustered = is_clustered
+            patch_grid.expand_around(Vector2i.ZERO, 9)
+            for pc: Vector2i in patch_grid.get_all_coords():
+                for nb: Vector2i in hex_script.get_neighbors(pc):
+                    if patch_grid.has_tile(nb):
+                        pair_count += 1
+                        same_count += 1 if patch_grid.get_terrain(nb) == patch_grid.get_terrain(pc) else 0
+        same_rate[is_clustered] = float(same_count) / float(pair_count)
+    assert(same_rate[true] > same_rate[false] + 0.15, "같은 지형이 뭉쳐야 함: %s" % same_rate)
+    var layout_grid = hex_script.new()
+    layout_grid.generate_demo_map(3, 2026)
+    var layout_json: Dictionary = JSON.parse_string(JSON.stringify(layout_grid.export_tile_progress())) as Dictionary
+    var layout_loaded = hex_script.new()
+    assert(layout_loaded.import_tile_progress(layout_json) and layout_loaded.is_terrain_clustered, "뭉친 맵은 불러와도 같은 방식으로 넓어져야 함")
+    layout_json.erase("terrain_clustered")
+    assert(layout_loaded.import_tile_progress(layout_json) and not layout_loaded.is_terrain_clustered, "구버전 세이브는 예전 방식으로 넓어져야 함")
+
+    # 채집 표시는 현재 칸·옆 칸·선택한 칸에만 붙는다
+    var mark_view = view_script.new()
+    var mark_grid = hex_script.new()
+    for mark_q: int in range(0, 4):
+        mark_grid.set_tile(Vector2i(mark_q, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    mark_view.set_grid(mark_grid)
+    assert(mark_view.should_show_forage_mark(Vector2i(1, 0)) and not mark_view.should_show_forage_mark(Vector2i(2, 0)), "떨어진 칸에는 채집 표시가 없어야 함")
+    mark_view.handle_tile_tap(Vector2i(2, 0))
+    assert(mark_view.should_show_forage_mark(Vector2i(2, 0)) and not mark_view.should_show_forage_mark(Vector2i(3, 0)), "선택한 칸에는 채집 표시가 있어야 함")
+    mark_view.free()
+
     # V2-16) 강·도로: 시드별 길이·폐곡선·연결, 확장/세이브 일관성, 구버전 맵 보존, 안개 구분, 조각 중복 없음
     for path_seed: int in [2026, 7, 99, 1234, 31]:
         var pg = hex_script.new()

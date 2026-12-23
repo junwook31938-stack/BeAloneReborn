@@ -360,7 +360,7 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"risk_color": risk_color,
 		# GDD v0.3.4: 강/호수 위 검은 사선 해치를 제거해 물줄기 시인성 확보 (산 등 육상 장애물에만 해치 유지)
 		"show_impassable_hatch": (not is_unexplored) and (not passable) and (not is_water_like),
-		"show_forage_marker": (not is_unexplored) and grid.is_forageable(coord),
+		"show_forage_marker": (not is_unexplored) and should_show_forage_mark(coord),
 		"show_event_marker": is_visible and grid.has_event_hint(coord),
 		"event_state": grid.get_tile_event_info(coord)["state"],
 		"label_text": label_text,
@@ -808,7 +808,7 @@ func _draw() -> void:
 					HORIZONTAL_ALIGNMENT_CENTER,
 					hex_size * 0.7,
 					font_size,
-					Color(0.58, 0.50, 0.39, 0.45)
+					Color(0.58, 0.50, 0.39, 0.22)
 				)
 
 		# 통행 불가 지형 사선 해치 표시 (탐사/가시 상태에서만)
@@ -1589,6 +1589,12 @@ func _draw_impassable_hatch(center: Vector2, is_visible_tile: bool) -> void:
 		)
 
 
+## 채집 표시는 지금 고를 수 있는 칸(현재 칸, 옆 칸, 선택한 칸)에만 붙여 지도가 표시로 덮이지 않게 한다.
+func should_show_forage_mark(coord: Vector2i) -> bool:
+	var is_selected: bool = _has_selected_coord and coord == _selected_coord
+	return grid.is_forageable(coord) and (is_selected or HexGrid.hex_distance(grid.player_coord, coord) <= 1)
+
+
 func _draw_tile_markers(
 	coord: Vector2i,
 	center: Vector2,
@@ -1613,7 +1619,7 @@ func _draw_tile_markers(
 			draw_arc(risk_pos, badge_r + 1.4, 0.0, TAU, 16, risk_color, 1.3, true)
 
 	# 좌하단 채집 가능 다이아몬드 마커 (배경 대비 외곽선 포함)
-	if grid.is_forageable(coord):
+	if should_show_forage_mark(coord):
 		var f_pos: Vector2 = center + Vector2(-hex_size * 0.38, hex_size * 0.32)
 		var r_bg: float = maxf(3.8, hex_size * 0.105)
 		var bg_diamond: PackedVector2Array = PackedVector2Array([
