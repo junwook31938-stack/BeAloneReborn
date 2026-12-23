@@ -2035,6 +2035,9 @@ func _initialize() -> void:
 	await _test_enemy_group(gs_script, hud_script)
 	await _test_stat_sources_and_bag(gs_script, hud_script)
 	await _test_trap_and_swamp(gs_script, hud_script)
+	_test_tile_traits(gs_script, hud_script)
+	_test_enemy_traits(gs_script, hud_script)
+	_test_trait_guide(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -4057,3 +4060,174 @@ func _test_trap_and_swamp(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert((report["sunk"] as Array).size() == 1 and grid.get_hostile_entity_at(Vector2i(2, 0)).is_empty(), "늪에 빠진 좀비는 %d턴 뒤 사라져야 함" % HexGrid.MARSH_SINK_TURNS)
 	_free_board(board)
 	print("[PASS] 63. 덫 설치·회피·피해 연출과 늪에 빠지는 좀비 확인")
+
+
+func _reset_trait_ground(board: Dictionary) -> void:
+	var grid = board["grid"]
+	for i: int in range(-6, 7):
+		for j: int in range(-6, 7):
+			grid.set_tile(Vector2i(i, j), &"plain", HexGrid.VisibilityState.VISIBLE)
+	grid.set_player_coord(Vector2i.ZERO, false)
+
+
+# 64) 타일 특징: 폐허의 숨은 좀비, 농지의 냄새, 언덕 선점, 도시의 소음
+func _test_tile_traits(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var gs = board["gs"]
+	var grid = board["grid"]
+	_reset_trait_ground(board)
+	for day: int in [1, 2]:
+		gs.day = day
+		var hits: int = 0
+		for i: int in range(400):
+			var coord: Vector2i = Vector2i(100 + i, 0)
+			grid.set_tile(coord, &"ruins", HexGrid.VisibilityState.VISIBLE)
+			grid.set_visit_count(coord, 1)
+			if grid._try_ruins_ambush(coord):
+				hits += 1
+				assert(grid.get_tile_entity(coord)["type"] == "zombie", "폐허에서는 좀비가 나와야 함")
+				grid.clear_tile_entity(coord)
+				grid.set_visit_count(coord, 2)
+				assert(not grid._try_ruins_ambush(coord), "다시 들어간 폐허에서는 나오지 않아야 함")
+			grid._tiles.erase(coord)
+		assert(hits == 0 if day == 1 else (hits > 35 and hits < 85), "%d일차 폐허 습격 횟수가 확률과 다름: %d" % [day, hits])
+	gs.day = 1
+
+	_reset_trait_ground(board)
+	grid.set_tile_entity(Vector2i(5, 0), &"feral_dog", "야생 들개", "낮음")
+	grid.set_tile_entity(Vector2i(0, 5), &"zombie", "좀비", "낮음")
+	var chasing: Callable = func(coord: Vector2i) -> bool:
+		return grid.get_all_enemy_expected_paths(false).any(func(entry: Dictionary) -> bool: return entry["coord"] == coord and entry["detects_player"])
+	assert(not chasing.call(Vector2i(5, 0)), "평지에서는 5칸 떨어진 들개가 몰라야 함")
+	grid.set_tile(Vector2i.ZERO, &"farmland", HexGrid.VisibilityState.VISIBLE)
+	assert(chasing.call(Vector2i(5, 0)) and not chasing.call(Vector2i(0, 5)), "농지에서는 들개만 5칸에서 알아채야 함")
+
+	_reset_trait_ground(board)
+	grid.set_tile(Vector2i.ZERO, &"hill", HexGrid.VisibilityState.VISIBLE)
+	grid.set_tile_entity(Vector2i.ZERO, &"zombie", "좀비", "낮음")
+	assert(hud._trigger_map_enemy_overlap_combat(Vector2i.ZERO, &"player_move") and int(hud._active_combat_session.compute_hit_chance()["first_attack_bonus"]) == 0, "적이 있던 언덕으로 올라가면 보너스가 없어야 함")
+	hud.close_manual_combat()
+	assert(hud._trigger_map_enemy_overlap_combat(Vector2i.ZERO, &"enemy_turn"), "언덕 전투 시작 실패")
+	var session = hud._active_combat_session
+	session.enemies[0]["hp"] = 90
+	session.enemies[0]["max_hp"] = 90
+	session.enemies[0]["next_intent"] = &"strike"
+	hud._refresh_manual_combat_ui()
+	var before: Dictionary = session.compute_hit_chance()
+	var max_damage: int = int(session.compute_expected_damage()["max_dmg"])
+	assert(int(before["first_attack_bonus"]) == 2 and hud._combat_modifier_label.text.contains("언덕 +2"), "먼저 차지한 언덕의 보너스가 보여야 함")
+	session.set_forced_rolls([6, 1, 6])
+	var report: Dictionary = session.execute_action(&"attack")
+	assert(int(report["dice"]["damage"]) == max_damage, "첫 공격 피해는 예상 피해와 같아야 함")
+	session.enemies[0]["next_intent"] = &"strike"
+	assert(int(session.compute_hit_chance()["attack_power"]) == int(before["attack_power"]) - 2, "두 번째 공격부터는 보너스가 없어야 함")
+	hud.close_manual_combat()
+
+	for terrain: StringName in [&"plain", &"city"]:
+		_reset_trait_ground(board)
+		grid.set_tile(Vector2i.ZERO, terrain, HexGrid.VisibilityState.VISIBLE)
+		grid.set_tile_entity(Vector2i(5, 0), &"zombie", "좀비", "낮음")
+		grid.set_tile_entity(Vector2i(-4, 0), &"raider", "약탈꾼", "보통")
+		grid.set_tile_entity(Vector2i(0, 6), &"zombie", "좀비", "낮음")
+		grid.spawn_noise_approacher(Vector2i.ZERO, 1, 0, 1, false)
+		var heard: Array = grid.get_hostile_entities().filter(func(entry: Dictionary) -> bool: return (entry["entity"] as Dictionary).has("last_seen_coord"))
+		assert(grid.last_noise_listeners == heard.size() and heard.size() == (1 if terrain == &"city" else 0), "%s 소음을 들은 적이 다름: %d" % [terrain, heard.size()])
+		if terrain == &"city":
+			assert(heard[0]["coord"] == Vector2i(5, 0), "도시에서는 5칸 떨어진 적도 들어야 함")
+			var path: Array = grid.get_enemy_expected_path(Vector2i(5, 0))
+			assert(HexGrid.hex_distance(path[-1], Vector2i.ZERO) == 4, "소리를 들은 적은 다가와야 함")
+	_free_board(board)
+	print("[PASS] 64. 폐허 습격·농지 냄새·언덕 첫 공격·도시 소음 확인")
+
+
+# 65) 적 특징: 들개 무리, 약탈자의 전리품과 강탈, 덫을 부수는 거구, 끝까지 쫓는 장갑 추적자
+func _test_enemy_traits(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var gs = board["gs"]
+	var grid = board["grid"]
+	assert(hud.start_manual_combat([{"preset": &"feral_dog"}, {"preset": &"feral_dog"}, {"preset": &"zombie"}], false, "들개", 3), "들개 전투 시작 실패")
+	var session = hud._active_combat_session
+	var alone: int = int(session.enemies[0]["attack"])
+	assert(session.get_enemy_attack(session.enemies[0]) == alone + 1 and session.get_enemy_attack(session.enemies[2]) == int(session.enemies[2]["attack"]), "들개가 둘이면 들개만 공격이 올라야 함")
+	session.enemies[1]["alive"] = false
+	assert(session.get_enemy_attack(session.enemies[0]) == alone, "혼자 남으면 원래 공격으로 돌아와야 함")
+	hud.close_manual_combat()
+
+	while gs.get_card_count() > 0:
+		gs.remove_card_at(0)
+	for id: String in ["rope", "bandage", "branch"]:
+		gs.add_card({"id": id})
+	for enemy_id: StringName in [&"raider", &"zombie"]: # 약탈자에게서만 하나를 잃는다
+		hud.start_manual_combat([{"preset": enemy_id}], false, "도주", 3)
+		hud._active_combat_session.outcome = &"fled"
+		hud._finalize_manual_combat_session()
+		hud.close_manual_combat()
+		assert(gs.get_card_count() == 2, "%s에게서 도망친 뒤 카드 수가 다름: %d" % [enemy_id, gs.get_card_count()])
+	for row: Array in [[&"raider", 1], [&"feral_dog", 0]]:
+		var fight = load("res://scripts/core/combat_session.gd").new({"attack": 60, "agility": 9}, [{"preset": row[0]}], gs, 5)
+		var base_rewards: int = (fight.enemies[0]["reward_cards"] as Array).size()
+		fight.set_forced_rolls([6, 1, 6])
+		fight.execute_action(&"attack")
+		var rewards: Array = fight.get_result()["reward_cards"]
+		assert(fight.outcome == &"victory" and rewards.size() == base_rewards + int(row[1]) and not str(rewards[-1]["id"]).is_empty(), "%s 전리품 수가 다름" % row[0])
+
+	_reset_trait_ground(board)
+	grid.set_tile_trap(Vector2i(1, 0), 4)
+	grid.set_tile_entity(Vector2i(2, 0), &"infected_brute", "감염된 거구", "높음", [Vector2i(1, 0)])
+	var hit: Dictionary = grid.advance_enemies_turn()["moved"][0]["trap"]
+	assert(bool(hit["broken"]) and int(hit["damage"]) == HexGrid.TRAP_DAMAGE and grid.get_tile_trap(Vector2i(1, 0)) == 0, "거구는 다치면서 덫을 부숴야 함")
+
+	_reset_trait_ground(board)
+	grid.set_tile_entity(Vector2i(3, 0), &"armored_stalker", "장갑 추적자", "높음")
+	grid.advance_enemies_turn()
+	assert(HexGrid.is_hunting(grid.get_hostile_entities()[0]["entity"]), "플레이어를 보면 추적을 시작해야 함")
+	grid.set_player_coord(Vector2i(-6, 0), false)
+	grid.set_tile(Vector2i(-6, 0), &"forest", HexGrid.VisibilityState.VISIBLE)
+	assert(grid.import_tile_progress(JSON.parse_string(JSON.stringify(grid.export_tile_progress()))) and HexGrid.is_hunting(grid.get_hostile_entities()[0]["entity"]), "추적 상태는 저장되어야 함")
+	var start: Vector2i = grid.get_hostile_entities()[0]["coord"]
+	for turn: int in range(3):
+		grid.advance_enemies_turn()
+	var now: Vector2i = grid.get_hostile_entities()[0]["coord"]
+	assert(HexGrid.hex_distance(now, grid.player_coord) == HexGrid.hex_distance(start, grid.player_coord) - 3, "멀리 숲에 숨어도 한 턴에 한 칸씩 쫓아와야 함")
+	(grid._tiles[now] as Dictionary)["visibility"] = HexGrid.VisibilityState.VISIBLE
+	hud.update_tile_info(grid.get_tile_summary(now))
+	assert(hud._tile_entity_label.text.contains("끝까지 쫓아옴"), "추적 중임을 타일 정보에 적어야 함: %s" % hud._tile_entity_label.text)
+	_free_board(board)
+	print("[PASS] 65. 들개 무리·약탈자 강탈·거구와 덫·장갑 추적자 확인")
+
+
+# 66) 도감에서 적과 타일의 특징을 볼 수 있고, 세 언어로 모두 나온다
+func _test_trait_guide(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	hud.open_enemy_intel_modal("feral_dog")
+	assert(hud._enemy_intel_patterns_label.text.begins_with("◆ 둘 이상 모이면 공격 +1") and hud._enemy_intel_detail_panel.visible and not hud._tile_guide_panel.visible, "적 특징이 맨 위에 보여야 함")
+	assert(hud.open_tile_guide(&"hill") and hud._tile_guide_panel.visible and not hud._enemy_intel_detail_panel.visible and hud._tile_guide_name_label.text == "언덕", "타일 도감이 열려야 함")
+	assert(hud._enemy_intel_list_vbox.get_child_count() == HexGrid.TERRAIN_GUIDE_ORDER.size() and hud._tile_guide_traits_label.text.contains("첫 공격이 +2") and hud._tile_guide_drops_row.get_child_count() == 4, "지형 목록·특징·채집물이 보여야 함")
+	hud.set_enemy_intel_search_query("좀비")
+	assert(hud.get_tile_guide_entries("좀비") == ([&"marsh", &"ruins"] as Array[StringName]) and hud._tile_guide_name_label.text == "습지", "특징으로도 검색되어야 함")
+	hud.set_enemy_intel_search_query("")
+	for terrain: StringName in HexGrid.TERRAIN_TABLE:
+		assert(terrain == &"water" or (HexGrid.TERRAIN_TRAITS.has(terrain) and HexGrid.TERRAIN_GUIDE_ORDER.has(terrain)), "도감에 없는 지형: %s" % terrain)
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		var leftovers: Array[String] = []
+		for page: StringName in HexGrid.TERRAIN_GUIDE_ORDER + HexGrid.HOSTILE_ENTITY_TYPES:
+			if HexGrid.TERRAIN_TABLE.has(page):
+				hud.open_tile_guide(page)
+			else:
+				hud.open_enemy_intel_modal(String(page))
+			for node: Node in hud._enemy_intel_layer.find_children("*", "", true, false):
+				if (node is Label or node is Button) and node.is_visible_in_tree() and hangul.search(node.atr(node.text)) != null:
+					leftovers.append(node.atr(node.text).left(80))
+		for info: Dictionary in HexGrid.TERRAIN_TABLE.values():
+			if hangul.search(tr(str(info.get("note", "")))) != null:
+				leftovers.append(tr(str(info["note"])))
+		assert(leftovers.is_empty(), "%s 도감에 한국어가 남음: %s" % [locale, "\n".join(leftovers)])
+	hud.set_locale_code("ko")
+	hud.close_enemy_intel_modal()
+	_free_board(board)
+	print("[PASS] 66. 도감의 적·타일 특징과 번역 확인")

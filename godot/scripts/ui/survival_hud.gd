@@ -655,6 +655,17 @@ var _last_enemy_turn_report: Dictionary = {}
 
 # 시안 B Phase 2 + 리디자인 3단계: 적 상세정보(도감) 창 (검색창, 위험도 별점, 약점·서식지·유물 힌트, 베이스 링 컬러, 행동 패턴, 드롭 보상 xN)
 var _enemy_intel_layer: ColorRect = null
+var _guide_mode: StringName = &"enemy" # 도감에서 보고 있는 쪽: enemy 또는 tile
+var _guide_enemy_button: Button = null
+var _guide_tile_button: Button = null
+var _guide_terrain: StringName = HexGrid.TERRAIN_PLAIN
+var _enemy_intel_detail_panel: PanelContainer = null
+var _tile_guide_panel: PanelContainer = null
+var _tile_guide_art: TextureRect = null
+var _tile_guide_name_label: Label = null
+var _tile_guide_facts_grid: GridContainer = null
+var _tile_guide_traits_label: Label = null
+var _tile_guide_drops_row: HBoxContainer = null
 var _enemy_intel_panel: PanelContainer = null
 var _enemy_intel_list_header_label: Label = null
 var _enemy_intel_search_input: LineEdit = null
@@ -1254,6 +1265,9 @@ func _flush_noise_event() -> bool:
 		_next_encounter_seq += 1
 		offer["approacher"] = approacher["coord"]
 		_append_log("소음", "%s %d칸 거리에서 기척이 다가옵니다" % [_get_direction_label(source, approacher["coord"]), HexGrid.hex_distance(source, approacher["coord"])], COLOR_WARN)
+	var noise_grid: Variant = _resolve_active_hex_grid()
+	if noise_grid != null and int(noise_grid.get("last_noise_listeners")) > 0:
+		_append_log("소음", _tr("ui.log.city_noise", "도시에 소리가 멀리 울려 적 %d무리가 더 몰려옵니다", [int(noise_grid.get("last_noise_listeners"))]), COLOR_WARN)
 	return present_map_event(offer)
 
 
@@ -1844,7 +1858,9 @@ func _log_trap_hit(hit: Dictionary) -> void:
 		_append_log("덫", _tr("ui.log.trap_killed", "%s이(가) 덫에 걸려 쓰러졌습니다", [victim]), COLOR_OK)
 	else:
 		_append_log("덫", _tr("ui.log.trap_hit", "%s이(가) 덫을 밟아 %d 피해 (체력 %d/%d)", [victim, int(hit["damage"]), int(hit["hp_left"]), int(hit["max_hp"])]), COLOR_OK)
-	if int(hit["uses_left"]) <= 0:
+	if bool(hit.get("broken", false)) and int(grid.call("get_visibility", hit["coord"])) == HexGrid.VisibilityState.VISIBLE:
+		_append_log("덫", _tr("ui.log.trap_smashed", "감염된 거구가 덫을 부쉈습니다"), COLOR_WARN)
+	elif int(hit["uses_left"]) <= 0:
 		_append_log("덫", _tr("ui.log.trap_broke", "덫이 망가졌습니다"), COLOR_CAUTION)
 	_play_sfx(&"sfx_hit_light")
 
@@ -7027,7 +7043,12 @@ func update_tile_info(summary: Dictionary) -> void:
 			if not e_lbl.is_empty():
 				entity_parts.append("%s(%s)" % [e_lbl, e_thr] if not e_thr.is_empty() else e_lbl)
 			entity_parts.append_array(_describe_enemy_condition(summary.get("coord", Vector2i.ZERO), ent))
-			if ent.has("last_seen_coord"):
+			var searched: Variant = ent.get("last_seen_coord", null)
+			if HexGrid.is_hunting(ent):
+				entity_parts.append(_tr("ui.tile.enemy_hunting", "나를 본 장갑 추적자: 끝까지 쫓아옴"))
+			elif searched is Vector2i and _resolve_active_hex_grid() != null and _resolve_active_hex_grid().call("get_terrain", searched) == HexGrid.TERRAIN_CITY:
+				entity_parts.append(_tr("ui.tile.enemy_heard", "도시에 울린 소리를 듣고 오는 중"))
+			elif searched is Vector2i:
 				entity_parts.append(_tr("ui.tile.enemy_searching", "숲에 숨는 모습을 보고 찾아오는 중"))
 			var exp_path_v: Variant = summary.get("expected_path", [])
 			if exp_path_v is Array and (exp_path_v as Array).size() >= 2:
@@ -8317,6 +8338,8 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 	_play_sfx(&"sfx_move_road" if move_grid != null and bool(move_grid.call("is_road_tile", coord)) else &"sfx_move_grass")
 	if move_grid != null and int(move_grid.get("last_scout_count")) > 0:
 		_append_log("정찰", _tr("ui.log.windmill", "풍차에 올라 새로운 칸 %d곳을 찾았습니다", [int(move_grid.get("last_scout_count"))]), COLOR_OK)
+	if move_grid != null and bool(move_grid.get("last_ruins_ambush")):
+		_append_log("위협 출현", _tr("ui.log.ruins_ambush", "폐허에 숨어 있던 좀비가 덤벼듭니다"), COLOR_WARN)
 	if move_grid != null and int(move_grid.get("last_witness_count")) > 0:
 		_append_log("은엄폐", _tr("ui.log.witness", "숨는 모습을 적 %d체가 봤습니다. 그 숲까지 쫓아옵니다", [int(move_grid.get("last_witness_count"))]), COLOR_CAUTION)
 	if move_grid != null and bool((move_grid.get("last_river_crossing") as Dictionary).get("broke", false)):
@@ -8724,7 +8747,7 @@ func _refresh_console_menu_texts() -> void:
 	_console_menu_toggle_inspector_button.text = _tr("ui.menu.tile_panel", "타일 상세창")
 	_apply_kit_button(_console_menu_toggle_log_button, false, 36.0, 15, &"box_on" if _legacy_log_bar_user_visible else &"box_off")
 	_apply_kit_button(_console_menu_toggle_inspector_button, false, 36.0, 15, &"box_on" if _legacy_inspector_user_visible else &"box_off")
-	_console_menu_intel_button.text = _tr("ui.menu.intel", "적 도감")
+	_console_menu_intel_button.text = _tr("ui.menu.intel", "도감")
 	_console_menu_ending_button.text = _tr("ui.ending.panel", "엔딩 단서")
 	_console_menu_to_main_button.text = _tr("ui.menu.to_main", "메인 화면으로")
 	_console_menu_close_button.text = _tr("ui.common.close", "닫기")
@@ -14002,7 +14025,8 @@ func start_manual_combat(
 	enemy_configs: Array = [],
 	triggered_by_noise: bool = false,
 	source_text: String = "조우 전투",
-	rng_seed: int = -1
+	rng_seed: int = -1,
+	is_intruding: bool = false
 ) -> bool:
 	if _game_state == null or not is_instance_valid(_game_state):
 		return false
@@ -14023,8 +14047,11 @@ func start_manual_combat(
 		resolved_enemies.append({"preset": picked_preset, "day": cur_day})
 
 	var weapon_bonus: int = 2 if _has_weapon_card() else 0
+	# 언덕에 먼저 서 있었으면 첫 공격이 유리하다. 적이 있는 칸으로 들어간 전투(is_intruding)는 제외한다
+	var combat_grid: Variant = _resolve_active_hex_grid()
+	var is_high_ground: bool = combat_grid != null and not is_intruding and combat_grid.call("get_terrain", _get_current_player_coord()) == HexGrid.TERRAIN_HILL
 	var session: Variant = session_script.new(
-		{"weapon_bonus": weapon_bonus},
+		{"weapon_bonus": weapon_bonus, "first_attack_bonus": CombatSession.HIGH_GROUND_ATTACK_BONUS if is_high_ground else 0},
 		resolved_enemies,
 		_game_state,
 		rng_seed
@@ -14062,6 +14089,8 @@ func start_manual_combat(
 		_refresh_manual_combat_ui()
 
 	_append_log("전투", "%s 시작 (%d체 · %s)" % [source_text, resolved_enemies.size(), entry_cost_msg], COLOR_WARN)
+	if is_high_ground:
+		_append_log("전투", _tr("ui.log.high_ground", "언덕을 먼저 차지해 첫 공격이 +%d 됩니다", [CombatSession.HIGH_GROUND_ATTACK_BONUS]), COLOR_OK)
 	if bool(_active_combat_session.call("is_finished")):
 		_finalize_manual_combat_session()
 	else:
@@ -14151,6 +14180,9 @@ func _finalize_manual_combat_session() -> Dictionary:
 		_active_combat_map_enemy_coord = Vector2i(999999, 999999)
 		_active_combat_retreat_coord = Vector2i(999999, 999999)
 
+	if bool(_active_combat_session.call("is_robbed_on_flee")):
+		_lose_item_to_robber()
+
 	var enemy_name: String = str(result.get("enemy_name", "적"))
 	var enemy_id: String = str(result.get("enemy_id", ""))
 	_record_combat_run_stat(result, summary, enemy_name, enemy_id)
@@ -14165,6 +14197,15 @@ func _finalize_manual_combat_session() -> Dictionary:
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"combat")
 	return summary
+
+
+## 약탈자에게서 도망치면 가방에서 아이템 하나를 떨어뜨린다 (장비한 것은 제외).
+func _lose_item_to_robber() -> void:
+	var card_count: int = int(_game_state.call("get_card_count"))
+	if card_count <= 0:
+		return
+	var lost: Dictionary = _game_state.call("remove_card_at", randi_range(0, card_count - 1)) as Dictionary
+	_append_log("도주", _tr("ui.log.robbed", "약탈자에게 %s을(를) 빼앗겼습니다", [_get_item_display_name(lost, false)]), COLOR_WARN)
 
 
 ## 도망치면 살아남은 적이 다친 만큼 체력이 깎인 채 지도에 그대로 남는다.
@@ -14329,7 +14370,7 @@ func _trigger_map_enemy_overlap_combat(
 
 	var prefix: String = "적 기습 조우" if cause == &"enemy_turn" else ("소음 조우" if cause == &"noise" else "맵 조우")
 	var src_text: String = "%s: %s" % [prefix, " & ".join(enemy_names)]
-	var started: bool = start_manual_combat(enemy_configs, false, src_text)
+	var started: bool = start_manual_combat(enemy_configs, false, src_text, -1, cause == &"player_move")
 	if started:
 		_active_combat_from_map_overlap = true
 		_active_combat_map_enemy_coord = coord
@@ -15148,7 +15189,10 @@ func _refresh_manual_combat_ui() -> void:
 	var flee_pct: int = int(flee_info.get("percent", 0))
 	var w_bonus: int = int(hit_info.get("weapon_bonus", 0))
 	var attack_power: int = int(hit_info.get("attack_power", 0))
-	_combat_modifier_label.text = _tr("ui.combat.modifier", "공격 수정치 +%d\n근력 +%d · %s +%d", [attack_power, attack_power - w_bonus, _get_combat_weapon_name(w_bonus), w_bonus])
+	var high_bonus: int = int(hit_info.get("first_attack_bonus", 0))
+	_combat_modifier_label.text = _tr("ui.combat.modifier", "공격 수정치 +%d\n근력 +%d · %s +%d", [attack_power, attack_power - w_bonus - high_bonus, _get_combat_weapon_name(w_bonus), w_bonus])
+	if high_bonus > 0:
+		_combat_modifier_label.text += "\n" + _tr("ui.combat.high_ground", "언덕 +%d (첫 공격)", [high_bonus])
 	_combat_hit_chance_label.text = "%d%%" % hit_pct
 	var hit_color: Color = COLOR_OK if hit_pct >= 65 else (COLOR_CAUTION if hit_pct >= 40 else COLOR_WARN)
 	_combat_hit_chance_label.add_theme_color_override("font_color", hit_color)
@@ -15172,6 +15216,8 @@ func _refresh_manual_combat_ui() -> void:
 		_combat_attack_sub_label.text = _tr("ui.combat.attack_sub", "대상: %s · 피해 %d-%d (명중 %d%%)", [selected_enemy_name, min_d, max_d, hit_pct])
 	if _combat_flee_sub_label != null:
 		_combat_flee_sub_label.text = _tr("ui.combat.flee_sub", "성공률 %d%% (옆 칸으로 후퇴)", [flee_pct])
+		if bool(_active_combat_session.call("has_robber")) and int(_game_state.call("get_card_count")) > 0:
+			_combat_flee_sub_label.text = _tr("ui.combat.flee_robbed", "성공률 %d%% (아이템 1개를 빼앗김)", [flee_pct])
 
 	# 주사위 바 스냅샷 (전용 나무 주사위 PNG 6면 실시간 연동)
 	var snap: Dictionary = _active_combat_session.get("last_dice_snapshot") as Dictionary
@@ -15376,11 +15422,24 @@ func open_enemy_intel_modal(initial_enemy_id: String = "") -> bool:
 	var clean_id: String = initial_enemy_id.strip_edges().to_lower()
 	if not clean_id.is_empty():
 		_enemy_intel_selected_id = clean_id
+		_guide_mode = &"enemy"
 	_enemy_intel_layer.move_to_front()
 	_enemy_intel_layer.visible = true
 	_sync_board_chrome_for_modals()
 	_refresh_enemy_intel_modal()
 	return true
+
+
+## 도감에서 적과 타일 목록을 바꿔 본다.
+func set_guide_mode(mode: StringName) -> void:
+	_guide_mode = mode
+	_refresh_enemy_intel_modal()
+
+
+func open_tile_guide(terrain: StringName) -> bool:
+	_guide_terrain = HexGrid.TERRAIN_RIVER if terrain == HexGrid.TERRAIN_WATER else terrain
+	_guide_mode = &"tile"
+	return open_enemy_intel_modal()
 
 
 func close_enemy_intel_modal() -> void:
@@ -15503,11 +15562,20 @@ func _ensure_enemy_intel_modal() -> void:
 	hdr_row.add_child(hdr_plaque)
 
 	var title_lbl: Label = Label.new()
-	_bind_tr(title_lbl, "ui.intel.title", "적 정보 도감")
+	_bind_tr(title_lbl, "ui.intel.title", "생존 도감")
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_lbl.add_theme_font_size_override("font_size", 18)
 	title_lbl.add_theme_color_override("font_color", Color(0.20, 0.12, 0.06, 1.0))
 	hdr_plaque.add_child(title_lbl)
+
+	_guide_enemy_button = _create_button("", set_guide_mode.bind(&"enemy"))
+	_bind_tr(_guide_enemy_button, "ui.guide.enemies", "적")
+	_guide_tile_button = _create_button("", set_guide_mode.bind(&"tile"))
+	_bind_tr(_guide_tile_button, "ui.guide.tiles", "타일")
+	for mode_button: Button in [_guide_enemy_button, _guide_tile_button]:
+		mode_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+		mode_button.custom_minimum_size = Vector2(84.0, 30.0)
+		hdr_row.add_child(mode_button)
 
 	_enemy_intel_filter_all_button = _create_button("전체", func(): set_enemy_intel_filter_encountered_only(false))
 	_enemy_intel_filter_all_button.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -15571,6 +15639,8 @@ func _ensure_enemy_intel_modal() -> void:
 	detail_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 10.0))
 	body_hbox.add_child(detail_panel)
+	_enemy_intel_detail_panel = detail_panel
+	_build_tile_guide_panel(body_hbox)
 
 	var detail_vbox: VBoxContainer = VBoxContainer.new()
 	detail_vbox.add_theme_constant_override("separation", 8)
@@ -15753,8 +15823,155 @@ func _ensure_enemy_intel_modal() -> void:
 	apply_responsive_layout()
 
 
+## 도감의 타일 쪽 오른쪽 페이지: 그림과 이름 · 기본 정보 · 특징 · 채집물
+func _build_tile_guide_panel(parent: Control) -> void:
+	_tile_guide_panel = PanelContainer.new()
+	_tile_guide_panel.name = "TileGuidePanel"
+	_tile_guide_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tile_guide_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 10.0))
+	parent.add_child(_tile_guide_panel)
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	_tile_guide_panel.add_child(column)
+
+	var upper: HBoxContainer = HBoxContainer.new()
+	upper.add_theme_constant_override("separation", 14)
+	column.add_child(upper)
+	var facts: VBoxContainer = VBoxContainer.new()
+	facts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	facts.add_theme_constant_override("separation", 8)
+	upper.add_child(facts)
+	_tile_guide_name_label = Label.new()
+	_tile_guide_name_label.add_theme_font_size_override("font_size", 22)
+	_tile_guide_name_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+	facts.add_child(_tile_guide_name_label)
+	_tile_guide_facts_grid = GridContainer.new()
+	_tile_guide_facts_grid.columns = 2
+	_tile_guide_facts_grid.add_theme_constant_override("h_separation", 8)
+	_tile_guide_facts_grid.add_theme_constant_override("v_separation", 6)
+	facts.add_child(_tile_guide_facts_grid)
+	_tile_guide_art = _create_icon_rect(null, 180.0)
+	upper.add_child(_tile_guide_art)
+	column.add_child(HSeparator.new())
+
+	column.add_child(_create_guide_heading("ui.guide.traits", "특징"))
+	_tile_guide_traits_label = Label.new()
+	_tile_guide_traits_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tile_guide_traits_label.add_theme_font_size_override("font_size", 14)
+	_tile_guide_traits_label.add_theme_color_override("font_color", COLOR_TEXT)
+	column.add_child(_tile_guide_traits_label)
+	column.add_child(_create_guide_heading("ui.guide.drops", "여기서 채집할 수 있는 것"))
+	_tile_guide_drops_row = HBoxContainer.new()
+	_tile_guide_drops_row.add_theme_constant_override("separation", 8)
+	column.add_child(_tile_guide_drops_row)
+
+
+func _create_guide_heading(key: String, fallback: String) -> Label:
+	var heading: Label = Label.new()
+	_bind_tr(heading, key, fallback)
+	heading.add_theme_font_size_override("font_size", 14)
+	heading.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+	return heading
+
+
+func _get_terrain_name(terrain: StringName) -> String:
+	return _tr("ui.terrain.%s" % terrain, str((HexGrid.TERRAIN_TABLE[terrain] as Dictionary)["label"]))
+
+
+## 검색어가 이름이나 특징에 들어 있는 지형 목록 (도감 순서)
+func get_tile_guide_entries(search_query: String = "") -> Array[StringName]:
+	var query: String = search_query.strip_edges().to_lower()
+	return HexGrid.TERRAIN_GUIDE_ORDER.filter(func(terrain: StringName) -> bool:
+		var words: PackedStringArray = PackedStringArray([_get_terrain_name(terrain)])
+		for trait_text: String in HexGrid.TERRAIN_TRAITS[terrain]:
+			words.append(tr(trait_text))
+		return query.is_empty() or " ".join(words).to_lower().contains(query)
+	)
+
+
+func _refresh_tile_guide() -> void:
+	_enemy_intel_list_header_label.text = _tr("ui.guide.tile_count", "지형 %d종", [HexGrid.TERRAIN_GUIDE_ORDER.size()])
+	_clear_container_children(_enemy_intel_list_vbox)
+	var terrains: Array[StringName] = get_tile_guide_entries(_enemy_intel_search_query)
+	_tile_guide_panel.visible = not terrains.is_empty()
+	if terrains.is_empty():
+		var empty_label: Label = Label.new()
+		empty_label.text = "검색 결과가 없습니다."
+		empty_label.add_theme_font_size_override("font_size", 13)
+		empty_label.add_theme_color_override("font_color", COLOR_MUTED)
+		_enemy_intel_list_vbox.add_child(empty_label)
+		return
+	if not terrains.has(_guide_terrain):
+		_guide_terrain = terrains[0]
+	for terrain: StringName in terrains:
+		var row: Button = Button.new()
+		row.name = "TileGuide_%s" % terrain
+		row.text = _get_terrain_name(terrain)
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.custom_minimum_size = Vector2(0.0, 44.0)
+		UiThemeB.apply_button_theme(row, &"gold" if terrain == _guide_terrain else &"secondary")
+		row.icon = _get_terrain_art(terrain)
+		row.add_theme_constant_override("icon_max_width", 40)
+		row.pressed.connect(func() -> void:
+			_guide_terrain = terrain
+			_refresh_enemy_intel_modal.call_deferred() # 목록을 다시 만들므로 입력 처리가 끝난 뒤 바꾼다
+		)
+		_enemy_intel_list_vbox.add_child(row)
+
+	var info: Dictionary = HexGrid.TERRAIN_TABLE[_guide_terrain] as Dictionary
+	_tile_guide_name_label.text = _get_terrain_name(_guide_terrain)
+	_tile_guide_art.texture = _get_terrain_art(_guide_terrain)
+	_clear_container_children(_tile_guide_facts_grid)
+	var sight: int = int(info.get("vision_bonus", 0)) - int(info["vision_penalty"])
+	var forage: Dictionary = ForagingSystem.FORAGE_TABLE.get(_guide_terrain, {}) as Dictionary
+	var can_forage: bool = bool(info["forageable"]) and not (forage.get("drops", []) as Array).is_empty()
+	_add_guide_fact(_tr("ui.guide.move", "이동"), "AP %d" % int(info["move_cost"]) if bool(info["passable"]) else _tr("ui.guide.blocked", "지나갈 수 없음"))
+	_add_guide_fact(_tr("ui.guide.cover", "숨기"), _tr("ui.guide.yes", "가능") if bool(info["provides_cover"]) else _tr("ui.guide.no", "불가"))
+	_add_guide_fact(_tr("ui.guide.sight", "이 칸에서 시야"), _format_signed(sight) if sight != 0 else _tr("ui.guide.normal", "보통"))
+	_add_guide_fact(_tr("ui.guide.forage", "채집"), _tr("ui.guide.forage_cost", "AP %d · 소음 %d", [int(forage["ap_cost"]), int(forage["noise"])]) if can_forage else _tr("ui.guide.no", "불가"))
+	var lines: PackedStringArray = PackedStringArray()
+	for trait_text: String in HexGrid.TERRAIN_TRAITS[_guide_terrain]:
+		lines.append("• %s" % trait_text)
+	_tile_guide_traits_label.text = "\n".join(lines)
+
+	_clear_container_children(_tile_guide_drops_row)
+	if not can_forage:
+		var none_label: Label = _create_combat_strip_label(_tr("ui.guide.no_drops", "없음"), 13, COLOR_MUTED)
+		none_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_tile_guide_drops_row.add_child(none_label)
+		return
+	for drop: Dictionary in forage["drops"]:
+		_tile_guide_drops_row.add_child(_create_item_card({"name": "TileDrop_%s" % drop["id"], "card": {"id": drop["id"]}, "width": 84.0}))
+
+
+func _get_terrain_art(terrain: StringName) -> Texture2D:
+	return _hex_map_view.call("get_tile_texture", terrain) as Texture2D if _hex_map_view != null and is_instance_valid(_hex_map_view) else null
+
+
+func _add_guide_fact(title: String, value: String) -> void:
+	var cell: PanelContainer = PanelContainer.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_SAND_DEEP, 1, 6, 8.0, 4.0))
+	_tile_guide_facts_grid.add_child(cell)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 1)
+	cell.add_child(box)
+	box.add_child(_create_combat_strip_label(title, 11, COLOR_MUTED))
+	box.add_child(_create_combat_strip_label(value, 14, UiThemeB.COLOR_WOOD_DARK))
+
+
 func _refresh_enemy_intel_modal() -> void:
 	if not _ui_built or _enemy_intel_list_vbox == null:
+		return
+	var is_tile_mode: bool = _guide_mode == &"tile"
+	UiThemeB.apply_button_theme(_guide_enemy_button, &"secondary" if is_tile_mode else &"gold")
+	UiThemeB.apply_button_theme(_guide_tile_button, &"gold" if is_tile_mode else &"secondary")
+	_enemy_intel_filter_all_button.visible = not is_tile_mode
+	_enemy_intel_filter_met_button.visible = not is_tile_mode
+	_enemy_intel_detail_panel.visible = not is_tile_mode
+	_tile_guide_panel.visible = is_tile_mode
+	if is_tile_mode:
+		_refresh_tile_guide()
 		return
 	UiThemeB.apply_button_theme(_enemy_intel_filter_all_button, &"gold" if not _enemy_intel_filter_encountered_only else &"secondary")
 	UiThemeB.apply_button_theme(_enemy_intel_filter_met_button, &"gold" if _enemy_intel_filter_encountered_only else &"secondary")
@@ -15920,6 +16137,8 @@ func _refresh_enemy_intel_modal() -> void:
 		_enemy_intel_weakness_label.text = "🔥 약점 · 대응 팁: %s" % str(selected_entry.get("weakness", "정면 교전 주의"))
 
 	var pat_lines: PackedStringArray = PackedStringArray()
+	for trait_v: Variant in (selected_entry.get("traits", []) as Array):
+		pat_lines.append("◆ %s" % str(trait_v))
 	for p_v: Variant in (selected_entry.get("patterns", []) as Array):
 		pat_lines.append("• %s" % str(p_v))
 	_enemy_intel_patterns_label.text = "\n".join(pat_lines) if not pat_lines.is_empty() else "• 정보 없음"

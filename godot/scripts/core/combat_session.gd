@@ -93,50 +93,61 @@ const ENEMY_INTEL_META: Dictionary = {
 		"habitats": "폐가, 평지, 도로",
 		"weakness": "둔중한 이동 — 장병기(창)와 원거리 견제에 취약",
 		"relic_hint": "처치 시 비상 식량·붕대 등 기초 보급품 확보",
-		"movement_hexes": 1,
 	},
 	&"raider": {
 		"threat_type": "무장 약탈자",
 		"habitats": "도로, 폐가, 보급 초소",
 		"weakness": "방어 태세 전환 직후를 피하고 선제 타격 권장",
 		"relic_hint": "처치 시 단검·장비 및 희귀 유물 단서 획득",
-		"movement_hexes": 2,
 	},
 	&"feral_dog": {
 		"threat_type": "야수",
 		"habitats": "숲, 언덕, 평지",
 		"weakness": "방어력 0 — 화염·근접 일격에 큰 피해",
 		"relic_hint": "빠른 선공 주의 · 도주 대신 단기 결전 권장",
-		"movement_hexes": 2,
 	},
 	&"infected_brute": {
 		"threat_type": "중형 감염체",
 		"habitats": "폐가, 폐허 도시, 보급 초소",
 		"weakness": "민첩 1 — 도주 보정 +2로 이탈·재정비에 유리",
 		"relic_hint": "고급 의료품(구급상자) 및 희귀 재료 드롭",
-		"movement_hexes": 1,
 	},
 	&"scavenger": {
 		"threat_type": "숲 약탈꾼",
 		"habitats": "숲, 야영 텐트, 도로",
 		"weakness": "낮은 체력 — 초반 집중 타격으로 빠른 제압 가능",
 		"relic_hint": "생수병·생존 보급품 수급에 유리",
-		"movement_hexes": 2,
 	},
 	&"armored_stalker": {
 		"threat_type": "중장 추적자",
 		"habitats": "언덕, 폐허 도시, 보급 초소",
 		"weakness": "높은 방어(3) — 무기 보너스(+2 이상) 장착 필수",
 		"relic_hint": "강력한 방어구·전투 유물 획득 힌트 보유",
-		"movement_hexes": 2,
 	},
 	&"pack_alpha": {
 		"threat_type": "우두머리 야수",
 		"habitats": "깊은 숲, 바위 언덕",
 		"weakness": "도주 매우 어려움(-2) — 화염·회복 아이템 사전 준비",
 		"relic_hint": "늑대 송곳니 유물(근접 치명타 보너스) 단서",
-		"movement_hexes": 2,
 	},
+}
+
+const HIGH_GROUND_ATTACK_BONUS: int = 2
+const PACK_ATTACK_BONUS: int = 1
+const PACK_TYPES: Array[StringName] = [&"feral_dog", &"pack_alpha"]
+# 이기면 보급품을 더 주고, 도망치면 아이템을 빼앗는 적
+const ROBBER_TYPES: Array[StringName] = [&"raider", &"scavenger"]
+const ROBBER_LOOT_IDS: Array[String] = ["canned_food", "water_bottle", "bandage", "rope", "cloth"]
+
+# 도감에 적는 적의 특징 (지도와 전투에서 실제로 적용되는 규칙)
+const ENEMY_TRAITS: Dictionary = {
+	&"zombie": ["습지에 빠지면 나오지 못하고 2턴 뒤 가라앉음", "덫을 알아보지 못하고 밟음"],
+	&"raider": ["이기면 보급품 1개를 더 얻고, 도망치면 아이템 1개를 빼앗김", "덫을 알아보고 피해 감"],
+	&"feral_dog": ["둘 이상 모이면 공격 +1", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔", "덫을 알아보지 못하고 밟음"],
+	&"infected_brute": ["밟은 덫을 부숨 (피해는 입음)"],
+	&"scavenger": ["이기면 보급품 1개를 더 얻고, 도망치면 아이템 1개를 빼앗김", "도로와 평지에서는 한 턴에 2칸 이동", "덫을 알아보고 피해 감"],
+	&"armored_stalker": ["한 턴에 1칸으로 느리지만, 한 번 본 사람을 끝까지 쫓음", "덫을 알아보고 피해 감"],
+	&"pack_alpha": ["곁에 있는 들개의 공격 +1", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔", "덫을 알아보지 못하고 밟음"],
 }
 
 var outcome: StringName = OUTCOME_ONGOING
@@ -256,7 +267,7 @@ static func get_enemy_intel_catalog(encountered_map: Dictionary = {}) -> Array[D
 			"habitats": str(intel_meta.get("habitats", "야외 전역")),
 			"weakness": str(intel_meta.get("weakness", "정면 장기전 주의")),
 			"relic_hint": str(intel_meta.get("relic_hint", "생존 보급품 드롭")),
-			"movement_hexes": int(intel_meta.get("movement_hexes", 1)),
+			"movement_hexes": HexGrid.get_enemy_turn_steps(pid),
 			"ring_hex": str(ring_spec.get("ring_hex", "#2E7D4F")),
 			"ring_name": str(ring_spec.get("ring_name", "에메랄드 링")),
 			"ring_color": ring_spec.get("ring_color", Color(0.18, 0.49, 0.31, 1.0)),
@@ -268,6 +279,7 @@ static func get_enemy_intel_catalog(encountered_map: Dictionary = {}) -> Array[D
 			"flee_modifier": int(preset.get("flee_modifier", 0)),
 			"stress_on_hit": int(preset.get("stress_on_hit", 5)),
 			"patterns": patterns.duplicate(),
+			"traits": (ENEMY_TRAITS.get(pid, []) as Array).duplicate(),
 			"drops": drops,
 			"encountered": enc_count > 0,
 			"encounter_count": enc_count,
@@ -335,7 +347,7 @@ func compute_hit_chance(target_index: int = -1) -> Dictionary:
 		return {"percent": 0, "attack_power": 0, "target_evade": 0, "weapon_bonus": 0}
 	var target: Dictionary = enemies[idx]
 	var weapon_bonus: int = int(player.get("weapon_bonus", 0))
-	var attack_power: int = int(player.get("attack", 3)) + weapon_bonus
+	var attack_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + weapon_bonus
 	var guarding_bonus: int = 1 if StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD else 0
 	var target_evade: int = int(target.get("agility", 1)) + guarding_bonus
 
@@ -350,6 +362,7 @@ func compute_hit_chance(target_index: int = -1) -> Dictionary:
 		"attack_power": attack_power,
 		"target_evade": target_evade,
 		"weapon_bonus": weapon_bonus,
+		"first_attack_bonus": int(player.get("first_attack_bonus", 0)),
 		"target_index": idx,
 	}
 
@@ -389,7 +402,7 @@ func compute_expected_damage(target_index: int = -1) -> Dictionary:
 	var target: Dictionary = enemies[idx]
 	var guarding: bool = StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD
 	var weapon_bonus: int = int(player.get("weapon_bonus", 0))
-	var atk_power: int = int(player.get("attack", 3)) + weapon_bonus
+	var atk_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + weapon_bonus
 	var t_def: int = int(target.get("defense", 1)) + (2 if guarding else 0)
 	var min_dmg: int = maxi(1, 1 + atk_power - t_def)
 	var max_dmg: int = maxi(1, DIE_SIDES + atk_power - t_def)
@@ -755,9 +768,11 @@ func _resolve_attack_turn(target: Dictionary, weapon_bonus: int, events: Array[D
 
 func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dictionary]) -> Dictionary:
 	var guarding: bool = StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD
+	var attack_power: int = int(player["attack"]) + int(player.get("first_attack_bonus", 0)) + weapon_bonus
+	player["first_attack_bonus"] = 0 # 언덕을 먼저 차지한 이점은 첫 공격 한 번뿐이다
 	var hit_die: int = _roll_die()
 	var evade_die: int = _roll_die()
-	var atk_total: int = hit_die + int(player["attack"]) + weapon_bonus
+	var atk_total: int = hit_die + attack_power
 	var eva_total: int = evade_die + int(target["agility"]) + (1 if guarding else 0)
 	var hit: bool = atk_total >= eva_total
 	var dmg_die: int = 0
@@ -765,7 +780,7 @@ func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dict
 	if hit:
 		dmg_die = _roll_die()
 		var t_def: int = int(target["defense"]) + (2 if guarding else 0)
-		dmg = maxi(1, dmg_die + int(player["attack"]) + weapon_bonus - t_def)
+		dmg = maxi(1, dmg_die + attack_power - t_def)
 		target["hp"] = maxi(0, int(target["hp"]) - dmg)
 		if int(target["hp"]) <= 0:
 			target["alive"] = false
@@ -787,13 +802,13 @@ func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dict
 
 	var summary: String = (
 		"명중! d6(%d)+%d vs d6(%d)+%d → 피해 %d" % [
-			hit_die, int(player["attack"]) + weapon_bonus,
+			hit_die, attack_power,
 			evade_die, int(target["agility"]) + (1 if guarding else 0),
 			dmg,
 		]
 		if hit
 		else "빗나감 · d6(%d)+%d vs d6(%d)+%d" % [
-			hit_die, int(player["attack"]) + weapon_bonus,
+			hit_die, attack_power,
 			evade_die, int(target["agility"]) + (1 if guarding else 0),
 		]
 	)
@@ -809,6 +824,27 @@ func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dict
 		"target_name": str(target.get("name", "적")),
 		"summary": summary,
 	}
+
+
+## 들개는 살아 있는 들개나 무리 우두머리가 곁에 있으면 더 세게 문다.
+func get_enemy_attack(enemy: Dictionary) -> int:
+	var attack: int = int(enemy["attack"])
+	if StringName(enemy.get("id", "")) != &"feral_dog":
+		return attack
+	var pack_size: int = 0
+	for other: Dictionary in enemies:
+		if PACK_TYPES.has(StringName(other.get("id", ""))) and bool(other.get("alive", false)):
+			pack_size += 1
+	return attack + (PACK_ATTACK_BONUS if pack_size >= 2 else 0)
+
+
+## 살아 있는 약탈자가 있는 전투에서 도망쳤는지
+func is_robbed_on_flee() -> bool:
+	return outcome == OUTCOME_FLED and has_robber()
+
+
+func has_robber() -> bool:
+	return enemies.any(func(e: Dictionary) -> bool: return bool(e.get("alive", false)) and ROBBER_TYPES.has(StringName(e.get("id", ""))))
 
 
 func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int = 0) -> void:
@@ -828,14 +864,14 @@ func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int 
 		var str_bonus: int = 2 if intent == DiceCombat.INTENT_HEAVY_STRIKE else (3 if intent == DiceCombat.INTENT_BITE else 0)
 		var hit_die: int = _roll_die()
 		var eva_die: int = _roll_die()
-		var atk_total: int = hit_die + int(e["attack"]) + atk_bonus
+		var atk_total: int = hit_die + get_enemy_attack(e) + atk_bonus
 		var eva_total: int = eva_die + int(player["agility"]) + extra_evade
 		var hit: bool = atk_total >= eva_total
 		var dmg_die: int = 0
 		var dmg: int = 0
 		if hit:
 			dmg_die = _roll_die()
-			dmg = maxi(1, dmg_die + int(e["attack"]) + dmg_bonus - int(player["defense"]))
+			dmg = maxi(1, dmg_die + get_enemy_attack(e) + dmg_bonus - int(player["defense"]))
 			player["hp"] = maxi(0, int(player["hp"]) - dmg)
 			_vital_deltas["stress"] = int(_vital_deltas["stress"]) + int(e.get("stress_on_hit", 5)) + str_bonus
 		events.append({
@@ -914,6 +950,9 @@ func _evaluate_end_state() -> void:
 				for item: Variant in (raw_r as Array):
 					if item is Dictionary and not (item as Dictionary).is_empty():
 						_reward_cards.append((item as Dictionary).duplicate(true))
+			if ROBBER_TYPES.has(StringName(e.get("id", ""))):
+				var loot_maker: RefCounted = load(FORAGING_SYSTEM_SCRIPT_PATH).new(null, _game_state, -1)
+				_reward_cards.append(loot_maker.build_reward_card(ROBBER_LOOT_IDS[_rng.randi_range(0, ROBBER_LOOT_IDS.size() - 1)]))
 
 
 func _sync_hp_delta() -> void:
