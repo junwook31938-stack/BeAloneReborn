@@ -73,6 +73,7 @@ const BALANCE_PARAMS: Dictionary = {
 	"move_spawn_pct": {"default": 10, "min": 0, "max": 100, "step": 5}, # ForagingSystem.MOVE_SPAWN_BASE_CHANCE
 	"wander_spawn_pct": {"default": 4, "min": 0, "max": 50, "step": 1},
 	"track_pct": {"default": 50, "min": 0, "max": 100, "step": 5}, # HuntingSystem.TRACK_CHANCE
+	"crisis_interval": {"default": CrisisSystem.INTERVAL_DAYS, "min": 7, "max": 30, "step": 1},
 }
 const HUNGER_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 허기 20 이하 시 체력 감소 연동
 const THIRST_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 갈증 20 이하 시 체력 감소 연동
@@ -312,6 +313,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.log.trap_on_trail": "발자국 길목에 덫을 놓았습니다 (남은 횟수 %d). 자리를 비우고 하루를 보내면 걸릴 수 있습니다",
 		"ui.hunt.collect": "덫 거두기",
 		"ui.dev.track_pct": "발자국 발견 확률(%)",
+		"ui.dev.crisis_interval": "위기 간격(일)",
 		"ui.tile.enemy_hurt": "다친 %s: 체력 %d/%d",
 		"ui.tile.enemy_stuck": "늪에 빠진 좀비: %d턴 뒤 가라앉음",
 		"ui.dock.menu": "메뉴",
@@ -857,6 +859,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.log.trap_on_trail": "Trap set on the trail (%d uses). Leave the tile overnight and something may get caught",
 		"ui.hunt.collect": "Collect the catch",
 		"ui.dev.track_pct": "Animal track chance (%)",
+		"ui.dev.crisis_interval": "Days between crises",
 		"ui.tile.enemy_hurt": "Wounded %s: HP %d/%d",
 		"ui.tile.enemy_stuck": "Zombie stuck in swamp: sinks in %d turns",
 		"ui.dock.menu": "Menu",
@@ -1402,6 +1405,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.log.trap_on_trail": "足跡の通り道に罠を設置しました (残り%d回)。この場を離れて一晩待つとかかることがあります",
 		"ui.hunt.collect": "獲物を回収",
 		"ui.dev.track_pct": "足跡の発見率(%)",
+		"ui.dev.crisis_interval": "危機の間隔(日)",
 		"ui.tile.enemy_hurt": "負傷した%s: HP %d/%d",
 		"ui.tile.enemy_stuck": "沼にはまったゾンビ: %dターン後に沈む",
 		"ui.dock.menu": "メニュー",
@@ -1994,6 +1998,8 @@ var balance_overrides: Dictionary = {}
 var move_spawn_day: int = 0 # 이동 중 적이 마지막으로 나타난 날 (하루 1체 제한)
 # 거점(주택/텐트) 보유 여부: 거점이 없을 때만 모닥불(AP 1) 체온 회복 사용 가능
 var has_shelter: bool = false
+var crisis_from_day: int = 0 # 이 날보다 먼저 시작하는 위기는 오지 않는다. 위기가 없던 세이브를 이어 할 때 예고 기간을 준다
+var last_frostbite_loss: int = 0 # 지난밤 한파로 잃은 체력 (표시용)
 
 # GDD v0.3 4단계: 저장 모드(normal / ironman), 저장 당시 좌표, 기록 로그, 로케일
 var save_mode: StringName = SAVE_MODE_NORMAL
@@ -2094,6 +2100,8 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	died_of_infection = false
 	move_spawn_day = 0
 	has_shelter = false
+	crisis_from_day = 0
+	last_frostbite_loss = 0
 	saved_coord = Vector2i.ZERO
 	has_saved_coord = false
 	run_records = DEFAULT_RUN_RECORDS.duplicate(true)
@@ -2303,8 +2311,14 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	if not is_equal_approx(next_outdoor, outdoor_temp):
 		outdoor_temp = next_outdoor
 		vitals_dirty = true
-	var body_shift: float = get_overnight_body_temp_shift()
+	var body_shift: float = get_overnight_body_temp_shift(day - 1)
+	last_frostbite_loss = CrisisSystem.get_frostbite_loss(self, get_felt_temp(day - 1), day - 1)
 	camp_context = {} # 잠자리 정보는 그 밤에만 쓴다
+	if last_frostbite_loss > 0:
+		hp = maxi(MIN_VITAL, hp - last_frostbite_loss)
+		vitals_dirty = true
+	if CrisisSystem.get_crisis(self, day).get("active", false) != CrisisSystem.get_crisis(self, day - 1).get("active", false):
+		vitals_dirty = true # 한파가 시작되거나 끝나면 표시하는 외기가 바뀐다
 	if not is_zero_approx(body_shift):
 		body_temp = clampf(body_temp + body_shift, MIN_BODY_TEMP, MAX_BODY_TEMP)
 		vitals_dirty = true
@@ -2345,8 +2359,18 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	return day
 
 
+## 그날의 위기. 없으면 빈 Dictionary (CrisisSystem.get_crisis 참고)
+func get_crisis() -> Dictionary:
+	return CrisisSystem.get_crisis(self, day)
+
+
+## 한파까지 반영한 실제 외기. outdoor_temp는 한파를 뺀 기준값이다.
+func get_outdoor_temp(at_day: int = day) -> float:
+	return CrisisSystem.get_outdoor_temp(self, outdoor_temp, at_day)
+
+
 ## 외기 온도에 방한복·모닥불·거점·동굴 보온을 더한 체감 온도. 거점과 동굴은 겹치지 않는다.
-func get_felt_temp() -> float:
+func get_felt_temp(at_day: int = day) -> float:
 	var warmth: float = float(get_relic_effect("warmth"))
 	if WARMTH_COAT_IDS.has(str(get_equipped_item("armor").get("id", ""))):
 		warmth += WARMTH_COAT
@@ -2356,11 +2380,11 @@ func get_felt_temp() -> float:
 		warmth += WARMTH_SHELTER
 	if bool(camp_context.get("campfire", false)):
 		warmth += WARMTH_CAMPFIRE + float(get_relic_effect("campfire_warmth"))
-	return outdoor_temp + warmth
+	return get_outdoor_temp(at_day) + warmth
 
 
-func get_overnight_body_temp_shift() -> float:
-	var felt: float = get_felt_temp()
+func get_overnight_body_temp_shift(at_day: int = day) -> float:
+	var felt: float = get_felt_temp(at_day)
 	for row: Array in BODY_TEMP_DROP_TABLE:
 		if felt < float(row[0]):
 			return -float(row[1])
@@ -2776,7 +2800,7 @@ func get_vitals() -> Dictionary:
 		"max_hunger": max_hunger,
 		"thirst": thirst,
 		"max_thirst": max_thirst,
-		"outdoor_temp": outdoor_temp,
+		"outdoor_temp": get_outdoor_temp(),
 		"body_temp": body_temp,
 		"infection": infection,
 	}
@@ -3423,6 +3447,7 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"died_of_infection": died_of_infection,
 		"move_spawn_day": move_spawn_day,
 		"has_shelter": has_shelter,
+		"crisis_from_day": crisis_from_day,
 		"save_mode": String(save_mode),
 		"saved_coord": {"x": saved_coord.x, "y": saved_coord.y},
 		"has_saved_coord": has_saved_coord,
@@ -3641,6 +3666,8 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	died_of_infection = bool(data.get("died_of_infection", false))
 	move_spawn_day = maxi(0, int(data.get("move_spawn_day", 0)))
 	has_shelter = next_has_shelter
+	crisis_from_day = maxi(0, int(data.get("crisis_from_day", day + CrisisSystem.WARNING_DAYS)))
+	last_frostbite_loss = 0
 	save_mode = next_save_mode
 	saved_coord = next_saved_coord
 	has_saved_coord = next_has_saved_coord
@@ -4207,6 +4234,15 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 		})
 
 	var merged: Array[Dictionary] = []
+	var crisis: Dictionary = get_crisis()
+	if not crisis.is_empty(): # 가장 먼저 보이게 맨 앞에 둔다
+		merged.append({
+			"id": "crisis_%s" % crisis["kind"],
+			"label": ("%s %d일 남음" if crisis["active"] else "%s %d일 전") % [crisis["label"], crisis["days"]],
+			"category": EFFECT_CATEGORY_DEBUFF,
+			"remaining_turns": -1,
+			"detail": CrisisSystem.describe(self, crisis),
+		})
 	merged.append_array(buffs)
 	merged.append_array(passives)
 	merged.append_array(debuffs)
@@ -4253,7 +4289,7 @@ func evaluate_sleep_zone(tile_summary: Dictionary = {}, noise_summary: Dictionar
 	elif poi_type == &"house" or poi_type == &"tent" or poi_type == &"supply_post":
 		is_safe = true
 		reason = "%s 은신처" % (poi_label if not poi_label.is_empty() else "시설")
-	elif outdoor_temp <= 4.0:
+	elif get_outdoor_temp() <= 4.0:
 		is_safe = false
 		reason = "한파 야외 노숙"
 	elif risk_level == &"safe" or risk_level == &"low":

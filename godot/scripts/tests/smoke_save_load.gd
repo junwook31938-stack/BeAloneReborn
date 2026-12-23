@@ -122,6 +122,7 @@ func _initialize() -> void:
 	assert(not gs.is_victory() and not gs.has_won(), "1일차는 승리 상태가 아니어야 함")
 
 	for _d: int in range(default_target - 2):
+		gs.set_hp(gs_script.DEFAULT_START_HP) # 맨몸이라 한파마다 체력을 잃는다
 		gs.set_hunger(gs_script.DEFAULT_START_HUNGER)
 		gs.set_thirst(gs_script.DEFAULT_START_THIRST)
 		gs.set_body_temp(gs_script.DEFAULT_BODY_TEMP)
@@ -257,6 +258,7 @@ func _initialize() -> void:
 	# 승리 상태 및 게임오버 상태에서는 카드 사용이 차단되어야 함 (99일 경과 동안 임계치 이상 생존 유지 후 스킵)
 	gs_loaded.set_hp(100)
 	for _d2: int in range(default_target - 1):
+		gs_loaded.set_hp(100)
 		gs_loaded.set_hunger(gs_script.DEFAULT_START_HUNGER)
 		gs_loaded.set_thirst(gs_script.DEFAULT_START_THIRST)
 		gs_loaded.set_body_temp(gs_script.DEFAULT_BODY_TEMP)
@@ -384,6 +386,7 @@ func _initialize() -> void:
 	# N일 생존 승리 도달 시 요약 패널 표시 및 Reset/Retry 외 버튼 잠금 확인 (임계치 이상 생존 유지 후 스킵)
 	gs_run.set_hp(100)
 	while not gs_run.is_victory():
+		gs_run.set_hp(100)
 		gs_run.set_hunger(gs_script.DEFAULT_START_HUNGER)
 		gs_run.set_thirst(gs_script.DEFAULT_START_THIRST)
 		gs_run.set_body_temp(gs_script.DEFAULT_BODY_TEMP)
@@ -2072,6 +2075,7 @@ func _initialize() -> void:
 	_test_hunting(gs_script, hud_script)
 	_test_gear_balance(gs_script, hud_script)
 	_test_weapon_repair(gs_script, hud_script)
+	_test_crisis(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -4677,3 +4681,155 @@ func _test_weapon_repair(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.set_locale_code("ko")
 	_free_board(board)
 	print("[PASS] 70. 무기 수리 대상·상한·재료 소모와 문구 확인")
+
+
+# 71) 10일마다 오는 한파와 좀비 떼
+func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script, 8)
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var hud = board["hud"]
+	grid.dynamic_expansion_enabled = false
+
+	# 일정: 3일 전부터 예고, 10일 배수에 시작, 두 번마다 한파와 떼가 한 번씩. 목표 날짜와 그 뒤에는 오지 않는다
+	for difficulty: StringName in gs_script.DIFFICULTY_IDS:
+		gs.set_difficulty(difficulty)
+		for seed_value: int in range(1, 30):
+			gs.world_seed = seed_value
+			var kinds: Array[StringName] = []
+			for day: int in range(1, gs.target_survival_days + 20):
+				var crisis: Dictionary = CrisisSystem.get_crisis(gs, day)
+				var start: int = roundi(float(day + 2) / 10.0) * 10 if day % 10 >= 7 else day - day % 10
+				if start < 10 or start >= gs.target_survival_days:
+					assert(crisis.is_empty(), "%d일차에는 위기가 없어야 함" % day)
+				elif day % 10 >= 7:
+					assert(crisis["start"] == start and not crisis["active"] and crisis["days"] == start - day, "%d일차 예고 불일치: %s" % [day, crisis])
+				elif day % 10 == 0:
+					assert(crisis["active"] and crisis["start"] == day, "%d일차에 위기가 시작되어야 함" % day)
+					kinds.append(crisis["kind"])
+			for i: int in range(0, kinds.size() - 1, 2):
+				assert(kinds[i] != kinds[i + 1], "두 번 중 한 번은 다른 위기여야 함: %s" % [kinds])
+
+	# 한파: 낮에 보이는 외기와 밤의 체온이 함께 내려가고, 대비하지 않은 밤에만 체력을 잃는다. 끝나면 원래 외기로 돌아온다
+	for row: Array in [[&"easy", 2, 5], [&"normal", 3, 8], [&"hardcore", 3, 12]]:
+		for prepared: bool in [false, true]:
+			_start_crisis_run(board, row[0], CrisisSystem.COLD_WAVE, 9)
+			assert(is_equal_approx(gs.get_vitals()["outdoor_temp"], gs.outdoor_temp), "예고 중에는 외기가 그대로여야 함")
+			for night: int in range(row[1] + 1):
+				gs.camp_context = {"campfire": prepared, "cave": prepared}
+				var hp: int = gs.hp
+				gs.hunger = 100
+				gs.body_temp = 36.5
+				gs.thirst = 100
+				gs.advance_day(false)
+				assert(gs.hp == hp - (row[2] if night > 0 and not prepared else 0) and gs.last_frostbite_loss == hp - gs.hp, "%s 한파 %d번째 밤 체력 불일치: %d" % [row[0], night, hp - gs.hp])
+				assert((gs.get_outdoor_temp() < gs.outdoor_temp - 7.0) == (night < row[1]), "한파 동안만 외기가 더 낮아야 함")
+	gs.outdoor_temp = -20.0
+	gs.day = 10
+	_start_crisis_run(board, &"normal", CrisisSystem.COLD_WAVE, 10)
+	gs.outdoor_temp = -20.0
+	assert(is_equal_approx(gs.get_outdoor_temp(), -22.0), "한파의 바닥 온도를 넘지 않아야 함")
+	var saved_state: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
+	assert(is_equal_approx(float(saved_state["outdoor_temp"]), -20.0), "저장에는 한파를 뺀 외기가 남아야 함")
+	var loaded_gs: Node = gs_script.new()
+	assert(loaded_gs.from_save_dict(saved_state, false) and loaded_gs.get_crisis() == gs.get_crisis(), "불러와도 같은 위기여야 함")
+	saved_state.erase("crisis_from_day")
+	saved_state["day"] = 8
+	assert(loaded_gs.from_save_dict(saved_state, false) and loaded_gs.get_crisis().is_empty(), "위기가 없던 세이브는 예고 없이 위기를 맞지 않아야 함")
+	loaded_gs.free()
+
+	# 추운 날에는 거점 안에서도 모닥불을 피운다
+	var foraging = hud._ensure_foraging_system()
+	gs.add_card({"id": "campfire"})
+	gs.has_shelter = true
+	gs.current_ap = 4
+	assert(foraging.get_campfire_block_reason(gs) == &"", "한파에는 거점에서도 불을 피워야 함")
+	gs.outdoor_temp = 20.0
+	assert(foraging.get_campfire_block_reason(gs) == &"has_shelter", "춥지 않으면 거점에서 불을 피우지 않음")
+
+	# 좀비 떼: 예고한 방향에서 나타나 한 턴에 2칸씩 다가오고, 끝나면 흩어진다. 다른 적은 남는다
+	for row: Array in [[&"easy", 3], [&"normal", 4], [&"hardcore", 4]]:
+		_start_crisis_run(board, row[0], CrisisSystem.HORDE, 9)
+		assert(CrisisSystem.get_horde_size(row[0], 10) == row[1] and CrisisSystem.get_horde_size(row[0], 60) == row[1] + 1, "떼의 크기 불일치")
+		gs.advance_day(false)
+		hud._pass_crisis_night(gs.day)
+		assert(CrisisSystem.count_horde(grid) == row[1], "%s 떼의 수 불일치: %d" % [row[0], CrisisSystem.count_horde(grid)])
+		var aim: Vector2 = HexGrid.axial_to_pixel(HexGrid.AXIAL_DIRECTIONS[CrisisSystem.get_horde_direction(gs, 1)], 1.0)
+		for entry: Dictionary in grid.get_hostile_entities():
+			var distance: int = HexGrid.hex_distance(Vector2i.ZERO, entry["coord"])
+			assert(distance >= 4 and distance <= 6 and absf(aim.angle_to(HexGrid.axial_to_pixel(entry["coord"], 1.0))) < PI / 5.0, "떼가 나타난 자리 불일치: %s" % entry["coord"])
+	grid.set_tile_entity(Vector2i(-7, 0), &"raider", "약탈꾼", "보통")
+	var saved_grid: Dictionary = JSON.parse_string(JSON.stringify(grid.export_tile_progress()))
+	var loaded_grid = HexGrid.new(gs)
+	assert(loaded_grid.import_tile_progress(saved_grid) and CrisisSystem.count_horde(loaded_grid) == 4, "떼는 저장되어야 함")
+	var before: Array = grid.get_hostile_entities().filter(func(entry: Dictionary) -> bool: return CrisisSystem.is_horde_member(entry["entity"])).map(func(entry: Dictionary) -> int: return HexGrid.hex_distance(Vector2i.ZERO, entry["coord"]))
+	var report: Dictionary = grid.advance_enemies_turn()
+	for moved: Dictionary in report["moved"]:
+		if CrisisSystem.is_horde_member(moved["entity"]):
+			assert(HexGrid.hex_distance(Vector2i.ZERO, moved["to"]) < HexGrid.hex_distance(Vector2i.ZERO, moved["from"]), "떼는 다가와야 함")
+	assert(before.size() == 4 and report["moved"].any(func(moved: Dictionary) -> bool: return moved["steps"] == 2), "떼는 한 턴에 2칸 움직여야 함")
+	assert(CrisisSystem.disperse_horde(grid) == 4 and grid.get_hostile_count() == 1, "끝나면 떼만 사라져야 함")
+
+	# 숲에 숨고 조용하면 방향을 잃는다. 소음이 크거나 숨지 않으면 쫓아온다
+	_start_crisis_run(board, &"normal", CrisisSystem.HORDE, 10)
+	CrisisSystem.spawn_horde(grid, 4, 0, 10)
+	assert(CrisisSystem.guide_horde(grid, 0) and grid.get_hostile_entities()[0]["entity"]["last_seen_coord"] == Vector2i.ZERO, "숨지 않으면 쫓아와야 함")
+	grid.set_tile(Vector2i.ZERO, &"forest", HexGrid.VisibilityState.VISIBLE)
+	assert(CrisisSystem.guide_horde(grid, 3) and not CrisisSystem.guide_horde(grid, 2), "숲에서는 소음 3부터 들켜야 함")
+	assert(not grid.get_hostile_entities()[0]["entity"].has("last_seen_coord"), "방향을 잃으면 찾아가던 곳을 잊어야 함")
+
+	# 한 회차를 이어서: 턴 종료만으로 떼가 나타나고, 끝나는 날 사라지며 정신력이 오른다
+	_start_crisis_run(board, &"normal", CrisisSystem.HORDE, 13)
+	CrisisSystem.spawn_horde(grid, 4, 0, 10)
+	gs.modify_stress(40)
+	gs.advance_day(false)
+	var stress: int = gs.stress
+	hud._pass_crisis_night(gs.day)
+	assert(gs.day == 14 and CrisisSystem.count_horde(grid) == 0 and gs.stress == stress + CrisisSystem.SURVIVED_STRESS, "위기가 끝나면 떼가 흩어지고 정신력이 회복되어야 함")
+
+	# 화면 문구: 세 언어 모두, 한국어가 남지 않는다
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	hud._build_ui()
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		hud._log_entries.clear()
+		var texts: Array[String] = [str(load("res://scripts/core/combat_session.gd").ENEMY_TRAITS[&"zombie"][-1][1])]
+		for kind: StringName in CrisisSystem.LABELS:
+			for day: int in [6, 9]:
+				_start_crisis_run(board, &"normal", kind, day)
+				gs.last_frostbite_loss = 8
+				gs.day += 1
+				hud._pass_crisis_night(gs.day)
+				var effect: Dictionary = gs.get_active_effects()[0]
+				assert(str(effect["id"]) == "crisis_%s" % kind, "위기가 효과 칩 맨 앞에 보여야 함")
+				texts.append_array([hud._format_active_effect_chip_text(effect), str(effect["detail"]), str(hud.get_current_threat_forecast()["next_day_warning"])])
+				hud.show_sleep_summary_modal({"day": gs.day})
+				texts.append(hud._sleep_objective_label.text)
+				hud.close_sleep_summary_modal()
+			gs.day = 14
+			hud._finish_crisis({"kind": kind}, grid)
+			hud._finish_crisis({"kind": kind}, grid)
+		for entry: Dictionary in hud.get_log_history():
+			texts.append(str(entry["text"]))
+			texts.append(str(entry.get("tag", "")))
+		for text: String in texts:
+			assert(hangul.search(tr(text)) == null, "%s 위기 문구에 한국어가 남음: %s" % [locale, tr(text)])
+	hud.set_locale_code("ko")
+	_free_board(board)
+	print("[PASS] 71. 한파와 좀비 떼의 예고·진행·종료와 저장 확인")
+
+
+## 첫 위기(10일차)가 kind인 회차의 day일차로 되돌린다
+func _start_crisis_run(board: Dictionary, difficulty: StringName, kind: StringName, day: int) -> void:
+	var gs = board["gs"]
+	var grid = board["grid"]
+	for entry: Dictionary in grid.get_hostile_entities():
+		grid.clear_tile_entity(entry["coord"])
+	grid.set_tile(Vector2i.ZERO, &"plain", HexGrid.VisibilityState.VISIBLE)
+	gs.set_difficulty(difficulty)
+	gs.reset_state(false)
+	gs.world_seed = 1
+	while CrisisSystem._pick_kind(gs.world_seed, 1) != kind:
+		gs.world_seed += 1
+	gs.day = day
+	gs.outdoor_temp = 20.0 - 0.6 * gs._get_difficulty_int("outdoor_drop_pct") / 100.0 * (day - 1)

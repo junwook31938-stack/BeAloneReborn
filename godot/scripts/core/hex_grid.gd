@@ -64,7 +64,7 @@ const RUINS_AMBUSH_CHANCE: float = 0.15 # 처음 들어간 폐허에서 숨어 �
 const RUINS_AMBUSH_FIRST_DAY: int = 2
 const NOISE_HEAR_RANGE: int = 4
 const CITY_NOISE_HEAR_RANGE: int = 5 # 도시에서는 한 칸 더 멀리, 범위 안의 모든 적이 듣는다
-const ENTITY_MEMBER_KEYS: Array[String] = ["type", "label", "threat", "hp_damage", "stuck_turns", "hunting"]
+const ENTITY_MEMBER_KEYS: Array[String] = ["type", "label", "threat", "hp_damage", "stuck_turns", "hunting", "horde"]
 
 const TERRAIN_PLAIN: StringName = &"plain"
 const TERRAIN_FOREST: StringName = &"forest"
@@ -770,6 +770,19 @@ func set_tile_entity_members(coord: Vector2i, members: Array[Dictionary]) -> voi
 	grid_changed.emit()
 
 
+## 칸에 있는 적이 찾아갈 곳을 정한다. null이면 찾아가던 곳을 잊는다.
+func set_entity_target(coord: Vector2i, target: Variant) -> void:
+	if get_hostile_entity_at(coord).is_empty():
+		return
+	var ent: Dictionary = (_tiles[coord] as Dictionary)["entity"]
+	ent["planned_path"] = [] as Array[Vector2i]
+	if target is Vector2i:
+		ent["last_seen_coord"] = target
+	else:
+		ent.erase("last_seen_coord")
+	grid_changed.emit()
+
+
 ## 이미 적이 있는 칸이면 같은 말에 합치고, 빈 칸이면 그대로 놓는다.
 func _join_tile_entity(coord: Vector2i, ent: Dictionary) -> void:
 	var present: Dictionary = get_hostile_entity_at(coord)
@@ -1250,6 +1263,13 @@ func _get_walk_distances(from: Vector2i, max_steps: int) -> Dictionary:
 	return distances
 
 
+## from에서 max_steps걸음 안에 걸어갈 수 있는 칸
+func get_walkable_within(from: Vector2i, max_steps: int) -> Array[Vector2i]:
+	var coords: Array[Vector2i] = []
+	coords.assign(_get_walk_distances(from, max_steps).keys())
+	return coords
+
+
 ## 일차·소음 기반 동적 적 스폰 (처치 후 맵이 비지 않고 일차 진행에 맞춰 외곽에 새 위협 출현)
 func spawn_dynamic_enemies_for_day(day: int, noise_level: int = 0, spawn_seq: int = 0) -> Array[Dictionary]:
 	var spawned: Array[Dictionary] = []
@@ -1363,7 +1383,8 @@ func _plan_enemy_turn_path(coord: Vector2i, ent: Dictionary, occupied: Dictionar
 		if path.size() == 1 and steps_override <= 0:
 			step_limit = 99
 			for member: Dictionary in mobile: # 무리는 가장 느린 적에게 맞춘다
-				step_limit = mini(step_limit, get_enemy_steps_for_move(StringName(str(member["type"])), coord, dest))
+				var member_steps: int = CrisisSystem.HORDE_STEPS if CrisisSystem.is_horde_member(member) else get_enemy_steps_for_move(StringName(str(member["type"])), coord, dest)
+				step_limit = mini(step_limit, member_steps)
 		planned = _advance_planned_path(planned, current, dest)
 		if dest == player_coord and bool(ent.get("fresh", false)):
 			break
@@ -2656,8 +2677,9 @@ func import_tile_progress(data: Dictionary) -> bool:
 						for number_key: String in ["hp_damage", "stuck_turns"]:
 							if raw_member.has(number_key):
 								member[number_key] = maxi(0, int(raw_member[number_key]))
-						if bool(raw_member.get("hunting", false)):
-							member["hunting"] = true
+						for flag_key: String in ["hunting", "horde"]:
+							if bool(raw_member.get(flag_key, false)):
+								member[flag_key] = true
 						saved_members.append(member)
 				if not saved_members.is_empty():
 					set_tile_entity_members(coord, saved_members)

@@ -3434,7 +3434,8 @@ func get_campfire_block_reason(game_state_override: Node = null, ap_cost: int = 
 		return &"player_dead"
 	if state.has_method("is_victory") and bool(state.call("is_victory")):
 		return &"already_victory"
-	if state.has_method("has_active_shelter") and bool(state.call("has_active_shelter")):
+	var is_cold_outside: bool = state.has_method("get_outdoor_temp") and float(state.call("get_outdoor_temp")) < CrisisSystem.FROSTBITE_FELT_TEMP
+	if state.has_method("has_active_shelter") and bool(state.call("has_active_shelter")) and not is_cold_outside: # 추운 날에는 거점 안에서도 불을 피운다
 		return &"has_shelter"
 	if not state.has_method("get_cards") or not state.has_method("warm_body_temp"):
 		return &"invalid_game_state"

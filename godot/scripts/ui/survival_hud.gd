@@ -1091,6 +1091,7 @@ func trigger_next_day() -> int:
 		})
 	var next_day: int = int(_game_state.call("advance_day"))
 	_pass_hunting_night(next_day) # 자동 저장보다 먼저 처리해 불러와도 결과가 남게 한다
+	_pass_crisis_night(next_day)
 	var rest_res: Dictionary = {}
 	if _is_player_alive() and _game_state.has_method("apply_sleep_rest_recovery"):
 		var rest_v: Variant = _game_state.call("apply_sleep_rest_recovery", zone_info)
@@ -2313,6 +2314,68 @@ func _pass_hunting_night(day: int) -> void:
 			_append_log("사냥", _tr("ui.log.catch_lost", "덫에 걸린 %s: 다른 짐승이 먼저 가져갔습니다", [animal]), COLOR_CAUTION)
 	if _hex_map_view != null and is_instance_valid(_hex_map_view):
 		_hex_map_view.call("queue_redraw")
+
+
+# ==============================================================================
+# 10일마다 오는 한파와 좀비 떼 (규칙은 CrisisSystem)
+# ==============================================================================
+## 날이 바뀔 때 한 번 부른다. 위기를 예고·시작·종료하고, 진행 중인 좀비 떼의 방향을 잡는다.
+func _pass_crisis_night(day: int) -> void:
+	if not _is_player_alive():
+		return
+	var frostbite: int = int(_game_state.get("last_frostbite_loss"))
+	if frostbite > 0:
+		_append_log("한파", "추위에 떨며 잤습니다. 체력 -%d" % frostbite, COLOR_WARN)
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	var before: Dictionary = CrisisSystem.get_crisis(_game_state, day - 1)
+	var crisis: Dictionary = CrisisSystem.get_crisis(_game_state, day)
+	if crisis.is_empty():
+		if bool(before.get("active", false)):
+			_finish_crisis(before, grid)
+		return
+	var is_horde: bool = crisis["kind"] == CrisisSystem.HORDE
+	if not bool(crisis["active"]):
+		if before.is_empty():
+			_append_log("위기 예고", _format_crisis_line(crisis), COLOR_CAUTION)
+		return
+	if not bool(before.get("active", false)):
+		if is_horde and grid != null:
+			var size: int = CrisisSystem.get_horde_size(_game_state.get("difficulty"), day)
+			CrisisSystem.spawn_horde(grid, size, CrisisSystem.get_horde_direction(_game_state, crisis["index"]), day)
+			_game_state.call("discover_trait", "horde")
+		_append_log("위기", _format_crisis_line(crisis), COLOR_WARN)
+	if is_horde and grid != null and CrisisSystem.count_horde(grid) > 0:
+		if CrisisSystem.guide_horde(grid, int(_foraging_system.call("get_accumulated_noise")) if _foraging_system != null else 0):
+			_append_log("좀비 떼", "좀비 떼가 이쪽으로 다가옵니다", COLOR_WARN)
+		else:
+			_append_log("좀비 떼", "숨어 있어서 좀비 떼가 방향을 잃었습니다", COLOR_OK)
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		_hex_map_view.call("queue_redraw")
+
+
+func _finish_crisis(crisis: Dictionary, grid: HexGrid) -> void:
+	_game_state.call("apply_vital_deltas", 0, CrisisSystem.SURVIVED_STRESS, 0, 0)
+	if crisis["kind"] == CrisisSystem.COLD_WAVE:
+		_append_log("위기", "한파가 물러갔습니다. 정신력 +%d" % -CrisisSystem.SURVIVED_STRESS, COLOR_OK)
+		return
+	var gone: int = CrisisSystem.disperse_horde(grid) if grid != null else 0
+	if gone > 0:
+		_append_log("위기", "남은 좀비 %d체가 흩어졌습니다. 정신력 +%d" % [gone, -CrisisSystem.SURVIVED_STRESS], COLOR_OK)
+	else:
+		_append_log("위기", "좀비 떼를 모두 물리쳤습니다. 정신력 +%d" % -CrisisSystem.SURVIVED_STRESS, COLOR_OK)
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		_hex_map_view.call("queue_redraw")
+
+
+## 위기를 한 줄로 알린다: "3일 뒤 북쪽에서 좀비 떼가 옵니다", "한파가 왔습니다 (3일 남음)"
+func _format_crisis_line(crisis: Dictionary) -> String:
+	var is_horde: bool = crisis["kind"] == CrisisSystem.HORDE
+	if bool(crisis["active"]):
+		return ("좀비 떼가 나타났습니다 (%d일 남음)" if is_horde else "한파가 닥쳤습니다 (%d일 남음)") % int(crisis["days"])
+	if not is_horde:
+		return "%d일 뒤 한파가 옵니다" % int(crisis["days"])
+	var direction: Vector2i = HexGrid.AXIAL_DIRECTIONS[CrisisSystem.get_horde_direction(_game_state, crisis["index"])]
+	return "%d일 뒤 %s에서 좀비 떼가 옵니다" % [int(crisis["days"]), _get_direction_label(Vector2i.ZERO, direction)]
 
 
 ## 동물이 있는 칸이면 사냥 창을 열고, 덫에 걸린 동물이 있으면 거둔다.
@@ -4735,6 +4798,8 @@ func _resolve_active_effect_icon_path(eff: Dictionary) -> String:
 		return "res://assets/ui/icons/icon_debuff_bleeding.png"
 	if eid.contains("stress"):
 		return "res://assets/ui/icons/icon_debuff_high_stress.png"
+	if eid == "crisis_horde":
+		return "res://assets/enemies/piece_zombie.png"
 	if eid.contains("hypothermia") or eid.contains("cold"):
 		return "res://assets/ui/icons/icon_debuff_hypothermia.png"
 	if eid.contains("infect"):
@@ -6533,7 +6598,10 @@ func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
 
 	var target_days: int = _get_target_survival_days()
 	var next_day_warning: String = ""
-	if cur_day < target_days:
+	var crisis: Dictionary = CrisisSystem.get_crisis(_game_state, cur_day) if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_crisis") else {}
+	if not crisis.is_empty():
+		next_day_warning = _format_crisis_line(crisis)
+	elif cur_day < target_days:
 		if cur_day == 1:
 			next_day_warning = _tr("ui.threat.warn_day2", "예고: 내일(2일차) 경계 진입 (소음+1 · 적 HP+3)")
 		elif cur_day == 3:
@@ -10111,6 +10179,10 @@ func _set_sleep_stat_row(key: String, title: String, value: String, delta: float
 func _build_sleep_dawn_objective(day_val: int) -> String:
 	if _game_state == null or not is_instance_valid(_game_state):
 		return _tr("ui.sleep.goal.explore", "주변 헥스를 탐색하며 식량과 식수를 확보하세요.")
+	var crisis: Dictionary = _game_state.call("get_crisis") as Dictionary if _game_state.has_method("get_crisis") else {}
+	if not crisis.is_empty():
+		# 가로 화면 높이에 맞게 한 줄로 줄인다. 자세한 규칙은 상단 효과 칩에 있다
+		return "%s · %s" % [_format_crisis_line(crisis), CrisisSystem.HINTS[crisis["kind"]]]
 	var v: Dictionary = _game_state.call("get_vitals") as Dictionary if _game_state.has_method("get_vitals") else {}
 	var cur_thirst: int = int(v.get("thirst", 100))
 	var cur_hunger: int = int(v.get("hunger", 100))
@@ -10184,7 +10256,9 @@ func show_sleep_summary_modal(summary: Dictionary) -> bool:
 	var coord: Vector2i = summary.get("save_coord", Vector2i.ZERO) as Vector2i
 	_sleep_autosave_badge_label.text = _tr("ui.sleep.autosaved", "✓ 자동 저장 완료") if bool(summary.get("autosaved", false)) else _tr("ui.sleep.checkpoint", "수면 위치 기록됨")
 	_sleep_autosave_badge_label.tooltip_text = "(%d,%d)" % [coord.x, coord.y]
-	_sleep_objective_label.text = _tr("ui.sleep.goal", "오늘의 목표: %s", [_build_sleep_dawn_objective(day_val)])
+	var objective: String = _build_sleep_dawn_objective(day_val)
+	var has_crisis: bool = _game_state != null and is_instance_valid(_game_state) and not (_game_state.call("get_crisis") as Dictionary).is_empty()
+	_sleep_objective_label.text = objective if has_crisis else _tr("ui.sleep.goal", "오늘의 목표: %s", [objective])
 	_sleep_confirm_button.text = _tr("ui.sleep.start_day", "다음 날 시작")
 
 	_sleep_modal_layer.move_to_front()
