@@ -203,6 +203,22 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"ingredients": ["painkiller", "disinfectant", "scrap_metal"],
 		"tags": ["의약품", "일회용"],
 	},
+	&"cook_meat": {
+		"id": "dried_meat",
+		"label": "육포 만들기 (모닥불)",
+		"ap_cost": 1,
+		"ingredients": ["raw_meat", "campfire"],
+		"keep_ingredients": ["campfire"],
+		"tags": ["식량", "일회용"],
+	},
+	&"winter_coat": {
+		"id": "winter_coat",
+		"label": "방한 외투",
+		"ap_cost": 1,
+		"ingredients": ["hide", "hide", "hide", "rope"],
+		"default_durability": 15,
+		"tags": ["장비", "방한"],
+	},
 	# 카드를 만들지 않고 현재 타일에 바로 설치해 거점으로 삼는다.
 	&"tent": {
 		"id": "tent",
@@ -316,6 +332,13 @@ const ITEM_EFFECTS: Dictionary = {
 		"label": "무전 단서",
 		"delta": {"hp": 0, "stress": -8, "hunger": 0, "thirst": 0},
 	},
+	"raw_meat": {
+		"category": &"food",
+		"kind": &"consumable",
+		"label": "생고기",
+		"delta": {"hp": 0, "stress": 3, "hunger": 12, "thirst": 0, "infection": 8},
+	},
+	"hide": {"category": &"general", "kind": &"material", "label": "가죽"},
 	"branch": {"category": &"general", "kind": &"material", "label": "나뭇가지"},
 	"rope": {"category": &"general", "kind": &"material", "label": "밧줄"},
 	"stone": {"category": &"general", "kind": &"material", "label": "돌멩이"},

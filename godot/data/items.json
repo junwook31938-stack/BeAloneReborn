@@ -337,6 +337,33 @@
       "icon_path": "res://assets/items/cloth.png",
       "tags": ["재료"]
     },
+    "raw_meat": {
+      "id": "raw_meat",
+      "name_key": "ITEM_RAW_MEAT_NAME",
+      "desc_key": "ITEM_RAW_MEAT_DESC",
+      "korean_name": "생고기",
+      "label": "생고기",
+      "description": "사냥으로 얻은 고기. 모닥불로 육포를 만들 수 있고, 날로 먹으면 감염됩니다.",
+      "category": "food",
+      "kind": "consumable",
+      "card_path": "res://assets/items/raw_meat.png",
+      "icon_path": "res://assets/items/raw_meat.png",
+      "tags": ["식량", "일회용"],
+      "delta": { "hp": 0, "stress": 3, "hunger": 12, "thirst": 0, "infection": 8 }
+    },
+    "hide": {
+      "id": "hide",
+      "name_key": "ITEM_HIDE_NAME",
+      "desc_key": "ITEM_HIDE_DESC",
+      "korean_name": "가죽",
+      "label": "가죽",
+      "description": "사냥으로 얻은 가죽. 3장과 밧줄로 방한 외투를 만듭니다.",
+      "category": "general",
+      "kind": "material",
+      "card_path": "res://assets/items/hide.png",
+      "icon_path": "res://assets/items/hide.png",
+      "tags": ["재료"]
+    },
     "stone": {
       "id": "stone",
       "name_key": "ITEM_STONE_NAME",

@@ -49,3 +49,7 @@ ITEM_SIGNAL_FLARE_NAME,조명탄,Signal Flare,信号弾
 ITEM_SIGNAL_FLARE_DESC,"전투 도주율 +60%p\n야외: 4칸 정찰·소음 +3","+60% flee chance\nField: scout 4 tiles, noise +3","逃走成功率 +60%\n野外: 4マス偵察・騒音 +3"
 ITEM_SYRINGE_NAME,주사기,Syringe,注射器
 ITEM_SYRINGE_DESC,"체력 +25·감염 -20\n응급 주사","+25 HP, -20 infection\nEmergency shot","HP +25・感染 -20\n応急注射"
+ITEM_RAW_MEAT_NAME,생고기,Raw Meat,生肉
+ITEM_RAW_MEAT_DESC,"허기 +12 · 감염 +8\n구우면 육포","+12 Hunger · +8 Infection\nCook into dried meat","空腹 +12 · 感染 +8\n焼くと干し肉"
+ITEM_HIDE_NAME,가죽,Animal Hide,毛皮
+ITEM_HIDE_DESC,"방한 외투 재료\n3장 + 밧줄","Winter coat material\n3 hides + rope","防寒コートの素材\n3枚 + ロープ"

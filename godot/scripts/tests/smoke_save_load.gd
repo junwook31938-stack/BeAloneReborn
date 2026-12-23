@@ -2006,7 +2006,7 @@ func _initialize() -> void:
 
 	# 29-c. 배낭 조합 탭 빠른 레시피 선택 칩 바 노출 확인
 	assert(hud_loop.open_backpack_modal(hud_script.BACKPACK_TAB_CRAFT), "배낭 조합 탭 열기 실패")
-	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 10 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 10장과 재료 카드가 표시되어야 함")
+	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 12 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 12장과 재료 카드가 표시되어야 함")
 	assert(hud_loop.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and not hud_loop._backpack_materials_box.visible, "사용 탭 전환 시 조합 재료 줄은 숨겨져야 함")
 	hud_loop.close_backpack_modal()
 
@@ -2039,6 +2039,7 @@ func _initialize() -> void:
 	_test_enemy_traits(gs_script, hud_script)
 	_test_trait_guide(gs_script, hud_script)
 	_test_chase_rules(gs_script, hud_script)
+	_test_hunting(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -4311,3 +4312,155 @@ func _test_chase_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 			assert(reached, "%s은 마지막으로 본 곳까지 가서 찾고 멈춰야 함" % row[0])
 	_free_board(board)
 	print("[PASS] 67. 좀비·짐승·사람의 추적 방식과 겪으면 열리는 특징 확인")
+
+
+# 68) 토끼·사슴 발자국을 따라가 사냥하거나 길목의 덫으로 잡는다
+func _test_hunting(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var hud = board["hud"]
+	grid.dynamic_expansion_enabled = false
+
+	# 발견: 숲과 농지에서만, 같은 날 같은 칸은 늘 같은 결과, 길은 한 걸음마다 멀어진다
+	var seen: Dictionary = {}
+	for terrain: StringName in [&"forest", &"farmland", &"plain"]:
+		_reset_trait_ground(board)
+		grid.set_tile(Vector2i.ZERO, terrain, HexGrid.VisibilityState.VISIBLE)
+		var hits: int = 0
+		for day: int in range(1, 401):
+			grid.animal_trail = {}
+			grid.next_trail_day = 0
+			var step: StringName = HuntingSystem.enter_tile(grid, Vector2i.ZERO, day, HuntingSystem.TRACK_CHANCE)
+			if step != &"found":
+				continue
+			hits += 1
+			var path: Array[Vector2i] = grid.animal_trail["path"]
+			var steps: Vector2i = HuntingSystem.SPECIES[grid.animal_trail["species"]]["steps"]
+			seen[grid.animal_trail["species"]] = true
+			assert(path.size() - 1 >= steps.x and path.size() - 1 <= steps.y, "발자국 길이 불일치: %d" % path.size())
+			for i: int in range(path.size()):
+				assert(HexGrid.hex_distance(path[0], path[i]) == i, "발자국은 되돌아오지 않아야 함")
+			grid.animal_trail = {}
+			assert(HuntingSystem.enter_tile(grid, Vector2i.ZERO, day, HuntingSystem.TRACK_CHANCE) == &"found" and grid.animal_trail["path"] == path, "다시 들어가도 결과가 같아야 함")
+		assert(hits == 0 if terrain == &"plain" else (hits > 160 and hits < 240), "%s 발견 횟수: %d/400" % [terrain, hits])
+	assert(seen.size() == 2, "토끼와 사슴이 모두 나와야 함")
+
+	# 추적과 사냥: 끝 칸에 도착하면 사냥 창, 성공은 고기와 가죽, 실패는 달아남, 보내 주면 정신력 회복
+	for row: Array in [[&"rabbit", &"risky", 6], [&"deer", &"risky", 6], [&"deer", &"risky", 1], [&"rabbit", &"safe", 0]]:
+		var spec: Dictionary = HuntingSystem.SPECIES[row[0]]
+		_start_test_trail(board, row[0])
+		gs.reset_state(false)
+		gs.modify_stress(20)
+		var path: Array[Vector2i] = grid.animal_trail["path"]
+		for i: int in range(1, path.size()):
+			gs.current_ap = 4
+			assert(not hud.has_pending_map_event() and grid.try_move_to(path[i], gs), "추적 이동 실패")
+			if i == path.size() - 2:
+				assert(grid.last_track_step == &"near" and grid.get_tile_summary(path[-1])["animal"]["state"] == &"animal", "바로 앞에서는 동물이 보여야 함")
+		assert(hud.has_pending_map_event() and hud._event_risky_button.text.contains("목표 %d" % spec["dc"]), "동물이 있는 칸에서 사냥 창이 열려야 함")
+		var before: int = gs.stress
+		hud._pending_map_event["check_options"]["forced_die"] = row[2]
+		var res: Dictionary = hud.trigger_resolve_map_event(row[1])
+		var won: bool = row[2] == 6
+		assert(bool(res["ok"]) and _count_id(gs, "raw_meat") == (spec["cards"].count("raw_meat") if won else 0) and _count_id(gs, "hide") == (spec["cards"].count("hide") if won else 0), "%s 사냥 보상 불일치" % row[0])
+		assert(gs.stress == before + (HuntingSystem.LET_GO_STRESS if row[1] == &"safe" else 0), "정신력 변화 불일치")
+		assert(grid.animal_trail.is_empty() and grid.next_trail_day == gs.day + 1, "사냥이 끝나면 발자국도 끝나야 함")
+	gs.reset_state(false)
+	_start_test_trail(board, &"deer")
+	var bare: Dictionary = HuntingSystem.build_offer(grid, grid.animal_trail["path"][-1])["check_options"]
+	var foraging = hud._foraging_system
+	bare["forced_die"] = 3
+	assert(not bool(foraging.roll_check(&"hunt", bare, gs)["success"]), "맨손으로는 3이 모자라야 함")
+	gs.add_card({"id": "knife"})
+	gs.add_card({"id": "spear"})
+	assert(bool(foraging.roll_check(&"hunt", bare, gs)["success"]), "창이 있으면 3으로 성공해야 함")
+
+	# 덫: 발자국 위에 놓고 자리를 비우면 걸리고, 찾아가면 거둔다. 거두지 않으면 사라진다
+	var caught: int = 0
+	for day: int in range(1, 201):
+		_start_test_trail(board, &"rabbit")
+		grid.set_tile_trap(grid.animal_trail["path"][1], 2)
+		caught += 1 if HuntingSystem.pass_night(grid, day).get("event", &"") == &"caught" else 0
+	assert(caught > 55 and caught < 105, "토끼 덫 확률 40%% 확인: %d/200" % caught)
+	gs.reset_state(false)
+	_start_test_trail(board, &"rabbit")
+	var snare: Vector2i = grid.animal_trail["path"][1]
+	grid.set_tile_trap(snare, 2)
+	var night: int = gs.day + 1
+	while HuntingSystem.pass_night(grid, night).get("event", &"") != &"caught":
+		grid.animal_trail["last_day"] = night + 5
+		night += 1
+	assert(grid.get_tile_trap(snare) == 1 and grid.get_tile_summary(snare)["animal"]["state"] == &"caught", "덫이 한 번 쓰이고 동물이 보여야 함")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(grid.export_tile_progress()))
+	var loaded = HexGrid.new(gs)
+	assert(loaded.import_tile_progress(saved) and loaded.animal_trail == grid.animal_trail and loaded.next_trail_day == grid.next_trail_day, "발자국은 저장되어야 함")
+	saved.erase("animal_trail")
+	saved.erase("next_trail_day")
+	assert(loaded.import_tile_progress(saved) and loaded.animal_trail.is_empty() and loaded.next_trail_day == 0, "구버전 세이브는 발자국 없이 열려야 함")
+	assert(HuntingSystem.pass_night(loaded, 99).is_empty(), "발자국이 없으면 아무 일도 없어야 함")
+	gs.current_ap = 4
+	assert(grid.try_move_to(snare, gs) and _count_id(gs, "raw_meat") == 1 and _count_id(gs, "hide") == 1 and grid.animal_trail.is_empty(), "덫에 걸린 토끼를 거둬야 함")
+	_start_test_trail(board, &"deer")
+	assert(HuntingSystem.pass_night(grid, 3).is_empty() and HuntingSystem.pass_night(grid, 4)["event"] == &"faded" and grid.animal_trail.is_empty(), "발자국은 3일 뒤 사라져야 함")
+	_start_test_trail(board, &"deer")
+	grid.animal_trail["caught"] = grid.animal_trail["path"][1]
+	assert(HuntingSystem.pass_night(grid, 4)["event"] == &"stolen", "거두지 않은 사냥감은 사라져야 함")
+
+	# 만들기: 모닥불은 남고 고기는 육포가 된다. 가죽 3장과 밧줄은 방한 외투가 된다
+	gs.reset_state(false)
+	for id: String in ["raw_meat", "campfire", "hide", "hide", "hide", "rope"]:
+		gs.add_card({"id": id})
+	var had_meat: int = _count_id(gs, "dried_meat")
+	assert(bool(foraging.craft_deterministic(&"cook_meat", gs)["ok"]) and _count_id(gs, "dried_meat") == had_meat + 1 and _count_id(gs, "campfire") == 1 and _count_id(gs, "raw_meat") == 0, "고기를 구워야 함")
+	assert(bool(foraging.craft_deterministic(&"winter_coat", gs)["ok"]) and _count_id(gs, "winter_coat") == 1 and _count_id(gs, "hide") == 0, "방한 외투를 만들어야 함")
+
+	# 화면 문구: 세 언어 모두, 한국어가 남지 않는다
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		hud._log_entries.clear()
+		var texts: Array[String] = []
+		for species: StringName in HuntingSystem.SPECIES:
+			_start_test_trail(board, species)
+			var path: Array[Vector2i] = grid.animal_trail["path"]
+			hud.update_tile_info(grid.get_tile_summary(path[0]))
+			texts.append(hud._tile_status_label.text)
+			for step: StringName in [&"found", &"step", &"near"]:
+				grid.last_track_step = step
+				hud._log_track_step(grid)
+			grid.animal_trail["found"] = path.size() - 1
+			hud.update_tile_info(grid.get_tile_summary(path[-1]))
+			texts.append(hud._tile_status_label.text)
+			for success: bool in [true, false]:
+				_start_test_trail(board, species)
+				var offer: Dictionary = HuntingSystem.build_offer(grid, path[-1])
+				offer["coord"] = grid.animal_trail["path"][-1]
+				offer["check_options"]["forced_die"] = 6 if success else 1
+				hud.present_map_event(offer)
+				for node: Node in hud._event_modal_layer.find_children("*", "", true, false):
+					if node is Label or node is Button:
+						texts.append(node.text)
+				hud.trigger_resolve_map_event(&"risky")
+			_start_test_trail(board, species)
+			grid.animal_trail["caught"] = grid.animal_trail["path"][1]
+			hud.update_tile_info(grid.get_tile_summary(grid.animal_trail["path"][1]))
+			texts.append(hud._tile_status_label.text)
+			hud._try_hunting(grid.animal_trail["path"][1])
+		for entry: Dictionary in hud.get_log_history():
+			texts.append(str(entry["text"]))
+			texts.append(str(entry.get("tag", "")))
+		for text: String in texts:
+			assert(hangul.search(tr(text)) == null, "%s 사냥 문구에 한국어가 남음: %s" % [locale, tr(text)])
+	hud.set_locale_code("ko")
+	_free_board(board)
+	print("[PASS] 68. 토끼·사슴 발자국, 추적, 사냥, 덫과 저장 확인")
+
+
+func _start_test_trail(board: Dictionary, species: StringName) -> void:
+	var grid = board["grid"]
+	_reset_trait_ground(board)
+	grid.animal_trail = {}
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 7
+	assert(HuntingSystem.start_trail(grid, Vector2i.ZERO, species, 1, rng), "발자국을 만들 수 있어야 함")

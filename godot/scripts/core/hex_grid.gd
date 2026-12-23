@@ -157,13 +157,15 @@ const TERRAIN_GUIDE_ORDER: Array[StringName] = [
 	TERRAIN_PLAIN, TERRAIN_FOREST, TERRAIN_HILL, TERRAIN_MARSH, TERRAIN_RUINS, TERRAIN_FARMLAND, TERRAIN_CITY,
 	TERRAIN_RIVER, TERRAIN_LAKE, TERRAIN_MOUNTAIN, TERRAIN_CLIFF,
 ]
+const TRACKS_TRAIT: String = "가끔 토끼나 사슴의 발자국이 있습니다. 며칠 안에 따라가면 사냥할 수 있습니다"
+const SNARE_TRAIT: String = "발자국 길목에 덫을 놓고 자리를 비우면 밤사이 동물이 걸리기도 합니다"
 const TERRAIN_TRAITS: Dictionary = { # [겪은 일의 이름(discover_trait), 도감 문구]
 	TERRAIN_PLAIN: [["enter:plain", "걷기 쉬워 AP가 적게 들지만 숨을 곳이 없습니다"], ["fast", "방랑 약탈꾼은 평지에서 한 턴에 2칸 움직입니다"]],
-	TERRAIN_FOREST: [["enter:forest", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["witness", "들어가는 모습을 본 적은 그곳까지 쫓아옵니다"], ["scent", "들개와 무리 우두머리는 숨어도 냄새로 찾아냅니다"]],
+	TERRAIN_FOREST: [["enter:forest", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["witness", "들어가는 모습을 본 적은 그곳까지 쫓아옵니다"], ["scent", "들개와 무리 우두머리는 숨어도 냄새로 찾아냅니다"], ["tracks", TRACKS_TRAIT], ["snare_catch", SNARE_TRAIT]],
 	TERRAIN_HILL: [["hill_first", "언덕에 먼저 서 있다가 싸우면 첫 공격이 +2 됩니다"], ["hill_late", "적이 있는 언덕으로 올라가 싸우면 받지 못합니다"]],
 	TERRAIN_MARSH: [["enter:marsh", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["marsh_stuck", "좀비는 습지를 피하지 않습니다. 빠지면 나오지 못하고 2턴 뒤 가라앉습니다"]],
 	TERRAIN_RUINS: [["enter:ruins", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["ruins_ambush", "2일차부터 처음 들어갈 때 15% 확률로 숨어 있던 좀비가 덤빕니다"]],
-	TERRAIN_FARMLAND: [["farmland_scent", "들개와 무리 우두머리가 냄새를 맡아 5칸 떨어진 곳에서도 알아챕니다"], ["farmland_noise", "소음이 났을 때 숨기 어렵습니다"]],
+	TERRAIN_FARMLAND: [["farmland_scent", "들개와 무리 우두머리가 냄새를 맡아 5칸 떨어진 곳에서도 알아챕니다"], ["farmland_noise", "소음이 났을 때 숨기 어렵습니다"], ["tracks", TRACKS_TRAIT], ["snare_catch", SNARE_TRAIT]],
 	TERRAIN_CITY: [["enter:city", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["city_noise", "큰 소음이 나면 5칸 안의 적이 모두 몰려옵니다"]],
 	TERRAIN_RIVER: [["near:river", "옆 칸에서 물을 뜨고 씻을 수 있습니다"], ["cross:river", "뗏목이나 갈고리 밧줄이 있으면 건널 수 있습니다"]],
 	TERRAIN_LAKE: [["near:lake", "건널 수 없지만 옆 칸에서 물을 뜨고 씻을 수 있습니다"]],
@@ -199,6 +201,9 @@ var last_noise_listeners: int = 0 # 도시에서 난 소음을 듣고 함께 몰
 var last_scout_count: int = 0 # 방금 이동에서 풍차로 새로 드러난 칸 수
 var last_river_crossing: Dictionary = {} # 마지막 이동이 도하였으면 {"river", "item_id", "broke"}
 var last_player_coord: Vector2i = Vector2i.ZERO
+var animal_trail: Dictionary = {} # 토끼·사슴 발자국 한 줄기 (HuntingSystem 참고)
+var next_trail_day: int = 0 # 이 날부터 새 발자국을 찾을 수 있다
+var last_track_step: StringName = &"" # 마지막 이동에서 발자국에 일어난 일 (HuntingSystem.enter_tile 참고)
 ## 연속 도로 이동 보너스: 도로 1칸(1AP)을 걸으면 이어지는 다음 도로 칸은 0AP로 이동한다.
 # 구역(Vector2i) -> {"river": {좌표: true}, "road": {좌표: true}}
 var _path_plans: Dictionary = {}
@@ -267,6 +272,8 @@ func clear() -> void:
 	_tiles.clear()
 	_visit_counts.clear()
 	player_coord = Vector2i.ZERO
+	animal_trail = {}
+	next_trail_day = 0
 	noise_alert.clear()
 	road_bonus_ready = false
 	grid_changed.emit()
@@ -1846,6 +1853,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"road": {},
 			"has_campfire": false,
 			"trap": 0,
+			"animal": {},
 			"river_mask": 0,
 			"road_mask": 0,
 			"entity": {},
@@ -1900,6 +1908,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"road": get_road_info(coord),
 		"has_campfire": has_tile_campfire(coord),
 		"trap": get_tile_trap(coord),
+		"animal": HuntingSystem.get_tile_info(self, coord, _get_current_day()),
 		"river_mask": get_river_connection_mask(coord),
 		"road_mask": get_road_connection_mask(coord),
 		"entity": visible_entity,
@@ -1915,6 +1924,8 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	_tiles.clear()
 	_visit_counts.clear()
 	_path_plans.clear()
+	animal_trail = {}
+	next_trail_day = 0
 	noise_alert.clear()
 	road_bonus_ready = false
 	map_seed = seed_value
@@ -2561,6 +2572,8 @@ func export_tile_progress() -> Dictionary:
 		"road_bonus_ready": road_bonus_ready,
 		"path_plans": _export_path_plans(),
 		"terrain_clustered": is_terrain_clustered,
+		"animal_trail": HuntingSystem.export_trail(self),
+		"next_trail_day": next_trail_day,
 		"tiles": tiles_payload,
 	}
 
@@ -2660,6 +2673,8 @@ func import_tile_progress(data: Dictionary) -> bool:
 		if has_tile(loaded_coord):
 			player_coord = loaded_coord
 	road_bonus_ready = bool(data.get("road_bonus_ready", false)) # 구버전 세이브는 보너스 없음
+	HuntingSystem.import_trail(self, data.get("animal_trail", null))
+	next_trail_day = int(data.get("next_trail_day", 0))
 	update_visibility()
 	grid_changed.emit()
 	return true
@@ -2830,6 +2845,9 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 	_mark_hunters()
 	if last_ruins_ambush:
 		_discover("ruins_ambush")
+	last_track_step = HuntingSystem.enter_tile(self, player_coord, _get_current_day(), _get_balance("track_pct", HuntingSystem.TRACK_CHANCE * 100.0) / 100.0)
+	if last_track_step == &"found":
+		_discover("tracks")
 	if not crossing.is_empty():
 		_discover("cross:%s" % (TERRAIN_RIVER if is_river_terrain(get_terrain(target_coord)) else get_terrain(target_coord)))
 	_discover_surroundings()

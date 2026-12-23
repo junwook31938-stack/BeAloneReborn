@@ -101,6 +101,11 @@ const COLOR_COVER_RING: Color = Color(0.36, 0.90, 0.56, 0.92)
 const COLOR_ENEMY_TOKEN_BG: Color = Color(0.14, 0.06, 0.08, 0.92)
 const COLOR_ENEMY_PATH_CHASE: Color = Color(0.96, 0.30, 0.28, 0.92)
 const COLOR_ENEMY_PATH_PATROL: Color = Color(0.95, 0.72, 0.28, 0.86)
+const COLOR_FOOTPRINT: Color = Color(0.30, 0.19, 0.10, 0.95)
+const COLOR_FOOTPRINT_EDGE: Color = Color(1.0, 0.97, 0.88, 0.95)
+const FOOTPRINT_COUNT: int = 3
+const ANIMAL_PIECE_SCALE: Dictionary = {&"rabbit": 1.20, &"deer": 1.55} # 그림 한 변의 크기 (hex_size 배수)
+const ANIMAL_PIECE_FEET: float = 0.84 # 그림에서 발이 닿는 높이
 const COLOR_NOISE_ALERT: Color = Color(0.86, 0.36, 0.14, 1.0)
 const COLOR_RIVER_BANK: Color = Color(0.24, 0.33, 0.28, 0.90)
 const COLOR_RIVER_FLOW: Color = Color(0.22, 0.46, 0.58, 0.95)
@@ -857,6 +862,8 @@ func _draw() -> void:
 		var hover_center: Vector2 = origin + HexGrid.axial_to_pixel(_hovered_coord, hex_size)
 		var hover_corners: PackedVector2Array = HexGrid.get_hex_corners(hover_center, hex_size)
 		draw_polyline(_close_polygon(hover_corners), COLOR_BORDER_HOVER, 2.8, true)
+
+	_draw_animal_trail(origin)
 
 	# GDD v0.3.6: 좀비·약탈꾼 예상 이동경로 화살표 및 적 미니어처 말 렌더링 (가시 타일만)
 	_draw_enemy_expected_paths(origin, font, font_size)
@@ -1729,6 +1736,66 @@ func _draw_tile_trap(coord: Vector2i, center: Vector2, alpha: float) -> void:
 	var size: Vector2 = src.size * hex_size * (0.56 if is_shared else 0.86) / src.size.x
 	var trap_center: Vector2 = center + (Vector2(-hex_size * 0.36, hex_size * 0.36) if is_shared else Vector2.ZERO)
 	draw_texture_rect_region(token, Rect2(trap_center - size * 0.5, size), Rect2(src.position * unit, src.size * unit), Color(1.0, 1.0, 1.0, alpha))
+
+
+## 토끼·사슴 발자국은 가장 최근에 찾은 칸에서 다음 칸 쪽으로만 그리고, 바로 앞까지 따라갔거나 덫에 걸리면 동물을 그린다.
+func _draw_animal_trail(origin: Vector2) -> void:
+	var trail: Dictionary = grid.animal_trail
+	if trail.is_empty():
+		return
+	var path: Array[Vector2i] = trail["path"]
+	var animal_coord: Vector2i = trail["caught"] if trail["caught"] != null else path[-1]
+	if trail["caught"] == null and int(trail["found"]) < path.size() - 1:
+		var from: Vector2 = origin + HexGrid.axial_to_pixel(path[int(trail["found"])], hex_size)
+		var to: Vector2 = origin + HexGrid.axial_to_pixel(path[int(trail["found"]) + 1], hex_size)
+		_draw_footprints(from, to, trail["species"])
+	if trail["caught"] == null and int(trail["found"]) < path.size() - 2 or grid.get_visibility(animal_coord) == HexGrid.VisibilityState.UNEXPLORED:
+		return
+	var center: Vector2 = origin + HexGrid.axial_to_pixel(animal_coord, hex_size)
+	var piece: Texture2D = _load_board_piece_texture("res://assets/enemies/piece_%s.png" % trail["species"])
+	if piece != null:
+		var side: float = hex_size * float(ANIMAL_PIECE_SCALE[trail["species"]])
+		var feet: Vector2 = center + Vector2(0.0, hex_size * 0.38)
+		draw_set_transform(feet, 0.0, Vector2(1.0, 0.36)) # 발밑의 납작한 그림자
+		draw_circle(Vector2.ZERO, side * 0.24, Color(0.10, 0.07, 0.04, 0.26))
+		draw_set_transform(Vector2.ZERO)
+		draw_texture_rect(piece, Rect2(feet - Vector2(side * 0.5, side * ANIMAL_PIECE_FEET), Vector2(side, side)), false)
+		return
+	var token: Texture2D = get_event_token_texture(&"hunting_trail") # 동물 그림이 없을 때의 대체
+	if token != null:
+		var src: Rect2 = EVENT_TOKENS[&"hunting_trail"][1]
+		var unit: float = float(token.get_width()) / EVENT_TOKEN_SOURCE_SIZE
+		var size: Vector2 = src.size * hex_size * 1.06 / src.size.x
+		draw_texture_rect_region(token, Rect2(center - size * 0.5, size), Rect2(src.position * unit, src.size * unit))
+
+
+func _draw_footprints(from: Vector2, to: Vector2, species: StringName) -> void:
+	var forward: Vector2 = (to - from).normalized()
+	var side: Vector2 = forward.orthogonal()
+	var prints: Array[Array] = [] # [위치, 방향, 길이, 폭]
+	for i: int in range(FOOTPRINT_COUNT):
+		var pos: Vector2 = from.lerp(to, lerpf(0.32, 0.72, float(i) / (FOOTPRINT_COUNT - 1)))
+		# 토끼는 나란한 긴 뒷발과 그 뒤에 앞뒤로 놓인 작은 앞발, 사슴은 좌우로 엇갈리는 갈라진 발굽
+		if species == &"rabbit":
+			for foot: float in [-1.0, 1.0]:
+				prints.append([pos + side * foot * hex_size * 0.06 + forward * hex_size * 0.05, forward, hex_size * 0.085, hex_size * 0.034])
+				prints.append([pos + side * foot * hex_size * 0.018 - forward * hex_size * (0.115 + foot * 0.035), forward, hex_size * 0.03, hex_size * 0.026])
+		else:
+			var hoof: Vector2 = pos + side * hex_size * (0.07 if i % 2 == 0 else -0.07)
+			for half: float in [-1.0, 1.0]:
+				prints.append([hoof + side * half * hex_size * 0.038, forward.rotated(-half * 0.16), hex_size * 0.1, hex_size * 0.03])
+	for mark: Array in prints: # 숲 위에서도 묻히지 않게 밝은 테두리를 먼저 깐다
+		_draw_print(mark[0], mark[1], mark[2] + hex_size * 0.024, mark[3] + hex_size * 0.024, COLOR_FOOTPRINT_EDGE)
+	for mark: Array in prints:
+		_draw_print(mark[0], mark[1], mark[2], mark[3], COLOR_FOOTPRINT)
+
+
+func _draw_print(pos: Vector2, forward: Vector2, half_length: float, half_width: float, color: Color) -> void:
+	var points: PackedVector2Array = PackedVector2Array()
+	for i: int in range(10):
+		var angle: float = TAU * float(i) / 10.0
+		points.append(pos + forward * cos(angle) * half_length + forward.orthogonal() * sin(angle) * half_width)
+	draw_colored_polygon(points, color)
 
 
 func get_event_token_texture(event_id: StringName) -> Texture2D:

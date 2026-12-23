@@ -60,6 +60,7 @@ const EVENT_VIGNETTES: Dictionary = {
 	&"abandoned_car": ["vignette_abandoned_car_wreck.png", Rect2(230, 150, 885, 498)],
 	&"checkpoint": ["vignette_roadblock_barricade.png", Rect2(190, 140, 960, 540)],
 	&"hunting_trail": ["vignette_animal_hunting_trail.png", Rect2(310, 270, 720, 405)],
+	&"hunt": ["vignette_animal_hunting_trail.png", Rect2(310, 270, 720, 405)],
 	&"shrine_camp": ["vignette_abandoned_campsite.png", Rect2(270, 150, 810, 456)],
 	&"well_spring": ["vignette_old_stone_well.png", Rect2(345, 110, 655, 368)],
 	&"signal_flare": ["vignette_signal_flare_box.png", Rect2(345, 235, 655, 368)],
@@ -1076,6 +1077,7 @@ func trigger_next_day() -> int:
 			"cave": StringName(sleep_tile_summary.get("poi_type", &"")) == &"cave",
 		})
 	var next_day: int = int(_game_state.call("advance_day"))
+	_pass_hunting_night(next_day) # 자동 저장보다 먼저 처리해 불러와도 결과가 남게 한다
 	var rest_res: Dictionary = {}
 	if _is_player_alive() and _game_state.has_method("apply_sleep_rest_recovery"):
 		var rest_v: Variant = _game_state.call("apply_sleep_rest_recovery", zone_info)
@@ -1814,7 +1816,10 @@ func trigger_place_trap(card_index: int = -1) -> Dictionary:
 	var uses: int = maxi(1, int(cards[card_index].get("durability", TRAP_DEFAULT_USES)))
 	_game_state.call("remove_card_at", card_index)
 	_resolve_active_hex_grid().call("set_tile_trap", _get_current_player_coord(), uses)
-	_append_log("덫", _tr("ui.log.trap_placed", "덫을 놓았습니다 (남은 횟수 %d). 좀비나 들개를 이쪽으로 끌어들이세요", [uses]), COLOR_OK)
+	if HuntingSystem.is_on_trail(_resolve_active_hex_grid(), _get_current_player_coord()):
+		_append_log("덫", _tr("ui.log.trap_on_trail", "발자국 길목에 덫을 놓았습니다 (남은 횟수 %d). 자리를 비우고 하루를 보내면 걸릴 수 있습니다", [uses]), COLOR_OK)
+	else:
+		_append_log("덫", _tr("ui.log.trap_placed", "덫을 놓았습니다 (남은 횟수 %d). 좀비나 들개를 이쪽으로 끌어들이세요", [uses]), COLOR_OK)
 	_finish_trap_action()
 	return {"ok": true, "reason": &"", "uses": uses}
 
@@ -2038,7 +2043,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	_clear_pending_map_event()
 	if StringName(pending.get("event_id", &"")) == ForagingSystem.NOISE_EVENT_ID:
 		return _resolve_pending_noise_event(choice, pending, foraging)
-	if EndingSystem.is_story_event(StringName(pending.get("event_id", &""))):
+	if EndingSystem.is_story_event(StringName(pending.get("event_id", &""))) or StringName(pending.get("event_id", &"")) == HuntingSystem.EVENT_HUNT:
 		return _resolve_pending_story_event(choice, pending, foraging)
 
 	var event_id: StringName = StringName(pending.get("event_id", &""))
@@ -2183,8 +2188,8 @@ func _resume_tile_event() -> void:
 		var here: Vector2i = map_grid.get("player_coord") as Vector2i
 		if _try_finish_special_ending(here):
 			return
-		if not bool(_try_run_map_event(here, &"resume").get("triggered", false)):
-			_try_story_event(here, false)
+		if not bool(_try_run_map_event(here, &"resume").get("triggered", false)) and not _try_story_event(here, false):
+			_try_hunting(here)
 
 
 # ==============================================================================
@@ -2223,7 +2228,9 @@ func _resolve_pending_story_event(choice: StringName, pending: Dictionary, forag
 	if event_id == EndingSystem.EVENT_LAB:
 		_lab_visit_done = true
 	_noise_event_deferred = true
-	var ev: Dictionary = EndingSystem.resolve(event_id, normalized, bool(check_res.get("success", true)), _game_state, foraging, coord)
+	var is_hunt: bool = event_id == HuntingSystem.EVENT_HUNT
+	var is_success: bool = bool(check_res.get("success", true))
+	var ev: Dictionary = HuntingSystem.resolve(normalized, is_success, _game_state, foraging, coord) if is_hunt else EndingSystem.resolve(event_id, normalized, is_success, _game_state, foraging, coord)
 	_noise_event_deferred = false
 	if not bool(ev.get("ok", false)):
 		return ev
@@ -2235,17 +2242,93 @@ func _resolve_pending_story_event(choice: StringName, pending: Dictionary, forag
 	refresh_from_state()
 	var deltas_text: String = _format_event_deltas(ev["vital_deltas"] as Dictionary)
 	if not str(ev["story_note"]).is_empty():
-		deltas_text += "\n%s" % ev["story_note"]
+		deltas_text = str(ev["story_note"]) if is_hunt and deltas_text == "효과 없음" else "%s\n%s" % [deltas_text, ev["story_note"]]
 	var color: Color = COLOR_WARN if bool(ev.get("check_failed", false)) else COLOR_OK
-	_append_log("이야기", "%s(%s): %s" % [ev["title"], ev["choice_label"], deltas_text.replace("\n", " · ")], color)
+	_append_log("사냥" if is_hunt else "이야기", "%s(%s): %s" % [ev["title"], ev["choice_label"], deltas_text.replace("\n", " · ")], color)
 	if not _try_finish_special_ending(coord):
 		var card_labels: PackedStringArray = PackedStringArray()
 		for card: Dictionary in ev["added_cards"]:
 			card_labels.append(_format_event_card_label(card))
+		if is_hunt and not card_labels.is_empty():
+			card_labels = PackedStringArray([HuntingSystem.describe_cards(ev["added_cards"].map(func(card: Dictionary) -> String: return card["id"]))])
 		_show_event_result_popup(ev, card_labels, deltas_text, color)
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"map_event")
 	return ev
+
+
+# ==============================================================================
+# 토끼·사슴 발자국과 사냥 (규칙은 HuntingSystem)
+# ==============================================================================
+func _get_animal_name(species: StringName) -> String:
+	return _tr("ui.animal.%s" % species, str(HuntingSystem.SPECIES[species]["label"]))
+
+
+## 방금 이동에서 발자국을 찾았거나 따라잡았으면 어느 쪽으로 이어지는지 알려 준다.
+func _log_track_step(grid: HexGrid) -> void:
+	var step: StringName = grid.last_track_step
+	if not [&"found", &"step", &"near"].has(step):
+		return
+	var trail: Dictionary = grid.animal_trail
+	var here: Vector2i = grid.player_coord
+	var animal: String = _get_animal_name(trail["species"])
+	var direction: String = tr(_get_direction_label(here, (trail["path"] as Array)[int(trail["found"]) + 1]))
+	match step:
+		&"found":
+			_append_log("발자국", _tr("ui.log.tracks_found", "%s 발자국 발견. %s으로 이어집니다 (%d일 뒤 사라짐)", [animal, direction, HuntingSystem.TRAIL_DAYS]), COLOR_OK)
+		&"step":
+			_append_log("발자국", _tr("ui.log.tracks_step", "%s 발자국이 %s으로 이어집니다", [animal, direction]), COLOR_OK)
+		&"near":
+			_append_log("발자국", _tr("ui.log.tracks_near", "%s 발견! 바로 옆 %s에 있습니다", [animal, direction]), COLOR_OK)
+
+
+func _pass_hunting_night(day: int) -> void:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid == null or not _is_player_alive():
+		return
+	var night: Dictionary = HuntingSystem.pass_night(grid, day)
+	if night.is_empty():
+		return
+	var animal: String = _get_animal_name(night["species"])
+	match night["event"]:
+		&"caught":
+			_game_state.call("discover_trait", "snare_catch")
+			_append_log("사냥", _tr("ui.log.trap_caught", "덫에 %s 걸림! %s에 있습니다", [animal, tr(_get_direction_label(grid.player_coord, night["coord"]))]), COLOR_OK)
+		&"faded":
+			_append_log("발자국", _tr("ui.log.tracks_faded", "%s 발자국이 사라졌습니다", [animal]), COLOR_MUTED)
+		&"stolen":
+			_append_log("사냥", _tr("ui.log.catch_lost", "덫에 걸린 %s: 다른 짐승이 먼저 가져갔습니다", [animal]), COLOR_CAUTION)
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		_hex_map_view.call("queue_redraw")
+
+
+## 동물이 있는 칸이면 사냥 창을 열고, 덫에 걸린 동물이 있으면 거둔다.
+func _try_hunting(coord: Vector2i) -> bool:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid == null or _game_state == null or _foraging_system == null or not _is_player_alive() or _is_player_victory():
+		return false
+	if has_pending_map_event() or is_manual_combat_active() or has_pending_loot_offer():
+		return false
+	if HuntingSystem.can_hunt_at(grid, coord):
+		return present_map_event(HuntingSystem.build_offer(grid, coord))
+	if grid.animal_trail.is_empty() or grid.animal_trail["caught"] != coord:
+		return false
+	var title: String = "덫에 걸린 %s" % HuntingSystem.SPECIES[grid.animal_trail["species"]]["label"]
+	var ids: Array[String] = []
+	for card: Dictionary in HuntingSystem.collect_catch(grid, coord, _foraging_system as ForagingSystem, int(_game_state.get("day"))):
+		if bool(_game_state.call("add_card", card, true)):
+			ids.append(str(card["id"]))
+	var labels: PackedStringArray = PackedStringArray([HuntingSystem.describe_cards(ids)])
+	_append_log("사냥", "%s · %s" % [title, labels[0]], COLOR_OK)
+	refresh_from_state()
+	_sync_tile_info_from_map_view()
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		_hex_map_view.call("queue_redraw")
+	if _ui_built:
+		_event_art_rect.texture = _get_event_vignette(HuntingSystem.EVENT_HUNT) # 결과창이 이 그림을 이어 쓴다
+	_show_event_result_popup({"title": title, "choice": &"safe", "choice_label": _tr("ui.hunt.collect", "덫 거두기")}, labels, _format_event_deltas({}), COLOR_OK)
+	_handle_ironman_autosave(&"hunt")
+	return true
 
 
 func _try_finish_special_ending(coord: Vector2i) -> bool:
@@ -7062,6 +7145,16 @@ func update_tile_info(summary: Dictionary) -> void:
 		status_lines.append("특성: %s" % terrain_note)
 	if int(summary.get("trap", 0)) > 0:
 		status_lines.append(_tr("ui.tile.trap", "덫: 남은 %d회 · 좀비·들개 피해 %d · 사람은 비켜 감", [int(summary["trap"]), HexGrid.TRAP_DAMAGE]))
+	var animal: Dictionary = summary.get("animal", {}) as Dictionary
+	if not animal.is_empty():
+		var animal_name: String = _get_animal_name(animal["species"])
+		match animal["state"]:
+			&"tracks":
+				status_lines.append(_tr("ui.tile.tracks", "%s 발자국: %s으로 이어짐 · %d일 뒤 사라짐", [animal_name, tr(_get_direction_label(coord, animal["next"])), int(animal["days_left"])]))
+			&"animal":
+				status_lines.append(_tr("ui.tile.animal", "%s 있음: 들어가면 사냥할 수 있음", [animal_name]))
+			&"caught":
+				status_lines.append(_tr("ui.tile.caught", "덫에 걸린 %s: 들어가면 거둠 · %d일 뒤 사라짐", [animal_name, int(animal["days_left"])]))
 	if not visit_parts.is_empty():
 		status_lines.append("방문: %s" % " · ".join(visit_parts))
 	_tile_status_label.text = _get_tile_line_break().join(status_lines)
@@ -8407,6 +8500,8 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 		_append_log("은엄폐", _tr("ui.log.witness", "숨는 모습을 적 %d체가 봤습니다. 그곳까지 쫓아옵니다", [int(move_grid.get("last_witness_count"))]), COLOR_CAUTION)
 	if move_grid != null and bool((move_grid.get("last_river_crossing") as Dictionary).get("broke", false)):
 		_append_log("도하", _tr("ui.log.raft_broke", "%s이(가) 부서졌습니다", [_get_item_display_name({"id": move_grid.get("last_river_crossing")["item_id"]}, false)]), COLOR_CAUTION)
+	if move_grid is HexGrid:
+		_log_track_step(move_grid as HexGrid)
 	_action_spawned_enemy = false
 	var loud_noise: bool = false
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
@@ -8431,6 +8526,8 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 		return
 	var tile_event: Dictionary = _try_run_map_event(coord, &"move")
 	if not bool(tile_event.get("triggered", false)) and _try_story_event(coord, not loud_noise):
+		return
+	if _try_hunting(coord):
 		return
 	if not loud_noise and not bool(tile_event.get("triggered", false)) and not has_pending_map_event():
 		_try_move_spawn(coord)
