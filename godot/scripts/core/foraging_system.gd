@@ -189,6 +189,20 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"ingredients": ["rope", "scrap_metal", "scrap_metal"],
 		"tags": ["도구", "도하"],
 	},
+	&"signal_flare": {
+		"id": "signal_flare",
+		"label": "조명탄",
+		"ap_cost": 1,
+		"ingredients": ["flint", "duct_tape", "scrap_metal"],
+		"tags": ["전투", "신호", "일회용"],
+	},
+	&"syringe": {
+		"id": "syringe",
+		"label": "주사기",
+		"ap_cost": 1,
+		"ingredients": ["painkiller", "disinfectant", "scrap_metal"],
+		"tags": ["의약품", "일회용"],
+	},
 	# 카드를 만들지 않고 현재 타일에 바로 설치해 거점으로 삼는다.
 	&"tent": {
 		"id": "tent",
@@ -211,6 +225,8 @@ const DETERMINISTIC_DISMANTLE_RECIPES: Dictionary = {
 	"winter_coat": {"outputs": [{"id": "cloth", "tags": ["재료"]}, {"id": "cloth", "tags": ["재료"]}]},
 	"grappling_hook": {"outputs": [{"id": "rope", "tags": ["재료"]}, {"id": "scrap_metal", "tags": ["재료"]}]},
 	"raft": {"outputs": [{"id": "rope", "tags": ["재료"]}]},
+	"signal_flare": {"outputs": [{"id": "scrap_metal", "tags": ["재료"]}]},
+	"syringe": {"outputs": [{"id": "scrap_metal", "tags": ["재료"]}]},
 	"snare": {"outputs": [{"id": "rope", "tags": ["재료"]}]},
 }
 
@@ -311,6 +327,8 @@ const ITEM_EFFECTS: Dictionary = {
 	"campfire": {"category": &"tool", "kind": &"tool", "label": "모닥불", "durability": 3},
 	"raft": {"category": &"general", "kind": &"facility", "label": "임시 뗏목", "durability": 2},
 	"grappling_hook": {"category": &"tool", "kind": &"tool", "label": "갈고리 밧줄"},
+	"signal_flare": {"category": &"tool", "kind": &"combat", "label": "조명탄", "delta": {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0}},
+	"syringe": {"category": &"medicine", "kind": &"medicine", "label": "주사기", "delta": {"hp": 25, "stress": 0, "hunger": 0, "thirst": 0, "infection": -20}},
 	"tent": {"category": &"general", "kind": &"facility", "label": "야영 텐트"},
 	"crowbar": {"category": &"tool", "kind": &"tool", "label": "지렛대", "durability": 12},
 	"snare": {"category": &"tool", "kind": &"tool", "label": "덫", "durability": 4},
@@ -465,7 +483,7 @@ const MAP_EVENTS: Dictionary = {
 		"threat": &"medium",
 		"art_path": "res://assets/events/event_signal.png",
 		"choices": {
-			&"safe": {"label": "조명탄만 챙기기", "outcome": {"cards": ["torch"]}},
+			&"safe": {"label": "조명탄만 챙기기", "outcome": {"cards": ["signal_flare"]}},
 			&"risky": {"label": "쏘아 올려 신호하기", "outcome": {"cards": ["radio_clue", "ration_pack"], "stress": -10, "noise": 4}},
 		},
 	},
@@ -560,6 +578,29 @@ const FORAGE_TABLE: Dictionary = {
 			{"id": "canned_food", "weight": 10, "tags": ["식량", "일회용"]},
 		],
 	},
+	&"city": {
+		"forageable": true,
+		"ap_cost": 1,
+		"noise": 4,
+		"drops": [
+			{"id": "bandage", "weight": 16, "tags": ["의약품", "일회용"]},
+			{"id": "canned_food", "weight": 14, "tags": ["식량", "일회용"]},
+			{"id": "syringe", "weight": 12, "tags": ["의약품", "일회용"]},
+			{"id": "antibiotics", "weight": 10, "tags": ["의약품", "일회용"]},
+			{"id": "medkit", "weight": 8, "tags": ["의약품", "일회용"]},
+			{"id": "crowbar", "weight": 10, "tags": ["도구"]},
+			{"id": "lockpick", "weight": 8, "tags": ["도구"]},
+			{"id": "duct_tape", "weight": 10, "tags": ["재료"]},
+			{"id": "signal_flare", "weight": 6, "tags": ["전투", "신호", "일회용"]},
+			{"id": "grappling_hook", "weight": 6, "tags": ["도구", "도하"]},
+		],
+	},
+	&"lake": {
+		"forageable": false,
+		"ap_cost": -1,
+		"noise": 0,
+		"drops": [],
+	},
 	&"cliff": {
 		"forageable": false,
 		"ap_cost": -1,
@@ -596,6 +637,7 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "disinfectant", "weight": 10, "tags": ["의약품", "일회용"]},
 		{"id": "water_bottle", "weight": 10, "tags": ["수분", "용기"]},
 		{"id": "duct_tape", "weight": 5, "tags": ["재료", "수리"]},
+		{"id": "syringe", "weight": 8, "tags": ["의약품", "일회용"]},
 	],
 	&"tent": [
 		{"id": "dried_meat", "weight": 25, "tags": ["식량", "일회용"]},
@@ -611,6 +653,22 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "water_bottle", "weight": 20, "tags": ["수분", "용기"]},
 		{"id": "antibiotics", "weight": 15, "tags": ["의약품", "일회용"]},
 		{"id": "smoke_bomb", "weight": 15, "tags": ["전투", "일회용"]},
+		{"id": "signal_flare", "weight": 10, "tags": ["전투", "신호", "일회용"]},
+		{"id": "syringe", "weight": 10, "tags": ["의약품", "일회용"]},
+	],
+	&"windmill": [
+		{"id": "canned_food", "weight": 25, "tags": ["식량", "일회용"]},
+		{"id": "dried_meat", "weight": 15, "tags": ["식량", "일회용"]},
+		{"id": "rope", "weight": 20, "tags": ["재료"]},
+		{"id": "cloth", "weight": 20, "tags": ["재료"]},
+		{"id": "wood_log", "weight": 20, "tags": ["재료"]},
+	],
+	&"cave": [
+		{"id": "flint", "weight": 30, "tags": ["도구", "재료"]},
+		{"id": "stone", "weight": 25, "tags": ["재료"]},
+		{"id": "torch", "weight": 20, "tags": ["도구"]},
+		{"id": "rope", "weight": 15, "tags": ["재료"]},
+		{"id": "grappling_hook", "weight": 10, "tags": ["도구", "도하"]},
 	],
 }
 
@@ -2060,6 +2118,12 @@ static func get_combat_effect(card: Dictionary) -> Dictionary:
 	return (combat_v as Dictionary).duplicate() if combat_v is Dictionary else {}
 
 
+## 지도에서 쓸 때의 효과 (예: {"reveal_radius": 4, "noise": 3}). 없으면 빈 Dictionary.
+static func get_field_effect(card: Dictionary) -> Dictionary:
+	var field_v: Variant = get_item_definition(str(card.get("id", ""))).get("field", {})
+	return (field_v as Dictionary).duplicate() if field_v is Dictionary else {}
+
+
 static func is_card_usable(card: Dictionary) -> bool:
 	return not get_card_effect(card).is_empty()
 
@@ -2073,7 +2137,7 @@ func find_first_usable_card_index(game_state_override: Node = null) -> int:
 		return -1
 	var cards: Array = cards_variant as Array
 	for i: int in range(cards.size()):
-		if cards[i] is Dictionary and is_card_usable(cards[i] as Dictionary):
+		if cards[i] is Dictionary and is_card_usable(cards[i] as Dictionary) and get_field_effect(cards[i] as Dictionary).is_empty():
 			return i
 	return -1
 
@@ -2143,12 +2207,19 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 	else:
 		state.call("remove_card_at", index)
 
+	var field: Dictionary = get_field_effect(target_card)
+	var revealed: int = 0
+	if not field.is_empty() and _hex_grid != null:
+		revealed = _hex_grid.reveal_area(_hex_grid.player_coord, int(field.get("reveal_radius", 0)))
+		add_noise(int(field.get("noise", 0)), _hex_grid.player_coord)
 	card_used.emit(target_card.duplicate(true), effect.duplicate(true))
 	return {
 		"ok": true,
 		"reason": &"",
 		"card": target_card,
 		"effect": effect,
+		"field": field,
+		"revealed_tiles": revealed,
 		"remaining_charges": remaining_charges,
 		"replaced_with_empty": replaced_with_empty,
 		"became_empty": replaced_with_empty,

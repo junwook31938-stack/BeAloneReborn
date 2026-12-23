@@ -172,6 +172,36 @@
       "tags": ["전투", "일회용"],
       "combat": { "flee_pct": 40 }
     },
+    "signal_flare": {
+      "id": "signal_flare",
+      "name_key": "ITEM_SIGNAL_FLARE_NAME",
+      "desc_key": "ITEM_SIGNAL_FLARE_DESC",
+      "korean_name": "조명탄",
+      "label": "조명탄",
+      "description": "전투에서는 도주율을 60%p 올리고, 밖에서는 주변 4칸을 밝히는 대신 소음을 3 냅니다.",
+      "category": "tool",
+      "kind": "combat",
+      "card_path": "res://assets/combat/quick_icons/flare.png",
+      "icon_path": "res://assets/combat/quick_icons/flare.png",
+      "tags": ["전투", "신호", "일회용"],
+      "delta": { "hp": 0, "stress": 0, "hunger": 0, "thirst": 0 },
+      "combat": { "flee_pct": 60 },
+      "field": { "reveal_radius": 4, "noise": 3 }
+    },
+    "syringe": {
+      "id": "syringe",
+      "name_key": "ITEM_SYRINGE_NAME",
+      "desc_key": "ITEM_SYRINGE_DESC",
+      "korean_name": "주사기",
+      "label": "주사기",
+      "description": "급할 때 놓는 응급 주사. 체력을 25 회복하고 감염을 20 낮춥니다.",
+      "category": "medicine",
+      "kind": "medicine",
+      "card_path": "res://assets/combat/quick_icons/syringe.png",
+      "icon_path": "res://assets/combat/quick_icons/syringe.png",
+      "tags": ["의약품", "일회용"],
+      "delta": { "hp": 25, "stress": 0, "hunger": 0, "thirst": 0, "infection": -20 }
+    },
     "medkit": {
       "id": "medkit",
       "name_key": "ITEM_MEDKIT_NAME",
@@ -436,12 +466,13 @@
       "desc_key": "ITEM_GRAPPLING_HOOK_DESC",
       "korean_name": "갈고리 밧줄",
       "label": "갈고리 밧줄",
-      "description": "강 옆에서 AP 2로 맞은편에 건너갑니다. 닳지 않습니다.",
+      "description": "AP 2로 옆의 강·산·절벽을 넘어갑니다. 전투 도주율 +20%p. 닳지 않습니다.",
       "category": "tool",
       "kind": "tool",
       "card_path": "res://assets/combat/quick_icons/rope_hook.png",
       "icon_path": "res://assets/combat/quick_icons/rope_hook.png",
-      "tags": ["도구", "도하"]
+      "tags": ["도구", "도하"],
+      "combat": { "flee_pct": 20, "reusable": true }
     },
     "torch": {
       "id": "torch",

@@ -31,6 +31,8 @@ const TERRAIN_COLORS: Dictionary = {
 	&"ruins": Color(0.62, 0.60, 0.55, 1.0),
 	&"farmland": Color(0.80, 0.66, 0.34, 1.0),
 	&"cliff": Color(0.44, 0.43, 0.43, 1.0),
+	&"city": Color(0.60, 0.57, 0.54, 1.0),
+	&"lake": Color(0.42, 0.62, 0.72, 1.0),
 }
 
 const TERRAIN_SHORT_LABELS: Dictionary = {
@@ -44,6 +46,8 @@ const TERRAIN_SHORT_LABELS: Dictionary = {
 	&"ruins": "U",
 	&"farmland": "A",
 	&"cliff": "C",
+	&"city": "T",
+	&"lake": "L",
 }
 
 const COLOR_UNEXPLORED: Color = Color(0.90, 0.86, 0.78, 1.0)
@@ -337,7 +341,7 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		tex_path = get_tile_texture_path(terrain)
 		has_tex = get_tile_texture(terrain) != null
 
-	var is_water_like: bool = (not is_unexplored) and HexGrid.is_river_terrain(grid.get_terrain(coord))
+	var is_water_like: bool = (not is_unexplored) and HexGrid.is_water_terrain(grid.get_terrain(coord))
 	return {
 		"valid": true,
 		"coord": coord,
@@ -1561,6 +1565,10 @@ func _draw_tile_markers(
 				poi_path = "res://assets/miniatures/poi_tent.png"
 			HexGrid.POI_SUPPLY_POST:
 				poi_path = "res://assets/miniatures/poi_supply_post.png"
+			HexGrid.POI_WINDMILL:
+				poi_path = "res://assets/miniatures/poi_windmill.png"
+			HexGrid.POI_CAVE:
+				poi_path = "res://assets/miniatures/poi_cave.png"
 		var poi_tex: Texture2D = _load_board_piece_texture(poi_path)
 		if poi_tex != null:
 			var p_sz: float = hex_size * 0.96

@@ -28,6 +28,7 @@ const DEFAULT_VISION_RADIUS: int = 2
 # V2-16: 강·도로는 PATH_REGION_SIZE칸 구역마다 한 번 계획하고, 타일은 생성될 때 계획을 따른다.
 const PATH_REGION_SIZE: int = 13
 const PATH_REGION_HALF: int = 6
+const PATH_PLAN_KINDS: Array[String] = ["river", "road", "lake", "city"]
 const RIVER_MARGIN: int = 4        # 강은 구역 안쪽 9×9에만 두어 이웃 구역의 강과 닿지 않는다
 const MIN_RIVER_LENGTH: int = 5
 const MAX_RIVER_LENGTH: int = 15
@@ -55,6 +56,8 @@ const TERRAIN_MARSH: StringName = &"marsh"
 const TERRAIN_RUINS: StringName = &"ruins"
 const TERRAIN_FARMLAND: StringName = &"farmland"
 const TERRAIN_CLIFF: StringName = &"cliff"
+const TERRAIN_CITY: StringName = &"city"
+const TERRAIN_LAKE: StringName = &"lake"
 
 const RISK_SAFE: StringName = &"safe"
 const RISK_MEDIUM: StringName = &"medium"
@@ -80,15 +83,30 @@ const POI_NONE: StringName = &""
 const POI_HOUSE: StringName = &"house"
 const POI_TENT: StringName = &"tent"
 const POI_SUPPLY_POST: StringName = &"supply_post"
+const POI_WINDMILL: StringName = &"windmill"
+const POI_CAVE: StringName = &"cave"
 
 const POI_TABLE: Dictionary = {
 	POI_HOUSE: {"label": "폐가", "short": "집", "default_drops": 1},
 	POI_TENT: {"label": "야영 텐트", "short": "텐", "default_drops": 1},
 	POI_SUPPLY_POST: {"label": "보급 초소", "short": "초", "default_drops": 2},
+	POI_WINDMILL: {"label": "풍차", "short": "풍", "default_drops": 2},
+	POI_CAVE: {"label": "동굴", "short": "굴", "default_drops": 1},
 }
 
 # 진입·설치 시 거점(GameState.has_shelter)으로 인정하는 POI
-const SHELTER_POI_TYPES: Array[StringName] = [POI_HOUSE, POI_TENT]
+const SHELTER_POI_TYPES: Array[StringName] = [POI_HOUSE, POI_TENT, POI_CAVE]
+
+# 도시·호수는 구역(PATH_REGION_SIZE)마다 한 번 계획하는 3~6칸 덩어리. 첫 화면은 그대로 두려고 시작 지점에서 떨어뜨린다.
+const CLUSTER_MIN_SIZE: int = 3
+const CLUSTER_MAX_SIZE: int = 6
+const CLUSTER_HOME_DISTANCE: int = 4
+const CITY_REGION_CHANCE: float = 0.55 # 시작 구역은 항상 있다
+const LAKE_REGION_CHANCE: float = 0.60 # 강이 있는 구역에만, 강 끝에 붙여서
+const CITY_ENEMY_CHANCE: float = 0.35  # 도시 칸이 처음 드러날 때 적이 있을 확률 (상한은 지킨다)
+const WINDMILL_CHANCE: float = 0.04    # 평지·농지
+const CAVE_CHANCE: float = 0.12        # 언덕이거나 산에 붙은 칸
+const WINDMILL_SCOUT_RADIUS: int = 4
 
 # 확정 지형 테이블:
 # - plain: 1 AP, passable = true
@@ -107,6 +125,8 @@ const TERRAIN_TABLE: Dictionary = {
 	TERRAIN_RUINS: {"label": "폐허", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 0, "note": "은엄폐 · 폐품 파밍"},
 	TERRAIN_FARMLAND: {"label": "농지", "move_cost": 1, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": false, "vision_penalty": 0, "vision_bonus": 1, "note": "시야+1 · 식량 · 은신 불리"},
 	TERRAIN_CLIFF: {"label": "절벽", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0, "note": "인접한 칸에서 시야+1"},
+	TERRAIN_CITY: {"label": "도시", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_HIGH, "provides_cover": true, "vision_penalty": 0, "note": "적 밀집 · 의약품·도구 · 은엄폐"},
+	TERRAIN_LAKE: {"label": "호수", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0, "note": "옆 칸에서 채수·씻기"},
 }
 
 const VISIBILITY_NAMES: Dictionary = {
@@ -131,6 +151,7 @@ const AXIAL_DIRECTIONS: Array[Vector2i] = [
 var vision_radius: int = DEFAULT_VISION_RADIUS
 var player_coord: Vector2i = Vector2i.ZERO
 var last_witness_count: int = 0 # 마지막 이동에서 플레이어가 숲으로 들어가는 것을 본 적의 수
+var last_scout_count: int = 0 # 방금 이동에서 풍차로 새로 드러난 칸 수
 var last_river_crossing: Dictionary = {} # 마지막 이동이 도하였으면 {"river", "item_id", "broke"}
 var last_player_coord: Vector2i = Vector2i.ZERO
 ## 연속 도로 이동 보너스: 도로 1칸(1AP)을 걸으면 이어지는 다음 도로 칸은 0AP로 이동한다.
@@ -154,7 +175,7 @@ const ENEMY_DETECT_RANGE: int = 3
 const LAST_SEEN_SEARCH_STEPS: int = 12 # 목격한 숲까지 걸어갈 수 있는지 찾아보는 최대 걸음 수
 # 강을 건너는 도구. 앞에 있는 것부터 쓴다. wears: 쓸 때마다 내구도가 1 줄어든다
 const RIVER_CROSS_TOOLS: Array[Dictionary] = [
-	{"id": "grappling_hook", "ap": 2, "wears": false},
+	{"id": "grappling_hook", "ap": 2, "wears": false, "climbs": true},
 	{"id": "raft", "ap": 1, "wears": true},
 ]
 
@@ -305,7 +326,7 @@ func is_cover_tile(coord: Vector2i) -> bool:
 	var terrain: StringName = get_terrain(coord)
 	if terrain.is_empty() or not TERRAIN_TABLE.has(terrain):
 		return false
-	return bool((TERRAIN_TABLE[terrain] as Dictionary).get("provides_cover", false))
+	return bool((TERRAIN_TABLE[terrain] as Dictionary).get("provides_cover", false)) or get_poi_type(coord) == POI_CAVE
 
 
 func is_player_in_cover() -> bool:
@@ -1261,12 +1282,16 @@ static func is_river_terrain(terrain: StringName) -> bool:
 	return terrain == TERRAIN_RIVER or terrain == TERRAIN_WATER
 
 
-## 현재 타일 또는 6방향 인접 타일이 강물(river/water)인지 판별한다.
+static func is_water_terrain(terrain: StringName) -> bool:
+	return is_river_terrain(terrain) or terrain == TERRAIN_LAKE
+
+
+## 현재 타일 또는 6방향 인접 타일이 강이나 호수인지 판별한다.
 func is_near_river(coord: Vector2i) -> bool:
-	if has_tile(coord) and is_river_terrain(get_terrain(coord)):
+	if has_tile(coord) and is_water_terrain(get_terrain(coord)):
 		return true
 	for neighbor: Vector2i in get_neighbors(coord):
-		if has_tile(neighbor) and is_river_terrain(get_terrain(neighbor)):
+		if has_tile(neighbor) and is_water_terrain(get_terrain(neighbor)):
 			return true
 	return false
 
@@ -1331,6 +1356,11 @@ func _get_path_connection_mask(coord: Vector2i, kind: StringName) -> int:
 				is_redundant = true
 		if not is_redundant:
 			mask |= (1 << i)
+	# 강의 끝 칸은 옆 호수로 흘러들게 잇는다
+	if kind == &"river" and mask & (mask - 1) == 0:
+		for i: int in range(AXIAL_DIRECTIONS.size()):
+			if get_terrain(coord + AXIAL_DIRECTIONS[i]) == TERRAIN_LAKE:
+				return mask | (1 << i)
 	return mask
 
 
@@ -1614,6 +1644,10 @@ func _apply_path_plans_to_new_map() -> void:
 		elif (plan["road"] as Dictionary).has(coord):
 			(_tiles[coord] as Dictionary)["terrain"] = TERRAIN_PLAIN
 			set_tile_road(coord, true)
+		elif (plan["lake"] as Dictionary).has(coord):
+			set_tile(coord, TERRAIN_LAKE, VisibilityState.UNEXPLORED)
+		elif (plan["city"] as Dictionary).has(coord):
+			(_tiles[coord] as Dictionary)["terrain"] = TERRAIN_CITY
 
 
 func _build_path_plan(region: Vector2i, is_new_map: bool) -> Dictionary:
@@ -1621,7 +1655,59 @@ func _build_path_plan(region: Vector2i, is_new_map: bool) -> Dictionary:
 	rng.seed = hash([map_seed, region.x, region.y, "path_plan"])
 	var center: Vector2i = region * PATH_REGION_SIZE
 	var river: Dictionary = _plan_river(center, rng, is_new_map)
-	return {"river": river, "road": _plan_roads(region, center, river, is_new_map)}
+	var road: Dictionary = _plan_roads(region, center, river, is_new_map)
+	var blocked: Dictionary = river.merged(road)
+	var lake: Dictionary = _plan_lake(region, center, river, blocked, is_new_map)
+	blocked.merge(lake)
+	return {"river": river, "road": road, "lake": lake, "city": _plan_city(region, center, blocked, is_new_map)}
+
+
+## 강 끝에 맞닿는 3~6칸 호수. 강 끝이 아닌 다른 강 칸에는 붙지 않게 해 물길이 엉키지 않는다.
+func _plan_lake(region: Vector2i, center: Vector2i, river: Dictionary, blocked: Dictionary, is_new_map: bool) -> Dictionary:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, region.x, region.y, "lake_plan"])
+	if river.is_empty() or rng.randf() >= LAKE_REGION_CHANCE:
+		return {}
+	var shore: Dictionary = blocked.duplicate()
+	var starts: Array[Vector2i] = []
+	for c: Vector2i in river:
+		for nb: Vector2i in get_neighbors(c):
+			if _count_chain_neighbors(c, river) == 1 and _count_chain_neighbors(nb, river) == 1:
+				starts.append(nb)
+			else:
+				shore[nb] = true
+	return _grow_cluster(starts, center, shore, rng, is_new_map)
+
+
+func _plan_city(region: Vector2i, center: Vector2i, blocked: Dictionary, is_new_map: bool) -> Dictionary:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, region.x, region.y, "city_plan"])
+	if region != Vector2i.ZERO and rng.randf() >= CITY_REGION_CHANCE:
+		return {}
+	var starts: Array[Vector2i] = []
+	for _i: int in range(12):
+		starts.append(center + Vector2i(rng.randi_range(-RIVER_MARGIN, RIVER_MARGIN), rng.randi_range(-RIVER_MARGIN, RIVER_MARGIN)))
+	return _grow_cluster(starts, center, blocked, rng, is_new_map)
+
+
+## 시작 후보에서 이웃 칸으로 번져 3~6칸 덩어리를 만든다. 자리가 모자라면 빈 Dictionary.
+func _grow_cluster(starts: Array[Vector2i], center: Vector2i, blocked: Dictionary, rng: RandomNumberGenerator, is_new_map: bool) -> Dictionary:
+	var target: int = rng.randi_range(CLUSTER_MIN_SIZE, CLUSTER_MAX_SIZE)
+	for start: Vector2i in starts:
+		var cells: Dictionary = {}
+		var open: Array[Vector2i] = [start]
+		while not open.is_empty() and cells.size() < target:
+			var cell: Vector2i = open.pop_at(rng.randi_range(0, open.size() - 1))
+			var offset: Vector2i = cell - center
+			if cells.has(cell) or blocked.has(cell) or maxi(absi(offset.x), absi(offset.y)) >= PATH_REGION_HALF:
+				continue
+			if hex_distance(Vector2i.ZERO, cell) < CLUSTER_HOME_DISTANCE or (has_tile(cell) and not is_new_map):
+				continue
+			cells[cell] = true
+			open.append_array(get_neighbors(cell))
+		if cells.size() >= CLUSTER_MIN_SIZE:
+			return cells
+	return {}
 
 
 func _count_chain_neighbors(coord: Vector2i, chain_set: Dictionary) -> int:
@@ -1863,7 +1949,7 @@ func _export_path_plans() -> Dictionary:
 	var payload: Dictionary = {}
 	for region: Vector2i in _path_plans:
 		var entry: Dictionary = {}
-		for kind: String in ["river", "road"]:
+		for kind: String in PATH_PLAN_KINDS:
 			var list: Array = []
 			for c: Vector2i in (_path_plans[region] as Dictionary)[kind] as Dictionary:
 				list.append([c.x, c.y])
@@ -1881,8 +1967,8 @@ func _import_path_plans(raw: Variant) -> void:
 		var entry_v: Variant = (raw as Dictionary)[key]
 		if parts.size() != 2 or not (entry_v is Dictionary):
 			continue
-		var plan: Dictionary = {"river": {}, "road": {}}
-		for kind: String in ["river", "road"]:
+		var plan: Dictionary = {"river": {}, "road": {}, "lake": {}, "city": {}}
+		for kind: String in PATH_PLAN_KINDS: # 구버전 세이브의 구역에는 호수·도시가 없다
 			var list_v: Variant = (entry_v as Dictionary).get(kind, [])
 			if list_v is Array:
 				for pair: Variant in list_v as Array:
@@ -1937,11 +2023,13 @@ func expand_around(center: Vector2i, expand_radius: int = -1) -> int:
 ## 새로 생긴 칸에 배회하는 적을 놓는다. 좌표마다 정해진 난수를 써서 다시 불러와도 결과가 같다.
 func _try_seed_wanderer(coord: Vector2i) -> void:
 	var day: int = _get_current_day()
-	if day < WANDER_SPAWN_FIRST_DAY or not is_passable(coord) or hex_distance(player_coord, coord) < 2 or not get_poi_type(coord).is_empty():
+	var is_city: bool = get_terrain(coord) == TERRAIN_CITY
+	if (day < WANDER_SPAWN_FIRST_DAY and not is_city) or not is_passable(coord) or hex_distance(player_coord, coord) < 2 or not get_poi_type(coord).is_empty():
 		return
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = hash([map_seed, coord.x, coord.y, "wander"])
-	if rng.randf() >= _get_balance("wander_spawn_pct", WANDER_SPAWN_CHANCE * 100.0) / 100.0 * _get_enemy_density_mult():
+	var chance: float = CITY_ENEMY_CHANCE if is_city else _get_balance("wander_spawn_pct", WANDER_SPAWN_CHANCE * 100.0) / 100.0
+	if rng.randf() >= chance * _get_enemy_density_mult():
 		return
 	if get_hostile_entities().size() >= get_current_enemy_cap(day):
 		return
@@ -1983,9 +2071,14 @@ func _generate_tile_at(coord: Vector2i) -> void:
 	if (plan["river"] as Dictionary).has(coord):
 		set_tile(coord, TERRAIN_RIVER, VisibilityState.UNEXPLORED)
 		return
+	if (plan["lake"] as Dictionary).has(coord):
+		set_tile(coord, TERRAIN_LAKE, VisibilityState.UNEXPLORED)
+		return
 	var is_road: bool = (plan["road"] as Dictionary).has(coord)
 	var rng: RandomNumberGenerator = _make_tile_rng(coord)
 	var terrain: StringName = _pick_base_terrain(rng.randf())
+	if (plan["city"] as Dictionary).has(coord):
+		terrain = TERRAIN_CITY
 	set_tile(coord, TERRAIN_PLAIN if is_road else terrain, VisibilityState.UNEXPLORED)
 	if is_road:
 		set_tile_road(coord, true)
@@ -1996,7 +2089,36 @@ func _generate_tile_at(coord: Vector2i) -> void:
 		var poi: StringName = _pick_poi(rng.randf())
 		if poi != POI_NONE:
 			set_tile_poi(coord, poi)
+		elif not is_road:
+			_try_place_landmark(coord, terrain)
 	_apply_terrain_variant(coord)
+
+
+## 풍차(평지)와 동굴(언덕이거나 산에 붙은 칸)을 드물게 놓는다. 별도 난수라 기존 배치는 바뀌지 않는다.
+func _try_place_landmark(coord: Vector2i, terrain: StringName) -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, coord.x, coord.y, "landmark"])
+	var roll: float = rng.randf()
+	var is_rocky: bool = terrain == TERRAIN_HILL or terrain != TERRAIN_CITY and get_neighbors(coord).any(func(nb: Vector2i) -> bool: return (get_terrain(nb) if has_tile(nb) else _pick_base_terrain(_make_tile_rng(nb).randf())) in [TERRAIN_MOUNTAIN, TERRAIN_CLIFF])
+	if is_rocky and roll < CAVE_CHANCE:
+		set_tile_poi(coord, POI_CAVE)
+	elif terrain == TERRAIN_PLAIN and roll >= 1.0 - WINDMILL_CHANCE:
+		set_tile_poi(coord, POI_WINDMILL)
+
+
+## 주변 radius칸을 한 번 훑어보게 한다. 다음에 시야가 갱신되면 '탐험함'으로 남는다. 새로 드러난 칸 수를 돌려준다.
+func reveal_area(center: Vector2i, radius: int) -> int:
+	if dynamic_expansion_enabled:
+		expand_around(center, radius)
+	var revealed: int = 0
+	for key: Variant in _tiles.keys():
+		if hex_distance(center, key as Vector2i) <= radius:
+			var tile: Dictionary = _tiles[key] as Dictionary
+			if int(tile.get("visibility", VisibilityState.UNEXPLORED)) == VisibilityState.UNEXPLORED:
+				revealed += 1
+			tile["visibility"] = VisibilityState.VISIBLE
+	visibility_changed.emit()
+	return revealed
 
 
 func export_tile_progress() -> Dictionary:
@@ -2286,21 +2408,28 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 	if dynamic_expansion_enabled:
 		expand_around(player_coord, maxi(vision_radius, get_effective_vision_radius()) + 1)
 	update_visibility()
+	last_scout_count = reveal_area(player_coord, WINDMILL_SCOUT_RADIUS) if get_poi_type(player_coord) == POI_WINDMILL else 0
 	sync_shelter_state(state)
 	player_moved.emit(player_coord)
 	return true
 
 
 # ==============================================================================
-# 도하: 옆에 있는 강 칸을 고르면 도구를 써서 맞은편 칸으로 건너간다 (강 위에 멈춰 서지 않는다)
+# 도하: 옆에 있는 강 칸을 고르면 도구를 써서 맞은편 칸으로 건너간다 (강 위에 멈춰 서지 않는다). 갈고리 밧줄은 산·절벽도 넘는다
 # ==============================================================================
-## 강 칸이 아니거나 플레이어 옆이 아니면 빈 Dictionary. has_route: 도구와 내릴 곳이 모두 있다.
+## 강 칸(갈고리가 있으면 산·절벽 포함)이 아니거나 플레이어 옆이 아니면 빈 Dictionary. has_route: 도구와 내릴 곳이 모두 있다.
 func get_river_crossing(river_coord: Vector2i, state: Node) -> Dictionary:
-	if not has_tile(river_coord) or not is_river_terrain(get_terrain(river_coord)) or hex_distance(player_coord, river_coord) != 1:
+	if not has_tile(river_coord) or hex_distance(player_coord, river_coord) != 1:
+		return {}
+	var is_climb: bool = get_terrain(river_coord) in [TERRAIN_MOUNTAIN, TERRAIN_CLIFF]
+	if not is_climb and not is_river_terrain(get_terrain(river_coord)):
 		return {}
 	var landing: Variant = _find_river_landing(river_coord)
-	var tool: Dictionary = _find_river_tool(state)
+	var tool: Dictionary = _find_river_tool(state, is_climb)
+	if is_climb and tool.is_empty():
+		return {}
 	return {
+		"is_climb": is_climb,
 		"has_route": landing is Vector2i and not tool.is_empty(),
 		"has_landing": landing is Vector2i,
 		"has_tool": not tool.is_empty(),
@@ -2322,7 +2451,7 @@ func _find_river_landing(river_coord: Vector2i) -> Variant:
 	return null
 
 
-func _find_river_tool(state: Node) -> Dictionary:
+func _find_river_tool(state: Node, is_climb: bool = false) -> Dictionary:
 	if state == null or not state.has_method("get_cards"):
 		return {}
 	var cards: Array = state.call("get_cards")
@@ -2330,6 +2459,8 @@ func _find_river_tool(state: Node) -> Dictionary:
 	var ap: int = int(state.get("current_ap")) if state.get("current_ap") != null else 0
 	var fallback: Dictionary = {}
 	for spec: Dictionary in RIVER_CROSS_TOOLS:
+		if is_climb and not bool(spec.get("climbs", false)):
+			continue
 		var found: Dictionary = {}
 		if str(equipped.get("id", "")) == spec["id"]:
 			found = spec.duplicate()

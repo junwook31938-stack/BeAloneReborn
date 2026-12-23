@@ -2006,7 +2006,7 @@ func _initialize() -> void:
 
 	# 29-c. 배낭 조합 탭 빠른 레시피 선택 칩 바 노출 확인
 	assert(hud_loop.open_backpack_modal(hud_script.BACKPACK_TAB_CRAFT), "배낭 조합 탭 열기 실패")
-	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 8 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 8장과 재료 카드가 표시되어야 함")
+	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 10 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 10장과 재료 카드가 표시되어야 함")
 	assert(hud_loop.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and not hud_loop._backpack_materials_box.visible, "사용 탭 전환 시 조합 재료 줄은 숨겨져야 함")
 	hud_loop.close_backpack_modal()
 
@@ -2023,6 +2023,8 @@ func _initialize() -> void:
 	await _test_batch_b(gs_script, hud_script)
 	await _test_batch_c(gs_script, hud_script)
 	await _test_event_checks(gs_script, hud_script)
+	_test_landmarks(gs_script)
+	_test_new_tools(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -3347,3 +3349,114 @@ func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.free()
 	gs.free()
 	print("[PASS] 51. 맵 이벤트 10종 스탯·아이템 판정과 표시 일치 확인")
+
+
+# 52) Batch E-1: 도시·호수 덩어리(3~6칸), 풍차 정찰, 동굴 거점, 호숫가 채수
+func _test_landmarks(gs_script: GDScript) -> void:
+	var hex_script: GDScript = load("res://scripts/core/hex_grid.gd")
+	var gs = gs_script.new()
+	gs.reset_state(false)
+	var found: Dictionary = {"city": 0, "lake": 0, "windmill": 0, "cave": 0}
+	for map_seed: int in [11, 12, 13, 14]:
+		var grid = hex_script.new(gs)
+		grid.generate_demo_map(3, map_seed)
+		for c: Vector2i in grid.get_all_coords():
+			assert(not [&"city", &"lake"].has(grid.get_terrain(c)), "첫 화면에는 도시·호수가 없어야 함")
+		grid.expand_around(Vector2i.ZERO, 10)
+		for region: Vector2i in grid._path_plans:
+			var plan: Dictionary = grid._path_plans[region]
+			for kind: String in ["city", "lake"]:
+				var cells: Dictionary = plan[kind]
+				assert(cells.is_empty() or cells.size() >= 3 and cells.size() <= 6, "%s 덩어리는 3~6칸이어야 함: %d" % [kind, cells.size()])
+				for c: Vector2i in cells:
+					assert(not plan["river"].has(c) and not plan["road"].has(c), "강·도로와 겹치면 안 됨")
+			var lake: Dictionary = plan["lake"]
+			assert(lake.is_empty() or lake.keys().any(func(c: Vector2i) -> bool: return hex_script.get_neighbors(c).any(func(nb: Vector2i) -> bool: return plan["river"].has(nb))), "호수는 강과 맞닿아야 함")
+		assert(not (grid._path_plans[Vector2i.ZERO]["city"] as Dictionary).is_empty(), "시작 구역에는 도시가 있어야 함")
+		assert(grid.get_hostile_entities().size() <= maxi(2, grid.get_current_enemy_cap(1)), "도시의 적도 상한을 지켜야 함")
+		for c: Vector2i in grid.get_all_coords():
+			for key: String in found:
+				if String(grid.get_terrain(c)) == key or String(grid.get_poi_type(c)) == key:
+					found[key] += 1
+		var copy = hex_script.new(gs)
+		copy.import_tile_progress(JSON.parse_string(JSON.stringify(grid.export_tile_progress())))
+		assert(copy._path_plans == grid._path_plans and copy.get_all_coords().size() == grid.get_all_coords().size(), "도시·호수 계획은 저장·로드로 유지되어야 함")
+	for key: String in found:
+		assert(found[key] > 0, "%s 이(가) 맵에 나와야 함: %s" % [key, found])
+	assert(found["windmill"] < found["cave"] + found["city"] and found["windmill"] <= 60, "풍차는 드물어야 함: %s" % found)
+	# 구버전 세이브의 구역 계획에는 호수·도시 키가 없다
+	var old_grid = hex_script.new(gs)
+	old_grid._import_path_plans({"0,0": {"river": [[1, 1]], "road": []}})
+	assert((old_grid._path_plans[Vector2i.ZERO]["lake"] as Dictionary).is_empty() and (old_grid._path_plans[Vector2i.ZERO]["city"] as Dictionary).is_empty(), "구버전 구역 계획은 빈 도시·호수로 읽어야 함")
+
+	# 풍차 정찰
+	var scout = hex_script.new(gs)
+	scout.generate_demo_map(3, 77)
+	scout.set_tile(Vector2i(1, 0), &"plain", 1)
+	scout.set_tile(Vector2i.ZERO, &"plain", 1)
+	scout.set_tile_poi(Vector2i(1, 0), &"windmill")
+	gs.current_ap = 4
+	assert(scout.try_move_to(Vector2i(1, 0), gs) and scout.last_scout_count > 0, "풍차에 들어가면 안개가 걷혀야 함")
+	for c: Vector2i in scout.get_all_coords():
+		assert(hex_script.hex_distance(scout.player_coord, c) > 4 or scout.get_visibility(c) != hex_script.VisibilityState.UNEXPLORED, "풍차 주변 4칸이 모두 드러나야 함")
+	# 동굴: 거점·은폐
+	scout.set_tile(Vector2i(2, 0), &"hill", 1)
+	scout.set_tile_poi(Vector2i(2, 0), &"cave")
+	gs.current_ap = 4
+	assert(scout.try_move_to(Vector2i(2, 0), gs) and gs.has_shelter and scout.is_player_in_cover(), "동굴은 거점이자 은폐 장소여야 함")
+	# 호숫가
+	var pond = hex_script.new(gs)
+	pond.set_tile(Vector2i.ZERO, &"plain", 2)
+	pond.set_tile(Vector2i(1, 0), &"lake", 2)
+	assert(pond.is_near_river(Vector2i.ZERO) and not pond.is_passable(Vector2i(1, 0)) and pond.get_river_crossing(Vector2i(1, 0), gs).is_empty(), "호숫가에서는 채수할 수 있고 호수는 건널 수 없어야 함")
+	gs.free()
+	print("[PASS] 52. 도시·호수·풍차·동굴 배치와 효과 확인")
+
+
+# 53) Batch E-2: 조명탄·주사기·갈고리 밧줄의 지도·전투 사용, 드롭·조합·분해
+func _test_new_tools(gs_script: GDScript, hud_script: GDScript) -> void:
+	var forage_script: GDScript = load("res://scripts/core/foraging_system.gd")
+	var b: Dictionary = _make_board(gs_script, hud_script, 6)
+	var gs = b["gs"]
+	var grid = b["grid"]
+	var hud = b["hud"]
+	var forage = forage_script.new(grid, gs, 5)
+	hud.set_foraging_system(forage)
+	grid.set_player_coord(Vector2i.ZERO, true)
+	grid.set_tile(Vector2i(4, 0), &"plain", 0)
+	# 지도
+	gs.add_card({"id": "signal_flare"})
+	assert(hud.trigger_use_card(0)["ok"] and gs.get_card_count() == 0 and forage.accumulated_noise == 3 and grid.get_visibility(Vector2i(4, 0)) == 2, "조명탄은 주변 4칸을 밝히고 소음 3을 내야 함")
+	gs.set_hp(40)
+	gs.set_infection(50)
+	gs.add_card({"id": "syringe"})
+	assert(hud.trigger_use_card(0)["ok"] and gs.hp == 65 and gs.infection == 30 and gs.get_card_count() == 0, "주사기는 체력 +25·감염 -20이어야 함")
+	# 전투
+	gs.current_ap = 4
+	for id: String in ["signal_flare", "syringe", "grappling_hook"]:
+		gs.add_card({"id": id})
+	assert(hud.start_manual_combat([{"preset": &"zombie"}], false, "도구 시험", 30), "전투 시작 실패")
+	var chips: Array = hud.get_combat_chip_entries()
+	assert(chips.size() == 3 and chips.all(func(c: Dictionary) -> bool: return int(c["count"]) == 1), "세 도구가 전투 칩에 한 번씩 나와야 함: %s" % [chips])
+	var session = hud._active_combat_session
+	var flee_before: float = float(session.compute_flee_chance(0)["chance"]) if session.compute_flee_chance(0).has("chance") else 0.0
+	for id: String in ["grappling_hook", "signal_flare", "syringe"]:
+		var index: int = gs.get_cards().find_custom(func(c: Dictionary) -> bool: return c["id"] == id)
+		assert(bool(session._execute_use_item_action({"card_index": index})["ok"]), "%s 전투 사용 실패" % id)
+	assert(int(session.player["item_flee_bonus_pct"]) == 60 and flee_before <= 1.0, "조명탄 도주 보정은 60%p여야 함")
+	assert(_count_id(gs, "signal_flare") == 0 and _count_id(gs, "syringe") == 0 and _count_id(gs, "grappling_hook") == 1, "소모품은 줄고 갈고리는 남아야 함")
+	hud.close_manual_combat(true)
+	# 갈고리로 산 넘기 (직접 고른 칸만)
+	grid.set_tile(Vector2i(1, 0), &"mountain", 2)
+	gs.current_ap = 4
+	assert(grid.get_river_crossing(Vector2i(1, 0), gs)["is_climb"] and grid.try_move_to(Vector2i(1, 0), gs) and grid.player_coord == Vector2i(2, 0) and gs.current_ap == 2, "갈고리로 산을 넘어야 함")
+	# 드롭·조합·분해
+	for id: String in ["signal_flare", "syringe", "grappling_hook"]:
+		var in_drops: bool = false
+		for table: Dictionary in [forage_script.FORAGE_TABLE, forage_script.POI_DROP_TABLES]:
+			for entry: Variant in table.values():
+				for drop: Dictionary in (entry["drops"] if entry is Dictionary else entry):
+					in_drops = in_drops or drop["id"] == id
+		assert(in_drops and forage_script.DETERMINISTIC_CRAFT_RECIPES.has(id) and forage_script.DETERMINISTIC_DISMANTLE_RECIPES.has(id), "%s 드롭·조합·분해 누락" % id)
+	_free_board(b)
+	print("[PASS] 53. 조명탄·주사기·갈고리 밧줄 사용 확인")

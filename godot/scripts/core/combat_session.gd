@@ -665,7 +665,8 @@ func _execute_use_item_action(options: Dictionary) -> Dictionary:
 func _use_flee_item(card_index: int, card: Dictionary, flee_pct: int, foraging_script: Variant) -> Dictionary:
 	if int(player.get("item_flee_bonus_pct", 0)) >= flee_pct:
 		return {"ok": false, "reason": &"already_active", "outcome": outcome, "turn": turn_count}
-	_game_state.call("remove_card_at", card_index)
+	if not bool((foraging_script.call("get_combat_effect", card) as Dictionary).get("reusable", false)):
+		_game_state.call("remove_card_at", card_index)
 	player["item_flee_bonus_pct"] = flee_pct
 	var item_label: String = str(foraging_script.call("get_item_label", card, false))
 	last_dice_snapshot = {

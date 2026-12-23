@@ -22,7 +22,7 @@ const COMBAT_ART_DIRS: Array[String] = ["res://assets/ui/combat/", "res://assets
 const COMBAT_QUICK_ICONS: Dictionary = {
 	"bandage": "bandage", "smoke_bomb": "smoke_bomb", "antibiotics": "pill_bottle", "painkiller": "pill_bottle",
 	"medkit": "syringe", "canned_food": "canned_food", "ration_pack": "canned_food",
-	"knife": "knife", "flare": "flare", "syringe": "syringe", "grappling_hook": "rope_hook",
+	"knife": "knife", "flare": "flare", "signal_flare": "flare", "syringe": "syringe", "grappling_hook": "rope_hook",
 }
 const COMBAT_CHIP_LIMIT: int = 3
 # V2-19 발열: 턴제 화면이라 모바일은 30fps로 충분하다. 데스크톱의 Engine.max_fps는 건드리지 않는다.
@@ -1832,6 +1832,9 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 		charge_note = " · 빈 물통 전환"
 	elif int(res.get("remaining_charges", 0)) > 0:
 		charge_note = " · 잔여 %d회" % int(res.get("remaining_charges", 0))
+	var field: Dictionary = res.get("field", {}) as Dictionary
+	if not field.is_empty():
+		delta_summary = _tr("ui.log.flare", "주변 %d칸 정찰 · 새로 드러난 칸 %d · 소음 +%d", [int(field["reveal_radius"]), int(res["revealed_tiles"]), int(field["noise"])])
 	_append_log("사용", "%s (%s%s)" % [item_label, delta_summary, charge_note], COLOR_OK)
 	_play_sfx(&"sfx_card_use")
 	if bool(res.get("infection_treated", false)):
@@ -5252,6 +5255,8 @@ func _get_cross_target() -> Dictionary:
 	coords.append_array(HexGrid.get_neighbors(grid.player_coord))
 	for coord: Vector2i in coords:
 		var crossing: Dictionary = grid.get_river_crossing(coord, _game_state)
+		if bool(crossing.get("is_climb", false)) and coord != coords[0]:
+			continue # 산·절벽은 직접 골랐을 때만 넘는다
 		if not crossing.is_empty() and (target["crossing"].is_empty() or (bool(crossing["has_landing"]) and not bool(target["crossing"]["has_landing"]))):
 			target = {"coord": coord, "crossing": crossing}
 	return target
@@ -6488,7 +6493,9 @@ func update_tile_info(summary: Dictionary) -> void:
 				move_text = "이동: 비인접(%dAP)" % move_cost
 
 	var crossing: Dictionary = summary.get("river_crossing", {}) as Dictionary
-	if HexGrid.is_river_terrain(StringName(summary.get("terrain", &""))) and not is_player_tile:
+	if bool(crossing.get("is_climb", false)):
+		move_text = _tr("ui.tile.climb_ready", "넘어가기: %dAP · %s", [int(crossing["cost"]), _get_item_display_name({"id": crossing["item_id"]}, false)]) if bool(crossing["has_landing"]) else _tr("ui.tile.climb_blocked", "넘어가기: 반대편에 설 곳이 없음")
+	elif HexGrid.is_river_terrain(StringName(summary.get("terrain", &""))) and not is_player_tile:
 		if crossing.is_empty():
 			move_text = _tr("ui.tile.cross_far", "도하: 강 바로 옆에서 가능")
 		elif not bool(crossing["has_landing"]):
@@ -6621,7 +6628,7 @@ func _refresh_tile_action_buttons() -> void:
 		var can_exec_move: bool = has_map and interactive and (has_ap or move_cost == 0) and valid and (not is_player_tile) and can_move
 		var move_btn_text: String = "이동 (%dAP)" % move_cost if (can_exec_move and move_cost >= 0) else "이동"
 		if can_exec_move and not (_focused_tile_summary.get("river_crossing", {}) as Dictionary).is_empty():
-			move_btn_text = _tr("ui.tile.cross_button", "도하 (%dAP)", [move_cost])
+			move_btn_text = _tr("ui.tile.climb_button", "넘기 (%dAP)", [move_cost]) if bool(_focused_tile_summary["river_crossing"].get("is_climb", false)) else _tr("ui.tile.cross_button", "도하 (%dAP)", [move_cost])
 		if _tile_move_button != null:
 			_tile_move_button.disabled = not can_exec_move
 			_tile_move_button.text = move_btn_text
@@ -7821,6 +7828,8 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 	_append_log("이동", "(%d, %d) 도착" % [coord.x, coord.y], COLOR_OK)
 	var move_grid: Variant = _resolve_active_hex_grid()
 	_play_sfx(&"sfx_move_road" if move_grid != null and bool(move_grid.call("is_road_tile", coord)) else &"sfx_move_grass")
+	if move_grid != null and int(move_grid.get("last_scout_count")) > 0:
+		_append_log("정찰", _tr("ui.log.windmill", "풍차에 올라 새로운 칸 %d곳을 찾았습니다", [int(move_grid.get("last_scout_count"))]), COLOR_OK)
 	if move_grid != null and int(move_grid.get("last_witness_count")) > 0:
 		_append_log("은엄폐", _tr("ui.log.witness", "숨는 모습을 적 %d체가 봤습니다. 그 숲까지 쫓아옵니다", [int(move_grid.get("last_witness_count"))]), COLOR_CAUTION)
 	if move_grid != null and bool((move_grid.get("last_river_crossing") as Dictionary).get("broke", false)):
@@ -13516,7 +13525,7 @@ func is_combat_quick_items_open() -> bool:
 
 ## 전투에서 쓸 수 있는 가방 아이템: 일반 소비품 + 연막탄 같은 전투 전용품. [{"index", "card", "effect", "flee_pct"}]
 func get_combat_item_entries() -> Array[Dictionary]:
-	var entries: Array[Dictionary] = get_usable_card_entries()
+	var entries: Array[Dictionary] = get_usable_card_entries().filter(func(e: Dictionary) -> bool: return ForagingSystem.get_combat_effect(e["card"] as Dictionary).is_empty())
 	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("get_cards"):
 		return entries
 	var cards: Array = _game_state.call("get_cards") as Array
