@@ -73,7 +73,7 @@ const RELIC_ICON_DIR: String = "res://assets/relics/" # 그림이 없으면 별�
 const TRAP_ITEM_ID: String = "snare"
 const TRAP_DEFAULT_USES: int = 4
 const NO_NOISE_SOURCE: Vector2i = Vector2i(999999, 999999)
-const LEFT_PANEL_WIDTH: float = 368.0
+const LEFT_PANEL_WIDTH: float = 392.0
 const RIGHT_PANEL_WIDTH: float = 310.0
 const COMBAT_POPUP_WIDTH: float = 360.0
 const EVENT_ART_WIDTH_RATIO: float = 0.5 # 이벤트 창 그림의 화면 대비 최대 폭과 높이
@@ -81,7 +81,7 @@ const EVENT_ART_HEIGHT_RATIO: float = 0.5
 const BACKPACK_POPUP_WIDTH: float = 620.0
 const DEATH_WARNING_POPUP_WIDTH: float = 340.0
 const REFERENCE_VIEWPORT_SIZE: Vector2 = Vector2(1280.0, 720.0)
-const MIN_FONT_SIZE: int = 16
+const MIN_FONT_SIZE: int = 18
 const MOBILE_MIN_FONT_SIZE: int = 18
 const MIN_TOUCH_TARGET_HEIGHT: float = 56.0
 const DESKTOP_MIN_BUTTON_HEIGHT: float = 46.0
@@ -95,7 +95,10 @@ const LOG_EXPANDED_BG_ALPHA: float = 0.78
 const CLEAN_RIBBON_HEIGHT: float = 90.0
 const COMPACT_RIBBON_HEIGHT: float = 186.0 # 세로 화면 2줄 리본 (폭 1152 기준, 폭에 비례)
 const RIBBON_MODAL_HEIGHT: float = 58.0
-const BACKPACK_RAIL_WIDTH: float = 98.0
+const BACKPACK_RAIL_WIDTH: float = 112.0
+const BACKPACK_LEFT_WIDTH: float = 296.0
+const BACKPACK_DETAIL_WIDTH: float = 262.0
+const BACKPACK_MATERIAL_WIDTH: float = 116.0
 const RIBBON_NUMBER_SAMPLE: String = "100!" # 칸 폭은 항상 3자리 숫자 + 위험 표시 기준으로 고정한다
 const RIBBON_DELTA_SAMPLE: String = "▼100"
 # 상단 리본에 보일 항목. 순서·아이콘·방향을 바꾸려면 여기만 고친다. 이름과 설명은 ui.vital.<key>.name / .desc
@@ -117,12 +120,12 @@ const ACTION_ROW_HEIGHT: float = 52.0
 const CARD_FRAME_STANDARD: Array = ["res://assets/cards/frame_card_standard.png", Rect2(0.055, 0.045, 0.89, 0.91)]
 const CARD_FRAME_GOLD: Array = ["res://assets/cards/frame_card_gold.png", Rect2(0.095, 0.062, 0.81, 0.876)]
 const ITEM_ART_REGION: Rect2 = Rect2(0.10, 0.10, 0.80, 0.80) # 원본 그림의 빈 가장자리를 뺀 영역
-const ITEM_CARD_ASPECT: float = 1.40 # 높이 / 폭
+const ITEM_CARD_ASPECT: float = 1.20 # 높이 / 폭
 const BACKPACK_CARD_COLUMNS_WIDE: int = 4
 const BACKPACK_CARD_COLUMNS_COMPACT: int = 5
-const POPOVER_ITEM_HEIGHT: float = 52.0
+const POPOVER_ITEM_HEIGHT: float = 58.0
 const POPOVER_ITEM_WIDTH: float = 290.0
-const POPOVER_ITEM_ROWS: float = 4.5 # 이보다 많으면 반쯤 보이는 줄로 더 있음을 알리고 스크롤한다
+const POPOVER_ITEM_ROWS: float = 3.5 # 이보다 많으면 반쯤 보이는 줄로 더 있음을 알리고 스크롤한다
 const DOUBLE_TAP_MSEC: int = 400
 const ACTION_REPEAT_LOCK_MSEC: int = 350 # 연속 터치 한 번으로 행동이 두 번 실행되지 않게 막는 시간
 const CLEAN_LOG_BAR_WIDTH: float = 600.0
@@ -146,9 +149,9 @@ const INVERSE_VITAL_WARN_RATIO: float = 0.70
 const COLOR_KIT_SCRIM: Color = Color(0.93, 0.87, 0.77, 0.62) # 새 창 뒤를 덮는 밝은 양피지색
 const BODY_TEMP_BAR_RANGE: Vector2 = Vector2(30.0, 42.0) # 체온 막대 양 끝(℃)
 const COMBAT_END_HOLD_SEC: float = 0.8 # 마지막 타격 뒤 보상·결과 창이 열리기까지
-const KIT_ICON_SIZE: float = 26.0 # 버튼 아이콘 공통 크기 (V2-04)
+const KIT_ICON_SIZE: float = 34.0 # 버튼 아이콘 공통 크기 (V2-04)
 const CORNER_CLOSE_BUTTON_SIZE: Vector2 = Vector2(32.0, 30.0)
-const RIGHT_PARCHMENT_PANEL_WIDTH: float = 400.0
+const RIGHT_PARCHMENT_PANEL_WIDTH: float = 436.0
 const MAX_POPUP_ROLL_LINES: int = 4
 const POPUP_FADE_DURATION: float = 0.16
 const BACKPACK_TAB_USE: StringName = &"use"
@@ -391,6 +394,8 @@ var _loot_title_label: Label = null
 var _loot_weight_label: Label = null
 var _loot_weight_bar: ProgressBar = null
 var _loot_items_row: HFlowContainer = null
+var _loot_items_scroll: ScrollContainer = null
+var _loot_columns: BoxContainer = null
 var _loot_item_toggle_buttons: Dictionary = {}
 var _loot_selected_item_ids: Dictionary = {}
 var _loot_body_label: Label = null
@@ -440,8 +445,7 @@ var _backpack_tab_dismantle_button: Button = null
 var _backpack_tab_reliquary_button: Button = null
 var _backpack_reliquary_box: PanelContainer = null
 var _backpack_reliquary_list_vbox: VBoxContainer = null
-var _backpack_active_effects_label: Label = null
-var _backpack_vital_bars: Dictionary = {}
+var _backpack_detail_effect_label: Label = null
 var _backpack_derived_chips: Dictionary = {}
 var _backpack_stat_badges: Dictionary = {}
 var _backpack_detail_name_label: Label = null
@@ -485,7 +489,6 @@ var _backpack_discard_button: Button = null
 var _backpack_empty_button: Button = null
 var _backpack_close_button: Button = null
 var _backpack_ap_guide_label: Label = null
-var _backpack_weight_bar: ProgressBar = null
 var _backpack_weight_label: Label = null
 var _backpack_equip_slot_buttons: Dictionary = {}
 var _backpack_active_tab: StringName = BACKPACK_TAB_USE
@@ -654,7 +657,7 @@ var _combat_quick_item_open: bool = false
 var _combat_action_buttons_row: HBoxContainer = null
 var _combat_attack_button: Button = null
 var _combat_use_item_button: Button = null
-var _combat_chip_box: VBoxContainer = null
+var _combat_chip_box: HBoxContainer = null
 var _combat_modifier_label: Label = null
 var _combat_turn_prompt_label: Label = null
 var _combat_action_sub_row: HBoxContainer = null
@@ -3168,6 +3171,9 @@ func _build_ui() -> void:
 	_panel_style_top_transparent.content_margin_bottom = 0.0
 
 	_root_control = Control.new()
+	var base_theme: Theme = Theme.new()
+	base_theme.default_font_size = MIN_FONT_SIZE
+	_root_control.theme = base_theme
 	_root_control.name = "HudRoot"
 	_root_control.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root_control.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3243,7 +3249,7 @@ func _style_dock_button(button: Button, height: float) -> void:
 	var icon: TextureRect = _dock_button_icons[button] as TextureRect
 	var slice_scale: float = height / float(source.get_height()) if source != null else height / 364.0
 	# 소켓 중심은 원본 조각에서 왼쪽 192px, 한 변 172px
-	var icon_half: float = 80.0 * slice_scale
+	var icon_half: float = maxf(17.0, 80.0 * slice_scale)
 	icon.offset_left = 192.0 * slice_scale - icon_half
 	icon.offset_right = 192.0 * slice_scale + icon_half
 	icon.offset_top = -icon_half
@@ -3289,7 +3295,7 @@ func _layout_clean_log_bar() -> void:
 	_top_bar_panel.offset_top = top
 	_top_bar_panel.offset_bottom = top
 	_log_expand_button.custom_minimum_size = Vector2(0.0, 26.0)
-	_log_expand_button.add_theme_font_size_override("font_size", 13)
+	_log_expand_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	if _log_expanded:
 		# 펼침 높이는 하단 독을 덮지 않는 범위로 제한한다 (나머지는 스크롤).
 		var max_h: float = clampf(vp_size.y - top - float(_last_responsive_metrics["min_button_height"]) * 2.0 - 120.0, COLLAPSED_LOG_SCROLL_HEIGHT, EXPANDED_LOG_SCROLL_HEIGHT)
@@ -3646,8 +3652,8 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_layout_event_choice_box.call_deferred() # 공용 글자 크기 조정이 끝난 뒤 다시 맞춘다
 
 	# 시안 B 보드 책 모달 와이드 반응형 폭 (모바일 친화 확대 UI에 맞춘 넉넉한 폭)
-	var book_wide_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.88, 760.0, 1120.0)
-	var book_mid_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.78, 680.0, 960.0)
+	var book_wide_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.94, 760.0, 1300.0)
+	var book_mid_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.92, 680.0, 1200.0)
 	if _load_confirm_panel != null and is_instance_valid(_load_confirm_panel):
 		_load_confirm_panel.custom_minimum_size = Vector2(float(m["popup_width"]), 0.0)
 	if _end_turn_confirm_panel != null and is_instance_valid(_end_turn_confirm_panel):
@@ -3679,13 +3685,15 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_death_warning_panel.custom_minimum_size = Vector2(float(m["death_warning_width"]), 0.0)
 	if _loot_popup_panel != null and is_instance_valid(_loot_popup_panel):
 		_loot_popup_panel.custom_minimum_size = Vector2(book_mid_w, 0.0)
+		_loot_columns.vertical = is_compact
+		_loot_items_scroll.custom_minimum_size.y = 220.0
 
 	for entry: Dictionary in _responsive_labels:
 		var lbl: Label = entry.get("label", null) as Label
 		if lbl != null and is_instance_valid(lbl):
 			var base_sz: int = int(entry.get("base_size", 12))
 			var scaled_sz: int = clampi(int(roundf(float(base_sz) * scale_factor * 1.48)), min_font, 36)
-			lbl.add_theme_font_size_override("font_size", scaled_sz)
+			lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, scaled_sz))
 
 	if style_b_clean_board_layout and not is_compact:
 		var side_labels: Array[Label] = [_tile_title_label, _threat_level_label, _top_log_title_label, _threat_forecast_label, _save_meta_label]
@@ -3695,14 +3703,14 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 				side_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 		_tile_title_label.add_theme_font_size_override("font_size", 18)
 		for detail_lbl: Label in [_tile_status_label, _tile_poi_label, _tile_entity_label, _tile_event_label, _tile_road_label]:
-			detail_lbl.add_theme_font_size_override("font_size", 14)
+			detail_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 
 	var btn_font: int = maxi(min_font, int(roundf(float(min_font) * 1.08)))
 	for btn: Button in _responsive_buttons:
 		if btn != null and is_instance_valid(btn):
 			var kit: Vector2 = btn.get_meta("kit_size", Vector2(min_btn_h, btn_font))
 			btn.custom_minimum_size = Vector2(btn.custom_minimum_size.x, kit.x)
-			btn.add_theme_font_size_override("font_size", int(kit.y))
+			btn.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(kit.y)))
 
 	# 정보창 버튼: [이동][내 위치] 한 줄
 	for tile_btn: Button in [_tile_move_button, _center_player_button]:
@@ -3712,17 +3720,17 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	for dock_btn: Button in [_console_menu_button, _action_toast_button, _backpack_button]:
 		if dock_btn != null and is_instance_valid(dock_btn):
 			dock_btn.custom_minimum_size = Vector2(dock_btn.custom_minimum_size.x, min_btn_h + DOCK_BUTTON_EXTRA_HEIGHT)
-			dock_btn.add_theme_font_size_override("font_size", btn_font + 2)
+			dock_btn.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, btn_font + 2))
 			_style_dock_button(dock_btn, min_btn_h + DOCK_BUTTON_EXTRA_HEIGHT)
 	_layout_dock_end_turn_button(min_btn_h + DOCK_BUTTON_EXTRA_HEIGHT, btn_font)
 
 	if style_b_clean_board_layout:
-		_threat_level_label.add_theme_font_size_override("font_size", 13)
+		_threat_level_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 
 	if _active_effects_toggle_button != null and is_instance_valid(_active_effects_toggle_button):
 		_active_effects_toggle_button.custom_minimum_size = Vector2(0.0, 26.0)
 		_active_effects_overflow_button.custom_minimum_size = Vector2(74.0, 26.0)
-		_active_effects_overflow_button.add_theme_font_size_override("font_size", 13)
+		_active_effects_overflow_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 
 	if _active_effects_tray_panel != null and is_instance_valid(_active_effects_tray_panel):
 		# 와이드 클린 보드에서는 좌우 정보창과 겹치지 않도록 트레이를 중앙 폭으로 제한한다.
@@ -3736,12 +3744,12 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	for row: Dictionary in _action_rows.values():
 		(row["button"] as Button).custom_minimum_size = Vector2(0.0, roundf(ACTION_ROW_HEIGHT * row_k))
 		(row["icon"] as Control).custom_minimum_size = Vector2(34.0, 34.0) * row_k
-		(row["name"] as Label).add_theme_font_size_override("font_size", int(16.0 * row_k))
-		(row["reason"] as Label).add_theme_font_size_override("font_size", int(13.0 * row_k))
-		(row["ap"] as Label).add_theme_font_size_override("font_size", int(14.0 * row_k))
+		(row["name"] as Label).add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(16.0 * row_k)))
+		(row["reason"] as Label).add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(13.0 * row_k)))
+		(row["ap"] as Label).add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(14.0 * row_k)))
 
 	if _day_phase_label != null and is_instance_valid(_day_phase_label):
-		_day_phase_label.add_theme_font_size_override("font_size", 15 if style_b_clean_board_layout else maxi(17, min_font + 1))
+		_day_phase_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, 15 if style_b_clean_board_layout else maxi(17, min_font + 1)))
 	_layout_status_ribbon()
 
 	# 메인 타이틀 우상단 상태 배지는 2줄 콤팩트 크기로 유지해 중앙 타이틀과 겹치지 않게 한다
@@ -3751,69 +3759,69 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	for sub_btn: Button in [_backpack_tab_use_button, _backpack_tab_craft_button, _backpack_tab_dismantle_button, _backpack_tab_reliquary_button]:
 		if sub_btn != null and is_instance_valid(sub_btn):
 			sub_btn.custom_minimum_size = Vector2(sub_btn.custom_minimum_size.x, sub_btn_h)
-			sub_btn.add_theme_font_size_override("font_size", 14)
+			sub_btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	for f_btn_v: Variant in _backpack_filter_buttons.values():
 		var f_btn: Button = f_btn_v as Button
 		if f_btn != null and is_instance_valid(f_btn):
 			f_btn.custom_minimum_size = Vector2(f_btn.custom_minimum_size.x, 28.0)
-			f_btn.add_theme_font_size_override("font_size", 13)
+			f_btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	for eq_btn_v: Variant in _backpack_equip_slot_buttons.values():
 		var eq_btn: Button = eq_btn_v as Button
 		if eq_btn != null and is_instance_valid(eq_btn):
 			eq_btn.custom_minimum_size = Vector2(eq_btn.custom_minimum_size.x, 64.0)
-			eq_btn.add_theme_font_size_override("font_size", 13)
+			eq_btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	if _backpack_discard_button != null and is_instance_valid(_backpack_discard_button):
 		_backpack_discard_button.custom_minimum_size.y = 34.0
-		_backpack_discard_button.add_theme_font_size_override("font_size", 13)
+		_backpack_discard_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 
 	# 전투 · 적 도감 모달 버튼들은 720p 책 프레임 비율에 맞춰 정돈된 크기로 유지
 	for c_btn: Button in [_combat_attack_button, _combat_use_item_button, _combat_flee_button]:
 		if c_btn != null and is_instance_valid(c_btn):
-			c_btn.custom_minimum_size = Vector2(c_btn.custom_minimum_size.x, 84.0)
-			c_btn.add_theme_font_size_override("font_size", 16)
+			c_btn.custom_minimum_size = Vector2(1.0, 74.0)
+			c_btn.add_theme_font_size_override("font_size", 23)
 	for c_pill: Button in [_combat_bag_shortcut_button, _combat_intel_shortcut_button, _enemy_intel_filter_all_button, _enemy_intel_filter_met_button]:
 		if c_pill != null and is_instance_valid(c_pill):
-			c_pill.custom_minimum_size = Vector2(maxf(62.0, c_pill.custom_minimum_size.x), 30.0)
-			c_pill.add_theme_font_size_override("font_size", 13)
+			c_pill.custom_minimum_size = Vector2(maxf(84.0, c_pill.custom_minimum_size.x), 44.0)
+			c_pill.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	if _combat_session_close_button != null and is_instance_valid(_combat_session_close_button):
-		_combat_session_close_button.custom_minimum_size = Vector2(220.0, 38.0)
-		_combat_session_close_button.add_theme_font_size_override("font_size", 15)
+		_combat_session_close_button.custom_minimum_size = Vector2(260.0, 56.0)
+		_combat_session_close_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	if _enemy_intel_close_button != null and is_instance_valid(_enemy_intel_close_button):
-		_enemy_intel_close_button.custom_minimum_size = Vector2(250.0, 38.0)
-		_enemy_intel_close_button.add_theme_font_size_override("font_size", 15)
+		_enemy_intel_close_button.custom_minimum_size = Vector2(250.0, 44.0)
+		_enemy_intel_close_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	if _save_load_auto_load_button != null and is_instance_valid(_save_load_auto_load_button):
 		_save_load_auto_load_button.custom_minimum_size = Vector2(114.0, 38.0)
-		_save_load_auto_load_button.add_theme_font_size_override("font_size", 15)
+		_save_load_auto_load_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	for sl_btn: Button in _save_load_slot_load_buttons:
 		if sl_btn != null and is_instance_valid(sl_btn):
 			sl_btn.custom_minimum_size = Vector2(78.0, 34.0)
-			sl_btn.add_theme_font_size_override("font_size", 13)
+			sl_btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	for ow_btn: Button in _save_load_slot_overwrite_buttons:
 		if ow_btn != null and is_instance_valid(ow_btn):
 			ow_btn.custom_minimum_size = Vector2(106.0, 34.0)
-			ow_btn.add_theme_font_size_override("font_size", 13)
+			ow_btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	for dl_btn: Button in _save_load_slot_delete_buttons:
 		if dl_btn != null and is_instance_valid(dl_btn):
 			dl_btn.custom_minimum_size = Vector2(88.0, 34.0)
-			dl_btn.add_theme_font_size_override("font_size", 13)
+			dl_btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	if _world_seed_random_button != null and is_instance_valid(_world_seed_random_button):
 		_world_seed_random_button.custom_minimum_size = Vector2(108.0, 34.0)
-		_world_seed_random_button.add_theme_font_size_override("font_size", 13)
+		_world_seed_random_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	if _save_load_cancel_button != null and is_instance_valid(_save_load_cancel_button):
 		_save_load_cancel_button.custom_minimum_size = Vector2(108.0, 36.0)
-		_save_load_cancel_button.add_theme_font_size_override("font_size", 14)
+		_save_load_cancel_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	if _save_load_close_button != null and is_instance_valid(_save_load_close_button):
 		_save_load_close_button.custom_minimum_size = Vector2(108.0, 36.0)
-		_save_load_close_button.add_theme_font_size_override("font_size", 14)
+		_save_load_close_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	if _sleep_confirm_button != null and is_instance_valid(_sleep_confirm_button):
-		_sleep_confirm_button.custom_minimum_size = Vector2(320.0, 42.0)
-		_sleep_confirm_button.add_theme_font_size_override("font_size", 16)
+		_sleep_confirm_button.custom_minimum_size = Vector2(320.0, 46.0)
+		_sleep_confirm_button.add_theme_font_size_override("font_size", 20)
 	if _loot_cancel_button != null and is_instance_valid(_loot_cancel_button):
-		_loot_cancel_button.custom_minimum_size = Vector2(226.0, 40.0)
-		_loot_cancel_button.add_theme_font_size_override("font_size", 15)
+		_loot_cancel_button.custom_minimum_size = Vector2(240.0, 50.0)
+		_loot_cancel_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	if _loot_accept_button != null and is_instance_valid(_loot_accept_button):
-		_loot_accept_button.custom_minimum_size = Vector2(264.0, 40.0)
-		_loot_accept_button.add_theme_font_size_override("font_size", 15)
+		_loot_accept_button.custom_minimum_size = Vector2(320.0, 50.0)
+		_loot_accept_button.add_theme_font_size_override("font_size", 21)
 
 	_style_main_menu_buttons(vp_size)
 	_style_new_game_dialog()
@@ -3833,16 +3841,16 @@ func _layout_main_menu(vp_size: Vector2, is_compact: bool) -> void:
 		return
 	var k: float = _get_main_menu_scale(vp_size)
 	var top: float = maxf(0.0, (vp_size.y - 648.0 * k) * 0.5)
-	var buttons_top: float = top + (346.0 if _main_menu_has_badge_logo else 306.0) * k
-	_main_menu_title_anchor.offset_top = top + (36.0 if _main_menu_has_badge_logo else 20.0) * k
+	var buttons_top: float = top + (306.0 if _main_menu_has_badge_logo else 286.0) * k
+	_main_menu_title_anchor.offset_top = top + (24.0 if _main_menu_has_badge_logo else 8.0) * k
 	if _main_menu_logo_rect != null:
-		_main_menu_logo_rect.custom_minimum_size = (Vector2(300.0, 304.0) if _main_menu_has_badge_logo else Vector2(498.0, 275.0)) * k
+		_main_menu_logo_rect.custom_minimum_size = (Vector2(272.0, 276.0) if _main_menu_has_badge_logo else Vector2(498.0, 275.0)) * k
 	_main_menu_panel.anchor_top = 0.0
 	_main_menu_panel.anchor_bottom = 0.0
 	_main_menu_panel.grow_vertical = Control.GROW_DIRECTION_END
 	_main_menu_panel.offset_top = buttons_top
 	_main_menu_panel.offset_bottom = buttons_top
-	_main_menu_panel.custom_minimum_size = Vector2(minf(300.0 * k, vp_size.x - 24.0), 0.0)
+	_main_menu_panel.custom_minimum_size = Vector2(minf(352.0 * k, vp_size.x - 24.0), 0.0)
 	# 넓은 화면에서는 배경 그림의 양피지 테두리 안쪽에, 좁은 화면에서는 모서리에 붙인다
 	var inset: Vector2 = Vector2(18.0, 14.0) if is_compact else Vector2(54.0, 46.0) * k
 	var side: float = inset.x if is_compact else 82.0 * k
@@ -3867,21 +3875,21 @@ func _style_main_menu_buttons(vp_size: Vector2) -> void:
 		return
 	var k: float = _get_main_menu_scale(vp_size)
 	for mm_btn: Button in _menu_button_parts:
-		mm_btn.custom_minimum_size = Vector2(0.0, 46.0 * k)
+		mm_btn.custom_minimum_size = Vector2(0.0, 60.0 * k)
 		var parts: Dictionary = _menu_button_parts[mm_btn] as Dictionary
 		# 긴 제목이 오른쪽 아이콘과 겹치지 않을 때까지 글자를 줄인다 (서체는 기기마다 다르다)
 		var title_label: Label = parts["title"] as Label
-		var title_size: int = roundi(16.0 * k)
+		var title_size: int = roundi(20.0 * k)
 		var title_room: float = _main_menu_panel.custom_minimum_size.x - 104.0 * k
-		while title_size > 10 and _get_menu_title_font().get_string_size(title_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x > title_room:
+		while title_size > MIN_FONT_SIZE and _get_menu_title_font().get_string_size(title_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x > title_room:
 			title_size -= 1
-		title_label.add_theme_font_size_override("font_size", title_size)
-		(parts["sub"] as Label).add_theme_font_size_override("font_size", maxi(9, roundi(11.5 * k)))
+		title_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, title_size))
+		(parts["sub"] as Label).add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(11.5 * k)))
 		var icon: TextureRect = parts["icon"] as TextureRect
-		icon.offset_left = -46.0 * k
+		icon.offset_left = -54.0 * k
 		icon.offset_right = -20.0 * k
-		icon.offset_top = -13.0 * k
-		icon.offset_bottom = 13.0 * k
+		icon.offset_top = -17.0 * k
+		icon.offset_bottom = 17.0 * k
 		for state: Array in [["normal", "button_normal"], ["hover", "button_hover"], ["pressed", "button_pressed"], ["disabled", "button_normal"]]:
 			var style: StyleBoxTexture = _create_menu_slice_style(String(state[1]), 0.235 * k, 66.0, 66.0, Vector4(12.0, 2.0, 12.0, 2.0) * k)
 			if style != null:
@@ -3892,11 +3900,11 @@ func _style_main_menu_buttons(vp_size: Vector2) -> void:
 				var box: StyleBox = mm_btn.get_theme_stylebox(String(state[0]))
 				box.content_margin_top = 3.0
 				box.content_margin_bottom = 3.0
-	var body_size: int = maxi(11, roundi(12.0 * k))
-	_menu_latest_record_title_label.add_theme_font_size_override("font_size", roundi(17.0 * k))
+	var body_size: int = maxi(MIN_FONT_SIZE, roundi(18.0 * k))
+	_menu_latest_record_title_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(17.0 * k)))
 	for size_key: String in ["normal_font_size", "bold_font_size"]:
 		_menu_latest_record_body_label.add_theme_font_size_override(size_key, body_size)
-	_menu_latest_record_version_label.add_theme_font_size_override("font_size", maxi(9, roundi(10.0 * k)))
+	_menu_latest_record_version_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(10.0 * k)))
 	var card_style: StyleBoxTexture = _create_menu_slice_style("panel_record", 0.38 * k, 90.0, 90.0, Vector4(35.0, 28.0, 32.0, 34.0) * k)
 	if card_style != null:
 		_menu_latest_record_card.add_theme_stylebox_override("panel", card_style)
@@ -3904,13 +3912,13 @@ func _style_main_menu_buttons(vp_size: Vector2) -> void:
 		var drawer_style: StyleBoxTexture = _create_menu_slice_style("panel_record", 0.38 * k, 90.0, 90.0, Vector4(28.0, 26.0, 28.0, 24.0) * k)
 		if drawer_style != null:
 			drawer.add_theme_stylebox_override("panel", drawer_style)
-	_main_menu_status_label.add_theme_font_size_override("font_size", maxi(11, roundi(12.5 * k)))
+	_main_menu_status_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(12.5 * k)))
 	if _main_menu_status_icon != null:
-		_main_menu_status_icon.custom_minimum_size = Vector2(26.0, 20.0) * k
+		_main_menu_status_icon.custom_minimum_size = Vector2(40.0, 34.0) * k
 	var ribbon_style: StyleBoxTexture = _create_menu_slice_style("ribbon_badge", 0.38 * k, 130.0, 50.0, Vector4(38.0, 3.0, 38.0, 17.0) * k)
 	if ribbon_style != null:
 		_main_menu_status_badge.add_theme_stylebox_override("panel", ribbon_style)
-		_main_menu_status_badge.custom_minimum_size = Vector2(266.0, 61.0) * k
+		_main_menu_status_badge.custom_minimum_size = Vector2(320.0, 78.0) * k
 
 
 ## 키트 조각을 화면 크기에 맞게 줄인 텍스처. 조각 파일이 없으면 null (호출부는 기존 StyleBox를 그대로 쓴다).
@@ -3974,18 +3982,18 @@ func _style_new_game_dialog() -> void:
 	var frame: StyleBoxTexture = _create_menu_slice_style("panel_record", 0.42 * k, 90.0, 90.0, Vector4(44.0, 38.0, 44.0, 38.0) * k)
 	if frame != null:
 		_new_game_confirm_panel.add_theme_stylebox_override("panel", frame)
-	_new_game_confirm_title_label.add_theme_font_size_override("font_size", roundi(20.0 * k))
+	_new_game_confirm_title_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(20.0 * k)))
 	for label: Label in [_new_game_difficulty_desc_label, _new_game_confirm_body_label]:
-		label.add_theme_font_size_override("font_size", roundi(15.0 * k))
+		label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(15.0 * k)))
 	for id: StringName in _new_game_difficulty_buttons:
 		_apply_menu_slice_button(_new_game_difficulty_buttons[id] as Button, id == _new_game_difficulty)
 	_new_game_confirm_close_button.custom_minimum_size = CORNER_CLOSE_BUTTON_SIZE * maxf(1.0, k)
-	_new_game_confirm_close_button.add_theme_font_size_override("font_size", roundi(14.0 * maxf(1.0, k)))
+	_new_game_confirm_close_button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(14.0 * maxf(1.0, k))))
 	_apply_menu_slice_button(_new_game_confirm_yes_button, false)
 	_apply_menu_slice_button(_new_game_confirm_no_button, true)
 	for button: Button in _new_game_difficulty_buttons.values() + [_new_game_confirm_yes_button, _new_game_confirm_no_button]:
 		button.custom_minimum_size = Vector2(0.0, 44.0 * k)
-		button.add_theme_font_size_override("font_size", roundi(16.0 * k))
+		button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(16.0 * k)))
 
 
 func _get_menu_title_font() -> Font:
@@ -4147,7 +4155,7 @@ func _build_top_dock_bar() -> void:
 	_top_log_line_label.clip_text = true
 	_top_log_line_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_top_log_line_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_top_log_line_label.add_theme_font_size_override("font_size", 14)
+	_top_log_line_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	log_hdr_row.add_child(_top_log_line_label)
 
 	_log_expand_button = _create_button("", _on_log_expand_pressed)
@@ -4346,7 +4354,7 @@ func _add_ribbon_cell(spec: Dictionary) -> void:
 	_ribbon_gauge_row.add_child(holder)
 	var icon_name: String = str(spec["icon"])
 	var icon_tex: Texture2D = _get_trimmed_icon(icon_name) if icon_name.begins_with("res://") else _get_hud_icon(icon_name)
-	var icon: Control = _create_icon_rect(icon_tex, 30.0) if icon_tex != null else _create_label(str(spec["symbol"]), 18, COLOR_NAVY_TEXT)
+	var icon: Control = _create_icon_rect(icon_tex, 34.0) if icon_tex != null else _create_label(str(spec["symbol"]), 18, COLOR_NAVY_TEXT)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(icon)
 	var labels: Array[Label] = []
@@ -4356,7 +4364,7 @@ func _add_ribbon_cell(spec: Dictionary) -> void:
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		label.add_theme_font_size_override("font_size", font_size)
+		label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_size))
 		label.add_theme_color_override("font_color", COLOR_NAVY_TEXT)
 		labels.append(label)
 	holder.add_child(labels[0])
@@ -4515,9 +4523,9 @@ func _layout_status_ribbon() -> void:
 		var cell: Dictionary = _ribbon_cells[key]
 		(cell["icon"] as Control).custom_minimum_size = Vector2(icon_px, icon_px)
 		(cell["label"] as Label).custom_minimum_size.x = temp_w if key == "body_temp" else number_w
-		(cell["label"] as Label).add_theme_font_size_override("font_size", number_size)
+		(cell["label"] as Label).add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, number_size))
 		var delta_label: Label = cell["delta"] as Label
-		delta_label.add_theme_font_size_override("font_size", delta_size)
+		delta_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, delta_size))
 		var number_box: float = (cell["label"] as Label).custom_minimum_size.x
 		if modal_open and not is_compact: # 낮은 띠에서는 숫자 옆에, 지도에서는 숫자 아래에 둔다
 			(cell["label"] as Label).custom_minimum_size.x = number_box + delta_w
@@ -4533,14 +4541,14 @@ func _layout_status_ribbon() -> void:
 			delta_label.offset_top = -float(number_size) * 0.38
 			delta_label.offset_bottom = delta_label.offset_top + delta_size * 1.4
 	var ap_size: int = maxi(12, int(30.0 * k)) if is_compact else 17
-	_ribbon_ap_label.add_theme_font_size_override("font_size", ap_size)
+	_ribbon_ap_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, ap_size))
 	_ribbon_ap_box.visible = _is_any_book_modal_open() # 지도에서는 하단 턴 종료 버튼이 보여 주고, 그 버튼이 가려지는 창에서만 위쪽 띠나 가방 왼쪽 탭 아래에 나온다
 	_ribbon_ap_label.custom_minimum_size.x = ceilf(font.get_string_size("10/10 AP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, ap_size).x)
 	var status_size: int = maxi(MIN_FONT_SIZE, int(22.0 * k)) if is_compact else 13
 	for status_label: Label in [_day_phase_label, _day_label, _top_temp_label, _noise_label]:
-		status_label.add_theme_font_size_override("font_size", status_size + (1 if status_label == _day_phase_label else 0))
-	_active_effects_toggle_button.add_theme_font_size_override("font_size", status_size)
-	_top_unified_status_box.custom_minimum_size.x = roundf(420.0 * k) if is_compact else 168.0
+		status_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, status_size + (1 if status_label == _day_phase_label else 0)))
+	_active_effects_toggle_button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, status_size))
+	_top_unified_status_box.custom_minimum_size.x = roundf(420.0 * k) if is_compact else (290.0 if float((_last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE) as Vector2).x) >= 1300.0 else 262.0)
 
 
 func _create_icon_rect(tex: Texture2D, px: float) -> TextureRect:
@@ -4622,28 +4630,29 @@ func _compose_top_status_ribbon() -> void:
 	ribbon_row.move_child(_top_ribbon_divider, 1)
 	var effects_divider: VSeparator = VSeparator.new()
 	_ribbon_effects_col.add_sibling(effects_divider)
-	_top_unified_status_box.custom_minimum_size = Vector2(168.0, 0.0)
+	_top_unified_status_box.custom_minimum_size = Vector2(290.0, 0.0)
 	_top_unified_status_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var status_vbox: VBoxContainer = _top_unified_status_box.get_child(0) as VBoxContainer
 	status_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	status_vbox.add_theme_constant_override("separation", 0)
-	# 1행 DAY N — 시간대 + 목표 일수 / 2행 체온(외기) / 3행 소음
+	# 1행 DAY N — 시간대 + 목표 일수 / 2행 외기 온도 + 소음
 	_day_phase_badge_panel.add_theme_stylebox_override("panel", _panel_style_top_transparent)
 	_day_phase_badge_panel.reparent(_top_status_row, false)
 	_top_status_row.move_child(_day_phase_badge_panel, 0)
-	_top_temp_label.reparent(status_vbox, false)
-	status_vbox.move_child(_top_temp_label, 1)
 	_day_badge_stats_row.reparent(_active_effects_toggle_button.get_parent(), false)
 	_day_phase_label.add_theme_color_override("font_color", COLOR_NAVY_TEXT)
 	var noise_row: HBoxContainer = HBoxContainer.new()
 	noise_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	noise_row.add_theme_constant_override("separation", 5)
 	status_vbox.add_child(noise_row)
+	_top_temp_label.reparent(noise_row, false)
 	var noise_icon: Texture2D = _get_hud_icon("icon_noise")
 	if noise_icon != null:
-		noise_row.add_child(_create_icon_rect(noise_icon, 18.0))
+		noise_row.add_child(_create_icon_rect(noise_icon, 34.0))
 	_noise_label.reparent(noise_row, false)
 	_noise_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_noise_label.clip_text = true
+	_noise_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 
 func _create_preview_overlay(bar: ProgressBar) -> ColorRect:
@@ -4792,7 +4801,7 @@ func _create_effect_chip(eff: Dictionary, cat: StringName, font_size: int, place
 	chip.add_child(row)
 	var icon_tex: Texture2D = _load_cached_item_texture(_resolve_active_effect_icon_path(eff))
 	if icon_tex != null:
-		row.add_child(_create_icon_rect(icon_tex, 18.0))
+		row.add_child(_create_icon_rect(icon_tex, 34.0))
 	var label: Label = Label.new()
 	label.text = _format_active_effect_chip_text(eff)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4800,7 +4809,7 @@ func _create_effect_chip(eff: Dictionary, cat: StringName, font_size: int, place
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.clip_text = true
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_size))
 	label.add_theme_color_override("font_color", ink)
 	row.add_child(label)
 	var rem: int = int(eff.get("remaining_turns", -1))
@@ -4882,8 +4891,8 @@ func _fill_popover_items(items: Array, note: String) -> void:
 		UiThemeB.apply_button_theme(button, &"pill")
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.icon = item["icon"] as Texture2D
-		button.add_theme_constant_override("icon_max_width", 32)
-		button.add_theme_font_size_override("font_size", 14)
+		button.add_theme_constant_override("icon_max_width", 34)
+		button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 		button.custom_minimum_size = Vector2(POPOVER_ITEM_WIDTH, POPOVER_ITEM_HEIGHT)
 		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		button.disabled = bool(item["disabled"])
@@ -5027,7 +5036,7 @@ func _build_info_popover() -> void:
 		var label: Label = Label.new()
 		label.custom_minimum_size = Vector2(210.0, 0.0)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		label.add_theme_font_size_override("font_size", int(spec[0]))
+		label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(spec[0])))
 		label.add_theme_color_override("font_color", spec[1])
 		col.add_child(label)
 		labels.append(label)
@@ -5246,7 +5255,7 @@ func _build_left_status_panel() -> void:
 	_bind_tr(caption, "ui.tile_info.title", "선택한 타일")
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.add_theme_font_override("font", _get_menu_title_font())
-	caption.add_theme_font_size_override("font_size", 13)
+	caption.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	caption.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	tile_vbox.add_child(caption)
 
@@ -5813,7 +5822,7 @@ func _add_action_row(action_id: String, callback: Callable, icon_path: String) -
 	var labels: Array[Label] = []
 	for spec: Array in [[16, COLOR_TEXT, HORIZONTAL_ALIGNMENT_LEFT], [13, COLOR_WARN, HORIZONTAL_ALIGNMENT_RIGHT], [14, UiThemeB.COLOR_GOLD_DARK, HORIZONTAL_ALIGNMENT_RIGHT]]:
 		var label: Label = Label.new()
-		label.add_theme_font_size_override("font_size", spec[0])
+		label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, spec[0]))
 		label.add_theme_color_override("font_color", spec[1])
 		label.horizontal_alignment = spec[2]
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -5822,8 +5831,11 @@ func _add_action_row(action_id: String, callback: Callable, icon_path: String) -
 		row.add_child(label)
 		labels.append(label)
 	labels[1].size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	labels[1].autowrap_mode = TextServer.AUTOWRAP_WORD_SMART # 긴 이유(영어)는 두 줄로
+	labels[1].max_lines_visible = 2
 	labels[1].clip_text = true
 	labels[1].text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	labels[1].add_theme_constant_override("line_spacing", -5)
 	_action_rows[action_id] = {"button": button, "icon": icon, "name": labels[0], "reason": labels[1], "ap": labels[2]}
 	button.draw.connect(func() -> void:
 		icon.modulate.a = 0.45 if button.disabled else 1.0
@@ -6004,7 +6016,7 @@ func _create_label(initial_text: String, font_size: int = 13, color: Color = COL
 	var label: Label = Label.new()
 	label.text = initial_text
 	var clamped_size: int = maxi(MIN_FONT_SIZE, font_size)
-	label.add_theme_font_size_override("font_size", clamped_size)
+	label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, clamped_size))
 	label.add_theme_color_override("font_color", color)
 	_responsive_labels.append({"label": label, "base_size": clamped_size})
 	return label
@@ -6031,7 +6043,7 @@ func _create_kit_page_style(pad_x: float, pad_y: float) -> StyleBoxFlat:
 func _create_kit_label(text: String, font_size: int, color: Color) -> Label:
 	var label: Label = Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_size))
 	label.add_theme_color_override("font_color", color)
 	return label
 
@@ -6047,12 +6059,12 @@ func _create_kit_title_plate(glyph: StringName, font_size: int) -> Dictionary:
 	var plate: PanelContainer = PanelContainer.new()
 	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	plate.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(COLOR_NAVY, COLOR_BRASS, 2, 6, 20.0, 4.0))
+	plate.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(COLOR_NAVY, COLOR_BRASS, 2, 6, 20.0, 1.0))
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	plate.add_child(row)
 	if glyph != &"":
-		row.add_child(UiGlyph.make(glyph, float(font_size) + 3.0, UiGlyph.BRASS_LIGHT))
+		row.add_child(UiGlyph.make(glyph, 34.0, UiGlyph.BRASS_LIGHT))
 	var label: Label = _create_kit_label("", font_size, COLOR_NAVY_TEXT)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	row.add_child(label)
@@ -6063,9 +6075,9 @@ func _create_kit_title_plate(glyph: StringName, font_size: int) -> Dictionary:
 func _apply_kit_button(button: Button, is_gold: bool, height: float, font_size: int, glyph: StringName = &"") -> void:
 	button.set_meta("kit_size", Vector2(height, font_size))
 	button.custom_minimum_size.y = height
-	button.add_theme_font_size_override("font_size", font_size)
+	button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_size))
 	button.clip_text = true
-	var side: float = 38.0 if glyph != &"" else 12.0
+	var side: float = 50.0 if glyph != &"" else 12.0
 	for state: Array in [["normal", "button_hover" if is_gold else "button_normal", 1.0], ["hover", "button_hover", 1.06 if is_gold else 1.0], ["pressed", "button_pressed", 1.0], ["disabled", "button_normal", 0.82]]:
 		var style: StyleBoxTexture = _create_menu_slice_style("hud/" + str(state[1]), 0.18, 72.0, 72.0, Vector4(side, 3.0, 12.0, 3.0))
 		if style == null:
@@ -6131,7 +6143,7 @@ func _apply_kit_switch(button: Button, is_on: bool) -> void:
 		button.add_theme_stylebox_override(state, empty)
 	var mark: UiGlyph = button.get_node_or_null("KitSwitch") as UiGlyph
 	if mark == null:
-		mark = UiGlyph.make(&"switch_off", 24.0, UiThemeB.COLOR_INK)
+		mark = UiGlyph.make(&"switch_off", 34.0, UiThemeB.COLOR_INK)
 		mark.name = "KitSwitch"
 		mark.anchor_left = 1.0
 		mark.anchor_right = 1.0
@@ -6205,7 +6217,7 @@ func _add_corner_close_button(parent: Container, handler: Callable, tooltip: Str
 	btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if parent is PanelContainer else Control.SIZE_SHRINK_CENTER
 	UiThemeB.apply_button_theme(btn, &"pill")
 	btn.custom_minimum_size = CORNER_CLOSE_BUTTON_SIZE
-	btn.add_theme_font_size_override("font_size", 14)
+	btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	btn.pressed.connect(handler)
 	parent.add_child(btn)
 	return btn
@@ -6635,8 +6647,8 @@ func is_end_turn_highlighted() -> bool:
 ## 옆의 세 버튼과 구분되도록 황금 명패를 쓴다.
 func _layout_dock_end_turn_button(height: float, font_size: int) -> void:
 	_dock_end_turn_button.custom_minimum_size.y = height
-	_dock_ap_label.add_theme_font_size_override("font_size", font_size + 4)
-	_dock_end_turn_label.add_theme_font_size_override("font_size", maxi(9, roundi(font_size * 0.8)))
+	_dock_ap_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_size + 4))
+	_dock_end_turn_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(font_size * 0.8)))
 	for state: Array in [["normal", "button_hover", 1.0], ["hover", "button_hover", 1.08], ["pressed", "button_pressed", 1.0], ["disabled", "button_hover", 0.75]]:
 		var style: StyleBoxTexture = _create_menu_slice_style("hud/" + str(state[1]), 0.22, 72.0, 72.0, Vector4(12.0, 4.0, 12.0, 4.0))
 		if style == null:
@@ -6771,17 +6783,10 @@ func clear_vital_preview() -> void:
 	_update_stats_display()
 
 
-## 화면에 실제로 보이는 게이지(배낭 바이탈 바)와 상단 리본에 적용 전 예상 변화를 반투명으로 겹쳐 표시한다.
+## 상단 리본에 적용 전 예상 변화를 반투명으로 겹쳐 표시한다.
 func _refresh_visible_vital_previews() -> void:
 	for ribbon_key: String in _ribbon_cells:
 		_refresh_ribbon_delta(ribbon_key)
-	for key: String in _backpack_vital_bars.keys():
-		var entry: Dictionary = _backpack_vital_bars[key] as Dictionary
-		var delta: float = _get_display_delta(_active_vital_preview, key)
-		_apply_preview_overlay(entry["bar"] as ProgressBar, entry["preview"] as ColorRect, delta, key == "infection")
-		var delta_label: Label = entry["delta"] as Label
-		delta_label.text = "" if is_zero_approx(delta) else ("%+.1f" % delta if key == "body_temp" else _format_signed(int(delta)))
-		delta_label.add_theme_color_override("font_color", COLOR_OK if (delta < 0.0) == (key == "infection") else COLOR_WARN)
 
 
 func _apply_preview_overlay(bar: ProgressBar, rect: ColorRect, delta: float, is_inverse: bool) -> void:
@@ -6960,7 +6965,7 @@ func _create_stat_delta_badge(changed: Array[Dictionary]) -> Control:
 	badge.add_theme_stylebox_override("panel", style if style != null else UiThemeB.create_pill_style(UiThemeB.COLOR_CREAM, color, 6.0, 1.0))
 	var text: String = "%s %d" % [changed[0]["label"], int((changed[0]["detail"] as Dictionary).get("effective", 2))] if changed.size() == 1 else "스탯 %d" % changed.size()
 	var label: Label = _create_static_badge_label(text if style != null else text + ("▲" if is_up else "▼"), color)
-	label.add_theme_font_size_override("font_size", 12)
+	label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	badge.add_child(label)
 	_register_popover_target("status:stats", badge, func() -> Dictionary: return {
 		"icon": _load_cached_item_texture("res://assets/ui/icons/icon_%s.png" % ("buff_stat_up" if is_up else "debuff_stat_down")),
@@ -7967,7 +7972,7 @@ func _layout_event_choice_box() -> void:
 		return
 	var body_size: int = clampi(roundi(float(MIN_FONT_SIZE) * float(_last_responsive_metrics["scale_factor"]) * 1.4), 15, 24)
 	for event_lbl: Label in [_event_desc_label, _event_safe_hint_label, _event_risky_hint_label]:
-		event_lbl.add_theme_font_size_override("font_size", body_size)
+		event_lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size))
 	_layout_event_window(_event_choice_box, _event_body, _event_art_frame, _event_text_column)
 
 
@@ -8392,7 +8397,7 @@ func _render_log_lines() -> void:
 			extra_label.clip_text = true
 			extra_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			extra_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			extra_label.add_theme_font_size_override("font_size", font_sz)
+			extra_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_sz))
 			extra_label.add_theme_color_override("font_color", COLOR_MUTED)
 			_log_list_vbox.add_child(extra_label)
 			_log_line_labels.append(extra_label)
@@ -8977,7 +8982,7 @@ func _build_console_menu_modal() -> void:
 		open_save_load_modal()
 	)
 	_console_menu_save_load_button.name = "ConsoleMenuSaveLoadButton"
-	_apply_kit_button(_console_menu_save_load_button, true, 40.0, 16, &"save")
+	_apply_kit_button(_console_menu_save_load_button, true, 46.0, 18, &"save")
 	body.add_child(_console_menu_save_load_button)
 	body.add_child(_create_kit_divider())
 
@@ -8986,7 +8991,7 @@ func _build_console_menu_modal() -> void:
 	_game_mode_button = _create_button("규칙: 100일", _on_game_mode_pressed)
 	body.add_child(_create_kit_button_row([_save_mode_button, _game_mode_button], 5))
 	_locale_button = _create_button(_format_locale_button_text(get_locale_code()), _on_locale_button_pressed)
-	_apply_kit_button(_locale_button, false, 38.0, 15, &"globe")
+	_apply_kit_button(_locale_button, false, 46.0, 18, &"globe")
 	body.add_child(_locale_button)
 	body.add_child(_create_kit_divider())
 
@@ -9013,15 +9018,15 @@ func _build_console_menu_modal() -> void:
 		open_ending_panel()
 	)
 	body.add_child(_create_kit_button_row([_console_menu_intel_button, _console_menu_ending_button], 5))
-	_apply_kit_button(_console_menu_intel_button, false, 38.0, 15, &"skull")
-	_apply_kit_button(_console_menu_ending_button, false, 38.0, 15, &"map")
+	_apply_kit_button(_console_menu_intel_button, false, 46.0, 18, &"skull")
+	_apply_kit_button(_console_menu_ending_button, false, 46.0, 18, &"map")
 
 	# 6) 나가기
 	_console_menu_to_main_button = _create_button("", _on_console_main_menu_pressed)
 	_console_menu_close_button = _create_button("", close_console_menu_modal)
 	frame.add_child(_create_kit_button_row([_console_menu_to_main_button, _console_menu_close_button], 8))
-	_apply_kit_button(_console_menu_to_main_button, false, 40.0, 15, &"back")
-	_apply_kit_button(_console_menu_close_button, false, 40.0, 15, &"close")
+	_apply_kit_button(_console_menu_to_main_button, false, 46.0, 18, &"back")
+	_apply_kit_button(_console_menu_close_button, false, 46.0, 18, &"close")
 	_console_menu_to_main_button.self_modulate = Color(0.88, 0.88, 0.90)
 	_add_round_close_button(_console_menu_modal_panel, close_console_menu_modal)
 	_refresh_console_menu_texts()
@@ -9036,8 +9041,8 @@ func _refresh_console_menu_texts() -> void:
 	_console_menu_save_load_button.text = _tr("ui.menu.slots", "세이브 슬롯 관리")
 	_console_menu_toggle_log_button.text = _tr("ui.menu.log_panel", "활동 로그 패널")
 	_console_menu_toggle_inspector_button.text = _tr("ui.menu.tile_panel", "타일 상세창")
-	_apply_kit_button(_console_menu_toggle_log_button, false, 36.0, 15, &"box_on" if _legacy_log_bar_user_visible else &"box_off")
-	_apply_kit_button(_console_menu_toggle_inspector_button, false, 36.0, 15, &"box_on" if _legacy_inspector_user_visible else &"box_off")
+	_apply_kit_button(_console_menu_toggle_log_button, false, 46.0, 18, &"box_on" if _legacy_log_bar_user_visible else &"box_off")
+	_apply_kit_button(_console_menu_toggle_inspector_button, false, 46.0, 18, &"box_on" if _legacy_inspector_user_visible else &"box_off")
 	_console_menu_intel_button.text = _tr("ui.menu.intel", "도감")
 	_console_menu_ending_button.text = _tr("ui.ending.panel", "엔딩 단서")
 	_console_menu_to_main_button.text = _tr("ui.menu.to_main", "메인 화면으로")
@@ -9106,7 +9111,7 @@ func _ensure_end_turn_confirm_dialog() -> void:
 	var notice_row: HBoxContainer = HBoxContainer.new()
 	notice_row.add_theme_constant_override("separation", 8)
 	notice.add_child(notice_row)
-	notice_row.add_child(UiGlyph.make(&"warning", 22.0, COLOR_CAUTION))
+	notice_row.add_child(UiGlyph.make(&"warning", 34.0, COLOR_CAUTION))
 	_end_turn_confirm_body_label = _create_kit_label("", 14, COLOR_TEXT)
 	_end_turn_confirm_body_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_end_turn_confirm_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -9115,7 +9120,7 @@ func _ensure_end_turn_confirm_dialog() -> void:
 	_end_turn_yes_button = _create_button("", func(): confirm_end_turn_dialog())
 	_apply_kit_button(_end_turn_yes_button, true, 50.0, 18, &"moon")
 	_end_turn_no_button = _create_button("", cancel_end_turn_dialog)
-	_apply_kit_button(_end_turn_no_button, false, 42.0, 15, &"steps")
+	_apply_kit_button(_end_turn_no_button, false, 46.0, 18, &"steps")
 	vbox.add_child(_end_turn_yes_button)
 	vbox.add_child(_end_turn_no_button)
 	_add_round_close_button(_end_turn_confirm_panel, cancel_end_turn_dialog, _tr("ui.common.cancel", "취소"))
@@ -9130,7 +9135,7 @@ func _refresh_end_turn_confirm(remaining_ap: int) -> void:
 		old.free()
 	var total: int = maxi(remaining_ap, int(_game_state.get("max_ap")))
 	for i: int in range(total):
-		_end_turn_token_row.add_child(UiGlyph.make(&"token" if i < remaining_ap else &"token_empty", 28.0, COLOR_TEXT))
+		_end_turn_token_row.add_child(UiGlyph.make(&"token" if i < remaining_ap else &"token_empty", 34.0, COLOR_TEXT))
 	_layout_right_parchment_panel(_end_turn_confirm_panel)
 
 
@@ -9305,7 +9310,7 @@ func _ensure_main_menu_overlay() -> void:
 		sub_ribbon.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 22.0, 4.0))
 		var sub_lbl: Label = Label.new()
 		_bind_tr(sub_lbl, "ui.title.tagline", "테이블 위의 생존 기록")
-		sub_lbl.add_theme_font_size_override("font_size", 16)
+		sub_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 		sub_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 		sub_ribbon.add_child(sub_lbl)
 		title_anchor.add_child(sub_ribbon)
@@ -9487,7 +9492,7 @@ func _ensure_main_menu_overlay() -> void:
 	_main_menu_layer.add_child(copy_strip)
 	var copy_lbl: Label = Label.new()
 	copy_lbl.text = "© 2026 WildCamp Studios. All Rights Reserved."
-	copy_lbl.add_theme_font_size_override("font_size", 12)
+	copy_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	copy_lbl.add_theme_constant_override("outline_size", 5)
 	copy_lbl.add_theme_color_override("font_outline_color", Color(UiThemeB.COLOR_CREAM, 0.80))
 	copy_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
@@ -9902,11 +9907,11 @@ func _ensure_sleep_summary_modal() -> void:
 	_sleep_modal_panel.name = "SleepSummaryModalPanel"
 	_sleep_modal_panel.custom_minimum_size = Vector2(maxf(940.0, float(m.get("backpack_width", BACKPACK_POPUP_WIDTH)) * 0.94), 0.0)
 	_sleep_modal_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_sleep_modal_panel.add_theme_stylebox_override("panel", _create_navy_frame_style(Vector4(13.0, 9.0, 13.0, 13.0)))
+	_sleep_modal_panel.add_theme_stylebox_override("panel", _create_navy_frame_style(Vector4(13.0, 6.0, 13.0, 11.0)))
 	center.add_child(_sleep_modal_panel)
 
 	var frame: VBoxContainer = VBoxContainer.new()
-	frame.add_theme_constant_override("separation", 7)
+	frame.add_theme_constant_override("separation", 4)
 	_sleep_modal_panel.add_child(frame)
 	var title: Dictionary = _create_kit_title_plate(&"moon", 18)
 	_sleep_title_label = title["label"] as Label
@@ -9914,10 +9919,10 @@ func _ensure_sleep_summary_modal() -> void:
 	var page: PanelContainer = PanelContainer.new()
 	page.name = "SleepPageCard"
 	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	page.add_theme_stylebox_override("panel", _create_kit_page_style(14.0, 11.0))
+	page.add_theme_stylebox_override("panel", _create_kit_page_style(14.0, 7.0))
 	frame.add_child(page)
 	var body: VBoxContainer = VBoxContainer.new()
-	body.add_theme_constant_override("separation", 9)
+	body.add_theme_constant_override("separation", 6)
 	page.add_child(body)
 
 	# 1) 밤사이 경고 3종: 기온 · 적 · 소음
@@ -9926,9 +9931,9 @@ func _ensure_sleep_summary_modal() -> void:
 	alert_row.add_theme_constant_override("separation", 10)
 	body.add_child(alert_row)
 	_sleep_alert_cards.clear()
-	alert_row.add_child(_create_sleep_alert_card("temp", UiGlyph.make(&"thermometer", 42.0, Color(0.74, 0.27, 0.20))))
-	alert_row.add_child(_create_sleep_alert_card("enemy", _create_icon_rect(_get_enemy_piece_texture("zombie"), 46.0)))
-	alert_row.add_child(_create_sleep_alert_card("noise", _create_icon_rect(_get_hud_icon("icon_noise"), 42.0)))
+	alert_row.add_child(_create_sleep_alert_card("temp", UiGlyph.make(&"thermometer", 38.0, Color(0.74, 0.27, 0.20))))
+	alert_row.add_child(_create_sleep_alert_card("enemy", _create_icon_rect(_get_enemy_piece_texture("zombie"), 38.0)))
+	alert_row.add_child(_create_sleep_alert_card("noise", _create_icon_rect(_get_hud_icon("icon_noise"), 38.0)))
 
 	# 2) 상태 변화 | 야간 이벤트
 	var two_col: HBoxContainer = HBoxContainer.new()
@@ -9976,7 +9981,7 @@ func _ensure_sleep_summary_modal() -> void:
 	# 3) 오늘의 목표
 	var goal_box: PanelContainer = PanelContainer.new()
 	goal_box.name = "SleepDawnObjectiveBox"
-	goal_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_GOLD_SOFT, COLOR_BRASS, 1, 5, 12.0, 6.0))
+	goal_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_GOLD_SOFT, COLOR_BRASS, 1, 5, 12.0, 3.0))
 	body.add_child(goal_box)
 	_sleep_objective_label = _create_kit_label("", 15, UiThemeB.COLOR_WOOD_DARK)
 	_sleep_objective_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -10008,7 +10013,7 @@ func _create_sleep_alert_card(key: String, icon: Control) -> Control:
 	card.name = "SleepAlert_%s" % key
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var column: VBoxContainer = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 5)
+	column.add_theme_constant_override("separation", 1)
 	card.add_child(column)
 	var top: HBoxContainer = HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
@@ -10020,8 +10025,8 @@ func _create_sleep_alert_card(key: String, icon: Control) -> Control:
 	top.add_child(name_label)
 	var plate: PanelContainer = PanelContainer.new()
 	plate.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	plate.custom_minimum_size = Vector2(104.0, 40.0)
-	plate.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, COLOR_BRASS, 2, 5, 6.0, 2.0))
+	plate.custom_minimum_size = Vector2(104.0, 36.0)
+	plate.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, COLOR_BRASS, 2, 5, 6.0, 0.0))
 	top.add_child(plate)
 	var value_label: Label = _create_kit_label("", 18, COLOR_TEXT)
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -10038,7 +10043,7 @@ func _create_sleep_alert_card(key: String, icon: Control) -> Control:
 func _set_sleep_alert(key: String, level: int, title: String, value: String, text: String) -> void:
 	var card: Dictionary = _sleep_alert_cards[key] as Dictionary
 	var color: Color = [COLOR_OK, COLOR_CAUTION, COLOR_WARN][level]
-	var style: StyleBoxFlat = UiThemeB.create_panel_style(color.lerp(UiThemeB.COLOR_PARCHMENT_BRIGHT, 0.90), color.lerp(UiThemeB.COLOR_SAND_DEEP, 0.45), 1, 5, 12.0, 7.0)
+	var style: StyleBoxFlat = UiThemeB.create_panel_style(color.lerp(UiThemeB.COLOR_PARCHMENT_BRIGHT, 0.90), color.lerp(UiThemeB.COLOR_SAND_DEEP, 0.45), 1, 5, 12.0, 4.0)
 	style.border_width_left = 8
 	style.border_color = color
 	style.content_margin_left = 16.0
@@ -10054,13 +10059,13 @@ func _create_sleep_section(parent: Container, node_name: String) -> VBoxContaine
 	var card: PanelContainer = PanelContainer.new()
 	card.name = node_name
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.995, 0.985, 0.96), UiThemeB.COLOR_SAND_DEEP.darkened(0.14), 1, 6, 9.0, 7.0))
+	card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.995, 0.985, 0.96), UiThemeB.COLOR_SAND_DEEP.darkened(0.14), 1, 6, 9.0, 4.0))
 	parent.add_child(card)
 	var column: VBoxContainer = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 3)
+	column.add_theme_constant_override("separation", 2)
 	card.add_child(column)
 	var header_box: PanelContainer = PanelContainer.new()
-	header_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_SAND_DEEP, 1, 4, 8.0, 2.0))
+	header_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_SAND_DEEP, 1, 4, 8.0, 0.0))
 	column.add_child(header_box)
 	var header: Label = _create_kit_label("", 14, UiThemeB.COLOR_WOOD_DARK)
 	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -10078,7 +10083,7 @@ func _add_sleep_stat_row(parent: VBoxContainer, key: String, icon: Control) -> v
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row.custom_minimum_size.y = 38.0
+	row.custom_minimum_size.y = 36.0
 	parent.add_child(row)
 	row.add_child(icon)
 	var name_label: Label = _create_kit_label("", 18, COLOR_TEXT)
@@ -10744,7 +10749,7 @@ func _create_dev_step_button(text: String, handler: Callable) -> Button:
 func _create_dev_label(text: String, font_size: int) -> Label:
 	var label: Label = Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_size))
 	label.add_theme_color_override("font_color", COLOR_TEXT)
 	return label
 
@@ -11364,65 +11369,6 @@ func _create_item_art_atlas(tex: Texture2D) -> Texture2D:
 	return tex
 
 
-## 상태창 한 칸: 윗줄 [아이콘 이름 … 수치 예상 변화], 아랫줄 얇은 막대. 체온은 파랑→빨강 띠 위에 바늘로 표시한다.
-func _add_backpack_vital_cell(parent: GridContainer, key: String, icon: Control, bar_color: Color) -> void:
-	var cell: VBoxContainer = VBoxContainer.new()
-	cell.name = "VitalCell_%s" % key
-	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cell.alignment = BoxContainer.ALIGNMENT_CENTER
-	cell.add_theme_constant_override("separation", 3)
-	parent.add_child(cell)
-	var head: HBoxContainer = HBoxContainer.new()
-	head.add_theme_constant_override("separation", 6)
-	cell.add_child(head)
-	head.add_child(icon)
-	var name_label: Label = _create_kit_label("", 13, COLOR_MUTED)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_label.clip_text = true
-	head.add_child(name_label)
-	var delta_label: Label = _create_kit_label("", 13, COLOR_OK)
-	head.add_child(delta_label)
-	var value_label: Label = _create_kit_label("", 17, COLOR_TEXT)
-	head.add_child(value_label)
-
-	var is_temp: bool = key == "body_temp"
-	var bar: ProgressBar = ProgressBar.new()
-	bar.min_value = BODY_TEMP_BAR_RANGE.x if is_temp else 0.0
-	bar.max_value = BODY_TEMP_BAR_RANGE.y if is_temp else 100.0
-	bar.step = 0.1
-	bar.show_percentage = false
-	bar.clip_contents = true
-	bar.custom_minimum_size = Vector2(0.0, 7.0)
-	bar.mouse_filter = Control.MOUSE_FILTER_PASS
-	bar.add_theme_stylebox_override("background", _create_flat_style(Color(UiThemeB.COLOR_SAND_DEEP, 0.75), 4))
-	bar.add_theme_stylebox_override("fill", _create_flat_style(bar_color, 4))
-	cell.add_child(bar)
-
-	var needle: ColorRect = null
-	if is_temp:
-		var gradient: Gradient = Gradient.new()
-		gradient.offsets = PackedFloat32Array([0.0, 0.40, 0.58, 1.0])
-		gradient.colors = PackedColorArray([Color(0.42, 0.62, 0.76), Color(0.66, 0.78, 0.74), Color(0.90, 0.80, 0.56), Color(0.82, 0.46, 0.36)])
-		var band_tex: GradientTexture2D = GradientTexture2D.new()
-		band_tex.gradient = gradient
-		band_tex.height = 4
-		var band: StyleBoxTexture = StyleBoxTexture.new()
-		band.texture = band_tex
-		bar.add_theme_stylebox_override("background", band)
-		bar.add_theme_stylebox_override("fill", StyleBoxEmpty.new())
-		needle = ColorRect.new()
-		needle.color = COLOR_NAVY
-		needle.anchor_bottom = 1.0
-		needle.offset_left = -2.0
-		needle.offset_right = 2.0
-		needle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var preview: ColorRect = _create_preview_overlay(bar)
-	if needle != null:
-		bar.add_child(needle)
-	_backpack_vital_bars[key] = {"bar": bar, "name": name_label, "val": value_label, "delta": delta_label, "preview": preview, "needle": needle}
-
-
 ## 테두리와 그림자가 없는 단색 바탕
 func _create_flat_style(color: Color, radius: int, pad: Vector2 = Vector2.ZERO) -> StyleBoxFlat:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
@@ -11452,40 +11398,43 @@ func _create_hairline() -> ColorRect:
 	return line
 
 
-## 스탯창 한 칸: 기호 + 이름 + 수치. 버프는 초록 ▲, 디버프는 빨강 ▼.
+## 스탯창 한 칸: 이름 + 수치. 버프는 초록 ▲, 디버프는 빨강 ▼.
 func _create_backpack_stat_badge(stat_key: String) -> Control:
 	var plate: PanelContainer = PanelContainer.new()
 	plate.name = "StatBadge_%s" % stat_key
 	plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	plate.add_theme_stylebox_override("panel", _create_flat_style(Color(UiThemeB.COLOR_SAND, 0.75), 7, Vector2(9.0, 4.0)))
+	plate.add_theme_stylebox_override("panel", _create_flat_style(Color(UiThemeB.COLOR_SAND, 0.75), 7, Vector2(9.0, 5.0)))
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 5)
 	plate.add_child(row)
-	row.add_child(UiGlyph.make(StringName(stat_key), 16.0, UiThemeB.COLOR_WOOD_FRAME))
-	var name_label: Label = _create_kit_label("", 13, COLOR_MUTED)
+	var name_label: Label = _create_kit_label("", 18, COLOR_MUTED)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.clip_text = true
 	row.add_child(name_label)
-	var delta_label: Label = _create_kit_label("", 12, COLOR_OK)
+	var delta_label: Label = _create_kit_label("", 18, COLOR_OK)
 	row.add_child(delta_label)
-	var value_label: Label = _create_kit_label("", 17, COLOR_TEXT)
+	var value_label: Label = _create_kit_label("", 20, COLOR_TEXT)
 	row.add_child(value_label)
 	_register_popover_target("bag:stat:%s" % stat_key, plate, _build_stat_popover.bind(stat_key))
 	_backpack_stat_badges[stat_key] = {"plate": plate, "name": name_label, "value": value_label, "delta": delta_label}
 	return plate
 
 
-## 파생 수치 한 칸: 작은 이름 위에 숫자
+## 파생 수치 한 칸: 이름 왼쪽, 숫자 오른쪽
 func _create_backpack_derived_chip(key: String) -> Control:
-	var chip: VBoxContainer = VBoxContainer.new()
+	var chip: PanelContainer = PanelContainer.new()
 	chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	chip.add_theme_constant_override("separation", -2)
-	var name_label: Label = _create_kit_label("", 12, COLOR_MUTED)
-	var label: Label = _create_kit_label("", 16, UiThemeB.COLOR_WOOD_DARK)
+	chip.add_theme_stylebox_override("panel", _create_flat_style(Color(UiThemeB.COLOR_SAND, 0.75), 7, Vector2(7.0, 5.0)))
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 2)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.add_child(row)
+	var name_label: Label = _create_kit_label("", 18, COLOR_MUTED)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.clip_text = true
+	var label: Label = _create_kit_label("", 18, UiThemeB.COLOR_WOOD_DARK)
 	for part: Label in [name_label, label]:
-		part.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		part.clip_text = true
-		chip.add_child(part)
+		row.add_child(part)
 		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_register_popover_target("bag:derived:%s" % key, chip, _build_derived_popover.bind(key))
 	_backpack_derived_chips[key] = {"chip": chip, "name": name_label, "label": label}
@@ -11651,7 +11600,7 @@ func _ensure_backpack_modal() -> void:
 	for tab_button: Button in [_backpack_tab_use_button, _backpack_tab_craft_button, _backpack_tab_dismantle_button, _backpack_tab_reliquary_button]:
 		tab_button.custom_minimum_size.x = 1.0
 
-	# 시안 B 좌우 2페이지 펼침 구조: 좌측 캐릭터 프로필+바이탈바+파생스탯+장비 3칸 | 우측 배낭 슬롯 그리드 + 선택 아이템 상세 카드
+	# 시안 B 좌우 2페이지 펼침 구조: 좌측 스탯+파생 수치+장비 3칸 | 우측 배낭 슬롯 그리드 + 선택 아이템 상세 카드
 	var two_col_hbox: BoxContainer = BoxContainer.new()
 	_backpack_two_col = two_col_hbox
 	two_col_hbox.name = "BackpackTwoColBody"
@@ -11662,9 +11611,7 @@ func _ensure_backpack_modal() -> void:
 	# ==================== 좌측 페이지: 상태창 / 스탯창 / 장비창 ====================
 	var status_equip_card: PanelContainer = PanelContainer.new()
 	status_equip_card.name = "BackpackStatsEquipPanel"
-	status_equip_card.custom_minimum_size = Vector2(372.0, 0.0)
-	status_equip_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	status_equip_card.size_flags_stretch_ratio = 0.72
+	status_equip_card.custom_minimum_size = Vector2(BACKPACK_LEFT_WIDTH, 0.0)
 	status_equip_card.add_theme_stylebox_override("panel", _create_kit_page_style(10.0, 8.0))
 	two_col_hbox.add_child(status_equip_card)
 
@@ -11673,56 +11620,7 @@ func _ensure_backpack_modal() -> void:
 	se_vbox.add_theme_constant_override("separation", 6)
 	status_equip_card.add_child(se_vbox)
 
-	# 상태창: 초상화 + 이름·상태 효과, 아래에 수치 6종을 2열로 둔다
-	var vitals_section: VBoxContainer = VBoxContainer.new()
-	vitals_section.name = "BackpackVitalsSection"
-	vitals_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vitals_section.size_flags_stretch_ratio = 5.0
-	vitals_section.add_theme_constant_override("separation", 4)
-	se_vbox.add_child(vitals_section)
-	var char_hdr: HBoxContainer = HBoxContainer.new()
-	char_hdr.add_theme_constant_override("separation", 12)
-	vitals_section.add_child(char_hdr)
-
-	var portrait_frame: PanelContainer = PanelContainer.new()
-	portrait_frame.custom_minimum_size = Vector2(62.0, 62.0)
-	portrait_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_LIGHT, 2, 31, 4.0, 4.0))
-	char_hdr.add_child(portrait_frame)
-	var portrait_tex: Texture2D = _load_cached_item_texture("res://assets/ui/portrait_survivor.png")
-	if portrait_tex == null:
-		portrait_tex = _load_cached_item_texture("res://assets/enemies/piece_player.png")
-	if portrait_tex != null:
-		portrait_frame.add_child(_create_icon_rect(portrait_tex, 50.0))
-
-	var title_col: VBoxContainer = VBoxContainer.new()
-	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	title_col.add_theme_constant_override("separation", 1)
-	char_hdr.add_child(title_col)
-	var survivor_label: Label = _create_kit_label("", 19, UiThemeB.COLOR_WOOD_DARK)
-	_bind_tr(survivor_label, "ui.backpack.survivor", "생존자")
-	title_col.add_child(survivor_label)
-	_backpack_active_effects_label = _create_kit_label("", 13, COLOR_OK)
-	_backpack_active_effects_label.clip_text = true
-	_backpack_active_effects_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	title_col.add_child(_backpack_active_effects_label)
-
-	var vital_grid: GridContainer = GridContainer.new()
-	vital_grid.columns = 2
-	vital_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vital_grid.add_theme_constant_override("h_separation", 18)
-	vital_grid.add_theme_constant_override("v_separation", 2)
-	vitals_section.add_child(vital_grid)
-	_backpack_vital_bars.clear()
-	_add_backpack_vital_cell(vital_grid, "hp", _create_icon_rect(_get_hud_icon("icon_hp"), 20.0), Color(0.78, 0.40, 0.36))
-	_add_backpack_vital_cell(vital_grid, "stress", _create_icon_rect(_get_hud_icon("icon_stress"), 20.0), Color(0.58, 0.48, 0.68))
-	_add_backpack_vital_cell(vital_grid, "hunger", _create_icon_rect(_get_hud_icon("icon_food"), 20.0), Color(0.80, 0.60, 0.32))
-	_add_backpack_vital_cell(vital_grid, "thirst", _create_icon_rect(_get_hud_icon("icon_water"), 20.0), Color(0.40, 0.60, 0.72))
-	_add_backpack_vital_cell(vital_grid, "infection", UiGlyph.make(&"infection", 20.0, Color(0.50, 0.53, 0.24)), Color(0.58, 0.61, 0.30))
-	_add_backpack_vital_cell(vital_grid, "body_temp", UiGlyph.make(&"thermometer", 20.0, Color(0.72, 0.38, 0.32)), Color(0.60, 0.72, 0.74))
-	se_vbox.add_child(_create_hairline())
-
-	# 스탯창: 6대 스탯 3열 2행 + 파생 수치 한 줄
+	# 스탯창: 6대 스탯과 파생 수치를 2열로 (생명 수치는 위쪽 띠가 보여 준다)
 	var stats_section: VBoxContainer = VBoxContainer.new()
 	stats_section.name = "BackpackStatsSection"
 	stats_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -11732,26 +11630,31 @@ func _ensure_backpack_modal() -> void:
 	se_vbox.add_child(stats_section)
 	var stat_grid: GridContainer = GridContainer.new()
 	stat_grid.name = "BackpackStatGrid"
-	stat_grid.columns = 3
+	stat_grid.columns = 2
 	stat_grid.add_theme_constant_override("h_separation", 6)
 	stat_grid.add_theme_constant_override("v_separation", 6)
 	stats_section.add_child(stat_grid)
 	_backpack_stat_badges.clear()
 	for stat_spec: Dictionary in STAT_DISPLAY_ORDER:
 		stat_grid.add_child(_create_backpack_stat_badge(str(stat_spec["key"])))
-	var derived_row: HBoxContainer = HBoxContainer.new()
+	stats_section.add_child(_create_hairline())
+	var derived_row: GridContainer = GridContainer.new()
+	derived_row.columns = 2
+	derived_row.add_theme_constant_override("h_separation", 6)
+	derived_row.add_theme_constant_override("v_separation", 6)
 	stats_section.add_child(derived_row)
 	_backpack_derived_chips.clear()
 	for chip_key: String in ["attack", "defense", "luck", "flee"]:
 		derived_row.add_child(_create_backpack_derived_chip(chip_key))
 	se_vbox.add_child(_create_hairline())
 
-	# 하단 장비 3칸 가로 나란히 3카드 (Main Hand / Clothing / Accessory)
-	var equip_row: HBoxContainer = HBoxContainer.new()
+	# 하단 장비 3줄 (Main Hand / Clothing / Accessory)
+	var equip_row: BoxContainer = BoxContainer.new()
+	equip_row.vertical = true
 	equip_row.name = "BackpackEquipmentSlotsRow"
 	equip_row.add_theme_constant_override("separation", 6)
 	equip_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	equip_row.size_flags_stretch_ratio = 2.0
+	equip_row.size_flags_stretch_ratio = 2.4
 	se_vbox.add_child(equip_row)
 
 	_backpack_equip_slot_buttons.clear()
@@ -11768,8 +11671,8 @@ func _ensure_backpack_modal() -> void:
 		eq_btn.disabled = true
 		eq_btn.custom_minimum_size = Vector2(1.0, 56.0)
 		eq_btn.clip_text = true
-		eq_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		eq_btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		eq_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		eq_btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
 		UiThemeB.apply_button_theme(eq_btn, &"secondary")
 		equip_row.add_child(eq_btn)
 		_backpack_equip_slot_buttons[sk] = eq_btn
@@ -11787,53 +11690,34 @@ func _ensure_backpack_modal() -> void:
 	right_col.add_theme_constant_override("separation", 5)
 	right_page_card.add_child(right_col)
 
-	# 상단: 무게 바 + 한도 배지 + 카테고리 필터
-	var weight_row: HBoxContainer = HBoxContainer.new()
-	weight_row.add_theme_constant_override("separation", 8)
-	right_col.add_child(weight_row)
-
-	_backpack_weight_label = Label.new()
-	_backpack_weight_label.add_theme_font_size_override("font_size", 14)
-	_backpack_weight_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
-	weight_row.add_child(_backpack_weight_label)
-
-	_backpack_weight_bar = ProgressBar.new()
-	_backpack_weight_bar.name = "BackpackWeightBar"
-	_backpack_weight_bar.min_value = 0.0
-	_backpack_weight_bar.max_value = 40.0
-	_backpack_weight_bar.value = 0.0
-	_backpack_weight_bar.show_percentage = false
-	_backpack_weight_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_backpack_weight_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_backpack_weight_bar.custom_minimum_size = Vector2(90.0, 12.0)
-	_backpack_weight_bar.add_theme_stylebox_override("background", UiThemeB.create_bar_bg_style())
-	_backpack_weight_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(COLOR_OK))
-	weight_row.add_child(_backpack_weight_bar)
-
-	_backpack_warning_box = PanelContainer.new()
-	_backpack_warning_box.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_backpack_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
-	weight_row.add_child(_backpack_warning_box)
-
-	_backpack_warning_label = Label.new()
-	_backpack_warning_label.text = "이동 가능"
-	_backpack_warning_label.add_theme_font_size_override("font_size", 12)
-	_backpack_warning_label.add_theme_color_override("font_color", COLOR_OK)
-	_backpack_warning_box.add_child(_backpack_warning_label)
-
-	# [전체] / [일반] / [음식] / [의약품] / [도구] / [장비] 카테고리 필터 행
+	# 상단: 카테고리 필터 + 카드 수 + 이동 가능 여부. 폭이 모자라면 두 줄로 접힌다.
+	var top_flow: HFlowContainer = HFlowContainer.new()
+	top_flow.add_theme_constant_override("h_separation", 14)
+	top_flow.add_theme_constant_override("v_separation", 4)
+	right_col.add_child(top_flow)
 	_backpack_filter_row = HBoxContainer.new()
-	_backpack_filter_row.add_theme_constant_override("separation", 4)
-	right_col.add_child(_backpack_filter_row)
-
+	_backpack_filter_row.add_theme_constant_override("separation", 5)
+	top_flow.add_child(_backpack_filter_row)
 	_backpack_filter_buttons.clear()
 	for f_spec: Dictionary in BACKPACK_CATEGORY_FILTERS:
 		var cat_id: StringName = StringName(f_spec.get("id", BACKPACK_FILTER_ALL))
 		var cat_lbl: String = str(f_spec.get("label", String(cat_id)))
 		var f_btn: Button = _create_button(cat_lbl, _on_backpack_filter_pressed.bind(cat_id))
-		f_btn.custom_minimum_size.x = 1.0
 		_backpack_filter_row.add_child(f_btn)
 		_backpack_filter_buttons[cat_id] = f_btn
+
+	var weight_row: HBoxContainer = HBoxContainer.new()
+	weight_row.add_theme_constant_override("separation", 8)
+	weight_row.custom_minimum_size.y = 40.0
+	top_flow.add_child(weight_row)
+	_backpack_weight_label = _create_kit_label("", 18, UiThemeB.COLOR_WOOD_DARK)
+	weight_row.add_child(_backpack_weight_label)
+	_backpack_warning_box = PanelContainer.new()
+	_backpack_warning_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_backpack_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
+	weight_row.add_child(_backpack_warning_box)
+	_backpack_warning_label = _create_kit_label("이동 가능", 18, COLOR_OK)
+	_backpack_warning_box.add_child(_backpack_warning_label)
 
 	# 조합 탭 레시피 선택 행
 	_backpack_recipe_row = HBoxContainer.new()
@@ -11843,7 +11727,7 @@ func _ensure_backpack_modal() -> void:
 
 	var recipe_lbl: Label = Label.new()
 	recipe_lbl.text = _tr("ui.backpack.recipe", "레시피:")
-	recipe_lbl.add_theme_font_size_override("font_size", 13)
+	recipe_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	recipe_lbl.add_theme_color_override("font_color", COLOR_MUTED)
 	_backpack_recipe_row.add_child(recipe_lbl)
 
@@ -11874,7 +11758,7 @@ func _ensure_backpack_modal() -> void:
 
 	_backpack_scroll = ScrollContainer.new()
 	_backpack_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_backpack_scroll.custom_minimum_size = Vector2(0.0, 330.0)
+	_backpack_scroll.custom_minimum_size = Vector2(0.0, 200.0)
 	_backpack_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_backpack_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	grid_holder.add_child(_backpack_scroll)
@@ -11937,7 +11821,7 @@ func _ensure_backpack_modal() -> void:
 	_backpack_detail_name_label = Label.new()
 	_backpack_detail_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_backpack_detail_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_backpack_detail_name_label.add_theme_font_size_override("font_size", 16)
+	_backpack_detail_name_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_backpack_detail_name_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	var name_plate: PanelContainer = PanelContainer.new()
 	name_plate.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, COLOR_BRASS, 1, 4, 6.0, 2.0))
@@ -11947,9 +11831,14 @@ func _ensure_backpack_modal() -> void:
 	_backpack_detail_cat_label = Label.new()
 	_backpack_detail_cat_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_backpack_detail_cat_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_backpack_detail_cat_label.add_theme_font_size_override("font_size", 12)
+	_backpack_detail_cat_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_backpack_detail_cat_label.add_theme_color_override("font_color", COLOR_MUTED)
-	detail_vbox.add_child(_backpack_detail_cat_label)
+
+	_backpack_detail_effect_label = _create_kit_label("", 21, COLOR_OK)
+	_backpack_detail_effect_label.name = "BackpackDetailEffect"
+	_backpack_detail_effect_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_backpack_detail_effect_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backpack_detail_effect_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	_backpack_preview_title_label = Label.new()
 	_backpack_preview_title_label.visible = false
@@ -11968,9 +11857,14 @@ func _ensure_backpack_modal() -> void:
 	_backpack_preview_body_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_backpack_preview_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_backpack_preview_body_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_backpack_preview_body_label.add_theme_font_size_override("font_size", 12)
+	_backpack_preview_body_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_backpack_preview_body_label.add_theme_color_override("font_color", COLOR_TEXT)
-	preview_scroll.add_child(_backpack_preview_body_label)
+	var preview_col: VBoxContainer = VBoxContainer.new()
+	preview_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_scroll.add_child(preview_col)
+	preview_col.add_child(_backpack_detail_effect_label)
+	preview_col.add_child(_backpack_detail_cat_label)
+	preview_col.add_child(_backpack_preview_body_label)
 
 	# 전투/캠프 AP 안내 박스 (시안처럼 우측 상세 카드 하단에 배치)
 	var ap_guide_box: PanelContainer = PanelContainer.new()
@@ -11982,12 +11876,12 @@ func _ensure_backpack_modal() -> void:
 	_backpack_ap_guide_label.text = "전투: 돌입 AP 1 · 행동 AP 0\n캠프: 조합 AP 1 · 그 외 AP 0"
 	_backpack_ap_guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_backpack_ap_guide_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_backpack_ap_guide_label.add_theme_font_size_override("font_size", 11)
+	_backpack_ap_guide_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_backpack_ap_guide_label.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK)
 	ap_guide_box.add_child(_backpack_ap_guide_label)
 
 	_backpack_action_button = _create_button("", _on_backpack_action_pressed)
-	_apply_kit_button(_backpack_action_button, true, 42.0, 15)
+	_apply_kit_button(_backpack_action_button, true, 58.0, 21)
 	detail_vbox.add_child(_backpack_action_button)
 
 	# 보조 액션(비우기) + 버리기 버튼은 가로 1줄에 함께 배치해 생수병 선택 시에도 창 높이가 늘어나지 않도록 고정한다
@@ -11999,10 +11893,11 @@ func _ensure_backpack_modal() -> void:
 	_backpack_empty_button = _create_button("비우기", _on_backpack_empty_pressed)
 	_backpack_empty_button.name = "BackpackEmptyButton"
 	_backpack_empty_button.visible = false
-	_apply_kit_button(_backpack_empty_button, false, 34.0, 13)
+	_apply_kit_button(_backpack_empty_button, false, 44.0, 18)
 	_backpack_discard_button = _create_button("", _on_backpack_discard_pressed)
 	_backpack_discard_button.name = "BackpackDiscardButton"
 	_backpack_discard_button.visible = false
+	_backpack_discard_button.set_meta("kit_size", Vector2(44.0, 18.0))
 	UiThemeB.apply_button_theme(_backpack_discard_button, &"danger")
 	secondary_action_row.add_child(_backpack_empty_button)
 	secondary_action_row.add_child(_backpack_discard_button)
@@ -12010,7 +11905,7 @@ func _ensure_backpack_modal() -> void:
 		small_button.custom_minimum_size.x = 1.0
 
 	_backpack_close_button = _create_button("", _on_backpack_close_pressed)
-	_apply_kit_button(_backpack_close_button, false, 40.0, 14, &"back")
+	_apply_kit_button(_backpack_close_button, false, 44.0, 18, &"back")
 	detail_col.add_child(_backpack_close_button)
 	_add_round_close_button(_backpack_popup_panel, _on_backpack_close_pressed)
 	apply_responsive_layout()
@@ -12045,14 +11940,23 @@ func _create_item_card(spec: Dictionary) -> Control:
 	var icon_tex: Texture2D = _get_item_art_texture(card)
 	if icon_tex != null:
 		var icon: TextureRect = _create_card_texture_rect("ItemIcon", icon_tex, TextureRect.STRETCH_KEEP_ASPECT_CENTERED)
-		_anchor_card_part(icon, Rect2(0.13, 0.12, 0.74, 0.43))
+		_anchor_card_part(icon, Rect2(0.13, 0.09, 0.74, 0.48))
 		root.add_child(icon)
 	else:
 		var category: StringName = ForagingSystem.get_item_category(card)
 		root.add_child(_create_card_label("ItemIconPlaceholder", "[%s]" % _get_category_display_label(category), width * 0.13, _get_category_fallback_color(category), Rect2(0.1, 0.12, 0.8, 0.43)))
 
-	root.add_child(_create_card_label("CardNameLabel", str(spec.get("title", _get_item_display_name(card, true))), width * 0.135, COLOR_WARN if bool(spec.get("warn", false)) else UiThemeB.COLOR_WOOD_DARK, Rect2(0.06, 0.645, 0.88, 0.16)))
-	root.add_child(_create_card_label("CardDescLabel", str(spec.get("sub", "")), width * 0.112, COLOR_WARN if bool(spec.get("warn", false)) else COLOR_MUTED, Rect2(0.06, 0.79, 0.88, 0.14)))
+	# 이름은 두 줄까지. 보조 문구가 있으면 이름을 한 줄로 줄이고 아래에 둔다.
+	var sub: String = str(spec.get("sub", ""))
+	var text_color: Color = COLOR_WARN if bool(spec.get("warn", false)) else UiThemeB.COLOR_WOOD_DARK
+	var name_label: Label = _create_card_label("CardNameLabel", str(spec.get("title", _get_item_display_name(card, true))), 18.0, text_color, Rect2(0.06, 0.59, 0.88, 0.35 if sub.is_empty() else 0.18))
+	if sub.is_empty():
+		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_label.max_lines_visible = 2
+		name_label.add_theme_constant_override("line_spacing", -4)
+	root.add_child(name_label)
+	if not sub.is_empty():
+		root.add_child(_create_card_label("CardDescLabel", sub, 18.0, COLOR_WARN if bool(spec.get("warn", false)) else COLOR_MUTED, Rect2(0.06, 0.77, 0.88, 0.18)))
 	var badge_text: String = str(spec.get("badge", ""))
 	if not badge_text.is_empty():
 		root.add_child(_create_card_badge("StackBadge", "StackCountLabel", badge_text, width, false))
@@ -12087,7 +11991,7 @@ func _create_card_label(node_name: String, text: String, font_size: float, color
 	label.clip_text = true
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", maxi(10, roundi(font_size)))
+	label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(font_size)))
 	label.add_theme_color_override("font_color", color)
 	_anchor_card_part(label, area)
 	return label
@@ -12106,7 +12010,7 @@ func _create_card_badge(node_name: String, label_name: String, text: String, car
 	label.name = label_name
 	label.text = text
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", maxi(11, roundi(card_width * 0.13)))
+	label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(card_width * 0.13)))
 	label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	badge.add_child(label)
 	return badge
@@ -12149,24 +12053,31 @@ func _layout_backpack() -> void:
 	_backpack_rail.custom_minimum_size.x = 0.0 if is_compact else BACKPACK_RAIL_WIDTH
 	(_backpack_title_label.get_meta("plate") as Control).visible = is_compact # 가로 화면은 왼쪽 탭이 제목을 대신한다
 	var is_craft: bool = _backpack_active_tab == BACKPACK_TAB_CRAFT
-	var use_five: bool = is_compact or is_craft # 조합 결과물 5장이 한 줄에 보이게 한다
-	_backpack_grid.columns = BACKPACK_CARD_COLUMNS_COMPACT if use_five else BACKPACK_CARD_COLUMNS_WIDE
-	_backpack_card_width = roundf(134.0 * k) if is_compact else (74.0 if is_craft else 92.0)
-	# 가로 화면은 본문 높이를 고정해 왼쪽 40/40/20 비율과 오른쪽 카드 칸이 같은 높이로 맞는다.
+	_backpack_grid.columns = BACKPACK_CARD_COLUMNS_COMPACT if is_compact else (BACKPACK_CARD_COLUMNS_WIDE if vp_size.x >= 1300.0 else BACKPACK_CARD_COLUMNS_WIDE - 1)
+	# 가로 화면은 탭·왼쪽 쪽·상세 카드를 뺀 폭을 카드가 나눠 쓴다.
+	var grid_w: float = _backpack_popup_panel.custom_minimum_size.x - BACKPACK_RAIL_WIDTH - BACKPACK_LEFT_WIDTH - BACKPACK_DETAIL_WIDTH - 26.0 - 16.0 - 20.0 - 8.0 - 14.0
+	_backpack_card_width = roundf(134.0 * k) if is_compact else clampf(floorf(grid_w / _backpack_grid.columns) - 7.0, 116.0, 150.0)
+	# 가로 화면은 본문 높이를 고정해 왼쪽과 오른쪽 카드 칸이 같은 높이로 맞는다.
 	_backpack_two_col.custom_minimum_size.y = 0.0 if is_compact else clampf(vp_size.y - _backpack_modal_layer.offset_top - 38.0, 440.0, 640.0)
 	var area_h: float = maxf(300.0, vp_size.y * 0.40) if is_compact else 200.0
-	var materials_h: float = roundf(_backpack_card_width * 0.86 * ITEM_CARD_ASPECT) + 30.0
+	var materials_h: float = roundf(BACKPACK_MATERIAL_WIDTH * ITEM_CARD_ASPECT) + 34.0
 	_backpack_scroll.custom_minimum_size = Vector2(0.0, maxf(136.0, area_h - materials_h) if is_craft else area_h)
 	_backpack_reliquary_box.custom_minimum_size = Vector2(0.0, area_h)
-	_backpack_preview_box.custom_minimum_size.x = 330.0 * k if is_compact else 196.0
+	_backpack_preview_box.custom_minimum_size.x = 330.0 * k if is_compact else BACKPACK_DETAIL_WIDTH
 	var text_k: float = maxf(1.0, 1.6 * k) if is_compact else 1.0
 	var buttons: Array = [_backpack_tab_use_button, _backpack_tab_craft_button, _backpack_tab_dismantle_button, _backpack_tab_reliquary_button, _backpack_action_button, _backpack_empty_button, _backpack_discard_button, _backpack_close_button]
 	for button: Button in buttons + _backpack_filter_buttons.values():
 		button.custom_minimum_size.y = 72.0 * k if is_compact else (button.get_meta("kit_size", Vector2(34.0, 13.0)) as Vector2).x
 		if is_compact:
-			button.add_theme_font_size_override("font_size", roundi(20.0 * k))
-	for spec: Array in [[_backpack_detail_name_label, 16.0], [_backpack_detail_cat_label, 13.0], [_backpack_preview_body_label, 13.0], [_backpack_ap_guide_label, 11.0], [_backpack_materials_label, 12.0], [_backpack_weight_label, 14.0], [_backpack_active_effects_label, 12.0]]:
-		(spec[0] as Label).add_theme_font_size_override("font_size", roundi(float(spec[1]) * text_k))
+			button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(20.0 * k)))
+	for spec: Array in [[_backpack_detail_name_label, 23.0], [_backpack_detail_cat_label, 13.0], [_backpack_preview_body_label, 13.0], [_backpack_ap_guide_label, 11.0], [_backpack_materials_label, 12.0], [_backpack_weight_label, 14.0], [_backpack_detail_effect_label, 21.0]]:
+		(spec[0] as Label).add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(float(spec[1]) * text_k)))
+
+
+## 필터 이름이 길면(영어) 잘리지 않게 그만큼 넓힌다.
+func _get_backpack_filter_width(button: Button) -> float:
+	var text_w: float = button.get_theme_font("font").get_string_size(button.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 18).x + 30.0
+	return maxf(text_w, 92.0 if float((_last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE) as Vector2).x) >= 1300.0 else 76.0)
 
 
 func _refresh_backpack_modal() -> void:
@@ -12184,7 +12095,7 @@ func _refresh_backpack_modal() -> void:
 		[_backpack_tab_reliquary_button, BACKPACK_TAB_RELIQUARY, _tr("ui.backpack.tab.relic", "유물함 (%d)", [relic_count]), &"relic"],
 	]:
 		(spec[0] as Button).text = spec[2]
-		_apply_kit_button(spec[0], _backpack_active_tab == spec[1], 38.0 if _is_compact_layout() else 72.0, 15, spec[3])
+		_apply_kit_button(spec[0], _backpack_active_tab == spec[1], 44.0 if _is_compact_layout() else 84.0, 18, spec[3])
 		if not _is_compact_layout():
 			_stack_kit_button(spec[0])
 	var is_reliquary: bool = (_backpack_active_tab == BACKPACK_TAB_RELIQUARY)
@@ -12206,7 +12117,8 @@ func _refresh_backpack_modal() -> void:
 		var f_btn: Button = _backpack_filter_buttons[cat_key] as Button
 		if f_btn != null and is_instance_valid(f_btn):
 			f_btn.text = _get_category_display_label(StringName(cat_key))
-			_apply_kit_button(f_btn, StringName(cat_key) == _backpack_category_filter, 32.0, 13)
+			_apply_kit_button(f_btn, StringName(cat_key) == _backpack_category_filter, 44.0, 18)
+			f_btn.custom_minimum_size.x = 0.0 if _is_compact_layout() else _get_backpack_filter_width(f_btn)
 
 	var children: Array[Node] = _backpack_grid.get_children()
 	for child: Node in children:
@@ -12277,12 +12189,8 @@ func _fill_inventory_cards(is_inventory_empty: bool, card_limit: int) -> void:
 	for entry: Dictionary in entries:
 		var index: int = int(entry["primary_index"])
 		var card: Dictionary = entry["card"] as Dictionary
-		var effect: Dictionary = ForagingSystem.get_card_effect(card)
-		var sub: String = _format_quick_item_effect_hint(effect) if not effect.is_empty() else _get_category_display_label(ForagingSystem.get_item_category(card))
-		if card.has("durability"):
-			sub = _tr("ui.backpack.info.durability", "내구도: %d", [int(card["durability"])])
 		var tile: Control = _create_item_card({
-			"name": "UnifiedCardSlot_%d" % index, "card": card, "sub": sub, "badge": "x%d" % int(entry["count"]) if int(entry["count"]) > 1 else "",
+			"name": "UnifiedCardSlot_%d" % index, "card": card, "badge": "x%d" % int(entry["count"]) if int(entry["count"]) > 1 else "",
 			"selected": (entry["indices"] as Array).has(_backpack_selected_card_index), "warn": index >= card_limit,
 		})
 		tile.gui_input.connect(_on_backpack_tile_gui_input.bind(index))
@@ -12305,7 +12213,6 @@ func _fill_craft_cards() -> void:
 		var can_craft: bool = bool(preview["can_craft"])
 		var tile: Control = _create_item_card({
 			"name": "RecipeCard_%s" % recipe_id, "card": preview["output_card"], "title": str(preview["label"]),
-			"sub": _tr("ui.backpack.craftable", "제작 가능") if can_craft else _format_backpack_block_reason(StringName(preview["reason"])),
 			"selected": recipe_id == _backpack_selected_recipe_id, "dimmed": not can_craft,
 		})
 		tile.gui_input.connect(func(event: InputEvent) -> void:
@@ -12469,7 +12376,7 @@ func _build_category_card_widget(
 		ph_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		ph_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		ph_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ph_lbl.add_theme_font_size_override("font_size", font_sz)
+		ph_lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_sz))
 		ph_lbl.add_theme_color_override("font_color", fb_col.lightened(0.25))
 		fb_badge.add_child(ph_lbl)
 		img_tier.add_child(fb_badge)
@@ -12523,7 +12430,7 @@ func _build_category_card_widget(
 	title_lbl.clip_text = true
 	title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_lbl.add_theme_font_size_override("font_size", font_sz)
+	title_lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_sz))
 	apply_printed_ink_style(title_lbl, null, COLOR_CARD_INK_TITLE)
 	overlay_vbox.add_child(title_lbl)
 
@@ -12535,7 +12442,7 @@ func _build_category_card_widget(
 	desc_lbl.clip_text = true
 	desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	desc_lbl.add_theme_font_size_override("font_size", maxi(8, font_sz - 2))
+	desc_lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_sz - 2))
 	apply_printed_ink_style(desc_lbl, null, COLOR_CARD_INK_DESC)
 	overlay_vbox.add_child(desc_lbl)
 
@@ -12961,6 +12868,10 @@ func _refresh_backpack_preview_and_action() -> void:
 		else:
 			_backpack_detail_name_label.text = _tr("ui.backpack.pick_title", "아이템 선택")
 			_backpack_detail_cat_label.text = _tr("ui.backpack.pick_hint", "왼쪽 카드를 눌러 고르세요")
+		var sel_effect: Dictionary = ForagingSystem.get_card_effect(sel_card) if not sel_card.is_empty() and _backpack_active_tab == BACKPACK_TAB_USE else {}
+		_backpack_detail_effect_label.text = _format_quick_item_effect_hint(sel_effect).replace(", ", "\n") if not (sel_effect.get("delta", {}) as Dictionary).is_empty() else ""
+		_backpack_detail_effect_label.visible = not _backpack_detail_effect_label.text.is_empty()
+		_backpack_detail_effect_label.add_theme_color_override("font_color", COLOR_CAUTION if _backpack_detail_effect_label.text.contains("-") else COLOR_OK) # 깎이는 수치가 섞이면 주의색
 
 	_backpack_action_button.disabled = not can_exec
 	if _backpack_empty_button != null:
@@ -12992,6 +12903,7 @@ func _refresh_backpack_stats_and_equipment() -> void:
 	if _game_state == null or not is_instance_valid(_game_state):
 		return
 	if _backpack_ap_guide_label != null:
+		(_backpack_ap_guide_label.get_parent() as Control).visible = is_manual_combat_active() or has_pending_map_event() # 평소에는 카드 설명 자리를 넓게 쓴다
 		if is_manual_combat_active():
 			_backpack_ap_guide_label.text = _tr("ui.backpack.ap_combat", "[전투 중 공유 인벤토리] 아이템·장비·공격·도주 AP 0 (주사위 판정)")
 			_backpack_ap_guide_label.add_theme_color_override("font_color", COLOR_WARN)
@@ -13002,61 +12914,12 @@ func _refresh_backpack_stats_and_equipment() -> void:
 			_backpack_ap_guide_label.text = _tr("ui.backpack.ap_guide", "전투: 돌입 AP 1 · 행동 AP 0\n캠프: 조합 AP 1 · 그 외 AP 0")
 			_backpack_ap_guide_label.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK)
 
-	if _backpack_weight_label != null and _backpack_weight_bar != null:
+	if _backpack_weight_label != null:
 		var cur_c: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
 		var max_c: int = maxi(1, int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40)
-		var c_ratio: float = float(cur_c) / float(max_c)
-		var over_limit: bool = cur_c > max_c
-		var bar_color: Color = COLOR_WARN if over_limit else (COLOR_CAUTION if c_ratio >= 0.75 else COLOR_OK)
 		_backpack_weight_label.text = _tr("ui.backpack.capacity", "카드 %d / %d장", [cur_c, max_c])
-		_backpack_weight_label.add_theme_color_override("font_color", COLOR_WARN if over_limit else UiThemeB.COLOR_WOOD_DARK)
-		_backpack_weight_bar.max_value = float(max_c)
-		_backpack_weight_bar.value = clampf(float(cur_c), 0.0, float(max_c))
-		_backpack_weight_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(bar_color))
+		_backpack_weight_label.add_theme_color_override("font_color", COLOR_WARN if cur_c > max_c else UiThemeB.COLOR_WOOD_DARK)
 
-	if _game_state.has_method("get_vitals"):
-		var v: Dictionary = _game_state.call("get_vitals") as Dictionary
-		var infection: int = int(v.get("infection", 0))
-		var values: Dictionary = {
-			"hp": [int(v.get("hp", 100)), maxi(1, int(v.get("max_hp", 100)))],
-			"hunger": [int(v.get("hunger", 85)), 100],
-			"thirst": [int(v.get("thirst", 85)), 100],
-			"stress": [GameStateScript.to_sanity(int(v.get("stress", 0))), 100],
-			"infection": [infection, 100],
-		}
-		for key: String in values:
-			var entry: Dictionary = _backpack_vital_bars[key] as Dictionary
-			var bar: ProgressBar = entry["bar"] as ProgressBar
-			bar.max_value = float(values[key][1])
-			bar.value = float(values[key][0])
-			(entry["name"] as Label).text = _get_vital_name(key)
-			(entry["val"] as Label).text = str(values[key][0])
-			var state_color: Color = _get_vital_state_color(key, bar.value, bar.max_value)
-			(entry["val"] as Label).add_theme_color_override("font_color", COLOR_TEXT if state_color == COLOR_OK else state_color)
-			bar.tooltip_text = "%s %d / %d" % [_tr("ui.vital.%s.name" % key, key), values[key][0], values[key][1]]
-		if infection > 0:
-			(_backpack_vital_bars["infection"]["name"] as Label).text += " · %s" % _tr("ui.infection.%s" % GameStateScript.get_infection_stage(infection))
-		var temp_entry: Dictionary = _backpack_vital_bars["body_temp"] as Dictionary
-		var temp_bar: ProgressBar = temp_entry["bar"] as ProgressBar
-		temp_bar.value = float(_game_state.get("body_temp"))
-		(temp_entry["name"] as Label).text = _get_vital_name("body_temp")
-		(temp_entry["val"] as Label).text = "%.1f℃" % float(_game_state.get("body_temp"))
-		temp_bar.tooltip_text = "%s %.1f℃" % [_tr("ui.vital.body_temp.name", "체온"), float(_game_state.get("body_temp"))]
-		var needle: ColorRect = temp_entry["needle"] as ColorRect
-		needle.anchor_left = temp_bar.ratio
-		needle.anchor_right = temp_bar.ratio
-		_refresh_visible_vital_previews()
-	if _backpack_active_effects_label != null:
-		var eff_parts: PackedStringArray = PackedStringArray()
-		if _game_state.has_method("get_active_effects"):
-			var eff_list: Array = _game_state.call("get_active_effects", _collect_active_effects_context()) as Array
-			for idx_e: int in range(mini(2, eff_list.size())):
-				if eff_list[idx_e] is Dictionary:
-					var ed: Dictionary = eff_list[idx_e] as Dictionary
-					var cat_e: StringName = StringName(str(ed.get("category", "buff")).to_lower())
-					var sym_e: String = "⚠" if cat_e == &"debuff" else "✔"
-					eff_parts.append("%s %s" % [sym_e, str(ed.get("label", ed.get("id", "효과")))])
-		_backpack_active_effects_label.text = "   |   ".join(eff_parts) if not eff_parts.is_empty() else _tr("ui.backpack.no_effects", "✔ 상태 이상 없음")
 	var ds: Dictionary = _game_state.call("get_derived_combat_stats") as Dictionary if _game_state.has_method("get_derived_combat_stats") else {}
 	for chip_spec: Array in [
 		["attack", "%d-%d" % [int(ds.get("attack_min", 4)), int(ds.get("attack_max", 9))], "ui.derived.attack", "공격력"],
@@ -13065,7 +12928,7 @@ func _refresh_backpack_stats_and_equipment() -> void:
 		["flee", "%d%%" % int(ds.get("speed_flee_pct", 62)), "ui.derived.flee", "도주 확률"],
 	]:
 		var chip: Dictionary = _backpack_derived_chips[chip_spec[0]] as Dictionary
-		(chip["name"] as Label).text = _tr(chip_spec[2], chip_spec[3])
+		(chip["name"] as Label).text = _tr("%s_short" % chip_spec[2], chip_spec[3])
 		(chip["label"] as Label).text = chip_spec[1]
 		(chip["chip"] as Control).tooltip_text = "%s %s" % [_tr(chip_spec[2], chip_spec[3]), chip_spec[1]]
 	_refresh_backpack_stats_summary()
@@ -13877,7 +13740,7 @@ func _ensure_loot_dialog() -> void:
 	_loot_title_label = Label.new()
 	_loot_title_label.text = ""
 	_loot_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_loot_title_label.add_theme_font_size_override("font_size", 18)
+	_loot_title_label.add_theme_font_size_override("font_size", 23)
 	_loot_title_label.add_theme_color_override("font_color", Color(0.20, 0.12, 0.06, 1.0))
 	hdr_plaque.add_child(_loot_title_label)
 	_add_corner_close_button(hdr_plaque, _on_loot_cancel_pressed, "건너뛰기 (남은 전리품 포기)")
@@ -13895,15 +13758,22 @@ func _ensure_loot_dialog() -> void:
 	var sub_hdr: Label = Label.new()
 	_bind_tr(sub_hdr, "ui.loot.sub", "수색 완료 · 가방에 담을 물품을 고르세요")
 	sub_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub_hdr.add_theme_font_size_override("font_size", 13)
+	sub_hdr.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	sub_hdr.add_theme_color_override("font_color", COLOR_MUTED)
 	page_vbox.add_child(sub_hdr)
+
+	# 가로 화면은 왼쪽 발견한 물품, 오른쪽 생존 카드로 나란히 둔다
+	_loot_columns = BoxContainer.new()
+	_loot_columns.name = "LootColumns"
+	_loot_columns.add_theme_constant_override("separation", 10)
+	page_vbox.add_child(_loot_columns)
 
 	# 1) FOUND ITEMS (발견된 물품) 섹션 카드
 	var loot_card: PanelContainer = PanelContainer.new()
 	loot_card.name = "LootStackedItemsCard"
 	loot_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND.lightened(0.03), UiThemeB.COLOR_SAND_DEEP.darkened(0.14), 1, 10, 12.0, 8.0))
-	page_vbox.add_child(loot_card)
+	loot_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_loot_columns.add_child(loot_card)
 
 	var loot_card_vbox: VBoxContainer = VBoxContainer.new()
 	loot_card_vbox.add_theme_constant_override("separation", 6)
@@ -13912,24 +13782,26 @@ func _ensure_loot_dialog() -> void:
 	var found_title: Label = Label.new()
 	_bind_tr(found_title, "ui.loot.found", "발견한 물품")
 	found_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	found_title.add_theme_font_size_override("font_size", 15)
+	found_title.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	found_title.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
-	loot_card_vbox.add_child(found_title)
 
 	var found_hdr_row: HBoxContainer = HBoxContainer.new()
 	found_hdr_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	found_hdr_row.add_theme_constant_override("separation", 10)
 	loot_card_vbox.add_child(found_hdr_row)
+	found_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	found_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	found_hdr_row.add_child(found_title)
 
 	var cap_prefix: Label = Label.new()
 	_bind_tr(cap_prefix, "ui.loot.capacity", "가방")
-	cap_prefix.add_theme_font_size_override("font_size", 12)
+	cap_prefix.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	cap_prefix.add_theme_color_override("font_color", COLOR_MUTED)
 	found_hdr_row.add_child(cap_prefix)
 
 	_loot_weight_label = Label.new()
 	_loot_weight_label.text = ""
-	_loot_weight_label.add_theme_font_size_override("font_size", 12)
+	_loot_weight_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_loot_weight_label.add_theme_color_override("font_color", COLOR_OK)
 	found_hdr_row.add_child(_loot_weight_label)
 
@@ -13938,7 +13810,7 @@ func _ensure_loot_dialog() -> void:
 	_loot_weight_bar.max_value = 40.0
 	_loot_weight_bar.value = 0.0
 	_loot_weight_bar.show_percentage = false
-	_loot_weight_bar.custom_minimum_size = Vector2(160.0, 10.0)
+	_loot_weight_bar.custom_minimum_size = Vector2(90.0, 12.0)
 	_loot_weight_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_loot_weight_bar.add_theme_stylebox_override("background", UiThemeB.create_bar_bg_style())
 	_loot_weight_bar.add_theme_stylebox_override("fill", UiThemeB.create_bar_fill_style(COLOR_OK))
@@ -13949,23 +13821,29 @@ func _ensure_loot_dialog() -> void:
 	_loot_items_row.alignment = FlowContainer.ALIGNMENT_CENTER
 	_loot_items_row.add_theme_constant_override("h_separation", 8)
 	_loot_items_row.add_theme_constant_override("v_separation", 6)
-	loot_card_vbox.add_child(_loot_items_row)
+	_loot_items_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_loot_items_scroll = ScrollContainer.new()
+	_loot_items_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_loot_items_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	loot_card_vbox.add_child(_loot_items_scroll)
+	_loot_items_scroll.add_child(_loot_items_row)
 
 	# 기존 스모크 테스트 호환용 요약 라벨 (숨김 유지하되 xN 문자열 최신 갱신)
 	_loot_body_label = Label.new()
 	_loot_body_label.visible = false
 	loot_card_vbox.add_child(_loot_body_label)
 	_loot_note_label = Label.new()
-	_loot_note_label.add_theme_font_size_override("font_size", 14)
+	_loot_note_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_loot_note_label.add_theme_color_override("font_color", COLOR_CAUTION)
 	_loot_note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_loot_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	loot_card_vbox.add_child(_loot_note_label)
 
 	# 2) PICK 1 SURVIVAL CARD (보너스 카드 1장 선택) 섹션
 	var draft_box: PanelContainer = PanelContainer.new()
 	draft_box.name = "LootSurvivalDraftBox"
 	draft_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND.lightened(0.03), UiThemeB.COLOR_SAND_DEEP.darkened(0.14), 1, 10, 12.0, 8.0))
-	page_vbox.add_child(draft_box)
+	_loot_columns.add_child(draft_box)
 
 	var draft_vbox: VBoxContainer = VBoxContainer.new()
 	draft_vbox.add_theme_constant_override("separation", 5)
@@ -13974,28 +13852,28 @@ func _ensure_loot_dialog() -> void:
 	_loot_draft_title_label = Label.new()
 	_bind_tr(_loot_draft_title_label, "ui.loot.pick", "생존 카드 1장 고르기")
 	_loot_draft_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_loot_draft_title_label.add_theme_font_size_override("font_size", 15)
+	_loot_draft_title_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_loot_draft_title_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	draft_vbox.add_child(_loot_draft_title_label)
 
 	var draft_sub: Label = Label.new()
 	_bind_tr(draft_sub, "ui.loot.pick_sub", "보너스 카드 1장을 받습니다.")
 	draft_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	draft_sub.add_theme_font_size_override("font_size", 12)
+	draft_sub.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	draft_sub.add_theme_color_override("font_color", COLOR_MUTED)
 	draft_vbox.add_child(draft_sub)
 
 	_loot_draft_row = HBoxContainer.new()
 	_loot_draft_row.name = "LootDraftCardsRow"
 	_loot_draft_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_loot_draft_row.add_theme_constant_override("separation", 16)
+	_loot_draft_row.add_theme_constant_override("separation", 10)
 	draft_vbox.add_child(_loot_draft_row)
 
 	_loot_capacity_label = Label.new()
 	_loot_capacity_label.text = ""
 	_loot_capacity_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_loot_capacity_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_loot_capacity_label.add_theme_font_size_override("font_size", 12)
+	_loot_capacity_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_loot_capacity_label.add_theme_color_override("font_color", COLOR_OK)
 	draft_vbox.add_child(_loot_capacity_label)
 
@@ -14009,7 +13887,7 @@ func _ensure_loot_dialog() -> void:
 	_bind_tr(_loot_cancel_button, "ui.loot.skip", "건너뛰기")
 	_loot_cancel_button.name = "LootSkipButton"
 	_loot_cancel_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_loot_cancel_button.custom_minimum_size = Vector2(226.0, 40.0)
+	_loot_cancel_button.custom_minimum_size = Vector2(240.0, 50.0)
 	UiThemeB.apply_button_theme(_loot_cancel_button, &"secondary")
 	btn_row.add_child(_loot_cancel_button)
 
@@ -14017,7 +13895,7 @@ func _ensure_loot_dialog() -> void:
 	_bind_tr(_loot_accept_button, "ui.loot.take_all", "🎒  모두 가방에 담기")
 	_loot_accept_button.name = "LootTakeAllButton"
 	_loot_accept_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_loot_accept_button.custom_minimum_size = Vector2(264.0, 40.0)
+	_loot_accept_button.custom_minimum_size = Vector2(320.0, 50.0)
 	UiThemeB.apply_button_theme(_loot_accept_button, &"menu_gold")
 	btn_row.add_child(_loot_accept_button)
 	apply_responsive_layout()
@@ -14047,7 +13925,8 @@ func _refresh_loot_dialog() -> void:
 		if _loot_items_row != null:
 			var card_p: PanelContainer = PanelContainer.new()
 			card_p.name = "LootItemCard_%s" % cid
-			card_p.custom_minimum_size = Vector2(194.0, 56.0)
+			card_p.custom_minimum_size = Vector2(320.0, 74.0)
+			card_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			card_p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			card_p.add_theme_stylebox_override(
 				"panel",
@@ -14073,16 +13952,16 @@ func _refresh_loot_dialog() -> void:
 			card_p.add_child(ihb)
 
 			var art_frame: PanelContainer = PanelContainer.new()
-			art_frame.custom_minimum_size = Vector2(42.0, 42.0)
+			art_frame.custom_minimum_size = Vector2(60.0, 60.0)
 			art_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			art_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			art_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_SAND_DEEP, 1, 6, 2.0, 2.0))
 			ihb.add_child(art_frame)
 
-			var it_tex: Texture2D = _get_item_card_texture({"id": cid}, foraging_script)
+			var it_tex: Texture2D = _get_item_art_texture({"id": cid})
 			if it_tex != null:
 				var ir: TextureRect = TextureRect.new()
-				ir.texture = _create_item_art_atlas(it_tex)
+				ir.texture = it_tex
 				ir.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 				ir.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 				ir.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -14096,20 +13975,20 @@ func _refresh_loot_dialog() -> void:
 			ihb.add_child(txt_v)
 
 			var nl: Label = Label.new()
-			nl.text = item_name_only
+			nl.text = item_name_only if qty <= 1 else "%s ×%d" % [item_name_only, qty]
 			nl.clip_text = true
 			nl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			nl.add_theme_font_size_override("font_size", 13)
+			nl.add_theme_font_size_override("font_size", 20)
 			nl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 			nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			txt_v.add_child(nl)
 
 			var sl: Label = Label.new()
 			var raw_eff: String = _get_item_display_description({"id": cid}).replace("\n", " ").strip_edges()
-			sl.text = "x%d · %s" % [qty, raw_eff if not raw_eff.is_empty() else "아이템"]
+			sl.text = raw_eff if not raw_eff.is_empty() else _get_category_display_label(ForagingSystem.get_item_category({"id": cid}))
 			sl.clip_text = true
 			sl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			sl.add_theme_font_size_override("font_size", 11)
+			sl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 			sl.add_theme_color_override("font_color", COLOR_MUTED)
 			sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			txt_v.add_child(sl)
@@ -14117,9 +13996,9 @@ func _refresh_loot_dialog() -> void:
 			var chk_btn: Button = Button.new()
 			chk_btn.name = "LootItemToggle_%s" % cid
 			chk_btn.text = "✓" if is_sel_item else "+"
-			chk_btn.custom_minimum_size = Vector2(24.0, 24.0)
+			chk_btn.custom_minimum_size = Vector2(46.0, 46.0)
 			chk_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			chk_btn.add_theme_font_size_override("font_size", 12)
+			chk_btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 			UiThemeB.apply_button_theme(chk_btn, &"gold" if is_sel_item else &"secondary")
 			chk_btn.pressed.connect(func(): toggle_loot_item_selection(captured_cid))
 			ihb.add_child(chk_btn)
@@ -14159,7 +14038,7 @@ func _refresh_loot_dialog() -> void:
 
 			var d_card: PanelContainer = PanelContainer.new()
 			d_card.name = "LootDraftCardFrame_%d" % idx
-			d_card.custom_minimum_size = Vector2(196.0, 162.0)
+			d_card.custom_minimum_size = Vector2(204.0, 262.0)
 			d_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			d_card.add_theme_stylebox_override(
 				"panel",
@@ -14188,13 +14067,13 @@ func _refresh_loot_dialog() -> void:
 			var tag_l: Label = Label.new()
 			tag_l.text = "★ %s · %s" % [letter_tags[idx % 3], _tr("ui.loot.selected", "선택됨")] if is_sel else letter_tags[idx % 3]
 			tag_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			tag_l.add_theme_font_size_override("font_size", 11)
+			tag_l.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 			tag_l.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK if is_sel else COLOR_MUTED)
 			tag_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			dv.add_child(tag_l)
 
 			var dart_box: PanelContainer = PanelContainer.new()
-			dart_box.custom_minimum_size = Vector2(0.0, 62.0)
+			dart_box.custom_minimum_size = Vector2(0.0, 84.0)
 			dart_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			dart_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD if is_sel else UiThemeB.COLOR_SAND_DEEP, 1, 6, 4.0, 4.0))
 			dv.add_child(dart_box)
@@ -14213,7 +14092,7 @@ func _refresh_loot_dialog() -> void:
 			dname_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			dname_l.clip_text = true
 			dname_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			dname_l.add_theme_font_size_override("font_size", 13)
+			dname_l.add_theme_font_size_override("font_size", 20)
 			dname_l.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 			dname_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			dv.add_child(dname_l)
@@ -14223,7 +14102,7 @@ func _refresh_loot_dialog() -> void:
 			dsub_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			dsub_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			dsub_l.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			dsub_l.add_theme_font_size_override("font_size", 11)
+			dsub_l.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 			dsub_l.add_theme_color_override("font_color", COLOR_TEXT)
 			dsub_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			dv.add_child(dsub_l)
@@ -14231,8 +14110,8 @@ func _refresh_loot_dialog() -> void:
 			var btn: Button = Button.new()
 			btn.name = "LootDraftCard_%d" % idx
 			btn.text = "✓ " + _tr("ui.loot.selected", "선택됨") if is_sel else _tr("ui.loot.choose", "카드 선택")
-			btn.custom_minimum_size = Vector2(0.0, 26.0)
-			btn.add_theme_font_size_override("font_size", 12)
+			btn.custom_minimum_size = Vector2(0.0, 44.0)
+			btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 			UiThemeB.apply_button_theme(btn, &"gold" if is_sel else &"secondary")
 			btn.pressed.connect(func(): select_loot_draft_card(captured_idx))
 			dv.add_child(btn)
@@ -14613,9 +14492,9 @@ func _refresh_backpack_materials() -> void:
 		var need: int = int(needed[card_id])
 		var is_enough: bool = have >= need
 		var is_kept: bool = (preview.get("keep_ingredients", []) as Array).has(card_id)
-		var note: String = _tr("ui.backpack.short", "부족") if not is_enough else (_tr("ui.backpack.keep", "유지") if is_kept else "")
+		var note: String = _tr("ui.backpack.keep", "유지") if is_enough and is_kept else "" # 모자란 재료는 0/1 배지와 빨간 이름으로 알린다
 		_backpack_materials_flow.add_child(_create_item_card({
-			"name": "Material_%s" % card_id, "card": {"id": card_id}, "width": _backpack_card_width * 0.86,
+			"name": "Material_%s" % card_id, "card": {"id": card_id}, "width": BACKPACK_MATERIAL_WIDTH,
 			"badge": "%d/%d" % [have, need], "sub": note, "selected": is_enough and not is_kept, "dimmed": not is_enough, "warn": not is_enough,
 		}))
 
@@ -14960,7 +14839,7 @@ func _create_combat_strip_label(text: String, font_size: int, color: Color) -> L
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.add_theme_constant_override("line_spacing", -2)
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_size))
 	label.add_theme_color_override("font_color", color)
 	return label
 
@@ -15013,15 +14892,18 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_header_label = Label.new()
 	_combat_header_label.text = ""
 	_combat_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_combat_header_label.add_theme_font_size_override("font_size", 18)
+	_combat_header_label.add_theme_font_size_override("font_size", 23)
 	_combat_header_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_combat_header_label.add_theme_color_override("font_color", UiThemeB.COLOR_CREAM if plaque_style != null else Color(0.20, 0.12, 0.06, 1.0))
 	hdr_plaque.add_child(_combat_header_label)
+	_combat_turn_prompt_label = _create_kit_label("", 18, UiThemeB.COLOR_WOOD_DARK)
+	_combat_turn_prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hdr_row.add_child(_combat_turn_prompt_label)
 
 	_combat_ap_status_label = Label.new()
 	_combat_ap_status_label.text = "AP 4/4"
 	_combat_ap_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_combat_ap_status_label.add_theme_font_size_override("font_size", 14)
+	_combat_ap_status_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_combat_ap_status_label.add_theme_color_override("font_color", COLOR_OK)
 	hdr_row.add_child(_combat_ap_status_label)
 
@@ -15029,7 +14911,7 @@ func _ensure_manual_combat_modal() -> void:
 	_bind_tr(_combat_bag_shortcut_button, "ui.dock.bag", "가방")
 	_combat_bag_shortcut_button.name = "CombatBagButton"
 	_combat_bag_shortcut_button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_combat_bag_shortcut_button.custom_minimum_size = Vector2(62.0, 30.0)
+	_combat_bag_shortcut_button.custom_minimum_size = Vector2(84.0, 44.0)
 	UiThemeB.apply_button_theme(_combat_bag_shortcut_button, &"pill")
 	hdr_row.add_child(_combat_bag_shortcut_button)
 
@@ -15037,14 +14919,14 @@ func _ensure_manual_combat_modal() -> void:
 	_bind_tr(_combat_intel_shortcut_button, "ui.combat.intel", "적 정보")
 	_combat_intel_shortcut_button.name = "CombatIntelButton"
 	_combat_intel_shortcut_button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_combat_intel_shortcut_button.custom_minimum_size = Vector2(68.0, 30.0)
+	_combat_intel_shortcut_button.custom_minimum_size = Vector2(100.0, 44.0)
 	UiThemeB.apply_button_theme(_combat_intel_shortcut_button, &"pill")
 	hdr_row.add_child(_combat_intel_shortcut_button)
 	# 전투 도중에는 닫을 수 없도록 종료 후에만 노출한다 (_refresh_manual_combat_ui에서 갱신)
 	_combat_corner_close_button = _add_corner_close_button(hdr_row, _on_combat_close_pressed, "전투 종료 확인")
 	_combat_corner_close_button.visible = false
 
-	# 전투 스테이지: 헥스 배경 위에 생존자 말 · 예상 피해 · 적 1~N명을 세우고, 아래에 판정 스트립을 붙인다
+	# 전투 스테이지: 헥스 배경 위에 생존자 말 · 가운데 판정판 · 적 1~N명을 세운다
 	var arena_panel: PanelContainer = PanelContainer.new()
 	arena_panel.name = "CombatArenaPanel"
 	arena_panel.clip_contents = true
@@ -15070,7 +14952,7 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_arena_row = arena_row
 	arena_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	arena_row.add_theme_constant_override("separation", 8)
-	arena_row.custom_minimum_size = Vector2(0.0, 216.0)
+	arena_row.custom_minimum_size = Vector2(0.0, 240.0)
 	arena_vbox.add_child(arena_row)
 
 	# 좌측: 생존자 미니어처 말 + 베이스 링
@@ -15098,82 +14980,57 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_player_piece_label = Label.new()
 	_combat_player_piece_label.text = ""
 	_combat_player_piece_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_combat_player_piece_label.add_theme_font_size_override("font_size", 14)
+	_combat_player_piece_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_combat_player_piece_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	player_piece_box.add_child(_combat_player_piece_label)
 
-	# 중앙: 시안 B 예상 피해 & 명중률 강조 콜아웃
-	var callout_vbox: VBoxContainer = VBoxContainer.new()
-	callout_vbox.name = "CombatCalloutVBox"
-	callout_vbox.custom_minimum_size = Vector2(150.0, 0.0)
-	callout_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	callout_vbox.add_theme_constant_override("separation", 2)
-	arena_row.add_child(callout_vbox)
-
-	var exp_cap: Label = Label.new()
-	_bind_tr(exp_cap, "ui.combat.expected_damage", "예상 피해")
-	exp_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	exp_cap.add_theme_font_size_override("font_size", 13)
-	exp_cap.add_theme_color_override("font_color", COLOR_MUTED)
-	callout_vbox.add_child(exp_cap)
-
-	_combat_callout_dmg_label = Label.new()
-	_combat_callout_dmg_label.text = "1-6"
-	_combat_callout_dmg_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_combat_callout_dmg_label.add_theme_font_size_override("font_size", 28)
-	_combat_callout_dmg_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
-	callout_vbox.add_child(_combat_callout_dmg_label)
-
-	_combat_callout_hit_label = Label.new()
-	_combat_callout_hit_label.text = ""
-	_combat_callout_hit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_combat_callout_hit_label.add_theme_font_size_override("font_size", 13)
-	_combat_callout_hit_label.add_theme_color_override("font_color", COLOR_OK)
-	callout_vbox.add_child(_combat_callout_hit_label)
-
-	# 우측: 적 말 타겟팅 영역 (미니어처 + 베이스 링 + 클릭 버튼)
-	_combat_targets_row = HBoxContainer.new()
-	_combat_targets_row.name = "CombatTargetsRow"
-	_combat_targets_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_combat_targets_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_combat_targets_row.add_theme_constant_override("separation", 6)
-	arena_row.add_child(_combat_targets_row)
-
-	# 판정 스트립: 수정치 | d6 3개 | 예상 피해·치명 | 명중률
-	var strip_margin: MarginContainer = MarginContainer.new()
-	for side: String in ["margin_left", "margin_right"]:
-		strip_margin.add_theme_constant_override(side, 70)
-	strip_margin.add_theme_constant_override("margin_bottom", 6)
-	arena_vbox.add_child(strip_margin)
+	# 중앙 판정판: 예상 피해·명중률 큰 숫자 | 공격 보정 | d6 3개 | 결과 문장
 	var dice_panel: PanelContainer = PanelContainer.new()
 	dice_panel.name = "CombatDiceBarPanel"
-	dice_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(UiThemeB.COLOR_SAND, 0.94), UiThemeB.COLOR_WOOD_LIGHT, 1, 8, 14.0, 5.0))
-	strip_margin.add_child(dice_panel)
+	dice_panel.custom_minimum_size = Vector2(400.0, 0.0)
+	dice_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dice_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dice_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(UiThemeB.COLOR_SAND, 0.94), UiThemeB.COLOR_WOOD_LIGHT, 1, 8, 12.0, 6.0))
+	arena_row.add_child(dice_panel)
 	var dice_vbox: VBoxContainer = VBoxContainer.new()
-	dice_vbox.add_theme_constant_override("separation", 2)
+	dice_vbox.add_theme_constant_override("separation", 4)
 	dice_panel.add_child(dice_vbox)
+	var number_row: HBoxContainer = HBoxContainer.new()
+	number_row.name = "CombatCalloutRow"
+	number_row.add_theme_constant_override("separation", 10)
+	dice_vbox.add_child(number_row)
+	_combat_expected_dmg_label = _create_combat_strip_label("", 18, COLOR_MUTED)
+	_combat_callout_dmg_label = _create_combat_strip_label("1-6", 40, UiThemeB.COLOR_WOOD_DARK)
+	_combat_callout_hit_label = _create_combat_strip_label("", 18, COLOR_MUTED)
+	_combat_hit_chance_label = _create_combat_strip_label("75%", 40, COLOR_OK)
+	for pair: Array in [[_combat_expected_dmg_label, _combat_callout_dmg_label], [_combat_callout_hit_label, _combat_hit_chance_label]]:
+		var number_col: VBoxContainer = VBoxContainer.new()
+		number_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		number_col.add_theme_constant_override("separation", -6)
+		number_row.add_child(number_col)
+		number_col.add_child(pair[0])
+		number_col.add_child(pair[1])
+	_combat_modifier_label = _create_combat_strip_label("", 18, UiThemeB.COLOR_INK)
+	_combat_modifier_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dice_vbox.add_child(_combat_modifier_label)
+	dice_vbox.add_child(_create_hairline())
 	var strip_row: HBoxContainer = HBoxContainer.new()
 	strip_row.name = "CombatDiceRollRow"
 	strip_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	strip_row.add_theme_constant_override("separation", 14)
+	strip_row.add_theme_constant_override("separation", 22)
 	dice_vbox.add_child(strip_row)
-
-	_combat_modifier_label = _create_combat_strip_label("공격 수정치 +0", 14, UiThemeB.COLOR_INK)
-	strip_row.add_child(_combat_modifier_label)
-	strip_row.add_child(VSeparator.new())
 	var die_parts: Array[Dictionary] = []
 	for i: int in range(3):
 		var die_box: HBoxContainer = HBoxContainer.new()
-		die_box.add_theme_constant_override("separation", 4)
+		die_box.add_theme_constant_override("separation", 6)
 		strip_row.add_child(die_box)
 		var die_icon: TextureRect = TextureRect.new()
-		die_icon.custom_minimum_size = Vector2(34.0, 34.0)
+		die_icon.custom_minimum_size = Vector2(36.0, 36.0)
 		die_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		die_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		die_box.add_child(die_icon)
-		var die_label: Label = _create_combat_strip_label("", 12, COLOR_TEXT)
+		var die_label: Label = _create_combat_strip_label("", 18, COLOR_TEXT)
 		die_label.size_flags_horizontal = Control.SIZE_FILL
-		die_label.custom_minimum_size = Vector2(34.0, 0.0)
 		die_box.add_child(die_label)
 		die_parts.append({"icon": die_icon, "label": die_label})
 	_combat_dice_player_icon = die_parts[0]["icon"]
@@ -15182,21 +15039,17 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_dice_enemy_label = die_parts[1]["label"]
 	_combat_dice_damage_icon = die_parts[2]["icon"]
 	_combat_dice_damage_label = die_parts[2]["label"]
-	strip_row.add_child(VSeparator.new())
-	_combat_expected_dmg_label = _create_combat_strip_label("예상 피해 4", 14, UiThemeB.COLOR_INK)
-	strip_row.add_child(_combat_expected_dmg_label)
-	strip_row.add_child(VSeparator.new())
-	_combat_hit_chance_label = _create_combat_strip_label("75%", 24, COLOR_OK)
-	_combat_hit_chance_label.size_flags_horizontal = Control.SIZE_FILL
-	strip_row.add_child(_combat_hit_chance_label)
-	var hit_caption: Label = _create_combat_strip_label("", 12, COLOR_MUTED)
-	_bind_tr(hit_caption, "ui.combat.hit_rate", "명중률")
-	hit_caption.size_flags_horizontal = Control.SIZE_FILL
-	strip_row.add_child(hit_caption)
-
-	_combat_dice_summary_label = _create_combat_strip_label("", 12, COLOR_MUTED)
-	_combat_dice_summary_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_combat_dice_summary_label = _create_combat_strip_label("", 18, COLOR_MUTED)
+	_combat_dice_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dice_vbox.add_child(_combat_dice_summary_label)
+
+	# 우측: 적 말 타겟팅 영역 (미니어처 + 베이스 링 + 클릭 버튼)
+	_combat_targets_row = HBoxContainer.new()
+	_combat_targets_row.name = "CombatTargetsRow"
+	_combat_targets_row.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_combat_targets_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_combat_targets_row.add_theme_constant_override("separation", 6)
+	arena_row.add_child(_combat_targets_row)
 
 	# 시안 B 3단계: 인라인 퀵 아이템 팝오버 (3버튼 행 바깥에 배치해 3버튼 규격 엄수)
 	_combat_quick_item_panel = PanelContainer.new()
@@ -15204,7 +15057,7 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_quick_item_panel.visible = false
 	_combat_quick_item_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_WOOD_FRAME))
 	# 창 높이를 밀어 올리지 않도록 화면 가운데에 띄운다
-	_combat_quick_item_panel.custom_minimum_size = Vector2(620.0, 0.0)
+	_combat_quick_item_panel.custom_minimum_size = Vector2(860.0, 0.0)
 	var quick_center: CenterContainer = CenterContainer.new()
 	quick_center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	quick_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -15220,12 +15073,12 @@ func _ensure_manual_combat_modal() -> void:
 	var quick_title: Label = Label.new()
 	_bind_tr(quick_title, "ui.combat.quick_title", "바로 쓸 소비품 고르기 (AP 0)")
 	quick_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	quick_title.add_theme_font_size_override("font_size", 13)
+	quick_title.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	quick_title.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK)
 	quick_hdr.add_child(quick_title)
 	var quick_close_btn: Button = _create_button("✕", func(): set_combat_quick_items_open(false))
 	quick_close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	quick_close_btn.custom_minimum_size = Vector2(28.0, 24.0)
+	quick_close_btn.custom_minimum_size = Vector2(44.0, 44.0)
 	UiThemeB.apply_button_theme(quick_close_btn, &"pill")
 	quick_hdr.add_child(quick_close_btn)
 
@@ -15244,14 +15097,6 @@ func _ensure_manual_combat_modal() -> void:
 	var deck_vbox: VBoxContainer = VBoxContainer.new()
 	deck_vbox.add_theme_constant_override("separation", 3)
 	action_deck.add_child(deck_vbox)
-
-	var turn_prompt: Label = Label.new()
-	turn_prompt.text = ""
-	turn_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	turn_prompt.add_theme_font_size_override("font_size", 14)
-	turn_prompt.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
-	deck_vbox.add_child(turn_prompt)
-	_combat_turn_prompt_label = turn_prompt
 
 	# 시안 B 수동 전투 3버튼 (DEFEND 제외): ATTACK(AP 1) / USE ITEM / FLEE(AP 1)
 	_combat_action_buttons_row = HBoxContainer.new()
@@ -15276,21 +15121,8 @@ func _ensure_manual_combat_modal() -> void:
 	for act_btn: Button in [_combat_attack_button, _combat_use_item_button, _combat_flee_button]:
 		act_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT # 하단 버튼처럼 왼쪽에 둬야 버튼 높이에 눌려 작아지지 않는다
 		_apply_menu_slice_button(act_btn, act_btn == _combat_attack_button, 1.0)
-	# 가운데 칸 = USE ITEM 버튼 + 바로 쓰는 아이템 칩
-	var item_cell: HBoxContainer = HBoxContainer.new()
-	item_cell.name = "CombatUseItemCell"
-	item_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	item_cell.size_flags_stretch_ratio = 1.45
-	item_cell.add_theme_constant_override("separation", 6)
-	item_cell.add_child(_combat_use_item_button)
-	_combat_chip_box = VBoxContainer.new()
-	_combat_chip_box.name = "CombatItemChips"
-	_combat_chip_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_combat_chip_box.add_theme_constant_override("separation", 2)
-	item_cell.add_child(_combat_chip_box)
-	_combat_action_buttons_row.add_child(_combat_attack_button)
-	_combat_action_buttons_row.add_child(item_cell)
-	_combat_action_buttons_row.add_child(_combat_flee_button)
+	for act_btn: Button in [_combat_attack_button, _combat_use_item_button, _combat_flee_button]:
+		_combat_action_buttons_row.add_child(act_btn)
 
 	var sub_row: HBoxContainer = HBoxContainer.new()
 	_combat_action_sub_row = sub_row
@@ -15301,16 +15133,15 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_attack_sub_label.text = ""
 	_combat_attack_sub_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_combat_attack_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_combat_attack_sub_label.add_theme_font_size_override("font_size", 12)
+	_combat_attack_sub_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_combat_attack_sub_label.add_theme_color_override("font_color", COLOR_TEXT)
 	sub_row.add_child(_combat_attack_sub_label)
 
 	var item_sub_lbl: Label = Label.new()
 	_bind_tr(item_sub_lbl, "ui.combat.item_sub", "AP 0 · 바로 사용")
 	item_sub_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	item_sub_lbl.size_flags_stretch_ratio = 1.45
 	item_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	item_sub_lbl.add_theme_font_size_override("font_size", 12)
+	item_sub_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	item_sub_lbl.add_theme_color_override("font_color", COLOR_MUTED)
 	sub_row.add_child(item_sub_lbl)
 
@@ -15318,7 +15149,7 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_flee_sub_label.text = ""
 	_combat_flee_sub_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_combat_flee_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_combat_flee_sub_label.add_theme_font_size_override("font_size", 12)
+	_combat_flee_sub_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_combat_flee_sub_label.add_theme_color_override("font_color", COLOR_TEXT)
 	sub_row.add_child(_combat_flee_sub_label)
 
@@ -15326,9 +15157,16 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_turn_order_label.text = ""
 	_combat_turn_order_label.name = "CombatTurnOrderLabel"
 	_combat_turn_order_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_combat_turn_order_label.add_theme_font_size_override("font_size", 12)
+	_combat_turn_order_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_combat_turn_order_label.add_theme_color_override("font_color", COLOR_MUTED)
 	deck_vbox.add_child(_combat_turn_order_label)
+
+	# 맨 아래 한 줄: 바로 쓰는 아이템
+	_combat_chip_box = HBoxContainer.new()
+	_combat_chip_box.name = "CombatItemChips"
+	_combat_chip_box.add_theme_constant_override("separation", 12)
+	deck_vbox.add_child(_combat_chip_box)
+	deck_vbox.move_child(_combat_turn_order_label, -1)
 
 	_combat_session_close_button = _create_button("", _on_combat_close_pressed)
 	_bind_tr(_combat_session_close_button, "ui.combat.close", "↩  전투 종료 확인")
@@ -15345,7 +15183,7 @@ func _build_enemy_slot(index: int, e: Dictionary, is_target: bool, finished: boo
 	var slot: VBoxContainer = VBoxContainer.new()
 	slot.name = "EnemyUnitCard_%d" % index
 	slot.custom_minimum_size = Vector2(slot_width, 0.0)
-	slot.alignment = BoxContainer.ALIGNMENT_CENTER
+	slot.alignment = BoxContainer.ALIGNMENT_BEGIN # 예고 문장이 두 줄이 되어도 적들의 발밑 높이가 맞는다
 	slot.add_theme_constant_override("separation", 2)
 
 	var tag: Label = _create_combat_strip_label("", 12, COLOR_MUTED)
@@ -15354,13 +15192,13 @@ func _build_enemy_slot(index: int, e: Dictionary, is_target: bool, finished: boo
 	elif is_target:
 		tag.text = _tr("ui.combat.target", "대상")
 		tag.add_theme_color_override("font_color", COLOR_WARN)
-	elif not finished:
+	elif not finished and slot_width >= 130.0: # 적이 많아 칸이 좁으면 과녁 표시만으로 대상을 알린다
 		tag.text = _tr("ui.combat.click_target", "눌러서 지정")
 	slot.add_child(tag)
 
-	var piece_px: float = minf(slot_width - 10.0, 126.0 if is_target else 106.0)
+	var piece_px: float = minf(slot_width - 10.0, 128.0 if is_target else 108.0)
 	var stage: Control = Control.new()
-	stage.custom_minimum_size = Vector2(piece_px, 126.0)
+	stage.custom_minimum_size = Vector2(piece_px, 112.0 if slot_width < 130.0 else 126.0)
 	stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	slot.add_child(stage)
 	if is_target:
@@ -15400,7 +15238,7 @@ func _build_enemy_slot(index: int, e: Dictionary, is_target: bool, finished: boo
 	btn.clip_text = true
 	btn.disabled = not is_alive or finished
 	btn.text = "%s%s\nHP %d/%d" % ["▶ " if is_target else "", e_name, int(e.get("hp", 0)), maxi(1, int(e.get("max_hp", 14)))]
-	btn.add_theme_font_size_override("font_size", 13)
+	btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	btn.add_theme_constant_override("line_spacing", -2)
 	var hover_style: StyleBox = UiThemeB.create_button_style(Color(UiThemeB.COLOR_GOLD_SOFT, 0.8), UiThemeB.COLOR_GOLD, 1, 6, 2.0, 1.0)
 	var flat_style: StyleBox = UiThemeB.create_button_style(Color(UiThemeB.COLOR_CREAM, 0.0), Color(UiThemeB.COLOR_GOLD, 0.0), 1, 6, 2.0, 1.0)
@@ -15416,12 +15254,13 @@ func _build_enemy_slot(index: int, e: Dictionary, is_target: bool, finished: boo
 	_combat_target_buttons.append(btn)
 
 	var intent: Label = _create_combat_strip_label(_format_combat_intent_label(StringName(e.get("next_intent", &"strike"))) if is_alive and not finished else "", 11, COLOR_CAUTION)
-	intent.clip_text = true
+	intent.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intent.add_theme_constant_override("line_spacing", -6)
 	slot.add_child(intent)
 	return slot
 
 
-## 하단 USE ITEM 옆 칩 버튼 (썸네일 · 이름 x수량 · 효과). 누르면 바로 1개를 쓴다.
+## 맨 아래 바로 쓰기 버튼 (썸네일 · 이름 x수량 · 효과). 누르면 바로 1개를 쓴다.
 func _refresh_combat_item_chips(finished: bool) -> void:
 	_clear_container_children(_combat_chip_box)
 	var chips: Array[Dictionary] = []
@@ -15434,10 +15273,12 @@ func _refresh_combat_item_chips(finished: bool) -> void:
 		var is_used: bool = flee_pct > 0 and active_flee >= flee_pct
 		var btn: Button = Button.new()
 		btn.name = "CombatChip_%s" % str(chip["id"])
-		btn.icon = _get_combat_item_icon(chip["card"] as Dictionary)
+		btn.icon = _get_item_art_texture(chip["card"] as Dictionary)
 		btn.expand_icon = true
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size = Vector2(178.0, 27.0)
+		btn.custom_minimum_size = Vector2(1.0, 54.0)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.clip_text = true
 		btn.disabled = is_used
 		btn.text = "%s x%d · %s" % [_get_item_display_name(chip["card"], false), int(chip["count"]), _tr("ui.combat.in_use", "사용 중") if is_used else (_tr("ui.combat.flee_bonus", "도주 +%d%%", [flee_pct]) if flee_pct > 0 else _tr("ui.combat.hp_bonus", "체력 +%d", [int(chip["hp"])]))]
 		UiThemeB.apply_button_theme(btn, &"pill")
@@ -15445,10 +15286,10 @@ func _refresh_combat_item_chips(finished: bool) -> void:
 			var box: StyleBox = btn.get_theme_stylebox(state)
 			box.content_margin_top = 1.0
 			box.content_margin_bottom = 1.0
-			box.content_margin_left = 6.0
+			box.content_margin_left = 14.0
 			box.content_margin_right = 6.0
-		btn.add_theme_constant_override("icon_max_width", int(KIT_ICON_SIZE))
-		btn.add_theme_font_size_override("font_size", 12)
+		btn.add_theme_constant_override("icon_max_width", 46)
+		btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 		btn.pressed.connect(_on_quick_combat_item_pressed.bind(int(chip["index"])), CONNECT_DEFERRED)
 		_combat_chip_box.add_child(btn)
 
@@ -15519,7 +15360,7 @@ func _refresh_manual_combat_ui() -> void:
 	var enemies_arr: Array = _active_combat_session.get("enemies") as Array
 	var sel_idx: int = int(_active_combat_session.get("selected_target_index"))
 	var selected_enemy_name: String = "적"
-	var slot_width: float = clampf(630.0 / float(maxi(1, enemies_arr.size())) - 6.0, 92.0, 190.0)
+	var slot_width: float = clampf((_combat_session_panel.custom_minimum_size.x - 680.0) / float(maxi(1, enemies_arr.size())) - 6.0, 104.0, 200.0)
 	for i: int in range(enemies_arr.size()):
 		var is_target: bool = i == sel_idx and bool((enemies_arr[i] as Dictionary).get("alive", false)) and not finished
 		if i == sel_idx:
@@ -15557,12 +15398,13 @@ func _refresh_manual_combat_ui() -> void:
 		max_d = int(exp_dmg.get("max_dmg", 6))
 		need_d = int(exp_dmg.get("need_die", 3))
 		if _combat_expected_dmg_label != null:
-			_combat_expected_dmg_label.text = _tr("ui.combat.expected_line", "예상 피해 %d (%d-%d)\n치명 %d%% (눈금 6)", [int(exp_dmg.get("avg_dmg", 0)), min_d, max_d, int(exp_dmg.get("crit_chance_pct", 17))])
+			_combat_expected_dmg_label.text = _tr("ui.combat.expected_line", "예상 피해 (평균 %d)", [int(exp_dmg.get("avg_dmg", 0))])
+		_combat_modifier_label.text += "\n" + _tr("ui.combat.crit_line", "치명 %d%%", [int(exp_dmg.get("crit_chance_pct", 17))])
 	if _combat_callout_dmg_label != null:
 		_combat_callout_dmg_label.text = "%d-%d" % [min_d, max_d]
 	if _combat_callout_hit_label != null:
-		_combat_callout_hit_label.text = _tr("ui.combat.hit_callout", "명중률 %d%%\n(주사위 %d 이상)", [hit_pct, need_d])
-		_combat_callout_hit_label.add_theme_color_override("font_color", hit_color)
+		_combat_callout_hit_label.text = _tr("ui.combat.hit_callout", "명중률 (주사위 %d 이상)", [need_d])
+	_combat_modifier_label.text = _combat_modifier_label.text.replace("\n", " · ")
 	if _combat_attack_sub_label != null:
 		_combat_attack_sub_label.text = _tr("ui.combat.attack_sub", "대상: %s · 피해 %d-%d (명중 %d%%)", [selected_enemy_name, min_d, max_d, hit_pct])
 	if _combat_flee_sub_label != null:
@@ -15576,9 +15418,9 @@ func _refresh_manual_combat_ui() -> void:
 		var ec_d: Dictionary = _active_combat_session.call("get_entry_cost_info") as Dictionary if _active_combat_session.has_method("get_entry_cost_info") else {}
 		var ec_hp: int = int(ec_d.get("hp_penalty", 0))
 		var ec_ap: int = int(ec_d.get("ap_spent", 0))
-		_combat_dice_player_label.text = _tr("ui.combat.die_attack", "공격\n%s", ["-"])
-		_combat_dice_enemy_label.text = _tr("ui.combat.die_evade", "회피\n%s", ["-"])
-		_combat_dice_damage_label.text = _tr("ui.combat.die_damage", "피해\n%s", ["-"])
+		_combat_dice_player_label.text = _tr("ui.combat.die_attack", "공격\n%s", ["-"]).replace("\n", " ")
+		_combat_dice_enemy_label.text = _tr("ui.combat.die_evade", "회피\n%s", ["-"]).replace("\n", " ")
+		_combat_dice_damage_label.text = _tr("ui.combat.die_damage", "피해\n%s", ["-"]).replace("\n", " ")
 		_set_combat_die_icon(_combat_dice_player_icon, 0, 6)
 		_set_combat_die_icon(_combat_dice_enemy_icon, 0, 3)
 		_set_combat_die_icon(_combat_dice_damage_icon, 0, 4)
@@ -15592,9 +15434,9 @@ func _refresh_manual_combat_ui() -> void:
 		var p_die: int = int(snap.get("player_die", 0))
 		var e_die: int = int(snap.get("enemy_die", 0))
 		var d_die: int = int(snap.get("damage_die", 0))
-		_combat_dice_player_label.text = _tr("ui.combat.die_attack", "공격\n%s", [str(p_die) if p_die > 0 else "-"])
-		_combat_dice_enemy_label.text = _tr("ui.combat.die_evade", "회피\n%s", [str(e_die) if e_die > 0 else "-"])
-		_combat_dice_damage_label.text = _tr("ui.combat.die_damage", "피해\n%s", ["%d (%d)" % [d_die, int(snap.get("damage", 0))] if d_die > 0 else "-"])
+		_combat_dice_player_label.text = _tr("ui.combat.die_attack", "공격\n%s", [str(p_die) if p_die > 0 else "-"]).replace("\n", " ")
+		_combat_dice_enemy_label.text = _tr("ui.combat.die_evade", "회피\n%s", [str(e_die) if e_die > 0 else "-"]).replace("\n", " ")
+		_combat_dice_damage_label.text = _tr("ui.combat.die_damage", "피해\n%s", ["%d (%d)" % [d_die, int(snap.get("damage", 0))] if d_die > 0 else "-"]).replace("\n", " ")
 		_set_combat_die_icon(_combat_dice_player_icon, p_die, 6)
 		_set_combat_die_icon(_combat_dice_enemy_icon, e_die, 3)
 		_set_combat_die_icon(_combat_dice_damage_icon, d_die, 4)
@@ -15859,13 +15701,13 @@ func _add_intel_stat_cell(grid: GridContainer, key: String, title_txt: String) -
 
 	var t_lbl: Label = Label.new()
 	_bind_tr(t_lbl, "ui.intel.stat_%s" % key, title_txt)
-	t_lbl.add_theme_font_size_override("font_size", 11)
+	t_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	t_lbl.add_theme_color_override("font_color", COLOR_MUTED)
 	cv.add_child(t_lbl)
 
 	var v_lbl: Label = Label.new()
 	v_lbl.text = "-"
-	v_lbl.add_theme_font_size_override("font_size", 14)
+	v_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	v_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	cv.add_child(v_lbl)
 	_enemy_intel_stat_cells[key] = v_lbl
@@ -15949,7 +15791,7 @@ func _ensure_enemy_intel_modal() -> void:
 
 	# ==================== 좌측 페이지: MUTANTS & MONSTERS 목록 ====================
 	var list_panel: PanelContainer = PanelContainer.new()
-	list_panel.custom_minimum_size = Vector2(286.0, 466.0)
+	list_panel.custom_minimum_size = Vector2(286.0, 440.0)
 	list_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 10, 10.0, 8.0))
 	body_hbox.add_child(list_panel)
 
@@ -15960,7 +15802,7 @@ func _ensure_enemy_intel_modal() -> void:
 	_enemy_intel_list_header_label = Label.new()
 	_enemy_intel_list_header_label.text = ""
 	_enemy_intel_list_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_enemy_intel_list_header_label.add_theme_font_size_override("font_size", 14)
+	_enemy_intel_list_header_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_enemy_intel_list_header_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	list_col.add_child(_enemy_intel_list_header_label)
 
@@ -15968,7 +15810,7 @@ func _ensure_enemy_intel_modal() -> void:
 	_enemy_intel_search_input.name = "EnemyIntelSearchInput"
 	_enemy_intel_search_input.placeholder_text = "🔍 이름 · 지형 · 위험도 검색..."
 	_enemy_intel_search_input.clear_button_enabled = true
-	_enemy_intel_search_input.add_theme_font_size_override("font_size", 13)
+	_enemy_intel_search_input.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_enemy_intel_search_input.add_theme_stylebox_override("normal", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_SAND_DEEP.darkened(0.15), 1, 6, 8.0, 4.0))
 	_enemy_intel_search_input.add_theme_color_override("font_color", COLOR_TEXT)
 	_enemy_intel_search_input.add_theme_color_override("font_placeholder_color", COLOR_MUTED)
@@ -16007,7 +15849,7 @@ func _ensure_enemy_intel_modal() -> void:
 
 	var upper_left: VBoxContainer = VBoxContainer.new()
 	upper_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	upper_left.size_flags_stretch_ratio = 1.35
+	upper_left.size_flags_stretch_ratio = 2.4
 	upper_left.add_theme_constant_override("separation", 6)
 	upper_row.add_child(upper_left)
 
@@ -16015,21 +15857,25 @@ func _ensure_enemy_intel_modal() -> void:
 	_enemy_intel_name_label.text = "좀비"
 	_enemy_intel_name_label.add_theme_font_size_override("font_size", 22)
 	_enemy_intel_name_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
-	upper_left.add_child(_enemy_intel_name_label)
+	var name_row: HBoxContainer = HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 14)
+	upper_left.add_child(name_row)
+	name_row.add_child(_enemy_intel_name_label)
 
 	_enemy_intel_threat_badge = PanelContainer.new()
 	_enemy_intel_threat_badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_enemy_intel_threat_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_enemy_intel_threat_badge.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
-	upper_left.add_child(_enemy_intel_threat_badge)
+	name_row.add_child(_enemy_intel_threat_badge)
 
 	_enemy_intel_threat_label = Label.new()
 	_enemy_intel_threat_label.text = "위험도: 낮음 (★☆☆)"
-	_enemy_intel_threat_label.add_theme_font_size_override("font_size", 13)
+	_enemy_intel_threat_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_enemy_intel_threat_label.add_theme_color_override("font_color", COLOR_OK)
 	_enemy_intel_threat_badge.add_child(_enemy_intel_threat_label)
 
 	var stat_grid: GridContainer = GridContainer.new()
-	stat_grid.columns = 2
+	stat_grid.columns = 3
 	stat_grid.add_theme_constant_override("h_separation", 8)
 	stat_grid.add_theme_constant_override("v_separation", 6)
 	upper_left.add_child(stat_grid)
@@ -16056,7 +15902,7 @@ func _ensure_enemy_intel_modal() -> void:
 	upper_row.add_child(upper_right)
 
 	_enemy_intel_card_slot = CenterContainer.new()
-	_enemy_intel_card_slot.custom_minimum_size = Vector2(168.0, 162.0)
+	_enemy_intel_card_slot.custom_minimum_size = Vector2(168.0, 150.0)
 	upper_right.add_child(_enemy_intel_card_slot)
 
 	var ring_row: HBoxContainer = HBoxContainer.new()
@@ -16066,14 +15912,14 @@ func _ensure_enemy_intel_modal() -> void:
 
 	_enemy_intel_ring_swatch = ColorRect.new()
 	_enemy_intel_ring_swatch.name = "EnemyRingColorSwatch"
-	_enemy_intel_ring_swatch.custom_minimum_size = Vector2(14.0, 14.0)
+	_enemy_intel_ring_swatch.custom_minimum_size = Vector2(18.0, 18.0)
 	_enemy_intel_ring_swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_enemy_intel_ring_swatch.color = COLOR_OK
 	ring_row.add_child(_enemy_intel_ring_swatch)
 
 	_enemy_intel_ring_label = Label.new()
 	_enemy_intel_ring_label.text = "베이스 링: 에메랄드 링 (#2E7D4F)"
-	_enemy_intel_ring_label.add_theme_font_size_override("font_size", 12)
+	_enemy_intel_ring_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_enemy_intel_ring_label.add_theme_color_override("font_color", COLOR_TEXT)
 	ring_row.add_child(_enemy_intel_ring_label)
 
@@ -16093,7 +15939,7 @@ func _ensure_enemy_intel_modal() -> void:
 
 	var pat_hdr: Label = Label.new()
 	pat_hdr.text = "주요 특성 및 행동 패턴"
-	pat_hdr.add_theme_font_size_override("font_size", 14)
+	pat_hdr.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	pat_hdr.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	pat_col.add_child(pat_hdr)
 
@@ -16107,7 +15953,7 @@ func _ensure_enemy_intel_modal() -> void:
 	_enemy_intel_patterns_label.text = "-"
 	_enemy_intel_patterns_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_enemy_intel_patterns_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_enemy_intel_patterns_label.add_theme_font_size_override("font_size", 13)
+	_enemy_intel_patterns_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_enemy_intel_patterns_label.add_theme_color_override("font_color", COLOR_TEXT)
 	pat_scroll.add_child(_enemy_intel_patterns_label)
 
@@ -16118,7 +15964,7 @@ func _ensure_enemy_intel_modal() -> void:
 	_enemy_intel_weakness_label = Label.new()
 	_enemy_intel_weakness_label.text = "🔥 약점 · 대응: -"
 	_enemy_intel_weakness_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_enemy_intel_weakness_label.add_theme_font_size_override("font_size", 12)
+	_enemy_intel_weakness_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_enemy_intel_weakness_label.add_theme_color_override("font_color", UiThemeB.COLOR_WARN)
 	weak_box.add_child(_enemy_intel_weakness_label)
 
@@ -16130,7 +15976,7 @@ func _ensure_enemy_intel_modal() -> void:
 
 	var reward_hdr: Label = Label.new()
 	reward_hdr.text = "처치 보상"
-	reward_hdr.add_theme_font_size_override("font_size", 14)
+	reward_hdr.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	reward_hdr.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	reward_col.add_child(reward_hdr)
 
@@ -16152,14 +15998,14 @@ func _ensure_enemy_intel_modal() -> void:
 	_enemy_intel_relic_hint_label = Label.new()
 	_enemy_intel_relic_hint_label.text = "🏆 유물 힌트: -"
 	_enemy_intel_relic_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_enemy_intel_relic_hint_label.add_theme_font_size_override("font_size", 11)
+	_enemy_intel_relic_hint_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_enemy_intel_relic_hint_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	relic_box.add_child(_enemy_intel_relic_hint_label)
 
 	_enemy_intel_habitat_label = Label.new()
 	_enemy_intel_habitat_label.text = "종류: -  |  서식지: -"
 	_enemy_intel_habitat_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_enemy_intel_habitat_label.add_theme_font_size_override("font_size", 12)
+	_enemy_intel_habitat_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_enemy_intel_habitat_label.add_theme_color_override("font_color", COLOR_MUTED)
 	detail_vbox.add_child(_enemy_intel_habitat_label)
 
@@ -16200,20 +16046,25 @@ func _build_tile_guide_panel(parent: Control) -> void:
 	_tile_guide_name_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	facts.add_child(_tile_guide_name_label)
 	_tile_guide_facts_grid = GridContainer.new()
-	_tile_guide_facts_grid.columns = 2
+	_tile_guide_facts_grid.columns = 4
 	_tile_guide_facts_grid.add_theme_constant_override("h_separation", 8)
 	_tile_guide_facts_grid.add_theme_constant_override("v_separation", 6)
 	facts.add_child(_tile_guide_facts_grid)
-	_tile_guide_art = _create_icon_rect(null, 180.0)
+	_tile_guide_art = _create_icon_rect(null, 150.0)
 	upper.add_child(_tile_guide_art)
 	column.add_child(HSeparator.new())
 
 	column.add_child(_create_guide_heading("ui.guide.traits", "특징"))
 	_tile_guide_traits_label = Label.new()
 	_tile_guide_traits_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tile_guide_traits_label.add_theme_font_size_override("font_size", 14)
+	_tile_guide_traits_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_tile_guide_traits_label.add_theme_color_override("font_color", COLOR_TEXT)
-	column.add_child(_tile_guide_traits_label)
+	_tile_guide_traits_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var traits_scroll: ScrollContainer = ScrollContainer.new()
+	traits_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	traits_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(traits_scroll)
+	traits_scroll.add_child(_tile_guide_traits_label)
 	column.add_child(_create_guide_heading("ui.guide.drops", "여기서 채집할 수 있는 것"))
 	_tile_guide_drops_row = HBoxContainer.new()
 	_tile_guide_drops_row.add_theme_constant_override("separation", 8)
@@ -16223,7 +16074,7 @@ func _build_tile_guide_panel(parent: Control) -> void:
 func _create_guide_heading(key: String, fallback: String) -> Label:
 	var heading: Label = Label.new()
 	_bind_tr(heading, key, fallback)
-	heading.add_theme_font_size_override("font_size", 14)
+	heading.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	heading.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	return heading
 
@@ -16252,7 +16103,7 @@ func _refresh_tile_guide() -> void:
 	if terrains.is_empty():
 		var empty_label: Label = Label.new()
 		empty_label.text = "검색 결과가 없습니다."
-		empty_label.add_theme_font_size_override("font_size", 13)
+		empty_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 		empty_label.add_theme_color_override("font_color", COLOR_MUTED)
 		_enemy_intel_list_vbox.add_child(empty_label)
 		return
@@ -16293,7 +16144,7 @@ func _refresh_tile_guide() -> void:
 		_tile_guide_drops_row.add_child(none_label)
 		return
 	for drop: Dictionary in forage["drops"]:
-		_tile_guide_drops_row.add_child(_create_item_card({"name": "TileDrop_%s" % drop["id"], "card": {"id": drop["id"]}, "width": 84.0}))
+		_tile_guide_drops_row.add_child(_create_item_card({"name": "TileDrop_%s" % drop["id"], "card": {"id": drop["id"]}, "width": 106.0}))
 
 
 func _get_terrain_art(terrain: StringName) -> Texture2D:
@@ -16341,7 +16192,7 @@ func _refresh_enemy_intel_modal() -> void:
 		var empty_lbl: Label = Label.new()
 		empty_lbl.text = empty_msg
 		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		empty_lbl.add_theme_font_size_override("font_size", 13)
+		empty_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 		empty_lbl.add_theme_color_override("font_color", COLOR_MUTED)
 		_enemy_intel_list_vbox.add_child(empty_lbl)
 	else:
@@ -16415,14 +16266,14 @@ func _refresh_enemy_intel_modal() -> void:
 
 			var name_l: Label = Label.new()
 			name_l.text = str(entry.get("name", eid))
-			name_l.add_theme_font_size_override("font_size", 14)
+			name_l.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 			name_l.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK if (met or is_sel) else COLOR_MUTED)
 			name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			txt_col.add_child(name_l)
 
 			var sub_l: Label = Label.new()
 			sub_l.text = "%s [%s] · %s" % [stars_str, str(entry.get("threat_label", "낮음")), met_tag]
-			sub_l.add_theme_font_size_override("font_size", 11)
+			sub_l.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 			sub_l.add_theme_color_override("font_color", ring_col if is_sel else COLOR_MUTED)
 			sub_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			txt_col.add_child(sub_l)
@@ -16538,7 +16389,7 @@ func _refresh_enemy_intel_modal() -> void:
 				cnt_l.offset_left = -28.0
 				cnt_l.offset_right = -2.0
 				cnt_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-				cnt_l.add_theme_font_size_override("font_size", 12)
+				cnt_l.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 				cnt_l.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 				art_c.add_child(cnt_l)
 
@@ -16547,7 +16398,7 @@ func _refresh_enemy_intel_modal() -> void:
 				dl_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				dl_lbl.clip_text = true
 				dl_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-				dl_lbl.add_theme_font_size_override("font_size", 12)
+				dl_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 				dl_lbl.add_theme_color_override("font_color", COLOR_TEXT)
 				dv.add_child(dl_lbl)
 	_enemy_intel_drops_label.text = "\n".join(drop_lines) if not drop_lines.is_empty() else "• 드롭 없음"
@@ -16856,14 +16707,14 @@ func _ensure_save_load_modal() -> void:
 
 	_save_load_auto_title_label = Label.new()
 	_save_load_auto_title_label.text = ""
-	_save_load_auto_title_label.add_theme_font_size_override("font_size", 15)
+	_save_load_auto_title_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_save_load_auto_title_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	auto_info_vbox.add_child(_save_load_auto_title_label)
 
 	_save_load_auto_meta_label = Label.new()
 	_save_load_auto_meta_label.text = ""
 	_save_load_auto_meta_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_save_load_auto_meta_label.add_theme_font_size_override("font_size", 12)
+	_save_load_auto_meta_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_save_load_auto_meta_label.add_theme_color_override("font_color", COLOR_TEXT)
 	auto_info_vbox.add_child(_save_load_auto_meta_label)
 
@@ -16923,14 +16774,14 @@ func _ensure_save_load_modal() -> void:
 		slot_hbox.add_child(slot_info_vbox)
 
 		var s_title: Label = Label.new()
-		s_title.add_theme_font_size_override("font_size", 14)
+		s_title.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 		s_title.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 		slot_info_vbox.add_child(s_title)
 		_save_load_slot_title_labels.append(s_title)
 
 		var meta_lbl: Label = Label.new()
 		meta_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		meta_lbl.add_theme_font_size_override("font_size", 12)
+		meta_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 		meta_lbl.add_theme_color_override("font_color", COLOR_MUTED)
 		slot_info_vbox.add_child(meta_lbl)
 		_save_load_slot_meta_labels.append(meta_lbl)
@@ -16990,7 +16841,7 @@ func _ensure_save_load_modal() -> void:
 
 	var seed_lbl: Label = Label.new()
 	_bind_tr(seed_lbl, "ui.save.seed", "월드 시드")
-	seed_lbl.add_theme_font_size_override("font_size", 14)
+	seed_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	seed_lbl.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	seed_row.add_child(seed_lbl)
 
@@ -16999,7 +16850,7 @@ func _ensure_save_load_modal() -> void:
 	_world_seed_input.custom_minimum_size = Vector2(230.0, 34.0)
 	_world_seed_input.text = "2026"
 	_world_seed_input.placeholder_text = "예: 4829-X92-WOLF"
-	_world_seed_input.add_theme_font_size_override("font_size", 14)
+	_world_seed_input.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_world_seed_input.add_theme_stylebox_override("normal", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_SAND_DEEP.darkened(0.2), 1, 6, 8.0, 4.0))
 	_world_seed_input.add_theme_color_override("font_color", COLOR_TEXT)
 	_world_seed_input.text_submitted.connect(_on_world_seed_submitted)
@@ -17017,7 +16868,7 @@ func _ensure_save_load_modal() -> void:
 	_world_seed_code_label = Label.new()
 	_world_seed_code_label.text = "시드 코드: - · 고유한 헥스 지형·POI·위험 구역을 생성합니다."
 	_world_seed_code_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_world_seed_code_label.add_theme_font_size_override("font_size", 11)
+	_world_seed_code_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_world_seed_code_label.add_theme_color_override("font_color", COLOR_MUTED)
 	seed_center_vbox.add_child(_world_seed_code_label)
 

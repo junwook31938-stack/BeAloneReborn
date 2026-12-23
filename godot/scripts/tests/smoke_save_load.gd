@@ -1647,7 +1647,7 @@ func _initialize() -> void:
 	assert(hud_b3._backpack_ap_guide_label != null and hud_b3._backpack_ap_guide_label.text.contains("전투") and hud_b3._backpack_ap_guide_label.text.contains("캠프"), "전투/캠프 AP 안내 배너가 표시되어야 함")
 	var weight_info: Dictionary = gs_b3.get_inventory_weight_info()
 	assert(float(weight_info.get("current", 0.0)) > 0.0 and float(weight_info.get("max", 0.0)) >= 30.0, "무게 게이지 산출 이상")
-	assert(hud_b3._backpack_weight_bar != null and hud_b3._backpack_weight_label.text.contains("%d / 40" % gs_b3.get_card_count()), "배낭 카드 용량 게이지 UI 표시 누락")
+	assert(hud_b3._backpack_weight_label.text.contains("%d / 40" % gs_b3.get_card_count()), "배낭 카드 수 표시 누락")
 	assert(hud_b3._backpack_equip_slot_buttons.size() == 3, "장비 슬롯은 3칸(무기/방어구/도구)이어야 함")
 
 	# 장비 3칸 장착 (spear -> weapon, leather_vest -> armor, compass -> accessory)
@@ -2188,8 +2188,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	gs.add_card({"id": "spear"}, true)
 	assert(hud2.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud2.select_backpack_card(0), "배낭 카드 선택 실패")
 	assert(not hud2._left_panel.visible and not hud2._top_bar_panel.visible, "배낭을 열면 보드 패널은 숨겨져야 함")
-	var pol_entry: Dictionary = hud2._backpack_vital_bars["infection"] as Dictionary
-	assert((pol_entry["preview"] as ColorRect).visible and (pol_entry["delta"] as Label).text == "+10" and (hud2._ribbon_cells["infection"]["delta"] as Label).text == "+10", "적용 전 감염 변화가 반투명 오버레이와 수치로 표시되어야 함")
+	assert((hud2._ribbon_cells["infection"]["delta"] as Label).text == "+10", "적용 전 감염 변화가 위쪽 띠에 수치로 표시되어야 함")
 	assert(hud2.select_backpack_card(1) and (hud2._backpack_stat_badges["strength"]["value"] as Label).text == "2" and (hud2._backpack_stat_badges["strength"]["delta"] as Label).text == "+1" and gs.get_card_limit() == 40, "장착 전 근력 변화 미리보기는 상태를 바꾸지 않고 표시되어야 함")
 	hud2.close_backpack_modal()
 	assert((hud2._ribbon_cells["infection"]["delta"] as Label).text != "+10" and hud2._left_panel.visible and hud2._top_bar_panel.visible, "배낭을 닫으면 미리보기가 지워지고 보드 패널이 복원되어야 함")
@@ -3742,20 +3741,17 @@ func _test_mockup_windows(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.set_locale_code("ko")
 	hud.close_console_menu_modal()
 
-	# 가방: 왼쪽 50/30/20, 막대 6종(수치는 막대 밖), 스탯 6개
+	# 가방: 왼쪽은 스탯 6개·파생 4개·장비 3줄, 모든 글자 18 이상, 내용이 화면 안에 들어간다
 	gs.apply_stat_modifier("agility", 1)
 	gs.apply_stat_modifier("finesse", -1)
 	hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE)
 	for i: int in range(3):
 		await process_frame
-	assert(hud._backpack_vital_bars.size() == 6 and (hud._backpack_vital_bars["body_temp"]["val"] as Label).text == "36.5℃" and (hud._backpack_vital_bars["hp"]["val"] as Label).text == "100", "상태창은 수치 6종을 보여야 함")
-	for vital: Dictionary in hud._backpack_vital_bars.values():
-		assert(vital["bar"].size.y <= 10.0 and vital["val"].get_global_rect().end.y <= vital["bar"].global_position.y + 1.0, "글자는 얇은 막대 위쪽에 있어야 함")
 	assert(hud._backpack_stat_badges.size() == 6 and (hud._backpack_stat_badges["agility"]["value"] as Label).text == "3▲" and (hud._backpack_stat_badges["finesse"]["value"] as Label).text == "1▼", "버프·디버프 화살표 불일치")
-	var sections: Node = hud._backpack_popup_panel.find_child("BackpackLeftSections", true, false)
-	var heights: Array = ["BackpackVitalsSection", "BackpackStatsSection", "BackpackEquipmentSlotsRow"].map(func(n: String) -> float: return (sections.find_child(n, false, false) as Control).size.y)
-	var total: float = heights[0] + heights[1] + heights[2]
-	assert(absf(heights[0] / total - 0.5) < 0.03 and absf(heights[1] / total - 0.3) < 0.03 and absf(heights[2] / total - 0.2) < 0.03, "왼쪽 칸 비율은 50/30/20이어야 함: %s" % [heights])
+	assert(hud._backpack_popup_panel.find_child("BackpackVitalsSection", true, false) == null and hud._backpack_equip_slot_buttons.size() == 3, "생명 수치는 위쪽 띠에만 있고 왼쪽에는 스탯과 장비가 있어야 함")
+	for node: Node in hud._backpack_popup_panel.find_children("*", "Label", true, false) + hud._backpack_popup_panel.find_children("*", "Button", true, false):
+		assert((node as Control).get_theme_font_size("font_size") >= hud_script.MIN_FONT_SIZE, "가방 글자는 %d 이상이어야 함: %s" % [hud_script.MIN_FONT_SIZE, node.name])
+	assert(hud._backpack_popup_panel.get_global_rect().end.y <= hud._root_control.get_global_rect().end.y, "가방은 화면 아래로 넘치면 안 됨")
 	hud.close_backpack_modal()
 
 	# 수면: 경고 단계

@@ -211,7 +211,7 @@ func _create_label(parent: Node, font_size: int) -> Label:
 	var label: Label = Label.new()
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_size_override("font_size", maxi(18, font_size))
 	label.add_theme_color_override("font_color", UiThemeB.COLOR_INK)
 	label.add_theme_color_override("font_outline_color", UiThemeB.COLOR_PARCHMENT_BRIGHT)
 	label.add_theme_constant_override("outline_size", 10)
