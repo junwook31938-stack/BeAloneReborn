@@ -140,14 +140,14 @@ const ROBBER_TYPES: Array[StringName] = [&"raider", &"scavenger"]
 const ROBBER_LOOT_IDS: Array[String] = ["canned_food", "water_bottle", "bandage", "rope", "cloth"]
 
 # 도감에 적는 적의 특징 (지도와 전투에서 실제로 적용되는 규칙)
-const ENEMY_TRAITS: Dictionary = {
-	&"zombie": ["습지에 빠지면 나오지 못하고 2턴 뒤 가라앉음", "덫을 알아보지 못하고 밟음"],
-	&"raider": ["이기면 보급품 1개를 더 얻고, 도망치면 아이템 1개를 빼앗김", "덫을 알아보고 피해 감"],
-	&"feral_dog": ["둘 이상 모이면 공격 +1", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔", "덫을 알아보지 못하고 밟음"],
-	&"infected_brute": ["밟은 덫을 부숨 (피해는 입음)"],
-	&"scavenger": ["이기면 보급품 1개를 더 얻고, 도망치면 아이템 1개를 빼앗김", "도로와 평지에서는 한 턴에 2칸 이동", "덫을 알아보고 피해 감"],
-	&"armored_stalker": ["한 턴에 1칸으로 느리지만, 한 번 본 사람을 끝까지 쫓음", "덫을 알아보고 피해 감"],
-	&"pack_alpha": ["곁에 있는 들개의 공격 +1", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔", "덫을 알아보지 못하고 밟음"],
+const ENEMY_TRAITS: Dictionary = { # [겪은 일의 이름(GameState.discover_trait), 도감 문구]
+	&"zombie": [["marsh_stuck", "습지를 피하지 않고, 빠지면 2턴 뒤 가라앉음"], ["trap:zombie", "덫을 알아보지 못하고 밟음"]],
+	&"raider": [["rob:raider", "이기면 보급품 1개를 더 얻고, 도망치면 아이템 1개를 빼앗김"], ["search:raider", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["trap_aware:raider", "덫을 알아보고 피해 감"]],
+	&"feral_dog": [["scent:feral_dog", "숨어 있어도 냄새로 찾아냄"], ["pack", "둘 이상 모이면 공격 +1"], ["farmland_scent:feral_dog", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔"], ["trap:feral_dog", "덫을 알아보지 못하고 밟음"]],
+	&"infected_brute": [["trap:infected_brute", "밟은 덫을 부수지만 피해는 입음"]],
+	&"scavenger": [["rob:scavenger", "이기면 보급품 1개를 더 얻고, 도망치면 아이템 1개를 빼앗김"], ["search:scavenger", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["fast", "도로와 평지에서는 한 턴에 2칸 이동"], ["trap_aware:scavenger", "덫을 알아보고 피해 감"]],
+	&"armored_stalker": [["hunt", "한 턴에 1칸으로 느리지만, 한 번 본 사람을 끝까지 쫓음"], ["trap_aware:armored_stalker", "덫을 알아보고 피해 감"]],
+	&"pack_alpha": [["scent:pack_alpha", "숨어 있어도 냄새로 찾아냄"], ["pack_alpha", "곁에 있는 들개의 공격 +1"], ["farmland_scent:pack_alpha", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔"], ["trap:pack_alpha", "덫을 알아보지 못하고 밟음"]],
 }
 
 var outcome: StringName = OUTCOME_ONGOING
@@ -189,6 +189,13 @@ func _init(
 	_setup_player(player_config)
 	_setup_enemies(enemy_configs)
 	selected_target_index = _find_first_alive_enemy_index()
+	if int(player.get("first_attack_bonus", 0)) > 0:
+		_discover("hill_first")
+	for enemy: Dictionary in enemies:
+		if get_enemy_attack(enemy) > int(enemy["attack"]):
+			_discover("pack")
+			if enemies.any(func(e: Dictionary) -> bool: return str(e["id"]) == "pack_alpha"):
+				_discover("pack_alpha")
 	if bool(player_config.get("apply_entry_cost", true)):
 		apply_combat_entry_cost()
 
@@ -826,6 +833,11 @@ func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dict
 	}
 
 
+func _discover(trait_id: String) -> void:
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("discover_trait"):
+		_game_state.call("discover_trait", trait_id)
+
+
 ## 들개는 살아 있는 들개나 무리 우두머리가 곁에 있으면 더 세게 문다.
 func get_enemy_attack(enemy: Dictionary) -> int:
 	var attack: int = int(enemy["attack"])
@@ -1030,6 +1042,10 @@ func apply_to_game_state(
 		for e: Dictionary in enemies:
 			var defeated_flag: bool = (not bool(e.get("alive", true))) or outcome == OUTCOME_VICTORY
 			state.call("record_enemy_intel", str(e.get("id", "")), defeated_flag)
+
+	for e: Dictionary in enemies:
+		if ROBBER_TYPES.has(StringName(e.get("id", ""))) and (outcome == OUTCOME_VICTORY or is_robbed_on_flee()):
+			_discover("rob:%s" % e["id"])
 
 	_result_applied = true
 	var primary_enemy: Dictionary = enemies[0] if not enemies.is_empty() else {}

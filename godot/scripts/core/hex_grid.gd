@@ -55,8 +55,10 @@ const TRAP_BREAKER_TYPE: StringName = &"infected_brute" # 밟은 덫을 부순�
 # 플레이어를 한 번 보면 시야를 벗어나도 끝까지 쫓는 적 (member의 hunting이 true)
 const HUNTER_TYPE: StringName = &"armored_stalker"
 const HUNT_SEARCH_STEPS: int = 24
-# 농지에 선 플레이어의 냄새를 더 멀리서 맡는 적
+# 냄새로 찾는 적: 은엄폐와 가려진 시야를 무시하고, 농지에서는 더 멀리서 맡는다
 const SCENT_TYPES: Array[StringName] = [&"feral_dog", &"pack_alpha"]
+# 눈앞에서 놓치면 마지막으로 본 곳까지 가서 찾아보는 적 (사람)
+const SEARCHER_TYPES: Array[StringName] = [&"raider", &"scavenger"]
 const FARMLAND_SCENT_BONUS: int = 2
 const RUINS_AMBUSH_CHANCE: float = 0.15 # 처음 들어간 폐허에서 숨어 있던 좀비가 나올 확률
 const RUINS_AMBUSH_FIRST_DAY: int = 2
@@ -137,15 +139,15 @@ const WINDMILL_SCOUT_RADIUS: int = 4
 const TERRAIN_TABLE: Dictionary = {
 	TERRAIN_PLAIN: {"label": "평지", "move_cost": 1, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0},
 	TERRAIN_FOREST: {"label": "숲", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 1},
-	TERRAIN_HILL: {"label": "언덕", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0, "note": "먼저 자리 잡고 싸우면 첫 공격 +2"},
+	TERRAIN_HILL: {"label": "언덕", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0},
 	TERRAIN_MOUNTAIN: {"label": "산", "move_cost": -1, "passable": false, "blocks_vision": true, "forageable": false, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0},
 	TERRAIN_WATER: {"label": "강", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0},
 	TERRAIN_RIVER: {"label": "강", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0},
-	TERRAIN_MARSH: {"label": "습지", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 1, "note": "은엄폐 · 채수 가능 · 시야-1 · 좀비가 빠짐"},
-	TERRAIN_RUINS: {"label": "폐허", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 0, "note": "은엄폐 · 폐품 파밍 · 숨은 좀비 주의"},
-	TERRAIN_FARMLAND: {"label": "농지", "move_cost": 1, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": false, "vision_penalty": 0, "vision_bonus": 1, "note": "시야+1 · 식량 · 은신 불리 · 들개가 냄새를 맡음"},
+	TERRAIN_MARSH: {"label": "습지", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 1, "note": "은엄폐 · 채수 가능 · 시야-1"},
+	TERRAIN_RUINS: {"label": "폐허", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 0, "note": "은엄폐 · 폐품 파밍"},
+	TERRAIN_FARMLAND: {"label": "농지", "move_cost": 1, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": false, "vision_penalty": 0, "vision_bonus": 1, "note": "시야+1 · 식량 · 은신 불리"},
 	TERRAIN_CLIFF: {"label": "절벽", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0, "note": "인접한 칸에서 시야+1"},
-	TERRAIN_CITY: {"label": "도시", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_HIGH, "provides_cover": true, "vision_penalty": 0, "note": "적 밀집 · 의약품·도구 · 은엄폐 · 소음이 멀리 퍼짐"},
+	TERRAIN_CITY: {"label": "도시", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_HIGH, "provides_cover": true, "vision_penalty": 0, "note": "적 밀집 · 의약품·도구 · 은엄폐"},
 	TERRAIN_LAKE: {"label": "호수", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0, "note": "옆 칸에서 채수·씻기"},
 }
 
@@ -154,18 +156,18 @@ const TERRAIN_GUIDE_ORDER: Array[StringName] = [
 	TERRAIN_PLAIN, TERRAIN_FOREST, TERRAIN_HILL, TERRAIN_MARSH, TERRAIN_RUINS, TERRAIN_FARMLAND, TERRAIN_CITY,
 	TERRAIN_RIVER, TERRAIN_LAKE, TERRAIN_MOUNTAIN, TERRAIN_CLIFF,
 ]
-const TERRAIN_TRAITS: Dictionary = {
-	TERRAIN_PLAIN: ["걷기 쉬워 AP가 적게 들지만 숨을 곳이 없습니다", "방랑 약탈꾼은 평지에서 한 턴에 2칸 움직입니다"],
-	TERRAIN_FOREST: ["숨으면 적이 나를 찾지 못합니다", "들어가는 모습을 본 적은 그 숲까지 쫓아옵니다"],
-	TERRAIN_HILL: ["언덕에 먼저 서 있다가 싸우면 첫 공격이 +2 됩니다", "적이 있는 언덕으로 올라가 싸우면 받지 못합니다"],
-	TERRAIN_MARSH: ["좀비는 습지에 빠지면 나오지 못하고 2턴 뒤 가라앉습니다", "다른 적은 빠지지 않습니다"],
-	TERRAIN_RUINS: ["2일차부터 처음 들어갈 때 15% 확률로 숨어 있던 좀비가 덤빕니다", "숨으면 적이 나를 찾지 못합니다"],
-	TERRAIN_FARMLAND: ["들개와 무리 우두머리가 냄새를 맡아 5칸 떨어진 곳에서도 알아챕니다", "소음이 났을 때 숨기 어렵습니다"],
-	TERRAIN_CITY: ["큰 소음이 나면 5칸 안의 적이 모두 몰려옵니다", "다른 곳에서는 한 무리만 다가옵니다"],
-	TERRAIN_RIVER: ["뗏목이나 갈고리 밧줄이 있으면 건널 수 있습니다", "옆 칸에서 물을 뜨고 씻을 수 있습니다"],
-	TERRAIN_LAKE: ["건널 수 없지만 옆 칸에서 물을 뜨고 씻을 수 있습니다"],
-	TERRAIN_MOUNTAIN: ["시야를 가립니다", "갈고리 밧줄이 있으면 넘을 수 있습니다"],
-	TERRAIN_CLIFF: ["옆 칸에 서면 더 멀리 보입니다", "갈고리 밧줄이 있으면 넘을 수 있습니다"],
+const TERRAIN_TRAITS: Dictionary = { # [겪은 일의 이름(discover_trait), 도감 문구]
+	TERRAIN_PLAIN: [["enter:plain", "걷기 쉬워 AP가 적게 들지만 숨을 곳이 없습니다"], ["fast", "방랑 약탈꾼은 평지에서 한 턴에 2칸 움직입니다"]],
+	TERRAIN_FOREST: [["enter:forest", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["witness", "들어가는 모습을 본 적은 그곳까지 쫓아옵니다"], ["scent", "들개와 무리 우두머리는 숨어도 냄새로 찾아냅니다"]],
+	TERRAIN_HILL: [["hill_first", "언덕에 먼저 서 있다가 싸우면 첫 공격이 +2 됩니다"], ["hill_late", "적이 있는 언덕으로 올라가 싸우면 받지 못합니다"]],
+	TERRAIN_MARSH: [["enter:marsh", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["marsh_stuck", "좀비는 습지를 피하지 않습니다. 빠지면 나오지 못하고 2턴 뒤 가라앉습니다"]],
+	TERRAIN_RUINS: [["enter:ruins", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["ruins_ambush", "2일차부터 처음 들어갈 때 15% 확률로 숨어 있던 좀비가 덤빕니다"]],
+	TERRAIN_FARMLAND: [["farmland_scent", "들개와 무리 우두머리가 냄새를 맡아 5칸 떨어진 곳에서도 알아챕니다"], ["farmland_noise", "소음이 났을 때 숨기 어렵습니다"]],
+	TERRAIN_CITY: [["enter:city", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["city_noise", "큰 소음이 나면 5칸 안의 적이 모두 몰려옵니다"]],
+	TERRAIN_RIVER: [["near:river", "옆 칸에서 물을 뜨고 씻을 수 있습니다"], ["cross:river", "뗏목이나 갈고리 밧줄이 있으면 건널 수 있습니다"]],
+	TERRAIN_LAKE: [["near:lake", "건널 수 없지만 옆 칸에서 물을 뜨고 씻을 수 있습니다"]],
+	TERRAIN_MOUNTAIN: [["near:mountain", "시야를 가립니다"], ["cross:mountain", "갈고리 밧줄이 있으면 넘을 수 있습니다"]],
+	TERRAIN_CLIFF: [["near:cliff", "옆 칸에 서면 더 멀리 보입니다"], ["cross:cliff", "갈고리 밧줄이 있으면 넘을 수 있습니다"]],
 }
 
 const VISIBILITY_NAMES: Dictionary = {
@@ -439,11 +441,19 @@ func can_enemy_detect_target(
 
 ## 적이 target_coord에 있는 플레이어를 알아채는 거리. 농지에서는 들개가 냄새를 맡아 더 멀리서 안다.
 func get_enemy_detect_range(ent: Dictionary, target_coord: Vector2i = player_coord) -> int:
-	if get_terrain(target_coord) == TERRAIN_FARMLAND:
-		for member: Dictionary in get_entity_members(ent):
-			if SCENT_TYPES.has(StringName(str(member["type"]))):
-				return ENEMY_DETECT_RANGE + FARMLAND_SCENT_BONUS
-	return ENEMY_DETECT_RANGE
+	return ENEMY_DETECT_RANGE + (FARMLAND_SCENT_BONUS if get_terrain(target_coord) == TERRAIN_FARMLAND and _has_member_of(ent, SCENT_TYPES) else 0)
+
+
+static func _has_member_of(ent: Dictionary, types: Array[StringName]) -> bool:
+	return get_entity_members(ent).any(func(member: Dictionary) -> bool: return types.has(StringName(str(member["type"]))))
+
+
+## coord에 있는 이 적이 target_coord의 플레이어를 찾아낼 수 있는지. 짐승은 냄새로, 나머지는 눈으로 찾는다.
+func is_player_noticed_by(ent: Dictionary, coord: Vector2i, target_coord: Vector2i = player_coord) -> bool:
+	var detect_range: int = get_enemy_detect_range(ent, target_coord)
+	if _has_member_of(ent, SCENT_TYPES) and hex_distance(coord, target_coord) <= detect_range:
+		return true
+	return can_enemy_detect_target(coord, target_coord, detect_range)
 
 
 static func is_hunting(ent: Dictionary) -> bool:
@@ -460,6 +470,39 @@ func _mark_hunters() -> void:
 		for member: Dictionary in [ent] + (ent.get("members", []) as Array):
 			if StringName(str(member["type"])) == HUNTER_TYPE:
 				member["hunting"] = true
+
+
+## 플레이어가 직접 겪은 특징을 도감에 연다.
+func _discover(trait_id: String) -> void:
+	var state: Node = get_game_state()
+	if state != null and state.has_method("discover_trait"):
+		state.call("discover_trait", trait_id)
+
+
+## 서 있는 칸과 옆 칸, 눈에 보이는 적에게서 알 수 있는 특징을 도감에 연다.
+func _discover_surroundings() -> void:
+	_discover("enter:%s" % get_terrain(player_coord))
+	for neighbor: Vector2i in get_neighbors(player_coord):
+		if has_tile(neighbor) and not is_passable(neighbor):
+			_discover("near:%s" % (TERRAIN_RIVER if get_terrain(neighbor) == TERRAIN_WATER else get_terrain(neighbor)))
+	for entry: Dictionary in get_hostile_entities():
+		var coord: Vector2i = entry["coord"]
+		if get_visibility(coord) != VisibilityState.VISIBLE or coord == player_coord:
+			continue
+		var dist: int = hex_distance(coord, player_coord)
+		for member: Dictionary in get_entity_members(entry["entity"]):
+			var type: StringName = StringName(str(member["type"]))
+			if SCENT_TYPES.has(type) and is_player_noticed_by(member, coord):
+				if is_cover_tile(player_coord):
+					_discover("scent")
+					_discover("scent:%s" % type)
+				if dist > ENEMY_DETECT_RANGE:
+					_discover("farmland_scent")
+					_discover("farmland_scent:%s" % type)
+			if bool(member.get("hunting", false)) and not can_enemy_detect_target(coord, player_coord, ENEMY_DETECT_RANGE):
+				_discover("hunt")
+			if is_stuck_in_marsh(coord, member):
+				_discover("marsh_stuck")
 
 
 func get_visibility(coord: Vector2i) -> VisibilityState:
@@ -844,6 +887,9 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 				})
 				break
 
+		if steps_taken > 1 and _has_member_of(ent, [&"scavenger"]) and get_visibility(cur_coord) == VisibilityState.VISIBLE:
+			_discover("fast")
+		_discover_trap_avoidance(start_coord, cur_coord, ent)
 		if steps_taken > 0:
 			var moved_entry: Dictionary = {
 				"from": start_coord,
@@ -864,6 +910,7 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 		if ((_tiles[entry["coord"]] as Dictionary)["entity"] as Dictionary).erase("fresh"):
 			any_changed = true
 	_mark_hunters()
+	_discover_surroundings()
 	if any_changed:
 		grid_changed.emit()
 
@@ -896,6 +943,17 @@ static func avoids_trap(ent: Dictionary) -> bool:
 	return get_entity_members(ent).any(func(member: Dictionary) -> bool: return TRAP_AWARE_TYPES.has(StringName(str(member["type"]))))
 
 
+## 눈앞에서 덫 옆을 지나면서도 밟지 않은 사람을 보면 도감에 적는다.
+func _discover_trap_avoidance(start_coord: Vector2i, coord: Vector2i, ent: Dictionary) -> void:
+	if ent.is_empty() or not avoids_trap(ent) or get_visibility(coord) != VisibilityState.VISIBLE:
+		return
+	if not get_neighbors(start_coord).any(func(neighbor: Vector2i) -> bool: return get_tile_trap(neighbor) > 0):
+		return
+	for member: Dictionary in get_entity_members(ent):
+		if TRAP_AWARE_TYPES.has(StringName(str(member["type"]))):
+			_discover("trap_aware:%s" % member["type"])
+
+
 ## 덫이 있는 칸에 들어선 무리의 맨 앞 적이 피해를 입는다. 덫이 없거나 피하는 적이면 빈 Dictionary.
 ## 결과의 entity는 살아남은 무리(모두 쓰러지면 빈 Dictionary), victim은 밟은 적이다.
 func _spring_trap(coord: Vector2i, ent: Dictionary) -> Dictionary:
@@ -909,6 +967,8 @@ func _spring_trap(coord: Vector2i, ent: Dictionary) -> Dictionary:
 	var victim: Dictionary = members[0]
 	var max_hp: int = DiceCombat.get_enemy_max_hp(StringName(str(victim["type"])), _get_current_day(), _resolve_game_state(null))
 	victim["hp_damage"] = int(victim.get("hp_damage", 0)) + TRAP_DAMAGE
+	if get_visibility(coord) == VisibilityState.VISIBLE:
+		_discover("trap:%s" % (TRAP_BREAKER_TYPE if is_broken else victim["type"]))
 	var hp_left: int = maxi(0, max_hp - int(victim["hp_damage"]))
 	if hp_left <= 0:
 		members.remove_at(0)
@@ -1077,6 +1137,10 @@ func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_
 			listener["last_seen_coord"] = source
 			listener["planned_path"] = [] as Array[Vector2i]
 			last_noise_listeners += 1
+		if last_noise_listeners > 0:
+			_discover("city_noise")
+	if get_terrain(player_coord) == TERRAIN_FARMLAND:
+		_discover("farmland_noise")
 	if enemy_coord == player_coord:
 		grid_changed.emit()
 		return {}
@@ -1271,18 +1335,18 @@ func _plan_enemy_turn_path(coord: Vector2i, ent: Dictionary, occupied: Dictionar
 		return path # 습지에 빠져 움직이지 못한다
 	var avoid_trap: bool = avoids_trap(build_entity_group(mobile))
 	var can_get_stuck: bool = mobile.any(func(member: Dictionary) -> bool: return MARSH_STUCK_TYPES.has(StringName(str(member["type"]))))
-	var hunting: bool = is_hunting(build_entity_group(mobile))
-	var detect_range: int = get_enemy_detect_range(build_entity_group(mobile))
+	var group: Dictionary = build_entity_group(mobile)
+	var hunting: bool = is_hunting(group)
 	var planned: Variant = [] if hunting else ent.get("planned_path", [])
 	var current: Vector2i = coord
 	var step_limit: int = maxi(1, steps_override)
 	var last_seen: Variant = player_coord if hunting else ent.get("last_seen_coord", null)
 	while path.size() <= step_limit:
-		if last_seen is Vector2i and (current == last_seen or can_enemy_detect_target(current, player_coord, detect_range)):
+		if last_seen is Vector2i and (current == last_seen or is_player_noticed_by(group, current)):
 			if path.size() > 1 and current == last_seen:
 				break # 목격한 숲에 도착하면 그 턴은 둘러보고 끝낸다
 			last_seen = null
-		var dest: Vector2i = _pick_enemy_next_step(current, planned, path, last_seen, avoid_trap, detect_range, hunting)
+		var dest: Vector2i = _pick_enemy_next_step(current, planned, path, last_seen, group)
 		# 다른 적이 점유한 타일 앞에서 멈춘다(단, 플레이어 타일은 겹침 조우 허용)
 		if dest == current or (occupied.has(dest) and dest != player_coord):
 			break
@@ -1313,8 +1377,10 @@ func _is_trap_blocked(coord: Vector2i, avoid_trap: bool) -> bool:
 
 ## 다음 1칸을 고른다. 갈 곳이 없으면 현재 칸을 반환한다.
 ## 플레이어가 숲 은엄폐 타일에 있으면 시야 상실·탐지 차단으로 추격 대신 순찰 경로를 선택한다.
-## last_seen은 플레이어가 숨어 들어가는 것을 본 숲 칸이다. 보이지 않는 동안에는 그 칸을 향해 간다.
-func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[Vector2i], last_seen: Variant = null, avoid_trap: bool = false, detect_range: int = ENEMY_DETECT_RANGE, hunting: bool = false) -> Vector2i:
+## last_seen은 플레이어가 숨어 들어가는 것을 봤거나 마지막으로 본 칸이다. 보이지 않는 동안에는 그 칸을 향해 간다.
+func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[Vector2i], last_seen: Variant = null, group: Dictionary = {}) -> Vector2i:
+	var avoid_trap: bool = avoids_trap(group)
+	var hunting: bool = is_hunting(group)
 	if planned is Array:
 		for pt_v: Variant in (planned as Array):
 			if pt_v is Vector2i and (pt_v as Vector2i) != current:
@@ -1323,7 +1389,7 @@ func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[V
 					return pt
 				break # 지정 경로가 막히면 버리고 아래 추격/순찰 판단으로 넘어간다
 	var best_next: Vector2i = current
-	if can_enemy_detect_target(current, player_coord, detect_range):
+	if is_player_noticed_by(group, current):
 		var best_dist: int = 999999
 		for nb: Vector2i in get_neighbors(current):
 			if visited.has(nb) or not has_tile(nb) or not is_passable(nb) or _is_trap_blocked(nb, avoid_trap):
@@ -1358,22 +1424,34 @@ func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[V
 	return current
 
 
-## 플레이어가 숲으로 들어가면, 들어가기 직전까지 보고 있던 적에게 그 숲 칸을 기억시킨다.
-func _record_forest_witnesses(from_coord: Vector2i, to_coord: Vector2i) -> void:
+## 플레이어를 보고 있던 적이 이번 이동으로 놓치면 찾아갈 칸을 기억한다.
+## 숨는 모습을 봤으면 누구든 그 은엄폐 칸으로, 시야 밖으로 벗어났으면 사람만 마지막으로 본 칸으로 간다.
+func record_witnesses(from_coord: Vector2i, to_coord: Vector2i) -> void:
 	last_witness_count = 0
-	if get_terrain(to_coord) != TERRAIN_FOREST or not is_cover_tile(to_coord):
-		return
+	var is_hiding: bool = is_cover_tile(to_coord)
 	for entry: Dictionary in get_hostile_entities():
-		if can_enemy_detect_target(entry["coord"], from_coord, get_enemy_detect_range(entry["entity"], from_coord)):
-			var ent: Dictionary = (_tiles[entry["coord"]] as Dictionary)["entity"]
-			ent["last_seen_coord"] = to_coord
-			ent["planned_path"] = [] as Array[Vector2i]
+		var coord: Vector2i = entry["coord"]
+		var seen: Dictionary = entry["entity"]
+		if not is_player_noticed_by(seen, coord, from_coord) or is_player_noticed_by(seen, coord, to_coord):
+			continue
+		if not is_hiding and not _has_member_of(seen, SEARCHER_TYPES):
+			continue
+		var ent: Dictionary = (_tiles[coord] as Dictionary)["entity"]
+		ent["last_seen_coord"] = to_coord if is_hiding else from_coord
+		ent["planned_path"] = [] as Array[Vector2i]
+		var is_visible: bool = get_visibility(coord) == VisibilityState.VISIBLE
+		if is_hiding:
 			last_witness_count += 1
+			if is_visible:
+				_discover("witness")
+		for member: Dictionary in get_entity_members(seen):
+			if is_visible and SEARCHER_TYPES.has(StringName(str(member["type"]))):
+				_discover("search:%s" % member["type"])
 
 
-## 목격한 숲에 도착했거나 플레이어를 다시 발견하면 기억을 지운다.
+## 기억한 칸에 도착했거나 플레이어를 다시 발견하면 기억을 지운다.
 func _update_last_seen(ent: Dictionary, coord: Vector2i) -> void:
-	if ent.has("last_seen_coord") and (coord == ent["last_seen_coord"] or can_enemy_detect_target(coord, player_coord, get_enemy_detect_range(ent))):
+	if ent.has("last_seen_coord") and (coord == ent["last_seen_coord"] or is_player_noticed_by(ent, coord)):
 		ent.erase("last_seen_coord")
 
 
@@ -1404,7 +1482,7 @@ func get_all_enemy_expected_paths(visible_only: bool = true, steps: int = -1) ->
 			"coord": coord,
 			"entity": ent,
 			"path": path,
-			"detects_player": can_enemy_detect_target(coord, player_coord, get_enemy_detect_range(ent)),
+			"detects_player": is_player_noticed_by(ent, coord),
 			"is_searching": ent.has("last_seen_coord") or is_hunting(ent),
 		})
 	return entries
@@ -2712,7 +2790,7 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 		last_river_crossing = {"river": target_coord, "item_id": crossing["item_id"], "broke": _wear_river_tool(crossing, state)}
 	last_move_used_road_bonus = cost == 0
 	road_bonus_ready = cost > 0 and is_road_step(player_coord, arrival)
-	_record_forest_witnesses(player_coord, arrival)
+	record_witnesses(player_coord, arrival)
 	last_player_coord = player_coord
 	player_coord = arrival
 	increment_visit_count(player_coord)
@@ -2723,6 +2801,11 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 	sync_shelter_state(state)
 	last_ruins_ambush = _try_ruins_ambush(player_coord)
 	_mark_hunters()
+	if last_ruins_ambush:
+		_discover("ruins_ambush")
+	if not crossing.is_empty():
+		_discover("cross:%s" % (TERRAIN_RIVER if is_river_terrain(get_terrain(target_coord)) else get_terrain(target_coord)))
+	_discover_surroundings()
 	player_moved.emit(player_coord)
 	return true
 

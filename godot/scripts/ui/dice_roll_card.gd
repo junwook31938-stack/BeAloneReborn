@@ -1,30 +1,36 @@
 class_name DiceRollCard
-extends PanelContainer
+extends Control
 
-## 주사위 판정 연출. 이미 정해진 결과를 0.5초 안에 보여 줄 뿐, 난수나 게임 상태는 건드리지 않는다.
-## 면 바꾸기·회전 → 착지 튕김 → 보정치 → 합계·성패 순서이고, 끝난 뒤에는 입력을 막지 않고 잠시 남았다 사라진다.
+## 주사위 판정 연출. 상자 없이 전투의 헥스 테이블이나 이벤트 그림(무대) 위로 주사위가 굴러 들어와 멈춘다.
+## 이미 정해진 결과를 0.5초 안에 보여 줄 뿐, 난수나 게임 상태는 건드리지 않는다.
+## 굴러오며 튕김 → 착지 → 보정치 → 합계·성패 순서이고, 끝난 뒤에는 입력을 막지 않고 잠시 남았다 사라진다.
 
-const TUMBLE_SEC: float = 0.26
+const TUMBLE_SEC: float = 0.34
 const PUNCH_SEC: float = 0.10
-const BONUS_AT_SEC: float = 0.32
-const BONUS_STEP_SEC: float = 0.04
+const BONUS_AT_SEC: float = 0.37
+const BONUS_STEP_SEC: float = 0.03
 const BONUS_POP_SEC: float = 0.06
-const TOTAL_AT_SEC: float = 0.42
-const ROLL_SEC: float = 0.48
-const HOLD_SEC: float = 0.75
+const TOTAL_AT_SEC: float = 0.43
+const ROLL_SEC: float = 0.5
+const HOLD_SEC: float = 0.85
 const REDUCED_HOLD_SEC: float = 1.4 # 연출을 줄이면 결과를 읽을 시간을 조금 더 준다
 const FADE_SEC: float = 0.15
 const FACE_SEC: float = 0.04
 const PUNCH_SCALE: float = 1.25
-const BOUNCE_PX: float = 26.0
-const DIE_PX: Array[float] = [84.0, 58.0]
+const HOP_PX: float = 46.0
+const HOPS: float = 2.5 # 멈추기 전까지 바닥에 튕기는 횟수
+const DIE_PX: Array[float] = [84.0, 66.0]
+const DICE_GAP: float = 34.0
+const STAGE_BASE_H: float = 216.0 # 무대가 이보다 높으면 주사위도 그만큼 키운다
+const MAX_DIE_SCALE: float = 1.4
 const FACE_PATH: String = "res://assets/ui/dice/die_d6_%d.png"
 
 var _time: float = 0.0
 var _hold_sec: float = HOLD_SEC
 var _faces: Array[Texture2D] = []
 var _dice: Array[Dictionary] = []
-var _dice_row: HBoxContainer = null
+var _stage: Control = null
+var _text_column: VBoxContainer = null
 var _bonus_row: HBoxContainer = null
 var _total_label: Label = null
 var _result_label: Label = null
@@ -34,16 +40,27 @@ func _init() -> void:
 	name = "DiceRollCard"
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiGlyph.BRASS, 3, 10, 18.0, 10.0))
-	var column: VBoxContainer = VBoxContainer.new()
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_theme_constant_override("separation", 3)
-	add_child(column)
-	_dice_row = _create_row(column, 16)
-	_bonus_row = _create_row(column, 6)
-	_total_label = _create_label(column, 19)
-	_result_label = _create_label(column, 22)
+	_text_column = VBoxContainer.new()
+	_text_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_text_column.add_theme_constant_override("separation", 0)
+	add_child(_text_column)
+	_bonus_row = _create_row(_text_column, 6)
+	var total_row: HBoxContainer = _create_row(_text_column, 14)
+	_total_label = _create_label(total_row, 22)
+	_result_label = _create_label(total_row, 28)
 	set_process(false)
+
+
+## 주사위가 굴러다닐 무대. 무대가 화면에 보이는 동안 그 자리를 따라간다.
+func set_stage(stage: Control) -> void:
+	_stage = stage
+	_follow_stage()
+
+
+func _follow_stage() -> void:
+	if _stage != null and is_instance_valid(_stage) and _stage.is_visible_in_tree() and _stage.size.x > 0.0:
+		global_position = _stage.global_position
+		size = _stage.size
 
 
 ## spec: dice [{face, caption}], bonuses [글자], total, result, color. animated가 false면 결과를 바로 보인다.
@@ -51,11 +68,13 @@ func play(spec: Dictionary, animated: bool) -> void:
 	if _faces.is_empty():
 		for face: int in range(1, 7):
 			_faces.append(load(FACE_PATH % face) as Texture2D if ResourceLoader.exists(FACE_PATH % face) else null)
-	for row: Node in [_dice_row, _bonus_row]:
-		for child: Node in row.get_children():
-			row.remove_child(child)
-			child.queue_free()
+	for die: Dictionary in _dice:
+		(die["rect"] as Node).queue_free()
+		(die["caption"] as Node).queue_free()
 	_dice.clear()
+	for child: Node in _bonus_row.get_children():
+		_bonus_row.remove_child(child)
+		child.queue_free()
 	for die: Dictionary in spec["dice"]:
 		_add_die(int(die["face"]), str(die["caption"]))
 	for text: String in spec["bonuses"]:
@@ -70,7 +89,6 @@ func play(spec: Dictionary, animated: bool) -> void:
 	_hold_sec = HOLD_SEC if animated else REDUCED_HOLD_SEC
 	modulate.a = 1.0
 	visible = true
-	reset_size()
 	_time = 0.0 if animated else ROLL_SEC
 	_apply_pose()
 	set_process(true)
@@ -105,25 +123,58 @@ func advance(delta: float) -> void:
 	_apply_pose()
 
 
+## 첫 주사위는 왼쪽(나), 둘째는 오른쪽(적)에서 굴러 들어와 무대 가운데에 멈춘다.
 func _apply_pose() -> void:
+	_follow_stage()
 	var is_tumbling: bool = _time < TUMBLE_SEC
 	var fall: float = clampf(_time / TUMBLE_SEC, 0.0, 1.0)
+	var slide: float = ease(fall, 0.45) # 빠르게 들어와 서서히 멈춘다
+	var text_size: Vector2 = _text_column.get_combined_minimum_size()
+	var caption_h: float = 20.0
+	var unit: float = clampf(size.y / STAGE_BASE_H, 1.0, MAX_DIE_SCALE)
+	var row_h: float = DIE_PX[0] * unit
+	var block_top: float = (size.y - row_h - caption_h - text_size.y) * 0.5
+	_text_column.size = text_size
+	_text_column.position = Vector2((size.x - text_size.x) * 0.5, block_top + row_h + caption_h)
 	for i: int in range(_dice.size()):
 		var die: TextureRect = _dice[i]["rect"] as TextureRect
+		var px: float = float(_dice[i]["px"]) * unit
+		die.size = Vector2(px, px)
+		var side: float = -1.0 if i == 0 else 1.0
+		var land: Vector2 = Vector2(size.x * 0.5, block_top + row_h - px * 0.5)
+		if _dice.size() > 1:
+			land.x += side * (px + DICE_GAP) * 0.5
+		var ground: Vector2 = land + Vector2(side * size.x * 0.34, 26.0) * (1.0 - slide)
+		var hop: float = absf(cos(fall * PI * HOPS)) * HOP_PX * (1.0 - fall)
 		var face: int = int(_dice[i]["face"])
 		if is_tumbling: # 결과 면이 미리 보이지 않게 앞뒤로 다른 면을 섞어 보여 준다
 			face = (face + (int(_time / FACE_SEC) * 2 + i) % 5) % 6 + 1
 		die.texture = _faces[face - 1]
 		die.pivot_offset = die.size * 0.5
-		die.rotation = (1.0 - fall) * TAU * (1.25 if i == 0 else -1.0)
-		die.position = Vector2(0.0, -absf(cos(fall * PI * 1.5)) * BOUNCE_PX * (1.0 - fall))
+		die.rotation = (1.0 - slide) * TAU * 1.5 * side
+		die.position = ground - die.size * 0.5 - Vector2(0.0, hop)
 		var punch: float = clampf((_time - TUMBLE_SEC) / PUNCH_SEC, 0.0, 1.0)
-		_pop(_dice[i]["caption"] as Control, TUMBLE_SEC)
 		die.scale = Vector2.ONE * (1.0 if is_tumbling else lerpf(PUNCH_SCALE, 1.0, ease(punch, 0.4)))
+		_dice[i]["shadow"] = Vector3(ground.x, ground.y + px * 0.46, px * (0.52 - 0.2 * hop / HOP_PX))
+		var caption: Label = _dice[i]["caption"] as Label
+		caption.size = Vector2(maxf(px + DICE_GAP, caption.get_combined_minimum_size().x), caption_h)
+		caption.position = Vector2(land.x - caption.size.x * 0.5, block_top + row_h)
+		_pop(caption, TUMBLE_SEC)
 	for i: int in range(_bonus_row.get_child_count()):
 		_pop(_bonus_row.get_child(i) as Control, BONUS_AT_SEC + BONUS_STEP_SEC * minf(i, 2.0))
 	_pop(_total_label, TOTAL_AT_SEC)
 	_pop(_result_label, TOTAL_AT_SEC)
+	queue_redraw()
+
+
+## 바닥 그림자: 높이 튀어 오를수록 작아진다.
+func _draw() -> void:
+	for die: Dictionary in _dice:
+		var shadow: Vector3 = die["shadow"]
+		for ring: int in range(3):
+			draw_set_transform(Vector2(shadow.x, shadow.y), 0.0, Vector2(1.0, 0.3))
+			draw_circle(Vector2.ZERO, shadow.z * (1.12 - 0.14 * ring), Color(UiThemeB.COLOR_WOOD_DARK, 0.14))
+	draw_set_transform(Vector2.ZERO)
 
 
 func _pop(node: Control, start_sec: float) -> void:
@@ -135,25 +186,15 @@ func _pop(node: Control, start_sec: float) -> void:
 
 func _add_die(face: int, caption: String) -> void:
 	var px: float = DIE_PX[mini(_dice.size(), 1)]
-	var column: VBoxContainer = VBoxContainer.new()
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.alignment = BoxContainer.ALIGNMENT_END
-	_dice_row.add_child(column)
-	var holder: Control = Control.new()
-	holder.custom_minimum_size = Vector2(px, px)
-	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_child(holder)
 	var rect: TextureRect = TextureRect.new()
 	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rect.size = Vector2(px, px)
-	holder.add_child(rect)
-	var caption_label: Label = _create_label(column, 13)
+	add_child(rect)
+	var caption_label: Label = _create_label(self, 14)
 	caption_label.text = caption
-	_dice.append({"rect": rect, "face": clampi(face, 1, 6), "caption": caption_label})
+	_dice.append({"rect": rect, "px": px, "face": clampi(face, 1, 6), "caption": caption_label, "shadow": Vector3.ZERO})
 
 
 func _create_row(parent: Container, separation: int) -> HBoxContainer:
@@ -165,11 +206,14 @@ func _create_row(parent: Container, separation: int) -> HBoxContainer:
 	return row
 
 
-func _create_label(parent: Container, font_size: int) -> Label:
+## 그림 위에서도 읽히도록 글자에 밝은 테두리를 두른다.
+func _create_label(parent: Node, font_size: int) -> Label:
 	var label: Label = Label.new()
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", UiThemeB.COLOR_INK)
+	label.add_theme_color_override("font_outline_color", UiThemeB.COLOR_PARCHMENT_BRIGHT)
+	label.add_theme_constant_override("outline_size", 10)
 	parent.add_child(label)
 	return label

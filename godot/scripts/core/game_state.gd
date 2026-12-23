@@ -17,6 +17,7 @@ signal vitals_changed(vitals: Dictionary)
 signal day_advanced(new_day: int)
 signal victory_achieved(day: int, target_days: int)
 signal stats_changed(stat_details: Array)
+signal trait_discovered(trait_id: String)
 signal save_mode_changed(mode: StringName)
 signal game_mode_changed(mode: StringName)
 signal effects_changed(effects: Array)
@@ -207,12 +208,12 @@ const DEFAULT_RUN_RECORDS: Dictionary = {
 # 다국어화(i18n) 최소 키 사전 (누락 시 기본 문자열 폴백)
 const I18N_TABLE: Dictionary = {
 	"ko": {
+		"ui.guide.locked": "아직 겪지 못한 특징",
 		"ui.combat.flee_robbed": "성공률 %d%% (아이템 1개를 빼앗김)",
 		"ui.log.high_ground": "언덕을 먼저 차지해 첫 공격이 +%d 됩니다",
 		"ui.log.robbed": "약탈자에게 %s을(를) 빼앗겼습니다",
 		"ui.combat.high_ground": "언덕 +%d (첫 공격)",
 		"ui.tile.enemy_hunting": "나를 본 장갑 추적자: 끝까지 쫓아옴",
-		"ui.tile.enemy_heard": "도시에 울린 소리를 듣고 오는 중",
 		"ui.log.ruins_ambush": "폐허에 숨어 있던 좀비가 덤벼듭니다",
 		"ui.log.city_noise": "도시에 소리가 멀리 울려 적 %d무리가 더 몰려옵니다",
 		"ui.log.trap_smashed": "감염된 거구가 덫을 부쉈습니다",
@@ -579,8 +580,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.tile.cross_blocked": "도하: 맞은편에 내릴 곳이 없음",
 		"ui.tile.cross_far": "도하: 강 바로 옆에서 가능",
 		"ui.tile.cross_button": "도하 (%dAP)",
-		"ui.tile.enemy_searching": "숲에 숨는 모습을 보고 찾아오는 중",
-		"ui.log.witness": "숨는 모습을 적 %d체가 봤습니다. 그 숲까지 쫓아옵니다",
+		"ui.tile.enemy_searching": "나를 놓친 곳이나 소리 난 곳을 찾아가는 중",
+		"ui.log.witness": "숨는 모습을 적 %d체가 봤습니다. 그곳까지 쫓아옵니다",
 		"ui.log.raft_broke": "%s이(가) 부서졌습니다",
 		"ui.dev.enemy_cap_min": "적 상한 시작값(1일차)",
 		"ui.dev.enemy_cap_max": "적 상한 최대값",
@@ -726,12 +727,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] 완료 후 %d/%d장 (이동 차단)",
 	},
 	"en": {
+		"ui.guide.locked": "not experienced yet",
 		"ui.combat.flee_robbed": "%d%% chance (you lose 1 item)",
 		"ui.log.high_ground": "You hold the high ground: your first attack gets +%d",
 		"ui.log.robbed": "The raiders took your %s",
 		"ui.combat.high_ground": "Hill +%d (first attack)",
 		"ui.tile.enemy_hunting": "Armored stalker has seen you and will never stop chasing",
-		"ui.tile.enemy_heard": "Heard the noise in the city and is coming",
 		"ui.log.ruins_ambush": "A zombie hiding in the ruins attacks",
 		"ui.log.city_noise": "The noise echoes through the city: %d more enemy groups are coming",
 		"ui.log.trap_smashed": "The infected brute smashed the trap",
@@ -1098,8 +1099,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.tile.cross_blocked": "Cross: no landing on the far bank",
 		"ui.tile.cross_far": "Cross: stand next to the river",
 		"ui.tile.cross_button": "Cross (%dAP)",
-		"ui.tile.enemy_searching": "Saw you hide in the forest and is searching",
-		"ui.log.witness": "%d enemy saw you hide and will search that forest",
+		"ui.tile.enemy_searching": "Searching where it lost you or heard a noise",
+		"ui.log.witness": "%d enemies saw you hide and will come to that spot",
 		"ui.log.raft_broke": "%s broke apart",
 		"ui.dev.enemy_cap_min": "Enemy cap, day 1",
 		"ui.dev.enemy_cap_max": "Enemy cap, maximum",
@@ -1245,12 +1246,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.limit_warn": "[!] After: %d/%d (Move blocked)",
 	},
 	"ja": {
+		"ui.guide.locked": "まだ体験していない特徴",
 		"ui.combat.flee_robbed": "成功率 %d%%（アイテムを1個奪われる）",
 		"ui.log.high_ground": "丘を先に取ったため最初の攻撃が +%d になります",
 		"ui.log.robbed": "略奪者に%sを奪われました",
 		"ui.combat.high_ground": "丘 +%d（最初の攻撃）",
 		"ui.tile.enemy_hunting": "装甲追跡者に見つかった: 最後まで追ってくる",
-		"ui.tile.enemy_heard": "都市に響いた音を聞いて接近中",
 		"ui.log.ruins_ambush": "廃墟に潜んでいたゾンビが襲ってきます",
 		"ui.log.city_noise": "音が都市に響き、さらに敵 %d 組が集まってきます",
 		"ui.log.trap_smashed": "感染した巨体が罠を壊しました",
@@ -1617,8 +1618,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.tile.cross_blocked": "渡河: 対岸に上陸できない",
 		"ui.tile.cross_far": "渡河: 川の隣で可能",
 		"ui.tile.cross_button": "渡河 (%dAP)",
-		"ui.tile.enemy_searching": "森に隠れるのを見て捜索中",
-		"ui.log.witness": "隠れるのを敵%d体に見られた。その森まで追ってくる",
+		"ui.tile.enemy_searching": "見失った場所か音のした場所を探しに行く途中",
+		"ui.log.witness": "隠れるところを敵 %d体に見られました。そこまで追ってきます",
 		"ui.log.raft_broke": "%sが壊れました",
 		"ui.dev.enemy_cap_min": "敵の上限(1日目)",
 		"ui.dev.enemy_cap_max": "敵の上限(最大)",
@@ -1928,6 +1929,7 @@ var _equipped_items: Dictionary = {
 var _active_effects: Array[Dictionary] = []
 # Phase 2 적 도감(Enemy Intel) 조우/처치 기록: {"zombie": {"count": 1, "defeated": 1, "last_day": 2}}
 var _encountered_enemies: Dictionary = {}
+var _discovered_traits: Dictionary = {} # 직접 겪어 도감에 열린 특징 {trait_id: true}
 # 시안 B 유물함(Reliquary): [{"id", "name", "desc", "scavenge_bonus_pct", "defense_bonus", "attack_bonus", "flee_bonus_pct", "<스탯>_bonus"}]
 var _relics: Array[Dictionary] = []
 
@@ -2002,6 +2004,7 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	_equipped_items = {"weapon": {}, "armor": {}, "accessory": {}}
 	_active_effects.clear()
 	_encountered_enemies.clear()
+	_discovered_traits.clear()
 	_relics.clear()
 	if grant_starter_kit:
 		grant_starting_items(false)
@@ -3111,6 +3114,17 @@ func record_enemy_intel(enemy_id: String, defeated: bool = false) -> void:
 	_encountered_enemies[clean_id] = entry
 
 
+## 도감 특징을 연다. 처음 겪었을 때만 신호를 보낸다.
+func discover_trait(trait_id: String) -> void:
+	if not _discovered_traits.has(trait_id):
+		_discovered_traits[trait_id] = true
+		trait_discovered.emit(trait_id)
+
+
+func is_trait_discovered(trait_id: String) -> bool:
+	return _discovered_traits.has(trait_id)
+
+
 func get_encountered_enemies() -> Dictionary:
 	return _encountered_enemies.duplicate(true)
 
@@ -3304,6 +3318,7 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"stat_source_modifiers": _applied_source_mods.duplicate(true),
 		"active_effects": get_explicit_active_effects(),
 		"encountered_enemies": get_encountered_enemies(),
+		"discovered_traits": _discovered_traits.keys(),
 		"equipped_items": get_equipped_items(),
 		"relics": get_relics(),
 		"cards": get_cards(),
@@ -3517,6 +3532,10 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	_tile_progress = next_tile_progress
 	_active_effects = next_active_effects
 	_encountered_enemies = next_encountered_enemies
+	_discovered_traits.clear() # 구버전 세이브에는 없다
+	if data.get("discovered_traits", null) is Array:
+		for trait_id: Variant in data["discovered_traits"]:
+			_discovered_traits[str(trait_id)] = true
 	world_seed = next_world_seed
 	world_seed_code = next_world_seed_code
 	_equipped_items = next_equipped_items

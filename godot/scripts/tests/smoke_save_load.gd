@@ -2038,6 +2038,7 @@ func _initialize() -> void:
 	_test_tile_traits(gs_script, hud_script)
 	_test_enemy_traits(gs_script, hud_script)
 	_test_trait_guide(gs_script, hud_script)
+	_test_chase_rules(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2187,18 +2188,18 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(not hud2.is_manual_combat_active(), "전투 종료 후 X 버튼으로 닫혀야 함")
 	# 33) 배치 4: 우측 액션 패널 유지/닫기, 이벤트 우측 전환·강제 잠금, 로그 바 복원
 	hud2.cancel_loot_offer() # 32번 전투의 전리품 창 정리
-	assert(hud2.open_action_toast() and is_equal_approx(hud2._action_toast_panel.anchor_left, 1.0) and is_equal_approx(hud2._action_toast_panel.offset_right, hud2._event_choice_box.offset_right) and is_equal_approx(hud2._action_toast_panel.offset_left, hud2._event_choice_box.offset_left), "액션·이벤트 패널은 같은 우측 영역에 고정되어야 함")
+	assert(hud2.open_action_toast() and is_equal_approx(hud2._action_toast_panel.anchor_left, 1.0), "액션 패널은 우측에 고정되어야 함")
 	assert(hud2._top_bar_panel.visible and hud2._top_bar_panel.offset_right <= hud2._last_responsive_metrics["viewport_size"].x + hud2._action_toast_panel.offset_left, "우측 패널이 열려도 로그 바는 겹치지 않는 폭으로 남아야 함")
 	assert(hud2.open_backpack_modal() and not hud2._action_toast_panel.visible, "배낭이 열리면 액션 패널은 잠시 숨겨져야 함")
 	hud2.close_backpack_modal()
 	assert(hud2.is_action_toast_open(), "배낭을 닫으면 액션 패널이 다시 보여야 함")
 	assert(hud2.present_map_event(forage.roll_map_event_offer(Vector2i.ZERO, &"move", &"radio_clue", 1.0)), "이벤트 제시 실패")
-	assert(hud2._event_choice_box.visible and not hud2._action_toast_panel.visible and hud2._action_toast_button.disabled and hud2._dock_end_turn_button.disabled and hud2._backpack_button.disabled, "이벤트 중에는 우측 패널이 이벤트로 전환되고 행동이 잠겨야 함")
+	assert(hud2._event_choice_box.visible and not hud2._action_toast_panel.visible and hud2._action_toast_button.disabled and hud2._dock_end_turn_button.disabled and hud2._backpack_button.disabled, "이벤트 중에는 액션 패널이 비켜나고 행동이 잠겨야 함")
 	assert(hud2._event_choice_box.find_child("CornerCloseButton", true, false) == null and not hud2.toggle_action_toast() and hud2.has_pending_map_event(), "강제 이벤트는 선택 전까지 닫거나 액션 패널로 바꿀 수 없어야 함")
 	hud2.trigger_resolve_map_event(&"safe")
-	assert(not hud2.has_pending_map_event() and hud2._is_right_event_result_visible() and not hud2._action_toast_panel.visible, "이벤트 결과도 우측 영역에 표시되어야 함")
+	assert(not hud2.has_pending_map_event() and hud2._is_event_result_visible() and not hud2._action_toast_panel.visible, "이벤트 결과가 표시되어야 함")
 	hud2._on_action_toast_button_pressed()
-	assert(not hud2._is_right_event_result_visible() and hud2.is_action_toast_open(), "결과를 닫으면 열어 둔 액션 패널이 복원되어야 함")
+	assert(not hud2._is_event_result_visible() and hud2.is_action_toast_open(), "결과를 닫으면 열어 둔 액션 패널이 복원되어야 함")
 	(hud2._action_toast_panel.find_child("CornerCloseButton", true, false) as Button).pressed.emit()
 	assert(not hud2.is_action_toast_open() and hud2._top_bar_panel.visible, "X로 닫으면 로그 바가 복원되어야 함")
 	# 34) V2-14: 마커 = 실제 이벤트, 안개 비공개, 소진 표시, 선택지별 효과 분리, 세이브 왕복·구버전 폴백
@@ -2254,7 +2255,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	forage.accumulated_noise = 20
 	assert(forage.resolve_noise_event(&"risky", Vector2i.ZERO, gs, 0.9)["noise_delta"] == -7, "방어 태세 시 소음 -35%여야 함")
 	hud2._noise_event_queued = true
-	assert(hud2._flush_noise_event() and hud2.has_pending_map_event() and not hud2.is_manual_combat_active() and hud2._event_safe_button.text == "불 끄고 숨기" and is_equal_approx(hud2._event_art_frame.custom_minimum_size.aspect(), 16.0 / 9.0), "소음 이벤트는 전투 대신 우측 16:9 패널로 열려야 함")
+	assert(hud2._flush_noise_event() and hud2.has_pending_map_event() and not hud2.is_manual_combat_active() and hud2._event_safe_button.text == "불 끄고 숨기" and is_equal_approx(hud2._event_art_frame.custom_minimum_size.aspect(), 16.0 / 9.0), "소음 이벤트는 전투 대신 16:9 그림 창으로 열려야 함")
 	var noise_ev: Dictionary = hud2.trigger_resolve_map_event(&"risky")
 	assert(forage.accumulated_noise > 0 and bool(noise_ev["combat_triggered"]) == hud2.is_manual_combat_active(), "선택 결과에 따라서만 전투가 열리고 소음은 일부 남아야 함")
 	hud2.close_manual_combat(true)
@@ -3212,7 +3213,8 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.consume_ap(gs.current_ap)
 	assert(hud.is_action_toast_open() and hud.is_end_turn_highlighted() and hud._dock_ap_label.text == "0/4 AP" and hud._dock_end_turn_label.text == "다음 날로", "행동력 0이면 하단 버튼이 강조되어야 함")
 	hud.open_backpack_modal()
-	assert(hud._ribbon_ap_box.visible and hud._ribbon_ap_label.text == "0/4 AP", "가방에서는 위쪽에 행동력이 나와야 함")
+	assert(hud._ribbon_ap_box.visible and hud._ribbon_ap_label.text == "0/4 AP", "가방에서는 왼쪽 탭 아래에 행동력이 나와야 함")
+	assert(hud._ribbon_ap_box.get_parent() == hud._backpack_rail and hud._top_unified_status_box.visible and hud._ribbon_effects_col.visible and hud._top_vitals_ribbon_panel.custom_minimum_size.y == hud._get_ribbon_height(), "가방을 열어도 상단 바는 게임 화면과 같아야 함")
 	hud.close_backpack_modal()
 	assert(not hud._ribbon_ap_box.visible, "가방을 닫으면 위쪽 행동력은 사라져야 함")
 	hud._dock_end_turn_button.pressed.emit()
@@ -3771,14 +3773,15 @@ func _test_dice_roll(gs_script: GDScript, hud_script: GDScript) -> void:
 		assert(hud._dice_card.is_rolling() == use_motion and hud.is_motion_locked() == use_motion, "연출 줄이기면 결과를 바로 보이고 입력을 막지 않아야 함")
 		if use_motion:
 			await process_frame
-			assert(hud._combat_popup_layer.visible and hud._combat_popup_layer.modulate.a == 0.0, "결과 창이 주사위보다 먼저 보이면 안 됨")
+			assert(hud._combat_popup_layer.visible and hud._popup_text_column.modulate.a == 0.0 and hud._popup_art_frame.is_visible_in_tree(), "결과 글이 주사위보다 먼저 보이면 안 되고 그림은 보여야 함")
+			assert(hud._dice_card._stage == hud._popup_art_frame and hud._dice_card.get_global_rect().is_equal_approx(hud._popup_art_frame.get_global_rect()), "이벤트 주사위는 그림 위에서 굴러야 함")
 			hud.skip_motion()
-			assert(not hud.is_motion_locked() and not hud._dice_card.is_rolling() and hud._combat_popup_layer.modulate.a == 1.0, "탭하면 결과로 건너뛰어야 함")
+			assert(not hud.is_motion_locked() and not hud._dice_card.is_rolling() and hud._popup_text_column.modulate.a == 1.0, "탭하면 결과로 건너뛰어야 함")
 
 		# 전투: 두 주사위, 연출이 끝날 때까지 창은 행동 전 모습을 유지한다
 		assert(hud.start_manual_combat([{"preset": &"zombie"}], false, "주사위", 30), "전투 시작 실패")
 		hud.execute_manual_combat_action(&"attack")
-		assert(hud._dice_card._dice.size() == 2 and hud._is_combat_motion == use_motion, "전투는 주사위 2개를 굴려야 함")
+		assert(hud._dice_card._dice.size() == 2 and hud._is_combat_motion == use_motion and hud._dice_card._stage == hud._combat_arena_row, "전투는 헥스 테이블 위에서 주사위 2개를 굴려야 함")
 		hud.skip_motion()
 		assert(not hud._is_combat_motion and not hud.is_motion_locked(), "굴림이 끝나면 전투 창이 결과로 바뀌어야 함")
 		hud.execute_manual_combat_action(&"attack")
@@ -4204,7 +4207,20 @@ func _test_trait_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	var hud = board["hud"]
 	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
 	hud.open_enemy_intel_modal("feral_dog")
-	assert(hud._enemy_intel_patterns_label.text.begins_with("◆ 둘 이상 모이면 공격 +1") and hud._enemy_intel_detail_panel.visible and not hud._tile_guide_panel.visible, "적 특징이 맨 위에 보여야 함")
+	assert(hud._enemy_intel_patterns_label.text.begins_with("◆ ??? (아직 겪지 못한 특징)") and not hud._enemy_intel_patterns_label.text.contains("둘 이상"), "겪지 못한 특징은 가려야 함")
+	assert(hud.get_tile_guide_entries("좀비").is_empty(), "가려진 특징은 검색으로 드러나면 안 됨")
+	var gs = board["gs"]
+	for table: Dictionary in [HexGrid.TERRAIN_TRAITS, load("res://scripts/core/combat_session.gd").ENEMY_TRAITS]:
+		for entries: Array in table.values():
+			for entry: Array in entries:
+				gs.discover_trait(entry[0])
+	var loaded = gs_script.new()
+	assert(loaded.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict())), false) and loaded.is_trait_discovered("pack"), "열린 특징은 저장되어야 함")
+	loaded.start_new_run(false)
+	assert(not loaded.is_trait_discovered("pack"), "새 게임에서는 다시 가려져야 함")
+	loaded.free()
+	hud.open_enemy_intel_modal("feral_dog")
+	assert(hud._enemy_intel_patterns_label.text.contains("◆ 둘 이상 모이면 공격 +1") and hud._enemy_intel_detail_panel.visible and not hud._tile_guide_panel.visible, "적 특징이 맨 위에 보여야 함")
 	assert(hud.open_tile_guide(&"hill") and hud._tile_guide_panel.visible and not hud._enemy_intel_detail_panel.visible and hud._tile_guide_name_label.text == "언덕", "타일 도감이 열려야 함")
 	assert(hud._enemy_intel_list_vbox.get_child_count() == HexGrid.TERRAIN_GUIDE_ORDER.size() and hud._tile_guide_traits_label.text.contains("첫 공격이 +2") and hud._tile_guide_drops_row.get_child_count() == 4, "지형 목록·특징·채집물이 보여야 함")
 	hud.set_enemy_intel_search_query("좀비")
@@ -4226,8 +4242,71 @@ func _test_trait_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 		for info: Dictionary in HexGrid.TERRAIN_TABLE.values():
 			if hangul.search(tr(str(info.get("note", "")))) != null:
 				leftovers.append(tr(str(info["note"])))
+		for entry: Dictionary in hud.get_log_history():
+			if hangul.search(tr(entry["text"])) != null:
+				leftovers.append(tr(entry["text"]))
 		assert(leftovers.is_empty(), "%s 도감에 한국어가 남음: %s" % [locale, "\n".join(leftovers)])
 	hud.set_locale_code("ko")
 	hud.close_enemy_intel_modal()
 	_free_board(board)
 	print("[PASS] 66. 도감의 적·타일 특징과 번역 확인")
+
+
+# 67) 추적 규칙: 좀비는 습지까지 따라와 빠지고, 짐승은 냄새로 찾고, 사람은 마지막으로 본 곳까지 온다
+func _test_chase_rules(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var grid = board["grid"]
+	grid.dynamic_expansion_enabled = false
+	for terrain: StringName in [&"marsh", &"ruins", &"forest"]:
+		_reset_trait_ground(board)
+		grid.set_tile(Vector2i(-1, 0), terrain, HexGrid.VisibilityState.VISIBLE)
+		grid.set_tile_entity(Vector2i(2, 0), &"zombie", "좀비", "낮음")
+		gs.current_ap = 4
+		assert(grid.try_move_to(Vector2i(-1, 0), gs) and grid.last_witness_count == 1, "%s에 숨는 모습을 좀비가 봐야 함" % terrain)
+		for turn: int in range(3):
+			grid.advance_enemies_turn()
+		assert(grid.get_hostile_entities()[0]["coord"] == Vector2i(-1, 0), "좀비는 %s까지 따라와야 함" % terrain)
+	assert(gs.is_trait_discovered("witness") and gs.is_trait_discovered("enter:marsh") and not gs.is_trait_discovered("scent"), "겪은 특징만 열려야 함")
+
+	# 길목의 습지도 피하지 않아 빠진다
+	_reset_trait_ground(board)
+	for j: int in range(-6, 7):
+		grid.set_tile(Vector2i(2, j), &"marsh", HexGrid.VisibilityState.VISIBLE)
+	grid.set_tile_entity(Vector2i(3, 0), &"zombie", "좀비", "낮음")
+	grid.advance_enemies_turn()
+	assert(grid.get_terrain(grid.get_hostile_entities()[0]["coord"]) == &"marsh" and gs.is_trait_discovered("marsh_stuck"), "좀비는 길목의 습지로 들어가 빠져야 함")
+
+	# 숲에 숨어 있어도 짐승은 냄새로 찾고, 좀비와 사람은 모른다
+	for row: Array in [[&"feral_dog", true], [&"pack_alpha", true], [&"zombie", false], [&"raider", false]]:
+		_reset_trait_ground(board)
+		grid.set_tile(Vector2i.ZERO, &"forest", HexGrid.VisibilityState.VISIBLE)
+		grid.set_tile_entity(Vector2i(3, 0), row[0], "적", "보통")
+		assert(grid.get_all_enemy_expected_paths(false)[0]["detects_player"] == row[1], "%s의 냄새 추적이 다름" % row[0])
+		grid.clear_tile_entity(Vector2i(3, 0))
+	assert(not gs.is_trait_discovered("scent"), "보기만 해서는 열리지 않아야 함")
+	_reset_trait_ground(board)
+	grid.set_tile(Vector2i.ZERO, &"forest", HexGrid.VisibilityState.VISIBLE)
+	grid.set_tile_entity(Vector2i(3, 0), &"feral_dog", "야생 들개", "낮음")
+	grid.advance_enemies_turn()
+	assert(HexGrid.hex_distance(grid.get_hostile_entities()[0]["coord"], Vector2i.ZERO) < 3 and gs.is_trait_discovered("scent:feral_dog"), "들개는 숨은 플레이어에게 다가와야 함")
+
+	# 시야 밖으로 벗어나면 사람만 마지막으로 본 곳까지 온다
+	for row: Array in [[&"raider", true], [&"scavenger", true], [&"zombie", false]]:
+		_reset_trait_ground(board)
+		grid.set_tile_entity(Vector2i(3, 0), row[0], "적", "보통")
+		gs.current_ap = 4
+		assert(grid.try_move_to(Vector2i(-1, 0), gs), "이동 실패")
+		var ent: Dictionary = grid.get_hostile_entities()[0]["entity"]
+		assert(ent.has("last_seen_coord") == row[1] and grid.last_witness_count == 0, "%s의 기억이 다름" % row[0])
+		if row[1]:
+			grid.set_player_coord(Vector2i(-6, 0), false)
+			var reached: bool = false
+			for turn: int in range(4):
+				grid.advance_enemies_turn()
+				reached = reached or not (grid.get_hostile_entities()[0]["entity"] as Dictionary).has("last_seen_coord")
+				if reached:
+					break
+			assert(reached, "%s은 마지막으로 본 곳까지 가서 찾고 멈춰야 함" % row[0])
+	_free_board(board)
+	print("[PASS] 67. 좀비·짐승·사람의 추적 방식과 겪으면 열리는 특징 확인")

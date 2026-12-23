@@ -76,6 +76,8 @@ const NO_NOISE_SOURCE: Vector2i = Vector2i(999999, 999999)
 const LEFT_PANEL_WIDTH: float = 368.0
 const RIGHT_PANEL_WIDTH: float = 310.0
 const COMBAT_POPUP_WIDTH: float = 360.0
+const EVENT_ART_WIDTH_RATIO: float = 0.5 # 이벤트 창 그림의 화면 대비 최대 폭과 높이
+const EVENT_ART_HEIGHT_RATIO: float = 0.5
 const BACKPACK_POPUP_WIDTH: float = 620.0
 const DEATH_WARNING_POPUP_WIDTH: float = 340.0
 const REFERENCE_VIEWPORT_SIZE: Vector2 = Vector2(1280.0, 720.0)
@@ -93,6 +95,7 @@ const LOG_EXPANDED_BG_ALPHA: float = 0.78
 const CLEAN_RIBBON_HEIGHT: float = 90.0
 const COMPACT_RIBBON_HEIGHT: float = 186.0 # 세로 화면 2줄 리본 (폭 1152 기준, 폭에 비례)
 const RIBBON_MODAL_HEIGHT: float = 58.0
+const BACKPACK_RAIL_WIDTH: float = 98.0
 const RIBBON_NUMBER_SAMPLE: String = "100!" # 칸 폭은 항상 3자리 숫자 + 위험 표시 기준으로 고정한다
 const RIBBON_DELTA_SAMPLE: String = "▼100"
 # 상단 리본에 보일 항목. 순서·아이콘·방향을 바꾸려면 여기만 고친다. 이름과 설명은 ui.vital.<key>.name / .desc
@@ -359,6 +362,12 @@ var _event_choice_box: PanelContainer = null
 var _event_title_label: Label = null
 var _event_desc_label: Label = null
 var _event_art_frame: PanelContainer = null
+var _event_body: BoxContainer = null
+var _event_text_column: VBoxContainer = null
+var _popup_body: BoxContainer = null
+var _popup_art_frame: PanelContainer = null
+var _popup_text_column: VBoxContainer = null
+var _combat_arena_row: HBoxContainer = null
 var _event_safe_hint_label: Label = null
 var _event_risky_hint_label: Label = null
 var _event_safe_button: Button = null
@@ -410,6 +419,8 @@ var _backpack_button: Button = null
 var _backpack_modal_layer: CenterContainer = null
 var _backpack_popup_panel: PanelContainer = null
 var _backpack_title_label: Label = null
+var _backpack_body: BoxContainer = null
+var _backpack_rail: BoxContainer = null
 var _backpack_warning_box: PanelContainer = null
 var _backpack_warning_label: Label = null
 var _backpack_tab_use_button: Button = null
@@ -584,7 +595,7 @@ var _action_repeat_locked_until: int = 0
 var _action_result_banner: PanelContainer = null
 var _action_result_label: Label = null
 var _action_toast_open: bool = false
-var _popup_on_right: bool = false
+var _popup_is_event: bool = false
 
 # 시안 B + 리디자인 4단계: 수면/휴식 결과 2열 모달 (장소 일러스트, STAT CHANGES + NIGHT EVENTS, GAME AUTO-SAVED 리본, 새벽 목표)
 var _sleep_modal_layer: ColorRect = null
@@ -3110,10 +3121,10 @@ func _update_board_side_panels_visibility() -> void:
 	var clean: bool = style_b_clean_board_layout
 	var chrome_visible: bool = not is_main_menu_open() and not _is_any_book_modal_open()
 	var event_active: bool = has_pending_map_event()
-	var result_on_right: bool = _is_right_event_result_visible()
+	var is_result_open: bool = _is_event_result_visible()
 	# 액션 패널은 사용자가 닫기 전까지 열린 상태(_action_toast_open)를 기억하고, 이벤트·책 모달 동안에만 잠시 자리를 비운다.
 	if _action_toast_panel != null and is_instance_valid(_action_toast_panel):
-		_action_toast_panel.visible = _action_toast_open and chrome_visible and not event_active and not result_on_right
+		_action_toast_panel.visible = _action_toast_open and chrome_visible and not event_active and not is_result_open
 	if _top_bar_panel != null and is_instance_valid(_top_bar_panel):
 		_top_bar_panel.visible = (not clean) or (_legacy_log_bar_user_visible and chrome_visible and not _active_effects_expanded) # 효과 트레이가 같은 자리를 쓴다
 	if _left_panel != null and is_instance_valid(_left_panel):
@@ -3174,7 +3185,7 @@ func _layout_clean_log_bar() -> void:
 	if not is_compact:
 		if _left_panel != null and _left_panel.visible:
 			left_edge += float(_last_responsive_metrics["left_panel_width"]) + 8.0
-		if has_pending_map_event() or _is_right_event_result_visible() or is_action_toast_open():
+		if is_action_toast_open():
 			right_edge -= _get_right_parchment_width() + 8.0
 	var width: float = minf(right_edge - left_edge, vp_size.x if is_compact else CLEAN_LOG_BAR_WIDTH * float(_last_responsive_metrics["scale_factor"]))
 	var center: float = clampf(vp_size.x * 0.5, left_edge + width * 0.5, right_edge - width * 0.5)
@@ -3225,30 +3236,38 @@ func _layout_right_parchment_panel(panel: PanelContainer) -> void:
 	panel.custom_minimum_size = Vector2(width, 0.0)
 
 
-## 결과 팝업 위치: 맵 이벤트 결과는 우측 영역, 전투·클리어 결과는 기존 중앙
-func _place_combat_popup(on_right: bool) -> void:
-	_popup_on_right = on_right
+## 결과 팝업 위치: 화면 가운데. 맵 이벤트 결과는 이벤트 창과 같은 크기로, 그림을 옆에 둔 채 이어서 보여 준다.
+func _place_combat_popup(is_event: bool) -> void:
+	_popup_is_event = is_event
 	if _combat_popup_layer == null or not is_instance_valid(_combat_popup_layer) or _last_responsive_metrics.is_empty():
 		return
-	_combat_popup_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var width: float = float(_last_responsive_metrics["popup_width"])
-	if on_right:
-		var margin: float = float(_last_responsive_metrics["margin"])
-		width = _get_right_parchment_width()
-		_combat_popup_layer.anchor_left = 1.0
-		_combat_popup_layer.offset_left = -(width + margin)
-		_combat_popup_layer.offset_right = -margin
-		_combat_popup_layer.anchor_top = 1.0
-		_combat_popup_layer.offset_top = _get_right_parchment_bottom()
-		_combat_popup_layer.offset_bottom = _get_right_parchment_bottom()
-	(_combat_popup_layer.get_node("DialogBackdrop") as Control).visible = not on_right
+	_popup_art_frame.visible = is_event
+	var backdrop: ColorRect = _combat_popup_layer.get_node("DialogBackdrop") as ColorRect
+	backdrop.color = _event_modal_layer.color if is_event else DIALOG_DIM_COLOR
+	backdrop.custom_minimum_size = _last_responsive_metrics["viewport_size"] if is_event else Vector2.ZERO
+	_popup_text_column.modulate.a = 1.0
 	_sync_map_interaction_lock()
-	_combat_popup_layer.grow_vertical = Control.GROW_DIRECTION_BEGIN if on_right else Control.GROW_DIRECTION_BOTH
-	_combat_popup_panel.custom_minimum_size = Vector2(width, 0.0)
+	if is_event:
+		_layout_event_window(_combat_popup_panel, _popup_body, _popup_art_frame, _popup_text_column)
+		return
+	_popup_text_column.custom_minimum_size = Vector2.ZERO
+	_combat_popup_panel.custom_minimum_size = Vector2(float(_last_responsive_metrics["popup_width"]), 0.0)
 
 
-func _is_right_event_result_visible() -> bool:
-	return _popup_on_right and _combat_popup_layer != null and is_instance_valid(_combat_popup_layer) and _combat_popup_layer.visible
+## 이벤트 창과 그 결과 창의 공통 배치: 왼쪽에 큰 16:9 그림, 오른쪽에 글. 세로 화면에서는 위아래로 쌓는다.
+func _layout_event_window(panel: PanelContainer, body: BoxContainer, art_frame: Control, text_column: Control) -> void:
+	var vp: Vector2 = _last_responsive_metrics["viewport_size"]
+	var margin: float = float(_last_responsive_metrics["margin"])
+	body.vertical = _is_compact_layout()
+	var art_w: float = vp.x - margin * 2.0 - 40.0 if body.vertical else minf(vp.x * EVENT_ART_WIDTH_RATIO, vp.y * EVENT_ART_HEIGHT_RATIO * 16.0 / 9.0)
+	art_frame.custom_minimum_size = Vector2(roundf(art_w), roundf(art_w * 9.0 / 16.0))
+	art_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	text_column.custom_minimum_size = Vector2(0.0 if body.vertical else roundf(clampf(vp.x * 0.36, 320.0, 520.0)), 0.0)
+	panel.custom_minimum_size = Vector2.ZERO
+
+
+func _is_event_result_visible() -> bool:
+	return _popup_is_event and _combat_popup_layer != null and is_instance_valid(_combat_popup_layer) and _combat_popup_layer.visible
 
 
 func _get_clean_side_panel_top() -> float:
@@ -3531,9 +3550,8 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_day_phase_badge_panel.offset_bottom = badge_bottom
 
 	_layout_right_parchment_panel(_action_toast_panel)
-	_layout_right_parchment_panel(_event_choice_box)
-	if has_pending_map_event() and _event_art_frame != null:
-		_layout_event_art_frame.call_deferred() # 공용 글자 크기 조정이 끝난 뒤 다시 맞춘다
+	if has_pending_map_event():
+		_layout_event_choice_box.call_deferred() # 공용 글자 크기 조정이 끝난 뒤 다시 맞춘다
 
 	# 시안 B 보드 책 모달 와이드 반응형 폭 (모바일 친화 확대 UI에 맞춘 넉넉한 폭)
 	var book_wide_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.88, 760.0, 1120.0)
@@ -3559,9 +3577,9 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			holder.custom_minimum_size = Vector2(holder.custom_minimum_size.x, vital_bar_h)
 
 	if _combat_popup_panel != null and is_instance_valid(_combat_popup_panel):
-		_place_combat_popup(_popup_on_right)
+		_place_combat_popup(_popup_is_event)
 	if _backpack_popup_panel != null and is_instance_valid(_backpack_popup_panel):
-		var bp_wide_w: float = (vp_w - margin * 2.0) if is_compact else clampf(vp_w * 0.90, 920.0, 1180.0)
+		var bp_wide_w: float = (vp_w - margin * 2.0) if is_compact else minf(vp_w - margin * 2.0, 1360.0) # 상단 바와 같은 폭
 		_backpack_popup_panel.custom_minimum_size = Vector2(bp_wide_w, 0.0)
 	if _backpack_grid != null and is_instance_valid(_backpack_grid):
 		_layout_backpack()
@@ -4380,11 +4398,12 @@ func _layout_status_ribbon() -> void:
 		return
 	var is_compact: bool = _is_compact_layout()
 	var k: float = _get_ribbon_width_scale() if is_compact else 1.0
-	var modal_open: bool = _is_any_book_modal_open()
+	var modal_open: bool = _is_ribbon_reduced()
 	var target_row: HBoxContainer = _ribbon_second_row if is_compact else _ribbon_top_row
 	for node: Control in [_ribbon_gauge_row, _ribbon_ap_box]:
-		if node.get_parent() != target_row:
-			node.reparent(target_row, false)
+		var parent: Control = _backpack_rail if node == _ribbon_ap_box and is_backpack_modal_open() and not is_compact else target_row
+		if node.get_parent() != parent:
+			node.reparent(parent, false)
 	_ribbon_top_row.visible = not (is_compact and modal_open)
 	_ribbon_second_row.visible = is_compact
 	# 상태·효과 칸이 숨는 동안(책 모달)이나 둘째 줄에서는 수치 묶음을 가운데에 둔다
@@ -4423,7 +4442,7 @@ func _layout_status_ribbon() -> void:
 			delta_label.offset_bottom = delta_label.offset_top + delta_size * 1.4
 	var ap_size: int = maxi(12, int(30.0 * k)) if is_compact else 17
 	_ribbon_ap_label.add_theme_font_size_override("font_size", ap_size)
-	_ribbon_ap_box.visible = modal_open # 지도에서는 하단 턴 종료 버튼이 보여 주고, 그 버튼이 가려지는 창에서만 위에 나온다
+	_ribbon_ap_box.visible = _is_any_book_modal_open() # 지도에서는 하단 턴 종료 버튼이 보여 주고, 그 버튼이 가려지는 창에서만 위쪽 띠나 가방 왼쪽 탭 아래에 나온다
 	_ribbon_ap_label.custom_minimum_size.x = ceilf(font.get_string_size("10/10 AP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, ap_size).x)
 	var status_size: int = maxi(MIN_FONT_SIZE, int(22.0 * k)) if is_compact else 13
 	for status_label: Label in [_day_phase_label, _day_label, _top_temp_label, _noise_label]:
@@ -5117,7 +5136,7 @@ func _build_right_control_panel() -> void:
 	_right_panel.add_theme_stylebox_override("panel", _panel_style_log_expanded)
 	_root_control.add_child(_right_panel)
 
-	# V2-07 맵 이벤트 2지선다: 액션과 같은 우측 양피지 패널에 표시하되, 전체 화면 레이어로 입력을 막아
+	# V2-07 맵 이벤트 2지선다: 화면 가운데 큰 창에 표시하고, 전체 화면 레이어로 입력을 막아
 	# 선택 전까지 이동·채집·전투·카드·턴 종료를 잠근다 (강제 선택이므로 X 버튼 없음).
 	_event_modal_layer = ColorRect.new()
 	_event_modal_layer.name = "EventModalLayer"
@@ -5129,28 +5148,27 @@ func _build_right_control_panel() -> void:
 
 	_event_choice_box = PanelContainer.new()
 	_event_choice_box.name = "EventModalPanel"
-	_event_choice_box.custom_minimum_size = Vector2(COMBAT_POPUP_WIDTH, 0.0)
 	_event_choice_box.mouse_filter = Control.MOUSE_FILTER_STOP
 	_event_choice_box.visible = false
 	_event_choice_box.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(20.0, 15.0, 20.0, 16.0)))
-	_event_modal_layer.add_child(_event_choice_box)
+	var event_center: CenterContainer = CenterContainer.new()
+	event_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	event_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_event_modal_layer.add_child(event_center)
+	event_center.add_child(_event_choice_box)
+
+	_event_body = BoxContainer.new()
+	_event_body.add_theme_constant_override("separation", 18)
+	_event_choice_box.add_child(_event_body)
+	_event_art_frame = _create_event_art_frame(_event_body)
+	_event_art_rect = _event_art_frame.get_child(0) as TextureRect
 
 	var event_vbox: VBoxContainer = VBoxContainer.new()
 	event_vbox.add_theme_constant_override("separation", 8)
-	_event_choice_box.add_child(event_vbox)
-
-	var event_art_frame: PanelContainer = PanelContainer.new()
-	event_art_frame.custom_minimum_size = Vector2(0.0, 72.0)
-	event_art_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 3.0, 3.0))
-	event_vbox.add_child(event_art_frame)
-	_event_art_frame = event_art_frame
-
-	_event_art_rect = TextureRect.new()
-	_event_art_rect.name = "EventArtRect"
-	_event_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_event_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_event_art_rect.visible = false
-	event_art_frame.add_child(_event_art_rect)
+	event_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	event_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_event_body.add_child(event_vbox)
+	_event_text_column = event_vbox
 
 	_event_title_label = _create_label("[이벤트] 선택 대기", 15, UiThemeB.COLOR_GOLD_DARK)
 	_event_title_label.clip_text = true
@@ -5172,6 +5190,19 @@ func _build_right_control_panel() -> void:
 	UiThemeB.apply_button_theme(_event_risky_button, &"gold")
 	_event_safe_hint_label = _add_event_choice_card(event_btn_row, _event_safe_button)
 	_event_risky_hint_label = _add_event_choice_card(event_btn_row, _event_risky_button)
+
+
+## 이벤트 그림 액자. 판정 주사위가 이 위에서 구른다.
+func _create_event_art_frame(parent: Control) -> PanelContainer:
+	var frame: PanelContainer = PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 3.0, 3.0))
+	parent.add_child(frame)
+	var art: TextureRect = TextureRect.new()
+	art.name = "EventArtRect"
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	frame.add_child(art)
+	return frame
 
 
 ## 선택지 1개 = 효과 요약 + 버튼을 한 칸에 묶어, 해당 버튼의 결과만 바로 위에 보여 준다.
@@ -5834,6 +5865,22 @@ func _apply_kit_button(button: Button, is_gold: bool, height: float, font_size: 
 		button.add_child(mark)
 	elif mark != null:
 		mark.kind = glyph
+
+
+## 좁은 세로 탭용: 그림을 위에, 글자를 아래에 둔다.
+func _stack_kit_button(button: Button) -> void:
+	for state: String in ["normal", "hover", "pressed", "disabled"]:
+		var style: StyleBox = button.get_theme_stylebox(state)
+		style.content_margin_left = 8.0
+		style.content_margin_right = 8.0
+		style.content_margin_top = KIT_ICON_SIZE + 9.0
+		style.content_margin_bottom = 10.0
+	var mark: Control = button.get_node("KitGlyph") as Control
+	mark.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	mark.offset_left = -KIT_ICON_SIZE * 0.5
+	mark.offset_right = KIT_ICON_SIZE * 0.5
+	mark.offset_top = 10.0
+	mark.offset_bottom = 10.0 + KIT_ICON_SIZE
 
 
 ## 같은 폭 버튼 한 줄. 버튼은 보통 모양으로 맞춘다.
@@ -7043,13 +7090,10 @@ func update_tile_info(summary: Dictionary) -> void:
 			if not e_lbl.is_empty():
 				entity_parts.append("%s(%s)" % [e_lbl, e_thr] if not e_thr.is_empty() else e_lbl)
 			entity_parts.append_array(_describe_enemy_condition(summary.get("coord", Vector2i.ZERO), ent))
-			var searched: Variant = ent.get("last_seen_coord", null)
 			if HexGrid.is_hunting(ent):
 				entity_parts.append(_tr("ui.tile.enemy_hunting", "나를 본 장갑 추적자: 끝까지 쫓아옴"))
-			elif searched is Vector2i and _resolve_active_hex_grid() != null and _resolve_active_hex_grid().call("get_terrain", searched) == HexGrid.TERRAIN_CITY:
-				entity_parts.append(_tr("ui.tile.enemy_heard", "도시에 울린 소리를 듣고 오는 중"))
-			elif searched is Vector2i:
-				entity_parts.append(_tr("ui.tile.enemy_searching", "숲에 숨는 모습을 보고 찾아오는 중"))
+			elif ent.has("last_seen_coord"):
+				entity_parts.append(_tr("ui.tile.enemy_searching", "나를 놓친 곳이나 소리 난 곳을 찾아가는 중"))
 			var exp_path_v: Variant = summary.get("expected_path", [])
 			if exp_path_v is Array and (exp_path_v as Array).size() >= 2:
 				var route: String = ""
@@ -7415,9 +7459,18 @@ func _ensure_combat_popup() -> void:
 	_combat_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_MUTED))
 	_combat_popup_layer.add_child(_combat_popup_panel)
 
+	_popup_body = BoxContainer.new()
+	_popup_body.add_theme_constant_override("separation", 18)
+	_combat_popup_panel.add_child(_popup_body)
+	_popup_art_frame = _create_event_art_frame(_popup_body)
+	_popup_art_frame.visible = false
+
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 7)
-	_combat_popup_panel.add_child(vbox)
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	_popup_body.add_child(vbox)
+	_popup_text_column = vbox
 
 	var header_row: HBoxContainer = HBoxContainer.new()
 	header_row.add_theme_constant_override("separation", 8)
@@ -7575,13 +7628,13 @@ func _refresh_event_choice_ui() -> void:
 		if ev_art == null: # 비네트가 없으면 기존 카드 그림을 쓴다
 			var ev_art_tex: Texture2D = _load_cached_item_texture(_resolve_event_art_path(ev_id, title, str(_pending_map_event.get("art_path", ""))))
 			if ev_art_tex != null:
-				ev_art = _crop_transparent_margin(ev_art_tex) if ev_id == ForagingSystem.NOISE_EVENT_ID and ev_art_tex.get_width() > ev_art_tex.get_height() else _create_item_art_atlas(ev_art_tex)
+				ev_art = _crop_transparent_margin(ev_art_tex) if ev_id == ForagingSystem.NOISE_EVENT_ID and ev_art_tex.get_width() > ev_art_tex.get_height() else _create_event_card_atlas(ev_art_tex)
 		_event_art_rect.texture = ev_art
 		_event_art_rect.visible = ev_art != null
 	_event_desc_label.text = desc
 	_event_safe_hint_label.text = "%s | %s" % [str(safe_meta.get("tag", "안전")), str(safe_meta.get("hint", "효과 미상"))]
 	_event_risky_hint_label.text = "%s | %s" % [str(risky_meta.get("tag", "위험")), str(risky_meta.get("hint", "효과 미상"))]
-	_layout_event_art_frame()
+	_layout_event_choice_box()
 	_event_safe_button.text = str(safe_meta.get("label", "안전 선택"))
 	_event_risky_button.text = str(risky_meta.get("label", "위험 선택"))
 	var check_text: String = _format_event_check_preview(_pending_map_event)
@@ -7590,7 +7643,7 @@ func _refresh_event_choice_ui() -> void:
 	_event_choice_box.visible = true
 	if _event_modal_layer != null:
 		_event_modal_layer.visible = true
-	_hide_combat_popup() # 같은 우측 영역을 쓰는 이전 결과 팝업을 정리한다 (패널 표시 상태도 함께 갱신)
+	_hide_combat_popup() # 같은 자리를 쓰는 이전 결과 팝업을 정리한다 (패널 표시 상태도 함께 갱신)
 	_sync_map_interaction_lock()
 
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
@@ -7661,6 +7714,18 @@ func _crop_transparent_margin(tex: Texture2D) -> Texture2D:
 	return atlas
 
 
+## 이벤트 전용 그림이 없을 때 쓰는 카드 그림. 큰 창에 카드 테두리가 보이지 않게 가운데만 16:9로 자른다.
+func _create_event_card_atlas(tex: Texture2D) -> Texture2D:
+	var source: Texture2D = _create_item_art_atlas(tex)
+	var region: Rect2 = (source as AtlasTexture).region if source is AtlasTexture else Rect2(Vector2.ZERO, tex.get_size())
+	var crop_w: float = minf(region.size.x * 0.66, region.size.y * 0.66 * 16.0 / 9.0)
+	var crop: Vector2 = Vector2(crop_w, crop_w * 9.0 / 16.0)
+	var atlas: AtlasTexture = AtlasTexture.new()
+	atlas.atlas = tex
+	atlas.region = Rect2(region.get_center() - crop * 0.5, crop)
+	return atlas
+
+
 func _get_event_vignette(event_id: StringName) -> Texture2D:
 	if not EVENT_VIGNETTES.has(event_id):
 		return null
@@ -7675,41 +7740,13 @@ func _get_event_vignette(event_id: StringName) -> Texture2D:
 	return atlas
 
 
-## 비네트·소음 이벤트는 상단에 16:9 그림을 크게 둔다. 높이가 부족한 가로 화면에서는 글자와 버튼을 줄여
-## 상단 바와 겹치지 않게 하고, 세로 화면에서는 패널 폭을 꽉 채운다. 비네트가 없는 이벤트는 기존 띠 그림을 쓴다.
-func _layout_event_art_frame() -> void:
-	var event_id: StringName = StringName(_pending_map_event.get("event_id", &""))
-	var is_wide_art: bool = event_id == ForagingSystem.NOISE_EVENT_ID or _get_event_vignette(event_id) != null
-	var is_compact: bool = bool(_last_responsive_metrics.get("is_compact", false))
-	_event_art_frame.custom_minimum_size = Vector2(0.0, 72.0)
-	if is_wide_art:
-		_event_art_frame.custom_minimum_size = Vector2(320.0, 180.0) if is_compact else Vector2(272.0, 153.0)
-	_event_art_frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if is_wide_art else Control.SIZE_FILL
+func _layout_event_choice_box() -> void:
 	if _last_responsive_metrics.is_empty():
 		return
-	var shrink_text: bool = (is_wide_art or EndingSystem.is_story_event(event_id)) and not is_compact
-	var scale_factor: float = float(_last_responsive_metrics["scale_factor"])
-	var body_size: int = 15 if shrink_text else clampi(roundi(float(MIN_FONT_SIZE) * scale_factor * 1.48), int(_last_responsive_metrics["min_font_size"]), 36)
+	var body_size: int = clampi(roundi(float(MIN_FONT_SIZE) * float(_last_responsive_metrics["scale_factor"]) * 1.4), 15, 24)
 	for event_lbl: Label in [_event_desc_label, _event_safe_hint_label, _event_risky_hint_label]:
 		event_lbl.add_theme_font_size_override("font_size", body_size)
-	for event_btn: Button in [_event_safe_button, _event_risky_button]:
-		event_btn.custom_minimum_size.y = 40.0 if shrink_text else float(_last_responsive_metrics["min_button_height"])
-	if shrink_text and is_wide_art:
-		_fit_event_art_to_screen()
-
-
-## 설명이 두 줄로 늘어나는 등 패널이 상단 바까지 올라오면, 넘친 만큼만 그림을 16:9 비율로 줄인다.
-func _fit_event_art_to_screen() -> void:
-	if not is_inside_tree():
-		return
-	await get_tree().process_frame # 줄바꿈된 글자 높이가 확정된 뒤 잰다
-	await get_tree().process_frame
-	if not has_pending_map_event():
-		return
-	var overflow: float = _get_clean_side_panel_top() - _event_choice_box.get_global_rect().position.y
-	if overflow > 1.0:
-		var art_h: float = maxf(90.0, _event_art_frame.custom_minimum_size.y - overflow)
-		_event_art_frame.custom_minimum_size = Vector2(roundf(art_h * 16.0 / 9.0), art_h)
+	_layout_event_window(_event_choice_box, _event_body, _event_art_frame, _event_text_column)
 
 
 ## 이벤트 결과창 전용 한글 표기. 선택지 효과 문구(ForagingSystem.build_event_choice_hint)와 용어·구분자를 맞춘다.
@@ -7746,7 +7783,8 @@ func _show_event_result_popup(
 	var choice_key: StringName = StringName(ev.get("choice", &"safe"))
 	var noise_delta: int = int(ev.get("noise_delta", ev.get("noise_added", 0)))
 
-	_combat_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(accent_color))
+	_combat_popup_panel.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(20.0, 15.0, 20.0, 16.0)))
+	(_popup_art_frame.get_child(0) as TextureRect).texture = _event_art_rect.texture # 방금 고른 이벤트의 그림을 이어서 보여 준다
 	_popup_outcome_label.text = "맵 이벤트: %s" % title
 	_popup_outcome_label.add_theme_color_override("font_color", accent_color)
 	_popup_source_label.text = "위험 분기" if choice_key == &"risky" else "안전 분기"
@@ -8203,6 +8241,8 @@ func _bind_game_state(state: Node) -> void:
 		_game_state.connect("vitals_changed", _on_vitals_changed)
 	if _game_state.has_signal("day_advanced") and not _game_state.is_connected("day_advanced", _on_day_advanced):
 		_game_state.connect("day_advanced", _on_day_advanced)
+	if _game_state.has_signal("trait_discovered") and not _game_state.is_connected("trait_discovered", _on_trait_discovered):
+		_game_state.connect("trait_discovered", _on_trait_discovered)
 	if _game_state.has_signal("stats_changed") and not _game_state.is_connected("stats_changed", _on_stats_changed):
 		_game_state.connect("stats_changed", _on_stats_changed)
 	if _game_state.has_signal("save_mode_changed") and not _game_state.is_connected("save_mode_changed", _on_save_mode_changed):
@@ -8229,6 +8269,8 @@ func _unbind_game_state() -> void:
 		_game_state.disconnect("vitals_changed", _on_vitals_changed)
 	if _game_state.has_signal("day_advanced") and _game_state.is_connected("day_advanced", _on_day_advanced):
 		_game_state.disconnect("day_advanced", _on_day_advanced)
+	if _game_state.has_signal("trait_discovered") and _game_state.is_connected("trait_discovered", _on_trait_discovered):
+		_game_state.disconnect("trait_discovered", _on_trait_discovered)
 	if _game_state.has_signal("stats_changed") and _game_state.is_connected("stats_changed", _on_stats_changed):
 		_game_state.disconnect("stats_changed", _on_stats_changed)
 	if _game_state.has_signal("save_mode_changed") and _game_state.is_connected("save_mode_changed", _on_save_mode_changed):
@@ -8304,6 +8346,28 @@ func _on_vitals_changed(vitals: Dictionary) -> void:
 	_refresh_active_effects_ui()
 
 
+## 특징을 처음 겪으면 활동 로그에 알린다. 도감에 없는 이름은 조용히 넘어간다.
+func _on_trait_discovered(trait_id: String) -> void:
+	for table: Dictionary in [HexGrid.TERRAIN_TRAITS, CombatSession.ENEMY_TRAITS]:
+		for owner_id: StringName in table:
+			for entry: Array in table[owner_id]:
+				if entry[0] == trait_id and not trait_id.begins_with("enter:") and not trait_id.begins_with("near:"):
+					_append_log("도감", str(entry[1]) if HexGrid.TERRAIN_TRAITS.has(owner_id) else "%s · %s" % [DiceCombat.get_enemy_preset(owner_id).get("name", owner_id), entry[1]], COLOR_OK)
+					return
+
+
+## 도감에 적을 특징 줄. 아직 겪지 못한 것은 내용을 가린다.
+func _format_guide_traits(entries: Array) -> PackedStringArray:
+	var lines: PackedStringArray = PackedStringArray()
+	for entry: Array in entries:
+		lines.append("◆ %s" % entry[1] if _is_trait_known(entry[0]) else "◆ ??? (%s)" % _tr("ui.guide.locked", "아직 겪지 못한 특징"))
+	return lines
+
+
+func _is_trait_known(trait_id: String) -> bool:
+	return _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("is_trait_discovered") and bool(_game_state.call("is_trait_discovered", trait_id))
+
+
 func _on_stats_changed(_details: Array) -> void:
 	_update_stats_display()
 	_refresh_active_effects_ui()
@@ -8341,7 +8405,7 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 	if move_grid != null and bool(move_grid.get("last_ruins_ambush")):
 		_append_log("위협 출현", _tr("ui.log.ruins_ambush", "폐허에 숨어 있던 좀비가 덤벼듭니다"), COLOR_WARN)
 	if move_grid != null and int(move_grid.get("last_witness_count")) > 0:
-		_append_log("은엄폐", _tr("ui.log.witness", "숨는 모습을 적 %d체가 봤습니다. 그 숲까지 쫓아옵니다", [int(move_grid.get("last_witness_count"))]), COLOR_CAUTION)
+		_append_log("은엄폐", _tr("ui.log.witness", "숨는 모습을 적 %d체가 봤습니다. 그곳까지 쫓아옵니다", [int(move_grid.get("last_witness_count"))]), COLOR_CAUTION)
 	if move_grid != null and bool((move_grid.get("last_river_crossing") as Dictionary).get("broke", false)):
 		_append_log("도하", _tr("ui.log.raft_broke", "%s이(가) 부서졌습니다", [_get_item_display_name({"id": move_grid.get("last_river_crossing")["item_id"]}, false)]), COLOR_CAUTION)
 	_action_spawned_enemy = false
@@ -8571,8 +8635,8 @@ func toggle_action_toast() -> bool:
 
 
 func _on_action_toast_button_pressed() -> void:
-	# 우측에 이벤트 결과가 떠 있으면 ACTION 버튼은 먼저 그 결과를 닫는다.
-	if _is_right_event_result_visible():
+	# 이벤트 결과가 떠 있으면 ACTION 버튼은 먼저 그 결과를 닫는다.
+	if _is_event_result_visible():
 		_on_combat_popup_close_pressed()
 		return
 	toggle_action_toast()
@@ -10147,6 +10211,11 @@ func select_backpack_recipe(recipe_id: StringName) -> bool:
 	return true
 
 
+## 상단 바를 수치만 남긴 낮은 띠로 줄일지. 가로 화면의 가방은 게임 화면과 같은 상단 바를 그대로 쓴다.
+func _is_ribbon_reduced() -> bool:
+	return _is_any_book_modal_open() and (_is_compact_layout() or not is_backpack_modal_open())
+
+
 func _is_any_book_modal_open() -> bool:
 	return is_backpack_modal_open() or is_manual_combat_active() or is_enemy_intel_open() or is_save_load_modal_open() or is_sleep_summary_visible() or is_loot_dialog_visible()
 
@@ -10182,8 +10251,6 @@ func is_any_dialog_open() -> bool:
 	if _root_control == null:
 		return false
 	for child: Node in _root_control.get_children():
-		if child == _combat_popup_layer and _popup_on_right: # 오른쪽 결과 쪽지는 지도를 보면서 읽는 알림이라 막지 않는다
-			continue
 		if _is_modal_layer(child) and (child as Control).visible:
 			return true
 	return false
@@ -10525,8 +10592,13 @@ func _veil_new_modals() -> void:
 		return
 	_motion_shield.move_to_front()
 	var is_board_motion: bool = not _is_combat_motion
-	for layer: CanvasItem in [_event_modal_layer, _loot_modal_layer, _sleep_modal_layer, _death_warning_layer, _end_modal_layer, _combat_session_layer if is_board_motion else null, _combat_popup_layer if _is_combat_motion or _is_dice_rolling() else null]:
-		if layer != null and layer.visible and not _veiled_layers.has(layer):
+	var popup: CanvasItem = null
+	if _is_dice_rolling() and _popup_is_event: # 이벤트 그림 위에서 구르는 동안 결과 글만 가린다
+		popup = _popup_text_column
+	elif _is_combat_motion or _is_dice_rolling():
+		popup = _combat_popup_layer
+	for layer: CanvasItem in [_event_modal_layer, _loot_modal_layer, _sleep_modal_layer, _death_warning_layer, _end_modal_layer, _combat_session_layer if is_board_motion else null, popup]:
+		if layer != null and layer.is_visible_in_tree() and not _veiled_layers.has(layer):
 			layer.modulate.a = 0.0
 			_veiled_layers.append(layer)
 
@@ -10559,7 +10631,7 @@ func _is_dice_rolling() -> bool:
 	return _dice_card != null and _dice_card.is_rolling()
 
 
-## 이미 정해진 판정을 주사위 카드로 보여 주고, 입력을 막을 시간(초)을 돌려준다. '연출 줄이기'면 결과만 바로 띄우고 0이다.
+## 이미 정해진 판정을 주사위로 굴려 보여 주고, 입력을 막을 시간(초)을 돌려준다. '연출 줄이기'면 결과만 바로 띄우고 0이다.
 func _show_dice_card(spec: Dictionary) -> float:
 	if not _ui_built or _root_control == null or not is_inside_tree():
 		return 0.0
@@ -10567,15 +10639,12 @@ func _show_dice_card(spec: Dictionary) -> float:
 		_dice_card = DiceRollCard.new()
 		_root_control.add_child(_dice_card)
 	var is_animated: bool = _can_play_motion()
+	# 전투에서는 헥스 테이블 위, 맵 이벤트에서는 이벤트 그림 위에서 굴린다 (결과 창의 그림도 같은 자리다)
+	_ensure_combat_popup()
+	_dice_card.set_stage(_combat_arena_row if is_manual_combat_active() else _event_art_frame)
+	if not is_manual_combat_active():
+		_dice_card.set_stage(_popup_art_frame)
 	_dice_card.play(spec, is_animated)
-	# 전투에서는 두 말 사이, 맵 이벤트에서는 화면 가운데에 띄운다
-	_dice_card.set_anchors_preset(Control.PRESET_CENTER)
-	_dice_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_dice_card.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_dice_card.offset_left = 0.0
-	_dice_card.offset_right = 0.0
-	_dice_card.offset_top = -76.0 if is_manual_combat_active() else -20.0
-	_dice_card.offset_bottom = _dice_card.offset_top
 	_dice_card.move_to_front()
 	return DiceRollCard.ROLL_SEC if is_animated else 0.0
 
@@ -10701,15 +10770,17 @@ func _sync_board_chrome_for_modals() -> void:
 		_bottom_action_panel.visible = show_board_chrome
 	if _day_phase_badge_panel != null and is_instance_valid(_day_phase_badge_panel):
 		_day_phase_badge_panel.visible = show_board_chrome or style_b_clean_board_layout
-	# 책 모달이 상단 바와 겹치지 않도록, 모달 중에는 게이지와 AP만 남기고 상단 바를 낮춘다.
+	# 가방이 아닌 책 모달이 상단 바와 겹치지 않도록, 모달 중에는 게이지와 AP만 남기고 상단 바를 낮춘다.
+	var show_full_ribbon: bool = show_board_chrome or not _is_ribbon_reduced()
 	if style_b_clean_board_layout and _top_vitals_ribbon_panel != null:
-		_top_unified_status_box.visible = show_board_chrome
-		_top_ribbon_divider.visible = show_board_chrome
-		_ribbon_effects_col.visible = show_board_chrome
-		(_top_ribbon_divider.get_parent().get_child(_ribbon_effects_col.get_index() + 1) as Control).visible = show_board_chrome
+		_top_unified_status_box.visible = show_full_ribbon
+		_top_ribbon_divider.visible = show_full_ribbon
+		_ribbon_effects_col.visible = show_full_ribbon
+		(_top_ribbon_divider.get_parent().get_child(_ribbon_effects_col.get_index() + 1) as Control).visible = show_full_ribbon
 		_layout_status_ribbon()
 	if _active_effects_toggle_button != null and is_instance_valid(_active_effects_toggle_button):
-		_active_effects_toggle_button.visible = show_board_chrome
+		_active_effects_toggle_button.visible = show_full_ribbon
+		_active_effects_toggle_button.mouse_filter = Control.MOUSE_FILTER_STOP if show_board_chrome else Control.MOUSE_FILTER_IGNORE # 펼친 목록은 가방에 가려지므로 가방에서는 누르지 않는다
 	if not show_board_chrome and _active_effects_tray_panel != null and is_instance_valid(_active_effects_tray_panel):
 		_active_effects_tray_panel.visible = false
 
@@ -11315,11 +11386,16 @@ func _ensure_backpack_modal() -> void:
 	(title_plate["root"] as Control).add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiGlyph.BRASS_LIGHT.darkened(0.08), Color(0.45, 0.33, 0.14), 2, 6, 26.0, 3.0))
 	((title_plate["root"] as Control).find_children("*", "UiGlyph", true, false)[0] as UiGlyph).ink = UiThemeB.COLOR_INK
 	vbox.add_child(title_plate["root"] as Control)
+	_backpack_title_label.set_meta("plate", title_plate["root"])
 
-	# 상단 폴더 탭 (i18n 키 헬퍼 경유 유지)
-	var tab_row: HBoxContainer = HBoxContainer.new()
+	# 폴더 탭: 가로 화면은 왼쪽 세로 줄, 세로 화면은 위쪽 가로 줄 (i18n 키 헬퍼 경유 유지)
+	_backpack_body = BoxContainer.new()
+	_backpack_body.add_theme_constant_override("separation", 8)
+	vbox.add_child(_backpack_body)
+	var tab_row: BoxContainer = BoxContainer.new()
 	tab_row.add_theme_constant_override("separation", 6)
-	vbox.add_child(tab_row)
+	_backpack_body.add_child(tab_row)
+	_backpack_rail = tab_row
 
 	_backpack_tab_use_button = _create_button(_tr("ui.backpack.tab.use", "사용"), _on_backpack_tab_use_pressed)
 	_backpack_tab_craft_button = _create_button(_tr("ui.backpack.tab.craft", "조합"), _on_backpack_tab_craft_pressed)
@@ -11338,12 +11414,13 @@ func _ensure_backpack_modal() -> void:
 	_backpack_two_col = two_col_hbox
 	two_col_hbox.name = "BackpackTwoColBody"
 	two_col_hbox.add_theme_constant_override("separation", 8)
-	vbox.add_child(two_col_hbox)
+	two_col_hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_backpack_body.add_child(two_col_hbox)
 
 	# ==================== 좌측 페이지: 상태창 / 스탯창 / 장비창 ====================
 	var status_equip_card: PanelContainer = PanelContainer.new()
 	status_equip_card.name = "BackpackStatsEquipPanel"
-	status_equip_card.custom_minimum_size = Vector2(370.0, 0.0)
+	status_equip_card.custom_minimum_size = Vector2(372.0, 0.0)
 	status_equip_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_equip_card.size_flags_stretch_ratio = 0.72
 	status_equip_card.add_theme_stylebox_override("panel", _create_kit_page_style(10.0, 8.0))
@@ -11824,18 +11901,22 @@ func _layout_backpack() -> void:
 	var k: float = _get_ribbon_width_scale() if is_compact else 1.0
 	var vp_size: Vector2 = _last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE)
 	_backpack_two_col.vertical = is_compact
-	_backpack_modal_layer.offset_top = (float(_last_responsive_metrics.get("margin", PANEL_MARGIN)) + 72.0 * k + 8.0) if is_compact else 64.0
+	_backpack_modal_layer.offset_top = (float(_last_responsive_metrics.get("margin", PANEL_MARGIN)) + 72.0 * k + 8.0) if is_compact else _get_clean_side_panel_top()
+	_backpack_body.vertical = is_compact
+	_backpack_rail.vertical = not is_compact
+	_backpack_rail.custom_minimum_size.x = 0.0 if is_compact else BACKPACK_RAIL_WIDTH
+	(_backpack_title_label.get_meta("plate") as Control).visible = is_compact # 가로 화면은 왼쪽 탭이 제목을 대신한다
 	var is_craft: bool = _backpack_active_tab == BACKPACK_TAB_CRAFT
 	var use_five: bool = is_compact or is_craft # 조합 결과물 5장이 한 줄에 보이게 한다
 	_backpack_grid.columns = BACKPACK_CARD_COLUMNS_COMPACT if use_five else BACKPACK_CARD_COLUMNS_WIDE
-	_backpack_card_width = roundf(134.0 * k) if is_compact else (74.0 if is_craft else 95.0)
+	_backpack_card_width = roundf(134.0 * k) if is_compact else (74.0 if is_craft else 92.0)
 	# 가로 화면은 본문 높이를 고정해 왼쪽 40/40/20 비율과 오른쪽 카드 칸이 같은 높이로 맞는다.
-	_backpack_two_col.custom_minimum_size.y = 0.0 if is_compact else clampf(vp_size.y - 190.0, 440.0, 640.0)
+	_backpack_two_col.custom_minimum_size.y = 0.0 if is_compact else clampf(vp_size.y - _backpack_modal_layer.offset_top - 38.0, 440.0, 640.0)
 	var area_h: float = maxf(300.0, vp_size.y * 0.40) if is_compact else 200.0
 	var materials_h: float = roundf(_backpack_card_width * 0.86 * ITEM_CARD_ASPECT) + 30.0
 	_backpack_scroll.custom_minimum_size = Vector2(0.0, maxf(136.0, area_h - materials_h) if is_craft else area_h)
 	_backpack_reliquary_box.custom_minimum_size = Vector2(0.0, area_h)
-	_backpack_preview_box.custom_minimum_size.x = 330.0 * k if is_compact else 212.0
+	_backpack_preview_box.custom_minimum_size.x = 330.0 * k if is_compact else 196.0
 	var text_k: float = maxf(1.0, 1.6 * k) if is_compact else 1.0
 	var buttons: Array = [_backpack_tab_use_button, _backpack_tab_craft_button, _backpack_tab_dismantle_button, _backpack_tab_reliquary_button, _backpack_action_button, _backpack_equip_button, _backpack_empty_button, _backpack_discard_button, _backpack_close_button]
 	for button: Button in buttons + _backpack_filter_buttons.values():
@@ -11861,7 +11942,9 @@ func _refresh_backpack_modal() -> void:
 		[_backpack_tab_reliquary_button, BACKPACK_TAB_RELIQUARY, _tr("ui.backpack.tab.relic", "유물함 (%d)", [relic_count]), &"relic"],
 	]:
 		(spec[0] as Button).text = spec[2]
-		_apply_kit_button(spec[0], _backpack_active_tab == spec[1], 38.0, 15, spec[3])
+		_apply_kit_button(spec[0], _backpack_active_tab == spec[1], 38.0 if _is_compact_layout() else 72.0, 15, spec[3])
+		if not _is_compact_layout():
+			_stack_kit_button(spec[0])
 	var is_reliquary: bool = (_backpack_active_tab == BACKPACK_TAB_RELIQUARY)
 	var is_craft_tab: bool = (_backpack_active_tab == BACKPACK_TAB_CRAFT)
 	if _backpack_filter_row != null:
@@ -14089,6 +14172,8 @@ func start_manual_combat(
 		_refresh_manual_combat_ui()
 
 	_append_log("전투", "%s 시작 (%d체 · %s)" % [source_text, resolved_enemies.size(), entry_cost_msg], COLOR_WARN)
+	if is_intruding and combat_grid != null and combat_grid.call("get_terrain", _get_current_player_coord()) == HexGrid.TERRAIN_HILL and _game_state.has_method("discover_trait"):
+		_game_state.call("discover_trait", "hill_late")
 	if is_high_ground:
 		_append_log("전투", _tr("ui.log.high_ground", "언덕을 먼저 차지해 첫 공격이 +%d 됩니다", [CombatSession.HIGH_GROUND_ATTACK_BONUS]), COLOR_OK)
 	if bool(_active_combat_session.call("is_finished")):
@@ -14170,6 +14255,7 @@ func _finalize_manual_combat_session() -> Dictionary:
 				if map_grid.has_method("find_safe_retreat_coord"):
 					retreat_c = map_grid.call("find_safe_retreat_coord", cur_p, _active_combat_retreat_coord) as Vector2i
 				if retreat_c != cur_p and map_grid.has_method("set_player_coord"):
+					map_grid.call("record_witnesses", cur_p, retreat_c)
 					map_grid.call("set_player_coord", retreat_c, false)
 					_sync_shelter_from_player_tile()
 					_append_log("도주", "안전 타일 (%d, %d)로 후퇴했습니다." % [retreat_c.x, retreat_c.y], COLOR_CAUTION)
@@ -14738,6 +14824,7 @@ func _ensure_manual_combat_modal() -> void:
 
 	var arena_row: HBoxContainer = HBoxContainer.new()
 	arena_row.name = "CombatArenaRow"
+	_combat_arena_row = arena_row
 	arena_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	arena_row.add_theme_constant_override("separation", 8)
 	arena_row.custom_minimum_size = Vector2(0.0, 216.0)
@@ -15878,13 +15965,14 @@ func _get_terrain_name(terrain: StringName) -> String:
 	return _tr("ui.terrain.%s" % terrain, str((HexGrid.TERRAIN_TABLE[terrain] as Dictionary)["label"]))
 
 
-## 검색어가 이름이나 특징에 들어 있는 지형 목록 (도감 순서)
+## 검색어가 이름이나 이미 겪은 특징에 들어 있는 지형 목록 (도감 순서)
 func get_tile_guide_entries(search_query: String = "") -> Array[StringName]:
 	var query: String = search_query.strip_edges().to_lower()
 	return HexGrid.TERRAIN_GUIDE_ORDER.filter(func(terrain: StringName) -> bool:
 		var words: PackedStringArray = PackedStringArray([_get_terrain_name(terrain)])
-		for trait_text: String in HexGrid.TERRAIN_TRAITS[terrain]:
-			words.append(tr(trait_text))
+		for entry: Array in HexGrid.TERRAIN_TRAITS[terrain]:
+			if _is_trait_known(entry[0]):
+				words.append(tr(entry[1]))
 		return query.is_empty() or " ".join(words).to_lower().contains(query)
 	)
 
@@ -15929,10 +16017,7 @@ func _refresh_tile_guide() -> void:
 	_add_guide_fact(_tr("ui.guide.cover", "숨기"), _tr("ui.guide.yes", "가능") if bool(info["provides_cover"]) else _tr("ui.guide.no", "불가"))
 	_add_guide_fact(_tr("ui.guide.sight", "이 칸에서 시야"), _format_signed(sight) if sight != 0 else _tr("ui.guide.normal", "보통"))
 	_add_guide_fact(_tr("ui.guide.forage", "채집"), _tr("ui.guide.forage_cost", "AP %d · 소음 %d", [int(forage["ap_cost"]), int(forage["noise"])]) if can_forage else _tr("ui.guide.no", "불가"))
-	var lines: PackedStringArray = PackedStringArray()
-	for trait_text: String in HexGrid.TERRAIN_TRAITS[_guide_terrain]:
-		lines.append("• %s" % trait_text)
-	_tile_guide_traits_label.text = "\n".join(lines)
+	_tile_guide_traits_label.text = "\n".join(_format_guide_traits(HexGrid.TERRAIN_TRAITS[_guide_terrain]))
 
 	_clear_container_children(_tile_guide_drops_row)
 	if not can_forage:
@@ -16137,8 +16222,7 @@ func _refresh_enemy_intel_modal() -> void:
 		_enemy_intel_weakness_label.text = "🔥 약점 · 대응 팁: %s" % str(selected_entry.get("weakness", "정면 교전 주의"))
 
 	var pat_lines: PackedStringArray = PackedStringArray()
-	for trait_v: Variant in (selected_entry.get("traits", []) as Array):
-		pat_lines.append("◆ %s" % str(trait_v))
+	pat_lines.append_array(_format_guide_traits(selected_entry.get("traits", []) as Array))
 	for p_v: Variant in (selected_entry.get("patterns", []) as Array):
 		pat_lines.append("• %s" % str(p_v))
 	_enemy_intel_patterns_label.text = "\n".join(pat_lines) if not pat_lines.is_empty() else "• 정보 없음"
