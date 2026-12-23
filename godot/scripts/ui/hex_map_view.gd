@@ -72,8 +72,6 @@ const COLOR_RIVER_SEAM_BANK: Color = Color(0.85, 0.74, 0.56, 0.85)
 const COLOR_ROAD_SEAM_EDGE: Color = Color(0.68, 0.56, 0.39, 0.82)
 const COLOR_ROAD_SEAM_SURFACE: Color = Color(0.91, 0.84, 0.70, 0.92)
 const TILE_UV_SCALE: float = 0.416
-# 원본 그림 안에서 육각형이 차지하는 크기가 달라 지형별로 확대율을 맞춘다
-const TILE_UV_SCALE_OVERRIDES: Dictionary = {&"marsh": 0.386, &"ruins": 0.365, &"farmland": 0.290, &"cliff": 0.372}
 # V2-14 이벤트 미니어처: [파일, 원본에서 그림이 있는 영역]
 const EVENT_TOKEN_DIRS: Array[String] = ["res://assets/tokens/", "res://assets/miniatures/"]
 const EVENT_TOKENS: Dictionary = {
@@ -92,7 +90,6 @@ const EVENT_TOKEN_SOURCE_SIZE: float = 1024.0
 const EVAC_TOKEN: Array = ["res://assets/tokens/token_evac_point.png", Rect2(79, 104, 866, 773)]
 # 물가 없는 호수 그림. 이어진 호수는 이 그림 위에 뭍과 맞닿은 변에만 물가를 얹는다
 const LAKE_OPEN_KEY: StringName = &"lake_open"
-const LAKE_OPEN_UV_SCALE: float = 0.43
 const OVERLAY_SQUARE_UV_SCALE: float = 0.412
 
 const COLOR_RISK_SAFE: Color = Color(0.45, 0.88, 0.55, 0.95)
@@ -129,6 +126,10 @@ const OVERLAY_SHAPES: Array[StringName] = [
 const OVERLAY_BASE_ROTATION_DEG: float = -90.0
 const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 	&"water": [&"water", &"lake", &"river"],
+	&"cliff": [&"cliff_v2", &"cliff"],
+	&"ruins": [&"ruins_v2", &"ruins"],
+	&"farmland": [&"farmland_v2", &"farmland"],
+	&"marsh": [&"marsh_v2", &"marsh"],
 }
 
 @export var hex_size: float = 54.0:
@@ -749,7 +750,7 @@ func _draw() -> void:
 				_draw_connected_lake(center, fill_radius, lake_mask, visibility == HexGrid.VisibilityState.VISIBLE)
 			elif tile_tex != null:
 				var tex_tint: Color = Color.WHITE if visibility == HexGrid.VisibilityState.VISIBLE else Color(0.84, 0.80, 0.73, 1.0)
-				draw_polygon(fill_corners, PackedColorArray([tex_tint]), _build_hex_uvs(fill_corners, center, fill_radius, float(TILE_UV_SCALE_OVERRIDES.get(base_tex_terrain, TILE_UV_SCALE))), tile_tex)
+				draw_polygon(fill_corners, PackedColorArray([tex_tint]), _build_hex_uvs(fill_corners, center, fill_radius), tile_tex)
 
 		# 기본 헥스 선을 강/도로 아래에 먼저 가볍게 그려 강·도로가 타일 경계를 자연스럽게 통과하도록 한다.
 		draw_polyline(_close_polygon(grid_corners), COLOR_BORDER_DEFAULT, 1.1, true)
@@ -1444,7 +1445,7 @@ func _draw_connected_lake(center: Vector2, radius: float, lake_mask: int, is_vis
 	var tint: Color = Color.WHITE if is_visible_tile else Color(0.84, 0.80, 0.73, 1.0)
 	var clear: Color = Color(tint, 0.0)
 	var corners: PackedVector2Array = HexGrid.get_hex_corners(center, radius)
-	draw_polygon(corners, PackedColorArray([tint]), _build_hex_uvs(corners, center, radius, LAKE_OPEN_UV_SCALE), get_tile_texture(LAKE_OPEN_KEY))
+	draw_polygon(corners, PackedColorArray([tint]), _build_hex_uvs(corners, center, radius), get_tile_texture(LAKE_OPEN_KEY))
 	var shore_tex: Texture2D = get_tile_texture(HexGrid.TERRAIN_LAKE)
 	for i: int in range(corners.size()):
 		if lake_mask & (1 << _get_edge_direction(corners, center, i)) != 0:
