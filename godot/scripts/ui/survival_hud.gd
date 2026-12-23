@@ -361,6 +361,7 @@ var _game_over_summary_label: Label = null
 var _game_over_recent_label: Label = null
 var _game_over_columns: BoxContainer = null
 var _retry_button: Button = null
+var _end_main_menu_button: Button = null
 
 var _cards_label: Label = null
 var _move_warning_box: PanelContainer = null
@@ -6051,9 +6052,14 @@ func _build_end_modal() -> void:
 	_retry_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.80, 0.26, 0.24, 1.0)))
 	_retry_button.add_theme_stylebox_override("pressed", _create_accent_button_style(Color(0.54, 0.15, 0.14, 1.0)))
 	_retry_button.add_theme_color_override("font_color", Color.WHITE)
-	_retry_button.custom_minimum_size = Vector2(320.0, 58.0)
-	_retry_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	game_over_vbox.add_child(_retry_button)
+	_retry_button.custom_minimum_size = Vector2(0.0, 58.0)
+	_end_main_menu_button = _create_button(_tr("ui.menu.to_main", "메인 화면으로"), func() -> void: open_main_menu())
+	_end_main_menu_button.custom_minimum_size = Vector2(0.0, 58.0)
+	var button_row: HBoxContainer = HBoxContainer.new()
+	button_row.add_theme_constant_override("separation", 16)
+	button_row.add_child(_end_main_menu_button)
+	button_row.add_child(_retry_button)
+	game_over_vbox.add_child(button_row)
 
 
 func _get_result_popup_width() -> float:
@@ -7159,6 +7165,7 @@ func _update_alive_display(is_alive: bool, has_state: bool) -> void:
 		_game_over_box.visible = show_banner
 	if _retry_button != null:
 		_retry_button.disabled = not show_banner
+		_end_main_menu_button.text = _tr("ui.menu.to_main", "메인 화면으로")
 
 	if show_game_over:
 		var run_summary: Dictionary = get_run_summary()

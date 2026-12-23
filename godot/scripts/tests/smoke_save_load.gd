@@ -418,6 +418,10 @@ func _initialize() -> void:
 	assert(dead_summary.get("state", &"") == &"game_over", "사망 요약 state는 game_over여야 함")
 	assert(str(dead_summary.get("end_reason", "")).contains("HP 소진") and str(dead_summary.get("end_reason", "")).contains("탈수"), "사망 종료 사유에 HP 소진/탈수가 포함되어야 함")
 	assert(hud_run._game_over_box.visible and not hud_run._retry_button.disabled, "게임오버 시 요약 패널과 Reset/Retry 버튼이 활성화되어야 함")
+	hud_run._end_main_menu_button.pressed.emit()
+	assert(hud_run.is_main_menu_open(), "게임 오버 창에서 메인 화면으로 갈 수 있어야 함")
+	hud_run.close_main_menu()
+	assert(hud_run._end_modal_layer.visible, "메인 화면을 닫아도 끝난 회차의 게임 오버 창은 남아야 함")
 	hud_run._last_event_summary = "버려진 보급 상자(조심스럽게 연다): " + "상자를 여는 순간 덫이 튀어 올랐습니다. ".repeat(12)
 	hud_run._update_alive_display(false, true)
 	for end_vp: Vector2 in [Vector2(1404.0, 648.0), Vector2(1152.0, 648.0)]:
