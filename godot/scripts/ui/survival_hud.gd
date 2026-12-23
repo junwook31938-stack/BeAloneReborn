@@ -103,7 +103,6 @@ const RIBBON_VITALS: Array[Dictionary] = [
 	{"key": "body_temp", "icon": "res://assets/ui/icons/icon_debuff_hypothermia.png", "symbol": "℃", "inverse": false, "show_change": true},
 ]
 const DOCK_BUTTON_EXTRA_HEIGHT: float = 18.0
-const NEXT_DAY_FLOAT_SIZE: float = 104.0
 const AP_SPENT_TINT: Color = Color(1.0, 0.62, 0.45)
 const TILE_ENEMY_ICON_MAX: int = 4
 const TILE_ENEMY_ICON_SIZE: Vector2 = Vector2(42.0, 42.0)
@@ -551,8 +550,6 @@ var _day_badge_stats_row: HBoxContainer = null
 var _top_dock_box: BoxContainer = null
 var _top_status_row: BoxContainer = null
 var _ribbon_ap_label: Label = null
-var _ribbon_ap_hint_label: Label = null
-var _ribbon_ap_tween: Tween = null
 var _dev_panel_layer: ColorRect = null
 var _day_phase_badge_panel: PanelContainer = null
 var _day_phase_label: Label = null
@@ -723,8 +720,10 @@ var _wash_button: Button = null
 var _collect_water_button: Button = null
 var _campfire_button: Button = null
 var _survival_action_hint_label: Label = null
-var _next_day_button: Button = null
-var _dock_end_turn_button: Button = null
+var _dock_end_turn_button: Button = null # 행동력 표시 겸 턴 종료
+var _dock_ap_label: Label = null
+var _dock_end_turn_label: Label = null
+var _dock_ap_tween: Tween = null
 var _test_combat_button: Button = null
 var _save_button: Button = null
 var _load_button: Button = null
@@ -3469,12 +3468,12 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		tile_btn.custom_minimum_size.x = 0.0 if is_compact else roundf(120.0 * scale_factor)
 
 	# 보드 하단 4대 핵심 버튼은 엄지 터치에 맞춰 한 단계 더 크게 강조
-	for dock_btn: Button in [_console_menu_button, _action_toast_button, _backpack_button, _dock_end_turn_button]:
+	for dock_btn: Button in [_console_menu_button, _action_toast_button, _backpack_button]:
 		if dock_btn != null and is_instance_valid(dock_btn):
 			dock_btn.custom_minimum_size = Vector2(dock_btn.custom_minimum_size.x, min_btn_h + DOCK_BUTTON_EXTRA_HEIGHT)
 			dock_btn.add_theme_font_size_override("font_size", btn_font + 2)
 			_style_dock_button(dock_btn, min_btn_h + DOCK_BUTTON_EXTRA_HEIGHT)
-	_layout_next_day_float()
+	_layout_dock_end_turn_button(min_btn_h + DOCK_BUTTON_EXTRA_HEIGHT, btn_font)
 
 	if style_b_clean_board_layout:
 		_threat_level_label.add_theme_font_size_override("font_size", 13)
@@ -4070,20 +4069,7 @@ func _build_active_effects_tab() -> void:
 	_ribbon_ap_box = ap_box
 	_ribbon_ap_label = _create_label("4/4 AP", 14, COLOR_TEXT)
 	_ribbon_ap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var ap_col: VBoxContainer = VBoxContainer.new()
-	ap_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	ap_col.add_theme_constant_override("separation", -2)
-	ap_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ap_box.add_child(ap_col)
-	ap_col.add_child(_ribbon_ap_label)
-	_ribbon_ap_hint_label = Label.new()
-	_ribbon_ap_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_ribbon_ap_hint_label.add_theme_color_override("font_color", COLOR_TEXT)
-	_ribbon_ap_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ap_col.add_child(_ribbon_ap_hint_label)
-	ap_box.mouse_filter = Control.MOUSE_FILTER_STOP
-	ap_box.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	ap_box.gui_input.connect(_on_ap_badge_gui_input)
+	ap_box.add_child(_ribbon_ap_label)
 
 	_active_effects_tray_panel = PanelContainer.new()
 	_active_effects_tray_panel.name = "ActiveEffectsTrayPanel"
@@ -4292,8 +4278,7 @@ func _layout_status_ribbon() -> void:
 		(cell["delta"] as Label).add_theme_font_size_override("font_size", delta_size)
 	var ap_size: int = maxi(12, int(30.0 * k)) if is_compact else 17
 	_ribbon_ap_label.add_theme_font_size_override("font_size", ap_size)
-	_ribbon_ap_hint_label.add_theme_font_size_override("font_size", maxi(9, roundi(ap_size * 0.68)))
-	_ribbon_ap_hint_label.visible = not modal_open
+	_ribbon_ap_box.visible = modal_open # 지도에서는 하단 턴 종료 버튼이 보여 주고, 그 버튼이 가려지는 창에서만 위에 나온다
 	_ribbon_ap_label.custom_minimum_size.x = ceilf(font.get_string_size("10/10 AP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, ap_size).x)
 	var status_size: int = maxi(MIN_FONT_SIZE, int(22.0 * k)) if is_compact else 13
 	for status_label: Label in [_day_phase_label, _day_label, _top_temp_label, _noise_label]:
@@ -5284,22 +5269,24 @@ func _build_bottom_action_panel() -> void:
 	_backpack_button.size_flags_stretch_ratio = 1.45
 	UiThemeB.apply_button_theme(_backpack_button, &"secondary")
 	_add_dock_socket_icon(_backpack_button, "icon_bag")
-	# 액션 창이 열려 있어도 가려지지 않는 작은 턴 종료 버튼. 우측 상단 AP 배지와 같은 동작이다.
-	_dock_end_turn_button = _create_button("턴 종료", _on_next_day_pressed)
+	# 행동력과 턴 종료를 한 버튼에 둔다. 액션 창이 열려 있어도 가려지지 않는다.
+	_dock_end_turn_button = _create_button("", _on_next_day_pressed)
+	_responsive_buttons.erase(_dock_end_turn_button)
 	_dock_end_turn_button.name = "DockEndTurnButton"
 	_dock_end_turn_button.size_flags_stretch_ratio = 0.7
-	UiThemeB.apply_button_theme(_dock_end_turn_button, &"secondary")
-	_add_dock_socket_icon(_dock_end_turn_button, "icon_end_turn")
-	# 행동력을 다 썼을 때만 ACTION 위에 뜨는 둥근 버튼
-	_next_day_button = _create_button("다음 날로", _on_next_day_pressed)
-	_responsive_buttons.erase(_next_day_button)
-	_next_day_button.name = "NextDayFloatButton"
-	_next_day_button.visible = false
-	for side: int in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
-		_next_day_button.set_anchor(side, 1.0)
-	for color_key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		_next_day_button.add_theme_color_override(color_key, UiThemeB.COLOR_INK)
-	_root_control.add_child(_next_day_button)
+	var end_turn_col: VBoxContainer = VBoxContainer.new()
+	end_turn_col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	end_turn_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	end_turn_col.add_theme_constant_override("separation", -4)
+	end_turn_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dock_end_turn_button.add_child(end_turn_col)
+	_dock_ap_label = _create_label("4/4 AP", 20, COLOR_TEXT)
+	_dock_end_turn_label = _create_label("턴 종료", 14, COLOR_TEXT)
+	for end_turn_line: Label in [_dock_ap_label, _dock_end_turn_label]:
+		end_turn_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		end_turn_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		end_turn_col.add_child(end_turn_line)
+	_dock_end_turn_button.draw.connect(func() -> void: end_turn_col.modulate.a = 0.55 if _dock_end_turn_button.disabled else 1.0)
 	dock_btn_row.add_child(_console_menu_button)
 	dock_btn_row.add_child(_backpack_button)
 	dock_btn_row.add_child(_action_toast_button)
@@ -5721,8 +5708,7 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 		_action_toast_button.disabled = not action_interactive
 		if not interactive and _action_toast_open:
 			close_action_toast()
-	if _next_day_button != null:
-		_next_day_button.disabled = not action_interactive
+	if _dock_end_turn_button != null:
 		_dock_end_turn_button.disabled = not action_interactive
 	if _test_combat_button != null:
 		_test_combat_button.disabled = not action_interactive
@@ -5996,76 +5982,47 @@ func _update_ap_display(current_ap: int, max_ap: int) -> void:
 		_ap_label.add_theme_color_override("font_color", COLOR_OK)
 	if _ribbon_ap_label != null:
 		_ribbon_ap_label.text = "%d/%d AP" % [current_ap, max_ap]
+		_dock_ap_label.text = _ribbon_ap_label.text
 		_ribbon_ap_label.add_theme_color_override("font_color", COLOR_WARN if current_ap <= 0 else COLOR_TEXT)
 	_refresh_day_phase_badge()
 	_refresh_end_turn_prompt(current_ap)
 
 
-## 행동력 배지를 누르면 턴을 끝낸다. 남은 행동력이 있으면 확인 창이 먼저 뜬다.
-func _on_ap_badge_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_ribbon_ap_box.accept_event()
-		trigger_ap_badge()
-
-
-func trigger_ap_badge() -> Dictionary:
-	if _next_day_button.disabled or is_any_dialog_open():
-		return {"ok": false, "reason": &"action_blocked"}
-	_play_sfx(&"sfx_ui_click")
-	return request_next_day_with_confirmation()
-
-
-func is_next_day_float_visible() -> bool:
-	return _next_day_button != null and _next_day_button.visible
-
-
-## 행동력이 0이면 배지를 강조하고, 지도 화면에서 ACTION 버튼 위에 둥근 [다음 날로] 버튼을 띄운다.
+## 행동력이 0이면 하단 턴 종료 버튼의 색을 바꾸고 천천히 깜빡여 다음 날로 넘어갈 때임을 알린다.
 func _refresh_end_turn_prompt(current_ap: int = _get_current_ap()) -> void:
-	if _next_day_button == null or _ribbon_ap_hint_label == null:
+	if _dock_end_turn_button == null:
 		return
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	var is_spent: bool = has_state and current_ap <= 0 and _is_player_alive() and not _is_player_victory()
-	_ribbon_ap_hint_label.text = _tr("ui.end_turn.badge", "턴 종료")
-	_next_day_button.text = _tr("ui.end_turn.float", "다음 날로")
-	_dock_end_turn_button.text = _ribbon_ap_hint_label.text
-	var is_board_clear: bool = not is_main_menu_open() and not _is_any_book_modal_open() and not has_pending_map_event() and not is_action_toast_open() and not _is_right_event_result_visible()
-	_next_day_button.visible = is_spent and is_board_clear
-	if is_spent == (_ribbon_ap_tween != null):
+	_dock_end_turn_label.text = _tr("ui.end_turn.float", "다음 날로") if is_spent else _tr("ui.end_turn.badge", "턴 종료")
+	if is_spent == is_end_turn_highlighted():
 		return
-	if _ribbon_ap_tween != null:
-		_ribbon_ap_tween.kill()
-		_ribbon_ap_tween = null
-	_ribbon_ap_box.self_modulate = Color.WHITE
-	if is_spent and is_inside_tree():
-		_ribbon_ap_box.self_modulate = AP_SPENT_TINT
-		_ribbon_ap_tween = create_tween()
-		if _can_play_motion():
-			_ribbon_ap_tween.set_loops()
-			_ribbon_ap_tween.tween_property(_ribbon_ap_box, "self_modulate", Color.WHITE, 0.7)
-			_ribbon_ap_tween.tween_property(_ribbon_ap_box, "self_modulate", AP_SPENT_TINT, 0.7)
-		else:
-			_ribbon_ap_tween.tween_interval(0.01)
+	if _dock_ap_tween != null:
+		_dock_ap_tween.kill()
+		_dock_ap_tween = null
+	_dock_end_turn_button.self_modulate = AP_SPENT_TINT if is_spent else Color.WHITE
+	if is_spent and is_inside_tree() and _can_play_motion():
+		_dock_ap_tween = create_tween().set_loops()
+		_dock_ap_tween.tween_property(_dock_end_turn_button, "self_modulate", Color.WHITE, 0.7)
+		_dock_ap_tween.tween_property(_dock_end_turn_button, "self_modulate", AP_SPENT_TINT, 0.7)
 
 
-func _layout_next_day_float() -> void:
-	if _next_day_button == null or _last_responsive_metrics.is_empty():
-		return
-	var vp_size: Vector2 = _last_responsive_metrics["viewport_size"]
-	var is_compact: bool = _is_compact_layout()
-	var size_px: float = roundf(NEXT_DAY_FLOAT_SIZE * (2.2 * _get_ribbon_width_scale() if is_compact else 1.0))
-	var dock_top: float = _bottom_action_panel.get_combined_minimum_size().y + float(_last_responsive_metrics["margin"])
-	var right_pad: float = float(_last_responsive_metrics["margin"]) if is_compact else maxf(12.0, (vp_size.x - _bottom_action_panel.custom_minimum_size.x) * 0.5)
-	_next_day_button.custom_minimum_size = Vector2(size_px, size_px)
-	_next_day_button.offset_right = -right_pad
-	_next_day_button.offset_left = -right_pad - size_px
-	_next_day_button.offset_bottom = -dock_top - 10.0
-	_next_day_button.offset_top = -dock_top - 10.0 - size_px
-	_next_day_button.add_theme_font_size_override("font_size", roundi(size_px * 0.17))
-	for state: Array in [["normal", UiThemeB.COLOR_GOLD_SOFT], ["hover", UiThemeB.COLOR_GOLD], ["pressed", UiThemeB.COLOR_GOLD_DARK], ["disabled", UiThemeB.COLOR_SAND]]:
-		var style: StyleBoxFlat = UiThemeB.create_panel_style(state[1], UiThemeB.COLOR_WOOD_FRAME, 4, int(size_px * 0.5), 6.0, 6.0)
-		style.shadow_color = Color(0.24, 0.16, 0.08, 0.35)
-		style.shadow_size = 6
-		_next_day_button.add_theme_stylebox_override(state[0], style)
+func is_end_turn_highlighted() -> bool:
+	return _dock_ap_tween != null or _dock_end_turn_button.self_modulate == AP_SPENT_TINT
+
+
+## 옆의 세 버튼과 구분되도록 황금 명패를 쓴다.
+func _layout_dock_end_turn_button(height: float, font_size: int) -> void:
+	_dock_end_turn_button.custom_minimum_size.y = height
+	_dock_ap_label.add_theme_font_size_override("font_size", font_size + 4)
+	_dock_end_turn_label.add_theme_font_size_override("font_size", maxi(9, roundi(font_size * 0.8)))
+	for state: Array in [["normal", "button_hover", 1.0], ["hover", "button_hover", 1.08], ["pressed", "button_pressed", 1.0], ["disabled", "button_hover", 0.75]]:
+		var style: StyleBoxTexture = _create_menu_slice_style("hud/" + str(state[1]), 0.22, 72.0, 72.0, Vector4(12.0, 4.0, 12.0, 4.0))
+		if style == null:
+			UiThemeB.apply_button_theme(_dock_end_turn_button, &"gold")
+			return
+		style.modulate_color = Color(state[2], state[2], state[2])
+		_dock_end_turn_button.add_theme_stylebox_override(state[0], style)
 
 
 func _update_vitals_display(vitals: Dictionary) -> void:

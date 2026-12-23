@@ -399,7 +399,7 @@ func _initialize() -> void:
 	assert(not hud_run._retry_button.disabled, "승리 시 Reset/Retry 버튼은 활성화되어야 함")
 	assert(
 		hud_run._forage_button.disabled
-		and hud_run._next_day_button.disabled
+		and hud_run._dock_end_turn_button.disabled
 		and hud_run._backpack_button.disabled
 		and hud_run._wash_button.disabled
 		and hud_run._campfire_button.disabled
@@ -628,7 +628,7 @@ func _initialize() -> void:
 	assert(hud_s3.present_map_event(s3_ev) and hud_s3._event_modal_layer.visible, "이벤트 발생 시 강제 모달 레이어가 표시되어야 함")
 	assert(
 		hud_s3._forage_button.disabled
-		and hud_s3._next_day_button.disabled
+		and hud_s3._dock_end_turn_button.disabled
 		and hud_s3._backpack_button.disabled
 		and hud_s3._wash_button.disabled
 		and hud_s3._campfire_button.disabled
@@ -1232,7 +1232,7 @@ func _initialize() -> void:
 		and hud_v33._campfire_button.disabled
 		and hud_v33._bottom_move_button.disabled
 		and hud_v33._tile_move_button.disabled
-		and not hud_v33._next_day_button.disabled
+		and not hud_v33._dock_end_turn_button.disabled
 		and not hud_v33._backpack_button.disabled
 		and not hud_v33._save_button.disabled,
 		"AP 0일 때 모든 AP 소모 행동 버튼은 비활성화되고 턴종료·배낭·저장은 유지되어야 함"
@@ -1404,7 +1404,7 @@ func _initialize() -> void:
 		hud_b1._console_menu_button.text == "MENU"
 		and hud_b1._action_toast_button.text == "ACTION"
 		and hud_b1._backpack_button.text.begins_with("BAG")
-		and hud_b1._next_day_button.text == "다음 날로",
+		and hud_b1._dock_end_turn_label.text == "턴 종료",
 		"하단 버튼과 [다음 날로] 라벨 불일치"
 	)
 	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 5 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button and hud_b1._action_toast_list.get_child(4) == hud_b1._cross_button, "ACTION 패널은 행 전체가 버튼인 5x1 목록이고 도하는 마지막 행이어야 함")
@@ -1740,7 +1740,7 @@ func _initialize() -> void:
 	assert(str(gs_b3.get_day_time_phase().get("en", "")) == "MORNING", "풀 AP 시 시간대는 MORNING이어야 함")
 	hud_b3.refresh_from_state()
 	assert(hud_b3._top_vitals_ribbon_panel != null and hud_b3.get_ribbon_text("hp") == "100", "상단 5대 수치 바이탈 리본 바 표시 누락")
-	assert(hud_b3._ribbon_ap_label.text.contains("4/4 AP"), "상단 바이탈 리본 바 AP 표시 누락")
+	assert(hud_b3._ribbon_ap_label.text.contains("4/4 AP") and hud_b3._dock_ap_label.text == "4/4 AP", "상단 바이탈 리본 바 AP 표시 누락")
 	assert(hud_b3._day_phase_label != null and hud_b3._day_phase_label.text == "아침" and hud_b3._day_label.text.begins_with("1일차"), "좌하단 DAY-PHASE 배지 표시 누락")
 	assert(hud_b3._backpack_button.text.contains("BAG (") and hud_b3._backpack_button.text.contains("/"), "하단 BAG 버튼 실시간 카드 수 표시 누락")
 	assert(hud_b3.open_action_toast() and hud_b3._action_toast_header_label != null and not hud_b3._action_toast_header_label.text.is_empty(), "말풍선형 2x2 액션 토스트 타일 헤더 누락")
@@ -2182,7 +2182,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud2.close_backpack_modal()
 	assert(hud2.is_action_toast_open(), "배낭을 닫으면 액션 패널이 다시 보여야 함")
 	assert(hud2.present_map_event(forage.roll_map_event_offer(Vector2i.ZERO, &"move", &"radio_clue", 1.0)), "이벤트 제시 실패")
-	assert(hud2._event_choice_box.visible and not hud2._action_toast_panel.visible and hud2._action_toast_button.disabled and hud2._next_day_button.disabled and hud2._backpack_button.disabled, "이벤트 중에는 우측 패널이 이벤트로 전환되고 행동이 잠겨야 함")
+	assert(hud2._event_choice_box.visible and not hud2._action_toast_panel.visible and hud2._action_toast_button.disabled and hud2._dock_end_turn_button.disabled and hud2._backpack_button.disabled, "이벤트 중에는 우측 패널이 이벤트로 전환되고 행동이 잠겨야 함")
 	assert(hud2._event_choice_box.find_child("CornerCloseButton", true, false) == null and not hud2.toggle_action_toast() and hud2.has_pending_map_event(), "강제 이벤트는 선택 전까지 닫거나 액션 패널로 바꿀 수 없어야 함")
 	hud2.trigger_resolve_map_event(&"safe")
 	assert(not hud2.has_pending_map_event() and hud2._is_right_event_result_visible() and not hud2._action_toast_panel.visible, "이벤트 결과도 우측 영역에 표시되어야 함")
@@ -3186,34 +3186,23 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.refresh_from_state()
 	assert(hud.get_ribbon_text("body_temp") == "33.8!" and not hud._top_temp_label.text.contains("체온") and hud._ribbon_gauge_row.get_child_count() == 6, "체온은 오른쪽 수치 칸에 있어야 함")
 
-	# B-4: 배지로 일찍 끝내기, 행동력 0이면 [다음 날로]
-	gs.reset_state(false)
-	hud.refresh_from_state()
-	assert(not hud.is_next_day_float_visible() and bool(hud.trigger_ap_badge()["needs_confirm"]) and hud.is_end_turn_confirm_visible(), "행동력이 남으면 배지를 눌렀을 때 확인 창이 떠야 함")
-	assert(not bool(hud.trigger_ap_badge()["ok"]), "창이 떠 있으면 배지가 눌리면 안 됨")
-	hud.cancel_end_turn_dialog()
-	gs.consume_ap(gs.current_ap)
-	assert(hud.is_next_day_float_visible() and hud._ribbon_ap_tween != null, "행동력 0이면 버튼과 배지 강조가 나와야 함")
-	hud.open_backpack_modal()
-	assert(not hud.is_next_day_float_visible(), "가방이 열리면 버튼은 비켜야 함")
-	hud.close_backpack_modal()
-	var day_before: int = gs.day
-	hud._next_day_button.pressed.emit()
-	assert(gs.day == day_before + 1 and not hud.is_next_day_float_visible() and hud._ribbon_ap_tween == null, "버튼을 누르면 확인 없이 다음 날로 가야 함")
-	hud.close_sleep_summary_modal()
-
-	# 액션 창이 열려 있어도 하단의 작은 턴 종료 버튼을 쓸 수 있다
+	# B-4: 행동력 표시와 턴 종료는 하단 버튼 하나에 있고, 액션 창이 열려 있어도 쓸 수 있다
 	gs.reset_state(false)
 	hud.refresh_from_state()
 	hud.toggle_action_toast()
 	assert(hud.is_action_toast_open() and hud._dock_end_turn_button.is_visible_in_tree() and not hud._dock_end_turn_button.disabled, "액션 창이 열려도 턴 종료 버튼이 보여야 함")
+	assert(not hud._ribbon_ap_box.visible and hud._dock_ap_label.text == "4/4 AP" and hud._dock_end_turn_label.text == "턴 종료" and not hud.is_end_turn_highlighted(), "지도에서는 하단 버튼에만 행동력이 나와야 함")
 	hud._dock_end_turn_button.pressed.emit()
 	assert(hud.is_end_turn_confirm_visible() and gs.day == 1, "행동력이 남으면 확인 창이 떠야 함")
 	hud.cancel_end_turn_dialog()
 	gs.consume_ap(gs.current_ap)
-	assert(hud.is_action_toast_open(), "행동력을 다 써도 액션 창은 열려 있어야 함")
+	assert(hud.is_action_toast_open() and hud.is_end_turn_highlighted() and hud._dock_ap_label.text == "0/4 AP" and hud._dock_end_turn_label.text == "다음 날로", "행동력 0이면 하단 버튼이 강조되어야 함")
+	hud.open_backpack_modal()
+	assert(hud._ribbon_ap_box.visible and hud._ribbon_ap_label.text == "0/4 AP", "가방에서는 위쪽에 행동력이 나와야 함")
+	hud.close_backpack_modal()
+	assert(not hud._ribbon_ap_box.visible, "가방을 닫으면 위쪽 행동력은 사라져야 함")
 	hud._dock_end_turn_button.pressed.emit()
-	assert(gs.day == 2, "행동력이 0이면 바로 다음 날로 가야 함")
+	assert(gs.day == 2 and not hud.is_end_turn_highlighted(), "행동력이 0이면 확인 없이 다음 날로 가고 강조가 꺼져야 함")
 	hud.close_sleep_summary_modal()
 	hud.close_action_toast()
 
