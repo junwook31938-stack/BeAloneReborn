@@ -558,7 +558,7 @@ func _initialize() -> void:
 		gs_ui.add_card({"id": "pack_item_%d" % card_idx}, true)
 	assert(hud_ui.open_backpack_modal() and hud_ui.is_backpack_modal_open(), "배낭 행렬 모달 열기 실패")
 	assert(hud_ui._backpack_grid.get_child_count() == 45, "배낭 행렬에 보유 카드 45장이 모두 렌더링되어야 함")
-	assert(hud_ui._backpack_count_label.text.contains("45 / 44") and hud_ui._backpack_warning_label.text.contains("한도 초과") and hud_ui._backpack_warning_label.text.contains("이동 차단"), "배낭 모달에 근력 보정 한도 초과 경고 배지 및 이동 차단 안내가 표시되어야 함")
+	assert(hud_ui._backpack_weight_label.text.contains("45 / 44") and hud_ui._backpack_warning_label.text.contains("한도 초과") and hud_ui._backpack_warning_label.text.contains("이동 차단"), "배낭 모달에 근력 보정 한도 초과 경고 배지 및 이동 차단 안내가 표시되어야 함")
 	hud_ui.close_backpack_modal()
 	assert(not hud_ui.is_backpack_modal_open(), "배낭 모달 닫기 실패")
 
@@ -1428,9 +1428,9 @@ func _initialize() -> void:
 	)
 	assert(
 		hud_b1.is_sleep_summary_visible()
-		and hud_b1._sleep_zone_label.text.contains("SAFE ZONE")
-		and hud_b1._sleep_autosave_badge_label.text.contains("GAME AUTO-SAVED"),
-		"수면 결과 모달에 SAFE ZONE 판정과 GAME AUTO-SAVED 배지가 표시되어야 함"
+		and hud_b1._sleep_zone_label.text.contains("안전 구역")
+		and hud_b1._sleep_autosave_badge_label.text.contains("자동 저장 완료"),
+		"수면 결과 모달에 안전 구역 판정과 자동 저장 표시가 표시되어야 함"
 	)
 	hud_b1.close_sleep_summary_modal()
 
@@ -1452,7 +1452,7 @@ func _initialize() -> void:
 		and gs_b1.stress == 30 - gs_script.SLEEP_DANGER_STRESS_RELIEF,
 		"위험 구역 수면은 차등 스트레스 감소(-5)가 적용되어야 함: " + str(danger_sleep)
 	)
-	assert(hud_b1.is_sleep_summary_visible() and hud_b1._sleep_zone_label.text.contains("DANGER ZONE"), "위험 구역 수면 시 DANGER ZONE 배너가 표시되어야 함")
+	assert(hud_b1.is_sleep_summary_visible() and hud_b1._sleep_zone_label.text.contains("위험 구역"), "위험 구역 수면 시 위험 구역 판정이 표시되어야 함")
 	hud_b1.close_sleep_summary_modal()
 
 	# 4) 상단 HUD 아래 접이식 'ACTIVE EFFECTS ▼' 탭(버프/패시브/디버프 잔여 턴 + 모바일 +N 더보기) + 세이브 왕복
@@ -1617,7 +1617,7 @@ func _initialize() -> void:
 	assert(hud_b3._backpack_ap_guide_label != null and hud_b3._backpack_ap_guide_label.text.contains("전투") and hud_b3._backpack_ap_guide_label.text.contains("캠프"), "전투/캠프 AP 안내 배너가 표시되어야 함")
 	var weight_info: Dictionary = gs_b3.get_inventory_weight_info()
 	assert(float(weight_info.get("current", 0.0)) > 0.0 and float(weight_info.get("max", 0.0)) >= 30.0, "무게 게이지 산출 이상")
-	assert(hud_b3._backpack_weight_bar != null and hud_b3._backpack_weight_label.text.contains("Cards"), "배낭 카드 용량 게이지 UI 표시 누락")
+	assert(hud_b3._backpack_weight_bar != null and hud_b3._backpack_weight_label.text.contains("%d / 40" % gs_b3.get_card_count()), "배낭 카드 용량 게이지 UI 표시 누락")
 	assert(hud_b3._backpack_equip_slot_buttons.size() == 3, "장비 슬롯은 3칸(무기/방어구/도구)이어야 함")
 
 	# 장비 3칸 장착 (spear -> weapon, leather_vest -> armor, compass -> accessory)
@@ -1755,7 +1755,7 @@ func _initialize() -> void:
 	assert(not hud_script.get_category_card_path(&"poi", "tent", true).is_empty() and not hud_script.get_category_card_path(&"poi", "supply_post", true).is_empty(), "신규 POI 카드(tent/supply_post) 매핑 로드 실패")
 	assert(hud_b3.open_backpack_modal(hud_script.BACKPACK_TAB_RELIQUARY), "RELIQUARY 탭 열기 실패")
 	assert(hud_b3._backpack_reliquary_box.visible and not hud_b3._backpack_scroll.visible, "RELIQUARY 탭 표시 전환 실패")
-	assert(hud_b3._backpack_derived_stats_label != null and hud_b3._backpack_derived_stats_label.text.contains("Attack"), "좌측 캐릭터 파생 스탯 표시 누락")
+	assert(hud_b3._backpack_derived_chips.size() == 4 and (hud_b3._backpack_derived_chips["attack"]["chip"] as Control).tooltip_text.begins_with("공격력"), "좌측 캐릭터 파생 스탯 표시 누락")
 	assert(hud_b3.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and hud_b3.select_backpack_card(0), "배낭 카드 선택 실패")
 	var cnt_before_discard: int = gs_b3.get_card_count()
 	assert(bool(hud_b3.trigger_discard_selected_card(0).get("ok", false)) and gs_b3.get_card_count() == cnt_before_discard - 1, "배낭 DISCARD 버리기 동작 실패")
@@ -1816,7 +1816,7 @@ func _initialize() -> void:
 	assert(hud_b3._sleep_ap_label != null and hud_b3._sleep_ap_label.text.contains("AP"), "4단계 수면 STAT CHANGES AP 회복 표시 누락")
 	assert(hud_b3._sleep_night_event_label != null and hud_b3._sleep_night_event_label.text.contains("야간 상태"), "4단계 수면 NIGHT EVENTS 표시 누락")
 	assert(hud_b3._sleep_objective_label != null and hud_b3._sleep_objective_label.text.contains("목표:"), "4단계 수면 다음 날 새벽 목표 표시 누락")
-	assert(hud_b3._sleep_confirm_button.text.contains("WAKE UP"), "4단계 수면 WAKE UP 버튼 라벨 누락")
+	assert(hud_b3._sleep_confirm_button.text.contains("다음 날 시작"), "4단계 수면 다음 날 시작 버튼 라벨 누락")
 	hud_b3.close_sleep_summary_modal()
 
 	var test_auto_s4: String = "user://smoke_stage4_auto.json"
@@ -2027,6 +2027,7 @@ func _initialize() -> void:
 	_test_new_tools(gs_script, hud_script)
 	_test_relics(gs_script, hud_script)
 	_test_endings(gs_script, hud_script)
+	await _test_mockup_windows(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2144,8 +2145,8 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(hud2.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud2.select_backpack_card(0), "배낭 카드 선택 실패")
 	assert(not hud2._left_panel.visible and not hud2._top_bar_panel.visible, "배낭을 열면 보드 패널은 숨겨져야 함")
 	var pol_entry: Dictionary = hud2._backpack_vital_bars["infection"] as Dictionary
-	assert((pol_entry["preview"] as ColorRect).visible and (pol_entry["val"] as Label).text.contains("(+10)") and (hud2._ribbon_cells["infection"]["delta"] as Label).text == "+10", "적용 전 감염 변화가 반투명 오버레이와 수치로 표시되어야 함")
-	assert(hud2.select_backpack_card(1) and hud2._backpack_stats_summary_label.text.contains("STR 2 (+1)") and gs.get_card_limit() == 40, "장착 전 근력 변화 미리보기는 상태를 바꾸지 않고 표시되어야 함")
+	assert((pol_entry["preview"] as ColorRect).visible and (pol_entry["delta"] as Label).text == "+10" and (hud2._ribbon_cells["infection"]["delta"] as Label).text == "+10", "적용 전 감염 변화가 반투명 오버레이와 수치로 표시되어야 함")
+	assert(hud2.select_backpack_card(1) and (hud2._backpack_stat_badges["strength"]["value"] as Label).text == "2" and (hud2._backpack_stat_badges["strength"]["delta"] as Label).text == "+1" and gs.get_card_limit() == 40, "장착 전 근력 변화 미리보기는 상태를 바꾸지 않고 표시되어야 함")
 	hud2.close_backpack_modal()
 	assert((hud2._ribbon_cells["infection"]["delta"] as Label).text != "+10" and hud2._left_panel.visible and hud2._top_bar_panel.visible, "배낭을 닫으면 미리보기가 지워지고 보드 패널이 복원되어야 함")
 	# 32) 배치 3: 하단 버튼 순서, X 닫기 버튼(잠금 모달 제외), 60/30% 색 임계치, 시작 시 패널 노출 기본값
@@ -3659,3 +3660,54 @@ func _make_ending_board(gs_script: GDScript, hud_script: GDScript, hist: String)
 	b["hud"].auto_save_enabled = true
 	b["hud"]._auto_save_path = TEST_SAVE_PATH
 	return b
+
+
+# 56) 시안 v2 창 4종: 턴 종료 카드, 메뉴, 가방 상태·스탯창, 수면 경고
+func _test_mockup_windows(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var map = board["map"]
+	var gs = board["gs"]
+
+	# 턴 종료: 오른쪽 아래 카드, 지도는 밝게 두되 터치는 막는다
+	gs.refill_ap()
+	hud.request_next_day_with_confirmation()
+	await process_frame
+	var panel: PanelContainer = hud._end_turn_confirm_panel
+	assert(panel.anchor_left == 1.0 and panel.anchor_top == 1.0 and hud._end_turn_confirm_layer.color.a == 0.0 and map.is_interaction_locked(), "턴 종료 카드는 우측 하단에 있고 뒤쪽 지도는 잠겨야 함")
+	assert(hud._end_turn_yes_button.text == "AP 4 남기고 휴식" and hud._end_turn_no_button.text == "계속 행동" and hud._end_turn_token_row.get_child_count() == 4, "잔여 행동력 토큰과 버튼 문구 불일치")
+	hud.cancel_end_turn_dialog()
+
+	# 메뉴: 켬/끔 표시가 실제 설정을 따른다
+	hud.open_console_menu_modal()
+	hud.set_legacy_log_bar_visible(false)
+	assert(hud._console_menu_toggle_log_button.get_node("KitGlyph").kind == &"box_off", "꺼진 패널은 빈 상자로 보여야 함")
+	hud.set_legacy_log_bar_visible(true)
+	assert(hud._console_menu_toggle_log_button.get_node("KitGlyph").kind == &"box_on", "켜진 패널은 체크로 보여야 함")
+	hud.set_locale_code("en")
+	assert(hud._console_menu_title_label.text == "Menu · Settings", "언어를 바꾸면 열린 메뉴도 바뀌어야 함")
+	hud.set_locale_code("ko")
+	hud.close_console_menu_modal()
+
+	# 가방: 왼쪽 40/40/20, 막대 6종, 배지 6개
+	gs.apply_stat_modifier("agility", 1)
+	gs.apply_stat_modifier("finesse", -1)
+	hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE)
+	for i: int in range(3):
+		await process_frame
+	assert(hud._backpack_vital_bars.size() == 6 and (hud._backpack_vital_bars["body_temp"]["val"] as Label).text == "36.5℃" and (hud._backpack_vital_bars["hp"]["val"] as Label).text == "100 / 100", "상태창은 막대 안에 수치 6종을 보여야 함")
+	assert(hud._backpack_stat_badges.size() == 6 and (hud._backpack_stat_badges["agility"]["value"] as Label).text == "3▲" and (hud._backpack_stat_badges["finesse"]["value"] as Label).text == "1▼", "버프·디버프 화살표 불일치")
+	var sections: Node = hud._backpack_popup_panel.find_child("BackpackLeftSections", true, false)
+	var heights: Array = ["BackpackVitalsSection", "BackpackStatsSection", "BackpackEquipmentSlotsRow"].map(func(n: String) -> float: return (sections.find_child(n, false, false) as Control).size.y)
+	var total: float = heights[0] + heights[1] + heights[2]
+	assert(absf(heights[0] / total - 0.4) < 0.02 and absf(heights[1] / total - 0.4) < 0.02 and absf(heights[2] / total - 0.2) < 0.02, "왼쪽 칸 비율은 40/40/20이어야 함: %s" % [heights])
+	hud.close_backpack_modal()
+
+	# 수면: 경고 단계
+	hud.show_sleep_summary_modal({"day": 3, "outdoor_temp": 2.0, "outdoor_temp_delta": -5.0, "enemies_spawned_count": 2})
+	assert(["temp", "enemy", "noise"].map(func(k: String) -> int: return hud._sleep_alert_cards[k]["card"].get_meta("level")) == [2, 1, 0], "기온 위험·적 주의·소음 평온이어야 함")
+	hud.show_sleep_summary_modal({"day": 3, "outdoor_temp": 20.0})
+	assert(hud._sleep_alert_cards["temp"]["card"].get_meta("level") == 0 and hud._sleep_alert_cards["enemy"]["value"].text == "0", "평온한 밤에는 경고가 없어야 함")
+	hud.close_sleep_summary_modal()
+	_free_board(board)
+	print("[PASS] 56. 시안 v2 창 4종(턴 종료·메뉴·가방·수면) 확인")
