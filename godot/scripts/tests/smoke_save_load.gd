@@ -304,6 +304,7 @@ func _initialize() -> void:
 	hud.set_foraging_system(forage_sys)
 
 	var ev_offer: Dictionary = forage_sys.roll_map_event_offer(Vector2i.ZERO, &"move", &"radio_clue", 1.0)
+	ev_offer["check_options"]["forced_die"] = 6 # 판정 성공 = 표시된 풀 보상
 	assert(hud.present_map_event(ev_offer) and hud.has_pending_map_event(), "HUD 이벤트 오퍼 등록 실패")
 	var ev_resolved: Dictionary = hud.trigger_resolve_map_event(&"risky")
 	assert(bool(ev_resolved.get("ok", false)) and not hud.has_pending_map_event(), "HUD 이벤트 risky 분기 실행 실패")
@@ -2021,6 +2022,7 @@ func _initialize() -> void:
 	_test_legacy_item_ids(gs_script)
 	await _test_batch_b(gs_script, hud_script)
 	await _test_batch_c(gs_script, hud_script)
+	await _test_event_checks(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -3290,3 +3292,58 @@ func _test_batch_c(gs_script: GDScript, hud_script: GDScript) -> void:
 
 func _count_id(gs: Node, id: String) -> int:
 	return gs.get_cards().filter(func(c: Dictionary) -> bool: return str(c.get("id", "")) == id).size()
+
+
+# 51) Batch D: 맵 이벤트 10종 판정(스탯 + 아이템 >= DC), 성공은 풀 보상·실패는 축소, 표시와 굴림의 일치
+func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
+	var forage_script: GDScript = load("res://scripts/core/foraging_system.gd")
+	var stats: Dictionary = {}
+	for event_id: StringName in forage_script.get_map_event_ids():
+		var opts: Dictionary = forage_script.get_event_check_options(event_id)
+		assert(not opts.is_empty() and gs_script.CORE_STAT_KEYS.has(opts["stat"]), "%s 판정이 있어야 함" % event_id)
+		stats[opts["stat"]] = true
+		for item_id: String in opts["bonus_items"]:
+			assert(not forage_script.get_item_definition(item_id).is_empty(), "%s 보정 아이템 미정의: %s" % [event_id, item_id])
+	assert(stats.size() == 6, "여섯 스탯이 모두 한 번 이상 쓰여야 함")
+
+	var gs = gs_script.new()
+	gs.reset_state(false)
+	var hud = hud_script.new()
+	hud.auto_bind_sibling_map_view = false
+	hud.set_game_state(gs)
+	var forage = forage_script.new(null, gs, 3)
+	hud.set_foraging_system(forage)
+	hud._build_ui()
+	for event_id: StringName in forage_script.get_map_event_ids():
+		var got: Array[int] = []
+		for die: int in [6, 1]:
+			gs.reset_state(false)
+			forage.reset_noise()
+			var offer: Dictionary = forage.roll_map_event_offer(Vector2i.ZERO, &"move", event_id)
+			offer["check_options"]["forced_die"] = die
+			hud.present_map_event(offer)
+			assert(hud._event_risky_button.text.contains("목표 %d" % int(offer["check_options"]["dc"])) and not hud._event_safe_button.text.contains("목표"), "%s 버튼에 판정 구성이 보여야 함" % event_id)
+			var res: Dictionary = hud.trigger_resolve_map_event(&"risky")
+			assert(bool(res["check_failed"]) == (die == 1), "%s 주사위 %d 판정 결과 불일치" % [event_id, die])
+			assert(bool(res["combat_triggered"]) == (die == 1 and [&"checkpoint", &"hunting_trail"].has(event_id)), "%s 전투 전환 조건 불일치" % event_id)
+			if not bool(res["combat_triggered"]):
+				assert(hud._popup_rolls_label.text.contains("주사위 %d" % die), "결과창에 합산 내역이 보여야 함")
+			got.append((res["added_cards"] as Array).size())
+			hud.close_manual_combat(true)
+		assert(got[0] > got[1], "%s 실패 보상은 성공보다 적어야 함: %s" % [event_id, got])
+
+	# 아이템 보정: 가장 큰 것 하나만, 장착 중이어도 적용
+	gs.reset_state(false)
+	var car: Dictionary = forage_script.get_event_check_options(&"abandoned_car")
+	car["forced_die"] = 2
+	assert(not bool(forage.roll_check(&"abandoned_car", car, gs)["success"]), "맨손 근력 2 + 주사위 2는 7에 못 미쳐야 함")
+	gs.add_card({"id": "knife"})
+	gs.add_card({"id": "crowbar"})
+	var pried: Dictionary = forage.roll_check(&"abandoned_car", car, gs)
+	assert(int(pried["tool_bonus"]) == 3 and pried["breakdown"]["tool_source"] == "crowbar" and bool(pried["success"]), "지렛대 +3 하나만 더해져야 함")
+	hud.present_map_event(forage.roll_map_event_offer(Vector2i.ZERO, &"move", &"abandoned_car"))
+	assert(hud._event_risky_button.text.contains("주사위 + 근력(+2) + 지렛대(+3) / 목표 7"), "버튼 판정 문구 불일치: %s" % hud._event_risky_button.text)
+	assert(forage_script.get_event_check_options(&"well_spring")["bonus_items"]["grappling_hook"] == 2 and not forage_script.get_event_check_options(&"abandoned_car")["bonus_items"].has("grappling_hook"), "갈고리 보정은 민첩·손재주 판정에만 있어야 함")
+	hud.free()
+	gs.free()
+	print("[PASS] 51. 맵 이벤트 10종 스탯·아이템 판정과 표시 일치 확인")

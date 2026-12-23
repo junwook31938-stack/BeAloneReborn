@@ -1899,11 +1899,13 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 		var chk_v: Variant = foraging.call("roll_check", pending_check_type, check_opts, _game_state)
 		if chk_v is Dictionary:
 			check_res = chk_v as Dictionary
+			if check_opts.has("bonus_items"):
+				check_res["summary_line"] = _format_event_check_result(check_res)
 			log_check_result(check_res)
 			check_failed = not bool(check_res.get("success", true))
 
 	_noise_event_deferred = true
-	var res_variant: Variant = foraging.call("resolve_map_event", event_id, choice, coord, source, _game_state)
+	var res_variant: Variant = foraging.call("resolve_map_event", event_id, choice, coord, source, _game_state, true, not check_failed)
 	_noise_event_deferred = false
 	if not (res_variant is Dictionary):
 		return {"ok": false, "reason": &"invalid_event_result"}
@@ -1953,8 +1955,8 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 
 	# 위험 선택지: 바로 전투하지 않고 2~3칸 밖에서 적이 다가온다
 	_action_spawned_enemy = false
-	if _is_player_alive() and foraging.has_method("roll_event_approach"):
-		var approacher: Dictionary = foraging.call("roll_event_approach", event_id, normalized_choice, coord, _next_encounter_seq, _game_state) as Dictionary
+	if _is_player_alive() and (check_res.is_empty() or check_failed) and foraging.has_method("roll_event_approach"):
+		var approacher: Dictionary = foraging.call("roll_event_approach", event_id, normalized_choice, coord, _next_encounter_seq, _game_state, -1.0, ForagingSystem.EVENT_APPROACH_FAIL_MULT if check_failed else 1.0) as Dictionary
 		if not approacher.is_empty():
 			_next_encounter_seq += 1
 			_action_spawned_enemy = bool(approacher.get("is_new", false))
@@ -7066,6 +7068,9 @@ func _refresh_event_choice_ui() -> void:
 	_layout_event_art_frame()
 	_event_safe_button.text = str(safe_meta.get("label", "안전 선택"))
 	_event_risky_button.text = str(risky_meta.get("label", "위험 선택"))
+	var check_text: String = _format_event_check_preview(_pending_map_event)
+	if not check_text.is_empty():
+		_event_risky_button.text += "\n" + check_text
 	_event_choice_box.visible = true
 	if _event_modal_layer != null:
 		_event_modal_layer.visible = true
@@ -7076,6 +7081,41 @@ func _refresh_event_choice_ui() -> void:
 	var interactive: bool = has_state and _is_player_alive() and not _is_player_victory()
 	_event_safe_button.disabled = not interactive
 	_event_risky_button.disabled = not interactive
+
+
+func _format_check_bonus_parts(check_res: Dictionary) -> String:
+	var bd: Dictionary = check_res.get("breakdown", {}) as Dictionary
+	var text: String = ""
+	if int(bd.get("tool_bonus", 0)) != 0:
+		text += " + %s(%s)" % [_get_item_display_name({"id": bd["tool_source"]}, false), _format_signed(int(bd["tool_bonus"]))]
+	if int(bd.get("infection_penalty", 0)) != 0:
+		text += " + %s(%s)" % [_tr("ui.event.check_infection", "감염"), _format_signed(int(bd["infection_penalty"]))]
+	return text
+
+
+func _get_stat_label(stat: String) -> String:
+	return _tr("ui.stat.%s" % stat, str(ForagingSystem.EVENT_STAT_LABELS.get(stat, stat)))
+
+
+## 위험 선택지 버튼에 붙는 판정 구성과 성공 확률. 실제 굴림과 같은 계산(roll_check)을 쓴다.
+func _format_event_check_preview(event_offer: Dictionary) -> String:
+	var options: Dictionary = (event_offer.get("check_options", {}) as Dictionary).duplicate()
+	if not options.has("bonus_items") or _foraging_system == null:
+		return ""
+	options["forced_die"] = 1
+	var res: Dictionary = _foraging_system.call("roll_check", event_offer["check_type"], options, _game_state)
+	if not bool(res.get("ok", false)):
+		return ""
+	var win_faces: int = clampi(7 - (int(res["dc"]) - (int(res["total"]) - 1)), 0, 6)
+	return "%s · %s" % [
+		_tr("ui.event.check_formula", "주사위 + %s(%s)%s / 목표 %d", [_get_stat_label(res["stat"]), _format_signed(int(res["stat_bonus"])), _format_check_bonus_parts(res), int(res["dc"])]),
+		_tr("ui.event.check_chance", "성공 %d%%", [roundi(win_faces * 100.0 / 6.0)]),
+	]
+
+
+func _format_event_check_result(res: Dictionary) -> String:
+	var outcome: String = _tr("ui.event.check_success", "판정 성공") if bool(res["success"]) else _tr("ui.event.check_fail", "판정 실패")
+	return _tr("ui.event.check_result", "%s %d / 목표 %d (주사위 %d + %s(%s)%s)", [outcome, int(res["total"]), int(res["dc"]), int(res["die"]), _get_stat_label(res["stat"]), _format_signed(int(res["stat_bonus"])), _format_check_bonus_parts(res)])
 
 
 ## 가로형 소음 그림(event_noise.png)에 투명 여백이 있으면 불투명한 안쪽만 16:9로 잘라 쓴다. 여백이 없으면 그대로 쓴다.
@@ -7202,6 +7242,9 @@ func _show_event_result_popup(
 		_popup_rolls_label.text = "소음 변화: %d (소음 감쇠)" % noise_delta
 	else:
 		_popup_rolls_label.text = "소음 변화: 없음"
+	var check_line: String = str((ev.get("check_result", {}) as Dictionary).get("summary_line", ""))
+	if not check_line.is_empty():
+		_popup_rolls_label.text = "%s\n%s" % [check_line, _popup_rolls_label.text]
 	_popup_deltas_label.text = "생존 변화: %s" % delta_summary
 	var skipped_variant: Variant = ev.get("skipped_cards", [])
 	var skipped_count: int = (skipped_variant as Array).size() if skipped_variant is Array else 0

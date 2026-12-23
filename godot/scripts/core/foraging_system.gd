@@ -326,7 +326,7 @@ const ITEM_EFFECTS: Dictionary = {
 # - threat: 타일 정보창·마커에 쓰는 예상 위협도(low/medium/high)
 # - choices[].outcome: 결과 데이터. hint가 없으면 outcome에서 효과 요약을 자동 생성해 표시와 실제 결과를 일치시킨다.
 #   (기존 3종은 resolve_map_event()의 전용 분기와 수기 hint를 유지한다)
-# - outcome.check: 위험 분기 판정. 실패 시 enemy 프리셋과 전투로 전환한다.
+# - 위험 분기 판정은 EVENT_CHECKS에 모아 둔다. choices[].outcome은 판정에 성공했을 때의 결과다.
 # V2-20 이동 중 스폰과 위험 선택지 접근 스폰
 const MOVE_SPAWN_BASE_CHANCE: float = 0.10
 const MOVE_SPAWN_ROAD_BONUS: float = 0.05
@@ -335,6 +335,25 @@ const MOVE_SPAWN_FIRST_DAY: int = 2
 const EVENT_APPROACH_CHANCE: float = 0.35
 const EVENT_APPROACH_HIGH_CHANCE: float = 0.50 # 위협 high 이벤트와 신호탄
 const EVENT_THREAT_LABELS: Dictionary = {&"low": "낮음", &"medium": "보통", &"high": "높음"}
+const EVENT_APPROACH_FAIL_MULT: float = 2.0 # 판정에 성공하면 적이 오지 않고, 실패하면 확률이 두 배가 된다
+
+# STAT-03 위험 분기 판정: 주사위(1~6) + 스탯 + 가진 아이템 중 가장 큰 보정 1개 >= dc 이면 풀 보상.
+# fail: keep = 실패해도 남는 보상 순번, hp/stress/infection/noise = 추가로 더해지는 손해, enemy = 바로 전투하는 적
+const EVENT_CHECKS: Dictionary = {
+	&"supply_cache": {"stat": "investigation", "dc": 6, "items": {"torch": 2, "crowbar": 2}, "fail": {"keep": [1], "noise": 1}},
+	&"noise_trap": {"stat": "finesse", "dc": 6, "items": {"lockpick": 3, "knife": 2, "scrap_knife": 1}, "fail": {"keep": [], "hp": -3, "noise": 1}},
+	&"radio_clue": {"stat": "investigation", "dc": 6, "items": {"scrap_metal": 1, "duct_tape": 2}, "fail": {"keep": [0], "stress": 8, "noise": 1}},
+	&"abandoned_car": {"stat": "strength", "dc": 7, "items": {"crowbar": 3, "spear": 1, "knife": 1}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
+	&"checkpoint": {"stat": "agility", "dc": 6, "items": {}, "fail": {"keep": [1], "enemy": &"raider", "enemy_label": "약탈자"}},
+	&"hunting_trail": {"stat": "agility", "dc": 6, "items": {"snare": 3, "spear": 1}, "fail": {"keep": [0], "enemy": &"feral_dog", "enemy_label": "야생 들개"}},
+	&"shrine_camp": {"stat": "willpower", "dc": 6, "items": {"torch": 2, "chocolate": 1}, "fail": {"keep": [1], "stress": 6, "infection": 2}},
+	&"well_spring": {"stat": "agility", "dc": 7, "items": {"rope": 3}, "fail": {"keep": [0], "hp": -6}},
+	&"signal_flare": {"stat": "finesse", "dc": 6, "items": {"flint": 1, "matches": 2}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
+	&"quarantine_crate": {"stat": "medicine", "dc": 7, "items": {"medkit": 3, "antibiotics": 2, "bandage": 1}, "fail": {"keep": [1], "hp": -2, "infection": 6}},
+}
+const EVENT_HOOK_BONUS: int = 2 # 갈고리 밧줄은 민첩·손재주 판정 어디에나 도움이 된다
+const EVENT_STAT_LABELS: Dictionary = {"strength": "근력", "agility": "민첩", "investigation": "조사", "medicine": "의술", "finesse": "손재주", "willpower": "정신력"}
+
 const MAP_EVENTS: Dictionary = {
 	&"supply_cache": {
 		"id": &"supply_cache",
@@ -345,7 +364,7 @@ const MAP_EVENTS: Dictionary = {
 		"reward_pool": ["canned_food", "water_bottle", "chocolate"],
 		"choices": {
 			&"safe": {"label": "신중히 수색", "hint": "식량/식수 1장 · 소음 없음"},
-			&"risky": {"label": "깊숙이 뒤지기", "hint": "보급 2장 · 체력-4 · 정신력-2 · 허기-2 · 감염+3 · 소음+2 · 유물 가능성"},
+			&"risky": {"label": "깊숙이 뒤지기", "hint": "보급 2장 · 체력-4 · 정신력-2 · 허기-2 · 감염+3 · 소음+2 · 유물 가능성", "reward_count": 2},
 		},
 	},
 	&"noise_trap": {
@@ -371,7 +390,7 @@ const MAP_EVENTS: Dictionary = {
 		"reward_card_id": "radio_clue",
 		"choices": {
 			&"safe": {"label": "신호만 기록", "hint": "무전 단서 · 정신력+6 · 소음-1"},
-			&"risky": {"label": "응답 송신", "hint": "무전 단서, 초콜릿 · 정신력+12 · 갈증-2 · 소음+2 · 유물 가능성"},
+			&"risky": {"label": "응답 송신", "hint": "무전 단서, 초콜릿 · 정신력+12 · 갈증-2 · 소음+2 · 유물 가능성", "reward_count": 2},
 		},
 	},
 	&"abandoned_car": {
@@ -397,7 +416,6 @@ const MAP_EVENTS: Dictionary = {
 			&"safe": {"label": "외곽 초소만 수색", "outcome": {"cards": ["bandage"], "stress": 2}},
 			&"risky": {"label": "안쪽 막사 진입", "outcome": {
 				"cards": ["medkit", "ration_pack"], "stress": 4, "noise": 1,
-				"check": {"type": &"event_stealth", "label": "은밀 진입", "stat": "agility", "stat_label": "민첩", "dc": 6, "enemy": &"raider", "enemy_label": "약탈자"},
 			}},
 		},
 	},
@@ -412,7 +430,6 @@ const MAP_EVENTS: Dictionary = {
 			&"safe": {"label": "주변 열매만 채집", "outcome": {"cards": ["wild_berry"], "stress": -2}},
 			&"risky": {"label": "끝까지 추적", "outcome": {
 				"cards": ["dried_meat", "dried_meat"], "hunger": -3, "thirst": -3,
-				"check": {"type": &"event_tracking", "label": "추적", "stat": "agility", "stat_label": "민첩", "dc": 6, "enemy": &"feral_dog", "enemy_label": "야생 들개"},
 			}},
 		},
 	},
@@ -1498,14 +1515,13 @@ static func get_event_approach_chance(event_id: StringName, choice: StringName) 
 	if normalize_event_choice(choice) != EVENT_CHOICE_RISKY or not MAP_EVENTS.has(event_id):
 		return 0.0
 	var threat: StringName = get_map_event_threat(event_id)
-	var risky: Dictionary = ((MAP_EVENTS[event_id] as Dictionary)["choices"] as Dictionary)[EVENT_CHOICE_RISKY] as Dictionary
-	if threat == &"low" or (risky.get("outcome", {}) as Dictionary).has("check"):
+	if threat == &"low" or get_event_check_fail(event_id).has("enemy"):
 		return 0.0
 	return EVENT_APPROACH_HIGH_CHANCE if threat == &"high" or event_id == &"signal_flare" else EVENT_APPROACH_CHANCE
 
 
-func roll_event_approach(event_id: StringName, choice: StringName, coord: Vector2i, spawn_seq: int = 0, game_state_override: Node = null, forced_roll: float = -1.0) -> Dictionary:
-	var chance: float = get_event_approach_chance(event_id, choice)
+func roll_event_approach(event_id: StringName, choice: StringName, coord: Vector2i, spawn_seq: int = 0, game_state_override: Node = null, forced_roll: float = -1.0, chance_mult: float = 1.0) -> Dictionary:
+	var chance: float = get_event_approach_chance(event_id, choice) * chance_mult
 	if chance <= 0.0 or _hex_grid == null:
 		return {}
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -2290,13 +2306,45 @@ static func pick_map_event_id(unit_roll: float, day: int) -> StringName:
 	return &"supply_cache"
 
 
+static func get_event_check_fail(event_id: StringName) -> Dictionary:
+	return (EVENT_CHECKS.get(event_id, {}) as Dictionary).get("fail", {}) as Dictionary
+
+
+## roll_check()에 넘길 판정 설정. 판정이 없는 이벤트는 빈 Dictionary.
+static func get_event_check_options(event_id: StringName) -> Dictionary:
+	var check: Dictionary = EVENT_CHECKS.get(event_id, {}) as Dictionary
+	if check.is_empty():
+		return {}
+	var stat: String = str(check["stat"])
+	var items: Dictionary = (check["items"] as Dictionary).duplicate()
+	if stat == "agility" or stat == "finesse":
+		items["grappling_hook"] = EVENT_HOOK_BONUS
+	return {"label": get_map_event_title(event_id), "stat": stat, "stat_label": EVENT_STAT_LABELS[stat], "dc": int(check["dc"]), "bonus_items": items}
+
+
+static func _build_event_fail_hint(event_id: StringName, reward_count: int) -> String:
+	var fail: Dictionary = get_event_check_fail(event_id)
+	var parts: PackedStringArray = PackedStringArray()
+	var kept: int = (fail.get("keep", []) as Array).size()
+	parts.append("보상 없음" if kept == 0 else "보상 %d장 중 %d장" % [reward_count, kept])
+	for spec: Array in [["hp", "체력"], ["stress", "정신력"], ["infection", "감염"], ["noise", "소음"]]:
+		var amount: int = int(fail.get(spec[0], 0))
+		if amount != 0:
+			parts.append("%s%+d" % [spec[1], GameStateScript.to_sanity_delta(amount) if spec[0] == "stress" else amount])
+	if fail.has("enemy"):
+		parts.append("%s 전투" % fail["enemy_label"])
+	return "실패 시 " + ", ".join(parts)
+
+
 ## 선택지 하나의 효과 요약. 수기 hint가 없으면 outcome 데이터에서 만든다.
 static func build_event_choice_hint(event_id: StringName, choice: StringName) -> String:
 	var choices: Dictionary = (MAP_EVENTS.get(event_id, {}) as Dictionary).get("choices", {}) as Dictionary
 	var meta: Dictionary = choices.get(choice, {}) as Dictionary
-	var approach_note: String = " · 적 접근 가능" if get_event_approach_chance(event_id, choice) > 0.0 else ""
+	var approach_note: String = ", 적 접근 가능" if get_event_approach_chance(event_id, choice) > 0.0 else ""
+	var is_checked: bool = choice == EVENT_CHOICE_RISKY and EVENT_CHECKS.has(event_id)
 	if meta.has("hint"):
-		return str(meta["hint"]) + approach_note
+		var fail_hint: String = " · " + _build_event_fail_hint(event_id, int(meta.get("reward_count", 1))) if is_checked else ""
+		return str(meta["hint"]) + fail_hint + approach_note
 	var outcome: Dictionary = meta.get("outcome", {}) as Dictionary
 	var parts: PackedStringArray = PackedStringArray()
 	var names: PackedStringArray = PackedStringArray()
@@ -2317,9 +2365,8 @@ static func build_event_choice_hint(event_id: StringName, choice: StringName) ->
 			parts.append("%s%+d" % [spec[1], amount])
 	if float((EVENT_RELIC_CHANCE.get(event_id, {}) as Dictionary).get(choice, 0.0)) > 0.0:
 		parts.append("유물 가능성")
-	var check: Dictionary = outcome.get("check", {}) as Dictionary
-	if not check.is_empty():
-		parts.append("%s 판정 %d+ 실패 시 %s 전투" % [check["stat_label"], int(check["dc"]), check["enemy_label"]])
+	if is_checked:
+		parts.append(_build_event_fail_hint(event_id, (outcome.get("cards", []) as Array).size() + (0 if pool_names.is_empty() else 1)))
 	return (" · ".join(parts) if not parts.is_empty() else "변화 없음") + approach_note
 
 
@@ -2367,12 +2414,11 @@ func roll_map_event_offer(
 		"art_path": str(def.get("art_path", "")),
 		"choices": offer_choices,
 	}
-	var risky_outcome: Dictionary = (offer_choices.get(EVENT_CHOICE_RISKY, {}) as Dictionary).get("outcome", {}) as Dictionary
-	var check: Dictionary = risky_outcome.get("check", {}) as Dictionary
-	if not check.is_empty():
-		offer["check_type"] = StringName(check["type"])
-		offer["check_options"] = {"label": check["label"], "stat": check["stat"], "stat_label": check["stat_label"], "dc": check["dc"]}
-		offer["fail_enemy_preset"] = StringName(check["enemy"])
+	if EVENT_CHECKS.has(chosen_id):
+		offer["check_type"] = chosen_id
+		offer["check_options"] = get_event_check_options(chosen_id)
+		offer["combat_on_fail"] = get_event_check_fail(chosen_id).has("enemy")
+		offer["fail_enemy_preset"] = StringName(get_event_check_fail(chosen_id).get("enemy", &""))
 	return offer
 
 
@@ -2385,13 +2431,15 @@ func get_tile_event_offer(coord: Vector2i, trigger_source: StringName = &"move")
 
 
 ## 선택된 분기(safe/risky 또는 choice_a/choice_b)에 따라 맵 이벤트 결과를 적용한다.
+## check_success가 false면 EVENT_CHECKS의 fail대로 보상을 줄이고 손해를 더한다.
 func resolve_map_event(
 	event_id: StringName,
 	choice: StringName,
 	coord: Vector2i,
 	trigger_source: StringName = &"move",
 	game_state_override: Node = null,
-	allow_overflow: bool = true
+	allow_overflow: bool = true,
+	check_success: bool = true
 ) -> Dictionary:
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
@@ -2469,6 +2517,19 @@ func resolve_map_event(
 			for cid: Variant in card_ids:
 				planned_cards.append(_build_item_card(str(cid), _get_event_card_tags(str(cid))))
 
+	var is_failed: bool = normalized_choice == EVENT_CHOICE_RISKY and not check_success and EVENT_CHECKS.has(event_id)
+	if is_failed:
+		var fail: Dictionary = get_event_check_fail(event_id)
+		var kept_cards: Array[Dictionary] = []
+		for index: int in fail.get("keep", []) as Array:
+			if index < planned_cards.size():
+				kept_cards.append(planned_cards[index])
+		planned_cards = kept_cards
+		hp_delta += int(fail.get("hp", 0))
+		stress_delta += int(fail.get("stress", 0))
+		infection_delta += int(fail.get("infection", 0))
+		noise_delta += int(fail.get("noise", 0))
+
 	if (hp_delta != 0 or stress_delta != 0 or hunger_delta != 0 or thirst_delta != 0) and state.has_method("apply_vital_deltas"):
 		state.call("apply_vital_deltas", hp_delta, stress_delta, hunger_delta, thirst_delta)
 	_add_infection(state, infection_delta)
@@ -2476,7 +2537,7 @@ func resolve_map_event(
 	var added_relic: Dictionary = {}
 	var relic_chance: float = float((EVENT_RELIC_CHANCE.get(event_id, {}) as Dictionary).get(normalized_choice, 0.0))
 	var survived: bool = not state.has_method("is_alive") or bool(state.call("is_alive"))
-	if relic_chance > 0.0 and survived and state.has_method("try_grant_random_relic"):
+	if relic_chance > 0.0 and survived and not is_failed and state.has_method("try_grant_random_relic"):
 		added_relic = state.call("try_grant_random_relic", relic_chance, _rng) as Dictionary
 
 	var added_cards: Array[Dictionary] = []
