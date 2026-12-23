@@ -137,15 +137,17 @@ const PACK_ATTACK_BONUS: int = 1
 const PACK_TYPES: Array[StringName] = [&"feral_dog", &"pack_alpha"]
 # 이기면 보급품을 더 주고, 도망치면 아이템을 빼앗는 적
 const ROBBER_TYPES: Array[StringName] = [&"raider", &"scavenger"]
+const ROBBER_WEAPON_CHANCE: float = 0.15 # 난이도별 장비 비율(gear_drop_pct)을 곱한다
+const ROBBER_WEAPON_WEIGHTS: Dictionary = {"scrap_knife": 50, "knife": 30, "axe": 20}
 const ROBBER_LOOT_IDS: Array[String] = ["canned_food", "water_bottle", "bandage", "rope", "cloth"]
 
 # 도감에 적는 적의 특징 (지도와 전투에서 실제로 적용되는 규칙)
 const ENEMY_TRAITS: Dictionary = { # [겪은 일의 이름(GameState.discover_trait), 도감 문구]
 	&"zombie": [["marsh_stuck", "습지를 피하지 않고, 빠지면 2턴 뒤 가라앉음"], ["trap:zombie", "덫을 알아보지 못하고 밟음"]],
-	&"raider": [["rob:raider", "이기면 보급품 1개를 더 얻고, 도망치면 아이템 1개를 빼앗김"], ["search:raider", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["trap_aware:raider", "덫을 알아보고 피해 감"]],
+	&"raider": [["rob:raider", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["search:raider", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["trap_aware:raider", "덫을 알아보고 피해 감"]],
 	&"feral_dog": [["scent:feral_dog", "숨어 있어도 냄새로 찾아냄"], ["pack", "둘 이상 모이면 공격 +1"], ["farmland_scent:feral_dog", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔"], ["trap:feral_dog", "덫을 알아보지 못하고 밟음"]],
 	&"infected_brute": [["trap:infected_brute", "밟은 덫을 부수지만 피해는 입음"]],
-	&"scavenger": [["rob:scavenger", "이기면 보급품 1개를 더 얻고, 도망치면 아이템 1개를 빼앗김"], ["search:scavenger", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["fast", "도로와 평지에서는 한 턴에 2칸 이동"], ["trap_aware:scavenger", "덫을 알아보고 피해 감"]],
+	&"scavenger": [["rob:scavenger", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["search:scavenger", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["fast", "도로와 평지에서는 한 턴에 2칸 이동"], ["trap_aware:scavenger", "덫을 알아보고 피해 감"]],
 	&"armored_stalker": [["hunt", "한 턴에 1칸으로 느리지만, 한 번 본 사람을 끝까지 쫓음"], ["trap_aware:armored_stalker", "덫을 알아보고 피해 감"]],
 	&"pack_alpha": [["scent:pack_alpha", "숨어 있어도 냄새로 찾아냄"], ["pack_alpha", "곁에 있는 들개의 공격 +1"], ["farmland_scent:pack_alpha", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔"], ["trap:pack_alpha", "덫을 알아보지 못하고 밟음"]],
 }
@@ -163,6 +165,7 @@ var _initial_player_hp: int = 100
 var _vital_deltas: Dictionary = {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0}
 var _reward_cards: Array[Dictionary] = []
 var _consumed_card_ids: Array[String] = []
+var weapon_wear: Array[Dictionary] = [] # 이번 전투에서 닳은 무기: [{"card", "used", "left", "max", "broken"}]
 var _turn_log: Array[Dictionary] = []
 var _total_ap_spent: int = 0
 var _total_hp_penalty: int = 0
@@ -351,17 +354,18 @@ func get_selected_target() -> Dictionary:
 func compute_hit_chance(target_index: int = -1) -> Dictionary:
 	var idx: int = target_index if target_index >= 0 else selected_target_index
 	if idx < 0 or idx >= enemies.size():
-		return {"percent": 0, "attack_power": 0, "target_evade": 0, "weapon_bonus": 0}
+		return {"percent": 0, "attack_power": 0, "target_evade": 0, "weapon_bonus": 0, "hit_penalty": 0}
 	var target: Dictionary = enemies[idx]
 	var weapon_bonus: int = int(player.get("weapon_bonus", 0))
 	var attack_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + weapon_bonus
+	var hit_penalty: int = int(player.get("hit_penalty", 0))
 	var guarding_bonus: int = 1 if StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD else 0
 	var target_evade: int = int(target.get("agility", 1)) + guarding_bonus
 
 	var wins: int = 0
 	for p_die: int in range(1, DIE_SIDES + 1):
 		for e_die: int in range(1, DIE_SIDES + 1):
-			if p_die + attack_power >= e_die + target_evade:
+			if p_die + attack_power - hit_penalty >= e_die + target_evade:
 				wins += 1
 	var pct: int = int(roundf(float(wins) * 100.0 / float(DIE_SIDES * DIE_SIDES)))
 	return {
@@ -369,6 +373,7 @@ func compute_hit_chance(target_index: int = -1) -> Dictionary:
 		"attack_power": attack_power,
 		"target_evade": target_evade,
 		"weapon_bonus": weapon_bonus,
+		"hit_penalty": hit_penalty,
 		"first_attack_bonus": int(player.get("first_attack_bonus", 0)),
 		"target_index": idx,
 	}
@@ -416,7 +421,7 @@ func compute_expected_damage(target_index: int = -1) -> Dictionary:
 	var avg_dmg: int = int(roundf(float(min_dmg + max_dmg) * 0.5))
 	var t_eva: int = int(target.get("agility", 1)) + (1 if guarding else 0)
 	# 적 평균 주사위(3.5 -> 4) 기준 명중 필요 눈금 힌트
-	var need_die: int = clampi(4 + t_eva - atk_power, 1, DIE_SIDES)
+	var need_die: int = clampi(4 + t_eva - atk_power + int(player.get("hit_penalty", 0)), 1, DIE_SIDES)
 	return {
 		"min_dmg": min_dmg,
 		"max_dmg": max_dmg,
@@ -779,7 +784,8 @@ func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dict
 	player["first_attack_bonus"] = 0 # 언덕을 먼저 차지한 이점은 첫 공격 한 번뿐이다
 	var hit_die: int = _roll_die()
 	var evade_die: int = _roll_die()
-	var atk_total: int = hit_die + attack_power
+	var hit_power: int = attack_power - int(player.get("hit_penalty", 0))
+	var atk_total: int = hit_die + hit_power
 	var eva_total: int = evade_die + int(target["agility"]) + (1 if guarding else 0)
 	var hit: bool = atk_total >= eva_total
 	var dmg_die: int = 0
@@ -809,16 +815,18 @@ func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dict
 
 	var summary: String = (
 		"명중! d6(%d)+%d vs d6(%d)+%d → 피해 %d" % [
-			hit_die, attack_power,
+			hit_die, hit_power,
 			evade_die, int(target["agility"]) + (1 if guarding else 0),
 			dmg,
 		]
 		if hit
 		else "빗나감 · d6(%d)+%d vs d6(%d)+%d" % [
-			hit_die, attack_power,
+			hit_die, hit_power,
 			evade_die, int(target["agility"]) + (1 if guarding else 0),
 		]
 	)
+	if hit:
+		_wear_weapon()
 	return {
 		"action": ACTION_ATTACK,
 		"hit": hit,
@@ -831,6 +839,37 @@ func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dict
 		"target_name": str(target.get("name", "적")),
 		"summary": summary,
 	}
+
+
+## 무기는 맞힐 때마다 1씩 닳는다. 부러지면 가방의 다음 무기나 맨손으로 이어서 싸운다.
+func _wear_weapon() -> void:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("wear_combat_weapon"):
+		return
+	var worn: Dictionary = _game_state.call("wear_combat_weapon") as Dictionary
+	if worn.is_empty():
+		return
+	var last: Dictionary = weapon_wear[-1] if not weapon_wear.is_empty() else {}
+	if not last.is_empty() and not bool(last["broken"]) and last["card"]["id"] == worn["card"]["id"] and int(last["left"]) == int(worn["left"]) + 1:
+		worn["used"] = int(last["used"]) + 1
+		weapon_wear[-1] = worn
+	else: # 전투 중에 무기를 바꿨다
+		worn["used"] = 1
+		weapon_wear.append(worn)
+	if bool(worn["broken"]):
+		sync_from_game_state()
+
+
+## 전투에서 쓰는 무기의 공격력과 명중 보정을 맞춘다. 가방에 든 무기도 전투에서는 꺼내 쓴다.
+func _sync_weapon() -> void:
+	var weapon: Dictionary = _game_state.call("get_combat_weapon") as Dictionary if _game_state.has_method("get_combat_weapon") else {}
+	player["hit_penalty"] = int(_game_state.call("get_weapon_hit_penalty", weapon)) if not weapon.is_empty() else 0
+	player["weapon_bonus"] = 0
+	if weapon.is_empty():
+		return
+	var equipment: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
+	player["weapon_bonus"] = int(equipment.get("weapon_bonus", 0))
+	if (_game_state.call("get_equipped_item", "weapon") as Dictionary).is_empty():
+		player["weapon_bonus"] += int(_game_state.call("get_gear_bonus", weapon, "weapon_bonus"))
 
 
 func _discover(trait_id: String) -> void:
@@ -965,6 +1004,17 @@ func _evaluate_end_state() -> void:
 			if ROBBER_TYPES.has(StringName(e.get("id", ""))):
 				var loot_maker: RefCounted = load(FORAGING_SYSTEM_SCRIPT_PATH).new(null, _game_state, -1)
 				_reward_cards.append(loot_maker.build_reward_card(ROBBER_LOOT_IDS[_rng.randi_range(0, ROBBER_LOOT_IDS.size() - 1)]))
+				var weapon_id: String = _roll_robber_weapon()
+				if not weapon_id.is_empty():
+					_reward_cards.append(loot_maker.build_reward_card(weapon_id))
+
+
+## 약탈자가 떨어뜨리는 무기. 없으면 빈 문자열.
+func _roll_robber_weapon() -> String:
+	var gear_pct: int = int(_game_state.call("get_gear_drop_pct")) if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_gear_drop_pct") else 100
+	if _rng.randf() >= ROBBER_WEAPON_CHANCE * float(gear_pct) / 100.0:
+		return ""
+	return ROBBER_WEAPON_WEIGHTS.keys()[_rng.rand_weighted(PackedFloat32Array(ROBBER_WEAPON_WEIGHTS.values()))]
 
 
 func _sync_hp_delta() -> void:
@@ -989,6 +1039,7 @@ func get_result() -> Dictionary:
 		"vital_deltas": _vital_deltas.duplicate(true),
 		"reward_cards": rewards_copy,
 		"consumed_card_ids": _consumed_card_ids.duplicate(),
+		"weapon_wear": weapon_wear.duplicate(true),
 		"ap_spent": _total_ap_spent,
 		"hp_penalty": _total_hp_penalty,
 		"log": _turn_log.duplicate(true),
@@ -1084,7 +1135,7 @@ func _setup_player(player_config: Dictionary) -> void:
 			player["attack"] = maxi(1, 1 + str_eff)
 		if _game_state.has_method("get_equipment_bonuses"):
 			var eq_b: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
-			player["weapon_bonus"] = maxi(int(player.get("weapon_bonus", 0)), int(eq_b.get("weapon_bonus", 0)))
+			_sync_weapon()
 			player["defense"] = int(player.get("defense", 1)) + int(eq_b.get("defense_bonus", 0)) + _get_relic_defense()
 			# 장비 민첩은 get_effective_stat("agility")에 이미 포함된다.
 		player["flee_bonus_pct"] = DiceCombat.get_flee_bonus_pct(_game_state)
@@ -1120,7 +1171,7 @@ func sync_from_game_state(hp_delta_applied: int = 0) -> void:
 		player["attack"] = maxi(1, 1 + str_eff)
 	if _game_state.has_method("get_equipment_bonuses"):
 		var eq_b: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
-		player["weapon_bonus"] = int(eq_b.get("weapon_bonus", 0))
+		_sync_weapon()
 		player["defense"] = base_def + int(eq_b.get("defense_bonus", 0)) + _get_relic_defense()
 	player["agility"] = base_agi
 	player["flee_bonus_pct"] = DiceCombat.get_flee_bonus_pct(_game_state)
@@ -1154,7 +1205,7 @@ func _setup_enemies(enemy_configs: Array) -> void:
 				e["hp"] = int(e["max_hp"])
 			if not cfg.has("attack"):
 				e["attack"] = int(e.get("attack", 3)) + int(sc.get("attack_bonus", 0))
-		DiceCombat.apply_difficulty_scaling(e, cfg, _game_state)
+		DiceCombat.apply_difficulty_scaling(e, cfg, _game_state, eff_day)
 		var threat: StringName = StringName(e.get("threat_level", DiceCombat.THREAT_LOW))
 		var ring_spec: Dictionary = get_ring_spec_for_threat(threat)
 		e["index"] = idx

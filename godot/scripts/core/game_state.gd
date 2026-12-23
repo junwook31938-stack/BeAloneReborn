@@ -33,13 +33,30 @@ const DEFAULT_TARGET_SURVIVAL_DAYS: int = 100 # 프로스트펑크형 목표 일
 const GAME_MODE_SURVIVAL_DAYS: StringName = &"survival_days"
 const GAME_MODE_ENDLESS_ENDING: StringName = &"endless_ending"
 const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동력 4
-## V2-11: 3단 난이도 프리셋. 배율은 %(정수)로 두며, 보통(100%)은 기존 수치와 완전히 같다.
+## V2-11: 난이도 프리셋. 배율은 %(정수)로 두며, 보통(100%)이 기준이다. 난이도를 더하려면 여기와 DIFFICULTY_IDS에만 넣으면 된다.
+## enemy_count_pct: 지도 위 적의 수와 소음 조우 확률. enemy_growth: [일차, 적 체력·공격 배율]이며 그날부터 앞의 배율을 대신한다.
+## gear_drop_pct: 채집·전리품에서 무기와 방어구가 나오는 비율. gear_bonus: 무기 공격력과 방어구 방어에 더하는 값.
 const DEFAULT_DIFFICULTY: StringName = &"normal"
 const DIFFICULTY_IDS: Array[StringName] = [&"easy", &"normal", &"hardcore"]
 const DIFFICULTY_PRESETS: Dictionary = {
-	&"easy": {"label": "쉬움", "max_ap": 5, "vital_drain_pct": 60, "outdoor_drop_pct": 70, "noise_threshold_pct": 120, "zero_ap_hp_penalty": 10, "threat_pct": 70, "target_days": 70},
-	&"normal": {"label": "보통", "max_ap": DEFAULT_MAX_AP, "vital_drain_pct": 100, "outdoor_drop_pct": 100, "noise_threshold_pct": 100, "zero_ap_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY, "threat_pct": 100, "target_days": DEFAULT_TARGET_SURVIVAL_DAYS},
-	&"hardcore": {"label": "하드코어", "max_ap": 4, "vital_drain_pct": 140, "outdoor_drop_pct": 150, "noise_threshold_pct": 75, "zero_ap_hp_penalty": 30, "threat_pct": 130, "target_days": 140},
+	&"easy": {
+		"label": "쉬움", "max_ap": 5, "target_days": 70,
+		"vital_drain_pct": 60, "outdoor_drop_pct": 70, "noise_threshold_pct": 120, "zero_ap_hp_penalty": 10,
+		"enemy_hp_pct": 70, "enemy_attack_pct": 70, "enemy_count_pct": 70, "enemy_growth": [],
+		"gear_drop_pct": 200, "gear_bonus": 1,
+	},
+	&"normal": {
+		"label": "보통", "max_ap": DEFAULT_MAX_AP, "target_days": DEFAULT_TARGET_SURVIVAL_DAYS,
+		"vital_drain_pct": 100, "outdoor_drop_pct": 100, "noise_threshold_pct": 100, "zero_ap_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY,
+		"enemy_hp_pct": 100, "enemy_attack_pct": 100, "enemy_count_pct": 100, "enemy_growth": [],
+		"gear_drop_pct": 100, "gear_bonus": 0,
+	},
+	&"hardcore": {
+		"label": "하드코어", "max_ap": 4, "target_days": 140,
+		"vital_drain_pct": 140, "outdoor_drop_pct": 150, "noise_threshold_pct": 75, "zero_ap_hp_penalty": 30,
+		"enemy_hp_pct": 130, "enemy_attack_pct": 130, "enemy_count_pct": 130, "enemy_growth": [[30, 145], [60, 160]],
+		"gear_drop_pct": 70, "gear_bonus": 0,
+	},
 }
 const AP_HUNGER_DRAIN_PER_AP: int = 2        # AP 1 소모당 시간 경과 허기 소폭 감소
 const AP_THIRST_DRAIN_PER_AP: int = 3        # AP 1 소모당 시간 경과 갈증 소폭 감소
@@ -124,6 +141,13 @@ const CONDITION_STAT_MODIFIERS: Dictionary = {
 const EQUIPMENT_STAT_BONUSES: Dictionary = {
 	"spear": {"strength": 1},
 	"crowbar": {"strength": 1},
+}
+# 무기별 공격력과 명중 판정에서 빼는 값. 여기 없는 무기는 공격 +2, 명중 그대로다.
+# 도끼는 공격 +5지만 명중에는 +1만 더해져 단검(+2)보다 잘 빗나간다.
+const DEFAULT_WEAPON_BONUS: int = 2
+const DEFAULT_ARMOR_BONUS: int = 2
+const WEAPON_STATS: Dictionary = {
+	"axe": {"weapon_bonus": 5, "hit_penalty": 4},
 }
 const BLEEDING_HP_PCT: int = 30
 const HIGH_STRESS_THRESHOLD: int = 70
@@ -214,6 +238,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.log.high_ground": "언덕을 먼저 차지해 첫 공격이 +%d 됩니다",
 		"ui.log.robbed": "약탈자에게 %s을(를) 빼앗겼습니다",
 		"ui.combat.high_ground": "언덕 +%d (첫 공격)",
+		"ui.combat.hit_penalty": "명중 -%d (무거운 무기)",
+		"ui.combat.durability": "내구도 %d/%d",
+		"ui.combat.weapon_wear": "%s 내구도 -%d (남은 내구도 %d/%d)",
+		"ui.combat.weapon_broken": "%s 부러짐 (내구도 -%d)",
 		"ui.tile.enemy_hunting": "나를 본 장갑 추적자: 끝까지 쫓아옴",
 		"ui.log.ruins_ambush": "폐허에 숨어 있던 좀비가 덤벼듭니다",
 		"ui.log.city_noise": "도시에 소리가 멀리 울려 적 %d무리가 더 몰려옵니다",
@@ -249,7 +277,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.stat_use.willpower": "의지는 정신력을 시험하는 판정에 쓰입니다.",
 		"ui.derived.base": "기본",
 		"ui.derived.attack_die": "합계 %d + 주사위 1~6 = %d~%d",
-		"ui.derived.attack_bag_weapon": "가방에 든 무기 +2 (전투에서만)",
+		"ui.derived.attack_bag_weapon": "가방에 든 무기 +%d (전투에서만)",
 		"ui.derived.attack_unarmed": "맨손입니다. 무기를 장착하면 오릅니다.",
 		"ui.derived.attack_note": "모두 더한 값에서 적의 방어를 뺀 만큼 피해를 줍니다.",
 		"ui.derived.shelter": "거점 확보",
@@ -747,6 +775,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.log.high_ground": "You hold the high ground: your first attack gets +%d",
 		"ui.log.robbed": "The raiders took your %s",
 		"ui.combat.high_ground": "Hill +%d (first attack)",
+		"ui.combat.hit_penalty": "Hit -%d (heavy weapon)",
+		"ui.combat.durability": "Durability %d/%d",
+		"ui.combat.weapon_wear": "%s durability -%d (%d/%d left)",
+		"ui.combat.weapon_broken": "%s broke (durability -%d)",
 		"ui.tile.enemy_hunting": "Armored stalker has seen you and will never stop chasing",
 		"ui.log.ruins_ambush": "A zombie hiding in the ruins attacks",
 		"ui.log.city_noise": "The noise echoes through the city: %d more enemy groups are coming",
@@ -782,7 +814,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.stat_use.willpower": "Willpower is used in checks that test your sanity.",
 		"ui.derived.base": "Base",
 		"ui.derived.attack_die": "Total %d + die 1-6 = %d-%d",
-		"ui.derived.attack_bag_weapon": "Weapon in bag +2 (combat only)",
+		"ui.derived.attack_bag_weapon": "Weapon in bag +%d (combat only)",
 		"ui.derived.attack_unarmed": "Unarmed. Equip a weapon to raise it.",
 		"ui.derived.attack_note": "Damage is the total minus the enemy's defense.",
 		"ui.derived.shelter": "Shelter secured",
@@ -1280,6 +1312,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.log.high_ground": "丘を先に取ったため最初の攻撃が +%d になります",
 		"ui.log.robbed": "略奪者に%sを奪われました",
 		"ui.combat.high_ground": "丘 +%d（最初の攻撃）",
+		"ui.combat.hit_penalty": "命中 -%d（重い武器）",
+		"ui.combat.durability": "耐久 %d/%d",
+		"ui.combat.weapon_wear": "%s 耐久 -%d（残り %d/%d）",
+		"ui.combat.weapon_broken": "%s 壊れた（耐久 -%d）",
 		"ui.tile.enemy_hunting": "装甲追跡者に見つかった: 最後まで追ってくる",
 		"ui.log.ruins_ambush": "廃墟に潜んでいたゾンビが襲ってきます",
 		"ui.log.city_noise": "音が都市に響き、さらに敵 %d 組が集まってきます",
@@ -1315,7 +1351,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.stat_use.willpower": "意志は精神力を試す判定に使います。",
 		"ui.derived.base": "基本",
 		"ui.derived.attack_die": "合計%d + ダイス1~6 = %d~%d",
-		"ui.derived.attack_bag_weapon": "バッグの武器 +2 (戦闘のみ)",
+		"ui.derived.attack_bag_weapon": "バッグの武器 +%d (戦闘のみ)",
 		"ui.derived.attack_unarmed": "素手です。武器を装備すると上がります。",
 		"ui.derived.attack_note": "合計から敵の防御を引いた分のダメージを与えます。",
 		"ui.derived.shelter": "拠点確保",
@@ -2095,9 +2131,23 @@ func _get_difficulty_int(key: String) -> int:
 	return int((DIFFICULTY_PRESETS[difficulty] as Dictionary)[key])
 
 
-## 적 능력치·출현 상한·소음 조우 확률에 곱하는 배율
+## 적 출현 상한·소음 조우 확률에 곱하는 배율
 func get_threat_multiplier() -> float:
-	return float(_get_difficulty_int("threat_pct")) / 100.0
+	return float(_get_difficulty_int("enemy_count_pct")) / 100.0
+
+
+## 적 체력·공격에 곱하는 배율. key는 enemy_hp_pct 또는 enemy_attack_pct이고, enemy_growth에 적힌 날부터는 그 값을 쓴다.
+func get_enemy_stat_multiplier(key: String, at_day: int = 0) -> float:
+	var pct: int = _get_difficulty_int(key)
+	for stage: Array in (DIFFICULTY_PRESETS[difficulty] as Dictionary)["enemy_growth"]:
+		if (at_day if at_day > 0 else day) >= int(stage[0]):
+			pct = int(stage[1])
+	return float(pct) / 100.0
+
+
+## 무기·방어구가 나오는 비율 (%)
+func get_gear_drop_pct() -> int:
+	return _get_difficulty_int("gear_drop_pct")
 
 
 func get_zero_ap_hp_penalty() -> int:
@@ -4462,12 +4512,12 @@ func get_equipment_bonuses() -> Dictionary:
 	var w_item: Dictionary = get_equipped_item("weapon")
 	if not w_item.is_empty():
 		equipped_count += 1
-		weapon_bonus += maxi(1, int(w_item.get("weapon_bonus", 2)))
+		weapon_bonus += get_gear_bonus(w_item, "weapon_bonus")
 		agility_bonus += _get_equipment_stat_bonus(w_item, "agility")
 	var a_item: Dictionary = get_equipped_item("armor")
 	if not a_item.is_empty():
 		equipped_count += 1
-		defense_bonus += maxi(1, int(a_item.get("defense_bonus", 2)))
+		defense_bonus += get_gear_bonus(a_item, "defense_bonus")
 		agility_bonus += _get_equipment_stat_bonus(a_item, "agility")
 	var acc_item: Dictionary = get_equipped_item("accessory")
 	if not acc_item.is_empty():
@@ -4485,6 +4535,64 @@ func get_equipment_bonuses() -> Dictionary:
 		"strength_bonus": strength_bonus,
 		"equipped_count": equipped_count,
 	}
+
+
+## 무기의 공격력(weapon_bonus)이나 방어구의 방어(defense_bonus). 난이도 보너스를 포함한다.
+func get_gear_bonus(item: Dictionary, field: String) -> int:
+	var fallback: int = DEFAULT_ARMOR_BONUS
+	if field == "weapon_bonus":
+		fallback = int((WEAPON_STATS.get(str(item.get("id", "")), {}) as Dictionary).get("weapon_bonus", DEFAULT_WEAPON_BONUS))
+	return maxi(1, int(item.get(field, fallback))) + _get_difficulty_int("gear_bonus")
+
+
+## 전투에서 쓰는 무기. 장착한 것이 없으면 가방에서 공격력이 가장 높은 무기를 꺼내 쓴다. 맨손이면 빈 값.
+func get_combat_weapon() -> Dictionary:
+	var equipped: Dictionary = get_equipped_item("weapon")
+	if not equipped.is_empty():
+		return equipped
+	var index: int = _find_bag_weapon()
+	return _cards[index].duplicate(true) if index >= 0 else {}
+
+
+func _find_bag_weapon() -> int:
+	var best: int = -1
+	for i: int in range(_cards.size()):
+		if infer_equipment_slot(_cards[i]) != "weapon":
+			continue
+		if best < 0 or get_gear_bonus(_cards[i], "weapon_bonus") > get_gear_bonus(_cards[best], "weapon_bonus"):
+			best = i
+	return best
+
+
+static func get_weapon_hit_penalty(weapon: Dictionary) -> int:
+	return int((WEAPON_STATS.get(str(weapon.get("id", "")), {}) as Dictionary).get("hit_penalty", 0))
+
+
+static func get_max_durability(card_id: String) -> int:
+	return int((load("res://scripts/core/foraging_system.gd").get_item_definition(card_id) as Dictionary).get("durability", 0))
+
+
+## 전투에서 쓰는 무기의 내구도를 깎고 0이 되면 없앤다. {"card", "left", "max", "broken"}, 맨손이면 빈 값.
+## 전투 도중에 부르므로 시그널은 보내지 않는다. 화면은 HUD가 행동이 끝난 뒤 새로 그린다.
+func wear_combat_weapon(amount: int = 1) -> Dictionary:
+	var is_equipped: bool = not get_equipped_item("weapon").is_empty()
+	var index: int = -1 if is_equipped else _find_bag_weapon()
+	if not is_equipped and index < 0:
+		return {}
+	var weapon: Dictionary = _equipped_items["weapon"] if is_equipped else _cards[index]
+	var max_durability: int = get_max_durability(str(weapon.get("id", "")))
+	if max_durability <= 0:
+		return {}
+	var left: int = maxi(0, int(weapon.get("durability", max_durability)) - amount)
+	weapon["durability"] = left
+	var report: Dictionary = {"card": weapon.duplicate(true), "left": left, "max": maxi(max_durability, left), "broken": left <= 0}
+	if left <= 0:
+		if is_equipped:
+			_equipped_items["weapon"] = {}
+		else:
+			_cards.remove_at(index)
+		_sync_source_stat_modifiers(false)
+	return report
 
 
 func _get_equipment_stat_bonus(item: Dictionary, stat_name: String) -> int:

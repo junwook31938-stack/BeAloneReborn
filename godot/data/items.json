@@ -442,7 +442,7 @@
       "kind": "tool",
       "card_path": "res://assets/items/card_crowbar.png",
       "icon_path": "res://assets/items/crowbar.png",
-      "durability": 12,
+      "durability": 30,
       "tags": ["도구", "무기"]
     },
     "snare": {
@@ -526,7 +526,7 @@
       "kind": "weapon",
       "card_path": "res://assets/items/card_knife.png",
       "icon_path": "res://assets/items/knife.png",
-      "durability": 10,
+      "durability": 20,
       "tags": ["무기", "장비"]
     },
     "scrap_knife": {
@@ -540,7 +540,21 @@
       "kind": "weapon",
       "card_path": "res://assets/items/card_knife.png",
       "icon_path": "res://assets/items/knife.png",
-      "durability": 8,
+      "durability": 12,
+      "tags": ["무기", "장비"]
+    },
+    "axe": {
+      "id": "axe",
+      "name_key": "ITEM_AXE_NAME",
+      "desc_key": "ITEM_AXE_DESC",
+      "korean_name": "도끼",
+      "label": "도끼",
+      "description": "맞으면 크게 아프지만 무거워서 단검보다 잘 빗나가는 무기입니다.",
+      "category": "equipment",
+      "kind": "weapon",
+      "card_path": "res://assets/items/crowbar.png",
+      "icon_path": "res://assets/items/crowbar.png",
+      "durability": 24,
       "tags": ["무기", "장비"]
     },
     "spear": {
@@ -554,7 +568,7 @@
       "kind": "weapon",
       "card_path": "res://assets/items/card_spear.png",
       "icon_path": "res://assets/items/spear.png",
-      "durability": 10,
+      "durability": 20,
       "tags": ["무기", "장비"]
     },
     "tent": {

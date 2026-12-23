@@ -53,3 +53,5 @@ ITEM_RAW_MEAT_NAME,생고기,Raw Meat,生肉
 ITEM_RAW_MEAT_DESC,"허기 +12 · 감염 +8\n구우면 육포","+12 Hunger · +8 Infection\nCook into dried meat","空腹 +12 · 感染 +8\n焼くと干し肉"
 ITEM_HIDE_NAME,가죽,Animal Hide,毛皮
 ITEM_HIDE_DESC,"방한 외투 재료\n3장 + 밧줄","Winter coat material\n3 hides + rope","防寒コートの素材\n3枚 + ロープ"
+ITEM_AXE_NAME,도끼,Axe,斧
+ITEM_AXE_DESC,"공격 +5 · 잘 빗나감\n무거운 근접 무기","Attack +5, often misses\nHeavy melee weapon","攻撃 +5・外れやすい\n重い近接武器"

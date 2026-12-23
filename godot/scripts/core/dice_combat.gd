@@ -52,7 +52,7 @@ const CHECK_PRESETS: Dictionary = {
 		"stat": "strength",
 		"stat_label": "근력",
 		"dc": 7,
-		"tool_ids": ["crowbar", "stone_axe", "spear", "knife", "scrap_knife"],
+		"tool_ids": ["crowbar", "axe", "spear", "knife", "scrap_knife"],
 		"item_ids": ["rope", "wood_log"],
 	},
 	&"disarm_device": {
@@ -392,25 +392,24 @@ static func get_day_combat_scaling(day: int) -> Dictionary:
 	}
 
 
-## V2-11: 난이도 위협 배율을 적 체력·공격력에 곱한다. config에 직접 지정한 값은 건드리지 않는다.
-static func apply_difficulty_scaling(target_enemy: Dictionary, config: Dictionary, state: Node) -> void:
-	if state == null or not is_instance_valid(state) or not state.has_method("get_threat_multiplier"):
+## V2-11: 난이도별 체력·공격 배율을 곱한다. config에 직접 지정한 값은 건드리지 않는다. at_day가 0이면 오늘을 기준으로 한다.
+static func apply_difficulty_scaling(target_enemy: Dictionary, config: Dictionary, state: Node, at_day: int = 0) -> void:
+	if state == null or not is_instance_valid(state) or not state.has_method("get_enemy_stat_multiplier"):
 		return
-	var mult: float = float(state.call("get_threat_multiplier"))
-	if is_equal_approx(mult, 1.0):
-		return
+	var hp_mult: float = float(state.call("get_enemy_stat_multiplier", "enemy_hp_pct", at_day))
+	var attack_mult: float = float(state.call("get_enemy_stat_multiplier", "enemy_attack_pct", at_day))
 	if not config.has("hp") and not config.has("max_hp"):
-		target_enemy["max_hp"] = maxi(1, roundi(float(target_enemy.get("max_hp", 14)) * mult))
+		target_enemy["max_hp"] = maxi(1, roundi(float(target_enemy.get("max_hp", 14)) * hp_mult))
 		target_enemy["hp"] = int(target_enemy["max_hp"])
 	if not config.has("attack"):
-		target_enemy["attack"] = maxi(1, roundi(float(target_enemy.get("attack", 3)) * mult))
+		target_enemy["attack"] = maxi(1, roundi(float(target_enemy.get("attack", 3)) * attack_mult))
 
 
 ## 다치지 않은 적의 최대 체력 (일차 보너스와 난이도 배율 포함). 지도 위 적의 남은 체력을 셀 때 쓴다.
 static func get_enemy_max_hp(preset_id: StringName, day: int, state: Node = null) -> int:
 	var enemy: Dictionary = get_enemy_preset(preset_id)
 	enemy["max_hp"] = int(enemy.get("max_hp", 14)) + (int(get_day_combat_scaling(day)["hp_bonus"]) if day > 1 else 0)
-	apply_difficulty_scaling(enemy, {}, state)
+	apply_difficulty_scaling(enemy, {}, state, day)
 	return maxi(1, int(enemy["max_hp"]))
 
 

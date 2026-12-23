@@ -138,7 +138,7 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"ap_cost": 1,
 		"ingredients": ["branch", "knife", "rope"],
 		"inherit_durability_from": "knife",
-		"default_durability": 10,
+		"default_durability": 20,
 		"tags": ["무기"],
 	},
 	&"campfire": {
@@ -353,13 +353,14 @@ const ITEM_EFFECTS: Dictionary = {
 	"signal_flare": {"category": &"tool", "kind": &"combat", "label": "조명탄", "delta": {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0}},
 	"syringe": {"category": &"medicine", "kind": &"medicine", "label": "주사기", "delta": {"hp": 25, "stress": 0, "hunger": 0, "thirst": 0, "infection": -20}},
 	"tent": {"category": &"general", "kind": &"facility", "label": "야영 텐트"},
-	"crowbar": {"category": &"tool", "kind": &"tool", "label": "지렛대", "durability": 12},
+	"crowbar": {"category": &"tool", "kind": &"tool", "label": "지렛대", "durability": 30},
 	"snare": {"category": &"tool", "kind": &"tool", "label": "덫", "durability": 4},
 	"lockpick": {"category": &"tool", "kind": &"tool", "label": "자물쇠따개", "durability": 5},
 	"torch": {"category": &"tool", "kind": &"tool", "label": "횃불", "durability": 4},
-	"knife": {"category": &"equipment", "kind": &"weapon", "label": "단검", "durability": 10},
-	"scrap_knife": {"category": &"equipment", "kind": &"weapon", "label": "녹슨 칼", "durability": 8},
-	"spear": {"category": &"equipment", "kind": &"weapon", "label": "창", "durability": 10},
+	"knife": {"category": &"equipment", "kind": &"weapon", "label": "단검", "durability": 20},
+	"scrap_knife": {"category": &"equipment", "kind": &"weapon", "label": "녹슨 칼", "durability": 12},
+	"axe": {"category": &"equipment", "kind": &"weapon", "label": "도끼", "durability": 24},
+	"spear": {"category": &"equipment", "kind": &"weapon", "label": "창", "durability": 20},
 	"winter_coat": {"category": &"equipment", "kind": &"armor", "label": "방한 외투", "durability": 15},
 }
 
@@ -384,7 +385,7 @@ const EVENT_CHECKS: Dictionary = {
 	&"supply_cache": {"stat": "investigation", "dc": 6, "items": {"torch": 2, "crowbar": 2}, "fail": {"keep": [1], "noise": 1}},
 	&"noise_trap": {"stat": "finesse", "dc": 6, "items": {"lockpick": 3, "knife": 2, "scrap_knife": 1}, "fail": {"keep": [], "hp": -3, "noise": 1}},
 	&"radio_clue": {"stat": "investigation", "dc": 6, "items": {"scrap_metal": 1, "duct_tape": 2}, "fail": {"keep": [0], "stress": 8, "noise": 1}},
-	&"abandoned_car": {"stat": "strength", "dc": 7, "items": {"crowbar": 3, "spear": 1, "knife": 1}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
+	&"abandoned_car": {"stat": "strength", "dc": 7, "items": {"crowbar": 3, "axe": 2, "spear": 1, "knife": 1}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
 	&"checkpoint": {"stat": "agility", "dc": 6, "items": {}, "fail": {"keep": [1], "enemy": &"raider", "enemy_label": "약탈자"}},
 	&"hunting_trail": {"stat": "agility", "dc": 6, "items": {"snare": 3, "spear": 1}, "fail": {"keep": [0], "enemy": &"feral_dog", "enemy_label": "야생 들개"}},
 	&"shrine_camp": {"stat": "willpower", "dc": 6, "items": {"torch": 2, "chocolate": 1}, "fail": {"keep": [1], "stress": 6, "infection": 2}},
@@ -588,6 +589,7 @@ const FORAGE_TABLE: Dictionary = {
 			{"id": "duct_tape", "weight": 10, "tags": ["재료"]},
 			{"id": "canned_food", "weight": 8, "tags": ["식량", "일회용"]},
 			{"id": "bandage", "weight": 7, "tags": ["의약품", "일회용"]},
+			{"id": "axe", "weight": 5, "tags": ["무기", "장비"]},
 		],
 	},
 	&"farmland": {
@@ -661,13 +663,14 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "water_bottle", "weight": 10, "tags": ["수분", "용기"]},
 		{"id": "duct_tape", "weight": 5, "tags": ["재료", "수리"]},
 		{"id": "syringe", "weight": 8, "tags": ["의약품", "일회용"]},
+		{"id": "scrap_knife", "weight": 8, "tags": ["무기", "장비"]},
 	],
 	&"tent": [
 		{"id": "dried_meat", "weight": 25, "tags": ["식량", "일회용"]},
 		{"id": "water_bottle", "weight": 25, "tags": ["수분", "용기"]},
 		{"id": "bandage", "weight": 20, "tags": ["의약품", "일회용"]},
 		{"id": "rope", "weight": 15, "tags": ["재료"]},
-		{"id": "knife", "weight": 15, "tags": ["무기", "장비"], "durability": 10},
+		{"id": "knife", "weight": 25, "tags": ["무기", "장비"]},
 	],
 	&"supply_post": [
 		{"id": "canned_food", "weight": 25, "tags": ["식량", "일회용"]},
@@ -685,6 +688,7 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "rope", "weight": 20, "tags": ["재료"]},
 		{"id": "cloth", "weight": 20, "tags": ["재료"]},
 		{"id": "wood_log", "weight": 20, "tags": ["재료"]},
+		{"id": "axe", "weight": 12, "tags": ["무기", "장비"]},
 	],
 	&"lab": [
 		{"id": "antibiotics", "weight": 30, "tags": ["의약품", "일회용"]},
@@ -1156,6 +1160,13 @@ func _roll_drop_card(terrain: StringName, poi_type: StringName = &"", luck_pct: 
 	var table: Array[Dictionary] = get_poi_drop_table(poi_type) if (poi_type != &"" and POI_DROP_TABLES.has(poi_type)) else get_drop_table(terrain)
 	if table.is_empty():
 		return {}
+
+	# 무기와 방어구의 가중치에만 난이도별 비율을 곱한다. 반올림으로 비율이 어긋나지 않게 나머지는 100배로 둔다.
+	var state: Node = _resolve_game_state(null)
+	var gear_pct: int = int(state.call("get_gear_drop_pct")) if state != null and state.has_method("get_gear_drop_pct") else 100
+	for entry: Dictionary in table:
+		var is_gear: bool = GameStateScript.infer_equipment_slot({"id": entry["id"]}) in ["weapon", "armor"]
+		entry["weight"] = int(entry.get("weight", 0)) * (gear_pct if is_gear else 100)
 
 	var total_weight: int = 0
 	for entry: Dictionary in table:

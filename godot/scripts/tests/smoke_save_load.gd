@@ -2040,6 +2040,7 @@ func _initialize() -> void:
 	_test_trait_guide(gs_script, hud_script)
 	_test_chase_rules(gs_script, hud_script)
 	_test_hunting(gs_script, hud_script)
+	_test_gear_balance(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2273,7 +2274,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	# 36) V2-11: 난이도 프리셋 수치·팝업 연동·세이브 왕복·구버전 폴백
 	assert(gs.get_difficulty() == &"normal" and gs.max_ap == 4 and gs.target_survival_days == 100 and forage.noise_encounter_threshold == 6, "기본 난이도는 보통이어야 함")
 	# [난이도, AP, 목표, 임계치, AP 0 패널티, AP 10 소모 시 허기·갈증, 외기 하강, 5일차 적 상한, 기준 적(체력 20·공격 5)]
-	for row: Array in [[&"easy", 5, 70, 7, 10, 12, 18, 0.42, 4, 14, 4], [&"normal", 4, 100, 6, 20, 20, 30, 0.6, 6, 20, 5], [&"hardcore", 4, 140, 5, 30, 28, 42, 0.9, 8, 26, 7]]:
+	for row: Array in [[&"easy", 5, 70, 7, 10, 12, 18, 0.42, 4, 14, 4], [&"normal", 4, 100, 6, 20, 20, 30, 0.6, 6, 20, 5], [&"hardcore", 4, 140, 5, 30, 28, 42, 0.9, 8, 26, 7]]: # 하드코어의 후반 배율은 69번에서 본다
 		hud2.open_main_menu(TEST_SAVE_PATH)
 		hud2.request_new_game_from_menu()
 		assert(hud2._new_game_difficulty == &"normal", "팝업 기본 선택은 보통이어야 함")
@@ -4464,3 +4465,132 @@ func _start_test_trail(board: Dictionary, species: StringName) -> void:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = 7
 	assert(HuntingSystem.start_trail(grid, Vector2i.ZERO, species, 1, rng), "발자국을 만들 수 있어야 함")
+
+
+# 69) 난이도별 장비 비율·장비 효과·후반 적 강화, 도끼, 무기 내구도
+func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var hud = board["hud"]
+	var forage = load("res://scripts/core/foraging_system.gd").new(board["grid"], gs, 11)
+	var session_script: GDScript = load("res://scripts/core/combat_session.gd")
+	var dice_script: GDScript = load("res://scripts/core/dice_combat.gd")
+
+	# 적의 체력·공격은 난이도와 날짜를 따르고, 지도에서 세는 최대 체력도 같다
+	for row: Array in [[&"easy", 5, 0.7], [&"normal", 99, 1.0], [&"hardcore", 29, 1.3], [&"hardcore", 30, 1.45], [&"hardcore", 60, 1.6]]:
+		gs.set_difficulty(row[0])
+		gs.day = row[1]
+		assert(is_equal_approx(gs.get_enemy_stat_multiplier("enemy_hp_pct"), row[2]) and is_equal_approx(gs.get_enemy_stat_multiplier("enemy_attack_pct"), row[2]), "%s %d일차 배율 불일치" % [row[0], row[1]])
+		var foe: Dictionary = session_script.new({}, [{"preset": &"raider"}], gs, 1).enemies[0]
+		assert(foe["max_hp"] == roundi(24.0 * row[2]) and foe["attack"] == roundi(5.0 * row[2]) and dice_script.get_enemy_max_hp(&"raider", row[1], gs) == foe["max_hp"], "%s %d일차 적 능력치 불일치" % [row[0], row[1]])
+
+	# 난이도별로 텐트에서 단검이 나오는 비율과 무기·방어구 효과
+	for row: Array in [[&"easy", 0.40, 3, 3], [&"normal", 0.227, 2, 2], [&"hardcore", 0.171, 2, 2]]:
+		gs.set_difficulty(row[0])
+		var knives: int = 0
+		for i: int in range(3000):
+			knives += int(forage._roll_drop_card(&"plain", &"tent")["id"] == "knife")
+		assert(absf(knives / 3000.0 - row[1]) < 0.035, "%s 단검 비율이 다름: %.3f" % [row[0], knives / 3000.0])
+		assert(gs.get_gear_bonus({"id": "knife"}, "weapon_bonus") == row[2] and gs.get_gear_bonus({"id": "winter_coat"}, "defense_bonus") == row[3], "%s 장비 효과 불일치" % row[0])
+	gs.set_difficulty(&"normal")
+	gs.day = 1
+	for place: Array in [[&"ruins", &"", "axe"], [&"plain", &"windmill", "axe"], [&"plain", &"house", "scrap_knife"]]:
+		var found: Dictionary = {}
+		for i: int in range(400):
+			found[forage._roll_drop_card(place[0], place[1])["id"]] = true
+		assert(found.has(place[2]), "%s에서 %s이(가) 나와야 함" % [place[0], place[2]])
+
+	# 약탈자는 가끔 무기를 떨어뜨린다
+	var weapon_drops: int = 0
+	for i: int in range(400):
+		weapon_drops += int(not session_script.new({}, [{"preset": &"raider"}], gs, i)._roll_robber_weapon().is_empty())
+	assert(weapon_drops > 35 and weapon_drops < 90, "약탈자 무기 비율이 다름: %d/400" % weapon_drops)
+
+	# 도끼는 단검보다 아프지만 덜 맞는다. 표시한 명중률과 실제 판정이 같다
+	var shown: Dictionary = {}
+	for id: String in ["knife", "axe"]:
+		_clear_cards(gs)
+		gs.add_card(forage.build_reward_card(id))
+		var fight = session_script.new({}, [{"preset": &"raider", "agility": 4}], gs, 3)
+		shown[id] = [int(fight.compute_hit_chance()["percent"]), int(fight.compute_expected_damage()["avg_dmg"])]
+		var hits: int = 0
+		for i: int in range(2000):
+			fight.enemies[0]["next_intent"] = &"strike"
+			fight.enemies[0]["hp"] = 999
+			gs._cards[0]["durability"] = 9
+			hits += int(fight._do_player_attack(fight.enemies[0], int(fight.player["weapon_bonus"]), [] as Array[Dictionary])["hit"])
+		assert(absf(hits / 20.0 - shown[id][0]) < 4.0, "%s 명중률 표시와 실제가 다름: %d / %.1f" % [id, shown[id][0], hits / 20.0])
+	assert(shown["axe"][0] < shown["knife"][0] and shown["axe"][1] == shown["knife"][1] + 3, "도끼는 더 아프고 덜 맞아야 함: %s" % shown)
+
+	# 맞힐 때만 1씩 닳고, 부러지면 장비 칸과 근력 보너스가 사라지며 가방의 다음 무기로 싸운다
+	for equip: bool in [true, false]:
+		_clear_cards(gs)
+		gs.add_card({"id": "spear", "category": "equipment", "durability": 2})
+		if equip:
+			gs.equip_card_at(0)
+		gs.add_card({"id": "knife", "category": "equipment"})
+		if not equip:
+			gs._cards.reverse() # 같은 공격력이면 앞에 있는 단검부터 쓴다
+		var fight = session_script.new({"hp": 100}, [{"preset": &"zombie", "hp": 90, "max_hp": 90}], gs, 5)
+		var forced: Array = [1, 6, 6, 1] if equip else []
+		if equip:
+			fight.enemies[0]["agility"] = 9
+			fight.enemies[0]["next_intent"] = &"guard"
+			fight.set_forced_rolls(forced)
+			fight.execute_action(&"attack")
+			assert(int(gs.get_equipped_item("weapon")["durability"]) == 2 and fight.weapon_wear.is_empty(), "빗나가면 닳지 않아야 함")
+			fight.enemies[0]["agility"] = 0
+			for i: int in range(3):
+				fight.enemies[0]["next_intent"] = &"guard"
+				fight.set_forced_rolls([6, 1, 1])
+				fight.execute_action(&"attack")
+			assert(gs.get_equipped_item("weapon").is_empty() and gs.get_effective_stat("strength") == 2, "부러진 창은 보너스와 함께 사라져야 함")
+			assert(fight.weapon_wear.size() == 2 and bool(fight.weapon_wear[0]["broken"]) and int(fight.weapon_wear[0]["used"]) == 2 and fight.weapon_wear[1]["card"]["id"] == "knife" and int(fight.weapon_wear[1]["left"]) == 19, "무기별로 닳은 양을 나눠 적어야 함: %s" % [fight.weapon_wear])
+			assert(int(fight.player["weapon_bonus"]) == 2 and _count_id(gs, "knife") == 1, "다음 무기로 이어서 싸워야 함")
+		else:
+			fight.enemies[0]["next_intent"] = &"guard"
+			fight.set_forced_rolls([6, 1, 1])
+			fight.execute_action(&"attack")
+			assert(_count_id(gs, "spear") == 1 and int(gs.get_combat_weapon()["durability"]) == 19, "가방에서 꺼내 쓴 무기도 닳아야 함")
+
+	# 전투 창과 전리품 창에 닳은 양을 보여 주고 저장에도 남는다
+	_clear_cards(gs)
+	gs.add_card(forage.build_reward_card("axe"))
+	gs.equip_card_at(0)
+	hud._build_ui()
+	gs.hp = gs.max_hp
+	gs.current_ap = gs.max_ap
+	assert(hud.start_manual_combat([{"preset": &"zombie", "hp": 1, "max_hp": 1}], false, "내구도", 5), "전투 시작 실패")
+	assert(hud._combat_modifier_label.text.contains("도끼 +5") and hud._combat_modifier_label.text.contains("명중 -4") and hud._combat_modifier_label.text.contains("내구도 24/24"), "전투 창에 무기 정보가 보여야 함: %s" % hud._combat_modifier_label.text)
+	hud._active_combat_session.enemies[0]["next_intent"] = &"strike"
+	hud._active_combat_session.set_forced_rolls([6, 1, 6])
+	hud.execute_manual_combat_action(&"attack")
+	hud.skip_motion()
+	var wear_text: String = "도끼 내구도 -1 (남은 내구도 23/24)"
+	assert(hud._combat_dice_summary_label.text.contains(wear_text) and hud.get_log_history().any(func(entry: Dictionary) -> bool: return str(entry["text"]).contains(wear_text)), "전투가 끝나면 닳은 양을 알려야 함")
+	assert(hud._loot_note_label.visible and hud._loot_note_label.text == wear_text, "전리품 창에도 닳은 양이 보여야 함")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict())) as Dictionary
+	var loaded: Node = gs_script.new()
+	assert(loaded.from_save_dict(saved, false) and int(loaded.get_equipped_item("weapon")["durability"]) == 23, "닳은 내구도가 저장되어야 함")
+	loaded.free()
+
+	# 영어·일본어 문구에 한국어가 남지 않는다
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		var texts: Array[String] = [hud._get_weapon_wear_lines()[0], "도끼", str(session_script.ENEMY_TRAITS[&"raider"][0][1]), ForagingSystem.get_item_description("axe"), "예고: 내일(30일차)부터 적 체력·공격 x1.45"]
+		hud.request_new_game_from_menu()
+		for id: StringName in gs_script.DIFFICULTY_IDS:
+			hud.select_new_game_difficulty(id)
+			texts.append(hud._new_game_difficulty_desc_label.text)
+		for text: String in texts:
+			assert(hangul.search(tr(text)) == null, "%s 장비 문구에 한국어가 남음: %s" % [locale, tr(text)])
+	hud.set_locale_code("ko")
+	_free_board(board)
+	print("[PASS] 69. 난이도별 장비·후반 적 강화, 도끼, 무기 내구도 확인")
+
+
+func _clear_cards(gs: Node) -> void:
+	gs.unequip_slot("weapon")
+	while gs.get_card_count() > 0:
+		gs.remove_card_at(0)

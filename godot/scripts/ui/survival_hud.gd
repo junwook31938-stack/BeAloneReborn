@@ -384,6 +384,7 @@ var _loot_items_row: HFlowContainer = null
 var _loot_item_toggle_buttons: Dictionary = {}
 var _loot_selected_item_ids: Dictionary = {}
 var _loot_body_label: Label = null
+var _loot_note_label: Label = null # 전투에서 닳은 무기 안내
 var _loot_draft_title_label: Label = null
 var _loot_draft_row: HBoxContainer = null
 var _loot_draft_buttons: Array[Button] = []
@@ -2456,7 +2457,7 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 		preset_id = preset_pool[_next_encounter_seq % preset_pool.size()]
 	_next_encounter_seq += 1
 
-	var weapon_bonus: int = 2 if _has_weapon_card() else 0
+	var weapon_bonus: int = _get_held_weapon_bonus()
 	var combat: Variant = combat_script.new(
 		{"weapon_bonus": weapon_bonus},
 		{"preset": preset_id, "day": cur_day},
@@ -6390,9 +6391,14 @@ func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
 		enemy_mod_text = "적 HP+%d ATK+%d" % [enemy_hp_bonus, enemy_atk_bonus]
 	elif enemy_hp_bonus > 0:
 		enemy_mod_text = "적 HP+%d" % enemy_hp_bonus
-	var threat_mult: float = float(_game_state.call("get_threat_multiplier")) if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_threat_multiplier") else 1.0
+	var has_multiplier: bool = _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_enemy_stat_multiplier")
+	var threat_mult: float = float(_game_state.call("get_enemy_stat_multiplier", "enemy_hp_pct", cur_day)) if has_multiplier else 1.0
+	if has_multiplier and next_day_warning.is_empty() and cur_day < target_days:
+		var next_mult: float = float(_game_state.call("get_enemy_stat_multiplier", "enemy_hp_pct", cur_day + 1))
+		if next_mult > threat_mult:
+			next_day_warning = "예고: 내일(%d일차)부터 적 체력·공격 x%.2f" % [cur_day + 1, next_mult]
 	if not is_equal_approx(threat_mult, 1.0):
-		enemy_mod_text += " (x%.1f)" % threat_mult
+		enemy_mod_text += " (x%s)" % String.num(threat_mult, 2)
 
 	var short_summary: String = "소음+%d · 이벤트 %d%% · %s" % [noise_bonus, event_pct, enemy_mod_text]
 	var forecast_text: String = short_summary if next_day_warning.is_empty() else "%s\n%s" % [short_summary, next_day_warning]
@@ -6980,29 +6986,12 @@ func _has_usable_card() -> bool:
 	return false
 
 
-func _has_weapon_card() -> bool:
-	if _game_state == null or not is_instance_valid(_game_state):
-		return false
-	if _game_state.has_method("get_equipped_item"):
-		var eq_w: Variant = _game_state.call("get_equipped_item", "weapon")
-		if eq_w is Dictionary and not (eq_w as Dictionary).is_empty():
-			return true
-	if not _game_state.has_method("get_cards"):
-		return false
-	var cards_variant: Variant = _game_state.call("get_cards")
-	if not (cards_variant is Array):
-		return false
-	for item: Variant in (cards_variant as Array):
-		if not (item is Dictionary):
-			continue
-		var card: Dictionary = item as Dictionary
-		var card_id: String = str(card.get("id", "")).to_lower()
-		if card_id.contains("knife") or card_id.contains("spear"):
-			return true
-		var tags_variant: Variant = card.get("tags", [])
-		if tags_variant is Array and (tags_variant as Array).has("무기"):
-			return true
-	return false
+## 전투에서 쓸 무기의 공격력. 장착한 것이 없으면 가방에 든 무기로 센다. 맨손이면 0.
+func _get_held_weapon_bonus() -> int:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("get_combat_weapon"):
+		return 0
+	var weapon: Dictionary = _game_state.call("get_combat_weapon") as Dictionary
+	return int(_game_state.call("get_gear_bonus", weapon, "weapon_bonus")) if not weapon.is_empty() else 0
 
 
 func get_focused_tile_summary() -> Dictionary:
@@ -9538,10 +9527,14 @@ func select_new_game_difficulty(id: StringName) -> void:
 		btn.text = ("✔ " if is_on else "") + str(GameStateScript.get_difficulty_preset(key)["label"])
 		UiThemeB.apply_button_theme(btn, &"gold" if is_on else &"secondary")
 		_apply_menu_slice_button(btn, is_on)
-	_new_game_difficulty_desc_label.text = "목표 %d일 · 하루 행동력 %d\n허기·갈증 감소 x%.1f · 추위 x%.1f\n소음 한계 %d%% · 적 위협 x%.1f\n행동력 0에서 전투 시 체력 -%d" % [
+	_new_game_difficulty_desc_label.text = "목표 %d일 · 하루 행동력 %d\n허기·갈증 감소 x%.1f · 추위 x%.1f\n소음 한계 %d%% · 적의 수 x%.1f\n적 체력 x%.2f · 적 공격 x%.2f\n장비 발견 x%.1f · 무기·방어구 효과 +%d\n행동력 0에서 전투 시 체력 -%d" % [
 		int(p["target_days"]), int(p["max_ap"]), int(p["vital_drain_pct"]) / 100.0, int(p["outdoor_drop_pct"]) / 100.0,
-		int(p["noise_threshold_pct"]), int(p["threat_pct"]) / 100.0, int(p["zero_ap_hp_penalty"]),
+		int(p["noise_threshold_pct"]), int(p["enemy_count_pct"]) / 100.0,
+		int(p["enemy_hp_pct"]) / 100.0, int(p["enemy_attack_pct"]) / 100.0,
+		int(p["gear_drop_pct"]) / 100.0, int(p["gear_bonus"]), int(p["zero_ap_hp_penalty"]),
 	]
+	for stage: Array in p["enemy_growth"]:
+		_new_game_difficulty_desc_label.text += "\n%d일차부터 적 체력·공격 x%.2f" % [int(stage[0]), int(stage[1]) / 100.0]
 
 
 func cancel_new_game_dialog() -> void:
@@ -11401,7 +11394,7 @@ func _build_derived_popover(key: String) -> Dictionary:
 			var item: Dictionary = equipped.get(slot[0], {}) as Dictionary
 			if item.is_empty() or (slot[0] != "accessory" and slot[1] != field):
 				continue
-			add_line.call("%s · %s" % [slot[2], _get_item_display_name(item, false)], int(item.get(field, 0)) if slot[0] == "accessory" else maxi(1, int(item.get(field, 2))))
+			add_line.call("%s · %s" % [slot[2], _get_item_display_name(item, false)], int(item.get(field, 0)) if slot[0] == "accessory" else int(_game_state.call("get_gear_bonus", item, field)))
 	var relic_name: String = _tr("ui.stat_source.relic", "유물")
 	var base_name: String = _tr("ui.derived.base", "기본")
 	var title: String = ""
@@ -11415,7 +11408,7 @@ func _build_derived_popover(key: String) -> Dictionary:
 			add_line.call(relic_name, int(relics["attack_bonus"]))
 			lines.append(_tr("ui.derived.attack_die", "합계 %d + 주사위 1~6 = %d~%d", [int(stats["attack_min"]) - 1, int(stats["attack_min"]), int(stats["attack_max"])]))
 			if (_game_state.call("get_equipped_item", "weapon") as Dictionary).is_empty():
-				lines.append(_tr("ui.derived.attack_bag_weapon", "가방에 든 무기 +2 (전투에서만)") if _has_weapon_card() else _tr("ui.derived.attack_unarmed", "맨손입니다. 무기를 장착하면 오릅니다."))
+				lines.append(_tr("ui.derived.attack_bag_weapon", "가방에 든 무기 +%d (전투에서만)", [_get_held_weapon_bonus()]) if _get_held_weapon_bonus() > 0 else _tr("ui.derived.attack_unarmed", "맨손입니다. 무기를 장착하면 오릅니다."))
 			note = _tr("ui.derived.attack_note", "모두 더한 값에서 적의 방어를 뺀 만큼 피해를 줍니다.")
 		"defense":
 			title = "%s %d" % [_tr("ui.derived.defense", "방어"), int(stats["defense_cover"])]
@@ -13534,7 +13527,7 @@ func select_loot_draft_card(index: int) -> bool:
 	return true
 
 
-func present_loot_offer(cards: Array, source_label: String = "전리품", draft_cards: Array = []) -> bool:
+func present_loot_offer(cards: Array, source_label: String = "전리품", draft_cards: Array = [], note: String = "") -> bool:
 	var valid_cards: Array[Dictionary] = []
 	for item: Variant in cards:
 		if item is Dictionary and not (item as Dictionary).is_empty():
@@ -13563,6 +13556,7 @@ func present_loot_offer(cards: Array, source_label: String = "전리품", draft_
 		"source": source_label,
 		"cards": valid_cards,
 		"draft_cards": valid_drafts,
+		"note": note,
 	}
 	if not _ui_built:
 		return true
@@ -13819,6 +13813,11 @@ func _ensure_loot_dialog() -> void:
 	_loot_body_label = Label.new()
 	_loot_body_label.visible = false
 	loot_card_vbox.add_child(_loot_body_label)
+	_loot_note_label = Label.new()
+	_loot_note_label.add_theme_font_size_override("font_size", 14)
+	_loot_note_label.add_theme_color_override("font_color", COLOR_CAUTION)
+	_loot_note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	loot_card_vbox.add_child(_loot_note_label)
 
 	# 2) PICK 1 SURVIVAL CARD (보너스 카드 1장 선택) 섹션
 	var draft_box: PanelContainer = PanelContainer.new()
@@ -13984,6 +13983,8 @@ func _refresh_loot_dialog() -> void:
 			ihb.add_child(chk_btn)
 			_loot_item_toggle_buttons[cid] = chk_btn
 
+	_loot_note_label.text = str(_pending_loot_offer.get("note", ""))
+	_loot_note_label.visible = not _loot_note_label.text.is_empty()
 	if _loot_weight_label != null and _loot_weight_bar != null and _game_state != null and is_instance_valid(_game_state):
 		var cur_lc: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
 		var max_lc: int = maxi(1, int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40)
@@ -14227,12 +14228,11 @@ func start_manual_combat(
 		_next_encounter_seq += 1
 		resolved_enemies.append({"preset": picked_preset, "day": cur_day})
 
-	var weapon_bonus: int = 2 if _has_weapon_card() else 0
 	# 언덕에 먼저 서 있었으면 첫 공격이 유리하다. 적이 있는 칸으로 들어간 전투(is_intruding)는 제외한다
 	var combat_grid: Variant = _resolve_active_hex_grid()
 	var is_high_ground: bool = combat_grid != null and not is_intruding and combat_grid.call("get_terrain", _get_current_player_coord()) == HexGrid.TERRAIN_HILL
 	var session: Variant = session_script.new(
-		{"weapon_bonus": weapon_bonus, "first_attack_bonus": CombatSession.HIGH_GROUND_ATTACK_BONUS if is_high_ground else 0},
+		{"first_attack_bonus": CombatSession.HIGH_GROUND_ATTACK_BONUS if is_high_ground else 0},
 		resolved_enemies,
 		_game_state,
 		rng_seed
@@ -14367,13 +14367,16 @@ func _finalize_manual_combat_session() -> Dictionary:
 	if bool(_active_combat_session.call("is_robbed_on_flee")):
 		_lose_item_to_robber()
 
+	for wear_line: String in _get_weapon_wear_lines():
+		_append_log("장비", wear_line, COLOR_CAUTION)
+
 	var enemy_name: String = str(result.get("enemy_name", "적"))
 	var enemy_id: String = str(result.get("enemy_id", ""))
 	_record_combat_run_stat(result, summary, enemy_name, enemy_id)
 
 	var deferred_rewards: Variant = summary.get("deferred_reward_cards", [])
 	if use_loot_confirm_dialog and deferred_rewards is Array and not (deferred_rewards as Array).is_empty():
-		present_loot_offer(deferred_rewards as Array, "전투 보상")
+		present_loot_offer(deferred_rewards as Array, "전투 보상", [], "\n".join(_get_weapon_wear_lines()))
 
 	refresh_from_state()
 	_refresh_manual_combat_ui()
@@ -15309,10 +15312,24 @@ func _refresh_combat_item_chips(finished: bool) -> void:
 
 
 func _get_combat_weapon_name(weapon_bonus: int) -> String:
-	var weapon: Variant = _game_state.call("get_equipped_item", "weapon") if _game_state != null and _game_state.has_method("get_equipped_item") else {}
+	var weapon: Variant = _game_state.call("get_combat_weapon") if _game_state != null and _game_state.has_method("get_combat_weapon") else {}
 	if weapon is Dictionary and not (weapon as Dictionary).is_empty():
 		return _get_item_display_name(weapon, false)
 	return _tr("ui.combat.held_weapon", "소지 무기") if weapon_bonus > 0 else _tr("ui.combat.unarmed", "맨손")
+
+
+## 이번 전투에서 닳거나 부러진 무기를 알리는 문장들
+func _get_weapon_wear_lines() -> PackedStringArray:
+	var lines: PackedStringArray = PackedStringArray()
+	if _active_combat_session == null:
+		return lines
+	for worn: Dictionary in _active_combat_session.get("weapon_wear") as Array:
+		var weapon_name: String = _get_item_display_name(worn["card"], false)
+		if bool(worn["broken"]):
+			lines.append(_tr("ui.combat.weapon_broken", "%s 부러짐 (내구도 -%d)", [weapon_name, int(worn["used"])]))
+		else:
+			lines.append(_tr("ui.combat.weapon_wear", "%s 내구도 -%d (남은 내구도 %d/%d)", [weapon_name, int(worn["used"]), int(worn["left"]), int(worn["max"])]))
+	return lines
 
 
 func _refresh_manual_combat_ui() -> void:
@@ -15378,6 +15395,13 @@ func _refresh_manual_combat_ui() -> void:
 	_combat_modifier_label.text = _tr("ui.combat.modifier", "공격 수정치 +%d\n근력 +%d · %s +%d", [attack_power, attack_power - w_bonus - high_bonus, _get_combat_weapon_name(w_bonus), w_bonus])
 	if high_bonus > 0:
 		_combat_modifier_label.text += "\n" + _tr("ui.combat.high_ground", "언덕 +%d (첫 공격)", [high_bonus])
+	if int(hit_info.get("hit_penalty", 0)) > 0:
+		_combat_modifier_label.text += "\n" + _tr("ui.combat.hit_penalty", "명중 -%d (무거운 무기)", [int(hit_info["hit_penalty"])])
+	var held_weapon: Dictionary = _game_state.call("get_combat_weapon") as Dictionary if _game_state != null and _game_state.has_method("get_combat_weapon") else {}
+	var max_durability: int = GameStateScript.get_max_durability(str(held_weapon.get("id", "")))
+	if max_durability > 0:
+		var durability_left: int = int(held_weapon.get("durability", max_durability))
+		_combat_modifier_label.text += "\n" + _tr("ui.combat.durability", "내구도 %d/%d", [durability_left, maxi(max_durability, durability_left)])
 	_combat_hit_chance_label.text = "%d%%" % hit_pct
 	var hit_color: Color = COLOR_OK if hit_pct >= 65 else (COLOR_CAUTION if hit_pct >= 40 else COLOR_WARN)
 	_combat_hit_chance_label.add_theme_color_override("font_color", hit_color)
@@ -15433,6 +15457,9 @@ func _refresh_manual_combat_ui() -> void:
 		_set_combat_die_icon(_combat_dice_enemy_icon, e_die, 3)
 		_set_combat_die_icon(_combat_dice_damage_icon, d_die, 4)
 		_combat_dice_summary_label.text = str(snap.get("summary", ""))
+	if finished:
+		for wear_line: String in _get_weapon_wear_lines():
+			_combat_dice_summary_label.text += "\n" + wear_line
 
 	# 인라인 퀵 아이템 팝오버 갱신
 	var usable_entries: Array[Dictionary] = get_combat_item_entries()
