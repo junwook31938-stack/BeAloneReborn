@@ -131,10 +131,13 @@ const OVERLAY_SHAPES: Array[StringName] = [
 const OVERLAY_BASE_ROTATION_DEG: float = -90.0
 const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 	&"water": [&"water", &"lake", &"river"],
-	&"hill": [&"hill_v2", &"hill"],
-	&"cliff": [&"cliff_v2", &"cliff"],
-	&"ruins": [&"ruins_v2"],
-	&"farmland": [&"farmland_v2"],
+	&"hill": [&"hill_v3", &"hill_v2", &"hill"],
+	&"mountain": [&"mountain_v3", &"mountain"],
+	&"forest": [&"forest_v3", &"forest"],
+	&"city": [&"city_v3", &"city"],
+	&"cliff": [&"cliff_v3", &"cliff_v2", &"cliff"],
+	&"ruins": [&"ruins_v3", &"ruins_v2"],
+	&"farmland": [&"farmland_v3", &"farmland_v2"],
 	&"marsh": [&"marsh_v2"],
 }
 

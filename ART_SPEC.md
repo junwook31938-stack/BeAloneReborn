@@ -96,4 +96,4 @@ Aspect ratio {비율}, high resolution.
 
 - 이미지 178장의 `✦` 표시를 지웠다. 새로 받은 이미지에 표시가 있으면 게임에 연결하기 전에 지운다.
 - 시트 원본(`sheets/items_4x3_sheet.png`, 지금은 삭제됨)에서 잘못 잘렸던 `items/` 카드 12장을 다시 잘랐다: `card_campfire`, `card_flint`, `card_lockpick`, `card_purification_tablets`, `card_radio_clue`, `card_spear`, `card_stone`, `card_torch`, `card_wild_berries`, `card_wild_herbs`, `card_winter_coat`, `card_wood_log`.
-- `tile_ruins`, `tile_farmland`, `tile_marsh`는 `_v2`로 교체하고 원본을 지웠다. `tile_cliff`, `tile_hill`은 `_v2`를 쓰고 원본도 남겨 두었다. 산은 바로 위에서 본 새 그림보다 예전 `tile_mountain`이 낫다는 결정(2026-12-23)에 따라 되돌렸다. 타일 확대율은 모두 같다.
+- `tile_ruins`, `tile_farmland`, `tile_marsh`는 `_v2`로 교체하고 원본을 지웠다. `tile_cliff`, `tile_hill`은 `_v2`를 쓰고 원본도 남겨 두었다. 산은 바로 위에서 본 새 그림보다 예전 `tile_mountain`이 낫다는 결정(2026-12-23)에 따라 되돌렸다. 그 뒤 새로 받은 7장(`tile_{city, cliff, farmland, forest, hill, mountain, ruins}_v3`)을 쓴다. 농지는 과수원 그림이다. 이전 그림은 되돌릴 수 있게 모두 남겨 두었다. 타일 확대율은 모두 같다.
