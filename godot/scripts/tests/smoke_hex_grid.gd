@@ -60,16 +60,16 @@ func _initialize() -> void:
 
     # 시각화 스펙: 이동 가능 / 통행 불가 사선 / 채집 마커 / 위험도 / Fog / 플레이어+선택 겹침 확인
     var spec_origin: Dictionary = map_view.get_tile_visual_spec(Vector2i(0, 0))
-    assert(bool(spec_origin.get("is_player_tile", false)) and bool(spec_origin.get("is_selected", false)) and bool(spec_origin.get("show_forage_marker", false)), "원점 플레이어·선택·채집 스펙 불일치")
+    assert(bool(spec_origin.get("is_player_tile", false)) and bool(spec_origin.get("is_selected", false)), "원점 플레이어·선택 스펙 불일치")
 
     var spec_hill: Dictionary = map_view.get_tile_visual_spec(Vector2i(1, 0))
     assert(spec_hill.get("border_role", &"") == &"movable" and spec_hill.get("risk_level", &"") == &"high" and bool(spec_hill.get("show_event_marker", false)) and spec_hill.get("label_text", "") == "H 2", "이동 가능 언덕 시각화 스펙 불일치")
 
     var spec_mtn: Dictionary = map_view.get_tile_visual_spec(Vector2i(0, 1))
-    assert(spec_mtn.get("border_role", &"") == &"impassable" and bool(spec_mtn.get("show_impassable_hatch", false)) and not bool(spec_mtn.get("show_forage_marker", true)) and spec_mtn.get("label_text", "") == "M X", "통행 불가 산 시각화 스펙 불일치")
+    assert(spec_mtn.get("border_role", &"") == &"impassable" and bool(spec_mtn.get("show_impassable_hatch", false)) and spec_mtn.get("label_text", "") == "M X", "통행 불가 산 시각화 스펙 불일치")
 
     var spec_fog: Dictionary = map_view.get_tile_visual_spec(Vector2i(3, 0))
-    assert(spec_fog.get("label_text", "") == "?" and not bool(spec_fog.get("show_forage_marker", true)) and not bool(spec_fog.get("show_impassable_hatch", true)), "미탐사 Fog 시각화 스펙 불일치")
+    assert(spec_fog.get("label_text", "") == "?" and not bool(spec_fog.get("show_impassable_hatch", true)), "미탐사 Fog 시각화 스펙 불일치")
 
     # AP 부족 차단 시각화 + HUD 타일 요약 표시 연동 확인
     assert(gs.consume_ap(3), "AP 3 소모 실패")
@@ -446,16 +446,20 @@ func _initialize() -> void:
     layout_json.erase("terrain_clustered")
     assert(layout_loaded.import_tile_progress(layout_json) and not layout_loaded.is_terrain_clustered, "구버전 세이브는 예전 방식으로 넓어져야 함")
 
-    # 채집 표시는 현재 칸·옆 칸·선택한 칸에만 붙는다
-    var mark_view = view_script.new()
-    var mark_grid = hex_script.new()
-    for mark_q: int in range(0, 4):
-        mark_grid.set_tile(Vector2i(mark_q, 0), &"plain", hex_script.VisibilityState.VISIBLE)
-    mark_view.set_grid(mark_grid)
-    assert(mark_view.should_show_forage_mark(Vector2i(1, 0)) and not mark_view.should_show_forage_mark(Vector2i(2, 0)), "떨어진 칸에는 채집 표시가 없어야 함")
-    mark_view.handle_tile_tap(Vector2i(2, 0))
-    assert(mark_view.should_show_forage_mark(Vector2i(2, 0)) and not mark_view.should_show_forage_mark(Vector2i(3, 0)), "선택한 칸에는 채집 표시가 있어야 함")
-    mark_view.free()
+    # 이동할 수 있는 옆 칸만 주황색 테두리로 표시하고, 채집 표시는 지도에 그리지 않는다
+    var move_view = view_script.new()
+    var move_grid = hex_script.new()
+    for move_q: int in range(0, 3):
+        move_grid.set_tile(Vector2i(move_q, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    var move_state = load("res://scripts/core/game_state.gd").new()
+    move_state.reset_state(false)
+    move_view.set_game_state(move_state)
+    move_view.set_grid(move_grid)
+    var move_spec: Dictionary = move_view.get_tile_visual_spec(Vector2i(1, 0))
+    assert(move_spec["border_role"] == &"movable" and move_spec["border_color"] == view_script.COLOR_BORDER_MOVABLE and not move_spec.has("show_forage_marker"), "이동할 수 있는 옆 칸은 주황색 테두리여야 함")
+    assert(move_view.get_tile_visual_spec(Vector2i(2, 0))["border_role"] != &"movable" and move_view.get_tile_visual_spec(Vector2i(0, 0))["border_role"] != &"movable", "떨어진 칸과 현재 칸은 이동 표시가 없어야 함")
+    move_view.free()
+    move_state.free()
 
     # V2-16) 강·도로: 시드별 길이·폐곡선·연결, 확장/세이브 일관성, 구버전 맵 보존, 안개 구분, 조각 중복 없음
     for path_seed: int in [2026, 7, 99, 1234, 31]:

@@ -3,7 +3,7 @@ extends Node
 ## 음원 위치: res://assets/audio/bgm/<이름>.ogg, res://assets/audio/sfx/<이름>.ogg
 
 const AUDIO_DIR: String = "res://assets/audio/"
-const BGM_KEYS: Array[StringName] = [&"bgm_title", &"bgm_day_explore", &"bgm_night_camp", &"bgm_combat_tension"]
+const BGM_KEYS: Array[StringName] = [&"bgm_day_explore", &"bgm_combat_tension"]
 const SFX_KEYS: Array[StringName] = [
 	&"sfx_ui_click", &"sfx_ui_popup_open", &"sfx_ui_popup_close", &"sfx_move_grass", &"sfx_move_road",
 	&"sfx_card_draw", &"sfx_card_use", &"sfx_dice_roll", &"sfx_forage", &"sfx_craft_ok",
@@ -19,6 +19,7 @@ static var _missing_logged: bool = false
 
 var _streams: Dictionary = {} # 이름 -> AudioStream. 없는 음원은 null로 기억해 다시 찾지 않는다
 var _bgm_key: StringName = &""
+var _bgm_positions: Dictionary = {} # 이름 -> 멈춘 자리(초). 전투가 끝나면 앞 곡을 처음부터가 아니라 이어서 튼다
 var _bgm_players: Array[AudioStreamPlayer] = []
 var _bgm_active: int = 0
 var _bgm_fade: Tween = null
@@ -65,12 +66,14 @@ func apply_settings(settings: Dictionary) -> void:
 		AudioServer.set_bus_mute(bus_index, bool(settings["muted"]) or volume <= 0.0)
 
 
-## 같은 곡이면 이어서 재생하고, 다른 곡이면 겹쳐 바꾼다. 음원이 없는 곡으로 바뀌면 앞 곡만 서서히 끈다.
+## 같은 곡이면 그대로 두고, 다른 곡이면 겹쳐 바꾼다. 전에 틀던 곡은 멈춘 자리에서 이어진다. 음원이 없는 곡으로 바뀌면 앞 곡만 서서히 끈다.
 func play_bgm(key: StringName) -> void:
 	if key == _bgm_key:
 		return
-	_bgm_key = key
 	var old_player: AudioStreamPlayer = _bgm_players[_bgm_active]
+	if old_player.playing:
+		_bgm_positions[_bgm_key] = old_player.get_playback_position()
+	_bgm_key = key
 	_bgm_active = 1 - _bgm_active
 	var new_player: AudioStreamPlayer = _bgm_players[_bgm_active]
 	if _bgm_fade != null:
@@ -79,7 +82,7 @@ func play_bgm(key: StringName) -> void:
 	new_player.stream = _get_stream(key)
 	new_player.volume_linear = 0.0
 	if new_player.stream != null:
-		new_player.play()
+		new_player.play(float(_bgm_positions.get(key, 0.0)))
 	_bgm_fade = create_tween().set_parallel()
 	_bgm_fade.tween_property(new_player, "volume_linear", 1.0, BGM_FADE_SEC)
 	_bgm_fade.tween_property(old_player, "volume_linear", 0.0, BGM_FADE_SEC)

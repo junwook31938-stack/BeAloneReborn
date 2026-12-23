@@ -1122,6 +1122,36 @@ func _initialize() -> void:
 	var dbl_res: Dictionary = hud_v32.activate_backpack_card(2)
 	assert(bool(dbl_res.get("ok", false)) and gs_v32.hp == 90 and gs_v32.get_card_count() == 4, "배낭 카드 더블클릭 즉시 사용 결과(HP 90, 4장) 불일치")
 
+	# 장비는 공용 버튼과 더블클릭으로 장착한다 (창 index 3)
+	assert(hud_v32._backpack_popup_panel.find_child("BackpackEquipButton", true, false) == null, "장비 전용 버튼은 없어야 함")
+	assert(hud_v32.select_backpack_card(3) and hud_v32._backpack_action_button.text == "장착" and not hud_v32._backpack_action_button.disabled, "장비를 고르면 공용 버튼이 장착으로 바뀌어야 함")
+	hud_v32._on_backpack_action_pressed()
+	assert(str(gs_v32.get_equipped_item("weapon").get("id", "")) == "spear" and gs_v32.get_card_count() == 3, "공용 버튼으로 장착되어야 함")
+	gs_v32.add_card({"id": "winter_coat"}, true)
+	assert(bool(hud_v32.activate_backpack_card(3).get("ok", false)) and str(gs_v32.get_equipped_item("armor").get("id", "")) == "winter_coat", "더블클릭으로 장착되어야 함")
+
+	# 수치 설명창: 그 수치를 채우는 아이템만 나오고, 고르면 바로 쓰인다
+	gs_v32.set_hp(50)
+	gs_v32.set_hunger(40)
+	gs_v32.set_thirst(40)
+	for item_id: String in ["bandage", "bandage", "medkit", "polluted_water", "water_bottle"]:
+		gs_v32.add_card({"id": item_id}, true)
+	hud_v32.refresh_from_state()
+	var hp_ids: Array = hud_v32.get_vital_item_entries("hp").map(func(e: Dictionary) -> String: return str(e["card"]["id"]))
+	assert(hp_ids == ["medkit", "bandage", "canned_food"], "체력 목록은 많이 채우는 순서여야 함: %s" % [hp_ids])
+	var thirst_ids: Array = hud_v32.get_vital_item_entries("thirst").map(func(e: Dictionary) -> String: return str(e["card"]["id"]))
+	assert(thirst_ids.front() == "water_bottle" and thirst_ids.back() == "polluted_water", "해로운 아이템은 뒤에 있어야 함: %s" % [thirst_ids])
+	assert(hud_v32.toggle_info_popover("vital:hp") and hud_v32._popover_items_box.visible and hud_v32._popover_items_list.get_child_count() == 3, "설명창에 아이템 목록이 보여야 함")
+	hud_v32.use_item_from_popover(int(hud_v32.get_vital_item_entries("hp")[1]["index"]))
+	assert(gs_v32.hp == 70 and gs_v32.count_cards_by_id("bandage") == 1 and hud_v32.is_info_popover_open() and hud_v32._popover_value_label.text == "70 / 100", "고른 아이템이 쓰이고 설명창 수치가 바뀌어야 함")
+	gs_v32.set_hp(100)
+	hud_v32.refresh_from_state()
+	hud_v32._refresh_info_popover()
+	assert((hud_v32._popover_items_list.get_child(0) as Button).disabled and hud_v32._popover_items_note.visible, "가득 찼으면 고를 수 없고 이유가 보여야 함")
+	hud_v32.toggle_info_popover("vital:infection")
+	assert(not hud_v32._popover_items_box.visible, "채울 아이템이 없으면 목록이 없어야 함")
+	hud_v32.close_info_popover()
+
 	# 중앙 종료 모달 노출 확인
 	gs_v32.set_hp(0)
 	assert(hud_v32._end_modal_layer.visible and hud_v32._game_over_box.visible and not hud_v32._retry_button.disabled, "사망 시 중앙 종료 모달과 Retry 버튼이 활성화되어야 함")
@@ -2990,16 +3020,20 @@ func _test_audio(gs_script: GDScript, hud_script: GDScript) -> void:
 	root.add_child(hud)
 	var audio = hud._audio
 	assert(audio != null and AudioServer.get_bus_index(&"BGM") > 0 and AudioServer.get_bus_index(&"SFX") > 0, "BGM/SFX 버스가 실행 시 만들어져야 함")
-	assert(audio.BGM_KEYS.size() == 4 and audio.SFX_KEYS.size() == 14 and audio.get_stream_path(&"sfx_dice_roll") == "res://assets/audio/sfx/sfx_dice_roll.ogg", "음원 목록·경로 불일치")
+	assert(audio.BGM_KEYS.size() == 2 and audio.SFX_KEYS.size() == 14 and audio.get_stream_path(&"sfx_dice_roll") == "res://assets/audio/sfx/sfx_dice_roll.ogg", "음원 목록·경로 불일치")
 
 	# 화면 상태에 따른 곡 선택
 	assert(audio.get_bgm_key() == &"bgm_day_explore", "낮에는 탐색 곡이어야 함: %s" % audio.get_bgm_key())
 	hud.open_main_menu(TEST_SAVE_PATH)
-	assert(audio.get_bgm_key() == &"bgm_title", "메뉴에서는 타이틀 곡이어야 함")
+	var game_player: AudioStreamPlayer = audio._bgm_players[audio._bgm_active]
+	assert(audio.get_bgm_key() == &"bgm_day_explore", "메뉴에서도 게임과 같은 곡이어야 함")
 	hud.close_main_menu()
+	assert(audio._bgm_players[audio._bgm_active] == game_player and game_player.playing, "메뉴와 게임을 오가도 곡이 끊기지 않아야 함")
 	gs.current_ap = 0
 	hud.refresh_from_state()
-	assert(audio.get_bgm_key() == &"bgm_night_camp", "황혼(하루의 마지막 시간대)에는 야영 곡이어야 함")
+	gs.advance_day(false)
+	hud.refresh_from_state()
+	assert(audio.get_bgm_key() == &"bgm_day_explore" and audio._bgm_players[audio._bgm_active] == game_player, "황혼과 날이 바뀐 뒤에도 같은 곡이 이어져야 함")
 	gs.refill_ap()
 	assert(hud.start_manual_combat([{"preset": &"zombie", "hp": 90, "max_hp": 90}], false, "소리 검사", 3) and audio.get_bgm_key() == &"bgm_combat_tension", "전투에서는 전투 곡이어야 함")
 	hud.close_manual_combat(true)
@@ -3026,9 +3060,9 @@ func _test_audio(gs_script: GDScript, hud_script: GDScript) -> void:
 	for key: StringName in audio.SFX_KEYS:
 		played += 1 if audio.play_sfx(key) else 0
 	assert(played == audio.SFX_MAX_VOICES, "동시 재생 수가 %d개로 제한되어야 함: %d" % [audio.SFX_MAX_VOICES, played])
-	audio.play_bgm(&"bgm_title")
+	audio.play_bgm(&"bgm_combat_tension")
 	var title_player: AudioStreamPlayer = audio._bgm_players[audio._bgm_active]
-	audio.play_bgm(&"bgm_title")
+	audio.play_bgm(&"bgm_combat_tension")
 	assert(audio._bgm_players[audio._bgm_active] == title_player and title_player.playing, "같은 곡이면 다시 시작하지 않아야 함")
 	audio._bgm_fade.custom_step(5.0)
 	assert(is_equal_approx(title_player.volume_linear, 1.0) and not audio._bgm_players[1 - audio._bgm_active].playing, "전환이 끝나면 앞 곡은 멈춰야 함")

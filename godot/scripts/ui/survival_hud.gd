@@ -120,6 +120,10 @@ const ITEM_ART_REGION: Rect2 = Rect2(0.10, 0.10, 0.80, 0.80) # 원본 그림의 
 const ITEM_CARD_ASPECT: float = 1.40 # 높이 / 폭
 const BACKPACK_CARD_COLUMNS_WIDE: int = 4
 const BACKPACK_CARD_COLUMNS_COMPACT: int = 5
+const POPOVER_ITEM_HEIGHT: float = 52.0
+const POPOVER_ITEM_WIDTH: float = 290.0
+const POPOVER_ITEM_ROWS: float = 4.5 # 이보다 많으면 반쯤 보이는 줄로 더 있음을 알리고 스크롤한다
+const DOUBLE_TAP_MSEC: int = 400
 const ACTION_REPEAT_LOCK_MSEC: int = 350 # 연속 터치 한 번으로 행동이 두 번 실행되지 않게 막는 시간
 const CLEAN_LOG_BAR_WIDTH: float = 600.0
 const CLEAN_LOG_BAR_HEIGHT: float = 38.0
@@ -263,6 +267,12 @@ var _popover_icon: TextureRect = null
 var _popover_title_label: Label = null
 var _popover_value_label: Label = null
 var _popover_desc_label: Label = null
+var _last_tapped_card_index: int = -1
+var _last_card_tap_msec: int = 0
+var _popover_items_box: VBoxContainer = null # 가방에서 바로 쓸 아이템 목록 (제목 + 스크롤 + 안내)
+var _popover_items_scroll: ScrollContainer = null
+var _popover_items_list: VBoxContainer = null
+var _popover_items_note: Label = null
 var _popover_key: String = ""
 var _top_log_extra_notice_row: HBoxContainer = null
 var _top_log_preview_vbox: VBoxContainer = null
@@ -471,7 +481,6 @@ var _backpack_preview_box: PanelContainer = null
 var _backpack_preview_title_label: Label = null
 var _backpack_preview_body_label: Label = null
 var _backpack_action_button: Button = null
-var _backpack_equip_button: Button = null
 var _backpack_discard_button: Button = null
 var _backpack_empty_button: Button = null
 var _backpack_close_button: Button = null
@@ -811,7 +820,7 @@ func _ready() -> void:
 	if auto_bind_sibling_map_view and _hex_map_view == null:
 		_bind_hex_map_view(_find_sibling_hex_map_view())
 	call_deferred("_ensure_foraging_system")
-	_append_log("안내", "인접 노란 타일 클릭으로 이동", COLOR_MUTED)
+	_append_log("안내", "주황색 테두리 타일을 눌러 이동", COLOR_MUTED)
 	refresh_from_state()
 	if auto_open_main_menu_on_ready and is_inside_tree():
 		auto_save_enabled = true
@@ -4190,7 +4199,7 @@ func _build_top_dock_bar() -> void:
 	_top_log_preview_labels.clear()
 	for line_idx: int in range(MAX_COLLAPSED_LOG_LINES):
 		var preview_lbl: Label = _create_label(
-			"[안내] 인접 노란 타일 클릭으로 이동" if line_idx == 0 else "",
+			"[안내] 주황색 테두리 타일을 눌러 이동" if line_idx == 0 else "",
 			11,
 			COLOR_TEXT if line_idx == 0 else COLOR_MUTED
 		)
@@ -4808,7 +4817,7 @@ func _create_effect_chip(eff: Dictionary, cat: StringName, font_size: int, place
 # ==============================================================================
 # 클릭 설명 팝오버 [아이콘 + 명칭 + 수치 + 설명]
 # ==============================================================================
-## control을 누르면 provider가 돌려준 {"icon", "title", "value", "desc"}를 팝오버로 토글한다.
+## control을 누르면 provider가 돌려준 {"icon", "title", "value", "desc", "items", "note"}를 팝오버로 토글한다. items와 note는 없어도 된다.
 func _register_popover_target(key: String, control: Control, provider: Callable) -> void:
 	_popover_targets[key] = {"control": control, "provider": provider}
 	control.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -4836,8 +4845,19 @@ func toggle_info_popover(key: String) -> bool:
 	if (is_info_popover_open() and _popover_key == key) or entry.is_empty() or not is_instance_valid(entry["control"]):
 		close_info_popover()
 		return false
-	var data: Dictionary = (entry["provider"] as Callable).call() as Dictionary
 	_popover_key = key
+	_popover_layer.move_to_front()
+	_popover_layer.visible = true
+	_refresh_info_popover()
+	return true
+
+
+## 열려 있는 팝오버의 내용을 다시 채운다 (아이템을 쓴 뒤에는 수치와 남은 개수가 바뀐다).
+func _refresh_info_popover() -> void:
+	if not is_info_popover_open():
+		return
+	var entry: Dictionary = _popover_targets[_popover_key] as Dictionary
+	var data: Dictionary = (entry["provider"] as Callable).call() as Dictionary
 	_popover_icon.texture = data.get("icon", null) as Texture2D
 	_popover_icon.visible = _popover_icon.texture != null
 	_popover_title_label.text = str(data.get("title", ""))
@@ -4845,11 +4865,116 @@ func toggle_info_popover(key: String) -> bool:
 	_popover_value_label.visible = not _popover_value_label.text.is_empty()
 	_popover_desc_label.text = str(data.get("desc", ""))
 	_popover_desc_label.visible = not _popover_desc_label.text.is_empty()
-	_popover_layer.move_to_front()
-	_popover_layer.visible = true
+	_fill_popover_items(data.get("items", []) as Array, str(data.get("note", "")))
 	_place_info_popover((entry["control"] as Control).get_global_rect())
 	_place_info_popover.call_deferred((entry["control"] as Control).get_global_rect()) # 줄바꿈 높이가 정해진 뒤 한 번 더 맞춘다
-	return true
+
+
+## items: 아이템마다 {"text", "icon", "disabled", "action"}
+func _fill_popover_items(items: Array, note: String) -> void:
+	_clear_container_children(_popover_items_list)
+	_popover_items_box.visible = not items.is_empty()
+	(_popover_items_box.get_child(0) as Label).text = _tr("ui.popover.use_from_bag", "가방에서 바로 사용")
+	_popover_items_note.text = note
+	_popover_items_note.visible = not note.is_empty()
+	for item: Dictionary in items:
+		var button: Button = _create_button(str(item["text"]), _run_action_once.bind(item["action"] as Callable))
+		UiThemeB.apply_button_theme(button, &"pill")
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.icon = item["icon"] as Texture2D
+		button.add_theme_constant_override("icon_max_width", 32)
+		button.add_theme_font_size_override("font_size", 14)
+		button.custom_minimum_size = Vector2(POPOVER_ITEM_WIDTH, POPOVER_ITEM_HEIGHT)
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		button.disabled = bool(item["disabled"])
+		button.mouse_filter = Control.MOUSE_FILTER_PASS # 목록을 손가락으로 끌어 넘길 수 있게 한다
+		_popover_items_list.add_child(button)
+	var shown: float = minf(float(items.size()), POPOVER_ITEM_ROWS)
+	_popover_items_scroll.custom_minimum_size.y = shown * POPOVER_ITEM_HEIGHT + maxf(0.0, ceilf(shown) - 1.0) * 4.0
+
+
+## 이 수치를 좋게 만드는 가방 속 아이템 목록. 많이 채우는 것부터, 다른 수치를 해치는 것은 뒤에 놓는다.
+func get_vital_item_entries(key: String) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	if _game_state == null or not is_instance_valid(_game_state) or not _ribbon_cells.has(key):
+		return entries
+	if key == "body_temp":
+		if int(_game_state.call("count_cards_by_id", "campfire")) > 0 and not is_manual_combat_active():
+			entries.append({"index": -1, "card": {"id": "campfire"}, "count": int(_game_state.call("count_cards_by_id", "campfire")), "amount": GameStateScript.DEFAULT_CAMPFIRE_TEMP_GAIN, "delta": {}, "is_harmful": false})
+		return entries
+	for stack: Dictionary in get_stacked_backpack_cards(BACKPACK_FILTER_ALL):
+		var card: Dictionary = stack["card"] as Dictionary
+		var delta: Dictionary = (ForagingSystem.get_card_effect(card).get("delta", {}) as Dictionary).duplicate()
+		if int(delta.get("hp", 0)) > 0 and ForagingSystem.get_item_category(card) == ForagingSystem.ITEM_CATEGORY_MEDICINE:
+			delta["hp"] = int(delta["hp"]) + int(_game_state.call("get_relic_effect", "medicine_heal"))
+		var amount: float = _get_display_delta(delta, key) * (-1.0 if bool(_ribbon_cells[key]["inverse"]) else 1.0)
+		if amount > 0.0:
+			var is_harmful: bool = _get_display_delta(delta, "hp") < 0.0 or _get_display_delta(delta, "infection") > 0.0
+			entries.append({"index": int(stack["primary_index"]), "card": card, "count": int(stack["count"]), "amount": amount, "delta": delta, "is_harmful": is_harmful})
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["amount"]) > float(b["amount"]) if a["is_harmful"] == b["is_harmful"] else not bool(a["is_harmful"])
+	)
+	return entries
+
+
+func _is_vital_full(key: String) -> bool:
+	if key == "body_temp":
+		return float(_game_state.get("body_temp")) >= GameStateScript.CAMPFIRE_MAX_BODY_TEMP
+	var cell: Dictionary = _ribbon_cells[key]
+	return int(cell["value"]) <= 0 if bool(cell["inverse"]) else int(cell["value"]) >= int(cell["max"])
+
+
+## 수치 설명창: 이름, 현재값, 설명, 그리고 가방에서 바로 쓸 수 있는 아이템
+func _build_vital_popover(key: String) -> Dictionary:
+	var cell: Dictionary = _ribbon_cells[key]
+	var entries: Array[Dictionary] = get_vital_item_entries(key)
+	var note: String = ""
+	var is_blocked: bool = true
+	if has_pending_map_event():
+		note = _tr("ui.warning.event_locked", "이벤트 선택 완료 전까지 행동 잠금")
+	elif not _is_player_alive() or _is_player_victory():
+		entries.clear()
+	elif _is_vital_full(key):
+		note = _tr("ui.popover.full", "지금은 더 채울 필요가 없습니다.")
+	elif key == "body_temp" and not entries.is_empty() and not ForagingSystem.new(null, _game_state, -1).can_use_campfire(_game_state):
+		note = _format_survival_block_reason(ForagingSystem.new(null, _game_state, -1).get_campfire_block_reason(_game_state))
+	else:
+		is_blocked = false
+	var items: Array[Dictionary] = []
+	for entry: Dictionary in entries:
+		var effect_text: String = _format_effect_deltas(entry["delta"], key) if key != "body_temp" else _tr("ui.popover.campfire", "체온 +%.1f℃ · AP 1", [float(entry["amount"])])
+		var count_text: String = " ×%d" % int(entry["count"]) if int(entry["count"]) > 1 else ""
+		items.append({
+			"text": "%s%s\n%s" % [_get_item_display_name(entry["card"]), count_text, effect_text],
+			"icon": _get_item_art_texture(entry["card"]), "disabled": is_blocked, "action": use_item_from_popover.bind(int(entry["index"])),
+		})
+	return {
+		"icon": (cell["icon"] as TextureRect).texture if cell["icon"] is TextureRect else null,
+		"title": _get_vital_name(key),
+		"value": (cell["label"] as Label).text.trim_suffix("!") + "℃" if key == "body_temp" else "%d / %d" % [int(cell["value"]), int(cell["max"])],
+		"desc": _tr("ui.vital.%s.desc" % key), "items": items, "note": note if not items.is_empty() else "",
+	}
+
+
+## 설명창 목록에서 고른 아이템을 쓴다. card_index가 -1이면 모닥불이다. 창은 열어 둔 채 수치와 목록만 바꾼다.
+func use_item_from_popover(card_index: int) -> void:
+	if card_index >= 0 and is_manual_combat_active():
+		close_info_popover()
+		_on_quick_combat_item_pressed(card_index)
+		return
+	var selected: Dictionary = _game_state.call("get_card_at", _backpack_selected_card_index) as Dictionary if _backpack_selected_card_index >= 0 else {}
+	if card_index < 0:
+		trigger_use_campfire()
+	else:
+		trigger_use_card(card_index)
+	if not selected.is_empty():
+		_reselect_backpack_card(_backpack_selected_card_index, str(selected["id"])) # 앞 카드가 빠지면 번호가 밀린다
+	if is_backpack_modal_open():
+		_refresh_backpack_modal()
+	if _is_player_alive():
+		_refresh_info_popover()
+	else:
+		close_info_popover()
 
 
 ## 대상 바로 아래에 화살표가 대상을 가리키게 놓는다. 아래 공간이 없으면 위로 올리고 화살표를 뒤집는다.
@@ -4909,6 +5034,26 @@ func _build_info_popover() -> void:
 	_popover_title_label = labels[0]
 	_popover_value_label = labels[1]
 	_popover_desc_label = labels[2]
+	_popover_items_box = VBoxContainer.new()
+	_popover_items_box.name = "PopoverItems"
+	_popover_items_box.visible = false
+	_popover_items_box.add_theme_constant_override("separation", 4)
+	col.add_child(_popover_items_box)
+	var items_title: Label = _create_kit_label("", 14, UiThemeB.COLOR_WOOD_DARK)
+	items_title.name = "PopoverItemsTitle"
+	_popover_items_box.add_child(items_title)
+	_popover_items_scroll = ScrollContainer.new()
+	_popover_items_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_popover_items_scroll.scroll_deadzone = 8
+	_popover_items_box.add_child(_popover_items_scroll)
+	_popover_items_list = VBoxContainer.new()
+	_popover_items_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_popover_items_list.add_theme_constant_override("separation", 4)
+	_popover_items_scroll.add_child(_popover_items_list)
+	_popover_items_note = _create_kit_label("", 13, COLOR_CAUTION)
+	_popover_items_note.custom_minimum_size = Vector2(210.0, 0.0)
+	_popover_items_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_popover_items_box.add_child(_popover_items_note)
 
 	var tip_tex: Texture2D = _get_menu_slice_texture("hud/popover_pointer", 0.30)
 	if tip_tex != null:
@@ -4973,11 +5118,7 @@ func _register_status_popovers() -> void:
 		return {"icon": _get_hud_icon("icon_defense"), "title": "위협: %s" % str(fc["tier_label"]), "value": "Day %d · 적 %s" % [int(fc["day"]), str(fc["threat_label"])], "desc": str(fc["forecast"])}
 	)
 	for key: String in _ribbon_cells:
-		var cell: Dictionary = _ribbon_cells[key]
-		_register_popover_target("vital:%s" % key, cell["holder"] as Control, func() -> Dictionary: return {
-			"icon": (cell["icon"] as TextureRect).texture if cell["icon"] is TextureRect else null,
-			"title": _get_vital_name(key), "value": (cell["label"] as Label).text.trim_suffix("!") + "℃" if key == "body_temp" else "%d / %d" % [int(cell["value"]), int(cell["max"])], "desc": _tr("ui.vital.%s.desc" % key),
-		})
+		_register_popover_target("vital:%s" % key, _ribbon_cells[key]["holder"] as Control, _build_vital_popover.bind(key))
 	_register_popover_target("tile:terrain", _tile_terrain_icon, _get_terrain_popover)
 	_register_popover_target("tile:facility", _tile_poi_row.get_child(0) as Control, func() -> Dictionary: return {
 		"icon": _get_hud_icon("icon_shelter"), "title": str(_focused_tile_summary.get("poi_label", "시설")), "value": _tile_poi_label.text.get_slice("(", 1).trim_suffix(")"),
@@ -8127,12 +8268,13 @@ func _update_usable_card_hint() -> void:
 	_usable_card_hint_label.add_theme_color_override("font_color", COLOR_OK)
 
 
-func _format_effect_deltas(delta_dict: Dictionary) -> String:
+## first_key: 맨 앞에 적을 수치
+func _format_effect_deltas(delta_dict: Dictionary, first_key: String = "") -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	for spec: Array in [["hp", "체력"], ["stress", "정신력"], ["hunger", "허기"], ["thirst", "갈증"], ["infection", "감염"]]:
 		var amount: int = int(_get_display_delta(delta_dict, spec[0]))
 		if amount != 0:
-			parts.append("%s%s" % [spec[1], _format_signed(amount)])
+			parts.insert(0 if spec[0] == first_key else parts.size(), "%s%s" % [spec[1], _format_signed(amount)])
 	return " ".join(parts) if not parts.is_empty() else "효과 없음"
 
 
@@ -10377,13 +10519,9 @@ func _play_sfx(key: StringName) -> void:
 		_audio.play_sfx(key)
 
 
+## 메인 화면부터 게임까지 한 곡이 끊기지 않고 이어진다. 전투에서만 바뀐다.
 func get_wanted_bgm() -> StringName:
-	if is_main_menu_open():
-		return &"bgm_title"
-	if is_manual_combat_active():
-		return &"bgm_combat_tension"
-	var phase: Dictionary = _game_state.call("get_day_time_phase") as Dictionary if _game_state != null and is_instance_valid(_game_state) else {}
-	return &"bgm_night_camp" if str(phase.get("id", "")) == "dusk" else &"bgm_day_explore"
+	return &"bgm_combat_tension" if is_manual_combat_active() and not is_main_menu_open() else &"bgm_day_explore"
 
 
 func _update_bgm() -> void:
@@ -10975,6 +11113,15 @@ func get_backpack_action_preview() -> Dictionary:
 			"ap_cost": 1, "predicted_card_count": card_count - 1, "card_limit": card_limit, "would_exceed_limit": card_count - 1 > card_limit,
 		}
 	var use_entry: Dictionary = _resolve_selected_usable_entry()
+	var equip_slot: String = _get_selected_card_equip_slot()
+	if use_entry.is_empty() and not equip_slot.is_empty():
+		var is_slot_empty: bool = (_game_state.call("get_equipped_item", equip_slot) as Dictionary).is_empty()
+		var count_after_equip: int = card_count - (1 if is_slot_empty else 0) # 끼고 있던 장비는 가방으로 돌아온다
+		return {
+			"tab": BACKPACK_TAB_USE, "ok": true, "is_equip": true, "can_use": true, "can_execute": run_interactive,
+			"deterministic": true, "reason": &"", "card_index": _backpack_selected_card_index, "card": selected_card.duplicate(true), "effect": {},
+			"ap_cost": 0, "predicted_card_count": count_after_equip, "card_limit": card_limit, "would_exceed_limit": count_after_equip > card_limit,
+		}
 	if use_entry.is_empty():
 		return {
 			"tab": BACKPACK_TAB_USE,
@@ -11047,6 +11194,8 @@ func trigger_backpack_primary_action() -> Dictionary:
 		if not bool(preview.get("can_use", false)):
 			return {"ok": false, "reason": &"no_usable_card"}
 		var used_index: int = int(preview.get("card_index", -1))
+		if bool(preview.get("is_equip", false)):
+			return trigger_equip_selected_card(used_index)
 		var used_id: String = str((_game_state.call("get_card_at", used_index) as Dictionary).get("id", ""))
 		var res: Dictionary = trigger_place_trap(used_index) if bool(preview.get("is_trap", false)) else trigger_use_card(used_index)
 		_reselect_backpack_card(used_index, used_id, bool(res.get("became_empty", false)))
@@ -11837,16 +11986,12 @@ func _ensure_backpack_modal() -> void:
 	_apply_kit_button(_backpack_action_button, true, 42.0, 15)
 	detail_vbox.add_child(_backpack_action_button)
 
-	# 보조 액션(장착 / 비우기) + 버리기 버튼은 가로 1줄에 함께 배치해 생수병·장비 선택 시에도 창 높이가 늘어나지 않도록 고정한다
+	# 보조 액션(비우기) + 버리기 버튼은 가로 1줄에 함께 배치해 생수병 선택 시에도 창 높이가 늘어나지 않도록 고정한다
 	var secondary_action_row: HBoxContainer = HBoxContainer.new()
 	secondary_action_row.name = "BackpackSecondaryActionRow"
 	secondary_action_row.add_theme_constant_override("separation", 6)
 	detail_vbox.add_child(secondary_action_row)
 
-	_backpack_equip_button = _create_button("장착", _on_backpack_equip_pressed)
-	_backpack_equip_button.name = "BackpackEquipButton"
-	_backpack_equip_button.visible = false
-	_apply_kit_button(_backpack_equip_button, false, 34.0, 13)
 	_backpack_empty_button = _create_button("비우기", _on_backpack_empty_pressed)
 	_backpack_empty_button.name = "BackpackEmptyButton"
 	_backpack_empty_button.visible = false
@@ -11855,10 +12000,9 @@ func _ensure_backpack_modal() -> void:
 	_backpack_discard_button.name = "BackpackDiscardButton"
 	_backpack_discard_button.visible = false
 	UiThemeB.apply_button_theme(_backpack_discard_button, &"danger")
-	secondary_action_row.add_child(_backpack_equip_button)
 	secondary_action_row.add_child(_backpack_empty_button)
 	secondary_action_row.add_child(_backpack_discard_button)
-	for small_button: Button in [_backpack_equip_button, _backpack_empty_button, _backpack_discard_button]:
+	for small_button: Button in [_backpack_empty_button, _backpack_discard_button]:
 		small_button.custom_minimum_size.x = 1.0
 
 	_backpack_close_button = _create_button("", _on_backpack_close_pressed)
@@ -11894,8 +12038,7 @@ func _create_item_card(spec: Dictionary) -> Control:
 		fallback_frame.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD_DARK if is_selected else UiThemeB.COLOR_WOOD_FRAME, 3 if is_selected else 1, 8, 4.0, 4.0))
 		root.add_child(fallback_frame)
 
-	var icon_path: String = ForagingSystem.get_item_original_icon_path(card)
-	var icon_tex: Texture2D = _get_texture_region([icon_path, ITEM_ART_REGION]) if icon_path.begins_with("res://assets/items/") or icon_path.begins_with("res://assets/miniatures/") else _load_cached_item_texture(icon_path)
+	var icon_tex: Texture2D = _get_item_art_texture(card)
 	if icon_tex != null:
 		var icon: TextureRect = _create_card_texture_rect("ItemIcon", icon_tex, TextureRect.STRETCH_KEEP_ASPECT_CENTERED)
 		_anchor_card_part(icon, Rect2(0.13, 0.12, 0.74, 0.43))
@@ -11912,6 +12055,12 @@ func _create_item_card(spec: Dictionary) -> Control:
 	if is_selected:
 		root.add_child(_create_card_badge("SelectedCheck", "SelectedCheckLabel", "✓", width, true))
 	return root
+
+
+## 가방 카드에 쓰는 아이템 원본 그림 (카드 틀 없음)
+func _get_item_art_texture(card: Dictionary) -> Texture2D:
+	var icon_path: String = ForagingSystem.get_item_original_icon_path(card)
+	return _get_texture_region([icon_path, ITEM_ART_REGION]) if icon_path.begins_with("res://assets/items/") or icon_path.begins_with("res://assets/miniatures/") else _load_cached_item_texture(icon_path)
 
 
 func _create_card_texture_rect(node_name: String, tex: Texture2D, stretch: TextureRect.StretchMode) -> TextureRect:
@@ -12007,7 +12156,7 @@ func _layout_backpack() -> void:
 	_backpack_reliquary_box.custom_minimum_size = Vector2(0.0, area_h)
 	_backpack_preview_box.custom_minimum_size.x = 330.0 * k if is_compact else 196.0
 	var text_k: float = maxf(1.0, 1.6 * k) if is_compact else 1.0
-	var buttons: Array = [_backpack_tab_use_button, _backpack_tab_craft_button, _backpack_tab_dismantle_button, _backpack_tab_reliquary_button, _backpack_action_button, _backpack_equip_button, _backpack_empty_button, _backpack_discard_button, _backpack_close_button]
+	var buttons: Array = [_backpack_tab_use_button, _backpack_tab_craft_button, _backpack_tab_dismantle_button, _backpack_tab_reliquary_button, _backpack_action_button, _backpack_empty_button, _backpack_discard_button, _backpack_close_button]
 	for button: Button in buttons + _backpack_filter_buttons.values():
 		button.custom_minimum_size.y = 72.0 * k if is_compact else (button.get_meta("kit_size", Vector2(34.0, 13.0)) as Vector2).x
 		if is_compact:
@@ -12761,6 +12910,8 @@ func _refresh_backpack_preview_and_action() -> void:
 			_backpack_action_button.text = _tr("ui.backpack.execute.trap", "덫 설치 (AP 1)")
 			if not StringName(preview["reason"]).is_empty():
 				lines.append(_format_survival_block_reason(preview["reason"]))
+		elif bool(preview.get("is_equip", false)):
+			_backpack_action_button.text = _tr("ui.backpack.equip", "장착")
 		if bool(preview.get("can_use", false)):
 			var c_dict: Dictionary = preview.get("card", {}) as Dictionary
 			var e_dict: Dictionary = preview.get("effect", {}) as Dictionary
@@ -12811,31 +12962,17 @@ func _refresh_backpack_preview_and_action() -> void:
 	if _backpack_empty_button != null:
 		_backpack_empty_button.visible = show_empty_btn
 		_backpack_empty_button.disabled = not can_empty_btn
-	if _backpack_equip_button != null:
-		var equip_slot: String = _get_selected_card_equip_slot()
-		var can_equip: bool = (
-			not equip_slot.is_empty()
-			and _game_state != null
-			and is_instance_valid(_game_state)
-			and _is_player_alive()
-			and not _is_player_victory()
-			and not has_pending_map_event()
-		)
-		_backpack_equip_button.visible = not equip_slot.is_empty() and _backpack_active_tab != BACKPACK_TAB_CRAFT
-		_backpack_equip_button.disabled = not can_equip
-		if not equip_slot.is_empty():
-			_backpack_equip_button.text = _tr("ui.backpack.equip", "장착")
 	if _backpack_discard_button != null:
 		var has_selected_card: bool = (_backpack_selected_card_index >= 0 and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_card_count") and _backpack_selected_card_index < int(_game_state.call("get_card_count")))
 		_backpack_discard_button.visible = has_selected_card and _backpack_active_tab != BACKPACK_TAB_RELIQUARY and _backpack_active_tab != BACKPACK_TAB_CRAFT
 		_backpack_discard_button.disabled = (not has_selected_card) or has_pending_map_event() or not _is_player_alive() or _is_player_victory()
 		_backpack_discard_button.text = _tr("ui.backpack.discard", "버리기")
-		var is_alone: bool = not show_empty_btn and not _backpack_equip_button.visible
+		var is_alone: bool = not show_empty_btn
 		_backpack_discard_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER | Control.SIZE_EXPAND if is_alone else Control.SIZE_EXPAND_FILL
 		_backpack_discard_button.custom_minimum_size.x = 96.0 if is_alone else 1.0
 	_backpack_empty_button.text = _tr("ui.backpack.empty", "비우기")
 
-	if _backpack_equip_button != null and _backpack_equip_button.visible and is_backpack_modal_open() and _game_state.has_method("preview_equip_stat_deltas"):
+	if bool(preview.get("is_equip", false)) and is_backpack_modal_open() and _game_state.has_method("preview_equip_stat_deltas"):
 		var equip_cards: Array = _game_state.call("get_cards") as Array
 		if _backpack_selected_card_index >= 0 and _backpack_selected_card_index < equip_cards.size():
 			var equip_deltas: Dictionary = _game_state.call("preview_equip_stat_deltas", equip_cards[_backpack_selected_card_index]) as Dictionary
@@ -13037,10 +13174,6 @@ func trigger_unequip_slot(slot_key: String) -> Dictionary:
 	return res
 
 
-func _on_backpack_equip_pressed() -> void:
-	trigger_equip_selected_card()
-
-
 func _on_backpack_equip_slot_pressed(slot_key: String) -> void:
 	trigger_unequip_slot(slot_key)
 
@@ -13202,7 +13335,7 @@ func get_stacked_backpack_cards(category_override: StringName = &"") -> Array[Di
 	return stacked
 
 
-## 배낭 카드 더블클릭(또는 즉시 실행): 카드를 선택하고 [사용] 탭이면 즉시 사용한다.
+## 배낭 카드 더블클릭(또는 즉시 실행): 카드를 선택하고 [사용] 탭이면 즉시 사용한다. 장비는 장착한다.
 func activate_backpack_card(card_index: int) -> Dictionary:
 	if not select_backpack_card(card_index):
 		return {"ok": false, "reason": &"invalid_index"}
@@ -13219,7 +13352,12 @@ func _on_backpack_tile_gui_input(event: InputEvent, card_index: int) -> void:
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			if mb.double_click:
+			# 폰에서는 두 번 탭이 double_click으로 오지 않는 경우가 있어 같은 카드를 빠르게 다시 누른 것도 함께 본다
+			var now: int = Time.get_ticks_msec()
+			var is_double: bool = mb.double_click or (_last_tapped_card_index == card_index and now - _last_card_tap_msec <= DOUBLE_TAP_MSEC)
+			_last_tapped_card_index = -1 if is_double else card_index
+			_last_card_tap_msec = now
+			if is_double:
 				_run_action_once(activate_backpack_card.bind(card_index))
 			else:
 				select_backpack_card(card_index)

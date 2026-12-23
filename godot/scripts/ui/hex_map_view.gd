@@ -56,9 +56,11 @@ const COLOR_FOG_OVERLAY: Color = Color(0.82, 0.76, 0.65, 0.34)
 const COLOR_BORDER_DEFAULT: Color = Color(0.45, 0.36, 0.26, 0.44)
 const COLOR_BORDER_IMPASSABLE: Color = Color(0.36, 0.30, 0.24, 0.60)
 const COLOR_IMPASSABLE_HATCH: Color = Color(0.30, 0.24, 0.18, 0.28)
-const COLOR_BORDER_MOVABLE: Color = Color(0.83, 0.68, 0.22, 0.96)
+const COLOR_BORDER_MOVABLE: Color = Color(1.0, 0.50, 0.05, 1.0)
+const COLOR_BORDER_MOVABLE_EDGE: Color = Color(0.36, 0.17, 0.04, 0.70)
 const COLOR_BORDER_BLOCKED: Color = Color(0.82, 0.34, 0.24, 0.82)
-const COLOR_BORDER_SELECTED: Color = Color(0.75, 0.48, 0.14, 0.98)
+const COLOR_BORDER_SELECTED: Color = Color(1.0, 0.98, 0.90, 1.0)
+const COLOR_BORDER_SELECTED_EDGE: Color = Color(0.24, 0.17, 0.10, 0.60)
 const COLOR_BORDER_HOVER: Color = Color(1.0, 0.96, 0.84, 0.96)
 const COLOR_TEXT_SHADOW: Color = Color(0.16, 0.12, 0.08, 0.72)
 const COLOR_PLAYER_HALO: Color = Color(0.28, 0.20, 0.12, 0.42)
@@ -95,7 +97,6 @@ const OVERLAY_SQUARE_UV_SCALE: float = 0.412
 const COLOR_RISK_SAFE: Color = Color(0.45, 0.88, 0.55, 0.95)
 const COLOR_RISK_MEDIUM: Color = Color(0.96, 0.76, 0.32, 0.95)
 const COLOR_RISK_HIGH: Color = Color(0.96, 0.38, 0.34, 0.95)
-const COLOR_FORAGE_MARK: Color = Color(0.68, 0.95, 0.62, 0.95)
 const COLOR_EVENT_HINT: Color = Color(1.0, 0.82, 0.32, 0.98)
 const COLOR_COVER_RING: Color = Color(0.36, 0.90, 0.56, 0.92)
 const COLOR_ENEMY_TOKEN_BG: Color = Color(0.14, 0.06, 0.08, 0.92)
@@ -334,7 +335,7 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 	elif can_move:
 		border_role = &"movable"
 		border_color = COLOR_BORDER_MOVABLE
-		border_width = 2.8
+		border_width = maxf(3.2, hex_size * 0.065)
 	elif is_adjacent_blocked:
 		border_role = &"blocked"
 		border_color = COLOR_BORDER_BLOCKED
@@ -369,7 +370,6 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"risk_color": risk_color,
 		# GDD v0.3.4: 강/호수 위 검은 사선 해치를 제거해 물줄기 시인성 확보 (산 등 육상 장애물에만 해치 유지)
 		"show_impassable_hatch": (not is_unexplored) and (not passable) and (not is_water_like),
-		"show_forage_marker": (not is_unexplored) and should_show_forage_mark(coord),
 		"show_event_marker": is_visible and grid.has_event_hint(coord),
 		"event_state": grid.get_tile_event_info(coord)["state"],
 		"label_text": label_text,
@@ -825,12 +825,12 @@ func _draw() -> void:
 			_draw_impassable_hatch(center, visibility == HexGrid.VisibilityState.VISIBLE)
 
 		var border_role: StringName = StringName(spec.get("border_role", &"default"))
-		if border_role != &"default":
+		if border_role != &"default" and border_role != &"movable":
 			var border_color: Color = Color(spec.get("border_color", COLOR_BORDER_DEFAULT))
 			var border_width: float = float(spec.get("border_width", 1.5))
 			draw_polyline(_close_polygon(grid_corners), border_color, border_width, true)
 
-		# 위험도·채집 가능·이벤트 징후 마커 (가시/탐사 구분, Fog 시 은은하게 감쇠)
+		# 위험도·이벤트 징후 마커 (가시/탐사 구분, Fog 시 은은하게 감쇠)
 		if visibility != HexGrid.VisibilityState.UNEXPLORED:
 			var marker_alpha: float = 1.0 if visibility == HexGrid.VisibilityState.VISIBLE else 0.52
 			_draw_tile_markers(coord, center, visibility, marker_alpha, font, font_size)
@@ -854,11 +854,21 @@ func _draw() -> void:
 				text_color
 			)
 
-	# 선택 타일 내부 링 강조 (이동 가능 노란 테두리·호버 흰 테두리와 분리)
-	if _has_selected_coord and grid.has_tile(_selected_coord):
+	# 이동할 수 있는 칸의 주황색 테두리. 옆 칸의 안개·그림에 덮이지 않게 모든 타일을 그린 뒤에 그린다
+	for item: Dictionary in tile_cache:
+		var move_spec: Dictionary = item["spec"] as Dictionary
+		if StringName(move_spec["border_role"]) == &"movable":
+			var move_width: float = float(move_spec["border_width"])
+			var move_corners: PackedVector2Array = _close_polygon(HexGrid.get_hex_corners(item["center"] as Vector2, hex_size - move_width * 0.6))
+			draw_polyline(move_corners, COLOR_BORDER_MOVABLE_EDGE, move_width + 2.0, true)
+			draw_polyline(move_corners, Color(move_spec["border_color"]), move_width, true)
+
+	# 선택한 칸은 주황 테두리 안쪽에 흰 링으로 표시한다. 캐릭터가 선 칸은 말이 있어 따로 두르지 않는다
+	if _has_selected_coord and _selected_coord != grid.player_coord and grid.has_tile(_selected_coord):
 		var sel_center: Vector2 = origin + HexGrid.axial_to_pixel(_selected_coord, hex_size)
-		var sel_corners: PackedVector2Array = HexGrid.get_hex_corners(sel_center, hex_size - 3.6)
-		draw_polyline(_close_polygon(sel_corners), COLOR_BORDER_SELECTED, 2.4, true)
+		var sel_corners: PackedVector2Array = HexGrid.get_hex_corners(sel_center, hex_size * 0.86)
+		draw_polyline(_close_polygon(sel_corners), COLOR_BORDER_SELECTED_EDGE, 5.0, true)
+		draw_polyline(_close_polygon(sel_corners), COLOR_BORDER_SELECTED, 3.0, true)
 
 	# 호버 타일 외곽 강조 테두리
 	if _has_hovered_coord and grid.has_tile(_hovered_coord):
@@ -1600,12 +1610,6 @@ func _draw_impassable_hatch(center: Vector2, is_visible_tile: bool) -> void:
 		)
 
 
-## 채집 표시는 지금 고를 수 있는 칸(현재 칸, 옆 칸, 선택한 칸)에만 붙여 지도가 표시로 덮이지 않게 한다.
-func should_show_forage_mark(coord: Vector2i) -> bool:
-	var is_selected: bool = _has_selected_coord and coord == _selected_coord
-	return grid.is_forageable(coord) and (is_selected or HexGrid.hex_distance(grid.player_coord, coord) <= 1)
-
-
 func _draw_tile_markers(
 	coord: Vector2i,
 	center: Vector2,
@@ -1614,7 +1618,7 @@ func _draw_tile_markers(
 	font: Font,
 	font_size: int
 ) -> void:
-	# 이벤트 마커·미니어처 (시설·말이 있는 칸에서는 왼쪽 위로 비켜 그린다). 위험도·채집 표시를 가리지 않게 먼저 그린다
+	# 이벤트 마커·미니어처 (시설·말이 있는 칸에서는 왼쪽 위로 비켜 그린다). 위험도 표시를 가리지 않게 먼저 그린다
 	_draw_tile_event(coord, center, alpha, font)
 
 	# 우상단 위험도 배지 (개발자 모드 전용. 안전 초록 / 보통 노랑 / 위험 빨강 + 고위험 경고 링)
@@ -1628,28 +1632,6 @@ func _draw_tile_markers(
 		draw_circle(risk_pos, maxf(2.4, hex_size * 0.078), risk_color)
 		if risk == HexGrid.RISK_HIGH:
 			draw_arc(risk_pos, badge_r + 1.4, 0.0, TAU, 16, risk_color, 1.3, true)
-
-	# 좌하단 채집 가능 다이아몬드 마커 (배경 대비 외곽선 포함)
-	if should_show_forage_mark(coord):
-		var f_pos: Vector2 = center + Vector2(-hex_size * 0.38, hex_size * 0.32)
-		var r_bg: float = maxf(3.8, hex_size * 0.105)
-		var bg_diamond: PackedVector2Array = PackedVector2Array([
-			f_pos + Vector2(0.0, -r_bg),
-			f_pos + Vector2(r_bg, 0.0),
-			f_pos + Vector2(0.0, r_bg),
-			f_pos + Vector2(-r_bg, 0.0),
-		])
-		draw_colored_polygon(bg_diamond, Color(0.05, 0.06, 0.08, 0.85 * alpha))
-		var r: float = maxf(2.8, hex_size * 0.078)
-		var diamond: PackedVector2Array = PackedVector2Array([
-			f_pos + Vector2(0.0, -r),
-			f_pos + Vector2(r, 0.0),
-			f_pos + Vector2(0.0, r),
-			f_pos + Vector2(-r, 0.0),
-		])
-		var forage_color: Color = COLOR_FORAGE_MARK
-		forage_color.a *= alpha
-		draw_colored_polygon(diamond, forage_color)
 
 	# POI 시설 미니어처 & 고갈 배지 + 캠프파이어 미니어처
 	var poi_type: StringName = grid.get_poi_type(coord)
@@ -1910,7 +1892,7 @@ func _draw_compact_legend(font: Font) -> void:
 	_draw_shadowed_string(
 		font,
 		legend_rect.position + Vector2(6.0, 14.0),
-		"[노란테]이동 [주황테]차단 [◆]채집 [●]위험 [!]이벤트 [?]미확인 [×]소진",
+		"[주황테]이동 [빨간테]차단 [●]위험 [!]이벤트 [?]미확인 [×]소진",
 		HORIZONTAL_ALIGNMENT_CENTER,
 		legend_rect.size.x - 12.0,
 		10,
