@@ -126,6 +126,8 @@ const OVERLAY_SHAPES: Array[StringName] = [
 const OVERLAY_BASE_ROTATION_DEG: float = -90.0
 const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 	&"water": [&"water", &"lake", &"river"],
+	&"hill": [&"hill_v2", &"hill"],
+	&"mountain": [&"mountain_v2", &"mountain"],
 	&"cliff": [&"cliff_v2", &"cliff"],
 	&"ruins": [&"ruins_v2"],
 	&"farmland": [&"farmland_v2"],
