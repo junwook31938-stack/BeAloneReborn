@@ -1027,4 +1027,8 @@ const PHRASES: Dictionary = {
 	"발자국": ["Tracks", "足跡"],
 	"가끔 토끼나 사슴의 발자국이 있습니다. 며칠 안에 따라가면 사냥할 수 있습니다": ["Sometimes has rabbit or deer tracks. Follow them within a few days to hunt", "ときどきウサギやシカの足跡があります。数日以内に追えば狩りができます"],
 	"발자국 길목에 덫을 놓고 자리를 비우면 밤사이 동물이 걸리기도 합니다": ["Set a trap on the trail and leave: an animal may get caught overnight", "足跡の通り道に罠を置いて離れると、夜の間に動物がかかることがあります"],
+	"무기 수리 (덕트 테이프)": ["Repair weapon (duct tape)", "武器の修理（ダクトテープ）"],
+	"무기 수리 (고철과 돌)": ["Repair weapon (scrap metal and stone)", "武器の修理（くず鉄と石）"],
+	"수리할 무기 없음": ["No weapon to repair", "修理する武器なし"],
+	"%s 수리 완료 (내구 %d) (AP-%d)": ["%s repaired (durability %d) (AP-%d)", "%sを修理（耐久 %d）（AP-%d）"],
 }

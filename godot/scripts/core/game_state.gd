@@ -4604,6 +4604,40 @@ func wear_combat_weapon(amount: int = 1) -> Dictionary:
 	return report
 
 
+## 수리할 무기. 장착한 무기가 닳았으면 그것, 아니면 가방에서 가장 많이 닳은 무기. {"index": 가방 순번(장착 중이면 -1), "card", "left", "max"}
+func get_repair_target() -> Dictionary:
+	var best: Dictionary = {}
+	var weapons: Array[Dictionary] = [get_equipped_item("weapon")]
+	weapons.append_array(_cards)
+	for i: int in range(weapons.size()):
+		var card: Dictionary = weapons[i]
+		if card.is_empty() or infer_equipment_slot(card) != "weapon":
+			continue
+		var limit: int = get_max_durability(str(card.get("id", "")))
+		var left: int = int(card.get("durability", limit))
+		if left >= limit:
+			continue
+		if i == 0:
+			return {"index": -1, "card": card, "left": left, "max": limit}
+		if best.is_empty() or left * int(best["max"]) < int(best["left"]) * limit:
+			best = {"index": i - 1, "card": card.duplicate(true), "left": left, "max": limit}
+	return best
+
+
+## 수리할 무기의 내구도를 amount만큼 되돌린다(최대치까지). 고친 카드를 돌려주고, 고칠 것이 없으면 빈 값.
+func repair_weapon(amount: int) -> Dictionary:
+	var target: Dictionary = get_repair_target()
+	if target.is_empty():
+		return {}
+	var card: Dictionary = _equipped_items["weapon"] if int(target["index"]) < 0 else _cards[target["index"]]
+	card["durability"] = mini(int(target["max"]), int(target["left"]) + amount)
+	if int(target["index"]) < 0:
+		equipment_changed.emit(get_equipped_items())
+	else:
+		_emit_inventory_changed()
+	return card.duplicate(true)
+
+
 func _get_equipment_stat_bonus(item: Dictionary, stat_name: String) -> int:
 	if item.is_empty():
 		return 0

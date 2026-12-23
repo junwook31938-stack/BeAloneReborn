@@ -219,6 +219,21 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"default_durability": 15,
 		"tags": ["장비", "방한"],
 	},
+	# 카드를 만들지 않고 닳은 무기의 내구도를 되돌린다 (대상은 GameState.get_repair_target)
+	&"repair_tape": {
+		"id": "duct_tape",
+		"label": "무기 수리 (덕트 테이프)",
+		"ap_cost": 1,
+		"ingredients": ["duct_tape"],
+		"repair_amount": 6,
+	},
+	&"repair_scrap": {
+		"id": "scrap_metal",
+		"label": "무기 수리 (고철과 돌)",
+		"ap_cost": 1,
+		"ingredients": ["scrap_metal", "stone"],
+		"repair_amount": 10,
+	},
 	# 카드를 만들지 않고 현재 타일에 바로 설치해 거점으로 삼는다.
 	&"tent": {
 		"id": "tent",
@@ -3031,7 +3046,7 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 	for raw_ing: Variant in ingredients:
 		if not keep_ingredients.has(str(raw_ing)):
 			consumed_count += 1
-	var output_count: int = 0 if recipe.has("install_poi") else 1
+	var output_count: int = 0 if recipe.has("install_poi") or recipe.has("repair_amount") else 1
 	var ap_cost: int = maxi(0, int(recipe.get("ap_cost", 1)))
 	var inherit_from: String = str(recipe.get("inherit_durability_from", ""))
 	var inherited_durability: int = int(recipe.get("default_durability", 10))
@@ -3116,6 +3131,9 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 		block_reason = &"insufficient_ap"
 	else:
 		block_reason = _get_install_block_reason(recipe)
+	var repair_target: Dictionary = state.call("get_repair_target") as Dictionary if recipe.has("repair_amount") and state.has_method("get_repair_target") else {}
+	if recipe.has("repair_amount") and repair_target.is_empty() and [&"", &"missing_ingredients", &"insufficient_ap"].has(block_reason):
+		block_reason = &"nothing_to_repair"
 
 	var net_delta: int = output_count - consumed_count
 	var card_count: int = int(state.call("get_card_count")) if state.has_method("get_card_count") else cards.size()
@@ -3129,6 +3147,9 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 	var output_card: Dictionary = preview_out.duplicate(true)
 	if recipe.has("default_durability") or not inherit_from.is_empty():
 		output_card["durability"] = inherited_durability
+	if not repair_target.is_empty():
+		output_card = (repair_target["card"] as Dictionary).duplicate(true)
+		output_card["durability"] = mini(int(repair_target["max"]), int(repair_target["left"]) + int(recipe["repair_amount"]))
 	return {
 		"ok": true,
 		"can_craft": block_reason.is_empty(),
@@ -3297,6 +3318,10 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		if int(available_counts.get(req_id, 0)) < int(needed_counts[req_id]):
 			return {"ok": false, "reason": &"missing_ingredients", "recipe_id": recipe_id, "missing_id": str(req_id)}
 
+	var is_repair: bool = recipe.has("repair_amount")
+	if is_repair and (not state.has_method("get_repair_target") or (state.call("get_repair_target") as Dictionary).is_empty()):
+		return {"ok": false, "reason": &"nothing_to_repair", "recipe_id": recipe_id}
+
 	var install_block: StringName = _get_install_block_reason(recipe)
 	if not install_block.is_empty():
 		return {"ok": false, "reason": install_block, "recipe_id": recipe_id}
@@ -3329,6 +3354,8 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		_hex_grid.set_tile_poi(_hex_grid.player_coord, StringName(recipe["install_poi"]), 0)
 		_hex_grid.sync_shelter_state(state)
 		_hex_grid.grid_changed.emit()
+	elif is_repair:
+		output_card = state.call("repair_weapon", int(recipe["repair_amount"])) as Dictionary
 	elif not bool(state.call("add_card", output_card, true)):
 		state.call("restore_cards", backup)
 		if cost > 0:
@@ -3340,6 +3367,7 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		"deterministic": true,
 		"recipe_id": recipe_id,
 		"installed": installs_poi,
+		"repaired": is_repair,
 		"ap_cost": cost,
 		"output_card": output_card.duplicate(true),
 	}

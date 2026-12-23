@@ -11221,6 +11221,8 @@ func trigger_backpack_primary_action() -> Dictionary:
 				if _hex_map_view != null and is_instance_valid(_hex_map_view):
 					_hex_map_view.call("queue_redraw")
 				_sync_tile_info_from_map_view()
+			elif bool(craft_res.get("repaired", false)):
+				_append_log("수리", "%s 수리 완료%s (AP-%d)" % [_get_item_display_name(out_c, true), dur_str, int(craft_res.get("ap_cost", 1))], COLOR_OK)
 			else:
 				_append_log("조합", "%s%s 확정 제작 (AP-%d)" % [_get_item_display_name(out_c, true), dur_str, int(craft_res.get("ap_cost", 1))], COLOR_OK)
 			_handle_ironman_autosave(&"craft")
@@ -11311,6 +11313,8 @@ func _format_backpack_block_reason(reason: StringName) -> String:
 	match reason:
 		&"missing_ingredients":
 			return "재료 부족"
+		&"nothing_to_repair":
+			return "수리할 무기 없음"
 		&"exceeds_card_limit":
 			return _tr("ui.backpack.reason.exceeds_card_limit", "카드 상한 초과")
 		&"tile_occupied":

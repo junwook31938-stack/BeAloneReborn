@@ -2036,7 +2036,7 @@ func _initialize() -> void:
 
 	# 29-c. 배낭 조합 탭 빠른 레시피 선택 칩 바 노출 확인
 	assert(hud_loop.open_backpack_modal(hud_script.BACKPACK_TAB_CRAFT), "배낭 조합 탭 열기 실패")
-	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 12 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 12장과 재료 카드가 표시되어야 함")
+	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 14 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 14장과 재료 카드가 표시되어야 함")
 	assert(hud_loop.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and not hud_loop._backpack_materials_box.visible, "사용 탭 전환 시 조합 재료 줄은 숨겨져야 함")
 	hud_loop.close_backpack_modal()
 
@@ -2071,6 +2071,7 @@ func _initialize() -> void:
 	_test_chase_rules(gs_script, hud_script)
 	_test_hunting(gs_script, hud_script)
 	_test_gear_balance(gs_script, hud_script)
+	_test_weapon_repair(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -4628,3 +4629,55 @@ func _clear_cards(gs: Node) -> void:
 	gs.unequip_slot("weapon")
 	while gs.get_card_count() > 0:
 		gs.remove_card_at(0)
+
+
+# 70) 무기 수리
+func _test_weapon_repair(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var hud = board["hud"]
+	var foraging = hud._ensure_foraging_system()
+
+	# 무기 수리: 장착한 무기부터, 없으면 가장 닳은 무기. 최대 내구도를 넘지 않고 재료만 사라진다
+	_clear_cards(gs)
+	gs.current_ap = 4
+	assert(foraging.preview_craft_deterministic(&"repair_tape", gs)["reason"] == &"nothing_to_repair", "고칠 무기가 없으면 막아야 함")
+	gs.add_card({"id": "duct_tape"})
+	assert(foraging.craft_deterministic(&"repair_tape", gs)["reason"] == &"nothing_to_repair" and _count_id(gs, "duct_tape") == 1 and gs.current_ap == 4, "막히면 재료와 행동력이 남아야 함")
+	for card: Dictionary in [{"id": "knife", "durability": 15}, {"id": "axe", "durability": 3}, {"id": "spear", "durability": 19}, {"id": "scrap_metal"}, {"id": "stone"}, {"id": "scrap_metal"}, {"id": "stone"}]:
+		gs.add_card(card)
+	var preview: Dictionary = foraging.preview_craft_deterministic(&"repair_tape", gs)
+	assert(preview["can_craft"] and preview["output_card"]["id"] == "axe" and int(preview["output_card"]["durability"]) == 9 and preview["net_card_delta"] == -1, "수리 미리보기 불일치: %s" % preview)
+	var count: int = gs.get_card_count()
+	assert(bool(foraging.craft_deterministic(&"repair_tape", gs)["repaired"]) and gs.get_repair_target()["left"] == 9 and gs.get_card_count() == count - 1 and gs.current_ap == 3, "가장 닳은 무기를 고쳐야 함")
+	for i: int in range(gs.get_card_count()):
+		if gs.get_card_at(i)["id"] == "spear":
+			gs.equip_card_at(i)
+			break
+	assert(int(foraging.craft_deterministic(&"repair_scrap", gs)["output_card"]["durability"]) == 20 and int(gs.get_equipped_item("weapon")["durability"]) == 20, "장착한 무기를 먼저, 최대치까지만 고쳐야 함")
+	assert(int(foraging.craft_deterministic(&"repair_scrap", gs)["output_card"]["durability"]) == 19 and _count_id(gs, "stone") == 0 and _count_id(gs, "scrap_metal") == 0, "다음은 도끼를 고쳐야 함")
+
+	# 화면 문구: 세 언어 모두, 한국어가 남지 않는다
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	hud._build_ui()
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		hud._log_entries.clear()
+		var texts: Array[String] = [hud._format_backpack_block_reason(&"nothing_to_repair")]
+		_clear_cards(gs)
+		gs.current_ap = 4
+		for card: Dictionary in [{"id": "axe", "durability": 3}, {"id": "duct_tape"}]:
+			gs.add_card(card)
+		hud._backpack_active_tab = &"craft"
+		hud._backpack_selected_recipe_id = &"repair_tape"
+		assert(bool(hud.trigger_backpack_primary_action()["ok"]), "조합 탭에서 수리할 수 있어야 함")
+		for recipe_id: StringName in [&"repair_tape", &"repair_scrap"]:
+			texts.append(str(ForagingSystem.get_craft_recipe(recipe_id)["label"]))
+		for entry: Dictionary in hud.get_log_history():
+			texts.append(str(entry["text"]))
+			texts.append(str(entry.get("tag", "")))
+		for text: String in texts:
+			assert(hangul.search(tr(text)) == null, "%s 수리 문구에 한국어가 남음: %s" % [locale, tr(text)])
+	hud.set_locale_code("ko")
+	_free_board(board)
+	print("[PASS] 70. 무기 수리 대상·상한·재료 소모와 문구 확인")
