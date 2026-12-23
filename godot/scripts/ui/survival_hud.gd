@@ -724,6 +724,7 @@ var _collect_water_button: Button = null
 var _campfire_button: Button = null
 var _survival_action_hint_label: Label = null
 var _next_day_button: Button = null
+var _dock_end_turn_button: Button = null
 var _test_combat_button: Button = null
 var _save_button: Button = null
 var _load_button: Button = null
@@ -3468,7 +3469,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		tile_btn.custom_minimum_size.x = 0.0 if is_compact else roundf(120.0 * scale_factor)
 
 	# 보드 하단 4대 핵심 버튼은 엄지 터치에 맞춰 한 단계 더 크게 강조
-	for dock_btn: Button in [_console_menu_button, _action_toast_button, _backpack_button]:
+	for dock_btn: Button in [_console_menu_button, _action_toast_button, _backpack_button, _dock_end_turn_button]:
 		if dock_btn != null and is_instance_valid(dock_btn):
 			dock_btn.custom_minimum_size = Vector2(dock_btn.custom_minimum_size.x, min_btn_h + DOCK_BUTTON_EXTRA_HEIGHT)
 			dock_btn.add_theme_font_size_override("font_size", btn_font + 2)
@@ -5262,7 +5263,7 @@ func _build_bottom_action_panel() -> void:
 	_survival_action_hint_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	vbox.add_child(_survival_action_hint_label)
 
-	# 시안 B 하단 3버튼: MENU / BAG / ACTION
+	# 하단 버튼: MENU / BAG / ACTION / 턴 종료(작게)
 	var dock_btn_row: HBoxContainer = HBoxContainer.new()
 	dock_btn_row.name = "BottomButtonBar"
 	dock_btn_row.add_theme_constant_override("separation", 8)
@@ -5283,7 +5284,13 @@ func _build_bottom_action_panel() -> void:
 	_backpack_button.size_flags_stretch_ratio = 1.45
 	UiThemeB.apply_button_theme(_backpack_button, &"secondary")
 	_add_dock_socket_icon(_backpack_button, "icon_bag")
-	# 행동력을 다 썼을 때만 ACTION 위에 뜨는 둥근 버튼. 그 전에 끝내려면 우측 상단 AP 배지를 누른다.
+	# 액션 창이 열려 있어도 가려지지 않는 작은 턴 종료 버튼. 우측 상단 AP 배지와 같은 동작이다.
+	_dock_end_turn_button = _create_button("턴 종료", _on_next_day_pressed)
+	_dock_end_turn_button.name = "DockEndTurnButton"
+	_dock_end_turn_button.size_flags_stretch_ratio = 0.7
+	UiThemeB.apply_button_theme(_dock_end_turn_button, &"secondary")
+	_add_dock_socket_icon(_dock_end_turn_button, "icon_end_turn")
+	# 행동력을 다 썼을 때만 ACTION 위에 뜨는 둥근 버튼
 	_next_day_button = _create_button("다음 날로", _on_next_day_pressed)
 	_responsive_buttons.erase(_next_day_button)
 	_next_day_button.name = "NextDayFloatButton"
@@ -5296,6 +5303,7 @@ func _build_bottom_action_panel() -> void:
 	dock_btn_row.add_child(_console_menu_button)
 	dock_btn_row.add_child(_backpack_button)
 	dock_btn_row.add_child(_action_toast_button)
+	dock_btn_row.add_child(_dock_end_turn_button)
 
 	# ACTION 4x1 액션 패널: 우측 고정, 실행 후에도 유지되며 ACTION 재클릭 또는 X로만 닫는다 (V2-06)
 	_action_toast_panel = PanelContainer.new()
@@ -5715,6 +5723,7 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 			close_action_toast()
 	if _next_day_button != null:
 		_next_day_button.disabled = not action_interactive
+		_dock_end_turn_button.disabled = not action_interactive
 	if _test_combat_button != null:
 		_test_combat_button.disabled = not action_interactive
 	if _save_button != null:
@@ -6018,6 +6027,7 @@ func _refresh_end_turn_prompt(current_ap: int = _get_current_ap()) -> void:
 	var is_spent: bool = has_state and current_ap <= 0 and _is_player_alive() and not _is_player_victory()
 	_ribbon_ap_hint_label.text = _tr("ui.end_turn.badge", "턴 종료")
 	_next_day_button.text = _tr("ui.end_turn.float", "다음 날로")
+	_dock_end_turn_button.text = _ribbon_ap_hint_label.text
 	var is_board_clear: bool = not is_main_menu_open() and not _is_any_book_modal_open() and not has_pending_map_event() and not is_action_toast_open() and not _is_right_event_result_visible()
 	_next_day_button.visible = is_spent and is_board_clear
 	if is_spent == (_ribbon_ap_tween != null):

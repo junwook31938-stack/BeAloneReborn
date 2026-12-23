@@ -2151,7 +2151,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	# 32) 배치 3: 하단 버튼 순서, X 닫기 버튼(잠금 모달 제외), 60/30% 색 임계치, 시작 시 패널 노출 기본값
 	assert(hud2.show_log_bar_on_start and hud2.show_tile_inspector_on_start, "로그 바·타일 정보창 시작 노출 기본값은 true여야 함")
 	var dock_order: Array = hud2._console_menu_button.get_parent().get_children()
-	assert(dock_order == [hud2._console_menu_button, hud2._backpack_button, hud2._action_toast_button], "하단 버튼은 MENU/BAG/ACTION 순서여야 함")
+	assert(dock_order == [hud2._console_menu_button, hud2._backpack_button, hud2._action_toast_button, hud2._dock_end_turn_button], "하단 버튼은 MENU/BAG/ACTION/턴 종료 순서여야 함")
 	var ok_c: Color = hud_script.COLOR_OK
 	var cau_c: Color = hud_script.COLOR_CAUTION
 	var warn_c: Color = hud_script.COLOR_WARN
@@ -3201,6 +3201,21 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud._next_day_button.pressed.emit()
 	assert(gs.day == day_before + 1 and not hud.is_next_day_float_visible() and hud._ribbon_ap_tween == null, "버튼을 누르면 확인 없이 다음 날로 가야 함")
 	hud.close_sleep_summary_modal()
+
+	# 액션 창이 열려 있어도 하단의 작은 턴 종료 버튼을 쓸 수 있다
+	gs.reset_state(false)
+	hud.refresh_from_state()
+	hud.toggle_action_toast()
+	assert(hud.is_action_toast_open() and hud._dock_end_turn_button.is_visible_in_tree() and not hud._dock_end_turn_button.disabled, "액션 창이 열려도 턴 종료 버튼이 보여야 함")
+	hud._dock_end_turn_button.pressed.emit()
+	assert(hud.is_end_turn_confirm_visible() and gs.day == 1, "행동력이 남으면 확인 창이 떠야 함")
+	hud.cancel_end_turn_dialog()
+	gs.consume_ap(gs.current_ap)
+	assert(hud.is_action_toast_open(), "행동력을 다 써도 액션 창은 열려 있어야 함")
+	hud._dock_end_turn_button.pressed.emit()
+	assert(gs.day == 2, "행동력이 0이면 바로 다음 날로 가야 함")
+	hud.close_sleep_summary_modal()
+	hud.close_action_toast()
 
 	# B-5: 가방 설명에 중복 수치가 없다
 	gs.add_card({"id": "bandage"}, true)
