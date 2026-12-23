@@ -1,0 +1,99 @@
+# ART_SPEC.md (WildCamp 이미지 규격)
+
+2026-12-23에 `godot/assets/`의 실제 이미지를 보고 정리한 기준이다. 옛 규격 `docs/old/ART_ASSETS.md`(플랫 스타일, 64~256px, `item_*.png`)는 현재 에셋과 다르므로 쓰지 않는다. 이미지는 사용자가 Gemini로 만든다.
+
+## 1. 화풍
+
+**기준: 따뜻한 수채화 + 잉크 선의 보드게임 삽화.**
+- 선: 짙은 갈색에 가까운 잉크 외곽선, 안쪽은 가는 펜 선
+- 채색: 번짐과 종이 질감이 있는 수채화, 부드러운 명암
+- 색: 양피지 크림, 나무·가죽 갈색, 올리브 초록이 바탕. 빨강·주황·파랑·보라는 의미가 있는 곳에만 쓴다.
+- 분위기: 낡았지만 아늑한 캠핑. 과한 유혈과 공포는 피한다.
+- 피할 것: 사진풍, 3D 렌더, 픽셀아트, 네온색, 검은 배경, 매끈한 벡터풍
+
+**새 이미지의 기준으로 쓰지 않는 것:** 남색 글상자가 있는 504x710 카드(`card_*`, `action_*`, `event_*` 일부). 더 거칠고 어두운 이전 화풍이다.
+
+## 2. 종류별 규격
+
+"그림 크기"는 캔버스에서 그림이 차지하는 비율이다. 원본은 크게 받고 축소는 Godot 임포트의 `size_limit`으로 한다.
+
+| 종류 | 경로 (`godot/assets/`) | 파일명 | 원본 크기 | 구도와 그림 크기 | size_limit | 첨부할 레퍼런스 |
+|---|---|---|---|---|---|---|
+| 아이템 | `items/` | `{id}.png` | 2048x2048 | 물건 하나, 비스듬한 3/4 시점. 긴 물건은 대각선. 50~70% | 512 | `items/knife.png`, `items/canned_food.png` |
+| 지형 타일 | `tiles/` | `tile_{terrain}.png` | 2048x2048 | 꼭짓점이 위인 육각형, 얇은 외곽선. 폭 78%, 높이 88% | 512 | `tiles/tile_plain.png`, `tiles/tile_forest.png` |
+| 시설 | `miniatures/` | `poi_{id}.png` | 2048x2048 | 풀·흙 받침 위 건물, 위에서 본 3/4 시점. 약 65% | 512 | `miniatures/poi_house.png`, `miniatures/poi_tent.png` |
+| 말 | `enemies/` | `piece_{id}.png` | 2048x2048 | 머리가 큰 귀여운 전신, 발밑 옅은 그림자, 링 없음. 높이 약 76% | 512 | `enemies/piece_player.png`, `enemies/piece_zombie.png` |
+| 초상화 | `enemies/` | `portrait_{id}.png` | 2048x2048 | 가슴 위, 크림색 둥근 사각 틀, 수채 배경. 약 90% | 1024 | `enemies/portrait_player.png`, `enemies/portrait_raider.png` |
+| 맵 이벤트 토큰 | `tokens/` | `token_{이름}.png` | 1024x1024 | 사물 하나 또는 작은 묶음, 3/4 시점. 70~76% | 512 | `tokens/token_old_stone_well.png`, `tokens/token_supply_cache_chest.png` |
+| 이벤트 삽화 | `events/` | `vignette_{이름}.png` | 1344x756 (16:9) | 장면, 가장자리는 수채화로 번지며 사라짐. 주제는 중앙 | 0 | `events/vignette_old_stone_well.png`, `events/vignette_abandoned_campsite.png` |
+| UI 아이콘 | `ui/icons/` | `icon_{이름}.png` | 2048x2048 | 단순한 상징 하나, 작게 줄여도 알아볼 굵은 형태. 50~80% | 256 | `ui/icons/icon_hp.png`, `ui/icons/icon_bag.png` |
+| 강·도로 조각 | `overlays/` | `river_{모양}.png`, `road_{모양}.png` | 2048x2048 | 위에서 본 길. 아래쪽(6시)이 기본 연결 방향 | 512 | 같은 종류의 `*_straight.png`, `*_hub.png` |
+| 카드 틀 | `cards/` | `frame_card_{종류}.png` | 1690x2368 | 양피지 카드, 위 그림칸과 아래 글칸은 비움 | 1024 | `cards/frame_card_standard.png` |
+| 전체 화면 배경 | `ui/` | `{이름}_bg.png` | 2688x1512 (16:9) | 중앙은 UI가 올라가도록 밝고 단순하게 | 0 | `ui/main_menu_bg.png` |
+
+상태 버프는 초록 원형, 디버프는 빨강·보라 계열이다. 말 받침 링 색은 플레이어 황금, 낮은 위협 초록, 중간 주황, 높음 빨강이다.
+
+## 3. 배경, 여백, 워터마크
+
+- 배경 없는 종류(아이템, 타일, 시설, 말, 토큰, 아이콘, 조각)는 최종 파일이 **투명 PNG**여야 한다.
+- 프롬프트에서는 **단색 회색 `#808080` 배경**을 요청한다. 체크무늬 투명 배경은 그림으로 그려질 수 있어 요청하지 않는다. 배경 제거는 받은 뒤 Claude가 하고, 이미 투명하면 그대로 쓴다.
+- 오른쪽 아래 12% 구역에는 그림을 두지 않는다. Gemini의 `✦` 표시가 그 자리에 찍히며, 검수할 때 남아 있는지 확인한다.
+- 글자, 숫자, 로고, 서명은 넣지 않는다. 게임이 한·영·일로 글자를 직접 표시한다.
+
+## 4. 이름과 연결
+
+- 영문 소문자 snake_case, `.png`. 이름은 `godot/data/*.json`의 `id`와 같게 한다.
+- 아이템은 `item_`이나 `card_`를 붙이지 않는다. 가방·조합·분해 화면이 `{id}.png`에 카드 틀을 씌우므로 완성 카드를 따로 만들지 않는다. `items.json`의 `icon_path`도 맞춘다.
+- 타일은 `tile_{terrain}.png` 이름만 맞으면 자동으로 읽힌다.
+- 파일만 넣어서는 나오지 않는 것:
+  - 적 말: `hex_map_view.gd`의 `_resolve_enemy_board_piece_path()`
+  - 이벤트 토큰: `hex_map_view.gd`의 토큰 표(파일명과 그림 영역)
+  - 이벤트 삽화: `survival_hud.gd`의 `EVENT_VIGNETTES`(파일명과 16:9 영역)
+
+## 5. 이미지 요청 출력 형식
+
+필요한 이미지마다 아래를 채워 출력하고, 사용자가 파일을 넣을 때까지 그 이미지에 의존하는 작업은 기다린다. 요청 전에 쓸 수 있는 기존 이미지가 있는지 먼저 찾는다. 레퍼런스는 같은 종류에서 2장을 고른다.
+
+````
+### 이미지 요청: {한글 이름}
+- 용도: {어느 화면에서 쓰는지}
+- 저장 경로: C:\Dev\BeAloneReborn\godot\assets\{폴더}\
+- 파일명: {파일명}.png
+- 첨부할 레퍼런스: {경로 1}, {경로 2}
+- 제미나이 프롬프트:
+```
+{영문 프롬프트}
+```
+````
+
+**프롬프트 틀 (배경 없는 종류):**
+```
+Use the attached images only as style references. Match their line work, watercolor texture, palette and lighting. Do not copy their subjects.
+Subject: {대상과 재질, 상태}.
+Composition: {2절의 구도}, single subject, centered, filling about {비율}% of the canvas, nothing touching the edges. Keep the bottom-right corner empty.
+Style: hand-painted watercolor with dark brown ink outlines, vintage tabletop board game illustration, warm muted earthy colors.
+Background: one flat solid gray (#808080), no gradient, no checkerboard, no scenery.
+No text, letters, numbers, logo, signature, frame or border.
+Aspect ratio {비율}, high resolution.
+```
+
+종류에 따라 바꿀 줄:
+- 타일: `single pointy-top hexagon tile seen from above, thin dark ink outline`을 넣고 `frame or border`를 뺀다.
+- 이벤트 삽화: 배경 줄을 `Background: full scene whose edges fade out in soft watercolor washes onto flat solid gray (#808080)`로 바꾸고 `single subject`를 뺀다.
+- 초상화, 카드 틀, 전체 화면 배경: 2절의 구도에 맞춰 배경 줄과 `frame or border`를 고친다.
+
+## 6. 받은 이미지 검수
+
+1. 파일을 직접 열어 크기, 비율, 그림 크기, 여백을 2절과 비교한다.
+2. 배경이 투명 또는 단색인지, 체크무늬나 흰 테두리가 남았는지 본다.
+3. 글자와 `✦` 표시가 있는지 본다.
+4. 레퍼런스와 나란히 놓고 화풍과 색을 비교한다.
+5. 게임에서 쓰는 크기로 줄여 알아볼 수 있는지 본다.
+6. 크기와 위치 차이는 엔진에서 보정한다. 화풍이 다르거나 그림이 잘렸을 때만 고친 프롬프트로 다시 요청한다.
+7. 임포트에서 `mipmaps/generate=true`와 2절의 `size_limit`을 맞추고 경로 오류를 확인한다.
+
+## 7. 기존 에셋 상태 (2026-12-23)
+
+- 이미지 178장의 `✦` 표시를 지웠다. 새로 받은 이미지에 표시가 있으면 게임에 연결하기 전에 지운다.
+- `sheets/items_4x3_sheet.png`에서 잘못 잘렸던 `items/` 카드 12장을 다시 잘랐다: `card_campfire`, `card_flint`, `card_lockpick`, `card_purification_tablets`, `card_radio_clue`, `card_spear`, `card_stone`, `card_torch`, `card_wild_berries`, `card_wild_herbs`, `card_winter_coat`, `card_wood_log`.
+- `tile_farmland`은 다른 타일보다 작게 그려져 있다. 타일 크기의 기준으로 쓰지 않는다.
