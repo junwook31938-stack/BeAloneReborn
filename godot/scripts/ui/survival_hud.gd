@@ -30,7 +30,7 @@ const COMBAT_SIDE_WIDTH: float = 280.0 # 생존자 칸과 창 테두리, 칸 사
 const COMBAT_SLOT_MIN_WIDTH: float = 138.0 # 한 줄로 세울 때 적 한 명에게 필요한 폭
 const COMBAT_CHIP_LIMIT: int = 3
 const COMBAT_ACTION_HEIGHT: float = 88.0 # 이름 아래에 내용 한 줄이 들어가는 행동 버튼
-const COMBAT_DEFENSE_ROW_LIMIT: int = 4 # 가운데 결과판에 따로 적는 적의 공격 수
+const COMBAT_DEFENSE_ROW_LIMIT: int = 3 # 가운데 결과판에 따로 적는 적의 공격 수
 # V2-19 발열: 턴제 화면이라 모바일은 30fps로 충분하다. 데스크톱의 Engine.max_fps는 건드리지 않는다.
 const MOBILE_MAX_FPS: int = 30
 const MOBILE_BACKGROUND_MAX_FPS: int = 5
@@ -705,6 +705,10 @@ var _combat_action_buttons_row: HBoxContainer = null
 var _combat_attack_button: Button = null
 var _combat_use_item_button: Button = null
 var _combat_chip_box: HBoxContainer = null
+var _combat_focus_button: Button = null
+var _combat_reroll_button: Button = null
+var _combat_ap_box: HBoxContainer = null
+var _combat_guide_layer: ColorRect = null # "전투 방법" 창. 내용은 열 때마다 지금 수치로 다시 만든다
 var _combat_modifier_label: Label = null
 var _combat_dice_panel: PanelContainer = null
 var _combat_log_panel: PanelContainer = null
@@ -5517,6 +5521,10 @@ func _on_popover_layer_input(event: InputEvent) -> void:
 func _input(event: InputEvent) -> void:
 	if is_motion_locked() and event is InputEventKey and event.is_pressed():
 		skip_motion()
+		get_viewport().set_input_as_handled()
+		return
+	if is_combat_guide_open() and event.is_action_pressed(&"ui_cancel"):
+		close_combat_guide()
 		get_viewport().set_input_as_handled()
 		return
 	if is_info_popover_open() and event.is_action_pressed(&"ui_cancel"):
@@ -11760,7 +11768,9 @@ func _play_combat_dice(dice: Dictionary) -> float:
 	var enemy_total: int = int(dice.get("evade_total", enemy_die))
 	var is_flee: bool = StringName(dice.get("action", &"")) == &"flee"
 	var is_success: bool = bool(dice.get("hit", false))
-	var bonuses: Array[String] = ["%s %s" % [_tr("ui.dice.agility", "민첩 보정") if is_flee else _tr("ui.dice.attack", "공격 보정"), _format_signed(my_total - my_die)]]
+	var bonuses: Array[String] = []
+	for mod: Dictionary in dice.get("mods", []) as Array:
+		bonuses.append(_format_combat_mod(mod))
 	if enemy_total != enemy_die:
 		bonuses.append("%s %s" % [_tr("ui.dice.enemy", "적 보정"), _format_signed(enemy_total - enemy_die)])
 	if is_flee and is_success and my_total < enemy_total:
@@ -11775,6 +11785,31 @@ func _play_combat_dice(dice: Dictionary) -> float:
 		"result": result_text,
 		"color": COLOR_OK if is_success else COLOR_WARN,
 	})
+
+
+## 보정 하나를 "근력 +2"처럼 적는다.
+func _format_combat_mod(mod: Dictionary) -> String:
+	var fallbacks: Dictionary = {
+		"base": "기본", "strength": "근력", "agility": "민첩", "attack": "공격력", "high_ground": "언덕", "first_shot": "첫 사격", "focus": "집중",
+		"heavy_weapon": "무거운 무기", "guard": "방어 태세", "pack": "무리", "heavy_strike": "강타", "bite": "물어뜯기", "foe_speed": "상대 속도", "retreat": "달아나는 중",
+	}
+	var key: String = str(mod["key"])
+	var label: String = ""
+	if key != "weapon":
+		label = _tr("ui.combat.mod_" + key, str(fallbacks.get(key, key)))
+	elif (mod.get("card", {}) as Dictionary).is_empty():
+		label = _tr("ui.combat.held_weapon", "소지 무기")
+	else:
+		label = _get_item_display_name(mod["card"], false)
+	return "%s %s" % [label, _format_signed(int(mod["value"]))]
+
+
+func _format_combat_mods(mods: Array) -> String:
+	return " · ".join(PackedStringArray(mods.map(_format_combat_mod))) if not mods.is_empty() else _tr("ui.combat.mod_none", "보정 없음")
+
+
+static func _sum_combat_mods(mods: Array) -> int:
+	return mods.reduce(func(sum: int, mod: Dictionary) -> int: return sum + int(mod["value"]), 0)
 
 
 ## sec 동안 입력을 막고 새 창을 가린 뒤 푼다. 지도 이동 연출이 아직 남아 있으면 그쪽이 끝날 때 풀린다.
@@ -15141,6 +15176,7 @@ func start_manual_combat(
 	var entry_hp_pen: int = int(entry_cost_d.get("hp_penalty", 0))
 	var entry_cost_msg: String = "돌입 AP -%d" % entry_ap_spent if entry_ap_spent > 0 else ("AP 부족 강행 HP -%d" % entry_hp_pen if entry_hp_pen > 0 else "주사위 판정")
 
+	close_combat_guide()
 	close_backpack_modal()
 	# 우측 ACTION 패널이 전투 창과 겹치지 않게 접어 두고, 전투가 끝나면 되돌린다
 	_reopen_action_after_combat = _reopen_action_after_combat or is_action_toast_open()
@@ -15191,6 +15227,11 @@ func execute_manual_combat_action(action: StringName, options: Dictionary = {}) 
 		return report
 
 	var dice_d: Dictionary = report.get("dice", {}) as Dictionary
+	if StringName(report["action"]) == &"focus":
+		_play_sfx(&"sfx_card_use")
+		_append_log("전투", _tr("ui.combat.log_focus", "집중: 다음 굴림 +%d", [CombatSession.FOCUS_BONUS]), COLOR_OK)
+	elif bool(report.get("is_reroll", false)):
+		_append_log("전투", _tr("ui.combat.log_reroll", "행동력을 써서 다시 굴림"), COLOR_CAUTION)
 	if int(dice_d.get("player_die", 0)) > 0:
 		_play_sfx(&"sfx_dice_roll")
 	elif StringName(report["action"]) == &"use_item":
@@ -15330,6 +15371,7 @@ func _store_surviving_map_enemies(map_grid: Variant, coord: Vector2i) -> void:
 
 
 func close_manual_combat(clear_session: bool = true) -> void:
+	close_combat_guide()
 	if _combat_fx.has_running() or _is_dice_rolling() or _is_combat_motion:
 		skip_motion()
 	_combat_quick_item_open = false
@@ -15769,6 +15811,120 @@ func _add_action_detail(button: Button, labels: Array[Label]) -> void:
 		row.add_child(label)
 
 
+## 행동력을 쓰는 작은 전투 버튼 (집중, 다시 굴리기). 글은 두 줄이다.
+func _create_combat_ap_button(button_name: String, action: StringName) -> Button:
+	var button: Button = _create_button("", func() -> void: execute_manual_combat_action(action))
+	button.name = button_name
+	button.custom_minimum_size = Vector2(142.0, 54.0)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.add_theme_constant_override("line_spacing", -5)
+	_combat_ap_box.add_child(button)
+	return button
+
+
+func _style_combat_ap_button(button: Button, text: String, is_usable: bool, is_highlighted: bool) -> void:
+	button.text = text
+	button.disabled = not is_usable
+	UiThemeB.apply_button_theme(button, &"gold" if is_highlighted else &"pill")
+	button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
+	for state: String in ["normal", "hover", "pressed", "disabled"]:
+		var box: StyleBox = button.get_theme_stylebox(state)
+		box.content_margin_top = 0.0
+		box.content_margin_bottom = 0.0
+		box.content_margin_left = 8.0
+		box.content_margin_right = 8.0
+
+
+func _refresh_combat_ap_buttons(finished: bool) -> void:
+	_combat_ap_box.visible = not finished
+	if finished:
+		return
+	var focus_bonus: int = int(_active_combat_session.call("get_focus_bonus"))
+	var focus_text: String = _tr("ui.combat.focus_on", "집중 중\n다음 굴림 +%d", [focus_bonus]) if focus_bonus > 0 else _tr("ui.combat.focus", "집중 +%d\nAP %d", [CombatSession.FOCUS_BONUS, CombatSession.FOCUS_AP_COST])
+	_style_combat_ap_button(_combat_focus_button, focus_text, bool(_active_combat_session.call("can_focus")), focus_bonus > 0)
+	var has_failed: bool = bool(_active_combat_session.call("has_failed_roll"))
+	var reroll_text: String = _tr("ui.combat.reroll_idle", "다시 굴리기\nAP %d", [CombatSession.REROLL_AP_COST])
+	if has_failed:
+		reroll_text = _tr("ui.combat.reroll", "다시 굴리기\nAP %d · %d%%", [CombatSession.REROLL_AP_COST, int(_active_combat_session.call("compute_reroll_chance"))])
+	var can_reroll: bool = bool(_active_combat_session.call("can_reroll"))
+	_style_combat_ap_button(_combat_reroll_button, reroll_text, can_reroll, can_reroll)
+	_combat_focus_button.tooltip_text = _tr("ui.combat.guide_focus", "", [CombatSession.FOCUS_AP_COST, CombatSession.FOCUS_BONUS])
+	_combat_reroll_button.tooltip_text = _tr("ui.combat.guide_reroll", "", [CombatSession.REROLL_AP_COST])
+
+
+func is_combat_guide_open() -> bool:
+	return _combat_guide_layer != null and is_instance_valid(_combat_guide_layer)
+
+
+func close_combat_guide() -> void:
+	if is_combat_guide_open():
+		_combat_guide_layer.queue_free()
+	_combat_guide_layer = null
+
+
+## 전투 규칙을 여섯 칸으로 나눠 설명한다. 창 밖을 누르거나 X로 닫는다.
+func open_combat_guide() -> void:
+	close_combat_guide()
+	_combat_guide_layer = ColorRect.new()
+	_combat_guide_layer.name = "CombatGuideLayer"
+	_combat_guide_layer.color = COLOR_KIT_SCRIM
+	_combat_guide_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_combat_guide_layer.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed:
+			close_combat_guide()
+	)
+	_combat_session_layer.add_child(_combat_guide_layer)
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_combat_guide_layer.add_child(center)
+	var panel: PanelContainer = PanelContainer.new()
+	panel.name = "CombatGuidePanel"
+	panel.custom_minimum_size = Vector2(1060.0, 0.0)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_WOOD_FRAME))
+	center.add_child(panel)
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	panel.add_child(vbox)
+	var header: HBoxContainer = HBoxContainer.new()
+	vbox.add_child(header)
+	header.add_child(_create_combat_strip_label(_tr("ui.combat.guide", "전투 방법"), 26, UiThemeB.COLOR_INK))
+	_add_corner_close_button(header, close_combat_guide)
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 8)
+	vbox.add_child(grid)
+	for section: Array in _get_combat_guide_sections():
+		var card: PanelContainer = PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiThemeB.COLOR_WOOD_LIGHT, 1, 8, 12.0, 6.0))
+		grid.add_child(card)
+		var card_box: VBoxContainer = VBoxContainer.new()
+		card_box.add_theme_constant_override("separation", 0)
+		card.add_child(card_box)
+		var title: Label = _create_combat_strip_label(section[0], 20, UiThemeB.COLOR_GOLD_DARK)
+		var body: Label = _create_combat_strip_label(section[1], 18, UiThemeB.COLOR_INK)
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		for label: Label in [title, body]:
+			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			card_box.add_child(label)
+
+
+func _get_combat_guide_sections() -> Array[Array]:
+	var penalty: int = int(_game_state.call("get_zero_ap_hp_penalty")) if _game_state != null and _game_state.has_method("get_zero_ap_hp_penalty") else CombatSession.ZERO_AP_HP_PENALTY
+	return [
+		[_tr("ui.combat.guide_hit_title", "명중"), _tr("ui.combat.guide_hit", "내 주사위와 보정의 합이 상대의 합보다 같거나 크면 맞습니다. 적이 나를 때릴 때도 같습니다.")],
+		[_tr("ui.combat.guide_damage_title", "피해"), _tr("ui.combat.guide_damage", "주사위를 한 번 더 굴려 공격력을 더하고 상대의 방어를 뺍니다. 맞으면 최소 1은 들어갑니다.")],
+		[_tr("ui.combat.guide_order_title", "순서"), _tr("ui.combat.guide_order", "내 민첩이 고른 적보다 낮으면 적들이 먼저 공격합니다. 살아 있는 적은 매 턴 모두 움직입니다.")],
+		[_tr("ui.combat.guide_intent_title", "적의 예고"), _tr("ui.combat.guide_intent", "강타: 명중 -1, 피해 +2. 물어뜯기: 명중 +1, 피해 +1. 방어 태세: 공격하지 않고 회피 +1, 방어 +2.")],
+		[_tr("ui.combat.guide_ap_title", "행동력(AP) 쓰기"), _tr("ui.combat.guide_focus", "집중: AP %d로 다음 굴림 한 번에 +%d. 공격이면 피해도 오릅니다.", [CombatSession.FOCUS_AP_COST, CombatSession.FOCUS_BONUS]) + "\n" + _tr("ui.combat.guide_reroll", "다시 굴리기: 빗나간 공격이나 실패한 도주를 AP %d로 한 번 더 굴립니다. 적은 다시 움직이지 않습니다.", [CombatSession.REROLL_AP_COST])],
+		[_tr("ui.combat.guide_flee_title", "도주와 시작 비용"), _tr("ui.combat.guide_flee", "도주는 민첩으로 겨루고, 실패하면 적들이 공격합니다. 전투를 걸면 AP 1을 쓰고, 없으면 체력이 %d 줄어듭니다. 적이 걸어온 전투는 비용이 없습니다.", [penalty])],
+	]
+
+
 func _create_combat_vital_row(icon_name: String, icon_px: float, nodes: Array) -> HBoxContainer:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -15853,6 +16009,13 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_turn_prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hdr_row.add_child(_combat_turn_prompt_label)
 
+	var guide_button: Button = _create_button("", open_combat_guide)
+	_bind_tr(guide_button, "ui.combat.guide", "전투 방법")
+	guide_button.name = "CombatGuideButton"
+	guide_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	guide_button.custom_minimum_size = Vector2(100.0, 44.0)
+	UiThemeB.apply_button_theme(guide_button, &"pill")
+
 	_combat_log_button = _create_button("", func() -> void: toggle_combat_log())
 	_bind_tr(_combat_log_button, "ui.combat.log", "전투 기록")
 	_combat_log_button.name = "CombatLogButton"
@@ -15876,6 +16039,7 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_intel_shortcut_button.custom_minimum_size = Vector2(100.0, 44.0)
 	UiThemeB.apply_button_theme(_combat_intel_shortcut_button, &"pill")
 	hdr_row.add_child(_combat_intel_shortcut_button)
+	hdr_row.add_child(guide_button)
 	# 전투 도중에는 닫을 수 없도록 종료 후에만 노출한다 (_refresh_manual_combat_ui에서 갱신)
 	_combat_corner_close_button = _add_corner_close_button(hdr_row, _on_combat_close_pressed, "전투 종료 확인")
 	_combat_corner_close_button.visible = false
@@ -16076,7 +16240,18 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_chip_box = HBoxContainer.new()
 	_combat_chip_box.name = "CombatItemChips"
 	_combat_chip_box.add_theme_constant_override("separation", 12)
-	deck_vbox.add_child(_combat_chip_box)
+	var quick_row: HBoxContainer = HBoxContainer.new()
+	quick_row.name = "CombatQuickRow"
+	quick_row.add_theme_constant_override("separation", 12)
+	deck_vbox.add_child(quick_row)
+	_combat_chip_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quick_row.add_child(_combat_chip_box)
+	_combat_ap_box = HBoxContainer.new()
+	_combat_ap_box.name = "CombatApActions"
+	_combat_ap_box.add_theme_constant_override("separation", 12)
+	quick_row.add_child(_combat_ap_box)
+	_combat_focus_button = _create_combat_ap_button("CombatFocusButton", &"focus")
+	_combat_reroll_button = _create_combat_ap_button("CombatRerollButton", &"reroll")
 	deck_vbox.move_child(_combat_turn_order_label, -1)
 
 	_combat_session_close_button = _create_button("", _on_combat_close_pressed)
@@ -16196,6 +16371,7 @@ func _refresh_combat_item_chips(finished: bool) -> void:
 	if not finished:
 		chips = get_combat_chip_entries()
 	_combat_chip_box.visible = not chips.is_empty()
+	(_combat_chip_box.get_parent() as Control).visible = not finished
 	var active_flee: int = int((_active_combat_session.get("player") as Dictionary).get("item_flee_bonus_pct", 0))
 	for chip: Dictionary in chips:
 		var flee_pct: int = int(chip["flee_pct"])
@@ -16209,7 +16385,7 @@ func _refresh_combat_item_chips(finished: bool) -> void:
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.clip_text = true
 		btn.disabled = is_used
-		btn.text = "%s x%d · %s" % [_get_item_display_name(chip["card"], false), int(chip["count"]), _tr("ui.combat.in_use", "사용 중") if is_used else (_tr("ui.combat.flee_bonus", "도주 +%d%%", [flee_pct]) if flee_pct > 0 else _tr("ui.combat.hp_bonus", "체력 +%d", [int(chip["hp"])]))]
+		btn.text = "%s x%d\n%s" % [_get_item_display_name(chip["card"], false), int(chip["count"]), _tr("ui.combat.in_use", "사용 중") if is_used else (_tr("ui.combat.flee_bonus", "도주 +%d%%", [flee_pct]) if flee_pct > 0 else _tr("ui.combat.hp_bonus", "체력 +%d", [int(chip["hp"])]))]
 		UiThemeB.apply_button_theme(btn, &"pill")
 		for state: String in ["normal", "hover", "pressed", "disabled"]:
 			var box: StyleBox = btn.get_theme_stylebox(state)
@@ -16218,16 +16394,10 @@ func _refresh_combat_item_chips(finished: bool) -> void:
 			box.content_margin_left = 14.0
 			box.content_margin_right = 6.0
 		btn.add_theme_constant_override("icon_max_width", 46)
+		btn.add_theme_constant_override("line_spacing", -5)
 		btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 		btn.pressed.connect(_on_quick_combat_item_pressed.bind(int(chip["index"])), CONNECT_DEFERRED)
 		_combat_chip_box.add_child(btn)
-
-
-func _get_combat_weapon_name(weapon_bonus: int) -> String:
-	var weapon: Variant = _game_state.call("get_combat_weapon") if _game_state != null and _game_state.has_method("get_combat_weapon") else {}
-	if weapon is Dictionary and not (weapon as Dictionary).is_empty():
-		return _get_item_display_name(weapon, false)
-	return _tr("ui.combat.held_weapon", "소지 무기") if weapon_bonus > 0 else _tr("ui.combat.unarmed", "맨손")
 
 
 ## 가운데 판정판 자리에 겹쳐 여는 전투 기록. 적과 행동 버튼은 그대로 보여 기록을 보면서 싸울 수 있다.
@@ -16279,6 +16449,11 @@ func _refresh_combat_log() -> void:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_combat_log_lines_box.add_child(label)
+		if line.has("detail"):
+			var detail: Label = _create_combat_strip_label("   " + str(line["detail"]).replace("\n", "\n   "), 18, COLOR_MUTED)
+			detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_combat_log_lines_box.add_child(detail)
 	# 줄 높이가 정해진 다음 프레임에 가장 최근 기록으로 내린다
 	if is_inside_tree():
 		await get_tree().process_frame
@@ -16299,11 +16474,31 @@ func get_combat_log_lines() -> Array[Dictionary]:
 		if int(report["turn"]) != last_turn:
 			last_turn = int(report["turn"])
 			lines.append({"text": _tr("ui.combat.log_turn", "%d턴", [last_turn]), "color": COLOR_MUTED})
+		if StringName(report["action"]) == &"focus":
+			lines.append({"text": _tr("ui.combat.log_focus", "집중: 다음 굴림 +%d", [CombatSession.FOCUS_BONUS]), "color": COLOR_OK})
+			continue
+		if bool(report.get("is_reroll", false)):
+			lines.append({"text": _tr("ui.combat.log_reroll", "행동력을 써서 다시 굴림"), "color": COLOR_CAUTION})
 		for event: Dictionary in report["events"] as Array:
-			lines.append(_format_combat_log_event(event))
+			var line: Dictionary = _format_combat_log_event(event)
+			if event.has("mods"):
+				line["detail"] = _format_roll_detail(event)
+			lines.append(line)
 	if lines.is_empty():
 		lines.append({"text": _tr("ui.combat.log_empty", "아직 주고받은 공격이 없습니다."), "color": COLOR_MUTED})
 	return lines
+
+
+## 기록의 둘째 줄: 양쪽 주사위와 보정, 맞았으면 피해 계산까지.
+func _format_roll_detail(event: Dictionary) -> String:
+	var is_flee: bool = event["action"] == &"flee"
+	var text: String = "%d (%s) : %d (%s)" % [
+		int(event["flee_die" if is_flee else "hit_die"]), _format_combat_mods(event["mods"]),
+		int(event["pursuit_die" if is_flee else "evade_die"]), _format_combat_mods(event["foe_mods"]),
+	]
+	if bool(event.get("hit", false)):
+		text += "\n" + _tr("ui.combat.row_hurt", "피해 %d", [int(event["damage"])]) + " = " + _format_damage_detail(event)
+	return text
 
 
 func _format_combat_log_event(event: Dictionary) -> Dictionary:
@@ -16330,27 +16525,25 @@ func _format_combat_log_event(event: Dictionary) -> Dictionary:
 	return {"text": _tr("ui.combat.log_my_hit", "나 → %s: 피해 %d (%d 대 %d)", [enemy_name, int(event["damage"])] + totals), "color": COLOR_OK}
 
 
-## 결과판 맨 아래 한 줄: "준 피해 6 · 받은 피해 9". 아이템을 썼으면 그 이름을 적는다.
-func _format_combat_result_line() -> String:
-	var turn_log: Array = _active_combat_session.call("get_turn_log") as Array
-	if turn_log.is_empty():
+## 결과판 맨 아래 한 줄: 쓴 아이템의 이름이나, 산탄처럼 여럿을 맞혔을 때의 합계. 적을 것이 없으면 비운다.
+func _format_combat_result_line(report: Dictionary) -> String:
+	if report.is_empty():
 		return ""
-	var report: Dictionary = turn_log[-1] as Dictionary
 	if StringName(report["action"]) == &"use_item":
 		return _tr("ui.combat.log_item", "%s 사용", [_get_item_display_name(report["item_card"], false)])
-	var dealt: int = 0
-	var taken: int = 0
-	for event: Dictionary in report["events"] as Array:
-		if event["actor"] == &"enemy":
-			taken += int(event.get("damage", 0))
-		else:
-			dealt += int(event.get("damage", 0))
-	var parts: PackedStringArray = PackedStringArray()
-	if StringName(report["action"]) != &"flee":
-		parts.append(_tr("ui.combat.dealt", "준 피해 %d", [dealt]))
-	if not bool((report["dice"] as Dictionary).get("escaped", false)):
-		parts.append(_tr("ui.combat.taken", "받은 피해 %d", [taken]))
-	return " · ".join(parts)
+	var mine: Array = (report["events"] as Array).filter(func(event: Dictionary) -> bool: return event["actor"] == &"player")
+	if mine.size() < 2:
+		return ""
+	return _tr("ui.combat.dealt", "준 피해 %d", [mine.reduce(func(sum: int, event: Dictionary) -> int: return sum + int(event.get("damage", 0)), 0)])
+
+
+## 가운데에 보여 줄 마지막 행동. 집중은 굴림이 아니므로 그 전 결과를 그대로 둔다.
+func _get_last_combat_report() -> Dictionary:
+	var turn_log: Array = _active_combat_session.call("get_turn_log") as Array
+	for i: int in range(turn_log.size() - 1, -1, -1):
+		if StringName(turn_log[i]["action"]) != &"focus":
+			return turn_log[i]
+	return {}
 
 
 ## 결과판에 내 주사위와 적들의 공격을 적는다. 사건 번호마다 그 결과를 보여 주는 줄을 돌려준다.
@@ -16370,7 +16563,8 @@ func _fill_combat_result(report: Dictionary) -> Dictionary:
 		return rows
 	if not rows.is_empty():
 		_combat_result_box.add_child(_create_hairline())
-	_combat_result_box.add_child(_create_combat_strip_label(_tr("ui.combat.row_defense", "방어"), 20, UiThemeB.COLOR_WOOD_DARK))
+	var taken: int = foe_indices.reduce(func(sum: int, i: int) -> int: return sum + int(events[i].get("damage", 0)), 0)
+	_combat_result_box.add_child(_create_combat_strip_label("%s · %s" % [_tr("ui.combat.row_defense", "방어"), _tr("ui.combat.taken", "받은 피해 %d", [taken])], 18, UiThemeB.COLOR_WOOD_DARK))
 	var shown: int = foe_indices.size() if foe_indices.size() <= COMBAT_DEFENSE_ROW_LIMIT else COMBAT_DEFENSE_ROW_LIMIT - 1
 	for i: int in foe_indices.slice(0, shown):
 		rows[i] = _create_defense_result(events[i])
@@ -16384,39 +16578,67 @@ func _fill_combat_result(report: Dictionary) -> Dictionary:
 	return rows
 
 
-## 내 행동의 결과: 두 주사위와 합계, 그 아래에 큰 글씨로 명중이나 도주 여부.
+## 내 행동의 결과: 주사위 + 보정 = 합계를 양쪽에 놓고, 어떤 보정인지와 명중·피해를 아래에 적는다.
 func _create_attack_result(event: Dictionary) -> Control:
 	var is_flee: bool = event["action"] == &"flee"
 	var is_success: bool = bool(event["escaped"] if is_flee else event["hit"])
 	var box: VBoxContainer = VBoxContainer.new()
 	box.name = "AttackResult"
-	box.add_theme_constant_override("separation", -2)
+	box.add_theme_constant_override("separation", 0)
 	var dice_row: HBoxContainer = HBoxContainer.new()
 	dice_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	dice_row.add_theme_constant_override("separation", 10)
+	dice_row.add_theme_constant_override("separation", 6)
 	box.add_child(dice_row)
-	var title: Label = _create_combat_strip_label(_tr("ui.combat.row_flee", "도주") if is_flee else _tr("ui.combat.row_attack", "공격"), 20, UiThemeB.COLOR_WOOD_DARK)
-	var totals: Label = _create_combat_strip_label(_tr("ui.dice.versus", "%d 대 %d", [int(event["flee_total" if is_flee else "attack_total"]), int(event["pursuit_total" if is_flee else "evade_total"])]), 24, UiThemeB.COLOR_INK)
-	for label: Label in [title, totals]:
-		label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	dice_row.add_child(title)
-	dice_row.add_child(_create_die_icon(int(event["flee_die" if is_flee else "hit_die"]), 44.0))
-	dice_row.add_child(totals)
-	dice_row.add_child(_create_die_icon(int(event["pursuit_die" if is_flee else "evade_die"]), 44.0))
+	var sides: Array = [
+		[int(event["flee_die" if is_flee else "hit_die"]), event["mods"], int(event["flee_total" if is_flee else "attack_total"])],
+		[int(event["pursuit_die" if is_flee else "evade_die"]), event["foe_mods"], int(event["pursuit_total" if is_flee else "evade_total"])],
+	]
+	for i: int in range(2):
+		if i == 1:
+			dice_row.add_child(_create_combat_shrink_label(_tr("ui.combat.versus", "대"), 20, COLOR_MUTED))
+		dice_row.add_child(_create_die_icon(sides[i][0], 42.0))
+		dice_row.add_child(_create_combat_shrink_label(_format_signed(_sum_combat_mods(sides[i][1])), 20, UiThemeB.COLOR_GOLD_DARK))
+		dice_row.add_child(_create_combat_shrink_label("= %d" % sides[i][2], 24, UiThemeB.COLOR_INK))
+	var foe_name: String = str(_active_combat_session.call("get_enemy_display_name", int(event["target_index"])))
+	for pair: Array in [[_tr("ui.combat.me", "나"), event["mods"]], [foe_name, event["foe_mods"]]]:
+		# 보정마다 라벨을 따로 두어, 줄이 넘어가도 이름과 숫자가 갈라지지 않게 한다
+		var mods_row: HFlowContainer = HFlowContainer.new()
+		mods_row.alignment = FlowContainer.ALIGNMENT_CENTER
+		mods_row.add_theme_constant_override("h_separation", 12)
+		mods_row.add_theme_constant_override("v_separation", 0)
+		box.add_child(mods_row)
+		mods_row.add_child(_create_combat_shrink_label(str(pair[0]), 18, COLOR_MUTED))
+		for mod: Dictionary in pair[1] as Array:
+			mods_row.add_child(_create_combat_shrink_label(_format_combat_mod(mod), 18, UiThemeB.COLOR_INK))
 	var text: String = ""
 	if is_flee:
 		text = _tr("ui.dice.escaped", "도주 성공") if is_success else _tr("ui.dice.caught", "도주 실패")
 	else:
 		text = _tr("ui.dice.hit", "명중! 피해 %d", [int(event["damage"])]) if is_success else _tr("ui.combat.miss", "빗나감")
-	box.add_child(_create_combat_strip_label(text, 28, COLOR_OK if is_success else COLOR_CAUTION))
+	if bool(event.get("is_reroll", false)):
+		text = "%s · %s" % [_tr("ui.combat.rerolled", "다시 굴림"), text]
+	box.add_child(_create_combat_strip_label(text, 26, COLOR_OK if is_success else COLOR_CAUTION))
+	if is_success and not is_flee:
+		box.add_child(_create_combat_strip_label(_format_damage_detail(event), 18, COLOR_MUTED))
 	return box
 
 
-## 적 한 명의 공격을 막은 결과 한 줄: 이름, 적 주사위, 합계, 내 주사위, 피해.
+## "주사위 4 · 공격력 +8 · 방어 -1"
+func _format_damage_detail(event: Dictionary) -> String:
+	return _tr("ui.combat.damage_detail", "주사위 %d · 공격력 %s · 방어 %s", [int(event["damage_die"]), _format_signed(int(event["power"])), _format_signed(-int(event["defense"]))])
+
+
+func _create_combat_shrink_label(text: String, font_size: int, color: Color) -> Label:
+	var label: Label = _create_combat_strip_label(text, font_size, color)
+	label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	return label
+
+
+## 적 한 명의 공격을 막은 결과 한 줄: 이름, 적 주사위와 보정, 내 주사위와 보정, 피해.
 func _create_defense_result(event: Dictionary) -> Control:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.name = "DefenseResult"
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 4)
 	var foe: Label = _create_combat_strip_label(str(_active_combat_session.call("get_enemy_display_name", int(event["enemy_index"]))), 18, UiThemeB.COLOR_INK)
 	foe.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	foe.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -16424,16 +16646,16 @@ func _create_defense_result(event: Dictionary) -> Control:
 	var text: String = _tr("ui.combat.row_guard", "방어 태세")
 	var color: Color = COLOR_MUTED
 	if event.has("hit_die"):
-		var totals: Label = _create_combat_strip_label(_tr("ui.dice.versus", "%d 대 %d", [int(event["attack_total"]), int(event["evade_total"])]), 18, COLOR_MUTED)
-		totals.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		row.add_child(_create_die_icon(int(event["hit_die"]), 26.0))
-		row.add_child(totals)
+		row.add_child(_create_combat_shrink_label(_format_signed(_sum_combat_mods(event["mods"])), 18, UiThemeB.COLOR_GOLD_DARK))
+		row.add_child(_create_combat_shrink_label(_tr("ui.combat.versus", "대"), 18, COLOR_MUTED))
 		row.add_child(_create_die_icon(int(event["evade_die"]), 26.0))
+		row.add_child(_create_combat_shrink_label(_format_signed(_sum_combat_mods(event["foe_mods"])), 18, UiThemeB.COLOR_GOLD_DARK))
 		text = _tr("ui.combat.row_hurt", "피해 %d", [int(event["damage"])]) if bool(event["hit"]) else _tr("ui.combat.row_dodged", "피함")
 		color = COLOR_WARN if bool(event["hit"]) else COLOR_OK
 	var result: Label = _create_combat_strip_label(text, 20, color)
 	result.size_flags_horizontal = Control.SIZE_SHRINK_END
-	result.custom_minimum_size.x = 76.0
+	result.custom_minimum_size.x = 72.0
 	result.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(result)
 	return row
@@ -16534,17 +16756,10 @@ func _refresh_manual_combat_ui() -> void:
 	var flee_info: Dictionary = _active_combat_session.call("compute_flee_chance") as Dictionary
 	var hit_pct: int = int(hit_info.get("percent", 0))
 	var flee_pct: int = int(flee_info.get("percent", 0))
-	var w_bonus: int = int(hit_info.get("weapon_bonus", 0))
-	var attack_power: int = int(hit_info.get("attack_power", 0))
-	var high_bonus: int = int(hit_info.get("first_attack_bonus", 0))
-	var first_shot: int = int(hit_info.get("first_shot_bonus", 0))
-	_combat_modifier_label.text = _tr("ui.combat.modifier", "공격 수정치 +%d\n근력 +%d · %s +%d", [attack_power, attack_power - w_bonus - high_bonus - first_shot, _get_combat_weapon_name(w_bonus), w_bonus])
-	if high_bonus > 0:
-		_combat_modifier_label.text += "\n" + _tr("ui.combat.high_ground", "언덕 +%d (첫 공격)", [high_bonus])
-	if first_shot > 0:
-		_combat_modifier_label.text += "\n" + _tr("ui.combat.first_shot", "첫 사격 +%d", [first_shot])
-	if int(hit_info.get("hit_penalty", 0)) > 0:
-		_combat_modifier_label.text += "\n" + _tr("ui.combat.hit_penalty", "명중 -%d (무거운 무기)", [int(hit_info["hit_penalty"])])
+	var target: Dictionary = _active_combat_session.call("get_selected_target") as Dictionary
+	_combat_modifier_label.text = _tr("ui.combat.modifier", "지금 공격 보정")
+	if not target.is_empty():
+		_combat_modifier_label.text += "\n" + _format_combat_mods((_active_combat_session.call("get_attack_spec", target) as Dictionary)["mods"] as Array)
 	var held_weapon: Dictionary = _game_state.call("get_combat_weapon") as Dictionary if _game_state != null and _game_state.has_method("get_combat_weapon") else {}
 	var max_durability: int = GameStateScript.get_max_durability(str(held_weapon.get("id", "")))
 	if max_durability > 0:
@@ -16556,17 +16771,14 @@ func _refresh_manual_combat_ui() -> void:
 
 	var min_d: int = 1
 	var max_d: int = 6
-	var need_d: int = 3
 	var avg_d: int = 0
 	if _active_combat_session.has_method("compute_expected_damage"):
 		var exp_dmg: Dictionary = _active_combat_session.call("compute_expected_damage") as Dictionary
 		min_d = int(exp_dmg.get("min_dmg", 1))
 		max_d = int(exp_dmg.get("max_dmg", 6))
-		need_d = int(exp_dmg.get("need_die", 3))
 		avg_d = int(exp_dmg.get("avg_dmg", 0))
-		_combat_modifier_label.text += "\n" + _tr("ui.combat.crit_line", "치명 %d%%", [int(exp_dmg.get("crit_chance_pct", 17))])
 	_combat_expected_dmg_label.text = _tr("ui.combat.attack_dmg", "예상 피해 %d-%d", [min_d, max_d])
-	_combat_modifier_label.text += "\n" + _tr("ui.combat.roll_need", "주사위 %d 이상이면 명중, 평균 피해 %d", [need_d, avg_d])
+	_combat_modifier_label.text += "\n" + _tr("ui.combat.roll_need", "평균 피해 %d", [avg_d])
 	_combat_modifier_label.text = _combat_modifier_label.text.replace("\n", " · ")
 	_combat_attack_button.text = _tr("ui.combat.attack", "공격 (주사위)")
 	if GameStateScript.is_firearm(str(held_weapon.get("id", ""))):
@@ -16577,8 +16789,8 @@ func _refresh_manual_combat_ui() -> void:
 			_combat_flee_sub_label.text = _tr("ui.combat.flee_robbed", "성공률 %d%% (아이템 1개를 빼앗김)", [flee_pct])
 
 	# 방금 굴린 주사위와 공격·방어 결과
-	var turn_log: Array = _active_combat_session.call("get_turn_log") as Array
-	_fill_combat_result(turn_log[-1] as Dictionary if not turn_log.is_empty() else {})
+	var last_report: Dictionary = _get_last_combat_report()
+	_fill_combat_result(last_report)
 	var snap: Dictionary = _active_combat_session.get("last_dice_snapshot") as Dictionary
 	if snap.is_empty():
 		var ec_d: Dictionary = _active_combat_session.call("get_entry_cost_info") as Dictionary if _active_combat_session.has_method("get_entry_cost_info") else {}
@@ -16591,10 +16803,12 @@ func _refresh_manual_combat_ui() -> void:
 		else:
 			_combat_dice_summary_label.text = _tr("ui.combat.ambush", "적의 기습! 싸워야 턴이 끝납니다.") if _is_turn_ending else _tr("ui.combat.pick_action", "공격, 아이템 사용, 도주 중에서 고르세요. (AP 0)")
 	else:
-		_combat_dice_summary_label.text = _format_combat_result_line()
+		_combat_dice_summary_label.text = _format_combat_result_line(last_report)
 	if finished:
 		for wear_line: String in _get_weapon_wear_lines():
 			_combat_dice_summary_label.text += "\n" + wear_line
+		_combat_dice_summary_label.text = _combat_dice_summary_label.text.strip_edges()
+	_combat_dice_summary_label.visible = not _combat_dice_summary_label.text.is_empty()
 
 	# 인라인 퀵 아이템 팝오버 갱신
 	var usable_entries: Array[Dictionary] = get_combat_item_entries()
@@ -16634,9 +16848,10 @@ func _refresh_manual_combat_ui() -> void:
 	_combat_use_item_button.disabled = finished or (usable_count <= 0)
 	_combat_flee_button.disabled = finished
 	_refresh_combat_item_chips(finished)
+	_refresh_combat_ap_buttons(finished)
 	# 전투가 끝나면 행동 버튼 자리를 종료 확인 버튼이 대신한다
 	_combat_action_buttons_row.visible = not finished
-	_combat_turn_prompt_label.text = _tr("ui.combat.over", "전투 종료") if finished else _tr("ui.combat.your_turn", "내 차례 · 대상과 행동을 고르세요")
+	_combat_turn_prompt_label.text = _tr("ui.combat.over", "전투 종료") if finished else _tr("ui.combat.your_turn", "내 차례")
 
 	# 턴 순서 바 갱신
 	if _combat_turn_order_label != null and _active_combat_session.has_method("get_turn_order_names"):

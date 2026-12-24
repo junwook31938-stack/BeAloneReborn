@@ -21,6 +21,7 @@ const HOP_PX: float = 46.0
 const HOPS: float = 3.5 # 멈추기 전까지 바닥에 튕기는 횟수
 const DIE_PX: Array[float] = [84.0, 66.0]
 const DICE_GAP: float = 34.0
+const BONUS_WIDTH: float = 360.0
 const STAGE_BASE_H: float = 216.0 # 무대가 이보다 높으면 주사위도 그만큼 키운다
 const MAX_DIE_SCALE: float = 1.4
 const FACE_PATH: String = "res://art/ui/dice/die_d6_%d.png"
@@ -31,7 +32,7 @@ var _faces: Array[Texture2D] = []
 var _dice: Array[Dictionary] = []
 var _stage: Control = null
 var _text_column: VBoxContainer = null
-var _bonus_row: HBoxContainer = null
+var _bonus_row: HFlowContainer = null # 보정이 많으면 여러 줄로 넘긴다
 var _total_label: Label = null
 var _result_label: Label = null
 
@@ -44,7 +45,13 @@ func _init() -> void:
 	_text_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_text_column.add_theme_constant_override("separation", 0)
 	add_child(_text_column)
-	_bonus_row = _create_row(_text_column, 6)
+	_bonus_row = HFlowContainer.new()
+	_bonus_row.alignment = FlowContainer.ALIGNMENT_CENTER
+	_bonus_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bonus_row.custom_minimum_size.x = BONUS_WIDTH
+	_bonus_row.add_theme_constant_override("h_separation", 6)
+	_bonus_row.add_theme_constant_override("v_separation", 3)
+	_text_column.add_child(_bonus_row)
 	var total_row: HBoxContainer = _create_row(_text_column, 14)
 	_total_label = _create_label(total_row, 22)
 	_result_label = _create_label(total_row, 28)
@@ -130,7 +137,7 @@ func _apply_pose() -> void:
 	var fall: float = clampf(_time / TUMBLE_SEC, 0.0, 1.0)
 	var slide: float = ease(fall, 0.45) # 빠르게 들어와 서서히 멈춘다
 	var text_size: Vector2 = _text_column.get_combined_minimum_size()
-	var caption_h: float = 20.0
+	var caption_h: float = 26.0
 	var unit: float = clampf(size.y / STAGE_BASE_H, 1.0, MAX_DIE_SCALE)
 	var row_h: float = DIE_PX[0] * unit
 	var block_top: float = (size.y - row_h - caption_h - text_size.y) * 0.5

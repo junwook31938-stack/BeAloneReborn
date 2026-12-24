@@ -1604,7 +1604,7 @@ func _initialize() -> void:
 	combat_sess.enemies[1]["next_intent"] = &"guard"
 	combat_sess.set_forced_rolls([6, 1, 5])
 	var ui_atk_rep: Dictionary = hud_b2.execute_manual_combat_action(&"attack")
-	assert(bool(ui_atk_rep.get("ok", false)) and int(ui_atk_rep.get("ap_spent", -1)) == 0 and gs_b2.current_ap == 3 and hud_b2._combat_dice_summary_label.text.contains("피해"), "전투 중 수동 ATTACK은 추가 AP 소모 0(주사위 판정) 및 결과 문장 갱신이 되어야 함")
+	assert(bool(ui_atk_rep.get("ok", false)) and int(ui_atk_rep.get("ap_spent", -1)) == 0 and gs_b2.current_ap == 3 and hud_b2._combat_result_box.get_child_count() > 0, "전투 중 수동 ATTACK은 추가 AP 소모 0(주사위 판정) 및 결과 문장 갱신이 되어야 함")
 
 	# 도주로 전투 종료 후 결과 반영 확인
 	combat_sess.set_forced_rolls([6, 1])
@@ -2123,6 +2123,7 @@ func _initialize() -> void:
 	_test_nests(gs_script, hud_script)
 	await _test_turn_order_and_combat_view(gs_script, hud_script)
 	await _test_combat_feedback(gs_script, hud_script)
+	await _test_combat_ap_actions(gs_script, hud_script)
 	await _test_rest_recovery(gs_script, hud_script)
 	_test_art_paths(gs_script)
 	await _test_stat_growth(gs_script, hud_script)
@@ -4663,7 +4664,7 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.hp = gs.max_hp
 	gs.current_ap = gs.max_ap
 	assert(hud.start_manual_combat([{"preset": &"zombie", "hp": 1, "max_hp": 1}], false, "내구도", 5), "전투 시작 실패")
-	assert(hud._combat_modifier_label.text.contains("도끼 +5") and hud._combat_modifier_label.text.contains("명중 -4") and hud._combat_modifier_label.text.contains("내구도 24/24"), "전투 창에 무기 정보가 보여야 함: %s" % hud._combat_modifier_label.text)
+	assert(hud._combat_modifier_label.text.contains("도끼 +5") and hud._combat_modifier_label.text.contains("무거운 무기 -4") and hud._combat_modifier_label.text.contains("내구도 24/24"), "전투 창에 무기 정보가 보여야 함: %s" % hud._combat_modifier_label.text)
 	hud._active_combat_session.enemies[0]["next_intent"] = &"strike"
 	hud._active_combat_session.set_forced_rolls([6, 1, 6])
 	hud.execute_manual_combat_action(&"attack")
@@ -5090,7 +5091,7 @@ func _test_turn_order_and_combat_view(gs_script: GDScript, hud_script: GDScript)
 		view_hud.set_locale_code(locale)
 		for line: Dictionary in view_hud.get_combat_log_lines():
 			assert(hangul.search(tr(str(line["text"]))) == null, "%s 전투 기록에 한국어가 남음: %s" % [locale, tr(str(line["text"]))])
-		assert(hangul.search(tr(view_hud._format_combat_result_line())) == null, "%s 전투 결과 문장에 한국어가 남음" % locale)
+		assert(hangul.search(tr(view_hud._format_combat_result_line(view_hud._get_last_combat_report()))) == null, "%s 전투 결과 문장에 한국어가 남음" % locale)
 	view_hud.set_locale_code("ko")
 	view_hud.close_manual_combat(true)
 	_free_board(view)
@@ -5137,7 +5138,7 @@ func _test_combat_feedback(gs_script: GDScript, hud_script: GDScript) -> void:
 	var shown: String = get_texts.call()
 	assert(shown.contains("명중! 피해") and shown.contains("좀비 1") and shown.contains("피해") and shown.contains("좀비 2") and shown.contains("피함"), "내 공격과 적마다의 공격 결과가 보여야 함: %s" % shown)
 	assert(hud._combat_result_box.find_children("*", "TextureRect", true, false).size() == 6, "주사위 눈이 짝지어 보여야 함")
-	assert(hud._combat_dice_summary_label.text.begins_with("준 피해"), "합계가 보여야 함")
+	assert(shown.contains("기본 +") and shown.contains("공격력 +") and shown.contains("받은 피해"), "어떤 보정이 붙었는지 항목별로 보여야 함: %s" % shown)
 	for locale: String in ["en", "ja"]:
 		hud.set_locale_code(locale)
 		hud._refresh_manual_combat_ui()
@@ -5527,3 +5528,68 @@ func _test_rest_recovery(gs_script: GDScript, hud_script: GDScript) -> void:
 	_free_board(board)
 	await process_frame
 	print("[PASS] 78. 밤잠 체력 회복, 상태별 회복량, 식중독, 번역 확인")
+
+
+func _test_combat_ap_actions(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var gs = board["gs"]
+	hud._settings_path = "user://smoke_settings_80.cfg"
+	hud.motion_enabled = false
+	gs.current_ap = 4
+	assert(hud.start_manual_combat([{"preset": &"zombie"}, {"preset": &"zombie"}], false, "행동력", 5), "전투 시작 실패")
+	var session = hud._active_combat_session
+	for enemy: Dictionary in session.enemies:
+		enemy.merge({"hp": 90, "max_hp": 90, "agility": 1, "next_intent": &"strike"}, true)
+	hud._refresh_manual_combat_ui()
+	var start_ap: int = gs.current_ap
+	assert(not hud._combat_focus_button.disabled and hud._combat_reroll_button.disabled, "처음에는 집중만 쓸 수 있어야 함")
+	# 집중: 행동력 1로 다음 굴림의 명중과 피해가 2씩 오르고, 적은 움직이지 않는다
+	var damage_before: String = hud._combat_expected_dmg_label.text
+	var power_before: int = int(session.compute_hit_chance()["attack_power"])
+	var hp_before: int = int(session.player["hp"])
+	assert(bool(hud.execute_manual_combat_action(&"focus")["ok"]), "집중할 수 있어야 함")
+	assert(gs.current_ap == start_ap - 1 and int(session.player["hp"]) == hp_before and session.turn_count == 0, "집중은 행동력 1만 쓰고 턴을 넘기지 않아야 함")
+	assert(int(session.compute_hit_chance()["attack_power"]) == power_before + 2 and hud._combat_expected_dmg_label.text != damage_before, "집중한 뒤에는 버튼의 예상 피해도 올라야 함")
+	assert(hud._combat_focus_button.disabled and not bool(hud.execute_manual_combat_action(&"focus")["ok"]) and gs.current_ap == start_ap - 1, "집중은 겹치지 않아야 함")
+	session.set_forced_rolls([1, 6, 1, 6, 1, 6])
+	var missed: Dictionary = hud.execute_manual_combat_action(&"attack")
+	assert(not bool(missed["events"][0]["hit"]) and (missed["events"][0]["mods"] as Array).any(func(mod: Dictionary) -> bool: return mod["key"] == "focus" and int(mod["value"]) == 2), "집중이 굴림의 보정에 들어가야 함")
+	assert(session.get_focus_bonus() == 0 and not hud._combat_reroll_button.disabled, "빗나가면 다시 굴릴 수 있어야 함")
+	# 다시 굴리기: 같은 보정으로 내 굴림만 한 번 더. 적은 다시 움직이지 않는다
+	session.set_forced_rolls([6, 1, 3])
+	var turn_before: int = session.turn_count
+	hp_before = int(session.player["hp"])
+	var rerolled: Dictionary = hud.execute_manual_combat_action(&"reroll")
+	assert(bool(rerolled["ok"]) and (rerolled["events"] as Array).size() == 1 and bool(rerolled["events"][0]["hit"]), "내 공격만 다시 굴려야 함")
+	assert(rerolled["events"][0]["mods"] == missed["events"][0]["mods"], "다시 굴릴 때 보정이 같아야 함")
+	assert(gs.current_ap == start_ap - 2 and session.turn_count == turn_before and int(session.player["hp"]) == hp_before, "다시 굴리기는 행동력 1만 써야 함")
+	assert(hud._combat_reroll_button.disabled, "한 번 실패에 한 번만 다시 굴려야 함")
+	# 화면에 적힌 보정을 더하면 합계와 같아야 한다
+	for report: Dictionary in session.get_turn_log():
+		for event: Dictionary in report["events"] as Array:
+			if event.has("hit_die"):
+				assert(int(event["hit_die"]) + hud._sum_combat_mods(event["mods"]) == int(event["attack_total"]) and int(event["evade_die"]) + hud._sum_combat_mods(event["foe_mods"]) == int(event["evade_total"]), "보정의 합이 합계와 달라서는 안 됨: %s" % [event])
+	session.set_forced_rolls([1, 6, 1, 6, 1, 6])
+	hud.execute_manual_combat_action(&"flee")
+	assert(not hud._combat_reroll_button.disabled, "도주에 실패해도 다시 굴릴 수 있어야 함")
+	gs.current_ap = 0
+	hud._refresh_manual_combat_ui()
+	assert(hud._combat_focus_button.disabled and hud._combat_reroll_button.disabled and not bool(hud.execute_manual_combat_action(&"reroll")["ok"]), "행동력이 없으면 쓸 수 없어야 함")
+
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for locale: String in ["en", "ja", "ko"]:
+		hud.set_locale_code(locale)
+		hud._refresh_manual_combat_ui()
+		hud.open_combat_guide()
+		var texts: Array = hud._combat_guide_layer.find_children("*", "Label", true, false).map(func(label: Node) -> String: return (label as Label).text)
+		assert(hud.is_combat_guide_open() and texts.size() >= 13, "전투 방법이 열려야 함")
+		texts.append_array([hud._combat_focus_button.text, hud._combat_reroll_button.text])
+		texts.append_array(hud.get_combat_log_lines().map(func(line: Dictionary) -> String: return str(line["text"]) + str(line.get("detail", ""))))
+		for text: String in texts:
+			assert(not text.is_empty() and not text.contains("ui.") and (locale == "ko" or hangul.search(tr(text)) == null), "%s 전투 설명에 번역되지 않은 말이 남음: %s" % [locale, text])
+		hud.close_combat_guide()
+		assert(not hud.is_combat_guide_open(), "전투 방법이 닫혀야 함")
+	hud.close_manual_combat(true)
+	_free_board(board)
+	print("[PASS] 80. 행동력으로 집중하고 다시 굴리기, 항목별 보정과 전투 방법 확인")
