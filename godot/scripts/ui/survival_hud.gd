@@ -114,6 +114,9 @@ const BACKPACK_POPUP_WIDTH: float = 620.0
 const DEATH_WARNING_POPUP_WIDTH: float = 520.0
 const DEATH_WARNING_SECONDS: float = 4.0 # 생명 위협 알림이 떠 있는 시간
 const DISCOVERY_NOTICE_SECONDS: float = 7.0 # 발견 알림은 버튼을 누를 시간을 더 준다
+const FIRST_GUIDE_SECONDS: float = 14.0 # 따라 할 행동이 없는 안내(소음, 적)는 이만큼 보인 뒤 사라진다
+const FIRST_GUIDE_WIDTH: float = 440.0
+const FIRST_GUIDE_COMBAT_WIDTH: float = 560.0
 const NOTICE_READ_SECONDS: float = 2.5 # 이보다 짧게 보이고 다른 창에 가려진 알림은 창이 닫힌 뒤 다시 띄운다
 # 생명 위협 알림의 [바탕색, 테두리색]
 const DANGER_COLORS: Dictionary = {
@@ -825,6 +828,11 @@ var _growth_notice_list: VBoxContainer = null
 var _growth_notice_tween: Tween = null
 var _shown_growth: Dictionary = {} # 지금 떠 있는 알림의 내용. 가려지면 다시 대기열로 돌린다
 var _shown_discoveries: Array[Dictionary] = []
+var _first_guide_panel: PanelContainer = null # 첫 플레이 안내 카드. 알려 준 행동을 하면 저절로 사라진다
+var _first_guide_title: Label = null
+var _first_guide_text: Label = null
+var _first_guide_step: StringName = &""
+var _first_guide_tween: Tween = null
 var _pending_discoveries: Array[Dictionary] = [] # 아직 알리지 못한 특수 타일 발견
 var _is_gun_firing: bool = false # 총소리를 소음에 더하는 중. 이때는 소음 이벤트를 열지 않고 전투 뒤에 적을 부른다
 var _pending_growth: Dictionary = {} # 아직 알리지 못한 성장 {스탯: 오르기 전 기본값}
@@ -1346,6 +1354,8 @@ func trigger_forage() -> Dictionary:
 		return {"ok": false, "reason": &"invalid_forage_result"}
 
 	var res: Dictionary = res_variant as Dictionary
+	if bool(res.get("ok", false)) or StringName(res.get("reason", &"")) == &"nothing_found":
+		_finish_first_guide(FirstGuide.FORAGE)
 	if bool(res.get("ok", false)):
 		_run_forage_count += 1
 		_play_sfx(&"sfx_forage")
@@ -4459,6 +4469,8 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_layout_death_warning()
 	if _growth_notice_panel != null:
 		_layout_growth_notice()
+	if is_first_guide_visible():
+		_layout_first_guide.call_deferred() # 하단 버튼과 정보창의 자리가 정해진 뒤에 맞춘다
 	if _loot_popup_panel != null and is_instance_valid(_loot_popup_panel):
 		_loot_popup_panel.custom_minimum_size = Vector2(book_mid_w, 0.0)
 		_loot_columns.vertical = is_compact
@@ -5640,6 +5652,8 @@ func toggle_info_popover(key: String) -> bool:
 		close_info_popover()
 		return false
 	_popover_key = key
+	if key == "status:noise":
+		_finish_first_guide(FirstGuide.NOISE)
 	_popover_layer.move_to_front()
 	_popover_layer.visible = true
 	_refresh_info_popover()
@@ -7745,6 +7759,7 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 		_show_growth_notice.call_deferred() # 이어서 창이 열리면 닫힌 뒤로 미룬다
 	else:
 		dismiss_death_warning()
+	_refresh_first_guide.call_deferred()
 
 
 func _apply_vital_bar(
@@ -9833,6 +9848,168 @@ func _layout_growth_notice() -> void:
 	_growth_notice_panel.offset_bottom = _growth_notice_panel.offset_top
 
 
+# ==============================================================================
+# 첫 플레이 안내: 켜는 조건과 순서는 first_guide.gd가 정한다. 지도를 막지 않고 확인 버튼도 없다
+# ==============================================================================
+func is_first_guide_visible() -> bool:
+	return _first_guide_panel != null and _first_guide_panel.visible
+
+
+func _refresh_first_guide() -> void:
+	if not _ui_built:
+		return
+	var step: StringName = _pick_first_guide()
+	if step == _first_guide_step:
+		if step != &"":
+			_fill_first_guide() # 언어나 창 크기가 바뀌었을 수 있다
+		return
+	if _first_guide_tween != null:
+		var was_read: bool = _first_guide_tween.get_total_elapsed_time() >= NOTICE_READ_SECONDS
+		_stop_first_guide_tween()
+		if was_read and _is_timed_guide(_first_guide_step):
+			_game_state.get("first_guide_done")[_first_guide_step] = true
+			step = _pick_first_guide()
+	_first_guide_step = step
+	if step == &"":
+		if _first_guide_panel != null:
+			_first_guide_panel.visible = false
+		return
+	_build_first_guide()
+	_fill_first_guide()
+	_first_guide_panel.move_to_front()
+	_first_guide_panel.visible = true
+	_first_guide_panel.modulate.a = 1.0
+	if is_inside_tree():
+		_first_guide_panel.modulate.a = 0.0
+		_first_guide_tween = create_tween()
+		_first_guide_tween.tween_property(_first_guide_panel, "modulate:a", 1.0, 0.35)
+		if _is_timed_guide(step):
+			_first_guide_tween.tween_interval(FIRST_GUIDE_SECONDS)
+			_first_guide_tween.tween_property(_first_guide_panel, "modulate:a", 0.0, 0.6)
+			_first_guide_tween.tween_callback(_finish_first_guide.bind(step))
+
+
+func _is_timed_guide(step: StringName) -> bool:
+	return step == FirstGuide.NOISE or step == FirstGuide.ENEMY
+
+
+## 지금 띄울 안내. 창·이벤트가 떠 있거나 말이 움직이는 동안에는 없다.
+func _pick_first_guide() -> StringName:
+	if _game_state == null or not is_instance_valid(_game_state) or not (_game_state.get("first_guide_done") is Dictionary):
+		return &""
+	var day: int = int(_game_state.get("day"))
+	if not FirstGuide.is_enabled(StringName(_game_state.call("get_difficulty")), day) or not _is_player_alive() or _is_player_victory():
+		return &""
+	var is_fighting: bool = is_manual_combat_active()
+	if is_fighting:
+		if is_motion_locked() or is_backpack_modal_open() or is_enemy_intel_open() or is_combat_guide_open():
+			return &""
+	elif _is_notice_blocked():
+		return &""
+	var foraging: ForagingSystem = _foraging_system as ForagingSystem
+	var noise_limit: int = foraging.noise_encounter_threshold if foraging != null else 0
+	return FirstGuide.pick(_game_state.get("first_guide_done"), {
+		"day": day,
+		"ap": _get_current_ap(),
+		"can_forage": foraging != null and foraging.can_forage_at(_get_current_player_coord(), true, true, _game_state),
+		"is_fighting": is_fighting,
+		"noise_ratio": float(foraging.accumulated_noise) / float(noise_limit) if noise_limit > 0 else 0.0,
+		"enemy_distance": _get_seen_enemy_distance(),
+	})
+
+
+## 보이는 적 가운데 가장 가까운 적까지의 거리. 없으면 -1.
+func _get_seen_enemy_distance() -> int:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	var nearest: int = -1
+	if grid == null:
+		return nearest
+	for entry: Dictionary in grid.get_hostile_entities():
+		if grid.get_visibility(entry["coord"]) == HexGrid.VisibilityState.VISIBLE:
+			var distance: int = HexGrid.hex_distance(grid.player_coord, entry["coord"])
+			nearest = distance if nearest < 0 else mini(nearest, distance)
+	return nearest
+
+
+## 알려 준 행동을 했거나 X를 눌렀거나 다 읽을 시간이 지났을 때 부른다. 먼저 해 본 행동은 안내하지 않는다.
+func _finish_first_guide(step: StringName) -> void:
+	if _game_state == null or not is_instance_valid(_game_state) or not (_game_state.get("first_guide_done") is Dictionary):
+		return
+	_game_state.get("first_guide_done")[step] = true
+	if _first_guide_step == step:
+		_stop_first_guide_tween()
+		_first_guide_step = &""
+		_first_guide_panel.visible = false
+	_refresh_first_guide.call_deferred()
+
+
+func _stop_first_guide_tween() -> void:
+	if _first_guide_tween != null:
+		_first_guide_tween.kill()
+		_first_guide_tween = null
+
+
+func _build_first_guide() -> void:
+	if _first_guide_panel != null:
+		return
+	_first_guide_panel = PanelContainer.new()
+	_first_guide_panel.name = "FirstGuideCard"
+	_first_guide_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_first_guide_panel.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(22.0, 12.0, 22.0, 20.0)))
+	_root_control.add_child(_first_guide_panel)
+	var column: VBoxContainer = VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_theme_constant_override("separation", 4)
+	_first_guide_panel.add_child(column)
+	var header: HBoxContainer = HBoxContainer.new()
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(header)
+	_first_guide_title = _create_kit_label("", 20, COLOR_CAUTION)
+	_first_guide_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_first_guide_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(_first_guide_title)
+	_add_corner_close_button(header, func() -> void: _finish_first_guide(_first_guide_step), _tr("ui.first_guide.close"))
+	_first_guide_text = _create_kit_label("", MIN_FONT_SIZE, COLOR_TEXT)
+	_first_guide_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_first_guide_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(_first_guide_text)
+	# 타일 정보창은 고른 칸에 따라 길이가 바뀐다. 이동 버튼을 가리지 않게 그때마다 다시 비킨다
+	_left_panel.resized.connect(_layout_first_guide)
+	_left_panel.visibility_changed.connect(_layout_first_guide)
+	_action_toast_panel.visibility_changed.connect(_layout_first_guide)
+	_first_guide_panel.minimum_size_changed.connect(_layout_first_guide, CONNECT_DEFERRED)
+
+
+func _fill_first_guide() -> void:
+	_first_guide_title.text = _tr("ui.first_guide.title", "", [_tr("ui.first_guide.%s" % _first_guide_step)])
+	_first_guide_text.text = _tr("ui.first_guide.%s.desc" % _first_guide_step)
+	_layout_first_guide()
+	_layout_first_guide.call_deferred() # 줄바꿈 높이가 정해진 뒤 한 번 더 맞춘다
+
+
+## 지도에서는 하단 버튼 바로 위 왼쪽, 전투 창에서는 무대 위쪽 가운데. 타일 정보창과 겹치면 오른쪽 끝으로,
+## 그 자리에 행동 창이 열려 있으면 두 창 사이로 비킨다.
+func _layout_first_guide() -> void:
+	if _first_guide_step == &"":
+		return
+	var screen: Vector2 = _last_responsive_metrics["viewport_size"]
+	var margin: float = float(_last_responsive_metrics["margin"])
+	var width: float = minf(FIRST_GUIDE_COMBAT_WIDTH if _first_guide_step == FirstGuide.FIGHT else FIRST_GUIDE_WIDTH, screen.x - margin * 2.0)
+	_first_guide_panel.custom_minimum_size.x = width
+	_first_guide_text.size.x = width - 44.0 # 줄바꿈 높이를 새 폭으로 바로 다시 잰다
+	_first_guide_panel.size = Vector2(width, 0.0)
+	var height: float = _first_guide_panel.get_combined_minimum_size().y
+	if _first_guide_step == FirstGuide.FIGHT:
+		_first_guide_panel.position = Vector2((screen.x - width) * 0.5, _combat_turn_prompt_label.get_global_rect().end.y + 20.0)
+		return
+	var spot: Vector2 = Vector2(margin, _bottom_action_panel.get_global_rect().position.y - height - 8.0)
+	if _left_panel.visible and _left_panel.get_global_rect().end.y > spot.y:
+		spot.x = screen.x - margin - width
+		if is_action_toast_open():
+			spot.x = minf(_left_panel.get_global_rect().end.x + 8.0, spot.x)
+	_first_guide_panel.position = spot
+
+
 ## 스탯 설명 창에 붙는 성장 진행과 올리는 방법
 func _get_growth_lines(stat_key: String) -> PackedStringArray:
 	var growth: Dictionary = _game_state.call("get_stat_growth", stat_key) as Dictionary
@@ -9873,6 +10050,7 @@ func _on_day_advanced(new_day: int) -> void:
 
 
 func _on_map_player_moved(coord: Vector2i) -> void:
+	_finish_first_guide(FirstGuide.MOVE)
 	_append_log("이동", "(%d, %d) 도착" % [coord.x, coord.y], COLOR_OK)
 	_lab_visit_done = false
 	var move_grid: Variant = _resolve_active_hex_grid()
@@ -11781,6 +11959,7 @@ func _sync_map_interaction_lock() -> void:
 	if _hex_map_view == null or not is_instance_valid(_hex_map_view) or not _hex_map_view.has_method("set_interaction_locked"):
 		return
 	_hex_map_view.call("set_interaction_locked", has_pending_map_event() or is_manual_combat_active() or is_any_dialog_open())
+	_refresh_first_guide.call_deferred()
 	if _is_notice_covered():
 		_hide_covered_notices()
 	elif _ui_built and _is_player_alive() and not _is_player_victory():
@@ -12129,6 +12308,7 @@ func _end_motion_lock() -> void:
 	if not is_motion_locked():
 		return
 	_motion_shield.visible = false
+	_refresh_first_guide.call_deferred()
 	if _combat_fx_timer != null:
 		_combat_fx_timer.kill()
 		_combat_fx_timer = null
@@ -15680,6 +15860,7 @@ func execute_manual_combat_action(action: StringName, options: Dictionary = {}) 
 	if not bool(report.get("ok", false)):
 		_refresh_manual_combat_ui()
 		return report
+	_finish_first_guide(FirstGuide.FIGHT)
 
 	var dice_d: Dictionary = report.get("dice", {}) as Dictionary
 	if StringName(report["action"]) == &"focus":
@@ -16320,6 +16501,7 @@ func close_combat_guide() -> void:
 ## 전투 규칙을 여섯 칸으로 나눠 설명한다. 창 밖을 누르거나 X로 닫는다.
 func open_combat_guide() -> void:
 	close_combat_guide()
+	_finish_first_guide(FirstGuide.FIGHT) # 같은 내용을 더 자세히 보여 준다
 	_combat_guide_layer = ColorRect.new()
 	_combat_guide_layer.name = "CombatGuideLayer"
 	_combat_guide_layer.color = COLOR_KIT_SCRIM

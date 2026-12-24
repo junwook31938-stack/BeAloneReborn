@@ -2129,6 +2129,7 @@ func _initialize() -> void:
 	await _test_stat_growth(gs_script, hud_script)
 	await _test_special_tiles_and_guns(gs_script, hud_script)
 	_test_traders(gs_script, hud_script)
+	await _test_first_guide(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -5757,3 +5758,75 @@ func _collect_label_texts(node: Node) -> Array[String]:
 	for label: Node in node.find_children("*", "Label", true, false):
 		texts.append((label as Label).text)
 	return texts
+
+
+# 첫 플레이 안내: 쉬움의 첫 3일에만, 한 번에 하나씩, 알려 준 행동을 하면 다음으로 넘어간다
+func _test_first_guide(gs_script: GDScript, hud_script: GDScript) -> void:
+	var calm: Dictionary = {"day": 1, "ap": 5, "can_forage": true, "is_fighting": false, "noise_ratio": 0.0, "enemy_distance": -1}
+	# [끝낸 안내, 달라진 상황, 나와야 할 안내]
+	for row: Array in [
+		[[], {}, &"move"], [[], {"ap": 0}, &""], [["move"], {}, &"forage"], [["move"], {"enemy_distance": 1}, &"forage"],
+		[["move"], {"can_forage": false}, &""], [["move"], {"can_forage": false, "enemy_distance": 1}, &"enemy"],
+		[["move", "forage"], {}, &""], [["move", "forage"], {"noise_ratio": 0.6}, &"noise"], [["move", "forage"], {"day": 2}, &"noise"],
+		[["move", "forage"], {"enemy_distance": 3}, &""], [["move", "forage"], {"enemy_distance": 2}, &"enemy"],
+		[["move", "forage", "noise"], {"day": 2}, &""], [["move", "forage", "noise"], {"day": 3}, &"enemy"],
+		[["move", "forage", "noise", "enemy"], {"day": 3}, &""], [[], {"is_fighting": true}, &"fight"], [["fight"], {"is_fighting": true}, &""],
+	]:
+		var done: Dictionary = {}
+		for id: String in row[0]:
+			done[StringName(id)] = true
+		assert(FirstGuide.pick(done, calm.merged(row[1], true)) == row[2], "안내 순서가 어긋남: %s" % [row])
+	for step: StringName in [&"move", &"forage", &"noise", &"enemy", &"fight"]:
+		for code: String in ["ko", "en", "ja"]:
+			for key: String in ["ui.first_guide.%s" % step, "ui.first_guide.%s.desc" % step]:
+				assert((gs_script.I18N_TABLE[code] as Dictionary).has(key), "안내 문구 누락: %s %s" % [code, key])
+
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var gs = board["gs"]
+	for difficulty: StringName in [&"normal", &"hardcore"]:
+		gs.set_difficulty(difficulty)
+		hud.trigger_reset_retry()
+		await process_frame
+		assert(not hud.is_first_guide_visible(), "쉬움이 아니면 안내가 없어야 함: %s" % difficulty)
+	gs.set_difficulty(&"easy")
+	hud.trigger_reset_retry()
+	await process_frame
+	assert(hud.is_first_guide_visible() and hud._first_guide_step == &"move", "쉬움은 이동 안내로 시작해야 함")
+	assert(hud._first_guide_panel.mouse_filter == Control.MOUSE_FILTER_IGNORE and not hud.is_any_dialog_open(), "안내가 지도를 막으면 안 됨")
+	hud._on_map_player_moved(gs.get_saved_coord())
+	assert(gs.first_guide_done.has(&"move"), "움직이면 이동 안내가 끝나야 함")
+	hud._clear_pending_map_event()
+	hud.close_manual_combat(true)
+	hud._finish_first_guide(&"forage")
+	hud._finish_first_guide(&"enemy")
+	hud._left_panel.visible = true
+	hud._left_panel.size.y = 420.0
+	hud._first_guide_step = &"noise"
+	hud._layout_first_guide()
+	assert(not hud._first_guide_panel.get_global_rect().intersects(hud._left_panel.get_global_rect()), "안내가 타일 정보창을 가리면 안 됨")
+	hud._first_guide_step = &""
+	gs.day = 2
+	hud._refresh_first_guide()
+	assert(hud._first_guide_step == &"noise", "2일차에는 소음을 알려야 함: %s" % hud._first_guide_step)
+	hud.toggle_info_popover("status:noise")
+	assert(gs.first_guide_done.has(&"noise") and not hud.is_first_guide_visible(), "소음 설명창을 열면 소음 안내가 끝나야 함")
+	hud.close_info_popover()
+	assert(hud.start_manual_combat([{"preset": &"zombie"}], false, "시험", 7), "전투 시작 실패")
+	hud._refresh_first_guide()
+	assert(hud.is_first_guide_visible() and hud._first_guide_step == &"fight", "전투 창에서 싸우는 법을 알려야 함")
+	hud.execute_manual_combat_action(&"attack")
+	assert(gs.first_guide_done.has(&"fight") and not hud.is_first_guide_visible(), "공격하면 전투 안내가 끝나야 함")
+	var restored: Node = gs_script.new()
+	assert(restored.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict()))) and restored.first_guide_done == gs.first_guide_done, "끝낸 안내가 저장되어야 함")
+	var old_save: Dictionary = gs.to_save_dict()
+	old_save.erase("first_guide_done")
+	assert(restored.from_save_dict(old_save) and restored.first_guide_done.is_empty(), "예전 저장도 불러와져야 함")
+	restored.free()
+	hud.close_manual_combat(true)
+	gs.first_guide_done.clear()
+	gs.day = 4
+	hud._refresh_first_guide()
+	assert(not hud.is_first_guide_visible(), "4일차부터는 안내가 없어야 함")
+	_free_board(board)
+	print("[PASS] 첫 플레이 안내 확인")

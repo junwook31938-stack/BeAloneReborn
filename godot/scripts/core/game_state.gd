@@ -377,6 +377,18 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.gun_empty": "%s 탄약 -%d · 탄약 없음 (%d/%d)",
 		"ui.combat.log_splash": "산탄 → %s: 피해 %d",
 		"ui.backpack.execute.reload": "총 재장전 (AP 1)",
+		"ui.first_guide.title": "첫 안내 · %s",
+		"ui.first_guide.close": "이 안내 닫기",
+		"ui.first_guide.move": "이동",
+		"ui.first_guide.move.desc": "주황 테두리 안의 칸을 누르면 갈 길이 보이고, 같은 칸을 한 번 더 누르면 그곳으로 갑니다. 이동하면 행동력(AP)이 줄어듭니다.",
+		"ui.first_guide.forage": "채집",
+		"ui.first_guide.forage.desc": "아래 '행동'을 누르고 '채집'을 고르면 지금 있는 칸에서 물건을 찾습니다. 행동력이 들고 소음이 쌓입니다.",
+		"ui.first_guide.noise": "소음",
+		"ui.first_guide.noise.desc": "채집이나 총소리로 소음이 쌓이면 적이 다가옵니다. 왼쪽 위의 소음을 누르면 지금 양과 줄이는 방법을 볼 수 있습니다.",
+		"ui.first_guide.enemy": "적과 전투",
+		"ui.first_guide.enemy.desc": "붉은 화살표는 적이 다음에 갈 길입니다. 적이 있는 칸으로 들어가면 전투가 시작됩니다. 싸우기 싫으면 화살표를 피해 움직이세요.",
+		"ui.first_guide.fight": "전투",
+		"ui.first_guide.fight.desc": "'공격'을 누르면 주사위를 굴리고, 맞힐 확률은 버튼에 나옵니다. 적 아래 글자는 적이 이번에 할 행동입니다. 위험하면 '도주'를 고르세요.",
 		"ui.discovery.title": "새로운 장소를 찾았습니다",
 		"ui.discovery.goto": "발견 위치로 이동",
 		"ui.tile.deep_ready": "심층 수색: 가능 (%dAP · 소음 +%d)",
@@ -1059,6 +1071,18 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.gun_empty": "%s ammo -%d · No ammo (%d/%d)",
 		"ui.combat.log_splash": "Buckshot → %s: %d damage",
 		"ui.backpack.execute.reload": "Reload gun (AP 1)",
+		"ui.first_guide.title": "First steps · %s",
+		"ui.first_guide.close": "Close this tip",
+		"ui.first_guide.move": "Moving",
+		"ui.first_guide.move.desc": "Tap a tile inside the orange border to see the path, then tap it again to go there. Moving uses action points (AP).",
+		"ui.first_guide.forage": "Foraging",
+		"ui.first_guide.forage.desc": "Tap 'Actions' below, then 'Forage' to search the tile you are on. It costs AP and makes noise.",
+		"ui.first_guide.noise": "Noise",
+		"ui.first_guide.noise.desc": "Foraging and gunshots build up noise, and noise draws enemies. Tap the noise at the top left to see the level and how to lower it.",
+		"ui.first_guide.enemy": "Enemies",
+		"ui.first_guide.enemy.desc": "A red arrow shows where an enemy goes next. Entering an enemy's tile starts a fight. To avoid one, stay off the arrows.",
+		"ui.first_guide.fight": "Fighting",
+		"ui.first_guide.fight.desc": "'Attack' rolls dice, and the button shows your hit chance. The text under an enemy is its next move. If it looks bad, choose 'Flee'.",
 		"ui.discovery.title": "You found a new place",
 		"ui.discovery.goto": "Show on map",
 		"ui.tile.deep_ready": "Deep search: ready (%d AP · noise +%d)",
@@ -1741,6 +1765,18 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.gun_empty": "%s 弾薬 -%d・弾切れ (%d/%d)",
 		"ui.combat.log_splash": "散弾 → %s: ダメージ%d",
 		"ui.backpack.execute.reload": "銃を装填 (AP 1)",
+		"ui.first_guide.title": "はじめの案内・%s",
+		"ui.first_guide.close": "この案内を閉じる",
+		"ui.first_guide.move": "移動",
+		"ui.first_guide.move.desc": "オレンジの枠内のマスを押すと道が見え、同じマスをもう一度押すとそこへ進みます。移動すると行動力(AP)が減ります。",
+		"ui.first_guide.forage": "採集",
+		"ui.first_guide.forage.desc": "下の「行動」を押して「採集」を選ぶと、今いるマスで物を探します。行動力を使い、騒音がたまります。",
+		"ui.first_guide.noise": "騒音",
+		"ui.first_guide.noise.desc": "採集や銃声で騒音がたまると敵が近づきます。左上の騒音を押すと、今の量と減らし方が見られます。",
+		"ui.first_guide.enemy": "敵と戦闘",
+		"ui.first_guide.enemy.desc": "赤い矢印は敵が次に進む道です。敵のいるマスに入ると戦闘が始まります。避けたいときは矢印を避けて動きましょう。",
+		"ui.first_guide.fight": "戦闘",
+		"ui.first_guide.fight.desc": "「攻撃」を押すとサイコロを振ります。命中率はボタンに出ます。敵の下の文字は敵の次の行動です。危ないときは「逃走」を選びましょう。",
 		"ui.discovery.title": "新しい場所を見つけました",
 		"ui.discovery.goto": "発見場所を見る",
 		"ui.tile.deep_ready": "徹底捜索: 可能 (%dAP・騒音 +%d)",
@@ -2451,6 +2487,7 @@ var stat_modifiers: Dictionary = {
 # 행동에 따른 성장(StatGrowth): 다음 단계까지 쌓은 경험과 오늘 얻은 경험. 오른 몫은 base_stats에 들어 있고 새 회차에는 모두 처음으로 돌아간다.
 var stat_exp: Dictionary = {}
 var stat_exp_today: Dictionary = {}
+var first_guide_done: Dictionary = {} # 이번 회차에 끝낸 첫 플레이 안내 (FirstGuide의 id)
 
 # 장비·유물·활성 효과·상태이상에서 온 보정 중 stat_modifiers에 이미 반영된 몫 (중복 적용·해제 누락 방지)
 var _applied_source_mods: Dictionary = {}
@@ -2538,6 +2575,7 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	base_stats = DEFAULT_BASE_STATS.duplicate(true)
 	stat_exp.clear()
 	stat_exp_today.clear()
+	first_guide_done.clear()
 	stat_modifiers = {}
 	for key: String in CORE_STAT_KEYS:
 		stat_modifiers[key] = 0
@@ -4025,6 +4063,7 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"base_stats": get_base_stats(),
 		"stat_exp": stat_exp.duplicate(),
 		"stat_exp_today": stat_exp_today.duplicate(),
+		"first_guide_done": first_guide_done.keys(),
 		"stat_modifiers": get_stat_modifiers(),
 		"stat_source_modifiers": _applied_source_mods.duplicate(true),
 		"active_effects": get_explicit_active_effects(),
@@ -4262,6 +4301,10 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 				base_stats[key] = clampi(int(saved_base[key]), 0, int(STAT_TOTAL_CAP.get(key, 7)))
 	stat_exp = _read_saved_exp(data.get("stat_exp", null)) # 구버전 세이브에는 없다
 	stat_exp_today = _read_saved_exp(data.get("stat_exp_today", null))
+	first_guide_done.clear()
+	if data.get("first_guide_done", null) is Array: # 구버전 세이브에는 없다
+		for guide_id: Variant in data["first_guide_done"]:
+			first_guide_done[StringName(str(guide_id))] = true
 	stat_modifiers = {}
 	for key: String in CORE_STAT_KEYS:
 		stat_modifiers[key] = 0
