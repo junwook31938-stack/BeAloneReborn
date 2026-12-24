@@ -73,18 +73,24 @@ def mountain(p):
         for i in range(3): p.tick(x-w*r.uniform(.1,.5),y-h*.22,w*.07,h*.16,6,INK,130)
     for x,y in spots(r,3,330,400,120,lambda x,y:y>760): rock(p,x,y,r.uniform(.6,.9),'#c3c8d2')
 def cliff(p):
-    r=p.rnd; ground(p,'#a87250',(134,84,58),(204,150,108)); yb=[470+r.uniform(-30,30)+(60 if i in(2,3) else 0)*r.choice([1,-.4]) for i in range(7)]; xs=[30+i*161 for i in range(7)]
-    top=[(x,y) for x,y in zip(xs,yb)]; H=150
-    q=curve([(0,yb[0]-20,1)]+top+[(1024,yb[-1],1),(1024,yb[-1]+H,1)]+[(x,y+H+r.uniform(-16,22)) for x,y in top[::-1]]+[(0,yb[0]+H,1)],True,.1); p.fill(q,(60,34,24),90,14); p.shape(q,'#85523a',8,20,hi=0)
-    p.c.save(); p.c.clipPath(q,True); x=10
-    while x<1024: w=r.uniform(38,80); p.shape(curve([(x,300,1),(x+w,300,1),(x+w-4,680+r.uniform(-20,40)),(x+4,680)],True,.02),mix('#7c4a34','#a86c4a',r.random()),5,16,hi=.16); p.tick(x+w*.5,r.uniform(480,560),r.uniform(-14,14),44,6,INK,150); x+=w
-    p.fill(curve(top,False) if 0 else q,(0,0,0),0); p.c.restore()
-    P=curve([(0,60,1),(1024,60,1),(1024,yb[-1]+14,1)]+[(x,y+14) for x,y in top[::-1]]+[(0,yb[0],1)],True,.1); p.shape(P,'#d49a68',8,18,.3,0)
-    p.c.save(); p.c.clipPath(P,True)
-    for i in range(5): p.fill(blob(r,r.uniform(120,900),r.uniform(130,430),130,44),r.choice([(232,184,132),(188,128,84)]),110,9)
+    # 지나갈 수 없는 칸이라 바위 절벽으로 가운데까지 채운다. 뾰족한 산과 달리 윗면이 평평하고 붉은 지층 띠가 있다
+    r=p.rnd; ground(p,'#b9774f',(146,88,58),(208,150,108)); p.c.save(); p.c.clipPath(hexa(452),True); u=lambda v,d=22: v+r.uniform(-d,d)
+    P=[(u(270),330,150,u(170)),(u(760),330,150,u(170)),(u(512,34),320,150,u(215)),(u(160),560,140,u(200)),(u(870),560,140,u(200)),(u(512,28),660,235,u(370,20)),(u(235),770,165,u(200)),(u(790),770,165,u(200)),(u(512,50),900,190,u(170))]
+    for x,y,w,h in sorted(P,key=lambda q:q[1]):
+        t=w*.80; yt=y-h; d=w*.17; c=mix('#a45f3d','#bd7549',r.random())
+        rim=[(x-t,yt+d*.2,1),(x-t*.55,yt+d*1.0,1),(x-t*.12,yt+d*.75,1),(x+t*.3,yt+d*1.25,1),(x+t*.72,yt+d*.8,1),(x+t,yt+d*.1,1)]
+        body=curve([*rim,(x+w*.93,y-h*.4),(x+w*1.06,y+20,1),(x,y+40),(x-w*1.06,y+20,1),(x-w*.93,y-h*.4)],True,.05)
+        p.fill(body,(70,34,22),80,12); p.shape(body,c,0,22,hi=.12); p.c.save(); p.c.clipPath(body,True)
+        p.fill(curve([(x+t*.3,yt,1),(x+w*1.2,yt,1),(x+w*1.2,y+50,1),(x+w*.34,y+50,1),(x+w*.24,y-h*.4,1)],True,.03),(92,42,34),105)
+        for k,cc in((.42,(226,160,108)),(.70,(206,134,88))):
+            yy=yt+d+(h-d)*k; b=h*.075; p.fill(curve([(x-w*1.2,yy-6),(x-w*.4,yy+b*.4),(x+w*.3,yy+b*.9),(x+w*1.2,yy-4),(x+w*1.2,yy+b),(x+w*.3,yy+b*1.9),(x-w*.4,yy+b*1.4),(x-w*1.2,yy+b)]),cc,165)
+        p.fill(oval(x,y+36,w,34),(188,126,90),150,12); p.c.restore()
+        p.line(curve([(x-w*1.06,y+20),(x-w*.93,y-h*.4),(x-t,yt+d*.2,1)],False,.05),9); p.line(curve([(x+w*1.06,y+20),(x+w*.93,y-h*.4),(x+t,yt+d*.1,1)],False,.05),9)
+        for (a1,b1,_),l in zip(rim[1:5],(.55,.32,.62,.36)): p.line([(a1,b1),(a1+r.uniform(-7,7),b1+h*l*.5),(a1+r.uniform(-9,9),b1+h*l)],6,INK,200)
+        p.shape(curve([*rim,(x+t*.66,yt-d*.6,1),(x+t*.1,yt-d*.85,1),(x-t*.6,yt-d*.6,1)],True,.04),'#eab783',9,14,.2,.3)
+        if r.random()<.6: tuft(p,x+r.uniform(-.4,.4)*t,yt+d*.2,(126,146,62),.9)
     p.c.restore()
-    for x,y in spots(r,6,200,390,100,lambda x,y:y<400): (tuft(p,x,y,(146,132,64),1) if r.random()<.6 else rock(p,x,y,.6,'#c79a78'))
-    for x,y in spots(r,5,220,390,90,lambda x,y:y>700): rock(p,x,y,r.uniform(.5,.95),'#b98563')
+    for x,y in spots(r,3,330,400,120,lambda x,y:y>770): rock(p,x,y,r.uniform(.6,.85),'#c98f68')
 def farmland(p):
     r=p.rnd; ground(p,'#e8c04a',(214,160,48),(246,218,120)); a=r.choice([-.35,.35,.5,-.5]); dx,dy=math.cos(a),math.sin(a)
     for k in range(-9,10):
