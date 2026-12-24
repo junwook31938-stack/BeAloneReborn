@@ -149,6 +149,14 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"default_durability": 3,
 		"tags": ["시설", "불"],
 	},
+	&"torch": {
+		"id": "torch",
+		"label": "횃불",
+		"ap_cost": 1,
+		"ingredients": ["branch", "cloth"],
+		"default_durability": 4,
+		"tags": ["도구", "불"],
+	},
 	&"purify_water_tablet": {
 		"id": "water_bottle",
 		"label": "생수 정수 (정수 알약)",

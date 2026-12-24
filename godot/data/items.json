@@ -507,7 +507,7 @@
       "desc_key": "ITEM_TORCH_DESC",
       "korean_name": "횃불",
       "label": "횃불",
-      "description": "어둠을 밝히고 야생 위협을 견제하는 휴대용 불빛 도구입니다.",
+      "description": "좀비 둥지 위에서 써서 둥지를 태웁니다. 전투에서도 야생 위협을 견제합니다.",
       "category": "tool",
       "kind": "tool",
       "card_path": "res://art/items/card_torch.png",

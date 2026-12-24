@@ -206,6 +206,7 @@ var last_river_crossing: Dictionary = {} # 마지막 이동이 도하였으면 {
 var last_player_coord: Vector2i = Vector2i.ZERO
 var animal_trail: Dictionary = {} # 토끼·사슴 발자국 한 줄기 (HuntingSystem 참고)
 var next_trail_day: int = 0 # 이 날부터 새 발자국을 찾을 수 있다
+var nests: Dictionary = {} # 좀비 둥지: 칸 -> 생긴 날 (NestSystem 참고)
 var last_track_step: StringName = &"" # 마지막 이동에서 발자국에 일어난 일 (HuntingSystem.enter_tile 참고)
 ## 연속 도로 이동 보너스: 도로 1칸(1AP)을 걸으면 이어지는 다음 도로 칸은 0AP로 이동한다.
 # 구역(Vector2i) -> {"river": {좌표: true}, "road": {좌표: true}}
@@ -277,6 +278,7 @@ func clear() -> void:
 	player_coord = Vector2i.ZERO
 	animal_trail = {}
 	next_trail_day = 0
+	nests.clear()
 	noise_alert.clear()
 	road_bonus_ready = false
 	grid_changed.emit()
@@ -556,7 +558,10 @@ func get_risk_level(coord: Vector2i) -> StringName:
 	var terrain: StringName = get_terrain(coord)
 	if terrain.is_empty() or not TERRAIN_TABLE.has(terrain):
 		return RISK_SAFE
-	return StringName((TERRAIN_TABLE[terrain] as Dictionary).get("risk_level", RISK_SAFE))
+	var level: StringName = StringName((TERRAIN_TABLE[terrain] as Dictionary).get("risk_level", RISK_SAFE))
+	if NestSystem.is_near_nest(self, coord) and is_passable(coord): # 둥지 근처는 한 단계 더 위험하다
+		return RISK_MEDIUM if level == RISK_SAFE else RISK_HIGH
+	return level
 
 
 func get_risk_label(coord: Vector2i) -> String:
@@ -1928,6 +1933,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"road": {},
 			"has_campfire": false,
 			"trap": 0,
+			"nest_days": -1,
 			"animal": {},
 			"river_mask": 0,
 			"road_mask": 0,
@@ -1983,6 +1989,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"road": get_road_info(coord),
 		"has_campfire": has_tile_campfire(coord),
 		"trap": get_tile_trap(coord),
+		"nest_days": NestSystem.get_days_to_spawn(self, coord, _get_current_day()),
 		"animal": HuntingSystem.get_tile_info(self, coord, _get_current_day()),
 		"river_mask": get_river_connection_mask(coord),
 		"road_mask": get_road_connection_mask(coord),
@@ -2001,6 +2008,7 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	_path_plans.clear()
 	animal_trail = {}
 	next_trail_day = 0
+	nests.clear()
 	noise_alert.clear()
 	road_bonus_ready = false
 	map_seed = seed_value
@@ -2668,10 +2676,15 @@ func find_walkable_target(from: Vector2i, min_steps: int, max_steps: int, salt: 
 	if candidates.is_empty():
 		return null
 	var target: Vector2i = candidates[posmod(hash([map_seed, from.x, from.y, salt]), candidates.size())]
-	if get_visibility(target) == VisibilityState.UNEXPLORED:
-		(_tiles[target] as Dictionary)["visibility"] = VisibilityState.EXPLORED
-	visibility_changed.emit()
+	mark_explored(target)
 	return target
+
+
+## 가 보지 않은 칸을 지도에 드러낸다.
+func mark_explored(coord: Vector2i) -> void:
+	if get_visibility(coord) == VisibilityState.UNEXPLORED:
+		(_tiles[coord] as Dictionary)["visibility"] = VisibilityState.EXPLORED
+	visibility_changed.emit()
 
 
 ## 주변 radius칸을 한 번 훑어보게 한다. 다음에 시야가 갱신되면 '탐험함'으로 남는다. 새로 드러난 칸 수를 돌려준다.
@@ -2732,6 +2745,7 @@ func export_tile_progress() -> Dictionary:
 		"terrain_clustered": is_terrain_clustered,
 		"animal_trail": HuntingSystem.export_trail(self),
 		"next_trail_day": next_trail_day,
+		"nests": NestSystem.export_nests(self),
 		"tiles": tiles_payload,
 	}
 
@@ -2838,6 +2852,7 @@ func import_tile_progress(data: Dictionary) -> bool:
 	road_bonus_ready = bool(data.get("road_bonus_ready", false)) # 구버전 세이브는 보너스 없음
 	HuntingSystem.import_trail(self, data.get("animal_trail", null))
 	next_trail_day = int(data.get("next_trail_day", 0))
+	NestSystem.import_nests(self, data.get("nests", null))
 	update_visibility()
 	grid_changed.emit()
 	return true

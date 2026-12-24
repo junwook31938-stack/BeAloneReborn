@@ -1731,6 +1731,11 @@ func _draw_tile_markers(
 			var c_offset: Vector2 = Vector2(hex_size * 0.34, hex_size * 0.16) if (coord == grid.player_coord or poi_type != HexGrid.POI_NONE) else Vector2.ZERO
 			var c_rect: Rect2 = Rect2(center.x + c_offset.x - c_sz * 0.5, center.y + c_offset.y - c_sz * 0.58, c_sz, c_sz)
 			draw_texture_rect(camp_tex, c_rect, false, Color(1.0, 1.0, 1.0, alpha))
+	if grid.nests.has(coord):
+		var nest_tex: Texture2D = _load_board_piece_texture("res://art/miniatures/poi_nest.png")
+		if nest_tex != null:
+			var n_sz: float = hex_size * 1.30
+			draw_texture_rect(nest_tex, Rect2(center.x - n_sz * 0.5, center.y - n_sz * 0.60, n_sz, n_sz), false, Color(1.0, 1.0, 1.0, alpha))
 	if grid.get_tile_trap(coord) > 0:
 		_draw_tile_trap(coord, center, alpha)
 	if _is_evac_coord(coord):

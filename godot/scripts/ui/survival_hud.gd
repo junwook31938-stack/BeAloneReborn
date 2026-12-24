@@ -796,6 +796,7 @@ var _bottom_move_button: Button = null
 var _wash_button: Button = null
 var _collect_water_button: Button = null
 var _campfire_button: Button = null
+var _burn_nest_button: Button = null
 var _trap_button: Button = null
 var _survival_action_hint_label: Label = null
 var _dock_end_turn_button: Button = null # 행동력 표시 겸 턴 종료
@@ -1155,6 +1156,7 @@ func _finish_turn() -> int:
 	var next_day: int = int(_game_state.call("advance_day"))
 	_pass_hunting_night(next_day) # 자동 저장보다 먼저 처리해 불러와도 결과가 남게 한다
 	_pass_crisis_night(next_day)
+	_pass_nest_night(next_day)
 	var rest_res: Dictionary = {}
 	if _is_player_alive() and _game_state.has_method("apply_sleep_rest_recovery"):
 		var rest_v: Variant = _game_state.call("apply_sleep_rest_recovery", zone_info)
@@ -2431,6 +2433,53 @@ func _finish_crisis(crisis: Dictionary, grid: HexGrid) -> void:
 		_append_log("위기", "좀비 떼를 모두 물리쳤습니다. 정신력 +%d" % -CrisisSystem.SURVIVED_STRESS, COLOR_OK)
 	if _hex_map_view != null and is_instance_valid(_hex_map_view):
 		_hex_map_view.call("queue_redraw")
+
+
+# ==============================================================================
+# 좀비 둥지 (규칙은 NestSystem)
+# ==============================================================================
+func _pass_nest_night(day: int) -> void:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid == null or not _is_player_alive() or _is_player_victory():
+		return
+	var night: Dictionary = NestSystem.pass_night(grid, _game_state, day)
+	for coord: Vector2i in night["spawned"]:
+		_append_log("둥지", "%s 둥지에서 좀비가 나왔습니다" % _get_direction_label(grid.player_coord, coord), COLOR_CAUTION)
+	if night["born"] != null:
+		_append_log("둥지", "%s %d칸에 좀비 둥지가 생겼습니다. 놔두면 %d일마다 좀비가 나옵니다" % [_get_direction_label(grid.player_coord, night["born"]), HexGrid.hex_distance(grid.player_coord, night["born"]), NestSystem.SPAWN_DAYS], COLOR_WARN)
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		_hex_map_view.call("queue_redraw")
+
+
+func _is_on_nest() -> bool:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	return grid != null and grid.nests.has(grid.player_coord)
+
+
+## 서 있는 둥지를 횃불로 태우고, 안에 쌓여 있던 희귀 보급품을 전리품 창으로 보여 준다.
+func trigger_burn_nest() -> Dictionary:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid == null or not _is_player_alive() or _is_player_victory() or has_pending_map_event() or has_pending_loot_offer() or is_manual_combat_active():
+		return {"ok": false, "reason": &"action_blocked"}
+	var res: Dictionary = NestSystem.burn(grid, _game_state)
+	if not bool(res["ok"]):
+		return res
+	_play_sfx(&"sfx_campfire_ignite")
+	_append_log("둥지", "둥지를 태웠습니다. 주변이 한결 안전해졌습니다", COLOR_OK)
+	refresh_from_state()
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		_hex_map_view.call("queue_redraw")
+	_sync_tile_info_from_map_view()
+	present_loot_offer([{"id": res["reward"]}], "둥지 보급품")
+	_handle_ironman_autosave(&"burn_nest")
+	return res
+
+
+func _on_burn_nest_pressed() -> void:
+	var action_name: String = _get_action_name("burn_nest")
+	var res: Dictionary = trigger_burn_nest()
+	var is_ok: bool = bool(res["ok"])
+	_show_action_result_feedback(action_name, is_ok, _tr("ui.action.burn_nest_done", "둥지 제거 (AP-%d)", [int(res["ap_cost"])]) if is_ok else _format_survival_block_reason(res["reason"]))
 
 
 ## 위기를 한 줄로 알린다: "3일 뒤 북쪽에서 좀비 떼가 옵니다", "한파가 왔습니다 (3일 남음)"
@@ -3838,8 +3887,8 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_loot_items_scroll.custom_minimum_size.y = 220.0
 
 	for entry: Dictionary in _responsive_labels:
-		var lbl: Label = entry.get("label", null) as Label
-		if lbl != null and is_instance_valid(lbl):
+		if is_instance_valid(entry["label"]): # 창을 다시 그리며 지운 글자는 건너뛴다
+			var lbl: Label = entry["label"] as Label
 			var base_sz: int = int(entry.get("base_size", 12))
 			# 기본 크기가 이미 최소 18이므로 가로 화면에서는 더 키우지 않는다. 더 키우면 창이 화면보다 커져 버튼이 밀려난다.
 			var scaled_sz: int = clampi(int(roundf(float(base_sz) * scale_factor * 1.48)), min_font, 36) if is_compact else base_sz
@@ -5901,6 +5950,8 @@ func _build_bottom_action_panel() -> void:
 	_campfire_button = _add_action_row("campfire", _on_campfire_pressed, "res://art/items/campfire.png")
 	_trap_button = _add_action_row("trap", _on_trap_pressed, "res://art/items/snare.png")
 	_trap_button.visible = false # 덫을 가졌거나 덫 위에 있을 때만 나온다
+	_burn_nest_button = _add_action_row("burn_nest", _on_burn_nest_pressed, "res://art/items/torch.png")
+	_burn_nest_button.visible = false # 둥지 위에서만 나온다
 	_cross_button = _add_action_row("cross", _on_cross_pressed, "res://art/combat/quick_icons/rope_hook.png")
 	_cross_button.visible = false # 강 옆에서만 나온다
 	_refresh_action_row_texts()
@@ -6014,6 +6065,8 @@ func _get_action_ap_cost(action_id: String) -> int:
 		return maxi(1, int(_foraging_system.call("get_forage_cost", _get_current_player_coord())))
 	if action_id == "trap" and _is_on_own_trap():
 		return 0
+	if action_id == "burn_nest":
+		return NestSystem.BURN_AP
 	if action_id == "cross":
 		return maxi(1, int((_get_cross_target()["crossing"] as Dictionary).get("cost", 1)))
 	return 1
@@ -6662,6 +6715,7 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	var crossing: Dictionary = _get_cross_target()["crossing"]
 	_cross_button.visible = not crossing.is_empty()
 	var on_trap: bool = _is_on_own_trap()
+	_burn_nest_button.visible = _is_on_nest()
 	_trap_button.visible = _game_state != null and is_instance_valid(_game_state) and (on_trap or int(_game_state.call("count_cards_by_id", TRAP_ITEM_ID)) > 0)
 	if not action_interactive:
 		var locked_reason: StringName = &"pending_map_event" if has_pending_map_event() else (&"in_combat" if is_manual_combat_active() else &"player_dead")
@@ -6715,6 +6769,8 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	_set_action_row_state("campfire", camp_reason)
 	if _trap_button.visible:
 		_set_action_row_state("trap", &"" if on_trap else get_place_trap_block_reason())
+	if _burn_nest_button.visible:
+		_set_action_row_state("burn_nest", NestSystem.get_burn_block_reason(_resolve_active_hex_grid(), _game_state))
 	if not crossing.is_empty():
 		_set_action_row_state("cross", _get_cross_block_reason(crossing))
 	var collect_hint: String = _format_survival_block_reason(collect_reason)
@@ -7554,6 +7610,8 @@ func update_tile_info(summary: Dictionary) -> void:
 		status_lines.append("특성: %s" % terrain_note)
 	if int(summary.get("trap", 0)) > 0:
 		status_lines.append(_tr("ui.tile.trap", "덫: 남은 %d회 · 좀비·들개 피해 %d · 사람은 비켜 감", [int(summary["trap"]), HexGrid.TRAP_DAMAGE]))
+	if int(summary.get("nest_days", -1)) > 0:
+		status_lines.append(_tr("ui.tile.nest", "좀비 둥지: %d일 뒤 좀비가 나옴 · 이 칸에서 횃불 1개, %dAP로 태움", [int(summary["nest_days"]), NestSystem.BURN_AP]))
 	var animal: Dictionary = summary.get("animal", {}) as Dictionary
 	if not animal.is_empty():
 		var animal_name: String = _get_animal_name(animal["species"])
@@ -10388,6 +10446,11 @@ func _set_sleep_stat_row(key: String, title: String, value: String, delta: float
 func _build_sleep_dawn_objective(day_val: int) -> String:
 	if _game_state == null or not is_instance_valid(_game_state):
 		return _tr("ui.sleep.goal.explore", "주변 헥스를 탐색하며 식량과 식수를 확보하세요.")
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	# 둥지가 생긴 날에는 위기 예고보다 먼저 알린다. 위기는 상단 효과 칩에도 있다
+	for nest: Vector2i in NestSystem.get_nests(grid) if grid != null else ([] as Array[Vector2i]):
+		if int(grid.nests[nest]) == day_val:
+			return _tr("ui.sleep.goal.nest", "%s %d칸의 좀비 둥지를 횃불로 태우기", [tr(_get_direction_label(grid.player_coord, nest)), HexGrid.hex_distance(grid.player_coord, nest)])
 	var crisis: Dictionary = _game_state.call("get_crisis") as Dictionary if _game_state.has_method("get_crisis") else {}
 	if not crisis.is_empty():
 		# 가로 화면 높이에 맞게 한 줄로 줄인다. 자세한 규칙은 상단 효과 칩에 있다

@@ -1456,7 +1456,7 @@ func _initialize() -> void:
 		and hud_b1._dock_end_turn_label.text == "턴 종료",
 		"하단 버튼과 [다음 날로] 라벨 불일치"
 	)
-	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 6 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button and hud_b1._action_toast_list.get_child(4) == hud_b1._trap_button and hud_b1._action_toast_list.get_child(5) == hud_b1._cross_button and not hud_b1._trap_button.visible, "ACTION 패널은 행 전체가 버튼인 목록이고, 덫은 가졌을 때만 나오며 도하는 마지막 행이어야 함")
+	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 7 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button and hud_b1._action_toast_list.get_child(4) == hud_b1._trap_button and hud_b1._action_toast_list.get_child(5) == hud_b1._burn_nest_button and hud_b1._action_toast_list.get_child(6) == hud_b1._cross_button and not hud_b1._trap_button.visible and not hud_b1._burn_nest_button.visible, "ACTION 패널은 행 전체가 버튼인 목록이고, 덫은 가졌을 때, 둥지 태우기는 둥지 위에서만 나오며 도하는 마지막 행이어야 함")
 	assert(not hud_b1.is_action_toast_open(), "초기 상태에서 ACTION 토스트는 닫혀 있어야 함")
 	assert(hud_b1.toggle_action_toast() and hud_b1.is_action_toast_open(), "ACTION 클릭 시 2x2 토스트가 열려야 함")
 	hud_b1._on_forage_pressed()
@@ -2083,7 +2083,7 @@ func _initialize() -> void:
 
 	# 29-c. 배낭 조합 탭 빠른 레시피 선택 칩 바 노출 확인
 	assert(hud_loop.open_backpack_modal(hud_script.BACKPACK_TAB_CRAFT), "배낭 조합 탭 열기 실패")
-	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 14 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 14장과 재료 카드가 표시되어야 함")
+	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 15 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 15장과 재료 카드가 표시되어야 함")
 	assert(hud_loop.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and not hud_loop._backpack_materials_box.visible, "사용 탭 전환 시 조합 재료 줄은 숨겨져야 함")
 	hud_loop.close_backpack_modal()
 
@@ -2120,6 +2120,7 @@ func _initialize() -> void:
 	_test_gear_balance(gs_script, hud_script)
 	_test_weapon_repair(gs_script, hud_script)
 	_test_crisis(gs_script, hud_script)
+	_test_nests(gs_script, hud_script)
 	await _test_turn_order_and_combat_view(gs_script, hud_script)
 	_test_art_paths(gs_script)
 
@@ -4876,6 +4877,116 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud.get_log_history().any(func(entry: Dictionary) -> bool: return str(entry["text"]).contains("좀비 떼가 이쪽으로")), "턴 종료 때 떼의 움직임을 알려야 함")
 	_free_board(board)
 	print("[PASS] 71. 한파와 좀비 떼의 예고·진행·종료와 저장 확인")
+
+
+# 73) 7일마다 생기는 좀비 둥지: 생성·좀비 배출·위험도·태우기·저장·화면 문구
+func _test_nests(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script, 9)
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var hud = board["hud"]
+	grid.dynamic_expansion_enabled = false
+	grid.set_player_coord(Vector2i.ZERO, false)
+
+	# 생성: 7일마다 하나, 최대 둘. 4~7칸 밖이고 폐허가 있으면 폐허에 생긴다
+	assert(NestSystem.pass_night(grid, gs, 6)["born"] == null and grid.nests.is_empty(), "6일차에는 둥지가 없어야 함")
+	grid.set_tile(Vector2i(5, 0), &"ruins", HexGrid.VisibilityState.UNEXPLORED)
+	assert(NestSystem.pass_night(grid, gs, 7)["born"] == Vector2i(5, 0), "폐허에 먼저 생겨야 함")
+	assert(grid.get_visibility(Vector2i(5, 0)) != HexGrid.VisibilityState.UNEXPLORED, "둥지 위치가 지도에 보여야 함")
+	var second: Variant = NestSystem.pass_night(grid, gs, 14)["born"]
+	assert(second != null and HexGrid.hex_distance(Vector2i.ZERO, second) in range(4, 8) and HexGrid.hex_distance(second, Vector2i(5, 0)) >= NestSystem.MIN_GAP, "두 번째 둥지 자리 불일치: %s" % second)
+	assert(NestSystem.pass_night(grid, gs, 21)["born"] == null and grid.nests.size() == 2, "둥지는 둘을 넘지 않아야 함")
+
+	# 배출: 생긴 날부터 3일마다 2칸 안에 좀비 한 마리. 적이 너무 많거나 멀면 나오지 않는다
+	_reset_nest_board(board, {Vector2i(5, 0): 7})
+	for day: int in range(8, 14):
+		var spawned: Array = NestSystem.pass_night(grid, gs, day)["spawned"]
+		assert(spawned.size() == (1 if day in [10, 13] else 0), "%d일차 배출 수 불일치: %d" % [day, spawned.size()])
+		if not spawned.is_empty():
+			assert(HexGrid.hex_distance(spawned[0], Vector2i(5, 0)) <= 2 and grid.get_hostile_entity_at(spawned[0])["type"] == "zombie", "둥지 2칸 안의 좀비여야 함")
+	var filler: int = 0
+	while grid.get_hostile_count() < grid.get_current_enemy_cap(16) + NestSystem.EXTRA_CAP:
+		filler += 1
+		grid.set_tile_entity(Vector2i(-9, filler), &"raider", "약탈꾼", "보통")
+	assert(NestSystem.pass_night(grid, gs, 16)["spawned"].is_empty(), "적이 가득 차면 둥지도 쉬어야 함")
+	_reset_nest_board(board, {Vector2i(9, 0): 7})
+	grid.set_player_coord(Vector2i(-9, 0), false)
+	assert(NestSystem.pass_night(grid, gs, 10)["spawned"].is_empty(), "먼 둥지는 좀비를 내보내지 않아야 함")
+	grid.nests[Vector2i(9, -4)] = 7
+	assert(NestSystem.pass_night(grid, gs, 14)["born"] != null and grid.nests.size() == 1, "멀리 두고 온 둥지는 새 둥지에 자리를 내줘야 함")
+
+	# 위험도: 2칸 안만 한 단계 오른다
+	_reset_nest_board(board, {Vector2i(5, 0): 7})
+	assert(grid.get_risk_level(Vector2i(3, 0)) == &"medium" and grid.get_risk_level(Vector2i(2, 0)) == &"safe", "둥지 2칸 안만 위험해져야 함")
+
+	# 태우기: 둥지 위, 횃불 하나, AP 2. 보급품은 전리품 창으로 나온다
+	hud._build_ui()
+	assert(hud.trigger_burn_nest()["reason"] == &"no_nest" and not hud._burn_nest_button.visible, "둥지 밖에서는 태울 수 없어야 함")
+	grid.set_player_coord(Vector2i(5, 0), false)
+	hud.refresh_from_state()
+	assert(hud._burn_nest_button.visible and hud._burn_nest_button.disabled and hud.trigger_burn_nest()["reason"] == &"missing_torch", "횃불이 없으면 이유를 보여야 함")
+	gs.add_card({"id": "torch", "durability": 4})
+	gs.add_card({"id": "torch", "durability": 1})
+	gs.current_ap = 1
+	assert(hud.trigger_burn_nest()["reason"] == &"insufficient_ap" and gs.count_cards_by_id("torch") == 2, "AP가 모자라면 횃불을 쓰지 않아야 함")
+	gs.current_ap = 3
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(grid.export_tile_progress()))
+	assert(hud.trigger_burn_nest()["ok"] and gs.current_ap == 1 and grid.nests.is_empty(), "둥지가 사라지고 AP 2를 써야 함")
+	assert(gs.count_cards_by_id("torch") == 1 and gs.get_cards().any(func(card: Dictionary) -> bool: return card["id"] == "torch" and int(card["durability"]) == 4), "닳은 횃불부터 하나만 써야 함")
+	assert(hud.has_pending_loot_offer() and str(hud._pending_loot_offer["cards"][0]["id"]) in NestSystem.REWARDS, "희귀 보급품이 나와야 함")
+	assert(grid.get_risk_level(Vector2i(3, 0)) == &"safe" and not hud._burn_nest_button.visible, "태운 뒤에는 위험도가 돌아와야 함")
+	hud.accept_loot_offer(true)
+
+	# 저장: 둥지가 이어지고, 둥지가 없던 세이브도 열린다
+	var loaded = HexGrid.new(gs)
+	assert(loaded.import_tile_progress(saved) and loaded.nests == {Vector2i(5, 0): 7}, "둥지는 저장되어야 함")
+	saved.erase("nests")
+	assert(loaded.import_tile_progress(saved) and loaded.nests.is_empty(), "구버전 세이브는 둥지 없이 열려야 함")
+
+	# 횃불은 나뭇가지와 천으로 만든다
+	gs.clear_cards()
+	gs.add_card({"id": "branch"})
+	gs.add_card({"id": "cloth"})
+	gs.current_ap = 4
+	assert(bool(hud._ensure_foraging_system().craft_deterministic(&"torch", gs).get("ok", false)) and gs.count_cards_by_id("torch") == 1, "횃불을 조합할 수 있어야 함")
+
+	# 화면 문구: 세 언어 모두, 한국어가 남지 않는다
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		hud._log_entries.clear()
+		_reset_nest_board(board, {Vector2i(5, 0): 11})
+		gs.day = 14
+		hud._pass_nest_night(14)
+		grid.nests = {Vector2i(5, 0): 14}
+		assert(hud._build_sleep_dawn_objective(14) == hud._tr("ui.sleep.goal.nest", "", [tr("동쪽"), 5]), "아침 창에 새 둥지 위치가 보여야 함")
+		var texts: Array[String] = [hud._build_sleep_dawn_objective(14), hud._get_action_name("burn_nest"), hud._format_survival_block_reason(&"missing_torch"), hud._format_survival_block_reason(&"no_nest")]
+		grid.set_player_coord(Vector2i(5, 0), false)
+		gs.add_card({"id": "torch"})
+		gs.current_ap = 4
+		hud.update_tile_info(grid.get_tile_summary(Vector2i(5, 0), gs))
+		assert(hud._tile_status_label.text.contains(hud._tr("ui.tile.nest", "", [3, 2])), "타일 정보에 둥지가 보여야 함: %s" % hud._tile_status_label.text)
+		hud._on_burn_nest_pressed()
+		texts.append_array([hud._action_result_label.text, "둥지 보급품"])
+		hud.accept_loot_offer(false)
+		assert(hud.get_log_history().size() >= 3, "생성·배출·제거가 모두 기록되어야 함")
+		for entry: Dictionary in hud.get_log_history():
+			texts.append_array([str(entry["text"]), str(entry.get("tag", ""))])
+		for text: String in texts:
+			assert(hangul.search(tr(text)) == null, "%s 둥지 문구에 한국어가 남음: %s" % [locale, tr(text)])
+	hud.set_locale_code("ko")
+	_free_board(board)
+	print("[PASS] 73. 좀비 둥지의 생성·배출·위험도·태우기와 저장 확인")
+
+
+func _reset_nest_board(board: Dictionary, nests: Dictionary) -> void:
+	var grid = board["grid"]
+	for entry: Dictionary in grid.get_hostile_entities():
+		grid.clear_tile_entity(entry["coord"])
+	grid.set_player_coord(Vector2i.ZERO, false)
+	grid.nests = nests
+	for coord: Vector2i in nests:
+		grid.set_tile(coord, &"plain", HexGrid.VisibilityState.VISIBLE)
 
 
 ## 첫 위기(10일차)가 kind인 회차의 day일차로 되돌린다
