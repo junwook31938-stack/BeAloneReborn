@@ -557,6 +557,7 @@ func _initialize() -> void:
     assert(bool(camp_sys.craft_deterministic(&"tent", gs).get("installed", false)) and gs.has_active_shelter() and gs.get_card_count() == 0, "텐트 설치 시 거점이 확보되어야 함")
     assert(camp_sys.preview_craft_deterministic(&"tent", gs).get("can_craft", true) == false, "재료·빈 타일 없이는 재설치할 수 없어야 함")
 
+    gs.set_stress(40) # 정신력 보정이 없는 단계
     assert(is_equal_approx(camp_sys._apply_luck_to_success_chance(0.5, 15), 0.65) and camp_sys._get_scavenge_luck_pct(gs) == 0, "채집 행운 기본값/확률 반영 불일치")
     gs.add_active_effect("scavengers_luck", "탐색의 행운", &"buff", 2)
     assert(camp_sys._get_scavenge_luck_pct(gs) == 15, "탐색의 행운은 채집 행운 +15%여야 함")

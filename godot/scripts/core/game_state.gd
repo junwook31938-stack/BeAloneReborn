@@ -148,7 +148,6 @@ const CONDITION_STAT_MODIFIERS: Dictionary = {
 	"cond_bleeding": {"strength": -1},
 	"cond_hypothermia": {"agility": -1},
 	"cond_infection_worse": {"agility": -1},
-	"cond_high_stress": {"willpower": -1},
 }
 # 장비 ID별 스탯 보정 (카드에 "<스탯>_bonus" 필드가 있으면 그 값을 우선한다)
 const EQUIPMENT_STAT_BONUSES: Dictionary = {
@@ -836,7 +835,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.thirst.name": "갈증",
 		"ui.vital.thirst.desc": "행동과 턴 종료 때 줄어듭니다. 20 이하면 턴마다 체력이 줄어듭니다.",
 		"ui.vital.stress.name": "정신력",
-		"ui.vital.stress.desc": "0에 가까울수록 위험합니다. 전투와 이벤트로 줄고, 휴식과 일부 아이템으로 회복합니다.",
+		"ui.vital.stress.desc": "전투와 이벤트로 줄고, 휴식과 일부 아이템으로 회복합니다.",
+		"ui.sanity.tier.clear": "맑은 정신",
+		"ui.sanity.tier.calm": "안정",
+		"ui.sanity.tier.normal": "보통",
+		"ui.sanity.tier.uneasy": "불안",
+		"ui.sanity.tier.anxious": "극심한 불안",
+		"ui.sanity.tier.panic": "공황",
+		"ui.sanity.table": "정신력 단계별 스탯 효과",
+		"ui.sanity.none": "변화 없음",
+		"ui.sanity.sleep": "잠잘 때 체력 회복 %d%%",
+		"ui.sanity.changed": "%s 단계가 되었습니다 (%s)",
 		"ui.vital.infection.name": "감염",
 		"ui.vital.infection.desc": "30 이상이면 날마다 나빠지고 판정이 불리해집니다. 70부터는 체력이 줄어듭니다. 항생제·소독약으로 치료합니다.",
 		"ui.popover.use_from_bag": "가방에서 바로 사용",
@@ -1530,7 +1539,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.thirst.name": "Thirst",
 		"ui.vital.thirst.desc": "Drops with actions and at end of turn. At 20 or less you lose HP every turn.",
 		"ui.vital.stress.name": "Sanity",
-		"ui.vital.stress.desc": "The closer to 0, the more dangerous. Falls in combat and events, recovers with rest and some items.",
+		"ui.vital.stress.desc": "Falls in combat and events. Rest and some items restore it.",
+		"ui.sanity.tier.clear": "Clear mind",
+		"ui.sanity.tier.calm": "Calm",
+		"ui.sanity.tier.normal": "Neutral",
+		"ui.sanity.tier.uneasy": "Uneasy",
+		"ui.sanity.tier.anxious": "Severe anxiety",
+		"ui.sanity.tier.panic": "Panic",
+		"ui.sanity.table": "Stat effects by Sanity",
+		"ui.sanity.none": "No change",
+		"ui.sanity.sleep": "HP recovery when sleeping %d%%",
+		"ui.sanity.changed": "You are now in the %s state (%s)",
 		"ui.vital.infection.name": "Infection",
 		"ui.vital.infection.desc": "At 30 or more it worsens daily and hurts your rolls; from 70 you lose HP. Treat it with antibiotics or disinfectant.",
 		"ui.popover.use_from_bag": "Use from bag",
@@ -2224,7 +2243,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.thirst.name": "渇き",
 		"ui.vital.thirst.desc": "行動とターン終了で減ります。20以下になるとターンごとに体力が減ります。",
 		"ui.vital.stress.name": "正気度",
-		"ui.vital.stress.desc": "0に近いほど危険です。戦闘やイベントで減り、休息や一部のアイテムで回復します。",
+		"ui.vital.stress.desc": "戦闘やイベントで減り、休息や一部のアイテムで回復します。",
+		"ui.sanity.tier.clear": "澄んだ心",
+		"ui.sanity.tier.calm": "安定",
+		"ui.sanity.tier.normal": "普通",
+		"ui.sanity.tier.uneasy": "不安",
+		"ui.sanity.tier.anxious": "極度の不安",
+		"ui.sanity.tier.panic": "パニック",
+		"ui.sanity.table": "正気度の段階ごとの効果",
+		"ui.sanity.none": "変化なし",
+		"ui.sanity.sleep": "睡眠時の体力回復 %d%%",
+		"ui.sanity.changed": "%sの段階になりました（%s）",
 		"ui.vital.infection.name": "感染",
 		"ui.vital.infection.desc": "30以上になると毎日悪化し、判定が不利になります。70からは体力が減ります。抗生物質か消毒薬で治療します。",
 		"ui.popover.use_from_bag": "バッグからすぐ使う",
@@ -3339,8 +3368,7 @@ func get_source_stat_modifiers() -> Dictionary:
 		_accumulate_stat_mods(totals, CONDITION_STAT_MODIFIERS["cond_hypothermia"])
 	if infection >= INFECTION_STAGE_WORSE:
 		_accumulate_stat_mods(totals, CONDITION_STAT_MODIFIERS["cond_infection_worse"])
-	if stress >= HIGH_STRESS_THRESHOLD:
-		_accumulate_stat_mods(totals, CONDITION_STAT_MODIFIERS["cond_high_stress"])
+	_accumulate_stat_mods(totals, get_sanity_tier()["mods"])
 	return totals
 
 
@@ -3365,10 +3393,11 @@ func get_stat_modifier_sources(stat_name: String) -> Array[Dictionary]:
 		["cond_bleeding", "출혈 위험 (체력 30% 이하)", hp > 0 and hp * 100 <= max_hp * BLEEDING_HP_PCT],
 		["cond_hypothermia", "저체온증", body_temp <= BODY_TEMP_HP_LOSS_LOW],
 		["cond_infection_worse", "감염 악화", infection >= INFECTION_STAGE_WORSE],
-		["cond_high_stress", "극심한 불안", stress >= HIGH_STRESS_THRESHOLD],
 	]:
 		if bool(condition[2]):
 			sources.append({"kind": &"condition", "id": condition[0], "label": condition[1], "amount": int((CONDITION_STAT_MODIFIERS[condition[0]] as Dictionary).get(key, 0))})
+	var tier: Dictionary = get_sanity_tier()
+	sources.append({"kind": &"sanity", "id": "%s%s" % [SanityEffects.EFFECT_ID_PREFIX, tier["id"]], "label": str(tier["label"]), "amount": int((tier["mods"] as Dictionary).get(key, 0))})
 	return sources.filter(func(source: Dictionary) -> bool: return int(source["amount"]) != 0)
 
 
@@ -3622,6 +3651,11 @@ static func to_sanity_delta(stress_delta: int) -> int:
 
 func get_sanity() -> int:
 	return to_sanity(stress, max_stress)
+
+
+## 지금 정신력의 단계와 스탯 보정 (SanityEffects.TIERS의 한 줄)
+func get_sanity_tier() -> Dictionary:
+	return SanityEffects.get_tier(get_sanity())
 
 
 ## 강물 근처 '씻기': 감염 30 미만(잠복)일 때만 감염을 낮춘다. 그 이상은 약이 필요하다.
@@ -4754,9 +4788,10 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 		"finesse": "손재주",
 		"willpower": "의지",
 	}
+	var sanity_tier: Dictionary = get_sanity_tier()
 	for key: String in CORE_STAT_KEYS:
 		var mod: int = get_stat_modifier(key)
-		if mod == 0:
+		if mod == 0 or mod == int((sanity_tier["mods"] as Dictionary).get(key, 0)): # 정신력만으로 바뀐 스탯은 정신력 단계 칩에 함께 적는다
 			continue
 		var sid: String = "stat_mod_%s" % key
 		if seen_ids.has(sid):
@@ -4846,13 +4881,19 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 			"remaining_turns": -1,
 			"detail": "턴 종료 체력 감소 · 수면 회복 없음",
 		})
-	if stress >= HIGH_STRESS_THRESHOLD and not seen_ids.has("cond_high_stress"):
-		debuffs.append({
-			"id": "cond_high_stress",
-			"label": "극심한 불안",
-			"category": EFFECT_CATEGORY_DEBUFF,
+	var sanity_sign: int = SanityEffects.get_tier_sign(sanity_tier)
+	if sanity_sign != 0:
+		var sanity_parts: PackedStringArray = PackedStringArray(["정신력 %s" % SanityEffects.format_range(SanityEffects.TIERS.find(sanity_tier))])
+		for key: String in sanity_tier["mods"]:
+			sanity_parts.append("%s %+d" % [stat_names[key], int(sanity_tier["mods"][key])])
+		if stress >= HIGH_STRESS_THRESHOLD:
+			sanity_parts.append("수면 회복 %d%%" % RestRecovery.FACTOR_PCT[&"high_stress"])
+		(buffs if sanity_sign > 0 else debuffs).append({
+			"id": "%s%s" % [SanityEffects.EFFECT_ID_PREFIX, sanity_tier["id"]],
+			"label": sanity_tier["label"],
+			"category": EFFECT_CATEGORY_BUFF if sanity_sign > 0 else EFFECT_CATEGORY_DEBUFF,
 			"remaining_turns": -1,
-			"detail": "정신력 위험 단계 · 의지 -1 · 수면 회복 %d%%" % RestRecovery.FACTOR_PCT[&"high_stress"],
+			"detail": " · ".join(sanity_parts),
 		})
 
 	var merged: Array[Dictionary] = []

@@ -594,6 +594,7 @@ func _initialize() -> void:
 	# [UI-06] 6대 판정 스탯(의지 포함) 라벨 및 ▲/▼ 색상 확인
 	var will_lbl: Label = hud_ui._stat_labels["willpower"] as Label
 	assert(will_lbl.text.contains("의지"), "willpower 표시 라벨은 '의지'여야 함")
+	gs_ui.set_stress(40) # 정신력 보정이 없는 단계
 	gs_ui.apply_stat_modifier("willpower", -1)
 	assert(will_lbl.text.contains("▼") and will_lbl.get_theme_color("font_color") == hud_script.COLOR_WARN, "의지 디버프 시 ▼ + 빨강으로 표시되어야 함")
 
@@ -2096,6 +2097,7 @@ func _initialize() -> void:
 	await _test_motion(gs_script, hud_script)
 	await _test_audio(gs_script, hud_script)
 	await _test_dialog_touch_lock(gs_script, hud_script)
+	_test_sanity_stat_effects(gs_script, hud_script) # 번역이 설치된 뒤에 돌린다
 	_test_legacy_item_ids(gs_script)
 	await _test_batch_b(gs_script, hud_script)
 	await _test_batch_c(gs_script, hud_script)
@@ -2757,6 +2759,68 @@ func _test_sanity_and_infection(gs_script: GDScript, hud_script: GDScript, forag
 	hud.free()
 	gs.free()
 	print("[PASS] 42. V2-18 정신력 표시·감염 단계 경계·약 억제·씻기 조건·구버전 변환 확인")
+
+
+# 42-2) 정신력 단계마다 스탯이 오르내리고, 단계를 벗어나면 되돌아오며, 화면에 지금 효과가 보인다
+func _test_sanity_stat_effects(gs_script: GDScript, hud_script: GDScript) -> void:
+	var keys: Array[String] = ["strength", "agility", "investigation", "medicine", "finesse", "willpower"]
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var hud = board["hud"]
+	gs.start_new_run(true, false)
+	# [정신력, 근력, 민첩, 조사, 의술, 손재주, 의지]. 단계의 양 끝을 모두 지나고, 거꾸로 올라와도 같아야 한다
+	var rows: Array = [
+		[100, 0, 0, 1, 0, 1, 1], [90, 0, 0, 1, 0, 1, 1], [89, 0, 0, 0, 0, 0, 1], [70, 0, 0, 0, 0, 0, 1], [69, 0, 0, 0, 0, 0, 0], [51, 0, 0, 0, 0, 0, 0],
+		[50, 0, 0, -1, 0, 0, -1], [31, 0, 0, -1, 0, 0, -1], [30, 0, -1, -1, 0, 0, -2], [11, 0, -1, -1, 0, 0, -2], [10, -1, -1, -2, 0, -1, -2], [0, -1, -1, -2, 0, -1, -2],
+	]
+	var back: Array = rows.duplicate()
+	back.reverse()
+	for row: Array in rows + back:
+		gs.set_stress(100 - int(row[0]))
+		for i: int in range(keys.size()):
+			assert(gs.get_stat_modifier(keys[i]) == row[i + 1], "정신력 %d의 %s 보정 불일치: %d" % [row[0], keys[i], gs.get_stat_modifier(keys[i])])
+			var total: int = 0
+			for source: Dictionary in gs.get_stat_modifier_sources(keys[i]):
+				total += int(source["amount"])
+			assert(total == row[i + 1], "보정 출처의 합이 달라서는 안 됨")
+		var chips: Array = gs.get_active_effects().filter(func(eff: Dictionary) -> bool: return str(eff["id"]).begins_with("cond_sanity_") or str(eff["id"]).begins_with("stat_mod_"))
+		assert(chips.size() == (0 if gs.get_sanity_tier()["id"] == &"normal" else 1), "정신력 효과는 칩 하나로만 보여야 함: %s" % [chips])
+	# 저장하고 불러와도 두 번 더해지지 않고, 이 규칙이 없던 세이브에도 바로 적용된다
+	gs.set_stress(80)
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict())) as Dictionary
+	for i: int in 2:
+		assert(gs.from_save_dict(saved, false) and gs.get_stat_modifier("willpower") == -2 and gs.get_stat_modifier("agility") == -1, "로드 후 정신력 보정이 같아야 함")
+	saved["stat_modifiers"] = {"willpower": -1}
+	saved["stat_source_modifiers"] = {"willpower": -1}
+	assert(gs.from_save_dict(saved, false) and gs.get_stat_modifier("willpower") == -2 and gs.get_stat_modifier("investigation") == -1, "구버전 세이브에도 새 단계가 적용되어야 함")
+	# 단계가 바뀔 때만 기록하고, 새 회차를 시작할 때는 남기지 않는다
+	var count_logs: Callable = func() -> int: return hud.get_log_history().filter(func(entry: Dictionary) -> bool: return str(entry["text"]).begins_with("[정신력]")).size()
+	gs.set_stress(80)
+	hud.trigger_reset_retry(true)
+	var before: int = count_logs.call()
+	gs.set_stress(5)
+	assert(count_logs.call() == before, "같은 단계에서는 기록하지 않아야 함")
+	gs.set_stress(95)
+	assert(count_logs.call() == before + 1, "단계가 바뀌면 기록해야 함")
+	hud.trigger_reset_retry(true)
+	assert(count_logs.call() <= before + 1, "새 회차의 시작을 단계 변화로 적으면 안 됨")
+	# 설명창: 여섯 단계와 지금 단계 표시, 번역. 한국어로 쌓인 기록도 언어를 바꾸면 함께 바뀐다
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	gs.set_stress(95)
+	var tier_log: String = hud.get_log_history().back()["text"]
+	assert(tier_log.contains("공황 단계가 되었습니다"), "공황 기록이 남아야 함: %s" % tier_log)
+	for locale: String in ["en", "ja", "ko"]:
+		hud.set_locale_code(locale)
+		for row: Array in rows:
+			gs.set_stress(100 - int(row[0]))
+			var data: Dictionary = hud._build_vital_popover("stress")
+			var body: String = data["sections"][0][1]
+			assert(body.count("▶") == 1 and body.split("\n").size() == (7 if int(row[0]) <= 30 else 6), "단계표가 어긋남: %s" % body)
+			var texts: Array = [tier_log, data["value"], data["desc"], data["sections"][0][0], body] + gs.get_active_effects().map(func(eff: Dictionary) -> String: return "%s · %s" % [eff["label"], eff["detail"]])
+			for text: String in texts:
+				assert(not text.contains("ui.") and (locale == "ko" or hangul.search(tr(text)) == null), "%s 정신력 설명에 번역되지 않은 말이 남음: %s" % [locale, tr(text)])
+	_free_board(board)
+	print("[PASS] 42-2. 정신력 단계별 스탯 보정·되돌림·저장·기록·설명창 확인")
 
 
 # 43) V2-20: 이동 중 스폰 확률·하루 1체·상한·저장 후 재굴림 방지, 위험 선택지 접근, 새 적 공격 유예

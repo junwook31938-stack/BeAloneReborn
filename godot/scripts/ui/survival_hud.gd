@@ -103,6 +103,7 @@ const MAINTENANCE_SALVAGE: StringName = &"salvage"
 const MAINTENANCE_IDS: Array[StringName] = [MAINTENANCE_COVER_TRACKS, MAINTENANCE_FIRST_AID, MAINTENANCE_SALVAGE]
 const MAINTENANCE_NOISE: int = 2
 const NOISE_POPOVER_WIDTH: float = 520.0
+const SANITY_POPOVER_WIDTH: float = 520.0
 const MAINTENANCE_TRAIL_RADIUS: int = 3
 const MAINTENANCE_HP: int = 6
 const MAINTENANCE_SANITY: int = 4
@@ -171,6 +172,7 @@ const BACKPACK_CARD_COLUMNS_WIDE: int = 4
 const BACKPACK_CARD_COLUMNS_COMPACT: int = 5
 const POPOVER_ITEM_HEIGHT: float = 58.0
 const POPOVER_ITEM_WIDTH: float = 290.0
+const SANITY_POPOVER_ITEM_ROWS: float = 1.6 # 단계표가 길어 화면 아래로 넘치지 않게 줄인다
 const POPOVER_ITEM_ROWS: float = 3.5 # 이보다 많으면 반쯤 보이는 줄로 더 있음을 알리고 스크롤한다
 const DOUBLE_TAP_MSEC: int = 400
 const ACTION_REPEAT_LOCK_MSEC: int = 350 # 연속 터치 한 번으로 행동이 두 번 실행되지 않게 막는 시간
@@ -318,7 +320,8 @@ var _popover_icon: TextureRect = null
 var _popover_title_label: Label = null
 var _popover_value_label: Label = null
 var _popover_desc_label: Label = null
-var _popover_sections_box: VBoxContainer = null # 소제목이 딸린 긴 설명 (소음)
+var _popover_sections_box: VBoxContainer = null # 소제목이 딸린 긴 설명 (소음, 정신력)
+var _last_sanity_tier: int = -1 # 단계가 바뀐 것을 알아차리는 용도. 회차를 새로 열면 -1로 되돌린다
 var _last_tapped_card_index: int = -1
 var _last_card_tap_msec: int = 0
 var _popover_items_box: VBoxContainer = null # 가방에서 바로 쓸 아이템 목록 (제목 + 스크롤 + 안내)
@@ -3290,6 +3293,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 	var did_reset: bool = false
 	_ribbon_last_shown.clear()
 	_food_poisoning_state = -1
+	_last_sanity_tier = -1
 	_pending_growth.clear()
 	_pending_discoveries.clear()
 	_dismiss_growth_notice()
@@ -3611,6 +3615,7 @@ func trigger_load(path: String = "") -> Dictionary:
 
 	_last_infection_stage = &""
 	_food_poisoning_state = -1
+	_last_sanity_tier = -1
 	_pending_growth.clear()
 	_ribbon_last_shown.clear() # 로드로 바뀐 감염은 '최근 변화량'으로 표시하지 않는다
 	var res_variant: Variant = _game_state.call("load_from_file", target_path, true)
@@ -5526,7 +5531,7 @@ func _resolve_active_effect_icon_path(eff: Dictionary) -> String:
 		return "res://art/ui/icons/icon_passive_ironman.png"
 	if eid.contains("bleed"):
 		return "res://art/ui/icons/icon_debuff_bleeding.png"
-	if eid.contains("stress"):
+	if eid.begins_with(SanityEffects.EFFECT_ID_PREFIX) and cat == &"debuff":
 		return "res://art/ui/icons/icon_debuff_high_stress.png"
 	if eid == "crisis_horde":
 		return "res://art/enemies/piece_zombie.png"
@@ -5675,7 +5680,7 @@ func _refresh_info_popover() -> void:
 	_popover_desc_label.custom_minimum_size.x = float(data.get("width", 210.0))
 	_popover_desc_label.visible = not _popover_desc_label.text.is_empty()
 	_fill_popover_sections(data.get("sections", []) as Array, float(data.get("width", 210.0)))
-	_fill_popover_items(data.get("items", []) as Array, str(data.get("note", "")))
+	_fill_popover_items(data.get("items", []) as Array, str(data.get("note", "")), float(data.get("item_rows", POPOVER_ITEM_ROWS)))
 	_place_info_popover((entry["control"] as Control).get_global_rect())
 	_place_info_popover.call_deferred((entry["control"] as Control).get_global_rect()) # 줄바꿈 높이가 정해진 뒤 한 번 더 맞춘다
 
@@ -5729,7 +5734,7 @@ func _get_player_terrain() -> StringName:
 
 
 ## items: 아이템마다 {"text", "icon", "disabled", "action"}
-func _fill_popover_items(items: Array, note: String) -> void:
+func _fill_popover_items(items: Array, note: String, max_rows: float = POPOVER_ITEM_ROWS) -> void:
 	_clear_container_children(_popover_items_list)
 	_popover_items_box.visible = not items.is_empty()
 	(_popover_items_box.get_child(0) as Label).text = _tr("ui.popover.use_from_bag", "가방에서 바로 사용")
@@ -5747,7 +5752,7 @@ func _fill_popover_items(items: Array, note: String) -> void:
 		button.disabled = bool(item["disabled"])
 		button.mouse_filter = Control.MOUSE_FILTER_PASS # 목록을 손가락으로 끌어 넘길 수 있게 한다
 		_popover_items_list.add_child(button)
-	var shown: float = minf(float(items.size()), POPOVER_ITEM_ROWS)
+	var shown: float = minf(float(items.size()), max_rows)
 	_popover_items_scroll.custom_minimum_size.y = shown * POPOVER_ITEM_HEIGHT + maxf(0.0, ceilf(shown) - 1.0) * 4.0
 
 
@@ -5806,12 +5811,49 @@ func _build_vital_popover(key: String) -> Dictionary:
 			"text": "%s%s\n%s" % [_get_item_display_name(entry["card"]), count_text, effect_text],
 			"icon": _get_item_art_texture(entry["card"]), "disabled": is_blocked, "action": use_item_from_popover.bind(int(entry["index"])),
 		})
-	return {
+	var data: Dictionary = {
 		"icon": (cell["icon"] as TextureRect).texture if cell["icon"] is TextureRect else null,
 		"title": _get_vital_name(key),
 		"value": (cell["label"] as Label).text.trim_suffix("!") + "℃" if key == "body_temp" else "%d / %d" % [int(cell["value"]), int(cell["max"])],
 		"desc": _tr("ui.vital.%s.desc" % key), "items": items, "note": note if not items.is_empty() else "",
 	}
+	if key == "stress":
+		data["width"] = SANITY_POPOVER_WIDTH
+		data["item_rows"] = SANITY_POPOVER_ITEM_ROWS
+		data["value"] += " · " + _get_sanity_tier_name(SanityEffects.get_tier(int(_game_state.call("get_sanity"))))
+		data["sections"] = [_build_sanity_section()]
+	return data
+
+
+## 정신력 설명창에 붙는 단계표 [제목, 본문]. 지금 단계에는 ▶를 붙인다.
+func _build_sanity_section() -> Array:
+	var now: int = SanityEffects.get_tier_index(int(_game_state.call("get_sanity")))
+	var rows: PackedStringArray = PackedStringArray()
+	for i: int in range(SanityEffects.TIERS.size()):
+		rows.append("%s%s %s: %s" % ["▶ " if i == now else "", SanityEffects.format_range(i), _get_sanity_tier_name(SanityEffects.TIERS[i]), _format_sanity_mods(SanityEffects.TIERS[i])])
+	if int(_game_state.get("stress")) >= GameStateScript.HIGH_STRESS_THRESHOLD:
+		rows.append(_tr("ui.sanity.sleep", "", [RestRecovery.FACTOR_PCT[&"high_stress"]]))
+	return [_tr("ui.sanity.table"), "\n".join(rows)]
+
+
+func _get_sanity_tier_name(tier: Dictionary) -> String:
+	return _tr("ui.sanity.tier.%s" % tier["id"], str(tier["label"]))
+
+
+func _format_sanity_mods(tier: Dictionary) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	for stat_key: String in tier["mods"]:
+		parts.append("%s %+d" % [_get_stat_short_name(stat_key), int(tier["mods"][stat_key])])
+	return " · ".join(parts) if not parts.is_empty() else _tr("ui.sanity.none")
+
+
+## 정신력 단계가 바뀌면 활동 기록에 새 단계와 효과를 남긴다.
+func _log_sanity_tier_change() -> void:
+	var now: int = SanityEffects.get_tier_index(int(_game_state.call("get_sanity")))
+	if _last_sanity_tier >= 0 and now != _last_sanity_tier:
+		var tier: Dictionary = SanityEffects.TIERS[now]
+		_append_log("정신력", _tr("ui.sanity.changed", "", [_get_sanity_tier_name(tier), _format_sanity_mods(tier)]), COLOR_OK if now < _last_sanity_tier else COLOR_WARN)
+	_last_sanity_tier = now
 
 
 ## 설명창 목록에서 고른 아이템을 쓴다. card_index가 -1이면 모닥불이다. 창은 열어 둔 채 수치와 목록만 바꾼다.
@@ -7997,7 +8039,7 @@ func _create_stat_delta_badge(changed: Array[Dictionary]) -> Control:
 	badge.add_child(label)
 	_register_popover_target("status:stats", badge, func() -> Dictionary: return {
 		"icon": _load_cached_item_texture("res://art/ui/icons/icon_%s.png" % ("buff_stat_up" if is_up else "debuff_stat_down")),
-		"title": "스탯 보정", "value": "\n".join(lines), "desc": "장비·유물·상태 효과로 바뀐 스탯입니다.",
+		"title": "스탯 보정", "value": "\n".join(lines), "width": 300.0, "desc": "장비·유물·정신력·상태 효과로 바뀐 스탯입니다.",
 	})
 	return badge
 
@@ -9662,6 +9704,7 @@ func _on_inventory_changed(card_count: int, max_cards: int, is_over_limit: bool)
 func _on_vitals_changed(vitals: Dictionary) -> void:
 	_update_vitals_display(vitals)
 	_refresh_active_effects_ui()
+	_log_sanity_tier_change()
 
 
 ## 특징을 처음 겪으면 활동 로그에 알린다. 도감에 없는 이름은 조용히 넘어간다.
@@ -13027,6 +13070,7 @@ func _format_stat_source_lines(stat_key: String) -> PackedStringArray:
 	var kinds: Dictionary = {
 		&"equipment": _tr("ui.stat_source.equipment", "장비"), &"relic": _tr("ui.stat_source.relic", "유물"),
 		&"effect": _tr("ui.stat_source.effect", "효과"), &"condition": _tr("ui.stat_source.condition", "상태 이상"),
+		&"sanity": _tr("ui.vital.stress.name", "정신력"),
 	}
 	var lines: PackedStringArray = PackedStringArray()
 	var total: int = 0
