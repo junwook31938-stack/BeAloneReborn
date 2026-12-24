@@ -1864,8 +1864,8 @@ func _initialize() -> void:
 		{"preset": &"raider", "hp": 14, "max_hp": 14, "apply_day_scaling": false},
 	], false, "3단계 아레나 테스트", 303), "3단계 수동 전투 시작 실패")
 	assert(hud_b3._combat_action_buttons_row.get_child_count() == 3, "3단계에서도 전투 3버튼 규격(DEFEND 제외)이 유지되어야 함")
-	assert(hud_b3._combat_player_piece_label != null and hud_b3._combat_player_piece_label.text.contains("HP 65/100"), "아레나 좌측 생존자 말 HP 표시 누락")
-	assert(hud_b3._combat_expected_dmg_label != null and hud_b3._combat_expected_dmg_label.text.contains("예상 피해"), "예상 피해·치명타 바 표시 누락")
+	assert(hud_b3._combat_hp_value_label.text == "65/100" and is_equal_approx(hud_b3._combat_hp_gauge.get_ratio(), 0.65) and hud_b3._combat_ap_value_label.text.ends_with("/%d" % gs_b3.max_ap), "아레나 좌측 생존자의 체력 막대와 행동력 표시 누락")
+	assert(hud_b3._combat_attack_button.is_ancestor_of(hud_b3._combat_expected_dmg_label) and hud_b3._combat_expected_dmg_label.text.begins_with("예상 피해") and hud_b3._combat_attack_button.is_ancestor_of(hud_b3._combat_hit_chance_label) and hud_b3._combat_use_item_button.is_ancestor_of(hud_b3._combat_item_sub_label) and hud_b3._combat_flee_button.is_ancestor_of(hud_b3._combat_flee_sub_label), "행동 내용은 각 버튼 안에 보여야 함")
 	assert(hud_b3._combat_turn_order_label != null and hud_b3._combat_turn_order_label.text.contains("턴 순서:"), "최하단 턴 순서 바 표시 누락")
 	assert(hud_b3.toggle_combat_quick_items() and hud_b3.is_combat_quick_items_open(), "인라인 퀵 아이템 팝오버 열기 실패")
 	assert(hud_b3._combat_quick_item_flow.get_child_count() >= 2, "퀵 아이템 팝오버에 보유 소비품 버튼이 생성되어야 함")
@@ -2122,6 +2122,7 @@ func _initialize() -> void:
 	_test_crisis(gs_script, hud_script)
 	_test_nests(gs_script, hud_script)
 	await _test_turn_order_and_combat_view(gs_script, hud_script)
+	await _test_combat_feedback(gs_script, hud_script)
 	_test_art_paths(gs_script)
 	await _test_stat_growth(gs_script, hud_script)
 	await _test_special_tiles_and_guns(gs_script, hud_script)
@@ -5093,6 +5094,59 @@ func _test_turn_order_and_combat_view(gs_script: GDScript, hud_script: GDScript)
 	view_hud.close_manual_combat(true)
 	_free_board(view)
 	print("[PASS] 72. 적 턴 전투 뒤 하루 마무리, 화면을 채우는 전투 창과 전투 기록 확인")
+
+
+# 77) 전투로 죽은 뒤 다시 시작해도 서 있어야 하고, 방금 굴린 주사위와 공격·방어 결과, 체력 막대가 맞는 순간에 맞춰 보여야 한다
+func _test_combat_feedback(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	hud._settings_path = "user://smoke_settings_77.cfg"
+	hud.motion_enabled = true
+	hud.set_reduce_motion(false)
+	# 더 빠른 적의 선공에 쓰러지면 내 주사위는 구르지 않는다
+	assert(hud.start_manual_combat([{"preset": &"zombie", "agility": 30, "attack": 60}], false, "선공", 5), "전투 시작 실패")
+	hud._active_combat_session.enemies[0]["next_intent"] = &"strike"
+	hud._active_combat_session.player["hp"] = 5
+	hud._refresh_manual_combat_ui()
+	hud.execute_manual_combat_action(&"attack")
+	assert(hud._active_combat_session.outcome == &"defeat" and hud.is_motion_locked() and hud._combat_hp_value_label.text.begins_with("5/"), "맞기 전에는 체력이 그대로 보여야 함")
+	hud._combat_fx.finish_all()
+	assert(absf(hud._combat_player_mini.rotation_degrees) > 45.0 and hud._combat_hp_value_label.text.begins_with("0/"), "막타를 맞은 생존자는 쓰러져야 함")
+	hud.skip_motion()
+	assert(hud._combat_player_mini.rotation_degrees == 0.0 and not hud.is_motion_locked(), "연출이 끝나면 쓰러진 모습을 지워야 함")
+	hud._combat_player_mini.rotation_degrees = -78.0
+	hud._combat_player_mini.modulate.a = 0.5
+	hud.trigger_reset_retry()
+	assert(hud.start_manual_combat([{"preset": &"zombie"}, {"preset": &"zombie"}], false, "다시 시작", 5), "다시 시작한 뒤 전투 시작 실패")
+	assert(hud._combat_player_mini.rotation_degrees == 0.0 and hud._combat_player_mini.modulate == Color.WHITE and is_equal_approx(hud._combat_hp_gauge.get_ratio(), 1.0), "새 게임의 전투는 서 있는 모습과 가득 찬 체력으로 시작해야 함")
+
+	var session = hud._active_combat_session
+	assert(hud._combat_result_box.get_child_count() == 0, "굴리기 전에는 결과가 없어야 함")
+	for enemy: Dictionary in session.enemies:
+		enemy.merge({"hp": 90, "max_hp": 90, "next_intent": &"strike"}, true)
+	session.set_forced_rolls([6, 1, 3, 6, 1, 4, 1, 6])
+	hud.execute_manual_combat_action(&"attack")
+	hud.skip_motion()
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	var get_texts: Callable = func() -> String:
+		var texts: PackedStringArray = PackedStringArray()
+		for label: Node in hud._combat_result_box.find_children("*", "Label", true, false):
+			texts.append((label as Label).text)
+		return " | ".join(texts)
+	var shown: String = get_texts.call()
+	assert(shown.contains("명중! 피해") and shown.contains("좀비 1") and shown.contains("피해") and shown.contains("좀비 2") and shown.contains("피함"), "내 공격과 적마다의 공격 결과가 보여야 함: %s" % shown)
+	assert(hud._combat_result_box.find_children("*", "TextureRect", true, false).size() == 6, "주사위 눈이 짝지어 보여야 함")
+	assert(hud._combat_dice_summary_label.text.begins_with("준 피해"), "합계가 보여야 함")
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		hud._refresh_manual_combat_ui()
+		for text: String in [get_texts.call(), hud._combat_player_piece_label.text, hud._combat_expected_dmg_label.text, hud._combat_hit_chance_label.text, hud._combat_item_sub_label.text, hud._combat_flee_sub_label.text]:
+			for part: String in text.split(" | "):
+				assert(hangul.search(tr(part)) == null and not part.contains("ui."), "%s 전투 화면에 번역되지 않은 말이 남음: %s" % [locale, part])
+	hud.set_locale_code("ko")
+	hud.close_manual_combat(true)
+	_free_board(board)
+	print("[PASS] 77. 사망 뒤 다시 서는 생존자, 주사위와 공격·방어 결과, 체력 막대 확인")
 
 
 # 그림은 res://art/의 새 그림을 쓴다. 데이터가 가리키는 그림이 모두 있고, 예전 저장의 옛 경로는 불러올 때 바뀌어야 한다

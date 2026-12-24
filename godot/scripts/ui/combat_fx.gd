@@ -21,6 +21,8 @@ const DAMAGE_SEC: float = 0.6
 const DEFEAT_SEC: float = 0.42
 const DEFEAT_TILT_DEG: float = 78.0
 const COUNTER_STAGGER_SEC: float = 0.12
+const SCREEN_HURT_SEC: float = 0.32
+const PUNCH_SCALE: float = 1.2
 
 var _tweens: Array[Tween] = []
 
@@ -87,6 +89,25 @@ func play_defeat(piece: Control, direction: float, start_sec: float) -> float:
 	return start_sec + DEFEAT_SEC
 
 
+## 생존자가 맞은 순간 화면 가장자리를 붉게 번쩍인다. strength는 0~1.
+func play_screen_hurt(overlay: Control, strength: float, delay_sec: float) -> void:
+	var tween: Tween = _create_tween(overlay, delay_sec)
+	if tween == null:
+		return
+	tween.tween_property(overlay, "modulate:a", strength, 0.05)
+	tween.tween_property(overlay, "modulate:a", 0.0, SCREEN_HURT_SEC).set_ease(Tween.EASE_IN)
+
+
+## 숫자를 잠깐 키웠다 되돌린다.
+func play_punch(node: Control, delay_sec: float) -> void:
+	var tween: Tween = _create_tween(node, delay_sec)
+	if tween == null:
+		return
+	tween.tween_callback(func() -> void: node.pivot_offset = node.size * 0.5)
+	tween.tween_property(node, "scale", Vector2.ONE * PUNCH_SCALE, 0.06)
+	tween.tween_property(node, "scale", Vector2.ONE, 0.2).set_ease(Tween.EASE_OUT)
+
+
 func call_after(node: Control, delay_sec: float, callback: Callable) -> void:
 	var tween: Tween = _create_tween(node, delay_sec)
 	if tween != null:
@@ -103,7 +124,7 @@ func _float_text(target: Control, text: String, is_hit: bool, is_heavy: bool, de
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.anchor_left = 0.0
 	label.anchor_right = 1.0
-	label.add_theme_font_size_override("font_size", (34 if is_heavy else 28) if is_hit else 18)
+	label.add_theme_font_size_override("font_size", (48 if is_heavy else 40) if is_hit else 22)
 	label.add_theme_color_override("font_color", Color(0.78, 0.16, 0.10) if is_hit else Color(0.36, 0.29, 0.20))
 	label.add_theme_color_override("font_outline_color", Color(1.0, 0.97, 0.88))
 	label.add_theme_constant_override("outline_size", 6)
