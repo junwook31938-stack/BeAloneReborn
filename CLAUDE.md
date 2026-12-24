@@ -6,6 +6,7 @@
 - **완료 이력 (Google Drive MCP):** [Bealone 개발 완료 문서](https://docs.google.com/document/d/12sT81O-RB1WN-LMwGKPbUslQR3Q6OgdnuH4GqC8SCQk/edit)
 - **로컬 백로그 (선택):** `BACKLOG.md` (드라이브 문서와 중복되지 않게 동기화 유지)
 - **아트·이미지 규격:** `ART_SPEC.md`
+- **개발 이력:** `docs/DEV_HISTORY.md` (현재 구조, 결정과 이유, 버린 방법, 알려진 버그, 남은 일). 작업 전에 이 파일을 읽고, 중요한 결정이 생기면 갱신한다.
 
 ---
 
