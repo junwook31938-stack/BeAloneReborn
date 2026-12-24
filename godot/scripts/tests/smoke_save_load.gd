@@ -937,7 +937,7 @@ func _initialize() -> void:
 	var limit_prev: Dictionary = hud_bp.get_backpack_action_preview()
 	assert(bool(limit_prev.get("would_exceed_limit", false)) and int(limit_prev.get("predicted_card_count", 0)) == 45 and int(limit_prev.get("card_limit", 0)) == 44, "분해 후 45/44 초과 예상이 감지되어야 함")
 	assert(hud_bp._backpack_preview_body_label.text.contains("45/44"), "미리보기 UI에 45/44 한도 초과 경고가 표시되어야 함")
-	assert(not bool(limit_prev["can_execute"]) and hud_bp._backpack_preview_body_label.text.contains("카드 상한 초과") and not bool(hud_bp.trigger_backpack_primary_action().get("ok", true)) and gs_bp.get_card_count() == 44, "상한을 넘는 분해는 이유와 함께 막히고 카드가 그대로여야 함")
+	assert(bool(limit_prev["can_execute"]) and bool(hud_bp.trigger_backpack_primary_action().get("ok", false)) and gs_bp.get_card_count() == 45 and not gs_bp.can_move_with_inventory(), "상한을 넘겨도 분해되고 이동만 막혀야 함")
 
 	# i18n 키 조회 확인 (en 전환 시 탭 라벨 갱신)
 	gs_bp.set_locale("en")
@@ -2476,6 +2476,8 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	_test_card_screens(gs_script, hud_script)
 	_test_spawn_pressure(gs_script, hud_script, load("res://scripts/core/foraging_system.gd"))
 	_test_sanity_and_infection(gs_script, hud_script, forage_script)
+	_test_bag_limits_and_overflow(gs_script, hud_script, forage_script)
+	_test_bag_gear_and_relic_tab(gs_script, hud_script)
 
 
 # 39) V2-15: 모든 로드 경로에서 시점·선택·타일 정보가 저장된 칸으로 복원되고 방문 횟수는 늘지 않는다
@@ -3011,7 +3013,7 @@ func _test_card_screens(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud._backpack_action_button.pressed.emit()
 	assert(gs.count_cards_by_id("branch") == 1 and gs.count_cards_by_id("campfire") == 2 and gs.current_ap == ap_before - 1, "빠르게 두 번 눌러도 재료가 한 번만 소모되어야 함")
 
-	assert(hud.set_backpack_tab(hud_script.BACKPACK_TAB_DISMANTLE) and hud._backpack_grid.get_child_count() == 2, "분해 탭은 분해할 수 있는 카드(올가미·모닥불)만 보여야 함: %d" % hud._backpack_grid.get_child_count())
+	assert(hud.set_backpack_tab(hud_script.BACKPACK_TAB_DISMANTLE) and hud._backpack_grid.get_child_count() == 3, "분해 탭은 분해할 수 있는 카드(올가미 1장, 겹치지 않는 모닥불 2장)만 보여야 함: %d" % hud._backpack_grid.get_child_count())
 	# v2.5: 같은 분류 안에서 종류·이름 순으로 정렬하므로 모닥불이 맨 앞이다. 덫은 직접 고른다
 	assert(hud.get_backpack_action_preview().get("card_id", "") == "campfire", "맨 앞 카드가 골라져 있어야 함")
 	hud.select_backpack_card(range(gs.get_card_count()).filter(func(i: int) -> bool: return gs.get_card_at(i)["id"] == "snare")[0])
@@ -3218,6 +3220,232 @@ func _test_audio(gs_script: GDScript, hud_script: GDScript) -> void:
 
 
 ## 트리에 붙은 지도와 HUD를 만든다. 쓴 뒤에는 돌려받은 노드를 모두 free 한다.
+# 83) 카드 한 장에 겹치는 한도, 구버전 세이브의 수량 보존, 가방이 넘쳐도 모두 담기고 이동만 막힘
+func _test_bag_limits_and_overflow(gs_script: GDScript, hud_script: GDScript, forage_script: GDScript) -> void:
+	var limits: GDScript = load("res://scripts/core/stack_limits.gd")
+	var item_ids: Array = (JSON.parse_string(FileAccess.get_file_as_string("res://data/items.json")) as Dictionary)["items"].keys()
+	assert(item_ids.size() >= 40 and item_ids.all(func(id: String) -> bool: return limits.LIMITS.has(id)), "모든 물건에 한도가 있어야 함: %s" % [item_ids.filter(func(id: String) -> bool: return not limits.LIMITS.has(id))])
+	assert(limits.LIMITS.keys().all(func(id: String) -> bool: return item_ids.has(id) and limits.get_limit(id) >= 1), "없는 물건의 한도가 있음")
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var hud = board["hud"]
+	hud._build_ui()
+	var grid = board["grid"]
+	grid.set_player_coord(Vector2i.ZERO, true)
+
+	# 한도가 없던 때의 세이브: 물건마다 한도의 세 배에 하나를 더해 담는다
+	var old_save: Dictionary = gs.to_save_dict()
+	old_save.erase("unseen_relics")
+	var old_cards: Array = []
+	for id: String in item_ids:
+		for _i: int in range(limits.get_limit(id) * 3 + 1):
+			old_cards.append({"id": id})
+	old_save["cards"] = old_cards
+	assert(gs.from_save_dict(JSON.parse_string(JSON.stringify(old_save))) and gs.get_card_count() == old_cards.size(), "구버전 세이브의 총수량이 그대로여야 함")
+	assert(gs.get_unseen_relic_ids().is_empty(), "새 유물 표시가 없는 세이브도 열려야 함")
+	var again = gs_script.new()
+	assert(again.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict())), false) and again.get_cards().size() == old_cards.size(), "다시 저장하고 불러와도 총수량이 그대로여야 함")
+	again.free()
+	gs.set_hunger(10)
+	var totals: Dictionary = {}
+	var piles: Dictionary = {}
+	var listed: Dictionary = {}
+	for stack: Dictionary in hud.get_stacked_backpack_cards(&"all"):
+		assert(int(stack["count"]) <= limits.get_limit(stack["id"]) and int(stack["count"]) == (stack["indices"] as Array).size(), "한도를 넘는 묶음: %s" % stack["id"])
+		totals[stack["id"]] = int(totals.get(stack["id"], 0)) + int(stack["count"])
+		piles[stack["id"]] = int(piles.get(stack["id"], 0)) + 1
+		for index: int in stack["indices"]:
+			listed[index] = true
+	for id: String in item_ids:
+		assert(totals[id] == limits.get_limit(id) * 3 + 1 and piles[id] == 4, "%s: 한도로 나눈 4묶음이고 합계가 그대로여야 함" % id)
+	assert(listed.size() == old_cards.size(), "모든 카드가 한 번씩 보여야 함")
+	assert(hud.get_vital_item_entries("hunger").filter(func(entry: Dictionary) -> bool: return entry["card"]["id"] == "canned_food").size() == 1, "생명 수치 창에서는 같은 음식이 한 줄이어야 함: %s" % [hud.get_vital_item_entries("hunger").map(func(entry: Dictionary) -> String: return "%s x%d" % [entry["card"], entry["count"]])])
+
+	# 채집, 전리품, 조합, 분해, 교환, 장비 해제가 넘친 가방에도 담긴다
+	gs.clear_cards()
+	hud.refresh_from_state()
+	assert(not hud.is_bag_highlighted(), "빈 가방은 깜빡이지 않아야 함")
+	while gs.has_card_capacity(2):
+		gs.add_card({"id": "stone"})
+	assert(not hud.is_bag_highlighted(), "한 칸이 남으면 깜빡이지 않아야 함")
+	gs.add_card({"id": "spear", "durability": 9})
+	assert(hud.is_bag_highlighted() and gs.can_move_with_inventory() and hud._backpack_button.get_theme_color("font_color") != hud_script.COLOR_WARN, "가득 차면 깜빡이되 숫자는 아직 빨갛지 않아야 함")
+	var limit: int = gs.get_card_limit()
+	assert(hud.present_loot_offer([{"id": "canned_food"}, {"id": "bandage"}], "전투"), "전리품 창이 떠야 함")
+	assert(hud._loot_capacity_label.text.contains("이동 불가"), "넘친다는 이유를 미리 보여야 함")
+	hud._on_loot_accept_pressed()
+	assert(gs.get_card_count() == limit + 2 and not hud.is_loot_dialog_visible(), "가득 차도 전리품을 모두 담아야 함")
+	assert(hud.is_bag_highlighted() and hud._backpack_button.get_theme_color("font_color") == hud_script.COLOR_WARN, "넘치면 숫자가 빨개야 함")
+	assert(hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud._backpack_weight_label.get_theme_color("font_color") == hud_script.COLOR_WARN, "가방 창의 숫자도 빨개야 함")
+	hud.close_backpack_modal()
+	var forage = forage_script.new(grid, gs, 3)
+	gs.add_relic(gs_script.RELIC_POOL.filter(func(relic: Dictionary) -> bool: return relic["id"] == "hiking_backpack")[0])
+	var before: int = gs.get_card_count()
+	var gained: int = 0
+	var extra: int = 0
+	for _i: int in range(80):
+		gs.current_ap = 4
+		grid.set_visit_count(Vector2i.ZERO, 1)
+		var found: Dictionary = forage.forage_at(Vector2i.ZERO, true, true, gs)
+		gained += 1 if bool(found.get("ok", false)) else 0
+		extra += 1 if not (found.get("extra_card", {}) as Dictionary).is_empty() else 0
+	assert(gained > 0 and extra > 0 and gs.get_card_count() == before + gained + extra, "넘친 가방에도 채집한 것과 배낭의 덤이 담겨야 함")
+	before = gs.get_card_count()
+	var spear_index: int = gs.get_cards().find_custom(func(card: Dictionary) -> bool: return card["id"] == "spear")
+	assert(forage.dismantle_deterministic_at(spear_index, gs)["ok"] and gs.get_card_count() > before, "넘친 가방에서도 분해되어야 함")
+	gs.add_card({"id": "axe", "durability": 20})
+	assert(gs.equip_card_at(gs.get_card_count() - 1)["ok"], "장착 실패")
+	before = gs.get_card_count()
+	assert(hud.trigger_unequip_slot("weapon")["ok"] and gs.get_card_count() == before + 1, "넘친 가방에도 장비를 벗어 담아야 함")
+
+	# 막히는 것은 이동뿐이고, 이유가 화면에 뜬다. 버려서 한도 안으로 줄이면 풀린다
+	gs.current_ap = 4
+	assert(not grid.try_move_to(Vector2i(1, 0), gs) and grid.player_coord == Vector2i.ZERO and gs.current_ap == 4, "넘치면 이동이 막히고 AP는 그대로여야 함")
+	assert(hud._bag_over_notice.visible and hud._bag_over_notice_label.text.contains("+%d" % (gs.get_card_count() - limit)), "이동이 막힌 이유가 보여야 함")
+	hud._bag_over_notice.visible = false
+	hud._on_map_move_rejected(Vector2i(3, 0), &"not_adjacent")
+	assert(hud._bag_over_notice.visible, "먼 칸을 눌러도 이유가 보여야 함")
+	assert(hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE), "넘쳐도 가방이 열려야 함")
+	while gs.get_card_count() > limit:
+		assert(hud.trigger_discard_selected_card(0)["ok"], "넘친 가방에서 버릴 수 있어야 함")
+	hud.close_backpack_modal()
+	assert(hud._backpack_button.get_theme_color("font_color") != hud_script.COLOR_WARN and grid.try_move_to(Vector2i(1, 0), gs), "한도까지 줄이면 다시 움직일 수 있어야 함")
+	gs.remove_card_at(0)
+	assert(not hud.is_bag_highlighted(), "한도 아래로 내려가면 깜빡임이 멈춰야 함")
+	_free_board(board)
+	print("[PASS] 83. 겹치기 한도, 구버전 세이브 수량 보존, 가방 초과 담기와 이동 제한 확인")
+
+
+# 84) 무기 수치, 장비 칸 두 번 누르기, 정수 알약, 유물 탭과 유물 획득 연출
+func _test_bag_gear_and_relic_tab(gs_script: GDScript, hud_script: GDScript) -> void:
+	load("res://scripts/core/phrase_translation.gd").install()
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var hud = board["hud"]
+	hud._build_ui()
+	var session_script: GDScript = load("res://scripts/core/combat_session.gd")
+	hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE)
+
+	# 화면의 공격력은 그 무기를 끼고 싸울 때의 값과 같다
+	for difficulty: StringName in [&"easy", &"normal"]:
+		gs.set_difficulty(difficulty)
+		for id: String in ["knife", "scrap_knife", "spear", "axe", "crowbar", "pistol", "shotgun", "hunting_rifle"]:
+			gs.reset_state(false)
+			gs.add_card({"id": id, "durability": 3})
+			hud._refresh_backpack_modal()
+			hud.select_backpack_card(0)
+			var in_bag: String = hud._backpack_detail_effect_label.text
+			gs.equip_card_at(0)
+			var fighter: Dictionary = session_script.new({}, [{"preset": &"zombie"}], gs).player
+			assert(int(fighter["weapon_bonus"]) > 0 and in_bag.begins_with("공격력 +%d" % int(fighter["weapon_bonus"])), "%s 공격력 표시 불일치: %s / %d" % [id, in_bag, int(fighter["weapon_bonus"])])
+			assert(hud._get_item_short_description(id).begins_with("공격력 +%d" % int(fighter["weapon_bonus"])), "%s 전리품 설명에도 공격력이 보여야 함" % id)
+			assert(not hud._get_item_display_description({"id": id}).contains("공격 +"), "%s 설명에 따로 적은 수치가 없어야 함" % id)
+	gs.set_difficulty(&"normal")
+	gs.reset_state(false)
+
+	# 장비 칸: 한 번은 정보, 두 번은 해제
+	gs.add_card({"id": "stone"})
+	gs.add_card({"id": "axe", "durability": 13})
+	gs.equip_card_at(1)
+	hud._refresh_backpack_modal()
+	var slot_button: Button = hud._backpack_equip_slot_buttons["weapon"]
+	slot_button.pressed.emit()
+	assert(not (gs.get_equipped_item("weapon") as Dictionary).is_empty(), "한 번 눌러서는 벗겨지지 않아야 함")
+	assert(hud._backpack_detail_name_label.text.contains("도끼") and hud._backpack_detail_effect_label.text.contains("공격력 +5") and hud._backpack_preview_body_label.text.contains("13"), "장착한 장비의 수치와 내구도가 보여야 함")
+	assert(not hud._backpack_discard_button.visible and hud.get_backpack_action_preview()["is_unequip"], "장비를 볼 때 가방 카드를 버리거나 쓰지 않아야 함")
+	hud._last_equip_tap_msec -= 5000
+	slot_button.pressed.emit()
+	assert(not (gs.get_equipped_item("weapon") as Dictionary).is_empty(), "천천히 다시 누르면 벗겨지지 않아야 함")
+	slot_button.pressed.emit()
+	assert((gs.get_equipped_item("weapon") as Dictionary).is_empty() and gs.count_cards_by_id("axe") == 1, "빠르게 두 번 누르면 가방으로 돌아와야 함")
+	assert(hud._get_selected_equipped_item().is_empty() and hud.select_backpack_card(0) and hud._backpack_discard_button.visible, "벗은 뒤 가방 카드를 다시 고를 수 있어야 함")
+
+	# 정수 알약: 조합 탭과 재료·행동력·결과가 같다
+	var results: Array = []
+	for uses_bag: bool in [true, false]:
+		gs.reset_state(false)
+		for id: String in ["purification_tablet", "purification_tablet", "polluted_water"]:
+			gs.add_card({"id": id})
+		var ap: int = gs.current_ap
+		if uses_bag:
+			hud.set_backpack_tab(hud_script.BACKPACK_TAB_USE)
+			hud.select_backpack_card(0)
+			assert(hud._backpack_action_button.text.contains("정수") and not hud._backpack_action_button.disabled, "오염된 물이 있으면 정수할 수 있어야 함")
+			assert(hud.activate_backpack_card(0)["ok"], "사용 탭 정수 실패")
+		else:
+			hud.set_backpack_tab(hud_script.BACKPACK_TAB_CRAFT)
+			assert(hud.select_backpack_recipe(&"purify_water_tablet") and hud.trigger_backpack_primary_action()["ok"], "조합 탭 정수 실패")
+		results.append([ap - gs.current_ap, gs.get_cards()])
+	assert(results[0] == results[1] and results[0][1].size() == 2 and int(results[0][1][-1]["charges"]) == 3, "두 길의 결과가 같아야 함: %s" % [results])
+	hud.set_backpack_tab(hud_script.BACKPACK_TAB_USE)
+	hud.select_backpack_card(0)
+	var kept: Array = gs.get_cards()
+	assert(hud._backpack_action_button.disabled and hud._backpack_detail_effect_label.text.contains("오염된 물"), "물이 없으면 이유를 보여야 함")
+	assert(not hud.activate_backpack_card(0)["ok"] and gs.get_cards() == kept, "물이 없으면 알약을 쓰지 않아야 함")
+
+	# 유물 탭: 고른 가방 카드를 쓰거나 분해하지 않는다
+	gs.reset_state(false)
+	gs.add_card({"id": "spear", "durability": 9})
+	gs.add_card({"id": "canned_food"})
+	kept = gs.get_cards()
+	for index: int in range(2):
+		hud.set_backpack_tab(hud_script.BACKPACK_TAB_USE)
+		hud.select_backpack_card(index)
+		hud.set_backpack_tab(hud_script.BACKPACK_TAB_RELIQUARY)
+		assert(not hud._backpack_action_button.visible and not hud._backpack_discard_button.visible and not hud._backpack_empty_button.visible, "유물 탭에는 사용·버리기·비우기 버튼이 없어야 함")
+		hud._backpack_action_button.pressed.emit()
+		hud.activate_backpack_card(index)
+		assert(not hud.trigger_backpack_primary_action()["ok"] and gs.get_cards() == kept, "유물 탭에서 가방 카드가 쓰이면 안 됨")
+	hud.set_backpack_tab(hud_script.BACKPACK_TAB_USE)
+	assert(hud._backpack_action_button.visible, "다른 탭에서는 버튼이 다시 보여야 함")
+
+	# 유물 획득: 창이 열려 있으면 미루고, 닫히면 연출이 뜨고, 유물 탭을 볼 때까지 빛난다
+	assert(not hud.is_relic_tab_glowing(), "유물이 없으면 빛나지 않아야 함")
+	assert(not gs.grant_relic("lucky_coin").is_empty(), "유물 지급 실패")
+	hud._show_relic_fanfare()
+	assert(not hud.is_relic_fanfare_visible(), "가방이 열려 있으면 연출을 미뤄야 함")
+	hud._refresh_backpack_modal()
+	assert(hud.is_relic_tab_glowing(), "새 유물이 있으면 유물 탭이 빛나야 함")
+	hud.close_backpack_modal()
+	hud._show_relic_fanfare()
+	assert(hud.is_relic_fanfare_visible() and hud._relic_fanfare.mouse_filter == Control.MOUSE_FILTER_IGNORE and hud._relic_fanfare.find_children("*", "Button", true, false).is_empty(), "연출은 터치를 막거나 버튼을 두지 않아야 함")
+	assert(_collect_label_texts(hud._relic_fanfare).any(func(text: String) -> bool: return text.contains("행운의 동전")), "유물 이름이 보여야 함")
+	hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE)
+	hud._sync_map_interaction_lock()
+	assert(not hud.is_relic_fanfare_visible() and hud._pending_relics.size() == 1, "다 읽기 전에 창이 열리면 뒤로 미뤄야 함")
+	var copy = gs_script.new()
+	assert(copy.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict())), false) and copy.get_unseen_relic_ids() == ["lucky_coin"], "보지 않은 유물 표시가 저장되어야 함")
+	copy.free()
+	hud.set_backpack_tab(hud_script.BACKPACK_TAB_RELIQUARY)
+	assert(not hud.is_relic_tab_glowing() and gs.get_unseen_relic_ids().is_empty() and hud._pending_relics.is_empty(), "유물 탭을 보면 빛이 꺼져야 함")
+	hud.close_backpack_modal()
+
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	gs.add_relic({"id": "dog_tag", "name": "군용 인식표", "desc": "전투 방어 +1", "defense_bonus": 1})
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		gs.clear_cards()
+		for id: String in ["purification_tablet", "axe", "shotgun", "hunting_rifle", "winter_coat", "torch"]:
+			gs.add_card({"id": id})
+		var texts: Array = [hud._get_bag_over_text(), "이동: 차단(가방 초과)", "차단: %s" % hud._get_bag_over_text()]
+		hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE)
+		for index: int in range(6):
+			hud.select_backpack_card(index)
+			texts.append_array([hud._backpack_detail_effect_label.text, hud._backpack_action_button.text, hud._backpack_preview_body_label.text])
+		hud.set_backpack_tab(hud_script.BACKPACK_TAB_RELIQUARY)
+		texts.append_array([hud._backpack_detail_name_label.text, hud._backpack_detail_cat_label.text])
+		hud.close_backpack_modal()
+		hud._pending_relics.append({"id": "dog_tag", "name": "군용 인식표", "desc": "전투 방어 +1"})
+		hud._show_relic_fanfare()
+		texts.append_array(_collect_label_texts(hud._relic_fanfare))
+		hud._clear_relic_fanfare()
+		for text: String in texts:
+			assert(hangul.search(tr(text)) == null and not text.contains("ui."), "%s 문구가 번역되지 않음: %s" % [locale, tr(text)])
+	hud.set_locale_code("ko")
+	_free_board(board)
+	print("[PASS] 84. 무기 수치, 장비 두 번 눌러 해제, 정수 알약, 유물 탭과 획득 연출 확인")
+
+
 func _make_board(gs_script: GDScript, hud_script: GDScript, radius: int = 3) -> Dictionary:
 	var gs = gs_script.new()
 	gs.reset_state(false)
@@ -5766,7 +5994,9 @@ func _test_traders(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(TradeSystem.get_block_reason(grid, gs, 1, 0) == &"relic_owned", "가진 유물은 또 받지 않아야 함")
 	while gs.has_card_capacity(1):
 		gs.add_card({"id": "stone"})
-	assert(TradeSystem.get_block_reason(grid, gs, 0, 0) == &"trade_bag_full", "가방이 넘치면 막아야 함")
+	var full_count: int = gs.get_card_count()
+	assert(TradeSystem.get_card_delta(grid.traders[Vector2i(1, 0)]["offers"][0], grid.traders[Vector2i(1, 0)]["offers"][0]["wants"][0]) > 0 and TradeSystem.trade(grid, gs, 0, 0)["ok"], "가방이 가득 차도 교환할 수 있어야 함")
+	assert(gs.get_card_count() > full_count and not gs.can_move_with_inventory(), "넘친 만큼 이동만 막혀야 함")
 
 	# 저장: 제안과 끝난 교환이 이어지고, 상인이 없던 세이브도 열린다
 	grid.traders[Vector2i(1, 0)]["offers"][0]["done"] = true
@@ -5821,7 +6051,7 @@ func _test_traders(gs_script: GDScript, hud_script: GDScript) -> void:
 			assert(not hud.is_any_dialog_open() and hud._trade_button.visible and not hud._trade_button.disabled, "닫은 뒤 행동 창에서 다시 열 수 있어야 함")
 			hud.update_tile_info(grid.get_tile_summary(Vector2i(1, 0), gs))
 			texts.append_array([hud._tile_status_label.text, hud._get_action_name("trade")])
-			for reason: StringName in [&"no_trader", &"trade_done", &"relic_owned", &"trade_short", &"trade_bag_full"]:
+			for reason: StringName in [&"no_trader", &"trade_done", &"relic_owned", &"trade_short"]:
 				texts.append(hud._format_survival_block_reason(reason))
 			assert(hud.open_trade(), "행동 창에서 다시 열려야 함")
 			hud.close_trade()

@@ -13,6 +13,8 @@ const PhraseTranslation = preload("res://scripts/core/phrase_translation.gd")
 const CombatFx := preload("res://scripts/ui/combat_fx.gd")
 const UserSettings := preload("res://scripts/ui/user_settings.gd")
 const AudioManager := preload("res://scripts/ui/audio_manager.gd")
+const StackLimits := preload("res://scripts/core/stack_limits.gd")
+const RelicFanfare := preload("res://scripts/ui/relic_fanfare.gd")
 const SILENT_LAYERS: Array[String] = ["MainMenuOverlayLayer", "InfoPopoverLayer"] # 열고 닫을 때 창 소리를 내지 않는 층
 const NOISE_PULSE_RATIO: float = 0.75 # 소음이 한계의 이 비율을 넘으면 말 주변 링이 맥동한다
 const PANEL_MARGIN: float = 14.0
@@ -165,6 +167,8 @@ const POPOVER_ITEM_HEIGHT: float = 58.0
 const POPOVER_ITEM_WIDTH: float = 290.0
 const SANITY_POPOVER_ITEM_ROWS: float = 1.6 # 단계표가 길어 화면 아래로 넘치지 않게 줄인다
 const POPOVER_ITEM_ROWS: float = 3.5 # 이보다 많으면 반쯤 보이는 줄로 더 있음을 알리고 스크롤한다
+const USE_TAB_RECIPES: Dictionary = {AMMO_ITEM_ID: &"reload", "purification_tablet": &"purify_water_tablet"} # 사용 탭에서 바로 하는 조합
+const BAG_OVER_NOTICE_SECONDS: float = 2.4
 const DOUBLE_TAP_MSEC: int = 400
 const ACTION_REPEAT_LOCK_MSEC: int = 350 # 연속 터치 한 번으로 행동이 두 번 실행되지 않게 막는 시간
 const CLEAN_LOG_BAR_WIDTH: float = 600.0
@@ -818,6 +822,17 @@ var _save_load_manual_paths: Array[String] = [
 var _death_warning_panel: PanelContainer = null
 var _death_warning_list: VBoxContainer = null
 var _death_warning_tween: Tween = null
+var _relic_fanfare: RelicFanfare = null # 유물을 얻으면 가운데에 잠깐 뜨는 연출
+var _pending_relics: Array[Dictionary] = [] # 다른 창이나 움직임이 끝나면 보여 줄 유물
+var _shown_relic: Dictionary = {}
+var _relic_glow_tween: Tween = null
+var _bag_blink_tween: Tween = null
+var _bag_over_notice: PanelContainer = null # 가방이 넘쳐 이동하지 못할 때 잠깐 뜨는 이유
+var _bag_over_notice_label: Label = null
+var _bag_over_notice_tween: Tween = null
+var _selected_equip_slot: String = "" # 가방에서 능력치를 보려고 고른 장비 칸
+var _last_tapped_equip_slot: String = ""
+var _last_equip_tap_msec: int = 0
 var _growth_notice_panel: PanelContainer = null # 행동으로 스탯이 오른 것을 알리는, 저절로 사라지는 알림
 var _growth_notice_list: VBoxContainer = null
 var _growth_notice_tween: Tween = null
@@ -2702,7 +2717,7 @@ func _get_trade_item_name(item_id: String, is_relic: bool) -> String:
 
 func _get_trade_item_description(item_id: String, is_relic: bool) -> String:
 	if not is_relic:
-		return _get_item_display_description({"id": item_id}).replace("\n", " ").strip_edges()
+		return _get_item_short_description(item_id)
 	for relic: Dictionary in GameStateScript.RELIC_POOL:
 		if str(relic["id"]) == item_id:
 			return str(relic["desc"])
@@ -2910,7 +2925,7 @@ func _refresh_trade_status(grid: HexGrid, offers: Array) -> void:
 				tr(_format_trade_item(want["id"], int(want["count"]))), tr(_format_trade_item(offer["give"], int(offer["count"]), bool(offer["relic"]))),
 				_tr("ui.loot.after", "가방: %d → %d / %d장", [count, count + TradeSystem.get_card_delta(offer, want), int(_game_state.call("get_card_limit"))]),
 			]
-			color = COLOR_TEXT
+			color = COLOR_TEXT if count + TradeSystem.get_card_delta(offer, want) <= int(_game_state.call("get_card_limit")) else COLOR_WARN
 		else:
 			_trade_status_label.text = _format_survival_block_reason(reason)
 			color = COLOR_WARN
@@ -3291,6 +3306,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 	_last_sanity_tier = -1
 	_pending_growth.clear()
 	_pending_discoveries.clear()
+	_clear_relic_fanfare()
 	_dismiss_growth_notice()
 	_noise_event_queued = false
 	if grant_starter_kit and _game_state.has_method("start_new_run"):
@@ -3670,6 +3686,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	dismiss_death_warning()
 	_pending_growth.clear()
 	_pending_discoveries.clear()
+	_clear_relic_fanfare()
 	_dismiss_growth_notice()
 	_clear_combat_summary()
 	refresh_from_state()
@@ -5762,7 +5779,7 @@ func get_vital_item_entries(key: String) -> Array[Dictionary]:
 		if int(_game_state.call("count_cards_by_id", "campfire")) > 0 and not is_manual_combat_active():
 			entries.append({"index": -1, "card": {"id": "campfire"}, "count": int(_game_state.call("count_cards_by_id", "campfire")), "amount": GameStateScript.DEFAULT_CAMPFIRE_TEMP_GAIN, "delta": {}, "is_harmful": false})
 		return entries
-	for stack: Dictionary in get_stacked_backpack_cards(BACKPACK_FILTER_ALL):
+	for stack: Dictionary in get_stacked_backpack_cards(BACKPACK_FILTER_ALL, false):
 		var card: Dictionary = stack["card"] as Dictionary
 		var delta: Dictionary = ForagingSystem.get_adjusted_delta(card, ForagingSystem.get_card_effect(card), _game_state).duplicate()
 		if int(delta.get("hp", 0)) > 0 and ForagingSystem.get_item_category(card) == ForagingSystem.ITEM_CATEGORY_MEDICINE:
@@ -7692,16 +7709,21 @@ func _refresh_end_turn_prompt(current_ap: int = _get_current_ap()) -> void:
 		else:
 			_refresh_end_turn_confirm(current_ap)
 			_dock_end_turn_label.text += " ▲"
-	if is_spent == is_end_turn_highlighted():
-		return
-	if _dock_ap_tween != null:
-		_dock_ap_tween.kill()
-		_dock_ap_tween = null
-	_dock_end_turn_button.self_modulate = AP_SPENT_TINT if is_spent else Color.WHITE
-	if is_spent and is_inside_tree() and _can_play_motion():
-		_dock_ap_tween = create_tween().set_loops()
-		_dock_ap_tween.tween_property(_dock_end_turn_button, "self_modulate", Color.WHITE, 0.7)
-		_dock_ap_tween.tween_property(_dock_end_turn_button, "self_modulate", AP_SPENT_TINT, 0.7)
+	if is_spent != is_end_turn_highlighted():
+		_dock_ap_tween = _set_button_blink(_dock_end_turn_button, is_spent, _dock_ap_tween)
+
+
+## 하단 버튼의 색을 바꾸고 천천히 깜빡인다. 연출을 끈 설정이면 색만 바꾼다.
+func _set_button_blink(button: Button, is_on: bool, old_tween: Tween) -> Tween:
+	if old_tween != null:
+		old_tween.kill()
+	button.self_modulate = AP_SPENT_TINT if is_on else Color.WHITE
+	if not is_on or not is_inside_tree() or not _can_play_motion():
+		return null
+	var tween: Tween = create_tween().set_loops()
+	tween.tween_property(button, "self_modulate", Color.WHITE, 0.7)
+	tween.tween_property(button, "self_modulate", AP_SPENT_TINT, 0.7)
+	return tween
 
 
 func is_end_turn_highlighted() -> bool:
@@ -7796,6 +7818,7 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	if has_state and alive and not _is_player_victory():
 		check_and_show_death_warning(false)
 		_show_growth_notice.call_deferred() # 이어서 창이 열리면 닫힌 뒤로 미룬다
+		_show_relic_fanfare.call_deferred()
 	else:
 		dismiss_death_warning()
 	_refresh_first_guide.call_deferred()
@@ -8299,7 +8322,7 @@ func update_tile_info(summary: Dictionary) -> void:
 			&"insufficient_ap":
 				move_text = "이동: 차단(AP 부족 · %dAP)" % move_cost
 			&"inventory_over_limit":
-				move_text = "이동: 차단(40장 초과)"
+				move_text = "이동: 차단(가방 초과)"
 			&"player_dead", &"already_victory":
 				move_text = "이동: 잠금(런 종료)"
 			_:
@@ -9311,6 +9334,11 @@ func _update_inventory_display(card_count: int, max_cards: int, is_over_limit: b
 	_cards_label.text = "배낭 %d / %d" % [card_count, max_cards]
 	if _backpack_button != null:
 		_backpack_button.text = _tr("ui.dock.bag_count", "가방 (%d/%d)", [card_count, max_cards])
+		# 한도에 닿으면 행동력을 다 썼을 때처럼 깜빡이고, 넘으면 글자를 빨갛게 한다
+		if (card_count >= max_cards) != is_bag_highlighted():
+			_bag_blink_tween = _set_button_blink(_backpack_button, card_count >= max_cards, _bag_blink_tween)
+		for color_key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			_backpack_button.add_theme_color_override(color_key, COLOR_WARN if card_count > max_cards else UiThemeB.COLOR_INK)
 	if can_move:
 		_cards_label.add_theme_color_override("font_color", COLOR_TEXT)
 		_move_warning_label.text = "이동 가능 (%d장 이하)" % max_cards
@@ -9568,6 +9596,10 @@ func _find_sibling_hex_map_view() -> Node:
 	return null
 
 
+func is_bag_highlighted() -> bool:
+	return _bag_blink_tween != null or _backpack_button.self_modulate == AP_SPENT_TINT
+
+
 func _bind_game_state(state: Node) -> void:
 	_unbind_game_state()
 	_game_state = state if (state != null and is_instance_valid(state)) else null
@@ -9596,6 +9628,8 @@ func _bind_game_state(state: Node) -> void:
 		_game_state.connect("effects_changed", _on_effects_changed)
 	if _game_state.has_signal("equipment_changed") and not _game_state.is_connected("equipment_changed", _on_equipment_changed):
 		_game_state.connect("equipment_changed", _on_equipment_changed)
+	if _game_state.has_signal("relic_added") and not _game_state.is_connected("relic_added", _on_relic_added):
+		_game_state.connect("relic_added", _on_relic_added)
 	_apply_dev_options()
 
 
@@ -9626,6 +9660,8 @@ func _unbind_game_state() -> void:
 		_game_state.disconnect("effects_changed", _on_effects_changed)
 	if _game_state.has_signal("equipment_changed") and _game_state.is_connected("equipment_changed", _on_equipment_changed):
 		_game_state.disconnect("equipment_changed", _on_equipment_changed)
+	if _game_state.has_signal("relic_added") and _game_state.is_connected("relic_added", _on_relic_added):
+		_game_state.disconnect("relic_added", _on_relic_added)
 	_game_state = null
 
 
@@ -9765,6 +9801,56 @@ func _hide_covered_notices() -> void:
 		if _growth_notice_tween == null or _growth_notice_tween.get_total_elapsed_time() < NOTICE_READ_SECONDS:
 			_requeue_growth_notice()
 		_dismiss_growth_notice()
+	if is_relic_fanfare_visible():
+		if _relic_fanfare.get_elapsed() < NOTICE_READ_SECONDS:
+			_pending_relics.push_front(_shown_relic)
+		_relic_fanfare.stop()
+
+
+## 유물은 어디서 얻든 GameState.add_relic()을 거치므로 모두 여기로 모인다.
+func _on_relic_added(relic: Dictionary) -> void:
+	_pending_relics.append(relic)
+	_show_relic_fanfare.call_deferred()
+
+
+func is_relic_fanfare_visible() -> bool:
+	return _relic_fanfare != null and _relic_fanfare.visible
+
+
+func _clear_relic_fanfare() -> void:
+	_pending_relics.clear()
+	if _relic_fanfare != null:
+		_relic_fanfare.stop()
+
+
+## 얻은 유물을 하나씩 보여 준다. 이벤트, 전투, 말의 움직임, 다른 창이 끝난 뒤에 뜬다.
+func _show_relic_fanfare() -> void:
+	if _pending_relics.is_empty() or not _ui_built or is_relic_fanfare_visible() or _is_notice_blocked() or is_main_menu_open():
+		return
+	if _relic_fanfare == null:
+		_relic_fanfare = RelicFanfare.new()
+		_relic_fanfare.finished.connect(_show_relic_fanfare)
+		_root_control.add_child(_relic_fanfare)
+	_shown_relic = _pending_relics.pop_front()
+	var rid: String = str(_shown_relic["id"])
+	var panel: PanelContainer = PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(34.0, 22.0, 34.0, 16.0)))
+	panel.custom_minimum_size = Vector2(380.0, 0.0)
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 2)
+	panel.add_child(column)
+	for line: Array in [
+		[_tr("ui.relic.gained", "새로운 유물 획득!"), 20, UiThemeB.COLOR_GOLD_DARK],
+		[_tr("ui.relic.%s.name" % rid, str(_shown_relic.get("name", rid))), 27, UiThemeB.COLOR_WOOD_DARK],
+		[_tr("ui.relic.%s.desc" % rid, str(_shown_relic.get("desc", ""))), 19, COLOR_TEXT],
+	]:
+		var label: Label = _create_kit_label(line[0], line[1], line[2])
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_child(label)
+	var icon_tex: Texture2D = _load_cached_item_texture(RELIC_ICON_DIR + rid + ".png")
+	_relic_fanfare.play(panel, _create_icon_rect(icon_tex if icon_tex != null else _load_cached_item_texture("res://art/ui/icons/slot_accessory.png"), RelicFanfare.ICON_PX), _can_play_motion())
+	_play_sfx(&"sfx_ending_safe")
 
 
 func _requeue_growth_notice() -> void:
@@ -10188,10 +10274,53 @@ func _on_map_tile_focused(summary: Dictionary) -> void:
 	update_tile_info(summary)
 
 
+## 가방이 넘쳐 움직이지 못한 까닭을 화면 가운데에 잠깐 보여 준다.
+func _show_bag_over_notice() -> void:
+	if not _ui_built:
+		return
+	if _bag_over_notice == null:
+		_bag_over_notice = PanelContainer.new()
+		_bag_over_notice.name = "BagOverNotice"
+		_bag_over_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_bag_over_notice.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(28.0, 20.0, 28.0, 20.0)))
+		_root_control.add_child(_bag_over_notice)
+		_bag_over_notice_label = _create_kit_label("", 21, COLOR_WARN)
+		_bag_over_notice_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_bag_over_notice.add_child(_bag_over_notice_label)
+	_bag_over_notice_label.text = _get_bag_over_text()
+	_bag_over_notice.set_anchors_preset(Control.PRESET_CENTER)
+	_bag_over_notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_bag_over_notice.offset_left = 0.0
+	_bag_over_notice.offset_right = 0.0
+	_bag_over_notice.offset_top = 134.0 # 유물 연출 아래, 하단 버튼 위
+	_bag_over_notice.offset_bottom = 134.0
+	_bag_over_notice.move_to_front()
+	_bag_over_notice.visible = true
+	_bag_over_notice.modulate.a = 1.0
+	if _bag_over_notice_tween != null:
+		_bag_over_notice_tween.kill()
+	if is_inside_tree():
+		_bag_over_notice_tween = create_tween()
+		_bag_over_notice_tween.tween_interval(BAG_OVER_NOTICE_SECONDS)
+		_bag_over_notice_tween.tween_property(_bag_over_notice, "modulate:a", 0.0, 0.4)
+		_bag_over_notice_tween.tween_callback(_bag_over_notice.hide)
+
+
+func _get_bag_over_text() -> String:
+	return _tr("ui.move.bag_over", "가방 초과 +%d장 · 줄여야 이동할 수 있습니다", [int(_game_state.call("get_card_count")) - int(_game_state.call("get_card_limit"))])
+
+
+func _is_bag_over_limit() -> bool:
+	return _game_state != null and is_instance_valid(_game_state) and not bool(_game_state.call("can_move_with_inventory"))
+
+
 func _on_map_move_rejected(_coord: Vector2i, reason: StringName) -> void:
+	if reason == &"not_adjacent" and _is_bag_over_limit(): # 먼 칸도 막힌 까닭은 가방이다
+		reason = &"inventory_over_limit"
 	match reason:
 		&"inventory_over_limit":
-			_append_log("이동", "차단: 카드 40장 초과", COLOR_WARN)
+			_append_log("이동", "차단: %s" % _get_bag_over_text(), COLOR_WARN)
+			_show_bag_over_notice()
 		&"insufficient_ap":
 			_append_log("이동", "차단: AP 부족 (턴 종료 필요)", COLOR_WARN)
 		&"impassable":
@@ -11940,6 +12069,7 @@ func set_backpack_tab(tab: StringName) -> bool:
 	if tab != BACKPACK_TAB_USE and tab != BACKPACK_TAB_CRAFT and tab != BACKPACK_TAB_DISMANTLE and tab != BACKPACK_TAB_RELIQUARY:
 		return false
 	_backpack_active_tab = tab
+	_selected_equip_slot = ""
 	if is_backpack_modal_open():
 		_refresh_backpack_modal()
 	return true
@@ -11952,6 +12082,7 @@ func select_backpack_card(index: int) -> bool:
 	if index < 0 or index >= total:
 		return false
 	_backpack_selected_card_index = index
+	_selected_equip_slot = ""
 	if is_backpack_modal_open():
 		_refresh_backpack_modal()
 	return true
@@ -12028,6 +12159,7 @@ func _sync_map_interaction_lock() -> void:
 	elif _ui_built and _is_player_alive() and not _is_player_victory():
 		check_and_show_death_warning() # 창이 떠 있는 동안 미뤄 둔 알림
 		_show_growth_notice.call_deferred() # 이어서 창이 열리면 닫힌 뒤로 미룬다
+		_show_relic_fanfare.call_deferred()
 
 
 ## 어두운 바탕이 없던 창(CenterContainer)에 반투명 바탕을 깔아 뒤쪽 터치를 막는다.
@@ -12636,6 +12768,7 @@ func open_backpack_modal(initial_tab: StringName = &"") -> bool:
 		return false
 	if initial_tab == BACKPACK_TAB_USE or initial_tab == BACKPACK_TAB_CRAFT or initial_tab == BACKPACK_TAB_DISMANTLE or initial_tab == BACKPACK_TAB_RELIQUARY:
 		_backpack_active_tab = initial_tab
+	_selected_equip_slot = ""
 	_ensure_backpack_modal()
 	if _backpack_modal_layer == null:
 		return false
@@ -12722,7 +12855,16 @@ func get_backpack_action_preview() -> Dictionary:
 		preview["can_execute"] = run_interactive and bool(preview.get("can_dismantle", false))
 		return preview
 
+	if _backpack_active_tab == BACKPACK_TAB_RELIQUARY: # 유물은 쓰는 물건이 아니다. 고른 가방 카드도 여기서는 건드리지 않는다
+		return {"tab": BACKPACK_TAB_RELIQUARY, "ok": true, "can_use": false, "can_execute": false, "deterministic": true, "reason": &"no_usable_card", "ap_cost": 0, "predicted_card_count": card_count, "card_limit": card_limit, "would_exceed_limit": false}
+
 	# [사용] 탭
+	var worn_item: Dictionary = _get_selected_equipped_item()
+	if not worn_item.is_empty():
+		return {
+			"tab": BACKPACK_TAB_USE, "ok": true, "is_unequip": true, "can_use": false, "can_execute": run_interactive, "deterministic": true, "reason": &"",
+			"card": worn_item, "effect": {}, "ap_cost": 0, "predicted_card_count": card_count + 1, "card_limit": card_limit, "would_exceed_limit": card_count + 1 > card_limit,
+		}
 	var selected_card: Dictionary = _game_state.call("get_card_at", _backpack_selected_card_index) as Dictionary if has_state and _backpack_selected_card_index >= 0 else {}
 	if str(selected_card.get("id", "")) == TRAP_ITEM_ID:
 		var trap_reason: StringName = get_place_trap_block_reason()
@@ -12731,13 +12873,14 @@ func get_backpack_action_preview() -> Dictionary:
 			"deterministic": true, "reason": trap_reason, "card_index": _backpack_selected_card_index, "card": selected_card.duplicate(true), "effect": {},
 			"ap_cost": 1, "predicted_card_count": card_count - 1, "card_limit": card_limit, "would_exceed_limit": card_count - 1 > card_limit,
 		}
-	if str(selected_card.get("id", "")) == AMMO_ITEM_ID and _resolve_backpack_foraging() != null:
-		var reload: Dictionary = (_resolve_backpack_foraging().call("preview_craft_deterministic", &"reload", _game_state) as Dictionary).duplicate(true)
-		reload.merge({
-			"tab": BACKPACK_TAB_USE, "is_reload": true, "can_use": bool(reload.get("can_craft", false)), "can_execute": run_interactive and bool(reload.get("can_craft", false)),
+	var recipe_id: StringName = USE_TAB_RECIPES.get(str(selected_card.get("id", "")), &"")
+	if not recipe_id.is_empty() and _resolve_backpack_foraging() != null:
+		var craft: Dictionary = (_resolve_backpack_foraging().call("preview_craft_deterministic", recipe_id, _game_state) as Dictionary).duplicate(true)
+		craft.merge({
+			"tab": BACKPACK_TAB_USE, "is_reload": recipe_id == &"reload", "use_recipe": recipe_id, "can_use": bool(craft.get("can_craft", false)), "can_execute": run_interactive and bool(craft.get("can_craft", false)),
 			"card_index": _backpack_selected_card_index, "card": selected_card.duplicate(true), "effect": {},
 		}, true)
-		return reload
+		return craft
 	var use_entry: Dictionary = _resolve_selected_usable_entry()
 	var equip_slot: String = _get_selected_card_equip_slot()
 	if use_entry.is_empty() and not equip_slot.is_empty():
@@ -12805,18 +12948,22 @@ func _resolve_selected_dismantle_index() -> int:
 	return -1
 
 
-## 가방에서 고른 탄약 상자로 총을 채운다. 조합의 재장전과 같다.
-func _reload_gun(card_index: int) -> Dictionary:
-	var res: Dictionary = _resolve_backpack_foraging().call("craft_deterministic", &"reload", _game_state) as Dictionary
+## 가방에서 고른 탄약 상자로 총을 채우거나 정수 알약으로 오염된 물을 정수한다. 조합 탭의 같은 레시피를 그대로 실행한다.
+func _craft_from_use_tab(card_index: int, recipe_id: StringName) -> Dictionary:
+	var used_id: String = str((_game_state.call("get_card_at", card_index) as Dictionary).get("id", ""))
+	var res: Dictionary = _resolve_backpack_foraging().call("craft_deterministic", recipe_id, _game_state) as Dictionary
 	refresh_from_state()
 	if bool(res.get("ok", false)):
 		_play_sfx(&"sfx_craft_ok")
-		var gun: Dictionary = res["output_card"]
-		_append_log("장비", "%s 재장전 완료 (%s) (AP-%d)" % [_get_item_display_name(gun, true), _format_durability(gun), int(res.get("ap_cost", 1))], COLOR_OK)
-		_reselect_backpack_card(card_index, AMMO_ITEM_ID, false)
+		var output: Dictionary = res["output_card"]
+		if bool(res.get("reloaded", false)):
+			_append_log("장비", "%s 재장전 완료 (%s) (AP-%d)" % [_get_item_display_name(output, true), _format_durability(output), int(res.get("ap_cost", 1))], COLOR_OK)
+		else:
+			_append_log("조합", "%s 확정 제작 (AP-%d)" % [_get_item_display_name(output, true), int(res.get("ap_cost", 1))], COLOR_OK)
+		_reselect_backpack_card(card_index, used_id, false)
 		_handle_ironman_autosave(&"craft")
 	else:
-		_append_log("장비", "불가: %s" % _format_backpack_block_reason(StringName(res.get("reason", &""))), COLOR_WARN)
+		_append_log("장비" if recipe_id == &"reload" else "조합", "불가: %s" % _format_backpack_block_reason(StringName(res.get("reason", &""))), COLOR_WARN)
 	if is_backpack_modal_open():
 		_refresh_backpack_modal()
 	return res
@@ -12834,8 +12981,10 @@ func trigger_backpack_primary_action() -> Dictionary:
 
 	if _backpack_active_tab == BACKPACK_TAB_USE:
 		var preview: Dictionary = get_backpack_action_preview()
-		if bool(preview.get("is_reload", false)):
-			return _reload_gun(int(preview["card_index"]))
+		if bool(preview.get("is_unequip", false)):
+			return trigger_unequip_slot(_selected_equip_slot)
+		if preview.has("use_recipe"):
+			return _craft_from_use_tab(int(preview["card_index"]), preview["use_recipe"])
 		if not bool(preview.get("can_use", false)):
 			return {"ok": false, "reason": &"no_usable_card"}
 		var used_index: int = int(preview.get("card_index", -1))
@@ -12847,6 +12996,8 @@ func trigger_backpack_primary_action() -> Dictionary:
 		if is_backpack_modal_open():
 			_refresh_backpack_modal()
 		return res
+	if _backpack_active_tab == BACKPACK_TAB_RELIQUARY:
+		return {"ok": false, "reason": &"no_usable_card"}
 
 	var foraging: RefCounted = _resolve_backpack_foraging()
 	if foraging == null:
@@ -12964,8 +13115,7 @@ func _format_backpack_block_reason(reason: StringName) -> String:
 			return "수리할 무기 없음"
 		&"nothing_to_reload":
 			return _tr("ui.reason.nothing_to_reload", "재장전할 총 없음")
-		&"exceeds_card_limit":
-			return _tr("ui.backpack.reason.exceeds_card_limit", "카드 상한 초과")
+
 		&"tile_occupied":
 			return "이미 시설이 있는 타일"
 		&"hostile_present":
@@ -13758,6 +13908,9 @@ func _refresh_backpack_modal() -> void:
 		_backpack_reliquary_box.visible = is_reliquary
 		if is_reliquary:
 			_refresh_backpack_reliquary_panel()
+			_game_state.call("mark_relics_seen")
+			_pending_relics.clear() # 이미 본 유물은 창을 닫은 뒤 다시 알리지 않는다
+	_refresh_relic_tab_glow()
 	for cat_key: Variant in _backpack_filter_buttons.keys():
 		var f_btn: Button = _backpack_filter_buttons[cat_key] as Button
 		if f_btn != null and is_instance_valid(f_btn):
@@ -13836,7 +13989,7 @@ func _fill_inventory_cards(is_inventory_empty: bool, card_limit: int) -> void:
 		var card: Dictionary = entry["card"] as Dictionary
 		var tile: Control = _create_item_card({
 			"name": "UnifiedCardSlot_%d" % index, "card": card, "badge": "x%d" % int(entry["count"]) if int(entry["count"]) > 1 else "",
-			"selected": (entry["indices"] as Array).has(_backpack_selected_card_index), "warn": index >= card_limit,
+			"selected": _selected_equip_slot.is_empty() and (entry["indices"] as Array).has(_backpack_selected_card_index), "warn": index >= card_limit,
 		})
 		tile.gui_input.connect(_on_backpack_tile_gui_input.bind(index))
 		_backpack_grid.add_child(tile)
@@ -14460,7 +14613,7 @@ func _refresh_backpack_preview_and_action() -> void:
 				lines.append(_tr("ui.backpack.preview.durability_inherit", "핵심 재료 내구도 상속: %d", [int(preview.get("inherited_durability", 0))]))
 		if not bool(preview.get("can_dismantle", false)):
 			lines.append("상태: %s" % _format_backpack_block_reason(StringName(preview.get("reason", &"card_not_found"))))
-	else:
+	elif _backpack_active_tab == BACKPACK_TAB_USE:
 		_backpack_action_button.text = _tr("ui.backpack.execute.use", "선택 카드 사용")
 		if bool(preview.get("is_trap", false)):
 			_backpack_action_button.text = _tr("ui.backpack.execute.trap", "덫 설치 (AP 1)")
@@ -14472,6 +14625,14 @@ func _refresh_backpack_preview_and_action() -> void:
 				lines.append("%s → %s" % [_get_item_display_name(preview["output_card"], false), _format_durability(preview["output_card"])])
 			else:
 				lines.append(_format_backpack_block_reason(StringName(preview.get("reason", &""))))
+		elif preview.has("use_recipe"):
+			_backpack_action_button.text = _tr("ui.backpack.execute.purify", "오염된 물 정수 (AP %d)", [int(preview.get("ap_cost", 1))])
+			if bool(preview["can_use"]):
+				lines.append("결과: %s" % _get_item_display_name(preview["output_card"], true))
+			elif StringName(preview.get("reason", &"")) != &"missing_ingredients":
+				lines.append(_format_backpack_block_reason(StringName(preview.get("reason", &""))))
+		elif bool(preview.get("is_unequip", false)):
+			_backpack_action_button.text = _tr("ui.slot.unequip_action", "장비 해제")
 		elif bool(preview.get("is_equip", false)):
 			_backpack_action_button.text = _tr("ui.backpack.equip", "장착")
 		if bool(preview.get("can_use", false)):
@@ -14485,12 +14646,14 @@ func _refresh_backpack_preview_and_action() -> void:
 			if foraging_script != null and foraging_script.has_method("can_empty_container") and bool(foraging_script.can_empty_container(c_dict)):
 				show_empty_btn = true
 				can_empty_btn = can_exec
-		elif _backpack_selected_card_index < 0:
+		elif _backpack_selected_card_index < 0 and not preview.has("is_unequip"):
 			lines.append(_tr("ui.backpack.preview.empty", "대상 카드 또는 레시피를 선택하세요."))
-	if _backpack_active_tab != BACKPACK_TAB_CRAFT and _backpack_selected_card_index >= 0:
-		var owned: Dictionary = _game_state.call("get_card_at", _backpack_selected_card_index) as Dictionary
+	var worn_item: Dictionary = _get_selected_equipped_item()
+	if (_backpack_active_tab == BACKPACK_TAB_USE or _backpack_active_tab == BACKPACK_TAB_DISMANTLE) and (_backpack_selected_card_index >= 0 or not worn_item.is_empty()):
+		var owned: Dictionary = worn_item if not worn_item.is_empty() else _game_state.call("get_card_at", _backpack_selected_card_index) as Dictionary
 		if not owned.is_empty():
-			lines.append(_tr("ui.backpack.info.count", "수량: %d장", [int(_game_state.call("count_cards_by_id", str(owned["id"])))]))
+			if worn_item.is_empty():
+				lines.append("%s · %s" % [_tr("ui.backpack.info.count", "수량: %d장", [int(_game_state.call("count_cards_by_id", str(owned["id"])))]), _tr("ui.backpack.info.stack", "한 카드에 최대 %d", [StackLimits.get_limit(str(owned["id"]))])])
 			if owned.has("durability"):
 				lines.append(_format_durability(owned) if GameStateScript.is_firearm(str(owned["id"])) else _tr("ui.backpack.info.durability", "내구도: %d", [int(owned["durability"])]))
 
@@ -14508,9 +14671,14 @@ func _refresh_backpack_preview_and_action() -> void:
 			var all_c: Array = _game_state.call("get_cards") as Array
 			if _backpack_selected_card_index < all_c.size() and all_c[_backpack_selected_card_index] is Dictionary:
 				sel_card = all_c[_backpack_selected_card_index] as Dictionary
+		if not worn_item.is_empty():
+			sel_card = worn_item
 		if _backpack_active_tab == BACKPACK_TAB_CRAFT:
 			_backpack_detail_name_label.text = str(preview.get("label", ""))
 			_backpack_detail_cat_label.text = _backpack_preview_title_label.text
+		elif _backpack_active_tab == BACKPACK_TAB_RELIQUARY:
+			_backpack_detail_name_label.text = _tr("ui.stat_source.relic", "유물")
+			_backpack_detail_cat_label.text = _tr("ui.backpack.relic_hint", "유물은 가지고만 있어도 효과가 계속 적용됩니다.")
 		elif not sel_card.is_empty():
 			_backpack_detail_name_label.text = _get_item_display_name(sel_card, true)
 			var cat_s: StringName = foraging_script.get_item_category(sel_card) if (foraging_script != null and foraging_script.has_method("get_item_category")) else &"general"
@@ -14523,16 +14691,22 @@ func _refresh_backpack_preview_and_action() -> void:
 		if not sel_effect.is_empty():
 			sel_effect["delta"] = ForagingSystem.get_adjusted_delta(sel_card, sel_effect, _game_state)
 		_backpack_detail_effect_label.text = _format_quick_item_effect_hint(sel_effect).replace(", ", "\n") if not (sel_effect.get("delta", {}) as Dictionary).is_empty() else ""
+		if _backpack_detail_effect_label.text.is_empty() and (_backpack_active_tab == BACKPACK_TAB_USE or _backpack_active_tab == BACKPACK_TAB_DISMANTLE):
+			_backpack_detail_effect_label.text = _format_gear_stats(sel_card)
+		var needs_water: bool = StringName(preview.get("use_recipe", &"")) == &"purify_water_tablet" and StringName(preview.get("reason", &"")) == &"missing_ingredients"
+		if needs_water:
+			_backpack_detail_effect_label.text = _tr("ui.backpack.need_polluted_water", "오염된 물이 있어야 정수할 수 있습니다")
 		_backpack_detail_effect_label.visible = not _backpack_detail_effect_label.text.is_empty()
-		_backpack_detail_effect_label.add_theme_color_override("font_color", COLOR_CAUTION if _backpack_detail_effect_label.text.contains("-") else COLOR_OK) # 깎이는 수치가 섞이면 주의색
+		_backpack_detail_effect_label.add_theme_color_override("font_color", COLOR_CAUTION if needs_water or _backpack_detail_effect_label.text.contains("-") else COLOR_OK) # 깎이는 수치가 섞이면 주의색
 
+	_backpack_action_button.visible = _backpack_active_tab != BACKPACK_TAB_RELIQUARY
 	_backpack_action_button.disabled = not can_exec
 	if _backpack_empty_button != null:
 		_backpack_empty_button.visible = show_empty_btn
 		_backpack_empty_button.disabled = not can_empty_btn
 	if _backpack_discard_button != null:
 		var has_selected_card: bool = (_backpack_selected_card_index >= 0 and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_card_count") and _backpack_selected_card_index < int(_game_state.call("get_card_count")))
-		_backpack_discard_button.visible = has_selected_card and _backpack_active_tab != BACKPACK_TAB_RELIQUARY and _backpack_active_tab != BACKPACK_TAB_CRAFT
+		_backpack_discard_button.visible = has_selected_card and worn_item.is_empty() and _backpack_active_tab != BACKPACK_TAB_RELIQUARY and _backpack_active_tab != BACKPACK_TAB_CRAFT
 		_backpack_discard_button.disabled = (not has_selected_card) or has_pending_map_event() or not _is_player_alive() or _is_player_victory()
 		_backpack_discard_button.text = _tr("ui.backpack.discard", "버리기")
 		var is_alone: bool = not show_empty_btn
@@ -14606,8 +14780,8 @@ func _refresh_backpack_stats_and_equipment() -> void:
 				UiThemeB.apply_button_theme(btn, &"secondary")
 				_apply_button_icon(btn, str(slot_empty_icons.get(sk, "")))
 			else:
-				btn.text = "%s\n%s" % [_get_item_display_name(item_d, false), _tr("ui.slot.unequip", "눌러서 해제")]
-				btn.disabled = has_pending_map_event() or not _is_player_alive() or _is_player_victory()
+				btn.text = "%s\n%s" % [_get_item_display_name(item_d, false), _tr("ui.slot.unequip", "두 번 눌러 해제")]
+				btn.disabled = false # 능력치는 언제나 볼 수 있고, 벗을 수 없는 때는 trigger_unequip_slot()이 막는다
 				UiThemeB.apply_button_theme(btn, &"gold")
 				var eq_tex: Texture2D = _get_item_icon_texture(item_d)
 				if eq_tex != null:
@@ -14694,8 +14868,98 @@ func trigger_unequip_slot(slot_key: String) -> Dictionary:
 	return res
 
 
+## 한 번 누르면 능력치와 내구도를 보여 주고, 두 번 누르면 벗는다. 폰의 두 번 탭도 pressed 두 번으로 온다.
 func _on_backpack_equip_slot_pressed(slot_key: String) -> void:
-	trigger_unequip_slot(slot_key)
+	var now: int = Time.get_ticks_msec()
+	var is_double: bool = _last_tapped_equip_slot == slot_key and now - _last_equip_tap_msec <= DOUBLE_TAP_MSEC
+	_last_tapped_equip_slot = "" if is_double else slot_key
+	_last_equip_tap_msec = now
+	if is_double:
+		trigger_unequip_slot(slot_key)
+		return
+	_backpack_active_tab = BACKPACK_TAB_USE # 상세 칸이 장비를 보여 주는 탭
+	_selected_equip_slot = slot_key
+	_refresh_backpack_modal()
+
+
+func _get_selected_equipped_item() -> Dictionary:
+	if _selected_equip_slot.is_empty() or _game_state == null or not is_instance_valid(_game_state):
+		return {}
+	return _game_state.call("get_equipped_item", _selected_equip_slot) as Dictionary
+
+
+## 장비가 주는 수치를 한 줄에 하나씩. 전투가 쓰는 계산에서 가져온다. 장비가 아니면 빈 글.
+func _format_gear_stats(item: Dictionary) -> String:
+	if item.is_empty() or _game_state == null or not is_instance_valid(_game_state):
+		return ""
+	var bonuses: Dictionary = _game_state.call("get_item_equipment_bonuses", item) as Dictionary
+	if bonuses.is_empty():
+		return ""
+	var lines: PackedStringArray = PackedStringArray()
+	var slot: String = GameStateScript.infer_equipment_slot(item)
+	var attack: int = int(bonuses["weapon_bonus"])
+	if slot == "weapon":
+		lines.append(_tr("ui.gear.attack", "공격력 +%d", [attack]))
+		var penalty: int = GameStateScript.get_weapon_hit_penalty(item)
+		if penalty > 0:
+			lines.append(_tr("ui.gear.hit", "명중 +%d", [attack - penalty]))
+		var stats: Dictionary = GameStateScript.WEAPON_STATS.get(str(item.get("id", "")), {}) as Dictionary
+		if attack > 0 and stats.has("first_shot_bonus"):
+			lines.append(_tr("ui.gear.first_shot", "첫 공격 +%d", [int(stats["first_shot_bonus"])]))
+		if attack > 0 and stats.has("splash_pct"):
+			lines.append(_tr("ui.gear.splash", "맞히면 다른 적에게 피해 %d%%", [int(stats["splash_pct"])]))
+	if int(bonuses["defense_bonus"]) != 0:
+		lines.append(_tr("ui.gear.defense", "방어 +%d", [int(bonuses["defense_bonus"])]))
+	for stat_name: String in ["strength", "agility"]:
+		if int(bonuses["%s_bonus" % stat_name]) != 0:
+			lines.append(_tr("ui.gear.stat", "%s %+d", [_tr("ui.stat.%s" % stat_name, stat_name), int(bonuses["%s_bonus" % stat_name])]))
+	return "\n".join(lines)
+
+
+## 전리품·거래처럼 한 줄로 보여 주는 설명. 무기와 방어구는 수치를 앞에 둔다.
+func _get_item_short_description(item_id: String) -> String:
+	var card: Dictionary = {"id": item_id}
+	var desc: String = _get_item_display_description(card).replace("\n", " ").strip_edges()
+	if GameStateScript.infer_equipment_slot(card) not in ["weapon", "armor"]:
+		return desc
+	return "%s · %s" % [_format_gear_stats(card).get_slice("\n", 0), desc]
+
+
+## 새 유물이 있으면 유물 탭 버튼이 하얗게 빛난다. 탭을 열어 보면 꺼진다.
+func _refresh_relic_tab_glow() -> void:
+	var is_on: bool = not (_game_state.call("get_unseen_relic_ids") as Array).is_empty()
+	var glow: Panel = _backpack_tab_reliquary_button.get_node_or_null("RelicGlow") as Panel
+	if glow == null:
+		glow = Panel.new()
+		glow.name = "RelicGlow"
+		glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var style: StyleBoxFlat = StyleBoxFlat.new()
+		style.bg_color = Color.WHITE
+		style.set_corner_radius_all(12)
+		style.set_expand_margin_all(4.0)
+		style.shadow_color = Color(1.0, 1.0, 1.0, 0.85)
+		style.shadow_size = 14
+		glow.add_theme_stylebox_override("panel", style)
+		glow.show_behind_parent = true # 버튼 뒤에서 빛나야 글자가 묻히지 않는다
+		glow.visible = false
+		_backpack_tab_reliquary_button.add_child(glow)
+	if glow.visible == is_on:
+		return
+	glow.visible = is_on
+	glow.modulate.a = 1.0
+	if _relic_glow_tween != null:
+		_relic_glow_tween.kill()
+		_relic_glow_tween = null
+	if is_on and is_inside_tree() and _can_play_motion():
+		_relic_glow_tween = create_tween().set_loops()
+		_relic_glow_tween.tween_property(glow, "modulate:a", 0.25, 0.6)
+		_relic_glow_tween.tween_property(glow, "modulate:a", 1.0, 0.6)
+
+
+func is_relic_tab_glowing() -> bool:
+	var glow: Panel = _backpack_tab_reliquary_button.get_node_or_null("RelicGlow") as Panel if _backpack_tab_reliquary_button != null else null
+	return glow != null and glow.visible
 
 
 func trigger_discard_selected_card(card_index: int = -1) -> Dictionary:
@@ -14820,7 +15084,8 @@ func get_filtered_backpack_cards(category_override: StringName = &"") -> Array[D
 	return result
 
 
-func get_stacked_backpack_cards(category_override: StringName = &"") -> Array[Dictionary]:
+## 같은 물건을 StackLimits의 한도까지 한 묶음으로 센다. splits_by_limit이 false면 한도 없이 모두 합친다.
+func get_stacked_backpack_cards(category_override: StringName = &"", splits_by_limit: bool = true) -> Array[Dictionary]:
 	var filtered: Array[Dictionary] = get_filtered_backpack_cards(category_override)
 	var stacked: Array[Dictionary] = []
 	var key_to_pos: Dictionary = {}
@@ -14833,7 +15098,7 @@ func get_stacked_backpack_cards(category_override: StringName = &"") -> Array[Di
 			stack_key += "|c:%d" % int(card.get("charges", 0))
 		if card.has("durability"):
 			stack_key += "|d:%d" % int(card.get("durability", 0))
-		if key_to_pos.has(stack_key):
+		if key_to_pos.has(stack_key) and (not splits_by_limit or int(stacked[key_to_pos[stack_key]]["count"]) < StackLimits.get_limit(cid)):
 			var pos: int = int(key_to_pos[stack_key])
 			var existing: Dictionary = stacked[pos]
 			var idx_arr: Array = existing.get("indices", []) as Array
@@ -15217,7 +15482,7 @@ func present_loot_offer(cards: Array, source_label: String = "전리품", has_ma
 	return true
 
 
-func accept_loot_offer(allow_overflow: bool = false) -> Dictionary:
+func accept_loot_offer(allow_overflow: bool = true) -> Dictionary:
 	if _pending_loot_offer.is_empty():
 		return {"ok": false, "reason": &"no_pending_loot", "added_cards": [], "rejected_cards": []}
 	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("add_card"):
@@ -15582,7 +15847,7 @@ func _refresh_loot_dialog() -> void:
 			txt_v.add_child(nl)
 
 			var sl: Label = Label.new()
-			var raw_eff: String = _get_item_display_description({"id": cid}).replace("\n", " ").strip_edges()
+			var raw_eff: String = _get_item_short_description(cid)
 			sl.text = raw_eff if not raw_eff.is_empty() else _get_category_display_label(ForagingSystem.get_item_category({"id": cid}))
 			sl.clip_text = true
 			sl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -15717,7 +15982,7 @@ func _refresh_loot_dialog() -> void:
 	_loot_body_label.text = " · ".join(lines)
 	if would_exceed:
 		_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(COLOR_WARN))
-		_loot_capacity_label.text = _tr("ui.loot.over", "[!] 한도 초과 (%d + %d > %d장) · 한도까지만 담깁니다", [cur_count, add_total, card_limit])
+		_loot_capacity_label.text = _tr("ui.loot.over", "[!] 한도 초과 (%d + %d > %d장) · 모두 담기지만 줄일 때까지 이동 불가", [cur_count, add_total, card_limit])
 		_loot_capacity_label.add_theme_color_override("font_color", COLOR_WARN)
 	else:
 		_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(12.0, 8.0))
@@ -15729,7 +15994,7 @@ func _refresh_loot_dialog() -> void:
 
 
 func _on_loot_accept_pressed() -> void:
-	accept_loot_offer(false)
+	accept_loot_offer()
 
 
 func _on_loot_cancel_pressed() -> void:

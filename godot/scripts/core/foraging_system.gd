@@ -1124,12 +1124,12 @@ func forage_at(
 			forage_rejected.emit(coord, &"add_card_failed")
 			return _make_result(false, &"add_card_failed", coord, terrain, ap_cost, {}, 0)
 
-	# 유물(낡은 등산 배낭): 카드 한도를 넘기지 않는 선에서 한 장 더 담는다
+	# 유물(낡은 등산 배낭): 한 장 더 담는다. 한도를 넘으면 이동만 막힌다
 	var extra_card: Dictionary = {}
 	var extra_pct: int = int(state.call("get_relic_effect", "forage_extra_pct")) if state.has_method("get_relic_effect") else 0
 	if extra_pct > 0 and _rng.randi_range(1, 100) <= extra_pct:
 		extra_card = _roll_drop_card(terrain, poi_type, luck_pct)
-		if extra_card.is_empty() or not bool(state.call("add_card", extra_card, false)):
+		if extra_card.is_empty() or not bool(state.call("add_card", extra_card, allow_overflow)):
 			extra_card = {}
 
 	# 특수 타일은 한 번 훑을 때 1~2장이 나온다. 고대 거목은 늘 2장이고 가끔 유물도 준다
@@ -3430,9 +3430,6 @@ func preview_dismantle_deterministic(card_index_or_id: Variant, game_state_overr
 		var delta_info: Dictionary = state.call("can_apply_card_delta", net_delta) as Dictionary
 		predicted_count = int(delta_info.get("predicted_count", predicted_count))
 		card_limit = int(delta_info.get("card_limit", card_limit))
-
-	if block_reason.is_empty() and net_delta > 0 and predicted_count > card_limit:
-		block_reason = &"exceeds_card_limit"
 
 	return {
 		"ok": true,
