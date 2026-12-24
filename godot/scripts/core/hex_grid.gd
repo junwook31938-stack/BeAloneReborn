@@ -60,6 +60,7 @@ const HUNTER_TYPE: StringName = &"armored_stalker"
 const HUNT_SEARCH_STEPS: int = 24
 # 냄새로 찾는 적: 은엄폐와 가려진 시야를 무시하고, 농지에서는 더 멀리서 맡는다
 const SCENT_TYPES: Array[StringName] = [&"feral_dog", &"pack_alpha"]
+const DOG_SLOW_TERRAINS: Array[StringName] = [TERRAIN_FOREST, TERRAIN_MARSH] # 들개가 1칸만 움직이는 지형
 # 눈앞에서 놓치면 마지막으로 본 곳까지 가서 찾아보는 적 (사람)
 const SEARCHER_TYPES: Array[StringName] = [&"raider", &"scavenger"]
 const FARMLAND_SCENT_BONUS: int = 2
@@ -948,7 +949,10 @@ static func get_enemy_turn_steps(entity_type: StringName) -> int:
 
 
 ## 실제 턴당 이동력. 사람은 길이 좋으면 2칸 움직인다: 약탈자는 도로에서 출발할 때, 방랑 약탈꾼은 첫 칸까지 평지로 이어질 때도.
+## 들개는 숲과 습지에서 느려져, 그 칸에서 출발하거나 첫 칸이 그런 칸이면 1칸만 움직인다.
 func get_enemy_steps_for_move(entity_type: StringName, from_coord: Vector2i, first_dest: Vector2i) -> int:
+	if entity_type == &"feral_dog":
+		return 1 if DOG_SLOW_TERRAINS.has(get_terrain(from_coord)) or DOG_SLOW_TERRAINS.has(get_terrain(first_dest)) else 2
 	if entity_type == &"raider":
 		return 2 if is_road_tile(from_coord) else 1
 	if entity_type == &"scavenger":
@@ -1034,6 +1038,8 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 				})
 				break
 
+		if steps_taken == 1 and get_visibility(cur_coord) == VisibilityState.VISIBLE and _has_member_of(ent, [&"feral_dog"]) and (DOG_SLOW_TERRAINS.has(get_terrain(start_coord)) or DOG_SLOW_TERRAINS.has(get_terrain(cur_coord))):
+			_discover("slow:feral_dog")
 		if steps_taken > 1 and get_visibility(cur_coord) == VisibilityState.VISIBLE:
 			if _has_member_of(ent, [&"scavenger"]):
 				_discover("fast")

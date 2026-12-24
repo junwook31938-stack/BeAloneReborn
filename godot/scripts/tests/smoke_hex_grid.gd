@@ -311,7 +311,7 @@ func _initialize() -> void:
     # V2-02: 유닛별 이동력만큼만 예상 경로를 표시하고, 표시 경로와 실제 이동이 일치해야 함
     for path_case: Array in [
         [&"zombie", &"plain", false, 1], [&"raider", &"plain", false, 1], [&"infected_brute", &"plain", false, 1], [&"armored_stalker", &"plain", false, 1],
-        [&"feral_dog", &"forest", false, 2], [&"pack_alpha", &"forest", false, 2],
+        [&"feral_dog", &"plain", false, 2], [&"feral_dog", &"forest", false, 1], [&"pack_alpha", &"forest", false, 2],
         [&"scavenger", &"plain", false, 2], [&"scavenger", &"forest", false, 1], [&"scavenger", &"forest", true, 2],
     ]:
         var step_grid = hex_script.new()
@@ -565,6 +565,15 @@ func _initialize() -> void:
             speed_grid.set_entity_target(Vector2i(4, 0), Vector2i.ZERO)
             var shown: Array = speed_grid.get_enemy_expected_path(Vector2i(4, 0))
             assert(shown.size() - 1 == speed_row[ground + 1] and speed_grid.advance_enemies_turn()["moved"][0]["to"] == shown[-1], "%s의 이동 칸 수 불일치 (지면 %d): %s" % [speed_row[0], ground, shown])
+    # 들개는 숲이나 습지에 들어가거나 거기서 나올 때 1칸만 움직인다. 두 번째 칸이 숲이면 2칸 그대로다
+    for dog_row: Array in [[4, &"forest", 1], [3, &"forest", 1], [3, &"marsh", 1], [2, &"forest", 2]]:
+        var dog_grid = hex_script.new()
+        for dq: int in range(0, 9):
+            dog_grid.set_tile(Vector2i(dq, 0), dog_row[1] if dq == dog_row[0] else &"plain", hex_script.VisibilityState.VISIBLE)
+        dog_grid.set_tile_entity(Vector2i(4, 0), &"feral_dog", "들개", "보통")
+        dog_grid.set_entity_target(Vector2i(4, 0), Vector2i.ZERO)
+        var dog_path: Array = dog_grid.get_enemy_expected_path(Vector2i(4, 0))
+        assert(dog_path.size() - 1 == dog_row[2] and dog_grid.advance_enemies_turn()["moved"][0]["to"] == dog_path[-1], "들개의 이동 칸 수 불일치: %s %s" % [dog_row, dog_path])
     move_state.free()
 
     # V2-16) 강·도로: 시드별 길이·폐곡선·연결, 확장/세이브 일관성, 구버전 맵 보존, 안개 구분, 조각 중복 없음

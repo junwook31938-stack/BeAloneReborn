@@ -1054,6 +1054,7 @@ const PHRASES: Dictionary = {
 	"남은 좀비 %d체가 흩어졌습니다. 정신력 +%d": ["The remaining %d zombies scattered. Sanity +%d", "残りのゾンビ%d体が散っていきました。精神力 +%d"],
 	"좀비 떼를 모두 물리쳤습니다. 정신력 +%d": ["You wiped out the zombie horde. Sanity +%d", "ゾンビの群れをすべて倒しました。精神力 +%d"],
 	"떼로 몰려와도 소음을 줄이고 숲에 숨으면 방향을 잃음": ["Even a horde loses you if you keep quiet and hide in a forest", "群れで来ても、騒音を抑えて森に隠れると見失う"],
+	"숲과 습지에서는 한 턴에 1칸만 이동": ["Moves only 1 hex per turn in forests and marshes", "森と湿地では1ターンに1マスしか動けない"],
 	"도로에서는 한 턴에 2칸 이동": ["Moves 2 hexes per turn on roads", "道路では1ターンに2マス移動"],
 	"천연 온천": ["Hot Spring", "天然温泉"],
 	"고대 거목": ["Ancient Tree", "古代の巨木"],
