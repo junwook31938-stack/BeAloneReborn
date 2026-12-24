@@ -78,7 +78,7 @@ const TERRAIN_RIVER: StringName = &"river"
 const TERRAIN_MARSH: StringName = &"marsh"
 const TERRAIN_RUINS: StringName = &"ruins"
 const TERRAIN_FARMLAND: StringName = &"farmland"
-const TERRAIN_CLIFF: StringName = &"cliff"
+const TERRAIN_WASTELAND: StringName = &"wasteland"
 const TERRAIN_CITY: StringName = &"city"
 const TERRAIN_LAKE: StringName = &"lake"
 
@@ -100,7 +100,7 @@ const TERRAIN_VARIANTS: Dictionary = {
 	TERRAIN_PLAIN: [[TERRAIN_FARMLAND, 0.14], [TERRAIN_RUINS, 0.24]],
 	TERRAIN_FOREST: [[TERRAIN_MARSH, 0.20]],
 	TERRAIN_HILL: [[TERRAIN_RUINS, 0.10]],
-	TERRAIN_MOUNTAIN: [[TERRAIN_CLIFF, 0.40]],
+	TERRAIN_MOUNTAIN: [[TERRAIN_WASTELAND, 0.40]],
 }
 
 const POI_NONE: StringName = &""
@@ -150,7 +150,7 @@ const TERRAIN_TABLE: Dictionary = {
 	TERRAIN_MARSH: {"label": "습지", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 1, "note": "은엄폐 · 채수 가능 · 시야-1"},
 	TERRAIN_RUINS: {"label": "폐허", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 0, "note": "은엄폐 · 폐품 파밍"},
 	TERRAIN_FARMLAND: {"label": "농지", "move_cost": 1, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": false, "vision_penalty": 0, "vision_bonus": 1, "note": "시야+1 · 식량 · 은신 불리"},
-	TERRAIN_CLIFF: {"label": "절벽", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0, "note": "인접한 칸에서 시야+1"},
+	TERRAIN_WASTELAND: {"label": "황무지", "move_cost": 1, "passable": true, "blocks_vision": false, "forageable": false, "risk_level": RISK_MEDIUM, "provides_cover": false, "vision_penalty": 0, "note": "채집할 것이 없음 · 은신 불리"},
 	TERRAIN_CITY: {"label": "도시", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_HIGH, "provides_cover": true, "vision_penalty": 0, "note": "적 밀집 · 의약품·도구 · 은엄폐"},
 	TERRAIN_LAKE: {"label": "호수", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0, "note": "옆 칸에서 채수"},
 }
@@ -158,7 +158,7 @@ const TERRAIN_TABLE: Dictionary = {
 # 도감 '타일'에 적는 지형별 특징. 수치는 위 상수와 함께 바꾼다.
 const TERRAIN_GUIDE_ORDER: Array[StringName] = [
 	TERRAIN_PLAIN, TERRAIN_FOREST, TERRAIN_HILL, TERRAIN_MARSH, TERRAIN_RUINS, TERRAIN_FARMLAND, TERRAIN_CITY,
-	TERRAIN_RIVER, TERRAIN_LAKE, TERRAIN_MOUNTAIN, TERRAIN_CLIFF,
+	TERRAIN_WASTELAND, TERRAIN_RIVER, TERRAIN_LAKE, TERRAIN_MOUNTAIN,
 ]
 const TRACKS_TRAIT: String = "가끔 토끼나 사슴의 발자국이 있습니다. 며칠 안에 따라가면 사냥할 수 있습니다"
 const SNARE_TRAIT: String = "발자국 길목에 덫을 놓고 자리를 비우면 밤사이 동물이 걸리기도 합니다"
@@ -173,7 +173,7 @@ const TERRAIN_TRAITS: Dictionary = { # [겪은 일의 이름(discover_trait), �
 	TERRAIN_RIVER: [["near:river", "옆 칸에서 물을 뜰 수 있습니다"], ["cross:river", "뗏목이나 갈고리 밧줄이 있으면 건널 수 있습니다"], ["bridge:river", "다리가 놓인 칸은 도구 없이 걸어서 건널 수 있습니다"]],
 	TERRAIN_LAKE: [["near:lake", "건널 수 없지만 옆 칸에서 물을 뜰 수 있습니다"]],
 	TERRAIN_MOUNTAIN: [["near:mountain", "시야를 가립니다"], ["cross:mountain", "갈고리 밧줄이 있으면 넘을 수 있습니다"]],
-	TERRAIN_CLIFF: [["near:cliff", "옆 칸에 서면 더 멀리 보입니다"], ["cross:cliff", "갈고리 밧줄이 있으면 넘을 수 있습니다"]],
+	TERRAIN_WASTELAND: [["enter:wasteland", "빠르게 지나갈 수 있지만 채집할 것도 숨을 곳도 없습니다"]],
 }
 
 const VISIBILITY_NAMES: Dictionary = {
@@ -407,17 +407,12 @@ func get_effective_vision_radius(origin: Vector2i = player_coord, base_radius: i
 	return maxi(1, effective_base - get_terrain_vision_penalty(origin) + get_terrain_vision_bonus(origin) + relic_bonus)
 
 
-## 농지처럼 트인 지형이거나 절벽과 맞닿은 칸이면 시야 +1 (중첩되지 않음).
+## 농지처럼 트인 지형이면 시야 +1.
 func get_terrain_vision_bonus(coord: Vector2i) -> int:
 	var terrain: StringName = get_terrain(coord)
 	if terrain.is_empty():
 		return 0
-	if int((TERRAIN_TABLE[terrain] as Dictionary).get("vision_bonus", 0)) > 0:
-		return 1
-	for nb: Vector2i in get_neighbors(coord):
-		if get_terrain(nb) == TERRAIN_CLIFF:
-			return 1
-	return 0
+	return int((TERRAIN_TABLE[terrain] as Dictionary).get("vision_bonus", 0))
 
 
 ## 도로·이벤트·시설은 그대로 두고 지형만 신규 지형으로 바꾼다.
@@ -2633,7 +2628,7 @@ func _try_place_landmark(coord: Vector2i, terrain: StringName) -> void:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = hash([map_seed, coord.x, coord.y, "landmark"])
 	var roll: float = rng.randf()
-	var is_rocky: bool = terrain == TERRAIN_HILL or terrain != TERRAIN_CITY and get_neighbors(coord).any(func(nb: Vector2i) -> bool: return (get_terrain(nb) if has_tile(nb) else _get_base_terrain(nb)) in [TERRAIN_MOUNTAIN, TERRAIN_CLIFF])
+	var is_rocky: bool = terrain == TERRAIN_HILL or terrain != TERRAIN_CITY and get_neighbors(coord).any(func(nb: Vector2i) -> bool: return (get_terrain(nb) if has_tile(nb) else _get_base_terrain(nb)) == TERRAIN_MOUNTAIN)
 	if is_rocky and roll < CAVE_CHANCE:
 		set_tile_poi(coord, POI_CAVE)
 	elif terrain == TERRAIN_PLAIN and roll >= 1.0 - WINDMILL_CHANCE:
@@ -2771,6 +2766,8 @@ func import_tile_progress(data: Dictionary) -> bool:
 				continue
 			var t_dict: Dictionary = raw_tile as Dictionary
 			var terrain: StringName = StringName(str(t_dict.get("terrain", "plain")))
+			if terrain == &"cliff":
+				terrain = TERRAIN_WASTELAND # 절벽은 황무지로 바뀌었다. 예전 저장도 새 지형으로 이어 간다
 			if not TERRAIN_TABLE.has(terrain):
 				terrain = TERRAIN_PLAIN
 			var vis_int: int = clampi(int(t_dict.get("visibility", VisibilityState.UNEXPLORED)), 0, 2)
@@ -3023,13 +3020,13 @@ func _try_ruins_ambush(coord: Vector2i) -> bool:
 
 
 # ==============================================================================
-# 도하: 옆에 있는 강 칸을 고르면 도구를 써서 맞은편 칸으로 건너간다 (강 위에 멈춰 서지 않는다). 갈고리 밧줄은 산·절벽도 넘는다
+# 도하: 옆에 있는 강 칸을 고르면 도구를 써서 맞은편 칸으로 건너간다 (강 위에 멈춰 서지 않는다). 갈고리 밧줄은 산도 넘는다
 # ==============================================================================
-## 강 칸(갈고리가 있으면 산·절벽 포함)이 아니거나 플레이어 옆이 아니면 빈 Dictionary. has_route: 도구와 내릴 곳이 모두 있다.
+## 강 칸(갈고리가 있으면 산 포함)이 아니거나 플레이어 옆이 아니면 빈 Dictionary. has_route: 도구와 내릴 곳이 모두 있다.
 func get_river_crossing(river_coord: Vector2i, state: Node) -> Dictionary:
 	if not has_tile(river_coord) or hex_distance(player_coord, river_coord) != 1:
 		return {}
-	var is_climb: bool = get_terrain(river_coord) in [TERRAIN_MOUNTAIN, TERRAIN_CLIFF]
+	var is_climb: bool = get_terrain(river_coord) == TERRAIN_MOUNTAIN
 	if not is_climb and (not is_river_terrain(get_terrain(river_coord)) or is_bridge_tile(river_coord)):
 		return {}
 	var landing: Variant = _find_river_landing(river_coord)

@@ -199,7 +199,7 @@ func _initialize() -> void:
 
     # 평지 그림 10장: 모두 쓰이고, 맞닿은 칸끼리는 다르고, 다시 불러도 같은 그림이어야 함
     assert(ux_view.get_tile_variant_count(&"plain") == 10 and ux_view.get_tile_variant_key(&"nonexistent_terrain_xyz", Vector2i.ZERO) == &"nonexistent_terrain_xyz", "평지 그림은 10장이고, 여러 장이 없는 지형은 원래 그림을 써야 함")
-    for sheet_terrain: StringName in [&"city", &"cliff", &"farmland", &"forest", &"hill", &"lake", &"lake_open", &"marsh", &"mountain", &"ruins"]:
+    for sheet_terrain: StringName in [&"city", &"farmland", &"forest", &"hill", &"hill_dry", &"lake", &"lake_open", &"marsh", &"mountain", &"mountain_dry", &"ruins", &"wasteland"]:
         assert(ux_view.get_tile_variant_count(sheet_terrain) == 10, "%s 그림은 10장이어야 함" % sheet_terrain)
         for sheet_index: int in range(1, 11):
             assert(ux_view.get_tile_texture(StringName("%s_v4_%02d" % [sheet_terrain, sheet_index])) != null, "%s 그림 %d번이 불러와져야 함" % [sheet_terrain, sheet_index])
@@ -364,27 +364,41 @@ func _initialize() -> void:
     # V2-16: 신규 지형 4종 규칙·시야 보정·텍스처, 생성 시 등장, 세이브 왕복
     var nt_grid = hex_script.new(gs)
     nt_grid.dynamic_expansion_enabled = false
-    for nt: Array in [[&"marsh", 2, true, 1], [&"ruins", 2, true, 2], [&"farmland", 1, false, 3], [&"cliff", -1, false, 2]]:
+    for nt: Array in [[&"marsh", 2, true, 1], [&"ruins", 2, true, 2], [&"farmland", 1, false, 3], [&"wasteland", 1, false, 2]]:
         nt_grid.set_tile(Vector2i(9, 0), nt[0], hex_script.VisibilityState.VISIBLE)
         assert(nt_grid.get_move_cost(Vector2i(9, 0)) == nt[1] and nt_grid.is_passable(Vector2i(9, 0)) == (nt[1] > 0) and nt_grid.is_cover_tile(Vector2i(9, 0)) == nt[2] and nt_grid.get_effective_vision_radius(Vector2i(9, 0)) == nt[3], "신규 지형 규칙 불일치: %s" % nt[0])
         assert(auto_view.get_tile_texture_path(nt[0]) == "" or auto_view.get_tile_texture(nt[0]) != null, "신규 지형 텍스처 로드 실패")
         var nt_back = hex_script.new()
         assert(nt_back.import_tile_progress(JSON.parse_string(JSON.stringify(nt_grid.export_tile_progress()))) and nt_back.get_terrain(Vector2i(9, 0)) == nt[0], "신규 지형 세이브 왕복 실패")
-    nt_grid.set_tile(Vector2i(8, 0), &"plain", hex_script.VisibilityState.VISIBLE)
-    assert(nt_grid.get_effective_vision_radius(Vector2i(8, 0)) == 3, "절벽과 맞닿은 칸은 시야 +1이어야 함")
+    assert(ForagingSystem.new(nt_grid, gs).is_terrain_forageable(&"plain") and not ForagingSystem.new(nt_grid, gs).is_terrain_forageable(&"wasteland"), "황무지에서는 채집할 수 없어야 함")
+    # 예전 저장의 절벽은 황무지로 이어진다
+    var old_cliff: Dictionary = JSON.parse_string(JSON.stringify(nt_grid.export_tile_progress()))
+    old_cliff["tiles"]["9,0"]["terrain"] = "cliff"
+    var old_cliff_grid = hex_script.new()
+    assert(old_cliff_grid.import_tile_progress(old_cliff) and old_cliff_grid.get_terrain(Vector2i(9, 0)) == &"wasteland" and old_cliff_grid.is_passable(Vector2i(9, 0)), "예전 저장의 절벽은 황무지가 되어야 함")
+    # 언덕과 산은 옆 땅에 맞춘 그림을 쓴다: 황무지에 닿거나 닿은 언덕과 이어지면 흙빛
+    var tone_grid = hex_script.new(gs)
+    tone_grid.dynamic_expansion_enabled = false
+    for tone: Array in [[Vector2i(0, 0), &"wasteland"], [Vector2i(1, 0), &"hill"], [Vector2i(2, 0), &"mountain"], [Vector2i(3, 0), &"hill"], [Vector2i(4, 0), &"plain"]]:
+        tone_grid.set_tile(tone[0], tone[1], hex_script.VisibilityState.VISIBLE)
+    var tone_view = view_script.new()
+    tone_view.grid = tone_grid
+    assert(String(tone_view.get_tile_variant_key(&"hill", Vector2i(1, 0))).begins_with("hill_dry_v4_") and String(tone_view.get_tile_variant_key(&"mountain", Vector2i(2, 0))).begins_with("mountain_dry_v4_"), "황무지 쪽 언덕과 산은 흙빛이어야 함")
+    assert(String(tone_view.get_tile_variant_key(&"hill", Vector2i(3, 0))).begins_with("hill_v4_"), "초원 쪽 언덕은 풀빛이어야 함")
+    tone_view.free()
     var nt_seen: Dictionary = {}
     for nt_seed: int in range(20):
         nt_grid.generate_demo_map(4, nt_seed)
         for nt_c: Vector2i in nt_grid.get_all_coords():
             nt_seen[nt_grid.get_terrain(nt_c)] = true
-    assert(nt_seen.has(&"marsh") and nt_seen.has(&"ruins") and nt_seen.has(&"farmland") and nt_seen.has(&"cliff"), "신규 지형이 맵 생성에 등장해야 함")
+    assert(nt_seen.has(&"marsh") and nt_seen.has(&"ruins") and nt_seen.has(&"farmland") and nt_seen.has(&"wasteland") and not nt_seen.has(&"cliff"), "신규 지형이 맵 생성에 등장해야 함")
     var lake_view = view_script.new()
     lake_view.grid = nt_grid
     for lake_c: Vector2i in [Vector2i(20, 0), Vector2i(21, 0)]:
         nt_grid.set_tile(lake_c, &"lake", hex_script.VisibilityState.VISIBLE)
     assert(lake_view.get_tile_texture(&"lake_open") != null and lake_view._get_lake_neighbor_mask(Vector2i(20, 0)) == 1 and lake_view._get_lake_neighbor_mask(Vector2i(21, 0)) == 8, "이어진 호수는 맞닿은 변만 물로 이어져야 함")
     lake_view.free()
-    print("[PASS] 신규 지형 4종(습지·폐허·농지·절벽) 규칙·시야·생성·세이브 확인")
+    print("[PASS] 신규 지형 4종(습지·폐허·농지·황무지) 규칙·시야·생성·세이브 확인")
 
     # V2-17: 소음 접근 스폰 — 거리 2~3칸·시야 밖(또는 숲/폐허/도로)·상한 준수, 1칸 접근과 동일 칸 진입
     for ns_seed: int in range(30):

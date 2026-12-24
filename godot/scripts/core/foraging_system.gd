@@ -641,7 +641,7 @@ const FORAGE_TABLE: Dictionary = {
 		"noise": 0,
 		"drops": [],
 	},
-	&"cliff": {
+	&"wasteland": {
 		"forageable": false,
 		"ap_cost": -1,
 		"noise": 0,

@@ -31,7 +31,7 @@ const TERRAIN_COLORS: Dictionary = {
 	&"marsh": Color(0.42, 0.52, 0.40, 1.0),
 	&"ruins": Color(0.62, 0.60, 0.55, 1.0),
 	&"farmland": Color(0.80, 0.66, 0.34, 1.0),
-	&"cliff": Color(0.44, 0.43, 0.43, 1.0),
+	&"wasteland": Color(0.80, 0.68, 0.50, 1.0),
 	&"city": Color(0.60, 0.57, 0.54, 1.0),
 	&"lake": Color(0.42, 0.62, 0.72, 1.0),
 }
@@ -46,7 +46,7 @@ const TERRAIN_SHORT_LABELS: Dictionary = {
 	&"marsh": "W",
 	&"ruins": "U",
 	&"farmland": "A",
-	&"cliff": "C",
+	&"wasteland": "D",
 	&"city": "T",
 	&"lake": "L",
 }
@@ -135,6 +135,7 @@ const OVERLAY_SHAPES: Array[StringName] = [
 # 모든 조각은 pointy-top dir 0(동쪽) 기준 -90° + 60°*k 로만 회전한다.
 const OVERLAY_BASE_ROTATION_DEG: float = -90.0
 # 같은 지형·물길의 그림 여러 장: tile_{지형}_v4_01.png, river_{모양}_v4_01.png부터 번호가 이어지는 만큼 자동으로 쓴다
+const HIGHLAND_TERRAINS: Array[StringName] = [HexGrid.TERRAIN_HILL, HexGrid.TERRAIN_MOUNTAIN] # 옆 땅에 맞춘 그림(tile_{지형}_dry_v4_01.png)이 따로 있다
 const TILE_VARIANT_FORMAT: String = "%s_v4_%02d"
 const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 	&"water": [&"water", &"lake", &"river"],
@@ -142,7 +143,6 @@ const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 	&"mountain": [&"mountain_v3", &"mountain"],
 	&"forest": [&"forest_v3", &"forest"],
 	&"city": [&"city_v3", &"city"],
-	&"cliff": [&"cliff_v3", &"cliff_v2", &"cliff"],
 	&"ruins": [&"ruins_v3", &"ruins_v2"],
 	&"farmland": [&"farmland_v3", &"farmland_v2"],
 	&"marsh": [&"marsh_v2"],
@@ -1979,7 +1979,21 @@ func _count_variants(base_path: String) -> int:
 # 칸 좌표와 맵 시드로만 고르므로 저장하고 이어해도 같은 그림이 나온다.
 # 맞닿은 칸은 (q - r)을 3으로 나눈 나머지가 항상 달라서, 그림을 세 묶음으로 나누면 이웃끼리 겹치지 않는다.
 func get_tile_variant_key(terrain: StringName, coord: Vector2i) -> StringName:
-	return _pick_variant(terrain, get_tile_variant_count(terrain), coord)
+	var toned: StringName = StringName("%s_dry" % terrain) if _is_dry_highland(terrain, coord) else terrain
+	return _pick_variant(toned, get_tile_variant_count(toned), coord)
+
+
+## 언덕과 산은 옆에 있는 땅과 비슷한 색으로 그린다. 황무지에 닿아 있거나, 황무지에 닿은 언덕·산과 이어져 있으면 흙빛이고 나머지는 풀빛이다.
+func _is_dry_highland(terrain: StringName, coord: Vector2i) -> bool:
+	if grid == null or not terrain in HIGHLAND_TERRAINS:
+		return false
+	for near: Vector2i in HexGrid.get_neighbors(coord):
+		var near_terrain: StringName = grid.get_terrain(near)
+		if near_terrain == HexGrid.TERRAIN_WASTELAND:
+			return true
+		if near_terrain in HIGHLAND_TERRAINS and HexGrid.get_neighbors(near).any(func(next: Vector2i) -> bool: return grid.get_terrain(next) == HexGrid.TERRAIN_WASTELAND):
+			return true
+	return false
 
 
 func get_overlay_variant_key(kind: StringName, shape: StringName, coord: Vector2i) -> StringName:

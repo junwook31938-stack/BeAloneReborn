@@ -44,7 +44,7 @@ ITEM_SMOKE_BOMB_DESC,"전투 중 도주 성공률 +40%p\n이번 전투 동안 �
 ITEM_RAFT_NAME,임시 뗏목,Makeshift Raft,簡易いかだ
 ITEM_RAFT_DESC,"강 건너기 AP 1\n쓸 때마다 내구도 -1","Cross a river for 1 AP\n-1 durability per use","川を渡る AP 1\n使うたび耐久度-1"
 ITEM_GRAPPLING_HOOK_NAME,갈고리 밧줄,Grappling Hook,鉤縄
-ITEM_GRAPPLING_HOOK_DESC,"강·산·절벽 넘기 AP 2\n전투 도주율 +20%p","Cross rivers & cliffs: 2 AP\n+20% flee chance","川・山・崖を越える AP 2\n逃走成功率 +20%"
+ITEM_GRAPPLING_HOOK_DESC,"강이나 산 넘기 AP 2\n전투 도주율 +20%p","Cross rivers & mountains: 2 AP\n+20% flee chance","川や山を越える AP 2\n逃走成功率 +20%"
 ITEM_SIGNAL_FLARE_NAME,조명탄,Signal Flare,信号弾
 ITEM_SIGNAL_FLARE_DESC,"전투 도주율 +60%p\n야외: 4칸 정찰·소음 +3","+60% flee chance\nField: scout 4 tiles, noise +3","逃走成功率 +60%\n野外: 4マス偵察・騒音 +3"
 ITEM_SYRINGE_NAME,주사기,Syringe,注射器

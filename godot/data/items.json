@@ -493,7 +493,7 @@
       "desc_key": "ITEM_GRAPPLING_HOOK_DESC",
       "korean_name": "갈고리 밧줄",
       "label": "갈고리 밧줄",
-      "description": "AP 2로 옆의 강·산·절벽을 넘어갑니다. 전투 도주율 +20%p. 닳지 않습니다.",
+      "description": "AP 2로 옆의 강이나 산을 넘어갑니다. 전투 도주율 +20%p. 닳지 않습니다.",
       "category": "tool",
       "kind": "tool",
       "card_path": "res://art/items/grappling_hook.png",

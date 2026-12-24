@@ -53,46 +53,55 @@ def forest(p):
     for x,y in spots(r,7,120,380,90): tuft(p,x,y,(48,88,40),.9)
     if r.random()<.6: x,y=spots(r,1,250,340,1,lambda x,y:y>620)[0]; p.shape(box(x,y,12,26,4),'#f0e2c4',4,4); p.shape(curve([(x-20,y-10),(x,y-34),(x+20,y-10)]),'#c84a3a',5,6)
     for x,y in spots(r,15,262,410,84,lambda x,y:y>190): (pine if r.random()<.6 else tree)(p,x,y+30,r.uniform(1.05,1.35),r.choice(['#3f7440','#4c8544','#356848','#5c9448']))
-def hill(p):
-    r=p.rnd; ground(p,'#d3a662',(190,138,74),(232,200,136)); 
+# 언덕과 산은 옆에 있는 땅에 맞춰 두 가지 색으로 그린다: 초원 쪽(풀빛)과 황무지 쪽(흙빛)
+GREEN=dict(base='#b9cd68',lo=(156,184,80),hi=(214,224,130),a='#9ab850',b='#7c9c42',shade=(66,84,34),pen=(78,98,40),tuft=(98,136,50),rock=('#b3ad95','#968f79'),stone='#c6c5b4')
+DRY=dict(base='#d9b98a',lo=(196,160,112),hi=(236,212,170),a='#d3a873',b='#bd8d5a',shade=(92,58,34),pen=(120,78,42),tuft=(156,136,76),rock=('#b98a66','#9c6d4c'),stone='#c9ab8a')
+def hill(p,C=GREEN):
+    r=p.rnd; ground(p,C['base'],C['lo'],C['hi'])
     for x,y,w,h in sorted([(300+r.uniform(-30,30),330+r.uniform(-20,20),210,150),(680+r.uniform(-40,40),300+r.uniform(-20,30),240,180),(200,560+r.uniform(-20,40),150,96),(830,600+r.uniform(-40,40),150,104)]+([(520+r.uniform(-80,80),840,190,84)] if r.random()<.7 else []),key=lambda q:q[1]):
-        q=curve([(x-w,y+14,1),(x-w*.62,y-h*.55),(x-w*.05,y-h),(x+w*.55,y-h*.6),(x+w,y+14,1),(x+w*.3,y+30),(x-w*.4,y+30)]); p.fill(q,(110,70,40),70,8); p.shape(q,mix('#d9a95f','#c08948',r.random()),7,46)
-        for i in range(4): u=r.uniform(-.45,.4); p.tick(x+u*w,y-h*(.75-abs(u)*.8),w*.12,h*.22,6,(120,78,42),170)
-        tuft(p,x+w*.3,y+18,(136,142,62),.9)
-    for x,y in spots(r,5,140,380,100,lambda x,y:y>520): tuft(p,x,y,(150,120,56),.9)
-def mountain(p):
-    r=p.rnd; ground(p,'#b4bac8',(144,152,172),(214,220,230))
-    # 지나갈 수 없는 칸이라 봉우리로 가운데까지 채운다. 가장 큰 봉우리가 한가운데 온다
-    u=lambda v,d=26: v+r.uniform(-d,d)
-    P=[(u(300),350,170,u(200)),(u(720),350,170,u(200)),(u(512,40),330,170,u(230)),(u(180),540,170,u(230)),(u(850),540,170,u(230)),(u(512,34),650,270,u(430,24)),(u(250),730,185,u(230)),(u(780),730,185,u(230)),(u(512,60),860,215,u(220))]
+        q=curve([(x-w,y+14,1),(x-w*.62,y-h*.55),(x-w*.05,y-h),(x+w*.55,y-h*.6),(x+w,y+14,1),(x+w*.3,y+30),(x-w*.4,y+30)]); p.fill(q,C['shade'],70,8); p.shape(q,mix(C['a'],C['b'],r.random()),7,46)
+        for i in range(4): u=r.uniform(-.45,.4); p.tick(x+u*w,y-h*(.75-abs(u)*.8),w*.12,h*.22,6,C['pen'],170)
+        tuft(p,x+w*.3,y+18,C['tuft'],.9)
+    for x,y in spots(r,5,140,380,100,lambda x,y:y>520): tuft(p,x,y,C['tuft'],.9)
+def hill_dry(p): hill(p,DRY)
+def mountain(p,C=GREEN):
+    # 지나갈 수 없는 칸이라 가파른 바위산으로 가운데까지 채운다. 아래는 옆 땅과 같은 색이고 위는 맨바위다
+    r=p.rnd; ground(p,C['base'],C['lo'],C['hi']); u=lambda v,d=26: v+r.uniform(-d,d)
+    P=[(u(290),340,185,u(190)),(u(735),340,185,u(190)),(u(512,40),320,180,u(220)),(u(170),545,180,u(215)),(u(860),545,180,u(215)),(u(512,34),660,290,u(420,24)),(u(240),745,200,u(220)),(u(790),745,200,u(220)),(u(512,60),880,225,u(200))]
     for x,y,w,h in sorted(P,key=lambda q:q[1]):
-        j=r.uniform(-.1,.1)*w; pk=(x+j,y-h); L=[(x-w,y+20,1),(x-w*.62,y-h*.34),(x-w*.42,y-h*.52),(*pk,1),(x+w*.4,y-h*.55),(x+w*.6,y-h*.3),(x+w,y+20,1),(x,y+34)]
-        q=curve(L,True,.06); p.shape(q,mix('#8d97ac','#a7b0c0',r.random()),0,20,hi=.1); p.c.save(); p.c.clipPath(q,True)
-        p.fill(curve([(*pk,1),(x+w,y+30,1),(x+w*.06,y+40,1),(x+w*.12,y-h*.36,1),(x-w*.04,y-h*.6,1)],True,.05),(84,92,120),120)
-        p.shape(curve([(pk[0]-w*.6,y-h*.3,1),(x-w*.3,y-h*.62,1),(x-w*.16,y-h*.5,1),(x+w*.02,y-h*.68,1),(x+w*.16,y-h*.52,1),(x+w*.3,y-h*.66,1),(x+w*.6,y-h*.4,1),(pk[0]+w*.4,y-h*1.2,1),(pk[0]-w*.4,y-h*1.2,1)],True,.04),'#f8fafc',5,14,.22,0); p.fill(oval(x,y+34,w*.95,34),(190,198,214),150,12); p.c.restore(); p.line(curve(L[:7],False,.06),9)  # 밑선은 긋지 않아 산줄기가 이어져 보인다
-        for i in range(3): p.tick(x-w*r.uniform(.1,.5),y-h*.22,w*.07,h*.16,6,INK,130)
-    for x,y in spots(r,3,330,400,120,lambda x,y:y>760): rock(p,x,y,r.uniform(.6,.9),'#c3c8d2')
-def cliff(p):
-    # 지나갈 수 없는 칸이라 바위 절벽으로 가운데까지 채운다. 뾰족한 산과 달리 윗면이 평평하고 붉은 지층 띠가 있다
-    r=p.rnd; ground(p,'#b9774f',(146,88,58),(208,150,108)); p.c.save(); p.c.clipPath(hexa(452),True); u=lambda v,d=22: v+r.uniform(-d,d)
-    P=[(u(270),330,150,u(170)),(u(760),330,150,u(170)),(u(512,34),320,150,u(215)),(u(160),560,140,u(200)),(u(870),560,140,u(200)),(u(512,28),660,235,u(370,20)),(u(235),770,165,u(200)),(u(790),770,165,u(200)),(u(512,50),900,190,u(170))]
-    for x,y,w,h in sorted(P,key=lambda q:q[1]):
-        t=w*.80; yt=y-h; d=w*.17; c=mix('#a45f3d','#bd7549',r.random())
-        rim=[(x-t,yt+d*.2,1),(x-t*.55,yt+d*1.0,1),(x-t*.12,yt+d*.75,1),(x+t*.3,yt+d*1.25,1),(x+t*.72,yt+d*.8,1),(x+t,yt+d*.1,1)]
-        body=curve([*rim,(x+w*.93,y-h*.4),(x+w*1.06,y+20,1),(x,y+40),(x-w*1.06,y+20,1),(x-w*.93,y-h*.4)],True,.05)
-        p.fill(body,(70,34,22),80,12); p.shape(body,c,0,22,hi=.12); p.c.save(); p.c.clipPath(body,True)
-        p.fill(curve([(x+t*.3,yt,1),(x+w*1.2,yt,1),(x+w*1.2,y+50,1),(x+w*.34,y+50,1),(x+w*.24,y-h*.4,1)],True,.03),(92,42,34),105)
-        for k,cc in((.42,(226,160,108)),(.70,(206,134,88))):
-            yy=yt+d+(h-d)*k; b=h*.075; p.fill(curve([(x-w*1.2,yy-6),(x-w*.4,yy+b*.4),(x+w*.3,yy+b*.9),(x+w*1.2,yy-4),(x+w*1.2,yy+b),(x+w*.3,yy+b*1.9),(x-w*.4,yy+b*1.4),(x-w*1.2,yy+b)]),cc,165)
-        p.fill(oval(x,y+36,w,34),(188,126,90),150,12); p.c.restore()
-        p.line(curve([(x-w*1.06,y+20),(x-w*.93,y-h*.4),(x-t,yt+d*.2,1)],False,.05),9); p.line(curve([(x+w*1.06,y+20),(x+w*.93,y-h*.4),(x+t,yt+d*.1,1)],False,.05),9)
-        for (a1,b1,_),l in zip(rim[1:5],(.55,.32,.62,.36)): p.line([(a1,b1),(a1+r.uniform(-7,7),b1+h*l*.5),(a1+r.uniform(-9,9),b1+h*l)],6,INK,200)
-        p.shape(curve([*rim,(x+t*.66,yt-d*.6,1),(x+t*.1,yt-d*.85,1),(x-t*.6,yt-d*.6,1)],True,.04),'#eab783',9,14,.2,.3)
-        if r.random()<.6: tuft(p,x+r.uniform(-.4,.4)*t,yt+d*.2,(126,146,62),.9)
-    p.c.restore()
-    for x,y in spots(r,3,330,400,120,lambda x,y:y>770): rock(p,x,y,r.uniform(.6,.85),'#c98f68')
+        j=r.uniform(-.08,.08)*w; t=w*r.uniform(.10,.16)
+        ridge=[(x-w,y+20,1),(x-w*.74,y-h*.22),(x-w*.52,y-h*.50,1),(x-w*.36,y-h*.62,1),(x+j-t,y-h*.96,1),(x+j+t*.6,y-h,1),(x+w*.30,y-h*.70,1),(x+w*.50,y-h*.54,1),(x+w*.70,y-h*.24),(x+w,y+20,1)]
+        q=curve(ridge+[(x,y+38)],True,.06); p.fill(q,C['shade'],70,10); p.shape(q,mix(C['a'],C['b'],r.uniform(.3,1)),0,24,hi=.12); p.c.save(); p.c.clipPath(q,True)
+        crag=curve([(x-w,y-h*1.2,1),(x-w*.62,y-h*.36,1),(x-w*.40,y-h*.24,1),(x-w*.26,y-h*.42,1),(x-w*.06,y-h*.18,1),(x+w*.12,y-h*.40,1),(x+w*.30,y-h*.22,1),(x+w*.44,y-h*.40,1),(x+w*.66,y-h*.30,1),(x+w,y-h*1.2,1)],True,.04)
+        p.shape(crag,mix(*C['rock'],r.random()),6,16,.2,.1)
+        p.fill(curve([(x+j+t*.4,y-h*1.05,1),(x+w,y-h*.9,1),(x+w,y+40,1),(x+w*.30,y+40,1),(x+w*.10,y-h*.34,1),(x+w*.16,y-h*.62,1)],True,.03),C['shade'],85)
+        for a1,b1,l in((-.30,.56,.18),(-.10,.78,.26),(.06,.60,.20)): p.line([(x+a1*w,y-h*b1),(x+a1*w+w*.05,y-h*(b1-l*.5)),(x+a1*w-w*.01,y-h*(b1-l))],5,INK,170)
+        p.fill(oval(x,y+36,w*.95,30),C['hi'],110,12); p.c.restore(); p.line(curve(ridge,False,.06),9)
+        for i in range(2): tuft(p,x+r.uniform(-.6,.6)*w,y+6,C['tuft'],.75)
+    if C is GREEN:
+        for x,y in spots(r,5,250,400,120,lambda x,y:y>520): pine(p,x,y+20,r.uniform(.6,.8),r.choice(['#4c8544','#3f7440']))
+    else:
+        for x,y in spots(r,5,250,400,120,lambda x,y:y>560): rock(p,x,y+10,r.uniform(.6,.9),C['stone'])
+def mountain_dry(p): mountain(p,DRY)
+def wasteland(p):
+    # 걸어서 지나가지만 거둘 것이 없는 땅. 갈라진 흙과 마른 나무만 있다
+    r=p.rnd; ground(p,DRY['base'],DRY['lo'],DRY['hi'])
+    for x,y in spots(r,7,40,390,150):
+        a=r.uniform(0,6.28); c=[(x,y)]
+        for k in range(3):
+            b=a+k*2.1+r.uniform(-.4,.4); m=(x+math.cos(b)*r.uniform(34,52),y+math.sin(b)*r.uniform(20,32)); e=(m[0]+math.cos(b+r.uniform(-.7,.7))*r.uniform(28,48),m[1]+math.sin(b+r.uniform(-.7,.7))*r.uniform(16,30))
+            p.line([(x,y),m,e],6,(122,84,54),200)
+    for x,y in spots(r,4,290,390,170):
+        k=r.random()
+        if k<.45:
+            p.fill(oval(x+6,y+4,40,11),(90,60,36),80,4)
+            for q in([(x,y,9),(x-3,y-50,8),(x+6,y-104,5)],[(x-2,y-46,6),(x-32,y-82,3)],[(x+2,y-62,6),(x+36,y-96,3)]): p.shape(limb(*q),'#8d6e55',5,6)
+        elif k<.8: rock(p,x,y,r.uniform(.7,1.05),DRY['stone'])
+        else:
+            p.shape(oval(x,y,26,21),'#f1e6cf',5,8); p.shape(box(x+16,y+13,24,16,5),'#f1e6cf',4,5); p.fill(oval(x-4,y-1,6),INK); p.fill(oval(x+13,y+1,5),INK)
+    for x,y in spots(r,5,200,400,120): tuft(p,x,y,DRY['tuft'],.8,4)
 def farmland(p):
-    r=p.rnd; ground(p,'#e8c04a',(214,160,48),(246,218,120)); a=r.choice([-.35,.35,.5,-.5]); dx,dy=math.cos(a),math.sin(a)
+    r=p.rnd; ground(p,'#dcc658',(198,176,66),(236,222,122)); a=r.choice([-.35,.35,.5,-.5]); dx,dy=math.cos(a),math.sin(a)
     for k in range(-9,10):
         ox,oy=512-dy*k*58,512+dx*k*58
         p.line([(ox-dx*560,oy-dy*560),(ox+dx*560,oy+dy*560)],15,(196,140,48),150)
@@ -115,7 +124,7 @@ def wall(p,x,y,w,h,c,roof=None):
     for i in range(6): bx,by=x+r.uniform(-.36,.2)*w,y-r.uniform(.1,.42)*h; p.line([(bx,by),(bx+16,by)],4,INK,120)
     return
 def ruins(p):
-    r=p.rnd; ground(p,'#b3b69c',(140,146,122),(208,208,184))
+    r=p.rnd; ground(p,'#bdbcb0',(152,152,144),(212,211,200))
     for x,y in spots(r,7,60,330,130): p.shape(blob(r,x,y,52,30,6,.2),r.choice(['#c4c6b0','#a9ad94']),5,8,.2)
     for x,y in spots(r,4,120,330,100): p.line([(x,y),(x+24,y+18),(x+18,y+40),(x+44,y+58)],5,INK,150)
     for x,y in spots(r,8,275,395,120,lambda x,y:y>200):
@@ -127,15 +136,15 @@ def ruins(p):
         else: rock(p,x,y,1,'#c2c4b0')
         if r.random()<.6: tuft(p,x+40,y+30,(112,140,76),.8)
 def city(p):
-    r=p.rnd; ground(p,'#c4695a',(164,78,66),(222,146,126))
-    for i in range(26): x,y=512+r.uniform(-330,330),512+r.uniform(-330,330); p.line([(x,y),(x+30,y),(x+30,y+15)],4,(120,50,44),120)
+    r=p.rnd; ground(p,'#93918c',(116,114,110),(166,164,158))
+    for i in range(26): x,y=512+r.uniform(-330,330),512+r.uniform(-330,330); p.line([(x,y),(x+30,y),(x+30,y+15)],4,(66,68,74),130)
     for x,y in spots(r,9,270,395,125,lambda x,y:y>230):
-        w,h=r.uniform(100,130),r.uniform(90,150); c=r.choice(['#e8d3b4','#d99b82','#c9b8a4','#e0b79a']); up=r.random()<.65; y+=36; wall(p,x,y,w,h,c,up)
-        if up: p.shape(curve([(x-w*.62,y-h*.86,1),(x-w*.3,y-h*1.35,1),(x+w*.02,y-h*1.35,1),(x+w*.1,y-h*1.18,1),(x+w*.2,y-h*1.3,1),(x+w*.34,y-h*1.33,1),(x+w*.62,y-h*.86,1)]),r.choice(['#a83c34','#8d3b3c','#b9543a']),7,18)
+        w,h=r.uniform(100,130),r.uniform(90,150); c=r.choice(['#d8d6cc','#bfc0bd','#cbc5b8','#aeb1b2']); up=r.random()<.65; y+=36; wall(p,x,y,w,h,c,up)
+        if up: p.shape(curve([(x-w*.62,y-h*.86,1),(x-w*.3,y-h*1.35,1),(x+w*.02,y-h*1.35,1),(x+w*.1,y-h*1.18,1),(x+w*.2,y-h*1.3,1),(x+w*.34,y-h*1.33,1),(x+w*.62,y-h*.86,1)]),r.choice(['#5b6670','#6d7278','#4f5a63']),7,18)
         for i in(-1,1): p.shape(box(x+i*w*.23,y-h*.52,24,30,3),'#4b3a3e',5,4)
         p.shape(box(x,y-18,24,38,4),'#6b4534',5,5) if up else rock(p,x+w*.3,y,.45,c)
 def marsh(p):
-    r=p.rnd; ground(p,'#6ba08c',(66,124,112),(140,180,130)); S=spots(r,5,120,340,185)
+    r=p.rnd; ground(p,'#86a865',(98,134,82),(158,184,108)); S=spots(r,5,120,340,185)
     for x,y in S:
         q=blob(r,x,y,r.uniform(80,125),r.uniform(42,62),9,.18); p.shape(q,'#3f7f8a',6,14,.28,.1); p.c.save(); p.c.clipPath(q,True); p.fill(oval(x-16,y-14,60,12),(168,214,208),150,4); p.line([(x-30,y+14),(x+10,y+10),(x+36,y+16)],4,(190,226,220),200); p.c.restore()
         if r.random()<.6: p.shape(curve([(x+20,y+4,1),(x+46,y-10),(x+62,y+4),(x+44,y+16),(x+16,y+14)]),'#8dbb58',5,6)
@@ -159,7 +168,7 @@ def lake(p):
     for x,y in spots(r,5,372,410,120): tuft(p,x,y+6,(104,142,52),.9)
 def tile_river(p):
     plain(p)
-T=dict(plain=plain,forest=forest,hill=hill,mountain=mountain,cliff=cliff,farmland=farmland,ruins=ruins,city=city,marsh=marsh,lake=lake,lake_open=lake_open)
+T=dict(plain=plain,forest=forest,hill=hill,mountain=mountain,mountain_dry=mountain_dry,hill_dry=hill_dry,wasteland=wasteland,farmland=farmland,ruins=ruins,city=city,marsh=marsh,lake=lake,lake_open=lake_open)
 # 강과 길: 끝이 육각형 꼭짓점에 닿는다
 V={'d':(512,934+60),'u':(512,90-60),'ur':(877+52,301-30),'ul':(147-52,301-30),'dr':(877+52,723+30)}
 def flow(p,kind,ends):

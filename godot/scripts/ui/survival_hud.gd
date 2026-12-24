@@ -6006,7 +6006,7 @@ func _get_cross_target() -> Dictionary:
 	for coord: Vector2i in coords:
 		var crossing: Dictionary = grid.get_river_crossing(coord, _game_state)
 		if bool(crossing.get("is_climb", false)) and coord != coords[0]:
-			continue # 산·절벽은 직접 골랐을 때만 넘는다
+			continue # 산은 직접 골랐을 때만 넘는다
 		if not crossing.is_empty() and (target["crossing"].is_empty() or (bool(crossing["has_landing"]) and not bool(target["crossing"]["has_landing"]))):
 			target = {"coord": coord, "crossing": crossing}
 	return target
