@@ -34,7 +34,7 @@ ITEM_SCRAP_METAL_DESC,"무기·수리 재료\n금속 부품","Weapon/repair mat.
 ITEM_CLOTH_NAME,천 조각,Cloth Scraps,布切れ
 ITEM_CLOTH_DESC,"붕대·방한 재료\n직물","Bandage/warmth mat.\nFabric","包帯・防寒素材\n布地"
 ITEM_CROWBAR_NAME,지렛대,Crowbar,バール
-ITEM_CROWBAR_DESC,"강제 개방·공격 +7\n수색/전투","Prying & +7 ATK\nBreach & combat","こじ開け・攻撃 +7\n探索・戦闘"
+ITEM_CROWBAR_DESC,"강제 개방·근접 무기\n수색/전투","Prying & melee\nBreach & combat","こじ開け・近接武器\n探索・戦闘"
 ITEM_SNARE_NAME,덫,Snare Trap,罠
 ITEM_SNARE_DESC,"설치: 좀비·들개 피해 8\n사람은 비켜 감","Set: 8 dmg to zombies/dogs\nHumans avoid it","設置: ゾンビ・野犬に8ダメージ\n人間は避ける"
 ITEM_RATION_PACK_NAME,전투식량,Ration Pack,レーション
@@ -54,21 +54,21 @@ ITEM_RAW_MEAT_DESC,"허기 +12 · 감염 +8\n식중독 위험 · 구우면 육�
 ITEM_HIDE_NAME,가죽,Animal Hide,毛皮
 ITEM_HIDE_DESC,"방한 외투 재료\n3장 + 밧줄","Winter coat material\n3 hides + rope","防寒コートの素材\n3枚 + ロープ"
 ITEM_AXE_NAME,도끼,Axe,斧
-ITEM_AXE_DESC,"공격 +5 · 잘 빗나감\n무거운 근접 무기","Attack +5, often misses\nHeavy melee weapon","攻撃 +5・外れやすい\n重い近接武器"
+ITEM_AXE_DESC,"잘 빗나감\n무거운 근접 무기","Often misses\nHeavy melee weapon","外れやすい\n重い近接武器"
 ITEM_PISTOL_NAME,권총,Pistol,拳銃
-ITEM_PISTOL_DESC,"공격 +6 · 6발
-소음 +4","Attack +6, 6 shots
-Noise +4","攻撃 +6・6発
+ITEM_PISTOL_DESC,"6발
+소음 +4","6 shots
+Noise +4","6発
 騒音 +4"
 ITEM_SHOTGUN_NAME,산탄총,Shotgun,散弾銃
-ITEM_SHOTGUN_DESC,"공격 +10 · 3발 · 소음 +8
-다른 적도 절반 피해","Attack +10, 3 shots, noise +8
-Half damage to other enemies","攻撃 +10・3発・騒音 +8
+ITEM_SHOTGUN_DESC,"3발 · 소음 +8
+다른 적도 절반 피해","3 shots, noise +8
+Half damage to other enemies","3発・騒音 +8
 他の敵にも半分のダメージ"
 ITEM_HUNTING_RIFLE_NAME,사냥용 소총,Hunting Rifle,猟銃
-ITEM_HUNTING_RIFLE_DESC,"공격 +8 · 4발 · 소음 +6
-첫 사격 +3 · 사냥","Attack +8, 4 shots, noise +6
-First shot +3, hunting","攻撃 +8・4発・騒音 +6
+ITEM_HUNTING_RIFLE_DESC,"4발 · 소음 +6
+첫 사격 +3 · 사냥","4 shots, noise +6
+First shot +3, hunting","4発・騒音 +6
 初撃 +3・狩り"
 ITEM_AMMO_BOX_NAME,탄약 상자,Ammo Box,弾薬箱
 ITEM_AMMO_BOX_DESC,"총 한 자루를

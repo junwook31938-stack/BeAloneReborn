@@ -144,8 +144,7 @@ static func get_block_reason(grid: HexGrid, state: Node, offer_index: int, want_
 	var want: Dictionary = offer["wants"][want_index]
 	if get_payable_indices(state, want["id"]).size() < int(want["count"]):
 		return &"trade_short"
-	var delta: int = get_card_delta(offer, want)
-	return &"trade_bag_full" if delta > 0 and not bool(state.call("has_card_capacity", delta)) else &""
+	return &""
 
 
 ## 교환하면 늘거나 줄어드는 카드 수. 유물은 가방 칸을 쓰지 않는다.

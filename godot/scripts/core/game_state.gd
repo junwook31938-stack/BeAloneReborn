@@ -23,6 +23,7 @@ signal save_mode_changed(mode: StringName)
 signal game_mode_changed(mode: StringName)
 signal effects_changed(effects: Array)
 signal equipment_changed(equipment: Dictionary)
+signal relic_added(relic: Dictionary)
 
 # ==============================================================================
 # 상수
@@ -354,7 +355,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.trade_done": "교환 완료",
 		"ui.reason.relic_owned": "이미 가진 유물입니다",
 		"ui.reason.trade_short": "물건이 모자랍니다",
-		"ui.reason.trade_bag_full": "가방이 가득 차서 받을 수 없습니다",
 		"ui.action.burn_nest": "둥지 태우기",
 		"ui.action.burn_nest_done": "둥지 제거 (AP-%d)",
 		"ui.reason.missing_torch": "횃불 필요",
@@ -519,7 +519,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.loot.title": "전리품 · %s",
 		"ui.loot.selected_name": "선택: %s",
 		"ui.loot.after": "가방: %d → %d / %d장",
-		"ui.loot.over": "[!] 한도 초과 (%d + %d > %d장) · 한도까지만 담깁니다",
+		"ui.loot.over": "[!] 한도 초과 (%d + %d > %d장) · 모두 담기지만 줄일 때까지 이동 불가",
 		"ui.maintenance.title": "전투 후 정비 (택 1 · AP 0)",
 		"ui.maintenance.sub": "가방 칸을 쓰지 않고 바로 적용됩니다",
 		"ui.maintenance.choose": "선택",
@@ -663,7 +663,20 @@ const I18N_TABLE: Dictionary = {
 		"ui.slot.armor": "방어구",
 		"ui.slot.accessory": "도구",
 		"ui.slot.empty": "비어 있음",
-		"ui.slot.unequip": "눌러서 해제",
+		"ui.slot.unequip": "두 번 눌러 해제",
+		"ui.slot.unequip_action": "장비 해제",
+		"ui.gear.attack": "공격력 +%d",
+		"ui.gear.hit": "명중 +%d",
+		"ui.gear.splash": "맞히면 다른 적에게 피해 %d%%",
+		"ui.gear.first_shot": "첫 공격 +%d",
+		"ui.gear.defense": "방어 +%d",
+		"ui.gear.stat": "%s %+d",
+		"ui.backpack.info.stack": "한 카드에 최대 %d",
+		"ui.backpack.execute.purify": "오염된 물 정수 (AP %d)",
+		"ui.backpack.need_polluted_water": "오염된 물이 있어야 정수할 수 있습니다",
+		"ui.backpack.relic_hint": "유물은 가지고만 있어도 효과가 계속 적용됩니다.",
+		"ui.relic.gained": "새로운 유물 획득!",
+		"ui.move.bag_over": "가방 초과 +%d장 · 줄여야 이동할 수 있습니다",
 		"ui.stat.willpower_short": "의지",
 		"ui.category.all": "전체",
 		"ui.category.general": "일반",
@@ -818,7 +831,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.keep": "유지",
 		"ui.backpack.short": "부족",
 		"ui.backpack.no_dismantle": "분해할 수 있는 아이템이 없습니다.\n창·모닥불·횃불·방한복·올가미를 분해할 수 있습니다.",
-		"ui.backpack.reason.exceeds_card_limit": "카드 상한 초과",
 		"ui.backpack.info.category": "분류: %s",
 		"ui.backpack.info.count": "수량: %d장",
 		"ui.backpack.info.durability": "내구도: %d",
@@ -1069,7 +1081,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.trade_done": "Traded",
 		"ui.reason.relic_owned": "You already own this relic",
 		"ui.reason.trade_short": "Not enough of that item",
-		"ui.reason.trade_bag_full": "Your bag is full, so you cannot take it",
 		"ui.action.burn_nest": "Burn Nest",
 		"ui.action.burn_nest_done": "Nest destroyed (AP-%d)",
 		"ui.reason.missing_torch": "Needs a torch",
@@ -1234,7 +1245,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.loot.title": "Loot · %s",
 		"ui.loot.selected_name": "Selected: %s",
 		"ui.loot.after": "Bag: %d → %d / %d",
-		"ui.loot.over": "[!] Over the limit (%d + %d > %d). Only what fits is taken.",
+		"ui.loot.over": "[!] Over the limit (%d + %d > %d). You can take it all, but cannot move until you drop some.",
 		"ui.maintenance.title": "After-fight care (pick 1 · 0 AP)",
 		"ui.maintenance.sub": "Applied at once. Takes no bag space.",
 		"ui.maintenance.choose": "Choose",
@@ -1378,7 +1389,20 @@ const I18N_TABLE: Dictionary = {
 		"ui.slot.armor": "Armor",
 		"ui.slot.accessory": "Tool",
 		"ui.slot.empty": "Empty",
-		"ui.slot.unequip": "Tap to remove",
+		"ui.slot.unequip": "Tap twice: remove",
+		"ui.slot.unequip_action": "Unequip",
+		"ui.gear.attack": "Attack +%d",
+		"ui.gear.hit": "Accuracy +%d",
+		"ui.gear.splash": "On hit, %d%% damage to other enemies",
+		"ui.gear.first_shot": "First attack +%d",
+		"ui.gear.defense": "Defense +%d",
+		"ui.gear.stat": "%s %+d",
+		"ui.backpack.info.stack": "Up to %d per card",
+		"ui.backpack.execute.purify": "Purify water (AP %d)",
+		"ui.backpack.need_polluted_water": "You need polluted water to purify",
+		"ui.backpack.relic_hint": "Relics work all the time just by owning them.",
+		"ui.relic.gained": "New relic!",
+		"ui.move.bag_over": "Bag over by %d · Drop some to move",
 		"ui.stat.willpower_short": "Will",
 		"ui.category.all": "All",
 		"ui.category.general": "General",
@@ -1533,7 +1557,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.keep": "Kept",
 		"ui.backpack.short": "Missing",
 		"ui.backpack.no_dismantle": "Nothing to dismantle.\nSpears, campfires, torches, winter coats and snares can be dismantled.",
-		"ui.backpack.reason.exceeds_card_limit": "Over card limit",
 		"ui.backpack.info.category": "Type: %s",
 		"ui.backpack.info.count": "Count: %d",
 		"ui.backpack.info.durability": "Durability: %d",
@@ -1784,7 +1807,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.trade_done": "交換済み",
 		"ui.reason.relic_owned": "すでに持っている遺物です",
 		"ui.reason.trade_short": "品物が足りません",
-		"ui.reason.trade_bag_full": "バッグがいっぱいで受け取れません",
 		"ui.action.burn_nest": "巣を燃やす",
 		"ui.action.burn_nest_done": "巣を除去 (AP-%d)",
 		"ui.reason.missing_torch": "たいまつが必要",
@@ -1949,7 +1971,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.loot.title": "戦利品・%s",
 		"ui.loot.selected_name": "選択: %s",
 		"ui.loot.after": "バッグ: %d → %d / %d枚",
-		"ui.loot.over": "[!] 上限超過 (%d + %d > %d枚)・入る分だけ入手します",
+		"ui.loot.over": "[!] 上限超過 (%d + %d > %d枚)・すべて入りますが、減らすまで移動できません",
 		"ui.maintenance.title": "戦闘後の整備 (1つ選択・AP 0)",
 		"ui.maintenance.sub": "バッグの枠を使わず、すぐに反映されます",
 		"ui.maintenance.choose": "選択",
@@ -2093,7 +2115,20 @@ const I18N_TABLE: Dictionary = {
 		"ui.slot.armor": "防具",
 		"ui.slot.accessory": "道具",
 		"ui.slot.empty": "なし",
-		"ui.slot.unequip": "タップで外す",
+		"ui.slot.unequip": "2回タップで外す",
+		"ui.slot.unequip_action": "装備を外す",
+		"ui.gear.attack": "攻撃力 +%d",
+		"ui.gear.hit": "命中 +%d",
+		"ui.gear.splash": "命中時、他の敵に%d%%のダメージ",
+		"ui.gear.first_shot": "最初の攻撃 +%d",
+		"ui.gear.defense": "防御 +%d",
+		"ui.gear.stat": "%s %+d",
+		"ui.backpack.info.stack": "1枚に最大%d個",
+		"ui.backpack.execute.purify": "汚染水を浄化 (AP %d)",
+		"ui.backpack.need_polluted_water": "浄化には汚染された水が必要です",
+		"ui.backpack.relic_hint": "遺物は持っているだけで効果が続きます。",
+		"ui.relic.gained": "新しい遺物を獲得！",
+		"ui.move.bag_over": "バッグ超過 +%d枚・減らすと移動できます",
 		"ui.stat.willpower_short": "意志",
 		"ui.category.all": "全て",
 		"ui.category.general": "一般",
@@ -2248,7 +2283,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.keep": "維持",
 		"ui.backpack.short": "不足",
 		"ui.backpack.no_dismantle": "分解できるアイテムがありません。\n槍・焚き火・松明・防寒着・くくり罠を分解できます。",
-		"ui.backpack.reason.exceeds_card_limit": "カード上限超過",
 		"ui.backpack.info.category": "分類: %s",
 		"ui.backpack.info.count": "数量: %d枚",
 		"ui.backpack.info.durability": "耐久: %d",
@@ -2569,6 +2603,7 @@ var _encountered_enemies: Dictionary = {}
 var _discovered_traits: Dictionary = {} # 직접 겪어 도감에 열린 특징 {trait_id: true}
 # 시안 B 유물함(Reliquary): [{"id", "name", "desc", "scavenge_bonus_pct", "defense_bonus", "attack_bonus", "flee_bonus_pct", "<스탯>_bonus"}]
 var _relics: Array[Dictionary] = []
+var _unseen_relic_ids: Array[String] = [] # 얻은 뒤 아직 유물 탭에서 보지 않은 것
 
 # TODO(향후 확장 placeholder - 별도 모듈/확정 후 연결):
 # - 체온(temperature) 및 상태이상(출혈/식중독/감염/부상/저체온): GDD [C-01], [C-04]
@@ -2648,6 +2683,7 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	_encountered_enemies.clear()
 	_discovered_traits.clear()
 	_relics.clear()
+	_unseen_relic_ids.clear()
 	if grant_starter_kit:
 		grant_starting_items(false)
 	if emit_signals:
@@ -4138,6 +4174,7 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"discovered_traits": _discovered_traits.keys(),
 		"equipped_items": get_equipped_items(),
 		"relics": get_relics(),
+		"unseen_relics": get_unseen_relic_ids(),
 		"cards": get_cards(),
 	}
 	if not _tile_progress.is_empty():
@@ -4359,6 +4396,11 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	world_seed_code = next_world_seed_code
 	_equipped_items = next_equipped_items
 	_relics = next_relics
+	_unseen_relic_ids.clear() # 구버전 세이브에는 없다
+	if data.get("unseen_relics", null) is Array:
+		for relic_id: Variant in data["unseen_relics"]:
+			if has_relic(str(relic_id)):
+				_unseen_relic_ids.append(str(relic_id))
 	_cards = next_cards
 	base_stats = DEFAULT_BASE_STATS.duplicate(true)
 	if data.has("base_stats") and data["base_stats"] is Dictionary:
@@ -5466,6 +5508,18 @@ func _get_equipment_stat_bonus(item: Dictionary, stat_name: String) -> int:
 	return int(defaults.get(stat_name, 0))
 
 
+## 이 장비 하나가 주는 공격력·방어·민첩·근력. 실제 전투가 쓰는 계산을 그대로 쓴다.
+func get_item_equipment_bonuses(item: Dictionary) -> Dictionary:
+	var slot_key: String = infer_equipment_slot(item)
+	if slot_key.is_empty():
+		return {}
+	var worn: Dictionary = _equipped_items
+	_equipped_items = {"weapon": {}, "armor": {}, "accessory": {}, slot_key: item}
+	var bonuses: Dictionary = get_equipment_bonuses()
+	_equipped_items = worn
+	return bonuses
+
+
 ## 카드를 장착했을 때의 근력·민첩 변화량을 상태 변경 없이 계산한다 (배낭 적용 전 미리보기용).
 func preview_equip_stat_deltas(card: Dictionary) -> Dictionary:
 	var slot_key: String = infer_equipment_slot(card)
@@ -5545,8 +5599,10 @@ func add_relic(relic: Dictionary) -> bool:
 	var copy: Dictionary = relic.duplicate(true)
 	copy["id"] = rid
 	_relics.append(copy)
+	_unseen_relic_ids.append(rid)
 	_sync_source_stat_modifiers()
 	stats_changed.emit(get_core_stat_details())
+	relic_added.emit(copy.duplicate(true))
 	return true
 
 
@@ -5585,6 +5641,14 @@ func get_relics() -> Array[Dictionary]:
 	for r: Dictionary in _relics:
 		out.append(r.duplicate(true))
 	return out
+
+
+func get_unseen_relic_ids() -> Array[String]:
+	return _unseen_relic_ids.duplicate()
+
+
+func mark_relics_seen() -> void:
+	_unseen_relic_ids.clear()
 
 
 func has_relic(relic_id: String) -> bool:
