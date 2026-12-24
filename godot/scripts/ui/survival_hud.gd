@@ -6540,6 +6540,11 @@ func _get_end_art_cause() -> StringName:
 
 
 func _get_end_art(cause: StringName) -> Texture2D:
+	# 승리하면 엔딩별 그림(vignette_ending_{엔딩}.png)을 먼저 쓰고, 없으면 생존 성공 그림을 쓴다
+	if cause == &"victory":
+		var ending_art: Texture2D = _load_cached_item_texture("%svignette_ending_%s.png" % [EVENT_VIGNETTE_DIR, _game_state.call("get_ending_id")])
+		if ending_art != null:
+			return ending_art
 	var own_art: Texture2D = _load_cached_item_texture("%svignette_gameover_%s.png" % [EVENT_VIGNETTE_DIR, cause])
 	if own_art != null:
 		return own_art

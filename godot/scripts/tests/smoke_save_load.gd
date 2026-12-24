@@ -3762,6 +3762,11 @@ func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
 		hud.trigger_resolve_map_event(&"risky")
 		assert(gs.is_victory() == (step == 1), "변이 두 번째에 엔딩이 나와야 함")
 	assert(gs.get_ending_id() == &"hulk" and hud._popup_outcome_label.text.contains("헐크화"), "헐크화 엔딩 결과창 불일치")
+	for ending_name: StringName in EndingSystem.ENDING_IDS:
+		gs.ending_id = ending_name
+		var art_name: String = "vignette_gameover_victory" if ending_name == EndingSystem.ENDING_SURVIVAL else "vignette_ending_%s" % ending_name
+		assert(hud._get_end_art(&"victory").resource_path.get_file() == art_name + ".png", "엔딩 그림 불일치: %s" % ending_name)
+	gs.ending_id = &"hulk"
 	var entries: Array = gs.load_run_history(hist)
 	assert(entries.size() == 4 and entries.map(func(e: Dictionary) -> String: return e["ending_id"]) == ["hulk", "vaccine", "survivors", "rescue"], "엔딩마다 기록이 한 번씩 남아야 함")
 	hud._ensure_main_menu_overlay()
