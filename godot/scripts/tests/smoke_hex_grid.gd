@@ -610,6 +610,30 @@ func _initialize() -> void:
     hint_grid.set_tile_poi(Vector2i(-6, 0), &"military_base")
     var hint: Dictionary = hint_grid.get_direction_hint_to("military_base")
     assert(hint["found"] and hint["coord"] == Vector2i(5, 0) and hint["distance"] == 5 and hint["direction"] == hex_script.get_direction_label(Vector2i.ZERO, Vector2i(5, 0)), "가까운 군부대의 방향과 거리가 맞아야 함")
+    # 시설과 이벤트는 어울리는 지형에만 새로 놓이고, 이미 본 칸은 불러와도 그대로다
+    var site_counts: Dictionary = {}
+    for site_seed: int in [11, 222, 3333]:
+        var site_grid = hex_script.new()
+        site_grid.generate_demo_map(3, site_seed)
+        site_grid.expand_around(Vector2i.ZERO, 20)
+        for sc: Vector2i in site_grid.get_all_coords():
+            var site: StringName = site_grid.get_poi_type(sc)
+            var ground: StringName = site_grid.get_terrain(sc)
+            site_counts[site] = int(site_counts.get(site, 0)) + 1
+            assert(not hex_script.POI_TERRAINS.has(site) or (hex_script.POI_TERRAINS[site] as Array).has(ground), "%s 시설이 %s 지형에 놓임" % [site, ground])
+            assert(ForagingSystem.is_event_fit_for_terrain(site_grid.get_active_event_id(sc), ground), "%s 이벤트가 %s 지형에 놓임" % [site_grid.get_active_event_id(sc), ground])
+    for site: StringName in hex_script.POI_TERRAINS:
+        assert(int(site_counts.get(site, 0)) > 0, "%s 시설이 하나도 없음" % site)
+    var marsh_grid = hex_script.new()
+    marsh_grid.set_tile(Vector2i.ZERO, &"plain", hex_script.VisibilityState.VISIBLE)
+    marsh_grid.set_tile(Vector2i(1, 0), &"marsh", hex_script.VisibilityState.EXPLORED)
+    marsh_grid.set_tile(Vector2i(2, 0), &"marsh", hex_script.VisibilityState.UNEXPLORED)
+    for mc: Vector2i in [Vector2i(1, 0), Vector2i(2, 0)]:
+        marsh_grid.set_tile_poi(mc, &"house")
+    var marsh_back = hex_script.new()
+    assert(marsh_back.import_tile_progress(JSON.parse_string(JSON.stringify(marsh_grid.export_tile_progress()))), "습지 세이브 불러오기 실패")
+    assert(marsh_back.get_poi_type(Vector2i(1, 0)) == &"house" and marsh_back.get_poi_type(Vector2i(2, 0)).is_empty(), "이미 본 습지의 집은 남고, 못 본 습지의 집은 사라져야 함")
+    print("[PASS] 시설·이벤트 지형 적합성 확인: %s" % [site_counts])
     print("[PASS] 특수 타일 11종 배치·발견 정신력·방향 힌트 확인")
     print("[PASS] 캠프파이어 타일 직렬화 및 일차·소음 기반 동적 적 스폰 확인")
     quit(0)

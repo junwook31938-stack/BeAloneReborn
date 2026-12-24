@@ -2432,6 +2432,12 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud2._tile_entity_label.text = "위협/대상: 좀비(낮음)"
 	for popover_key: String in ["status:day", "status:temp", "status:noise", "status:threat", "vital:hp", "vital:stress", "vital:body_temp", "tile:terrain", "tile:facility", "tile:threat"]:
 		assert(hud2.toggle_info_popover(popover_key) and hud2._popover_key == popover_key and not hud2._popover_title_label.text.is_empty() and not hud2._popover_desc_label.text.is_empty(), "%s 설명 누락" % popover_key)
+	hud2._foraging_system.accumulated_noise = 2
+	hud2.toggle_info_popover("status:noise")
+	assert(hud2._popover_value_label.text.contains("2 / %d" % hud2._foraging_system.noise_encounter_threshold) and hud2._popover_sections_box.get_child_count() == 6, "소음 설명은 현재 수치와 세 묶음의 설명을 보여야 함")
+	hud2._foraging_system.accumulated_noise = 0
+	hud2.toggle_info_popover("tile:threat")
+	assert(not hud2._popover_sections_box.visible, "다른 설명에는 소음 묶음이 남지 않아야 함")
 	var outside_click: InputEventMouseButton = InputEventMouseButton.new()
 	outside_click.button_index = MOUSE_BUTTON_LEFT
 	outside_click.pressed = true

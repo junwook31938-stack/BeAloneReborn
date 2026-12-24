@@ -101,6 +101,7 @@ const MAINTENANCE_FIRST_AID: StringName = &"first_aid"
 const MAINTENANCE_SALVAGE: StringName = &"salvage"
 const MAINTENANCE_IDS: Array[StringName] = [MAINTENANCE_COVER_TRACKS, MAINTENANCE_FIRST_AID, MAINTENANCE_SALVAGE]
 const MAINTENANCE_NOISE: int = 2
+const NOISE_POPOVER_WIDTH: float = 520.0
 const MAINTENANCE_TRAIL_RADIUS: int = 3
 const MAINTENANCE_HP: int = 6
 const MAINTENANCE_SANITY: int = 4
@@ -302,6 +303,7 @@ var _tile_terrain_icon: Control = null
 var _tile_poi_row: Control = null
 var _tile_threat_row: Control = null
 var _noise_detail_text: String = "주변이 조용합니다."
+var _noise_box: HBoxContainer = null
 # 클릭 설명 팝오버: key -> {"control", "provider"}
 var _popover_targets: Dictionary = {}
 var _popover_layer: Control = null
@@ -311,6 +313,7 @@ var _popover_icon: TextureRect = null
 var _popover_title_label: Label = null
 var _popover_value_label: Label = null
 var _popover_desc_label: Label = null
+var _popover_sections_box: VBoxContainer = null # 소제목이 딸린 긴 설명 (소음)
 var _last_tapped_card_index: int = -1
 var _last_card_tap_msec: int = 0
 var _popover_items_box: VBoxContainer = null # 가방에서 바로 쓸 아이템 목록 (제목 + 스크롤 + 안내)
@@ -5065,9 +5068,13 @@ func _compose_top_status_ribbon() -> void:
 	status_vbox.add_child(noise_row)
 	_top_temp_label.reparent(noise_row, false)
 	var noise_icon: Texture2D = _get_hud_icon("icon_noise")
+	_noise_box = HBoxContainer.new() # 아이콘과 글자 어느 쪽을 눌러도 설명이 열린다
+	_noise_box.add_theme_constant_override("separation", 5)
+	_noise_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	noise_row.add_child(_noise_box)
 	if noise_icon != null:
-		noise_row.add_child(_create_icon_rect(noise_icon, 34.0))
-	_noise_label.reparent(noise_row, false)
+		_noise_box.add_child(_create_icon_rect(noise_icon, 34.0))
+	_noise_label.reparent(_noise_box, false)
 	_noise_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_noise_label.clip_text = true
 	_noise_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -5297,9 +5304,58 @@ func _refresh_info_popover() -> void:
 	_popover_desc_label.text = str(data.get("desc", ""))
 	_popover_desc_label.custom_minimum_size.x = float(data.get("width", 210.0))
 	_popover_desc_label.visible = not _popover_desc_label.text.is_empty()
+	_fill_popover_sections(data.get("sections", []) as Array, float(data.get("width", 210.0)))
 	_fill_popover_items(data.get("items", []) as Array, str(data.get("note", "")))
 	_place_info_popover((entry["control"] as Control).get_global_rect())
 	_place_info_popover.call_deferred((entry["control"] as Control).get_global_rect()) # 줄바꿈 높이가 정해진 뒤 한 번 더 맞춘다
+
+
+## sections: 소제목과 본문 쌍의 목록 [[제목, 본문], ...]
+func _fill_popover_sections(sections: Array, width: float) -> void:
+	_clear_container_children(_popover_sections_box)
+	_popover_sections_box.visible = not sections.is_empty()
+	for section: Array in sections:
+		for part: int in range(2):
+			var label: Label = _create_kit_label(str(section[part]), MIN_FONT_SIZE, COLOR_CAUTION if part == 0 else COLOR_TEXT)
+			label.custom_minimum_size.x = width
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_popover_sections_box.add_child(label)
+
+
+## 소음 설명창: 지금 쌓인 양, 소음이 나는 행동, 쌓였을 때 생기는 일, 줄이는 방법. 수치는 모두 규칙의 상수에서 읽는다.
+func _build_noise_popover() -> Dictionary:
+	var foraging: ForagingSystem = _foraging_system as ForagingSystem
+	var data: Dictionary = {"icon": _get_hud_icon("icon_noise"), "title": _tr("ui.noise.title", "소음"), "value": "", "desc": _noise_detail_text}
+	if foraging == null or foraging.noise_encounter_threshold <= 0:
+		return data
+	var coord: Vector2i = _get_current_player_coord()
+	var limit: int = foraging.noise_encounter_threshold
+	var level: String = str(foraging.get_noise_status_summary()["level"])
+	var move_chance: int = roundi(foraging.get_loud_noise_chance(&"move", _get_player_terrain(), -1, _game_state) * 100.0)
+	var forage_chance: int = roundi(foraging.get_loud_noise_chance(&"forage", _get_player_terrain(), -1, _game_state) * 100.0)
+	var forage_noise: int = foraging.get_tile_forage_noise(coord)
+	data["value"] = _tr("ui.noise.now", "지금 %d / %d · %s", [foraging.accumulated_noise, limit, _tr("ui.noise.level.%s" % level)])
+	data["desc"] = _tr("ui.noise.effects.limit", "", [limit])
+	data["width"] = NOISE_POPOVER_WIDTH
+	data["sections"] = [
+		[_tr("ui.noise.causes"), "\n".join([
+			_tr("ui.noise.causes.forage", "", [forage_noise]) if forage_noise > 0 else _tr("ui.noise.causes.no_forage"),
+			_tr("ui.noise.causes.deep", "", [SpecialTiles.DEEP_NOISE, SpecialTiles.DEEP_LOUD_NOISE]),
+			_tr("ui.noise.causes.gun", "", [GameStateScript.get_fire_noise("pistol"), GameStateScript.get_fire_noise("hunting_rifle"), GameStateScript.get_fire_noise("shotgun")]),
+			_tr("ui.noise.causes.other", "", [ForagingSystem.ROAD_NOISE_BONUS]),
+		])],
+		[_tr("ui.noise.effects"), "\n".join([
+			_tr("ui.noise.effects.chance", "", [move_chance, forage_chance]) if forage_noise > 0 else _tr("ui.noise.effects.move_chance", "", [move_chance]),
+			_tr("ui.noise.effects.half", "", [ceili(limit * 0.5)]),
+		])],
+		[_tr("ui.noise.lower"), _tr("ui.noise.lower.desc", "", [MAINTENANCE_NOISE])],
+	]
+	return data
+
+
+func _get_player_terrain() -> StringName:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	return grid.get_terrain(grid.player_coord) if grid != null else &""
 
 
 ## items: 아이템마다 {"text", "icon", "disabled", "action"}
@@ -5466,6 +5522,10 @@ func _build_info_popover() -> void:
 	_popover_title_label = labels[0]
 	_popover_value_label = labels[1]
 	_popover_desc_label = labels[2]
+	_popover_sections_box = VBoxContainer.new()
+	_popover_sections_box.name = "PopoverSections"
+	_popover_sections_box.add_theme_constant_override("separation", 0)
+	col.add_child(_popover_sections_box)
 	_popover_items_box = VBoxContainer.new()
 	_popover_items_box.name = "PopoverItems"
 	_popover_items_box.visible = false
@@ -5546,9 +5606,7 @@ func _register_status_popovers() -> void:
 		"icon": _load_cached_item_texture("res://art/ui/icons/icon_debuff_hypothermia.png"), "title": "외기", "value": _top_temp_label.text,
 		"desc": "외기는 날마다 내려갑니다. 밤마다 외기에 따라 체온이 오르내리며, 방한 외투·모닥불·거점·동굴이 추위를 막아 줍니다.",
 	})
-	_register_popover_target("status:noise", _noise_label, func() -> Dictionary: return {
-		"icon": _get_hud_icon("icon_noise"), "title": "소음", "value": _noise_label.text.trim_prefix("소음: "), "desc": _noise_detail_text,
-	})
+	_register_popover_target("status:noise", _noise_box, _build_noise_popover)
 	_register_popover_target("status:threat", _threat_box, func() -> Dictionary:
 		var fc: Dictionary = get_current_threat_forecast()
 		return {"icon": _get_hud_icon("icon_defense"), "title": "위협: %s" % str(fc["tier_label"]), "value": "Day %d · 적 %s" % [int(fc["day"]), str(fc["threat_label"])], "desc": str(fc["forecast"])}

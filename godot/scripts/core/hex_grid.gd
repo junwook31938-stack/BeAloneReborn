@@ -103,6 +103,8 @@ const TERRAIN_VARIANTS: Dictionary = {
 	TERRAIN_MOUNTAIN: [[TERRAIN_WASTELAND, 0.40]],
 }
 
+const EVENT_FIT_ATTEMPTS: int = 8
+
 const POI_NONE: StringName = &""
 const POI_HOUSE: StringName = &"house"
 const POI_TENT: StringName = &"tent"
@@ -119,6 +121,16 @@ const POI_TABLE: Dictionary = {
 	POI_CAVE: {"label": "동굴", "short": "굴", "default_drops": 1},
 	POI_LAB: {"label": "연구소", "short": "연", "default_drops": 3},
 }
+
+# 시설마다 어울리는 지형. 여기 없는 지형(습지 등)에는 새로 놓지 않는다. 표에 없는 시설은 저마다의 규칙을 따른다.
+const POI_TERRAINS: Dictionary = {
+	POI_HOUSE: [TERRAIN_PLAIN, TERRAIN_FARMLAND, TERRAIN_RUINS, TERRAIN_CITY, TERRAIN_HILL],
+	POI_TENT: [TERRAIN_PLAIN, TERRAIN_FARMLAND, TERRAIN_FOREST, TERRAIN_HILL],
+	POI_SUPPLY_POST: [TERRAIN_PLAIN, TERRAIN_FARMLAND, TERRAIN_FOREST, TERRAIN_HILL, TERRAIN_RUINS, TERRAIN_CITY],
+	POI_WINDMILL: [TERRAIN_PLAIN, TERRAIN_FARMLAND],
+	POI_CAVE: [TERRAIN_HILL, TERRAIN_FOREST, TERRAIN_PLAIN],
+}
+const POI_SUBSTITUTES: Dictionary = {POI_HOUSE: POI_TENT, POI_TENT: POI_HOUSE} # 숲의 집은 텐트로, 폐허·도시의 텐트는 집으로
 
 # 진입·설치 시 거점(GameState.has_shelter)으로 인정하는 POI
 const SHELTER_POI_TYPES: Array[StringName] = [POI_HOUSE, POI_TENT, POI_CAVE]
@@ -672,7 +684,12 @@ func _get_current_day() -> int:
 func _pick_tile_event_id(coord: Vector2i) -> StringName:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = hash([map_seed, coord.x, coord.y, "tile_event"])
-	return ForagingSystem.pick_map_event_id(rng.randf(), _get_current_day())
+	var terrain: StringName = get_terrain(coord)
+	for attempt: int in range(EVENT_FIT_ATTEMPTS):
+		var event_id: StringName = ForagingSystem.pick_map_event_id(rng.randf(), _get_current_day())
+		if ForagingSystem.is_event_fit_for_terrain(event_id, terrain):
+			return event_id
+	return &"supply_cache"
 
 
 ## GDD v0.3.4~v0.3.6: 타일 위 적·좀비·약탈자·생존자 엔티티 및 예상 이동경로 설정/조회
@@ -2164,6 +2181,7 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 
 	for key: Variant in _tiles.keys():
 		_apply_terrain_variant(key as Vector2i)
+		_fit_sites_to_terrain(key as Vector2i)
 
 	player_coord = Vector2i.ZERO
 	set_visit_count(player_coord, 1)
@@ -2759,7 +2777,20 @@ func _generate_tile_at(coord: Vector2i) -> void:
 		elif not is_road:
 			_try_place_landmark(coord, terrain)
 	_apply_terrain_variant(coord)
+	_fit_sites_to_terrain(coord)
 	SpecialTiles.try_place(self, coord)
+
+
+## 지형이 정해진 뒤, 어울리지 않는 시설과 이벤트를 바꾸거나 치운다. 위치 난수를 따로 써서 다른 칸의 배치는 바뀌지 않는다.
+func _fit_sites_to_terrain(coord: Vector2i) -> void:
+	var terrain: StringName = get_terrain(coord)
+	var poi: StringName = get_poi_type(coord)
+	if POI_TERRAINS.has(poi) and not (POI_TERRAINS[poi] as Array).has(terrain):
+		var substitute: StringName = POI_SUBSTITUTES.get(poi, POI_NONE)
+		set_tile_poi(coord, substitute if substitute != POI_NONE and (POI_TERRAINS[substitute] as Array).has(terrain) else POI_NONE)
+	var event_id: StringName = get_active_event_id(coord)
+	if not event_id.is_empty() and not ForagingSystem.is_event_fit_for_terrain(event_id, terrain):
+		set_tile_event(coord, _pick_tile_event_id(coord))
 
 
 ## 풍차(평지)와 동굴(언덕이거나 산에 붙은 칸)을 드물게 놓는다. 별도 난수라 기존 배치는 바뀌지 않는다.
@@ -2935,6 +2966,8 @@ func import_tile_progress(data: Dictionary) -> bool:
 				set_tile_road(coord, true)
 			if bool(t_dict.get("has_bridge", false)):
 				set_tile_bridge(coord, true)
+			if vis_int == VisibilityState.UNEXPLORED: # 이미 본 칸은 그대로 두고, 아직 못 본 칸만 새 배치 규칙에 맞춘다
+				_fit_sites_to_terrain(coord)
 			if bool(t_dict.get("has_campfire", false)):
 				set_tile_campfire(coord, true)
 			(_tiles[coord] as Dictionary)["trap"] = maxi(0, int(t_dict.get("trap", 0))) # 구버전 세이브에는 없다

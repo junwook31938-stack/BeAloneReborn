@@ -433,6 +433,15 @@ const EVENT_CHECKS: Dictionary = {
 const EVENT_HOOK_BONUS: int = 2 # 갈고리 밧줄은 민첩·손재주 판정 어디에나 도움이 된다
 const EVENT_STAT_LABELS: Dictionary = {"strength": "근력", "agility": "민첩", "investigation": "조사", "medicine": "의술", "finesse": "손재주", "willpower": "정신력"}
 
+# 특정 지형에만 어울리는 이벤트. 여기 없는 이벤트는 어디에나 나온다.
+const EVENT_TERRAINS: Dictionary = {
+	&"abandoned_car": [&"plain", &"farmland", &"ruins", &"city", &"wasteland"],
+	&"checkpoint": [&"plain", &"farmland", &"ruins", &"city", &"wasteland"],
+	&"hunting_trail": [&"plain", &"farmland", &"forest", &"hill", &"marsh"],
+	&"shrine_camp": [&"plain", &"farmland", &"forest", &"hill"],
+	&"well_spring": [&"plain", &"farmland", &"forest", &"hill", &"ruins"],
+}
+
 const MAP_EVENTS: Dictionary = {
 	&"supply_cache": {
 		"id": &"supply_cache",
@@ -849,6 +858,15 @@ func get_forage_noise(terrain: StringName, day_override: int = -1) -> int:
 	return base_noise + int(scaling.get("noise_bonus", 0))
 
 
+## 이 칸에서 한 번 채집할 때 실제로 쌓이는 소음 (특수 타일의 조용한 수색, 도로 보너스 포함).
+func get_tile_forage_noise(coord: Vector2i, day_override: int = -1) -> int:
+	if _hex_grid == null:
+		return 0
+	var is_quiet_search: bool = not _hex_grid.get_special_type(coord).is_empty() and _hex_grid.get_remaining_drop_count(coord) > 0
+	var noise: int = SpecialTiles.SEARCH_NOISE if is_quiet_search else get_forage_noise(_hex_grid.get_terrain(coord), day_override)
+	return noise + (ROAD_NOISE_BONUS if noise > 0 and _is_connected_road(coord) else 0)
+
+
 ## 일차 진행에 따른 채집 소음/도주 감쇠/맵 이벤트 스케일링 테이블을 반환한다.
 static func get_day_scaling(day: int) -> Dictionary:
 	var d: int = maxi(1, day)
@@ -1073,9 +1091,7 @@ func forage_at(
 	var success_chance: float = _apply_luck_to_success_chance(get_forage_success_chance_for_visits(visit_count), luck_pct)
 	var special: StringName = _hex_grid.get_special_type(coord)
 	var is_quiet_search: bool = not special.is_empty() and _hex_grid.get_remaining_drop_count(coord) > 0
-	var noise_gain: int = SpecialTiles.SEARCH_NOISE if is_quiet_search else get_forage_noise(terrain, current_day)
-	if noise_gain > 0 and _is_connected_road(coord):
-		noise_gain += ROAD_NOISE_BONUS
+	var noise_gain: int = get_tile_forage_noise(coord, current_day)
 	var infection_gain: int = int(POI_FORAGE_INFECTION.get(poi_type, SpecialTiles.SEARCH_INFECTION.get(special, 0)))
 
 	# 재방문 타일 채집 확률 판정 실패 시 AP·소음은 소모되지만 드롭 없음
@@ -2605,6 +2621,10 @@ static func pick_map_event_id(unit_roll: float, day: int) -> StringName:
 		if cursor < 0.0:
 			return StringName(key)
 	return &"supply_cache"
+
+
+static func is_event_fit_for_terrain(event_id: StringName, terrain: StringName) -> bool:
+	return not EVENT_TERRAINS.has(event_id) or (EVENT_TERRAINS[event_id] as Array).has(terrain)
 
 
 static func get_event_check_fail(event_id: StringName) -> Dictionary:

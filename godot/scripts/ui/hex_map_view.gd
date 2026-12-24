@@ -93,6 +93,8 @@ const EVENT_TOKENS: Dictionary = {
 	&"quarantine_crate": ["token_airdrop_relief_crate.png", Rect2(137, 257, 776, 547)],
 }
 const EVENT_TOKEN_SOURCE_SIZE: float = 1024.0
+const EVENT_TOKEN_SCALE: float = 1.06 # 그림의 긴 변 (hex_size 배수)
+const EVENT_TOKEN_SCALE_LARGE: Dictionary = {&"shrine_camp": 1.27, &"quarantine_crate": 1.27} # 납작한 야영지와 구호물자는 같은 폭이면 작아 보인다
 const EVAC_TOKEN: Array = ["res://art/tokens/token_evac_point.png", Rect2(79, 104, 866, 773)]
 # 물가 없는 호수 그림. 이어진 호수는 이 그림 위에 뭍과 맞닿은 변에만 물가를 얹는다
 const LAKE_OPEN_KEY: StringName = &"lake_open"
@@ -110,7 +112,9 @@ const COLOR_FOOTPRINT: Color = Color(0.30, 0.19, 0.10, 0.95)
 const COLOR_FOOTPRINT_EDGE: Color = Color(1.0, 0.97, 0.88, 0.95)
 const FOOTPRINT_COUNT: int = 3
 const ANIMAL_PIECE_SCALE: Dictionary = {&"rabbit": 1.44, &"deer": 1.86} # 그림 한 변의 크기 (hex_size 배수)
-const POI_PIECE_SCALE: float = 1.35 # 집·텐트·풍차·보급소·동굴. 그림 둘레에 여백이 있어 보이는 폭은 이것의 약 2/3
+const POI_PIECE_SCALE: float = 1.62 # 집·텐트·풍차·보급소·동굴. 그림 둘레에 여백이 있어 보이는 폭은 이것의 약 2/3
+const POI_TENT_PIECE_SCALE: float = 1.86 # 텐트 그림은 납작해서 같은 배율이면 작아 보인다
+const PIECE_OUTLINE_ALPHA: float = 0.30 # 시설·이벤트 그림의 짙은 테두리. 풀밭이나 강 위에서도 윤곽이 보이게 한다
 const SPECIAL_POI_PIECE_SCALE: float = 1.60
 const ANIMAL_PIECE_FEET: float = 0.84 # 그림에서 발이 닿는 높이
 const COLOR_NOISE_ALERT: Color = Color(0.86, 0.36, 0.14, 1.0)
@@ -1756,11 +1760,11 @@ func _draw_tile_markers(
 		var poi_tex: Texture2D = _load_board_piece_texture(poi_path)
 		if poi_tex != null:
 			var is_small_poi: bool = grid.get_special_type(coord).is_empty()
-			var p_sz: float = hex_size * (POI_PIECE_SCALE if is_small_poi else SPECIAL_POI_PIECE_SCALE)
-			if is_small_poi and not is_depleted:
-				draw_circle(center, hex_size * 0.60, Color(0.99, 0.96, 0.86, 0.45 * alpha)) # 이벤트 토큰과 같은 밝은 받침
+			var p_sz: float = hex_size * (POI_TENT_PIECE_SCALE if poi_type == HexGrid.POI_TENT else POI_PIECE_SCALE if is_small_poi else SPECIAL_POI_PIECE_SCALE)
 			var p_rect: Rect2 = Rect2(center.x - p_sz * 0.5, center.y - p_sz * 0.62, p_sz, p_sz)
 			var p_alpha: float = alpha * (0.48 if is_depleted else 0.98)
+			if not is_depleted:
+				_draw_piece_outline(poi_tex, p_rect, Rect2(Vector2.ZERO, poi_tex.get_size()), alpha)
 			draw_texture_rect(poi_tex, p_rect, false, Color(1.0, 1.0, 1.0, p_alpha))
 	if has_camp:
 		var camp_tex: Texture2D = _load_board_piece_texture("res://art/miniatures/poi_campfire.png")
@@ -1925,15 +1929,24 @@ func _draw_tile_event(coord: Vector2i, center: Vector2, alpha: float, font: Font
 	var is_shared: bool = coord == grid.player_coord or grid.get_poi_type(coord) != HexGrid.POI_NONE or not grid.get_tile_entity(coord).is_empty()
 	var src: Rect2 = EVENT_TOKENS[info["id"]][1]
 	var unit: float = float(token.get_width()) / EVENT_TOKEN_SOURCE_SIZE
-	var draw_scale: float = hex_size * (0.66 if is_shared else 1.06) / maxf(src.size.x, src.size.y)
+	var draw_scale: float = hex_size * (0.66 if is_shared else float(EVENT_TOKEN_SCALE_LARGE.get(info["id"], EVENT_TOKEN_SCALE))) / maxf(src.size.x, src.size.y)
 	var draw_size: Vector2 = src.size * draw_scale
 	var token_center: Vector2 = center + (Vector2(-hex_size * 0.42, -hex_size * 0.12) if is_shared else Vector2.ZERO)
 	var tint: Color = Color(0.62, 0.58, 0.52, 0.42 * alpha) if state == &"consumed" and not grid.has_well(coord) else Color(1.0, 1.0, 1.0, alpha)
+	var token_rect: Rect2 = Rect2(token_center - draw_size * 0.5, draw_size)
+	var token_region: Rect2 = Rect2(src.position * unit, src.size * unit)
 	if state == &"active":
-		draw_circle(token_center, draw_scale * maxf(src.size.x, src.size.y) * 0.54, Color(0.99, 0.96, 0.86, 0.45 * alpha)) # 숲·폐허 위에서도 토큰이 묻히지 않게 밝은 받침
-	draw_texture_rect_region(token, Rect2(token_center - draw_size * 0.5, draw_size), Rect2(src.position * unit, src.size * unit), tint)
+		_draw_piece_outline(token, token_rect, token_region, alpha)
+	draw_texture_rect_region(token, token_rect, token_region, tint)
 	if state == &"active":
 		_draw_event_marker(info, badge_pos + (Vector2(0.0, -hex_size * 0.16) if is_shared else Vector2.ZERO), alpha, font, 0.72)
+
+
+## 그림을 짙은 색으로 조금씩 밀어 그려 윤곽선을 만든다. 본 그림보다 먼저 부른다.
+func _draw_piece_outline(texture: Texture2D, rect: Rect2, region: Rect2, alpha: float) -> void:
+	var offset: float = maxf(1.2, hex_size * 0.028)
+	for direction: Vector2 in [Vector2(-0.7, -0.7), Vector2(0.7, -0.7), Vector2(-0.7, 0.7), Vector2(0.7, 0.7)]:
+		draw_texture_rect_region(texture, Rect2(rect.position + direction * offset, rect.size), region, Color(0.0, 0.0, 0.0, PIECE_OUTLINE_ALPHA * alpha))
 
 
 ## 타일 이벤트 마커: 활성(위협도 색 테두리 + !) / 안개 속 미확인(?) / 소진(반투명 잔해)
