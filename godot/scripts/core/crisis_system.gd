@@ -9,7 +9,7 @@ const LABELS: Dictionary = {COLD_WAVE: "한파", HORDE: "좀비 떼"}
 const HINTS: Dictionary = {COLD_WAVE: "모닥불, 방한 외투, 거점으로 대비하세요", HORDE: "덫을 놓거나 숲에 조용히 숨으세요"}
 const INTERVAL_DAYS: int = 10 # GameState.BALANCE_PARAMS의 crisis_interval로 바꿀 수 있다
 const WARNING_DAYS: int = 3
-const HORDE_DAYS: int = 4 # WARNING_DAYS와 더해도 간격보다 짧아야 한다
+const HORDE_DAYS: int = 5 # 한 턴에 1칸씩 걸어와 닿을 시간. WARNING_DAYS와 더해도 간격보다 짧아야 한다
 const SURVIVED_STRESS: int = -10
 
 # 한파: 외기가 drop만큼 더 내려가되 floor 밑으로는 가지 않는다. 체감 온도가 FROSTBITE_FELT_TEMP보다 낮은 밤마다 체력을 잃는다
@@ -24,8 +24,7 @@ const COLD_WAVE_RULES: Dictionary = {
 const HORDE_SIZE: Dictionary = {&"easy": 3, &"normal": 4, &"hardcore": 4}
 const HORDE_GROWTH_DAYS: int = 60
 const HORDE_MAX_GROWTH: int = 1
-const HORDE_DISTANCE: Vector2i = Vector2i(4, 6) # 나타나는 거리(칸): 최소, 최대
-const HORDE_STEPS: int = 2 # 떼로 움직이는 좀비가 한 턴에 가는 칸 수
+const HORDE_DISTANCE: Vector2i = Vector2i(3, 4) # 나타나는 거리(칸): 최소, 최대
 const HIDE_NOISE_LIMIT: int = 3 # 숲에 숨고 누적 소음이 이보다 작으면 떼가 방향을 잃는다
 
 

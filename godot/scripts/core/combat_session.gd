@@ -148,8 +148,8 @@ const ROBBER_LOOT_IDS: Array[String] = ["canned_food", "water_bottle", "bandage"
 
 # 도감에 적는 적의 특징 (지도와 전투에서 실제로 적용되는 규칙)
 const ENEMY_TRAITS: Dictionary = { # [겪은 일의 이름(GameState.discover_trait), 도감 문구]
-	&"zombie": [["marsh_stuck", "습지를 피하지 않고, 빠지면 2턴 뒤 가라앉음"], ["trap:zombie", "덫을 알아보지 못하고 밟음"], ["horde", "떼로 몰려올 때는 한 턴에 2칸 이동. 소음을 줄이고 숲에 숨으면 방향을 잃음"]],
-	&"raider": [["rob:raider", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["search:raider", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["trap_aware:raider", "덫을 알아보고 피해 감"]],
+	&"zombie": [["marsh_stuck", "습지를 피하지 않고, 빠지면 2턴 뒤 가라앉음"], ["trap:zombie", "덫을 알아보지 못하고 밟음"], ["horde", "떼로 몰려와도 소음을 줄이고 숲에 숨으면 방향을 잃음"]],
+	&"raider": [["rob:raider", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["search:raider", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["fast:raider", "도로에서는 한 턴에 2칸 이동"], ["trap_aware:raider", "덫을 알아보고 피해 감"]],
 	&"feral_dog": [["scent:feral_dog", "숨어 있어도 냄새로 찾아냄"], ["pack", "둘 이상 모이면 공격 +1"], ["farmland_scent:feral_dog", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔"], ["trap:feral_dog", "덫을 알아보지 못하고 밟음"]],
 	&"infected_brute": [["trap:infected_brute", "밟은 덫을 부수지만 피해는 입음"]],
 	&"scavenger": [["rob:scavenger", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["search:scavenger", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["fast", "도로와 평지에서는 한 턴에 2칸 이동"], ["trap_aware:scavenger", "덫을 알아보고 피해 감"]],

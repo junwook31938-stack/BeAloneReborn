@@ -947,8 +947,10 @@ static func get_enemy_turn_steps(entity_type: StringName) -> int:
 			return 1
 
 
-## 실제 턴당 이동력. 방랑 약탈꾼은 도로에서 출발하거나 첫 칸까지 평지로 이어질 때만 2칸 움직인다.
+## 실제 턴당 이동력. 사람은 길이 좋으면 2칸 움직인다: 약탈자는 도로에서 출발할 때, 방랑 약탈꾼은 첫 칸까지 평지로 이어질 때도.
 func get_enemy_steps_for_move(entity_type: StringName, from_coord: Vector2i, first_dest: Vector2i) -> int:
+	if entity_type == &"raider":
+		return 2 if is_road_tile(from_coord) else 1
 	if entity_type == &"scavenger":
 		var on_open_ground: bool = get_terrain(from_coord) == TERRAIN_PLAIN and get_terrain(first_dest) == TERRAIN_PLAIN
 		return 2 if is_road_tile(from_coord) or on_open_ground else 1
@@ -1032,8 +1034,11 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 				})
 				break
 
-		if steps_taken > 1 and _has_member_of(ent, [&"scavenger"]) and get_visibility(cur_coord) == VisibilityState.VISIBLE:
-			_discover("fast")
+		if steps_taken > 1 and get_visibility(cur_coord) == VisibilityState.VISIBLE:
+			if _has_member_of(ent, [&"scavenger"]):
+				_discover("fast")
+			if _has_member_of(ent, [&"raider"]):
+				_discover("fast:raider")
 		_discover_trap_avoidance(start_coord, cur_coord, ent)
 		if steps_taken > 0:
 			var moved_entry: Dictionary = {
@@ -1505,7 +1510,7 @@ func _plan_enemy_turn_path(coord: Vector2i, ent: Dictionary, occupied: Dictionar
 		if path.size() == 1 and steps_override <= 0:
 			step_limit = 99
 			for member: Dictionary in mobile: # 무리는 가장 느린 적에게 맞춘다
-				var member_steps: int = CrisisSystem.HORDE_STEPS if CrisisSystem.is_horde_member(member) else get_enemy_steps_for_move(StringName(str(member["type"])), coord, dest)
+				var member_steps: int = get_enemy_steps_for_move(StringName(str(member["type"])), coord, dest)
 				step_limit = mini(step_limit, member_steps)
 		planned = _advance_planned_path(planned, current, dest)
 		if dest == player_coord and bool(ent.get("fresh", false)):

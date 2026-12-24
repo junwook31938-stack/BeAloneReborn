@@ -4821,7 +4821,7 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.outdoor_temp = 20.0
 	assert(foraging.get_campfire_block_reason(gs) == &"has_shelter", "춥지 않으면 거점에서 불을 피우지 않음")
 
-	# 좀비 떼: 예고한 방향에서 나타나 한 턴에 2칸씩 다가오고, 끝나면 흩어진다. 다른 적은 남는다
+	# 좀비 떼: 예고한 방향에서 나타나 한 턴에 1칸씩 다가오고, 끝나면 흩어진다. 다른 적은 남는다
 	for row: Array in [[&"easy", 3], [&"normal", 4], [&"hardcore", 4]]:
 		_start_crisis_run(board, row[0], CrisisSystem.HORDE, 9)
 		assert(CrisisSystem.get_horde_size(row[0], 10) == row[1] and CrisisSystem.get_horde_size(row[0], 60) == row[1] + 1, "떼의 크기 불일치")
@@ -4831,7 +4831,7 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 		var aim: Vector2 = HexGrid.axial_to_pixel(HexGrid.AXIAL_DIRECTIONS[CrisisSystem.get_horde_direction(gs, 1)], 1.0)
 		for entry: Dictionary in grid.get_hostile_entities():
 			var distance: int = HexGrid.hex_distance(Vector2i.ZERO, entry["coord"])
-			assert(distance >= 4 and distance <= 6 and absf(aim.angle_to(HexGrid.axial_to_pixel(entry["coord"], 1.0))) < PI / 5.0, "떼가 나타난 자리 불일치: %s" % entry["coord"])
+			assert(distance >= 3 and distance <= 4 and absf(aim.angle_to(HexGrid.axial_to_pixel(entry["coord"], 1.0))) < PI / 5.0, "떼가 나타난 자리 불일치: %s" % entry["coord"])
 	grid.set_tile_entity(Vector2i(-7, 0), &"raider", "약탈꾼", "보통")
 	var saved_grid: Dictionary = JSON.parse_string(JSON.stringify(grid.export_tile_progress()))
 	var loaded_grid = HexGrid.new(gs)
@@ -4841,7 +4841,7 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 	for moved: Dictionary in report["moved"]:
 		if CrisisSystem.is_horde_member(moved["entity"]):
 			assert(HexGrid.hex_distance(Vector2i.ZERO, moved["to"]) < HexGrid.hex_distance(Vector2i.ZERO, moved["from"]), "떼는 다가와야 함")
-	assert(before.size() == 4 and report["moved"].any(func(moved: Dictionary) -> bool: return moved["steps"] == 2), "떼는 한 턴에 2칸 움직여야 함")
+	assert(before.size() == 4 and report["moved"].all(func(moved: Dictionary) -> bool: return moved["steps"] == 1), "좀비는 떼로 와도 한 턴에 1칸만 움직여야 함")
 	assert(CrisisSystem.disperse_horde(grid) == 4 and grid.get_hostile_count() == 1, "끝나면 떼만 사라져야 함")
 
 	# 숲에 숨고 조용하면 방향을 잃는다. 소음이 크거나 숨지 않으면 쫓아온다
@@ -4853,13 +4853,13 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(not grid.get_hostile_entities()[0]["entity"].has("last_seen_coord"), "방향을 잃으면 찾아가던 곳을 잊어야 함")
 
 	# 한 회차를 이어서: 턴 종료만으로 떼가 나타나고, 끝나는 날 사라지며 정신력이 오른다
-	_start_crisis_run(board, &"normal", CrisisSystem.HORDE, 13)
+	_start_crisis_run(board, &"normal", CrisisSystem.HORDE, 9 + CrisisSystem.HORDE_DAYS)
 	CrisisSystem.spawn_horde(grid, 4, 0, 10)
 	gs.modify_stress(40)
 	gs.advance_day(false)
 	var stress: int = gs.stress
 	hud._pass_crisis_night(gs.day)
-	assert(gs.day == 14 and CrisisSystem.count_horde(grid) == 0 and gs.stress == stress + CrisisSystem.SURVIVED_STRESS, "위기가 끝나면 떼가 흩어지고 정신력이 회복되어야 함")
+	assert(gs.day == 10 + CrisisSystem.HORDE_DAYS and CrisisSystem.count_horde(grid) == 0 and gs.stress == stress + CrisisSystem.SURVIVED_STRESS, "위기가 끝나면 떼가 흩어지고 정신력이 회복되어야 함")
 
 	# 화면 문구: 세 언어 모두, 한국어가 남지 않는다
 	var hangul: RegEx = RegEx.create_from_string("[가-힣]")

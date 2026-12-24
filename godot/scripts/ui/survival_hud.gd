@@ -894,7 +894,7 @@ func _ready() -> void:
 	if auto_bind_sibling_map_view and _hex_map_view == null:
 		_bind_hex_map_view(_find_sibling_hex_map_view())
 	call_deferred("_ensure_foraging_system")
-	_append_log("안내", "숫자가 있는 칸을 두 번 눌러 이동", COLOR_MUTED)
+	_append_log("안내", "주황 테두리 안의 칸을 두 번 눌러 이동", COLOR_MUTED)
 	refresh_from_state()
 	if auto_open_main_menu_on_ready and is_inside_tree():
 		auto_save_enabled = true
@@ -4633,7 +4633,7 @@ func _build_top_dock_bar() -> void:
 	_top_log_preview_labels.clear()
 	for line_idx: int in range(MAX_COLLAPSED_LOG_LINES):
 		var preview_lbl: Label = _create_label(
-			"[안내] 숫자가 있는 칸을 두 번 눌러 이동" if line_idx == 0 else "",
+			"[안내] 주황 테두리 안의 칸을 두 번 눌러 이동" if line_idx == 0 else "",
 			11,
 			COLOR_TEXT if line_idx == 0 else COLOR_MUTED
 		)

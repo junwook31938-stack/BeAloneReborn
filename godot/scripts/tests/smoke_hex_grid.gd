@@ -540,8 +540,31 @@ func _initialize() -> void:
     move_view._has_selected_coord = true
     var sight: int = reach_grid.get_effective_vision_radius()
     assert(move_view.try_move_to_selected() and stops == [&"enemy"], "새 적이 보이면 멈춰야 함")
-    assert(reach_grid.player_coord.x < 4 and move_state.current_ap == 4 - reach_grid.player_coord.x and not move_view.is_walking(), "멈추면 남은 AP가 그대로여야 함 (시야 %d)" % sight)
+    assert(reach_grid.player_coord.x < 4 and move_state.current_ap == 4 - reach_grid.player_coord.x, "멈추면 남은 AP가 그대로여야 함 (시야 %d)" % sight)
+    # 여러 칸을 가도 말은 한 번만 들었다 내려놓는다
+    reach_grid.set_tile_entity_members(Vector2i(5, 0), [] as Array[Dictionary])
+    reach_grid.player_coord = Vector2i.ZERO
+    move_state.current_ap = 4
+    move_view.motion_enabled = true
+    var motion_count: Array[int] = [0]
+    move_view.motion_started.connect(func() -> void: motion_count[0] += 1)
+    move_view._selected_coord = Vector2i(4, 0)
+    assert(move_view.try_move_to_selected() and motion_count[0] == 1 and move_view._motion._pieces.size() == 1, "먼 이동은 연출 한 번이어야 함")
+    var far_piece: Dictionary = move_view._motion._pieces[0]
+    assert(far_piece["from"] == Vector2i.ZERO and far_piece["to"] == Vector2i(4, 0) and far_piece["sec"] > move_view._motion.PLAYER_MOVE_SEC and far_piece["hop"] > move_view._motion.HOP_HEIGHT, "출발 칸에서 도착 칸까지 더 높고 길게 옮겨야 함")
     move_view.free()
+
+    # 적의 이동 칸 수: 좀비는 언제나 1칸, 사람은 길이 좋을 때만 2칸, 개는 2칸. 붉은 예상 경로도 같다
+    for speed_row: Array in [[&"zombie", 1, 1, 1], [&"infected_brute", 1, 1, 1], [&"armored_stalker", 1, 1, 1], [&"raider", 1, 1, 2], [&"scavenger", 1, 2, 2], [&"feral_dog", 2, 2, 2], [&"pack_alpha", 2, 2, 2]]:
+        for ground: int in range(3): # 폐허, 평지, 도로
+            var speed_grid = hex_script.new()
+            for sq: int in range(0, 9):
+                speed_grid.set_tile(Vector2i(sq, 0), &"ruins" if ground == 0 else &"plain", hex_script.VisibilityState.VISIBLE)
+                speed_grid.set_tile_road(Vector2i(sq, 0), ground == 2)
+            speed_grid.set_tile_entity(Vector2i(4, 0), speed_row[0], "적", "낮음")
+            speed_grid.set_entity_target(Vector2i(4, 0), Vector2i.ZERO)
+            var shown: Array = speed_grid.get_enemy_expected_path(Vector2i(4, 0))
+            assert(shown.size() - 1 == speed_row[ground + 1] and speed_grid.advance_enemies_turn()["moved"][0]["to"] == shown[-1], "%s의 이동 칸 수 불일치 (지면 %d): %s" % [speed_row[0], ground, shown])
     move_state.free()
 
     # V2-16) 강·도로: 시드별 길이·폐곡선·연결, 확장/세이브 일관성, 구버전 맵 보존, 안개 구분, 조각 중복 없음
