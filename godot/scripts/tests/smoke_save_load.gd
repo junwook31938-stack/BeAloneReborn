@@ -84,13 +84,13 @@ func _initialize() -> void:
 	var loaded_cards: Array = gs_loaded.get_cards()
 	assert(str((loaded_cards[0] as Dictionary).get("id", "")) == "knife", "첫 카드 id 복원 불일치")
 	assert(int((loaded_cards[0] as Dictionary).get("durability", -1)) == 8, "내구도 복원 불일치")
-	assert(int((load_res.get("extra", {}) as Dictionary).get("accumulated_noise", -1)) == 3, "extra 소음 복원 불일치")
+	assert(int((load_res.get("extra", {}) as Dictionary).get("accumulated_noise", -1)) == 3, "extra 값 복원 불일치")
 	assert(signal_counts[0] == 1 and signal_counts[1] == 1 and signal_counts[2] == 1 and signal_counts[3] == 1, "로드 시 4개 시그널이 발행되어야 함")
 	print("[PASS] 3. 저장/로드 왕복 및 시그널 발행 확인")
 
-	# 4) 사망(is_alive == false) 저장/복원 + HUD/ForagingSystem 소음 동기화 확인
+	# 4) 사망(is_alive == false) 저장/복원 + HUD/ForagingSystem 흔적 동기화 확인
 	var forage_sys = forage_script.new(null, gs_loaded, 42)
-	forage_sys.add_noise(3)
+	forage_sys.add_traces(3)
 	gs_loaded.set_hp(0)
 	assert(not gs_loaded.is_alive(), "HP 0은 사망 상태여야 함")
 
@@ -102,16 +102,16 @@ func _initialize() -> void:
 	var hud_save: Dictionary = hud.trigger_save(TEST_SAVE_PATH)
 	assert(bool(hud_save.get("ok", false)), "HUD 저장 실패")
 
-	# 상태와 소음을 일부러 변경한 뒤 HUD 로드로 복원 검증
+	# 상태와 흔적을 일부러 변경한 뒤 HUD 로드로 복원 검증
 	gs_loaded.reset_state(false)
-	forage_sys.reset_noise()
-	assert(gs_loaded.is_alive() and forage_sys.accumulated_noise == 0, "초기화 상태 확인")
+	forage_sys.reset_traces()
+	assert(gs_loaded.is_alive() and forage_sys.traces == 0, "초기화 상태 확인")
 
 	var hud_load: Dictionary = hud.trigger_load(TEST_SAVE_PATH)
 	assert(bool(hud_load.get("ok", false)), "HUD 로드 실패")
 	assert(not gs_loaded.is_alive() and gs_loaded.hp == 0, "사망 플래그(is_alive == false) 복원되어야 함")
-	assert(forage_sys.accumulated_noise == 3, "ForagingSystem 누적 소음(3)이 동기화되어야 함")
-	print("[PASS] 4. 사망 상태 복원 및 HUD·ForagingSystem 소음 동기화 확인")
+	assert(forage_sys.traces == 3, "ForagingSystem 흔적(3)이 동기화되어야 함")
+	print("[PASS] 4. 사망 상태 복원 및 HUD·ForagingSystem 흔적 동기화 확인")
 
 	# 5) N일 생존 클리어(is_victory) 도달, 저장/로드 호환, 사망 시 미승리, 리셋 초기화 확인
 	gs.reset_state(false)
@@ -136,7 +136,7 @@ func _initialize() -> void:
 	assert(gs.day == default_target and gs.is_victory() and gs.has_won(), "목표 일수 생존 도달 시 is_victory()는 true여야 함")
 
 	gs.add_card({"id": "trophy_note", "tags": ["유물"]}, true)
-	var win_save: Dictionary = gs.save_to_file(TEST_SAVE_PATH, {"accumulated_noise": 2})
+	var win_save: Dictionary = gs.save_to_file(TEST_SAVE_PATH, {"traces": 2})
 	assert(bool(win_save.get("ok", false)), "승리 상태 저장 실패")
 	gs_loaded.reset_state(false)
 	var win_load: Dictionary = gs_loaded.load_from_file(TEST_SAVE_PATH, false)
@@ -301,7 +301,7 @@ func _initialize() -> void:
 	# 9) HUD 2지선다 맵 이벤트 분기 적용 -> 세이브·로드 왕복 및 종료 상태 잠금 확인
 	gs_loaded.reset_state(false)
 	gs_loaded.set_stress(30)
-	forage_sys.reset_noise()
+	forage_sys.reset_traces()
 	hud.set_game_state(gs_loaded)
 	hud.set_foraging_system(forage_sys)
 
@@ -310,15 +310,16 @@ func _initialize() -> void:
 	assert(hud.present_map_event(ev_offer) and hud.has_pending_map_event(), "HUD 이벤트 오퍼 등록 실패")
 	var ev_resolved: Dictionary = hud.trigger_resolve_map_event(&"risky")
 	assert(bool(ev_resolved.get("ok", false)) and not hud.has_pending_map_event(), "HUD 이벤트 risky 분기 실행 실패")
-	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 2 and forage_sys.accumulated_noise == 2, "이벤트 분기 결과(STR 18, 카드 2장, 소음 2) 불일치")
+	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 2 and forage_sys.traces == 0 and int(ev_resolved["noise"]["size"]) == 2, "이벤트 분기 결과(STR 18, 카드 2장, 쌓이지 않는 소음 2) 불일치")
 
 	var ev_save: Dictionary = hud.trigger_save(TEST_SAVE_PATH)
 	assert(bool(ev_save.get("ok", false)), "이벤트 분기 후 세이브 실패")
 	gs_loaded.reset_state(false)
-	forage_sys.reset_noise()
+	forage_sys.reset_traces()
+	hud._clear_encounter()
 	var ev_load: Dictionary = hud.trigger_load(TEST_SAVE_PATH)
 	assert(bool(ev_load.get("ok", false)), "이벤트 분기 후 로드 실패")
-	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 2 and forage_sys.accumulated_noise == 2, "이벤트 분기 결과 세이브·로드 왕복 불일치")
+	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 2 and forage_sys.traces == 0, "이벤트 분기 결과 세이브·로드 왕복 불일치")
 
 	# 게임오버 상태에서는 이벤트 선택 실행 차단 확인
 	gs_loaded.set_hp(0)
@@ -335,7 +336,7 @@ func _initialize() -> void:
 	var grid_run = hex_grid_script.new()
 	grid_run.generate_demo_map(2, 101)
 	var forage_run = forage_script.new(grid_run, gs_run, 101)
-	forage_run.set_noise_encounter_threshold(0)
+	forage_run.set_traces_limit(0)
 
 	var hud_run = hud_script.new()
 	hud_run.auto_bind_sibling_map_view = false
@@ -617,7 +618,7 @@ func _initialize() -> void:
 	map_s3.set_game_state(gs_s3)
 	map_s3.set_grid(grid_s3)
 	var forage_s3 = forage_script.new(grid_s3, gs_s3, 303)
-	forage_s3.set_noise_encounter_threshold(0)
+	forage_s3.set_traces_limit(0)
 
 	var hud_s3 = hud_script.new()
 	hud_s3.auto_bind_sibling_map_view = false
@@ -701,7 +702,7 @@ func _initialize() -> void:
 	map_s4.set_game_state(gs_s4)
 	map_s4.set_grid(grid_s4)
 	var forage_s4 = forage_script.new(grid_s4, gs_s4, 404)
-	forage_s4.set_noise_encounter_threshold(0)
+	forage_s4.set_traces_limit(0)
 
 	var hud_s4 = hud_script.new()
 	hud_s4.auto_bind_sibling_map_view = false
@@ -792,7 +793,7 @@ func _initialize() -> void:
 	map_exp.set_game_state(gs_exp)
 	map_exp.set_grid(grid_exp)
 	var forage_exp = forage_script.new(grid_exp, gs_exp, 505)
-	forage_exp.set_noise_encounter_threshold(0)
+	forage_exp.set_traces_limit(0)
 
 	var hud_exp = hud_script.new()
 	hud_exp.auto_bind_sibling_map_view = false
@@ -1042,7 +1043,7 @@ func _initialize() -> void:
 		and is_equal_approx(hud_ux._right_panel.anchor_bottom, 1.0),
 		"모바일에서 생존 패널(상단)과 배낭/행동 패널(하단)이 분리되어야 함"
 	)
-	assert(hud_ux._top_unified_status_box.is_ancestor_of(hud_ux._noise_label) and hud_ux._top_unified_status_box.is_ancestor_of(hud_ux._day_label), "일차·체온·소음이 최상단 단일 통합 영역에 배치되어야 함")
+	assert(hud_ux._top_unified_status_box.is_ancestor_of(hud_ux._traces_label) and hud_ux._top_unified_status_box.is_ancestor_of(hud_ux._day_label), "일차·체온·흔적이 최상단 단일 통합 영역에 배치되어야 함")
 
 	var m_wide: Dictionary = hud_ux.apply_responsive_layout(Vector2(1280.0, 720.0))
 	assert(
@@ -1207,7 +1208,7 @@ func _initialize() -> void:
 	map_v33.set_game_state(gs_v33)
 	map_v33.set_grid(grid_v33)
 	var forage_v33 = forage_script.new(grid_v33, gs_v33, 333)
-	forage_v33.set_noise_encounter_threshold(0)
+	forage_v33.set_traces_limit(0)
 
 	var hud_v33 = hud_script.new()
 	hud_v33.auto_bind_sibling_map_view = false
@@ -1217,18 +1218,18 @@ func _initialize() -> void:
 	hud_v33.set_foraging_system(forage_v33)
 	hud_v33.apply_responsive_layout(Vector2(1280.0, 720.0))
 
-	# v0.3.4: 최상단 일차·체온·소음 통합, 중앙 1줄 로그, 좌하단 상태창(위)+스탯창(아래), 우하단 액션창(AP 포함), 로드 확인 모달, 3단 타일 인스펙터 확인
+	# v0.3.4: 최상단 일차·체온·흔적 통합, 중앙 1줄 로그, 좌하단 상태창(위)+스탯창(아래), 우하단 액션창(AP 포함), 로드 확인 모달, 3단 타일 인스펙터 확인
 	assert(
 		hud_v33._top_unified_status_box.is_ancestor_of(hud_v33._day_label)
 		and hud_v33._top_unified_status_box.is_ancestor_of(hud_v33._top_temp_label)
-		and hud_v33._top_unified_status_box.is_ancestor_of(hud_v33._noise_label),
-		"일차·체온·소음이 최상단 단일 통합 그룹 안에 배치되어야 함"
+		and hud_v33._top_unified_status_box.is_ancestor_of(hud_v33._traces_label),
+		"일차·체온·흔적이 최상단 단일 통합 그룹 안에 배치되어야 함"
 	)
 	assert(
 		hud_v33._top_bar_panel.is_ancestor_of(hud_v33._top_log_bar_box)
 		and hud_v33._top_vitals_ribbon_panel.is_ancestor_of(hud_v33._top_unified_status_box)
 		and hud_v33._top_unified_status_box.get_index() == 0,
-		"일차/체온/소음은 상단 바 맨 왼쪽에, 활동 로그는 별도 로그 바에 위치해야 함"
+		"일차/체온/흔적은 상단 바 맨 왼쪽에, 활동 로그는 별도 로그 바에 위치해야 함"
 	)
 	assert(
 		hud_v33._left_bottom_dock.is_ancestor_of(hud_v33._bottom_vitals_panel)
@@ -1336,7 +1337,7 @@ func _initialize() -> void:
 	grid_v35.set_player_coord(Vector2i(0, 0), true)
 
 	var forage_v35 = forage_script.new(grid_v35, gs_v35, 3535)
-	forage_v35.set_noise_encounter_threshold(forage_script.NOISE_ENCOUNTER_THRESHOLD)
+	forage_v35.set_traces_limit(forage_script.TRACES_LIMIT)
 
 	var hud_v35 = hud_script.new()
 	hud_v35.auto_bind_sibling_map_view = false
@@ -1366,30 +1367,31 @@ func _initialize() -> void:
 	assert(hud_v35._top_bar_panel.mouse_filter == Control.MOUSE_FILTER_IGNORE and hud_v35._top_log_bar_box.mouse_filter == Control.MOUSE_FILTER_PASS and hud_v35._right_panel.mouse_filter == Control.MOUSE_FILTER_PASS, "로그창은 맵 클릭 방해를 최소화하는 mouse_filter를 유지해야 함")
 
 	# 3) 이벤트 기반 소음 HUD 표기 (수치와 단계)
-	assert(hud_v35._noise_label.text == "소음 0/6 조용", "소음은 수치와 단계를 함께 보여야 함: %s" % hud_v35._noise_label.text)
-	forage_v35.add_noise(2, Vector2i(0, 0))
-	assert(hud_v35._noise_label.text == "소음 2/6 주의", "소음이 오르면 수치가 바뀌어야 함: %s" % hud_v35._noise_label.text)
-	var loud_hud_ev: Dictionary = forage_v35.roll_loud_noise_event(Vector2i(0, 0), &"forage", &"forest", gs_v35, 1.0, 0.0, false, &"zombie_and_survivor")
-	assert(bool(loud_hud_ev.get("triggered", false)), "확률적 큰 소음 이벤트 강제 발동 실패")
-	assert(hud_v35._noise_label.text == "소음 2/6 큼" and hud_v35._noise_detail_text.contains("좀비·주변 생존자"), "큰 소음 발생 시 HUD 소음 라벨에 반응 대상 알림이 표시되어야 함")
-	assert(hud_v35._top_log_preview_labels[0].text.contains("큰 소음 발생!"), "큰 소음 발생 알림이 상단 4줄 로그창 최상단에 기록되어야 함")
+	assert(hud_v35._traces_label.text == "흔적 0/6 적음", "흔적은 수치와 단계를 함께 보여야 함: %s" % hud_v35._traces_label.text)
+	forage_v35.add_traces(2, Vector2i(0, 0))
+	assert(hud_v35._traces_label.text == "흔적 2/6 주의", "흔적이 오르면 수치가 바뀌어야 함: %s" % hud_v35._traces_label.text)
+	forage_v35.make_noise(4, Vector2i.ZERO, &"event", false, gs_v35)
+	assert(hud_v35._traces_label.text == "흔적 2/6 주의", "소음은 흔적에 더해지면 안 됨")
+	assert(hud_v35._top_log_preview_labels[0].text.contains("소음 4"), "소음의 크기가 상단 로그에 기록되어야 함: %s" % hud_v35._top_log_preview_labels[0].text)
 
-	# 4) noise_state 포함 세이브/로드 왕복 + 구버전(noise_state 누락) 세이브 폴백 확인
-	assert(bool(hud_v35.trigger_save(TEST_SAVE_PATH).get("ok", false)), "v0.3.5 noise_state 포함 세이브 실패")
-	forage_v35.reset_noise()
-	assert(hud_v35._noise_label.text == "소음 0/6 조용", "리셋 후 소음 라벨은 0으로 복귀해야 함")
-	assert(bool(hud_v35.trigger_load(TEST_SAVE_PATH).get("ok", false)), "v0.3.5 noise_state 포함 로드 실패")
-	assert(hud_v35._noise_label.text == "소음 2/6 큼" and hud_v35._noise_detail_text.contains("좀비·주변 생존자"), "세이브/로드 후 이벤트 기반 소음 상태(큰 소음 알림)가 복원되어야 함")
-
-	# 구버전 세이브(extra에 accumulated_noise만 있고 noise_state 누락) 폴백 확인
-	assert(bool(gs_v35.save_to_file(TEST_SAVE_PATH, {"accumulated_noise": 3, "noise_encounter_threshold": 6}).get("ok", false)), "구버전 형식 세이브 생성 실패")
-	forage_v35.reset_noise()
-	assert(bool(hud_v35.trigger_load(TEST_SAVE_PATH).get("ok", false)), "구버전 형식 세이브 로드 실패")
-	assert(forage_v35.accumulated_noise == 3 and hud_v35._noise_label.text == "소음 3/6 주의", "구버전 세이브(noise_state 누락) 로드 시 accumulated_noise=3 및 '소음 3/6 주의'로 안전 폴백해야 함")
+	# 4) 세이브/로드 왕복 + 흔적과 소음이 나뉘기 전의 세이브 두 가지
+	assert(bool(hud_v35.trigger_save(TEST_SAVE_PATH).get("ok", false)), "세이브 실패")
+	forage_v35.reset_traces()
+	assert(hud_v35._traces_label.text == "흔적 0/6 적음", "리셋 후 흔적 라벨은 0으로 복귀해야 함")
+	assert(bool(hud_v35.trigger_load(TEST_SAVE_PATH).get("ok", false)), "로드 실패")
+	assert(hud_v35._traces_label.text == "흔적 2/6 주의", "세이브/로드 후 흔적이 복원되어야 함")
+	for old_extra: Dictionary in [
+		{"noise_state": {"accumulated_noise": 3, "noise_encounter_threshold": 6, "loud_noise_events_enabled": true, "noise_status_level": "loud", "last_loud_noise_event": {"triggered": true}}, "accumulated_noise": 3, "noise_encounter_threshold": 6},
+		{"accumulated_noise": 3, "noise_encounter_threshold": 6}, # noise_state도 없던 더 오래된 세이브
+	]:
+		assert(bool(gs_v35.save_to_file(TEST_SAVE_PATH, old_extra).get("ok", false)), "구버전 형식 세이브 생성 실패")
+		forage_v35.reset_traces()
+		assert(bool(hud_v35.trigger_load(TEST_SAVE_PATH).get("ok", false)), "구버전 형식 세이브 로드 실패")
+		assert(forage_v35.traces == 3 and hud_v35._traces_label.text == "흔적 3/6 주의", "예전 소음 값은 흔적으로 이어져야 함: %s" % hud_v35._traces_label.text)
 
 	hud_v35.free()
 	gs_v35.free()
-	print("[PASS] 23. v0.3.5 상단 4줄 로그·반투명 배경(0.65~0.78)·이벤트 기반 소음 알림·세이브 왕복/구버전 폴백 확인")
+	print("[PASS] 23. v0.3.5 상단 4줄 로그·반투명 배경(0.65~0.78)·흔적·소음 표시·세이브 왕복/구버전 소음 값 이어받기 확인")
 
 	# 24) 시안 B Phase 1: 팔레트(#F6EEDC/#F0E4CC/#B8954A), 메인 메뉴 5버튼·최신 기록 카드·오토세이브 CONTINUE,
 	#     접이식 ACTIVE EFFECTS ▼(버프/패시브/디버프 잔여 턴·모바일 +N 더보기), 하단 4버튼·2x2 콤팩트 토스트(1회 실행→결과→재클릭),
@@ -1419,7 +1421,7 @@ func _initialize() -> void:
 	map_b1.set_game_state(gs_b1)
 	map_b1.set_grid(grid_b1)
 	var forage_b1 = forage_script.new(grid_b1, gs_b1, 2026)
-	forage_b1.set_noise_encounter_threshold(0)
+	forage_b1.set_traces_limit(0)
 
 	var hud_b1 = hud_script.new()
 	hud_b1.auto_bind_sibling_map_view = false
@@ -1556,7 +1558,7 @@ func _initialize() -> void:
 	map_b2.set_game_state(gs_b2)
 	map_b2.set_grid(grid_b2)
 	var forage_b2 = forage_script.new(grid_b2, gs_b2, 2027)
-	forage_b2.set_noise_encounter_threshold(0)
+	forage_b2.set_traces_limit(0)
 
 	var hud_b2 = hud_script.new()
 	hud_b2.auto_bind_sibling_map_view = false
@@ -1832,7 +1834,7 @@ func _initialize() -> void:
 	assert(bool(hud_b3.trigger_discard_selected_card(0).get("ok", false)) and gs_b3.get_card_count() == cnt_before_discard - 1, "배낭 DISCARD 버리기 동작 실패")
 	hud_b3.close_backpack_modal()
 
-	# 루팅 개별 선택 토글 + 흔적 지우기(소음 감소, 그날 밤 기습 회피) 검증
+	# 루팅 개별 선택 토글 + 흔적 지우기(흔적 감소, 그날 밤 기습 회피) 검증
 	var cnt_before_selective: int = gs_b3.get_card_count()
 	assert(hud_b3.present_loot_offer([
 		{"id": "canned_food", "korean_name": "통조림"},
@@ -1840,11 +1842,11 @@ func _initialize() -> void:
 	], "전투 보상", true), "선택 루팅 모달 열기 실패")
 	assert(not hud_b3.toggle_loot_item_selection("branch"), "branch 선택 해제 실패")
 	hud_b3.set_foraging_system(forage_script.new(null, gs_b3, 42))
-	hud_b3._foraging_system.add_noise(3)
+	hud_b3._foraging_system.add_traces(3)
 	assert(hud_b3.select_maintenance(0), "흔적 지우기 선택 실패")
 	var sel_loot_res: Dictionary = hud_b3.accept_loot_offer(false)
 	assert(bool(sel_loot_res.get("ok", false)) and gs_b3.get_card_count() == cnt_before_selective + 1, "선택한 1개 아이템만 추가되어야 함")
-	assert(hud_b3._foraging_system.accumulated_noise == 1 and gs_b3.get_night_ambush_avoid_pct() == 20, "흔적 지우기는 소음 -2와 그날 밤 기습 회피 20%를 주어야 함")
+	assert(hud_b3._foraging_system.traces == 1 and gs_b3.get_night_ambush_avoid_pct() == 20, "흔적 지우기는 흔적 -2와 그날 밤 기습 회피 20%를 주어야 함")
 	gs_b3.tick_active_effects(false)
 	assert(gs_b3.get_night_ambush_avoid_pct() == 0, "기습 회피는 하룻밤만 이어져야 함")
 	var trail_grid = load("res://scripts/core/hex_grid.gd").new(gs_b3)
@@ -1956,7 +1958,7 @@ func _initialize() -> void:
 	map_ov.set_game_state(gs_ov)
 	map_ov.set_grid(grid_ov)
 	var forage_ov = forage_script.new(grid_ov, gs_ov, 9091)
-	forage_ov.set_noise_encounter_threshold(0)
+	forage_ov.set_traces_limit(0)
 
 	var hud_ov = hud_script.new()
 	hud_ov.auto_bind_sibling_map_view = false
@@ -2058,7 +2060,7 @@ func _initialize() -> void:
 	map_loop.set_game_state(gs_loop)
 	map_loop.set_grid(grid_loop)
 	var forage_loop = forage_script.new(grid_loop, gs_loop, 4040)
-	forage_loop.set_noise_encounter_threshold(0)
+	forage_loop.set_traces_limit(0)
 
 	var hud_loop = hud_script.new()
 	hud_loop.auto_bind_sibling_map_view = false
@@ -2097,7 +2099,7 @@ func _initialize() -> void:
 	await _test_motion(gs_script, hud_script)
 	await _test_audio(gs_script, hud_script)
 	await _test_dialog_touch_lock(gs_script, hud_script)
-	_test_turn_end_noise_decay(gs_script, hud_script)
+	_test_turn_end_traces_decay(gs_script, hud_script)
 	_test_sanity_stat_effects(gs_script, hud_script) # 번역이 설치된 뒤에 돌린다
 	_test_legacy_item_ids(gs_script)
 	await _test_batch_b(gs_script, hud_script)
@@ -2133,6 +2135,7 @@ func _initialize() -> void:
 	await _test_special_tiles_and_guns(gs_script, hud_script)
 	_test_traders(gs_script, hud_script)
 	await _test_first_guide(gs_script, hud_script)
+	await _test_traces_and_noise(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2205,7 +2208,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	var grid = hex_script.new(gs)
 	grid.set_tile(Vector2i.ZERO, &"plain", hex_script.VisibilityState.VISIBLE)
 	var forage = forage_script.new(grid, gs, 30)
-	forage.set_noise_encounter_threshold(0)
+	forage.set_traces_limit(0)
 	var hud = hud_script.new()
 	hud.auto_bind_sibling_map_view = false
 	hud._build_ui()
@@ -2297,7 +2300,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(not hud2.is_action_toast_open() and hud2._top_bar_panel.visible, "X로 닫으면 로그 바가 복원되어야 함")
 	# 34) V2-14: 마커 = 실제 이벤트, 안개 비공개, 소진 표시, 선택지별 효과 분리, 세이브 왕복·구버전 폴백
 	gs.reset_state(false)
-	forage.reset_noise()
+	forage.reset_traces()
 	var ev_c: Vector2i = Vector2i(1, 0)
 	grid.set_tile(ev_c, &"plain", hex_script.VisibilityState.VISIBLE)
 	assert(not hud2._try_run_map_event(ev_c, &"move").get("triggered", true), "마커 없는 타일에서는 이벤트가 발생하면 안 됨")
@@ -2337,20 +2340,22 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	# 35) V2-17·NEW GAME 방어: 임계치 도달은 자동 전투가 아닌 확률 이벤트, 부분 감쇠, 저장 존재 시 확인창
 	hud2._hide_combat_popup()
 	gs.reset_state(false)
-	forage.reset_noise()
-	forage.set_noise_encounter_threshold(6)
-	forage.accumulated_noise = 6
-	assert(is_equal_approx(forage.get_noise_event_chance(gs), 0.15) and forage.roll_noise_event(gs, 0.14) and not forage.roll_noise_event(gs, 0.15), "소음 이벤트 기본 확률은 15%여야 함")
-	forage.accumulated_noise = 60
-	assert(is_equal_approx(forage.get_noise_event_chance(gs), 0.30), "소음 이벤트 확률 상한은 30%여야 함")
-	forage.accumulated_noise = 10
-	assert(forage.resolve_noise_event(&"safe", Vector2i.ZERO, gs, 0.0)["noise_delta"] == -5 and forage.accumulated_noise == 5, "숨기 성공 시 소음 -50%여야 함")
-	forage.accumulated_noise = 20
-	assert(forage.resolve_noise_event(&"risky", Vector2i.ZERO, gs, 0.9)["noise_delta"] == -7, "방어 태세 시 소음 -35%여야 함")
-	hud2._noise_event_queued = true
-	assert(hud2._flush_noise_event() and hud2.has_pending_map_event() and not hud2.is_manual_combat_active() and hud2._event_safe_button.text == "불 끄고 숨기" and is_equal_approx(hud2._event_art_frame.custom_minimum_size.aspect(), 16.0 / 9.0), "소음 이벤트는 전투 대신 16:9 그림 창으로 열려야 함")
+	forage.reset_traces()
+	forage.set_traces_limit(6)
+	forage.traces = 6
+	assert(is_equal_approx(forage.get_tracker_event_chance(gs), 0.15) and forage.roll_tracker_event(gs, 0.14) and not forage.roll_tracker_event(gs, 0.15), "흔적을 따라오는 기본 확률은 15%여야 함")
+	forage.traces = 60
+	assert(is_equal_approx(forage.get_tracker_event_chance(gs), 0.30), "흔적을 따라오는 확률 상한은 30%여야 함")
+	forage.traces = 10
+	assert(forage.resolve_tracker_event(&"safe", Vector2i.ZERO, gs, 0.0)["traces_delta"] == -5 and forage.traces == 5, "숨기 성공 시 흔적 -50%여야 함")
+	forage.traces = 10
+	assert(forage.resolve_tracker_event(&"safe", Vector2i.ZERO, gs, 0.0, &"noise_event")["traces_delta"] == 0 and forage.traces == 10, "소리를 듣고 온 적을 피해도 흔적은 그대로여야 함")
+	forage.traces = 20
+	assert(forage.resolve_tracker_event(&"risky", Vector2i.ZERO, gs, 0.9)["traces_delta"] == -7, "방어 태세 시 흔적 -35%여야 함")
+	hud2._encounter_queued = true
+	assert(hud2._flush_encounter() and hud2.has_pending_map_event() and not hud2.is_manual_combat_active() and hud2._event_safe_button.text == "불 끄고 숨기" and is_equal_approx(hud2._event_art_frame.custom_minimum_size.aspect(), 16.0 / 9.0) and hud2._pending_map_event["title"] == "흔적을 따라온 적", "흔적을 따라온 적은 전투 대신 16:9 그림 창으로 열려야 함")
 	var noise_ev: Dictionary = hud2.trigger_resolve_map_event(&"risky")
-	assert(forage.accumulated_noise > 0 and bool(noise_ev["combat_triggered"]) == hud2.is_manual_combat_active(), "선택 결과에 따라서만 전투가 열리고 소음은 일부 남아야 함")
+	assert(forage.traces > 0 and bool(noise_ev["combat_triggered"]) == hud2.is_manual_combat_active(), "선택 결과에 따라서만 전투가 열리고 흔적은 일부 남아야 함")
 	hud2.close_manual_combat(true)
 	hud2._hide_combat_popup()
 	hud2.open_main_menu(TEST_SAVE_PATH)
@@ -2363,7 +2368,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud2._new_game_confirm_yes_button.pressed.emit()
 	assert(not hud2.is_main_menu_open() and gs.hp == 100, "예 선택 시 새 게임이 시작되어야 함")
 	# 36) V2-11: 난이도 프리셋 수치·팝업 연동·세이브 왕복·구버전 폴백
-	assert(gs.get_difficulty() == &"normal" and gs.max_ap == 4 and gs.target_survival_days == 100 and forage.noise_encounter_threshold == 6, "기본 난이도는 보통이어야 함")
+	assert(gs.get_difficulty() == &"normal" and gs.max_ap == 4 and gs.target_survival_days == 100 and forage.traces_limit == 6, "기본 난이도는 보통이어야 함")
 	# [난이도, AP, 목표, 임계치, AP 0 패널티, AP 10 소모 시 허기·갈증, 외기 하강, 5일차 적 상한, 기준 적(체력 20·공격 5)]
 	for row: Array in [[&"easy", 5, 70, 7, 10, 12, 18, 0.42, 4, 14, 4], [&"normal", 4, 100, 6, 20, 20, 30, 0.6, 6, 20, 5], [&"hardcore", 4, 140, 5, 30, 28, 42, 0.9, 8, 26, 7]]: # 하드코어의 후반 배율은 69번에서 본다
 		hud2.open_main_menu(TEST_SAVE_PATH)
@@ -2372,7 +2377,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 		assert(FileAccess.file_exists("res://art/ui/slices/panel_record.png") == (hud2._new_game_confirm_panel.get_theme_stylebox("panel") is StyleBoxTexture), "난이도 창도 조각이 있으면 9-slice, 없으면 기존 StyleBox를 써야 함")
 		(hud2._new_game_difficulty_buttons[row[0]] as Button).pressed.emit()
 		hud2._new_game_confirm_yes_button.pressed.emit()
-		assert(gs.get_difficulty() == row[0] and gs.max_ap == row[1] and gs.current_ap == row[1] and gs.target_survival_days == row[2] and forage.noise_encounter_threshold == row[3], "%s AP/목표/임계치 불일치" % row[0])
+		assert(gs.get_difficulty() == row[0] and gs.max_ap == row[1] and gs.current_ap == row[1] and gs.target_survival_days == row[2] and forage.traces_limit == row[3], "%s AP/목표/임계치 불일치" % row[0])
 		var vit_before: Vector2i = Vector2i(gs.hunger, gs.thirst)
 		for _i: int in range(10):
 			gs.apply_ap_time_passage_drain(1)
@@ -2435,14 +2440,14 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud2._focused_tile_summary["poi_label"] = "폐가"
 	hud2._tile_poi_label.text = "시설: 폐가 (파밍 1회 남음)"
 	hud2._tile_entity_label.text = "위협/대상: 좀비(낮음)"
-	for popover_key: String in ["status:day", "status:temp", "status:noise", "status:threat", "vital:hp", "vital:stress", "vital:body_temp", "tile:terrain", "tile:facility", "tile:threat"]:
+	for popover_key: String in ["status:day", "status:temp", "status:traces", "status:threat", "vital:hp", "vital:stress", "vital:body_temp", "tile:terrain", "tile:facility", "tile:threat"]:
 		assert(hud2.toggle_info_popover(popover_key) and hud2._popover_key == popover_key and not hud2._popover_title_label.text.is_empty() and not hud2._popover_desc_label.text.is_empty(), "%s 설명 누락" % popover_key)
-	hud2._foraging_system.accumulated_noise = 2
-	hud2.toggle_info_popover("status:noise")
-	assert(hud2._popover_value_label.text.contains("2 / %d" % hud2._foraging_system.noise_encounter_threshold) and hud2._popover_sections_box.get_child_count() == 6, "소음 설명은 현재 수치와 세 묶음의 설명을 보여야 함")
-	hud2._foraging_system.accumulated_noise = 0
+	hud2._foraging_system.traces = 2
+	hud2.toggle_info_popover("status:traces")
+	assert(hud2._popover_value_label.text.contains("2 / %d" % hud2._foraging_system.traces_limit) and hud2._popover_sections_box.get_child_count() == 8, "흔적 설명은 현재 수치와 네 묶음의 설명을 보여야 함")
+	hud2._foraging_system.traces = 0
 	hud2.toggle_info_popover("tile:threat")
-	assert(not hud2._popover_sections_box.visible, "다른 설명에는 소음 묶음이 남지 않아야 함")
+	assert(not hud2._popover_sections_box.visible, "다른 설명에는 흔적 묶음이 남지 않아야 함")
 	var outside_click: InputEventMouseButton = InputEventMouseButton.new()
 	outside_click.button_index = MOUSE_BUTTON_LEFT
 	outside_click.pressed = true
@@ -2455,7 +2460,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(hud2.toggle_info_popover("vital:hp"), "팝오버 재열기 실패")
 	hud2._input(esc_event)
 	assert(not hud2.is_info_popover_open(), "ESC를 누르면 팝오버가 닫혀야 함")
-	assert(hud2._noise_label.tooltip_text.is_empty() and hud2._threat_level_label.tooltip_text.is_empty() and (hud2._ribbon_chip_row.get_child(0) as Control).tooltip_text.is_empty(), "상태 표시는 호버 툴팁에 의존하면 안 됨")
+	assert(hud2._traces_label.tooltip_text.is_empty() and hud2._threat_level_label.tooltip_text.is_empty() and (hud2._ribbon_chip_row.get_child(0) as Control).tooltip_text.is_empty(), "상태 표시는 호버 툴팁에 의존하면 안 됨")
 	assert(FileAccess.file_exists("res://art/ui/hud/slices/ribbon_navy.png") == (hud2._top_vitals_ribbon_panel.get_theme_stylebox("panel") is StyleBoxTexture), "리본은 조각이 있으면 9-slice, 없으면 단색 폴백이어야 함")
 	hud2.trigger_reset_retry(true)
 	assert(gs.get_difficulty() == &"hardcore" and gs.max_ap == 4 and gs.target_survival_days == 140, "다시 시작은 고른 난이도를 유지해야 함")
@@ -2466,7 +2471,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	print("[PASS] 32. 하단 버튼 순서·X 닫기 버튼(잠금 모달 제외)·60/30% 색 임계치·시작 노출 기본값 확인")
 	print("[PASS] 33. 우측 액션 패널 유지·이벤트 우측 전환과 강제 잠금·결과 표시·로그 바 복원 확인")
 	print("[PASS] 34. 타일 이벤트 마커 연동·안개/소진 상태·선택지별 효과 분리·세이브 왕복/구버전 폴백 확인")
-	print("[PASS] 35. 소음 이벤트 확률·부분 감쇠·우측 패널, NEW GAME 덮어쓰기 확인창 확인")
+	print("[PASS] 35. 흔적을 따라오는 확률·부분 감쇠·우측 패널, NEW GAME 덮어쓰기 확인창 확인")
 	print("[PASS] 36. 난이도 3단 프리셋·선택 팝업·세이브 왕복/구버전 폴백 확인")
 	print("[PASS] 38. HUD 클릭 팝오버 토글·닫기, 툴팁 제거, 9-slice/폴백 확인")
 	print("[PASS] 37. 전투 UI 타겟 전환·퀵 칩 수량/도주 보정·턴 순서·액션 패널 숨김 확인")
@@ -2831,17 +2836,17 @@ func _test_spawn_pressure(gs_script: GDScript, hud_script: GDScript, forage_scri
 	gs.reset_state(false)
 	var grid = _make_spawn_grid(hex_script, gs)
 	var foraging = forage_script.new(grid, gs, 11)
-	foraging.set_noise_encounter_threshold(6)
+	foraging.set_traces_limit(6)
 	var here: Vector2i = Vector2i.ZERO
 
-	# 확률: 기본 10%, 도로 +5%p, 소음 절반 이상 +5%p, 난이도 배율
+	# 확률: 기본 10%, 도로 +5%p, 흔적 절반 이상 +5%p, 난이도 배율
 	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.10), "기본 확률은 10%여야 함")
 	grid.set_tile_road(here, true)
 	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.15), "도로는 +5%p여야 함")
-	foraging.accumulated_noise = 2
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.15), "소음이 절반 미만이면 그대로여야 함")
-	foraging.accumulated_noise = 3
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.20), "소음이 절반 이상이면 +5%p여야 함")
+	foraging.traces = 2
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.15), "흔적이 절반 미만이면 그대로여야 함")
+	foraging.traces = 3
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.20), "흔적이 절반 이상이면 +5%p여야 함")
 	gs.set_difficulty(&"hardcore")
 	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.20 * 1.3), "난이도 위협 배율을 곱해야 함")
 	gs.set_difficulty(&"normal")
@@ -2897,17 +2902,17 @@ func _test_spawn_pressure(gs_script: GDScript, hud_script: GDScript, forage_scri
 	var approacher: Dictionary = ev_forage.roll_event_approach(&"supply_cache", &"risky", here, 0, gs, 0.3499)
 	assert(bool(approacher.get("is_new", false)) and hex_script.hex_distance(here, approacher["coord"]) in [2, 3] and ev_grid.noise_alert.get("enemy") == approacher["coord"], "2~3칸 밖에 놓고 방향 힌트를 보여야 함")
 
-	# 같은 행동에서 소음 이벤트가 이어져도 새 적은 1체
+	# 같은 행동에서 흔적을 따라온 적이 이어져도 새 적은 1체
 	var hud = hud_script.new()
 	hud.auto_bind_sibling_map_view = false
 	hud.set_game_state(gs)
 	hud.set_foraging_system(ev_forage)
-	ev_forage.accumulated_noise = 6
+	ev_forage.traces = 6
 	hud._action_spawned_enemy = true
-	hud._noise_event_queued = true
-	hud._noise_event_source = here
+	hud._encounter_queued = true
+	hud._encounter_source = here
 	gs.day = 9
-	assert(hud._flush_noise_event() and ev_grid.get_hostile_entities().size() == 1, "위험 선택지로 적이 나온 행동의 소음 이벤트는 적을 더하면 안 됨")
+	assert(hud._flush_encounter() and ev_grid.get_hostile_entities().size() == 1, "위험 선택지로 적이 나온 행동에서는 흔적이 적을 더하면 안 됨")
 	hud.free()
 	gs.free()
 	print("[PASS] 43. V2-20 이동 중 스폰·위험 선택지 접근·중복 방지·공격 유예 확인")
@@ -3083,11 +3088,11 @@ func _test_motion(gs_script: GDScript, hud_script: GDScript) -> void:
 			map._try_player_move(Vector2i(1, 0))
 			map.focus_player_tile()
 			assert(not map.is_motion_playing() and not hud.is_motion_locked() and map._motion.get_child_count() == 0, "로드하면 이동 연출이 끊겨야 함")
-			map.pulse_noise()
+			map.pulse_noise(Vector2i(2, 0), "소음 4")
 			map._motion.advance(0.1)
-			assert(map._motion.get_child_count() == 2 and not hud.is_motion_locked(), "소음 링은 2번이고 입력을 막지 않아야 함")
+			assert(map._motion.get_child_count() == 3 and not hud.is_motion_locked(), "소음 링 2번과 크기 글자가 보이고 입력을 막지 않아야 함")
 			map._motion.advance(2.0)
-			assert(map._motion.get_child_count() == 0 and not map._motion.is_processing(), "소음 링이 남으면 안 됨")
+			assert(map._motion.get_child_count() == 0 and not map._motion.is_processing(), "소음 링과 글자가 남으면 안 됨")
 
 			# 보이는 적만 동시에 움직인다
 			for c: Vector2i in [Vector2i(-2, 0), Vector2i(-1, 0), Vector2i(0, 2), Vector2i(0, 1), Vector2i(2, 0)]:
@@ -3238,6 +3243,7 @@ func _make_board(gs_script: GDScript, hud_script: GDScript, radius: int = 3) -> 
 	hud.set_game_state(gs)
 	root.add_child(hud)
 	hud._bind_hex_map_view(map)
+	hud._ensure_foraging_system().set_seed(7) # 실수로 낸 소리에 온 적이 다른 검사에 끼어들지 않게 한다
 	return {"gs": gs, "map": map, "grid": grid, "hud": hud}
 
 
@@ -3247,16 +3253,16 @@ func _free_board(board: Dictionary) -> void:
 	_cleanup_file(TEST_SETTINGS_PATH)
 
 
-# 턴이 끝날 때마다 소음이 정해진 만큼 가라앉고 0 아래로는 내려가지 않는다
-func _test_turn_end_noise_decay(gs_script: GDScript, hud_script: GDScript) -> void:
+# 턴이 끝날 때마다 흔적이 정해진 만큼 옅어지고 0 아래로는 내려가지 않는다
+func _test_turn_end_traces_decay(gs_script: GDScript, hud_script: GDScript) -> void:
 	var board: Dictionary = _make_board(gs_script, hud_script)
 	var foraging: ForagingSystem = ForagingSystem.new(board["grid"], board["gs"])
 	board["hud"]._foraging_system = foraging
-	foraging.add_noise(ForagingSystem.TURN_NOISE_DECAY + 1)
+	foraging.add_traces(ForagingSystem.TURN_TRACES_DECAY + 1)
 	board["hud"]._finish_turn()
-	assert(foraging.accumulated_noise == 1, "턴이 끝나면 소음이 %d 줄어야 함" % ForagingSystem.TURN_NOISE_DECAY)
+	assert(foraging.traces == 1, "턴이 끝나면 흔적이 %d 줄어야 함" % ForagingSystem.TURN_TRACES_DECAY)
 	board["hud"]._finish_turn()
-	assert(foraging.accumulated_noise == 0, "소음은 0 아래로 내려가면 안 됨")
+	assert(foraging.traces == 0, "흔적은 0 아래로 내려가면 안 됨")
 	_free_board(board)
 
 
@@ -3520,7 +3526,7 @@ func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
 		var got: Array[int] = []
 		for die: int in [6, 1]:
 			gs.reset_state(false)
-			forage.reset_noise()
+			forage.reset_traces()
 			var offer: Dictionary = forage.roll_map_event_offer(Vector2i.ZERO, &"move", event_id)
 			offer["check_options"]["forced_die"] = die
 			hud.present_map_event(offer)
@@ -3626,7 +3632,9 @@ func _test_new_tools(gs_script: GDScript, hud_script: GDScript) -> void:
 	grid.set_tile(Vector2i(4, 0), &"plain", 0)
 	# 지도
 	gs.add_card({"id": "signal_flare"})
-	assert(hud.trigger_use_card(0)["ok"] and gs.get_card_count() == 0 and forage.accumulated_noise == 3 and grid.get_visibility(Vector2i(4, 0)) == 2, "조명탄은 주변 4칸을 밝히고 소음 3을 내야 함")
+	assert(hud.trigger_use_card(0)["ok"] and gs.get_card_count() == 0 and forage.traces == 0 and hud.get_log_history().any(func(line: Dictionary) -> bool: return str(line["text"]).contains("조명탄: 소음 3")) and grid.get_visibility(Vector2i(4, 0)) == 2, "조명탄은 주변 4칸을 밝히고 쌓이지 않는 소음 3을 내야 함")
+	hud._clear_encounter()
+	hud._clear_pending_map_event()
 	gs.set_hp(40)
 	gs.set_infection(50)
 	gs.add_card({"id": "syringe"})
@@ -3925,7 +3933,7 @@ func _test_mockup_windows(gs_script: GDScript, hud_script: GDScript) -> void:
 
 	# 수면: 경고 단계
 	hud.show_sleep_summary_modal({"day": 3, "outdoor_temp": 2.0, "outdoor_temp_delta": -5.0, "enemies_spawned_count": 2})
-	assert(["temp", "enemy", "noise"].map(func(k: String) -> int: return hud._sleep_alert_cards[k]["card"].get_meta("level")) == [2, 1, 0], "기온 위험·적 주의·소음 평온이어야 함")
+	assert(["temp", "enemy", "traces"].map(func(k: String) -> int: return hud._sleep_alert_cards[k]["card"].get_meta("level")) == [2, 1, 0], "기온 위험·적 주의·흔적 평온이어야 함")
 	hud.show_sleep_summary_modal({"day": 3, "outdoor_temp": 20.0})
 	assert(hud._sleep_alert_cards["temp"]["card"].get_meta("level") == 0 and hud._sleep_alert_cards["enemy"]["value"].text == "0", "평온한 밤에는 경고가 없어야 함")
 	hud.close_sleep_summary_modal()
@@ -4077,7 +4085,8 @@ func _test_phrase_translation(gs_script: GDScript, hud_script: GDScript) -> void
 	var samples: Dictionary = {
 		"[전투] 명중! d6(4)+3 vs d6(2)+1 → 피해 5": "[Combat] Hit! d6(4)+3 vs d6(2)+1 → 5 damage",
 		"좀비 1 & 약탈자 2": "Zombie 1 & Raider 2",
-		"실패 시 보상 없음, 체력-7, 소음+4": "On failure: no reward, HP -7, Noise +4",
+		"실패 시 보상 없음, 체력-7, 소음 +4": "On failure: no reward, HP -7, Noise +4",
+		"흔적-1": "Traces -1",
 		"Zombie": "Zombie",
 	}
 	for source: String in samples:
@@ -4336,11 +4345,10 @@ func _test_tile_traits(gs_script: GDScript, hud_script: GDScript) -> void:
 		grid.set_tile_entity(Vector2i(5, 0), &"zombie", "좀비", "낮음")
 		grid.set_tile_entity(Vector2i(-4, 0), &"raider", "약탈꾼", "보통")
 		grid.set_tile_entity(Vector2i(0, 6), &"zombie", "좀비", "낮음")
-		grid.spawn_noise_approacher(Vector2i.ZERO, 1, 0, 1, false)
+		var noise: Dictionary = hud._ensure_foraging_system().make_noise(4, Vector2i.ZERO, &"event", false, gs)
 		var heard: Array = grid.get_hostile_entities().filter(func(entry: Dictionary) -> bool: return (entry["entity"] as Dictionary).has("last_seen_coord"))
-		assert(grid.last_noise_listeners == heard.size() and heard.size() == (1 if terrain == &"city" else 0), "%s 소음을 들은 적이 다름: %d" % [terrain, heard.size()])
+		assert(noise["listeners"] == heard.size() and heard.size() == (2 if terrain == &"city" else 1), "%s 소음을 들은 적이 다름: %d" % [terrain, heard.size()])
 		if terrain == &"city":
-			assert(heard[0]["coord"] == Vector2i(5, 0), "도시에서는 5칸 떨어진 적도 들어야 함")
 			var path: Array = grid.get_enemy_expected_path(Vector2i(5, 0))
 			assert(HexGrid.hex_distance(path[-1], Vector2i.ZERO) == 4, "소리를 들은 적은 다가와야 함")
 	_free_board(board)
@@ -4461,6 +4469,7 @@ func _test_chase_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	var gs = board["gs"]
 	var grid = board["grid"]
 	grid.dynamic_expansion_enabled = false
+	board["hud"]._ensure_foraging_system().set_traces_limit(0) # 걷다가 낸 소리에 온 적이 끼어들지 않게 한다
 	for terrain: StringName in [&"marsh", &"ruins", &"forest"]:
 		_reset_trait_ground(board)
 		grid.set_tile(Vector2i(-1, 0), terrain, HexGrid.VisibilityState.VISIBLE)
@@ -4522,6 +4531,7 @@ func _test_hunting(gs_script: GDScript, hud_script: GDScript) -> void:
 	var grid = board["grid"]
 	var hud = board["hud"]
 	grid.dynamic_expansion_enabled = false
+	hud._ensure_foraging_system().set_traces_limit(0) # 걷다가 낸 소리에 온 적이 끼어들지 않게 한다
 
 	# 발견: 숲과 농지에서만, 같은 날 같은 칸은 늘 같은 결과, 길은 한 걸음마다 멀어진다
 	var seen: Dictionary = {}
@@ -4935,12 +4945,12 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(before.size() == 4 and report["moved"].all(func(moved: Dictionary) -> bool: return moved["steps"] == 1), "좀비는 떼로 와도 한 턴에 1칸만 움직여야 함")
 	assert(CrisisSystem.disperse_horde(grid) == 4 and grid.get_hostile_count() == 1, "끝나면 떼만 사라져야 함")
 
-	# 숲에 숨고 조용하면 방향을 잃는다. 소음이 크거나 숨지 않으면 쫓아온다
+	# 숲에 숨고 흔적이 적으면 방향을 잃는다. 흔적이 많거나 숨지 않으면 쫓아온다
 	_start_crisis_run(board, &"normal", CrisisSystem.HORDE, 10)
 	CrisisSystem.spawn_horde(grid, 4, 0, 10)
 	assert(CrisisSystem.guide_horde(grid, 0) and grid.get_hostile_entities()[0]["entity"]["last_seen_coord"] == Vector2i.ZERO, "숨지 않으면 쫓아와야 함")
 	grid.set_tile(Vector2i.ZERO, &"forest", HexGrid.VisibilityState.VISIBLE)
-	assert(CrisisSystem.guide_horde(grid, 3) and not CrisisSystem.guide_horde(grid, 2), "숲에서는 소음 3부터 들켜야 함")
+	assert(CrisisSystem.guide_horde(grid, 3) and not CrisisSystem.guide_horde(grid, 2), "숲에서는 흔적 3부터 들켜야 함")
 	assert(not grid.get_hostile_entities()[0]["entity"].has("last_seen_coord"), "방향을 잃으면 찾아가던 곳을 잊어야 함")
 
 	# 한 회차를 이어서: 턴 종료만으로 떼가 나타나고, 끝나는 날 사라지며 정신력이 오른다
@@ -4980,7 +4990,7 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 		for text: String in texts:
 			assert(hangul.search(tr(text)) == null, "%s 위기 문구에 한국어가 남음: %s" % [locale, tr(text)])
 	hud.set_locale_code("ko")
-	# 떼는 턴을 끝내는 순간의 위치와 소음으로 쫓거나 놓친다
+	# 떼는 턴을 끝내는 순간의 위치와 흔적으로 쫓거나 놓친다
 	_start_crisis_run(board, &"normal", CrisisSystem.HORDE, 10)
 	CrisisSystem.spawn_horde(grid, 4, 0, 10)
 	hud.trigger_next_day()
@@ -5404,7 +5414,7 @@ func _test_special_tiles_and_guns(gs_script: GDScript, hud_script: GDScript) -> 
 	hud.refresh_from_state()
 	hud.update_tile_info(grid.get_tile_summary(spot, gs))
 	assert(hud._deep_search_button.visible and not hud._deep_search_button.disabled and not hud._radio_button.visible, "군부대에서는 심층 수색 버튼만 나와야 함")
-	assert(hud._tile_status_label.text.contains("심층 수색: 가능 (2AP · 소음 +6)") and hud._tile_poi_label.text.begins_with("건물: 군부대"), "타일 정보에 특수 타일이 보여야 함")
+	assert(hud._tile_status_label.text.contains("심층 수색: 가능 (2AP · 소음 6)") and hud._tile_poi_label.text.begins_with("건물: 군부대"), "타일 정보에 특수 타일이 보여야 함")
 	gs.refill_ap()
 	var cards_before: int = gs.get_card_count()
 	assert(hud.trigger_deep_search(6)["ok"] and gs.get_card_count() >= cards_before + 1 and hud._deep_search_button.disabled, "심층 수색은 한 번만 할 수 있어야 함")
@@ -5429,11 +5439,11 @@ func _test_special_tiles_and_guns(gs_script: GDScript, hud_script: GDScript) -> 
 		tiles["tiles"][key].erase("poi_type")
 	assert(loaded_grid.import_tile_progress(tiles) and loaded_grid.get_special_type(spot) == &"" and not loaded_grid.get_special_tile(spot)["deep_searched"], "예전 저장은 특수 타일 없이 읽어야 함")
 
-	# 총을 쏘면 바로 소음이 쌓이고, 이긴 뒤에도 남는다
+	# 총소리는 흔적으로 쌓이지 않는다
 	gs.clear_cards()
 	for coord: Vector2i in grid.get_all_coords():
 		grid.clear_tile_entity(coord)
-	foraging.reset_noise()
+	foraging.reset_traces()
 	gs.add_card({"id": "pistol", "durability": 2}, true)
 	gs.equip_card_at(0)
 	gs.refill_ap()
@@ -5441,7 +5451,7 @@ func _test_special_tiles_and_guns(gs_script: GDScript, hud_script: GDScript) -> 
 	assert(hud._combat_modifier_label.text.contains("잔탄 2/6"), "전투 화면에 잔탄이 보여야 함")
 	hud._active_combat_session.set_forced_rolls([6, 1, 6])
 	hud.execute_manual_combat_action(&"attack")
-	assert(foraging.accumulated_noise == 4 and int(gs.get_equipped_item("weapon")["durability"]) == 1, "권총 한 발은 소음 +4, 잔탄 -1이어야 함")
+	assert(foraging.traces == 0 and hud._gun_shots.is_empty() and int(gs.get_equipped_item("weapon")["durability"]) == 1, "권총 한 발은 흔적을 남기지 않고 잔탄 -1이어야 함")
 	if hud.has_pending_loot_offer():
 		hud.accept_loot_offer(true)
 	hud._on_combat_close_pressed()
@@ -5472,7 +5482,12 @@ func _test_special_tiles_and_guns(gs_script: GDScript, hud_script: GDScript) -> 
 		var texts: Array = hud._growth_notice_panel.find_children("*", "Label", true, false).map(func(label: Node) -> String: return label.text)
 		hud._log_special_effect({"sanity": 25, "thirst": 9, "hp": -8, "infection": 10, "revealed": 7, "ambush": true})
 		hud._log_direction_hints([{"label": "연구소", "direction": "남동쪽", "distance": 9}])
-		hud._spread_gun_noise(4)
+		hud._note_gun_noise(4)
+		hud._report_noise({"size": 4, "coord": spot, "cause": &"gun", "radius": 4, "listeners": 2, "enemy": {"coord": spot + Vector2i(2, 0)}})
+		for cause: String in ["gun", "hunt", "forage", "move", "deep_search", "radio", "flare", "event"]:
+			texts.append(hud._tr("ui.noise.cause.%s" % cause))
+		for section: Array in hud._build_traces_popover()["sections"]:
+			texts.append_array(section)
 		for line: Dictionary in hud.get_log_history().slice(-8):
 			texts.append(line["text"])
 		grid.set_player_coord(Vector2i(-3, 0), true)
@@ -5787,7 +5802,7 @@ func _test_traders(gs_script: GDScript, hud_script: GDScript) -> void:
 	TradeSystem.meet(grid, gs, 9)
 	assert(int(grid.traders[Vector2i(1, 0)]["stock_day"]) == 8, "5일이 지나면 새 물건이 들어와야 함")
 
-	hud._ensure_foraging_system().loud_noise_events_enabled = false # 이동 소음과 떠돌이 생존자는 교환보다 먼저 뜬다
+	hud._ensure_foraging_system().set_traces_limit(0) # 이동 소음과 떠돌이 생존자는 교환보다 먼저 뜬다
 	gs.ending_progress["survivor_day"] = gs.day
 	# 화면: 칸에 들어서면 창이 열리고, 고르고 누르면 바뀐다. 세 언어 모두 한국어가 남지 않는다
 	hud._build_ui()
@@ -5844,23 +5859,89 @@ func _collect_label_texts(node: Node) -> Array[String]:
 	return texts
 
 
+# 흔적은 쌓이고 소음은 쌓이지 않는다. 소리는 난 칸으로 적을 부르고, 새 적은 행동 한 번에 1체까지만 나타난다
+func _test_traces_and_noise(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script, 7)
+	var hud = board["hud"]
+	await process_frame
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var foraging: ForagingSystem = hud._ensure_foraging_system()
+	var here: Vector2i = Vector2i.ZERO
+	var spot: Vector2i = Vector2i(1, 0)
+	for coord: Vector2i in grid.get_all_coords():
+		grid.set_tile(coord, &"plain", HexGrid.VisibilityState.EXPLORED)
+	grid.set_player_coord(here, false)
+	for row: Array in [[1, 3, 0.1], [3, 3, 0.3], [4, 4, 0.4], [6, 5, 0.6], [8, 6, 0.8], [12, 6, 0.9]]: # [크기, 들리는 거리, 새 적 확률]
+		assert(foraging.get_noise_radius(row[0], here) == row[1] and is_equal_approx(foraging.get_noise_enemy_chance(row[0]), row[2]), "소음 %d의 거리·확률 불일치" % row[0])
+	grid.set_tile(spot, &"city", HexGrid.VisibilityState.EXPLORED)
+	assert(foraging.get_noise_radius(4, spot) == 5, "도시에서는 소리가 한 칸 더 퍼져야 함")
+	grid.set_tile(spot, &"plain", HexGrid.VisibilityState.EXPLORED)
+
+	# 거리 안의 적만 소리가 난 칸으로 오고, 흔적은 그대로다. 두 번 내도 더해지지 않는다
+	foraging.add_traces(2)
+	grid.set_tile_entity(Vector2i(5, 0), &"zombie", "좀비", "낮음")
+	grid.set_tile_entity(Vector2i(-4, 0), &"zombie", "좀비", "낮음")
+	for i: int in 2:
+		var report: Dictionary = foraging.make_noise(4, spot, &"event", true, gs, 0.4) # 확률과 같은 값은 실패
+		assert(report["listeners"] == 1 and (report["enemy"] as Dictionary).is_empty() and foraging.traces == 2, "소음은 듣는 거리와 확률을 지키고 쌓이지 않아야 함: %s" % report)
+	assert(grid.get_tile_entity(Vector2i(5, 0))["last_seen_coord"] == spot and not grid.get_tile_entity(Vector2i(-4, 0)).has("last_seen_coord"), "들은 적은 플레이어가 아니라 소리가 난 칸으로 가야 함")
+	assert(not hud.has_pending_map_event(), "새 적이 없으면 선택 창을 열지 않아야 함")
+
+	# 새 적: 소리가 난 칸에서 2~3칸 밖에 나타나 그 칸으로 향하고, 소리 때문이라고 알린다
+	var hit: Dictionary = foraging.make_noise(4, spot, &"event", true, gs, 0.0)
+	var enemy_coord: Vector2i = hit["enemy"]["coord"]
+	assert(HexGrid.hex_distance(spot, enemy_coord) in [2, 3] and grid.get_tile_entity(enemy_coord)["last_seen_coord"] == spot, "새 적은 소리 난 칸 가까이에서 그 칸으로 와야 함")
+	assert(hud._pending_map_event["event_id"] == &"noise_event" and hud._pending_map_event["title"] == "소리를 듣고 온 적" and hud._pending_map_event["approacher"] == enemy_coord, "왜 적이 왔는지 알려야 함")
+	hud.trigger_resolve_map_event(&"safe")
+	assert(foraging.traces == 2 or hud.is_manual_combat_active(), "소리를 듣고 온 적을 피해도 흔적은 줄지 않아야 함")
+	hud.close_manual_combat(true)
+	hud._hide_combat_popup()
+
+	# 총: 세 발을 쏴도 새 적은 1체까지, 쏜 칸으로 온다. 흔적에는 더하지 않고 선택 창도 열지 않는다
+	for try_i: int in 12:
+		for entry: Dictionary in grid.get_hostile_entities():
+			grid.clear_tile_entity(entry["coord"])
+		foraging.reset_traces()
+		for shot: int in 3:
+			hud._note_gun_noise(8)
+		hud._follow_gun_noise()
+		assert(grid.get_hostile_count() <= 1 and foraging.traces == 0 and hud._gun_shots.is_empty() and not hud.has_pending_map_event(), "총소리는 전투 한 번에 적 1체까지만 불러야 함")
+
+	# 심층 수색: 흔적은 1만 남고, 지키는 적이 있는 곳에서는 소리로 새 적을 더 부르지 않는다
+	for entry: Dictionary in grid.get_hostile_entities():
+		grid.clear_tile_entity(entry["coord"])
+	grid.set_tile_poi(here, &"hospital")
+	gs.refill_ap()
+	hud.refresh_from_state()
+	assert((hud._action_rows["deep_search"]["reason"] as Label).text == "흔적 +1 · 소음 6", "누르기 전에 흔적과 소음이 보여야 함: %s" % (hud._action_rows["deep_search"]["reason"] as Label).text)
+	var deep: Dictionary = foraging.deep_search_tile(here, gs, 6)
+	assert(foraging.traces == 1 and deep["noise"]["size"] == 6 and (deep["noise"]["enemy"] as Dictionary).is_empty() and grid.get_hostile_count() == (deep["spawned"] as Array).size(), "심층 수색은 두 벌을 함께 크게 주면 안 됨")
+
+	# 예전 저장: 소음 안내를 본 기록은 흔적 안내로 이어진다
+	gs.first_guide_done = {&"noise": true}
+	assert(gs.save_to_file(TEST_SAVE_PATH, {})["ok"] and gs.load_from_file(TEST_SAVE_PATH, true)["ok"] and gs.first_guide_done.has(&"traces"), "예전 소음 안내 기록은 흔적 안내로 읽어야 함")
+	_free_board(board)
+	print("[PASS] 흔적은 쌓이고 소음은 난 칸에서 한 번만 적을 부르는지 확인")
+
+
 # 첫 플레이 안내: 쉬움의 첫 3일에만, 한 번에 하나씩, 알려 준 행동을 하면 다음으로 넘어간다
 func _test_first_guide(gs_script: GDScript, hud_script: GDScript) -> void:
-	var calm: Dictionary = {"day": 1, "ap": 5, "can_forage": true, "is_fighting": false, "noise_ratio": 0.0, "enemy_distance": -1}
+	var calm: Dictionary = {"day": 1, "ap": 5, "can_forage": true, "is_fighting": false, "traces_ratio": 0.0, "enemy_distance": -1}
 	# [끝낸 안내, 달라진 상황, 나와야 할 안내]
 	for row: Array in [
 		[[], {}, &"move"], [[], {"ap": 0}, &""], [["move"], {}, &"forage"], [["move"], {"enemy_distance": 1}, &"forage"],
 		[["move"], {"can_forage": false}, &""], [["move"], {"can_forage": false, "enemy_distance": 1}, &"enemy"],
-		[["move", "forage"], {}, &""], [["move", "forage"], {"noise_ratio": 0.6}, &"noise"], [["move", "forage"], {"day": 2}, &"noise"],
+		[["move", "forage"], {}, &""], [["move", "forage"], {"traces_ratio": 0.6}, &"traces"], [["move", "forage"], {"day": 2}, &"traces"],
 		[["move", "forage"], {"enemy_distance": 3}, &""], [["move", "forage"], {"enemy_distance": 2}, &"enemy"],
-		[["move", "forage", "noise"], {"day": 2}, &""], [["move", "forage", "noise"], {"day": 3}, &"enemy"],
-		[["move", "forage", "noise", "enemy"], {"day": 3}, &""], [[], {"is_fighting": true}, &"fight"], [["fight"], {"is_fighting": true}, &""],
+		[["move", "forage", "traces"], {"day": 2}, &""], [["move", "forage", "traces"], {"day": 3}, &"enemy"],
+		[["move", "forage", "traces", "enemy"], {"day": 3}, &""], [[], {"is_fighting": true}, &"fight"], [["fight"], {"is_fighting": true}, &""],
 	]:
 		var done: Dictionary = {}
 		for id: String in row[0]:
 			done[StringName(id)] = true
 		assert(FirstGuide.pick(done, calm.merged(row[1], true)) == row[2], "안내 순서가 어긋남: %s" % [row])
-	for step: StringName in [&"move", &"forage", &"noise", &"enemy", &"fight"]:
+	for step: StringName in [&"move", &"forage", &"traces", &"enemy", &"fight"]:
 		for code: String in ["ko", "en", "ja"]:
 			for key: String in ["ui.first_guide.%s" % step, "ui.first_guide.%s.desc" % step]:
 				assert((gs_script.I18N_TABLE[code] as Dictionary).has(key), "안내 문구 누락: %s %s" % [code, key])
@@ -5886,15 +5967,15 @@ func _test_first_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud._finish_first_guide(&"enemy")
 	hud._left_panel.visible = true
 	hud._left_panel.size.y = 420.0
-	hud._first_guide_step = &"noise"
+	hud._first_guide_step = &"traces"
 	hud._layout_first_guide()
 	assert(not hud._first_guide_panel.get_global_rect().intersects(hud._left_panel.get_global_rect()), "안내가 타일 정보창을 가리면 안 됨")
 	hud._first_guide_step = &""
 	gs.day = 2
 	hud._refresh_first_guide()
-	assert(hud._first_guide_step == &"noise", "2일차에는 소음을 알려야 함: %s" % hud._first_guide_step)
-	hud.toggle_info_popover("status:noise")
-	assert(gs.first_guide_done.has(&"noise") and not hud.is_first_guide_visible(), "소음 설명창을 열면 소음 안내가 끝나야 함")
+	assert(hud._first_guide_step == &"traces", "2일차에는 흔적을 알려야 함: %s" % hud._first_guide_step)
+	hud.toggle_info_popover("status:traces")
+	assert(gs.first_guide_done.has(&"traces") and not hud.is_first_guide_visible(), "흔적 설명창을 열면 흔적 안내가 끝나야 함")
 	hud.close_info_popover()
 	assert(hud.start_manual_combat([{"preset": &"zombie"}], false, "시험", 7), "전투 시작 실패")
 	hud._refresh_first_guide()

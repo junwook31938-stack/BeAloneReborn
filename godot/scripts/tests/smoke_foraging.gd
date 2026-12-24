@@ -59,38 +59,38 @@ func _initialize() -> void:
     assert(gs.current_ap == ap_before, "차단 시 AP가 변하면 안 됨")
     print("[PASS] 4. 불가 지형 차단")
 
-    # 5) 소음 임계치 도달/0 이하 비활성화 방어 + 전투 종료 후 감쇠/리셋 회귀 확인
+    # 5) 흔적 한도 도달/0 이하 비활성화 방어 + 전투 종료 후 감쇠/리셋 회귀 확인
     gs.reset_state(false)
-    sys.reset_noise()
-    sys.set_noise_encounter_threshold(0)
-    sys.add_noise(10, forage_coord)
-    assert(not sys.is_noise_threshold_reached(), "임계치 0 이하(비활성화)에서는 도달 판정이 false여야 함")
+    sys.reset_traces()
+    sys.set_traces_limit(0)
+    sys.add_traces(10, forage_coord)
+    assert(not sys.is_traces_limit_reached(), "임계치 0 이하(비활성화)에서는 도달 판정이 false여야 함")
 
-    sys.reset_noise()
-    sys.set_noise_encounter_threshold(forage_script.NOISE_ENCOUNTER_THRESHOLD)
+    sys.reset_traces()
+    sys.set_traces_limit(forage_script.TRACES_LIMIT)
     var encounter_count := [0]
-    sys.encounter_triggered.connect(func(_c, _n, _t): encounter_count[0] += 1)
+    sys.traces_limit_reached.connect(func(_c, _n, _t): encounter_count[0] += 1)
     var forage_terrain: StringName = sys.get_hex_grid().get_terrain(forage_coord)
-    sys.set_noise_encounter_threshold(forage_script.FORAGE_TABLE[&"city"]["noise"] * 2)
+    sys.set_traces_limit(forage_script.FORAGE_TABLE[&"city"]["traces"] * 2)
     sys.get_hex_grid().set_tile(forage_coord, &"city", 2)
     var r1: Dictionary = sys.forage_at(forage_coord, true, true)
-    assert(bool(r1.get("ok", false)) and not bool(r1.get("encounter_triggered", false)), "1회 채집(소음 2/4)은 임계치 미만이어야 함")
+    assert(bool(r1.get("ok", false)) and not bool(r1.get("traces_limit_reached", false)), "1회 채집(흔적 2/4)은 한도 미만이어야 함")
     var r2: Dictionary = sys.forage_at(forage_coord, true, true)
-    assert(bool(r2.get("ok", false)) and bool(r2.get("encounter_triggered", false)), "2회 채집(소음 4/4)에서 인카운터가 트리거되어야 함")
-    assert(encounter_count[0] == 1, "encounter_triggered 시그널이 1회 발행되어야 함")
+    assert(bool(r2.get("ok", false)) and bool(r2.get("traces_limit_reached", false)), "2회 채집(흔적 4/4)에서 한도에 닿아야 함")
+    assert(encounter_count[0] == 1, "traces_limit_reached 시그널이 1회 발행되어야 함")
     sys.get_hex_grid().set_tile(forage_coord, forage_terrain, 2)
-    var quiet_before: int = sys.accumulated_noise
-    assert(sys.forage_at(forage_coord, true, true)["ok"] and sys.accumulated_noise == quiet_before, "야외 채집은 소음을 내지 않아야 함")
+    var quiet_before: int = sys.traces
+    assert(sys.forage_at(forage_coord, true, true)["ok"] and sys.traces == quiet_before, "야외 채집은 흔적을 남기지 않아야 함")
 
-    var noise_after_flee: int = sys.resolve_noise_after_combat(&"fled")
-    assert(noise_after_flee > 0 and noise_after_flee < forage_script.NOISE_ENCOUNTER_THRESHOLD, "도주 후 소음이 감쇠되어야 함")
-    var noise_after_win: int = sys.resolve_noise_after_combat(&"victory")
-    assert(noise_after_win == 0 and not sys.is_noise_threshold_reached(), "승리 후 소음이 0으로 리셋되어야 함")
-    print("[PASS] 5. 소음 임계치/비활성화 방어 및 전투 후 감쇠·리셋 확인")
+    var traces_after_flee: int = sys.resolve_traces_after_combat(&"fled")
+    assert(traces_after_flee > 0 and traces_after_flee < forage_script.TRACES_LIMIT, "도주 후 흔적이 옅어져야 함")
+    var traces_after_win: int = sys.resolve_traces_after_combat(&"victory")
+    assert(traces_after_win == 0 and not sys.is_traces_limit_reached(), "승리 후 흔적이 0으로 리셋되어야 함")
+    print("[PASS] 5. 흔적 한도/비활성화 방어 및 전투 후 감쇠·리셋 확인")
 
     # 6) 카드 효과 사용 + 최소 맵 이벤트 3종(보급품 캐시, 소음 함정, 무전 단서) 회귀 확인
     gs.reset_state(false)
-    sys.reset_noise()
+    sys.reset_traces()
     gs.set_hp(50)
     gs.set_hunger(40)
     gs.add_card({"id": "bandage", "tags": ["의약품", "일회용"]}, true)
@@ -103,7 +103,7 @@ func _initialize() -> void:
 
     var stress_before_trap: int = gs.stress
     var ev_trap: Dictionary = sys.try_trigger_map_event(forage_coord, &"forage", &"noise_trap", gs)
-    assert(bool(ev_trap.get("triggered", false)) and sys.accumulated_noise >= 2 and gs.stress > stress_before_trap, "소음 함정 이벤트는 소음과 스트레스를 증가시켜야 함")
+    assert(bool(ev_trap.get("triggered", false)) and int(ev_trap["noise"]["size"]) == 2 and sys.traces == 0 and gs.stress > stress_before_trap, "소음 함정 이벤트는 소리를 한 번 내고 스트레스를 증가시켜야 함")
 
     var stress_before_clue: int = gs.stress
     var ev_clue: Dictionary = sys.try_trigger_map_event(forage_coord, &"move", &"radio_clue", gs)
@@ -118,67 +118,67 @@ func _initialize() -> void:
 
     # 7) 맵 이벤트 2지선다 분기(safe/risky, choice_a/choice_b 별칭) 결과 차이 회귀 확인
     gs.reset_state(false)
-    sys.reset_noise()
+    sys.reset_traces()
     var offer: Dictionary = sys.roll_map_event_offer(forage_coord, &"move", &"supply_cache", 1.0)
     assert(bool(offer.get("triggered", false)) and (offer.get("choices", {}) as Dictionary).has(&"safe") and (offer.get("choices", {}) as Dictionary).has(&"risky"), "맵 이벤트 오퍼는 safe/risky 2지선다를 제공해야 함")
-    assert(gs.get_card_count() == 0 and sys.accumulated_noise == 0, "오퍼 추첨만으로는 GameState/소음이 변하면 안 됨")
+    assert(gs.get_card_count() == 0 and sys.traces == 0, "오퍼 추첨만으로는 GameState/흔적이 변하면 안 됨")
 
     var sc_safe: Dictionary = sys.resolve_map_event(&"supply_cache", &"safe", forage_coord, &"move", gs)
-    assert(bool(sc_safe.get("ok", false)) and gs.get_card_count() == 1 and sys.accumulated_noise == 0, "보급품 캐시 safe 분기는 카드 1장·소음 0이어야 함")
+    assert(bool(sc_safe.get("ok", false)) and gs.get_card_count() == 1 and sys.traces == 0 and (sc_safe["noise"] as Dictionary).is_empty(), "보급품 캐시 safe 분기는 카드 1장·소음 없음이어야 함")
 
     gs.reset_state(false)
-    sys.reset_noise()
+    sys.reset_traces()
     var hp_before_risky: int = gs.hp
     var stress_before_risky: int = gs.stress
     var sc_risky: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs)
-    assert(bool(sc_risky.get("ok", false)) and gs.get_card_count() == 2 and sys.accumulated_noise == 2 and gs.stress > stress_before_risky and gs.hp < hp_before_risky, "보급품 캐시 risky 분기는 카드 2장·HP 감소·소음+2·스트레스 증가여야 함")
+    assert(bool(sc_risky.get("ok", false)) and gs.get_card_count() == 2 and sys.traces == 0 and int(sc_risky["noise"]["size"]) == 2 and gs.stress > stress_before_risky and gs.hp < hp_before_risky, "보급품 캐시 risky 분기는 카드 2장·HP 감소·소음 2·스트레스 증가여야 함")
 
-    # 소음 함정 safe(소음 감쇠 -1) vs risky(HP 감소·소음+3·붕대 kind/delta 메타 카드)
+    # 소음 함정 safe(흔적 -1) vs risky(HP 감소·소음 3·붕대 kind/delta 메타 카드)
     gs.reset_state(false)
-    sys.reset_noise()
-    sys.add_noise(3, forage_coord)
+    sys.reset_traces()
+    sys.add_traces(3, forage_coord)
     var trap_safe: Dictionary = sys.resolve_map_event(&"noise_trap", &"safe", forage_coord, &"move", gs)
-    assert(bool(trap_safe.get("ok", false)) and sys.accumulated_noise == 2 and int(trap_safe.get("noise_delta", 0)) == -1 and gs.get_card_count() == 0, "소음 함정 safe 분기는 소음 감쇠(-1)여야 함")
-    sys.reset_noise()
+    assert(bool(trap_safe.get("ok", false)) and sys.traces == 2 and int(trap_safe.get("traces_delta", 0)) == -1 and gs.get_card_count() == 0, "소음 함정 safe 분기는 흔적 -1여야 함")
+    sys.reset_traces()
     var hp_before_trap_risky: int = gs.hp
     var trap_risky: Dictionary = sys.resolve_map_event(&"noise_trap", &"risky", forage_coord, &"move", gs)
-    assert(bool(trap_risky.get("ok", false)) and sys.accumulated_noise == 3 and gs.hp < hp_before_trap_risky and gs.get_card_count() == 1, "소음 함정 risky 분기는 HP 감소·소음+3·보상 카드 1장이어야 함")
+    assert(bool(trap_risky.get("ok", false)) and sys.traces == 0 and int(trap_risky["noise"]["size"]) == 3 and gs.hp < hp_before_trap_risky and gs.get_card_count() == 1, "소음 함정 risky 분기는 HP 감소·소음 3·보상 카드 1장이어야 함")
     var trap_card: Dictionary = trap_risky.get("added_card", {}) as Dictionary
     assert(str(trap_card.get("id", "")) == "snare" and int(trap_card.get("durability", 0)) == 4, "소음 함정을 걷으면 다시 설치할 수 있는 덫을 얻어야 함")
 
     gs.reset_state(false)
-    sys.reset_noise()
+    sys.reset_traces()
     gs.set_stress(30)
     var clue_b: Dictionary = sys.try_trigger_map_event(forage_coord, &"forage", &"radio_clue", gs, 1.0, &"choice_b")
-    assert(bool(clue_b.get("ok", false)) and gs.stress == 18 and gs.get_card_count() == 2 and sys.accumulated_noise == 2, "무전 단서 choice_b(risky) 분기는 STR-12·카드 2장·소음+2여야 함")
+    assert(bool(clue_b.get("ok", false)) and gs.stress == 18 and gs.get_card_count() == 2 and sys.traces == 0 and int(clue_b["noise"]["size"]) == 2, "무전 단서 choice_b(risky) 분기는 STR-12·카드 2장·소음 2여야 함")
 
     # 40장 상한(allow_overflow = false) 시 맵 이벤트 2장 보상 안전 처리(1장 추가 + 1장 skipped_cards)
     gs.reset_state(false)
-    sys.reset_noise()
+    sys.reset_traces()
     for fill_idx: int in range(39):
         gs.add_card({"id": "fill_%d" % fill_idx, "tags": ["재료"]}, false)
     var cap_ev: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs, false)
     assert(bool(cap_ev.get("ok", false)) and gs.get_card_count() == 40 and gs.can_move_with_inventory(), "엄격 40장 상한에서는 40장을 넘지 않아야 함")
     assert((cap_ev.get("added_cards", []) as Array).size() == 1 and (cap_ev.get("skipped_cards", []) as Array).size() == 1, "상한 초과 보상 1장은 skipped_cards로 안전 보류되어야 함")
-    print("[PASS] 7. 맵 이벤트 2지선다 분기(HP/소음 증감/메타/40장 상한) 확인")
+    print("[PASS] 7. 맵 이벤트 2지선다 분기(HP/흔적·소음/메타/40장 상한) 확인")
 
-    # 8) GDD [STAT-01]~[STAT-03]: 민첩 소음 감쇠 보정 및 독립 판정(roll_check) 구성 요소 분해 확인
+    # 8) GDD [STAT-01]~[STAT-03]: 민첩 흔적 감쇠 보정 및 독립 판정(roll_check) 구성 요소 분해 확인
     gs.reset_state(false)
-    sys.reset_noise()
-    sys.set_noise_encounter_threshold(6)
-    sys.accumulated_noise = 6
-    var decay_base: int = sys.resolve_noise_after_combat(&"fled", gs) # 기본 민첩 2 (offset 0) -> 감쇠 3 -> 잔여 3
+    sys.reset_traces()
+    sys.set_traces_limit(6)
+    sys.traces = 6
+    var decay_base: int = sys.resolve_traces_after_combat(&"fled", gs) # 기본 민첩 2 (offset 0) -> 감쇠 3 -> 잔여 3
 
     gs.apply_stat_modifier("agility", 2) # 민첩 4 (offset +2) -> 추가 감쇠 +2 -> 감쇠 5 -> 잔여 1
-    sys.accumulated_noise = 6
-    var decay_buff: int = sys.resolve_noise_after_combat(&"fled", gs)
-    assert(decay_buff < decay_base, "민첩 버프 시 도주 후 소음 감쇠가 더 커져 잔여 소음이 줄어야 함")
+    sys.traces = 6
+    var decay_buff: int = sys.resolve_traces_after_combat(&"fled", gs)
+    assert(decay_buff < decay_base, "민첩 버프 시 도주 후 흔적이 더 많이 줄어 남은 흔적이 줄어야 함")
 
     gs.clear_stat_modifiers()
     gs.apply_stat_modifier("agility", -1) # 민첩 1 (offset -1) -> 감쇠 2 -> 잔여 4
-    sys.accumulated_noise = 6
-    var decay_debuff: int = sys.resolve_noise_after_combat(&"fled", gs)
-    assert(decay_debuff > decay_base, "민첩 디버프 시 도주 후 소음 감쇠가 줄어 잔여 소음이 더 커야 함")
+    sys.traces = 6
+    var decay_debuff: int = sys.resolve_traces_after_combat(&"fled", gs)
+    assert(decay_debuff > decay_base, "민첩 디버프 시 도주 후 흔적이 덜 줄어 남은 흔적이 더 커야 함")
 
     # 독립 판정: 문 강제 개방(force_door) & 장치 해제(disarm_device) 분해 내역 확인
     gs.reset_state(false)
@@ -200,7 +200,7 @@ func _initialize() -> void:
     var disarm_check: Dictionary = sys.roll_check(&"disarm_device", {"forced_die": 1, "dc": 10}, gs)
     assert(bool(disarm_check.get("ok", false)) and not bool(disarm_check.get("success", true)), "장치 해제 DC 미달 시 실패해야 함")
     assert(str(disarm_check.get("summary_line", "")).contains("장치 해제"), "판정 한 줄 요약 문구 누락")
-    print("[PASS] 8. 민첩 소음 감쇠 보정 및 독립 판정(문 강제 개방·장치 해제) 분해 확인")
+    print("[PASS] 8. 민첩 흔적 감쇠 보정 및 독립 판정(문 강제 개방·장치 해제) 분해 확인")
 
     # 9) GDD v0.3: 강물 근처 씻기(감염 30 미만만 감소, 30 이상은 약 필요), 감염 백그라운드 보정, 확정 조합/분해(RNG 배제)
     gs.reset_state(false)
@@ -281,7 +281,7 @@ func _initialize() -> void:
     poi_grid.set_visit_count(Vector2i.ZERO, 1)
     poi_grid.set_tile_poi(Vector2i.ZERO, grid_script.POI_HOUSE, 1)
     var poi_sys = forage_script.new(poi_grid, gs, 77)
-    poi_sys.set_noise_encounter_threshold(0)
+    poi_sys.set_traces_limit(0)
 
     var p1: float = forage_script.get_forage_success_chance_for_visits(1)
     var p2: float = forage_script.get_forage_success_chance_for_visits(2)
@@ -339,7 +339,7 @@ func _initialize() -> void:
     gs.reset_state(false)
     var s1: Dictionary = sys.get_current_day_scaling(gs)
     assert(s1.get("tier", &"") == forage_script.SCALING_TIER_CALM, "Day 1 스케일링은 calm이어야 함")
-    assert(["plain", "farmland", "forest", "hill", "marsh"].all(func(id: String) -> bool: return sys.get_forage_noise(StringName(id)) == 0) and sys.get_forage_noise(&"ruins") == 1 and sys.get_forage_noise(&"city") == 2, "야외 채집은 조용하고 폐허 1, 도시 2여야 함")
+    assert(["plain", "farmland", "forest", "hill", "marsh"].all(func(id: String) -> bool: return sys.get_forage_traces(StringName(id)) == 0) and sys.get_forage_traces(&"ruins") == 1 and sys.get_forage_traces(&"city") == 2, "야외 채집은 조용하고 폐허 1, 도시 2여야 함")
 
     var ch1: float = sys.get_effective_map_event_chance(0.25, 1, gs)
     var ch2: float = sys.get_effective_map_event_chance(0.25, 2, gs)
@@ -361,16 +361,16 @@ func _initialize() -> void:
     var s4: Dictionary = sys.get_current_day_scaling(gs)
     assert(s4.get("tier", &"") == forage_script.SCALING_TIER_CRISIS, "Day 4는 crisis여야 함")
 
-    sys.set_noise_encounter_threshold(6)
-    sys.reset_noise()
-    sys.add_noise(6, Vector2i.ZERO)
-    var rem_day4_base: int = sys.resolve_noise_after_combat(&"fled", gs, 4) # base 3 + agi 0 - penalty 1 = 2 감쇠 -> 4
+    sys.set_traces_limit(6)
+    sys.reset_traces()
+    sys.add_traces(6, Vector2i.ZERO)
+    var rem_day4_base: int = sys.resolve_traces_after_combat(&"fled", gs, 4) # base 3 + agi 0 - penalty 1 = 2 감쇠 -> 4
     assert(rem_day4_base == 4, "Day 4 기본 민첩 도주 감쇠 후 잔여 소음은 4여야 함")
 
     gs.apply_stat_modifier("agility", 2)
-    sys.reset_noise()
-    sys.add_noise(6, Vector2i.ZERO)
-    var rem_day4_agi: int = sys.resolve_noise_after_combat(&"fled", gs, 4) # base 3 + agi 2 - penalty 1 = 4 감쇠 -> 2
+    sys.reset_traces()
+    sys.add_traces(6, Vector2i.ZERO)
+    var rem_day4_agi: int = sys.resolve_traces_after_combat(&"fled", gs, 4) # base 3 + agi 2 - penalty 1 = 4 감쇠 -> 2
     assert(rem_day4_agi == 2 and rem_day4_agi < rem_day4_base, "Day 4에서도 민첩 버프가 도주 감쇠에 추가 반영되어야 함")
     print("[PASS] 13. 일차별 난이도 스케일링(소음·이벤트 확률 클램프·함정 가중치·도주 감쇠) 확인")
 
@@ -479,63 +479,39 @@ func _initialize() -> void:
     assert(has_campfire_left and has_purified_water, "모닥불 끓이기 후 campfire 유지 및 water_bottle(3/3) 생성 확인")
     print("[PASS] 15. v0.3.3 현실적 드롭 분리·생수병 3/3 다회 사용/비우기·강물 채수·정화 조합(알약/모닥불 유지)·한글명 확인")
 
-    # 16) v0.3.5: 확률적 큰 소음 이벤트 트리거(행동·지형·일차·민첩 보정), 비활성화 방어, 반응 대상 메타, 상태 요약·직렬화 복원 확인
+    # 16) 실수로 내는 소리(행동·지형·일차·민첩 보정), 끄기, 흔적 단계, 저장과 예전 소음 값 이어받기
     gs.reset_state(false)
-    sys.reset_noise()
-    sys.set_noise_encounter_threshold(forage_script.NOISE_ENCOUNTER_THRESHOLD)
-    sys.set_loud_noise_events_enabled(true)
-
-    var ch_move_plain_d1: float = sys.get_loud_noise_chance(&"move", &"plain", 1, gs)
-    var ch_forage_plain_d1: float = sys.get_loud_noise_chance(&"forage", &"plain", 1, gs)
-    var ch_forage_hill_d1: float = sys.get_loud_noise_chance(&"forage", &"hill", 1, gs)
-    var ch_forage_hill_d4: float = sys.get_loud_noise_chance(&"forage", &"hill", 4, gs)
-    assert(ch_move_plain_d1 > 0.0 and ch_forage_plain_d1 > ch_move_plain_d1, "채집 큰 소음 확률은 이동보다 높아야 함")
-    assert(ch_forage_hill_d1 > ch_forage_plain_d1 and ch_forage_hill_d4 > ch_forage_hill_d1, "지형(hill) 및 일차(Day 4)에 따라 큰 소음 확률이 증가해야 함")
-
+    sys.reset_traces()
+    sys.set_traces_limit(forage_script.TRACES_LIMIT)
+    var ch_move: float = sys.get_accident_chance(&"move", &"plain", 1, gs)
+    var ch_ruins: float = sys.get_accident_chance(&"forage", &"ruins", 1, gs)
+    var ch_ruins_d4: float = sys.get_accident_chance(&"forage", &"ruins", 4, gs)
+    assert(is_equal_approx(ch_move, 0.05) and is_equal_approx(ch_ruins, 0.22) and ch_ruins_d4 > ch_ruins, "실수로 소리를 낼 확률은 행동·지형·일차에 따라 올라야 함")
     gs.apply_stat_modifier("agility", 2)
-    var ch_forage_agi_buff: float = sys.get_loud_noise_chance(&"forage", &"hill", 4, gs)
-    assert(ch_forage_agi_buff < ch_forage_hill_d4, "민첩 보정이 높을수록 큰 소음 발생 확률이 낮아져야 함")
+    assert(sys.get_accident_chance(&"forage", &"ruins", 4, gs) < ch_ruins_d4, "민첩이 높으면 실수가 줄어야 함")
     gs.clear_stat_modifiers()
 
-    # 비활성화 방어 (임계치 0 또는 loud_noise_events_enabled=false 시 확률 0.0 및 미발동)
-    sys.set_noise_encounter_threshold(0)
-    assert(is_equal_approx(sys.get_loud_noise_chance(&"forage", &"forest", 4, gs), 0.0), "임계치 0에서는 큰 소음 확률이 0.0이어야 함")
-    var disabled_roll: Dictionary = sys.roll_loud_noise_event(forage_coord, &"forage", &"forest", gs, 1.0, 0.0, true)
-    assert(not bool(disabled_roll.get("triggered", true)) and bool(disabled_roll.get("disabled", false)), "임계치 0에서는 큰 소음 이벤트가 비활성 차단되어야 함")
+    var noises: Array[Dictionary] = []
+    sys.noise_made.connect(func(report: Dictionary): noises.append(report))
+    assert(sys.roll_accident(forage_coord, &"forage", gs, 0.99).is_empty() and noises.is_empty(), "확률에 들지 않으면 소리가 나면 안 됨")
+    var slip: Dictionary = sys.roll_accident(forage_coord, &"forage", gs, 0.0)
+    assert(int(slip["size"]) == 6 and slip["coord"] == forage_coord and noises.size() == 1 and sys.traces == 0, "실수로 난 소리는 그 칸에서 한 번 나고 흔적에 더해지지 않아야 함")
+    sys.set_traces_limit(0)
+    assert(is_equal_approx(sys.get_accident_chance(&"forage", &"ruins", 4, gs), 0.0) and (sys.make_noise(8, forage_coord, &"event", true, gs, 0.0)["enemy"] as Dictionary).is_empty(), "한도 0이면 소리가 적을 부르지 않아야 함")
 
-    sys.set_noise_encounter_threshold(forage_script.NOISE_ENCOUNTER_THRESHOLD)
-    sys.set_loud_noise_events_enabled(false)
-    assert(is_equal_approx(sys.get_loud_noise_chance(&"forage", &"forest", 4, gs), 0.0), "loud_noise_events_enabled=false에서는 확률이 0.0이어야 함")
-    sys.set_loud_noise_events_enabled(true)
-
-    # 확률 미발동(forced_roll=1.0) vs 발동(forced_roll=0.0, 전용 시그널·반응 대상·상태 요약 확인)
-    var loud_signals: Array[Dictionary] = []
-    sys.loud_noise_triggered.connect(func(ev: Dictionary): loud_signals.append(ev))
-    var quiet_sum: Dictionary = sys.get_noise_status_summary()
-    assert(quiet_sum.get("level", &"") == forage_script.NOISE_STATE_QUIET and str(quiet_sum.get("short_label", "")) == "소음: 조용함", "초기 소음 상태는 '소음: 조용함'이어야 함")
-
-    var miss_noise: Dictionary = sys.roll_loud_noise_event(forage_coord, &"forage", &"forest", gs, 0.25, 0.99, false)
-    assert(not bool(miss_noise.get("triggered", true)) and loud_signals.is_empty(), "확률 미충족 시 큰 소음 이벤트가 발동되면 안 됨")
-
-    var hit_noise: Dictionary = sys.roll_loud_noise_event(forage_coord, &"chop", &"forest", gs, 0.35, 0.0, false, &"zombie_and_survivor")
-    assert(bool(hit_noise.get("triggered", false)) and loud_signals.size() == 1, "확률 충족 시 큰 소음 이벤트 및 loud_noise_triggered 시그널이 발행되어야 함")
-    assert(str(hit_noise.get("listener_label", "")) == "좀비·주변 생존자" and str(hit_noise.get("message", "")).contains("큰 소음 발생!"), "큰 소음 이벤트에 반응 대상과 알림 문구가 포함되어야 함")
-    var loud_sum: Dictionary = sys.get_noise_status_summary()
-    assert(loud_sum.get("level", &"") == forage_script.NOISE_STATE_LOUD and str(loud_sum.get("short_label", "")).contains("좀비·주변 생존자"), "큰 소음 발생 후 상태 요약에 반응 대상 알림이 반영되어야 함")
-
-    # 직렬화/복원(신규 스키마 + 구버전 accumulated_noise 폴백) 및 전투 후 소음 진정 확인
-    var exported_ns: Dictionary = sys.export_noise_state()
-    sys.reset_noise()
-    assert(sys.get_noise_status_summary().get("level", &"") == forage_script.NOISE_STATE_QUIET, "reset_noise() 시 큰 소음 이벤트 상태도 quiet으로 초기화되어야 함")
-    sys.import_noise_state(exported_ns)
-    assert(sys.get_noise_status_summary().get("level", &"") == forage_script.NOISE_STATE_LOUD and str(sys.get_noise_status_summary().get("listener_label", "")) == "좀비·주변 생존자", "noise_state 직렬화·복원이 일치해야 함")
-
-    sys.resolve_noise_after_combat(&"victory", gs)
-    assert(sys.get_noise_status_summary().get("level", &"") == forage_script.NOISE_STATE_QUIET, "전투 승리 후 소음 상태가 조용함으로 복귀해야 함")
-
-    sys.import_noise_state({"accumulated_noise": 2, "noise_encounter_threshold": 6})
-    assert(sys.accumulated_noise == 2 and sys.get_noise_status_summary().get("level", &"") == forage_script.NOISE_STATE_CAUTION, "구버전 accumulated_noise 전용 세이브 로드 시 caution 상태로 안전 폴백해야 함")
-    print("[PASS] 16. v0.3.5 확률적 큰 소음 이벤트·비활성화 방어·반응 대상 메타·상태 요약/직렬화 복원 확인")
+    sys.set_traces_limit(forage_script.TRACES_LIMIT)
+    for row: Array in [[0, &"low"], [1, &"caution"], [5, &"caution"], [6, &"high"]]:
+        sys.traces = row[0]
+        assert(sys.get_traces_level() == row[1], "흔적 %d의 단계 불일치" % row[0])
+    var exported: Dictionary = sys.export_traces_state()
+    sys.reset_traces()
+    sys.import_traces_state(exported)
+    assert(sys.traces == 6 and sys.traces_limit == forage_script.TRACES_LIMIT, "흔적 저장·복원이 일치해야 함")
+    sys.import_traces_state({"accumulated_noise": 2, "noise_encounter_threshold": 5, "loud_noise_events_enabled": true, "noise_status_level": "loud", "last_loud_noise_event": {}})
+    assert(sys.traces == 2 and sys.traces_limit == 5 and sys.get_traces_level() == &"caution", "예전 저장의 소음 값은 흔적으로 읽어야 함")
+    sys.set_traces_limit(forage_script.TRACES_LIMIT)
+    sys.reset_traces()
+    print("[PASS] 16. 실수로 내는 소리·끄기·흔적 단계·저장과 예전 소음 값 이어받기 확인")
 
     # 17) 감염 상승 -> 씻기, 거점 진입/이탈/설치, 채집 행운·야간 경계·유물 획득 경로
     gs.reset_state(false)
@@ -547,7 +523,7 @@ func _initialize() -> void:
     camp_grid.set_tile_poi(Vector2i(1, 0), &"house", 5)
     camp_grid.set_player_coord(Vector2i.ZERO, true)
     var camp_sys = forage_script.new(camp_grid, gs, 17)
-    camp_sys.set_noise_encounter_threshold(0)
+    camp_sys.set_traces_limit(0)
     assert(camp_grid.try_move_to(Vector2i(1, 0), gs) and gs.has_active_shelter(), "폐가 진입 시 거점이 확보되어야 함")
     assert(bool(camp_sys.forage_current_tile(true, gs).get("ok", false)) and gs.infection == 4, "폐가 수색 시 감염이 4 올라야 함")
     camp_sys.resolve_map_event(&"supply_cache", &"risky", Vector2i(1, 0), &"move", gs)
@@ -582,12 +558,12 @@ func _initialize() -> void:
             rn_grid.set_tile(Vector2i(q_n, 0), &"plain", HexGrid.VisibilityState.VISIBLE)
             rn_grid.set_tile_road(Vector2i(q_n, 0), with_road)
         var rn_sys = forage_script.new(rn_grid, gs, 7)
-        rn_sys.set_noise_encounter_threshold(0)
+        rn_sys.set_traces_limit(0)
         rn_sys.forage_at(Vector2i.ZERO, true, true, gs)
-        road_noise.append(rn_sys.accumulated_noise)
-        rn_sys.reset_noise()
-        assert(rn_grid.try_move_to(Vector2i(1, 0), gs) and rn_sys.apply_road_move_noise() == 0, "첫 칸 이동은 추가 소음이 없어야 함")
-        assert(rn_grid.try_move_to(Vector2i(2, 0), gs) and rn_sys.apply_road_move_noise() == (1 if with_road else 0), "0AP 도로 이동만 소음이 늘어야 함")
+        road_noise.append(rn_sys.traces)
+        rn_sys.reset_traces()
+        assert(rn_grid.try_move_to(Vector2i(1, 0), gs) and rn_sys.apply_road_move_traces() == 0, "첫 칸 이동은 추가 소음이 없어야 함")
+        assert(rn_grid.try_move_to(Vector2i(2, 0), gs) and rn_sys.apply_road_move_traces() == (1 if with_road else 0), "0AP 도로 이동만 소음이 늘어야 함")
     assert(road_noise == [0, 0], "평지 채집은 도로 위에서도 조용해야 함")
 
     var relic_rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -602,7 +578,7 @@ func _initialize() -> void:
     for ev_id: StringName in forage_script.get_map_event_ids():
         for ch: StringName in [&"safe", &"risky"]:
             gs.reset_state(false)
-            camp_sys.reset_noise()
+            camp_sys.reset_traces()
             assert(camp_grid.set_tile_event(ev_coord, ev_id), "%s 마커 배정 실패" % ev_id)
             var ev_offer: Dictionary = camp_sys.get_tile_event_offer(ev_coord)
             assert(ev_offer.get("event_id", &"") == ev_id and not str(ev_offer["choices"][ch].get("hint", "")).is_empty(), "%s 오퍼/효과 요약 누락" % ev_id)
@@ -631,7 +607,7 @@ func _initialize() -> void:
                     dg.set_tile(Vector2i(dq, dr), &"plain", grid_script.VisibilityState.VISIBLE)
             dg.set_tile_poi(Vector2i.ZERO, deep_type)
             var ds = forage_script.new(dg, gs, 11)
-            ds.set_noise_encounter_threshold(0)
+            ds.set_traces_limit(0)
             if deep_die == 1:
                 gs.base_stats["finesse"] = 1
                 gs.base_stats["investigation"] = 1
@@ -643,14 +619,14 @@ func _initialize() -> void:
             var got: int = gs.get_card_count() - kit_count
             assert(got >= 4 and got <= 6 if deep_die == 6 else got == 1, "성공은 4~6장, 실패는 1장이어야 함")
             var is_guarded: bool = deep_type != &"junkyard"
-            assert(ds.accumulated_noise == (6 if is_guarded else 3) and (deep["spawned"] as Array).is_empty() != is_guarded, "%s 소음과 적 출현이 어긋남" % deep_type)
+            assert(ds.traces == 1 and int(deep["noise"]["size"]) == (6 if is_guarded else 3) and (deep["spawned"] as Array).is_empty() != is_guarded, "%s 흔적·소음과 적 출현이 어긋남" % deep_type)
             for enemy_coord: Vector2i in deep["spawned"]:
                 assert(grid_script.hex_distance(Vector2i.ZERO, enemy_coord) in [2, 3] and not dg.get_tile_entity(enemy_coord).is_empty(), "적은 2~3칸 밖에 나와야 함")
             gs.refill_ap()
             assert(ds.deep_search_tile(Vector2i.ZERO, gs)["reason"] == &"deep_searched" and gs.current_ap == gs.max_ap, "심층 수색은 타일마다 한 번이어야 함")
-            ds.reset_noise()
+            ds.reset_traces()
             var quiet: Dictionary = ds.forage_at(Vector2i.ZERO, true, true, gs)
-            assert(quiet["ok"] and int(quiet["ap_cost"]) == 1 and ds.accumulated_noise == 1, "조용히 훑기는 AP 1, 소음 1이어야 함")
+            assert(quiet["ok"] and int(quiet["ap_cost"]) == 1 and ds.traces == 1, "조용히 훑기는 AP 1, 흔적 1이어야 함")
     # 폭포에서는 빈 물병을 모두 깨끗한 물로 채운다
     gs.reset_state(false)
     gs.clear_cards()

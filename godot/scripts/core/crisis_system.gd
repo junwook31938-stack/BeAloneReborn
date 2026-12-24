@@ -25,7 +25,7 @@ const HORDE_SIZE: Dictionary = {&"easy": 3, &"normal": 4, &"hardcore": 4}
 const HORDE_GROWTH_DAYS: int = 60
 const HORDE_MAX_GROWTH: int = 1
 const HORDE_DISTANCE: Vector2i = Vector2i(3, 4) # 나타나는 거리(칸): 최소, 최대
-const HIDE_NOISE_LIMIT: int = 3 # 숲에 숨고 누적 소음이 이보다 작으면 떼가 방향을 잃는다
+const HIDE_TRACES_LIMIT: int = 3 # 숲에 숨고 흔적이 이보다 작으면 떼가 방향을 잃는다
 
 
 ## 그날 예고 중이거나 진행 중인 위기. 없으면 빈 Dictionary.
@@ -119,8 +119,8 @@ static func spawn_horde(grid: HexGrid, size: int, direction: int, day: int) -> A
 
 
 ## 밤마다 적이 움직이기 전에 부른다. 숨지 않았으면 떼가 플레이어가 있는 곳으로 방향을 잡는다. 방향을 잡았으면 true.
-static func guide_horde(grid: HexGrid, noise: int) -> bool:
-	var is_hidden: bool = grid.is_player_in_cover() and noise < HIDE_NOISE_LIMIT
+static func guide_horde(grid: HexGrid, traces: int) -> bool:
+	var is_hidden: bool = grid.is_player_in_cover() and traces < HIDE_TRACES_LIMIT
 	for entry: Dictionary in grid.get_hostile_entities():
 		if HexGrid.get_entity_members(entry["entity"]).any(is_horde_member):
 			grid.set_entity_target(entry["coord"], null if is_hidden else grid.player_coord)
@@ -147,4 +147,4 @@ static func describe(state: Node, crisis: Dictionary) -> String:
 	if crisis["kind"] == COLD_WAVE:
 		var rules: Dictionary = COLD_WAVE_RULES[state.get("difficulty")]
 		return "한파 동안 외기가 최대 %d℃ 더 내려가고, 체감 온도 %d℃ 미만으로 자면 체력 -%d. 모닥불, 방한 외투, 거점이 추위를 막아 줍니다." % [int(rules["drop"]), int(FROSTBITE_FELT_TEMP), int(rules["hp_loss"])]
-	return "좀비 %d체가 %d일 동안 쫓아옵니다. 길목에 덫을 놓거나, 소음을 %d 미만으로 줄이고 숲에 숨으면 피할 수 있습니다." % [get_horde_size(state.get("difficulty"), int(crisis["start"])), HORDE_DAYS, HIDE_NOISE_LIMIT]
+	return "좀비 %d체가 %d일 동안 쫓아옵니다. 길목에 덫을 놓거나, 흔적을 %d 미만으로 줄이고 숲에 숨으면 피할 수 있습니다." % [get_horde_size(state.get("difficulty"), int(crisis["start"])), HORDE_DAYS, HIDE_TRACES_LIMIT]

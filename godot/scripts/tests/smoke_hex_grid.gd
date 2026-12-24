@@ -170,7 +170,7 @@ func _initialize() -> void:
     ux_hud._build_ui()
     ux_hud.set_game_state(gs)
     ux_hud.bind_hex_map_view(ux_view)
-    assert(ux_hud._top_unified_status_box.is_ancestor_of(ux_hud._noise_label), "v0.3.4 소음 표시는 최상단 통합 상태창(일자·체온·소음) 안에 배치되어야 함")
+    assert(ux_hud._top_unified_status_box.is_ancestor_of(ux_hud._traces_label), "v0.3.4 흔적 표시는 최상단 통합 상태창(일자·체온·흔적) 안에 배치되어야 함")
     assert(ux_hud._left_panel.is_ancestor_of(ux_hud._tile_info_box), "타일 인스펙터 창은 좌상단 패널에 배치되어야 함")
     assert(not ux_hud._tile_move_button.disabled and not ux_hud._center_player_button.disabled, "이동 가능한 인접 타일 선택 시 [이동]·[내 위치] 버튼이 활성화되어야 함")
 
@@ -400,13 +400,13 @@ func _initialize() -> void:
     lake_view.free()
     print("[PASS] 신규 지형 4종(습지·폐허·농지·황무지) 규칙·시야·생성·세이브 확인")
 
-    # V2-17: 소음 접근 스폰 — 거리 2~3칸·시야 밖(또는 숲/폐허/도로)·상한 준수, 1칸 접근과 동일 칸 진입
+    # V2-17: 흔적을 따라온 적 — 거리 2~3칸·시야 밖(또는 숲/폐허/도로)·상한 준수, 1칸 접근과 동일 칸 진입
     for ns_seed: int in range(30):
         var ns_grid = hex_script.new(gs)
         ns_grid.generate_demo_map(4, ns_seed)
         for ns_e: Dictionary in ns_grid.get_hostile_entities():
             ns_grid.clear_tile_entity(ns_e["coord"])
-        var ns_hit: Dictionary = ns_grid.spawn_noise_approacher(Vector2i.ZERO, 1, 6, ns_seed)
+        var ns_hit: Dictionary = ns_grid.spawn_approacher(Vector2i.ZERO, 1, 6, ns_seed)
         if ns_hit.is_empty():
             continue
         var ns_c: Vector2i = ns_hit["coord"]
@@ -424,13 +424,13 @@ func _initialize() -> void:
             cap_grid.set_tile(Vector2i(q_cap, r_cap), &"plain", hex_script.VisibilityState.EXPLORED)
     for cap_c: Vector2i in [Vector2i(3, 0), Vector2i(-3, 0), Vector2i(0, 2), Vector2i(0, -3), Vector2i(3, -3)]:
         cap_grid.set_tile_entity(cap_c, &"zombie", "좀비")
-    var cap_hit: Dictionary = cap_grid.spawn_noise_approacher(Vector2i.ZERO, 1, 6)
+    var cap_hit: Dictionary = cap_grid.spawn_approacher(Vector2i.ZERO, 1, 6)
     assert(cap_grid.get_hostile_entities().size() == hex_script.get_enemy_cap(1, 6) and not bool(cap_hit["is_new"]) and cap_hit["coord"] == Vector2i(0, 2), "상한에서는 새로 만들지 않고 가장 가까운 기존 적이 접근해야 함")
     cap_grid.advance_enemies_turn()
-    assert(cap_grid.noise_alert.is_empty() and not cap_grid.export_tile_progress().has("noise_alert"), "소음 표시는 턴 종료 시 사라지고 저장되지 않아야 함")
-    print("[PASS] 소음 접근 스폰 거리·은폐·상한·1칸 접근·동일 칸 진입 확인")
+    assert(cap_grid.noise_alert.is_empty() and not cap_grid.export_tile_progress().has("noise_alert"), "다가오는 적 표시는 턴 종료 시 사라지고 저장되지 않아야 함")
+    print("[PASS] 흔적을 따라온 적 거리·은폐·상한·1칸 접근·동일 칸 진입 확인")
 
-    # 캠프파이어 타일 설치·직렬화 및 일차·소음 기반 동적 적 스폰 확인
+    # 캠프파이어 타일 설치·직렬화 및 일차·흔적 기반 동적 적 스폰 확인
     assert(patrol_grid.set_tile_campfire(Vector2i(0, 0), true) and patrol_grid.has_tile_campfire(Vector2i(0, 0)), "캠프파이어 타일 설정/조회 실패")
     var cf_exported: Dictionary = patrol_grid.export_tile_progress()
     var cf_restored = hex_script.new()
@@ -451,7 +451,7 @@ func _initialize() -> void:
     var spawned_cap: Array[Dictionary] = dyn_grid.spawn_dynamic_enemies_for_day(1, 0, 2)
     assert(spawned_cap.size() == 2 and dyn_grid.spawn_dynamic_enemies_for_day(1, 0, 3).is_empty(), "목표 상한(4체) 도달 시 추가 스폰되지 않아야 함")
     var spawned_d4: Array[Dictionary] = dyn_grid.spawn_dynamic_enemies_for_day(4, 6, 3)
-    assert(spawned_d4.size() >= 1 and dyn_grid.get_hostile_entities().size() >= 5, "Day 4 + 고소음 시 목표 상한이 올라 추가 스폰되어야 함")
+    assert(spawned_d4.size() >= 1 and dyn_grid.get_hostile_entities().size() >= 5, "Day 4 + 많은 흔적 시 목표 상한이 올라 추가 스폰되어야 함")
 
     auto_view.free()
     ux_view.free()
@@ -706,5 +706,5 @@ func _initialize() -> void:
     assert(marsh_back.get_poi_type(Vector2i(1, 0)) == &"house" and marsh_back.get_poi_type(Vector2i(2, 0)).is_empty(), "이미 본 습지의 집은 남고, 못 본 습지의 집은 사라져야 함")
     print("[PASS] 시설·이벤트 지형 적합성 확인: %s" % [site_counts])
     print("[PASS] 특수 타일 11종 배치·발견 정신력·방향 힌트 확인")
-    print("[PASS] 캠프파이어 타일 직렬화 및 일차·소음 기반 동적 적 스폰 확인")
+    print("[PASS] 캠프파이어 타일 직렬화 및 일차·흔적 기반 동적 적 스폰 확인")
     quit(0)

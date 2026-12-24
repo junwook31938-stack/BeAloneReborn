@@ -14,7 +14,6 @@ const CombatFx := preload("res://scripts/ui/combat_fx.gd")
 const UserSettings := preload("res://scripts/ui/user_settings.gd")
 const AudioManager := preload("res://scripts/ui/audio_manager.gd")
 const SILENT_LAYERS: Array[String] = ["MainMenuOverlayLayer", "InfoPopoverLayer"] # 열고 닫을 때 창 소리를 내지 않는 층
-const NOISE_PULSE_RATIO: float = 0.75 # 소음이 한계의 이 비율을 넘으면 말 주변 링이 맥동한다
 const PANEL_MARGIN: float = 14.0
 const GAME_TITLE: String = "WildCamp"
 const DIALOG_DIM_COLOR: Color = Color(0.24, 0.16, 0.08, 0.30) # 창 뒤에 까는 갈색 반투명 바탕
@@ -77,7 +76,7 @@ const RELIC_ICON_DIR: String = "res://art/relics/" # 그림이 없으면 별표�
 const AMMO_ITEM_ID: String = "ammo_box"
 const TRAP_ITEM_ID: String = "snare"
 const TRAP_DEFAULT_USES: int = 4
-const NO_NOISE_SOURCE: Vector2i = Vector2i(999999, 999999)
+const NO_COORD: Vector2i = Vector2i(999999, 999999)
 const NO_TRADE: Vector2i = Vector2i(-1, -1)
 const LEFT_PANEL_WIDTH: float = 392.0
 const RIGHT_PANEL_WIDTH: float = 310.0
@@ -92,8 +91,8 @@ const MAINTENANCE_COVER_TRACKS: StringName = &"cover_tracks"
 const MAINTENANCE_FIRST_AID: StringName = &"first_aid"
 const MAINTENANCE_SALVAGE: StringName = &"salvage"
 const MAINTENANCE_IDS: Array[StringName] = [MAINTENANCE_COVER_TRACKS, MAINTENANCE_FIRST_AID, MAINTENANCE_SALVAGE]
-const MAINTENANCE_NOISE: int = 2
-const NOISE_POPOVER_WIDTH: float = 520.0
+const MAINTENANCE_TRACES: int = 2
+const TRACES_POPOVER_WIDTH: float = 520.0
 const SANITY_POPOVER_WIDTH: float = 520.0
 const MAINTENANCE_TRAIL_RADIUS: int = 3
 const MAINTENANCE_HP: int = 6
@@ -106,7 +105,7 @@ const BACKPACK_POPUP_WIDTH: float = 620.0
 const DEATH_WARNING_POPUP_WIDTH: float = 520.0
 const DEATH_WARNING_SECONDS: float = 4.0 # 생명 위협 알림이 떠 있는 시간
 const DISCOVERY_NOTICE_SECONDS: float = 7.0 # 발견 알림은 버튼을 누를 시간을 더 준다
-const FIRST_GUIDE_SECONDS: float = 14.0 # 따라 할 행동이 없는 안내(소음, 적)는 이만큼 보인 뒤 사라진다
+const FIRST_GUIDE_SECONDS: float = 14.0 # 따라 할 행동이 없는 안내(흔적, 적)는 이만큼 보인 뒤 사라진다
 const FIRST_GUIDE_WIDTH: float = 440.0
 const FIRST_GUIDE_COMBAT_WIDTH: float = 560.0
 const NOTICE_READ_SECONDS: float = 2.5 # 이보다 짧게 보이고 다른 창에 가려진 알림은 창이 닫힌 뒤 다시 띄운다
@@ -270,11 +269,11 @@ var _foraging_system: RefCounted = null
 var _ui_built: bool = false
 var _next_test_card_seq: int = 1
 var _next_encounter_seq: int = 0
-var _noise_event_queued: bool = false # 발동했지만 전리품·전투 처리 뒤로 미뤄진 소음 이벤트
-var _noise_event_source: Vector2i = NO_NOISE_SOURCE
+var _encounter_queued: bool = false # 발동했지만 전리품·전투 처리 뒤로 미뤄진, 적이 다가오는 이벤트
+var _encounter_source: Vector2i = NO_COORD
+var _encounter_enemy: Vector2i = NO_COORD # 소리를 듣고 나타난 적. NO_COORD면 흔적을 따라온 적이라 띄울 때 정한다
 var _last_move_was_loud: bool = false
-var _noise_event_deferred: bool = false # 채집·이동·이벤트 처리 중에는 끝난 뒤 한 번에 띄운다
-var _loud_noise_logged_this_step: bool = false
+var _encounter_deferred: bool = false # 채집·이동·이벤트 처리 중에는 끝난 뒤 한 번에 띄운다
 
 # 런 종료/승리 요약용 누적 집계
 var _run_forage_count: int = 0
@@ -300,8 +299,8 @@ var _dock_button_icons: Dictionary = {} # Button -> TextureRect(좌측 소켓 �
 var _tile_terrain_icon: Control = null
 var _tile_poi_row: Control = null
 var _tile_threat_row: Control = null
-var _noise_detail_text: String = "주변이 조용합니다."
-var _noise_box: HBoxContainer = null
+var _traces_detail_text: String = "주변이 조용합니다."
+var _traces_box: HBoxContainer = null
 # 클릭 설명 팝오버: key -> {"control", "provider"}
 var _popover_targets: Dictionary = {}
 var _popover_layer: Control = null
@@ -311,7 +310,7 @@ var _popover_icon: TextureRect = null
 var _popover_title_label: Label = null
 var _popover_value_label: Label = null
 var _popover_desc_label: Label = null
-var _popover_sections_box: VBoxContainer = null # 소제목이 딸린 긴 설명 (소음, 정신력)
+var _popover_sections_box: VBoxContainer = null # 소제목이 딸린 긴 설명 (흔적, 정신력)
 var _last_sanity_tier: int = -1 # 단계가 바뀐 것을 알아차리는 용도. 회차를 새로 열면 -1로 되돌린다
 var _last_tapped_card_index: int = -1
 var _last_card_tap_msec: int = 0
@@ -378,7 +377,7 @@ var _body_temp_bar: ProgressBar = null
 var _body_temp_label: Label = null
 var _outdoor_temp_label: Label = null
 var _stat_labels: Dictionary = {}
-var _noise_label: Label = null
+var _traces_label: Label = null
 var _threat_box: PanelContainer = null
 var _threat_level_label: Label = null
 var _threat_forecast_label: Label = null
@@ -533,7 +532,6 @@ var _combat_fx_timer: Tween = null
 var _motion_shield: Control = null
 var _veiled_layers: Array[CanvasItem] = []
 var _combat_player_mini: Control = null
-var _last_noise: int = 0
 var _backpack_materials_box: VBoxContainer = null
 var _backpack_materials_label: Label = null
 var _backpack_materials_flow: HFlowContainer = null
@@ -828,7 +826,7 @@ var _first_guide_text: Label = null
 var _first_guide_step: StringName = &""
 var _first_guide_tween: Tween = null
 var _pending_discoveries: Array[Dictionary] = [] # 아직 알리지 못한 특수 타일 발견
-var _is_gun_firing: bool = false # 총소리를 소음에 더하는 중. 이때는 소음 이벤트를 열지 않고 전투 뒤에 적을 부른다
+var _gun_shots: Array[Dictionary] = [] # 이번 전투에서 쏜 총소리 {"size", "coord"}. 적은 전투가 끝난 뒤에 듣는다
 var _pending_growth: Dictionary = {} # 아직 알리지 못한 성장 {스탯: 오르기 전 기본값}
 var _death_warning_ack_signature: String = ""
 
@@ -1012,7 +1010,7 @@ func refresh_from_state() -> void:
 			_recent_cards_label.text = "최근 카드: 없음"
 		_refresh_usable_cards_ui()
 		_update_stats_display()
-		_update_noise_display(0, 6)
+		_update_traces_display()
 		_update_threat_forecast_display(-1, false)
 		_update_game_mode_display()
 		_refresh_active_effects_ui()
@@ -1044,7 +1042,7 @@ func refresh_from_state() -> void:
 		is_over_limit = card_count > max_cards
 	_update_inventory_display(card_count, max_cards, is_over_limit)
 	_update_stats_display()
-	_update_noise_display()
+	_update_traces_display()
 	_update_threat_forecast_display(current_day, true)
 	_update_save_mode_display()
 	_update_game_mode_display()
@@ -1191,7 +1189,7 @@ func _finish_turn() -> int:
 	_resume_event_after_sleep = not _turn_encounter.is_empty() # 전투로 미뤄졌거나 후퇴한 칸의 이벤트를 아침에 띄운다
 	var before_vitals: Dictionary = _game_state.call("get_vitals") as Dictionary if _game_state.has_method("get_vitals") else {}
 	var sleep_tile_summary: Dictionary = _get_current_tile_summary_for_sleep()
-	var sleep_noise_summary: Dictionary = _get_current_noise_summary_for_sleep()
+	var sleep_traces_summary: Dictionary = _get_current_traces_summary_for_sleep()
 	var zone_info: Dictionary = {
 		"zone": &"safe",
 		"is_safe": true,
@@ -1201,7 +1199,7 @@ func _finish_turn() -> int:
 		"stress_relief": 16,
 	}
 	if _game_state.has_method("evaluate_sleep_zone"):
-		var eval_v: Variant = _game_state.call("evaluate_sleep_zone", sleep_tile_summary, sleep_noise_summary)
+		var eval_v: Variant = _game_state.call("evaluate_sleep_zone", sleep_tile_summary, sleep_traces_summary)
 		if eval_v is Dictionary:
 			zone_info = eval_v as Dictionary
 
@@ -1212,8 +1210,8 @@ func _finish_turn() -> int:
 	_pass_crisis_night(next_day)
 	_pass_nest_night(next_day)
 	_pass_trader_night(next_day)
-	if _foraging_system != null: # 잠자리의 위험은 가라앉기 전의 소음으로 이미 정했다
-		_foraging_system.call("decay_noise", ForagingSystem.TURN_NOISE_DECAY)
+	if _foraging_system != null: # 잠자리의 위험은 옅어지기 전의 흔적으로 이미 정했다
+		_foraging_system.call("decay_traces", ForagingSystem.TURN_TRACES_DECAY)
 	var rest_res: Dictionary = {}
 	if _is_player_alive() and _game_state.has_method("apply_sleep_rest_recovery"):
 		var rest_v: Variant = _game_state.call("apply_sleep_rest_recovery", zone_info)
@@ -1343,9 +1341,9 @@ func trigger_forage() -> Dictionary:
 		return {"ok": false, "reason": &"missing_foraging_system"}
 
 	_action_spawned_enemy = false
-	_noise_event_deferred = true
+	_encounter_deferred = true
 	var res_variant: Variant = foraging.call("forage_current_tile", true, _game_state, use_loot_confirm_dialog)
-	_noise_event_deferred = false
+	_encounter_deferred = false
 	if not (res_variant is Dictionary):
 		return {"ok": false, "reason": &"invalid_forage_result"}
 
@@ -1368,8 +1366,7 @@ func trigger_forage() -> Dictionary:
 				_append_log("채집", "고갈된 시설 — 추가 파밍 불가", COLOR_WARN)
 			&"nothing_found":
 				_append_log("채집", "재방문 수색: 소득 없음 (AP-%d)" % int(res.get("ap_cost", 0)), COLOR_CAUTION)
-				_queue_noise_event_from_forage(res)
-				_flush_noise_event()
+				_flush_encounter()
 				_handle_ironman_autosave(&"forage")
 			_:
 				_append_log("채집", "거절: %s" % String(reason), COLOR_MUTED)
@@ -1392,59 +1389,60 @@ func trigger_forage() -> Dictionary:
 	for bonus_card: Dictionary in bonus_cards:
 		card_display += ", " + _get_item_display_name(bonus_card, true)
 	_append_relic_log(res.get("added_relic", {}))
-	_queue_noise_event_from_forage(res)
-	var noise_status: Dictionary = res.get("noise_status", {}) as Dictionary
-	var noise_short: String = str(noise_status.get("short_label", "소음: 조용함"))
 	_append_log(
 		"채집",
-		"%s%s (AP-%d · %s)" % [
+		"%s%s (AP-%d%s)" % [
 			"발견:" if bool(res.get("card_deferred", false)) else "+",
 			card_display,
 			ap_cost,
-			noise_short,
+			" · 흔적+%d" % int(res["traces_added"]) if int(res["traces_added"]) > 0 else "",
 		],
 		COLOR_OK
 	)
-	if not _flush_noise_event():
+	if not _flush_encounter():
 		var coord_val: Vector2i = res.get("coord", Vector2i.ZERO) as Vector2i
 		_try_run_map_event(coord_val, &"forage")
 	_handle_ironman_autosave(&"forage")
 	return res
 
 
-## 채집 중 확률로 터진 '큰 소음'(임계치 미만)도 자동 전투 대신 소음 이벤트로 잇는다. 임계치 도달은 시그널에서 이미 판정했다.
-func _queue_noise_event_from_forage(res: Dictionary) -> void:
-	if bool(res.get("loud_noise_triggered", false)) and not bool(res.get("encounter_triggered", false)):
-		_noise_event_queued = true
-		_noise_event_source = res.get("coord", NO_NOISE_SOURCE) as Vector2i
-
-
-## 대기 중인 소음 이벤트를 띄운다. 띄웠거나 아직 대기 중이면 true.
-func _flush_noise_event() -> bool:
-	if not _noise_event_queued:
+## 대기 중인, 적이 다가오는 이벤트를 띄운다. 띄웠거나 아직 대기 중이면 true.
+func _flush_encounter() -> bool:
+	if not _encounter_queued:
 		return false
-	if not _is_player_alive() or _is_player_victory() or _foraging_system == null or int(_foraging_system.get("accumulated_noise")) <= 0:
-		_noise_event_queued = false # 전투 등으로 소음이 이미 가라앉았다
+	var is_noise: bool = _encounter_enemy != NO_COORD
+	var map_grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	var is_gone: bool = map_grid == null or map_grid.get_hostile_entity_at(_encounter_enemy).is_empty() if is_noise else _foraging_system == null or int(_foraging_system.get("traces")) <= 0
+	if not _is_player_alive() or _is_player_victory() or is_gone:
+		_clear_encounter() # 그사이 싸워 물리쳤거나 흔적이 사라졌다
 		return false
 	if has_pending_map_event() or is_manual_combat_active() or has_pending_loot_offer():
 		return true
-	_noise_event_queued = false
-	var source: Vector2i = _noise_event_source if _noise_event_source != NO_NOISE_SOURCE else _get_current_player_coord()
-	_noise_event_source = NO_NOISE_SOURCE
-	var offer: Dictionary = _foraging_system.call("build_noise_event_offer", _get_current_player_coord()) as Dictionary
-	offer["title"] = _tr("ui.noise_event.title", str(offer["title"]))
-	offer["description"] = _tr("ui.noise_event.desc", str(offer["description"]))
+	var here: Vector2i = _get_current_player_coord()
+	var source: Vector2i = _encounter_source if _encounter_source != NO_COORD else here
+	var enemy_coord: Vector2i = _encounter_enemy
+	_clear_encounter()
+	var event_key: String = "ui.noise_event" if is_noise else "ui.traces_event"
+	var offer: Dictionary = _foraging_system.call("build_tracker_event_offer", here, ForagingSystem.NOISE_EVENT_ID if is_noise else ForagingSystem.TRACKER_EVENT_ID) as Dictionary
+	offer["title"] = _tr(event_key + ".title", str(offer["title"]))
+	offer["description"] = _tr(event_key + ".desc", str(offer["description"]))
 	offer["choices"][&"safe"]["label"] = _tr("ui.noise_event.safe", str(offer["choices"][&"safe"]["label"]))
 	offer["choices"][&"risky"]["label"] = _tr("ui.noise_event.risky", str(offer["choices"][&"risky"]["label"]))
-	var approacher: Dictionary = _foraging_system.call("spawn_noise_approacher", source, _next_encounter_seq, _game_state, not _action_spawned_enemy) as Dictionary
-	if not approacher.is_empty():
-		_next_encounter_seq += 1
-		offer["approacher"] = approacher["coord"]
-		_append_log("소음", "%s %d칸 거리에서 기척이 다가옵니다" % [_get_direction_label(source, approacher["coord"]), HexGrid.hex_distance(source, approacher["coord"])], COLOR_WARN)
-	var noise_grid: Variant = _resolve_active_hex_grid()
-	if noise_grid != null and int(noise_grid.get("last_noise_listeners")) > 0:
-		_append_log("소음", _tr("ui.log.city_noise", "도시에 소리가 멀리 울려 적 %d무리가 더 몰려옵니다", [int(noise_grid.get("last_noise_listeners"))]), COLOR_WARN)
+	if is_noise:
+		offer["approacher"] = enemy_coord # 나타난 것은 소리가 났을 때 이미 알렸다
+	else:
+		var approacher: Dictionary = _foraging_system.call("spawn_approacher", source, _next_encounter_seq, _game_state, not _action_spawned_enemy) as Dictionary
+		if not approacher.is_empty():
+			_next_encounter_seq += 1
+			offer["approacher"] = approacher["coord"]
+			_append_log("흔적", _tr("ui.traces.log.followed", "흔적을 따라 %s %d칸 거리에서 적이 다가옵니다", [tr(_get_direction_label(source, approacher["coord"])), HexGrid.hex_distance(source, approacher["coord"])]), COLOR_WARN)
 	return present_map_event(offer)
+
+
+func _clear_encounter() -> void:
+	_encounter_queued = false
+	_encounter_source = NO_COORD
+	_encounter_enemy = NO_COORD
 
 
 ## 화면 기준 방위 (타일 좌표 대신 플레이어가 바로 알아볼 수 있는 방향)
@@ -1452,8 +1450,8 @@ func _get_direction_label(from_coord: Vector2i, to_coord: Vector2i) -> String:
 	return HexGrid.get_direction_label(from_coord, to_coord)
 
 
-func _resolve_pending_noise_event(choice: StringName, pending: Dictionary, foraging: RefCounted) -> Dictionary:
-	var ev: Dictionary = foraging.call("resolve_noise_event", choice, pending.get("coord", Vector2i.ZERO), _game_state) as Dictionary
+func _resolve_pending_encounter(choice: StringName, pending: Dictionary, foraging: RefCounted) -> Dictionary:
+	var ev: Dictionary = foraging.call("resolve_tracker_event", choice, pending.get("coord", Vector2i.ZERO), _game_state, -1.0, pending["event_id"]) as Dictionary
 	if not bool(ev.get("ok", false)):
 		return ev
 	ev["title"] = pending["title"]
@@ -1462,8 +1460,8 @@ func _resolve_pending_noise_event(choice: StringName, pending: Dictionary, forag
 	var deltas_text: String = _format_event_deltas(ev["vital_deltas"] as Dictionary)
 	var is_combat: bool = bool(ev["combat_triggered"])
 	var map_grid: Variant = _resolve_active_hex_grid()
-	var enemy_coord: Vector2i = pending.get("approacher", NO_NOISE_SOURCE) as Vector2i
-	var has_map_enemy: bool = map_grid != null and enemy_coord != NO_NOISE_SOURCE
+	var enemy_coord: Vector2i = pending.get("approacher", NO_COORD) as Vector2i
+	var has_map_enemy: bool = map_grid != null and enemy_coord != NO_COORD
 	var outcome_text: String = "발각되어 전투" if is_combat else "추적을 따돌림"
 	if has_map_enemy and not is_combat and int(ev["approach_steps"]) > 0:
 		var moved_to: Vector2i = map_grid.call("approach_player", enemy_coord, int(ev["approach_steps"])) as Vector2i
@@ -1473,18 +1471,20 @@ func _resolve_pending_noise_event(choice: StringName, pending: Dictionary, forag
 		outcome_text = "위협이 지나감"
 	_last_event_summary = "%s(%s): %s" % [ev["title"], ev["choice_label"], outcome_text]
 	refresh_from_state()
-	_append_log("소음", "%s · %s · 소음%s · %s" % [ev["choice_label"], outcome_text, _format_signed(int(ev["noise_delta"])), deltas_text], COLOR_WARN if bool(ev["combat_triggered"]) else COLOR_OK)
+	var is_noise: bool = ev["source"] == &"noise"
+	var traces_text: String = " · 흔적%s" % _format_signed(int(ev["traces_delta"])) if int(ev["traces_delta"]) != 0 else ""
+	_append_log("소음" if is_noise else "흔적", "%s · %s%s · %s" % [ev["choice_label"], outcome_text, traces_text, deltas_text], COLOR_WARN if bool(ev["combat_triggered"]) else COLOR_OK)
 	ev["combat_transitioned"] = false
 	if bool(ev["combat_triggered"]):
 		# 맵에 배치된 적이 플레이어 칸까지 들어와 싸운다. 배치된 적이 없거나 길이 막혔으면 맵과 무관한 조우로 대신한다.
 		if has_map_enemy and (map_grid.call("approach_player", enemy_coord, 99) as Vector2i) == _get_current_player_coord():
-			ev["combat_transitioned"] = _trigger_map_enemy_overlap_combat(_get_current_player_coord(), &"noise")
+			ev["combat_transitioned"] = _trigger_map_enemy_overlap_combat(_get_current_player_coord(), ev["source"])
 		if has_map_enemy:
 			_show_approach_trap(map_grid)
 		if not bool(ev["combat_transitioned"]):
-			ev["combat_transitioned"] = start_manual_combat([], true, "소음 조우")
+			ev["combat_transitioned"] = start_manual_combat([], is_noise, "소음 조우" if is_noise else "흔적 조우")
 		if _active_combat_session != null and is_manual_combat_active():
-			_active_combat_session.set_meta("keep_noise", true) # 이미 부분 감쇠했으므로 전투 후 0으로 지우지 않는다
+			_active_combat_session.set_meta("keep_traces", true) # 흔적은 이미 정리했으므로 전투 후 0으로 지우지 않는다
 			for enemy: Dictionary in _active_combat_session.get("enemies") as Array:
 				enemy["hp"] = maxi(1, ceili(float(enemy["hp"]) * float(ev["enemy_hp_ratio"])))
 			_refresh_manual_combat_ui()
@@ -2120,10 +2120,13 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 
 	var hp_before_use: int = int(_game_state.get("hp")) if _game_state.get("hp") != null else 0
 	var res_variant: Variant = null
+	_action_spawned_enemy = false
+	_encounter_deferred = true
 	if target_index >= 0:
 		res_variant = foraging.call("use_card_at", target_index, _game_state)
 	elif foraging.has_method("use_first_usable_card"):
 		res_variant = foraging.call("use_first_usable_card", _game_state)
+	_encounter_deferred = false
 	if not (res_variant is Dictionary):
 		return {"ok": false, "reason": &"invalid_use_result"}
 
@@ -2154,7 +2157,7 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 		charge_note = " · 잔여 %d회" % int(res.get("remaining_charges", 0))
 	var field: Dictionary = res.get("field", {}) as Dictionary
 	if not field.is_empty():
-		delta_summary = _tr("ui.log.flare", "주변 %d칸 정찰 · 새로 드러난 칸 %d · 소음 +%d", [int(field["reveal_radius"]), int(res["revealed_tiles"]), int(field["noise"])])
+		delta_summary = _tr("ui.log.flare", "주변 %d칸 정찰 · 새로 드러난 칸 %d · 소음 %d", [int(field["reveal_radius"]), int(res["revealed_tiles"]), int(field["noise"])])
 	_append_log("사용", "%s (%s%s)" % [item_label, delta_summary, charge_note], COLOR_OK)
 	if res.get("evac_coord", null) is Vector2i:
 		_append_log("구조", _tr("ui.log.evac", "구조대가 응답했습니다. 대피 지점: %s", [_format_target_direction("evac_coord")]), COLOR_OK)
@@ -2163,6 +2166,7 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 	_play_sfx(&"sfx_card_use")
 	if bool(res.get("infection_treated", false)):
 		_append_log("감염", _tr("ui.infection.treated", "감염 %d → %d · 진행 억제 %d일", [int(res["infection_before"]), int(res["infection_after"]), int(_game_state.get("infection_suppressed_days"))]), COLOR_OK)
+	_flush_encounter()
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"use_card")
 	return res
@@ -2211,8 +2215,8 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	if (choice == &"risky" or choice == &"choice_b") and bool((((pending.get("choices", {}) as Dictionary).get(&"risky", {})) as Dictionary).get("disabled", false)):
 		return {"ok": false, "reason": &"missing_materials"}
 	_clear_pending_map_event()
-	if StringName(pending.get("event_id", &"")) == ForagingSystem.NOISE_EVENT_ID:
-		return _resolve_pending_noise_event(choice, pending, foraging)
+	if StringName(pending.get("event_id", &"")) in [ForagingSystem.TRACKER_EVENT_ID, ForagingSystem.NOISE_EVENT_ID]:
+		return _resolve_pending_encounter(choice, pending, foraging)
 	if EndingSystem.is_story_event(StringName(pending.get("event_id", &""))) or StringName(pending.get("event_id", &"")) == HuntingSystem.EVENT_HUNT:
 		return _resolve_pending_story_event(choice, pending, foraging)
 
@@ -2237,9 +2241,10 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 			_play_check_dice(check_res)
 			check_failed = not bool(check_res.get("success", true))
 
-	_noise_event_deferred = true
+	_action_spawned_enemy = false
+	_encounter_deferred = true
 	var res_variant: Variant = foraging.call("resolve_map_event", event_id, choice, coord, source, _game_state, true, not check_failed)
-	_noise_event_deferred = false
+	_encounter_deferred = false
 	if not (res_variant is Dictionary):
 		return {"ok": false, "reason": &"invalid_event_result"}
 
@@ -2278,16 +2283,17 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 		parts.append("+%s" % relic_label)
 		card_detail_labels.append(relic_label)
 
-	var noise_delta: int = int(ev.get("noise_delta", ev.get("noise_added", 0)))
-	if noise_delta != 0:
-		parts.append("소음%s" % _format_signed(noise_delta))
+	var noise: Dictionary = ev["noise"]
+	if not noise.is_empty():
+		parts.append("소음 %d" % int(noise["size"]))
+	if int(ev["traces_delta"]) != 0:
+		parts.append("흔적%s" % _format_signed(int(ev["traces_delta"])))
 
 	var delta_summary: String = _format_effect_deltas(deltas)
 	if delta_summary != "효과 없음":
 		parts.append(delta_summary)
 
 	# 위험 선택지: 바로 전투하지 않고 2~3칸 밖에서 적이 다가온다
-	_action_spawned_enemy = false
 	if _is_player_alive() and (check_res.is_empty() or check_failed) and foraging.has_method("roll_event_approach"):
 		var approacher: Dictionary = foraging.call("roll_event_approach", event_id, normalized_choice, coord, _next_encounter_seq, _game_state, -1.0, ForagingSystem.EVENT_APPROACH_FAIL_MULT if check_failed else 1.0) as Dictionary
 		if not approacher.is_empty():
@@ -2302,7 +2308,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	refresh_from_state()
 	_sync_tile_info_from_map_view() # 소진된 마커를 정보창에 반영
 
-	var ev_color: Color = COLOR_WARN if should_start_combat or noise_delta > 0 or int(deltas.get("hp", 0)) < 0 else COLOR_OK
+	var ev_color: Color = COLOR_WARN if should_start_combat or not noise.is_empty() or int(deltas.get("hp", 0)) < 0 else COLOR_OK
 	_append_log("이벤트", "%s(%s): %s%s" % [title, choice_label, detail_text, " → 전투 돌입!" if should_start_combat else ""], ev_color)
 
 	if should_start_combat and _is_player_alive() and not _is_player_victory():
@@ -2317,7 +2323,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 		var started: bool = start_manual_combat(enemy_list, false, "이벤트 실패 조우: %s" % title)
 		ev["combat_transitioned"] = started
 	else:
-		# 소음 이벤트가 함께 발동했으면 결과창을 닫은 뒤 _resume_tile_event()가 이어서 띄운다
+		# 적이 다가오는 이벤트가 함께 발동했으면 결과창을 닫은 뒤 _resume_tile_event()가 이어서 띄운다
 		_show_event_result_popup(ev, card_detail_labels, _format_event_deltas(deltas) + ("\n[!] %s" % parts[parts.size() - 1] if ev.has("approacher") else ""), COLOR_WARN if ev.has("approacher") else ev_color)
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"map_event")
@@ -2354,7 +2360,7 @@ func _try_run_map_event(coord: Vector2i, source: StringName) -> Dictionary:
 func _resume_tile_event() -> void:
 	if _continue_turn_end():
 		return
-	if _flush_noise_event():
+	if _flush_encounter():
 		return
 	var map_grid: Variant = _resolve_active_hex_grid()
 	if map_grid != null:
@@ -2402,11 +2408,12 @@ func _resolve_pending_story_event(choice: StringName, pending: Dictionary, forag
 		_play_check_dice(check_res)
 	if event_id == EndingSystem.EVENT_LAB:
 		_lab_visit_done = true
-	_noise_event_deferred = true
+	_action_spawned_enemy = false
+	_encounter_deferred = true
 	var is_hunt: bool = event_id == HuntingSystem.EVENT_HUNT
 	var is_success: bool = bool(check_res.get("success", true))
 	var ev: Dictionary = HuntingSystem.resolve(normalized, is_success, _game_state, foraging, coord) if is_hunt else EndingSystem.resolve(event_id, normalized, is_success, _game_state, foraging, coord)
-	_noise_event_deferred = false
+	_encounter_deferred = false
 	if not bool(ev.get("ok", false)):
 		return ev
 	ev["choice_label"] = pending["choices"][normalized]["label"]
@@ -2516,7 +2523,7 @@ func _guide_horde(is_logged: bool = true) -> void:
 	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
 	if grid == null or CrisisSystem.count_horde(grid) <= 0:
 		return
-	var is_chasing: bool = CrisisSystem.guide_horde(grid, int(_foraging_system.call("get_accumulated_noise")) if _foraging_system != null else 0)
+	var is_chasing: bool = CrisisSystem.guide_horde(grid, int(_foraging_system.call("get_traces")) if _foraging_system != null else 0)
 	if not is_logged:
 		return
 	if is_chasing:
@@ -2970,9 +2977,10 @@ func trigger_deep_search(forced_die: int = 0) -> Dictionary:
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
 	if foraging == null or not _can_start_special_action():
 		return {"ok": false, "reason": &"action_blocked"}
-	_noise_event_deferred = true
+	_action_spawned_enemy = false
+	_encounter_deferred = true
 	var res: Dictionary = foraging.call("deep_search_tile", _get_current_player_coord(), _game_state, forced_die, use_loot_confirm_dialog)
-	_noise_event_deferred = false
+	_encounter_deferred = false
 	if not bool(res["ok"]):
 		return res
 	_play_sfx(&"sfx_forage")
@@ -2981,7 +2989,7 @@ func trigger_deep_search(forced_die: int = 0) -> Dictionary:
 	check["summary_line"] = _format_event_check_result(check)
 	log_check_result(check)
 	_play_check_dice(check)
-	_append_log("심층 수색", ("성공: 카드 %d장 (AP-%d · 소음 +%d)" if is_success else "실패: 카드 %d장만 찾음 (AP-%d · 소음 +%d)") % [(res["cards"] as Array).size(), int(res["ap_cost"]), int(res["noise"])], COLOR_OK if is_success else COLOR_CAUTION)
+	_append_log("심층 수색", ("성공: 카드 %d장 (AP-%d · 흔적+%d)" if is_success else "실패: 카드 %d장만 찾음 (AP-%d · 흔적+%d)") % [(res["cards"] as Array).size(), int(res["ap_cost"]), int(res["traces_added"])], COLOR_OK if is_success else COLOR_CAUTION)
 	if int(res["infection_added"]) > 0:
 		_append_log("감염", "시설 수색으로 감염 +%d" % int(res["infection_added"]), COLOR_CAUTION)
 	if not (res["spawned"] as Array).is_empty():
@@ -2991,7 +2999,7 @@ func trigger_deep_search(forced_die: int = 0) -> Dictionary:
 	_sync_tile_info_from_map_view()
 	if bool(res["card_deferred"]):
 		present_loot_offer(res["cards"], "심층 수색 전리품")
-	_flush_noise_event()
+	_flush_encounter()
 	_handle_ironman_autosave(&"deep_search")
 	return res
 
@@ -3014,12 +3022,13 @@ func trigger_radio() -> Dictionary:
 	_log_direction_hints(res["hints"])
 	_announce_discoveries(grid)
 	if _foraging_system != null:
-		_noise_event_deferred = true
-		_foraging_system.call("add_noise", SpecialTiles.RADIO_NOISE, grid.player_coord)
-		_noise_event_deferred = false
+		_action_spawned_enemy = false
+		_encounter_deferred = true
+		_foraging_system.call("make_noise", SpecialTiles.RADIO_NOISE, grid.player_coord, &"radio", true, _game_state)
+		_encounter_deferred = false
 	refresh_from_state()
 	_sync_tile_info_from_map_view()
-	_flush_noise_event()
+	_flush_encounter()
 	_handle_ironman_autosave(&"radio")
 	return res
 
@@ -3255,24 +3264,20 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 	if use_loot_confirm_dialog and deferred_rewards is Array and not (deferred_rewards as Array).is_empty():
 		present_loot_offer(deferred_rewards as Array, "전투 보상", true)
 
-	var noise_before: int = -1
-	var noise_after: int = -1
-	if _foraging_system != null and _foraging_system.has_method("resolve_noise_after_combat"):
-		noise_before = int(_foraging_system.get("accumulated_noise"))
-		var has_active_noise_state: bool = (
-			_foraging_system.get("noise_status_level") != null
-			and StringName(_foraging_system.get("noise_status_level")) != &"quiet"
-		)
-		if triggered_by_noise or noise_before > 0 or has_active_noise_state:
+	var traces_before: int = -1
+	var traces_after: int = -1
+	if _foraging_system != null and _foraging_system.has_method("resolve_traces_after_combat"):
+		traces_before = int(_foraging_system.get("traces"))
+		if triggered_by_noise or traces_before > 0:
 			var outcome_val: StringName = StringName(result.get("outcome", &"ongoing"))
-			noise_after = int(_foraging_system.call("resolve_noise_after_combat", outcome_val))
+			traces_after = int(_foraging_system.call("resolve_traces_after_combat", outcome_val))
 
 	var enemy_dict: Dictionary = combat.get("enemy") as Dictionary
 	var enemy_name: String = str(enemy_dict.get("name", String(preset_id)))
 	_record_combat_run_stat(result, summary, enemy_name, String(preset_id))
 
 	refresh_from_state()
-	_display_combat_summary(result, summary, enemy_name, triggered_by_noise, noise_before, noise_after)
+	_display_combat_summary(result, summary, enemy_name, triggered_by_noise, traces_before, traces_after)
 	_append_relic_log(summary.get("added_relic", {}))
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"combat")
@@ -3290,7 +3295,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 	_pending_growth.clear()
 	_pending_discoveries.clear()
 	_dismiss_growth_notice()
-	_noise_event_queued = false
+	_clear_encounter()
 	if grant_starter_kit and _game_state.has_method("start_new_run"):
 		_game_state.call("start_new_run", true, true)
 		did_reset = true
@@ -3332,10 +3337,10 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 	if did_reset and _foraging_system != null:
 		if _foraging_system.has_method("set_seed"):
 			_foraging_system.call("set_seed", active_seed)
-		if _foraging_system.has_method("reset_noise"):
-			_foraging_system.call("reset_noise")
-		if _foraging_system.has_method("sync_noise_threshold_to_difficulty"):
-			_foraging_system.call("sync_noise_threshold_to_difficulty", _game_state)
+		if _foraging_system.has_method("reset_traces"):
+			_foraging_system.call("reset_traces")
+		if _foraging_system.has_method("sync_traces_limit_to_difficulty"):
+			_foraging_system.call("sync_traces_limit_to_difficulty", _game_state)
 
 	if did_reset:
 		_sync_shelter_from_player_tile()
@@ -3480,16 +3485,7 @@ func _build_save_extra() -> Dictionary:
 	}
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
 	if foraging != null:
-		var noise_val: Variant = foraging.get("accumulated_noise")
-		if noise_val != null:
-			extra["accumulated_noise"] = maxi(0, int(noise_val))
-		var threshold_val: Variant = foraging.get("noise_encounter_threshold")
-		if threshold_val != null:
-			extra["noise_encounter_threshold"] = maxi(0, int(threshold_val))
-		if foraging.has_method("export_noise_state"):
-			var exported_noise: Variant = foraging.call("export_noise_state")
-			if exported_noise is Dictionary:
-				extra["noise_state"] = (exported_noise as Dictionary).duplicate(true)
+		extra["traces_state"] = foraging.call("export_traces_state")
 	var map_grid: Variant = _resolve_active_hex_grid()
 	if map_grid != null and map_grid.has_method("export_tile_progress"):
 		var exported: Variant = map_grid.call("export_tile_progress")
@@ -3638,7 +3634,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _game_state.has_method("get_world_seed"):
 		_hex_map_view.set("map_seed", int(_game_state.call("get_world_seed")))
 	_world_seed_user_locked = false
-	_sync_foraging_noise_from_extra(extra)
+	_sync_traces_from_extra(extra)
 	_sync_run_stats_from_extra(extra)
 	_sync_tile_progress_after_load(extra)
 	var coord_restored: bool = _restore_saved_coord_to_map()
@@ -3648,7 +3644,7 @@ func trigger_load(path: String = "") -> Dictionary:
 		_hex_map_view.call("focus_player_tile")
 	# 이미 끝난 런의 세이브면 재기록을 막고, 진행 중인 세이브면 이어 하는 런의 종료를 다시 기록할 수 있게 한다.
 	_run_end_recorded = not _is_player_alive() or _is_player_victory()
-	_noise_event_queued = false
+	_clear_encounter()
 	_is_turn_ending = false
 	_turn_encounter = {}
 	_resume_event_after_sleep = false
@@ -3689,33 +3685,17 @@ func trigger_load(path: String = "") -> Dictionary:
 	return res
 
 
-func _sync_foraging_noise_from_extra(extra: Dictionary) -> void:
+func _sync_traces_from_extra(extra: Dictionary) -> void:
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
 	if foraging == null:
 		return
 
-	if foraging.has_method("sync_noise_threshold_to_difficulty"):
-		foraging.call("sync_noise_threshold_to_difficulty", _game_state)
-	if foraging.has_method("import_noise_state"):
-		var noise_state_v: Variant = extra.get("noise_state", {})
-		if noise_state_v is Dictionary and not (noise_state_v as Dictionary).is_empty():
-			foraging.call("import_noise_state", noise_state_v as Dictionary)
-		else:
-			# 구버전 세이브 폴백: accumulated_noise / noise_encounter_threshold 키만 있는 경우 호환 복원
-			foraging.call("import_noise_state", extra)
-		_update_noise_display()
-		return
-
-	if extra.has("noise_encounter_threshold") and foraging.has_method("set_noise_encounter_threshold"):
-		foraging.call("set_noise_encounter_threshold", int(extra.get("noise_encounter_threshold", 6)))
-
-	var saved_noise: int = maxi(0, int(extra.get("accumulated_noise", 0)))
-	if foraging.get("accumulated_noise") != null:
-		foraging.set("accumulated_noise", saved_noise)
-	elif saved_noise == 0 and foraging.has_method("reset_noise"):
-		foraging.call("reset_noise")
-
-	_update_noise_display(saved_noise)
+	if foraging.has_method("sync_traces_limit_to_difficulty"):
+		foraging.call("sync_traces_limit_to_difficulty", _game_state)
+	# 흔적과 소음이 나뉘기 전의 저장은 noise_state에, 더 오래된 저장은 바깥에 소음이 적혀 있다
+	var saved: Variant = extra.get("traces_state", extra.get("noise_state", null))
+	foraging.call("import_traces_state", saved if saved is Dictionary and not (saved as Dictionary).is_empty() else extra)
+	_update_traces_display()
 
 
 func get_run_summary() -> Dictionary:
@@ -4844,7 +4824,7 @@ func _on_viewport_size_changed() -> void:
 
 
 func _build_top_dock_bar() -> void:
-	# v0.3.6 최상단 통합 바: [일차·체온·소음 상태] | [반투명 인플레이스 확장 알림 로그창 (스크롤바 기본 표시)]
+	# v0.3.6 최상단 통합 바: [일차·체온·흔적 상태] | [반투명 인플레이스 확장 알림 로그창 (스크롤바 기본 표시)]
 	# 메뉴(설정·저장·로드·메인화면 복귀) 버튼은 알림창 우측에서 하단 콘솔 창 우측으로 이동했다.
 	_top_bar_panel = PanelContainer.new()
 	_top_bar_panel.name = "TopDockBar"
@@ -4866,7 +4846,7 @@ func _build_top_dock_bar() -> void:
 	top_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_bar_panel.add_child(top_hbox)
 
-	# 1) 좌측 통합 상태 그룹: 일차 + 체온(외기) + 이벤트 기반 소음 상태 알림
+	# 1) 좌측 통합 상태 그룹: 일차 + 체온(외기) + 흔적 상태
 	_top_unified_status_box = PanelContainer.new()
 	_top_unified_status_box.name = "UnifiedTopStatusGroup"
 	_top_unified_status_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -4894,11 +4874,11 @@ func _build_top_dock_bar() -> void:
 	_top_temp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status_row.add_child(_top_temp_label)
 
-	_noise_label = _create_label("소음: 조용함", 12, COLOR_MUTED)
-	_noise_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_noise_label.clip_text = true
-	_noise_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	status_vbox.add_child(_noise_label)
+	_traces_label = _create_label(_format_traces_value(0, ForagingSystem.TRACES_LIMIT, ForagingSystem.TRACES_LOW), 12, COLOR_MUTED)
+	_traces_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_traces_label.clip_text = true
+	_traces_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	status_vbox.add_child(_traces_label)
 
 	# 2) 반투명 인플레이스 확장 알림 로그창 (기본 4줄 + 스크롤바 항상 표시, [펼치기] 시 세로 인플레이스 확장)
 	_top_log_bar_box = PanelContainer.new()
@@ -5041,7 +5021,7 @@ func _build_active_effects_tab() -> void:
 	_top_vitals_ribbon_panel.add_theme_stylebox_override("panel", _create_navy_frame_style(Vector4(18.0, 6.0, 14.0, 6.0)))
 	ribbon_center_row.add_child(_top_vitals_ribbon_panel)
 
-	# V2-08: [DAY·온도·소음] | [가로 게이지 5종 + 아래 콤팩트 버프 배지] | [AP]
+	# V2-08: [DAY·온도·흔적] | [가로 게이지 5종 + 아래 콤팩트 버프 배지] | [AP]
 	var ribbon_hbox: HBoxContainer = HBoxContainer.new()
 	ribbon_hbox.name = "TopRibbonContent"
 	ribbon_hbox.add_theme_constant_override("separation", 8)
@@ -5342,7 +5322,7 @@ func _layout_status_ribbon() -> void:
 	_ribbon_ap_box.visible = _is_any_book_modal_open() # 지도에서는 하단 턴 종료 버튼이 보여 주고, 그 버튼이 가려지는 창에서만 위쪽 띠나 가방 왼쪽 탭 아래에 나온다
 	_ribbon_ap_label.custom_minimum_size.x = ceilf(font.get_string_size("10/10 AP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, ap_size).x)
 	var status_size: int = maxi(MIN_FONT_SIZE, int(22.0 * k)) if is_compact else 13
-	for status_label: Label in [_day_phase_label, _day_label, _top_temp_label, _noise_label]:
+	for status_label: Label in [_day_phase_label, _day_label, _top_temp_label, _traces_label]:
 		status_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, status_size + (1 if status_label == _day_phase_label else 0)))
 	_active_effects_toggle_button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, status_size))
 	_top_unified_status_box.custom_minimum_size.x = roundf(420.0 * k) if is_compact else (290.0 if float((_last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE) as Vector2).x) >= 1300.0 else 262.0)
@@ -5404,7 +5384,7 @@ func _apply_navy_text_button(button: Button) -> void:
 		button.add_theme_color_override(color_key, Color(0.45, 0.28, 0.10))
 
 
-## 일자·온도·소음 상태창을 상단 바 왼쪽으로 옮겨, 우측 패널이 열려 로그가 숨어도 항상 보이게 한다.
+## 일자·온도·흔적 상태창을 상단 바 왼쪽으로 옮겨, 우측 패널이 열려 로그가 숨어도 항상 보이게 한다.
 func _compose_top_status_ribbon() -> void:
 	if not style_b_clean_board_layout:
 		return
@@ -5422,28 +5402,28 @@ func _compose_top_status_ribbon() -> void:
 	var status_vbox: VBoxContainer = _top_unified_status_box.get_child(0) as VBoxContainer
 	status_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	status_vbox.add_theme_constant_override("separation", 0)
-	# 1행 DAY N — 시간대 + 목표 일수 / 2행 외기 온도 + 소음
+	# 1행 DAY N — 시간대 + 목표 일수 / 2행 외기 온도 + 흔적
 	_day_phase_badge_panel.add_theme_stylebox_override("panel", _panel_style_top_transparent)
 	_day_phase_badge_panel.reparent(_top_status_row, false)
 	_top_status_row.move_child(_day_phase_badge_panel, 0)
 	_day_badge_stats_row.reparent(_active_effects_toggle_button.get_parent(), false)
 	_day_phase_label.add_theme_color_override("font_color", COLOR_NAVY_TEXT)
-	var noise_row: HBoxContainer = HBoxContainer.new()
-	noise_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	noise_row.add_theme_constant_override("separation", 5)
-	status_vbox.add_child(noise_row)
-	_top_temp_label.reparent(noise_row, false)
-	var noise_icon: Texture2D = _get_hud_icon("icon_noise")
-	_noise_box = HBoxContainer.new() # 아이콘과 글자 어느 쪽을 눌러도 설명이 열린다
-	_noise_box.add_theme_constant_override("separation", 5)
-	_noise_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	noise_row.add_child(_noise_box)
-	if noise_icon != null:
-		_noise_box.add_child(_create_icon_rect(noise_icon, 34.0))
-	_noise_label.reparent(_noise_box, false)
-	_noise_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_noise_label.clip_text = true
-	_noise_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var traces_row: HBoxContainer = HBoxContainer.new()
+	traces_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	traces_row.add_theme_constant_override("separation", 5)
+	status_vbox.add_child(traces_row)
+	_top_temp_label.reparent(traces_row, false)
+	var traces_icon: Texture2D = _get_hud_icon("icon_noise")
+	_traces_box = HBoxContainer.new() # 아이콘과 글자 어느 쪽을 눌러도 설명이 열린다
+	_traces_box.add_theme_constant_override("separation", 5)
+	_traces_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	traces_row.add_child(_traces_box)
+	if traces_icon != null:
+		_traces_box.add_child(_create_icon_rect(traces_icon, 34.0))
+	_traces_label.reparent(_traces_box, false)
+	_traces_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_traces_label.clip_text = true
+	_traces_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 
 func _create_preview_overlay(bar: ProgressBar) -> ColorRect:
@@ -5547,7 +5527,7 @@ func _resolve_event_art_path(event_id: StringName, title: String, explicit_path:
 	if not explicit_path.is_empty() and (ResourceLoader.exists(explicit_path) or FileAccess.file_exists(explicit_path)):
 		return explicit_path
 	var key: String = ("%s %s" % [String(event_id), title]).to_lower()
-	if event_id == ForagingSystem.NOISE_EVENT_ID or key.contains("ambush") or key.contains("raider") or key.contains("매복") or key.contains("기습") or key.contains("습격"):
+	if event_id == ForagingSystem.TRACKER_EVENT_ID or key.contains("ambush") or key.contains("raider") or key.contains("매복") or key.contains("기습") or key.contains("습격"):
 		return "res://assets/events/event_ambush.png"
 	if key.contains("trap") or key.contains("함정") or key.contains("덫") or key.contains("경보"):
 		return "res://assets/events/event_trap.png"
@@ -5650,8 +5630,8 @@ func toggle_info_popover(key: String) -> bool:
 		close_info_popover()
 		return false
 	_popover_key = key
-	if key == "status:noise":
-		_finish_first_guide(FirstGuide.NOISE)
+	if key == "status:traces":
+		_finish_first_guide(FirstGuide.TRACES)
 	_popover_layer.move_to_front()
 	_popover_layer.visible = true
 	_refresh_info_popover()
@@ -5690,33 +5670,28 @@ func _fill_popover_sections(sections: Array, width: float) -> void:
 			_popover_sections_box.add_child(label)
 
 
-## 소음 설명창: 지금 쌓인 양, 소음이 나는 행동, 쌓였을 때 생기는 일, 줄이는 방법. 수치는 모두 규칙의 상수에서 읽는다.
-func _build_noise_popover() -> Dictionary:
+## 흔적 설명창: 지금 쌓인 양, 흔적이 남는 행동, 쌓였을 때 생기는 일, 줄이는 방법, 그리고 소음과의 차이. 수치는 모두 규칙의 상수에서 읽는다.
+func _build_traces_popover() -> Dictionary:
 	var foraging: ForagingSystem = _foraging_system as ForagingSystem
-	var data: Dictionary = {"icon": _get_hud_icon("icon_noise"), "title": _tr("ui.noise.title", "소음"), "value": "", "desc": _noise_detail_text}
-	if foraging == null or foraging.noise_encounter_threshold <= 0:
+	var data: Dictionary = {"icon": _get_hud_icon("icon_noise"), "title": _tr("ui.traces.title", "흔적"), "value": "", "desc": _traces_detail_text}
+	if foraging == null or foraging.traces_limit <= 0:
 		return data
-	var coord: Vector2i = _get_current_player_coord()
-	var limit: int = foraging.noise_encounter_threshold
-	var level: String = str(foraging.get_noise_status_summary()["level"])
-	var move_chance: int = roundi(foraging.get_loud_noise_chance(&"move", _get_player_terrain(), -1, _game_state) * 100.0)
-	var forage_chance: int = roundi(foraging.get_loud_noise_chance(&"forage", _get_player_terrain(), -1, _game_state) * 100.0)
-	var forage_noise: int = foraging.get_tile_forage_noise(coord)
-	data["value"] = _tr("ui.noise.now", "지금 %d / %d · %s", [foraging.accumulated_noise, limit, _tr("ui.noise.level.%s" % level)])
-	data["desc"] = _tr("ui.noise.effects.limit", "", [limit])
-	data["width"] = NOISE_POPOVER_WIDTH
+	var limit: int = foraging.traces_limit
+	var forage_traces: int = foraging.get_tile_forage_traces(_get_current_player_coord())
+	var forage_line: String = _tr("ui.traces.causes.forage", "", [forage_traces]) if forage_traces > 0 else _tr("ui.traces.causes.no_forage", "", [foraging.get_forage_traces(HexGrid.TERRAIN_RUINS), foraging.get_forage_traces(HexGrid.TERRAIN_CITY)])
+	data["value"] = _tr("ui.traces.now", "지금 %d / %d · %s", [foraging.traces, limit, _tr("ui.traces.level.%s" % foraging.get_traces_level())])
+	data["desc"] = _tr("ui.traces.effects.limit", "", [limit])
+	data["width"] = TRACES_POPOVER_WIDTH
 	data["sections"] = [
-		[_tr("ui.noise.causes"), "\n".join([
-			_tr("ui.noise.causes.forage", "", [forage_noise]) if forage_noise > 0 else _tr("ui.noise.causes.no_forage", "", [ForagingSystem.FORAGE_TABLE[HexGrid.TERRAIN_RUINS]["noise"], ForagingSystem.FORAGE_TABLE[HexGrid.TERRAIN_CITY]["noise"]]),
-			_tr("ui.noise.causes.deep", "", [SpecialTiles.DEEP_NOISE, SpecialTiles.DEEP_LOUD_NOISE]),
-			_tr("ui.noise.causes.gun", "", [GameStateScript.get_fire_noise("pistol"), GameStateScript.get_fire_noise("hunting_rifle"), GameStateScript.get_fire_noise("shotgun")]),
-			_tr("ui.noise.causes.other", "", [ForagingSystem.ROAD_NOISE_BONUS]),
+		[_tr("ui.traces.causes"), forage_line + "\n" + _tr("ui.traces.causes.other", "", [SpecialTiles.SEARCH_TRACES, ForagingSystem.ROAD_TRACES, HuntingSystem.HUNT_TRACES])],
+		[_tr("ui.traces.effects"), _tr("ui.traces.effects.half", "", [ceili(limit * 0.5)])],
+		[_tr("ui.traces.lower"), _tr("ui.traces.lower.desc", "", [ForagingSystem.TURN_TRACES_DECAY, MAINTENANCE_TRACES])],
+		[_tr("ui.noise.title"), "\n".join([
+			_tr("ui.noise.rule", "", [roundi(ForagingSystem.NOISE_CHANCE_PER_SIZE * 100.0)]),
+			_tr("ui.noise.sizes.gun", "", [GameStateScript.get_fire_noise("pistol"), GameStateScript.get_fire_noise("hunting_rifle"), GameStateScript.get_fire_noise("shotgun")]),
+			_tr("ui.noise.sizes.other", "", [SpecialTiles.DEEP_NOISE, SpecialTiles.DEEP_LOUD_NOISE, SpecialTiles.RADIO_NOISE]),
+			_tr("ui.noise.sizes.accident", "", [roundi(foraging.get_accident_chance(&"move", _get_player_terrain(), -1, _game_state) * 100.0)]),
 		])],
-		[_tr("ui.noise.effects"), "\n".join([
-			_tr("ui.noise.effects.chance", "", [move_chance, forage_chance]) if forage_noise > 0 else _tr("ui.noise.effects.move_chance", "", [move_chance]),
-			_tr("ui.noise.effects.half", "", [ceili(limit * 0.5)]),
-		])],
-		[_tr("ui.noise.lower"), _tr("ui.noise.lower.desc", "", [ForagingSystem.TURN_NOISE_DECAY, MAINTENANCE_NOISE])],
 	]
 	return data
 
@@ -6011,7 +5986,7 @@ func _register_status_popovers() -> void:
 		"icon": _load_cached_item_texture("res://art/ui/icons/icon_debuff_hypothermia.png"), "title": "외기", "value": _top_temp_label.text,
 		"desc": "외기는 날마다 내려갑니다. 밤마다 외기에 따라 체온이 오르내리며, 방한 외투·모닥불·거점·동굴이 추위를 막아 줍니다.",
 	})
-	_register_popover_target("status:noise", _noise_box, _build_noise_popover)
+	_register_popover_target("status:traces", _traces_box, _build_traces_popover)
 	_register_popover_target("status:threat", _threat_box, func() -> Dictionary:
 		var fc: Dictionary = get_current_threat_forecast()
 		return {"icon": _get_hud_icon("icon_defense"), "title": "위협: %s" % str(fc["tier_label"]), "value": "Day %d · 적 %s" % [int(fc["day"]), str(fc["threat_label"])], "desc": str(fc["forecast"])}
@@ -6821,7 +6796,21 @@ func _set_action_row_state(action_id: String, reason: StringName) -> void:
 	if row.is_empty():
 		return
 	(row["button"] as Button).disabled = not reason.is_empty()
-	(row["reason"] as Label).text = "" if reason.is_empty() else _format_survival_block_reason(reason)
+	(row["reason"] as Label).text = _get_action_mark_note(action_id) if reason.is_empty() else _format_survival_block_reason(reason)
+
+
+## 그 행동을 하면 남는 흔적과 나는 소리의 크기. 없으면 빈 글
+func _get_action_mark_note(action_id: String) -> String:
+	var foraging: ForagingSystem = _foraging_system as ForagingSystem
+	match action_id:
+		"forage":
+			var traces: int = foraging.get_tile_forage_traces(_get_current_player_coord()) if foraging != null else 0
+			return _tr("ui.traces.gain", "흔적 +%d", [traces]) if traces > 0 else ""
+		"deep_search":
+			return "%s · %s" % [_tr("ui.traces.gain", "흔적 +%d", [SpecialTiles.SEARCH_TRACES]), _tr("ui.noise.size", "소음 %d", [SpecialTiles.get_deep_noise(_get_current_special())])]
+		"radio":
+			return _tr("ui.noise.size", "소음 %d", [SpecialTiles.RADIO_NOISE])
+	return ""
 
 
 ## 버튼을 빠르게 두 번 눌러도 행동은 한 번만 실행한다 (AP 이중 차감 방지).
@@ -8420,7 +8409,7 @@ func _describe_special_tile(coord: Vector2i) -> PackedStringArray:
 	var tile: Dictionary = grid.get_special_tile(coord)
 	var type: StringName = tile["special_type"]
 	if SpecialTiles.can_deep_search(type):
-		lines.append(_tr("ui.tile.deep_done", "심층 수색: 마침") if bool(tile["deep_searched"]) else _tr("ui.tile.deep_ready", "심층 수색: 가능 (%dAP · 소음 +%d)", [SpecialTiles.DEEP_AP, SpecialTiles.DEEP_LOUD_NOISE if SpecialTiles.DEEP_GUARDS.has(type) else SpecialTiles.DEEP_NOISE]))
+		lines.append(_tr("ui.tile.deep_done", "심층 수색: 마침") if bool(tile["deep_searched"]) else _tr("ui.tile.deep_ready", "심층 수색: 가능 (%dAP · 소음 %d)", [SpecialTiles.DEEP_AP, SpecialTiles.get_deep_noise(type)]))
 	if type == SpecialTiles.LAB:
 		lines.append(_tr("ui.tile.research", "백신 재료: %s", [tr(EndingSystem.format_research_needs(_game_state))]))
 	elif type == SpecialTiles.CONTAMINATED:
@@ -8452,7 +8441,7 @@ func _describe_enemy_condition(coord: Vector2i, ent: Dictionary) -> PackedString
 	return parts
 
 
-## 선택 타일의 도로 연결 여부와 이동·소음 보정 1줄 요약
+## 선택 타일의 도로 연결 여부와 이동·흔적 보정 1줄 요약
 func _refresh_tile_road_line(road: Dictionary) -> void:
 	if _tile_road_label == null:
 		return
@@ -8463,7 +8452,7 @@ func _refresh_tile_road_line(road: Dictionary) -> void:
 		_tile_road_label.text = "도로: 끊김 · 보정 없음"
 	else:
 		var move_part: String = "이동 0AP" if bool(road.get("free_now", false)) else "2칸째 0AP"
-		_tile_road_label.text = "도로: %d방향 연결 · %s · 소음+%d" % [int(road["links"]), move_part, ForagingSystem.ROAD_NOISE_BONUS]
+		_tile_road_label.text = "도로: %d방향 연결 · %s · 흔적+%d" % [int(road["links"]), move_part, ForagingSystem.ROAD_TRACES]
 
 
 ## 선택 타일의 이벤트명·예상 위협도·잔여 횟수 1줄 요약
@@ -8556,54 +8545,21 @@ func _sync_tile_info_from_map_view() -> void:
 			update_tile_info(summary_variant as Dictionary)
 
 
-func _update_noise_display(noise_override: int = -1, threshold_override: int = -1) -> void:
-	if _noise_label == null:
+func _update_traces_display() -> void:
+	if _traces_label == null:
 		return
-	if _foraging_system != null and _foraging_system.has_method("get_noise_status_summary"):
-		var summary_v: Variant = _foraging_system.call("get_noise_status_summary")
-		if summary_v is Dictionary:
-			var summary: Dictionary = summary_v as Dictionary
-			var level: StringName = StringName(summary.get("level", &"quiet"))
-			var short_label: String = str(summary.get("short_label", "소음: 조용함"))
-			var full_msg: String = str(summary.get("message", short_label))
-			var limit: int = int(_foraging_system.get("noise_encounter_threshold"))
-			_noise_label.text = _format_noise_value(int(_foraging_system.get("accumulated_noise")), limit, level) if limit > 0 else short_label
-			_noise_detail_text = full_msg
-			if get_locale_code() != "ko": # 소음 문구 원본은 한국어라 다른 언어는 단계별 문구로 바꾼다
-				_noise_detail_text = _tr("ui.noise.%s.desc" % level, full_msg)
-			if level == &"loud":
-				_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_WARN))
-			elif level == &"caution":
-				_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_CAUTION))
-			else:
-				_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_MUTED))
-			return
-
-	# ForagingSystem 미연결 폴백
-	var current_noise: int = noise_override if noise_override >= 0 else 0
-	var threshold: int = threshold_override if threshold_override >= 0 else 6
-	if threshold <= 0:
-		_noise_label.text = "소음: 조용함 (해제)"
-		_noise_detail_text = "소음 이벤트 비활성화"
-		_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_MUTED))
-		return
-	if current_noise >= threshold:
-		_noise_label.text = _format_noise_value(current_noise, threshold, &"loud")
-		_noise_detail_text = "큰 소음 발생! 주변 위협이 반응했습니다"
-		_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_WARN))
-	elif current_noise > 0:
-		_noise_label.text = _format_noise_value(current_noise, threshold, &"caution")
-		_noise_detail_text = "주변에 작은 소음이 퍼져 있습니다."
-		_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_CAUTION))
-	else:
-		_noise_label.text = _format_noise_value(0, threshold, &"quiet")
-		_noise_detail_text = "주변이 조용합니다."
-		_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_MUTED))
+	var foraging: ForagingSystem = _foraging_system as ForagingSystem
+	var level: StringName = foraging.get_traces_level() if foraging != null else ForagingSystem.TRACES_LOW
+	var limit: int = foraging.traces_limit if foraging != null else ForagingSystem.TRACES_LIMIT
+	_traces_label.text = _format_traces_value(foraging.traces if foraging != null else 0, limit, level)
+	_traces_detail_text = _tr("ui.traces.%s.desc" % level)
+	var color: Color = COLOR_WARN if level == ForagingSystem.TRACES_HIGH else (COLOR_CAUTION if level == ForagingSystem.TRACES_CAUTION else COLOR_MUTED)
+	_traces_label.add_theme_color_override("font_color", _navy_ink(color))
 
 
-## 소음은 지금 수치와 한계를 먼저 적고 단계를 덧붙인다: "소음 3/6 주의". 자리가 좁으면 단계부터 잘린다
-func _format_noise_value(noise: int, limit: int, level: StringName) -> String:
-	return _tr("ui.noise.hud", "소음 %d/%d %s", [noise, limit, _tr("ui.noise.hud.%s" % level)])
+## 흔적은 지금 수치와 한계를 먼저 적고 단계를 덧붙인다: "흔적 3/6 주의". 자리가 좁으면 단계부터 잘린다
+func _format_traces_value(traces: int, limit: int, level: StringName) -> String:
+	return _tr("ui.traces.hud", "흔적 %d/%d %s", [traces, limit, _tr("ui.traces.hud.%s" % level)])
 
 
 func _clear_combat_summary() -> void:
@@ -8630,8 +8586,8 @@ func _display_combat_summary(
 	summary: Dictionary,
 	enemy_name: String,
 	triggered_by_noise: bool = false,
-	noise_before: int = -1,
-	noise_after: int = -1
+	traces_before: int = -1,
+	traces_after: int = -1
 ) -> void:
 	var outcome: StringName = StringName(result.get("outcome", &"ongoing"))
 	var outcome_text: String = "종료"
@@ -8697,8 +8653,8 @@ func _display_combat_summary(
 	])
 	if not skipped_labels.is_empty():
 		banner_loot_parts.append("상한보류: %s" % ",".join(skipped_labels))
-	if noise_before >= 0 and noise_after >= 0 and noise_before != noise_after:
-		banner_loot_parts.append("소음 진정" if noise_after == 0 else "소음 경계 유지")
+	if traces_before >= 0 and traces_after >= 0 and traces_before != traces_after:
+		banner_loot_parts.append("흔적 사라짐" if traces_after == 0 else "흔적 남음")
 	var loot_line: String = " · ".join(banner_loot_parts)
 
 	var popup_loot_parts: PackedStringArray = PackedStringArray([
@@ -8707,8 +8663,8 @@ func _display_combat_summary(
 	])
 	if not skipped_labels.is_empty():
 		popup_loot_parts.append("40장 상한 보류: %s" % ", ".join(skipped_labels))
-	if noise_before >= 0 and noise_after >= 0 and noise_before != noise_after:
-		popup_loot_parts.append("소음 상태: %s" % ("진정됨" if noise_after == 0 else "주의 유지"))
+	if traces_before >= 0 and traces_after >= 0 and traces_before != traces_after:
+		popup_loot_parts.append("흔적 사라짐" if traces_after == 0 else "흔적 남음")
 	var popup_loot_line: String = "\n".join(popup_loot_parts)
 
 	if _combat_box != null:
@@ -8962,7 +8918,7 @@ func _refresh_event_choice_ui() -> void:
 		if ev_art == null: # 비네트가 없으면 기존 카드 그림을 쓴다
 			var ev_art_tex: Texture2D = _load_cached_item_texture(_resolve_event_art_path(ev_id, title, str(_pending_map_event.get("art_path", ""))))
 			if ev_art_tex != null:
-				ev_art = _crop_transparent_margin(ev_art_tex) if ev_id == ForagingSystem.NOISE_EVENT_ID and ev_art_tex.get_width() > ev_art_tex.get_height() else _create_event_card_atlas(ev_art_tex)
+				ev_art = _crop_transparent_margin(ev_art_tex) if ev_id == ForagingSystem.TRACKER_EVENT_ID and ev_art_tex.get_width() > ev_art_tex.get_height() else _create_event_card_atlas(ev_art_tex)
 		_event_art_rect.texture = ev_art
 		_event_art_rect.visible = ev_art != null
 	_event_desc_label.text = desc
@@ -9107,7 +9063,12 @@ func _show_event_result_popup(
 	var title: String = str(ev.get("title", "맵 이벤트"))
 	var choice_label: String = str(ev.get("choice_label", ""))
 	var choice_key: StringName = StringName(ev.get("choice", &"safe"))
-	var noise_delta: int = int(ev.get("noise_delta", ev.get("noise_added", 0)))
+	var noise: Dictionary = ev.get("noise", {})
+	var marks: PackedStringArray = PackedStringArray()
+	if not noise.is_empty():
+		marks.append(_describe_noise(noise))
+	if int(ev.get("traces_delta", 0)) != 0:
+		marks.append("흔적%s" % _format_signed(int(ev["traces_delta"])))
 
 	_combat_popup_panel.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(20.0, 15.0, 20.0, 16.0)))
 	(_popup_art_frame.get_child(0) as TextureRect).texture = _event_art_rect.texture # 방금 고른 이벤트의 그림을 이어서 보여 준다
@@ -9116,12 +9077,7 @@ func _show_event_result_popup(
 	_popup_source_label.text = "위험 분기" if choice_key == &"risky" else "안전 분기"
 	_popup_source_label.add_theme_color_override("font_color", COLOR_WARN if choice_key == &"risky" else COLOR_OK)
 	_popup_subtitle_label.text = "선택: %s" % choice_label
-	if noise_delta > 0:
-		_popup_rolls_label.text = "소음 변화: +%d (경계 상승)" % noise_delta
-	elif noise_delta < 0:
-		_popup_rolls_label.text = "소음 변화: %d (소음 감쇠)" % noise_delta
-	else:
-		_popup_rolls_label.text = "소음 변화: 없음"
+	_popup_rolls_label.text = "\n".join(marks) if not marks.is_empty() else "흔적·소음 없음"
 	var check_line: String = str((ev.get("check_result", {}) as Dictionary).get("summary_line", ""))
 	if not check_line.is_empty():
 		_popup_rolls_label.text = "%s\n%s" % [check_line, _popup_rolls_label.text]
@@ -9680,7 +9636,7 @@ func _on_ap_changed(current_ap: int, max_ap: int) -> void:
 func _on_inventory_changed(card_count: int, max_cards: int, is_over_limit: bool) -> void:
 	_update_inventory_display(card_count, max_cards, is_over_limit)
 	_update_stats_display()
-	_update_noise_display()
+	_update_traces_display()
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	_update_alive_display(_is_player_alive() if has_state else true, has_state)
 
@@ -9917,7 +9873,7 @@ func _refresh_first_guide() -> void:
 
 
 func _is_timed_guide(step: StringName) -> bool:
-	return step == FirstGuide.NOISE or step == FirstGuide.ENEMY
+	return step == FirstGuide.TRACES or step == FirstGuide.ENEMY
 
 
 ## 지금 띄울 안내. 창·이벤트가 떠 있거나 말이 움직이는 동안에는 없다.
@@ -9934,13 +9890,13 @@ func _pick_first_guide() -> StringName:
 	elif _is_notice_blocked():
 		return &""
 	var foraging: ForagingSystem = _foraging_system as ForagingSystem
-	var noise_limit: int = foraging.noise_encounter_threshold if foraging != null else 0
+	var traces_limit: int = foraging.traces_limit if foraging != null else 0
 	return FirstGuide.pick(_game_state.get("first_guide_done"), {
 		"day": day,
 		"ap": _get_current_ap(),
 		"can_forage": foraging != null and foraging.can_forage_at(_get_current_player_coord(), true, true, _game_state),
 		"is_fighting": is_fighting,
-		"noise_ratio": float(foraging.accumulated_noise) / float(noise_limit) if noise_limit > 0 else 0.0,
+		"traces_ratio": float(foraging.traces) / float(traces_limit) if traces_limit > 0 else 0.0,
 		"enemy_distance": _get_seen_enemy_distance(),
 	})
 
@@ -10103,17 +10059,14 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 			return
 	_action_spawned_enemy = false
 	_last_move_was_loud = false
-	var loud_noise: bool = false
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
-	if foraging != null and foraging.has_method("roll_loud_noise_event"):
-		loud_noise = bool((foraging.call("roll_loud_noise_event", coord, &"move", &"", _game_state, -1.0, -1.0, false) as Dictionary).get("triggered", false))
-		_last_move_was_loud = loud_noise
-	if foraging != null and foraging.has_method("apply_road_move_noise"):
-		_noise_event_deferred = true
-		var road_noise: int = int(foraging.call("apply_road_move_noise"))
-		_noise_event_deferred = false
-		if road_noise > 0:
-			_append_log("도로", "연속 도로 이동 0AP · 노출 소음+%d" % road_noise, COLOR_CAUTION)
+	if foraging != null and foraging.has_method("apply_road_move_traces"):
+		_encounter_deferred = true
+		_last_move_was_loud = not (foraging.call("roll_accident", coord, &"move", _game_state) as Dictionary).is_empty()
+		var road_traces: int = int(foraging.call("apply_road_move_traces"))
+		_encounter_deferred = false
+		if road_traces > 0:
+			_append_log("도로", "연속 도로 이동 0AP · 흔적+%d" % road_traces, COLOR_CAUTION)
 	_sync_tile_info_from_map_view()
 	_refresh_active_effects_ui()
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
@@ -10121,16 +10074,16 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 	_handle_ironman_autosave(&"move")
 	if _trigger_map_enemy_overlap_combat(coord, &"player_move"):
 		return
-	if _flush_noise_event():
-		return # 소음 이벤트를 먼저 처리하고, 결과창을 닫으면 _resume_tile_event()가 타일 이벤트를 잇는다
+	if _flush_encounter():
+		return # 다가오는 적을 먼저 처리하고, 결과창을 닫으면 _resume_tile_event()가 타일 이벤트를 잇는다
 	if _try_finish_special_ending(coord):
 		return
 	var tile_event: Dictionary = _try_run_map_event(coord, &"move")
-	if not bool(tile_event.get("triggered", false)) and _try_story_event(coord, not loud_noise):
+	if not bool(tile_event.get("triggered", false)) and _try_story_event(coord, not _last_move_was_loud):
 		return
 	if _try_hunting(coord) or _try_meet_trader():
 		return
-	if not loud_noise and not bool(tile_event.get("triggered", false)) and not has_pending_map_event():
+	if not _last_move_was_loud and not bool(tile_event.get("triggered", false)) and not has_pending_map_event():
 		_try_move_spawn(coord)
 
 
@@ -10241,7 +10194,7 @@ func _ensure_foraging_system() -> RefCounted:
 	var created: Variant = foraging_script.new(grid_variant, _game_state, -1)
 	if created is RefCounted:
 		_bind_foraging_system(created as RefCounted)
-		_update_noise_display()
+		_update_traces_display()
 	return _foraging_system
 
 
@@ -10251,56 +10204,82 @@ func _bind_foraging_system(foraging_system: RefCounted) -> void:
 	if _foraging_system == null:
 		return
 
-	if _foraging_system.has_signal("noise_changed") and not _foraging_system.is_connected("noise_changed", _on_noise_changed):
-		_foraging_system.connect("noise_changed", _on_noise_changed)
-	if _foraging_system.has_signal("loud_noise_triggered") and not _foraging_system.is_connected("loud_noise_triggered", _on_foraging_loud_noise_triggered):
-		_foraging_system.connect("loud_noise_triggered", _on_foraging_loud_noise_triggered)
-	if _foraging_system.has_signal("encounter_triggered") and not _foraging_system.is_connected("encounter_triggered", _on_foraging_encounter_triggered):
-		_foraging_system.connect("encounter_triggered", _on_foraging_encounter_triggered)
-	if _foraging_system.has_method("sync_noise_threshold_to_difficulty"):
-		_foraging_system.call("sync_noise_threshold_to_difficulty", _game_state)
+	if _foraging_system.has_signal("traces_changed") and not _foraging_system.is_connected("traces_changed", _on_traces_changed):
+		_foraging_system.connect("traces_changed", _on_traces_changed)
+	if _foraging_system.has_signal("noise_made") and not _foraging_system.is_connected("noise_made", _on_noise_made):
+		_foraging_system.connect("noise_made", _on_noise_made)
+	if _foraging_system.has_signal("traces_limit_reached") and not _foraging_system.is_connected("traces_limit_reached", _on_foraging_traces_limit_reached):
+		_foraging_system.connect("traces_limit_reached", _on_foraging_traces_limit_reached)
+	if _foraging_system.has_method("sync_traces_limit_to_difficulty"):
+		_foraging_system.call("sync_traces_limit_to_difficulty", _game_state)
 
 
 func _unbind_foraging_system() -> void:
 	if _foraging_system == null:
 		return
-	if _foraging_system.has_signal("noise_changed") and _foraging_system.is_connected("noise_changed", _on_noise_changed):
-		_foraging_system.disconnect("noise_changed", _on_noise_changed)
-	if _foraging_system.has_signal("loud_noise_triggered") and _foraging_system.is_connected("loud_noise_triggered", _on_foraging_loud_noise_triggered):
-		_foraging_system.disconnect("loud_noise_triggered", _on_foraging_loud_noise_triggered)
-	if _foraging_system.has_signal("encounter_triggered") and _foraging_system.is_connected("encounter_triggered", _on_foraging_encounter_triggered):
-		_foraging_system.disconnect("encounter_triggered", _on_foraging_encounter_triggered)
+	if _foraging_system.has_signal("traces_changed") and _foraging_system.is_connected("traces_changed", _on_traces_changed):
+		_foraging_system.disconnect("traces_changed", _on_traces_changed)
+	if _foraging_system.has_signal("noise_made") and _foraging_system.is_connected("noise_made", _on_noise_made):
+		_foraging_system.disconnect("noise_made", _on_noise_made)
+	if _foraging_system.has_signal("traces_limit_reached") and _foraging_system.is_connected("traces_limit_reached", _on_foraging_traces_limit_reached):
+		_foraging_system.disconnect("traces_limit_reached", _on_foraging_traces_limit_reached)
 	_foraging_system = null
 
 
-func _on_noise_changed(current_noise: int, threshold: int) -> void:
-	_update_noise_display(current_noise, threshold)
-	var is_near_limit: bool = current_noise > _last_noise and float(current_noise) >= float(threshold) * NOISE_PULSE_RATIO
-	_last_noise = current_noise
-	if is_near_limit and _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("pulse_noise"):
-		_hex_map_view.call("pulse_noise")
+func _on_traces_changed(_traces: int, _limit: int) -> void:
+	_update_traces_display()
+
+
+func _on_noise_made(report: Dictionary) -> void:
+	if report["cause"] != &"gun": # 총소리는 전투가 끝난 뒤 _follow_gun_noise()가 한 번에 알린다
+		_report_noise(report)
+
+
+## 소리가 난 칸에 링과 크기를 띄우고, 누가 들었는지 기록한다. 새 적이 나타났으면 숨을지 맞설지 고르게 한다.
+func _report_noise(report: Dictionary) -> void:
+	var enemy: Dictionary = report["enemy"]
+	var coord: Vector2i = report["coord"]
+	var is_heard: bool = int(report["listeners"]) > 0 or not enemy.is_empty()
+	_append_log("소음", "%s: %s" % [_tr("ui.noise.cause.%s" % report["cause"]), _describe_noise(report)], COLOR_WARN if is_heard else COLOR_CAUTION)
+	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("pulse_noise"):
+		_hex_map_view.call("pulse_noise", coord, _tr("ui.noise.size", "소음 %d", [int(report["size"])]))
 		_play_sfx(&"sfx_noise_alert")
-
-
-func _on_foraging_loud_noise_triggered(event_info: Dictionary) -> void:
-	_loud_noise_logged_this_step = bool(event_info.get("triggers_encounter", false))
-	_update_noise_display()
-	var msg: String = str(event_info.get("message", "큰 소음 발생! 주변 위협이 들었습니다"))
-	_append_log("소음", msg, COLOR_WARN)
-
-
-## 소음 임계치 도달: 자동 전투 대신 15~30% 확률로 소음 이벤트를 연다.
-func _on_foraging_encounter_triggered(coord: Vector2i, _total_noise: int, _threshold: int) -> void:
-	_loud_noise_logged_this_step = false
-	if _is_gun_firing or _noise_event_queued or _foraging_system == null:
+	if enemy.is_empty():
 		return
-	if bool(_foraging_system.call("roll_noise_event", _game_state)):
-		_noise_event_queued = true
-		_noise_event_source = coord
-		if not _noise_event_deferred:
-			_flush_noise_event()
+	_next_encounter_seq += 1
+	_action_spawned_enemy = true
+	if report["cause"] == &"gun":
+		return
+	_encounter_queued = true
+	_encounter_source = coord
+	_encounter_enemy = enemy["coord"]
+	if not _encounter_deferred:
+		_flush_encounter()
+
+
+func _describe_noise(report: Dictionary) -> String:
+	var parts: PackedStringArray = PackedStringArray([_tr("ui.noise.size", "소음 %d", [int(report["size"])])])
+	if int(report["listeners"]) > 0:
+		parts.append(_tr("ui.noise.heard", "%d칸 안의 적 %d무리가 그 칸으로 옵니다", [int(report["radius"]), int(report["listeners"])]))
+	if not (report["enemy"] as Dictionary).is_empty():
+		var at: Vector2i = report["enemy"]["coord"]
+		parts.append(_tr("ui.noise.new_enemy", "%s %d칸 거리에서 소리를 들은 적이 다가옵니다", [tr(_get_direction_label(report["coord"], at)), HexGrid.hex_distance(report["coord"], at)]))
+	if parts.size() == 1:
+		parts.append(_tr("ui.noise.unheard", "들은 적이 없습니다"))
+	return " · ".join(parts)
+
+
+## 흔적이 한도에 닿음: 15~30% 확률로 적이 따라온다.
+func _on_foraging_traces_limit_reached(coord: Vector2i, _traces: int, _limit: int) -> void:
+	if _encounter_queued or _foraging_system == null:
+		return
+	if bool(_foraging_system.call("roll_tracker_event", _game_state)):
+		_encounter_queued = true
+		_encounter_source = coord
+		if not _encounter_deferred:
+			_flush_encounter()
 	else:
-		_append_log("소음", "소리가 멀리 퍼졌지만 아직 다가오는 기척은 없습니다", COLOR_CAUTION)
+		_append_log("흔적", _tr("ui.traces.log.not_followed", "흔적이 많이 남았지만 아직 따라오는 적은 없습니다"), COLOR_CAUTION)
 
 
 func is_action_toast_open() -> bool:
@@ -11153,9 +11132,9 @@ func select_new_game_difficulty(id: StringName) -> void:
 		btn.text = ("✔ " if is_on else "") + str(GameStateScript.get_difficulty_preset(key)["label"])
 		UiThemeB.apply_button_theme(btn, &"gold" if is_on else &"secondary")
 		_apply_menu_slice_button(btn, is_on)
-	_new_game_difficulty_desc_label.text = "목표 %d일 · 하루 행동력 %d\n허기·갈증 감소 x%.1f · 추위 x%.1f\n소음 한계 %d%% · 적의 수 x%.1f\n적 체력 x%.2f · 적 공격 x%.2f\n장비 발견 x%.1f · 무기·방어구 효과 +%d\n행동력 0에서 전투 시 체력 -%d" % [
+	_new_game_difficulty_desc_label.text = "목표 %d일 · 하루 행동력 %d\n허기·갈증 감소 x%.1f · 추위 x%.1f\n흔적 한도 %d%% · 적의 수 x%.1f\n적 체력 x%.2f · 적 공격 x%.2f\n장비 발견 x%.1f · 무기·방어구 효과 +%d\n행동력 0에서 전투 시 체력 -%d" % [
 		int(p["target_days"]), int(p["max_ap"]), int(p["vital_drain_pct"]) / 100.0, int(p["outdoor_drop_pct"]) / 100.0,
-		int(p["noise_threshold_pct"]), int(p["enemy_count_pct"]) / 100.0,
+		int(p["traces_limit_pct"]), int(p["enemy_count_pct"]) / 100.0,
 		int(p["enemy_hp_pct"]) / 100.0, int(p["enemy_attack_pct"]) / 100.0,
 		int(p["gear_drop_pct"]) / 100.0, int(p["gear_bonus"]), int(p["zero_ap_hp_penalty"]),
 	]
@@ -11327,12 +11306,8 @@ func _get_current_tile_summary_for_sleep() -> Dictionary:
 	return summary
 
 
-func _get_current_noise_summary_for_sleep() -> Dictionary:
-	if _foraging_system != null and _foraging_system.has_method("get_noise_status_summary"):
-		var ns_v: Variant = _foraging_system.call("get_noise_status_summary")
-		if ns_v is Dictionary:
-			return (ns_v as Dictionary).duplicate(true)
-	return {"level": &"quiet", "short_label": "소음: 조용함"}
+func _get_current_traces_summary_for_sleep() -> Dictionary:
+	return _foraging_system.call("get_traces_summary") if _foraging_system != null else {}
 
 
 func is_sleep_summary_visible() -> bool:
@@ -11394,7 +11369,7 @@ func _ensure_sleep_summary_modal() -> void:
 	body.add_theme_constant_override("separation", 6)
 	page.add_child(body)
 
-	# 1) 밤사이 경고 3종: 기온 · 적 · 소음
+	# 1) 밤사이 경고 3종: 기온 · 적 · 흔적
 	var alert_row: HBoxContainer = HBoxContainer.new()
 	alert_row.name = "SleepAlertRow"
 	alert_row.add_theme_constant_override("separation", 10)
@@ -11402,7 +11377,7 @@ func _ensure_sleep_summary_modal() -> void:
 	_sleep_alert_cards.clear()
 	alert_row.add_child(_create_sleep_alert_card("temp", UiGlyph.make(&"thermometer", 38.0, Color(0.74, 0.27, 0.20))))
 	alert_row.add_child(_create_sleep_alert_card("enemy", _create_icon_rect(_get_enemy_piece_texture("zombie"), 38.0)))
-	alert_row.add_child(_create_sleep_alert_card("noise", _create_icon_rect(_get_hud_icon("icon_noise"), 38.0)))
+	alert_row.add_child(_create_sleep_alert_card("traces", _create_icon_rect(_get_hud_icon("icon_noise"), 38.0)))
 
 	# 2) 상태 변화 | 야간 이벤트
 	var two_col: HBoxContainer = HBoxContainer.new()
@@ -11682,7 +11657,7 @@ func show_sleep_summary_modal(summary: Dictionary) -> bool:
 	return true
 
 
-## 밤사이 바뀐 외기·적·소음을 경고 카드 3장에 채운다.
+## 밤사이 바뀐 외기·적·흔적을 경고 카드 3장에 채운다.
 func _refresh_sleep_alerts(summary: Dictionary) -> void:
 	var outdoor: float = float(summary.get("outdoor_temp", 20.0))
 	var temp_delta: float = float(summary.get("outdoor_temp_delta", 0.0))
@@ -11705,15 +11680,15 @@ func _refresh_sleep_alerts(summary: Dictionary) -> void:
 		_tr("ui.sleep.alert.enemy2", "적이 야영지까지 들어왔습니다."),
 	][enemy_level])
 
-	var noise: Dictionary = _foraging_system.call("get_noise_summary") as Dictionary if _foraging_system != null and is_instance_valid(_foraging_system) and _foraging_system.has_method("get_noise_summary") else {}
-	var noise_now: int = int(noise.get("current", 0))
-	var noise_limit: int = maxi(1, int(noise.get("threshold", 10)))
-	var noise_level: int = 2 if noise_now * 10 >= noise_limit * 8 else (1 if noise_now * 2 >= noise_limit else 0)
-	_set_sleep_alert("noise", noise_level, _tr("ui.sleep.alert.noise", "소음"), "%d / %d" % [noise_now, noise_limit], [
-		_tr("ui.sleep.alert.noise0", "주변이 조용합니다."),
-		_tr("ui.sleep.alert.noise1", "소음이 쌓이고 있습니다."),
-		_tr("ui.sleep.alert.noise2", "소음을 듣고 적이 몰려올 수 있습니다."),
-	][noise_level])
+	var marks: Dictionary = _get_current_traces_summary_for_sleep()
+	var traces: int = int(marks.get("traces", 0))
+	var limit: int = int(marks.get("limit", ForagingSystem.TRACES_LIMIT))
+	var traces_level: int = 0 if limit <= 0 else (2 if traces >= limit else (1 if traces * 2 >= limit else 0))
+	_set_sleep_alert("traces", traces_level, _tr("ui.traces.title", "흔적"), "%d / %d" % [traces, limit], [
+		_tr("ui.sleep.alert.traces0", "남은 흔적이 적습니다."),
+		_tr("ui.sleep.alert.traces1", "흔적이 쌓이고 있습니다."),
+		_tr("ui.sleep.alert.traces2", "적이 흔적을 따라올 수 있습니다."),
+	][traces_level])
 
 
 ## 기록의 엔딩 ID. ending_id가 없던 시절의 승리는 기간 생존이다.
@@ -15116,7 +15091,7 @@ func _get_maintenance_name(id: StringName) -> String:
 func _get_maintenance_description(id: StringName) -> String:
 	match id:
 		MAINTENANCE_COVER_TRACKS:
-			return _tr("ui.maintenance.cover_tracks.desc", "소음 -%d · 추적 따돌림 · 밤 기습 -%d%%", [MAINTENANCE_NOISE, int(GameStateScript.EFFECT_NIGHT_AMBUSH_AVOID_PCT[String(id)])])
+			return _tr("ui.maintenance.cover_tracks.desc", "흔적 -%d · 추적 따돌림 · 밤 기습 -%d%%", [MAINTENANCE_TRACES, int(GameStateScript.EFFECT_NIGHT_AMBUSH_AVOID_PCT[String(id)])])
 		MAINTENANCE_FIRST_AID:
 			return _tr("ui.maintenance.first_aid.desc", "체력 +%d · 정신력 +%d", [MAINTENANCE_HP, MAINTENANCE_SANITY])
 	var target: Dictionary = _game_state.call("get_repair_target") as Dictionary if _game_state != null else {}
@@ -15134,7 +15109,7 @@ func _apply_selected_maintenance() -> StringName:
 	match id:
 		MAINTENANCE_COVER_TRACKS:
 			if _foraging_system != null:
-				_foraging_system.call("decay_noise", MAINTENANCE_NOISE)
+				_foraging_system.call("decay_traces", MAINTENANCE_TRACES)
 			var grid: Variant = _resolve_active_hex_grid()
 			if grid != null:
 				grid.call("clear_player_trail", MAINTENANCE_TRAIL_RADIUS)
@@ -15824,6 +15799,7 @@ func start_manual_combat(
 	_active_combat_session = session as RefCounted
 	_active_combat_session.set("source_label", source_text)
 	_active_combat_session.set("triggered_by_noise", triggered_by_noise)
+	_gun_shots.clear()
 	_combat_quick_item_open = false
 	_combat_log_open = false
 
@@ -15879,9 +15855,10 @@ func execute_manual_combat_action(action: StringName, options: Dictionary = {}) 
 	if _active_combat_session == null or not _active_combat_session.has_method("execute_action"):
 		return {"ok": false, "reason": &"no_active_combat"}
 	var target_index: int = int(_active_combat_session.get("selected_target_index"))
-	var gun_noise_before: int = int(_active_combat_session.get("fire_noise"))
+	var shots_before: int = (_active_combat_session.get("gun_shots") as Array).size()
 	var report_v: Variant = _active_combat_session.call("execute_action", action, options)
-	_spread_gun_noise(int(_active_combat_session.get("fire_noise")) - gun_noise_before)
+	for size: int in (_active_combat_session.get("gun_shots") as Array).slice(shots_before):
+		_note_gun_noise(size)
 	if not (report_v is Dictionary):
 		return {"ok": false, "reason": &"invalid_combat_report"}
 	var report: Dictionary = report_v as Dictionary
@@ -15922,32 +15899,24 @@ func execute_manual_combat_action(action: StringName, options: Dictionary = {}) 
 	return report
 
 
-## 총을 쏘면 소음이 바로 쌓인다. 다가올 적은 전투가 끝난 뒤에 정한다.
-func _spread_gun_noise(noise: int) -> void:
-	if noise <= 0 or _foraging_system == null:
-		return
-	_is_gun_firing = true
-	_foraging_system.call("add_noise", noise, _get_current_player_coord())
-	_is_gun_firing = false
-	_append_log("소음", "총소리가 멀리 퍼졌습니다 (소음 +%d)" % noise, COLOR_CAUTION)
+## 총을 쏜 칸과 소리의 크기를 적어 둔다. 적은 전투가 끝난 뒤에 듣는다.
+func _note_gun_noise(size: int) -> void:
+	_gun_shots.append({"size": size, "coord": _get_current_player_coord()})
+	_append_log("소음", _tr("ui.noise.log.gun", "총소리가 멀리 퍼졌습니다 (소음 %d)", [size]), COLOR_CAUTION)
 
 
-## 이긴 전투는 소음을 지우지만 총소리는 남긴다. 소음 1마다 10%(최대 90%) 확률로 2~3칸 밖에서 적이 다가온다.
-func _follow_gun_noise(gun_noise: int, is_victory: bool) -> void:
-	if gun_noise <= 0 or _foraging_system == null or not _is_player_alive():
+## 총소리는 한 발마다 따로 판정한다. 들은 적은 총을 쏜 칸으로 오고, 새 적은 전투 한 번에 1체까지만 나타난다.
+func _follow_gun_noise() -> void:
+	var shots: Array[Dictionary] = _gun_shots
+	_gun_shots = []
+	if shots.is_empty() or _foraging_system == null or not _is_player_alive():
 		return
-	if is_victory:
-		_is_gun_firing = true
-		_foraging_system.call("add_noise", mini(gun_noise, int(_foraging_system.get("noise_encounter_threshold"))), _get_current_player_coord())
-		_is_gun_firing = false
-	if float(_foraging_system.call("roll_unit")) >= minf(0.9, gun_noise * 0.1):
-		return
-	var here: Vector2i = _get_current_player_coord()
-	var approacher: Dictionary = _foraging_system.call("spawn_noise_approacher", here, _next_encounter_seq, _game_state, true) as Dictionary
-	if approacher.is_empty():
-		return
-	_next_encounter_seq += 1
-	_append_log("소음", "총소리를 들은 적이 %s %d칸 거리에서 다가옵니다" % [_get_direction_label(here, approacher["coord"]), HexGrid.hex_distance(here, approacher["coord"])], COLOR_WARN)
+	var heard: Dictionary = {}
+	for shot: Dictionary in shots:
+		var report: Dictionary = _foraging_system.call("make_noise", shot["size"], shot["coord"], &"gun", heard.is_empty() or (heard["enemy"] as Dictionary).is_empty(), _game_state)
+		if heard.is_empty() or not (report["enemy"] as Dictionary).is_empty():
+			heard = report
+	_report_noise(heard)
 
 
 func _finalize_manual_combat_session() -> Dictionary:
@@ -15958,8 +15927,8 @@ func _finalize_manual_combat_session() -> Dictionary:
 	var triggered_noise: bool = bool(_active_combat_session.get("triggered_by_noise"))
 
 	var outcome_val: StringName = StringName(result.get("outcome", &"ongoing"))
-	if _foraging_system != null and _foraging_system.has_method("resolve_noise_after_combat") and not _active_combat_session.has_meta("keep_noise"):
-		_foraging_system.call("resolve_noise_after_combat", outcome_val)
+	if _foraging_system != null and _foraging_system.has_method("resolve_traces_after_combat") and not _active_combat_session.has_meta("keep_traces"):
+		_foraging_system.call("resolve_traces_after_combat", outcome_val)
 
 	# 맵 위 적과 겹쳐서 시작된 전투 후처리: 승리 시 맵에서 적 제거, 도주 시 직전/인접 안전 타일로 후퇴
 	if _active_combat_from_map_overlap:
@@ -15987,7 +15956,7 @@ func _finalize_manual_combat_session() -> Dictionary:
 		_active_combat_map_enemy_coord = Vector2i(999999, 999999)
 		_active_combat_retreat_coord = Vector2i(999999, 999999)
 
-	_follow_gun_noise(int(_active_combat_session.get("fire_noise")), outcome_val == &"victory" and not _active_combat_session.has_meta("keep_noise"))
+	_follow_gun_noise()
 	if bool(_active_combat_session.call("is_robbed_on_flee")):
 		_lose_item_to_robber()
 
@@ -16064,11 +16033,8 @@ func _spawn_dynamic_map_enemies_on_turn_end(day_val: int) -> Array[Dictionary]:
 	var map_grid: Variant = _resolve_active_hex_grid()
 	if map_grid == null or not map_grid.has_method("spawn_dynamic_enemies_for_day"):
 		return spawned
-	var noise_cur: int = 0
-	if _foraging_system != null and is_instance_valid(_foraging_system) and _foraging_system.has_method("get_noise_summary"):
-		var ns: Dictionary = _foraging_system.call("get_noise_summary") as Dictionary
-		noise_cur = int(ns.get("current", 0))
-	var res_v: Variant = map_grid.call("spawn_dynamic_enemies_for_day", day_val, noise_cur, _next_encounter_seq)
+	var traces: int = int(_foraging_system.get("traces")) if _foraging_system != null else 0
+	var res_v: Variant = map_grid.call("spawn_dynamic_enemies_for_day", day_val, traces, _next_encounter_seq)
 	if res_v is Array:
 		for item_v: Variant in (res_v as Array):
 			if item_v is Dictionary:
@@ -16183,7 +16149,7 @@ func _trigger_map_enemy_overlap_combat(
 	if enemy_configs.is_empty():
 		return false
 
-	var prefix: String = "적 기습 조우" if cause == &"enemy_turn" else ("소음 조우" if cause == &"noise" else "맵 조우")
+	var prefix: String = "적 기습 조우" if cause == &"enemy_turn" else ("소음 조우" if cause == &"noise" else ("흔적 조우" if cause == &"traces" else "맵 조우"))
 	var src_text: String = "%s: %s" % [prefix, " & ".join(enemy_names)]
 	var started: bool = start_manual_combat(enemy_configs, false, src_text, -1, cause == &"player_move", cause == &"enemy_turn")
 	if started:
@@ -18170,7 +18136,7 @@ func _refresh_tile_guide() -> void:
 	_add_guide_fact(_tr("ui.guide.move", "이동"), "AP %d" % int(info["move_cost"]) if bool(info["passable"]) else _tr("ui.guide.blocked", "지나갈 수 없음"))
 	_add_guide_fact(_tr("ui.guide.cover", "숨기"), _tr("ui.guide.yes", "가능") if bool(info["provides_cover"]) else _tr("ui.guide.no", "불가"))
 	_add_guide_fact(_tr("ui.guide.sight", "이 칸에서 시야"), _format_signed(sight) if sight != 0 else _tr("ui.guide.normal", "보통"))
-	_add_guide_fact(_tr("ui.guide.forage", "채집"), _tr("ui.guide.forage_cost", "AP %d · 소음 %d", [int(forage["ap_cost"]), int(forage["noise"])]) if can_forage else _tr("ui.guide.no", "불가"))
+	_add_guide_fact(_tr("ui.guide.forage", "채집"), _tr("ui.guide.forage_cost", "AP %d · 흔적 %d", [int(forage["ap_cost"]), int(forage["traces"])]) if can_forage else _tr("ui.guide.no", "불가"))
 
 	_clear_container_children(_tile_guide_drops_row)
 	if not can_forage:
@@ -18188,8 +18154,8 @@ func _refresh_special_guide() -> void:
 	var is_known: bool = _is_trait_known("special:%s" % _guide_terrain)
 	_add_guide_fact(_tr("ui.guide.category", "분류"), str(SpecialTiles.CATEGORY_LABELS[spec["category"]]))
 	_add_guide_fact(_tr("ui.guide.risk", "위험"), str(HexGrid.RISK_LABELS[spec["risk"]]))
-	_add_guide_fact(_tr("ui.guide.forage", "채집"), _tr("ui.guide.special_forage", "%d회 · AP %d · 소음 %d", [int(spec["default_drops"]), SpecialTiles.SEARCH_AP, SpecialTiles.SEARCH_NOISE]) if int(spec["default_drops"]) > 0 else _tr("ui.guide.normal", "보통"))
-	_add_guide_fact(_tr("ui.action.deep_search", "심층 수색"), "AP %d" % SpecialTiles.DEEP_AP if SpecialTiles.can_deep_search(_guide_terrain) else _tr("ui.guide.no", "불가"))
+	_add_guide_fact(_tr("ui.guide.forage", "채집"), _tr("ui.guide.special_forage", "%d회 · AP %d · 흔적 %d", [int(spec["default_drops"]), SpecialTiles.SEARCH_AP, SpecialTiles.SEARCH_TRACES]) if int(spec["default_drops"]) > 0 else _tr("ui.guide.normal", "보통"))
+	_add_guide_fact(_tr("ui.action.deep_search", "심층 수색"), _tr("ui.guide.deep_search_cost", "AP %d · 소음 %d", [SpecialTiles.DEEP_AP, SpecialTiles.get_deep_noise(_guide_terrain)]) if SpecialTiles.can_deep_search(_guide_terrain) else _tr("ui.guide.no", "불가"))
 	_clear_container_children(_tile_guide_drops_row)
 	var drops: Array[Dictionary] = _foraging_system.call("get_poi_drop_table", SpecialTiles.to_poi(_guide_terrain)) if _foraging_system != null else ([] as Array[Dictionary])
 	if not is_known or drops.is_empty():

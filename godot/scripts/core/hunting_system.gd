@@ -9,7 +9,7 @@ const TRACK_TERRAINS: Array[StringName] = [HexGrid.TERRAIN_FOREST, HexGrid.TERRA
 const TRACK_CHANCE: float = 0.50 # 숲·농지에 들어갈 때 발자국을 찾을 확률. GameState.BALANCE_PARAMS의 track_pct로 바꿀 수 있다
 const DEER_SHARE: Dictionary = {HexGrid.TERRAIN_FOREST: 0.45, HexGrid.TERRAIN_FARMLAND: 0.25}
 const TRAIL_DAYS: int = 3 # 찾은 날을 포함해 발자국이 남아 있는 날 수. 덫에 걸린 동물도 같은 기간 남는다
-const HUNT_NOISE: int = 1
+const HUNT_TRACES: int = 1
 const LET_GO_STRESS: int = -4
 const HUNT_STAT: String = "agility"
 const HUNT_ITEMS: Dictionary = {"spear": 2, "knife": 1, "scrap_knife": 1}
@@ -193,10 +193,10 @@ static func build_offer(grid: HexGrid, coord: Vector2i, state: Node = null) -> D
 	var spec: Dictionary = SPECIES[species]
 	var title: String = "%s 발견" % spec["label"]
 	var bonus_items: Dictionary = HUNT_ITEMS.duplicate()
-	var noise: int = HUNT_NOISE
+	var marks: String = "흔적+%d" % HUNT_TRACES
 	if _has_loaded_rifle(state):
 		bonus_items[HUNT_RIFLE] = HUNT_RIFLE_BONUS
-		noise = int(state.call("get_fire_noise", HUNT_RIFLE))
+		marks = "소음 %d" % int(state.call("get_fire_noise", HUNT_RIFLE))
 	return {
 		"triggered": true,
 		"reason": &"",
@@ -209,7 +209,7 @@ static func build_offer(grid: HexGrid, coord: Vector2i, state: Node = null) -> D
 		"art_path": "res://art/items/card_snare.png",
 		"choices": {
 			&"safe": {"label": "그냥 보내 주기", "hint": "정신력+%d" % -LET_GO_STRESS},
-			&"risky": {"label": "사냥하기", "hint": "%s · 소음+%d · 실패 시 달아남" % [describe_cards(spec["cards"]), noise]},
+			&"risky": {"label": "사냥하기", "hint": "%s · %s · 실패 시 달아남" % [describe_cards(spec["cards"]), marks]},
 		},
 		"check_type": EVENT_HUNT,
 		"check_options": {"label": title, "stat": HUNT_STAT, "stat_label": ForagingSystem.EVENT_STAT_LABELS[HUNT_STAT], "dc": int(spec["dc"]), "bonus_items": bonus_items},
@@ -227,10 +227,14 @@ static func resolve(choice: StringName, is_success: bool, state: Node, foraging:
 	var added: Array[Dictionary] = []
 	var deltas: Dictionary = {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0, "infection": 0}
 	var note: String = "%s 놓침" % spec["label"]
-	var noise: int = HUNT_NOISE if is_hunt else 0
+	var noise: Dictionary = {}
+	var traces_delta: int = 0
 	if is_hunt and _has_loaded_rifle(state):
-		noise = int(state.call("get_fire_noise", HUNT_RIFLE))
+		noise = foraging.make_noise(int(state.call("get_fire_noise", HUNT_RIFLE)), coord, &"hunt", true, state)
 		state.call("wear_combat_weapon", 1)
+	elif is_hunt:
+		traces_delta = HUNT_TRACES
+		foraging.add_traces(HUNT_TRACES, coord)
 	if not is_hunt:
 		deltas["stress"] = LET_GO_STRESS
 		state.call("apply_vital_deltas", 0, LET_GO_STRESS, 0, 0)
@@ -242,12 +246,10 @@ static func resolve(choice: StringName, is_success: bool, state: Node, foraging:
 			if bool(state.call("add_card", card, true)):
 				added.append(card)
 	end_trail(grid, int(state.get("day")))
-	if is_hunt:
-		foraging.add_noise(noise, coord)
 	return {
 		"triggered": true, "ok": true, "reason": &"", "coord": coord,
 		"event_id": EVENT_HUNT, "choice": choice, "title": "%s 발견" % spec["label"],
-		"added_cards": added, "skipped_cards": [], "noise_delta": noise, "vital_deltas": deltas, "story_note": note,
+		"added_cards": added, "skipped_cards": [], "noise": noise, "traces_delta": traces_delta, "vital_deltas": deltas, "story_note": note,
 	}
 
 

@@ -4,9 +4,9 @@ extends RefCounted
 ##
 ## 설계 원칙:
 ## - 렌더링/UI와 분리된 순수 로직(godot/scripts/core/)으로 HexGrid와 GameState를 연결한다.
-## - 타일 지형별 채집 가능 여부, AP 비용, 가중치 드롭 테이블, 소음 누적 placeholder를 관리한다.
+## - 타일 지형별 채집 가능 여부, AP 비용, 가중치 드롭 테이블, 흔적과 소음 규칙을 관리한다.
 ## - Autoload GameState가 없어도 파싱·단위 테스트에서 크래시 나지 않도록 동적 조회 및 주입을 지원한다.
-## - 세부 드롭 확률·아이템 마스터 데이터·소음 추적자 전진 로직은 추후 data/items.json, data/tiles.json 및
+## - 세부 드롭 확률·아이템 마스터 데이터·추적자 전진 로직은 추후 data/items.json, data/tiles.json 및
 ##   전용 추적자 모듈로 분리할 수 있도록 placeholder로 유지한다.
 
 # ==============================================================================
@@ -17,72 +17,59 @@ signal forage_succeeded(
 	terrain: StringName,
 	card: Dictionary,
 	ap_cost: int,
-	noise_added: int
+	traces_added: int
 )
 signal forage_rejected(coord: Vector2i, reason: StringName)
-signal noise_accumulated(delta: int, total_noise: int, source_coord: Vector2i)
-signal noise_changed(current_noise: int, threshold: int)
-signal noise_reset(previous_noise: int)
-signal encounter_triggered(coord: Vector2i, total_noise: int, threshold: int)
-signal loud_noise_triggered(event_info: Dictionary)
+signal traces_changed(traces: int, limit: int)
+signal traces_limit_reached(coord: Vector2i, traces: int, limit: int)
+signal noise_made(report: Dictionary) # make_noise의 결과
 signal card_used(card: Dictionary, effect: Dictionary)
 signal map_event_triggered(event_result: Dictionary)
 
-const NOISE_ENCOUNTER_THRESHOLD: int = 6
-const DEFAULT_NOISE_ENCOUNTER_THRESHOLD: int = NOISE_ENCOUNTER_THRESHOLD
-# 도로 노출 보정: 도로 위 채집과 0AP 연속 도로 이동에 더해지는 소음 (누적되면 기존 소음 조우로 이어진다)
-const ROAD_NOISE_BONUS: int = 1
-const TURN_NOISE_DECAY: int = 2 # 턴이 끝날 때마다 가라앉는 양
-# V2-17 소음 이벤트: 임계치 도달 시 15~30% 확률로 발동 (일차 단계 + 초과 소음 1당 2%p)
-const NOISE_EVENT_ID: StringName = &"noise_event"
-const NOISE_EVENT_CHANCE_MIN: float = 0.15
-const NOISE_EVENT_CHANCE_MAX: float = 0.30
-const NOISE_EVENT_CHANCE_BY_TIER: Dictionary = {&"calm": 0.15, &"alert": 0.20, &"crisis": 0.25}
-const NOISE_EVENT_HIDE_CHANCE: float = 0.70
-const NOISE_EVENT_HIDE_COVER_BONUS: float = 0.15
-const NOISE_EVENT_HIDE_FARMLAND_PENALTY: float = 0.15
-const NOISE_EVENT_HIDE_STRESS: int = 10
-const NOISE_EVENT_DEFEND_COMBAT_CHANCE: float = 0.50
-const NOISE_EVENT_DEFEND_STRESS: int = 4
-const NOISE_EVENT_DEFEND_ENEMY_HP_RATIO: float = 0.75
-const NOISE_EVENT_DECAY_MAX: float = 0.50 # 숨기 성공
-const NOISE_EVENT_DECAY_MIN: float = 0.35 # 발각 또는 방어 태세
-const FLEE_NOISE_DECAY_MIN: int = 2
+const TRACES_LIMIT: int = 6
+const DEFAULT_TRACES_LIMIT: int = TRACES_LIMIT
+# 도로 노출 보정: 도로 위 채집과 0AP 연속 도로 이동에 더해지는 흔적
+const ROAD_TRACES: int = 1
+const TURN_TRACES_DECAY: int = 2 # 턴이 끝날 때마다 옅어지는 양
+# 적이 흔적을 따라오는 이벤트: 한도에 닿으면 15~30% 확률로 발동 (일차 단계 + 넘친 흔적 1당 2%p)
+const TRACKER_EVENT_ID: StringName = &"tracker_event"
+const NOISE_EVENT_ID: StringName = &"noise_event" # 소리를 듣고 새 적이 다가올 때
+const TRACKER_EVENT_CHANCE_MIN: float = 0.15
+const TRACKER_EVENT_CHANCE_MAX: float = 0.30
+const TRACKER_EVENT_CHANCE_BY_TIER: Dictionary = {&"calm": 0.15, &"alert": 0.20, &"crisis": 0.25}
+const TRACKER_EVENT_HIDE_CHANCE: float = 0.70
+const TRACKER_EVENT_HIDE_COVER_BONUS: float = 0.15
+const TRACKER_EVENT_HIDE_FARMLAND_PENALTY: float = 0.15
+const TRACKER_EVENT_HIDE_STRESS: int = 10
+const TRACKER_EVENT_DEFEND_COMBAT_CHANCE: float = 0.50
+const TRACKER_EVENT_DEFEND_STRESS: int = 4
+const TRACKER_EVENT_DEFEND_ENEMY_HP_RATIO: float = 0.75
+const TRACKER_EVENT_DECAY_MAX: float = 0.50 # 숨기 성공
+const TRACKER_EVENT_DECAY_MIN: float = 0.35 # 발각 또는 방어 태세
+const FLEE_TRACES_DECAY_MIN: int = 2
 const DEFAULT_MAP_EVENT_CHANCE: float = 0.25
 const REVISIT_CHANCE_PENALTY_PER_VISIT: float = 0.22
 const MIN_REVISIT_FORAGE_CHANCE: float = 0.25
 
-# v0.3.5: 이벤트 기반 확률적 큰 소음 트리거 상수
-const NOISE_STATE_QUIET: StringName = &"quiet"
-const NOISE_STATE_CAUTION: StringName = &"caution"
-const NOISE_STATE_LOUD: StringName = &"loud"
-const ACTION_LOUD_NOISE_BASE_CHANCE: Dictionary = {
-	&"forage": 0.14,
-	&"move": 0.05,
-	&"chop": 0.28,
-	&"combat": 0.30,
-	&"trap": 0.45,
-	&"default": 0.10,
+const TRACES_LOW: StringName = &"low"
+const TRACES_CAUTION: StringName = &"caution"
+const TRACES_HIGH: StringName = &"high"
+
+# 소음은 쌓이지 않는다. 크기 1마다 새 적이 나타날 확률이 10%씩 늘고, 크기에 따라 들리는 거리가 정해진다.
+const NOISE_CHANCE_PER_SIZE: float = 0.10
+const NOISE_CHANCE_MAX: float = 0.90
+const NOISE_RADIUS_MIN: int = 3
+const NOISE_RADIUS_MAX: int = 6
+# 실수로 내는 소리: 이동 중이거나 폐허·도시·특수 장소를 뒤질 때
+const ACCIDENT_CHANCE: Dictionary = {&"forage": 0.14, &"move": 0.05}
+const ACCIDENT_NOISE: Dictionary = {&"forage": 6, &"move": 2}
+const ACCIDENT_TERRAIN_BONUS: Dictionary = {
+	&"forest": 0.05, &"hill": 0.08, &"mountain": 0.06, &"marsh": -0.06, &"ruins": 0.08, &"city": 0.12,
 }
-const TERRAIN_LOUD_NOISE_BONUS: Dictionary = {
-	&"plain": 0.0,
-	&"forest": 0.05,
-	&"hill": 0.08,
-	&"mountain": 0.06,
-	&"marsh": -0.06,
-	&"ruins": 0.08,
-	&"farmland": 0.0,
-	&"city": 0.12,
-}
-const LOUD_NOISE_DAY_BONUS_PER_TIER: float = 0.06
-const LOUD_NOISE_AGILITY_SUPPRESS_PER_POINT: float = 0.03
-const MIN_LOUD_NOISE_CHANCE: float = 0.02
-const MAX_LOUD_NOISE_CHANCE: float = 0.75
-const LOUD_NOISE_LISTENERS: Array[Dictionary] = [
-	{"id": &"zombie", "label": "좀비", "weight": 55},
-	{"id": &"survivor", "label": "주변 생존자", "weight": 25},
-	{"id": &"zombie_and_survivor", "label": "좀비·주변 생존자", "weight": 20},
-]
+const ACCIDENT_DAY_BONUS_PER_TIER: float = 0.06
+const ACCIDENT_AGILITY_SUPPRESS_PER_POINT: float = 0.03
+const ACCIDENT_CHANCE_MIN: float = 0.02
+const ACCIDENT_CHANCE_MAX: float = 0.75
 
 const EVENT_CHOICE_SAFE: StringName = &"safe"
 const EVENT_CHOICE_RISKY: StringName = &"risky"
@@ -410,7 +397,7 @@ const ITEM_EFFECTS: Dictionary = {
 # V2-20 이동 중 스폰과 위험 선택지 접근 스폰
 const MOVE_SPAWN_BASE_CHANCE: float = 0.10
 const MOVE_SPAWN_ROAD_BONUS: float = 0.05
-const MOVE_SPAWN_NOISE_BONUS: float = 0.05 # 누적 소음이 임계치의 절반 이상일 때
+const MOVE_SPAWN_TRACES_BONUS: float = 0.05 # 흔적이 한도의 절반 이상일 때
 const MOVE_SPAWN_FIRST_DAY: int = 2
 const EVENT_APPROACH_CHANCE: float = 0.35
 const EVENT_APPROACH_HIGH_CHANCE: float = 0.50 # 위협 high 이벤트와 신호탄
@@ -418,7 +405,7 @@ const EVENT_THREAT_LABELS: Dictionary = {&"low": "낮음", &"medium": "보통", 
 const EVENT_APPROACH_FAIL_MULT: float = 2.0 # 판정에 성공하면 적이 오지 않고, 실패하면 확률이 두 배가 된다
 
 # STAT-03 위험 분기 판정: 주사위(1~6) + 스탯 + 가진 아이템 중 가장 큰 보정 1개 >= dc 이면 풀 보상.
-# fail: keep = 실패해도 남는 보상 순번, hp/stress/infection/noise = 추가로 더해지는 손해, enemy = 바로 전투하는 적
+# fail: keep = 실패해도 남는 보상 순번, hp/stress/infection = 추가로 더해지는 손해, noise = 더 커지는 소리의 크기, enemy = 바로 전투하는 적
 const EVENT_CHECKS: Dictionary = {
 	&"supply_cache": {"stat": "investigation", "dc": 6, "items": {"torch": 2, "crowbar": 2}, "fail": {"keep": [1], "noise": 1}},
 	&"noise_trap": {"stat": "finesse", "dc": 6, "items": {"lockpick": 3, "knife": 2, "scrap_knife": 1}, "fail": {"keep": [], "hp": -3, "noise": 1}},
@@ -453,7 +440,7 @@ const MAP_EVENTS: Dictionary = {
 		"reward_pool": ["canned_food", "water_bottle", "chocolate"],
 		"choices": {
 			&"safe": {"label": "신중히 수색", "hint": "식량/식수 1장 · 소음 없음"},
-			&"risky": {"label": "깊숙이 뒤지기", "hint": "보급 2장 · 체력-4 · 정신력-2 · 허기-2 · 감염+3 · 소음+2 · 유물 가능성", "reward_count": 2},
+			&"risky": {"label": "깊숙이 뒤지기", "hint": "보급 2장 · 체력-4 · 정신력-2 · 허기-2 · 감염+3 · 소음 2 · 유물 가능성", "reward_count": 2},
 		},
 	},
 	&"noise_trap": {
@@ -465,8 +452,8 @@ const MAP_EVENTS: Dictionary = {
 		"noise": 2,
 		"stress_delta": 4,
 		"choices": {
-			&"safe": {"label": "조심히 우회", "hint": "정신력-1 · 허기-2 · 갈증-1 · 소음-1"},
-			&"risky": {"label": "강행 수거", "hint": "덫 · 체력-6 · 정신력-5 · 감염+2 · 소음+3"},
+			&"safe": {"label": "조심히 우회", "hint": "정신력-1 · 허기-2 · 갈증-1 · 흔적-1"},
+			&"risky": {"label": "강행 수거", "hint": "덫 · 체력-6 · 정신력-5 · 감염+2 · 소음 3"},
 		},
 	},
 	&"radio_clue": {
@@ -478,8 +465,8 @@ const MAP_EVENTS: Dictionary = {
 		"stress_delta": -6,
 		"reward_card_id": "radio_clue",
 		"choices": {
-			&"safe": {"label": "신호만 기록", "hint": "무전 단서 · 정신력+6 · 소음-1"},
-			&"risky": {"label": "응답 송신", "hint": "무전 단서, 초콜릿 · 정신력+12 · 갈증-2 · 소음+2 · 유물 가능성", "reward_count": 2},
+			&"safe": {"label": "신호만 기록", "hint": "무전 단서 · 정신력+6 · 흔적-1"},
+			&"risky": {"label": "응답 송신", "hint": "무전 단서, 초콜릿 · 정신력+12 · 갈증-2 · 소음 2 · 유물 가능성", "reward_count": 2},
 		},
 	},
 	&"abandoned_car": {
@@ -584,7 +571,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"plain": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 0,
+		"traces": 0,
 		"drops": [
 			{"id": "branch", "weight": 45, "tags": ["재료"]},
 			{"id": "wild_herb", "weight": 30, "tags": ["식량", "의약품"]},
@@ -595,7 +582,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"forest": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 0,
+		"traces": 0,
 		"drops": [
 			{"id": "branch", "weight": 55, "tags": ["재료"]},
 			{"id": "wild_berry", "weight": 20, "tags": ["식량", "일회용"]},
@@ -606,7 +593,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"hill": {
 		"forageable": true,
 		"ap_cost": 2,
-		"noise": 0,
+		"traces": 0,
 		"drops": [
 			{"id": "stone", "weight": 40, "tags": ["재료"]},
 			{"id": "flint", "weight": 25, "tags": ["도구", "재료"]},
@@ -617,7 +604,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"marsh": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 0,
+		"traces": 0,
 		"drops": [
 			{"id": "wild_herb", "weight": 45, "tags": ["식량", "의약품"]},
 			{"id": "wild_berry", "weight": 20, "tags": ["식량", "일회용"]},
@@ -628,7 +615,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"ruins": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 1,
+		"traces": 1,
 		"drops": [
 			{"id": "scrap_metal", "weight": 35, "tags": ["재료"]},
 			{"id": "cloth", "weight": 25, "tags": ["재료"]},
@@ -642,7 +629,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"farmland": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 0,
+		"traces": 0,
 		"drops": [
 			{"id": "wild_berry", "weight": 55, "tags": ["식량", "일회용"]},
 			{"id": "wild_herb", "weight": 20, "tags": ["식량", "의약품"]},
@@ -653,7 +640,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"city": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 2,
+		"traces": 2,
 		"drops": [
 			{"id": "bandage", "weight": 16, "tags": ["의약품", "일회용"]},
 			{"id": "canned_food", "weight": 14, "tags": ["식량", "일회용"]},
@@ -670,31 +657,31 @@ const FORAGE_TABLE: Dictionary = {
 	&"lake": {
 		"forageable": false,
 		"ap_cost": -1,
-		"noise": 0,
+		"traces": 0,
 		"drops": [],
 	},
 	&"wasteland": {
 		"forageable": false,
 		"ap_cost": -1,
-		"noise": 0,
+		"traces": 0,
 		"drops": [],
 	},
 	&"mountain": {
 		"forageable": false,
 		"ap_cost": -1,
-		"noise": 0,
+		"traces": 0,
 		"drops": [],
 	},
 	&"water": {
 		"forageable": false,
 		"ap_cost": -1,
-		"noise": 0,
+		"traces": 0,
 		"drops": [],
 	},
 	&"river": {
 		"forageable": false,
 		"ap_cost": -1,
-		"noise": 0,
+		"traces": 0,
 		"drops": [],
 	},
 }
@@ -759,14 +746,8 @@ var _hex_grid: HexGrid = null
 var _game_state: Node = null
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
-# TODO(GDD [T-03] 소음 추적자 placeholder):
-# - v0.3.5: 누적 수치 중심 표기를 이벤트 기반 확률적 큰 소음 트리거로 전환하되,
-#   기존 세이브(save_mvp.json) 및 임계치 방어 호환성을 위해 accumulated_noise를 내부 보조 지표로 유지한다.
-var accumulated_noise: int = 0
-var noise_encounter_threshold: int = NOISE_ENCOUNTER_THRESHOLD
-var loud_noise_events_enabled: bool = true
-var noise_status_level: StringName = NOISE_STATE_QUIET
-var last_loud_noise_event: Dictionary = {}
+var traces: int = 0
+var traces_limit: int = TRACES_LIMIT
 
 
 func _init(hex_grid: HexGrid = null, game_state: Node = null, rng_seed: int = -1) -> void:
@@ -848,18 +829,18 @@ func get_forage_cost(coord: Vector2i) -> int:
 	return int((FORAGE_TABLE[terrain] as Dictionary).get("ap_cost", -1))
 
 
-## 야외에서 손으로 하는 채집은 조용하고, 건물을 뒤지는 폐허와 도시만 소음이 난다. 날짜와는 상관없다.
-func get_forage_noise(terrain: StringName) -> int:
-	return int((FORAGE_TABLE[terrain] as Dictionary)["noise"]) if FORAGE_TABLE.has(terrain) else 0
+## 야외에서 손으로 하는 채집은 흔적이 남지 않고, 건물을 뒤지는 폐허와 도시만 남는다. 날짜와는 상관없다.
+func get_forage_traces(terrain: StringName) -> int:
+	return int((FORAGE_TABLE[terrain] as Dictionary)["traces"]) if FORAGE_TABLE.has(terrain) else 0
 
 
-## 이 칸에서 한 번 채집할 때 실제로 쌓이는 소음 (특수 타일의 조용한 수색, 도로 보너스 포함).
-func get_tile_forage_noise(coord: Vector2i) -> int:
+## 이 칸에서 한 번 채집할 때 실제로 쌓이는 흔적 (특수 타일의 조용한 수색, 도로 보너스 포함).
+func get_tile_forage_traces(coord: Vector2i) -> int:
 	if _hex_grid == null:
 		return 0
 	var is_quiet_search: bool = not _hex_grid.get_special_type(coord).is_empty() and _hex_grid.get_remaining_drop_count(coord) > 0
-	var noise: int = SpecialTiles.SEARCH_NOISE if is_quiet_search else get_forage_noise(_hex_grid.get_terrain(coord))
-	return noise + (ROAD_NOISE_BONUS if noise > 0 and _is_connected_road(coord) else 0)
+	var gain: int = SpecialTiles.SEARCH_TRACES if is_quiet_search else get_forage_traces(_hex_grid.get_terrain(coord))
+	return gain + (ROAD_TRACES if gain > 0 and _is_connected_road(coord) else 0)
 
 
 ## 일차 진행에 따른 도주 감쇠/맵 이벤트 스케일링 테이블을 반환한다.
@@ -1083,30 +1064,16 @@ func forage_at(
 	var success_chance: float = _apply_luck_to_success_chance(get_forage_success_chance_for_visits(visit_count), luck_pct)
 	var special: StringName = _hex_grid.get_special_type(coord)
 	var is_quiet_search: bool = not special.is_empty() and _hex_grid.get_remaining_drop_count(coord) > 0
-	var noise_gain: int = get_tile_forage_noise(coord)
+	var traces_gain: int = get_tile_forage_traces(coord)
 	var infection_gain: int = int(POI_FORAGE_INFECTION.get(poi_type, SpecialTiles.SEARCH_INFECTION.get(special, 0)))
 
-	# 재방문 타일 채집 확률 판정 실패 시 AP·소음은 소모되지만 드롭 없음
+	# 재방문 타일 채집 확률 판정 실패 시 AP와 흔적은 그대로 들지만 드롭 없음
 	if success_chance < 1.0 and _rng.randf() > success_chance:
-		var triggered_fail_enc: bool = (
-			noise_gain > 0
-			and noise_encounter_threshold > 0
-			and (accumulated_noise + noise_gain) >= noise_encounter_threshold
-		)
 		_gain_stat_exp(state, "investigation", StatGrowth.EXP_FORAGE)
 		_add_infection(state, infection_gain)
-		if noise_gain > 0:
-			add_noise(noise_gain, coord)
-		var miss_loud_event: Dictionary = {}
-		if not triggered_fail_enc and noise_gain > 0:
-			miss_loud_event = roll_loud_noise_event(coord, &"forage", terrain, state, -1.0, -1.0, false)
-		elif triggered_fail_enc:
-			miss_loud_event = last_loud_noise_event.duplicate(true)
-		var miss_result: Dictionary = _make_result(false, &"nothing_found", coord, terrain, ap_cost, {}, noise_gain)
-		miss_result["encounter_triggered"] = triggered_fail_enc
-		miss_result["loud_noise_triggered"] = bool(miss_loud_event.get("triggered", false))
-		miss_result["loud_noise_event"] = miss_loud_event
-		miss_result["noise_status"] = get_noise_status_summary()
+		var miss_marks: Dictionary = _leave_search_marks(coord, traces_gain, state)
+		var miss_result: Dictionary = _make_result(false, &"nothing_found", coord, terrain, ap_cost, {}, traces_gain)
+		miss_result.merge(miss_marks, true)
 		miss_result["card_deferred"] = false
 		miss_result["infection_added"] = infection_gain
 		miss_result["day"] = current_day
@@ -1154,25 +1121,11 @@ func forage_at(
 			remaining_drops = int((drop_state as Dictionary).get("remaining_drops", -1))
 			tile_depleted = bool((drop_state as Dictionary).get("depleted", false))
 
-	var triggered_encounter: bool = (
-		noise_gain > 0
-		and noise_encounter_threshold > 0
-		and (accumulated_noise + noise_gain) >= noise_encounter_threshold
-	)
-	if noise_gain > 0:
-		add_noise(noise_gain, coord)
-	var loud_event: Dictionary = {}
-	if not triggered_encounter and noise_gain > 0:
-		loud_event = roll_loud_noise_event(coord, &"forage", terrain, state, -1.0, -1.0, false)
-	elif triggered_encounter:
-		loud_event = last_loud_noise_event.duplicate(true)
+	var marks: Dictionary = _leave_search_marks(coord, traces_gain, state)
 
-	forage_succeeded.emit(coord, terrain, rolled_card.duplicate(true), ap_cost, noise_gain)
-	var result: Dictionary = _make_result(true, &"", coord, terrain, ap_cost, rolled_card, noise_gain)
-	result["encounter_triggered"] = triggered_encounter
-	result["loud_noise_triggered"] = bool(loud_event.get("triggered", false))
-	result["loud_noise_event"] = loud_event
-	result["noise_status"] = get_noise_status_summary()
+	forage_succeeded.emit(coord, terrain, rolled_card.duplicate(true), ap_cost, traces_gain)
+	var result: Dictionary = _make_result(true, &"", coord, terrain, ap_cost, rolled_card, traces_gain)
+	result.merge(marks, true)
 	result["card_deferred"] = defer_card_add
 	result["extra_card"] = extra_card
 	result["bonus_cards"] = bonus_cards
@@ -1251,17 +1204,17 @@ func deep_search_tile(coord: Vector2i, game_state_override: Node = null, forced_
 
 	var infection_gain: int = int(SpecialTiles.SEARCH_INFECTION.get(type, 0))
 	_add_infection(state, infection_gain)
-	var is_loud: bool = SpecialTiles.DEEP_GUARDS.has(type)
-	var noise_gain: int = SpecialTiles.DEEP_LOUD_NOISE if is_loud else SpecialTiles.DEEP_NOISE
-	add_noise(noise_gain, coord)
+	add_traces(SpecialTiles.SEARCH_TRACES, coord)
 	var spawned: Array[Vector2i] = SpecialTiles.spawn_guards(_hex_grid, coord, _resolve_current_day(state))
+	# 지키던 적이 나타나는 곳에서는 소리로 적을 더 부르지 않는다
+	var noise: Dictionary = make_noise(SpecialTiles.get_deep_noise(type), coord, &"deep_search", not SpecialTiles.DEEP_GUARDS.has(type), state)
 	if state.has_method("discover_trait"):
 		state.call("discover_trait", "deep:%s" % type)
 	_hex_grid.grid_changed.emit()
 	return {
 		"ok": true, "reason": &"", "coord": coord, "special_type": type, "success": is_success, "check": check,
 		"cards": cards, "card_deferred": defer_card_add, "added_relic": relic, "ap_cost": SpecialTiles.DEEP_AP,
-		"noise": noise_gain, "infection_added": infection_gain, "spawned": spawned,
+		"noise": noise, "traces_added": SpecialTiles.SEARCH_TRACES, "infection_added": infection_gain, "spawned": spawned,
 	}
 
 
@@ -1375,7 +1328,7 @@ func _make_result(
 	terrain: StringName,
 	ap_cost: int,
 	card: Dictionary,
-	noise_added: int
+	traces_added: int
 ) -> Dictionary:
 	return {
 		"ok": ok,
@@ -1384,288 +1337,78 @@ func _make_result(
 		"terrain": terrain,
 		"ap_cost": ap_cost,
 		"card": card.duplicate(true),
-		"noise_added": noise_added,
-		"total_noise": accumulated_noise,
-		"noise_threshold": noise_encounter_threshold,
-		"encounter_triggered": false,
+		"traces_added": traces_added,
+		"traces_limit_reached": false,
 	}
+
+
+## 뒤진 자리에 흔적을 남기고, 가끔 실수로 소리를 낸다. 흔적이 한도에 닿았으면 그쪽만 판정해 한 번에 적이 둘 나타나지 않게 한다.
+func _leave_search_marks(coord: Vector2i, traces_gain: int, state: Node) -> Dictionary:
+	if traces_gain <= 0:
+		return {"traces_limit_reached": false, "noise": {}}
+	add_traces(traces_gain, coord)
+	var reached: bool = is_traces_limit_reached()
+	return {"traces_limit_reached": reached, "noise": {} if reached else roll_accident(coord, &"forage", state)}
 
 
 # ==============================================================================
-# 소음 이벤트 트리거 및 레거시 누적 소음 호환 (v0.3.5 이벤트 기반 전환)
+# 흔적: 머물고 뒤질수록 쌓이고 턴이 끝날 때마다 옅어진다. 한도에 닿으면 적이 흔적을 따라올 수 있다.
 # ==============================================================================
-func get_accumulated_noise() -> int:
-	return accumulated_noise
+func get_traces() -> int:
+	return traces
 
 
-## 소음 인카운터 임계치를 설정한다. 0 이하를 전달하면 인카운터/큰 소음 이벤트 트리거를 비활성화(0)한다.
-func set_noise_encounter_threshold(threshold: int) -> void:
-	noise_encounter_threshold = maxi(0, threshold)
-	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
+## 흔적의 한도를 정한다. 0 이하면 흔적과 소음이 적을 부르지 않는다 (시험용).
+func set_traces_limit(limit: int) -> void:
+	traces_limit = maxi(0, limit)
+	traces_changed.emit(traces, traces_limit)
 
 
-func set_loud_noise_events_enabled(enabled: bool) -> void:
-	loud_noise_events_enabled = enabled
-	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
+func is_traces_limit_reached() -> bool:
+	return traces_limit > 0 and traces >= traces_limit
 
 
-func is_noise_threshold_reached() -> bool:
-	return noise_encounter_threshold > 0 and accumulated_noise >= noise_encounter_threshold
+func get_traces_level() -> StringName:
+	if traces <= 0 or traces_limit <= 0:
+		return TRACES_LOW
+	return TRACES_HIGH if is_traces_limit_reached() else TRACES_CAUTION
 
 
-func is_noise_at_or_above(threshold: int) -> bool:
-	return threshold > 0 and accumulated_noise >= threshold
+func get_traces_summary() -> Dictionary:
+	return {"level": get_traces_level(), "traces": traces, "limit": traces_limit}
 
 
-## 행동·지형·일차·민첩 보정을 반영한 큰 소음 이벤트 발생 확률을 계산한다.
-## 소음 이벤트 비활성화 또는 임계치 0 이하 방어 시 0.0을 반환한다.
-func get_loud_noise_chance(
-	action_type: StringName = &"forage",
-	terrain: StringName = &"",
-	day_override: int = -1,
-	game_state_override: Node = null
-) -> float:
-	if not loud_noise_events_enabled or noise_encounter_threshold <= 0:
-		return 0.0
-	var base: float = float(ACTION_LOUD_NOISE_BASE_CHANCE.get(action_type, ACTION_LOUD_NOISE_BASE_CHANCE[&"default"]))
-	var terrain_bonus: float = float(TERRAIN_LOUD_NOISE_BONUS.get(terrain, 0.0))
-	var current_day: int = day_override if day_override > 0 else _resolve_current_day(game_state_override)
-	var scaling: Dictionary = get_day_scaling(current_day)
-	var tier: StringName = StringName(scaling.get("tier", SCALING_TIER_CALM))
-	var tier_steps: int = 2 if tier == SCALING_TIER_CRISIS else (1 if tier == SCALING_TIER_ALERT else 0)
-	var day_bonus: float = float(tier_steps) * LOUD_NOISE_DAY_BONUS_PER_TIER
-	var agi_offset: int = _get_agility_noise_decay_bonus(game_state_override)
-	var agi_suppress: float = float(agi_offset) * LOUD_NOISE_AGILITY_SUPPRESS_PER_POINT
-	return clampf((base + terrain_bonus + day_bonus - agi_suppress) * _get_threat_multiplier(game_state_override), MIN_LOUD_NOISE_CHANCE, MAX_LOUD_NOISE_CHANCE)
+func export_traces_state() -> Dictionary:
+	return {"traces": traces, "traces_limit": traces_limit}
 
 
-func _pick_loud_noise_listener(forced_listener_id: StringName = &"") -> Dictionary:
-	if not forced_listener_id.is_empty():
-		for entry: Dictionary in LOUD_NOISE_LISTENERS:
-			if StringName(entry.get("id", &"")) == forced_listener_id:
-				return entry.duplicate(true)
-	var total_weight: int = 0
-	for entry: Dictionary in LOUD_NOISE_LISTENERS:
-		total_weight += maxi(0, int(entry.get("weight", 0)))
-	if total_weight <= 0:
-		return {"id": &"zombie", "label": "좀비", "weight": 1}
-	var roll: int = _rng.randi_range(1, total_weight)
-	var cursor: int = 0
-	for entry: Dictionary in LOUD_NOISE_LISTENERS:
-		cursor += maxi(0, int(entry.get("weight", 0)))
-		if roll <= cursor:
-			return entry.duplicate(true)
-	return (LOUD_NOISE_LISTENERS[0] as Dictionary).duplicate(true)
-
-
-## 확률적 큰 소음 이벤트를 판정하고 발생 시 loud_noise_triggered(및 필요 시 encounter_triggered)를 발행한다.
-func roll_loud_noise_event(
-	coord: Vector2i,
-	action_type: StringName = &"forage",
-	terrain_override: StringName = &"",
-	game_state_override: Node = null,
-	forced_chance: float = -1.0,
-	forced_roll: float = -1.0,
-	emit_encounter: bool = true,
-	forced_listener_id: StringName = &""
-) -> Dictionary:
-	var terrain: StringName = terrain_override
-	if terrain.is_empty() and _hex_grid != null and _hex_grid.has_tile(coord):
-		terrain = _hex_grid.get_terrain(coord)
-	var current_day: int = _resolve_current_day(game_state_override)
-	var effective_chance: float = clampf(forced_chance, 0.0, 1.0) if forced_chance >= 0.0 else get_loud_noise_chance(action_type, terrain, current_day, game_state_override)
-	if not loud_noise_events_enabled or noise_encounter_threshold <= 0 or effective_chance <= 0.0:
-		return {
-			"triggered": false,
-			"disabled": true,
-			"chance": 0.0,
-			"roll": 1.0,
-			"action": action_type,
-			"terrain": terrain,
-			"coord": coord,
-			"day": current_day,
-			"level": noise_status_level,
-			"message": "",
-		}
-
-	var roll_val: float = clampf(forced_roll, 0.0, 1.0) if forced_roll >= 0.0 else _rng.randf()
-	if roll_val >= effective_chance:
-		if action_type != &"move" and noise_status_level == NOISE_STATE_QUIET and accumulated_noise > 0:
-			noise_status_level = NOISE_STATE_CAUTION
-			noise_changed.emit(accumulated_noise, noise_encounter_threshold)
-		return {
-			"triggered": false,
-			"disabled": false,
-			"chance": effective_chance,
-			"roll": roll_val,
-			"action": action_type,
-			"terrain": terrain,
-			"coord": coord,
-			"day": current_day,
-			"level": noise_status_level,
-			"message": "",
-		}
-
-	var listener: Dictionary = _pick_loud_noise_listener(forced_listener_id)
-	var listener_id: StringName = StringName(listener.get("id", &"zombie"))
-	var listener_label: String = str(listener.get("label", "좀비"))
-	var message: String = "큰 소음 발생! %s가 들었습니다" % listener_label
-	var event_info: Dictionary = {
-		"triggered": true,
-		"disabled": false,
-		"chance": effective_chance,
-		"roll": roll_val,
-		"action": action_type,
-		"terrain": terrain,
-		"coord": coord,
-		"day": current_day,
-		"listener_id": listener_id,
-		"listener_label": listener_label,
-		"level": NOISE_STATE_LOUD,
-		"message": message,
-		"triggers_encounter": emit_encounter,
-	}
-	noise_status_level = NOISE_STATE_LOUD
-	last_loud_noise_event = event_info.duplicate(true)
-	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
-	loud_noise_triggered.emit(event_info.duplicate(true))
-	if emit_encounter and noise_encounter_threshold > 0:
-		encounter_triggered.emit(coord, accumulated_noise, noise_encounter_threshold)
-	return event_info
-
-
-## HUD 표기용 이벤트 기반 소음 상태 요약을 반환한다 (수치형 X/6 대신 상태·최근 큰 소음 알림 제공).
-func get_noise_status_summary() -> Dictionary:
-	if not loud_noise_events_enabled or noise_encounter_threshold <= 0:
-		return {
-			"level": NOISE_STATE_QUIET,
-			"short_label": "소음: 조용함 (해제)",
-			"message": "소음 이벤트 비활성화",
-			"listener_label": "",
-			"last_event": {},
-		}
-	var effective_level: StringName = noise_status_level
-	if is_noise_threshold_reached():
-		effective_level = NOISE_STATE_LOUD
-	elif effective_level == NOISE_STATE_QUIET and accumulated_noise > 0:
-		effective_level = NOISE_STATE_CAUTION
-
-	if effective_level == NOISE_STATE_LOUD:
-		var ev: Dictionary = last_loud_noise_event.duplicate(true)
-		var listener_label: String = str(ev.get("listener_label", "좀비·주변 생존자"))
-		var msg: String = str(ev.get("message", "큰 소음 발생! %s가 들었습니다" % listener_label))
-		return {
-			"level": NOISE_STATE_LOUD,
-			"short_label": msg,
-			"message": msg,
-			"listener_label": listener_label,
-			"last_event": ev,
-		}
-	if effective_level == NOISE_STATE_CAUTION:
-		return {
-			"level": NOISE_STATE_CAUTION,
-			"short_label": "소음: 주의",
-			"message": "주변에 작은 소음이 퍼져 있습니다.",
-			"listener_label": "",
-			"last_event": last_loud_noise_event.duplicate(true),
-		}
-	return {
-		"level": NOISE_STATE_QUIET,
-		"short_label": "소음: 조용함",
-		"message": "주변이 조용합니다.",
-		"listener_label": "",
-		"last_event": {},
-	}
-
-
-func export_noise_state() -> Dictionary:
-	return {
-		"accumulated_noise": accumulated_noise,
-		"noise_encounter_threshold": noise_encounter_threshold,
-		"loud_noise_events_enabled": loud_noise_events_enabled,
-		"noise_status_level": String(noise_status_level),
-		"last_loud_noise_event": last_loud_noise_event.duplicate(true),
-	}
-
-
-func import_noise_state(data: Dictionary) -> void:
-	if data.has("noise_encounter_threshold"):
-		noise_encounter_threshold = maxi(0, int(data.get("noise_encounter_threshold", NOISE_ENCOUNTER_THRESHOLD)))
-	if data.has("loud_noise_events_enabled"):
-		loud_noise_events_enabled = bool(data.get("loud_noise_events_enabled", true))
-	else:
-		loud_noise_events_enabled = true
-	if data.has("accumulated_noise"):
-		accumulated_noise = maxi(0, int(data.get("accumulated_noise", 0)))
-	else:
-		accumulated_noise = 0
-
-	var raw_level: String = str(data.get("noise_status_level", "")).strip_edges().to_lower()
-	match raw_level:
-		"loud":
-			noise_status_level = NOISE_STATE_LOUD
-		"caution":
-			noise_status_level = NOISE_STATE_CAUTION
-		"quiet":
-			noise_status_level = NOISE_STATE_QUIET
-		_:
-			# 구버전 세이브 폴백: accumulated_noise만 있는 경우 이벤트 상태로 안전 변환
-			if is_noise_threshold_reached():
-				noise_status_level = NOISE_STATE_LOUD
-			elif accumulated_noise > 0:
-				noise_status_level = NOISE_STATE_CAUTION
-			else:
-				noise_status_level = NOISE_STATE_QUIET
-
-	var raw_ev: Variant = data.get("last_loud_noise_event", {})
-	if raw_ev is Dictionary and not (raw_ev as Dictionary).is_empty():
-		last_loud_noise_event = (raw_ev as Dictionary).duplicate(true)
-	else:
-		last_loud_noise_event.clear()
-
-	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
+## 흔적과 소음이 나뉘기 전의 저장은 쌓여 있던 소음을 흔적으로 읽는다.
+func import_traces_state(data: Dictionary) -> void:
+	traces_limit = maxi(0, int(data.get("traces_limit", data.get("noise_encounter_threshold", traces_limit))))
+	traces = maxi(0, int(data.get("traces", data.get("accumulated_noise", 0))))
+	traces_changed.emit(traces, traces_limit)
 
 
 func _is_connected_road(coord: Vector2i) -> bool:
 	return _hex_grid != null and bool(_hex_grid.get_road_info(coord).get("connected", false))
 
 
-## 직전 이동이 0AP 도로 보너스였다면 노출 소음을 더한다. 더해진 양을 반환한다.
-func apply_road_move_noise() -> int:
+## 직전 이동이 0AP 도로 보너스였다면 흔적을 더한다. 더해진 양을 반환한다.
+func apply_road_move_traces() -> int:
 	if _hex_grid == null or not _hex_grid.last_move_used_road_bonus:
 		return 0
-	add_noise(ROAD_NOISE_BONUS, _hex_grid.player_coord)
-	return ROAD_NOISE_BONUS
+	add_traces(ROAD_TRACES, _hex_grid.player_coord)
+	return ROAD_TRACES
 
 
-func add_noise(delta: int, source_coord: Vector2i = Vector2i.ZERO) -> int:
+func add_traces(delta: int, source_coord: Vector2i = Vector2i.ZERO) -> int:
 	if delta <= 0:
-		return accumulated_noise
-	accumulated_noise += delta
-	var reached: bool = is_noise_threshold_reached()
-	if reached:
-		noise_status_level = NOISE_STATE_LOUD
-		if last_loud_noise_event.is_empty():
-			var listener: Dictionary = _pick_loud_noise_listener()
-			var listener_label: String = str(listener.get("label", "좀비·주변 생존자"))
-			last_loud_noise_event = {
-				"triggered": true,
-				"action": &"noise_threshold",
-				"coord": source_coord,
-				"listener_id": StringName(listener.get("id", &"zombie")),
-				"listener_label": listener_label,
-				"level": NOISE_STATE_LOUD,
-				"message": "큰 소음 발생! %s가 들었습니다" % listener_label,
-				"triggers_encounter": true,
-			}
-	elif noise_status_level == NOISE_STATE_QUIET and noise_encounter_threshold > 0:
-		noise_status_level = NOISE_STATE_CAUTION
-	noise_accumulated.emit(delta, accumulated_noise, source_coord)
-	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
-	if reached:
-		loud_noise_triggered.emit(last_loud_noise_event.duplicate(true))
-		encounter_triggered.emit(source_coord, accumulated_noise, noise_encounter_threshold)
-	return accumulated_noise
+		return traces
+	traces += delta
+	traces_changed.emit(traces, traces_limit)
+	if is_traces_limit_reached():
+		traces_limit_reached.emit(source_coord, traces, traces_limit)
+	return traces
 
 
 func _get_threat_multiplier(game_state_override: Node = null) -> float:
@@ -1673,69 +1416,123 @@ func _get_threat_multiplier(game_state_override: Node = null) -> float:
 	return float(state.call("get_threat_multiplier")) if state != null and state.has_method("get_threat_multiplier") else 1.0
 
 
-## V2-11: 난이도별 소음 임계치(기준 6)를 맞춘다. 0(소음 조우 끔)은 유지한다.
-func sync_noise_threshold_to_difficulty(game_state_override: Node = null) -> void:
+## V2-11: 난이도별 흔적 한도(기준 6)를 맞춘다. 0(끔)은 유지한다.
+func sync_traces_limit_to_difficulty(game_state_override: Node = null) -> void:
 	var state: Node = _resolve_game_state(game_state_override)
-	if noise_encounter_threshold > 0 and state != null and state.has_method("get_scaled_noise_threshold"):
-		set_noise_encounter_threshold(int(state.call("get_scaled_noise_threshold", NOISE_ENCOUNTER_THRESHOLD)))
+	if traces_limit > 0 and state != null and state.has_method("get_scaled_traces_limit"):
+		set_traces_limit(int(state.call("get_scaled_traces_limit", TRACES_LIMIT)))
 
 
-func get_noise_event_chance(game_state_override: Node = null) -> float:
+func get_tracker_event_chance(game_state_override: Node = null) -> float:
 	var tier: StringName = StringName(get_current_day_scaling(game_state_override).get("tier", SCALING_TIER_CALM))
-	var excess: int = maxi(0, accumulated_noise - noise_encounter_threshold)
-	return clampf(float(NOISE_EVENT_CHANCE_BY_TIER.get(tier, NOISE_EVENT_CHANCE_MIN)) + 0.02 * float(excess), NOISE_EVENT_CHANCE_MIN, NOISE_EVENT_CHANCE_MAX) * _get_threat_multiplier(game_state_override)
+	var excess: int = maxi(0, traces - traces_limit)
+	return clampf(float(TRACKER_EVENT_CHANCE_BY_TIER.get(tier, TRACKER_EVENT_CHANCE_MIN)) + 0.02 * float(excess), TRACKER_EVENT_CHANCE_MIN, TRACKER_EVENT_CHANCE_MAX) * _get_threat_multiplier(game_state_override)
 
 
-## 임계치에 도달한 상태에서 소음 이벤트가 발동하는지 판정한다. 실패하면 소음은 그대로 남아 다음 소음 때 다시 판정한다.
-func roll_noise_event(game_state_override: Node = null, forced_roll: float = -1.0) -> bool:
-	if not is_noise_threshold_reached():
+## 흔적이 한도에 닿은 상태에서 적이 따라오는지 판정한다. 실패하면 흔적은 그대로 남아 다음에 흔적이 늘 때 다시 판정한다.
+func roll_tracker_event(game_state_override: Node = null, forced_roll: float = -1.0) -> bool:
+	if not is_traces_limit_reached():
 		return false
 	var roll: float = forced_roll if forced_roll >= 0.0 else _rng.randf()
-	return roll < get_noise_event_chance(game_state_override)
+	return roll < get_tracker_event_chance(game_state_override)
 
 
-func get_noise_hide_chance(coord: Vector2i) -> float:
-	var chance: float = NOISE_EVENT_HIDE_CHANCE
+# ==============================================================================
+# 소음: 소리가 난 그 칸에서 한 번 일어나고 끝난다. 크기를 저장하거나 더하지 않는다.
+# ==============================================================================
+## 소리가 들리는 거리. 크기 3 이하는 3칸, 권총(4)은 4칸, 소총(6)은 5칸, 산탄총(8)은 6칸이고 도시에서는 한 칸 더 멀리 퍼진다.
+func get_noise_radius(size: int, coord: Vector2i) -> int:
+	var is_city: bool = _hex_grid != null and _hex_grid.has_tile(coord) and _hex_grid.get_terrain(coord) == HexGrid.TERRAIN_CITY
+	return clampi(2 + floori(size / 2.0), NOISE_RADIUS_MIN, NOISE_RADIUS_MAX) + (1 if is_city else 0)
+
+
+## 소리를 듣고 새 적이 나타날 확률
+func get_noise_enemy_chance(size: int) -> float:
+	return minf(NOISE_CHANCE_PER_SIZE * float(size), NOISE_CHANCE_MAX)
+
+
+## coord에서 size만큼 큰 소리를 낸다. 들리는 거리 안의 적은 그 칸으로 오고, 크기에 따른 확률로 그 칸 가까이에 새 적이 나타난다.
+## allow_new가 false면 이미 있는 적만 듣는다 (같은 행동에서 적이 이미 나타나는 경우).
+func make_noise(size: int, coord: Vector2i, cause: StringName, allow_new: bool = true, game_state_override: Node = null, forced_roll: float = -1.0) -> Dictionary:
+	if size <= 0:
+		return {}
+	var report: Dictionary = {"size": size, "coord": coord, "cause": cause, "radius": get_noise_radius(size, coord), "listeners": 0, "enemy": {}}
+	if traces_limit > 0 and _hex_grid != null and _hex_grid.has_tile(coord):
+		report["listeners"] = _hex_grid.attract_enemies(coord, int(report["radius"]))
+		var roll: float = forced_roll if forced_roll >= 0.0 else _rng.randf()
+		if allow_new and roll < get_noise_enemy_chance(size):
+			report["enemy"] = _hex_grid.spawn_noise_enemy(coord, _resolve_current_day(game_state_override), maxi(traces, size), _rng.randi())
+	noise_made.emit(report)
+	return report
+
+
+## 이동하거나 건물을 뒤지다가 실수로 소리를 낼 확률 (행동·지형·일차·민첩 보정)
+func get_accident_chance(action: StringName, terrain: StringName = &"", day_override: int = -1, game_state_override: Node = null) -> float:
+	if traces_limit <= 0:
+		return 0.0
+	var day: int = day_override if day_override > 0 else _resolve_current_day(game_state_override)
+	var tier: StringName = StringName(get_day_scaling(day).get("tier", SCALING_TIER_CALM))
+	var tier_steps: int = 2 if tier == SCALING_TIER_CRISIS else (1 if tier == SCALING_TIER_ALERT else 0)
+	var chance: float = float(ACCIDENT_CHANCE[action]) + float(ACCIDENT_TERRAIN_BONUS.get(terrain, 0.0)) + float(tier_steps) * ACCIDENT_DAY_BONUS_PER_TIER
+	chance -= float(_get_agility_trace_bonus(game_state_override)) * ACCIDENT_AGILITY_SUPPRESS_PER_POINT
+	return clampf(chance * _get_threat_multiplier(game_state_override), ACCIDENT_CHANCE_MIN, ACCIDENT_CHANCE_MAX)
+
+
+## 실수로 소리를 냈으면 소음 결과를, 아니면 빈 Dictionary를 돌려준다.
+func roll_accident(coord: Vector2i, action: StringName, game_state_override: Node = null, forced_roll: float = -1.0) -> Dictionary:
+	var terrain: StringName = _hex_grid.get_terrain(coord) if _hex_grid != null and _hex_grid.has_tile(coord) else &""
+	var roll: float = forced_roll if forced_roll >= 0.0 else _rng.randf()
+	if roll >= get_accident_chance(action, terrain, -1, game_state_override):
+		return {}
+	return make_noise(int(ACCIDENT_NOISE[action]), coord, action, true, game_state_override)
+
+
+# ==============================================================================
+# 적이 다가오는 이벤트 (흔적을 따라왔거나 소리를 듣고 왔을 때)
+# ==============================================================================
+func get_hide_chance(coord: Vector2i) -> float:
+	var chance: float = TRACKER_EVENT_HIDE_CHANCE
 	if _hex_grid != null and _hex_grid.has_tile(coord):
 		if _hex_grid.is_cover_tile(coord):
-			chance += NOISE_EVENT_HIDE_COVER_BONUS
+			chance += TRACKER_EVENT_HIDE_COVER_BONUS
 		elif _hex_grid.get_terrain(coord) == HexGrid.TERRAIN_FARMLAND:
-			chance -= NOISE_EVENT_HIDE_FARMLAND_PENALTY
+			chance -= TRACKER_EVENT_HIDE_FARMLAND_PENALTY
 	return clampf(chance, 0.05, 0.95)
 
 
-## 맵 이벤트와 같은 형식의 선택지를 만든다 (safe = 숨기, risky = 방어 태세).
-func build_noise_event_offer(coord: Vector2i) -> Dictionary:
+## 맵 이벤트와 같은 형식의 선택지를 만든다 (safe = 숨기, risky = 방어 태세). event_id로 흔적을 따라온 적과 소리를 듣고 온 적을 나눈다.
+func build_tracker_event_offer(coord: Vector2i, event_id: StringName = TRACKER_EVENT_ID) -> Dictionary:
+	var is_noise: bool = event_id == NOISE_EVENT_ID
 	return {
 		"triggered": true,
 		"reason": &"",
-		"source": &"noise",
+		"source": &"noise" if is_noise else &"traces",
 		"coord": coord,
-		"event_id": NOISE_EVENT_ID,
-		"title": "큰 소음 감지",
-		"description": "가까이서 나뭇가지가 부러집니다. 무언가가 소리를 듣고 다가옵니다.",
+		"event_id": event_id,
+		"title": "소리를 듣고 온 적" if is_noise else "흔적을 따라온 적",
+		"description": "방금 난 소리를 듣고 무언가가 다가옵니다." if is_noise else "남긴 흔적을 따라 무언가가 다가옵니다.",
 		"threat": &"high",
 		"art_path": "res://assets/events/event_noise.png",
 		"choices": {
 			EVENT_CHOICE_SAFE: {
 				"label": "불 끄고 숨기",
 				"tag": "회피",
-				"hint": "%d%% 회피 · 정신력-%d · 실패 시 전투" % [roundi(get_noise_hide_chance(coord) * 100.0), NOISE_EVENT_HIDE_STRESS],
+				"hint": "%d%% 회피 · 정신력-%d · 실패 시 전투" % [roundi(get_hide_chance(coord) * 100.0), TRACKER_EVENT_HIDE_STRESS],
 			},
 			EVENT_CHOICE_RISKY: {
 				"label": "방어 태세·대기",
 				"tag": "대비",
-				"hint": "%d%% 전투(적 체력 -%d%%) · 아니면 적이 1칸 접근 · 정신력-%d" % [roundi(NOISE_EVENT_DEFEND_COMBAT_CHANCE * 100.0), roundi((1.0 - NOISE_EVENT_DEFEND_ENEMY_HP_RATIO) * 100.0), NOISE_EVENT_DEFEND_STRESS],
+				"hint": "%d%% 전투(적 체력 -%d%%) · 아니면 적이 1칸 접근 · 정신력-%d" % [roundi(TRACKER_EVENT_DEFEND_COMBAT_CHANCE * 100.0), roundi((1.0 - TRACKER_EVENT_DEFEND_ENEMY_HP_RATIO) * 100.0), TRACKER_EVENT_DEFEND_STRESS],
 			},
 		},
 	}
 
 
-## 소음 이벤트가 발동한 순간 주변에 접근할 적을 배치한다 (맵이 없거나 자리가 없으면 빈 Dictionary).
-func spawn_noise_approacher(source: Vector2i, spawn_seq: int = 0, game_state_override: Node = null, allow_new: bool = true) -> Dictionary:
+## 흔적을 따라오거나 이벤트에 끌린 적을 주변에 배치한다 (맵이 없거나 자리가 없으면 빈 Dictionary).
+func spawn_approacher(source: Vector2i, spawn_seq: int = 0, game_state_override: Node = null, allow_new: bool = true) -> Dictionary:
 	if _hex_grid == null or not _hex_grid.has_tile(source):
 		return {}
-	return _hex_grid.spawn_noise_approacher(source, _resolve_current_day(game_state_override), accumulated_noise, spawn_seq, allow_new)
+	return _hex_grid.spawn_approacher(source, _resolve_current_day(game_state_override), traces, spawn_seq, allow_new)
 
 
 func get_move_spawn_chance(coord: Vector2i, game_state_override: Node = null) -> float:
@@ -1743,8 +1540,8 @@ func get_move_spawn_chance(coord: Vector2i, game_state_override: Node = null) ->
 	var chance: float = float(state.call("get_balance", "move_spawn_pct")) / 100.0 if state != null and state.has_method("get_balance") else MOVE_SPAWN_BASE_CHANCE
 	if _hex_grid != null and _hex_grid.is_road_tile(coord):
 		chance += MOVE_SPAWN_ROAD_BONUS
-	if noise_encounter_threshold > 0 and accumulated_noise * 2 >= noise_encounter_threshold:
-		chance += MOVE_SPAWN_NOISE_BONUS
+	if traces_limit > 0 and traces * 2 >= traces_limit:
+		chance += MOVE_SPAWN_TRACES_BONUS
 	return chance * (float(state.call("get_threat_multiplier")) if state != null and state.has_method("get_threat_multiplier") else 1.0)
 
 
@@ -1762,7 +1559,7 @@ func try_move_spawn(coord: Vector2i, game_state_override: Node = null, forced_ro
 	var roll: float = forced_roll if forced_roll >= 0.0 else rng.randf()
 	if roll >= get_move_spawn_chance(coord, game_state_override):
 		return {}
-	var spawned: Dictionary = _hex_grid.spawn_hidden_enemy(day, accumulated_noise, rng)
+	var spawned: Dictionary = _hex_grid.spawn_hidden_enemy(day, traces, rng)
 	if not spawned.is_empty():
 		state.set("move_spawn_day", day)
 	return spawned
@@ -1785,93 +1582,76 @@ func roll_event_approach(event_id: StringName, choice: StringName, coord: Vector
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = hash([_hex_grid.map_seed, coord.x, coord.y, String(event_id), "event_approach"])
 	var roll: float = forced_roll if forced_roll >= 0.0 else rng.randf()
-	return spawn_noise_approacher(coord, spawn_seq, game_state_override) if roll < chance else {}
+	return spawn_approacher(coord, spawn_seq, game_state_override) if roll < chance else {}
 
 
-## 소음 이벤트 선택 결과. 소음은 0으로 지우지 않고 35~50%만 줄인다.
-func resolve_noise_event(choice: StringName, coord: Vector2i, game_state_override: Node = null, forced_roll: float = -1.0) -> Dictionary:
+## 숨기·방어 선택 결과. 흔적을 따라온 적일 때만 흔적이 35~50% 줄어든다.
+func resolve_tracker_event(choice: StringName, coord: Vector2i, game_state_override: Node = null, forced_roll: float = -1.0, event_id: StringName = TRACKER_EVENT_ID) -> Dictionary:
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
-		return {"ok": false, "reason": &"missing_game_state", "event_id": NOISE_EVENT_ID}
+		return {"ok": false, "reason": &"missing_game_state", "event_id": event_id}
 	var is_defend: bool = normalize_event_choice(choice) == EVENT_CHOICE_RISKY
 	var roll: float = forced_roll if forced_roll >= 0.0 else _rng.randf()
-	var combat: bool = roll < NOISE_EVENT_DEFEND_COMBAT_CHANCE if is_defend else roll >= get_noise_hide_chance(coord)
-	var stress_delta: int = NOISE_EVENT_DEFEND_STRESS if is_defend else NOISE_EVENT_HIDE_STRESS
+	var combat: bool = roll < TRACKER_EVENT_DEFEND_COMBAT_CHANCE if is_defend else roll >= get_hide_chance(coord)
+	var stress_delta: int = TRACKER_EVENT_DEFEND_STRESS if is_defend else TRACKER_EVENT_HIDE_STRESS
 	if state.has_method("apply_vital_deltas"):
 		state.call("apply_vital_deltas", 0, stress_delta, 0, 0)
-	var noise_before: int = accumulated_noise
-	var decay_ratio: float = NOISE_EVENT_DECAY_MIN if is_defend or combat else NOISE_EVENT_DECAY_MAX
-	if noise_before > 0:
-		decay_noise(maxi(1, roundi(float(noise_before) * decay_ratio)))
-	var offer: Dictionary = build_noise_event_offer(coord)
+	var traces_before: int = traces
+	var decay_ratio: float = TRACKER_EVENT_DECAY_MIN if is_defend or combat else TRACKER_EVENT_DECAY_MAX
+	if event_id == TRACKER_EVENT_ID and traces_before > 0:
+		decay_traces(maxi(1, roundi(float(traces_before) * decay_ratio)))
+	var offer: Dictionary = build_tracker_event_offer(coord, event_id)
 	var choice_key: StringName = EVENT_CHOICE_RISKY if is_defend else EVENT_CHOICE_SAFE
 	return {
 		"triggered": true,
 		"ok": true,
 		"reason": &"",
-		"source": &"noise",
+		"source": offer["source"],
 		"coord": coord,
-		"event_id": NOISE_EVENT_ID,
+		"event_id": event_id,
 		"choice": choice_key,
 		"choice_label": offer["choices"][choice_key]["label"],
 		"title": offer["title"],
 		"added_cards": [],
-		"noise_delta": accumulated_noise - noise_before,
+		"traces_delta": traces - traces_before,
 		"vital_deltas": {"hp": 0, "stress": stress_delta, "hunger": 0, "thirst": 0, "infection": 0},
 		"combat_triggered": combat,
 		"approach_steps": 1 if is_defend and not combat else 0, # 전투면 같은 칸까지 들어오고, 숨기에 성공하면 제자리에 머문다
-		"enemy_hp_ratio": NOISE_EVENT_DEFEND_ENEMY_HP_RATIO if is_defend else 1.0,
+		"enemy_hp_ratio": TRACKER_EVENT_DEFEND_ENEMY_HP_RATIO if is_defend else 1.0,
 	}
 
 
-func decay_noise(amount: int) -> int:
-	if amount <= 0 or (accumulated_noise <= 0 and noise_status_level == NOISE_STATE_QUIET):
-		return accumulated_noise
-	accumulated_noise = maxi(0, accumulated_noise - amount)
-	if accumulated_noise <= 0:
-		noise_status_level = NOISE_STATE_QUIET
-		last_loud_noise_event.clear()
-	elif noise_status_level == NOISE_STATE_LOUD and not is_noise_threshold_reached():
-		noise_status_level = NOISE_STATE_CAUTION
-	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
-	return accumulated_noise
+func decay_traces(amount: int) -> int:
+	if amount <= 0 or traces <= 0:
+		return traces
+	traces = maxi(0, traces - amount)
+	traces_changed.emit(traces, traces_limit)
+	return traces
 
 
-func reset_noise() -> void:
-	var had_state: bool = (
-		accumulated_noise != 0
-		or noise_status_level != NOISE_STATE_QUIET
-		or not last_loud_noise_event.is_empty()
-	)
-	if not had_state:
-		return
-	var previous: int = accumulated_noise
-	accumulated_noise = 0
-	noise_status_level = NOISE_STATE_QUIET
-	last_loud_noise_event.clear()
-	noise_reset.emit(previous)
-	noise_changed.emit(accumulated_noise, noise_encounter_threshold)
+func reset_traces() -> void:
+	decay_traces(traces)
 
 
-## 전투 종료 결과에 따라 누적 소음을 정리한다 (승리/패배 시 0 리셋, 도주 시 임계치 절반 + 민첩 보정 - 일차 페널티 감쇠).
-func resolve_noise_after_combat(
+## 전투 종료 결과에 따라 흔적을 정리한다 (승리/패배 시 0, 도주 시 한도 절반 + 민첩 보정 - 일차 페널티 감쇠).
+func resolve_traces_after_combat(
 	outcome: StringName,
 	game_state_override: Node = null,
 	day_override: int = -1
 ) -> int:
 	if outcome == &"fled":
-		var half_threshold: int = noise_encounter_threshold >> 1
-		var base_decay: int = maxi(FLEE_NOISE_DECAY_MIN, half_threshold) if noise_encounter_threshold > 0 else 1
-		var agility_bonus: int = _get_agility_noise_decay_bonus(game_state_override)
+		var half_threshold: int = traces_limit >> 1
+		var base_decay: int = maxi(FLEE_TRACES_DECAY_MIN, half_threshold) if traces_limit > 0 else 1
+		var agility_bonus: int = _get_agility_trace_bonus(game_state_override)
 		var current_day: int = day_override if day_override > 0 else _resolve_current_day(game_state_override)
 		var day_penalty: int = int(get_day_scaling(current_day).get("flee_decay_penalty", 0))
 		var decay_amount: int = maxi(1, base_decay + agility_bonus - day_penalty)
-		return decay_noise(decay_amount)
-	reset_noise()
-	return accumulated_noise
+		return decay_traces(decay_amount)
+	reset_traces()
+	return traces
 
 
-func _get_agility_noise_decay_bonus(game_state_override: Node = null) -> int:
+func _get_agility_trace_bonus(game_state_override: Node = null) -> int:
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
 		return 0
@@ -2428,7 +2208,7 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 	var revealed: int = 0
 	if not field.is_empty() and _hex_grid != null:
 		revealed = _hex_grid.reveal_area(_hex_grid.player_coord, int(field.get("reveal_radius", 0)))
-		add_noise(int(field.get("noise", 0)), _hex_grid.player_coord)
+		make_noise(int(field.get("noise", 0)), _hex_grid.player_coord, &"flare", true, state)
 	var evac_coord: Variant = null
 	if str(target_card.get("id", "")) == "signal_flare" and _hex_grid != null and state.get("ending_progress") != null:
 		evac_coord = EndingSystem.send_rescue_signal(state, _hex_grid)
@@ -2643,7 +2423,7 @@ static func _build_event_fail_hint(event_id: StringName, reward_count: int) -> S
 	for spec: Array in [["hp", "체력"], ["stress", "정신력"], ["infection", "감염"], ["noise", "소음"]]:
 		var amount: int = int(fail.get(spec[0], 0))
 		if amount != 0:
-			parts.append("%s%+d" % [spec[1], GameStateScript.to_sanity_delta(amount) if spec[0] == "stress" else amount])
+			parts.append(("소음 +%d" % amount) if spec[0] == "noise" else "%s%+d" % [spec[1], GameStateScript.to_sanity_delta(amount) if spec[0] == "stress" else amount])
 	if fail.has("enemy"):
 		parts.append("%s 전투" % fail["enemy_label"])
 	return "실패 시 " + ", ".join(parts)
@@ -2675,7 +2455,7 @@ static func build_event_choice_hint(event_id: StringName, choice: StringName) ->
 		if spec[0] == "stress":
 			amount = GameStateScript.to_sanity_delta(amount)
 		if amount != 0:
-			parts.append("%s%+d" % [spec[1], amount])
+			parts.append(("소음 %d" % amount) if spec[0] == "noise" else "%s%+d" % [spec[1], amount])
 	if float((EVENT_RELIC_CHANCE.get(event_id, {}) as Dictionary).get(choice, 0.0)) > 0.0:
 		parts.append("유물 가능성")
 	if is_checked:
@@ -2771,13 +2551,13 @@ func resolve_map_event(
 	var choice_label: String = str(choice_meta.get("label", String(normalized_choice)))
 
 	var planned_cards: Array[Dictionary] = []
-	var noise_delta: int = 0
+	var noise_size: int = 0
+	var traces_delta: int = 0
 	var hp_delta: int = 0
 	var stress_delta: int = 0
 	var hunger_delta: int = 0
 	var thirst_delta: int = 0
 	var infection_delta: int = 0
-	var triggered_encounter: bool = false
 
 	match event_id:
 		&"supply_cache":
@@ -2788,19 +2568,19 @@ func resolve_map_event(
 				var pick_two: String = "bandage" if pick_one != "bandage" else "water_bottle"
 				planned_cards.append(_build_item_card(pick_two, ["의약품", "일회용"]))
 				hp_delta = -4
-				noise_delta = 2
+				noise_size = 2
 				stress_delta = 2
 				hunger_delta = -2
 				infection_delta = 3
 		&"noise_trap":
 			if normalized_choice == EVENT_CHOICE_SAFE:
-				noise_delta = -1
+				traces_delta = -1
 				stress_delta = 1
 				hunger_delta = -2
 				thirst_delta = -1
 			else:
 				hp_delta = -6
-				noise_delta = 3
+				noise_size = 3
 				stress_delta = 5
 				infection_delta = 2
 				planned_cards.append(_build_item_card("snare", ["도구", "사냥"])) # 걷은 함정은 다시 설치할 수 있다
@@ -2809,11 +2589,11 @@ func resolve_map_event(
 			planned_cards.append(_build_item_card(clue_id, ["단서", "일회용"]))
 			if normalized_choice == EVENT_CHOICE_SAFE:
 				stress_delta = int(def.get("stress_delta", -6))
-				noise_delta = -1
+				traces_delta = -1
 			else:
 				stress_delta = -12
 				thirst_delta = -2
-				noise_delta = 2
+				noise_size = 2
 				planned_cards.append(_build_item_card("chocolate", ["식량", "일회용"]))
 		_:
 			var outcome: Dictionary = choice_meta.get("outcome", {}) as Dictionary
@@ -2821,7 +2601,7 @@ func resolve_map_event(
 			stress_delta = int(outcome.get("stress", 0))
 			hunger_delta = int(outcome.get("hunger", 0))
 			thirst_delta = int(outcome.get("thirst", 0))
-			noise_delta = int(outcome.get("noise", 0))
+			noise_size = int(outcome.get("noise", 0))
 			infection_delta = int(outcome.get("infection", 0))
 			var card_ids: Array = (outcome.get("cards", []) as Array).duplicate()
 			var outcome_pool: Array = outcome.get("pool", []) as Array
@@ -2841,7 +2621,7 @@ func resolve_map_event(
 		hp_delta += int(fail.get("hp", 0))
 		stress_delta += int(fail.get("stress", 0))
 		infection_delta += int(fail.get("infection", 0))
-		noise_delta += int(fail.get("noise", 0))
+		noise_size += int(fail.get("noise", 0))
 
 	if (hp_delta != 0 or stress_delta != 0 or hunger_delta != 0 or thirst_delta != 0) and state.has_method("apply_vital_deltas"):
 		state.call("apply_vital_deltas", hp_delta, stress_delta, hunger_delta, thirst_delta)
@@ -2862,13 +2642,10 @@ func resolve_map_event(
 			else:
 				skipped_cards.append(card_item.duplicate(true))
 
-	var noise_before: int = accumulated_noise
-	if noise_delta > 0:
-		triggered_encounter = noise_encounter_threshold > 0 and (accumulated_noise + noise_delta) >= noise_encounter_threshold
-		add_noise(noise_delta, coord)
-	elif noise_delta < 0:
-		decay_noise(-noise_delta)
-	var actual_noise_delta: int = accumulated_noise - noise_before
+	# 적이 다가올 확률이 따로 있는 선택지에서는 소리가 이미 있는 적만 부른다
+	var noise: Dictionary = make_noise(noise_size, coord, &"event", get_event_approach_chance(event_id, normalized_choice) <= 0.0, state)
+	var traces_before: int = traces
+	decay_traces(-traces_delta)
 
 	var over_card_limit: bool = false
 	if state.has_method("is_over_card_limit"):
@@ -2890,8 +2667,8 @@ func resolve_map_event(
 		"skipped_cards": skipped_cards.duplicate(true),
 		"added_relic": added_relic,
 		"is_over_card_limit": over_card_limit,
-		"noise_added": maxi(0, noise_delta),
-		"noise_delta": actual_noise_delta,
+		"noise": noise,
+		"traces_delta": traces - traces_before,
 		"stress_delta": stress_delta,
 		"vital_deltas": {
 			"hp": hp_delta,
@@ -2900,7 +2677,6 @@ func resolve_map_event(
 			"thirst": thirst_delta,
 			"infection": infection_delta,
 		},
-		"encounter_triggered": triggered_encounter,
 	}
 	if _hex_grid != null and _hex_grid.get_active_event_id(coord) == event_id:
 		_hex_grid.consume_tile_event(coord)
@@ -2965,9 +2741,8 @@ func try_trigger_map_event(
 	var def: Dictionary = MAP_EVENTS[chosen_id] as Dictionary
 	var title: String = str(def.get("title", String(chosen_id)))
 	var added_card: Dictionary = {}
-	var noise_added: int = 0
+	var noise: Dictionary = {}
 	var stress_delta: int = 0
-	var triggered_encounter: bool = false
 
 	match chosen_id:
 		&"supply_cache":
@@ -2977,13 +2752,10 @@ func try_trigger_map_event(
 			if state.has_method("add_card"):
 				state.call("add_card", added_card, true)
 		&"noise_trap":
-			noise_added = maxi(0, int(def.get("noise", 2)))
 			stress_delta = int(def.get("stress_delta", 4))
 			if stress_delta != 0 and state.has_method("apply_vital_deltas"):
 				state.call("apply_vital_deltas", 0, stress_delta, 0, 0)
-			if noise_added > 0:
-				triggered_encounter = noise_encounter_threshold > 0 and (accumulated_noise + noise_added) >= noise_encounter_threshold
-				add_noise(noise_added, coord)
+			noise = make_noise(int(def.get("noise", 2)), coord, &"event", true, state)
 		&"radio_clue":
 			stress_delta = int(def.get("stress_delta", -6))
 			if stress_delta != 0 and state.has_method("apply_vital_deltas"):
@@ -3004,7 +2776,7 @@ func try_trigger_map_event(
 		"title": title,
 		"added_card": added_card,
 		"added_cards": [added_card] if not added_card.is_empty() else [],
-		"noise_added": noise_added,
+		"noise": noise,
 		"stress_delta": stress_delta,
 		"vital_deltas": {
 			"hp": 0,
@@ -3012,7 +2784,6 @@ func try_trigger_map_event(
 			"hunger": 0,
 			"thirst": 0,
 		},
-		"encounter_triggered": triggered_encounter,
 	}
 	map_event_triggered.emit(event_result.duplicate(true))
 	return event_result

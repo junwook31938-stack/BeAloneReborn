@@ -17,6 +17,7 @@ const ENDING_TITLES: Dictionary = {
 }
 
 const TRUST_GOAL: int = 6              # 생존자 팀 합류에 필요한 신뢰도
+const SURVIVOR_FAIL_NOISE: int = 2
 const SURVIVOR_FIRST_DAY: int = 3
 const SURVIVOR_COOLDOWN_DAYS: int = 2
 const SURVIVOR_CHANCE: float = 0.12    # 아무 일도 없던 이동 끝에 만날 확률
@@ -197,7 +198,7 @@ static func build_offer(event_id: StringName, state: Node, coord: Vector2i) -> D
 				safe = {"label": "식량 나누기", "hint": "%s 1장 소모 · 신뢰도+1 · 정신력+4 (%s)" % [ForagingSystem.get_item_label((state.call("get_cards") as Array)[food_index], false), trust_note]}
 			else:
 				safe = {"label": "인사만 나누기", "hint": "나눌 식량이 없음 · 정신력+2 (%s)" % trust_note}
-			risky = {"label": "함께 수색하기", "hint": "신뢰도+2 · 붕대 · 실패 시 신뢰도 그대로, 정신력-6, 소음+2"}
+			risky = {"label": "함께 수색하기", "hint": "신뢰도+2 · 붕대 · 실패 시 신뢰도 그대로, 정신력-6, 소음 2"}
 		EVENT_LAB:
 			safe = {"label": "물러나기", "tag": "대기", "hint": "변화 없음 · 재료를 모아 다시 올 수 있음"}
 			risky = {"label": "백신 만들기", "tag": "연구", "hint": "%s · AP-%d · 재료 소모" % [format_research_needs(state), LAB_AP]}
@@ -237,7 +238,7 @@ static func resolve(event_id: StringName, choice: StringName, is_success: bool, 
 	var is_risky: bool = choice == ForagingSystem.EVENT_CHOICE_RISKY
 	var deltas: Dictionary = {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0, "infection": 0}
 	var added: Array[Dictionary] = []
-	var noise: int = 0
+	var noise: Dictionary = {}
 	var note: String = ""
 	match event_id:
 		EVENT_SURVIVORS:
@@ -251,7 +252,7 @@ static func resolve(event_id: StringName, choice: StringName, is_success: bool, 
 					added.append(card)
 			elif is_risky:
 				deltas["stress"] = 6
-				noise = 2
+				noise = foraging.make_noise(SURVIVOR_FAIL_NOISE, coord, &"event", true, state)
 			elif food_index >= 0:
 				state.call("remove_card_at", food_index)
 				progress["trust"] = int(progress["trust"]) + 1
@@ -283,10 +284,8 @@ static func resolve(event_id: StringName, choice: StringName, is_success: bool, 
 	state.call("apply_vital_deltas", deltas["hp"], deltas["stress"], 0, 0)
 	if deltas["infection"] != 0:
 		state.call("modify_infection", deltas["infection"])
-	if noise > 0:
-		foraging.add_noise(noise, coord)
 	return {
 		"triggered": true, "ok": true, "reason": &"", "coord": coord,
 		"event_id": event_id, "choice": choice, "title": STORY_EVENTS[event_id]["title"],
-		"added_cards": added, "skipped_cards": [], "noise_delta": noise, "vital_deltas": deltas, "story_note": note,
+		"added_cards": added, "skipped_cards": [], "noise": noise, "vital_deltas": deltas, "story_note": note,
 	}

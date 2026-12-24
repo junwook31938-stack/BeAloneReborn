@@ -53,11 +53,11 @@ const RADIO_NOISE: int = 3
 const RADIO_SEARCH_RADIUS: int = 10
 
 const SEARCH_AP: int = 1
-const SEARCH_NOISE: int = 1
+const SEARCH_TRACES: int = 1
 const SEARCH_EXTRA_CHANCE: float = 0.35
 const DEEP_AP: int = 2
 const DEEP_NOISE: int = 3
-const DEEP_LOUD_NOISE: int = 6
+const DEEP_LOUD_NOISE: int = 6 # 지키는 적이 있는 곳
 const DEEP_CARDS: Vector2i = Vector2i(4, 6)
 const DEEP_BONUS_ITEMS: Dictionary = {"crowbar": 2, "lockpick": 2}
 const DEEP_RELIC_PER_TIER: float = 0.10
@@ -121,6 +121,11 @@ static func from_poi(poi_type: StringName) -> StringName:
 
 static func to_poi(special_type: StringName) -> StringName:
 	return LAB_POI if special_type == LAB else special_type
+
+
+## 심층 수색이 내는 소리의 크기. 지키는 적이 있는 곳은 더 시끄럽다.
+static func get_deep_noise(special_type: StringName) -> int:
+	return DEEP_LOUD_NOISE if DEEP_GUARDS.has(special_type) else DEEP_NOISE
 
 
 static func can_deep_search(special_type: StringName) -> bool:
