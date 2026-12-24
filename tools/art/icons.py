@@ -11,6 +11,9 @@ def drop(p,c='#4aa3e0',x=512,y=540,s=1):
 def food(p):
     p.shape(limb((640,600,50),(740,700,36),(820,780,34)),'#fbf0d8',K,18); p.shape(oval(850,770,44,44),'#fbf0d8',K,14); p.shape(oval(806,836,44,44),'#fbf0d8',K,14); p.fill(limb((640,600,42),(740,700,28),(815,775,28)),'#fbf0d8')
     p.shape(curve([(250,250),(430,160),(620,230),(730,420),(730,600),(620,700),(430,670),(260,560),(180,400)]),'#d9803a',K,70); p.fill(curve([(290,310),(420,240),(520,270),(400,330),(320,420)]),(255,210,150),190,10)
+def spoiled(p): # 식중독: 상한 고기와 세균
+    p.c.save(); p.c.translate(60,-40); p.c.scale(.92,.92); food(p); p.c.restore()
+    p.c.save(); p.c.translate(20,440); p.c.scale(.56,.56); germ(p,'#9bc04e'); p.c.restore()
 def brain(p,c='#ec9fb0',x=512,y=512,s=1):
     q=oval(x,y,230*s,190*s)
     for a in range(9): q=skia.Op(q,oval(x+math.cos(a*.698)*240*s,y+math.sin(a*.698)*180*s,(105+(a%2)*18)*s),skia.PathOp.kUnion_PathOp)
@@ -93,7 +96,7 @@ def cup(p):
     for s in(-1,1): p.line([(512+s*200,300),(512+s*370,300),(512+s*330,480),(512+s*170,540)],78); p.line([(512+s*200,300),(512+s*370,300),(512+s*330,480),(512+s*170,540)],36,(240,190,70))
     p.shape(curve([(270,170,1),(754,170,1),(720,480),(570,620),(454,620),(304,480)]),'#f6bf3c',K*1.6,60); p.shape(box(512,700,100,170,10),'#e0a22e',K*1.6,16); p.shape(box(512,820,400,110,24),'#a4632f',K*1.6,18)
 def door(p): p.shape(box(420,512,480,760,30),'#b26f3d',K*1.6,40); p.shape(box(420,512,330,610,16),'#8b4f2c',K,14); p.fill(oval(530,530,34),(246,200,90)); q=curve([(620,440,1),(760,440,1),(760,330,1),(950,512,1),(760,694,1),(760,584,1),(620,584,1)],True,0); p.shape(q,'#e2684f',K*1.6,24)
-I=dict(icon_hp=heart,icon_food=food,icon_water=drop,icon_stress=brain,icon_debuff_infection=germ,icon_body_temp=thermo,icon_bag=pack,icon_menu=gear,icon_ap=bolt,icon_attack=swords,icon_flee=boot2,icon_forage=basket,icon_search=lens,icon_buff_stat_up=lambda p:arrow_badge(p,1),icon_debuff_stat_down=lambda p:arrow_badge(p,0),icon_buff_well_rested=moon,icon_debuff_bleeding=bleed,icon_debuff_high_stress=stress,icon_debuff_hypothermia=snow,icon_debuff_restless=eye2,icon_passive_cover=hedge,icon_passive_ironman=iron,icon_passive_river=river,icon_passive_shelter=tent)
+I=dict(icon_hp=heart,icon_food=food,icon_water=drop,icon_stress=brain,icon_debuff_infection=germ,icon_debuff_food_poisoning=spoiled,icon_body_temp=thermo,icon_bag=pack,icon_menu=gear,icon_ap=bolt,icon_attack=swords,icon_flee=boot2,icon_forage=basket,icon_search=lens,icon_buff_stat_up=lambda p:arrow_badge(p,1),icon_debuff_stat_down=lambda p:arrow_badge(p,0),icon_buff_well_rested=moon,icon_debuff_bleeding=bleed,icon_debuff_high_stress=stress,icon_debuff_hypothermia=snow,icon_debuff_restless=eye2,icon_passive_cover=hedge,icon_passive_ironman=iron,icon_passive_river=river,icon_passive_shelter=tent)
 H=dict(icon_ap=star,icon_bag=pack,icon_defense=shield,icon_food=food,icon_hp=heart,icon_menu=gear,icon_noise=horn,icon_shelter=tent,icon_stress=brain,icon_terrain=terrain,icon_water=drop)
 M=dict(icon_autosave=cloud,icon_continue=play,icon_new_game=dice2,icon_quit=door,icon_records=cup,icon_settings=lambda p:gear(p))
 def one(a):

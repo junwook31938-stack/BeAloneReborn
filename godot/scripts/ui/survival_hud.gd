@@ -371,6 +371,7 @@ var _thirst_label: Label = null
 var _infection_bar: ProgressBar = null
 var _infection_label: Label = null
 var _last_infection_stage: StringName = &"" # 단계가 바뀔 때만 로그를 남긴다
+var _food_poisoning_state: int = -1 # 직전 상태(0 정상, 1 식중독, -1 모름). 걸리거나 나을 때만 로그를 남긴다
 var _body_temp_bar: ProgressBar = null
 var _body_temp_label: Label = null
 var _outdoor_temp_label: Label = null
@@ -667,6 +668,7 @@ var _sleep_zone_reason_label: Label = null
 var _sleep_ap_label: Label = null
 var _sleep_night_event_label: Label = null
 var _sleep_effect_label: Label = null
+var _sleep_rest_label: Label = null # 자는 동안의 체력 변화와 이유
 var _sleep_objective_label: Label = null
 var _sleep_confirm_button: Button = null
 var _last_sleep_summary: Dictionary = {}
@@ -1153,6 +1155,12 @@ func _continue_turn_end() -> bool:
 	return true
 
 
+## 체온 계산에 쓰는 잠자리 정보
+func _get_camp_context(tile_summary: Dictionary) -> Dictionary:
+	var poi_type: StringName = StringName(tile_summary.get("poi_type", &""))
+	return {"campfire": bool(tile_summary.get("has_campfire", false)) or poi_type == SpecialTiles.HOT_SPRING, "cave": poi_type == &"cave"}
+
+
 ## 하루 마무리: 밤사이 상태 변화와 휴식, 자동 저장, 새로운 적 출현, 아침 결과 창.
 func _finish_turn() -> int:
 	_is_turn_ending = false
@@ -1176,10 +1184,7 @@ func _finish_turn() -> int:
 			zone_info = eval_v as Dictionary
 
 	if "camp_context" in _game_state:
-		_game_state.set("camp_context", {
-			"campfire": bool(sleep_tile_summary.get("has_campfire", false)) or StringName(sleep_tile_summary.get("poi_type", &"")) == SpecialTiles.HOT_SPRING,
-			"cave": StringName(sleep_tile_summary.get("poi_type", &"")) == &"cave",
-		})
+		_game_state.set("camp_context", _get_camp_context(sleep_tile_summary))
 	var next_day: int = int(_game_state.call("advance_day"))
 	_pass_hunting_night(next_day) # 자동 저장보다 먼저 처리해 불러와도 결과가 남게 한다
 	_pass_crisis_night(next_day)
@@ -1214,6 +1219,7 @@ func _finish_turn() -> int:
 		"requested_stress_relief": int(rest_res.get("requested_stress_relief", zone_info.get("stress_relief", 0))),
 		"applied_effect_label": str(rest_res.get("applied_effect_label", "")),
 		"hp_delta": int(after_vitals.get("hp", 0)) - int(before_vitals.get("hp", 0)),
+		"rest_report": (_game_state.get("last_rest_report") as Dictionary).duplicate(true) if _game_state.get("last_rest_report") is Dictionary else {},
 		"hunger_delta": int(after_vitals.get("hunger", 0)) - int(before_vitals.get("hunger", 0)),
 		"thirst_delta": int(after_vitals.get("thirst", 0)) - int(before_vitals.get("thirst", 0)),
 		"body_temp": float(after_vitals.get("body_temp", 36.5)),
@@ -1246,6 +1252,9 @@ func _finish_turn() -> int:
 		var tier_label: String = str(fc.get("tier_label", "평온"))
 		var zone_tag: String = str(_last_sleep_summary.get("zone_label", "안전 구역"))
 		var stress_d: int = int(_last_sleep_summary.get("stress_delta", 0))
+		var rest_report: Dictionary = _last_sleep_summary["rest_report"]
+		if not rest_report.is_empty():
+			_append_log("휴식", _format_rest_report(rest_report), COLOR_OK if int(rest_report["hp_delta"]) >= 0 else COLOR_WARN)
 		_mutation_due = _foraging_system != null and EndingSystem.should_mutate(_game_state, float(_foraging_system.call("roll_unit")))
 		_append_log("일차", "%d일차 시작 (%s · 정신력%s · 위협:%s)" % [next_day, zone_tag, _format_signed(GameStateScript.to_sanity_delta(stress_d)), tier_label], COLOR_OK)
 		if show_sleep_summary_on_rest and _ui_built:
@@ -1253,6 +1262,31 @@ func _finish_turn() -> int:
 		else:
 			_run_morning_event()
 	return next_day
+
+
+## 자는 동안의 체력 변화와 이유를 한 줄로 적는다. 예: 수면 체력 +5: 기본 +3 · 남은 행동력 3 +6 · 식중독 50%
+func _format_rest_report(report: Dictionary) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	if int(report["heal"]) > 0:
+		parts.append("기본 +%d" % int(report["base"]))
+		if int(report["ap_bonus"]) > 0:
+			parts.append("남은 행동력 %d개 +%d" % [int(report["ap"]), int(report["ap_bonus"])])
+	var lost_ids: Dictionary = {}
+	for loss: Dictionary in report["losses"]:
+		lost_ids[loss["id"]] = true
+	var is_blocked: bool = int(report["pct"]) <= 0
+	for id: StringName in report["factors"]:
+		var pct: int = RestRecovery.FACTOR_PCT[id]
+		if is_blocked and (pct > 0 or lost_ids.has(id)): # 회복이 없는 밤에는 줄이는 비율이 뜻이 없고, 피해는 아래에 따로 적는다
+			continue
+		parts.append("%s: 회복 %d%%" % [RestRecovery.FACTOR_LABELS[id], pct])
+	for loss: Dictionary in report["losses"]:
+		parts.append("%s -%d" % [RestRecovery.FACTOR_LABELS[loss["id"]], int(loss["amount"])])
+	if is_blocked:
+		parts.append("회복 없음")
+	elif int(report["hp_delta"]) < int(report["heal"]) - int(report["total_loss"]):
+		parts.append("체력 가득")
+	return "수면 체력 %s: %s" % [_format_signed(int(report["hp_delta"])), " · ".join(parts)]
 
 
 ## 아침 결과 창을 닫은 뒤 띄울 이벤트. 적 턴에 전투가 있었으면 지금 칸의 이벤트까지 이어서 확인한다.
@@ -2002,6 +2036,7 @@ func get_usable_card_entries() -> Array[Dictionary]:
 		var card_dict: Dictionary = cards[i] as Dictionary
 		var effect_variant: Variant = foraging_script.get_card_effect(card_dict)
 		if effect_variant is Dictionary and not (effect_variant as Dictionary).is_empty():
+			effect_variant["delta"] = ForagingSystem.get_adjusted_delta(card_dict, effect_variant, _game_state)
 			entries.append({
 				"index": i,
 				"card": card_dict,
@@ -2883,6 +2918,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 
 	var did_reset: bool = false
 	_ribbon_last_shown.clear()
+	_food_poisoning_state = -1
 	_pending_growth.clear()
 	_pending_discoveries.clear()
 	_dismiss_growth_notice()
@@ -3202,6 +3238,7 @@ func trigger_load(path: String = "") -> Dictionary:
 		target_path = DEFAULT_SAVE_PATH
 
 	_last_infection_stage = &""
+	_food_poisoning_state = -1
 	_pending_growth.clear()
 	_ribbon_last_shown.clear() # 로드로 바뀐 감염은 '최근 변화량'으로 표시하지 않는다
 	var res_variant: Variant = _game_state.call("load_from_file", target_path, true)
@@ -4801,7 +4838,15 @@ func _log_infection_stage_change(value: int) -> void:
 	_last_infection_stage = stage
 
 
-## 상태 단계는 숫자 색으로, 위험 단계는 숫자 뒤의 ! 로도 알린다.
+func _log_food_poisoning_change() -> void:
+	var state: int = 1 if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("has_food_poisoning") and bool(_game_state.call("has_food_poisoning")) else 0
+	if state == 1 and _food_poisoning_state == 0:
+		_append_log("식중독", "식중독에 걸렸습니다. %d일 동안 음식과 잠의 회복이 줄어듭니다" % RestRecovery.FOOD_POISONING_NIGHTS, COLOR_WARN)
+	elif state == 0 and _food_poisoning_state == 1:
+		_append_log("식중독", "식중독이 나았습니다", COLOR_OK)
+	_food_poisoning_state = state
+
+
 func _set_ribbon_value(key: String, value: int, max_value: int) -> void:
 	if not _ribbon_cells.has(key):
 		return
@@ -5106,6 +5151,8 @@ func _resolve_active_effect_icon_path(eff: Dictionary) -> String:
 		return "res://art/enemies/piece_zombie.png"
 	if eid.contains("hypothermia") or eid.contains("cold"):
 		return "res://art/ui/icons/icon_debuff_hypothermia.png"
+	if eid == RestRecovery.FOOD_POISONING_ID:
+		return "res://art/ui/icons/icon_debuff_food_poisoning.png"
 	if eid.contains("infect"):
 		return "res://art/ui/icons/icon_debuff_infection.png"
 	if eid.contains("restless"):
@@ -5283,7 +5330,7 @@ func get_vital_item_entries(key: String) -> Array[Dictionary]:
 		return entries
 	for stack: Dictionary in get_stacked_backpack_cards(BACKPACK_FILTER_ALL):
 		var card: Dictionary = stack["card"] as Dictionary
-		var delta: Dictionary = (ForagingSystem.get_card_effect(card).get("delta", {}) as Dictionary).duplicate()
+		var delta: Dictionary = ForagingSystem.get_adjusted_delta(card, ForagingSystem.get_card_effect(card), _game_state).duplicate()
 		if int(delta.get("hp", 0)) > 0 and ForagingSystem.get_item_category(card) == ForagingSystem.ITEM_CATEGORY_MEDICINE:
 			delta["hp"] = int(delta["hp"]) + int(_game_state.call("get_relic_effect", "medicine_heal"))
 		var amount: float = _get_display_delta(delta, key) * (-1.0 if bool(_ribbon_cells[key]["inverse"]) else 1.0)
@@ -7237,6 +7284,7 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	_set_ribbon_value("infection", infection_val, 100)
 	_set_ribbon_body_temp(body_temp_val)
 	_log_infection_stage_change(infection_val)
+	_log_food_poisoning_change()
 	_refresh_visible_vital_previews()
 	_refresh_condition_cards(vitals)
 
@@ -9885,7 +9933,9 @@ func _ensure_end_turn_confirm_dialog() -> void:
 
 func _refresh_end_turn_confirm(remaining_ap: int) -> void:
 	_end_turn_confirm_title_label.text = _tr("ui.turn_end.title", "오늘은 여기까지?")
-	_end_turn_confirm_body_label.text = _tr("ui.turn_end.warning", "행동력(AP) %d이 남았습니다.\n쉬면 남은 행동력은 사라집니다.", [remaining_ap])
+	_end_turn_confirm_body_label.text = _tr("ui.turn_end.warning", "행동력(AP) %d이 남았습니다.\n남긴 만큼 푹 쉬어 체력을 더 회복합니다.", [remaining_ap])
+	if _game_state.has_method("preview_rest"):
+		_end_turn_confirm_body_label.text += "\n" + tr(_format_rest_report(_game_state.call("preview_rest", _get_camp_context(_get_current_tile_summary_for_sleep()))))
 	_end_turn_yes_button.text = _tr("ui.end_turn.badge", "턴 종료")
 	for old: Node in _end_turn_token_row.get_children():
 		old.free()
@@ -10726,6 +10776,10 @@ func _ensure_sleep_summary_modal() -> void:
 	for label: Label in [_sleep_zone_label, _sleep_night_event_label, _sleep_zone_reason_label, _sleep_effect_label]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		night_text.add_child(label)
+	_sleep_rest_label = _create_kit_label("", 14, COLOR_TEXT)
+	_sleep_rest_label.name = "SleepRestLabel"
+	_sleep_rest_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	night_box.add_child(_sleep_rest_label)
 
 	# 3) 오늘의 목표
 	var goal_box: PanelContainer = PanelContainer.new()
@@ -10938,6 +10992,11 @@ func show_sleep_summary_modal(summary: Dictionary) -> bool:
 	_sleep_effect_label.text = str(summary.get("applied_effect_label", ""))
 	_sleep_effect_label.visible = not _sleep_effect_label.text.is_empty()
 	_sleep_effect_label.add_theme_color_override("font_color", zone_color)
+	var rest_report: Dictionary = summary.get("rest_report", {}) as Dictionary
+	_sleep_rest_label.visible = not rest_report.is_empty()
+	if not rest_report.is_empty():
+		_sleep_rest_label.text = _format_rest_report(rest_report)
+		_sleep_rest_label.add_theme_color_override("font_color", COLOR_OK if int(rest_report["hp_delta"]) >= 0 else COLOR_WARN)
 
 	var coord: Vector2i = summary.get("save_coord", Vector2i.ZERO) as Vector2i
 	_sleep_autosave_badge_label.text = _tr("ui.sleep.autosaved", "✓ 자동 저장 완료") if bool(summary.get("autosaved", false)) else _tr("ui.sleep.checkpoint", "수면 위치 기록됨")
@@ -13725,6 +13784,8 @@ func _refresh_backpack_preview_and_action() -> void:
 			_backpack_detail_name_label.text = _tr("ui.backpack.pick_title", "아이템 선택")
 			_backpack_detail_cat_label.text = _tr("ui.backpack.pick_hint", "왼쪽 카드를 눌러 고르세요")
 		var sel_effect: Dictionary = ForagingSystem.get_card_effect(sel_card) if not sel_card.is_empty() and _backpack_active_tab == BACKPACK_TAB_USE else {}
+		if not sel_effect.is_empty():
+			sel_effect["delta"] = ForagingSystem.get_adjusted_delta(sel_card, sel_effect, _game_state)
 		_backpack_detail_effect_label.text = _format_quick_item_effect_hint(sel_effect).replace(", ", "\n") if not (sel_effect.get("delta", {}) as Dictionary).is_empty() else ""
 		_backpack_detail_effect_label.visible = not _backpack_detail_effect_label.text.is_empty()
 		_backpack_detail_effect_label.add_theme_color_override("font_color", COLOR_CAUTION if _backpack_detail_effect_label.text.contains("-") else COLOR_OK) # 깎이는 수치가 섞이면 주의색

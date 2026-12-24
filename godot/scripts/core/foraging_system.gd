@@ -2316,6 +2316,12 @@ static func get_field_effect(card: Dictionary) -> Dictionary:
 	return (field_v as Dictionary).duplicate() if field_v is Dictionary else {}
 
 
+## 지금 상태(식중독)를 반영한 변화량. effect는 get_card_effect()의 결과다.
+static func get_adjusted_delta(card: Dictionary, effect: Dictionary, state: Node) -> Dictionary:
+	var is_poisoned: bool = state != null and state.has_method("has_food_poisoning") and bool(state.call("has_food_poisoning"))
+	return RestRecovery.adjust_food_delta(effect.get("delta", {}) as Dictionary, get_item_category(card) == ITEM_CATEGORY_FOOD, is_poisoned)
+
+
 static func is_card_usable(card: Dictionary) -> bool:
 	return not get_card_effect(card).is_empty()
 
@@ -2360,7 +2366,8 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 	if effect.is_empty():
 		return {"ok": false, "reason": &"not_usable", "card": target_card, "effect": {}}
 
-	var delta: Dictionary = effect.get("delta", {}) as Dictionary
+	effect["delta"] = get_adjusted_delta(target_card, effect, state)
+	var delta: Dictionary = effect["delta"] as Dictionary
 	if int(delta.get("hp", 0)) > 0 and get_item_category(target_card) == ITEM_CATEGORY_MEDICINE and state.has_method("get_relic_effect"):
 		delta["hp"] = int(delta["hp"]) + int(state.call("get_relic_effect", "medicine_heal")) # 유물(구급대원 배지)
 	state.call(
@@ -2377,6 +2384,12 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 		state.call("treat_infection", -infection_delta)
 	else:
 		_add_infection(state, infection_delta)
+	var card_id: String = str(target_card.get("id", ""))
+	if state.has_method("contract_food_poisoning"):
+		if RestRecovery.FOOD_POISONING_CURES.has(card_id):
+			state.call("remove_active_effect", RestRecovery.FOOD_POISONING_ID)
+		elif _rng.randf() < float(RestRecovery.FOOD_POISONING_CHANCE.get(card_id, 0.0)):
+			state.call("contract_food_poisoning")
 
 	var remaining_charges: int = 0
 	var replaced_with_empty: bool = false

@@ -343,7 +343,7 @@
       "desc_key": "ITEM_RAW_MEAT_DESC",
       "korean_name": "생고기",
       "label": "생고기",
-      "description": "사냥으로 얻은 고기. 모닥불로 육포를 만들 수 있고, 날로 먹으면 감염됩니다.",
+      "description": "사냥으로 얻은 고기. 모닥불로 육포를 만들 수 있고, 날로 먹으면 감염되고 식중독에 걸릴 수 있습니다.",
       "category": "food",
       "kind": "consumable",
       "card_path": "res://art/items/raw_meat.png",

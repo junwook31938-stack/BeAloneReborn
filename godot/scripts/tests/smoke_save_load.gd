@@ -2123,6 +2123,7 @@ func _initialize() -> void:
 	_test_nests(gs_script, hud_script)
 	await _test_turn_order_and_combat_view(gs_script, hud_script)
 	await _test_combat_feedback(gs_script, hud_script)
+	await _test_rest_recovery(gs_script, hud_script)
 	_test_art_paths(gs_script)
 	await _test_stat_growth(gs_script, hud_script)
 	await _test_special_tiles_and_guns(gs_script, hud_script)
@@ -5397,3 +5398,112 @@ func _test_special_tiles_and_guns(gs_script: GDScript, hud_script: GDScript) -> 
 	hud.set_locale_code("ko")
 	_free_board(board)
 	print("[PASS] 75. 특수 타일 발견·심층 수색·저장·흔적, 총의 잔탄과 총소리, 번역 확인")
+
+
+# 78) 잠을 자면 체력이 회복되고, 남은 행동력과 상태에 따라 양이 달라진다. 식중독은 음식과 잠의 회복을 줄인다
+func _test_rest_recovery(gs_script: GDScript, hud_script: GDScript) -> void:
+	var gs = gs_script.new()
+	# [난이도, 남은 행동력, 바꿀 상태, 기대하는 체력 변화]
+	for row: Array in [
+		[&"easy", 0, {}, 5], [&"easy", 5, {}, 20], [&"normal", 0, {}, 3], [&"normal", 4, {}, 11], [&"hardcore", 0, {}, 1], [&"hardcore", 4, {}, 5],
+		[&"normal", 0, {"hp": 25}, -3], [&"normal", 4, {"hp": 25}, 5], [&"hardcore", 4, {"hp": 25}, -1], [&"normal", 0, {"hp": 2}, -1],
+		[&"normal", 4, {"hunger": 10}, -4], [&"normal", 4, {"hunger": 10, "thirst": 10}, -8], [&"normal", 4, {"body_temp": 34.0}, -4],
+		[&"normal", 4, {"infection": 30}, 8], [&"normal", 4, {"infection": 50}, 6], [&"normal", 4, {"infection": 70}, -5], [&"normal", 4, {"stress": 70}, 8],
+		[&"normal", 4, {"hp": 95}, 5],
+	]:
+		gs.reset_state(false)
+		gs.set_difficulty(row[0])
+		gs.reset_state(false)
+		gs.hp = 60
+		for key: String in row[2]:
+			gs.set(key, row[2][key])
+		gs.current_ap = row[1]
+		var before: int = gs.hp
+		var preview: Dictionary = gs.preview_rest()
+		gs.advance_day(false)
+		assert(gs.hp - before == row[3], "밤잠 체력 변화 불일치 %s: %d" % [row, gs.hp - before])
+		assert(int(preview["hp_delta"]) == row[3] and preview["heal"] == gs.last_rest_report["heal"], "미리보기가 실제와 같아야 함 %s: %s" % [row, preview])
+		assert(int(gs.last_rest_report["hp_delta"]) == row[3], "기록한 변화가 실제와 같아야 함 %s" % [row])
+
+	# 식중독: 잠과 음식의 회복이 절반, 물은 그대로, 3일 뒤 낫는다
+	gs.set_difficulty(&"normal")
+	gs.reset_state(false)
+	gs.hp = 60
+	gs.hunger = 50
+	gs.thirst = 50
+	gs.contract_food_poisoning()
+	var foraging = load("res://scripts/core/foraging_system.gd").new(null, gs, 5)
+	for id: String in ["canned_food", "water_bottle", "bandage"]:
+		gs.add_card({"id": id, "charges": 1} if id == "water_bottle" else {"id": id}, true)
+		assert(foraging.use_card_at(gs.get_card_count() - 1)["ok"], "%s 사용 실패" % id)
+	assert(gs.hunger == 61 and gs.thirst == 84 and gs.hp == 82, "식중독에는 음식의 체력·허기만 절반이어야 함: %d %d %d" % [gs.hunger, gs.thirst, gs.hp])
+	gs.hp = 60
+	gs.advance_day(false)
+	assert(gs.hp == 66, "식중독에는 수면 회복이 절반이어야 함: %d" % gs.hp)
+	var loaded = gs_script.new()
+	assert(loaded.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict()))) and loaded.has_food_poisoning(), "식중독이 저장되어야 함")
+	loaded.free()
+	gs.advance_day(false)
+	assert(gs.has_food_poisoning(), "식중독은 사흘 밤 이어져야 함")
+	gs.advance_day(false)
+	assert(not gs.has_food_poisoning(), "사흘 밤이 지나면 식중독이 나아야 함")
+	# 걸리는 조건과 약
+	for spec: Array in [["raw_meat", 0.5], ["polluted_water", 0.35], ["dried_meat", 0.0]]:
+		var hits: int = 0
+		for i: int in range(400):
+			gs.remove_active_effect("food_poisoning")
+			gs.clear_cards()
+			gs.hp = 60
+			gs.add_card({"id": spec[0]}, true)
+			foraging.use_card_at(0)
+			hits += 1 if gs.has_food_poisoning() else 0
+		assert(absf(hits / 400.0 - float(spec[1])) < 0.08, "%s 식중독 확률 불일치: %d/400" % [spec[0], hits])
+	gs.contract_food_poisoning()
+	gs.clear_cards()
+	gs.add_card({"id": "antibiotics"}, true)
+	foraging.use_card_at(0)
+	assert(not gs.has_food_poisoning(), "항생제는 식중독을 낫게 해야 함")
+	gs.free()
+
+	# 화면: 턴 종료 창의 예상, 아침 결과 창과 기록의 이유, 번역
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	gs = board["gs"]
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for locale: String in ["ko", "en", "ja"]:
+		hud.set_locale_code(locale)
+		if hud.has_pending_map_event():
+			hud._clear_pending_map_event()
+		for coord: Vector2i in board["grid"].get_all_coords():
+			board["grid"].clear_tile_entity(coord)
+		gs.hp = 28
+		gs.hunger = 80
+		gs.thirst = 80
+		gs.infection = 40
+		gs.set_stress(75)
+		gs.contract_food_poisoning()
+		gs.refill_ap()
+		hud.refresh_from_state()
+		hud.request_next_day_with_confirmation()
+		var expected: String = "수면 체력 -3: 기본 +3 · 남은 행동력 4개 +8 · 감염: 회복 75% · 극심한 불안: 회복 75% · 식중독: 회복 50% · 출혈 -6"
+		assert(hud._end_turn_confirm_body_label.text.ends_with(expected if locale == "ko" else tr(expected)), "턴 종료 창의 예상이 다름: %s" % hud._end_turn_confirm_body_label.text)
+		hud.confirm_end_turn_dialog()
+		assert(gs.hp == 25 and hud._sleep_rest_label.visible and hud._sleep_rest_label.text == expected, "아침 결과 창의 이유가 다름: %d %s %s" % [gs.hp, hud._sleep_rest_label.visible, hud._sleep_rest_label.text])
+		var texts: Array = [hud._end_turn_confirm_body_label.text, expected, hud._format_rest_report(RestRecovery.build_report(2, 3, 2, [&"hunger", &"frostbite", &"hyperthermia"] as Array[StringName], [{"id": &"hunger", "amount": 4}, {"id": &"frostbite", "amount": 8}] as Array[Dictionary]).merged({"hp_delta": -12}))]
+		for effect: Dictionary in gs.get_active_effects():
+			texts.append(effect["label"])
+			texts.append(effect["detail"])
+		for line: Dictionary in hud.get_log_history().slice(-6):
+			texts.append(line["text"])
+		hud.close_sleep_summary_modal()
+		gs.remove_active_effect("food_poisoning")
+		hud.refresh_from_state()
+		texts.append(hud.get_log_history()[-1]["text"])
+		assert(texts[-1].contains("나았습니다"), "나으면 기록을 남겨야 함")
+		if locale != "ko":
+			for text: String in texts:
+				assert(hangul.search(tr(text)) == null, "%s 문구가 번역되지 않음: %s" % [locale, tr(text)])
+	hud.set_locale_code("ko")
+	_free_board(board)
+	await process_frame
+	print("[PASS] 78. 밤잠 체력 회복, 상태별 회복량, 식중독, 번역 확인")

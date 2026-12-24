@@ -37,6 +37,7 @@ const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동�
 ## V2-11: 난이도 프리셋. 배율은 %(정수)로 두며, 보통(100%)이 기준이다. 난이도를 더하려면 여기와 DIFFICULTY_IDS에만 넣으면 된다.
 ## enemy_count_pct: 지도 위 적의 수와 소음 조우 확률. enemy_growth: [일차, 적 체력·공격 배율]이며 그날부터 앞의 배율을 대신한다.
 ## gear_drop_pct: 채집·전리품에서 무기와 방어구가 나오는 비율. gear_bonus: 무기 공격력과 방어구 방어에 더하는 값.
+## sleep_hp: 하룻밤 기본 체력 회복. sleep_hp_per_ap: 남기고 잔 행동력 1당 더하는 회복. sleep_bleed: 출혈 중에 잘 때 잃는 체력 (RestRecovery)
 ## growth_max: 행동으로 오르는 기본 스탯의 한도. combat_growth_max: 그중 근력과 민첩의 한도.
 const DEFAULT_DIFFICULTY: StringName = &"normal"
 const DIFFICULTY_IDS: Array[StringName] = [&"easy", &"normal", &"hardcore"]
@@ -47,6 +48,7 @@ const DIFFICULTY_PRESETS: Dictionary = {
 		"enemy_hp_pct": 70, "enemy_attack_pct": 70, "enemy_count_pct": 70, "enemy_growth": [],
 		"gear_drop_pct": 200, "gear_bonus": 1,
 		"growth_max": 3, "combat_growth_max": 3, "vaccine_medicine": 3,
+		"sleep_hp": 5, "sleep_hp_per_ap": 3, "sleep_bleed": 5,
 	},
 	&"normal": {
 		"label": "보통", "max_ap": DEFAULT_MAX_AP, "target_days": DEFAULT_TARGET_SURVIVAL_DAYS,
@@ -54,6 +56,7 @@ const DIFFICULTY_PRESETS: Dictionary = {
 		"enemy_hp_pct": 100, "enemy_attack_pct": 100, "enemy_count_pct": 100, "enemy_growth": [],
 		"gear_drop_pct": 100, "gear_bonus": 0,
 		"growth_max": 2, "combat_growth_max": 2, "vaccine_medicine": 4,
+		"sleep_hp": 3, "sleep_hp_per_ap": 2, "sleep_bleed": 6,
 	},
 	&"hardcore": {
 		"label": "하드코어", "max_ap": 4, "target_days": 140,
@@ -61,6 +64,7 @@ const DIFFICULTY_PRESETS: Dictionary = {
 		"enemy_hp_pct": 130, "enemy_attack_pct": 130, "enemy_count_pct": 130, "enemy_growth": [[30, 145], [60, 160]],
 		"gear_drop_pct": 70, "gear_bonus": 0,
 		"growth_max": 2, "combat_growth_max": 1, "vaccine_medicine": 5,
+		"sleep_hp": 1, "sleep_hp_per_ap": 1, "sleep_bleed": 6,
 	},
 }
 const AP_HUNGER_DRAIN_PER_AP: int = 2        # AP 1 소모당 시간 경과 허기 소폭 감소
@@ -617,7 +621,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.mode.rule_days": "규칙: %d일",
 		"ui.common.cancel": "취소",
 		"ui.turn_end.title": "오늘은 여기까지?",
-		"ui.turn_end.warning": "행동력(AP) %d이 남았습니다.\n쉬면 남은 행동력은 사라집니다.",
+		"ui.turn_end.warning": "행동력(AP) %d이 남았습니다.\n남긴 만큼 푹 쉬어 체력을 더 회복합니다.",
 		"ui.ending.dist": "%s %d칸",
 		"ui.ending.panel": "엔딩 단서",
 		"ui.ending.evac": "대피",
@@ -759,7 +763,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.poi.tent": "야영 텐트",
 		"ui.poi.supply_post": "보급 초소",
 		"ui.vital.hp.name": "체력",
-		"ui.vital.hp.desc": "0이 되면 사망합니다. 붕대·구급상자 같은 의약품으로 회복합니다.",
+		"ui.vital.hp.desc": "0이 되면 사망합니다. 자고 나면 조금 회복하며, 행동력을 남길수록 많이 회복합니다. 급할 때는 붕대·구급상자를 쓰세요.",
 		"ui.vital.hunger.name": "허기",
 		"ui.vital.hunger.desc": "행동과 턴 종료 때 줄어듭니다. 20 이하면 턴마다 체력이 줄어듭니다.",
 		"ui.vital.thirst.name": "갈증",
@@ -1227,7 +1231,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.mode.rule_days": "Rule: %d days",
 		"ui.common.cancel": "Cancel",
 		"ui.turn_end.title": "Rest for the day?",
-		"ui.turn_end.warning": "You still have %d AP.\nUnused AP is lost when you rest.",
+		"ui.turn_end.warning": "You still have %d AP.\nUnused AP becomes extra rest and restores more HP.",
 		"ui.ending.dist": "%s, %d tiles",
 		"ui.ending.panel": "Endings",
 		"ui.ending.evac": "EVAC",
@@ -1369,7 +1373,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.poi.tent": "Camp Tent",
 		"ui.poi.supply_post": "Supply Post",
 		"ui.vital.hp.name": "HP",
-		"ui.vital.hp.desc": "You die at 0. Recover with medicine such as bandages or a med kit.",
+		"ui.vital.hp.desc": "You die at 0. Sleep restores a little, and more for each AP you leave unused. In a hurry, use bandages or a med kit.",
 		"ui.vital.hunger.name": "Hunger",
 		"ui.vital.hunger.desc": "Drops with actions and at end of turn. At 20 or less you lose HP every turn.",
 		"ui.vital.thirst.name": "Thirst",
@@ -1837,7 +1841,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.mode.rule_days": "ルール: %d日",
 		"ui.common.cancel": "取消",
 		"ui.turn_end.title": "今日はここまで？",
-		"ui.turn_end.warning": "行動力(AP)が%d残っています。\n休むと残りは消えます。",
+		"ui.turn_end.warning": "行動力(AP)が%d残っています。\n残した分だけよく休み、体力が多く回復します。",
 		"ui.ending.dist": "%s %dマス",
 		"ui.ending.panel": "エンディングの手がかり",
 		"ui.ending.evac": "避難",
@@ -1979,7 +1983,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.poi.tent": "野営テント",
 		"ui.poi.supply_post": "補給所",
 		"ui.vital.hp.name": "体力",
-		"ui.vital.hp.desc": "0になると死亡します。包帯や救急箱などの医薬品で回復します。",
+		"ui.vital.hp.desc": "0になると死亡します。眠ると少し回復し、行動力を残すほど多く回復します。急ぐときは包帯や救急箱を使いましょう。",
 		"ui.vital.hunger.name": "空腹",
 		"ui.vital.hunger.desc": "行動とターン終了で減ります。20以下になるとターンごとに体力が減ります。",
 		"ui.vital.thirst.name": "渇き",
@@ -2203,6 +2207,7 @@ var move_spawn_day: int = 0 # 이동 중 적이 마지막으로 나타난 날 (�
 var has_shelter: bool = false
 var crisis_from_day: int = 0 # 이 날보다 먼저 시작하는 위기는 오지 않는다. 위기가 없던 세이브를 이어 할 때 예고 기간을 준다
 var last_frostbite_loss: int = 0 # 지난밤 한파로 잃은 체력 (표시용)
+var last_rest_report: Dictionary = {} # 지난밤 체력 변화 내역 (RestRecovery.build_report)
 
 # GDD v0.3 4단계: 저장 모드(normal / ironman), 저장 당시 좌표, 기록 로그, 로케일
 var save_mode: StringName = SAVE_MODE_NORMAL
@@ -2493,19 +2498,19 @@ func consume_combat_entry_cost() -> Dictionary:
 	}
 
 ## v0.3.6: 허기·갈증·체온 임계치 이하 여부 및 연동 HP 감소량을 계산한다.
-func compute_vital_threshold_hp_loss() -> Dictionary:
+func compute_vital_threshold_hp_loss(at_hunger: int = hunger, at_thirst: int = thirst, at_temp: float = body_temp) -> Dictionary:
 	var reasons: Array[StringName] = []
 	var total_loss: int = TURN_END_HP_DRAIN
-	if hunger <= HUNGER_HP_LOSS_THRESHOLD:
+	if at_hunger <= HUNGER_HP_LOSS_THRESHOLD:
 		total_loss += VITAL_THRESHOLD_HP_PENALTY
 		reasons.append(&"hunger")
-	if thirst <= THIRST_HP_LOSS_THRESHOLD:
+	if at_thirst <= THIRST_HP_LOSS_THRESHOLD:
 		total_loss += VITAL_THRESHOLD_HP_PENALTY
 		reasons.append(&"thirst")
-	if body_temp <= BODY_TEMP_HP_LOSS_LOW:
+	if at_temp <= BODY_TEMP_HP_LOSS_LOW:
 		total_loss += VITAL_THRESHOLD_HP_PENALTY
 		reasons.append(&"hypothermia")
-	elif body_temp >= BODY_TEMP_HP_LOSS_HIGH:
+	elif at_temp >= BODY_TEMP_HP_LOSS_HIGH:
 		total_loss += VITAL_THRESHOLD_HP_PENALTY
 		reasons.append(&"hyperthermia")
 	return {
@@ -2515,7 +2520,70 @@ func compute_vital_threshold_hp_loss() -> Dictionary:
 	}
 
 
+## 하룻밤의 체력 변화 내역. 값은 밤사이 변화가 끝난 뒤의 상태이고, 출혈만 잠들 때의 체력으로 정한다.
+func _build_rest_report(ap: int, start_hp: int, at_hunger: int, at_thirst: int, at_temp: float, at_infection: int, frostbite: int) -> Dictionary:
+	var factors: Array[StringName] = []
+	var losses: Array[Dictionary] = []
+	for id: StringName in compute_vital_threshold_hp_loss(at_hunger, at_thirst, at_temp)["reasons"]:
+		factors.append(id)
+		losses.append({"id": id, "amount": VITAL_THRESHOLD_HP_PENALTY})
+	if frostbite > 0:
+		factors.append(&"frostbite")
+		losses.append({"id": &"frostbite", "amount": frostbite})
+	var stage: StringName = get_infection_stage(at_infection)
+	if stage != &"latent":
+		factors.append(stage)
+	if get_infection_daily_hp_loss(at_infection) > 0:
+		losses.append({"id": stage, "amount": get_infection_daily_hp_loss(at_infection)})
+	if stress >= HIGH_STRESS_THRESHOLD:
+		factors.append(&"high_stress")
+	if has_food_poisoning():
+		factors.append(&"food_poisoning")
+	if is_bleeding(start_hp):
+		losses.append({"id": &"bleeding", "amount": _get_difficulty_int("sleep_bleed")})
+	return RestRecovery.build_report(ap, _get_difficulty_int("sleep_hp"), _get_difficulty_int("sleep_hp_per_ap"), factors, losses)
+
+
+## 지금 턴을 끝내면 체력이 어떻게 바뀌는지 미리 계산한다. camp는 잠자리 정보(camp_context)다.
+func preview_rest(camp: Dictionary = {}) -> Dictionary:
+	var pct: int = _get_difficulty_int("vital_drain_pct")
+	var next_hunger: int = maxi(MIN_VITAL, hunger - floori(float(int(get_balance("sleep_hunger")) * pct + _hunger_drain_carry) / 100.0))
+	var next_thirst: int = maxi(MIN_VITAL, thirst - floori(float(_get_sleep_thirst_drain() * pct + _thirst_drain_carry) / 100.0))
+	var next_infection: int = infection
+	if infection_suppressed_days <= 0 and infection >= INFECTION_STAGE_INFECTED:
+		next_infection = mini(MAX_INFECTION, infection + DAILY_INFECTION_GROWTH)
+	var prev_camp: Dictionary = camp_context
+	camp_context = camp
+	var next_temp: float = clampf(body_temp + get_overnight_body_temp_shift(day), MIN_BODY_TEMP, MAX_BODY_TEMP)
+	var frostbite: int = CrisisSystem.get_frostbite_loss(self, get_felt_temp(day), day)
+	camp_context = prev_camp
+	var report: Dictionary = _build_rest_report(current_ap, hp, next_hunger, next_thirst, next_temp, next_infection, frostbite)
+	report["hp_delta"] = RestRecovery.get_next_hp(hp, max_hp, report) - hp
+	return report
+
+
+func _get_sleep_thirst_drain() -> int:
+	return maxi(0, int(get_balance("sleep_thirst")) - get_relic_effect("sleep_thirst_relief"))
+
+
+func is_bleeding(at_hp: int = hp) -> bool:
+	return at_hp > 0 and at_hp * 100 <= max_hp * BLEEDING_HP_PCT
+
+
+func has_food_poisoning() -> bool:
+	return _active_effects.any(func(eff: Dictionary) -> bool: return str(eff.get("id", "")) == RestRecovery.FOOD_POISONING_ID)
+
+
+## 식중독에 걸린다. 이미 걸려 있으면 남은 날을 처음 값으로 되돌린다.
+func contract_food_poisoning() -> void:
+	add_active_effect(RestRecovery.FOOD_POISONING_ID, "식중독", EFFECT_CATEGORY_DEBUFF, RestRecovery.FOOD_POISONING_NIGHTS,
+		"음식의 체력·허기 회복 %d%% · 수면 회복 %d%%" % [RestRecovery.FOOD_POISONING_FOOD_PCT, RestRecovery.FACTOR_PCT[&"food_poisoning"]])
+
+
 func advance_day(emit_ap_on_day_start: bool = true) -> int:
+	var rest_ap: int = current_ap
+	var hp_before_night: int = hp
+	last_rest_report = {}
 	day += 1
 	stat_exp_today.clear()
 	run_records["days_survived"] = maxi(int(run_records.get("days_survived", 1)), day)
@@ -2546,7 +2614,7 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	if turn_end_vital_drain_enabled:
 		var prev_hunger: int = hunger
 		var prev_thirst: int = thirst
-		_apply_scaled_hunger_thirst_drain(int(get_balance("sleep_hunger")), maxi(0, int(get_balance("sleep_thirst")) - get_relic_effect("sleep_thirst_relief")))
+		_apply_scaled_hunger_thirst_drain(int(get_balance("sleep_hunger")), _get_sleep_thirst_drain())
 		if hunger != prev_hunger or thirst != prev_thirst:
 			vitals_dirty = true
 		var hp_pen_info: Dictionary = compute_vital_threshold_hp_loss()
@@ -2561,6 +2629,11 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 			hp = maxi(MIN_VITAL, hp - infection_loss)
 			died_of_infection = hp <= MIN_VITAL
 			vitals_dirty = true
+		last_rest_report = _build_rest_report(rest_ap, hp_before_night, hunger, thirst, body_temp, infection, last_frostbite_loss)
+		if hp > MIN_VITAL:
+			hp = RestRecovery.get_next_hp(hp_before_night, max_hp, last_rest_report)
+			vitals_dirty = true
+		last_rest_report["hp_delta"] = hp - hp_before_night
 	# TODO(밸런스 미확정 placeholder):
 	# - 야외 캠핑 기습/AP 회복 감소 규칙 (GDD [T-04])
 	# - 소음 누적에 따른 추적자 전진 판정 (GDD [T-03])
@@ -3244,10 +3317,10 @@ func get_infection_penalty() -> int:
 	return 0
 
 
-func get_infection_daily_hp_loss() -> int:
-	if infection >= INFECTION_STAGE_CRITICAL:
+func get_infection_daily_hp_loss(at_infection: int = infection) -> int:
+	if at_infection >= INFECTION_STAGE_CRITICAL:
 		return INFECTION_CRITICAL_HP_LOSS
-	if infection >= INFECTION_STAGE_SEVERE:
+	if at_infection >= INFECTION_STAGE_SEVERE:
 		return INFECTION_SEVERE_HP_LOSS
 	return 0
 
@@ -4474,7 +4547,7 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 			"label": "출혈 위험",
 			"category": EFFECT_CATEGORY_DEBUFF,
 			"remaining_turns": -1,
-			"detail": "체력 30% 이하",
+			"detail": "체력 30%% 이하 · 잘 때 체력 -%d" % _get_difficulty_int("sleep_bleed"),
 		})
 	if infection >= INFECTION_STAGE_INFECTED and not seen_ids.has("cond_infection"):
 		debuffs.append({
@@ -4498,7 +4571,7 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 			"label": "저체온증",
 			"category": EFFECT_CATEGORY_DEBUFF,
 			"remaining_turns": -1,
-			"detail": "턴 종료 체력 감소",
+			"detail": "턴 종료 체력 감소 · 수면 회복 없음",
 		})
 	if stress >= HIGH_STRESS_THRESHOLD and not seen_ids.has("cond_high_stress"):
 		debuffs.append({
@@ -4506,7 +4579,7 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 			"label": "극심한 불안",
 			"category": EFFECT_CATEGORY_DEBUFF,
 			"remaining_turns": -1,
-			"detail": "정신력 위험 단계 · 의지 -1",
+			"detail": "정신력 위험 단계 · 의지 -1 · 수면 회복 %d%%" % RestRecovery.FACTOR_PCT[&"high_stress"],
 		})
 
 	var merged: Array[Dictionary] = []
@@ -4531,6 +4604,8 @@ func _describe_infection_effects() -> String:
 		parts.append("민첩 -1")
 	if get_infection_daily_hp_loss() > 0:
 		parts.append("하루 체력 -%d" % get_infection_daily_hp_loss())
+	var rest_pct: int = RestRecovery.FACTOR_PCT[get_infection_stage(infection)]
+	parts.append("수면 회복 %d%%" % rest_pct if rest_pct > 0 else "수면 회복 없음")
 	if infection_suppressed_days <= 0 and infection < MAX_INFECTION:
 		parts.append("하루 감염 +%d" % DAILY_INFECTION_GROWTH)
 	return " · ".join(parts)

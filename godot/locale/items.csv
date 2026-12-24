@@ -20,11 +20,11 @@ ITEM_ROPE_DESC,"결속·설치\n제작용","Binding & rigging\nCrafting","結束
 ITEM_KNIFE_NAME,단검,Survival Knife,サバイバルナイフ
 ITEM_KNIFE_DESC,"근접 무기·내구 상속\n수색·전투용","Melee & durability\nSearch & combat","近接武器・耐久継承\n探索・戦闘"
 ITEM_ANTIBIOTICS_NAME,항생제,Antibiotics,抗生物質
-ITEM_ANTIBIOTICS_DESC,"중증 감염 치료\n의약품","Cures severe infection\nMedicine","重度感染を治療\n医薬品"
+ITEM_ANTIBIOTICS_DESC,"중증 감염과 식중독 치료\n의약품","Cures severe infection and food poisoning\nMedicine","重度感染と食中毒を治療\n医薬品"
 ITEM_DRIED_MEAT_NAME,육포,Dried Meat,干し肉
 ITEM_DRIED_MEAT_DESC,"허기 +25 회복\n장기 보관","+25 Hunger\nLong shelf life","空腹 +25\n長期保存"
 ITEM_POLLUTED_WATER_NAME,오염수,Polluted Water,汚染水
-ITEM_POLLUTED_WATER_DESC,"정화 필요\n갈증 +15 (위험)","Needs boiling\n+15 Thirst (risk)","浄水が必要\n喉の渇き +15"
+ITEM_POLLUTED_WATER_DESC,"정화 필요\n갈증 +15 · 식중독 위험","Needs boiling\n+15 Thirst · may cause food poisoning","浄水が必要\n喉の渇き +15 · 食中毒の危険"
 ITEM_MEDKIT_NAME,구급상자,Medkit,救急箱
 ITEM_MEDKIT_DESC,"체력 +45·출혈 완화\n응급 처치","+45 HP & stops bleed\nFirst aid","HP +45・止血\n応急処置"
 ITEM_MATCHES_NAME,성냥,Matches,マッチ
@@ -50,7 +50,7 @@ ITEM_SIGNAL_FLARE_DESC,"전투 도주율 +60%p\n야외: 4칸 정찰·소음 +3",
 ITEM_SYRINGE_NAME,주사기,Syringe,注射器
 ITEM_SYRINGE_DESC,"체력 +25·감염 -20\n응급 주사","+25 HP, -20 infection\nEmergency shot","HP +25・感染 -20\n応急注射"
 ITEM_RAW_MEAT_NAME,생고기,Raw Meat,生肉
-ITEM_RAW_MEAT_DESC,"허기 +12 · 감염 +8\n구우면 육포","+12 Hunger · +8 Infection\nCook into dried meat","空腹 +12 · 感染 +8\n焼くと干し肉"
+ITEM_RAW_MEAT_DESC,"허기 +12 · 감염 +8\n식중독 위험 · 구우면 육포","+12 Hunger · +8 Infection\nMay cause food poisoning · Cook into dried meat","空腹 +12 · 感染 +8\n食中毒の危険 · 焼くと干し肉"
 ITEM_HIDE_NAME,가죽,Animal Hide,毛皮
 ITEM_HIDE_DESC,"방한 외투 재료\n3장 + 밧줄","Winter coat material\n3 hides + rope","防寒コートの素材\n3枚 + ロープ"
 ITEM_AXE_NAME,도끼,Axe,斧
