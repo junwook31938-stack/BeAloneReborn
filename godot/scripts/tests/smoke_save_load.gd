@@ -5463,6 +5463,21 @@ func _test_rest_recovery(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.add_card({"id": "antibiotics"}, true)
 	foraging.use_card_at(0)
 	assert(not gs.has_food_poisoning(), "항생제는 식중독을 낫게 해야 함")
+	# 붕대와 구급상자는 그날 밤의 출혈만 막는다
+	for id: String in ["bandage", "medkit"]:
+		gs.reset_state(false)
+		gs.hp = 5
+		gs.add_card({"id": id}, true)
+		foraging.use_card_at(0)
+		gs.hp = 25
+		gs.current_ap = 0
+		var labels: Array = gs.get_active_effects().map(func(eff: Dictionary) -> String: return eff["label"])
+		assert(labels.has("지혈") and gs.preview_rest()["hp_delta"] == 3, "%s: 지혈 표시와 예상이 달라야 함: %s" % [id, labels])
+		gs.advance_day(false)
+		assert(gs.hp == 28, "%s: 지혈한 밤에는 회복해야 함: %d" % [id, gs.hp])
+		gs.current_ap = 0
+		gs.advance_day(false)
+		assert(gs.hp == 25, "%s: 다음 날 밤에는 다시 출혈이 적용되어야 함: %d" % [id, gs.hp])
 	gs.free()
 
 	# 화면: 턴 종료 창의 예상, 아침 결과 창과 기록의 이유, 번역
@@ -5482,6 +5497,11 @@ func _test_rest_recovery(gs_script: GDScript, hud_script: GDScript) -> void:
 		gs.infection = 40
 		gs.set_stress(75)
 		gs.contract_food_poisoning()
+		gs.stop_bleeding()
+		for effect: Dictionary in gs.get_active_effects():
+			if locale != "ko":
+				assert(hangul.search(tr(effect["label"]) + tr(effect["detail"])) == null, "%s 지혈 문구가 번역되지 않음: %s" % [locale, tr(effect["detail"])])
+		gs.remove_active_effect("bleed_stopped")
 		gs.refill_ap()
 		hud.refresh_from_state()
 		hud.request_next_day_with_confirmation()

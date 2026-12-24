@@ -2539,7 +2539,7 @@ func _build_rest_report(ap: int, start_hp: int, at_hunger: int, at_thirst: int, 
 		factors.append(&"high_stress")
 	if has_food_poisoning():
 		factors.append(&"food_poisoning")
-	if is_bleeding(start_hp):
+	if is_bleeding(start_hp) and not _has_effect(RestRecovery.BLEEDING_STOPPED_ID):
 		losses.append({"id": &"bleeding", "amount": _get_difficulty_int("sleep_bleed")})
 	return RestRecovery.build_report(ap, _get_difficulty_int("sleep_hp"), _get_difficulty_int("sleep_hp_per_ap"), factors, losses)
 
@@ -2570,8 +2570,17 @@ func is_bleeding(at_hp: int = hp) -> bool:
 	return at_hp > 0 and at_hp * 100 <= max_hp * BLEEDING_HP_PCT
 
 
+func _has_effect(id: String) -> bool:
+	return _active_effects.any(func(eff: Dictionary) -> bool: return str(eff.get("id", "")) == id)
+
+
 func has_food_poisoning() -> bool:
-	return _active_effects.any(func(eff: Dictionary) -> bool: return str(eff.get("id", "")) == RestRecovery.FOOD_POISONING_ID)
+	return _has_effect(RestRecovery.FOOD_POISONING_ID)
+
+
+## 붕대·구급상자로 그날 밤의 출혈을 막는다. 전투 중에는 체력이 나중에 반영되므로 지금 출혈이 아니어도 기억해 둔다.
+func stop_bleeding() -> void:
+	add_active_effect(RestRecovery.BLEEDING_STOPPED_ID, "지혈", EFFECT_CATEGORY_BUFF, 1, "오늘 밤은 출혈로 체력이 줄지 않습니다")
 
 
 ## 식중독에 걸린다. 이미 걸려 있으면 남은 날을 처음 값으로 되돌린다.
@@ -4459,7 +4468,7 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 
 	for eff: Dictionary in _active_effects:
 		var eid: String = str(eff.get("id", ""))
-		if eid.is_empty():
+		if eid.is_empty() or (eid == RestRecovery.BLEEDING_STOPPED_ID and not is_bleeding()):
 			continue
 		seen_ids[eid] = true
 		var copy: Dictionary = eff.duplicate(true)
@@ -4547,7 +4556,7 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 			"label": "출혈 위험",
 			"category": EFFECT_CATEGORY_DEBUFF,
 			"remaining_turns": -1,
-			"detail": "체력 30%% 이하 · 잘 때 체력 -%d" % _get_difficulty_int("sleep_bleed"),
+			"detail": "체력 30% 이하" + ("" if _has_effect(RestRecovery.BLEEDING_STOPPED_ID) else " · 잘 때 체력 -%d" % _get_difficulty_int("sleep_bleed")),
 		})
 	if infection >= INFECTION_STAGE_INFECTED and not seen_ids.has("cond_infection"):
 		debuffs.append({

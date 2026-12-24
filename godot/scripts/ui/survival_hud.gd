@@ -2129,6 +2129,8 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 	_append_log("사용", "%s (%s%s)" % [item_label, delta_summary, charge_note], COLOR_OK)
 	if res.get("evac_coord", null) is Vector2i:
 		_append_log("구조", _tr("ui.log.evac", "구조대가 응답했습니다. 대피 지점: %s", [_format_target_direction("evac_coord")]), COLOR_OK)
+	if RestRecovery.BLEEDING_STOPPERS.has(str(card_dict.get("id", ""))) and bool(_game_state.call("is_bleeding")):
+		_append_log("지혈", "오늘 밤은 출혈로 체력이 줄지 않습니다", COLOR_OK)
 	_play_sfx(&"sfx_card_use")
 	if bool(res.get("infection_treated", false)):
 		_append_log("감염", _tr("ui.infection.treated", "감염 %d → %d · 진행 억제 %d일", [int(res["infection_before"]), int(res["infection_after"]), int(_game_state.get("infection_suppressed_days"))]), COLOR_OK)

@@ -2390,6 +2390,8 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 			state.call("remove_active_effect", RestRecovery.FOOD_POISONING_ID)
 		elif _rng.randf() < float(RestRecovery.FOOD_POISONING_CHANCE.get(card_id, 0.0)):
 			state.call("contract_food_poisoning")
+		if RestRecovery.BLEEDING_STOPPERS.has(card_id):
+			state.call("stop_bleeding")
 
 	var remaining_charges: int = 0
 	var replaced_with_empty: bool = false

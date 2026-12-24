@@ -1145,4 +1145,6 @@ const PHRASES: Dictionary = {
 	"정신력 위험 단계": ["Sanity is critical", "精神力が危険段階"],
 	"의지 -1": ["Willpower -1", "意志 -1"],
 	"휴식": ["Rest", "休息"],
+	"지혈": ["Bleeding stopped", "止血"],
+	"오늘 밤은 출혈로 체력이 줄지 않습니다": ["No HP lost to bleeding tonight", "今夜は出血で体力が減りません"],
 }

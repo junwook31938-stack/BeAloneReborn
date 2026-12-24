@@ -21,6 +21,10 @@ const FACTOR_LABELS: Dictionary = {
 	&"infected": "감염", &"worse": "감염", &"severe": "감염", &"critical": "감염", &"high_stress": "극심한 불안", &"food_poisoning": "식중독", &"bleeding": "출혈",
 }
 
+## 쓰면 그날 밤 출혈로 체력이 줄지 않는 의약품과 그 활성 효과 ID
+const BLEEDING_STOPPERS: Array[String] = ["bandage", "medkit"]
+const BLEEDING_STOPPED_ID: String = "bleed_stopped"
+
 const FOOD_POISONING_ID: String = "food_poisoning" # 활성 효과 ID
 const FOOD_POISONING_NIGHTS: int = 3
 ## 먹었을 때 식중독에 걸릴 확률
