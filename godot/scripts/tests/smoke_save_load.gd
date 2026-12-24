@@ -5889,15 +5889,15 @@ func _test_first_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.close_manual_combat(true)
 	hud._finish_first_guide(&"forage")
 	hud._finish_first_guide(&"enemy")
-	hud._left_panel.visible = true
-	hud._left_panel.size.y = 420.0
-	hud._first_guide_step = &"noise"
-	hud._layout_first_guide()
-	assert(not hud._first_guide_panel.get_global_rect().intersects(hud._left_panel.get_global_rect()), "안내가 타일 정보창을 가리면 안 됨")
-	hud._first_guide_step = &""
 	gs.day = 2
 	hud._refresh_first_guide()
 	assert(hud._first_guide_step == &"noise", "2일차에는 소음을 알려야 함: %s" % hud._first_guide_step)
+	var spot: Vector2 = hud._first_guide_panel.position
+	for height: float in [120.0, 420.0]: # 마우스를 올린 칸에 따라 정보창 길이가 바뀌는 상황
+		hud._left_panel.size.y = height
+		await process_frame
+		assert(hud._first_guide_panel.position == spot, "마우스를 옮겨도 안내가 움직이면 안 됨")
+		assert(not hud._first_guide_panel.get_global_rect().intersects(hud._left_panel.get_global_rect()), "안내가 타일 정보창을 가리면 안 됨")
 	hud.toggle_info_popover("status:noise")
 	assert(gs.first_guide_done.has(&"noise") and not hud.is_first_guide_visible(), "소음 설명창을 열면 소음 안내가 끝나야 함")
 	hud.close_info_popover()
@@ -5913,7 +5913,32 @@ func _test_first_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(restored.from_save_dict(old_save) and restored.first_guide_done.is_empty(), "예전 저장도 불러와져야 함")
 	restored.free()
 	hud.close_manual_combat(true)
-	gs.first_guide_done.clear()
+	# 아무 곳이나 누르면 닫히고, 다음 안내는 움직이거나 행동한 뒤에 나온다
+	hud.trigger_reset_retry()
+	await process_frame
+	hud._stop_first_guide_tween()
+	hud._first_guide_panel.modulate.a = 1.0
+	var click: InputEventMouseButton = InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	hud._input(click)
+	await process_frame
+	assert(gs.first_guide_done.has(&"move") and not hud.is_first_guide_visible(), "누르면 닫히고 바로 다음 안내가 뜨면 안 됨")
+	gs.consume_ap(1)
+	hud._refresh_first_guide()
+	assert(hud._first_guide_step == &"forage", "행동한 뒤에는 다음 안내가 나와야 함: %s" % hud._first_guide_step)
+	# 새 게임 창에서 끄면 나오지 않고, 쉬움이 아니면 누를 수 없다
+	hud.request_new_game_from_menu()
+	assert(hud._new_game_guide_button.disabled, "보통에서는 안내를 켤 수 없어야 함")
+	hud.select_new_game_difficulty(&"easy")
+	assert(not hud._new_game_guide_button.disabled, "쉬움에서는 켜고 끌 수 있어야 함")
+	hud.toggle_first_guide_setting()
+	hud.confirm_new_game_dialog()
+	await process_frame
+	assert(not hud.is_first_guide_visible() and not bool(load("res://scripts/ui/user_settings.gd").load_all(TEST_SETTINGS_PATH)["first_guide"]), "끄면 안내가 없고 설정이 남아야 함")
+	hud.toggle_first_guide_setting()
+	hud._refresh_first_guide()
+	assert(hud._first_guide_step == &"move", "다시 켜면 나와야 함")
 	gs.day = 4
 	hud._refresh_first_guide()
 	assert(not hud.is_first_guide_visible(), "4일차부터는 안내가 없어야 함")

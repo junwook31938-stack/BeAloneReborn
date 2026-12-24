@@ -598,6 +598,7 @@ var _new_game_confirm_no_button: Button = null
 var _new_game_difficulty: StringName = &"normal"
 var _new_game_difficulty_buttons: Dictionary = {}
 var _new_game_difficulty_desc_label: Label = null
+var _new_game_guide_button: Button = null # 첫 플레이 안내 켜기/끄기
 var _main_menu_status_label: Label = null
 var _menu_latest_record_card: PanelContainer = null
 var _menu_latest_record_title_label: Label = null
@@ -835,6 +836,7 @@ var _first_guide_title: Label = null
 var _first_guide_text: Label = null
 var _first_guide_step: StringName = &""
 var _first_guide_tween: Tween = null
+var _first_guide_hold: Array = [] # 안내를 눌러 닫은 순간의 상황. 이 상황이 바뀔 때까지 다음 안내를 미룬다
 var _pending_discoveries: Array[Dictionary] = [] # 아직 알리지 못한 특수 타일 발견
 var _is_gun_firing: bool = false # 총소리를 소음에 더하는 중. 이때는 소음 이벤트를 열지 않고 전투 뒤에 적을 부른다
 var _pending_growth: Dictionary = {} # 아직 알리지 못한 성장 {스탯: 오르기 전 기본값}
@@ -3381,6 +3383,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 		close_console_menu_modal()
 		clear_vital_preview()
 		dismiss_death_warning()
+		_first_guide_hold = []
 		_clear_combat_summary()
 		_log_entries.clear()
 		var seed_tag: String = str(_game_state.call("get_world_seed_code")) if _game_state.has_method("get_world_seed_code") else str(active_seed)
@@ -4810,7 +4813,8 @@ func _style_new_game_dialog() -> void:
 	_new_game_confirm_close_button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(14.0 * maxf(1.0, k))))
 	_apply_menu_slice_button(_new_game_confirm_yes_button, false)
 	_apply_menu_slice_button(_new_game_confirm_no_button, true)
-	for button: Button in _new_game_difficulty_buttons.values() + [_new_game_confirm_yes_button, _new_game_confirm_no_button]:
+	_apply_menu_slice_button(_new_game_guide_button, false)
+	for button: Button in _new_game_difficulty_buttons.values() + [_new_game_guide_button, _new_game_confirm_yes_button, _new_game_confirm_no_button]:
 		button.custom_minimum_size = Vector2(0.0, 44.0 * k)
 		button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(16.0 * k)))
 
@@ -6014,6 +6018,9 @@ func _on_popover_layer_input(event: InputEvent) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		if is_first_guide_visible() and _first_guide_panel.modulate.a >= 1.0: # 막 나타나는 중에 누른 것은 안내를 보고 누른 것이 아니다
+			close_first_guide() # 누른 곳의 동작은 그대로 이어진다
 	if is_motion_locked() and event is InputEventKey and event.is_pressed():
 		skip_motion()
 		get_viewport().set_input_as_handled()
@@ -10058,7 +10065,7 @@ func _pick_first_guide() -> StringName:
 	if _game_state == null or not is_instance_valid(_game_state) or not (_game_state.get("first_guide_done") is Dictionary):
 		return &""
 	var day: int = int(_game_state.get("day"))
-	if not FirstGuide.is_enabled(StringName(_game_state.call("get_difficulty")), day) or not _is_player_alive() or _is_player_victory():
+	if not FirstGuide.is_enabled(StringName(_game_state.call("get_difficulty")), day, bool(_user_settings["first_guide"])) or not _is_player_alive() or _is_player_victory():
 		return &""
 	var is_fighting: bool = is_manual_combat_active()
 	if is_fighting:
@@ -10066,6 +10073,10 @@ func _pick_first_guide() -> StringName:
 			return &""
 	elif _is_notice_blocked():
 		return &""
+	if not _first_guide_hold.is_empty():
+		if _first_guide_hold == _get_first_guide_moment():
+			return &""
+		_first_guide_hold = []
 	var foraging: ForagingSystem = _foraging_system as ForagingSystem
 	var noise_limit: int = foraging.noise_encounter_threshold if foraging != null else 0
 	return FirstGuide.pick(_game_state.get("first_guide_done"), {
@@ -10076,6 +10087,18 @@ func _pick_first_guide() -> StringName:
 		"noise_ratio": float(foraging.accumulated_noise) / float(noise_limit) if noise_limit > 0 else 0.0,
 		"enemy_distance": _get_seen_enemy_distance(),
 	})
+
+
+func _get_first_guide_moment() -> Array:
+	return [int(_game_state.get("day")), _get_current_ap(), _get_current_player_coord(), is_manual_combat_active()]
+
+
+## 아무 곳이나 누르거나 X를 누르면 닫는다. 이어지는 클릭에 다음 안내까지 닫히지 않게, 움직이거나 행동할 때까지 기다린다.
+func close_first_guide() -> void:
+	if not is_first_guide_visible():
+		return
+	_first_guide_hold = _get_first_guide_moment()
+	_finish_first_guide(_first_guide_step)
 
 
 ## 보이는 적 가운데 가장 가까운 적까지의 거리. 없으면 -1.
@@ -10091,7 +10114,7 @@ func _get_seen_enemy_distance() -> int:
 	return nearest
 
 
-## 알려 준 행동을 했거나 X를 눌렀거나 다 읽을 시간이 지났을 때 부른다. 먼저 해 본 행동은 안내하지 않는다.
+## 알려 준 행동을 했거나 눌러서 닫았거나 다 읽을 시간이 지났을 때 부른다. 먼저 해 본 행동은 안내하지 않는다.
 func _finish_first_guide(step: StringName) -> void:
 	if _game_state == null or not is_instance_valid(_game_state) or not (_game_state.get("first_guide_done") is Dictionary):
 		return
@@ -10128,14 +10151,11 @@ func _build_first_guide() -> void:
 	_first_guide_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_first_guide_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(_first_guide_title)
-	_add_corner_close_button(header, func() -> void: _finish_first_guide(_first_guide_step), _tr("ui.first_guide.close"))
+	_add_corner_close_button(header, close_first_guide, _tr("ui.first_guide.close"))
 	_first_guide_text = _create_kit_label("", MIN_FONT_SIZE, COLOR_TEXT)
 	_first_guide_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_first_guide_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(_first_guide_text)
-	# 타일 정보창은 고른 칸에 따라 길이가 바뀐다. 이동 버튼을 가리지 않게 그때마다 다시 비킨다
-	_left_panel.resized.connect(_layout_first_guide)
-	_left_panel.visibility_changed.connect(_layout_first_guide)
 	_action_toast_panel.visibility_changed.connect(_layout_first_guide)
 	_first_guide_panel.minimum_size_changed.connect(_layout_first_guide, CONNECT_DEFERRED)
 
@@ -10147,14 +10167,18 @@ func _fill_first_guide() -> void:
 	_layout_first_guide.call_deferred() # 줄바꿈 높이가 정해진 뒤 한 번 더 맞춘다
 
 
-## 지도에서는 하단 버튼 바로 위 왼쪽, 전투 창에서는 무대 위쪽 가운데. 타일 정보창과 겹치면 오른쪽 끝으로,
-## 그 자리에 행동 창이 열려 있으면 두 창 사이로 비킨다.
+## 지도에서는 하단 버튼 바로 위 오른쪽, 행동 창이 열려 있으면 타일 정보창과 행동 창 사이. 전투 창에서는 무대 위쪽 가운데.
+## 타일 정보창은 마우스를 올린 칸마다 길이가 바뀌므로 그 길이에 맞춰 옮기지 않는다.
 func _layout_first_guide() -> void:
 	if _first_guide_step == &"":
 		return
 	var screen: Vector2 = _last_responsive_metrics["viewport_size"]
 	var margin: float = float(_last_responsive_metrics["margin"])
 	var width: float = minf(FIRST_GUIDE_COMBAT_WIDTH if _first_guide_step == FirstGuide.FIGHT else FIRST_GUIDE_WIDTH, screen.x - margin * 2.0)
+	var left: float = screen.x - margin - width
+	if is_action_toast_open() and _first_guide_step != FirstGuide.FIGHT and not _is_compact_layout():
+		left = margin + float(_last_responsive_metrics["left_panel_width"]) + 8.0
+		width = minf(width, screen.x - margin - _get_right_parchment_width() - 8.0 - left)
 	_first_guide_panel.custom_minimum_size.x = width
 	_first_guide_text.size.x = width - 44.0 # 줄바꿈 높이를 새 폭으로 바로 다시 잰다
 	_first_guide_panel.size = Vector2(width, 0.0)
@@ -10162,12 +10186,7 @@ func _layout_first_guide() -> void:
 	if _first_guide_step == FirstGuide.FIGHT:
 		_first_guide_panel.position = Vector2((screen.x - width) * 0.5, _combat_turn_prompt_label.get_global_rect().end.y + 20.0)
 		return
-	var spot: Vector2 = Vector2(margin, _bottom_action_panel.get_global_rect().position.y - height - 8.0)
-	if _left_panel.visible and _left_panel.get_global_rect().end.y > spot.y:
-		spot.x = screen.x - margin - width
-		if is_action_toast_open():
-			spot.x = minf(_left_panel.get_global_rect().end.x + 8.0, spot.x)
-	_first_guide_panel.position = spot
+	_first_guide_panel.position = Vector2(left, _bottom_action_panel.get_global_rect().position.y - height - 8.0)
 
 
 ## 스탯 설명 창에 붙는 성장 진행과 올리는 방법
@@ -11294,6 +11313,20 @@ func select_new_game_difficulty(id: StringName) -> void:
 	]
 	for stage: Array in p["enemy_growth"]:
 		_new_game_difficulty_desc_label.text += "\n%d일차부터 적 체력·공격 x%.2f" % [int(stage[0]), int(stage[1]) / 100.0]
+	_refresh_new_game_guide_button()
+
+
+func _refresh_new_game_guide_button() -> void:
+	var is_offered: bool = FirstGuide.is_offered(_new_game_difficulty)
+	_new_game_guide_button.disabled = not is_offered
+	_new_game_guide_button.text = _tr("ui.first_guide.%s" % ("easy_only" if not is_offered else ("on" if bool(_user_settings["first_guide"]) else "off")))
+
+
+## 새 게임 창에서 고른 값은 기기에 남아 다음 새 게임에도 이어진다.
+func toggle_first_guide_setting() -> void:
+	_user_settings["first_guide"] = not bool(_user_settings["first_guide"])
+	UserSettings.save_all(_user_settings, _settings_path)
+	_refresh_new_game_guide_button()
 
 
 func cancel_new_game_dialog() -> void:
@@ -11339,6 +11372,9 @@ func _ensure_new_game_confirm_dialog() -> void:
 	_new_game_difficulty_desc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_new_game_difficulty_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_new_game_difficulty_desc_label)
+	_new_game_guide_button = _create_button("", toggle_first_guide_setting)
+	_new_game_guide_button.name = "NewGameGuideButton"
+	vbox.add_child(_new_game_guide_button)
 	_new_game_confirm_body_label = _create_label("", 12, COLOR_TEXT)
 	_new_game_confirm_body_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_new_game_confirm_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
