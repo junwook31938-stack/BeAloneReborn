@@ -55,24 +55,23 @@ void fragment() {
 	COLOR = vec4(c.rgb, c.a * max(ink * (1.0 - corner), inside));
 }
 """
-# 이벤트 비네트(1344x756): [파일, 가장자리 투명 여백을 뺀 16:9 표시 영역]
+# 이벤트 그림(16:9). 가장자리까지 채운 그림이라 자르지 않고 그대로 쓴다
 const EVENT_VIGNETTE_DIR: String = "res://assets/events/"
-const EVENT_VIGNETTE_SOURCE_SIZE: Vector2 = Vector2(1344.0, 756.0)
 const EVENT_VIGNETTES: Dictionary = {
-	&"supply_cache": ["vignette_supply_cache_chest.png", Rect2(165, 100, 1010, 568)],
-	&"noise_trap": ["vignette_bear_trap_snare.png", Rect2(290, 205, 760, 427)],
-	&"radio_clue": ["vignette_field_radio_map.png", Rect2(345, 195, 655, 368)],
-	&"abandoned_car": ["vignette_abandoned_car_wreck.png", Rect2(230, 150, 885, 498)],
-	&"checkpoint": ["vignette_roadblock_barricade.png", Rect2(190, 140, 960, 540)],
-	&"hunting_trail": ["vignette_animal_hunting_trail.png", Rect2(310, 270, 720, 405)],
-	&"hunt": ["vignette_animal_hunting_trail.png", Rect2(310, 270, 720, 405)],
-	&"shrine_camp": ["vignette_abandoned_campsite.png", Rect2(270, 150, 810, 456)],
-	&"well_spring": ["vignette_old_stone_well.png", Rect2(345, 110, 655, 368)],
-	&"signal_flare": ["vignette_signal_flare_box.png", Rect2(345, 235, 655, 368)],
-	&"survivor_group": ["vignette_survivor_group.png", Rect2(112, 63, 1120, 630)],
-	&"lab_research": ["vignette_lab_research.png", Rect2(112, 63, 1120, 630)],
-	&"mutation": ["vignette_mutation.png", Rect2(112, 63, 1120, 630)],
-	&"quarantine_crate": ["vignette_airdrop_relief_crate.png", Rect2(345, 100, 655, 368)],
+	&"supply_cache": "vignette_supply_cache_chest.png",
+	&"noise_trap": "vignette_bear_trap_snare.png",
+	&"radio_clue": "vignette_field_radio_map.png",
+	&"abandoned_car": "vignette_abandoned_car_wreck.png",
+	&"checkpoint": "vignette_roadblock_barricade.png",
+	&"hunting_trail": "vignette_animal_hunting_trail.png",
+	&"hunt": "vignette_animal_hunting_trail.png",
+	&"shrine_camp": "vignette_abandoned_campsite.png",
+	&"well_spring": "vignette_old_stone_well.png",
+	&"signal_flare": "vignette_signal_flare_box.png",
+	&"survivor_group": "vignette_survivor_group.png",
+	&"lab_research": "vignette_lab_research.png",
+	&"mutation": "vignette_mutation.png",
+	&"quarantine_crate": "vignette_airdrop_relief_crate.png",
 }
 const RELIC_ICON_DIR: String = "res://art/relics/" # 그림이 없으면 별표로 보여 준다
 const AMMO_ITEM_ID: String = "ammo_box"
@@ -88,14 +87,6 @@ const RESULT_COLUMN_MAX_LINES: int = 10
 const END_WINDOW_WIDTH: float = 1060.0 # 게임 오버·승리 요약 창: 왼쪽 40% 그림, 오른쪽 60% 기록
 const END_ART_WIDTH_RATIO: float = 0.4
 const END_BADGE_ICON_SIZE: float = 34.0
-## 종료 원인별 그림. assets/events/vignette_gameover_{원인}.png가 있으면 그것을, 없으면 여기 적은 기존 그림을 쓴다. [경로, 1344x756 기준 그림 영역]
-const END_ART_FALLBACKS: Dictionary = {
-	&"combat": ["res://assets/events/event_noise.png", Rect2(0, 0, 1344, 756)],
-	&"hunger": ["res://assets/events/vignette_abandoned_campsite.png", Rect2(270, 150, 810, 456)],
-	&"infection": ["res://assets/events/vignette_mutation.png", Rect2(112, 63, 1120, 630)],
-	&"sanity": ["res://assets/ui/sleep_danger_night.png", Rect2(250, 90, 850, 560)],
-	&"victory": ["res://assets/ui/sleep_safe_cabin.png", Rect2(250, 90, 850, 560)],
-}
 ## 전투 후 정비 3택: 가방 칸과 AP를 쓰지 않고 바로 적용된다.
 const MAINTENANCE_COVER_TRACKS: StringName = &"cover_tracks"
 const MAINTENANCE_FIRST_AID: StringName = &"first_aid"
@@ -6958,10 +6949,10 @@ func _get_end_art(cause: StringName) -> Texture2D:
 		var ending_art: Texture2D = _load_cached_item_texture("%svignette_ending_%s.png" % [EVENT_VIGNETTE_DIR, _game_state.call("get_ending_id")])
 		if ending_art != null:
 			return ending_art
+		return _load_cached_item_texture(EVENT_VIGNETTE_DIR + "vignette_gameover_victory.png")
+	# 원인별 그림(vignette_gameover_{원인}.png)이 없으면 전투 사망 그림을 함께 쓴다
 	var own_art: Texture2D = _load_cached_item_texture("%svignette_gameover_%s.png" % [EVENT_VIGNETTE_DIR, cause])
-	if own_art != null:
-		return own_art
-	return _create_vignette_atlas(_load_cached_item_texture(END_ART_FALLBACKS[cause][0]), END_ART_FALLBACKS[cause][1])
+	return own_art if own_art != null else _load_cached_item_texture(EVENT_VIGNETTE_DIR + "vignette_gameover_combat.png")
 
 
 func _refresh_end_window(run_summary: Dictionary, accent: Color) -> void:
@@ -8134,7 +8125,10 @@ func _update_alive_display(is_alive: bool, has_state: bool) -> void:
 		var cur_day: int = int(run_summary.get("day", 1))
 		var target_days: int = int(run_summary.get("target_days", _get_target_survival_days()))
 		_refresh_end_window(run_summary, COLOR_OK)
-		if _is_endless_game_mode():
+		var ending_id: StringName = _game_state.call("get_ending_id")
+		if ending_id != EndingSystem.ENDING_SURVIVAL:
+			_game_over_label.text = _tr("ui.ending.clear", "엔딩: %s", [_get_ending_title(ending_id)])
+		elif _is_endless_game_mode():
 			_game_over_label.text = "엔딩 달성! (%d일차)" % cur_day
 		else:
 			_game_over_label.text = "생존 성공! (%d/%d일)" % [cur_day, target_days]
@@ -9065,21 +9059,7 @@ func _create_event_card_atlas(tex: Texture2D) -> Texture2D:
 func _get_event_vignette(event_id: StringName) -> Texture2D:
 	if not EVENT_VIGNETTES.has(event_id):
 		return null
-	var tex: Texture2D = _load_cached_item_texture(EVENT_VIGNETTE_DIR + str(EVENT_VIGNETTES[event_id][0]))
-	if tex == null:
-		return null
-	return _create_vignette_atlas(tex, EVENT_VIGNETTES[event_id][1])
-
-
-## 그림에서 region만 잘라 쓴다. region은 EVENT_VIGNETTE_SOURCE_SIZE 기준이다.
-func _create_vignette_atlas(tex: Texture2D, region: Rect2) -> Texture2D:
-	if tex == null:
-		return null
-	var unit: Vector2 = tex.get_size() / EVENT_VIGNETTE_SOURCE_SIZE
-	var atlas: AtlasTexture = AtlasTexture.new()
-	atlas.atlas = tex
-	atlas.region = Rect2(region.position * unit, region.size * unit)
-	return atlas
+	return _load_cached_item_texture(EVENT_VIGNETTE_DIR + str(EVENT_VIGNETTES[event_id]))
 
 
 func _layout_event_choice_box() -> void:

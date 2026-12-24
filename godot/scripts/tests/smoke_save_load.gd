@@ -3832,7 +3832,13 @@ func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
 		gs.ending_id = ending_name
 		var art_name: String = "vignette_gameover_victory" if ending_name == EndingSystem.ENDING_SURVIVAL else "vignette_ending_%s" % ending_name
 		assert(hud._get_end_art(&"victory").resource_path.get_file() == art_name + ".png", "엔딩 그림 불일치: %s" % ending_name)
+	for cause: StringName in [&"combat", &"hunger", &"infection", &"sanity"]:
+		assert(hud._get_end_art(cause).resource_path.get_file() == "vignette_gameover_combat.png", "사망 그림 불일치: %s" % cause)
+	for event_id: StringName in hud.EVENT_VIGNETTES:
+		assert(hud._get_event_vignette(event_id) != null, "이벤트 그림이 없음: %s" % event_id)
 	gs.ending_id = &"hulk"
+	hud._update_alive_display(true, true)
+	assert(hud._game_over_label.text == "엔딩: 헐크화", "엔딩 창 제목 불일치: %s" % hud._game_over_label.text)
 	var entries: Array = gs.load_run_history(hist)
 	assert(entries.size() == 4 and entries.map(func(e: Dictionary) -> String: return e["ending_id"]) == ["hulk", "vaccine", "survivors", "rescue"], "엔딩마다 기록이 한 번씩 남아야 함")
 	hud._ensure_main_menu_overlay()
