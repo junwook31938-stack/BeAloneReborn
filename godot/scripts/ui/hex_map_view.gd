@@ -17,9 +17,9 @@ signal motion_finished
 const BoardMotion := preload("res://scripts/ui/board_motion.gd")
 const PLAYER_PIECE_PATH: String = "res://art/enemies/piece_player.png"
 const PLAYER_RING_PATH: String = "res://art/pieces/base_ring_player.png"
-const PLAYER_PIECE_SCALE: float = 1.24
+const PLAYER_PIECE_SCALE: float = 1.49
 const GROUP_ICON_MAX: int = 4 # 한 칸에 모인 적의 얼굴은 여기까지 그리고 나머지는 +n으로 줄인다
-const ENEMY_PIECE_SCALE: float = 1.16
+const ENEMY_PIECE_SCALE: float = 1.39
 
 const TERRAIN_COLORS: Dictionary = {
 	&"plain": Color(0.56, 0.67, 0.43, 1.0),
@@ -109,7 +109,9 @@ const COLOR_ENEMY_PATH_PATROL: Color = Color(0.95, 0.72, 0.28, 0.86)
 const COLOR_FOOTPRINT: Color = Color(0.30, 0.19, 0.10, 0.95)
 const COLOR_FOOTPRINT_EDGE: Color = Color(1.0, 0.97, 0.88, 0.95)
 const FOOTPRINT_COUNT: int = 3
-const ANIMAL_PIECE_SCALE: Dictionary = {&"rabbit": 1.20, &"deer": 1.55} # 그림 한 변의 크기 (hex_size 배수)
+const ANIMAL_PIECE_SCALE: Dictionary = {&"rabbit": 1.44, &"deer": 1.86} # 그림 한 변의 크기 (hex_size 배수)
+const POI_PIECE_SCALE: float = 1.35 # 집·텐트·풍차·보급소·동굴. 그림 둘레에 여백이 있어 보이는 폭은 이것의 약 2/3
+const SPECIAL_POI_PIECE_SCALE: float = 1.60
 const ANIMAL_PIECE_FEET: float = 0.84 # 그림에서 발이 닿는 높이
 const COLOR_NOISE_ALERT: Color = Color(0.86, 0.36, 0.14, 1.0)
 const COLOR_RIVER_BANK: Color = Color(0.24, 0.33, 0.28, 0.90)
@@ -174,6 +176,8 @@ var _selected_coord: Vector2i = Vector2i.ZERO
 # GDD [UI-01]: 플레이어가 한 번 이상 밟았던 타일 기록 (현재 위치 제외 시 "이미 지나간 타일")
 var _visited_coords: Dictionary = {}
 var show_risk_markers: bool = false
+var _focus_tween: Tween = null
+var show_piece_labels: bool = false # 미니어처에 붙는 글자(시설 이름·고갈·방문 횟수). 개발자 모드 전용
 var _interaction_locked: bool = false
 var _unlocked_frame: int = -1
 
@@ -279,7 +283,14 @@ func set_interaction_locked(locked: bool) -> void:
 		_cancel_pointer()
 
 
+func _stop_focus_tween() -> void:
+	if _focus_tween != null:
+		_focus_tween.kill()
+		_focus_tween = null
+
+
 func _cancel_pointer() -> void:
+	_stop_focus_tween()
 	_is_pointer_down = false
 	_is_dragging = false
 	_active_touch_index = -1
@@ -436,6 +447,7 @@ func pan_by(delta: Vector2) -> Vector2:
 
 ## 플레이어 현재 위치가 뷰포트 중앙에 오도록 패닝 오프셋을 재정렬한다.
 func center_on_player() -> Vector2:
+	_stop_focus_tween()
 	if grid == null:
 		_pan_offset = Vector2.ZERO
 	elif follow_player:
@@ -529,6 +541,23 @@ func focus_player_tile() -> void:
 		tile_selected.emit(get_tile_summary(_selected_coord))
 
 
+## 캐릭터는 그대로 두고 화면만 그 칸으로 옮겨 선택한다.
+func focus_coord(coord: Vector2i) -> bool:
+	if grid == null or not grid.has_tile(coord):
+		return false
+	_cancel_pointer()
+	_has_selected_coord = true
+	_selected_coord = coord
+	tile_selected.emit(get_tile_summary(coord))
+	var target: Vector2 = -HexGrid.axial_to_pixel(coord - (grid.player_coord if follow_player else Vector2i.ZERO), hex_size)
+	if motion_enabled and is_inside_tree():
+		_focus_tween = create_tween()
+		_focus_tween.tween_method(set_pan_offset, _pan_offset, target, 0.35).set_trans(Tween.TRANS_SINE)
+	else:
+		set_pan_offset(target)
+	return true
+
+
 func has_selected_coord() -> bool:
 	return _has_selected_coord and grid != null and grid.has_tile(_selected_coord)
 
@@ -596,6 +625,7 @@ func handle_pointer_press(local_pos: Vector2) -> void:
 	if _interaction_locked:
 		_cancel_pointer()
 		return
+	_stop_focus_tween()
 	_is_pointer_down = true
 	_is_dragging = false
 	_drag_start_pos = local_pos
@@ -1108,7 +1138,9 @@ func _draw_board_miniature_piece(
 ) -> void:
 	var tint: Color = Color(1.0, 1.0, 1.0, alpha)
 	# 부드러운 타원 그림자
-	draw_circle(pos + Vector2(0.0, piece_size * 0.14), piece_size * 0.28, Color(0.10, 0.07, 0.04, 0.24 * alpha))
+	draw_set_transform(pos + Vector2(0.0, piece_size * 0.08), 0.0, Vector2(1.0, 0.45))
+	draw_circle(Vector2.ZERO, piece_size * 0.31, Color(0.10, 0.07, 0.04, 0.24 * alpha))
+	draw_set_transform(Vector2.ZERO)
 	if ring_tex != null:
 		var ring_w: float = piece_size * 0.72
 		var ring_h: float = piece_size * 0.72
@@ -1723,14 +1755,17 @@ func _draw_tile_markers(
 				poi_path = "res://art/miniatures/poi_%s.png" % poi_type
 		var poi_tex: Texture2D = _load_board_piece_texture(poi_path)
 		if poi_tex != null:
-			var p_sz: float = hex_size * (0.96 if grid.get_special_type(coord).is_empty() else 1.60)
+			var is_small_poi: bool = grid.get_special_type(coord).is_empty()
+			var p_sz: float = hex_size * (POI_PIECE_SCALE if is_small_poi else SPECIAL_POI_PIECE_SCALE)
+			if is_small_poi and not is_depleted:
+				draw_circle(center, hex_size * 0.60, Color(0.99, 0.96, 0.86, 0.45 * alpha)) # 이벤트 토큰과 같은 밝은 받침
 			var p_rect: Rect2 = Rect2(center.x - p_sz * 0.5, center.y - p_sz * 0.62, p_sz, p_sz)
 			var p_alpha: float = alpha * (0.48 if is_depleted else 0.98)
 			draw_texture_rect(poi_tex, p_rect, false, Color(1.0, 1.0, 1.0, p_alpha))
 	if has_camp:
 		var camp_tex: Texture2D = _load_board_piece_texture("res://art/miniatures/poi_campfire.png")
 		if camp_tex != null:
-			var c_sz: float = hex_size * 0.72
+			var c_sz: float = hex_size * 0.86
 			var c_offset: Vector2 = Vector2(hex_size * 0.34, hex_size * 0.16) if (coord == grid.player_coord or poi_type != HexGrid.POI_NONE) else Vector2.ZERO
 			var c_rect: Rect2 = Rect2(center.x + c_offset.x - c_sz * 0.5, center.y + c_offset.y - c_sz * 0.58, c_sz, c_sz)
 			draw_texture_rect(camp_tex, c_rect, false, Color(1.0, 1.0, 1.0, alpha))
@@ -1750,11 +1785,11 @@ func _draw_tile_markers(
 			var evac_unit: float = float(evac_tex.get_width()) / EVENT_TOKEN_SOURCE_SIZE
 			var evac_size: Vector2 = evac_src.size * hex_size * 1.30 / evac_src.size.x
 			draw_texture_rect_region(evac_tex, Rect2(center - evac_size * Vector2(0.5, 0.58), evac_size), Rect2(evac_src.position * evac_unit, evac_src.size * evac_unit))
-		if font != null:
+		if font != null and show_piece_labels:
 			_draw_shadowed_string(font, center + Vector2(-hex_size * 0.5, hex_size * 0.78), _get_evac_label(), HORIZONTAL_ALIGNMENT_CENTER, hex_size, maxi(12, font_size), COLOR_PLAYER_OUTER)
 	if not grid.get_special_type(coord).is_empty(): # 그림이 커서 글자가 겹친다. 이름은 타일 정보에 나온다
 		poi_short = ""
-	if (not poi_short.is_empty() or is_depleted) and font != null:
+	if show_piece_labels and (not poi_short.is_empty() or is_depleted) and font != null:
 		var badge_text: String = "고갈" if is_depleted else poi_short
 		var badge_color: Color = Color(0.68, 0.70, 0.74, 0.85 * alpha) if is_depleted else Color(0.98, 0.93, 0.74, 0.96 * alpha)
 		_draw_shadowed_string(
@@ -1769,7 +1804,7 @@ func _draw_tile_markers(
 
 	# 우하단 재방문 카운터 (2회 이상 방문 타일)
 	var visits: int = grid.get_visit_count(coord)
-	if visits >= 2 and font != null:
+	if show_piece_labels and visits >= 2 and font != null:
 		var visit_color: Color = Color(0.84, 0.86, 0.90, 0.82 * alpha)
 		_draw_shadowed_string(
 			font,

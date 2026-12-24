@@ -807,7 +807,7 @@ const PHRASES: Dictionary = {
 	"많이 다쳤어요. 치료가 필요해요.": ["You're badly hurt. Treat your wounds.", "ひどいけがです。手当てが必要です。"],
 	"배가 많이 고파요. 먹을 것을 찾아볼까요?": ["You're very hungry. Find some food.", "空腹です。食べ物を探しましょう。"],
 	"목이 많이 말라요. 물을 마셔 두세요.": ["You're very thirsty. Drink some water.", "のどがからから。水を飲みましょう。"],
-	"마음이 많이 지쳤어요. 잠시 숨을 돌려요.": ["You're worn out. Take a moment to breathe.", "疲れています。ひと息つきましょう。"],
+	"마음이 많이 지쳤어요. 잠시 숨을 돌려요.": ["You're worn out. Take a short rest.", "疲れています。ひと息つきましょう。"],
 	"몸이 많이 차가워요. 불을 쬐어 주세요.": ["You're freezing. A fire would help.", "凍えています。火に当たりましょう。"],
 	"열이 높아요. 몸을 식히고 쉬어 주세요.": ["You have a high fever. Cool down and rest.", "高熱です。体を冷やしましょう。"],
 	"탐색의 행운": ["Scavenger's Luck", "探索の幸運"],

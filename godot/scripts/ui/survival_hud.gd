@@ -111,6 +111,16 @@ const EVENT_ART_HEIGHT_RATIO: float = 0.5
 const BACKPACK_POPUP_WIDTH: float = 620.0
 const DEATH_WARNING_POPUP_WIDTH: float = 520.0
 const DEATH_WARNING_SECONDS: float = 4.0 # 생명 위협 알림이 떠 있는 시간
+const DISCOVERY_NOTICE_SECONDS: float = 7.0 # 발견 알림은 버튼을 누를 시간을 더 준다
+const NOTICE_READ_SECONDS: float = 2.5 # 이보다 짧게 보이고 다른 창에 가려진 알림은 창이 닫힌 뒤 다시 띄운다
+# 생명 위협 알림의 [바탕색, 테두리색]
+const DANGER_COLORS: Dictionary = {
+	"hp": [Color(0.99, 0.80, 0.76), Color(0.76, 0.24, 0.20)],
+	"hunger": [Color(1.0, 0.87, 0.64), Color(0.78, 0.45, 0.12)],
+	"thirst": [Color(0.77, 0.90, 0.99), Color(0.18, 0.46, 0.70)],
+	"stress": [Color(0.90, 0.84, 0.98), Color(0.47, 0.33, 0.68)],
+	"body_temp": [Color(0.78, 0.94, 0.92), Color(0.14, 0.50, 0.52)],
+}
 const REFERENCE_VIEWPORT_SIZE: Vector2 = Vector2(1280.0, 720.0)
 const MIN_FONT_SIZE: int = 18
 const MOBILE_MIN_FONT_SIZE: int = 18
@@ -792,6 +802,8 @@ var _death_warning_tween: Tween = null
 var _growth_notice_panel: PanelContainer = null # 행동으로 스탯이 오른 것을 알리는, 저절로 사라지는 알림
 var _growth_notice_list: VBoxContainer = null
 var _growth_notice_tween: Tween = null
+var _shown_growth: Dictionary = {} # 지금 떠 있는 알림의 내용. 가려지면 다시 대기열로 돌린다
+var _shown_discoveries: Array[Dictionary] = []
 var _pending_discoveries: Array[Dictionary] = [] # 아직 알리지 못한 특수 타일 발견
 var _is_gun_firing: bool = false # 총소리를 소음에 더하는 중. 이때는 소음 이벤트를 열지 않고 전투 뒤에 적을 부른다
 var _pending_growth: Dictionary = {} # 아직 알리지 못한 성장 {스탯: 오르기 전 기본값}
@@ -2873,6 +2885,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 	_ribbon_last_shown.clear()
 	_pending_growth.clear()
 	_pending_discoveries.clear()
+	_dismiss_growth_notice()
 	_noise_event_queued = false
 	if grant_starter_kit and _game_state.has_method("start_new_run"):
 		_game_state.call("start_new_run", true, true)
@@ -3244,6 +3257,9 @@ func trigger_load(path: String = "") -> Dictionary:
 	clear_vital_preview()
 	_death_warning_ack_signature = ""
 	dismiss_death_warning()
+	_pending_growth.clear()
+	_pending_discoveries.clear()
+	_dismiss_growth_notice()
 	_clear_combat_summary()
 	refresh_from_state()
 
@@ -9188,11 +9204,57 @@ func is_growth_notice_visible() -> bool:
 	return _growth_notice_panel != null and _growth_notice_panel.visible
 
 
+## 창·이벤트·전투가 떠 있거나 말이 움직이는 동안에는 알림을 띄우지 않는다.
+func _is_notice_blocked() -> bool:
+	return is_motion_locked() or _is_notice_covered()
+
+
+func _is_notice_covered() -> bool:
+	return is_any_dialog_open() or is_manual_combat_active() or has_pending_map_event() or (_combat_session_layer != null and _combat_session_layer.visible)
+
+
+## 알림이 떠 있는데 이벤트나 다른 창이 열리면 감춘다. 읽을 시간이 모자랐으면 창이 닫힌 뒤 다시 띄운다.
+func _hide_covered_notices() -> void:
+	if is_death_warning_visible():
+		if _death_warning_tween == null or _death_warning_tween.get_total_elapsed_time() < NOTICE_READ_SECONDS:
+			_death_warning_ack_signature = ""
+		dismiss_death_warning()
+	if is_growth_notice_visible():
+		if _growth_notice_tween == null or _growth_notice_tween.get_total_elapsed_time() < NOTICE_READ_SECONDS:
+			_requeue_growth_notice()
+		_dismiss_growth_notice()
+
+
+func _requeue_growth_notice() -> void:
+	_pending_growth.merge(_shown_growth, true)
+	_pending_discoveries = _shown_discoveries + _pending_discoveries
+	_shown_growth = {}
+	_shown_discoveries = []
+
+
+func _dismiss_growth_notice() -> void:
+	if _growth_notice_tween != null:
+		_growth_notice_tween.kill()
+		_growth_notice_tween = null
+	if _growth_notice_panel != null:
+		_growth_notice_panel.visible = false
+
+
+## 발견한 곳으로 화면만 옮긴다. 여러 곳이면 이어서 볼 수 있게 알림을 남겨 둔다.
+func _on_discovery_goto_pressed(coord: Vector2i) -> void:
+	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("focus_coord"):
+		_hex_map_view.call("focus_coord", coord)
+	if _shown_discoveries.size() <= 1:
+		_dismiss_growth_notice()
+	else:
+		_play_growth_notice()
+
+
 func _show_growth_notice() -> void:
-	if (_pending_growth.is_empty() and _pending_discoveries.is_empty()) or not _ui_built or is_any_dialog_open() or is_manual_combat_active() or has_pending_map_event():
+	if (_pending_growth.is_empty() and _pending_discoveries.is_empty()) or not _ui_built or _is_notice_blocked():
 		return
-	if _combat_session_layer != null and _combat_session_layer.visible: # 전투가 끝난 뒤 결과를 보는 중
-		return
+	if is_growth_notice_visible():
+		_requeue_growth_notice() # 아직 떠 있는 내용과 합쳐 보여 준다
 	if _growth_notice_panel == null:
 		_growth_notice_panel = PanelContainer.new()
 		_growth_notice_panel.name = "GrowthNotice"
@@ -9212,12 +9274,20 @@ func _show_growth_notice() -> void:
 		var text: String = _tr("ui.growth.up", "%s %d → %d", [_get_growth_stat_name(stat_name), int(_pending_growth[stat_name]), int(_game_state.call("get_base_stat", stat_name))])
 		_add_notice_row("res://art/ui/icons/icon_buff_stat_up.png", 38.0, "%s\n%s" % [text, _tr("ui.stat_use.%s" % stat_name, "")])
 	for found: Dictionary in _pending_discoveries:
-		_add_notice_row(_get_special_art_path(found["type"]), 64.0, _format_discovery(found))
-	_pending_growth.clear()
-	_pending_discoveries.clear()
+		var row: HBoxContainer = _add_notice_row(_get_special_art_path(found["type"]), 64.0, _format_discovery(found))
+		var goto_button: Button = _create_kit_goto_button(found["coord"])
+		row.add_child(goto_button)
+	_shown_growth = _pending_growth
+	_shown_discoveries = _pending_discoveries
+	_pending_growth = {}
+	_pending_discoveries = []
 	_growth_notice_panel.move_to_front()
 	_growth_notice_panel.visible = true
 	_layout_growth_notice()
+	_play_growth_notice()
+
+
+func _play_growth_notice() -> void:
 	if _growth_notice_tween != null:
 		_growth_notice_tween.kill()
 		_growth_notice_tween = null
@@ -9226,12 +9296,23 @@ func _show_growth_notice() -> void:
 		_growth_notice_panel.modulate.a = 0.0
 		_growth_notice_tween = create_tween()
 		_growth_notice_tween.tween_property(_growth_notice_panel, "modulate:a", 1.0, 0.35)
-		_growth_notice_tween.tween_interval(DEATH_WARNING_SECONDS)
+		_growth_notice_tween.tween_interval(DEATH_WARNING_SECONDS if _shown_discoveries.is_empty() else DISCOVERY_NOTICE_SECONDS)
 		_growth_notice_tween.tween_property(_growth_notice_panel, "modulate:a", 0.0, 0.6)
 		_growth_notice_tween.tween_callback(func() -> void: _growth_notice_panel.visible = false)
 
 
-func _add_notice_row(icon_path: String, icon_size: float, text: String) -> void:
+func _create_kit_goto_button(coord: Vector2i) -> Button:
+	var button: Button = Button.new()
+	button.name = "DiscoveryGotoButton"
+	button.text = _tr("ui.discovery.goto", "발견 위치로 이동")
+	button.pressed.connect(_on_discovery_goto_pressed.bind(coord))
+	_apply_kit_button(button, true, 48.0, 18)
+	button.custom_minimum_size.x = 176.0
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return button
+
+
+func _add_notice_row(icon_path: String, icon_size: float, text: String) -> HBoxContainer:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 12)
@@ -9242,11 +9323,12 @@ func _add_notice_row(icon_path: String, icon_size: float, text: String) -> void:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(label)
 	_growth_notice_list.add_child(row)
+	return row
 
 
 ## 상단 바 바로 아래 가운데. 생명 위협 알림이 떠 있으면 그 아래에 놓는다.
 func _layout_growth_notice() -> void:
-	var width: float = float(_last_responsive_metrics["death_warning_width"])
+	var width: float = float(_last_responsive_metrics["death_warning_width"]) + (200.0 if not _shown_discoveries.is_empty() else 0.0)
 	_growth_notice_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_growth_notice_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_growth_notice_panel.custom_minimum_size = Vector2(width, 0.0)
@@ -11175,7 +11257,9 @@ func _sync_map_interaction_lock() -> void:
 	if _hex_map_view == null or not is_instance_valid(_hex_map_view) or not _hex_map_view.has_method("set_interaction_locked"):
 		return
 	_hex_map_view.call("set_interaction_locked", has_pending_map_event() or is_manual_combat_active() or is_any_dialog_open())
-	if not is_any_dialog_open() and _ui_built and _is_player_alive() and not _is_player_victory():
+	if _is_notice_covered():
+		_hide_covered_notices()
+	elif _ui_built and _is_player_alive() and not _is_player_victory():
 		check_and_show_death_warning() # 창이 떠 있는 동안 미뤄 둔 알림
 		_show_growth_notice.call_deferred() # 이어서 창이 열리면 닫힌 뒤로 미룬다
 
@@ -11321,6 +11405,7 @@ func _apply_dev_options() -> void:
 		_game_state.call("set_dev_options", is_dev_mode(), _user_settings["balance"])
 	if _hex_map_view != null and is_instance_valid(_hex_map_view) and "show_risk_markers" in _hex_map_view:
 		_hex_map_view.set("show_risk_markers", is_dev_mode())
+		_hex_map_view.set("show_piece_labels", is_dev_mode())
 		_hex_map_view.call("queue_redraw")
 
 
@@ -11536,6 +11621,7 @@ func _end_motion_lock() -> void:
 		_play_sfx(&"sfx_ui_popup_open")
 	_veiled_layers.clear()
 	_sync_board_chrome_for_modals()
+	_sync_map_interaction_lock() # 움직이는 동안 미뤄 둔 알림
 
 
 ## 적 말은 전투마다 새로 만들지만 생존자 말은 계속 쓰므로, 쓰러진 모습을 지우고 다시 세운다.
@@ -14087,7 +14173,7 @@ func check_and_show_death_warning(force: bool = false) -> bool:
 		dismiss_death_warning()
 		return false
 	var sig: String = "%d:%s" % [int(_game_state.get("day")) if _game_state != null and is_instance_valid(_game_state) else 0, eval_res["signature"]]
-	if not force and (_death_warning_ack_signature == sig or is_any_dialog_open() or is_manual_combat_active() or has_pending_map_event()):
+	if not force and (_death_warning_ack_signature == sig or _is_notice_blocked()):
 		return false
 	_death_warning_ack_signature = sig
 	_show_death_warning(eval_res["reasons"] as Array)
@@ -14107,7 +14193,7 @@ func _show_death_warning(reasons: Array) -> void:
 		_death_warning_panel = PanelContainer.new()
 		_death_warning_panel.name = "DeathWarningToast"
 		_death_warning_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_death_warning_panel.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(24.0, 14.0, 24.0, 14.0)))
+		_death_warning_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new()) # 바탕은 위험마다 색이 다른 줄이 맡는다
 		_root_control.add_child(_death_warning_panel)
 		_death_warning_list = VBoxContainer.new()
 		_death_warning_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -14125,7 +14211,12 @@ func _show_death_warning(reasons: Array) -> void:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(label)
-		_death_warning_list.add_child(row)
+		var colors: Array = DANGER_COLORS[str(reason["key"])]
+		var card: PanelContainer = PanelContainer.new()
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(colors[0], colors[1], 3, 12, 18.0, 8.0))
+		card.add_child(row)
+		_death_warning_list.add_child(card)
 	_death_warning_panel.move_to_front()
 	_layout_death_warning()
 	_death_warning_panel.visible = true

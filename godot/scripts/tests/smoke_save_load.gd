@@ -3253,9 +3253,9 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	var gs = board["gs"]
 
 	# B-1: 위험도 점은 개발자 모드에서만 보이고, 조절한 값은 바로 적용·저장된다
-	assert(not map.show_risk_markers and not hud.open_dev_panel(), "평소에는 위험도 점과 패널이 없어야 함")
+	assert(not map.show_risk_markers and not map.show_piece_labels and not hud.open_dev_panel(), "평소에는 위험도 점과 패널이 없어야 함")
 	hud.set_dev_mode(true)
-	assert(map.show_risk_markers and hud.open_dev_panel() and map.is_interaction_locked(), "개발자 모드에서 점과 패널이 나와야 함")
+	assert(map.show_risk_markers and map.show_piece_labels and hud.open_dev_panel() and map.is_interaction_locked(), "개발자 모드에서 점과 패널이 나와야 함")
 	hud.set_balance_value("sleep_hunger", 25.0)
 	assert(gs.get_balance("sleep_hunger") == 25.0, "조절한 값이 바로 적용되어야 함")
 	var saved: Dictionary = load("res://scripts/ui/user_settings.gd").load_all(TEST_SETTINGS_PATH)
@@ -5284,6 +5284,25 @@ func _test_special_tiles_and_guns(gs_script: GDScript, hud_script: GDScript) -> 
 	assert(gs.stress == stress_before - 6 and hud.get_log_history().any(func(line: Dictionary) -> bool: return str(line["text"]).contains("새로운 건물 발견: 군부대! (정신력 +6)")), "건물 발견은 정신력 +6과 기록을 남겨야 함")
 	await process_frame
 	assert(hud.is_growth_notice_visible(), "발견 알림이 떠야 함")
+	var goto_button: Button = hud._growth_notice_panel.find_child("DiscoveryGotoButton", true, false)
+	board["map"].pan_by(Vector2(90.0, 40.0))
+	goto_button.pressed.emit()
+	assert(board["map"].get_pan_offset().is_equal_approx(-HexGrid.axial_to_pixel(spot, board["map"].hex_size)) and board["map"].get_selected_coord() == spot and grid.player_coord == spot and not hud.is_growth_notice_visible(), "발견 위치로 이동은 화면만 그 칸으로 옮겨야 함")
+
+	# 이벤트가 열리면 알림을 감췄다가 결과 창을 닫은 뒤 다시 띄운다
+	var hp_before: int = gs.hp
+	gs.set_hp(5)
+	hud.refresh_from_state()
+	assert(hud.is_death_warning_visible(), "체력이 위독하면 알림이 떠야 함")
+	var notice_event: Dictionary = foraging.roll_map_event_offer(spot, &"move", &"radio_clue", 1.0)
+	assert(hud.present_map_event(notice_event) and not hud.is_death_warning_visible(), "이벤트가 열리면 알림을 감춰야 함")
+	hud.trigger_resolve_map_event(&"safe")
+	assert(hud._is_event_result_visible() and not hud.is_death_warning_visible(), "이벤트 결과가 떠 있는 동안에는 알림을 미뤄야 함")
+	hud._hide_combat_popup()
+	assert(hud.is_death_warning_visible(), "이벤트 결과를 닫으면 알림이 나와야 함")
+	hud.dismiss_death_warning()
+	gs.set_hp(hp_before)
+	hud.refresh_from_state()
 	hud.update_tile_info(grid.get_tile_summary(spot, gs))
 	assert(hud._deep_search_button.visible and not hud._deep_search_button.disabled and not hud._radio_button.visible, "군부대에서는 심층 수색 버튼만 나와야 함")
 	assert(hud._tile_status_label.text.contains("심층 수색: 가능 (2AP · 소음 +6)") and hud._tile_poi_label.text.begins_with("건물: 군부대"), "타일 정보에 특수 타일이 보여야 함")
