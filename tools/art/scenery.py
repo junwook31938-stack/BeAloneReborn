@@ -111,7 +111,7 @@ def scene():
     p.cast(250,622,250,22,70); a_tent(p,238,602,118); rucksack(p,212,640,46); flame(p,322,634,62); camper(p,398,650,92)
     for a in(-14,6,22): q=limb((236+a,664,6),(262+a,656+a*.2,5)); p.wash(q,'#a57c52',255,.1,.3,None,(0,1),.8,2); p.pen(q,1.2)
     for i in range(3): p.pen([(326+i*4,560),(318+i*7,536-i*6),(334+i*2,508-i*8),(322+i*4,480-i*8)],1.4,(150,140,128),90)
-    orn(p); p.save(OUT+'ui/main_menu_bg.png',(1920,1080),.4,.4)
+    orn(p); p.save(OUT+'ui/main_menu_bg_drawn.png',(1920,1080),.4,.4)
 def cabin(p):
     """통나무집"""
     p.cast(540,850,420,60,120); W1='#a68258'; W2='#7d5e40'

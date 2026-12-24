@@ -4281,8 +4281,10 @@ func _layout_main_menu(vp_size: Vector2, is_compact: bool) -> void:
 	_main_menu_status_badge.offset_left = -side
 	_main_menu_status_badge.offset_right = -side
 	_main_menu_copy_strip.offset_left = side
-	_main_menu_copy_strip.offset_top = -inset.y
-	_main_menu_copy_strip.offset_bottom = -inset.y
+	# 배경 그림 속 생존자의 발과 겹치지 않게 저작권 문구는 화면 아래쪽에 붙인다
+	var copy_bottom: float = inset.y if is_compact else 18.0 * k
+	_main_menu_copy_strip.offset_top = -copy_bottom
+	_main_menu_copy_strip.offset_bottom = -copy_bottom
 	if _menu_latest_record_card != null and is_instance_valid(_menu_latest_record_card):
 		_menu_latest_record_card.visible = not is_compact
 		_menu_latest_record_card.custom_minimum_size = Vector2(268.0, 314.0) * k
