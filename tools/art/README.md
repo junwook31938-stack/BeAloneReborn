@@ -9,6 +9,7 @@
 | `scenery.py` | 예전 메인 메뉴 배경 (`main_menu_bg_drawn.png`로 저장. 게임은 사용자가 만든 `main_menu_bg.png`를 쓴다) | `python scenery.py` |
 | `pieces_import.py` | 받은 말 그림 8종의 회색 배경과 표시를 지우고 크기와 발 위치를 맞춤 | `python pieces_import.py 원본폴더` |
 | `people.py`, `beasts.py` | 말 받침. 말 이름을 적으면 예전 임시 말을 그려 지금 말을 덮어쓴다 | `python people.py` |
+| `merchant.py` | 떠돌이 상인의 임시 말 (`piece_merchant.png`). 사용자가 만든 그림을 받으면 쓰지 않는다 | `python merchant.py` |
 | `tiles.py` | 지형 타일, 강과 도로 조각 | `python tiles.py 10 forest` |
 | `ui.py` | 틀, 단추, 로고, 주사위, 카드, 전투와 지도 배경 | `python ui.py` |
 | `icons.py` | 아이콘 | `python icons.py bag` |

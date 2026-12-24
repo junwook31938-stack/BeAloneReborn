@@ -37,6 +37,7 @@ const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동�
 ## V2-11: 난이도 프리셋. 배율은 %(정수)로 두며, 보통(100%)이 기준이다. 난이도를 더하려면 여기와 DIFFICULTY_IDS에만 넣으면 된다.
 ## enemy_count_pct: 지도 위 적의 수와 소음 조우 확률. enemy_growth: [일차, 적 체력·공격 배율]이며 그날부터 앞의 배율을 대신한다.
 ## gear_drop_pct: 채집·전리품에서 무기와 방어구가 나오는 비율. gear_bonus: 무기 공격력과 방어구 방어에 더하는 값.
+## trade_rate_pct: 상인과 캠프가 교환할 때 달라고 하는 물건의 양.
 ## sleep_hp: 하룻밤 기본 체력 회복. sleep_hp_per_ap: 남기고 잔 행동력 1당 더하는 회복. sleep_bleed: 출혈 중에 잘 때 잃는 체력 (RestRecovery)
 ## growth_max: 행동으로 오르는 기본 스탯의 한도. combat_growth_max: 그중 근력과 민첩의 한도.
 const DEFAULT_DIFFICULTY: StringName = &"normal"
@@ -46,7 +47,7 @@ const DIFFICULTY_PRESETS: Dictionary = {
 		"label": "쉬움", "max_ap": 5, "target_days": 70,
 		"vital_drain_pct": 60, "outdoor_drop_pct": 70, "noise_threshold_pct": 120, "zero_ap_hp_penalty": 10,
 		"enemy_hp_pct": 70, "enemy_attack_pct": 70, "enemy_count_pct": 70, "enemy_growth": [],
-		"gear_drop_pct": 200, "gear_bonus": 1,
+		"gear_drop_pct": 200, "gear_bonus": 1, "trade_rate_pct": 80,
 		"growth_max": 3, "combat_growth_max": 3, "vaccine_medicine": 3,
 		"sleep_hp": 5, "sleep_hp_per_ap": 3, "sleep_bleed": 5,
 	},
@@ -54,7 +55,7 @@ const DIFFICULTY_PRESETS: Dictionary = {
 		"label": "보통", "max_ap": DEFAULT_MAX_AP, "target_days": DEFAULT_TARGET_SURVIVAL_DAYS,
 		"vital_drain_pct": 100, "outdoor_drop_pct": 100, "noise_threshold_pct": 100, "zero_ap_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY,
 		"enemy_hp_pct": 100, "enemy_attack_pct": 100, "enemy_count_pct": 100, "enemy_growth": [],
-		"gear_drop_pct": 100, "gear_bonus": 0,
+		"gear_drop_pct": 100, "gear_bonus": 0, "trade_rate_pct": 100,
 		"growth_max": 2, "combat_growth_max": 2, "vaccine_medicine": 4,
 		"sleep_hp": 3, "sleep_hp_per_ap": 2, "sleep_bleed": 6,
 	},
@@ -62,7 +63,7 @@ const DIFFICULTY_PRESETS: Dictionary = {
 		"label": "하드코어", "max_ap": 4, "target_days": 140,
 		"vital_drain_pct": 140, "outdoor_drop_pct": 150, "noise_threshold_pct": 75, "zero_ap_hp_penalty": 30,
 		"enemy_hp_pct": 130, "enemy_attack_pct": 130, "enemy_count_pct": 130, "enemy_growth": [[30, 145], [60, 160]],
-		"gear_drop_pct": 70, "gear_bonus": 0,
+		"gear_drop_pct": 70, "gear_bonus": 0, "trade_rate_pct": 125,
 		"growth_max": 2, "combat_growth_max": 1, "vaccine_medicine": 5,
 		"sleep_hp": 1, "sleep_hp_per_ap": 1, "sleep_bleed": 6,
 	},
@@ -338,6 +339,23 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.track_pct": "발자국 발견 확률(%)",
 		"ui.dev.crisis_interval": "위기 간격(일)",
 		"ui.dev.nest_interval": "둥지 간격(일)",
+		"ui.action.trade": "물물교환",
+		"ui.trade.accept": "교환하기",
+		"ui.trade.talk.merchant": "길 위에선 물건이 곧 돈이지. 마음에 드는 게 있나?",
+		"ui.trade.talk.camp": "어서 와요. 남는 물건이 있으면 서로 바꿔 씁시다.",
+		"ui.trade.leaves": "%d일 뒤 떠남",
+		"ui.trade.restock": "%d일 뒤 새 물건",
+		"ui.trade.have": "보유 %d",
+		"ui.trade.got": "%s을(를) 받았습니다",
+		"ui.trade.sold_out": "준비한 물건을 모두 바꿨습니다",
+		"ui.trade.pick": "오른쪽에서 내줄 물건을 하나 고르세요",
+		"ui.tile.trader.merchant": "떠돌이 상인: 들어가면 물물교환 · %d일 뒤 떠남",
+		"ui.tile.trader.camp": "생존자 캠프: 물물교환, 모닥불, 안전한 잠자리 · %d일 뒤 새 물건",
+		"ui.reason.no_trader": "교환할 상대 없음",
+		"ui.reason.trade_done": "교환 완료",
+		"ui.reason.relic_owned": "이미 가진 유물입니다",
+		"ui.reason.trade_short": "물건이 모자랍니다",
+		"ui.reason.trade_bag_full": "가방이 가득 차서 받을 수 없습니다",
 		"ui.action.burn_nest": "둥지 태우기",
 		"ui.action.burn_nest_done": "둥지 제거 (AP-%d)",
 		"ui.reason.missing_torch": "횃불 필요",
@@ -1003,6 +1021,23 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.track_pct": "Animal track chance (%)",
 		"ui.dev.crisis_interval": "Days between crises",
 		"ui.dev.nest_interval": "Days between nests",
+		"ui.action.trade": "Barter",
+		"ui.trade.accept": "Trade",
+		"ui.trade.talk.merchant": "Out here, goods are money. See anything you like?",
+		"ui.trade.talk.camp": "Welcome. If you have things to spare, let us swap.",
+		"ui.trade.leaves": "Leaves in %d d",
+		"ui.trade.restock": "New goods in %d d",
+		"ui.trade.have": "Have %d",
+		"ui.trade.got": "You received %s",
+		"ui.trade.sold_out": "Everything on offer has been traded",
+		"ui.trade.pick": "Pick one item on the right to give",
+		"ui.tile.trader.merchant": "Wandering trader: enter to barter · leaves in %d d",
+		"ui.tile.trader.camp": "Survivor camp: barter, campfire, safe sleep · new goods in %d d",
+		"ui.reason.no_trader": "Nobody to trade with",
+		"ui.reason.trade_done": "Traded",
+		"ui.reason.relic_owned": "You already own this relic",
+		"ui.reason.trade_short": "Not enough of that item",
+		"ui.reason.trade_bag_full": "Your bag is full, so you cannot take it",
 		"ui.action.burn_nest": "Burn Nest",
 		"ui.action.burn_nest_done": "Nest destroyed (AP-%d)",
 		"ui.reason.missing_torch": "Needs a torch",
@@ -1668,6 +1703,23 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.track_pct": "足跡の発見率(%)",
 		"ui.dev.crisis_interval": "危機の間隔(日)",
 		"ui.dev.nest_interval": "巣の間隔(日)",
+		"ui.action.trade": "物々交換",
+		"ui.trade.accept": "交換する",
+		"ui.trade.talk.merchant": "旅の途中では品物がお金だ。気に入った物はあるかい？",
+		"ui.trade.talk.camp": "いらっしゃい。余った物があれば交換しましょう。",
+		"ui.trade.leaves": "%d日後に出発",
+		"ui.trade.restock": "%d日後に新しい品",
+		"ui.trade.have": "所持 %d",
+		"ui.trade.got": "%sを受け取りました",
+		"ui.trade.sold_out": "用意した品はすべて交換しました",
+		"ui.trade.pick": "右側から渡す物を一つ選んでください",
+		"ui.tile.trader.merchant": "旅の商人: 入ると物々交換 · %d日後に出発",
+		"ui.tile.trader.camp": "生存者キャンプ: 物々交換、焚き火、安全な寝床 · %d日後に新しい品",
+		"ui.reason.no_trader": "交換する相手がいない",
+		"ui.reason.trade_done": "交換済み",
+		"ui.reason.relic_owned": "すでに持っている遺物です",
+		"ui.reason.trade_short": "品物が足りません",
+		"ui.reason.trade_bag_full": "バッグがいっぱいで受け取れません",
 		"ui.action.burn_nest": "巣を燃やす",
 		"ui.action.burn_nest_done": "巣を除去 (AP-%d)",
 		"ui.reason.missing_torch": "たいまつが必要",
@@ -2564,6 +2616,10 @@ func get_enemy_stat_multiplier(key: String, at_day: int = 0) -> float:
 ## 무기·방어구가 나오는 비율 (%)
 func get_gear_drop_pct() -> int:
 	return _get_difficulty_int("gear_drop_pct")
+
+
+func get_trade_rate_pct() -> int:
+	return _get_difficulty_int("trade_rate_pct")
 
 
 func get_zero_ap_hp_penalty() -> int:
@@ -4814,6 +4870,9 @@ func evaluate_sleep_zone(tile_summary: Dictionary = {}, noise_summary: Dictionar
 	elif poi_type == SpecialTiles.HOT_SPRING:
 		is_safe = true
 		reason = "온천 휴식"
+	elif StringName(str(tile_summary.get("trader", ""))) == TradeSystem.CAMP:
+		is_safe = true
+		reason = "생존자 캠프"
 	elif poi_type == &"house" or poi_type == &"tent" or poi_type == &"supply_post":
 		is_safe = true
 		reason = "%s 은신처" % (poi_label if not poi_label.is_empty() else "시설")
@@ -5386,14 +5445,17 @@ func grant_relic(relic_id: String) -> Dictionary:
 func try_grant_random_relic(chance: float, rng: RandomNumberGenerator) -> Dictionary:
 	if chance <= 0.0 or rng == null or rng.randf() >= chance:
 		return {}
+	var picked: Dictionary = pick_unowned_relic(rng)
+	return picked if add_relic(picked) else {}
+
+
+## 아직 없는 유물 하나를 고르기만 한다. 다 가졌으면 빈 값.
+func pick_unowned_relic(rng: RandomNumberGenerator) -> Dictionary:
 	var candidates: Array[Dictionary] = []
 	for relic: Dictionary in RELIC_POOL:
 		if not has_relic(str(relic["id"])):
 			candidates.append(relic)
-	if candidates.is_empty():
-		return {}
-	var picked: Dictionary = candidates[rng.randi_range(0, candidates.size() - 1)].duplicate(true)
-	return picked if add_relic(picked) else {}
+	return {} if candidates.is_empty() else candidates[rng.randi_range(0, candidates.size() - 1)].duplicate(true)
 
 
 ## 전투 승리 시 적 위협도에 따른 유물 드롭을 판정한다.

@@ -79,6 +79,7 @@ const AMMO_ITEM_ID: String = "ammo_box"
 const TRAP_ITEM_ID: String = "snare"
 const TRAP_DEFAULT_USES: int = 4
 const NO_NOISE_SOURCE: Vector2i = Vector2i(999999, 999999)
+const NO_TRADE: Vector2i = Vector2i(-1, -1)
 const LEFT_PANEL_WIDTH: float = 392.0
 const RIGHT_PANEL_WIDTH: float = 310.0
 const COMBAT_POPUP_WIDTH: float = 360.0
@@ -439,6 +440,16 @@ var _event_risky_button: Button = null
 # GDD v0.3: 전리품 [획득] / [취소] 다이얼로그 (40장 + 근력 보정 한도 제어) + 시안 B 루팅/보상 드래프트
 var _pending_loot_offer: Dictionary = {}
 var _loot_modal_layer: CenterContainer = null
+var _trade_layer: CenterContainer = null # 상인·캠프와 물건을 바꾸는 창
+var _trade_title_label: Label = null
+var _trade_art_rect: TextureRect = null
+var _trade_talk_label: Label = null
+var _trade_offer_list: VBoxContainer = null
+var _trade_status_label: Label = null
+var _trade_accept_button: Button = null
+var _trade_want_buttons: Dictionary = {} # Vector2i(제안, 줄 물건) -> Button
+var _trade_selected: Vector2i = NO_TRADE # 고른 (제안, 줄 물건)
+var _trade_message: Dictionary = {} # 방금 한 교환 결과
 var _loot_popup_panel: PanelContainer = null
 var _loot_title_label: Label = null
 var _loot_weight_label: Label = null
@@ -831,6 +842,7 @@ var _wash_button: Button = null
 var _collect_water_button: Button = null
 var _campfire_button: Button = null
 var _burn_nest_button: Button = null
+var _trade_button: Button = null
 var _deep_search_button: Button = null
 var _radio_button: Button = null
 var _research_button: Button = null
@@ -1197,6 +1209,7 @@ func _finish_turn() -> int:
 	_pass_hunting_night(next_day) # 자동 저장보다 먼저 처리해 불러와도 결과가 남게 한다
 	_pass_crisis_night(next_day)
 	_pass_nest_night(next_day)
+	_pass_trader_night(next_day)
 	var rest_res: Dictionary = {}
 	if _is_player_alive() and _game_state.has_method("apply_sleep_rest_recovery"):
 		var rest_v: Variant = _game_state.call("apply_sleep_rest_recovery", zone_info)
@@ -1723,6 +1736,8 @@ func refresh_localization() -> void:
 		_refresh_backpack_modal()
 	if _loot_popup_panel != null and is_instance_valid(_loot_popup_panel) and not _pending_loot_offer.is_empty():
 		_refresh_loot_dialog()
+	if is_trade_open():
+		_refresh_trade_window()
 	if _main_menu_layer != null and is_instance_valid(_main_menu_layer) and _main_menu_layer.visible:
 		open_main_menu(_main_menu_save_path)
 	if _combat_popup_layer != null and is_instance_valid(_combat_popup_layer) and _combat_popup_layer.visible and not _last_combat_popup_enemy_id.is_empty():
@@ -2341,7 +2356,8 @@ func _resume_tile_event() -> void:
 		if _try_finish_special_ending(here):
 			return
 		if not bool(_try_run_map_event(here, &"resume").get("triggered", false)) and not _try_story_event(here, false):
-			_try_hunting(here)
+			if not _try_hunting(here):
+				_try_meet_trader()
 
 
 # ==============================================================================
@@ -2565,6 +2581,335 @@ func _on_burn_nest_pressed() -> void:
 
 
 # ==============================================================================
+# 떠돌이 상인과 생존자 캠프 (규칙은 TradeSystem)
+# ==============================================================================
+func _pass_trader_night(day: int) -> void:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid == null or not _is_player_alive() or _is_player_victory():
+		return
+	var night: Dictionary = TradeSystem.pass_night(grid, day)
+	for _coord: Vector2i in night["left"]:
+		_append_log("상인", "떠돌이 상인이 길을 떠났습니다", COLOR_MUTED)
+	for arrival: Dictionary in night["born"]:
+		var found: Dictionary = {"type": arrival["kind"], "category": "trader", "coord": arrival["coord"]}
+		_append_log("상인" if arrival["kind"] == TradeSystem.MERCHANT else "캠프", _format_discovery(found), COLOR_OK)
+		_pending_discoveries.append(found) # 아침 창이 닫힌 뒤에 뜬다
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		_hex_map_view.call("queue_redraw")
+
+
+func _get_current_trader() -> StringName:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	return TradeSystem.get_kind(grid, grid.player_coord) if grid != null else &""
+
+
+## 상인이나 캠프가 있는 칸에 들어서면 교환 창을 연다.
+func _try_meet_trader() -> bool:
+	return not _get_current_trader().is_empty() and open_trade()
+
+
+func is_trade_open() -> bool:
+	return _trade_layer != null and is_instance_valid(_trade_layer) and _trade_layer.visible
+
+
+func open_trade() -> bool:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid == null or not _can_start_special_action() or is_trade_open():
+		return false
+	var met: Dictionary = TradeSystem.meet(grid, _game_state, int(_game_state.get("day")))
+	if met.is_empty():
+		return false
+	if bool(met["first"]):
+		if met["kind"] == TradeSystem.CAMP:
+			_append_log("캠프", "생존자들이 불가에 자리를 내주었습니다. 정신력 +%d" % int(met["sanity"]), COLOR_OK)
+		else:
+			_append_log("상인", "떠돌이 상인을 만났습니다", COLOR_OK)
+		refresh_from_state()
+		_handle_ironman_autosave(&"trade")
+	_trade_selected = NO_TRADE
+	_trade_message = {}
+	if not _ui_built:
+		return true
+	_ensure_trade_window()
+	_trade_layer.move_to_front()
+	_trade_layer.visible = true
+	_sync_board_chrome_for_modals()
+	_refresh_trade_window()
+	return true
+
+
+func close_trade() -> void:
+	if not is_trade_open():
+		return
+	_trade_layer.visible = false
+	_sync_board_chrome_for_modals()
+
+
+## 줄 물건을 고른다. 고른 것을 다시 누르면 취소한다.
+func select_trade_want(offer_index: int, want_index: int) -> void:
+	var picked: Vector2i = Vector2i(offer_index, want_index)
+	_trade_selected = NO_TRADE if _trade_selected == picked else picked
+	_trade_message = {}
+	_refresh_trade_window()
+
+
+func trigger_trade() -> Dictionary:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid == null or not _can_start_special_action():
+		return {"ok": false, "reason": &"action_blocked"}
+	var res: Dictionary = TradeSystem.trade(grid, _game_state, _trade_selected.x, _trade_selected.y)
+	if not bool(res["ok"]):
+		return res
+	_trade_selected = NO_TRADE
+	_trade_message = res
+	_play_sfx(&"sfx_card_draw")
+	_append_log("교환", "%s 주고 %s 받음" % [_format_trade_item(res["paid"], res["paid_count"]), _format_trade_item(res["give"], res["count"], bool(res["relic"]))], COLOR_OK)
+	refresh_from_state()
+	_refresh_trade_window()
+	_handle_ironman_autosave(&"trade")
+	return res
+
+
+func _on_trade_pressed() -> void:
+	open_trade()
+
+
+func _on_trade_accept_pressed() -> void:
+	trigger_trade()
+
+
+func _format_trade_item(item_id: String, count: int, is_relic: bool = false) -> String:
+	var item_name: String = _get_trade_item_name(item_id, is_relic)
+	return "%s ×%d" % [item_name, count] if count > 1 else item_name
+
+
+func _get_trade_item_name(item_id: String, is_relic: bool) -> String:
+	if not is_relic:
+		return _get_item_display_name({"id": item_id}, false)
+	for relic: Dictionary in GameStateScript.RELIC_POOL:
+		if str(relic["id"]) == item_id:
+			return str(relic["name"])
+	return item_id
+
+
+func _get_trade_item_description(item_id: String, is_relic: bool) -> String:
+	if not is_relic:
+		return _get_item_display_description({"id": item_id}).replace("\n", " ").strip_edges()
+	for relic: Dictionary in GameStateScript.RELIC_POOL:
+		if str(relic["id"]) == item_id:
+			return str(relic["desc"])
+	return ""
+
+
+func _get_trade_item_texture(item_id: String, is_relic: bool) -> Texture2D:
+	return _load_cached_item_texture("%s%s.png" % [RELIC_ICON_DIR, item_id]) if is_relic else _get_item_art_texture({"id": item_id})
+
+
+func _ensure_trade_window() -> void:
+	if _trade_layer != null or _root_control == null:
+		return
+	_trade_layer = CenterContainer.new()
+	_trade_layer.name = "TradeLayer"
+	_trade_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_trade_layer.offset_top = 64.0
+	_trade_layer.offset_bottom = -8.0
+	_trade_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_trade_layer.visible = false
+	_root_control.add_child(_trade_layer)
+	_trade_layer.add_child(_create_dialog_backdrop())
+
+	var panel: PanelContainer = PanelContainer.new()
+	panel.name = "TradePanel"
+	panel.custom_minimum_size = Vector2(1080.0, 0.0)
+	panel.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(22.0, 14.0, 22.0, 16.0)))
+	_trade_layer.add_child(panel)
+	var page: VBoxContainer = VBoxContainer.new()
+	page.add_theme_constant_override("separation", 8)
+	panel.add_child(page)
+
+	var header: HBoxContainer = HBoxContainer.new()
+	page.add_child(header)
+	_trade_title_label = _create_kit_label("", 23, UiThemeB.COLOR_WOOD_DARK)
+	_trade_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_trade_title_label)
+	_add_corner_close_button(header, close_trade)
+
+	var columns: HBoxContainer = HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 16)
+	page.add_child(columns)
+	var host: VBoxContainer = VBoxContainer.new()
+	host.custom_minimum_size.x = 210.0
+	host.add_theme_constant_override("separation", 8)
+	columns.add_child(host)
+	_trade_art_rect = _create_icon_rect(null, 200.0)
+	host.add_child(_trade_art_rect)
+	_trade_talk_label = _create_kit_label("", 18, COLOR_TEXT)
+	_trade_talk_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_trade_talk_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	host.add_child(_trade_talk_label)
+	_trade_offer_list = VBoxContainer.new()
+	_trade_offer_list.name = "TradeOfferList"
+	_trade_offer_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trade_offer_list.add_theme_constant_override("separation", 8)
+	columns.add_child(_trade_offer_list)
+
+	var footer: HBoxContainer = HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 16)
+	page.add_child(footer)
+	_trade_status_label = _create_kit_label("", 18, COLOR_TEXT)
+	_trade_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trade_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_trade_status_label.custom_minimum_size.y = 52.0
+	_trade_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	footer.add_child(_trade_status_label)
+	_trade_accept_button = _create_button("", _on_trade_accept_pressed)
+	_trade_accept_button.name = "TradeAcceptButton"
+	_bind_tr(_trade_accept_button, "ui.trade.accept", "교환하기")
+	_trade_accept_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_trade_accept_button.custom_minimum_size = Vector2(240.0, 50.0)
+	UiThemeB.apply_button_theme(_trade_accept_button, &"menu_gold")
+	footer.add_child(_trade_accept_button)
+	apply_responsive_layout()
+
+
+func _refresh_trade_window() -> void:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	var kind: StringName = _get_current_trader()
+	if _trade_layer == null or grid == null or kind.is_empty():
+		return
+	var day: int = int(_game_state.get("day"))
+	var days_left: int = TradeSystem.get_days_left(grid, grid.player_coord, day)
+	var is_merchant: bool = kind == TradeSystem.MERCHANT
+	_trade_title_label.text = str(TradeSystem.LABELS[kind])
+	_trade_art_rect.texture = _get_trimmed_icon(TradeSystem.ART_PATHS[kind])
+	_trade_talk_label.text = "%s\n%s" % [
+		_tr("ui.trade.talk.%s" % kind, ""),
+		_tr("ui.trade.leaves" if is_merchant else "ui.trade.restock", "", [days_left]),
+	]
+	_clear_container_children(_trade_offer_list)
+	_trade_want_buttons.clear()
+	var offers: Array = grid.traders[grid.player_coord]["offers"]
+	for i: int in range(offers.size()):
+		_add_trade_offer_row(i, offers[i])
+	_refresh_trade_status(grid, offers)
+
+
+## 한 줄: [받는 물건과 설명] ← [줄 수 있는 물건 세 가지]. 모자란 물건은 눌리지 않고 가진 수만 보여 준다.
+func _add_trade_offer_row(offer_index: int, offer: Dictionary) -> void:
+	var is_done: bool = bool(offer["done"])
+	var card: PanelContainer = PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND.lightened(0.03), UiThemeB.COLOR_GOLD_DARK if _trade_selected.x == offer_index else UiThemeB.COLOR_SAND_DEEP.darkened(0.14), 2 if _trade_selected.x == offer_index else 1, 10, 12.0, 6.0))
+	card.modulate.a = 0.55 if is_done else 1.0
+	_trade_offer_list.add_child(card)
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	card.add_child(row)
+
+	row.add_child(_create_icon_rect(_get_trade_item_texture(offer["give"], bool(offer["relic"])), 72.0))
+	var texts: VBoxContainer = VBoxContainer.new()
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	texts.alignment = BoxContainer.ALIGNMENT_CENTER
+	texts.add_theme_constant_override("separation", 0)
+	row.add_child(texts)
+	var name_label: Label = _create_kit_label(_format_trade_item(offer["give"], int(offer["count"]), bool(offer["relic"])), 20, UiThemeB.COLOR_WOOD_DARK)
+	name_label.clip_text = true
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	texts.add_child(name_label)
+	var note: Label = _create_kit_label(_get_trade_item_description(offer["give"], bool(offer["relic"])), 18, COLOR_MUTED)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.max_lines_visible = 3
+	note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	note.custom_minimum_size.y = 72.0
+	texts.add_child(note)
+
+	if is_done:
+		var done_label: Label = _create_kit_label(_tr("ui.reason.trade_done", "교환 완료"), 20, COLOR_OK)
+		done_label.custom_minimum_size.x = 150.0
+		done_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.add_child(done_label)
+		return
+	var wants: Array = offer["wants"]
+	for i: int in range(wants.size()):
+		row.add_child(_create_trade_want_button(Vector2i(offer_index, i), wants[i]))
+
+
+func _create_trade_want_button(key: Vector2i, want: Dictionary) -> Button:
+	var have: int = TradeSystem.get_payable_indices(_game_state, want["id"]).size()
+	var is_enough: bool = have >= int(want["count"])
+	var is_selected: bool = _trade_selected == key
+	var button: Button = Button.new()
+	button.name = "TradeWant_%d_%d" % [key.x, key.y]
+	button.custom_minimum_size = Vector2(148.0, 116.0)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.disabled = not is_enough
+	button.toggle_mode = false
+	for state: String in ["normal", "hover", "pressed", "disabled"]:
+		button.add_theme_stylebox_override(state, UiThemeB.create_panel_style(
+			UiThemeB.COLOR_GOLD_SOFT if is_selected else (UiThemeB.COLOR_CREAM if is_enough else UiThemeB.COLOR_SAND),
+			UiThemeB.COLOR_GOLD_DARK if is_selected or state == "hover" else UiThemeB.COLOR_SAND_DEEP.darkened(0.14),
+			3 if is_selected else 1, 8, 6.0, 4.0
+		))
+	button.pressed.connect(select_trade_want.bind(key.x, key.y))
+	var box: VBoxContainer = VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 0)
+	button.add_child(box)
+	var icon: TextureRect = _create_icon_rect(_get_trade_item_texture(want["id"], false), 48.0)
+	icon.modulate.a = 1.0 if is_enough else 0.5
+	var top: HBoxContainer = HBoxContainer.new()
+	top.alignment = BoxContainer.ALIGNMENT_CENTER
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(icon)
+	var count_label: Label = _create_kit_label("×%d" % int(want["count"]), 22, COLOR_TEXT if is_enough else COLOR_MUTED) # 이름이 길어 잘려도 개수는 보인다
+	count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(count_label)
+	box.add_child(top)
+	for spec: Array in [
+		[_get_trade_item_name(want["id"], false), COLOR_TEXT if is_enough else COLOR_MUTED],
+		[_tr("ui.trade.have", "보유 %d", [have]), COLOR_OK if is_enough else COLOR_WARN],
+	]:
+		var label: Label = _create_kit_label(spec[0], 18, spec[1])
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.clip_text = true
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(label)
+	_trade_want_buttons[key] = button
+	return button
+
+
+func _refresh_trade_status(grid: HexGrid, offers: Array) -> void:
+	_trade_accept_button.disabled = true
+	var color: Color = COLOR_MUTED
+	if _trade_selected == NO_TRADE:
+		if not _trade_message.is_empty():
+			_trade_status_label.text = _tr("ui.trade.got", "%s을(를) 받았습니다", [tr(_format_trade_item(_trade_message["give"], _trade_message["count"], bool(_trade_message["relic"])))])
+			color = COLOR_OK
+		elif offers.all(func(offer: Dictionary) -> bool: return bool(offer["done"])):
+			_trade_status_label.text = _tr("ui.trade.sold_out", "준비한 물건을 모두 바꿨습니다")
+		else:
+			_trade_status_label.text = _tr("ui.trade.pick", "오른쪽에서 내줄 물건을 하나 고르세요")
+	else:
+		var offer: Dictionary = offers[_trade_selected.x]
+		var want: Dictionary = offer["wants"][_trade_selected.y]
+		var reason: StringName = TradeSystem.get_block_reason(grid, _game_state, _trade_selected.x, _trade_selected.y)
+		_trade_accept_button.disabled = not reason.is_empty()
+		if reason.is_empty():
+			var count: int = int(_game_state.call("get_card_count"))
+			_trade_status_label.text = "%s → %s\n%s" % [
+				tr(_format_trade_item(want["id"], int(want["count"]))), tr(_format_trade_item(offer["give"], int(offer["count"]), bool(offer["relic"]))),
+				_tr("ui.loot.after", "가방: %d → %d / %d장", [count, count + TradeSystem.get_card_delta(offer, want), int(_game_state.call("get_card_limit"))]),
+			]
+			color = COLOR_TEXT
+		else:
+			_trade_status_label.text = _format_survival_block_reason(reason)
+			color = COLOR_WARN
+	_trade_status_label.add_theme_color_override("font_color", color)
+
+
+# ==============================================================================
 # 특수 타일: 발견과 진입 효과 기록, 심층 수색, 통신탑, 연구소 (규칙은 SpecialTiles와 ForagingSystem)
 # ==============================================================================
 func _get_current_special() -> StringName:
@@ -2573,6 +2918,12 @@ func _get_current_special() -> StringName:
 
 
 func _format_discovery(found: Dictionary) -> String:
+	if str(found["category"]) == "trader":
+		var here: Vector2i = _get_current_player_coord()
+		var place: Array = [_get_direction_label(here, found["coord"]), HexGrid.hex_distance(here, found["coord"])]
+		if found["type"] == TradeSystem.MERCHANT:
+			return "%s %d칸에 떠돌이 상인이 왔습니다. %d일 동안 머뭅니다" % (place + [TradeSystem.MERCHANT_STAY_DAYS])
+		return "%s %d칸에서 생존자 캠프의 연기가 보입니다" % place
 	var label: String = str(SpecialTiles.TYPES[found["type"]]["label"])
 	match str(found["category"]):
 		SpecialTiles.WONDER:
@@ -3001,6 +3352,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 		_reset_run_stats()
 		_clear_pending_map_event()
 		_clear_pending_loot_offer()
+		close_trade()
 		_hide_combat_popup()
 		close_backpack_modal()
 		close_action_toast()
@@ -3294,6 +3646,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	_resume_event_after_sleep = false
 	_clear_pending_map_event()
 	_clear_pending_loot_offer()
+	close_trade()
 	_hide_combat_popup()
 	close_backpack_modal()
 	close_action_toast()
@@ -6239,6 +6592,8 @@ func _build_bottom_action_panel() -> void:
 	_trap_button.visible = false # 덫을 가졌거나 덫 위에 있을 때만 나온다
 	_burn_nest_button = _add_action_row("burn_nest", _on_burn_nest_pressed, "res://art/items/torch.png")
 	_burn_nest_button.visible = false # 둥지 위에서만 나온다
+	_trade_button = _add_action_row("trade", _on_trade_pressed, TradeSystem.ART_PATHS[TradeSystem.MERCHANT])
+	_trade_button.visible = false # 상인이나 캠프가 있는 칸에서만 나온다
 	_deep_search_button = _add_action_row("deep_search", _on_deep_search_pressed, "res://art/items/crowbar.png")
 	_deep_search_button.visible = false # 건물이나 약탈꾼 마을에서만 나온다
 	_radio_button = _add_action_row("radio", _on_radio_pressed, "res://art/items/radio_clue.png")
@@ -6360,6 +6715,8 @@ func _get_action_ap_cost(action_id: String) -> int:
 		return 0
 	if action_id == "burn_nest":
 		return NestSystem.BURN_AP
+	if action_id == "trade":
+		return 0
 	if action_id == "deep_search":
 		return SpecialTiles.DEEP_AP
 	if action_id == "cross":
@@ -7016,6 +7373,7 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	_cross_button.visible = not crossing.is_empty()
 	var on_trap: bool = _is_on_own_trap()
 	_burn_nest_button.visible = _is_on_nest()
+	_trade_button.visible = not _get_current_trader().is_empty()
 	var special: StringName = _get_current_special()
 	_deep_search_button.visible = SpecialTiles.can_deep_search(special)
 	_radio_button.visible = special == SpecialTiles.RADIO
@@ -7075,6 +7433,8 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 		_set_action_row_state("trap", &"" if on_trap else get_place_trap_block_reason())
 	if _burn_nest_button.visible:
 		_set_action_row_state("burn_nest", NestSystem.get_burn_block_reason(_resolve_active_hex_grid(), _game_state))
+	if _trade_button.visible:
+		_set_action_row_state("trade", &"")
 	if _deep_search_button.visible and foraging != null:
 		_set_action_row_state("deep_search", foraging.call("get_deep_search_block_reason", coord, _game_state))
 	if _radio_button.visible:
@@ -7930,6 +8290,9 @@ func update_tile_info(summary: Dictionary) -> void:
 		status_lines.append(_tr("ui.tile.trap", "덫: 남은 %d회 · 좀비·들개 피해 %d · 사람은 비켜 감", [int(summary["trap"]), HexGrid.TRAP_DAMAGE]))
 	if int(summary.get("nest_days", -1)) > 0:
 		status_lines.append(_tr("ui.tile.nest", "좀비 둥지: %d일 뒤 좀비가 나옴 · 이 칸에서 횃불 1개, %dAP로 태움", [int(summary["nest_days"]), NestSystem.BURN_AP]))
+	var trader: StringName = StringName(str(summary.get("trader", "")))
+	if not trader.is_empty():
+		status_lines.append(_tr("ui.tile.trader.%s" % trader, "", [TradeSystem.get_days_left(_resolve_active_hex_grid(), coord, int(_game_state.get("day")))]))
 	var animal: Dictionary = summary.get("animal", {}) as Dictionary
 	if not animal.is_empty():
 		var animal_name: String = _get_animal_name(animal["species"])
@@ -9560,7 +9923,7 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 	var tile_event: Dictionary = _try_run_map_event(coord, &"move")
 	if not bool(tile_event.get("triggered", false)) and _try_story_event(coord, not loud_noise):
 		return
-	if _try_hunting(coord):
+	if _try_hunting(coord) or _try_meet_trader():
 		return
 	if not loud_noise and not bool(tile_event.get("triggered", false)) and not has_pending_map_event():
 		_try_move_spawn(coord)
@@ -11374,7 +11737,7 @@ func _is_ribbon_reduced() -> bool:
 
 
 func _is_any_book_modal_open() -> bool:
-	return is_backpack_modal_open() or is_manual_combat_active() or is_enemy_intel_open() or is_save_load_modal_open() or is_sleep_summary_visible() or is_loot_dialog_visible()
+	return is_backpack_modal_open() or is_manual_combat_active() or is_enemy_intel_open() or is_save_load_modal_open() or is_sleep_summary_visible() or is_loot_dialog_visible() or is_trade_open()
 
 
 func _setup_audio() -> void:
@@ -11756,7 +12119,7 @@ func _veil_new_modals() -> void:
 		popup = _popup_text_column
 	elif _is_combat_motion or _is_dice_rolling():
 		popup = _combat_popup_layer
-	for layer: CanvasItem in [_event_modal_layer, _loot_modal_layer, _sleep_modal_layer, _end_modal_layer, _combat_session_layer if is_board_motion else null, popup]:
+	for layer: CanvasItem in [_event_modal_layer, _loot_modal_layer, _trade_layer, _sleep_modal_layer, _end_modal_layer, _combat_session_layer if is_board_motion else null, popup]:
 		if layer != null and layer.is_visible_in_tree() and not _veiled_layers.has(layer):
 			layer.modulate.a = 0.0
 			_veiled_layers.append(layer)
@@ -17629,6 +17992,8 @@ func _refresh_special_guide() -> void:
 
 
 func _get_special_art_path(type: StringName) -> String:
+	if TradeSystem.ART_PATHS.has(type):
+		return TradeSystem.ART_PATHS[type]
 	return "res://art/miniatures/poi_%s.png" % SpecialTiles.to_poi(type)
 
 

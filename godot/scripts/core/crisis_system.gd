@@ -106,7 +106,7 @@ static func spawn_horde(grid: HexGrid, size: int, direction: int, day: int) -> A
 		var distance: int = HexGrid.hex_distance(grid.player_coord, coord)
 		if distance < HORDE_DISTANCE.x or distance > HORDE_DISTANCE.y or grid.get_terrain(coord) == HexGrid.TERRAIN_MARSH:
 			continue
-		if not grid.get_tile_entity(coord).is_empty() or grid.has_tile_campfire(coord):
+		if not grid.get_tile_entity(coord).is_empty() or grid.is_spawn_blocked(coord):
 			continue
 		var angle: float = absf(aim.angle_to(HexGrid.axial_to_pixel(coord - grid.player_coord, 1.0)))
 		candidates.append([floori(angle / (PI / 6.0)), rng.randf(), coord])

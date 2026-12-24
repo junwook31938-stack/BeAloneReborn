@@ -115,6 +115,7 @@ const COLOR_FOOTPRINT: Color = Color(0.30, 0.19, 0.10, 0.95)
 const COLOR_FOOTPRINT_EDGE: Color = Color(1.0, 0.97, 0.88, 0.95)
 const FOOTPRINT_COUNT: int = 3
 const ANIMAL_PIECE_SCALE: Dictionary = {&"rabbit": 1.44, &"deer": 1.86} # 그림 한 변의 크기 (hex_size 배수)
+const TRADER_PIECE_SCALE: Dictionary = {&"merchant": 1.40, &"camp": 2.05}
 const POI_PIECE_SCALE: float = 1.62 # 집·텐트·풍차·보급소·동굴. 그림 둘레에 여백이 있어 보이는 폭은 이것의 약 2/3
 const POI_TENT_PIECE_SCALE: float = 1.86 # 텐트 그림은 납작해서 같은 배율이면 작아 보인다
 const PIECE_OUTLINE_ALPHA: float = 0.30 # 시설·이벤트 그림의 짙은 테두리. 풀밭이나 강 위에서도 윤곽이 보이게 한다
@@ -1859,13 +1860,24 @@ func _draw_tile_markers(
 			if not is_depleted:
 				_draw_piece_outline(poi_tex, p_rect, Rect2(Vector2.ZERO, poi_tex.get_size()), alpha)
 			draw_texture_rect(poi_tex, p_rect, false, Color(1.0, 1.0, 1.0, p_alpha))
-	if has_camp:
+	var trader: StringName = TradeSystem.get_kind(grid, coord)
+	if has_camp and trader != TradeSystem.CAMP: # 캠프 그림에는 불이 들어 있다
 		var camp_tex: Texture2D = _load_board_piece_texture("res://art/miniatures/poi_campfire.png")
 		if camp_tex != null:
 			var c_sz: float = hex_size * 0.86
 			var c_offset: Vector2 = Vector2(hex_size * 0.34, hex_size * 0.16) if (coord == grid.player_coord or poi_type != HexGrid.POI_NONE) else Vector2.ZERO
 			var c_rect: Rect2 = Rect2(center.x + c_offset.x - c_sz * 0.5, center.y + c_offset.y - c_sz * 0.58, c_sz, c_sz)
 			draw_texture_rect(camp_tex, c_rect, false, Color(1.0, 1.0, 1.0, alpha))
+	if not trader.is_empty():
+		var trader_tex: Texture2D = _load_board_piece_texture(TradeSystem.ART_PATHS[trader])
+		if trader_tex != null:
+			var t_sz: float = hex_size * TRADER_PIECE_SCALE[trader]
+			var t_shift: Vector2 = Vector2.ZERO # 플레이어가 서 있으면 상인은 옆으로, 캠프는 뒤로 비켜 그린다
+			if coord == grid.player_coord:
+				t_shift = Vector2(0.50, 0.0) if trader == TradeSystem.MERCHANT else Vector2(0.0, -0.30)
+			var t_rect: Rect2 = Rect2(center + t_shift * hex_size - Vector2(t_sz * 0.5, t_sz * 0.62), Vector2(t_sz, t_sz))
+			_draw_piece_outline(trader_tex, t_rect, Rect2(Vector2.ZERO, trader_tex.get_size()), alpha)
+			draw_texture_rect(trader_tex, t_rect, false, Color(1.0, 1.0, 1.0, alpha))
 	if grid.nests.has(coord):
 		var nest_tex: Texture2D = _load_board_piece_texture("res://art/miniatures/poi_nest.png")
 		if nest_tex != null:

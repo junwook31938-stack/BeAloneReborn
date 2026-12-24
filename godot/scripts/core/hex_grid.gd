@@ -221,6 +221,7 @@ var last_player_coord: Vector2i = Vector2i.ZERO
 var animal_trail: Dictionary = {} # 토끼·사슴 발자국 한 줄기 (HuntingSystem 참고)
 var next_trail_day: int = 0 # 이 날부터 새 발자국을 찾을 수 있다
 var nests: Dictionary = {} # 좀비 둥지: 칸 -> 생긴 날 (NestSystem 참고)
+var traders: Dictionary = {} # 떠돌이 상인과 생존자 캠프: 칸 -> 상태 (TradeSystem 참고)
 var last_special_visit: Dictionary = {} # 마지막 이동에서 특수 타일이 준 효과 (SpecialTiles.enter_tile 참고)
 var last_track_step: StringName = &"" # 마지막 이동에서 발자국에 일어난 일 (HuntingSystem.enter_tile 참고)
 ## 연속 도로 이동 보너스: 도로 1칸(1AP)을 걸으면 이어지는 다음 도로 칸은 0AP로 이동한다.
@@ -296,6 +297,7 @@ func clear() -> void:
 	animal_trail = {}
 	next_trail_day = 0
 	nests.clear()
+	traders.clear()
 	_new_discoveries.clear()
 	noise_alert.clear()
 	road_bonus_ready = false
@@ -447,6 +449,7 @@ func _can_walk_through(coord: Vector2i) -> bool:
 	return (
 		event_state != &"active" and event_state != &"unknown"
 		and not nests.has(coord)
+		and not traders.has(coord)
 		and not SpecialTiles.is_hazard(get_special_type(coord))
 		and (get_visibility(coord) != VisibilityState.VISIBLE or get_tile_entity(coord).is_empty())
 	)
@@ -1195,6 +1198,11 @@ func has_tile_campfire(coord: Vector2i) -> bool:
 	return bool((_tiles[coord] as Dictionary).get("has_campfire", false))
 
 
+## 불을 피운 칸과 상인·캠프가 있는 칸에는 적이 나타나지 않는다.
+func is_spawn_blocked(coord: Vector2i) -> bool:
+	return has_tile_campfire(coord) or traders.has(coord)
+
+
 ## 맵 위 적 상한 (일차·소음에 따라 4~8체 × 난이도). 모든 스폰이 함께 지킨다.
 static func get_enemy_cap(day: int, noise_level: int = 0, density_mult: float = 1.0, cap_min: int = ENEMY_CAP_MIN, cap_max: int = ENEMY_CAP_MAX) -> int:
 	var base_cap: int = clampi(cap_min + int((maxi(1, day) - 1) / 2) + (1 if noise_level >= 6 else 0), cap_min, maxi(cap_min, cap_max))
@@ -1260,7 +1268,7 @@ func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_
 		var covered: Array[Vector2i] = []
 		for c: Vector2i in reachable:
 			var dist: int = hex_distance(source, c)
-			if dist < 2 or dist > 3 or hex_distance(player_coord, c) < 2 or not get_tile_entity(c).is_empty() or has_tile_campfire(c):
+			if dist < 2 or dist > 3 or hex_distance(player_coord, c) < 2 or not get_tile_entity(c).is_empty() or is_spawn_blocked(c):
 				continue
 			if get_visibility(c) != VisibilityState.VISIBLE:
 				hidden.append(c)
@@ -1314,7 +1322,7 @@ func spawn_hidden_enemy(day: int, noise_level: int, rng: RandomNumberGenerator) 
 	var others: Array[Vector2i] = []
 	for c: Vector2i in _get_walk_distances(player_coord, 6):
 		var dist: int = hex_distance(player_coord, c)
-		if dist < 2 or dist > 4 or get_visibility(c) == VisibilityState.VISIBLE or not get_tile_entity(c).is_empty() or has_tile_campfire(c):
+		if dist < 2 or dist > 4 or get_visibility(c) == VisibilityState.VISIBLE or not get_tile_entity(c).is_empty() or is_spawn_blocked(c):
 			continue
 		if get_terrain(c) == TERRAIN_FOREST or get_terrain(c) == TERRAIN_RUINS or is_road_tile(c):
 			preferred.append(c)
@@ -1420,7 +1428,7 @@ func spawn_dynamic_enemies_for_day(day: int, noise_level: int = 0, spawn_seq: in
 		var c: Vector2i = key as Vector2i
 		if c == player_coord or not is_passable(c):
 			continue
-		if not get_tile_entity(c).is_empty() or has_tile_campfire(c):
+		if not get_tile_entity(c).is_empty() or is_spawn_blocked(c):
 			continue
 		var dist: int = hex_distance(player_coord, c)
 		if dist >= 2 and dist <= 4:
@@ -1536,7 +1544,7 @@ func _would_trap_kill(coord: Vector2i, ent: Dictionary) -> bool:
 
 ## 덫을 알아보는 적은 그 칸을 막힌 칸으로 본다. 플레이어가 서 있는 칸은 덫을 피해 돌아 들어와 공격한다.
 func _is_trap_blocked(coord: Vector2i, avoid_trap: bool) -> bool:
-	return avoid_trap and coord != player_coord and get_tile_trap(coord) > 0
+	return coord != player_coord and (traders.has(coord) or (avoid_trap and get_tile_trap(coord) > 0)) # 상인과 캠프는 비켜 간다
 
 
 ## 다음 1칸을 고른다. 갈 곳이 없으면 현재 칸을 반환한다.
@@ -2130,6 +2138,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"has_campfire": false,
 			"trap": 0,
 			"nest_days": -1,
+			"trader": &"",
 			"special_type": &"",
 			"special_category": "",
 			"discovered": false,
@@ -2204,6 +2213,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"has_campfire": has_tile_campfire(coord),
 		"trap": get_tile_trap(coord),
 		"nest_days": NestSystem.get_days_to_spawn(self, coord, _get_current_day()),
+		"trader": TradeSystem.get_kind(self, coord),
 		"special_type": tile["special_type"],
 		"special_category": tile["special_category"],
 		"discovered": tile["discovered"],
@@ -2230,6 +2240,7 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	animal_trail = {}
 	next_trail_day = 0
 	nests.clear()
+	traders.clear()
 	_new_discoveries.clear()
 	noise_alert.clear()
 	road_bonus_ready = false
@@ -2985,6 +2996,7 @@ func export_tile_progress() -> Dictionary:
 		"animal_trail": HuntingSystem.export_trail(self),
 		"next_trail_day": next_trail_day,
 		"nests": NestSystem.export_nests(self),
+		"traders": TradeSystem.export_traders(self),
 		"tiles": tiles_payload,
 	}
 
@@ -3096,6 +3108,7 @@ func import_tile_progress(data: Dictionary) -> bool:
 	HuntingSystem.import_trail(self, data.get("animal_trail", null))
 	next_trail_day = int(data.get("next_trail_day", 0))
 	NestSystem.import_nests(self, data.get("nests", null))
+	TradeSystem.import_traders(self, data.get("traders", null))
 	update_visibility()
 	grid_changed.emit()
 	return true

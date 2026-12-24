@@ -116,7 +116,7 @@ static func _is_empty_ground(grid: HexGrid, coord: Vector2i) -> bool:
 	return (
 		grid.is_passable(coord) and grid.get_terrain(coord) != HexGrid.TERRAIN_MARSH and grid.get_tile_entity(coord).is_empty()
 		and grid.get_poi_type(coord).is_empty() and grid.get_active_event_id(coord).is_empty()
-		and not grid.has_tile_campfire(coord) and grid.get_tile_trap(coord) <= 0
+		and not grid.is_spawn_blocked(coord) and grid.get_tile_trap(coord) <= 0
 	)
 
 
@@ -125,7 +125,7 @@ static func _spawn_zombie(grid: HexGrid, nest: Vector2i, day: int) -> Variant:
 	if grid.get_hostile_count() >= grid.get_current_enemy_cap(day) + EXTRA_CAP:
 		return null
 	var spots: Array[Vector2i] = grid.get_walkable_within(nest, SPAWN_RANGE).filter(func(coord: Vector2i) -> bool:
-		return HexGrid.hex_distance(coord, grid.player_coord) >= 2 and grid.get_tile_entity(coord).is_empty() and not grid.has_tile_campfire(coord) and grid.get_terrain(coord) != HexGrid.TERRAIN_MARSH
+		return HexGrid.hex_distance(coord, grid.player_coord) >= 2 and grid.get_tile_entity(coord).is_empty() and not grid.is_spawn_blocked(coord) and grid.get_terrain(coord) != HexGrid.TERRAIN_MARSH
 	)
 	if spots.is_empty():
 		return null

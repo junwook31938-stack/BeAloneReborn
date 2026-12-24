@@ -307,7 +307,7 @@ static func spawn_guards(grid: HexGrid, coord: Vector2i, day: int) -> Array[Vect
 	var spawned: Array[Vector2i] = []
 	var spots: Array[Vector2i] = grid.get_walkable_within(coord, 5).filter(func(spot: Vector2i) -> bool:
 		var distance: int = HexGrid.hex_distance(coord, spot)
-		return (distance == 2 or distance == 3) and grid.get_tile_entity(spot).is_empty() and not grid.has_tile_campfire(spot)
+		return (distance == 2 or distance == 3) and grid.get_tile_entity(spot).is_empty() and not grid.is_spawn_blocked(spot)
 	)
 	spots.sort()
 	var rng: RandomNumberGenerator = _make_rng(grid, coord, "guards")

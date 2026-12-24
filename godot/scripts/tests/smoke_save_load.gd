@@ -1456,7 +1456,7 @@ func _initialize() -> void:
 		and hud_b1._dock_end_turn_label.text == "턴 종료",
 		"하단 버튼과 [다음 날로] 라벨 불일치"
 	)
-	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 10 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button and hud_b1._action_toast_list.get_child(4) == hud_b1._trap_button and hud_b1._action_toast_list.get_child(5) == hud_b1._burn_nest_button and hud_b1._action_toast_list.get_child(9) == hud_b1._cross_button and not hud_b1._deep_search_button.visible and not hud_b1._radio_button.visible and not hud_b1._research_button.visible and not hud_b1._trap_button.visible and not hud_b1._burn_nest_button.visible, "ACTION 패널은 행 전체가 버튼인 목록이고, 덫은 가졌을 때, 둥지 태우기는 둥지 위에서만 나오며 도하는 마지막 행이어야 함")
+	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 11 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button and hud_b1._action_toast_list.get_child(4) == hud_b1._trap_button and hud_b1._action_toast_list.get_child(5) == hud_b1._burn_nest_button and hud_b1._action_toast_list.get_child(6) == hud_b1._trade_button and hud_b1._action_toast_list.get_child(10) == hud_b1._cross_button and not hud_b1._trade_button.visible and not hud_b1._deep_search_button.visible and not hud_b1._radio_button.visible and not hud_b1._research_button.visible and not hud_b1._trap_button.visible and not hud_b1._burn_nest_button.visible, "ACTION 패널은 행 전체가 버튼인 목록이고, 덫은 가졌을 때, 둥지 태우기는 둥지 위에서만 나오며 도하는 마지막 행이어야 함")
 	assert(not hud_b1.is_action_toast_open(), "초기 상태에서 ACTION 토스트는 닫혀 있어야 함")
 	assert(hud_b1.toggle_action_toast() and hud_b1.is_action_toast_open(), "ACTION 클릭 시 2x2 토스트가 열려야 함")
 	hud_b1._on_forage_pressed()
@@ -2128,6 +2128,7 @@ func _initialize() -> void:
 	_test_art_paths(gs_script)
 	await _test_stat_growth(gs_script, hud_script)
 	await _test_special_tiles_and_guns(gs_script, hud_script)
+	_test_traders(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -5604,3 +5605,155 @@ func _test_combat_ap_actions(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.close_manual_combat(true)
 	_free_board(board)
 	print("[PASS] 80. 행동력으로 집중하고 다시 굴리기, 항목별 보정과 전투 방법 확인")
+
+
+# 82) 떠돌이 상인과 생존자 캠프: 등장·제안·교환·저장·잠자리·화면 문구
+func _test_traders(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script, 9)
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var hud = board["hud"]
+	grid.dynamic_expansion_enabled = false
+	grid.set_player_coord(Vector2i.ZERO, false)
+
+	# 등장: 캠프는 3일차부터 14칸에 하나, 상인은 4일차부터 6일마다 와서 3일 머문다
+	assert(TradeSystem.pass_night(grid, 2)["born"].is_empty(), "2일차에는 아무도 없어야 함")
+	var camp: Vector2i = TradeSystem.pass_night(grid, 3)["born"][0]["coord"]
+	assert(TradeSystem.get_kind(grid, camp) == TradeSystem.CAMP and HexGrid.hex_distance(Vector2i.ZERO, camp) in range(5, 9) and grid.has_tile_campfire(camp), "캠프는 5~8칸 밖에 불을 피우고 있어야 함")
+	assert(grid.get_visibility(camp) != HexGrid.VisibilityState.UNEXPLORED, "캠프가 지도에 보여야 함")
+	var merchant: Vector2i = TradeSystem.pass_night(grid, 4)["born"][0]["coord"]
+	assert(grid.traders.size() == 2 and TradeSystem.get_kind(grid, merchant) == TradeSystem.MERCHANT and HexGrid.hex_distance(Vector2i.ZERO, merchant) in range(3, 6), "상인은 3~5칸 밖에 와야 함")
+	assert(TradeSystem.pass_night(grid, 6)["left"].is_empty() and TradeSystem.pass_night(grid, 7)["left"] == [merchant] and TradeSystem.get_coords(grid) == [camp], "상인은 3일 뒤 떠나고 캠프는 남아야 함")
+	assert(TradeSystem.pass_night(grid, 10)["born"].size() == 1, "상인은 6일 뒤 다시 와야 함")
+
+	# 적은 상인과 캠프가 있는 칸으로 들어가지 않고, 지도의 자동 이동도 지나치지 않는다
+	assert(grid.is_spawn_blocked(camp) and grid._is_trap_blocked(camp, false) and not grid._can_walk_through(camp), "캠프 칸은 비켜 가야 함")
+
+	# 제안: 난이도마다 많은 시드에서 값이 맞고, 낼 수 있는 물건이 있으면 하나는 꼭 들어간다
+	for difficulty: StringName in [&"easy", &"normal", &"hardcore"]:
+		gs.set_difficulty(difficulty)
+		gs.clear_cards()
+		for _i: int in range(4):
+			gs.add_card({"id": "cloth"})
+			gs.add_card({"id": "bandage"})
+			gs.add_card({"id": "branch"})
+		for kind: StringName in [TradeSystem.MERCHANT, TradeSystem.CAMP]:
+			for seed_value: int in range(40):
+				grid.map_seed = seed_value
+				var offers: Array = TradeSystem._build_offers(grid, gs, Vector2i(3, 0), kind, 4)
+				assert(offers.size() == 3 and str(offers) == str(TradeSystem._build_offers(grid, gs, Vector2i(3, 0), kind, 4)), "제안은 셋이고 같은 시드에서 같아야 함")
+				for offer: Dictionary in offers:
+					var price: float = (TradeSystem.RELIC_VALUE if offer["relic"] else TradeSystem.VALUES[offer["give"]] * int(offer["count"])) * gs.get_trade_rate_pct() / 100.0
+					assert((offer["wants"] as Array).size() == 3, "줄 물건은 셋 가운데 고르게 해야 함: %s %s" % [difficulty, offer])
+					for want: Dictionary in offer["wants"]:
+						var paid: float = TradeSystem.VALUES[want["id"]] * int(want["count"])
+						assert(want["id"] != offer["give"] and int(want["count"]) <= TradeSystem.MAX_WANT and paid >= price - 0.1 and paid <= maxf(price * TradeSystem.MAX_OVERPAY, price + 1.0), "교환 값이 맞지 않음: %s %s" % [offer, want])
+	for table: Dictionary in [TradeSystem.WANTS, {"give": TradeSystem.GIVES[TradeSystem.MERCHANT].map(func(give: Array) -> String: return give[0]), "camp": TradeSystem.GIVES[TradeSystem.CAMP].map(func(give: Array) -> String: return give[0])}]:
+		for ids: Array in table.values():
+			for id: String in ids:
+				assert(TradeSystem.VALUES.has(id) and not ForagingSystem.get_item_definition(id).is_empty(), "모르는 물건: %s" % id)
+	gs.set_difficulty(&"normal")
+
+	# 교환: 닳은 것부터 내주고, 절반도 안 남은 것은 받지 않는다. 제안마다 한 번뿐이다
+	gs.clear_cards()
+	grid.traders = {
+		Vector2i(1, 0): {"kind": TradeSystem.CAMP, "born": 3, "stock_day": 3, "visited": true, "offers": [
+			{"give": "water_bottle", "count": 2, "relic": false, "done": false, "wants": [{"id": "knife", "count": 1}, {"id": "cloth", "count": 2}]},
+			{"give": "lucky_coin", "count": 1, "relic": true, "done": false, "wants": [{"id": "medkit", "count": 1}]},
+		]},
+	}
+	gs.day = 4
+	grid.set_player_coord(Vector2i(1, 0), false)
+	gs.add_card({"id": "knife", "durability": 5})
+	assert(TradeSystem.get_block_reason(grid, gs, 0, 0) == &"trade_short", "많이 닳은 칼은 받지 않아야 함")
+	gs.add_card({"id": "knife"})
+	gs.add_card({"id": "knife", "durability": 12})
+	var ap: int = gs.current_ap
+	assert(TradeSystem.trade(grid, gs, 0, 0)["ok"] and gs.current_ap == ap, "교환에는 AP가 들지 않아야 함")
+	var knives: Array = gs.get_cards().filter(func(card: Dictionary) -> bool: return card["id"] == "knife")
+	assert(knives.size() == 2 and knives.all(func(card: Dictionary) -> bool: return int(card.get("durability", 20)) != 12), "쓸 만한 것 가운데 닳은 칼을 내줘야 함: %s" % str(knives))
+	assert(gs.count_cards_by_id("water_bottle") == 2 and int(gs.get_cards()[-1]["charges"]) == 3, "물이 가득 찬 물병을 받아야 함")
+	assert(TradeSystem.trade(grid, gs, 0, 0)["reason"] == &"trade_done", "같은 제안은 한 번뿐이어야 함")
+	gs.add_card({"id": "medkit"})
+	assert(TradeSystem.trade(grid, gs, 1, 0)["ok"] and gs.has_relic("lucky_coin"), "유물을 받아야 함")
+	grid.traders[Vector2i(1, 0)]["offers"][0]["done"] = false
+	grid.traders[Vector2i(1, 0)]["offers"][1]["done"] = false
+	assert(TradeSystem.get_block_reason(grid, gs, 1, 0) == &"relic_owned", "가진 유물은 또 받지 않아야 함")
+	while gs.has_card_capacity(1):
+		gs.add_card({"id": "stone"})
+	assert(TradeSystem.get_block_reason(grid, gs, 0, 0) == &"trade_bag_full", "가방이 넘치면 막아야 함")
+
+	# 저장: 제안과 끝난 교환이 이어지고, 상인이 없던 세이브도 열린다
+	grid.traders[Vector2i(1, 0)]["offers"][0]["done"] = true
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(grid.export_tile_progress()))
+	var loaded = HexGrid.new(gs)
+	assert(loaded.import_tile_progress(saved) and loaded.traders == grid.traders, "상인과 제안은 저장되어야 함")
+	saved.erase("traders")
+	assert(loaded.import_tile_progress(saved) and loaded.traders.is_empty(), "구버전 세이브는 상인 없이 열려야 함")
+
+	# 캠프: 처음 찾으면 정신력 회복, 5일마다 새 물건, 안전한 잠자리
+	assert(bool(gs.evaluate_sleep_zone(grid.get_tile_summary(Vector2i(1, 0), gs))["is_safe"]) and gs.evaluate_sleep_zone(grid.get_tile_summary(Vector2i(1, 0), gs))["reason"] == "생존자 캠프", "캠프에서는 안전하게 자야 함")
+	grid.traders = {Vector2i(1, 0): {"kind": TradeSystem.CAMP, "born": 3, "stock_day": -1, "visited": false, "offers": []}}
+	gs.set_stress(50)
+	assert(int(TradeSystem.meet(grid, gs, 4)["sanity"]) == 10 and gs.stress == 40 and int(TradeSystem.meet(grid, gs, 7)["sanity"]) == 0, "정신력은 처음에만 올라야 함")
+	var first_offers: Array = grid.traders[Vector2i(1, 0)]["offers"]
+	TradeSystem.meet(grid, gs, 7)
+	assert(grid.traders[Vector2i(1, 0)]["offers"] == first_offers and int(grid.traders[Vector2i(1, 0)]["stock_day"]) == 3, "5일 안에는 제안이 그대로여야 함")
+	TradeSystem.meet(grid, gs, 9)
+	assert(int(grid.traders[Vector2i(1, 0)]["stock_day"]) == 8, "5일이 지나면 새 물건이 들어와야 함")
+
+	hud._ensure_foraging_system().loud_noise_events_enabled = false # 이동 소음과 떠돌이 생존자는 교환보다 먼저 뜬다
+	gs.ending_progress["survivor_day"] = gs.day
+	# 화면: 칸에 들어서면 창이 열리고, 고르고 누르면 바뀐다. 세 언어 모두 한국어가 남지 않는다
+	hud._build_ui()
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		hud._log_entries.clear()
+		gs.clear_cards()
+		gs.clear_active_effects()
+		for id: String in ["cloth", "cloth", "scrap_metal"]:
+			gs.add_card({"id": id})
+		for kind: StringName in [TradeSystem.MERCHANT, TradeSystem.CAMP]:
+			grid.set_player_coord(Vector2i.ZERO, false)
+			hud.refresh_from_state()
+			assert(not hud._trade_button.visible, "상대가 없으면 교환 버튼이 없어야 함")
+			grid.traders = {Vector2i(1, 0): {"kind": kind, "born": 3, "stock_day": 3, "visited": false, "offers": [
+				{"give": "bandage", "count": 2, "relic": false, "done": false, "wants": [{"id": "cloth", "count": 1}, {"id": "axe", "count": 1}]},
+				{"give": "hiking_backpack", "count": 1, "relic": true, "done": false, "wants": [{"id": "medkit", "count": 3}]},
+			]}}
+			grid.set_player_coord(Vector2i(1, 0), false)
+			hud._on_map_player_moved(Vector2i(1, 0))
+			assert(hud.is_trade_open() and hud.is_any_dialog_open(), "칸에 들어서면 교환 창이 열려야 함: %s" % str(hud._pending_map_event))
+			assert(not hud._trade_want_buttons[Vector2i(0, 0)].disabled and hud._trade_want_buttons[Vector2i(0, 1)].disabled and hud._trade_accept_button.disabled, "가진 물건만 고를 수 있어야 함")
+			var texts: Array[String] = _collect_label_texts(hud._trade_layer)
+			hud.select_trade_want(0, 0)
+			texts.append(hud._trade_status_label.text)
+			assert(not hud._trade_accept_button.disabled and hud.trigger_trade()["ok"] and hud._trade_accept_button.disabled, "고르면 바꿀 수 있어야 함")
+			texts.append_array(_collect_label_texts(hud._trade_layer))
+			hud.close_trade()
+			hud.refresh_from_state()
+			assert(not hud.is_any_dialog_open() and hud._trade_button.visible and not hud._trade_button.disabled, "닫은 뒤 행동 창에서 다시 열 수 있어야 함")
+			hud.update_tile_info(grid.get_tile_summary(Vector2i(1, 0), gs))
+			texts.append_array([hud._tile_status_label.text, hud._get_action_name("trade")])
+			for reason: StringName in [&"no_trader", &"trade_done", &"relic_owned", &"trade_short", &"trade_bag_full"]:
+				texts.append(hud._format_survival_block_reason(reason))
+			assert(hud.open_trade(), "행동 창에서 다시 열려야 함")
+			hud.close_trade()
+			grid.traders.clear()
+			for day: int in [4, 7]:
+				hud._pass_trader_night(day)
+			for entry: Dictionary in hud.get_log_history():
+				texts.append_array([str(entry["text"]), str(entry.get("tag", ""))])
+			for text: String in texts:
+				assert(hangul.search(tr(text)) == null, "%s 교환 문구에 한국어가 남음: %s" % [locale, tr(text)])
+	hud.set_locale_code("ko")
+	_free_board(board)
+	print("[PASS] 82. 떠돌이 상인과 생존자 캠프의 등장·제안·교환·저장과 문구 확인")
+
+
+func _collect_label_texts(node: Node) -> Array[String]:
+	var texts: Array[String] = []
+	for label: Node in node.find_children("*", "Label", true, false):
+		texts.append((label as Label).text)
+	return texts

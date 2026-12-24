@@ -103,6 +103,11 @@ def contaminated_zone(p):
     p.line("490,640 490,330",20); p.shape(poly((490,140),(640,390),(340,390)),'#f0c84a',K,20); p.line("490,230 490,310",26); p.shape(oval(490,350,8),INK,8,0,0,0)
     for x,y,h in((240,640,220),(800,620,250)): q=[(x,y),(x-30,y-h*.3),(x+28,y-h*.62),(x-8,y-h)]; p.line(q,30,(178,190,84),170)
 # 위험 흔적: 보이지 않는 칸에 얹는 표시
+def survivor_camp(p):
+    pad(p); [p.shape(curve([(x-24,y+90,1),(x-22,y-60),(x,y-100,1),(x+22,y-60),(x+24,y+90,1)],True,.06),W1 if i%2 else W2,K*.8,10) for i,(x,y) in enumerate(((150,560),(205,530),(260,505),(315,485),(710,485),(765,505),(820,530),(875,560)))]
+    p.line("130,570 330,490",16); p.line("695,490 895,570",16); flag(p,500,620,'#d9a441',470)
+    at(p,40,330,.52,tent_spot); at(p,452,330,.52,tent_spot); at(p,330,560,.36,firep)
+    p.shape(box(250,850,150,90,8),W2,K,12); p.line("180,850 320,850",8,INK,150); p.shape(box(770,850,120,100,8),W1,K,12); p.line("715,850 825,850",8,INK,150)
 def trace_footprints(p):
     for x,y,a in((330,780,18),(500,560,18),(500,300,18),(690,100,18)):
         p.c.save(); turn(p,a,x,y); p.shape(curve([(x,y-86),(x+50,y-40),(x+40,y+30),(x-40,y+30),(x-50,y-40)],True,.16),'#7a4a34',K*.7,8,.1,.1); p.shape(oval(x,y+78,36,32),'#7a4a34',K*.7,6,.1,.1); p.c.restore()
@@ -114,7 +119,7 @@ def trace_contamination(p):
 SPECIAL=dict(hot_spring=hot_spring,ancient_grove=ancient_grove,cliff_lookout=cliff_lookout,pure_waterfall=pure_waterfall,hospital=hospital,military_base=military_base,junkyard=junkyard,radio_tower=radio_tower,raider_village=raider_village,contaminated_zone=contaminated_zone)
 TRACES=dict(footprints=trace_footprints,skull=trace_skull,contamination=trace_contamination)
 def trace(n): out(fit(render(TRACES[n],9),(256,256),(36,36,184,184),.5),f'miniatures/trace_{n}.png')
-POI=dict(house=cabin,tent=tent_spot,campfire=firep,cave=cave,lab=lab,supply_post=post,windmill=windmill,nest=nest,**SPECIAL)
+POI=dict(house=cabin,tent=tent_spot,campfire=firep,cave=cave,lab=lab,supply_post=post,windmill=windmill,nest=nest,survivor_camp=survivor_camp,**SPECIAL)
 def chest(p): p.shape(poly((170,460),(660,520),(660,850),(170,770)),'#b26f3d',K,30); p.shape(poly((660,520),(860,430),(860,740),(660,850)),'#8b5a34',K,24); p.shape(curve([(170,460,1),(220,310),(420,240),(760,280,1),(860,430,1),(660,520,1)],True,.1),'#c98549',K,30); [p.shape(poly(*q),'#aeb9c1',K*.8,10) for q in(((260,470),(320,478),(320,798),(260,788)),((510,502),(570,510),(570,836),(510,828)))]; p.shape(box(415,540,110,120,14,7),'#f0c867',K,14); p.fill(oval(415,535,15),INK); p.line("412,540 412,575",12)
 def radio_map(p): p.shape(poly((420,600),(900,520),(960,800),(500,890)),'#f1dfb0',K,14); p.line("520,680 640,640 700,740 860,680",12,(217,80,63)); p.line("840,650 890,700",12); p.line("890,650 840,700",12); at(p,60,60,.72,radio_clue)
 def car(p):
