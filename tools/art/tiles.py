@@ -62,14 +62,16 @@ def hill(p):
     for x,y in spots(r,5,140,380,100,lambda x,y:y>520): tuft(p,x,y,(150,120,56),.9)
 def mountain(p):
     r=p.rnd; ground(p,'#b4bac8',(144,152,172),(214,220,230))
-    for x,y,w,h in sorted([(270+r.uniform(-30,30),420,170,r.uniform(230,280)),(745+r.uniform(-30,30),430,180,r.uniform(230,290)),(510+r.uniform(-50,50),380,210,r.uniform(290,330)),(170,600,110,130),(870,610,110,140)],key=lambda q:q[1]):
+    # 지나갈 수 없는 칸이라 봉우리로 가운데까지 채운다. 가장 큰 봉우리가 한가운데 온다
+    u=lambda v,d=26: v+r.uniform(-d,d)
+    P=[(u(300),350,170,u(200)),(u(720),350,170,u(200)),(u(512,40),330,170,u(230)),(u(180),540,170,u(230)),(u(850),540,170,u(230)),(u(512,34),650,270,u(430,24)),(u(250),730,185,u(230)),(u(780),730,185,u(230)),(u(512,60),860,215,u(220))]
+    for x,y,w,h in sorted(P,key=lambda q:q[1]):
         j=r.uniform(-.1,.1)*w; pk=(x+j,y-h); L=[(x-w,y+20,1),(x-w*.62,y-h*.34),(x-w*.42,y-h*.52),(*pk,1),(x+w*.4,y-h*.55),(x+w*.6,y-h*.3),(x+w,y+20,1),(x,y+34)]
-        q=curve(L,True,.06); p.shape(q,mix('#8d97ac','#a7b0c0',r.random()),8,20,hi=.1); p.c.save(); p.c.clipPath(q,True)
+        q=curve(L,True,.06); p.shape(q,mix('#8d97ac','#a7b0c0',r.random()),0,20,hi=.1); p.c.save(); p.c.clipPath(q,True)
         p.fill(curve([(*pk,1),(x+w,y+30,1),(x+w*.06,y+40,1),(x+w*.12,y-h*.36,1),(x-w*.04,y-h*.6,1)],True,.05),(84,92,120),120)
-        p.shape(curve([(pk[0]-w*.6,y-h*.3,1),(x-w*.3,y-h*.62,1),(x-w*.16,y-h*.5,1),(x+w*.02,y-h*.68,1),(x+w*.16,y-h*.52,1),(x+w*.3,y-h*.66,1),(x+w*.6,y-h*.4,1),(pk[0]+w*.4,y-h*1.2,1),(pk[0]-w*.4,y-h*1.2,1)],True,.04),'#f8fafc',5,14,.22,0); p.c.restore(); p.line(q,8)
+        p.shape(curve([(pk[0]-w*.6,y-h*.3,1),(x-w*.3,y-h*.62,1),(x-w*.16,y-h*.5,1),(x+w*.02,y-h*.68,1),(x+w*.16,y-h*.52,1),(x+w*.3,y-h*.66,1),(x+w*.6,y-h*.4,1),(pk[0]+w*.4,y-h*1.2,1),(pk[0]-w*.4,y-h*1.2,1)],True,.04),'#f8fafc',5,14,.22,0); p.fill(oval(x,y+34,w*.95,34),(190,198,214),150,12); p.c.restore(); p.line(curve(L[:7],False,.06),9)  # 밑선은 긋지 않아 산줄기가 이어져 보인다
         for i in range(3): p.tick(x-w*r.uniform(.1,.5),y-h*.22,w*.07,h*.16,6,INK,130)
-    for x,y in spots(r,5,250,370,110,lambda x,y:y>600): rock(p,x,y,r.uniform(.6,1),'#c3c8d2')
-    if r.random()<.7: x,y=spots(r,1,300,350,1,lambda x,y:y>600)[0]; pine(p,x,y,.7,'#4d7a5c')
+    for x,y in spots(r,3,330,400,120,lambda x,y:y>760): rock(p,x,y,r.uniform(.6,.9),'#c3c8d2')
 def cliff(p):
     r=p.rnd; ground(p,'#a87250',(134,84,58),(204,150,108)); yb=[470+r.uniform(-30,30)+(60 if i in(2,3) else 0)*r.choice([1,-.4]) for i in range(7)]; xs=[30+i*161 for i in range(7)]
     top=[(x,y) for x,y in zip(xs,yb)]; H=150
