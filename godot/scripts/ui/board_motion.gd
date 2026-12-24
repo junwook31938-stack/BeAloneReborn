@@ -25,10 +25,14 @@ const SHADOW_FADE: float = 0.55 # 가장 높이 떴을 때 그림자가 옅어�
 const MAX_STEP_SEC: float = 0.05 # 첫 그림을 읽느라 한 프레임이 길어져도 연출이 통째로 건너뛰지 않게 한다
 const RING_SEC: float = 0.45
 const RING_COUNT: int = 2
+const NOISE_LABEL_SEC: float = 1.5
 const RING_COLOR: Color = Color(0.86, 0.36, 0.14, 1.0)
 
 var _pieces: Array[Dictionary] = []
 var _rings: Array[Dictionary] = []
+var _noise_label: Label = null
+var _noise_label_coord: Vector2i = Vector2i.ZERO
+var _noise_label_t: float = 0.0
 static var _shadow_texture: GradientTexture2D = null
 
 
@@ -72,7 +76,8 @@ func extend_player_move(to: Vector2i) -> bool:
 	return false
 
 
-func pulse_noise(coord: Vector2i) -> void:
+## 소리가 난 칸에서 링이 퍼지고, 그 위에 text가 떠올랐다 사라진다.
+func pulse_noise(coord: Vector2i, text: String) -> void:
 	_clear_rings()
 	for i: int in range(RING_COUNT):
 		var ring: Line2D = Line2D.new()
@@ -85,6 +90,10 @@ func pulse_noise(coord: Vector2i) -> void:
 		ring.visible = false
 		add_child(ring)
 		_rings.append({"node": ring, "coord": coord, "t": -RING_SEC * float(i)})
+	_noise_label = _create_label("NoiseLabel", text)
+	add_child(_noise_label)
+	_noise_label_coord = coord
+	_noise_label_t = 0.0
 	set_process(true)
 
 
@@ -128,7 +137,7 @@ func _process(delta: float) -> void:
 func advance(delta: float) -> void:
 	_advance_rings(delta)
 	if _pieces.is_empty():
-		set_process(not _rings.is_empty())
+		set_process(_has_noise())
 		return
 	var is_done: bool = true
 	for piece: Dictionary in _pieces:
@@ -137,10 +146,13 @@ func advance(delta: float) -> void:
 		is_done = is_done and float(piece["t"]) >= float(piece["sec"]) + LAND_SEC + (0.0 if (piece["trap"] as Dictionary).is_empty() else SHAKE_SEC + SHAKE_HOLD_SEC)
 	if is_done:
 		var rings: Array[Dictionary] = _rings
+		var noise_label: Label = _noise_label
 		_rings = []
+		_noise_label = null
 		finish()
 		_rings = rings
-		set_process(not _rings.is_empty())
+		_noise_label = noise_label
+		set_process(_has_noise())
 
 
 func _place_piece(piece: Dictionary) -> void:
@@ -190,20 +202,37 @@ func _place_hurt_piece(piece: Dictionary, elapsed: float) -> void:
 
 
 func _create_damage_label(damage: int, root: Node2D) -> Label:
+	var label: Label = _create_label("TrapDamageLabel", "-%d" % damage)
+	label.visible = false
+	root.add_child(label)
+	return label
+
+
+func _create_label(node_name: String, text: String) -> Label:
 	var label: Label = Label.new()
-	label.name = "TrapDamageLabel"
-	label.text = "-%d" % damage
+	label.name = node_name
+	label.text = text
 	label.add_theme_font_size_override("font_size", maxi(18, int(_get_hex_size() * 0.42)))
 	label.add_theme_color_override("font_color", RING_COLOR.darkened(0.12))
 	label.add_theme_color_override("font_outline_color", Color(1.0, 0.98, 0.92))
 	label.add_theme_constant_override("outline_size", 8)
-	label.visible = false
-	root.add_child(label)
 	label.size = label.get_combined_minimum_size()
 	return label
 
 
+func _has_noise() -> bool:
+	return not _rings.is_empty() or _noise_label != null
+
+
 func _advance_rings(delta: float) -> void:
+	if _noise_label != null:
+		_noise_label_t += delta
+		var progress: float = minf(_noise_label_t / NOISE_LABEL_SEC, 1.0)
+		_noise_label.position = _to_position(_noise_label_coord) - _noise_label.size * 0.5 - Vector2(0.0, _get_hex_size() * lerpf(0.9, 1.25, progress))
+		_noise_label.modulate.a = minf(1.0, (1.0 - progress) * 3.0)
+		if progress >= 1.0:
+			_noise_label.free()
+			_noise_label = null
 	for i: int in range(_rings.size() - 1, -1, -1):
 		var ring: Dictionary = _rings[i]
 		ring["t"] = float(ring["t"]) + delta
@@ -224,6 +253,9 @@ func _clear_rings() -> void:
 	for ring: Dictionary in _rings:
 		(ring["node"] as Node).free()
 	_rings.clear()
+	if _noise_label != null:
+		_noise_label.free()
+		_noise_label = null
 
 
 func _to_position(coord: Vector2i) -> Vector2:

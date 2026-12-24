@@ -46,7 +46,7 @@ ITEM_RAFT_DESC,"강 건너기 AP 1\n쓸 때마다 내구도 -1","Cross a river f
 ITEM_GRAPPLING_HOOK_NAME,갈고리 밧줄,Grappling Hook,鉤縄
 ITEM_GRAPPLING_HOOK_DESC,"강이나 산 넘기 AP 2\n전투 도주율 +20%p","Cross rivers & mountains: 2 AP\n+20% flee chance","川や山を越える AP 2\n逃走成功率 +20%"
 ITEM_SIGNAL_FLARE_NAME,조명탄,Signal Flare,信号弾
-ITEM_SIGNAL_FLARE_DESC,"전투 도주율 +60%p\n야외: 4칸 정찰·소음 +3","+60% flee chance\nField: scout 4 tiles, noise +3","逃走成功率 +60%\n野外: 4マス偵察・騒音 +3"
+ITEM_SIGNAL_FLARE_DESC,"전투 도주율 +60%p\n야외: 4칸 정찰·소음 3","+60% flee chance\nField: scout 4 tiles, noise 3","逃走成功率 +60%\n野外: 4マス偵察・騒音 3"
 ITEM_SYRINGE_NAME,주사기,Syringe,注射器
 ITEM_SYRINGE_DESC,"체력 +25·감염 -20\n응급 주사","+25 HP, -20 infection\nEmergency shot","HP +25・感染 -20\n応急注射"
 ITEM_RAW_MEAT_NAME,생고기,Raw Meat,生肉
@@ -57,18 +57,18 @@ ITEM_AXE_NAME,도끼,Axe,斧
 ITEM_AXE_DESC,"잘 빗나감\n무거운 근접 무기","Often misses\nHeavy melee weapon","外れやすい\n重い近接武器"
 ITEM_PISTOL_NAME,권총,Pistol,拳銃
 ITEM_PISTOL_DESC,"6발
-소음 +4","6 shots
-Noise +4","6発
-騒音 +4"
+소음 4","6 shots
+Noise 4","6発
+騒音 4"
 ITEM_SHOTGUN_NAME,산탄총,Shotgun,散弾銃
-ITEM_SHOTGUN_DESC,"3발 · 소음 +8
-다른 적도 절반 피해","3 shots, noise +8
-Half damage to other enemies","3発・騒音 +8
+ITEM_SHOTGUN_DESC,"3발 · 소음 8
+다른 적도 절반 피해","3 shots, noise 8
+Half damage to other enemies","3発・騒音 8
 他の敵にも半分のダメージ"
 ITEM_HUNTING_RIFLE_NAME,사냥용 소총,Hunting Rifle,猟銃
-ITEM_HUNTING_RIFLE_DESC,"4발 · 소음 +6
-첫 사격 +3 · 사냥","4 shots, noise +6
-First shot +3, hunting","4発・騒音 +6
+ITEM_HUNTING_RIFLE_DESC,"4발 · 소음 6
+첫 사격 +3 · 사냥","4 shots, noise 6
+First shot +3, hunting","4発・騒音 6
 初撃 +3・狩り"
 ITEM_AMMO_BOX_NAME,탄약 상자,Ammo Box,弾薬箱
 ITEM_AMMO_BOX_DESC,"총 한 자루를

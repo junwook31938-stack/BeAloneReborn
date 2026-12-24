@@ -148,7 +148,7 @@ const ROBBER_LOOT_IDS: Array[String] = ["canned_food", "water_bottle", "bandage"
 
 # 도감에 적는 적의 특징 (지도와 전투에서 실제로 적용되는 규칙)
 const ENEMY_TRAITS: Dictionary = { # [겪은 일의 이름(GameState.discover_trait), 도감 문구]
-	&"zombie": [["marsh_stuck", "습지를 피하지 않고, 빠지면 2턴 뒤 가라앉음"], ["trap:zombie", "덫을 알아보지 못하고 밟음"], ["horde", "떼로 몰려와도 소음을 줄이고 숲에 숨으면 방향을 잃음"]],
+	&"zombie": [["marsh_stuck", "습지를 피하지 않고, 빠지면 2턴 뒤 가라앉음"], ["trap:zombie", "덫을 알아보지 못하고 밟음"], ["horde", "떼로 몰려와도 흔적을 줄이고 숲에 숨으면 방향을 잃음"]],
 	&"raider": [["rob:raider", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["search:raider", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["fast:raider", "도로에서는 한 턴에 2칸 이동"], ["trap_aware:raider", "덫을 알아보고 피해 감"]],
 	&"feral_dog": [["scent:feral_dog", "숨어 있어도 냄새로 찾아냄"], ["slow:feral_dog", "숲과 습지에서는 한 턴에 1칸만 이동"], ["pack", "둘 이상 모이면 공격 +1"], ["farmland_scent:feral_dog", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔"], ["trap:feral_dog", "덫을 알아보지 못하고 밟음"]],
 	&"infected_brute": [["trap:infected_brute", "밟은 덫을 부수지만 피해는 입음"]],
@@ -171,7 +171,7 @@ var _vital_deltas: Dictionary = {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0}
 var _reward_cards: Array[Dictionary] = []
 var _consumed_card_ids: Array[String] = []
 var weapon_wear: Array[Dictionary] = [] # 이번 전투에서 닳은 무기: [{"card", "used", "left", "max", "broken"}]
-var fire_noise: int = 0 # 이번 전투에서 총을 쏘아 난 소음의 합
+var gun_shots: Array[int] = [] # 이번 전투에서 쏜 총소리의 크기 (한 발에 하나)
 var _turn_log: Array[Dictionary] = []
 var _failed_roll: Dictionary = {} # 방금 실패해 다시 굴릴 수 있는 판정: {"action", "target_index", "spec"}
 var _total_ap_spent: int = 0
@@ -1005,7 +1005,7 @@ func _roll_player_attack(target: Dictionary, target_index: int, spec: Dictionary
 			_splash_damage(target, dmg, int(spec["splash_pct"]), events)
 		if not is_reroll: # 다시 굴리는 것은 같은 한 발이라 탄약과 소음이 더 들지 않는다
 			var gun: Dictionary = _game_state.call("get_combat_weapon") as Dictionary
-			fire_noise += int(_game_state.call("get_fire_noise", str(gun["id"])))
+			gun_shots.append(int(_game_state.call("get_fire_noise", str(gun["id"]))))
 			_wear_weapon() # 총은 빗나가도 탄약을 쓴다. 근력 경험은 주지 않는다
 	elif hit:
 		_growth_exp["strength"] += StatGrowth.EXP_MELEE_HIT
@@ -1277,7 +1277,7 @@ func get_result() -> Dictionary:
 		"reward_cards": rewards_copy,
 		"consumed_card_ids": _consumed_card_ids.duplicate(),
 		"weapon_wear": weapon_wear.duplicate(true),
-		"fire_noise": fire_noise,
+		"gun_shots": gun_shots.duplicate(),
 		"ap_spent": _total_ap_spent,
 		"hp_penalty": _total_hp_penalty,
 		"log": _turn_log.duplicate(true),

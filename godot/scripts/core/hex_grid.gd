@@ -66,8 +66,7 @@ const SEARCHER_TYPES: Array[StringName] = [&"raider", &"scavenger"]
 const FARMLAND_SCENT_BONUS: int = 2
 const RUINS_AMBUSH_CHANCE: float = 0.15 # 처음 들어간 폐허에서 숨어 있던 좀비가 나올 확률
 const RUINS_AMBUSH_FIRST_DAY: int = 2
-const NOISE_HEAR_RANGE: int = 4
-const CITY_NOISE_HEAR_RANGE: int = 5 # 도시에서는 한 칸 더 멀리, 범위 안의 모든 적이 듣는다
+const TRACKER_RANGE: int = 4 # 새 적이 나타날 자리가 없을 때 이 거리 안의 적이 흔적을 따라온다
 const ENTITY_MEMBER_KEYS: Array[String] = ["type", "label", "threat", "hp_damage", "stuck_turns", "hunting", "horde"]
 
 const TERRAIN_PLAIN: StringName = &"plain"
@@ -183,7 +182,7 @@ const TERRAIN_TRAITS: Dictionary = { # [겪은 일의 이름(discover_trait), �
 	TERRAIN_MARSH: [["enter:marsh", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["marsh_stuck", "좀비는 습지를 피하지 않습니다. 빠지면 나오지 못하고 2턴 뒤 가라앉습니다"]],
 	TERRAIN_RUINS: [["enter:ruins", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["ruins_ambush", "2일차부터 처음 들어갈 때 15% 확률로 숨어 있던 좀비가 덤빕니다"]],
 	TERRAIN_FARMLAND: [["farmland_scent", "들개와 무리 우두머리가 냄새를 맡아 5칸 떨어진 곳에서도 알아챕니다"], ["farmland_noise", "소음이 났을 때 숨기 어렵습니다"], ["tracks", TRACKS_TRAIT], ["snare_catch", SNARE_TRAIT]],
-	TERRAIN_CITY: [["enter:city", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["city_noise", "큰 소음이 나면 5칸 안의 적이 모두 몰려옵니다"]],
+	TERRAIN_CITY: [["enter:city", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["city_noise", "소리가 한 칸 더 멀리 퍼집니다"]],
 	TERRAIN_RIVER: [["near:river", "옆 칸에서 물을 뜰 수 있습니다"], ["cross:river", "뗏목이나 갈고리 밧줄이 있으면 건널 수 있습니다"], ["bridge:river", "다리가 놓인 칸은 도구 없이 걸어서 건널 수 있습니다"]],
 	TERRAIN_LAKE: [["near:lake", "건널 수 없지만 옆 칸에서 물을 뜰 수 있습니다"]],
 	TERRAIN_MOUNTAIN: [["near:mountain", "시야를 가립니다"], ["cross:mountain", "갈고리 밧줄이 있으면 넘을 수 있습니다"]],
@@ -214,7 +213,6 @@ var player_coord: Vector2i = Vector2i.ZERO
 var last_witness_count: int = 0 # 마지막 이동에서 플레이어가 숲으로 들어가는 것을 본 적의 수
 var last_approach_trap: Dictionary = {} # 마지막 approach_player에서 덫을 밟은 결과 (_spring_trap 참고)
 var last_ruins_ambush: bool = false # 방금 이동에서 폐허에 숨어 있던 좀비가 나왔는지
-var last_noise_listeners: int = 0 # 도시에서 난 소음을 듣고 함께 몰려오는 적 무리 수
 var last_scout_count: int = 0 # 방금 이동에서 풍차로 새로 드러난 칸 수
 var last_river_crossing: Dictionary = {} # 마지막 이동이 도하였으면 {"river", "item_id", "broke"}
 var last_player_coord: Vector2i = Vector2i.ZERO
@@ -1203,15 +1201,15 @@ func is_spawn_blocked(coord: Vector2i) -> bool:
 	return has_tile_campfire(coord) or traders.has(coord)
 
 
-## 맵 위 적 상한 (일차·소음에 따라 4~8체 × 난이도). 모든 스폰이 함께 지킨다.
-static func get_enemy_cap(day: int, noise_level: int = 0, density_mult: float = 1.0, cap_min: int = ENEMY_CAP_MIN, cap_max: int = ENEMY_CAP_MAX) -> int:
-	var base_cap: int = clampi(cap_min + int((maxi(1, day) - 1) / 2) + (1 if noise_level >= 6 else 0), cap_min, maxi(cap_min, cap_max))
+## 맵 위 적 상한 (일차·흔적에 따라 4~8체 × 난이도). 모든 스폰이 함께 지킨다.
+static func get_enemy_cap(day: int, traces_level: int = 0, density_mult: float = 1.0, cap_min: int = ENEMY_CAP_MIN, cap_max: int = ENEMY_CAP_MAX) -> int:
+	var base_cap: int = clampi(cap_min + int((maxi(1, day) - 1) / 2) + (1 if traces_level >= 6 else 0), cap_min, maxi(cap_min, cap_max))
 	return maxi(1, roundi(float(base_cap) * density_mult))
 
 
 ## 지금 게임에 적용되는 상한 (난이도 배율과 개발자 모드 조절값 포함)
-func get_current_enemy_cap(day: int, noise_level: int = 0) -> int:
-	return get_enemy_cap(day, noise_level, _get_enemy_density_mult(), int(_get_balance("enemy_cap_min", ENEMY_CAP_MIN)), int(_get_balance("enemy_cap_max", ENEMY_CAP_MAX)))
+func get_current_enemy_cap(day: int, traces_level: int = 0) -> int:
+	return get_enemy_cap(day, traces_level, _get_enemy_density_mult(), int(_get_balance("enemy_cap_min", ENEMY_CAP_MIN)), int(_get_balance("enemy_cap_max", ENEMY_CAP_MAX)))
 
 
 func _get_balance(key: String, fallback: float) -> float:
@@ -1252,71 +1250,94 @@ static func _get_enemy_pool(cur_day: int) -> Array[Dictionary]:
 	return enemy_pool
 
 
-## V2-17: 소리가 난 칸에서 2~3칸 떨어진 곳에 접근할 적 1체를 정한다. 시야 밖을 먼저 쓰고, 없으면 숲·폐허·도로를 쓴다.
-## 상한에 도달했으면 새로 만들지 않고 가까운 기존 적이 소리를 듣는다. 마땅한 적이 없으면 빈 Dictionary.
-func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_seq: int = 0, allow_new: bool = true) -> Dictionary:
-	noise_alert = {"source": source}
-	last_noise_listeners = 0
-	var is_city_noise: bool = get_terrain(source) == TERRAIN_CITY
-	var hear_range: int = CITY_NOISE_HEAR_RANGE if is_city_noise else NOISE_HEAR_RANGE
-	var reachable: Dictionary = _get_walk_distances(player_coord, 6)
-	var hostiles: Array[Dictionary] = get_hostile_entities()
-	var enemy_coord: Vector2i = player_coord
-	var is_new: bool = allow_new and get_hostile_count() < get_current_enemy_cap(day, noise_level)
-	if is_new:
-		var hidden: Array[Vector2i] = []
-		var covered: Array[Vector2i] = []
-		for c: Vector2i in reachable:
-			var dist: int = hex_distance(source, c)
-			if dist < 2 or dist > 3 or hex_distance(player_coord, c) < 2 or not get_tile_entity(c).is_empty() or is_spawn_blocked(c):
-				continue
-			if get_visibility(c) != VisibilityState.VISIBLE:
-				hidden.append(c)
-			elif get_terrain(c) == TERRAIN_FOREST or get_terrain(c) == TERRAIN_RUINS or is_road_tile(c):
-				covered.append(c)
-		var pool_coords: Array[Vector2i] = hidden if not hidden.is_empty() else covered
-		if pool_coords.is_empty():
-			is_new = false
-		else:
-			pool_coords.sort()
-			var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-			rng.seed = hash([map_seed, source.x, source.y, day, noise_level, spawn_seq, "noise_spawn"])
-			enemy_coord = pool_coords[rng.randi_range(0, pool_coords.size() - 1)]
-			var enemy_pool: Array[Dictionary] = _get_enemy_pool(maxi(1, day))
-			var spec: Dictionary = enemy_pool[rng.randi_range(0, enemy_pool.size() - 1)]
-			place_fresh_enemy(enemy_coord, spec)
+## 소리를 들은 적이 소리가 난 칸으로 오게 한다. 들은 무리 수를 돌려준다.
+func attract_enemies(source: Vector2i, radius: int) -> int:
+	noise_alert = {"source": source, "is_noise": true}
+	var listeners: int = 0
+	for entry: Dictionary in get_hostile_entities():
+		var c: Vector2i = entry["coord"] as Vector2i
+		if c == player_coord or hex_distance(source, c) > radius or _get_mobile_members(c, entry["entity"]).is_empty():
+			continue
+		_lead_enemy_to(c, source)
+		listeners += 1
+	if listeners > 0 and get_terrain(source) == TERRAIN_CITY:
+		_discover("city_noise")
+	if get_terrain(player_coord) == TERRAIN_FARMLAND:
+		_discover("farmland_noise")
+	grid_changed.emit()
+	return listeners
+
+
+## 소리가 난 칸 가까이에 그 소리를 듣고 온 새 적 1체를 놓는다. 자리가 없거나 상한이면 빈 Dictionary.
+func spawn_noise_enemy(source: Vector2i, day: int, level: int, spawn_seq: int = 0) -> Dictionary:
+	var coord: Vector2i = _place_near_source(source, day, level, spawn_seq)
+	if coord == player_coord:
+		return {}
+	noise_alert["enemy"] = coord
+	grid_changed.emit()
+	return {"coord": coord, "entity": get_tile_entity(coord), "is_new": true}
+
+
+## 흔적을 따라오거나 이벤트에 끌린 적 1체를 정한다.
+## 새로 놓을 수 없으면 가까운 기존 적이 대신 온다. 마땅한 적이 없으면 빈 Dictionary.
+func spawn_approacher(source: Vector2i, day: int, traces_level: int, spawn_seq: int = 0, allow_new: bool = true) -> Dictionary:
+	var enemy_coord: Vector2i = _place_near_source(source, day, traces_level, spawn_seq) if allow_new else player_coord
+	var is_new: bool = enemy_coord != player_coord
 	if not is_new:
-		var best: int = hear_range + 1
-		for entry: Dictionary in hostiles:
+		var reachable: Dictionary = _get_walk_distances(player_coord, 6)
+		var best: int = TRACKER_RANGE + 1
+		for entry: Dictionary in get_hostile_entities():
 			var c: Vector2i = entry["coord"] as Vector2i
 			if c != player_coord and reachable.has(c) and hex_distance(source, c) < best:
 				best = hex_distance(source, c)
 				enemy_coord = c
-	if is_city_noise:
-		for entry: Dictionary in hostiles:
-			var c: Vector2i = entry["coord"] as Vector2i
-			if c == player_coord or c == enemy_coord or hex_distance(source, c) > hear_range or _get_mobile_members(c, entry["entity"]).is_empty():
-				continue
-			var listener: Dictionary = (_tiles[c] as Dictionary)["entity"]
-			listener["last_seen_coord"] = source
-			listener["planned_path"] = [] as Array[Vector2i]
-			last_noise_listeners += 1
-		if last_noise_listeners > 0:
-			_discover("city_noise")
-	if get_terrain(player_coord) == TERRAIN_FARMLAND:
-		_discover("farmland_noise")
-	if enemy_coord == player_coord:
-		grid_changed.emit()
-		return {}
-	noise_alert["enemy"] = enemy_coord
+		if enemy_coord == player_coord:
+			return {}
+		if not _get_mobile_members(enemy_coord, get_tile_entity(enemy_coord)).is_empty():
+			_lead_enemy_to(enemy_coord, source)
+	noise_alert = {"source": source, "enemy": enemy_coord}
 	grid_changed.emit()
 	return {"coord": enemy_coord, "entity": get_tile_entity(enemy_coord), "is_new": is_new}
 
 
+func _lead_enemy_to(coord: Vector2i, source: Vector2i) -> void:
+	var entity: Dictionary = (_tiles[coord] as Dictionary)["entity"]
+	entity["last_seen_coord"] = source
+	entity["planned_path"] = [] as Array[Vector2i]
+
+
+## source에서 2~3칸 떨어진 곳에 source로 향하는 새 적을 놓고 그 칸을 돌려준다. 시야 밖을 먼저 쓰고, 없으면 숲·폐허·도로를 쓴다.
+## 상한이거나 자리가 없으면 player_coord를 돌려준다.
+func _place_near_source(source: Vector2i, day: int, level: int, spawn_seq: int) -> Vector2i:
+	if get_hostile_count() >= get_current_enemy_cap(day, level):
+		return player_coord
+	var hidden: Array[Vector2i] = []
+	var covered: Array[Vector2i] = []
+	for c: Vector2i in _get_walk_distances(player_coord, 6):
+		var dist: int = hex_distance(source, c)
+		if dist < 2 or dist > 3 or hex_distance(player_coord, c) < 2 or not get_tile_entity(c).is_empty() or is_spawn_blocked(c):
+			continue
+		if get_visibility(c) != VisibilityState.VISIBLE:
+			hidden.append(c)
+		elif get_terrain(c) == TERRAIN_FOREST or get_terrain(c) == TERRAIN_RUINS or is_road_tile(c):
+			covered.append(c)
+	var pool_coords: Array[Vector2i] = hidden if not hidden.is_empty() else covered
+	if pool_coords.is_empty():
+		return player_coord
+	pool_coords.sort()
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, source.x, source.y, day, level, spawn_seq, "noise_spawn"])
+	var enemy_coord: Vector2i = pool_coords[rng.randi_range(0, pool_coords.size() - 1)]
+	var enemy_pool: Array[Dictionary] = _get_enemy_pool(maxi(1, day))
+	place_fresh_enemy(enemy_coord, enemy_pool[rng.randi_range(0, enemy_pool.size() - 1)])
+	_lead_enemy_to(enemy_coord, source)
+	return enemy_coord
+
+
 ## 이동 중 스폰: 플레이어에게서 2~4칸 떨어지고 걸어서 올 수 있는 시야 밖 칸에 1체를 놓는다.
 ## 숲·폐허·도로를 먼저 고르고, 시야 밖 칸이 없거나 상한에 닿았으면 놓지 않는다.
-func spawn_hidden_enemy(day: int, noise_level: int, rng: RandomNumberGenerator) -> Dictionary:
-	if get_hostile_count() >= get_current_enemy_cap(day, noise_level):
+func spawn_hidden_enemy(day: int, traces_level: int, rng: RandomNumberGenerator) -> Dictionary:
+	if get_hostile_count() >= get_current_enemy_cap(day, traces_level):
 		return {}
 	var preferred: Array[Vector2i] = []
 	var others: Array[Vector2i] = []
@@ -1412,10 +1433,10 @@ func get_walkable_within(from: Vector2i, max_steps: int) -> Array[Vector2i]:
 
 
 ## 일차·소음 기반 동적 적 스폰 (처치 후 맵이 비지 않고 일차 진행에 맞춰 외곽에 새 위협 출현)
-func spawn_dynamic_enemies_for_day(day: int, noise_level: int = 0, spawn_seq: int = 0) -> Array[Dictionary]:
+func spawn_dynamic_enemies_for_day(day: int, traces_level: int = 0, spawn_seq: int = 0) -> Array[Dictionary]:
 	var spawned: Array[Dictionary] = []
 	var cur_day: int = maxi(1, day)
-	var target_cap: int = get_current_enemy_cap(cur_day, noise_level)
+	var target_cap: int = get_current_enemy_cap(cur_day, traces_level)
 	var deficit: int = mini(int(_get_balance("enemy_spawn_per_turn", ENEMY_SPAWN_PER_TURN)), maxi(0, target_cap - get_hostile_count()))
 	if deficit <= 0:
 		return spawned
@@ -1449,7 +1470,7 @@ func spawn_dynamic_enemies_for_day(day: int, noise_level: int = 0, spawn_seq: in
 	var enemy_pool: Array[Dictionary] = _get_enemy_pool(cur_day)
 
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = int(map_seed) ^ (cur_day * 9973) ^ (spawn_seq * 131) ^ (noise_level * 37)
+	rng.seed = int(map_seed) ^ (cur_day * 9973) ^ (spawn_seq * 131) ^ (traces_level * 37)
 
 	for i: int in range(deficit):
 		if pool_coords.is_empty():

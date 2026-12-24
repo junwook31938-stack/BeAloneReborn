@@ -492,10 +492,10 @@ func animate_enemy_moves(moved: Array) -> void:
 	_announce_motion()
 
 
-## 소음이 한계에 가까울 때 플레이어 말 주변의 링을 두 번 넓힌다.
-func pulse_noise() -> void:
+## 소리가 난 칸에서 링을 두 번 넓히고 소리의 크기를 잠깐 띄운다.
+func pulse_noise(coord: Vector2i, text: String) -> void:
 	if motion_enabled and grid != null:
-		_get_motion().pulse_noise(grid.player_coord)
+		_get_motion().pulse_noise(coord, text)
 
 
 func is_motion_playing() -> bool:
@@ -1037,12 +1037,12 @@ func get_rendered_enemy_path_specs() -> Array[Dictionary]:
 	return specs
 
 
-## 소음 이벤트: 소리가 난 칸의 물결 링 + 적이 있는 방향 화살표. 시야 밖 적의 정확한 위치는 드러내지 않는다.
+## 소리가 난 칸의 물결 링(흔적을 따라온 적이면 없음) + 적이 있는 방향 화살표. 시야 밖 적의 정확한 위치는 드러내지 않는다.
 func _draw_noise_alert(origin: Vector2) -> void:
 	if grid == null or not grid.noise_alert.has("source"):
 		return
 	var center: Vector2 = origin + HexGrid.axial_to_pixel(grid.noise_alert["source"] as Vector2i, hex_size)
-	for ring_i: int in range(3):
+	for ring_i: int in range(3 if bool(grid.noise_alert.get("is_noise", false)) else 0):
 		var radius: float = hex_size * (0.72 + 0.26 * float(ring_i))
 		var fade: float = 0.85 - 0.24 * float(ring_i)
 		draw_arc(center, radius, 0.0, TAU, 48, Color(1.0, 0.97, 0.86, fade * 0.8), 4.5, true)
