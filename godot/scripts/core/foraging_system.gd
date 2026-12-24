@@ -32,6 +32,7 @@ const NOISE_ENCOUNTER_THRESHOLD: int = 6
 const DEFAULT_NOISE_ENCOUNTER_THRESHOLD: int = NOISE_ENCOUNTER_THRESHOLD
 # 도로 노출 보정: 도로 위 채집과 0AP 연속 도로 이동에 더해지는 소음 (누적되면 기존 소음 조우로 이어진다)
 const ROAD_NOISE_BONUS: int = 1
+const TURN_NOISE_DECAY: int = 2 # 턴이 끝날 때마다 가라앉는 양
 # V2-17 소음 이벤트: 임계치 도달 시 15~30% 확률로 발동 (일차 단계 + 초과 소음 1당 2%p)
 const NOISE_EVENT_ID: StringName = &"noise_event"
 const NOISE_EVENT_CHANCE_MIN: float = 0.15
@@ -583,7 +584,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"plain": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 2,
+		"noise": 0,
 		"drops": [
 			{"id": "branch", "weight": 45, "tags": ["재료"]},
 			{"id": "wild_herb", "weight": 30, "tags": ["식량", "의약품"]},
@@ -594,7 +595,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"forest": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 3,
+		"noise": 0,
 		"drops": [
 			{"id": "branch", "weight": 55, "tags": ["재료"]},
 			{"id": "wild_berry", "weight": 20, "tags": ["식량", "일회용"]},
@@ -605,7 +606,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"hill": {
 		"forageable": true,
 		"ap_cost": 2,
-		"noise": 3,
+		"noise": 0,
 		"drops": [
 			{"id": "stone", "weight": 40, "tags": ["재료"]},
 			{"id": "flint", "weight": 25, "tags": ["도구", "재료"]},
@@ -616,7 +617,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"marsh": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 1,
+		"noise": 0,
 		"drops": [
 			{"id": "wild_herb", "weight": 45, "tags": ["식량", "의약품"]},
 			{"id": "wild_berry", "weight": 20, "tags": ["식량", "일회용"]},
@@ -627,7 +628,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"ruins": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 3,
+		"noise": 1,
 		"drops": [
 			{"id": "scrap_metal", "weight": 35, "tags": ["재료"]},
 			{"id": "cloth", "weight": 25, "tags": ["재료"]},
@@ -641,7 +642,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"farmland": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 2,
+		"noise": 0,
 		"drops": [
 			{"id": "wild_berry", "weight": 55, "tags": ["식량", "일회용"]},
 			{"id": "wild_herb", "weight": 20, "tags": ["식량", "의약품"]},
@@ -652,7 +653,7 @@ const FORAGE_TABLE: Dictionary = {
 	&"city": {
 		"forageable": true,
 		"ap_cost": 1,
-		"noise": 4,
+		"noise": 2,
 		"drops": [
 			{"id": "bandage", "weight": 16, "tags": ["의약품", "일회용"]},
 			{"id": "canned_food", "weight": 14, "tags": ["식량", "일회용"]},
@@ -847,27 +848,21 @@ func get_forage_cost(coord: Vector2i) -> int:
 	return int((FORAGE_TABLE[terrain] as Dictionary).get("ap_cost", -1))
 
 
-func get_forage_noise(terrain: StringName, day_override: int = -1) -> int:
-	if not FORAGE_TABLE.has(terrain):
-		return 0
-	var base_noise: int = maxi(0, int((FORAGE_TABLE[terrain] as Dictionary).get("noise", 0)))
-	if base_noise <= 0:
-		return 0
-	var current_day: int = day_override if day_override > 0 else _resolve_current_day(null)
-	var scaling: Dictionary = get_day_scaling(current_day)
-	return base_noise + int(scaling.get("noise_bonus", 0))
+## 야외에서 손으로 하는 채집은 조용하고, 건물을 뒤지는 폐허와 도시만 소음이 난다. 날짜와는 상관없다.
+func get_forage_noise(terrain: StringName) -> int:
+	return int((FORAGE_TABLE[terrain] as Dictionary)["noise"]) if FORAGE_TABLE.has(terrain) else 0
 
 
 ## 이 칸에서 한 번 채집할 때 실제로 쌓이는 소음 (특수 타일의 조용한 수색, 도로 보너스 포함).
-func get_tile_forage_noise(coord: Vector2i, day_override: int = -1) -> int:
+func get_tile_forage_noise(coord: Vector2i) -> int:
 	if _hex_grid == null:
 		return 0
 	var is_quiet_search: bool = not _hex_grid.get_special_type(coord).is_empty() and _hex_grid.get_remaining_drop_count(coord) > 0
-	var noise: int = SpecialTiles.SEARCH_NOISE if is_quiet_search else get_forage_noise(_hex_grid.get_terrain(coord), day_override)
+	var noise: int = SpecialTiles.SEARCH_NOISE if is_quiet_search else get_forage_noise(_hex_grid.get_terrain(coord))
 	return noise + (ROAD_NOISE_BONUS if noise > 0 and _is_connected_road(coord) else 0)
 
 
-## 일차 진행에 따른 채집 소음/도주 감쇠/맵 이벤트 스케일링 테이블을 반환한다.
+## 일차 진행에 따른 도주 감쇠/맵 이벤트 스케일링 테이블을 반환한다.
 static func get_day_scaling(day: int) -> Dictionary:
 	var d: int = maxi(1, day)
 	if d >= 4:
@@ -875,7 +870,6 @@ static func get_day_scaling(day: int) -> Dictionary:
 			"day": d,
 			"tier": SCALING_TIER_CRISIS,
 			"tier_label": "위기",
-			"noise_bonus": 2,
 			"flee_decay_penalty": 1,
 			"event_chance_bonus": 0.20,
 			"noise_trap_weight_bonus": 30,
@@ -885,7 +879,6 @@ static func get_day_scaling(day: int) -> Dictionary:
 			"day": d,
 			"tier": SCALING_TIER_ALERT,
 			"tier_label": "경계",
-			"noise_bonus": 1,
 			"flee_decay_penalty": 1,
 			"event_chance_bonus": 0.10,
 			"noise_trap_weight_bonus": 15,
@@ -894,7 +887,6 @@ static func get_day_scaling(day: int) -> Dictionary:
 		"day": d,
 		"tier": SCALING_TIER_CALM,
 		"tier_label": "평온",
-		"noise_bonus": 0,
 		"flee_decay_penalty": 0,
 		"event_chance_bonus": 0.0,
 		"noise_trap_weight_bonus": 0,
@@ -1091,7 +1083,7 @@ func forage_at(
 	var success_chance: float = _apply_luck_to_success_chance(get_forage_success_chance_for_visits(visit_count), luck_pct)
 	var special: StringName = _hex_grid.get_special_type(coord)
 	var is_quiet_search: bool = not special.is_empty() and _hex_grid.get_remaining_drop_count(coord) > 0
-	var noise_gain: int = get_tile_forage_noise(coord, current_day)
+	var noise_gain: int = get_tile_forage_noise(coord)
 	var infection_gain: int = int(POI_FORAGE_INFECTION.get(poi_type, SpecialTiles.SEARCH_INFECTION.get(special, 0)))
 
 	# 재방문 타일 채집 확률 판정 실패 시 AP·소음은 소모되지만 드롭 없음

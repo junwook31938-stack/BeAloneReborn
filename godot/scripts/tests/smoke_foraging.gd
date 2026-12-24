@@ -70,11 +70,17 @@ func _initialize() -> void:
     sys.set_noise_encounter_threshold(forage_script.NOISE_ENCOUNTER_THRESHOLD)
     var encounter_count := [0]
     sys.encounter_triggered.connect(func(_c, _n, _t): encounter_count[0] += 1)
+    var forage_terrain: StringName = sys.get_hex_grid().get_terrain(forage_coord)
+    sys.set_noise_encounter_threshold(forage_script.FORAGE_TABLE[&"city"]["noise"] * 2)
+    sys.get_hex_grid().set_tile(forage_coord, &"city", 2)
     var r1: Dictionary = sys.forage_at(forage_coord, true, true)
     assert(bool(r1.get("ok", false)) and not bool(r1.get("encounter_triggered", false)), "1회 채집(소음 2/4)은 임계치 미만이어야 함")
     var r2: Dictionary = sys.forage_at(forage_coord, true, true)
     assert(bool(r2.get("ok", false)) and bool(r2.get("encounter_triggered", false)), "2회 채집(소음 4/4)에서 인카운터가 트리거되어야 함")
     assert(encounter_count[0] == 1, "encounter_triggered 시그널이 1회 발행되어야 함")
+    sys.get_hex_grid().set_tile(forage_coord, forage_terrain, 2)
+    var quiet_before: int = sys.accumulated_noise
+    assert(sys.forage_at(forage_coord, true, true)["ok"] and sys.accumulated_noise == quiet_before, "야외 채집은 소음을 내지 않아야 함")
 
     var noise_after_flee: int = sys.resolve_noise_after_combat(&"fled")
     assert(noise_after_flee > 0 and noise_after_flee < forage_script.NOISE_ENCOUNTER_THRESHOLD, "도주 후 소음이 감쇠되어야 함")
@@ -332,9 +338,8 @@ func _initialize() -> void:
     # 13) 일차별 난이도 스케일링(소음·도주 감쇠·이벤트 확률/상한 클램프·함정 가중치) 및 기존 규칙 비회귀 확인
     gs.reset_state(false)
     var s1: Dictionary = sys.get_current_day_scaling(gs)
-    assert(s1.get("tier", &"") == forage_script.SCALING_TIER_CALM and int(s1.get("noise_bonus", -1)) == 0, "Day 1 스케일링은 calm / noise_bonus=0이어야 함")
-    assert(sys.get_forage_noise(&"plain", 1) == 2 and sys.get_forage_noise(&"plain", 2) == 3 and sys.get_forage_noise(&"plain", 4) == 4, "일차별 채집 소음 보너스(2/3/4) 불일치")
-    assert(sys.get_forage_noise(&"water", 4) == 0, "불가 지형 소음은 Day 4에서도 0이어야 함")
+    assert(s1.get("tier", &"") == forage_script.SCALING_TIER_CALM, "Day 1 스케일링은 calm이어야 함")
+    assert(["plain", "farmland", "forest", "hill", "marsh"].all(func(id: String) -> bool: return sys.get_forage_noise(StringName(id)) == 0) and sys.get_forage_noise(&"ruins") == 1 and sys.get_forage_noise(&"city") == 2, "야외 채집은 조용하고 폐허 1, 도시 2여야 함")
 
     var ch1: float = sys.get_effective_map_event_chance(0.25, 1, gs)
     var ch2: float = sys.get_effective_map_event_chance(0.25, 2, gs)
@@ -354,7 +359,7 @@ func _initialize() -> void:
     gs.advance_day() # Day 3
     gs.advance_day() # Day 4
     var s4: Dictionary = sys.get_current_day_scaling(gs)
-    assert(s4.get("tier", &"") == forage_script.SCALING_TIER_CRISIS and int(s4.get("noise_bonus", 0)) == 2, "Day 4는 crisis / noise_bonus=2여야 함")
+    assert(s4.get("tier", &"") == forage_script.SCALING_TIER_CRISIS, "Day 4는 crisis여야 함")
 
     sys.set_noise_encounter_threshold(6)
     sys.reset_noise()
@@ -568,7 +573,7 @@ func _initialize() -> void:
     assert((guarded["encounters"] as Array).is_empty() and (guarded["avoided"] as Array).size() == 1, "기습 회피 성공 시 조우가 없어야 함")
     assert((camp_grid.advance_enemies_turn()["encounters"] as Array).size() == 1, "경계가 없으면 인접 적이 기습해야 함")
 
-    # V2-10: 도로 채집 소음 +1, 0AP 연속 도로 이동에만 노출 소음 +1
+    # V2-10: 도로 위 채집도 조용하고, 0AP 연속 도로 이동에만 노출 소음 +1
     var road_noise: Array[int] = []
     for with_road: bool in [false, true]:
         gs.reset_state(false)
@@ -583,7 +588,7 @@ func _initialize() -> void:
         rn_sys.reset_noise()
         assert(rn_grid.try_move_to(Vector2i(1, 0), gs) and rn_sys.apply_road_move_noise() == 0, "첫 칸 이동은 추가 소음이 없어야 함")
         assert(rn_grid.try_move_to(Vector2i(2, 0), gs) and rn_sys.apply_road_move_noise() == (1 if with_road else 0), "0AP 도로 이동만 소음이 늘어야 함")
-    assert(road_noise[1] == road_noise[0] + 1, "도로 채집은 소음이 1 더 커야 함")
+    assert(road_noise == [0, 0], "평지 채집은 도로 위에서도 조용해야 함")
 
     var relic_rng: RandomNumberGenerator = RandomNumberGenerator.new()
     relic_rng.seed = 17

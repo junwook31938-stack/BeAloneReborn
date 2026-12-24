@@ -1212,6 +1212,8 @@ func _finish_turn() -> int:
 	_pass_crisis_night(next_day)
 	_pass_nest_night(next_day)
 	_pass_trader_night(next_day)
+	if _foraging_system != null: # 잠자리의 위험은 가라앉기 전의 소음으로 이미 정했다
+		_foraging_system.call("decay_noise", ForagingSystem.TURN_NOISE_DECAY)
 	var rest_res: Dictionary = {}
 	if _is_player_alive() and _game_state.has_method("apply_sleep_rest_recovery"):
 		var rest_v: Variant = _game_state.call("apply_sleep_rest_recovery", zone_info)
@@ -4959,7 +4961,7 @@ func _build_top_dock_bar() -> void:
 	_top_log_extra_notice_row.visible = false
 	log_bar_vbox.add_child(_top_log_extra_notice_row)
 
-	_threat_forecast_label = _create_label("소음+0 · 이벤트 25% · 적 기본", 11, COLOR_CAUTION)
+	_threat_forecast_label = _create_label("이벤트 25% · 적 기본", 11, COLOR_CAUTION)
 	_threat_forecast_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_threat_forecast_label.clip_text = true
 	_threat_forecast_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -5705,7 +5707,7 @@ func _build_noise_popover() -> Dictionary:
 	data["width"] = NOISE_POPOVER_WIDTH
 	data["sections"] = [
 		[_tr("ui.noise.causes"), "\n".join([
-			_tr("ui.noise.causes.forage", "", [forage_noise]) if forage_noise > 0 else _tr("ui.noise.causes.no_forage"),
+			_tr("ui.noise.causes.forage", "", [forage_noise]) if forage_noise > 0 else _tr("ui.noise.causes.no_forage", "", [ForagingSystem.FORAGE_TABLE[HexGrid.TERRAIN_RUINS]["noise"], ForagingSystem.FORAGE_TABLE[HexGrid.TERRAIN_CITY]["noise"]]),
 			_tr("ui.noise.causes.deep", "", [SpecialTiles.DEEP_NOISE, SpecialTiles.DEEP_LOUD_NOISE]),
 			_tr("ui.noise.causes.gun", "", [GameStateScript.get_fire_noise("pistol"), GameStateScript.get_fire_noise("hunting_rifle"), GameStateScript.get_fire_noise("shotgun")]),
 			_tr("ui.noise.causes.other", "", [ForagingSystem.ROAD_NOISE_BONUS]),
@@ -5714,7 +5716,7 @@ func _build_noise_popover() -> Dictionary:
 			_tr("ui.noise.effects.chance", "", [move_chance, forage_chance]) if forage_noise > 0 else _tr("ui.noise.effects.move_chance", "", [move_chance]),
 			_tr("ui.noise.effects.half", "", [ceili(limit * 0.5)]),
 		])],
-		[_tr("ui.noise.lower"), _tr("ui.noise.lower.desc", "", [MAINTENANCE_NOISE])],
+		[_tr("ui.noise.lower"), _tr("ui.noise.lower.desc", "", [ForagingSystem.TURN_NOISE_DECAY, MAINTENANCE_NOISE])],
 	]
 	return data
 
@@ -7546,7 +7548,6 @@ func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
 		"day": cur_day,
 		"tier": &"calm",
 		"tier_label": "평온",
-		"noise_bonus": 0,
 		"flee_decay_penalty": 0,
 		"event_chance_bonus": 0.0,
 		"noise_trap_weight_bonus": 0,
@@ -7574,7 +7575,6 @@ func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
 	var tier_label: String = str(day_scaling.get("tier_label", "평온"))
 	var threat_level: StringName = StringName(combat_scaling.get("threat_level", &"low"))
 	var threat_label: String = str(combat_scaling.get("threat_label", "낮음"))
-	var noise_bonus: int = int(day_scaling.get("noise_bonus", 0))
 	var flee_decay_penalty: int = int(day_scaling.get("flee_decay_penalty", 0))
 	var event_pct: int = int(round(effective_event_chance * 100.0))
 	var enemy_hp_bonus: int = int(combat_scaling.get("hp_bonus", 0))
@@ -7587,9 +7587,9 @@ func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
 		next_day_warning = _format_crisis_line(crisis)
 	elif cur_day < target_days:
 		if cur_day == 1:
-			next_day_warning = _tr("ui.threat.warn_day2", "예고: 내일(2일차) 경계 진입 (소음+1 · 적 HP+3)")
+			next_day_warning = _tr("ui.threat.warn_day2", "예고: 내일(2일차) 경계 진입 (적 HP+3)")
 		elif cur_day == 3:
-			next_day_warning = _tr("ui.threat.warn_day4", "예고: 내일(4일차) 위기 진입 (소음+2 · 적 HP+6 공격+1)")
+			next_day_warning = _tr("ui.threat.warn_day4", "예고: 내일(4일차) 위기 진입 (적 HP+6 공격+1)")
 
 	var enemy_mod_text: String = "적 기본"
 	if enemy_hp_bonus > 0 and enemy_atk_bonus > 0:
@@ -7605,7 +7605,7 @@ func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
 	if not is_equal_approx(threat_mult, 1.0):
 		enemy_mod_text += " (x%s)" % String.num(threat_mult, 2)
 
-	var short_summary: String = "소음+%d · 이벤트 %d%% · %s" % [noise_bonus, event_pct, enemy_mod_text]
+	var short_summary: String = "이벤트 %d%% · %s" % [event_pct, enemy_mod_text]
 	var forecast_text: String = short_summary if next_day_warning.is_empty() else "%s\n%s" % [short_summary, next_day_warning]
 
 	return {
@@ -7614,7 +7614,6 @@ func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
 		"tier_label": tier_label,
 		"threat_level": threat_level,
 		"threat_label": threat_label,
-		"noise_bonus": noise_bonus,
 		"flee_decay_penalty": flee_decay_penalty,
 		"event_chance": effective_event_chance,
 		"event_chance_percent": event_pct,

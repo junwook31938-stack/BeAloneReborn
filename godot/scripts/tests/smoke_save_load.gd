@@ -964,7 +964,7 @@ func _initialize() -> void:
 	hud_sc.set_game_state(gs_sc)
 
 	var fc1: Dictionary = hud_sc.get_current_threat_forecast()
-	assert(fc1.get("tier", &"") == &"calm" and int(fc1.get("noise_bonus", -1)) == 0 and int(fc1.get("event_chance_percent", 0)) == 25, "Day 1 위기 예고(calm, 25%) 불일치")
+	assert(fc1.get("tier", &"") == &"calm" and int(fc1.get("event_chance_percent", 0)) == 25, "Day 1 위기 예고(calm, 25%) 불일치")
 	assert(str(fc1.get("next_day_warning", "")).contains("2일차"), "Day 1에는 Day 2 경계 진입 예고가 표시되어야 함")
 	assert(hud_sc._threat_level_label.text.contains("평온"), "Day 1 HUD 위기 배지에 '평온'이 표시되어야 함")
 
@@ -980,7 +980,7 @@ func _initialize() -> void:
 
 	gs_sc.advance_day() # Day 4
 	var fc4: Dictionary = hud_sc.get_current_threat_forecast()
-	assert(fc4.get("tier", &"") == &"crisis" and int(fc4.get("noise_bonus", 0)) == 2 and int(fc4.get("enemy_hp_bonus", 0)) == 6 and int(fc4.get("enemy_attack_bonus", 0)) == 1 and int(fc4.get("event_chance_percent", 0)) == 45, "Day 4 위기 예고(crisis, +2, HP+6 ATK+1, 45%) 불일치")
+	assert(fc4.get("tier", &"") == &"crisis" and int(fc4.get("enemy_hp_bonus", 0)) == 6 and int(fc4.get("enemy_attack_bonus", 0)) == 1 and int(fc4.get("event_chance_percent", 0)) == 45, "Day 4 위기 예고(crisis, HP+6 ATK+1, 45%) 불일치")
 	assert(hud_sc._threat_level_label.text.contains("위기") and gs_sc.outdoor_temp < temp_d1, "Day 4 HUD 위기 배지 및 외기 온도 하강 확인")
 
 	# 세이브/로드 왕복 후 Day 4 위기 예고 유지 확인
@@ -2097,6 +2097,7 @@ func _initialize() -> void:
 	await _test_motion(gs_script, hud_script)
 	await _test_audio(gs_script, hud_script)
 	await _test_dialog_touch_lock(gs_script, hud_script)
+	_test_turn_end_noise_decay(gs_script, hud_script)
 	_test_sanity_stat_effects(gs_script, hud_script) # 번역이 설치된 뒤에 돌린다
 	_test_legacy_item_ids(gs_script)
 	await _test_batch_b(gs_script, hud_script)
@@ -3244,6 +3245,19 @@ func _free_board(board: Dictionary) -> void:
 	for key: String in ["hud", "map", "gs"]:
 		board[key].free()
 	_cleanup_file(TEST_SETTINGS_PATH)
+
+
+# 턴이 끝날 때마다 소음이 정해진 만큼 가라앉고 0 아래로는 내려가지 않는다
+func _test_turn_end_noise_decay(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var foraging: ForagingSystem = ForagingSystem.new(board["grid"], board["gs"])
+	board["hud"]._foraging_system = foraging
+	foraging.add_noise(ForagingSystem.TURN_NOISE_DECAY + 1)
+	board["hud"]._finish_turn()
+	assert(foraging.accumulated_noise == 1, "턴이 끝나면 소음이 %d 줄어야 함" % ForagingSystem.TURN_NOISE_DECAY)
+	board["hud"]._finish_turn()
+	assert(foraging.accumulated_noise == 0, "소음은 0 아래로 내려가면 안 됨")
+	_free_board(board)
 
 
 # 47) A-1: 창이 하나라도 열려 있으면 지도의 탭·드래그·이동이 모두 막힌다
