@@ -1067,6 +1067,7 @@ func forage_at(
 			and noise_encounter_threshold > 0
 			and (accumulated_noise + noise_gain) >= noise_encounter_threshold
 		)
+		_gain_stat_exp(state, "investigation", StatGrowth.EXP_FORAGE)
 		_add_infection(state, infection_gain)
 		if noise_gain > 0:
 			add_noise(noise_gain, coord)
@@ -1105,6 +1106,7 @@ func forage_at(
 		if extra_card.is_empty() or not bool(state.call("add_card", extra_card, false)):
 			extra_card = {}
 
+	_gain_stat_exp(state, "investigation", StatGrowth.EXP_FORAGE)
 	_add_infection(state, infection_gain)
 	var remaining_drops: int = -1
 	var tile_depleted: bool = false
@@ -1148,6 +1150,11 @@ func forage_at(
 func _add_infection(state: Node, amount: int) -> void:
 	if amount != 0 and state != null and state.has_method("modify_infection"):
 		state.call("modify_infection", amount)
+
+
+func _gain_stat_exp(state: Node, stat_name: String, amount: int) -> void:
+	if state != null and state.has_method("gain_stat_exp"):
+		state.call("gain_stat_exp", stat_name, amount)
 
 
 func get_poi_drop_table(poi_type: StringName) -> Array[Dictionary]:
@@ -2290,6 +2297,8 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 	var evac_coord: Variant = null
 	if str(target_card.get("id", "")) == "signal_flare" and _hex_grid != null and state.get("ending_progress") != null:
 		evac_coord = EndingSystem.send_rescue_signal(state, _hex_grid)
+	if get_item_category(target_card) == ITEM_CATEGORY_MEDICINE:
+		_gain_stat_exp(state, "medicine", StatGrowth.EXP_MEDICINE)
 	card_used.emit(target_card.duplicate(true), effect.duplicate(true))
 	return {
 		"ok": true,
@@ -3369,6 +3378,7 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		if cost > 0:
 			state.call("restore_ap", cost)
 		return {"ok": false, "reason": &"add_card_failed", "recipe_id": recipe_id}
+	_gain_stat_exp(state, "finesse", StatGrowth.EXP_CRAFT)
 	return {
 		"ok": true,
 		"reason": &"",
@@ -3409,6 +3419,7 @@ func dismantle_deterministic_at(card_index: int, game_state_override: Node = nul
 				return {"ok": false, "reason": &"add_card_failed", "deterministic": true, "card_index": card_index}
 			added_outputs.append(out_copy)
 
+	_gain_stat_exp(state, "finesse", StatGrowth.EXP_DISMANTLE)
 	return {
 		"ok": true,
 		"reason": &"",

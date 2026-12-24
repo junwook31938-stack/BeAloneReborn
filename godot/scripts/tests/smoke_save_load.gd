@@ -2123,6 +2123,7 @@ func _initialize() -> void:
 	_test_nests(gs_script, hud_script)
 	await _test_turn_order_and_combat_view(gs_script, hud_script)
 	_test_art_paths(gs_script)
+	await _test_stat_growth(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -5104,3 +5105,96 @@ func _test_art_paths(gs_script: GDScript) -> void:
 	DirAccess.remove_absolute(old_path)
 	gs.free()
 	print("[PASS] 그림 경로와 예전 저장의 그림 경로 확인")
+
+
+# 행동에 따른 스탯 성장: 행동별 경험, 하루 한도, 난이도별 최대치, 저장, 새 회차 초기화, 알림과 번역
+func _test_stat_growth(gs_script: GDScript, hud_script: GDScript) -> void:
+	var gs: Node = gs_script.new()
+	gs.reset_state(false)
+	assert(gs.gain_stat_exp("strength", 100) == StatGrowth.DAILY_EXP_CAP and gs.gain_stat_exp("strength", 1) == 0, "하루에 얻는 경험에는 한도가 있어야 함")
+	gs.advance_day()
+	assert(gs.gain_stat_exp("strength", 1) == 1, "날이 바뀌면 다시 쌓여야 함")
+	var limits: Dictionary = {&"easy": [3, 3], &"normal": [2, 2], &"hardcore": [1, 2]}
+	for difficulty: StringName in limits:
+		gs.set_difficulty(difficulty)
+		gs.reset_state(false)
+		assert(gs.stat_exp.is_empty() and gs.get_base_stat("strength") == 2, "새 회차에는 성장이 처음으로 돌아가야 함")
+		var days: Array[int] = []
+		for i: int in range(60):
+			gs.stat_exp_today.clear()
+			var before: int = gs.get_base_stat("strength")
+			gs.gain_stat_exp("strength", 99)
+			gs.gain_stat_exp("investigation", 99)
+			if gs.get_base_stat("strength") > before:
+				days.append(i)
+		assert(gs.get_base_stat("strength") == 2 + limits[difficulty][0] and gs.get_base_stat("investigation") == 2 + limits[difficulty][1], "%s 성장 최대치가 어긋남" % difficulty)
+		for i: int in range(2, days.size()):
+			assert(days[i] - days[i - 1] > days[i - 1] - days[i - 2], "오를수록 더 많은 행동이 필요해야 함")
+	gs.set_difficulty(&"normal")
+	gs.reset_state(false)
+	gs.stat_exp = {"medicine": 14}
+	assert(gs.gain_stat_exp("medicine", 3) == 3 and gs.get_base_stat("medicine") == 3 and gs.stat_exp["medicine"] == 2, "남은 경험은 다음 단계로 넘어가야 함")
+	var restored: Node = gs_script.new()
+	assert(restored.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict()))), "성장 저장 불러오기 실패")
+	assert(restored.get_stat_growth("medicine") == gs.get_stat_growth("medicine"), "성장과 경험이 저장되어야 함")
+	var old_save: Dictionary = gs.to_save_dict()
+	old_save.erase("stat_exp")
+	old_save.erase("stat_exp_today")
+	assert(restored.from_save_dict(old_save) and restored.stat_exp.is_empty(), "예전 저장은 경험 0에서 시작해야 함")
+	restored.free()
+	gs.free()
+
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	gs = board["gs"]
+	var hud = board["hud"]
+	await process_frame
+	var foraging = hud._ensure_foraging_system()
+	assert(foraging.forage_current_tile(true, gs)["ok"] and gs.stat_exp.get("investigation", 0) == StatGrowth.EXP_FORAGE, "채집은 조사 경험을 줘야 함")
+	gs.clear_cards()
+	gs.add_card({"id": "bandage"}, true)
+	assert(foraging.use_card_at(0, gs)["ok"] and gs.stat_exp.get("medicine", 0) == StatGrowth.EXP_MEDICINE, "의약품은 의술 경험을 줘야 함")
+	gs.current_ap = 4
+	var crafted: bool = false
+	for recipe_id: StringName in ForagingSystem.DETERMINISTIC_CRAFT_RECIPES:
+		gs.clear_cards()
+		for ingredient: Variant in ForagingSystem.DETERMINISTIC_CRAFT_RECIPES[recipe_id]["ingredients"]:
+			gs.add_card({"id": str(ingredient)}, true)
+		if foraging.craft_deterministic(recipe_id, gs)["ok"]:
+			crafted = true
+			break
+	assert(crafted and gs.stat_exp.get("finesse", 0) == StatGrowth.EXP_CRAFT, "제작은 손재주 경험을 줘야 함")
+	gs.apply_sleep_rest_recovery({"zone": &"safe", "is_safe": true})
+	assert(gs.stat_exp.get("willpower", 0) == 0, "편안한 밤은 의지 경험을 주지 않아야 함")
+	gs.apply_sleep_rest_recovery({"zone": &"danger", "is_safe": false})
+	assert(gs.stat_exp.get("willpower", 0) == StatGrowth.EXP_ROUGH_NIGHT, "위험한 밤은 의지 경험을 줘야 함")
+	hud._gain_check_exp({"stat": "agility", "success": false})
+	assert(gs.stat_exp.get("agility", 0) == StatGrowth.EXP_CHECK_FAIL, "실패한 판정도 경험을 줘야 함")
+
+	# 전투에서 얻은 경험은 전투가 끝날 때 반영되고, 알림은 전투 창을 닫은 뒤에 뜬다
+	gs.stat_exp["strength"] = 14
+	gs.stat_exp_today.clear()
+	hud.start_manual_combat([{"preset": &"zombie", "hp": 1, "max_hp": 1}], false, "성장 검사", 5)
+	hud._active_combat_session.set_forced_rolls([6, 1, 6])
+	hud.execute_manual_combat_action(&"attack")
+	await process_frame
+	assert(gs.get_base_stat("strength") == 3, "맞힌 공격은 근력 경험을 줘야 함")
+	assert(not hud.is_growth_notice_visible(), "창이 떠 있는 동안에는 성장 알림을 미뤄야 함")
+	if hud.has_pending_loot_offer():
+		hud.accept_loot_offer(true)
+	hud._on_combat_close_pressed()
+	await process_frame
+	assert(hud.is_growth_notice_visible(), "창을 닫으면 성장을 알려야 함")
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		gs.stat_grown.emit("willpower", 3)
+		var texts: Array = ["strength", "agility", "investigation", "medicine", "finesse", "willpower"].map(func(key: String) -> String: return hud._build_stat_popover(key)["desc"])
+		hud._show_growth_notice()
+		for label: Node in hud._growth_notice_panel.find_children("*", "Label", true, false):
+			texts.append(label.text)
+		texts.append(hud.get_log_history()[-1]["text"])
+		for text: String in texts:
+			assert(hangul.search(tr(text)) == null and not text.contains("ui."), "%s 성장 문구가 번역되지 않음: %s" % [locale, tr(text)])
+	hud.set_locale_code("ko")
+	_free_board(board)
+	print("[PASS] 74. 행동에 따른 스탯 성장, 한도, 저장과 알림 확인")

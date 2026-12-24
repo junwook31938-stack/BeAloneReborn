@@ -168,6 +168,7 @@ var _consumed_card_ids: Array[String] = []
 var weapon_wear: Array[Dictionary] = [] # 이번 전투에서 닳은 무기: [{"card", "used", "left", "max", "broken"}]
 var _turn_log: Array[Dictionary] = []
 var _total_ap_spent: int = 0
+var _growth_exp: Dictionary = {"strength": 0, "agility": 0} # 전투가 끝나면 GameState에 넘기는 성장 경험 (StatGrowth)
 var _total_hp_penalty: int = 0
 var _entry_cost_applied: bool = false
 var _entry_cost_info: Dictionary = {}
@@ -832,6 +833,7 @@ func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dict
 		]
 	)
 	if hit:
+		_growth_exp["strength"] += StatGrowth.EXP_MELEE_HIT
 		_wear_weapon()
 	return {
 		"action": ACTION_ATTACK,
@@ -931,6 +933,8 @@ func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int 
 			dmg = maxi(1, dmg_die + get_enemy_attack(e) + dmg_bonus - int(player["defense"]))
 			player["hp"] = maxi(0, int(player["hp"]) - dmg)
 			_vital_deltas["stress"] = int(_vital_deltas["stress"]) + int(e.get("stress_on_hit", 5)) + str_bonus
+		else:
+			_growth_exp["agility"] += StatGrowth.EXP_DODGE
 		events.append({
 			"actor": &"enemy",
 			"enemy_index": enemy_index,
@@ -970,6 +974,7 @@ func _resolve_flee(target: Dictionary, events: Array[Dictionary]) -> Dictionary:
 	})
 	if escaped:
 		outcome = OUTCOME_FLED
+		_growth_exp["agility"] += StatGrowth.EXP_FLEE
 		_vital_deltas["stress"] = int(_vital_deltas["stress"]) + DiceCombat.FLEE_SUCCESS_STRESS_DELTA
 	else:
 		_resolve_alive_enemies_counter(events, 1)
@@ -1072,6 +1077,10 @@ func apply_to_game_state(
 		int(_vital_deltas.get("hunger", 0)),
 		int(_vital_deltas.get("thirst", 0))
 	)
+
+	if state.has_method("gain_stat_exp"):
+		for stat_name: String in _growth_exp:
+			state.call("gain_stat_exp", stat_name, int(_growth_exp[stat_name]))
 
 	var added_cards: Array[Dictionary] = []
 	var skipped_cards: Array[Dictionary] = []

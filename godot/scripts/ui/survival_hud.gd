@@ -783,6 +783,10 @@ var _save_load_manual_paths: Array[String] = [
 var _death_warning_panel: PanelContainer = null
 var _death_warning_list: VBoxContainer = null
 var _death_warning_tween: Tween = null
+var _growth_notice_panel: PanelContainer = null # 행동으로 스탯이 오른 것을 알리는, 저절로 사라지는 알림
+var _growth_notice_list: VBoxContainer = null
+var _growth_notice_tween: Tween = null
+var _pending_growth: Dictionary = {} # 아직 알리지 못한 성장 {스탯: 오르기 전 기본값}
 var _death_warning_ack_signature: String = ""
 
 var _add_one_button: Button = null
@@ -2132,6 +2136,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 			if check_opts.has("bonus_items"):
 				check_res["summary_line"] = _format_event_check_result(check_res)
 			log_check_result(check_res)
+			_gain_check_exp(check_res)
 			_play_check_dice(check_res)
 			check_failed = not bool(check_res.get("success", true))
 
@@ -2295,6 +2300,7 @@ func _resolve_pending_story_event(choice: StringName, pending: Dictionary, forag
 		check_res = foraging.call("roll_check", event_id, pending["check_options"], _game_state)
 		check_res["summary_line"] = _format_event_check_result(check_res)
 		log_check_result(check_res)
+		_gain_check_exp(check_res)
 		_play_check_dice(check_res)
 	if event_id == EndingSystem.EVENT_LAB:
 		_lab_visit_done = true
@@ -2714,6 +2720,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 
 	var did_reset: bool = false
 	_ribbon_last_shown.clear()
+	_pending_growth.clear()
 	_noise_event_queued = false
 	if grant_starter_kit and _game_state.has_method("start_new_run"):
 		_game_state.call("start_new_run", true, true)
@@ -3030,6 +3037,7 @@ func trigger_load(path: String = "") -> Dictionary:
 		target_path = DEFAULT_SAVE_PATH
 
 	_last_infection_stage = &""
+	_pending_growth.clear()
 	_ribbon_last_shown.clear() # 로드로 바뀐 감염은 '최근 변화량'으로 표시하지 않는다
 	var res_variant: Variant = _game_state.call("load_from_file", target_path, true)
 	if not (res_variant is Dictionary):
@@ -3881,6 +3889,8 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_layout_backpack()
 	if _death_warning_panel != null and is_instance_valid(_death_warning_panel):
 		_layout_death_warning()
+	if _growth_notice_panel != null:
+		_layout_growth_notice()
 	if _loot_popup_panel != null and is_instance_valid(_loot_popup_panel):
 		_loot_popup_panel.custom_minimum_size = Vector2(book_mid_w, 0.0)
 		_loot_columns.vertical = is_compact
@@ -5074,6 +5084,7 @@ func _refresh_info_popover() -> void:
 	_popover_value_label.text = str(data.get("value", ""))
 	_popover_value_label.visible = not _popover_value_label.text.is_empty()
 	_popover_desc_label.text = str(data.get("desc", ""))
+	_popover_desc_label.custom_minimum_size.x = float(data.get("width", 210.0))
 	_popover_desc_label.visible = not _popover_desc_label.text.is_empty()
 	_fill_popover_items(data.get("items", []) as Array, str(data.get("note", "")))
 	_place_info_popover((entry["control"] as Control).get_global_rect())
@@ -7069,6 +7080,7 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 
 	if has_state and alive and not _is_player_victory():
 		check_and_show_death_warning(false)
+		_show_growth_notice.call_deferred() # 이어서 창이 열리면 닫힌 뒤로 미룬다
 	else:
 		dismiss_death_warning()
 
@@ -8824,6 +8836,8 @@ func _bind_game_state(state: Node) -> void:
 		_game_state.connect("trait_discovered", _on_trait_discovered)
 	if _game_state.has_signal("stats_changed") and not _game_state.is_connected("stats_changed", _on_stats_changed):
 		_game_state.connect("stats_changed", _on_stats_changed)
+	if _game_state.has_signal("stat_grown") and not _game_state.is_connected("stat_grown", _on_stat_grown):
+		_game_state.connect("stat_grown", _on_stat_grown)
 	if _game_state.has_signal("save_mode_changed") and not _game_state.is_connected("save_mode_changed", _on_save_mode_changed):
 		_game_state.connect("save_mode_changed", _on_save_mode_changed)
 	if _game_state.has_signal("game_mode_changed") and not _game_state.is_connected("game_mode_changed", _on_game_mode_changed):
@@ -8852,6 +8866,8 @@ func _unbind_game_state() -> void:
 		_game_state.disconnect("trait_discovered", _on_trait_discovered)
 	if _game_state.has_signal("stats_changed") and _game_state.is_connected("stats_changed", _on_stats_changed):
 		_game_state.disconnect("stats_changed", _on_stats_changed)
+	if _game_state.has_signal("stat_grown") and _game_state.is_connected("stat_grown", _on_stat_grown):
+		_game_state.disconnect("stat_grown", _on_stat_grown)
 	if _game_state.has_signal("save_mode_changed") and _game_state.is_connected("save_mode_changed", _on_save_mode_changed):
 		_game_state.disconnect("save_mode_changed", _on_save_mode_changed)
 	if _game_state.has_signal("game_mode_changed") and _game_state.is_connected("game_mode_changed", _on_game_mode_changed):
@@ -8950,6 +8966,107 @@ func _is_trait_known(trait_id: String) -> bool:
 func _on_stats_changed(_details: Array) -> void:
 	_update_stats_display()
 	_refresh_active_effects_ui()
+
+
+## 성장은 기록에 바로 남기고, 알림은 창과 전투가 모두 닫힌 뒤에 띄운다.
+func _on_stat_grown(stat_name: String, new_base: int) -> void:
+	if not _pending_growth.has(stat_name):
+		_pending_growth[stat_name] = new_base - 1
+	_append_log("성장", _tr("ui.growth.up", "%s %d → %d", [_get_growth_stat_name(stat_name), new_base - 1, new_base]), COLOR_OK)
+
+
+## 의지는 상단 바의 정신력 수치와 이름이 겹치지 않게 따로 적는다.
+func _get_growth_stat_name(stat_name: String) -> String:
+	return _tr("ui.stat.willpower_short", "의지") if stat_name == "willpower" else _tr("ui.stat.%s" % stat_name, stat_name)
+
+
+func _gain_check_exp(check_res: Dictionary) -> void:
+	if _game_state.has_method("gain_stat_exp"):
+		_game_state.call("gain_stat_exp", str(check_res.get("stat", "")), StatGrowth.EXP_CHECK_SUCCESS if bool(check_res.get("success", false)) else StatGrowth.EXP_CHECK_FAIL)
+
+
+func is_growth_notice_visible() -> bool:
+	return _growth_notice_panel != null and _growth_notice_panel.visible
+
+
+func _show_growth_notice() -> void:
+	if _pending_growth.is_empty() or not _ui_built or is_any_dialog_open() or is_manual_combat_active() or has_pending_map_event():
+		return
+	if _combat_session_layer != null and _combat_session_layer.visible: # 전투가 끝난 뒤 결과를 보는 중
+		return
+	if _growth_notice_panel == null:
+		_growth_notice_panel = PanelContainer.new()
+		_growth_notice_panel.name = "GrowthNotice"
+		_growth_notice_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_growth_notice_panel.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(24.0, 14.0, 24.0, 14.0)))
+		_root_control.add_child(_growth_notice_panel)
+		_growth_notice_list = VBoxContainer.new()
+		_growth_notice_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_growth_notice_list.add_theme_constant_override("separation", 6)
+		_growth_notice_panel.add_child(_growth_notice_list)
+	for old: Node in _growth_notice_list.get_children():
+		old.free()
+	var title: Label = _create_kit_label(_tr("ui.growth.title", "행동으로 스탯이 올랐습니다"), 18, COLOR_MUTED)
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_growth_notice_list.add_child(title)
+	for stat_name: String in _pending_growth:
+		var row: HBoxContainer = HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 12)
+		row.add_child(_create_icon_rect(_load_cached_item_texture("res://art/ui/icons/icon_buff_stat_up.png"), 38.0))
+		var text: String = _tr("ui.growth.up", "%s %d → %d", [_get_growth_stat_name(stat_name), int(_pending_growth[stat_name]), int(_game_state.call("get_base_stat", stat_name))])
+		var label: Label = _create_kit_label("%s\n%s" % [text, _tr("ui.stat_use.%s" % stat_name, "")], 20, COLOR_TEXT)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(label)
+		_growth_notice_list.add_child(row)
+	_pending_growth.clear()
+	_growth_notice_panel.move_to_front()
+	_growth_notice_panel.visible = true
+	_layout_growth_notice()
+	if _growth_notice_tween != null:
+		_growth_notice_tween.kill()
+		_growth_notice_tween = null
+	_growth_notice_panel.modulate.a = 1.0
+	if is_inside_tree():
+		_growth_notice_panel.modulate.a = 0.0
+		_growth_notice_tween = create_tween()
+		_growth_notice_tween.tween_property(_growth_notice_panel, "modulate:a", 1.0, 0.35)
+		_growth_notice_tween.tween_interval(DEATH_WARNING_SECONDS)
+		_growth_notice_tween.tween_property(_growth_notice_panel, "modulate:a", 0.0, 0.6)
+		_growth_notice_tween.tween_callback(func() -> void: _growth_notice_panel.visible = false)
+
+
+## 상단 바 바로 아래 가운데. 생명 위협 알림이 떠 있으면 그 아래에 놓는다.
+func _layout_growth_notice() -> void:
+	var width: float = float(_last_responsive_metrics["death_warning_width"])
+	_growth_notice_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_growth_notice_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_growth_notice_panel.custom_minimum_size = Vector2(width, 0.0)
+	_growth_notice_panel.offset_left = -width * 0.5
+	_growth_notice_panel.offset_right = width * 0.5
+	_growth_notice_panel.offset_top = _get_clean_side_panel_top()
+	if is_death_warning_visible():
+		_growth_notice_panel.offset_top += _death_warning_panel.get_combined_minimum_size().y + 8.0
+	_growth_notice_panel.offset_bottom = _growth_notice_panel.offset_top
+
+
+## 스탯 설명 창에 붙는 성장 진행과 올리는 방법
+func _get_growth_lines(stat_key: String) -> PackedStringArray:
+	var growth: Dictionary = _game_state.call("get_stat_growth", stat_key) as Dictionary
+	if int(growth["needed"]) <= 0:
+		return PackedStringArray([_tr("ui.growth.max", "성장 +%d · 이 난이도의 최대치", [int(growth["level"])])])
+	var ways: Dictionary = {
+		"strength": [StatGrowth.EXP_MELEE_HIT], "agility": [StatGrowth.EXP_DODGE, StatGrowth.EXP_FLEE],
+		"investigation": [StatGrowth.EXP_FORAGE], "medicine": [StatGrowth.EXP_MEDICINE],
+		"finesse": [StatGrowth.EXP_CRAFT, StatGrowth.EXP_DISMANTLE], "willpower": [StatGrowth.EXP_ROUGH_NIGHT],
+	}
+	return PackedStringArray([
+		_tr("ui.growth.progress", "성장 +%d (최대 +%d) · 경험 %d/%d · 오늘 %d/%d", [int(growth["level"]), int(growth["max"]), int(growth["exp"]), int(growth["needed"]), int(growth["today"]), StatGrowth.DAILY_EXP_CAP]),
+		_tr("ui.growth.way.%s" % stat_key, "", ways[stat_key]),
+		_tr("ui.growth.check", "%s 판정: 성공 +%d · 실패 +%d", [_get_growth_stat_name(stat_key), StatGrowth.EXP_CHECK_SUCCESS, StatGrowth.EXP_CHECK_FAIL]),
+	])
 
 
 func _on_effects_changed(_effects: Array) -> void:
@@ -10845,6 +10962,7 @@ func _sync_map_interaction_lock() -> void:
 	_hex_map_view.call("set_interaction_locked", has_pending_map_event() or is_manual_combat_active() or is_any_dialog_open())
 	if not is_any_dialog_open() and _ui_built and _is_player_alive() and not _is_player_victory():
 		check_and_show_death_warning() # 창이 떠 있는 동안 미뤄 둔 알림
+		_show_growth_notice.call_deferred() # 이어서 창이 열리면 닫힌 뒤로 미룬다
 
 
 ## 어두운 바탕이 없던 창(CenterContainer)에 반투명 바탕을 깔아 뒤쪽 터치를 막는다.
@@ -11833,13 +11951,13 @@ func _build_stat_popover(stat_key: String) -> Dictionary:
 	var detail: Dictionary = _game_state.call("get_stat_detail", stat_key) as Dictionary
 	var modifier: int = int(detail["modifier"])
 	var lines: PackedStringArray = _format_stat_source_lines(stat_key)
-	if lines.is_empty():
-		lines.append(_tr("ui.stat_source.none", "지금은 올리거나 내리는 효과가 없습니다."))
 	lines.append(_tr("ui.stat_use.%s" % stat_key, ""))
+	lines.append_array(_get_growth_lines(stat_key))
 	return {
 		"icon": _load_cached_item_texture("res://art/ui/icons/icon_%s.png" % ("buff_stat_up" if modifier > 0 else "debuff_stat_down")) if modifier != 0 else null,
 		"title": "%s %d" % [_tr("ui.stat.%s" % stat_key, stat_key), int(detail["effective"])],
 		"value": _tr("ui.stat_source.base", "기본 %d · 보정 %s", [int(detail["base"]), _format_signed(modifier)]),
+		"width": 370.0,
 		"desc": "\n".join(lines),
 	}
 

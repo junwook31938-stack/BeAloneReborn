@@ -17,6 +17,7 @@ signal vitals_changed(vitals: Dictionary)
 signal day_advanced(new_day: int)
 signal victory_achieved(day: int, target_days: int)
 signal stats_changed(stat_details: Array)
+signal stat_grown(stat_name: String, new_base: int)
 signal trait_discovered(trait_id: String)
 signal save_mode_changed(mode: StringName)
 signal game_mode_changed(mode: StringName)
@@ -36,6 +37,7 @@ const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동�
 ## V2-11: 난이도 프리셋. 배율은 %(정수)로 두며, 보통(100%)이 기준이다. 난이도를 더하려면 여기와 DIFFICULTY_IDS에만 넣으면 된다.
 ## enemy_count_pct: 지도 위 적의 수와 소음 조우 확률. enemy_growth: [일차, 적 체력·공격 배율]이며 그날부터 앞의 배율을 대신한다.
 ## gear_drop_pct: 채집·전리품에서 무기와 방어구가 나오는 비율. gear_bonus: 무기 공격력과 방어구 방어에 더하는 값.
+## growth_max: 행동으로 오르는 기본 스탯의 한도. combat_growth_max: 그중 근력과 민첩의 한도.
 const DEFAULT_DIFFICULTY: StringName = &"normal"
 const DIFFICULTY_IDS: Array[StringName] = [&"easy", &"normal", &"hardcore"]
 const DIFFICULTY_PRESETS: Dictionary = {
@@ -44,18 +46,21 @@ const DIFFICULTY_PRESETS: Dictionary = {
 		"vital_drain_pct": 60, "outdoor_drop_pct": 70, "noise_threshold_pct": 120, "zero_ap_hp_penalty": 10,
 		"enemy_hp_pct": 70, "enemy_attack_pct": 70, "enemy_count_pct": 70, "enemy_growth": [],
 		"gear_drop_pct": 200, "gear_bonus": 1,
+		"growth_max": 3, "combat_growth_max": 3,
 	},
 	&"normal": {
 		"label": "보통", "max_ap": DEFAULT_MAX_AP, "target_days": DEFAULT_TARGET_SURVIVAL_DAYS,
 		"vital_drain_pct": 100, "outdoor_drop_pct": 100, "noise_threshold_pct": 100, "zero_ap_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY,
 		"enemy_hp_pct": 100, "enemy_attack_pct": 100, "enemy_count_pct": 100, "enemy_growth": [],
 		"gear_drop_pct": 100, "gear_bonus": 0,
+		"growth_max": 2, "combat_growth_max": 2,
 	},
 	&"hardcore": {
 		"label": "하드코어", "max_ap": 4, "target_days": 140,
 		"vital_drain_pct": 140, "outdoor_drop_pct": 150, "noise_threshold_pct": 75, "zero_ap_hp_penalty": 30,
 		"enemy_hp_pct": 130, "enemy_attack_pct": 130, "enemy_count_pct": 130, "enemy_growth": [[30, 145], [60, 160]],
 		"gear_drop_pct": 70, "gear_bonus": 0,
+		"growth_max": 2, "combat_growth_max": 1,
 	},
 }
 const AP_HUNGER_DRAIN_PER_AP: int = 2        # AP 1 소모당 시간 경과 허기 소폭 감소
@@ -270,7 +275,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.stat_source.effect": "효과",
 		"ui.stat_source.condition": "상태 이상",
 		"ui.stat_source.cap": "보정 한도로 조정",
-		"ui.stat_source.none": "지금은 올리거나 내리는 효과가 없습니다.",
+		"ui.growth.progress": "성장 +%d (최대 +%d) · 경험 %d/%d · 오늘 %d/%d",
+		"ui.growth.max": "성장 +%d · 이 난이도의 최대치",
+		"ui.growth.up": "%s %d → %d",
+		"ui.growth.check": "%s 판정: 성공 +%d · 실패 +%d",
+		"ui.growth.title": "행동으로 스탯이 올랐습니다",
+		"ui.growth.way.strength": "근접 공격 명중 +%d",
+		"ui.growth.way.agility": "공격 회피 +%d · 도주 성공 +%d",
+		"ui.growth.way.investigation": "채집 +%d",
+		"ui.growth.way.medicine": "의약품 사용 +%d",
+		"ui.growth.way.finesse": "제작·수리 +%d · 분해 +%d",
+		"ui.growth.way.willpower": "위험한 잠자리·정신력 50 이하의 밤 +%d",
 		"ui.stat_source.base": "기본 %d · 보정 %s",
 		"ui.stat_use.strength": "근력은 공격력과 카드 한도를 올립니다.",
 		"ui.stat_use.agility": "민첩은 선공, 회피, 도주에 쓰입니다.",
@@ -832,7 +847,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.stat_source.effect": "Effect",
 		"ui.stat_source.condition": "Condition",
 		"ui.stat_source.cap": "Capped",
-		"ui.stat_source.none": "Nothing is raising or lowering it now.",
+		"ui.growth.progress": "Growth +%d (max +%d) · XP %d/%d · today %d/%d",
+		"ui.growth.max": "Growth +%d · max for this difficulty",
+		"ui.growth.up": "%s %d → %d",
+		"ui.growth.check": "%s check: pass +%d · fail +%d",
+		"ui.growth.title": "Your actions made you better",
+		"ui.growth.way.strength": "Melee hit +%d",
+		"ui.growth.way.agility": "Dodge an attack +%d · escape a fight +%d",
+		"ui.growth.way.investigation": "Forage +%d",
+		"ui.growth.way.medicine": "Use medicine +%d",
+		"ui.growth.way.finesse": "Craft or repair +%d · dismantle +%d",
+		"ui.growth.way.willpower": "Night in danger or at 50 Sanity or less +%d",
 		"ui.stat_source.base": "Base %d · Modifier %s",
 		"ui.stat_use.strength": "Strength raises attack and card limit.",
 		"ui.stat_use.agility": "Agility affects initiative, dodging and fleeing.",
@@ -1394,7 +1419,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.stat_source.effect": "効果",
 		"ui.stat_source.condition": "状態異常",
 		"ui.stat_source.cap": "補正上限で調整",
-		"ui.stat_source.none": "今は上げ下げする効果がありません。",
+		"ui.growth.progress": "成長 +%d（最大 +%d）· 経験 %d/%d · 今日 %d/%d",
+		"ui.growth.max": "成長 +%d · この難易度の最大値",
+		"ui.growth.up": "%s %d → %d",
+		"ui.growth.check": "%s判定: 成功 +%d · 失敗 +%d",
+		"ui.growth.title": "行動で能力が上がりました",
+		"ui.growth.way.strength": "近接攻撃の命中 +%d",
+		"ui.growth.way.agility": "攻撃を回避 +%d · 逃走成功 +%d",
+		"ui.growth.way.investigation": "採集 +%d",
+		"ui.growth.way.medicine": "医薬品の使用 +%d",
+		"ui.growth.way.finesse": "製作・修理 +%d · 分解 +%d",
+		"ui.growth.way.willpower": "危険な寝床・精神力50以下の夜 +%d",
 		"ui.stat_source.base": "基本%d · 補正%s",
 		"ui.stat_use.strength": "筋力は攻撃力とカード上限を上げます。",
 		"ui.stat_use.agility": "敏捷は先攻・回避・逃走に使います。",
@@ -2073,6 +2108,10 @@ var stat_modifiers: Dictionary = {
 	"willpower": 0,
 }
 
+# 행동에 따른 성장(StatGrowth): 다음 단계까지 쌓은 경험과 오늘 얻은 경험. 오른 몫은 base_stats에 들어 있고 새 회차에는 모두 처음으로 돌아간다.
+var stat_exp: Dictionary = {}
+var stat_exp_today: Dictionary = {}
+
 # 장비·유물·활성 효과·상태이상에서 온 보정 중 stat_modifiers에 이미 반영된 몫 (중복 적용·해제 누락 방지)
 var _applied_source_mods: Dictionary = {}
 
@@ -2157,6 +2196,8 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	run_records = DEFAULT_RUN_RECORDS.duplicate(true)
 	_tile_progress.clear()
 	base_stats = DEFAULT_BASE_STATS.duplicate(true)
+	stat_exp.clear()
+	stat_exp_today.clear()
 	stat_modifiers = {}
 	for key: String in CORE_STAT_KEYS:
 		stat_modifiers[key] = 0
@@ -2353,6 +2394,7 @@ func compute_vital_threshold_hp_loss() -> Dictionary:
 
 func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	day += 1
+	stat_exp_today.clear()
 	run_records["days_survived"] = maxi(int(run_records.get("days_survived", 1)), day)
 	# GDD v0.3.6: 완만한 외기 온도 하강(0.6℃/일), 저온 노출 시 체온 점진 하강,
 	# 그리고 허기·갈증·체온 임계치 이하 시에만 HP 감소를 연동한다.
@@ -2666,6 +2708,55 @@ func set_base_stat(stat_name: String, value: int) -> bool:
 		_emit_inventory_changed()
 	stats_changed.emit(get_core_stat_details())
 	return true
+
+
+## 행동으로 오른 단계 수
+func get_stat_growth_level(stat_name: String) -> int:
+	return maxi(0, get_base_stat(stat_name) - int(DEFAULT_BASE_STATS.get(stat_name, 0)))
+
+
+func get_stat_growth_max(stat_name: String) -> int:
+	return _get_difficulty_int("combat_growth_max" if StatGrowth.COMBAT_STATS.has(stat_name) else "growth_max")
+
+
+## 화면에 보일 성장 상태: {"level", "max", "exp", "needed"(더 오를 수 없으면 0), "today"}
+func get_stat_growth(stat_name: String) -> Dictionary:
+	var level: int = get_stat_growth_level(stat_name)
+	var limit: int = get_stat_growth_max(stat_name)
+	return {
+		"level": level,
+		"max": limit,
+		"exp": int(stat_exp.get(stat_name, 0)),
+		"needed": StatGrowth.get_needed_exp(level) if level < limit else 0,
+		"today": int(stat_exp_today.get(stat_name, 0)),
+	}
+
+
+## 행동으로 얻은 경험을 쌓고, 다 찼으면 기본 스탯을 1 올린다. 실제로 쌓인 양을 돌려준다.
+func gain_stat_exp(stat_name: String, amount: int) -> int:
+	if amount <= 0 or not DEFAULT_BASE_STATS.has(stat_name) or not is_alive():
+		return 0
+	var growth: Dictionary = get_stat_growth(stat_name)
+	var needed: int = int(growth["needed"])
+	var gained: int = mini(amount, StatGrowth.DAILY_EXP_CAP - int(growth["today"]))
+	if needed <= 0 or gained <= 0:
+		return 0
+	stat_exp_today[stat_name] = int(growth["today"]) + gained
+	stat_exp[stat_name] = int(growth["exp"]) + gained
+	if int(stat_exp[stat_name]) >= needed: # 하루 한도가 한 단계 몫보다 작아 한 번에 두 단계는 오르지 않는다
+		stat_exp[stat_name] = int(stat_exp[stat_name]) - needed if int(growth["level"]) + 1 < int(growth["max"]) else 0
+		set_base_stat(stat_name, get_base_stat(stat_name) + 1)
+		stat_grown.emit(stat_name, get_base_stat(stat_name))
+	return gained
+
+
+func _read_saved_exp(raw: Variant) -> Dictionary:
+	var result: Dictionary = {}
+	if raw is Dictionary:
+		for key: String in CORE_STAT_KEYS:
+			if (raw as Dictionary).has(key):
+				result[key] = maxi(0, int(raw[key]))
+	return result
 
 
 func get_stat_modifiers() -> Dictionary:
@@ -3506,6 +3597,8 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"is_alive": alive_now,
 		"is_victory": victory_now,
 		"base_stats": get_base_stats(),
+		"stat_exp": stat_exp.duplicate(),
+		"stat_exp_today": stat_exp_today.duplicate(),
 		"stat_modifiers": get_stat_modifiers(),
 		"stat_source_modifiers": _applied_source_mods.duplicate(true),
 		"active_effects": get_explicit_active_effects(),
@@ -3741,6 +3834,8 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 		for key: String in CORE_STAT_KEYS:
 			if saved_base.has(key):
 				base_stats[key] = clampi(int(saved_base[key]), 0, int(STAT_TOTAL_CAP.get(key, 7)))
+	stat_exp = _read_saved_exp(data.get("stat_exp", null)) # 구버전 세이브에는 없다
+	stat_exp_today = _read_saved_exp(data.get("stat_exp_today", null))
 	stat_modifiers = {}
 	for key: String in CORE_STAT_KEYS:
 		stat_modifiers[key] = 0
@@ -4388,6 +4483,8 @@ func apply_sleep_rest_recovery(zone_info: Dictionary) -> Dictionary:
 	var requested_relief: int = maxi(0, int(zone_info.get("stress_relief", SLEEP_SAFE_STRESS_RELIEF if is_safe else SLEEP_DANGER_STRESS_RELIEF)))
 	requested_relief += get_relic_effect("sleep_sanity")
 	var before_stress: int = stress
+	if stress >= StatGrowth.ROUGH_NIGHT_STRESS or not (is_safe or is_normal):
+		gain_stat_exp("willpower", StatGrowth.EXP_ROUGH_NIGHT)
 	if requested_relief > 0:
 		modify_stress(-requested_relief)
 	var actual_delta: int = stress - before_stress
