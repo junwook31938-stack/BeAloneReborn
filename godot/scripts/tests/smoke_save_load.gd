@@ -1365,27 +1365,27 @@ func _initialize() -> void:
 	assert(a_exp >= 0.65 and a_exp <= 0.78, "펼침 로그창 배경 알파가 0.65~0.78 범위여야 함: " + str(a_exp))
 	assert(hud_v35._top_bar_panel.mouse_filter == Control.MOUSE_FILTER_IGNORE and hud_v35._top_log_bar_box.mouse_filter == Control.MOUSE_FILTER_PASS and hud_v35._right_panel.mouse_filter == Control.MOUSE_FILTER_PASS, "로그창은 맵 클릭 방해를 최소화하는 mouse_filter를 유지해야 함")
 
-	# 3) 이벤트 기반 소음 HUD 표기 (수치형 X/6 제거 -> 조용함 / 주의 / 큰 소음 발생!)
-	assert(hud_v35._noise_label.text == "소음: 조용함" and not hud_v35._noise_label.text.contains("/"), "초기 소음 라벨은 수치형 X/6 대신 '소음: 조용함'이어야 함")
+	# 3) 이벤트 기반 소음 HUD 표기 (수치와 단계)
+	assert(hud_v35._noise_label.text == "소음 0/6 조용", "소음은 수치와 단계를 함께 보여야 함: %s" % hud_v35._noise_label.text)
 	forage_v35.add_noise(2, Vector2i(0, 0))
-	assert(hud_v35._noise_label.text == "소음: 주의" and not hud_v35._noise_label.text.contains("/"), "소음 상승 시 '소음: 주의'로 전환되어야 함")
+	assert(hud_v35._noise_label.text == "소음 2/6 주의", "소음이 오르면 수치가 바뀌어야 함: %s" % hud_v35._noise_label.text)
 	var loud_hud_ev: Dictionary = forage_v35.roll_loud_noise_event(Vector2i(0, 0), &"forage", &"forest", gs_v35, 1.0, 0.0, false, &"zombie_and_survivor")
 	assert(bool(loud_hud_ev.get("triggered", false)), "확률적 큰 소음 이벤트 강제 발동 실패")
-	assert(hud_v35._noise_label.text.contains("큰 소음 발생!") and hud_v35._noise_label.text.contains("좀비·주변 생존자"), "큰 소음 발생 시 HUD 소음 라벨에 반응 대상 알림이 표시되어야 함")
+	assert(hud_v35._noise_label.text == "소음 2/6 큼" and hud_v35._noise_detail_text.contains("좀비·주변 생존자"), "큰 소음 발생 시 HUD 소음 라벨에 반응 대상 알림이 표시되어야 함")
 	assert(hud_v35._top_log_preview_labels[0].text.contains("큰 소음 발생!"), "큰 소음 발생 알림이 상단 4줄 로그창 최상단에 기록되어야 함")
 
 	# 4) noise_state 포함 세이브/로드 왕복 + 구버전(noise_state 누락) 세이브 폴백 확인
 	assert(bool(hud_v35.trigger_save(TEST_SAVE_PATH).get("ok", false)), "v0.3.5 noise_state 포함 세이브 실패")
 	forage_v35.reset_noise()
-	assert(hud_v35._noise_label.text == "소음: 조용함", "리셋 후 소음 라벨은 '소음: 조용함'으로 복귀해야 함")
+	assert(hud_v35._noise_label.text == "소음 0/6 조용", "리셋 후 소음 라벨은 0으로 복귀해야 함")
 	assert(bool(hud_v35.trigger_load(TEST_SAVE_PATH).get("ok", false)), "v0.3.5 noise_state 포함 로드 실패")
-	assert(hud_v35._noise_label.text.contains("큰 소음 발생!") and hud_v35._noise_label.text.contains("좀비·주변 생존자"), "세이브/로드 후 이벤트 기반 소음 상태(큰 소음 알림)가 복원되어야 함")
+	assert(hud_v35._noise_label.text == "소음 2/6 큼" and hud_v35._noise_detail_text.contains("좀비·주변 생존자"), "세이브/로드 후 이벤트 기반 소음 상태(큰 소음 알림)가 복원되어야 함")
 
 	# 구버전 세이브(extra에 accumulated_noise만 있고 noise_state 누락) 폴백 확인
 	assert(bool(gs_v35.save_to_file(TEST_SAVE_PATH, {"accumulated_noise": 3, "noise_encounter_threshold": 6}).get("ok", false)), "구버전 형식 세이브 생성 실패")
 	forage_v35.reset_noise()
 	assert(bool(hud_v35.trigger_load(TEST_SAVE_PATH).get("ok", false)), "구버전 형식 세이브 로드 실패")
-	assert(forage_v35.accumulated_noise == 3 and hud_v35._noise_label.text == "소음: 주의", "구버전 세이브(noise_state 누락) 로드 시 accumulated_noise=3 및 '소음: 주의'로 안전 폴백해야 함")
+	assert(forage_v35.accumulated_noise == 3 and hud_v35._noise_label.text == "소음 3/6 주의", "구버전 세이브(noise_state 누락) 로드 시 accumulated_noise=3 및 '소음 3/6 주의'로 안전 폴백해야 함")
 
 	hud_v35.free()
 	gs_v35.free()

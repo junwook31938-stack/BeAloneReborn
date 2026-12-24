@@ -8567,10 +8567,10 @@ func _update_noise_display(noise_override: int = -1, threshold_override: int = -
 			var level: StringName = StringName(summary.get("level", &"quiet"))
 			var short_label: String = str(summary.get("short_label", "소음: 조용함"))
 			var full_msg: String = str(summary.get("message", short_label))
-			_noise_label.text = short_label
+			var limit: int = int(_foraging_system.get("noise_encounter_threshold"))
+			_noise_label.text = _format_noise_value(int(_foraging_system.get("accumulated_noise")), limit, level) if limit > 0 else short_label
 			_noise_detail_text = full_msg
 			if get_locale_code() != "ko": # 소음 문구 원본은 한국어라 다른 언어는 단계별 문구로 바꾼다
-				_noise_label.text = _tr("ui.noise.%s" % level, short_label)
 				_noise_detail_text = _tr("ui.noise.%s.desc" % level, full_msg)
 			if level == &"loud":
 				_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_WARN))
@@ -8580,7 +8580,7 @@ func _update_noise_display(noise_override: int = -1, threshold_override: int = -
 				_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_MUTED))
 			return
 
-	# ForagingSystem 미연결 폴백: 수치형(X/6) 대신 이벤트 상태 문구로 표시
+	# ForagingSystem 미연결 폴백
 	var current_noise: int = noise_override if noise_override >= 0 else 0
 	var threshold: int = threshold_override if threshold_override >= 0 else 6
 	if threshold <= 0:
@@ -8589,17 +8589,22 @@ func _update_noise_display(noise_override: int = -1, threshold_override: int = -
 		_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_MUTED))
 		return
 	if current_noise >= threshold:
-		_noise_label.text = "큰 소음 발생! 주변 위협이 반응했습니다"
-		_noise_detail_text = _noise_label.text
+		_noise_label.text = _format_noise_value(current_noise, threshold, &"loud")
+		_noise_detail_text = "큰 소음 발생! 주변 위협이 반응했습니다"
 		_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_WARN))
 	elif current_noise > 0:
-		_noise_label.text = "소음: 주의"
+		_noise_label.text = _format_noise_value(current_noise, threshold, &"caution")
 		_noise_detail_text = "주변에 작은 소음이 퍼져 있습니다."
 		_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_CAUTION))
 	else:
-		_noise_label.text = "소음: 조용함"
+		_noise_label.text = _format_noise_value(0, threshold, &"quiet")
 		_noise_detail_text = "주변이 조용합니다."
 		_noise_label.add_theme_color_override("font_color", _navy_ink(COLOR_MUTED))
+
+
+## 소음은 지금 수치와 한계를 먼저 적고 단계를 덧붙인다: "소음 3/6 주의". 자리가 좁으면 단계부터 잘린다
+func _format_noise_value(noise: int, limit: int, level: StringName) -> String:
+	return _tr("ui.noise.hud", "소음 %d/%d %s", [noise, limit, _tr("ui.noise.hud.%s" % level)])
 
 
 func _clear_combat_summary() -> void:
