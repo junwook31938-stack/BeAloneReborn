@@ -275,6 +275,7 @@ var _next_test_card_seq: int = 1
 var _next_encounter_seq: int = 0
 var _noise_event_queued: bool = false # 발동했지만 전리품·전투 처리 뒤로 미뤄진 소음 이벤트
 var _noise_event_source: Vector2i = NO_NOISE_SOURCE
+var _last_move_was_loud: bool = false
 var _noise_event_deferred: bool = false # 채집·이동·이벤트 처리 중에는 끝난 뒤 한 번에 띄운다
 var _loud_noise_logged_this_step: bool = false
 
@@ -893,7 +894,7 @@ func _ready() -> void:
 	if auto_bind_sibling_map_view and _hex_map_view == null:
 		_bind_hex_map_view(_find_sibling_hex_map_view())
 	call_deferred("_ensure_foraging_system")
-	_append_log("안내", "주황색 테두리 타일을 눌러 이동", COLOR_MUTED)
+	_append_log("안내", "숫자가 있는 칸을 두 번 눌러 이동", COLOR_MUTED)
 	refresh_from_state()
 	if auto_open_main_menu_on_ready and is_inside_tree():
 		auto_save_enabled = true
@@ -4632,7 +4633,7 @@ func _build_top_dock_bar() -> void:
 	_top_log_preview_labels.clear()
 	for line_idx: int in range(MAX_COLLAPSED_LOG_LINES):
 		var preview_lbl: Label = _create_label(
-			"[안내] 주황색 테두리 타일을 눌러 이동" if line_idx == 0 else "",
+			"[안내] 숫자가 있는 칸을 두 번 눌러 이동" if line_idx == 0 else "",
 			11,
 			COLOR_TEXT if line_idx == 0 else COLOR_MUTED
 		)
@@ -5631,7 +5632,7 @@ func _get_terrain_popover() -> Dictionary:
 	var s: Dictionary = _focused_tile_summary
 	if not bool(s.get("valid", false)) or StringName(s.get("visibility_name", &"")) == &"unexplored":
 		return {"icon": _get_hud_icon("icon_terrain"), "title": "미탐사 지형", "value": "", "desc": "시야에 들어오면 지형 정보가 표시됩니다."}
-	var cost: int = int(s.get("move_cost", -1))
+	var cost: int = int(s.get("terrain_move_cost", -1))
 	var notes: PackedStringArray = PackedStringArray()
 	if not str(s.get("terrain_note", "")).is_empty():
 		notes.append(str(s["terrain_note"]))
@@ -7880,7 +7881,7 @@ func update_tile_info(summary: Dictionary) -> void:
 			&"player_dead", &"already_victory":
 				move_text = "이동: 잠금(런 종료)"
 			_:
-				move_text = "이동: 비인접(%dAP)" % move_cost
+				move_text = "이동: 남은 AP로 갈 수 없음"
 
 	var crossing: Dictionary = summary.get("river_crossing", {}) as Dictionary
 	if bool(crossing.get("is_climb", false)):
@@ -9229,6 +9230,9 @@ func _bind_hex_map_view(map_view: Node) -> void:
 	if _hex_map_view.has_signal("motion_started"):
 		_hex_map_view.connect("motion_started", _begin_motion_lock)
 		_hex_map_view.connect("motion_finished", _end_motion_lock)
+	if _hex_map_view.has_signal("walk_stopped"):
+		_hex_map_view.connect("walk_stopped", _on_map_walk_stopped)
+		_hex_map_view.set("walk_guard", _get_walk_stop_reason)
 	_apply_motion_setting()
 	_apply_dev_options()
 	_sync_map_interaction_lock()
@@ -9250,6 +9254,9 @@ func _unbind_hex_map_view() -> void:
 	if _hex_map_view.has_signal("motion_started"):
 		_hex_map_view.disconnect("motion_started", _begin_motion_lock)
 		_hex_map_view.disconnect("motion_finished", _end_motion_lock)
+	if _hex_map_view.has_signal("walk_stopped"):
+		_hex_map_view.disconnect("walk_stopped", _on_map_walk_stopped)
+		_hex_map_view.set("walk_guard", Callable())
 	_hex_map_view = null
 
 
@@ -9522,10 +9529,12 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 			_handle_ironman_autosave(&"move")
 			return
 	_action_spawned_enemy = false
+	_last_move_was_loud = false
 	var loud_noise: bool = false
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
 	if foraging != null and foraging.has_method("roll_loud_noise_event"):
 		loud_noise = bool((foraging.call("roll_loud_noise_event", coord, &"move", &"", _game_state, -1.0, -1.0, false) as Dictionary).get("triggered", false))
+		_last_move_was_loud = loud_noise
 	if foraging != null and foraging.has_method("apply_road_move_noise"):
 		_noise_event_deferred = true
 		var road_noise: int = int(foraging.call("apply_road_move_noise"))
@@ -9565,6 +9574,24 @@ func _try_move_spawn(coord: Vector2i) -> void:
 	_handle_ironman_autosave(&"move_spawn")
 
 
+## 여러 칸을 걷는 도중 한 칸을 밟을 때마다 지도가 부른다. 빈 값이 아니면 그 칸에서 멈춘다.
+func _get_walk_stop_reason() -> StringName:
+	if has_pending_map_event() or is_manual_combat_active() or has_pending_loot_offer() or is_any_dialog_open() or not _is_player_alive() or _is_player_victory():
+		return &"event"
+	if _action_spawned_enemy:
+		return &"enemy"
+	if _last_move_was_loud:
+		return &"noise"
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	return &"tracks" if grid != null and grid.last_track_step == &"found" else &""
+
+
+func _on_map_walk_stopped(reason: StringName) -> void:
+	if reason == &"event" or reason == &"blocked": # 열린 창이 이유를 말해 준다
+		return
+	_append_log("이동", "%s · %s" % [_tr("ui.walk.%s" % reason), _tr("ui.walk.ap_left", "", [_get_current_ap()])], COLOR_CAUTION)
+
+
 func _on_map_tile_focused(summary: Dictionary) -> void:
 	update_tile_info(summary)
 
@@ -9578,7 +9605,7 @@ func _on_map_move_rejected(_coord: Vector2i, reason: StringName) -> void:
 		&"impassable":
 			_append_log("이동", "불가: 통행 불가 지형", COLOR_WARN)
 		&"not_adjacent":
-			_append_log("이동", "불가: 인접 헥스만 이동 가능", COLOR_MUTED)
+			_append_log("이동", "불가: 남은 AP로 갈 수 없는 칸", COLOR_MUTED)
 		&"modal_locked":
 			_append_log("이동", "잠금: 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
 		_:

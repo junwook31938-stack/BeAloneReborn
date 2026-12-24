@@ -111,6 +111,10 @@ const TRAITS: Dictionary = {
 }
 
 
+static func is_hazard(type: StringName) -> bool:
+	return TYPES.has(type) and str((TYPES[type] as Dictionary)["category"]) == HAZARD
+
+
 static func from_poi(poi_type: StringName) -> StringName:
 	return LAB if poi_type == LAB_POI else (poi_type if TYPES.has(poi_type) else &"")
 

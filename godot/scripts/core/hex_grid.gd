@@ -104,6 +104,7 @@ const TERRAIN_VARIANTS: Dictionary = {
 }
 
 const EVENT_FIT_ATTEMPTS: int = 8
+const MOVE_RANGE_MAX_STEPS: int = 12 # 도로 보너스를 써도 하루 AP로는 이보다 멀리 걷지 못한다
 
 const POI_NONE: StringName = &""
 const POI_HOUSE: StringName = &"house"
@@ -381,9 +382,73 @@ func get_move_cost(coord: Vector2i) -> int:
 		return -1
 	if road_bonus_ready and is_road_step(player_coord, coord):
 		return 0
-	if is_bridge_tile(coord):
-		terrain = TERRAIN_PLAIN
+	return _get_terrain_move_cost(coord)
+
+
+## 도로 보너스를 뺀 지형 본래의 이동 비용
+func _get_terrain_move_cost(coord: Vector2i) -> int:
+	var terrain: StringName = TERRAIN_PLAIN if is_bridge_tile(coord) else get_terrain(coord)
 	return int((TERRAIN_TABLE[terrain] as Dictionary).get("move_cost", -1))
+
+
+## 남은 AP로 갈 수 있는 모든 칸. 좌표마다 {"cost": 드는 AP 합계, "path": 밟을 칸 순서(출발 칸 제외)}.
+## 멈춰야 하는 칸(적·이벤트·둥지·위험 지역)은 도착지로만 쓰고 지나가지 않는다. 옆 칸은 예전과 같은 규칙(도하·등반 포함)을 따른다.
+func get_move_range(game_state_override: Node = null) -> Dictionary:
+	var result: Dictionary = {}
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null or state.get("current_ap") == null:
+		return result
+	var ap: int = int(state.get("current_ap"))
+	# 비용이 같으면 적게 걷는 길을 고르도록 (비용, 걸음 수) 순서의 칸에 담아 차례로 꺼낸다. 도로의 0AP 보너스가 남았는지도 구분한다
+	var buckets: Array[Array] = []
+	for i: int in range((ap + 1) * MOVE_RANGE_MAX_STEPS):
+		buckets.append([])
+	var settled: Dictionary = {}
+	for neighbor: Vector2i in get_neighbors(player_coord):
+		if not can_move_to(neighbor, state):
+			continue
+		var crossing: Dictionary = get_river_crossing(neighbor, state)
+		if not crossing.is_empty():
+			result[neighbor] = {"cost": int(crossing["cost"]), "path": [neighbor] as Array[Vector2i]}
+			continue
+		var first_cost: int = get_move_cost(neighbor)
+		(buckets[first_cost * MOVE_RANGE_MAX_STEPS] as Array).append([neighbor, first_cost > 0 and is_road_step(player_coord, neighbor), [neighbor] as Array[Vector2i]])
+	for index: int in range(buckets.size()):
+		var cost: int = index / MOVE_RANGE_MAX_STEPS
+		for node: Array in buckets[index]:
+			var coord: Vector2i = node[0]
+			var has_bonus: bool = node[1]
+			var path: Array[Vector2i] = node[2]
+			var key: Vector3i = Vector3i(coord.x, coord.y, int(has_bonus))
+			if settled.has(key):
+				continue
+			settled[key] = true
+			if not result.has(coord):
+				result[coord] = {"cost": cost, "path": path}
+			if path.size() >= MOVE_RANGE_MAX_STEPS or not _can_walk_through(coord):
+				continue
+			for next: Vector2i in get_neighbors(coord):
+				if next == player_coord or get_visibility(next) == VisibilityState.UNEXPLORED or not is_passable(next):
+					continue
+				var is_free: bool = has_bonus and is_road_step(coord, next)
+				var next_cost: int = cost + (0 if is_free else _get_terrain_move_cost(next))
+				if next_cost > ap:
+					continue
+				var next_path: Array[Vector2i] = path.duplicate()
+				next_path.append(next)
+				(buckets[next_cost * MOVE_RANGE_MAX_STEPS + path.size()] as Array).append([next, not is_free and is_road_step(coord, next), next_path])
+	return result
+
+
+## 플레이어가 아는 것만으로 판단한다. 안개 속의 적은 알려 주지 않는다.
+func _can_walk_through(coord: Vector2i) -> bool:
+	var event_state: StringName = StringName(get_tile_event_info(coord)["state"])
+	return (
+		event_state != &"active" and event_state != &"unknown"
+		and not nests.has(coord)
+		and not SpecialTiles.is_hazard(get_special_type(coord))
+		and (get_visibility(coord) != VisibilityState.VISIBLE or get_tile_entity(coord).is_empty())
+	)
 
 
 ## 두 타일이 맞닿은 도로 구간인지 (인접한 도로 타일은 항상 서로 연결된다).
@@ -2076,6 +2141,15 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 	var tile: Dictionary = _tiles[coord] as Dictionary
 	var risk_level: StringName = get_risk_level(coord)
 	var block_reason: StringName = get_move_block_reason(coord, game_state_override)
+	var move_cost: int = get_move_cost(coord)
+	if block_reason == &"not_adjacent":
+		var reach: Dictionary = get_move_range(game_state_override).get(coord, {}) as Dictionary
+		var move_state: Node = _resolve_game_state(game_state_override)
+		if not reach.is_empty():
+			block_reason = &""
+			move_cost = int(reach["cost"])
+		elif move_state != null and move_state.has_method("can_move_with_inventory") and not bool(move_state.call("can_move_with_inventory")):
+			block_reason = &"inventory_over_limit"
 	var visit_count: int = get_visit_count(coord)
 	var already_passed: bool = is_already_passed(coord)
 	var provides_cover: bool = is_cover_tile(coord)
@@ -2095,7 +2169,8 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"risk_level": risk_level,
 		"risk_label": str(RISK_LABELS.get(risk_level, "보통")),
 		"passable": is_passable(coord),
-		"move_cost": int(crossing["cost"]) if bool(crossing.get("has_route", false)) else get_move_cost(coord),
+		"move_cost": int(crossing["cost"]) if bool(crossing.get("has_route", false)) else move_cost,
+		"terrain_move_cost": _get_terrain_move_cost(coord),
 		"river_crossing": crossing,
 		"can_move": block_reason == &"",
 		"move_block_reason": block_reason,

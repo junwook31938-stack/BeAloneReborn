@@ -13,6 +13,7 @@ signal player_moved(coord: Vector2i)
 signal move_rejected(coord: Vector2i, reason: StringName)
 signal motion_started
 signal motion_finished
+signal walk_stopped(reason: StringName) # 여러 칸을 걷다가 목적지 전에 멈춤
 
 const BoardMotion := preload("res://scripts/ui/board_motion.gd")
 const PLAYER_PIECE_PATH: String = "res://art/enemies/piece_player.png"
@@ -56,6 +57,12 @@ const COLOR_FOG_OVERLAY: Color = Color(0.82, 0.76, 0.65, 0.34)
 const COLOR_BORDER_DEFAULT: Color = Color(0.45, 0.36, 0.26, 0.44)
 const COLOR_BORDER_IMPASSABLE: Color = Color(0.36, 0.30, 0.24, 0.60)
 const COLOR_IMPASSABLE_HATCH: Color = Color(0.30, 0.24, 0.18, 0.28)
+const COLOR_RANGE_NEAR: Color = Color(0.08, 0.50, 0.60, 1.0) # 도착해도 AP가 남는 범위
+const COLOR_RANGE_NEAR_EDGE: Color = Color(0.03, 0.22, 0.28, 0.60)
+const COLOR_RANGE_NEAR_FILL: Color = Color(0.25, 0.70, 0.78, 0.20)
+const COLOR_RANGE_FAR_FILL: Color = Color(1.0, 0.66, 0.18, 0.20)
+const COLOR_RANGE_BADGE: Color = Color(1.0, 0.98, 0.92, 0.96)
+const COLOR_RANGE_BADGE_TEXT: Color = Color(0.20, 0.13, 0.08, 1.0)
 const COLOR_BORDER_MOVABLE: Color = Color(1.0, 0.50, 0.05, 1.0)
 const COLOR_BORDER_MOVABLE_EDGE: Color = Color(0.36, 0.17, 0.04, 0.70)
 const COLOR_BORDER_BLOCKED: Color = Color(0.82, 0.34, 0.24, 0.82)
@@ -201,6 +208,12 @@ var _board_piece_texture_cache: Dictionary = {}
 # 화면이 없는 테스트에서는 연출 없이 바로 도착한다. '연출 줄이기'를 켜도 끈다.
 var motion_enabled: bool = DisplayServer.get_name() != "headless"
 var _motion: BoardMotion = null
+var walk_guard: Callable = Callable() # 한 칸 걸을 때마다 불러 멈출 이유를 묻는다. 빈 값이면 계속 걷는다
+var _walk_path: Array[Vector2i] = [] # 아직 밟지 않은 칸
+var _walk_from: Vector2i = Vector2i.ZERO # 걷는 도중 불러오기·턴 종료가 끼어들면 이 값과 AP가 달라진다
+var _walk_ap: int = 0
+var _walk_steps: int = 0
+var _move_range: Dictionary = {} # 그리기용. 지도를 끄는 동안에는 다시 계산하지 않는다
 var _move_from: Variant = null # 플레이어가 직접 이동할 때만 출발 좌표. 로드·후퇴·재배치는 null
 
 
@@ -228,6 +241,7 @@ func _exit_tree() -> void:
 
 
 func set_grid(new_grid: HexGrid) -> void:
+	_walk_path.clear()
 	finish_motion()
 	_unbind_grid_signals()
 	grid = new_grid
@@ -505,6 +519,7 @@ func _get_motion() -> BoardMotion:
 		_motion.finished.connect(func() -> void:
 			queue_redraw()
 			motion_finished.emit()
+			_continue_walk.call_deferred() # 막아 둔 창이 먼저 열리고 난 뒤에 이어 걸을지 정한다
 		)
 		add_child(_motion)
 	return _motion
@@ -531,7 +546,94 @@ func _try_player_move(target: Vector2i) -> bool:
 	return moved
 
 
+## 갈 수 있는 칸이면 경로를 따라 한 칸씩 걷는다. 첫 칸은 바로 확정되고, 이후는 말이 도착할 때마다 이어진다.
+func _start_walk(target: Vector2i) -> bool:
+	_walk_path.clear()
+	var entry: Dictionary = grid.get_move_range(_game_state).get(target, {}) as Dictionary
+	if entry.is_empty():
+		return _try_player_move(target) # 갈 수 없는 이유를 알린다
+	_walk_path.assign(entry["path"] as Array)
+	_walk_steps = 0
+	return _walk_next_step()
+
+
+func is_walking() -> bool:
+	return not _walk_path.is_empty()
+
+
+func _walk_next_step() -> bool:
+	var seen: Array[Vector2i] = _get_seen_enemy_coords()
+	var next: Vector2i = _walk_path.pop_front()
+	if not _try_player_move(next):
+		_walk_path.clear()
+		return false
+	_walk_steps += 1
+	if _walk_path.is_empty():
+		_center_after_walk()
+		return true
+	var reason: StringName = _get_walk_stop_reason(seen)
+	if not reason.is_empty():
+		_walk_path.clear()
+		_center_after_walk()
+		walk_stopped.emit(reason)
+		return true
+	_walk_from = grid.player_coord
+	_walk_ap = _get_game_state_ap()
+	if not is_motion_playing(): # 연출이 있으면 말이 도착한 뒤 _continue_walk()가 이어받는다
+		_continue_walk()
+	return true
+
+
+func _continue_walk() -> void:
+	if _walk_path.is_empty() or is_motion_playing():
+		return
+	if grid == null or grid.player_coord != _walk_from or _get_game_state_ap() != _walk_ap or _interaction_locked:
+		_walk_path.clear()
+		queue_redraw()
+		return
+	_walk_next_step()
+
+
+func _get_walk_stop_reason(seen: Array[Vector2i]) -> StringName:
+	if _get_seen_enemy_coords().any(func(coord: Vector2i) -> bool: return not seen.has(coord)):
+		return &"enemy"
+	if walk_guard.is_valid():
+		var reason: StringName = walk_guard.call()
+		if not reason.is_empty():
+			return reason
+	return &"blocked" if _interaction_locked or not grid.can_move_to(_walk_path[0], _game_state) else &""
+
+
+func _get_seen_enemy_coords() -> Array[Vector2i]:
+	var coords: Array[Vector2i] = []
+	for entry: Dictionary in grid.get_hostile_entities():
+		if grid.get_visibility(entry["coord"]) == HexGrid.VisibilityState.VISIBLE:
+			coords.append(entry["coord"])
+	return coords
+
+
+func _get_game_state_ap() -> int:
+	return int(_game_state.get("current_ap")) if _game_state != null and is_instance_valid(_game_state) and _game_state.get("current_ap") != null else 0
+
+
+## 여러 칸을 걸으면 말이 화면 가장자리로 가므로 시점을 부드럽게 따라 옮긴다.
+func _center_after_walk() -> void:
+	if _walk_steps < 2 or follow_player:
+		return
+	_stop_focus_tween()
+	_pan_smoothly_to(-HexGrid.axial_to_pixel(grid.player_coord, hex_size))
+
+
+func _pan_smoothly_to(target: Vector2) -> void:
+	if motion_enabled and is_inside_tree():
+		_focus_tween = create_tween()
+		_focus_tween.tween_method(set_pan_offset, _pan_offset, target, 0.35).set_trans(Tween.TRANS_SINE)
+	else:
+		set_pan_offset(target)
+
+
 func focus_player_tile() -> void:
+	_walk_path.clear()
 	finish_motion()
 	_is_pointer_down = false
 	_is_dragging = false
@@ -554,11 +656,7 @@ func focus_coord(coord: Vector2i) -> bool:
 	_selected_coord = coord
 	tile_selected.emit(get_tile_summary(coord))
 	var target: Vector2 = -HexGrid.axial_to_pixel(coord - (grid.player_coord if follow_player else Vector2i.ZERO), hex_size)
-	if motion_enabled and is_inside_tree():
-		_focus_tween = create_tween()
-		_focus_tween.tween_method(set_pan_offset, _pan_offset, target, 0.35).set_trans(Tween.TRANS_SINE)
-	else:
-		set_pan_offset(target)
+	_pan_smoothly_to(target)
 	return true
 
 
@@ -581,7 +679,7 @@ func try_move_to_selected() -> bool:
 		return false
 	if not has_selected_coord() or _selected_coord == grid.player_coord:
 		return false
-	var moved: bool = _try_player_move(_selected_coord)
+	var moved: bool = _start_walk(_selected_coord)
 	tile_selected.emit(get_tile_summary(_selected_coord))
 	queue_redraw()
 	return moved
@@ -683,7 +781,7 @@ func handle_pointer_release(local_pos: Vector2) -> Dictionary:
 	return handle_tile_tap(pixel_to_coord(local_pos))
 
 
-## 2단계 탭(two_step_tap_move=true) 처리: 1회 탭=선택+프리뷰, 이미 선택된 인접 타일 재탭=이동 실행.
+## 2단계 탭(two_step_tap_move=true) 처리: 1회 탭=선택+프리뷰, 이미 선택된 갈 수 있는 타일 재탭=경로를 따라 이동.
 func handle_tile_tap(clicked_coord: Vector2i) -> Dictionary:
 	if grid == null:
 		return {"action": &"none", "dragged": false, "moved": false}
@@ -700,7 +798,7 @@ func handle_tile_tap(clicked_coord: Vector2i) -> Dictionary:
 
 	if two_step_tap_move:
 		if was_already_selected and clicked_coord != grid.player_coord:
-			var moved: bool = _try_player_move(clicked_coord)
+			var moved: bool = _start_walk(clicked_coord)
 			tile_selected.emit(get_tile_summary(_selected_coord))
 			queue_redraw()
 			return {"action": &"move", "dragged": false, "moved": moved, "coord": clicked_coord}
@@ -708,7 +806,7 @@ func handle_tile_tap(clicked_coord: Vector2i) -> Dictionary:
 		queue_redraw()
 		return {"action": &"select", "dragged": false, "moved": false, "coord": clicked_coord}
 
-	var moved_direct: bool = _try_player_move(clicked_coord)
+	var moved_direct: bool = _start_walk(clicked_coord)
 	tile_selected.emit(get_tile_summary(_selected_coord))
 	queue_redraw()
 	return {"action": &"move", "dragged": false, "moved": moved_direct, "coord": clicked_coord}
@@ -840,6 +938,10 @@ func _draw() -> void:
 		_draw_fog_continuation(center, int(spec["river_fog_mask"]), &"river")
 		_draw_fog_continuation(center, int(spec["road_fog_mask"]), &"road")
 
+	if not _is_dragging and (_focus_tween == null or not _focus_tween.is_running()):
+		_move_range = {} if is_walking() or is_motion_playing() else grid.get_move_range(_game_state)
+	var ap: int = _get_game_state_ap()
+
 	# Pass 3: Fog of War · 특수 테두리(이동 가능/차단) · 마커 · 라벨
 	for item: Dictionary in tile_cache:
 		var coord: Vector2i = item["coord"] as Vector2i
@@ -873,6 +975,9 @@ func _draw() -> void:
 			var border_width: float = float(spec.get("border_width", 1.5))
 			draw_polyline(_close_polygon(grid_corners), border_color, border_width, true)
 
+		if _move_range.has(coord): # 갈 수 있는 범위. 시설과 말의 색이 바뀌지 않게 그 아래에 깐다
+			draw_colored_polygon(grid_corners, COLOR_RANGE_NEAR_FILL if int(_move_range[coord]["cost"]) < ap else COLOR_RANGE_FAR_FILL)
+
 		# 위험도·이벤트 징후 마커 (가시/탐사 구분, Fog 시 은은하게 감쇠)
 		if visibility != HexGrid.VisibilityState.UNEXPLORED:
 			var marker_alpha: float = 1.0 if visibility == HexGrid.VisibilityState.VISIBLE else 0.52
@@ -897,15 +1002,7 @@ func _draw() -> void:
 				text_color
 			)
 
-	# 갈 수 있는 범위의 바깥 테두리만 주황색으로 두른다. 옆 칸의 안개·그림에 덮이지 않게 모든 타일을 그린 뒤에 그린다
-	var move_width: float = maxf(4.0, hex_size * 0.075)
-	for pass_i: int in range(2):
-		var line_color: Color = COLOR_BORDER_MOVABLE_EDGE if pass_i == 0 else COLOR_BORDER_MOVABLE
-		var line_width: float = move_width + (2.5 if pass_i == 0 else 0.0)
-		for edge: PackedVector2Array in get_move_range_edges():
-			draw_line(origin + edge[0], origin + edge[1], line_color, line_width, true)
-			draw_circle(origin + edge[0], line_width * 0.5, line_color)
-			draw_circle(origin + edge[1], line_width * 0.5, line_color)
+	_draw_move_range(origin, ap)
 
 	# 선택한 칸은 주황 테두리 안쪽에 흰 링으로 표시한다. 캐릭터가 선 칸은 말이 있어 따로 두르지 않는다
 	if _has_selected_coord and _selected_coord != grid.player_coord and grid.has_tile(_selected_coord):
@@ -920,8 +1017,10 @@ func _draw() -> void:
 		var hover_corners: PackedVector2Array = HexGrid.get_hex_corners(hover_center, hex_size)
 		draw_polyline(_close_polygon(hover_corners), COLOR_BORDER_HOVER, 2.8, true)
 
+	_draw_move_path(origin)
 	_draw_animal_trail(origin)
 	_draw_danger_traces(origin)
+	_draw_move_costs(origin, ap)
 
 	# GDD v0.3.6: 좀비·약탈꾼 예상 이동경로 화살표 및 적 미니어처 말 렌더링 (가시 타일만)
 	_draw_enemy_expected_paths(origin, font, font_size)
@@ -1687,13 +1786,14 @@ func _draw_impassable_hatch(center: Vector2, is_visible_tile: bool) -> void:
 		)
 
 
-## 캐릭터가 선 칸과 갈 수 있는 칸을 합친 영역의 바깥 변. 지도 원점 기준 두 점씩 돌려준다.
-func get_move_range_edges() -> Array[PackedVector2Array]:
+## 캐릭터가 선 칸과 갈 수 있는 칸을 합친 영역의 바깥 변. 지도 원점 기준 두 점씩 돌려준다. 도착하고 min_ap_left 이상 남는 칸만 센다.
+func get_move_range_edges(move_range: Dictionary = {}, min_ap_left: int = 0) -> Array[PackedVector2Array]:
 	var edges: Array[PackedVector2Array] = []
 	var region: Dictionary = {}
-	for dir: Vector2i in HexGrid.AXIAL_DIRECTIONS:
-		var coord: Vector2i = grid.player_coord + dir
-		if grid.has_tile(coord) and grid.get_move_block_reason(coord, _game_state) == &"":
+	var source: Dictionary = move_range if not move_range.is_empty() else grid.get_move_range(_game_state)
+	var ap: int = _get_game_state_ap()
+	for coord: Vector2i in source:
+		if ap - int(source[coord]["cost"]) >= min_ap_left:
 			region[coord] = true
 	if region.is_empty():
 		return edges
@@ -1708,6 +1808,59 @@ func get_move_range_edges() -> Array[PackedVector2Array]:
 			var side: int = posmod(roundi(rad_to_deg(toward.angle()) / 60.0), 6) # i번 변은 i번과 i+1번 꼭짓점 사이, 방향은 60도 * i
 			edges.append(PackedVector2Array([corners[side], corners[(side + 1) % 6]]))
 	return edges
+
+
+## 범위의 바깥 테두리만 두른다. 주황 = AP를 다 쓰는 곳까지, 청록 = 도착해도 AP가 남는 곳까지.
+## 옆 칸의 안개·그림에 덮이지 않게 모든 타일을 그린 뒤에 부른다.
+func _draw_move_range(origin: Vector2, ap: int) -> void:
+	if _move_range.is_empty():
+		return
+	var width: float = maxf(4.0, hex_size * 0.075)
+	_draw_range_edges(origin, get_move_range_edges(_move_range), COLOR_BORDER_MOVABLE_EDGE, COLOR_BORDER_MOVABLE, width)
+	if ap > 1:
+		_draw_range_edges(origin, get_move_range_edges(_move_range, 1), COLOR_RANGE_NEAR_EDGE, COLOR_RANGE_NEAR, width)
+
+
+func _draw_range_edges(origin: Vector2, edges: Array[PackedVector2Array], outline: Color, color: Color, width: float) -> void:
+	for pass_i: int in range(2):
+		var line_color: Color = outline if pass_i == 0 else color
+		var line_width: float = width + (2.5 if pass_i == 0 else 0.0)
+		for edge: PackedVector2Array in edges:
+			draw_line(origin + edge[0], origin + edge[1], line_color, line_width, true)
+			draw_circle(origin + edge[0], line_width * 0.5, line_color)
+			draw_circle(origin + edge[1], line_width * 0.5, line_color)
+
+
+## 고른 칸까지(걷는 중이면 남은 길) 밟을 길을 선으로 잇는다.
+func _draw_move_path(origin: Vector2) -> void:
+	var path: Array = _walk_path
+	if path.is_empty() and _has_selected_coord and _move_range.has(_selected_coord):
+		path = _move_range[_selected_coord]["path"]
+	if path.is_empty():
+		return
+	var foot: Vector2 = origin + Vector2(0.0, hex_size * 0.26)
+	var points: PackedVector2Array = PackedVector2Array([foot + HexGrid.axial_to_pixel(grid.player_coord, hex_size)])
+	for coord: Vector2i in path:
+		points.append(foot + HexGrid.axial_to_pixel(coord, hex_size))
+	draw_polyline(points, Color.WHITE, maxf(7.0, hex_size * 0.16), true)
+	draw_polyline(points, COLOR_RANGE_NEAR, maxf(4.0, hex_size * 0.09), true)
+	draw_circle(points[-1], hex_size * 0.15, Color.WHITE)
+	draw_circle(points[-1], hex_size * 0.10, COLOR_RANGE_NEAR)
+
+
+## 칸마다 오른쪽 아래에 드는 AP를 적는다.
+func _draw_move_costs(origin: Vector2, ap: int) -> void:
+	var font: Font = ThemeDB.fallback_font
+	if font == null:
+		return
+	var radius: float = maxf(12.0, hex_size * 0.235)
+	var text_size: int = maxi(18, int(hex_size * 0.33))
+	for coord: Vector2i in _move_range:
+		var cost: int = int(_move_range[coord]["cost"])
+		var pos: Vector2 = origin + HexGrid.axial_to_pixel(coord, hex_size) + Vector2(hex_size, hex_size) * 0.44
+		draw_circle(pos, radius, COLOR_RANGE_NEAR if cost < ap else COLOR_BORDER_MOVABLE)
+		draw_circle(pos, radius - 2.5, COLOR_RANGE_BADGE)
+		draw_string(font, pos + Vector2(-radius, float(text_size) * 0.36), str(cost), HORIZONTAL_ALIGNMENT_CENTER, radius * 2.0, text_size, COLOR_RANGE_BADGE_TEXT)
 
 
 func _draw_tile_markers(

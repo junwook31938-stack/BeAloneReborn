@@ -501,7 +501,46 @@ func _initialize() -> void:
     assert(move_view.get_tile_visual_spec(Vector2i(2, 0))["border_role"] != &"movable" and move_view.get_tile_visual_spec(Vector2i(0, 0))["border_role"] != &"movable", "떨어진 칸과 현재 칸은 이동 표시가 없어야 함")
     var range_edges: Array = move_view.get_move_range_edges()
     var shared_mid: Vector2 = hex_script.axial_to_pixel(Vector2i(1, 0), move_view.hex_size) * 0.5
-    assert(range_edges.size() == 10 and range_edges.all(func(e: PackedVector2Array) -> bool: return ((e[0] + e[1]) * 0.5).distance_to(shared_mid) > 1.0), "이동 범위는 바깥 변만 강조하고 칸 사이의 변은 그리지 않아야 함")
+    assert(range_edges.size() == 14 and range_edges.all(func(e: PackedVector2Array) -> bool: return ((e[0] + e[1]) * 0.5).distance_to(shared_mid) > 1.0), "이동 범위는 바깥 변만 강조하고 칸 사이의 변은 그리지 않아야 함")
+    # AP로 갈 수 있는 범위: 비용 합계, 도로 보너스, 멈춰야 하는 칸, 도중에 적이 보이면 정지
+    var reach_grid = hex_script.new()
+    for rq: int in range(0, 9):
+        reach_grid.set_tile(Vector2i(rq, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    move_state.current_ap = 4
+    reach_grid.set_game_state(move_state)
+    var reach: Dictionary = reach_grid.get_move_range(move_state)
+    assert(reach.size() == 4 and reach[Vector2i(4, 0)]["cost"] == 4 and (reach[Vector2i(3, 0)]["path"] as Array).size() == 3, "평지에서는 AP만큼의 칸까지 갈 수 있어야 함")
+    reach_grid.set_tile(Vector2i(2, 0), &"forest", hex_script.VisibilityState.VISIBLE)
+    reach = reach_grid.get_move_range(move_state)
+    assert(reach.size() == 3 and reach[Vector2i(2, 0)]["cost"] == 3 and reach_grid.get_tile_summary(Vector2i(3, 0), move_state)["move_cost"] == 4, "숲은 2AP로 더해져야 함")
+    reach_grid.set_tile_event(Vector2i(2, 0), &"supply_cache")
+    assert(reach_grid.get_move_range(move_state).keys() == [Vector2i(1, 0), Vector2i(2, 0)], "이벤트 칸은 도착지일 뿐 지나가지 않아야 함")
+    reach_grid.set_tile(Vector2i(2, 0), &"mountain", hex_script.VisibilityState.VISIBLE)
+    assert(reach_grid.get_move_range(move_state).size() == 1 and not reach_grid.get_tile_summary(Vector2i(3, 0), move_state)["can_move"], "산은 지나갈 수 없어야 함")
+    for rq: int in range(0, 9):
+        reach_grid.set_tile(Vector2i(rq, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+        reach_grid.set_tile_road(Vector2i(rq, 0), true)
+    reach = reach_grid.get_move_range(move_state)
+    assert(reach.size() == 8 and reach[Vector2i(2, 0)]["cost"] == 1 and reach[Vector2i(8, 0)]["cost"] == 4, "이어진 도로는 두 번째 칸마다 0AP여야 함: %s" % [reach])
+    reach_grid.dynamic_expansion_enabled = false
+    move_view.set_grid(reach_grid)
+    move_view.handle_tile_tap(Vector2i(8, 0))
+    assert(reach_grid.player_coord == Vector2i.ZERO and move_view.handle_tile_tap(Vector2i(8, 0))["moved"] and reach_grid.player_coord == Vector2i(8, 0) and move_state.current_ap == 0, "두 번 누르면 표시된 AP만 쓰고 끝까지 걸어야 함")
+    # 안개 속에 있던 적이 보이면 남은 AP를 쓰지 않고 멈춘다
+    move_state.current_ap = 4
+    reach_grid.player_coord = Vector2i.ZERO
+    reach_grid.road_bonus_ready = false
+    for rq: int in range(0, 9):
+        reach_grid.set_tile_road(Vector2i(rq, 0), false)
+    reach_grid.set_tile_entity(Vector2i(5, 0), &"zombie", "좀비", "낮음")
+    reach_grid.update_visibility()
+    var stops: Array[StringName] = []
+    move_view.walk_stopped.connect(func(reason: StringName) -> void: stops.append(reason))
+    move_view._selected_coord = Vector2i(4, 0)
+    move_view._has_selected_coord = true
+    var sight: int = reach_grid.get_effective_vision_radius()
+    assert(move_view.try_move_to_selected() and stops == [&"enemy"], "새 적이 보이면 멈춰야 함")
+    assert(reach_grid.player_coord.x < 4 and move_state.current_ap == 4 - reach_grid.player_coord.x and not move_view.is_walking(), "멈추면 남은 AP가 그대로여야 함 (시야 %d)" % sight)
     move_view.free()
     move_state.free()
 
