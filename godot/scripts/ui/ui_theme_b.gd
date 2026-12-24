@@ -3,26 +3,26 @@ extends RefCounted
 ## BeAloneReborn 시안 B(Warm Parchment & Antique Gold) 팔레트 및 StyleBox 빌더.
 ##
 ## 핵심 팔레트:
-## - 크림 바탕: #F8F4EC
-## - 샌드 서브 카드: #F5EBE0
-## - 골드 테두리/강조: #D4AF37
+## - 크림 바탕: #F6EEDC
+## - 샌드 서브 카드: #F0E4CC
+## - 골드 테두리/강조: #B8954A
 
-const COLOR_CREAM: Color = Color(0.972549, 0.956863, 0.92549, 1.0)        # #F8F4EC 크림 양피지
-const COLOR_PARCHMENT_BRIGHT: Color = Color(0.980392, 0.960784, 0.909804, 1.0) # #FAF5E8 밝은 양피지
-const COLOR_SAND: Color = Color(0.960784, 0.921569, 0.878431, 1.0)        # #F5EBE0 따뜻한 샌드
-const COLOR_GOLD: Color = Color(0.831373, 0.686275, 0.215686, 1.0)        # #D4AF37 앤틱 골드
-const COLOR_HONEY_GOLD: Color = Color(0.901961, 0.737255, 0.345098, 1.0)  # #E6BC58 허니 골드
-const COLOR_GOLD_DARK: Color = Color(0.619608, 0.490196, 0.109804, 1.0)   # #9E7D1C
-const COLOR_GOLD_SOFT: Color = Color(0.960784, 0.909804, 0.752941, 1.0)   # #F5E8C0
-const COLOR_SAND_DEEP: Color = Color(0.898039, 0.839216, 0.768627, 1.0)   # #E5D6C4
-const COLOR_WOOD_FRAME: Color = Color(0.603922, 0.419608, 0.270588, 1.0)  # #9A6B45 우드 프레임
-const COLOR_WOOD_DARK: Color = Color(0.427451, 0.286275, 0.172549, 1.0)   # #6D492C 짙은 우드 테두리
-const COLOR_WOOD_LIGHT: Color = Color(0.843137, 0.725490, 0.556863, 1.0)  # #D7B98E 햇살 테이블 우드
+const COLOR_CREAM: Color = Color(0.964706, 0.933333, 0.862745, 1.0) # #F6EEDC 크림 양피지
+const COLOR_PARCHMENT_BRIGHT: Color = Color(0.972549, 0.945098, 0.878431, 1.0) # #F8F1E0 밝은 양피지
+const COLOR_SAND: Color = Color(0.941176, 0.894118, 0.800000, 1.0) # #F0E4CC 따뜻한 샌드
+const COLOR_GOLD: Color = Color(0.721569, 0.584314, 0.290196, 1.0) # #B8954A 바랜 황동
+const COLOR_HONEY_GOLD: Color = Color(0.823529, 0.690196, 0.415686, 1.0) # #D2B06A 바랜 허니 골드
+const COLOR_GOLD_DARK: Color = Color(0.494118, 0.392157, 0.156863, 1.0) # #7E6428
+const COLOR_GOLD_SOFT: Color = Color(0.921569, 0.866667, 0.705882, 1.0) # #EBDDB4
+const COLOR_SAND_DEEP: Color = Color(0.862745, 0.796078, 0.666667, 1.0) # #DCCBAA
+const COLOR_WOOD_FRAME: Color = Color(0.525490, 0.400000, 0.290196, 1.0) # #86664A 우드 프레임
+const COLOR_WOOD_DARK: Color = Color(0.368627, 0.270588, 0.192157, 1.0) # #5E4531 짙은 우드 테두리
+const COLOR_WOOD_LIGHT: Color = Color(0.803922, 0.709804, 0.556863, 1.0) # #CDB58E 햇살 테이블 우드
 
 const COLOR_INK: Color = Color(0.243137, 0.180392, 0.133333, 1.0)         # #3E2E22 따뜻한 갈색 잉크
 const COLOR_INK_MUTED: Color = Color(0.466667, 0.400000, 0.337255, 1.0)   # #776656
 const COLOR_OK: Color = Color(0.211765, 0.545098, 0.352941, 1.0)          # #368B5A
-const COLOR_CAUTION: Color = Color(0.760784, 0.478431, 0.117647, 1.0)     # #C27A1E
+const COLOR_CAUTION: Color = Color(0.658824, 0.427451, 0.133333, 1.0) # #A86D22
 const COLOR_WARN: Color = Color(0.839216, 0.301961, 0.243137, 1.0)        # #D64D3E 코랄 레드
 const COLOR_INFO: Color = Color(0.223529, 0.486275, 0.654902, 1.0)        # #397CA7
 const COLOR_STRESS_PURPLE: Color = Color(0.556863, 0.368627, 0.658824, 1.0) # #8E5EA8 스트레스 보라
@@ -53,7 +53,7 @@ static func create_panel_style(
 
 static func create_inset_style(
 	bg_color: Color = COLOR_SAND,
-	border_color: Color = Color(0.831373, 0.686275, 0.215686, 0.68)
+	border_color: Color = Color(0.721569, 0.584314, 0.290196, 0.68)
 ) -> StyleBoxFlat:
 	return create_panel_style(bg_color, border_color, 1, 6, 8.0, 6.0)
 
@@ -164,11 +164,11 @@ static func apply_button_theme(button: Button, variant: StringName = &"secondary
 			button.add_theme_color_override("font_pressed_color", COLOR_INK)
 			button.add_theme_color_override("font_disabled_color", COLOR_INK_MUTED)
 		&"menu_gold":
-			var mg_norm: StyleBoxFlat = create_button_style(Color(0.95, 0.85, 0.56, 0.98), COLOR_GOLD_DARK, 3, 10, 18.0, 10.0)
+			var mg_norm: StyleBoxFlat = create_button_style(Color(0.91, 0.83, 0.62, 0.98), COLOR_GOLD_DARK, 3, 10, 18.0, 10.0)
 			mg_norm.shadow_color = Color(0.24, 0.16, 0.08, 0.32)
 			mg_norm.shadow_size = 8
 			mg_norm.shadow_offset = Vector2(0.0, 4.0)
-			var mg_hov: StyleBoxFlat = create_button_style(Color(0.98, 0.89, 0.62, 1.0), COLOR_WOOD_DARK, 3, 10, 18.0, 10.0)
+			var mg_hov: StyleBoxFlat = create_button_style(Color(0.94, 0.87, 0.68, 1.0), COLOR_WOOD_DARK, 3, 10, 18.0, 10.0)
 			mg_hov.shadow_color = Color(0.24, 0.16, 0.08, 0.36)
 			mg_hov.shadow_size = 10
 			mg_hov.shadow_offset = Vector2(0.0, 5.0)
@@ -229,7 +229,7 @@ static func create_top_ribbon_style() -> StyleBoxFlat:
 
 ## 시안 B 메인 메뉴 우하단 핀 꽂힌 LATEST RECORD 메모 카드
 static func create_pinned_note_style() -> StyleBoxFlat:
-	var style: StyleBoxFlat = create_panel_style(Color(0.99, 0.97, 0.92, 1.0), COLOR_WOOD_FRAME, 2, 6, 14.0, 12.0)
+	var style: StyleBoxFlat = create_panel_style(COLOR_PARCHMENT_BRIGHT, COLOR_WOOD_FRAME, 2, 6, 14.0, 12.0)
 	style.shadow_color = Color(0.20, 0.14, 0.08, 0.28)
 	style.shadow_size = 8
 	style.shadow_offset = Vector2(3.0, 4.0)
@@ -247,4 +247,4 @@ static func create_wood_dock_style() -> StyleBoxFlat:
 
 ## 시안 B 2x2 말풍선 액션 토스트 내부 카드
 static func create_toast_card_style() -> StyleBoxFlat:
-	return create_panel_style(Color(0.99, 0.975, 0.94, 1.0), COLOR_SAND_DEEP.darkened(0.12), 2, 10, 12.0, 9.0)
+	return create_panel_style(COLOR_PARCHMENT_BRIGHT, COLOR_SAND_DEEP.darkened(0.12), 2, 10, 12.0, 9.0)

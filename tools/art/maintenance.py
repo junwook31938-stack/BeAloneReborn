@@ -1,7 +1,8 @@
 """전투 후 정비 3택 그림(ui/maintenance/*.png, 768x384)."""
-from ink import *
+from watercolor import *
 import icons as IC, items as IT, tiles as T, skia, sys
 W, H = 1024, 512
+Pic = Toned
 def put(p, f, x, y, s, a=0):
     """1024 칸 기준으로 그리는 f를 (x, y)에 s배로 놓는다"""
     p.c.save(); p.c.translate(x, y); p.c.rotate(a); p.c.scale(s, s); p.c.translate(-512, -512); f(p); p.c.restore()

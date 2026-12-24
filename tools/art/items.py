@@ -1,7 +1,9 @@
-from ink import *
+"""아이템, 유물, 빠른 사용 아이콘, 장비 칸. 실행: python items.py axe"""
+from watercolor import *
 from multiprocessing import Pool
 from PIL import Image
 import icons as IC, tiles as T, sys, io
+Pic=Toned
 K=15; N_=OUT; W1='#b26f3d'; W2='#8b5a34'; ST='#cfd8df'; GL='#cfe9ee'
 def poly(*q,k=0): return curve([(x,y,1) for x,y in q],True,k)
 def turn(p,a,x=512,y=512): p.c.translate(x,y); p.c.rotate(a); p.c.translate(-x,-y)
@@ -77,10 +79,7 @@ def radio_clue(p): p.line("690,340 800,100",34); p.line("690,340 800,100",14,(20
 def matches(p):
     for i,x in enumerate((420,500,580)): p.shape(box(x,300+i*14,38,320,8),'#ecc890',K*.8,6); p.shape(oval(x,150+i*14,38,52),'#e2453c',K*.8,10)
     p.shape(poly((230,420),(740,380),(770,820),(270,870)),'#f0b04a',K,36); p.shape(poly((330,520),(660,494),(676,716),(350,746)),'#e2684f',K*.7,10); p.shape(curve([(500,520,1),(580,620),(540,700),(460,706),(430,630)]),'#ffd866',9,10); p.shape(poly((740,380),(840,430),(860,790),(770,820)),'#7c5a3a',K,10)
-def campfire(p):
-    for a,b in(((200,820),(820,700)),((200,700),(820,820))): p.shape(limb((*a,52),(*b,52)),W1,K,24)
-    for x in(200,820): p.shape(oval(x,820 if x<500 else 820,54),'#ecc890',11,8)
-    p.shape(curve([(512,110,1),(660,320),(710,270,1),(770,520),(690,720),(340,720),(250,520),(320,330,1),(390,420)]),'#f0672f',K,60,.2); p.shape(curve([(512,360,1),(610,540),(590,700),(430,700),(410,560)]),'#ffd24a',K*.8,30,.1)
+def campfire(p): flame(p,512,800,620,6)
 def crowbar(p): 
     turn(p,40); q=[(512,900),(512,400),(512,240),(600,170),(690,230)]; p.line(q,104); p.line(q,70,(201,79,60)); p.line([(490,860),(490,300)],12,(240,150,130),220); p.shape(poly((460,860),(564,860),(580,960),(520,930),(446,964)),ST,K,10); p.shape(poly((650,190),(740,210),(730,330),(690,280),(640,290)),ST,K,10)
 def axe(p): turn(p,38); p.shape(limb((512,190,36),(500,560,34),(520,920,42)),W1,K,20); p.shape(curve([(450,190,1),(600,170,1),(760,110,1),(840,300),(770,480,1),(600,390,1),(450,380,1)],True,.1),ST,K,40); p.line("740,150 800,300 750,440",12,(250,252,254)); p.shape(box(512,285,96,230,10),'#c94f3c',K*.8,12)

@@ -1,6 +1,7 @@
-from ink import *
-from people import *
+"""아이콘. 실행: python icons.py"""
+from watercolor import *
 import tiles as T, sys
+Pic=Toned
 from multiprocessing import Pool
 A=OUT+'ui/'; K=16  # 작은 그림이라 잉크 선을 굵게
 def heart(p,c='#e2453c',s=1,x=512,y=512):
@@ -35,8 +36,7 @@ def rot(q,a): q.transform(skia.Matrix().setRotate(a,512,512)); return q
 def star(p,c='#f6bf3c',R=400,x=512,y=530):
     p.shape(curve([(x+(R if i%2==0 else R*.47)*math.sin(i*math.pi/5),y-(R if i%2==0 else R*.47)*math.cos(i*math.pi/5),1) for i in range(10)],True,.02),c,K,50)
 def bolt(p,c='#ffc83a',x=512,y=512,s=1): p.shape(curve([(x+a*s,y+b*s,1) for a,b in((80,-410),(-250,60),(-40,60),(-110,400),(260,-110),(50,-110),(170,-410))],True,0),c,K,40*s)
-def tent(p):
-    p.fill(oval(512,840,430,46),(70,60,40),80,10); p.shape(curve([(512,190,1),(910,830,1),(114,830,1)],True,0),'#7fa05a',K,60); p.shape(curve([(512,190,1),(690,830,1),(330,830,1)],True,0),'#4f6b3c',K,20); p.shape(curve([(512,190,1),(560,830,1),(330,830,1)],True,0),'#93b46a',K,16); p.line([(512,190),(486,120)],20); p.line([(512,190),(540,120)],20)
+def tent(p): a_tent(p,575,800,470,u=6)
 def horn(p):
     p.shape(box(236,520,120,170,30),'#c98549',K,20); p.shape(curve([(280,430,1),(640,240,1),(640,800,1),(280,610,1)],True,.02),'#f0b04a',K,50); p.shape(oval(640,520,70,284),'#fbe3a8',K,30); p.shape(curve([(330,640,1),(420,680,1),(450,850),(360,860)]),'#c98549',K,14)
     for r,w in((130,24),(230,24)): p.line([(700+r*math.cos(a/10),520+r*1.15*math.sin(a/10)) for a in range(-9,10,3)],w,(217,80,63))
@@ -72,11 +72,8 @@ def eye2(p):
     p.shape(curve([(90,520,1),(300,300),(512,240),(724,300),(934,520,1),(724,730),(512,780),(300,730)]),'#fdf6e4',K,40); p.shape(oval(512,510,190),'#8e6bb0',K,40); p.fill(oval(512,510,96),INK); p.fill(oval(450,440,42),(255,255,255)); 
     for a,b in(((200,520),(290,540)),((210,590),(300,590)),((820,520),(730,540))): p.line([a,b],14,(210,70,60))
     p.line("240,260 512,150 784,260",30,(110,80,130))
-def bush(p):
-    q=oval(512,620,330,210)
-    for x,y,r in((250,640,150),(380,440,170),(600,400,180),(780,600,160),(512,560,220)): q=skia.Op(q,oval(x,y,r),skia.PathOp.kUnion_PathOp)
-    q=skia.Op(q,box(512,960,1000,240,0),skia.PathOp.kDifference_PathOp); p.shape(q,'#5c9448',K,70); p.eye(430,600,36,50,(38,26,22)); p.eye(590,600,36,50,(38,26,22)); 
-    for x,y in((320,470),(640,420),(740,640)): p.line([(x,y),(x+34,y+24),(x+68,y)],13,INK,130)
+def hedge(p):
+    for x,y,k in((330,640,250),(700,630,260),(512,760,330)): bush(p,x,y,k,'#7f9358','#46593a',6)
 def iron(p):
     p.shape(curve([(330,120,1),(470,120,1),(560,480,1),(440,520,1)],True,0),'#c94f3c',K,14); p.shape(curve([(694,120,1),(554,120,1),(464,480,1),(584,520,1)],True,0),'#3f7d9b',K,14); p.shape(oval(512,650,250),'#c3ccd4',K,46); star(p,'#f6bf3c',160,512,660)
 def river(p):
@@ -96,65 +93,18 @@ def cup(p):
     for s in(-1,1): p.line([(512+s*200,300),(512+s*370,300),(512+s*330,480),(512+s*170,540)],78); p.line([(512+s*200,300),(512+s*370,300),(512+s*330,480),(512+s*170,540)],36,(240,190,70))
     p.shape(curve([(270,170,1),(754,170,1),(720,480),(570,620),(454,620),(304,480)]),'#f6bf3c',K*1.6,60); p.shape(box(512,700,100,170,10),'#e0a22e',K*1.6,16); p.shape(box(512,820,400,110,24),'#a4632f',K*1.6,18)
 def door(p): p.shape(box(420,512,480,760,30),'#b26f3d',K*1.6,40); p.shape(box(420,512,330,610,16),'#8b4f2c',K,14); p.fill(oval(530,530,34),(246,200,90)); q=curve([(620,440,1),(760,440,1),(760,330,1),(950,512,1),(760,694,1),(760,584,1),(620,584,1)],True,0); p.shape(q,'#e2684f',K*1.6,24)
-I=dict(icon_hp=heart,icon_food=food,icon_water=drop,icon_stress=brain,icon_debuff_infection=germ,icon_body_temp=thermo,icon_bag=pack,icon_menu=gear,icon_ap=bolt,icon_attack=swords,icon_flee=boot2,icon_forage=basket,icon_search=lens,icon_buff_stat_up=lambda p:arrow_badge(p,1),icon_debuff_stat_down=lambda p:arrow_badge(p,0),icon_buff_well_rested=moon,icon_debuff_bleeding=bleed,icon_debuff_high_stress=stress,icon_debuff_hypothermia=snow,icon_debuff_restless=eye2,icon_passive_cover=bush,icon_passive_ironman=iron,icon_passive_river=river,icon_passive_shelter=tent)
+I=dict(icon_hp=heart,icon_food=food,icon_water=drop,icon_stress=brain,icon_debuff_infection=germ,icon_body_temp=thermo,icon_bag=pack,icon_menu=gear,icon_ap=bolt,icon_attack=swords,icon_flee=boot2,icon_forage=basket,icon_search=lens,icon_buff_stat_up=lambda p:arrow_badge(p,1),icon_debuff_stat_down=lambda p:arrow_badge(p,0),icon_buff_well_rested=moon,icon_debuff_bleeding=bleed,icon_debuff_high_stress=stress,icon_debuff_hypothermia=snow,icon_debuff_restless=eye2,icon_passive_cover=hedge,icon_passive_ironman=iron,icon_passive_river=river,icon_passive_shelter=tent)
 H=dict(icon_ap=star,icon_bag=pack,icon_defense=shield,icon_food=food,icon_hp=heart,icon_menu=gear,icon_noise=horn,icon_shelter=tent,icon_stress=brain,icon_terrain=terrain,icon_water=drop)
 M=dict(icon_autosave=cloud,icon_continue=play,icon_new_game=dice2,icon_quit=door,icon_records=cup,icon_settings=lambda p:gear(p))
 def one(a):
     d,n,f=a; p=Pic(sum(map(ord,n)),ss=1); q=.86; p.c.translate(512*(1-q),512*(1-q)); p.c.scale(q,q); {'i':I,'h':H,'m':M}[d][n](p)
     p.save(A+{'i':'icons/','h':'hud/slices/','m':'slices/'}[d]+n+'.png',(256,256) if d!='m' else (160,160),1.6,.7,sticker=14 if d!='m' else 0)
-def logo():
-    p=Pic(8,1024,1046,2); X=lambda R:curve([(512+R*math.sin(math.radians(60*i)),500-R*math.cos(math.radians(60*i)),1) for i in range(6)],True,.02)
-    p.shape(X(486),'#b98350',14,26); q=X(438); p.shape(q,'#ffe3a0',10,0,0,0); p.c.save(); p.c.clipPath(q,True)
-    p.fill(oval(512,470,250),(255,244,196),255,30); p.shape(oval(512,440,120),'#ffc44a',8,24,.15)
-    p.shape(curve([(40,620),(200,400,1),(300,500),(400,360,1),(520,540),(640,380,1),(740,490),(860,380,1),(1000,640),(1000,1000),(40,1000)],True,.05),'#8fb3b0',9,20); p.shape(curve([(40,680),(300,590),(560,640),(800,580),(1000,680),(1000,1000),(40,1000)]),'#7da653',9,20)
-    for x,y,s,c in((170,720,1.7,'#3f7440'),(270,680,1.4,'#4c8544'),(860,720,1.7,'#3f7440'),(760,680,1.35,'#4c8544'),(100,800,1.6,'#4c8544'),(930,800,1.6,'#4c8544')): T.pine(p,x,y,s,c)
-    p.shape(curve([(40,830),(300,770),(700,760),(1000,830),(1000,1040),(40,1040)]),'#a9c65c',9,20)
-    p.c.save(); p.c.translate(210,560); p.c.scale(.42,.36); tent(p); p.c.restore()
-    p.c.save(); p.c.translate(640,700); fire(p,.52); p.c.restore(); p.c.restore(); p.line(q,10)
-    for t,y,z in(("Wild",330,250),("Camp",0,0)): pass
-    p.shape(curve([(30,560,1),(110,520,1),(110,660,1),(30,700,1),(66,630,1)],True,0),'#a83a2c',12,10); p.shape(curve([(994,560,1),(914,520,1),(914,660,1),(994,700,1),(958,630,1)],True,0),'#a83a2c',12,10)
-    text(p,"WildCamp",518,266,208,(60,40,24),50); text(p,"WildCamp",512,254,208,'#f39a35',40); 
-    p.c.save(); p.c.clipRect(skia.Rect.MakeLTRB(0,40,1024,182)); text(p,"WildCamp",512,254,208,'#ffc24a'); p.c.restore()
-    p.shape(curve([(150,880,1),(512,850),(874,880,1),(874,960,1),(512,930),(150,960,1)],True,.1),'#e2684f',11,14); text(p,"SURVIVE  ·  FORAGE  ·  CAMP",512,925,46,'#fff6df'); p.save(A+'slices/logo_badge.png',(1024,1046),.7,.5)
 def fire(p,s=1):
     S=lambda l:[(x*s,y*s)+tuple(k) for x,y,*k in l]
     for a,b in(((60,330),(330,400)),((60,400),(330,330))): p.shape(limb((a[0]*s,a[1]*s,30*s),(b[0]*s,b[1]*s,30*s)),'#8b5a34',9,12)
     p.shape(curve(S([(196,0,1),(270,110),(300,90,1),(330,230),(280,350),(120,350),(60,230),(100,120,1),(130,160)])),'#f0672f',10,26,.2); p.shape(curve(S([(196,130,1),(250,230),(240,340),(150,340),(136,240)])),'#ffd24a',6,14,.1)
-def menu():
-    w,h=1344,756; p=Pic(31,w,h,2); r=p.rnd; g=skia.GradientShader.MakeLinear([skia.Point(0,0),skia.Point(0,430)],[col('#8fd0dc'),col('#d8eed0'),col('#fff0bd')]); p.c.drawRect(skia.Rect.MakeWH(w,h),skia.Paint(Shader=g))
-    p.fill(oval(1010,214,170),(255,250,214),130,40); p.shape(oval(1010,214,62),'#ffd768',5,12,.12)
-    for x,y,s in((170,96,1),(420,70,.7),(1180,86,1.05),(820,120,.6)):
-        q=box(x,y,190*s,40*s,20*s)
-        for a,b,z in((-46,-14,32),(0,-28,42),(46,-12,30)): q=skia.Op(q,oval(x+a*s,y+b*s,z*s),skia.PathOp.kUnion_PathOp)
-        p.shape(q,'#fffbee',4,12,.16,.0)
-    def ridge(c,ys,y0,j,ink=4): n=len(ys); p.shape(curve([(-20,h+20,1)]+[(-20+i*(w+40)/(n-1),y0-v,j) for i,v in enumerate(ys)]+[(w+20,h+20,1)],True,.12),c,ink,14,.16,.25)
-    ridge('#a9ccd0',[60,150,70,170,90,130,60,120,80,180,100,190,70,140],330,1); 
-    for i,v in enumerate([60,150,70,170,90,130,60,120,80,180,100,190,70,140]):
-        if v>135: x=-20+i*(w+40)/13; y=330-v; p.shape(curve([(x,y,1),(x-24,y+38,1),(x-8,y+30,1),(x+4,y+44,1),(x+12,y+30,1),(x+25,y+36,1)],True,0),'#fffdf4',3,4,.1,0)
-    ridge('#9cc48c',[40,70,60,100,60,40,30,60,90,70,50],370,0); 
-    for i in range(46): x=r.uniform(0,w); y=395+18*math.sin(x/90); T.pine(p,x,y,r.uniform(.36,.5),r.choice(['#5d9a6a','#6aa873','#528c62']))
-    ridge('#b4d06c',[40,30,50,40,20,30,46,40],440,0)
-    # 강
-    R=[(700,430),(640,470),(760,520),(900,560),(860,640),(1000,770)]
-    for z,c in((1.18,INK),(1.12,(236,212,160)),(1.02,INK),(.95,(91,176,224))):
-        L=[];Q=[]
-        for i,(x,y) in enumerate(R): d=(10+i*i*5.2)*z+(z-1)*30; L.append((x-d,y)); Q.append((x+d,y))
-        p.fill(curve([(*L[0],1)]+L[1:-1]+[(*L[-1],1),(*Q[-1],1)]+Q[1:-1][::-1]+[(*Q[0],1)]),c)
-    for x,y,k in((760,528,20),(880,580,34),(850,630,40),(930,690,56),(980,730,64)): p.line([(x-k,y),(x-k*.3,y-6),(x+k*.3,y),(x+k,y-5)],4,(236,248,252),230)
-    for x,y,s in((40,470,1.0),(110,500,1.2),(1300,480,1.1),(1230,500,1.2),(1160,490,.9),(200,470,.8),(20,560,1.6),(1320,590,1.7),(1210,640,1.5)): (T.pine)(p,x,y,s,r.choice(['#3f7440','#4c8544','#356848']))
-    p.shape(curve([(-30,h+30,1),(-30,590),(160,560),(360,590),(520,660),(640,h+30,1)]),'#a3c455',5,20,.16,.4); p.shape(curve([(w+30,h+30,1),(w+30,660),(1230,670),(1110,h+30,1)]),'#a3c455',5,20,.16,.4)
-    p.c.save(); p.c.translate(-14,322); p.c.scale(.34,.34); tent(p); p.c.restore(); p.c.save(); p.c.translate(262,524); fire(p,.25); p.c.restore()
-    for x,y,s in((40,640,.8),(1290,700,.9)): T.rock(p,x,y,s)
-    for x,y in spots2(r,26): T.tuft(p,x,y,(96,140,50),.7)
-    for x,y in((150,738),(230,744),(420,742),(560,744),(60,740),(1230,722),(1310,745)): T.flower(p,x,y,r.choice([(255,250,235),(255,214,110),(244,160,170)]))
-    p.save(A+'main_menu_bg.png',(1920,1080),.8,.6)
-    from PIL import Image
-    b=Image.open(A+'main_menu_bg.png'); m=Image.open(OUT+'enemies/piece_player.png').resize((310,310),3); b.alpha_composite(m,(400,668)); z=Image.open(OUT+'enemies/piece_zombie.png').resize((110,110),3)
-    for x,y in((1420,515),(1530,540),(1320,530)): b.alpha_composite(z,(x,y))
-    b.convert('RGB').save(A+'main_menu_bg.png')
-def spots2(r,n): return [(r.uniform(0,560),r.choice([r.uniform(655,672),r.uniform(722,752)])) for _ in range(n)]
 def go(a): a[0](*a[1])
 if __name__=='__main__':
-    J=[(menu,()),(logo,())]+[(one,((d,n,None),)) for d,s in(('i',I),('h',H),('m',M)) for n in s]
-    if len(sys.argv)>1: J=[(globals()[x],()) for x in sys.argv[1:]]
+    J=[(one,((d,n,None),)) for d,s in(('i',I),('h',H),('m',M)) for n in s]
+    if len(sys.argv)>1: J=[(one,((d,n,None),)) for d,s in(('i',I),('h',H),('m',M)) for n in s if n in sys.argv[1:]]
     with Pool(4) as P: P.map(go,J,1)

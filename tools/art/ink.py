@@ -156,11 +156,3 @@ class Pic:
             z = i.getchannel('A').filter(ImageFilter.GaussianBlur(sticker*.55)).point(lambda v: min(255, max(0, (v-14)*9)))
             b = Image.new('RGBA', i.size, (255, 247, 226, 0)); b.putalpha(z); b.alpha_composite(i); i = b
         i.save(fn)
-
-_tf = None
-def text(p, t, x, y, size, c, ink=0, font=HERE+'lilita.ttf', sp=0):
-    """가운데 맞춤 글자. ink는 외곽선 굵기"""
-    global _tf; _tf = _tf or skia.Typeface.MakeFromFile(font); f = skia.Font(_tf, size); w = f.measureText(t)
-    b = skia.TextBlob.MakeFromString(t, f)
-    if ink: p.c.drawTextBlob(b, x-w/2, y, p._p(INK, 255, Style=skia.Paint.kStroke_Style, StrokeWidth=ink, StrokeJoin=skia.Paint.kRound_Join))
-    p.c.drawTextBlob(b, x-w/2, y, p._p(c)); return w

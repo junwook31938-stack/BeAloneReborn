@@ -1390,16 +1390,16 @@ func _initialize() -> void:
 	gs_v35.free()
 	print("[PASS] 23. v0.3.5 상단 4줄 로그·반투명 배경(0.65~0.78)·이벤트 기반 소음 알림·세이브 왕복/구버전 폴백 확인")
 
-	# 24) 시안 B Phase 1: 팔레트(#F8F4EC/#F5EBE0/#D4AF37), 메인 메뉴 5버튼·최신 기록 카드·오토세이브 CONTINUE,
+	# 24) 시안 B Phase 1: 팔레트(#F6EEDC/#F0E4CC/#B8954A), 메인 메뉴 5버튼·최신 기록 카드·오토세이브 CONTINUE,
 	#     접이식 ACTIVE EFFECTS ▼(버프/패시브/디버프 잔여 턴·모바일 +N 더보기), 하단 4버튼·2x2 콤팩트 토스트(1회 실행→결과→재클릭),
 	#     수면 결과 모달(안전/위험 구역 판정·차등 스트레스 감소·GAME AUTO-SAVED 배지) 및 active_effects 세이브 왕복 확인
 	var theme_b_script := load("res://scripts/ui/ui_theme_b.gd")
 	assert(theme_b_script != null, "ui_theme_b.gd 로드 실패")
 	assert(
-		theme_b_script.COLOR_CREAM.is_equal_approx(Color("#F8F4EC"))
-		and theme_b_script.COLOR_SAND.is_equal_approx(Color("#F5EBE0"))
-		and theme_b_script.COLOR_GOLD.is_equal_approx(Color("#D4AF37")),
-		"시안 B 팔레트(#F8F4EC, #F5EBE0, #D4AF37) 상수 불일치"
+		theme_b_script.COLOR_CREAM.is_equal_approx(Color("#F6EEDC"))
+		and theme_b_script.COLOR_SAND.is_equal_approx(Color("#F0E4CC"))
+		and theme_b_script.COLOR_GOLD.is_equal_approx(Color("#B8954A")),
+		"시안 B 팔레트(#F6EEDC, #F0E4CC, #B8954A) 상수 불일치"
 	)
 
 	var test_hist_path: String = "user://smoke_run_history_b1_test.json"

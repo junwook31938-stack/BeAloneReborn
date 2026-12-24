@@ -1,21 +1,13 @@
+"""시설, 이벤트 토큰, 얼굴, 카드. 실행: python places.py"""
 from items import *
+from scenery import cabin, camp, tent_spot
 K=12
 def pad(p,c='#a9c65c',rx=430,y=800):
     p.fill(oval(520,y+22,rx+6,110),(60,50,36),80,10); p.shape(curve([(512+math.cos(a*.524)*rx*(1+.05*math.sin(a*3.1)),y+math.sin(a*.524)*104*(1+.05*math.cos(a*2.3))) for a in range(12)]),c,K,24,.3,.3)
     for x,yy in((190,800),(300,868),(760,866),(850,790)): T.tuft(p,x,yy,(104,142,52),1.1)
 def at(p,x,y,s,f,*a): p.c.save(); p.c.translate(x,y); p.c.scale(s,s); f(p,*a); p.c.restore()
 def planks(p,q,c,ys,x0,x1,ink=7): p.shape(q,c,K,30); ins(p,q,lambda:[p.line([(x0,y),(x1,y)],ink,INK,130) for y in ys])
-def house(p):
-    pad(p); planks(p,poly((270,440),(620,470),(620,850),(270,800)),'#e0c79c',range(500,860,52),250,640); planks(p,poly((620,470),(800,420),(800,780),(620,850)),'#c2a273',range(480,860,52),610,810)
-    p.shape(box(700,240,80,170,6),'#a8584a',K,14); p.shape(poly((445,190),(730,190),(870,440),(640,500)),'#8d3b3c',K,30); p.shape(poly((445,190),(650,500),(220,470)),'#e8d3a8',K,20); p.shape(poly((445,170),(490,190),(690,500),(640,520),(445,240),(250,490),(200,470)),'#b34b42',K,20); 
-    for i in range(3): p.line([(520+i*30,250+i*70),(770+i*36,250+i*70)],8,INK,120)
-    p.shape(poly((390,590),(500,598),(500,834),(390,820)),'#7c4a2c',K,16); p.fill(oval(480,716,10),(240,200,103)); p.shape(box(445,390,80,80,8),'#6fa3b8',K,10); p.line("405,390 485,390",8); p.line("445,350 445,430",8); p.shape(poly((670,570),(750,550),(750,660),(670,684)),'#4b3a3e',K,8); p.line("660,600 765,640",22); p.line("660,600 765,640",9,(196,150,96))
-def tentp(p): pad(p); at(p,90,30,.82,IC.tent); at(p,650,560,.32,IC.pack)
-def firep(p):
-    pad(p,'#c9a878',360,790); 
-    for a in range(12): t=a*.524; p.shape(oval(512+280*math.cos(t),800+76*math.sin(t),58,42),'#aeb6bd',K,14) if math.sin(t)<.1 else None
-    at(p,180,180,.65,campfire)
-    for a in range(12): t=a*.524; p.shape(oval(512+280*math.cos(t),800+76*math.sin(t),58,42),'#c3cad0',K,14) if math.sin(t)>=.1 else None
+def firep(p): p.fill(oval(512,840,400,90),(196,170,118),150,24); flame(p,512,820,470,4)
 def cave(p):
     pad(p); p.shape(curve([(140,810),(170,560),(300,380),(470,260),(640,300),(800,440),(890,640),(880,820),(512,870)],True,.14),'#9aa4ac',K,60); p.shape(curve([(330,840),(330,640),(420,520),(540,500),(650,600),(680,840),(512,862)],True,.15),'#3d3a48',K,30,.3,0); 
     for q in("250,470 330,520 310,620","700,400 720,500 800,540","470,280 500,360 470,430","190,660 260,680 280,760"): p.line(q,9,INK,150)
@@ -42,7 +34,7 @@ def nest(p):
         p.c.save(); turn(p,a,x,y); p.shape(curve([(x-22,y+60,1),(x-12,y-20),(x,y-80,1),(x+12,y-20),(x+22,y+60,1)],True,.08),'#f1e2be',K*.8,14); p.c.restore()
     for q in("200,860 130,900 90,870","830,860 900,900 950,860","300,600 340,540","720,560 690,500"): p.line(q,12,(92,56,50),200)
     for x,y,r in((300,700,20),(700,710,22),(520,450,18),(390,860,15),(650,870,16)): p.shape(oval(x,y,r),'#c3d25a',K*.7,6)
-POI=dict(house=house,tent=tentp,campfire=firep,cave=cave,lab=lab,supply_post=post,windmill=windmill,nest=nest)
+POI=dict(house=cabin,tent=tent_spot,campfire=firep,cave=cave,lab=lab,supply_post=post,windmill=windmill,nest=nest)
 def chest(p): p.shape(poly((170,460),(660,520),(660,850),(170,770)),'#b26f3d',K,30); p.shape(poly((660,520),(860,430),(860,740),(660,850)),'#8b5a34',K,24); p.shape(curve([(170,460,1),(220,310),(420,240),(760,280,1),(860,430,1),(660,520,1)],True,.1),'#c98549',K,30); [p.shape(poly(*q),'#aeb9c1',K*.8,10) for q in(((260,470),(320,478),(320,798),(260,788)),((510,502),(570,510),(570,836),(510,828)))]; p.shape(box(415,540,110,120,14,7),'#f0c867',K,14); p.fill(oval(415,535,15),INK); p.line("412,540 412,575",12)
 def radio_map(p): p.shape(poly((420,600),(900,520),(960,800),(500,890)),'#f1dfb0',K,14); p.line("520,680 640,640 700,740 860,680",12,(217,80,63)); p.line("840,650 890,700",12); p.line("890,650 840,700",12); at(p,60,60,.72,radio_clue)
 def car(p):
@@ -66,22 +58,20 @@ def well(p):
 def flarebox(p): p.shape(poly((190,520),(820,520),(860,800),(150,800)),'#e2684f',K,36); p.shape(poly((190,520),(260,250),(760,250),(820,520)),'#c94f3c',K,30); p.shape(poly((240,500),(290,290),(730,290),(780,500)),'#5c3a30',K,10,.2,0); [at(p,x,250,.34,lambda q:(q.c.rotate(0),flare(q))) for x in(230,350,470)]; p.shape(box(505,660,180,110,12),'#fdf0d8',K,10); p.line("440,660 570,660",12,(217,80,63)); p.shape(box(505,526,110,50,8),'#f0c867',K,8)
 def drop_crate(p):
     p.shape(curve([(150,380),(250,170),(512,80),(774,170),(874,380,1),(700,330),(512,390,1),(324,330),(150,380,1)],True,.14),'#f6e7c4',K,40); [p.line([(x,370),(512,580)],9) for x in(155,330,512,694,870)]; p.fill(curve([(400,110),(512,82),(624,110),(640,345),(512,388),(384,345)]),(226,104,79),225); p.shape(poly((300,570),(560,600),(560,880),(300,840)),'#93a86a',K,24); p.shape(poly((560,600),(740,560),(740,820),(560,880)),'#74894e',K,18); p.shape(poly((300,570),(480,530),(740,560),(560,600)),'#b0c285',K,10); p.c.save(); p.c.translate(270,540); p.c.scale(.32,.32); med(p,'#e2453c'); p.c.restore()
-def camp(p): p.shape(curve([(90,850),(180,700),(512,640),(860,690),(960,850),(512,930)]),'#c9a878',K,24); at(p,330,120,.62,IC.tent); at(p,60,470,.42,campfire); at(p,770,640,.24,wood_log)
 def trap_(p): snare(p)
 def evac(p):
     p.shape(oval(512,640,420,230),'#c3cad0',K,30); p.line(oval(512,640,340,180),20,(253,246,228)); p.line("400,540 380,750",56,(253,246,228)); p.line("624,540 644,750",56,(253,246,228)); p.line("392,646 632,646",50,(253,246,228)); p.line("840,620 840,150",28); p.line("840,620 840,156",12,(207,216,223)); p.shape(curve([(848,150,1),(900,190),(985,165,1),(985,300,1),(910,330),(848,310,1)],True,.12),'#57a05a',K,18); [p.shape(oval(x,y,26),'#ffc83a',K*.8,8) for x,y in((140,600),(310,455),(300,825),(720,825))]
 TK=dict(token_supply_cache_chest=(chest,(200,272,626,512)),token_bear_trap_snare=(trap_,(150,260,750,540)),token_field_radio_map=(radio_map,(143,224,740,574)),token_abandoned_car_wreck=(car,(125,320,773,424)),token_roadblock_barricade=(barricade,(83,247,861,565)),token_animal_hunting_trail=(trail,(160,254,694,538)),token_abandoned_campsite=(camp,(130,273,760,502)),token_old_stone_well=(well,(218,145,587,734)),token_signal_flare_box=(flarebox,(196,192,638,648)),token_airdrop_relief_crate=(drop_crate,(137,257,776,547)),token_evac_point=(evac,(79,104,866,773)))
-def ring(a):
-    n,c,d=a; p=Pic(3,1024,1024,1); e=lambda x,y,rx,ry:oval(x,y,rx,ry); body=skia.Op(skia.Op(e(448,376,380,206),e(448,448,408,228),skia.PathOp.kUnion_PathOp),e(448,372,262,120),skia.PathOp.kDifference_PathOp)
-    p.shape(body,d,14,20,.3,0); top=skia.Op(e(448,372,384,206),e(448,372,262,120),skia.PathOp.kDifference_PathOp); p.shape(top,c,11,16,.2,.5); p.save(N_+f'pieces/base_ring_{n}.png',(512,512),1,.6)
 def portrait(a):
-    n,bgc,(cx,cy,r)=a; p=Pic(7,1024,1024,1); from ui import rr; f=rr(70,70,884,884,110); p.shape(f,WOOD_,20,30); q=rr(112,112,800,800,80); p.shape(q,bgc,13,0,0,0); p.c.save(); p.c.clipPath(q,True); p.fill(oval(512,470,330),(255,250,226),150,50)
-    for x,y,s in((170,880,2.6),(860,900,2.8),(300,850,1.8),(760,860,1.9)): T.pine(p,x,y,s,'#8fb58a')
-    p.fill(oval(512,980,560,170),(170,196,96)); p.c.restore(); fn=f'/tmp/p{n}.png'; p.save(fn,(1024,1024),1,.6); b=Image.open(fn)
+    """나무 틀 안의 상반신. 말 그림을 잘라 얹는다"""
+    from ui import rr, wood, parch
+    import watercolor as WC
+    n,bgc,(cx,cy,r)=a; cx=cx if n=='player' else 1024-cx; p=WC.Pic(7,1024,1024,1); f=rr(74,74,876,876,90); q=rr(116,116,792,792,64); wood(p,f,q,6,1024,1024,120); parch(p,q,1024,1024,5,bgc); p.c.save(); p.c.clipPath(q,True)
+    for x,y,s in((170,900,2.6),(860,920,2.8),(300,880,1.8),(760,890,1.9)): fir(p,x,y,150*s,'#a9ae88','#7f8a70',4,170)
+    p.c.restore(); fn=f'/tmp/p{n}.png'; p.save(fn,(1024,1024),.4,.3); b=Image.open(fn)
     m=Image.open(OUT+f'enemies/piece_{n}.png'); z=1024/(2*r)*.80; m=m.resize((round(1024*z),)*2,3); lay=Image.new('RGBA',(1024,1024)); lay.paste(m,(round(512-cx*z),round(512-cy*z)))
-    k=Pic(1,1024,1024,1); k.fill(rr(118,118,788,788,74),(255,255,255)); k.save('/tmp/k'+n+'.png',(1024,1024),0,0); mask=Image.open('/tmp/k'+n+'.png').getchannel('A'); from PIL import ImageChops
+    mask=Image.new('L',(1024,1024)); from PIL import ImageChops, ImageDraw; ImageDraw.Draw(mask).rounded_rectangle((122,122,902,902),58,fill=255)
     lay.putalpha(ImageChops.multiply(lay.getchannel('A'),mask)); b.alpha_composite(lay); b.resize((512,512),3).save(N_+f'enemies/portrait_{n}.png')
-WOOD_='#b98350'
 def poi(n): out(fit(render(POI[n],9),(512,512),(82,60,348,360),1),f'miniatures/poi_{n}.png')
 def tok(n): f,b=TK[n]; out(fit(render(f,11),(1024,1024),b,1).resize((512,512),3),f'tokens/{n}.png')
 def card(a):
@@ -94,9 +84,8 @@ def cards():
     L+=[(f'enemies/card_{k}.png',f'enemies/piece_{k}.png') for k in('horde','hound','raider','seeker','zombie')]
     L+=[('cards/card_supply_post.png','miniatures/poi_supply_post.png'),('cards/card_survival_bonus.png','relics/medic_badge.png')]+[(f'pois/card_{k}.png',v) for k,v in dict(camp_ruin='tokens/token_abandoned_campsite.png',camp_tent='miniatures/poi_tent.png',cave='miniatures/poi_cave.png',checkpoint='tokens/token_roadblock_barricade.png',house='miniatures/poi_house.png',military_post='miniatures/poi_supply_post.png',supply_post='miniatures/poi_supply_post.png').items()]
     return L
-RG=[('player','#f6c945','#c8902a'),('low','#6fc08a','#3f8a5c'),('medium','#f39a4a','#c46a24'),('high','#ec6455','#b13a30')]
-PT=[('player','#bfe0d8',(515,335,260)),('zombie','#d6dcae',(515,370,260)),('raider','#f1d2a8',(515,350,260)),('seeker','#cdd9e4',(515,350,280)),('horde','#dccfe0',(512,370,300)),('hound','#ecd9b4',(800,370,290))]
+PT=[('player','#dfe2c4',(515,230,175)),('zombie','#dcdcb8',(610,235,175)),('raider','#ecd8b4',(525,240,180)),('seeker','#d6d9d0',(510,220,180)),('horde','#dcd2cc',(512,290,235)),('hound','#ead9b6',(810,400,215))]
 def go(a): globals()[a[0]](a[1])
 if __name__=='__main__':
-    J=[('poi',k) for k in POI]+[('tok',k) for k in TK]+[('ring',r) for r in RG]+[('portrait',r) for r in PT]
+    J=[('poi',k) for k in POI]+[('tok',k) for k in TK]+[('portrait',r) for r in PT]
     with Pool(4) as P: P.map(go,J,1); P.map(card,cards())

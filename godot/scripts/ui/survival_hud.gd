@@ -160,9 +160,9 @@ const CLEAN_LOG_BAR_WIDTH: float = 600.0
 const CLEAN_LOG_BAR_HEIGHT: float = 38.0
 const RIBBON_INLINE_CHIPS: int = 2
 const HUD_SLICE_DIR: String = "res://art/ui/hud/slices/" # tools/slice_hud_kit.gd 가 만든다
-const COLOR_NAVY: Color = Color(0.137, 0.192, 0.247, 1.0)
+const COLOR_NAVY: Color = Color(0.953, 0.906, 0.796, 1.0) # 예전 네이비 틀 자리. 지금은 양피지색이다
 const COLOR_BRASS: Color = Color(0.722, 0.565, 0.302, 1.0)
-const COLOR_NAVY_TEXT: Color = Color(0.957, 0.922, 0.827, 1.0)
+const COLOR_NAVY_TEXT: Color = Color(0.22, 0.16, 0.12, 1.0)
 # 게이지 고유색 (위험 단계는 숫자 색으로 따로 알린다)
 const VITAL_TINTS: Dictionary = {
 	"hp": Color(0.93, 0.36, 0.34), "hunger": Color(0.96, 0.68, 0.28), "thirst": Color(0.36, 0.70, 0.95),
@@ -226,9 +226,9 @@ const TEST_CARD_POOL: Array[String] = [
 	"scrap_knife",
 ]
 
-const COLOR_CREAM: Color = Color(0.972549, 0.956863, 0.92549, 1.0)       # #F8F4EC
-const COLOR_SAND: Color = Color(0.960784, 0.921569, 0.878431, 1.0)       # #F5EBE0
-const COLOR_GOLD: Color = Color(0.831373, 0.686275, 0.215686, 1.0)       # #D4AF37
+const COLOR_CREAM: Color = UiThemeB.COLOR_CREAM
+const COLOR_SAND: Color = UiThemeB.COLOR_SAND
+const COLOR_GOLD: Color = UiThemeB.COLOR_GOLD
 const COLOR_TEXT: Color = Color(0.172549, 0.141176, 0.117647, 1.0)       # #2C241E
 const COLOR_OK: Color = Color(0.180392, 0.490196, 0.309804, 1.0)         # #2E7D4F
 const COLOR_CAUTION: Color = Color(0.721569, 0.45098, 0.078431, 1.0)     # #B87314
@@ -4350,7 +4350,7 @@ func _build_top_dock_bar() -> void:
 	_threat_level_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_threat_box.add_child(_threat_level_label)
 
-	_top_log_title_label = _create_label("활동 로그 (0 / %d)" % MAX_LOG_HISTORY, 11, Color(0.75, 0.77, 0.77))
+	_top_log_title_label = _create_label("활동 로그 (0 / %d)" % MAX_LOG_HISTORY, 11, COLOR_MUTED)
 	_top_log_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_top_log_title_label.clip_text = true
 	_top_log_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -4388,7 +4388,7 @@ func _build_top_dock_bar() -> void:
 	_threat_forecast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_log_extra_notice_row.add_child(_threat_forecast_label)
 
-	_save_meta_label = _create_label("저장 기록: 없음", 11, Color(0.75, 0.77, 0.77))
+	_save_meta_label = _create_label("저장 기록: 없음", 11, COLOR_MUTED)
 	_save_meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_save_meta_label.clip_text = true
 	_save_meta_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -4781,22 +4781,12 @@ func _get_hud_icon(icon_name: String) -> Texture2D:
 	return _load_cached_item_texture("res://art/ui/icons/%s.png" % str(legacy_names.get(icon_name, icon_name)))
 
 
-## 양피지용 상태색을 네이비 바탕에서 읽히는 밝은 색으로 바꾼다.
+## 상단 리본과 기록 줄의 양피지 바탕에서 읽히도록 밝은 상태색만 어둡게 바꾼다.
 static func _navy_ink(color: Color) -> Color:
-	if color == COLOR_TEXT:
-		return COLOR_NAVY_TEXT
-	if color == COLOR_MUTED:
-		return Color(0.75, 0.77, 0.77)
-	if color == COLOR_OK:
-		return Color(0.62, 0.86, 0.68)
-	if color == COLOR_CAUTION:
-		return Color(0.98, 0.78, 0.40)
-	if color == COLOR_WARN:
-		return Color(1.0, 0.60, 0.52)
-	return color.lightened(0.45) if color.get_luminance() < 0.5 else color
+	return color if color.get_luminance() < 0.5 else color.darkened(0.5)
 
 
-## 네이비 + 황동 테두리 (상단 리본 · 하단 독)
+## 양피지 + 나무 틀 (상단 리본 · 하단 독)
 func _create_navy_frame_style(content: Vector4) -> StyleBox:
 	var style: StyleBox = _create_menu_slice_style("hud/ribbon_navy", 0.28, 90.0, 90.0, content)
 	if style != null:
@@ -4823,7 +4813,7 @@ func _apply_navy_text_button(button: Button) -> void:
 	for state: String in ["hover", "pressed"]:
 		button.add_theme_stylebox_override(state, UiThemeB.create_panel_style(Color(COLOR_BRASS, 0.25), Color(COLOR_BRASS, 0.0), 0, 5, 0.0, 0.0))
 	for color_key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		button.add_theme_color_override(color_key, Color(0.95, 0.83, 0.55))
+		button.add_theme_color_override(color_key, Color(0.45, 0.28, 0.10))
 
 
 ## 일자·온도·소음 상태창을 상단 바 왼쪽으로 옮겨, 우측 패널이 열려 로그가 숨어도 항상 보이게 한다.
@@ -6498,7 +6488,7 @@ func _apply_kit_switch(button: Button, is_on: bool) -> void:
 
 ## 황동 채움 + 네이비 홈 + 둥근 황동 손잡이.
 func _apply_kit_slider(slider: HSlider) -> void:
-	for spec: Array in [["slider", COLOR_NAVY], ["grabber_area", Color(0.82, 0.66, 0.36)], ["grabber_area_highlight", Color(0.88, 0.72, 0.42)]]:
+	for spec: Array in [["slider", Color(0.45, 0.33, 0.22)], ["grabber_area", Color(0.82, 0.66, 0.36)], ["grabber_area_highlight", Color(0.88, 0.72, 0.42)]]:
 		var bar: StyleBoxFlat = StyleBoxFlat.new()
 		bar.bg_color = spec[1]
 		bar.border_color = Color(0.45, 0.33, 0.14)
@@ -9953,7 +9943,7 @@ func _ensure_main_menu_overlay() -> void:
 	_main_menu_copy_strip = copy_strip
 	_main_menu_layer.add_child(copy_strip)
 	var copy_lbl: Label = Label.new()
-	copy_lbl.text = "© 2026 WildCamp Studios. All Rights Reserved."
+	copy_lbl.text = "© 2026 WildCamp Studios"
 	copy_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	copy_lbl.add_theme_constant_override("outline_size", 5)
 	copy_lbl.add_theme_color_override("font_outline_color", Color(UiThemeB.COLOR_CREAM, 0.80))
@@ -14166,7 +14156,7 @@ func _ensure_loot_dialog() -> void:
 	# 상단 중앙 밝은 우드 타이틀 리본 (LOOT & REWARDS — VICTORY / SCAVENGE)
 	var hdr_plaque: PanelContainer = PanelContainer.new()
 	hdr_plaque.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hdr_plaque.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.84, 0.67, 0.48, 1.0), UiThemeB.COLOR_WOOD_DARK, 2, 8, 12.0, 3.0))
+	hdr_plaque.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND_DEEP, UiThemeB.COLOR_WOOD_DARK, 2, 8, 12.0, 3.0))
 	vbox.add_child(hdr_plaque)
 
 	_loot_title_label = Label.new()
@@ -14180,7 +14170,7 @@ func _ensure_loot_dialog() -> void:
 	# 본문 단일 양피지 페이지 카드
 	var page_card: PanelContainer = PanelContainer.new()
 	page_card.name = "LootPageCard"
-	page_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 8.0))
+	page_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 8.0))
 	vbox.add_child(page_card)
 
 	var page_vbox: VBoxContainer = VBoxContainer.new()
@@ -15303,7 +15293,7 @@ func _ensure_manual_combat_modal() -> void:
 	var hdr_plaque: PanelContainer = PanelContainer.new()
 	hdr_plaque.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var plaque_style: StyleBox = _create_menu_slice_style("button_pressed", 0.19, 66.0, 66.0, Vector4(16.0, 4.0, 16.0, 4.0))
-	hdr_plaque.add_theme_stylebox_override("panel", plaque_style if plaque_style != null else UiThemeB.create_panel_style(Color(0.84, 0.67, 0.48, 1.0), UiThemeB.COLOR_WOOD_DARK, 2, 8, 12.0, 3.0))
+	hdr_plaque.add_theme_stylebox_override("panel", plaque_style if plaque_style != null else UiThemeB.create_panel_style(UiThemeB.COLOR_SAND_DEEP, UiThemeB.COLOR_WOOD_DARK, 2, 8, 12.0, 3.0))
 	hdr_row.add_child(hdr_plaque)
 
 	_combat_header_label = Label.new()
@@ -15349,7 +15339,7 @@ func _ensure_manual_combat_modal() -> void:
 	arena_panel.name = "CombatArenaPanel"
 	arena_panel.clip_contents = true
 	arena_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	arena_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 6, 2.0, 2.0))
+	arena_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiThemeB.COLOR_WOOD_FRAME, 2, 6, 2.0, 2.0))
 	vbox.add_child(arena_panel)
 	var bg_tex: Texture2D = _get_combat_art("combat_hex_bg.png")
 	if bg_tex != null:
@@ -15487,7 +15477,7 @@ func _ensure_manual_combat_modal() -> void:
 	# 하단 플레이어 턴 행동 카드 (PLAYER TURN — Select Target & Action)
 	var action_deck: PanelContainer = PanelContainer.new()
 	action_deck.name = "CombatActionDeckPanel"
-	action_deck.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 0.75), UiThemeB.COLOR_WOOD_FRAME, 2, 6, 12.0, 4.0))
+	action_deck.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(UiThemeB.COLOR_PARCHMENT_BRIGHT, 0.75), UiThemeB.COLOR_WOOD_FRAME, 2, 6, 12.0, 4.0))
 	vbox.add_child(action_deck)
 
 	var deck_vbox: VBoxContainer = VBoxContainer.new()
@@ -16262,7 +16252,7 @@ func _ensure_enemy_intel_modal() -> void:
 
 	var hdr_plaque: PanelContainer = PanelContainer.new()
 	hdr_plaque.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hdr_plaque.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.84, 0.67, 0.48, 1.0), UiThemeB.COLOR_WOOD_DARK, 2, 8, 12.0, 3.0))
+	hdr_plaque.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND_DEEP, UiThemeB.COLOR_WOOD_DARK, 2, 8, 12.0, 3.0))
 	hdr_row.add_child(hdr_plaque)
 
 	var title_lbl: Label = Label.new()
@@ -16300,7 +16290,7 @@ func _ensure_enemy_intel_modal() -> void:
 	# ==================== 좌측 페이지: MUTANTS & MONSTERS 목록 ====================
 	var list_panel: PanelContainer = PanelContainer.new()
 	list_panel.custom_minimum_size = Vector2(286.0, 440.0)
-	list_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 10, 10.0, 8.0))
+	list_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiThemeB.COLOR_WOOD_FRAME, 2, 10, 10.0, 8.0))
 	body_hbox.add_child(list_panel)
 
 	var list_col: VBoxContainer = VBoxContainer.new()
@@ -16341,7 +16331,7 @@ func _ensure_enemy_intel_modal() -> void:
 	var detail_panel: PanelContainer = PanelContainer.new()
 	detail_panel.name = "EnemyIntelDetailPanel"
 	detail_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	detail_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 10.0))
+	detail_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 10.0))
 	body_hbox.add_child(detail_panel)
 	_enemy_intel_detail_panel = detail_panel
 	_build_tile_guide_panel(body_hbox)
@@ -16538,7 +16528,7 @@ func _build_tile_guide_panel(parent: Control) -> void:
 	_tile_guide_panel = PanelContainer.new()
 	_tile_guide_panel.name = "TileGuidePanel"
 	_tile_guide_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tile_guide_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 10.0))
+	_tile_guide_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 10.0))
 	parent.add_child(_tile_guide_panel)
 	var column: VBoxContainer = VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
@@ -17162,7 +17152,7 @@ func _ensure_save_load_modal() -> void:
 	# 상단 중앙 밝은 우드 타이틀 리본 (SAVE & LOAD CHRONICLE)
 	var hdr_plaque: PanelContainer = PanelContainer.new()
 	hdr_plaque.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hdr_plaque.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.84, 0.67, 0.48, 1.0), UiThemeB.COLOR_WOOD_DARK, 2, 8, 12.0, 3.0))
+	hdr_plaque.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND_DEEP, UiThemeB.COLOR_WOOD_DARK, 2, 8, 12.0, 3.0))
 	vbox.add_child(hdr_plaque)
 
 	var title_lbl: Label = Label.new()
@@ -17176,7 +17166,7 @@ func _ensure_save_load_modal() -> void:
 	# 본문 단일 양피지 페이지 카드 (탭 없음)
 	var page_card: PanelContainer = PanelContainer.new()
 	page_card.name = "SaveLoadPageCard"
-	page_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.99, 0.975, 0.94, 1.0), UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 10.0))
+	page_card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 10.0))
 	vbox.add_child(page_card)
 
 	var page_vbox: VBoxContainer = VBoxContainer.new()
