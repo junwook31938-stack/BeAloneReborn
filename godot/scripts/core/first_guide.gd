@@ -16,9 +16,14 @@ const TRACES_EARLY_RATIO: float = 0.5 # 흔적이 한계의 이 비율을 넘으
 const ENEMY_EARLY_DISTANCE: int = 2 # 보이는 적이 이 거리 안이면 3일차 전이라도 알려 준다
 
 
-## 안내를 켜는 조건은 여기서만 정한다. 지금은 쉬움 난이도의 첫 3일이다.
-static func is_enabled(difficulty: StringName, day: int) -> bool:
-	return difficulty == &"easy" and day <= LAST_DAY
+## 안내가 있는 난이도. 새 게임 창의 켜기/끄기도 이 난이도에서만 누를 수 있다.
+static func is_offered(difficulty: StringName) -> bool:
+	return difficulty == &"easy"
+
+
+## 안내를 켜는 조건은 여기서만 정한다. 지금은 쉬움 난이도의 첫 3일이고, 새 게임 창에서 끌 수 있다.
+static func is_enabled(difficulty: StringName, day: int, is_turned_on: bool) -> bool:
+	return is_turned_on and is_offered(difficulty) and day <= LAST_DAY
 
 
 ## 지금 보여 줄 안내. 없으면 빈 값.

@@ -16,6 +16,7 @@ signal motion_finished
 signal walk_stopped(reason: StringName) # 여러 칸을 걷다가 목적지 전에 멈춤
 
 const BoardMotion := preload("res://scripts/ui/board_motion.gd")
+const PAN_SEC: float = 0.35
 const PLAYER_PIECE_PATH: String = "res://art/enemies/piece_player.png"
 const PLAYER_RING_PATH: String = "res://art/pieces/base_ring_player.png"
 const PLAYER_PIECE_SCALE: float = 1.49
@@ -206,7 +207,7 @@ var _board_piece_texture_cache: Dictionary = {}
 var motion_enabled: bool = DisplayServer.get_name() != "headless"
 var _motion: BoardMotion = null
 var walk_guard: Callable = Callable() # 한 칸 걸을 때마다 불러 멈출 이유를 묻는다. 빈 값이면 계속 걷는다
-var _is_walking: bool = false # 여러 칸을 한 번에 옮기는 중. 이때의 이동 그림은 하나로 잇는다
+var _is_walking: bool = false # 여러 칸을 한 번에 옮기는 중. 이때의 이동 그림은 한 길로 잇는다
 var _move_range: Dictionary = {} # 그리기용. 지도를 끄는 동안에는 다시 계산하지 않는다
 var _move_from: Variant = null # 플레이어가 직접 이동할 때만 출발 좌표. 로드·후퇴·재배치는 null
 
@@ -540,7 +541,7 @@ func _try_player_move(target: Vector2i) -> bool:
 	return moved
 
 
-## 갈 수 있는 칸이면 경로를 따라 간다. 판정은 한 칸씩 하지만 그림은 말을 한 번 들어 멈춘 칸에 내려놓는다.
+## 갈 수 있는 칸이면 경로를 따라 간다. 판정을 먼저 끝내고, 말은 멈춘 칸까지 한 칸씩 뛰어 간다.
 ## 새 적, 이벤트, 큰 소음, 발자국을 만나면 그 칸에서 멈추고 남은 AP는 그대로 둔다.
 func _start_walk(target: Vector2i) -> bool:
 	var entry: Dictionary = grid.get_move_range(_game_state).get(target, {}) as Dictionary
@@ -565,7 +566,7 @@ func _start_walk(target: Vector2i) -> bool:
 	_is_walking = false
 	if steps > 1 and not follow_player:
 		_stop_focus_tween()
-		_pan_smoothly_to(-HexGrid.axial_to_pixel(grid.player_coord, hex_size))
+		_pan_smoothly_to(-HexGrid.axial_to_pixel(grid.player_coord, hex_size), maxf(PAN_SEC, _motion.get_player_move_sec() if _motion != null else 0.0))
 	if not reason.is_empty():
 		walk_stopped.emit(reason)
 	return steps > 0
@@ -589,10 +590,10 @@ func _get_seen_enemy_coords() -> Array[Vector2i]:
 	return coords
 
 
-func _pan_smoothly_to(target: Vector2) -> void:
+func _pan_smoothly_to(target: Vector2, sec: float = PAN_SEC) -> void:
 	if motion_enabled and is_inside_tree():
 		_focus_tween = create_tween()
-		_focus_tween.tween_method(set_pan_offset, _pan_offset, target, 0.35).set_trans(Tween.TRANS_SINE)
+		_focus_tween.tween_method(set_pan_offset, _pan_offset, target, sec).set_trans(Tween.TRANS_SINE)
 	else:
 		set_pan_offset(target)
 

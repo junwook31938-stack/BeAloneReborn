@@ -10,9 +10,8 @@ const ENEMY_MOVE_SEC: float = 0.28
 const LAND_SEC: float = 0.10
 const HOP_HEIGHT: float = 0.55 # hex_size 배수
 const HOP_SCALE: float = 1.15
-const FAR_SEC: float = 0.09 # 한 번에 멀리 옮길 때 한 칸마다 더하는 시간
-const FAR_HEIGHT: float = 0.18 # 한 칸마다 더 높이 드는 정도 (hex_size 배수)
-const FAR_MAX_TILES: int = 6 # 이보다 멀어도 더 느려지거나 높아지지 않는다
+const WALK_HOP_SEC: float = 0.21 # 여러 칸을 갈 때 한 칸 뛰는 시간. 한 칸만 움직일 때보다 빠르다
+const WALK_LAND_SEC: float = 0.05 # 여러 칸을 갈 때 칸마다 내려앉는 시간
 const TILT_DEG: float = 5.0
 const SHAKE_SEC: float = 0.45 # 덫을 밟은 말이 좌우로 흔들리는 시간
 const SHAKE_HOLD_SEC: float = 0.45 # 흔들린 뒤 피해 숫자를 읽을 시간
@@ -58,21 +57,21 @@ func add_piece(from: Vector2i, to: Vector2i, piece_tex: Texture2D, ring_tex: Tex
 		lift.add_child(_create_sprite("RingSprite", ring_tex, piece_size * 0.72, 0.34))
 	lift.add_child(_create_sprite("PieceSprite", piece_tex, piece_size * 0.88, 0.72))
 	add_child(root)
-	_pieces.append({"root": root, "shadow": shadow, "lift": lift, "from": from, "to": to, "size": piece_size, "is_player": is_player, "sec": 0.01 if from == to else (PLAYER_MOVE_SEC if is_player else ENEMY_MOVE_SEC), "hop": HOP_HEIGHT, "t": 0.0, "trap": trap})
+	_pieces.append({"root": root, "shadow": shadow, "lift": lift, "from": from, "to": to, "path": [from, to] as Array[Vector2i], "size": piece_size, "is_player": is_player, "sec": 0.01 if from == to else (PLAYER_MOVE_SEC if is_player else ENEMY_MOVE_SEC), "t": 0.0, "trap": trap})
 	if not trap.is_empty():
 		_pieces[-1]["damage_label"] = _create_damage_label(int(trap["damage"]), root)
 	_place_piece(_pieces[-1])
 	set_process(true)
 
 
-## 아직 뜨지 않은 플레이어 말의 도착 칸을 더 먼 곳으로 바꾼다. 들어 올린 말을 한 번에 내려놓는 것처럼 보인다.
+## 아직 뜨지 않은 플레이어 말의 길에 한 칸을 더한다. 말은 길을 따라 한 칸씩 뛰어 간다.
 func extend_player_move(to: Vector2i) -> bool:
 	for piece: Dictionary in _pieces:
 		if piece["is_player"] and float(piece["t"]) == 0.0:
+			var path: Array[Vector2i] = piece["path"]
+			path.append(to)
 			piece["to"] = to
-			var extra: int = clampi(HexGrid.hex_distance(piece["from"], to), 1, FAR_MAX_TILES) - 1
-			piece["sec"] = PLAYER_MOVE_SEC + FAR_SEC * extra
-			piece["hop"] = HOP_HEIGHT + FAR_HEIGHT * extra
+			piece["sec"] = (WALK_HOP_SEC + WALK_LAND_SEC) * float(path.size() - 1) - WALK_LAND_SEC
 			return true
 	return false
 
@@ -100,6 +99,14 @@ func pulse_noise(coord: Vector2i, text: String) -> void:
 
 func is_moving() -> bool:
 	return not _pieces.is_empty()
+
+
+## 플레이어 말이 다 움직일 때까지 걸리는 시간. 움직이지 않으면 0이다.
+func get_player_move_sec() -> float:
+	for piece: Dictionary in _pieces:
+		if piece["is_player"]:
+			return float(piece["sec"])
+	return 0.0
 
 
 func hides_player() -> bool:
@@ -150,10 +157,15 @@ func advance(delta: float) -> void:
 
 func _place_piece(piece: Dictionary) -> void:
 	var elapsed: float = float(piece["t"])
-	var t: float = clampf(elapsed / float(piece["sec"]), 0.0, 1.0)
+	var path: Array[Vector2i] = piece["path"]
+	var is_walk: bool = path.size() > 2
+	var hop_sec: float = WALK_HOP_SEC if is_walk else float(piece["sec"])
+	var hop: int = clampi(floori(elapsed / (WALK_HOP_SEC + WALK_LAND_SEC)), 0, path.size() - 2) if is_walk else 0
+	var hop_elapsed: float = elapsed - float(hop) * (WALK_HOP_SEC + WALK_LAND_SEC)
+	var t: float = clampf(hop_elapsed / hop_sec, 0.0, 1.0)
 	var height: float = sin(t * PI)
-	var from_pos: Vector2 = _to_position(piece["from"])
-	var to_pos: Vector2 = _to_position(piece["to"])
+	var from_pos: Vector2 = _to_position(path[hop])
+	var to_pos: Vector2 = _to_position(path[hop + 1])
 	var piece_size: float = float(piece["size"])
 	(piece["root"] as Node2D).position = from_pos.lerp(to_pos, smoothstep(0.0, 1.0, t))
 
@@ -164,11 +176,12 @@ func _place_piece(piece: Dictionary) -> void:
 	shadow.modulate.a = 1.0 - SHADOW_FADE * height
 
 	var lift: Node2D = piece["lift"] as Node2D
-	lift.position = Vector2(0.0, -_get_hex_size() * float(piece["hop"]) * height)
+	lift.position = Vector2(0.0, -_get_hex_size() * HOP_HEIGHT * height)
 	lift.rotation_degrees = signf(to_pos.x - from_pos.x) * TILT_DEG * height
 	lift.scale = Vector2.ONE * lerpf(1.0, HOP_SCALE, height)
-	if elapsed > float(piece["sec"]):
-		lift.scale = LAND_SQUASH.lerp(Vector2.ONE, clampf((elapsed - float(piece["sec"])) / LAND_SEC, 0.0, 1.0))
+	if hop_elapsed > hop_sec:
+		var land_sec: float = WALK_LAND_SEC if hop + 2 < path.size() else LAND_SEC
+		lift.scale = LAND_SQUASH.lerp(Vector2.ONE, clampf((hop_elapsed - hop_sec) / land_sec, 0.0, 1.0))
 	if not (piece["trap"] as Dictionary).is_empty():
 		_place_hurt_piece(piece, elapsed - float(piece["sec"]) - LAND_SEC)
 
