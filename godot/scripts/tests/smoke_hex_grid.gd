@@ -485,6 +485,9 @@ func _initialize() -> void:
     var move_spec: Dictionary = move_view.get_tile_visual_spec(Vector2i(1, 0))
     assert(move_spec["border_role"] == &"movable" and move_spec["border_color"] == view_script.COLOR_BORDER_MOVABLE and not move_spec.has("show_forage_marker"), "이동할 수 있는 옆 칸은 주황색 테두리여야 함")
     assert(move_view.get_tile_visual_spec(Vector2i(2, 0))["border_role"] != &"movable" and move_view.get_tile_visual_spec(Vector2i(0, 0))["border_role"] != &"movable", "떨어진 칸과 현재 칸은 이동 표시가 없어야 함")
+    var range_edges: Array = move_view.get_move_range_edges()
+    var shared_mid: Vector2 = hex_script.axial_to_pixel(Vector2i(1, 0), move_view.hex_size) * 0.5
+    assert(range_edges.size() == 10 and range_edges.all(func(e: PackedVector2Array) -> bool: return ((e[0] + e[1]) * 0.5).distance_to(shared_mid) > 1.0), "이동 범위는 바깥 변만 강조하고 칸 사이의 변은 그리지 않아야 함")
     move_view.free()
     move_state.free()
 

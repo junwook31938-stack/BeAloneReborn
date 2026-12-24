@@ -81,7 +81,8 @@ const RESULT_COLUMN_MAX_LINES: int = 10
 const EVENT_ART_WIDTH_RATIO: float = 0.5 # 이벤트 창 그림의 화면 대비 최대 폭과 높이
 const EVENT_ART_HEIGHT_RATIO: float = 0.5
 const BACKPACK_POPUP_WIDTH: float = 620.0
-const DEATH_WARNING_POPUP_WIDTH: float = 340.0
+const DEATH_WARNING_POPUP_WIDTH: float = 520.0
+const DEATH_WARNING_SECONDS: float = 4.0 # 생명 위협 알림이 떠 있는 시간
 const REFERENCE_VIEWPORT_SIZE: Vector2 = Vector2(1280.0, 720.0)
 const MIN_FONT_SIZE: int = 18
 const MOBILE_MIN_FONT_SIZE: int = 18
@@ -515,12 +516,11 @@ var _load_confirm_cancel_button: Button = null
 var _pending_load_path: String = ""
 
 # GDD v0.3.6 턴 종료 잔여 AP 확인 모달 ("[예 / 아니오]")
-var _end_turn_confirm_layer: ColorRect = null
+var _end_turn_confirm_layer: Control = null # 행동 팝업처럼 지도를 막지 않는다
 var _end_turn_confirm_panel: PanelContainer = null
 var _end_turn_confirm_title_label: Label = null
 var _end_turn_confirm_body_label: Label = null
 var _end_turn_yes_button: Button = null
-var _end_turn_no_button: Button = null
 var _end_turn_token_row: HBoxContainer = null
 
 # GDD v0.3.6 메인 메뉴 오버레이 ("NEW GAME / CONTINUE / RECORDS / SETTINGS / QUIT" + 최신 기록 요약 카드)
@@ -752,12 +752,10 @@ var _save_load_manual_paths: Array[String] = [
 	"user://save_slot_3.json",
 ]
 
-# GDD [UI-05] 치명 경고 팝업 ("죽음 앞에 있다")
-var _death_warning_layer: CenterContainer = null
+# GDD [UI-05] 생명 위협 알림: 잠깐 떴다가 저절로 사라진다. 누를 것도, 지도를 막는 것도 없다
 var _death_warning_panel: PanelContainer = null
-var _death_warning_title_label: Label = null
-var _death_warning_body_label: Label = null
-var _death_warning_confirm_button: Button = null
+var _death_warning_list: VBoxContainer = null
+var _death_warning_tween: Tween = null
 var _death_warning_ack_signature: String = ""
 
 var _add_one_button: Button = null
@@ -2686,7 +2684,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 		cancel_end_turn_dialog()
 		close_console_menu_modal()
 		clear_vital_preview()
-		dismiss_death_warning(false)
+		dismiss_death_warning()
 		_clear_combat_summary()
 		_log_entries.clear()
 		var seed_tag: String = str(_game_state.call("get_world_seed_code")) if _game_state.has_method("get_world_seed_code") else str(active_seed)
@@ -2969,7 +2967,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	close_save_load_modal()
 	clear_vital_preview()
 	_death_warning_ack_signature = ""
-	dismiss_death_warning(false)
+	dismiss_death_warning()
 	_clear_combat_summary()
 	refresh_from_state()
 
@@ -3764,7 +3762,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	if _backpack_grid != null and is_instance_valid(_backpack_grid):
 		_layout_backpack()
 	if _death_warning_panel != null and is_instance_valid(_death_warning_panel):
-		_death_warning_panel.custom_minimum_size = Vector2(float(m["death_warning_width"]), 0.0)
+		_layout_death_warning()
 	if _loot_popup_panel != null and is_instance_valid(_loot_popup_panel):
 		_loot_popup_panel.custom_minimum_size = Vector2(book_mid_w, 0.0)
 		_loot_columns.vertical = is_compact
@@ -5236,7 +5234,7 @@ func _get_terrain_popover() -> Dictionary:
 	if bool(s.get("provides_cover", false)):
 		notes.append("은엄폐: 적의 시야에서 벗어납니다.")
 	if bool(s.get("near_river", false)):
-		notes.append("강 인접: 씻기와 채수를 할 수 있습니다.")
+		notes.append("강 인접: 채수할 수 있습니다.")
 	if _tile_road_label.visible:
 		notes.append(_tile_road_label.text)
 	return {
@@ -5737,7 +5735,7 @@ func _build_bottom_action_panel() -> void:
 	_move_warning_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_move_warning_box.add_child(_move_warning_label)
 
-	_survival_action_hint_label = _create_label("씻기: 강물 인접 필요 · 채수: 빈 물병 필요 · 모닥불: 모닥불 카드 필요", 11, COLOR_MUTED)
+	_survival_action_hint_label = _create_label("채수: 빈 물병 필요 · 모닥불: 모닥불 카드 필요", 11, COLOR_MUTED)
 	_survival_action_hint_label.clip_text = true
 	_survival_action_hint_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	vbox.add_child(_survival_action_hint_label)
@@ -5829,6 +5827,7 @@ func _build_bottom_action_panel() -> void:
 
 	_forage_button = _add_action_row("forage", _on_forage_pressed, "res://art/ui/icons/icon_forage.png")
 	_wash_button = _add_action_row("wash", _on_wash_pressed, "res://art/ui/icons/icon_water.png")
+	_wash_button.visible = false # 지금은 쓰지 않는 행동. 규칙(trigger_wash)은 남겨 둔다
 	_collect_water_button = _add_action_row("collect_water", _on_collect_water_pressed, "res://art/items/water_bottle.png")
 	_campfire_button = _add_action_row("campfire", _on_campfire_pressed, "res://art/items/campfire.png")
 	_trap_button = _add_action_row("trap", _on_trap_pressed, "res://art/items/snare.png")
@@ -6513,7 +6512,7 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 				_survival_action_hint_label.text = _tr("ui.warning.event_locked", "이벤트 선택 완료 전까지 행동 잠금")
 				_survival_action_hint_label.add_theme_color_override("font_color", COLOR_CAUTION)
 			else:
-				_survival_action_hint_label.text = "씻기/채수/모닥불: 비활성"
+				_survival_action_hint_label.text = "채수/모닥불: 비활성"
 				_survival_action_hint_label.add_theme_color_override("font_color", COLOR_MUTED)
 		return
 
@@ -6558,7 +6557,6 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 		_set_action_row_state("trap", &"" if on_trap else get_place_trap_block_reason())
 	if not crossing.is_empty():
 		_set_action_row_state("cross", _get_cross_block_reason(crossing))
-	var wash_hint: String = _format_survival_block_reason(wash_reason)
 	var collect_hint: String = _format_survival_block_reason(collect_reason)
 	var camp_hint: String = _format_survival_block_reason(camp_reason)
 	if _survival_action_hint_label != null:
@@ -6566,8 +6564,8 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 			_survival_action_hint_label.text = "행동력 0 — [턴종료] 또는 [배낭] 이용"
 			_survival_action_hint_label.add_theme_color_override("font_color", COLOR_WARN)
 		else:
-			_survival_action_hint_label.text = "씻기:%s · 채수:%s · 모닥불:%s" % [wash_hint, collect_hint, camp_hint]
-			var any_ready: bool = wash_reason.is_empty() or collect_reason.is_empty() or camp_reason.is_empty()
+			_survival_action_hint_label.text = "채수:%s · 모닥불:%s" % [collect_hint, camp_hint]
+			var any_ready: bool = collect_reason.is_empty() or camp_reason.is_empty()
 			_survival_action_hint_label.add_theme_color_override("font_color", COLOR_OK if any_ready else COLOR_MUTED)
 
 
@@ -6747,6 +6745,12 @@ func _refresh_end_turn_prompt(current_ap: int = _get_current_ap()) -> void:
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	var is_spent: bool = has_state and current_ap <= 0 and _is_player_alive() and not _is_player_victory()
 	_dock_end_turn_label.text = _tr("ui.end_turn.float", "다음 날로") if is_spent else _tr("ui.end_turn.badge", "턴 종료")
+	if is_end_turn_confirm_visible():
+		if current_ap <= 0 or _dock_end_turn_button.disabled or is_main_menu_open() or _is_any_book_modal_open() or has_pending_map_event():
+			_end_turn_confirm_layer.visible = false # 남은 행동력이 없거나 다른 창이 열리면 팝업은 할 일이 끝났다
+		else:
+			_refresh_end_turn_confirm(current_ap)
+			_dock_end_turn_label.text += " ▲"
 	if is_spent == is_end_turn_highlighted():
 		return
 	if _dock_ap_tween != null:
@@ -6850,7 +6854,7 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	if has_state and alive and not _is_player_victory():
 		check_and_show_death_warning(false)
 	else:
-		dismiss_death_warning(false)
+		dismiss_death_warning()
 
 
 func _apply_vital_bar(
@@ -8965,6 +8969,7 @@ func open_action_toast() -> bool:
 	if _game_state == null or not is_instance_valid(_game_state) or not _is_player_alive() or _is_player_victory() or has_pending_map_event() or is_manual_combat_active():
 		return false
 	_action_toast_open = true
+	cancel_end_turn_dialog()
 	_refresh_action_panel_header()
 	if _action_toast_button != null:
 		_action_toast_button.text = "%s ▲" % _tr("ui.dock.action", "행동")
@@ -9037,6 +9042,9 @@ func _on_forage_pressed() -> void:
 
 
 func _on_next_day_pressed() -> void:
+	if is_end_turn_confirm_visible():
+		cancel_end_turn_dialog()
+		return
 	request_next_day_with_confirmation()
 
 
@@ -9208,64 +9216,51 @@ func close_console_menu_modal() -> void:
 func _ensure_end_turn_confirm_dialog() -> void:
 	if _end_turn_confirm_layer != null or not _ui_built or _root_control == null:
 		return
-	_end_turn_confirm_layer = ColorRect.new()
-	_end_turn_confirm_layer.name = "EndTurnConfirmModalLayer"
+	# 행동 팝업과 같은 자리·같은 모양. 턴 종료 버튼을 다시 누르거나 X로 닫는다
+	_end_turn_confirm_layer = Control.new()
+	_end_turn_confirm_layer.name = "EndTurnPopup"
 	_end_turn_confirm_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	# 지도는 밝게 보이되 뒤쪽 터치는 이 투명 판이 모두 받는다.
-	_end_turn_confirm_layer.color = Color(0.0, 0.0, 0.0, 0.0)
-	_end_turn_confirm_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_end_turn_confirm_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_end_turn_confirm_layer.visible = false
 	_root_control.add_child(_end_turn_confirm_layer)
+	_root_control.move_child(_end_turn_confirm_layer, _action_toast_panel.get_index() + 1) # 나중에 열리는 창보다 아래
 
 	_end_turn_confirm_panel = PanelContainer.new()
 	_end_turn_confirm_panel.name = "EndTurnConfirmPanel"
 	_end_turn_confirm_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_end_turn_confirm_panel.add_theme_stylebox_override("panel", _create_navy_frame_style(Vector4(13.0, 13.0, 13.0, 13.0)))
+	_end_turn_confirm_panel.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(20.0, 15.0, 20.0, 16.0)))
 	_end_turn_confirm_layer.add_child(_end_turn_confirm_panel)
 
-	var page: PanelContainer = PanelContainer.new()
-	page.add_theme_stylebox_override("panel", _create_kit_page_style(14.0, 10.0))
-	_end_turn_confirm_panel.add_child(page)
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
-	page.add_child(vbox)
-
-	var title_row: Dictionary = _create_kit_title_plate(&"moon", 17)
-	_end_turn_confirm_title_label = title_row["label"] as Label
-	vbox.add_child(title_row["root"] as Control)
+	_end_turn_confirm_panel.add_child(vbox)
+	var header: HBoxContainer = HBoxContainer.new()
+	header.add_theme_constant_override("separation", 6)
+	vbox.add_child(header)
+	_end_turn_confirm_title_label = _create_kit_label("", MIN_FONT_SIZE, UiThemeB.COLOR_WOOD_DARK)
+	_end_turn_confirm_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_end_turn_confirm_title_label)
+	_add_corner_close_button(header, cancel_end_turn_dialog)
 
 	_end_turn_token_row = HBoxContainer.new()
 	_end_turn_token_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_end_turn_token_row.add_theme_constant_override("separation", 5)
 	vbox.add_child(_end_turn_token_row)
-	vbox.add_child(_create_kit_divider())
 
-	var notice: PanelContainer = PanelContainer.new()
-	notice.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.98, 0.90, 0.78), Color(0.90, 0.74, 0.52), 1, 5, 10.0, 6.0))
-	vbox.add_child(notice)
-	var notice_row: HBoxContainer = HBoxContainer.new()
-	notice_row.add_theme_constant_override("separation", 8)
-	notice.add_child(notice_row)
-	notice_row.add_child(UiGlyph.make(&"warning", 34.0, COLOR_CAUTION))
-	_end_turn_confirm_body_label = _create_kit_label("", 14, COLOR_TEXT)
-	_end_turn_confirm_body_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_end_turn_confirm_body_label = _create_kit_label("", MIN_FONT_SIZE, COLOR_TEXT)
+	_end_turn_confirm_body_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_end_turn_confirm_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	notice_row.add_child(_end_turn_confirm_body_label)
+	vbox.add_child(_end_turn_confirm_body_label)
 
 	_end_turn_yes_button = _create_button("", func(): confirm_end_turn_dialog())
-	_apply_kit_button(_end_turn_yes_button, true, 50.0, 18, &"moon")
-	_end_turn_no_button = _create_button("", cancel_end_turn_dialog)
-	_apply_kit_button(_end_turn_no_button, false, 46.0, 18, &"steps")
+	_apply_kit_button(_end_turn_yes_button, true, 58.0, 20, &"moon")
 	vbox.add_child(_end_turn_yes_button)
-	vbox.add_child(_end_turn_no_button)
-	_add_round_close_button(_end_turn_confirm_panel, cancel_end_turn_dialog, _tr("ui.common.cancel", "취소"))
 
 
 func _refresh_end_turn_confirm(remaining_ap: int) -> void:
 	_end_turn_confirm_title_label.text = _tr("ui.turn_end.title", "오늘은 여기까지?")
-	_end_turn_confirm_body_label.text = _tr("ui.turn_end.warning", "행동력(AP) %d이 남았습니다. 쉬면 남은 행동력은 사라집니다.", [remaining_ap])
-	_end_turn_yes_button.text = _tr("ui.turn_end.confirm", "AP %d 남기고 휴식", [remaining_ap])
-	_end_turn_no_button.text = _tr("ui.turn_end.cancel", "계속 행동")
+	_end_turn_confirm_body_label.text = _tr("ui.turn_end.warning", "행동력(AP) %d이 남았습니다.\n쉬면 남은 행동력은 사라집니다.", [remaining_ap])
+	_end_turn_yes_button.text = _tr("ui.end_turn.badge", "턴 종료")
 	for old: Node in _end_turn_token_row.get_children():
 		old.free()
 	var total: int = maxi(remaining_ap, int(_game_state.get("max_ap")))
@@ -9278,7 +9273,7 @@ func is_end_turn_confirm_visible() -> bool:
 	return _end_turn_confirm_layer != null and is_instance_valid(_end_turn_confirm_layer) and _end_turn_confirm_layer.visible
 
 
-## 잔여 AP가 남아 있으면 우측 하단 확인 카드를 띄우고, AP 0이면 즉시 턴을 종료한다.
+## 잔여 AP가 남아 있으면 행동 팝업과 같은 자리에 턴 종료 팝업을 띄우고, AP 0이면 즉시 턴을 종료한다.
 func request_next_day_with_confirmation() -> Dictionary:
 	if _game_state == null or not is_instance_valid(_game_state):
 		_append_log("일차", "GameState 없음", COLOR_WARN)
@@ -9297,8 +9292,10 @@ func request_next_day_with_confirmation() -> Dictionary:
 	if remaining_ap > 0 and _ui_built and _root_control != null:
 		_ensure_end_turn_confirm_dialog()
 		if _end_turn_confirm_layer != null:
+			close_action_toast() # 같은 자리를 쓰므로 하나만 열어 둔다
 			_refresh_end_turn_confirm(remaining_ap)
 			_end_turn_confirm_layer.visible = true
+			_refresh_end_turn_prompt()
 			return {"ok": true, "needs_confirm": true, "advanced": false, "remaining_ap": remaining_ap}
 
 	var next_day: int = trigger_next_day()
@@ -9312,8 +9309,9 @@ func confirm_end_turn_dialog() -> int:
 
 
 func cancel_end_turn_dialog() -> void:
-	if _end_turn_confirm_layer != null and is_instance_valid(_end_turn_confirm_layer):
+	if is_end_turn_confirm_visible():
 		_end_turn_confirm_layer.visible = false
+		_refresh_end_turn_prompt()
 
 
 func _ensure_main_menu_overlay() -> void:
@@ -10638,6 +10636,8 @@ func _sync_map_interaction_lock() -> void:
 	if _hex_map_view == null or not is_instance_valid(_hex_map_view) or not _hex_map_view.has_method("set_interaction_locked"):
 		return
 	_hex_map_view.call("set_interaction_locked", has_pending_map_event() or is_manual_combat_active() or is_any_dialog_open())
+	if not is_any_dialog_open() and _ui_built and _is_player_alive() and not _is_player_victory():
+		check_and_show_death_warning() # 창이 떠 있는 동안 미뤄 둔 알림
 
 
 ## 어두운 바탕이 없던 창(CenterContainer)에 반투명 바탕을 깔아 뒤쪽 터치를 막는다.
@@ -10970,7 +10970,7 @@ func _veil_new_modals() -> void:
 		popup = _popup_text_column
 	elif _is_combat_motion or _is_dice_rolling():
 		popup = _combat_popup_layer
-	for layer: CanvasItem in [_event_modal_layer, _loot_modal_layer, _sleep_modal_layer, _death_warning_layer, _end_modal_layer, _combat_session_layer if is_board_motion else null, popup]:
+	for layer: CanvasItem in [_event_modal_layer, _loot_modal_layer, _sleep_modal_layer, _end_modal_layer, _combat_session_layer if is_board_motion else null, popup]:
 		if layer != null and layer.is_visible_in_tree() and not _veiled_layers.has(layer):
 			layer.modulate.a = 0.0
 			_veiled_layers.append(layer)
@@ -13405,7 +13405,7 @@ func _on_backpack_close_pressed() -> void:
 
 
 # ==============================================================================
-# GDD [UI-05] 치명 경고 팝업 ("죽음 앞에 있다")
+# GDD [UI-05] 생명 위협 알림: 잠깐 떴다가 저절로 사라진다. 누를 것도, 지도를 막는 것도 없다
 # ==============================================================================
 func evaluate_critical_danger(vitals_override: Dictionary = {}) -> Dictionary:
 	var vitals: Dictionary = vitals_override
@@ -13421,120 +13421,116 @@ func evaluate_critical_danger(vitals_override: Dictionary = {}) -> Dictionary:
 	var stress_val: int = int(vitals.get("stress", 0))
 	var body_temp_val: float = float(vitals.get("body_temp", 36.5))
 
-	var reasons: Array[String] = []
+	var reasons: Array[Dictionary] = []
 	if hp_val <= 0:
-		return {"is_critical": false, "reasons": reasons, "headline": "죽음 앞에 있다", "message": "", "signature": ""}
+		return {"is_critical": false, "reasons": reasons, "signature": ""}
 
 	if float(hp_val) / float(max_hp_val) <= CRITICAL_HP_RATIO:
-		reasons.append("체력 위독 (%d/%d)" % [hp_val, max_hp_val])
+		reasons.append({"key": "hp", "text": "많이 다쳤어요. 치료가 필요해요."})
 	if hunger_val <= CRITICAL_HUNGER_THRESHOLD:
-		reasons.append("극심한 굶주림 (%d)" % hunger_val)
+		reasons.append({"key": "hunger", "text": "배가 많이 고파요. 먹을 것을 찾아볼까요?"})
 	if thirst_val <= CRITICAL_THIRST_THRESHOLD:
-		reasons.append("극심한 탈수 (%d)" % thirst_val)
+		reasons.append({"key": "thirst", "text": "목이 많이 말라요. 물을 마셔 두세요."})
 	if stress_val >= CRITICAL_STRESS_THRESHOLD:
-		reasons.append("정신력 고갈 임박 (%d)" % GameStateScript.to_sanity(stress_val))
+		reasons.append({"key": "stress", "text": "마음이 많이 지쳤어요. 잠시 숨을 돌려요."})
 	if body_temp_val <= CRITICAL_BODY_TEMP_LOW:
-		reasons.append("저체온 위험 (%.1f℃)" % body_temp_val)
+		reasons.append({"key": "body_temp", "text": "몸이 많이 차가워요. 불을 쬐어 주세요."})
 	elif body_temp_val >= CRITICAL_BODY_TEMP_HIGH:
-		reasons.append("고열 위험 (%.1f℃)" % body_temp_val)
+		reasons.append({"key": "body_temp", "text": "열이 높아요. 몸을 식히고 쉬어 주세요."})
 
-	var is_crit: bool = not reasons.is_empty()
-	var reason_str: String = ", ".join(PackedStringArray(reasons))
-	var message: String = (
-		"다음 행동 또는 턴 정산으로 사망할 수 있습니다.\n위험 지표: %s" % reason_str
-		if is_crit
-		else ""
-	)
-	return {
-		"is_critical": is_crit,
-		"reasons": reasons,
-		"headline": "죽음 앞에 있다",
-		"message": message,
-		"signature": reason_str,
-	}
+	var kinds: PackedStringArray = PackedStringArray()
+	for reason: Dictionary in reasons:
+		kinds.append(str(reason["key"]))
+	return {"is_critical": not reasons.is_empty(), "reasons": reasons, "signature": ",".join(kinds)}
 
 
 func is_death_warning_visible() -> bool:
-	return _death_warning_layer != null and is_instance_valid(_death_warning_layer) and _death_warning_layer.visible
+	return _death_warning_panel != null and is_instance_valid(_death_warning_panel) and _death_warning_panel.visible
 
 
+## 같은 위험은 하루에 한 번만 알린다. 창이나 전투가 떠 있으면 미뤘다가 모두 닫힌 뒤에 알린다.
 func check_and_show_death_warning(force: bool = false) -> bool:
 	if not _ui_built or _root_control == null:
 		return false
 	var eval_res: Dictionary = evaluate_critical_danger()
-	if not bool(eval_res.get("is_critical", false)):
+	if not bool(eval_res["is_critical"]):
 		_death_warning_ack_signature = ""
-		dismiss_death_warning(false)
+		dismiss_death_warning()
 		return false
-
-	var sig: String = str(eval_res.get("signature", ""))
-	if not force and not _death_warning_ack_signature.is_empty() and _death_warning_ack_signature == sig:
+	var sig: String = "%d:%s" % [int(_game_state.get("day")) if _game_state != null and is_instance_valid(_game_state) else 0, eval_res["signature"]]
+	if not force and (_death_warning_ack_signature == sig or is_any_dialog_open() or is_manual_combat_active() or has_pending_map_event()):
 		return false
-
-	_ensure_death_warning_popup()
-	if _death_warning_layer == null:
-		return false
-
-	_death_warning_title_label.text = "[!] %s" % _tr("ui.warning.death_ahead", str(eval_res.get("headline", "죽음 앞에 있다")))
-	_death_warning_body_label.text = str(eval_res.get("message", ""))
-	_death_warning_layer.visible = true
+	_death_warning_ack_signature = sig
+	_show_death_warning(eval_res["reasons"] as Array)
 	return true
 
 
-func dismiss_death_warning(acknowledge: bool = true) -> void:
-	if acknowledge:
-		var eval_res: Dictionary = evaluate_critical_danger()
-		if bool(eval_res.get("is_critical", false)):
-			_death_warning_ack_signature = str(eval_res.get("signature", ""))
-	if _death_warning_layer != null and is_instance_valid(_death_warning_layer):
-		_death_warning_layer.visible = false
+func dismiss_death_warning() -> void:
+	if _death_warning_tween != null:
+		_death_warning_tween.kill()
+		_death_warning_tween = null
+	if is_death_warning_visible():
+		_death_warning_panel.visible = false
 
 
-func _ensure_death_warning_popup() -> void:
-	if _death_warning_panel != null or not _ui_built or _root_control == null:
-		return
-
-	_death_warning_layer = CenterContainer.new()
-	_death_warning_layer.name = "DeathWarningLayer"
-	_death_warning_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_death_warning_layer.mouse_filter = Control.MOUSE_FILTER_STOP
-	_death_warning_layer.visible = false
-	_root_control.add_child(_death_warning_layer)
-	_death_warning_layer.add_child(_create_dialog_backdrop())
-
-	var m: Dictionary = _last_responsive_metrics if not _last_responsive_metrics.is_empty() else compute_responsive_metrics(REFERENCE_VIEWPORT_SIZE)
-
-	_death_warning_panel = PanelContainer.new()
-	_death_warning_panel.name = "DeathWarningPanel"
-	_death_warning_panel.custom_minimum_size = Vector2(float(m.get("death_warning_width", DEATH_WARNING_POPUP_WIDTH)), 0.0)
-	_death_warning_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_death_warning_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_WARN))
-	_death_warning_layer.add_child(_death_warning_panel)
-
-	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
-	_death_warning_panel.add_child(vbox)
-
-	_death_warning_title_label = _create_label("[!] 죽음 앞에 있다", 16, COLOR_WARN)
-	_death_warning_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(_death_warning_title_label)
-
-	_death_warning_body_label = _create_label("", 12, COLOR_TEXT)
-	_death_warning_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vbox.add_child(_death_warning_body_label)
-
-	_death_warning_confirm_button = _create_button("위험 인지 후 계속", _on_death_warning_confirm_pressed)
-	_death_warning_confirm_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.68, 0.20, 0.18, 1.0)))
-	_death_warning_confirm_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.80, 0.26, 0.24, 1.0)))
-	_death_warning_confirm_button.add_theme_stylebox_override("pressed", _create_accent_button_style(Color(0.54, 0.15, 0.14, 1.0)))
-	_death_warning_confirm_button.add_theme_color_override("font_color", Color.WHITE)
-	vbox.add_child(_death_warning_confirm_button)
-	_add_corner_close_button(_death_warning_panel, _on_death_warning_confirm_pressed, "위험 인지 후 계속")
-	apply_responsive_layout()
+func _show_death_warning(reasons: Array) -> void:
+	if _death_warning_panel == null:
+		_death_warning_panel = PanelContainer.new()
+		_death_warning_panel.name = "DeathWarningToast"
+		_death_warning_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_death_warning_panel.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(24.0, 14.0, 24.0, 14.0)))
+		_root_control.add_child(_death_warning_panel)
+		_death_warning_list = VBoxContainer.new()
+		_death_warning_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_death_warning_list.add_theme_constant_override("separation", 6)
+		_death_warning_panel.add_child(_death_warning_list)
+	for old: Node in _death_warning_list.get_children():
+		old.free()
+	for reason: Dictionary in reasons:
+		var row: HBoxContainer = HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 12)
+		row.add_child(_create_icon_rect(_get_vital_icon(str(reason["key"])), 38.0))
+		var label: Label = _create_kit_label(str(reason["text"]), 20, COLOR_TEXT)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(label)
+		_death_warning_list.add_child(row)
+	_death_warning_panel.move_to_front()
+	_layout_death_warning()
+	_death_warning_panel.visible = true
+	if _death_warning_tween != null:
+		_death_warning_tween.kill()
+		_death_warning_tween = null
+	_death_warning_panel.modulate.a = 1.0
+	if is_inside_tree():
+		_death_warning_panel.modulate.a = 0.0
+		_death_warning_tween = create_tween()
+		_death_warning_tween.tween_property(_death_warning_panel, "modulate:a", 1.0, 0.35)
+		_death_warning_tween.tween_interval(DEATH_WARNING_SECONDS)
+		_death_warning_tween.tween_property(_death_warning_panel, "modulate:a", 0.0, 0.6)
+		_death_warning_tween.tween_callback(func() -> void: _death_warning_panel.visible = false)
 
 
-func _on_death_warning_confirm_pressed() -> void:
-	dismiss_death_warning(true)
+## 상단 바 바로 아래 가운데.
+func _layout_death_warning() -> void:
+	var width: float = float(_last_responsive_metrics["death_warning_width"])
+	_death_warning_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_death_warning_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_death_warning_panel.custom_minimum_size = Vector2(width, 0.0)
+	_death_warning_panel.offset_left = -width * 0.5
+	_death_warning_panel.offset_right = width * 0.5
+	_death_warning_panel.offset_top = _get_clean_side_panel_top()
+	_death_warning_panel.offset_bottom = _death_warning_panel.offset_top
+
+
+func _get_vital_icon(key: String) -> Texture2D:
+	for spec: Dictionary in RIBBON_VITALS:
+		if spec["key"] == key:
+			var icon: String = str(spec["icon"])
+			return _load_cached_item_texture(icon) if icon.begins_with("res://") else _get_hud_icon(icon)
+	return null
 
 
 func _on_wash_pressed() -> void:

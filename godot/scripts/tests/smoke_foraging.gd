@@ -446,6 +446,10 @@ func _initialize() -> void:
     var near_collect: Dictionary = water_sys.collect_polluted_water(Vector2i(1, 0), gs, 1)
     assert(bool(near_collect.get("ok", false)) and bool(near_collect.get("used_empty_bottle", false)) and gs.get_card_count() == 1 and str((gs.get_cards()[0] as Dictionary).get("id", "")) == "polluted_water", "강물 인접 채수 시 빈 물통이 polluted_water로 채워져야 함")
 
+    # 우물: 이벤트를 끝낸 뒤에도 그 칸에서 물을 길을 수 있다
+    water_grid.set_tile_event(Vector2i(0, 0), &"well_spring", &"", true)
+    assert(water_sys.can_collect_water_at(Vector2i(0, 0), gs, 0, false) and water_sys.get_collect_water_block_reason(Vector2i(0, 0), gs, 0) == &"missing_empty_bottle", "우물 칸에서는 빈 물병만 있으면 채수할 수 있어야 함")
+
     # 확정 물 정화 1: 정수 알약 (polluted_water + purification_tablet -> water_bottle 3/3)
     gs.add_card({"id": "purification_tablet"}, true)
     var tab_craft: Dictionary = water_sys.craft_deterministic(&"purify_water_tablet", gs)

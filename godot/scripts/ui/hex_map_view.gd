@@ -863,14 +863,15 @@ func _draw() -> void:
 				text_color
 			)
 
-	# 이동할 수 있는 칸의 주황색 테두리. 옆 칸의 안개·그림에 덮이지 않게 모든 타일을 그린 뒤에 그린다
-	for item: Dictionary in tile_cache:
-		var move_spec: Dictionary = item["spec"] as Dictionary
-		if StringName(move_spec["border_role"]) == &"movable":
-			var move_width: float = float(move_spec["border_width"])
-			var move_corners: PackedVector2Array = _close_polygon(HexGrid.get_hex_corners(item["center"] as Vector2, hex_size - move_width * 0.6))
-			draw_polyline(move_corners, COLOR_BORDER_MOVABLE_EDGE, move_width + 2.0, true)
-			draw_polyline(move_corners, Color(move_spec["border_color"]), move_width, true)
+	# 갈 수 있는 범위의 바깥 테두리만 주황색으로 두른다. 옆 칸의 안개·그림에 덮이지 않게 모든 타일을 그린 뒤에 그린다
+	var move_width: float = maxf(4.0, hex_size * 0.075)
+	for pass_i: int in range(2):
+		var line_color: Color = COLOR_BORDER_MOVABLE_EDGE if pass_i == 0 else COLOR_BORDER_MOVABLE
+		var line_width: float = move_width + (2.5 if pass_i == 0 else 0.0)
+		for edge: PackedVector2Array in get_move_range_edges():
+			draw_line(origin + edge[0], origin + edge[1], line_color, line_width, true)
+			draw_circle(origin + edge[0], line_width * 0.5, line_color)
+			draw_circle(origin + edge[1], line_width * 0.5, line_color)
 
 	# 선택한 칸은 주황 테두리 안쪽에 흰 링으로 표시한다. 캐릭터가 선 칸은 말이 있어 따로 두르지 않는다
 	if _has_selected_coord and _selected_coord != grid.player_coord and grid.has_tile(_selected_coord):
@@ -1649,6 +1650,29 @@ func _draw_impassable_hatch(center: Vector2, is_visible_tile: bool) -> void:
 		)
 
 
+## 캐릭터가 선 칸과 갈 수 있는 칸을 합친 영역의 바깥 변. 지도 원점 기준 두 점씩 돌려준다.
+func get_move_range_edges() -> Array[PackedVector2Array]:
+	var edges: Array[PackedVector2Array] = []
+	var region: Dictionary = {}
+	for dir: Vector2i in HexGrid.AXIAL_DIRECTIONS:
+		var coord: Vector2i = grid.player_coord + dir
+		if grid.has_tile(coord) and grid.get_move_block_reason(coord, _game_state) == &"":
+			region[coord] = true
+	if region.is_empty():
+		return edges
+	region[grid.player_coord] = true
+	for coord: Vector2i in region:
+		var center: Vector2 = HexGrid.axial_to_pixel(coord, hex_size)
+		var corners: PackedVector2Array = HexGrid.get_hex_corners(center, hex_size)
+		for dir: Vector2i in HexGrid.AXIAL_DIRECTIONS:
+			if region.has(coord + dir):
+				continue
+			var toward: Vector2 = HexGrid.axial_to_pixel(coord + dir, hex_size) - center
+			var side: int = posmod(roundi(rad_to_deg(toward.angle()) / 60.0), 6) # i번 변은 i번과 i+1번 꼭짓점 사이, 방향은 60도 * i
+			edges.append(PackedVector2Array([corners[side], corners[(side + 1) % 6]]))
+	return edges
+
+
 func _draw_tile_markers(
 	coord: Vector2i,
 	center: Vector2,
@@ -1847,7 +1871,7 @@ func _draw_tile_event(coord: Vector2i, center: Vector2, alpha: float, font: Font
 	var draw_scale: float = hex_size * (0.66 if is_shared else 1.06) / maxf(src.size.x, src.size.y)
 	var draw_size: Vector2 = src.size * draw_scale
 	var token_center: Vector2 = center + (Vector2(-hex_size * 0.42, -hex_size * 0.12) if is_shared else Vector2.ZERO)
-	var tint: Color = Color(0.62, 0.58, 0.52, 0.42 * alpha) if state == &"consumed" else Color(1.0, 1.0, 1.0, alpha)
+	var tint: Color = Color(0.62, 0.58, 0.52, 0.42 * alpha) if state == &"consumed" and not grid.has_well(coord) else Color(1.0, 1.0, 1.0, alpha)
 	if state == &"active":
 		draw_circle(token_center, draw_scale * maxf(src.size.x, src.size.y) * 0.54, Color(0.99, 0.96, 0.86, 0.45 * alpha)) # 숲·폐허 위에서도 토큰이 묻히지 않게 밝은 받침
 	draw_texture_rect_region(token, Rect2(token_center - draw_size * 0.5, draw_size), Rect2(src.position * unit, src.size * unit), tint)

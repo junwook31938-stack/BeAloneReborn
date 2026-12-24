@@ -576,12 +576,13 @@ func _initialize() -> void:
 	hud_ui.close_backpack_modal()
 	assert(not hud_ui.is_backpack_modal_open(), "배낭 모달 닫기 실패")
 
-	# [UI-05] 치명 경고 팝업 ("죽음 앞에 있다") 노출·확인·재진입 확인
+	# [UI-05] 생명 위협 알림 노출·반복 방지·재진입 확인
 	assert(not hud_ui.is_death_warning_visible(), "정상 바이탈에서는 치명 경고 팝업이 숨겨져 있어야 함")
 	gs_ui.set_hp(15)
-	assert(hud_ui.is_death_warning_visible() and hud_ui._death_warning_title_label.text.contains("죽음 앞에 있다"), "HP 위독 임계치 도달 시 '죽음 앞에 있다' 팝업이 표시되어야 함")
-	hud_ui.dismiss_death_warning(true)
-	assert(not hud_ui.is_death_warning_visible(), "치명 경고 확인 후 팝업이 닫혀야 함")
+	assert(hud_ui.is_death_warning_visible() and not hud_ui.is_any_dialog_open() and hud_ui._death_warning_list.get_child_count() == 1 and hud_ui._death_warning_panel.mouse_filter == Control.MOUSE_FILTER_IGNORE, "체력이 위독하면 누를 필요 없는 알림이 떠야 함")
+	hud_ui.dismiss_death_warning()
+	gs_ui.set_hp(14)
+	assert(not hud_ui.is_death_warning_visible(), "같은 위험은 같은 날 다시 알리지 않아야 함")
 	gs_ui.set_hp(80)
 	gs_ui.set_hp(15)
 	assert(hud_ui.is_death_warning_visible(), "정상 복구 후 다시 치명 임계치 진입 시 경고 팝업이 재노출되어야 함")
@@ -622,7 +623,7 @@ func _initialize() -> void:
 
 	# 조건 미충족 시 씻기/모닥불 버튼 비활성화 및 사유 라벨 표시 확인
 	assert(hud_s3._wash_button.disabled and hud_s3._campfire_button.disabled, "강물 비인접·모닥불 미보유 시 두 버튼 모두 비활성화되어야 함")
-	assert(hud_s3._survival_action_hint_label.text.contains("강물 근처 아님") and hud_s3._survival_action_hint_label.text.contains("모닥불 카드 필요"), "비활성화 사유가 힌트 라벨에 표시되어야 함")
+	assert(hud_s3._survival_action_hint_label.text.contains("강·우물 근처 아님") and hud_s3._survival_action_hint_label.text.contains("모닥불 카드 필요"), "비활성화 사유가 힌트 라벨에 표시되어야 함")
 
 	# 강물 인접 타일 (1,0) 이동 + 모닥불 카드 보유 -> 두 버튼 활성화 및 실행(감염 -10 / AP 1 체온 회복)
 	assert(grid_s3.try_move_to(Vector2i(1, 0), gs_s3), "강물 인접 타일 (1,0) 이동 실패")
@@ -2602,11 +2603,12 @@ func _test_fixed_ribbon_and_action_rows(gs_script: GDScript, hud_script: GDScrip
 	hud.apply_responsive_layout(Vector2(1152, 648))
 
 	assert(hud.open_action_toast(), "액션 패널 열기 실패")
-	var expected: Dictionary = {"ko": ["채집", "씻기", "채수", "모닥불"], "en": ["Forage", "Wash", "Collect Water", "Campfire"], "ja": ["採集", "洗う", "水くみ", "焚き火"]}
+	assert(not hud._wash_button.visible and hud._collect_water_button.visible, "씻기는 행동 목록에 나오지 않아야 함")
+	var expected: Dictionary = {"ko": ["채집", "채수", "모닥불"], "en": ["Forage", "Collect Water", "Campfire"], "ja": ["採集", "水くみ", "焚き火"]}
 	for code: String in expected:
 		hud.set_locale_code(code)
 		var names: Array = []
-		for action_id: String in ["forage", "wash", "collect_water", "campfire"]:
+		for action_id: String in ["forage", "collect_water", "campfire"]:
 			names.append((hud._action_rows[action_id]["name"] as Label).text)
 			assert((hud._action_rows[action_id]["button"] as Button).custom_minimum_size.y >= 48.0, "행동 행은 48px 이상이어야 함")
 		assert(names == expected[code] and hud.is_action_toast_open(), "%s: 열린 패널의 행동 이름이 바로 바뀌어야 함 %s" % [code, names])
@@ -3148,8 +3150,6 @@ func _test_dialog_touch_lock(gs_script: GDScript, hud_script: GDScript) -> void:
 		["적 도감", hud.open_enemy_intel_modal, hud.close_enemy_intel_modal],
 		["전리품", func() -> void: hud._ensure_loot_dialog(); hud._loot_modal_layer.visible = true, func() -> void: hud._loot_modal_layer.visible = false],
 		["수면", hud.show_sleep_summary_modal.bind({"day": 2}), hud.close_sleep_summary_modal],
-		["턴 종료 확인", hud.request_next_day_with_confirmation, hud.cancel_end_turn_dialog],
-		["사망 경고", func() -> void: hud._ensure_death_warning_popup(); hud._death_warning_layer.visible = true, func() -> void: hud._death_warning_layer.visible = false],
 	]
 	for spec: Array in dialogs:
 		map.focus_player_tile()
@@ -3262,6 +3262,7 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud._dock_end_turn_button.pressed.emit()
 	assert(hud.is_end_turn_confirm_visible() and gs.day == 1, "행동력이 남으면 확인 창이 떠야 함")
 	hud.cancel_end_turn_dialog()
+	hud.open_action_toast()
 	gs.consume_ap(gs.current_ap)
 	assert(hud.is_action_toast_open() and hud.is_end_turn_highlighted() and hud._dock_ap_label.text == "0/4 AP" and hud._dock_end_turn_label.text == "다음 날로", "행동력 0이면 하단 버튼이 강조되어야 함")
 	hud.open_backpack_modal()
@@ -3742,9 +3743,17 @@ func _test_mockup_windows(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.request_next_day_with_confirmation()
 	await process_frame
 	var panel: PanelContainer = hud._end_turn_confirm_panel
-	assert(panel.anchor_left == 1.0 and panel.anchor_top == 1.0 and hud._end_turn_confirm_layer.color.a == 0.0 and map.is_interaction_locked(), "턴 종료 카드는 우측 하단에 있고 뒤쪽 지도는 잠겨야 함")
-	assert(hud._end_turn_yes_button.text == "AP 4 남기고 휴식" and hud._end_turn_no_button.text == "계속 행동" and hud._end_turn_token_row.get_child_count() == 4, "잔여 행동력 토큰과 버튼 문구 불일치")
-	hud.cancel_end_turn_dialog()
+	assert(panel.anchor_left == 1.0 and panel.anchor_top == 1.0 and not map.is_interaction_locked(), "턴 종료 팝업은 행동 팝업처럼 우측 하단에 있고 지도를 막지 않아야 함")
+	assert(hud._end_turn_yes_button.text == "턴 종료" and hud._end_turn_token_row.get_child_count() == 4, "잔여 행동력 토큰과 버튼 문구 불일치")
+	hud._dock_end_turn_button.pressed.emit()
+	assert(not hud.is_end_turn_confirm_visible() and gs.current_ap == 4, "턴 종료 버튼을 다시 누르면 팝업이 닫혀야 함")
+	hud._dock_end_turn_button.pressed.emit()
+	assert(hud.is_end_turn_confirm_visible() and hud.open_action_toast() and not hud.is_end_turn_confirm_visible(), "행동 팝업을 열면 턴 종료 팝업은 닫혀야 함")
+	hud._dock_end_turn_button.pressed.emit()
+	assert(hud.is_end_turn_confirm_visible() and not hud.is_action_toast_open(), "두 팝업은 하나만 열려야 함")
+	hud.open_backpack_modal()
+	assert(not hud.is_end_turn_confirm_visible(), "다른 창이 열리면 턴 종료 팝업은 닫혀야 함")
+	hud.close_backpack_modal()
 
 	# 메뉴: 켬/끔 표시가 실제 설정을 따른다
 	hud.open_console_menu_modal()

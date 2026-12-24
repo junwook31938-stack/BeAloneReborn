@@ -152,7 +152,7 @@ const TERRAIN_TABLE: Dictionary = {
 	TERRAIN_FARMLAND: {"label": "농지", "move_cost": 1, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": false, "vision_penalty": 0, "vision_bonus": 1, "note": "시야+1 · 식량 · 은신 불리"},
 	TERRAIN_CLIFF: {"label": "절벽", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0, "note": "인접한 칸에서 시야+1"},
 	TERRAIN_CITY: {"label": "도시", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_HIGH, "provides_cover": true, "vision_penalty": 0, "note": "적 밀집 · 의약품·도구 · 은엄폐"},
-	TERRAIN_LAKE: {"label": "호수", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0, "note": "옆 칸에서 채수·씻기"},
+	TERRAIN_LAKE: {"label": "호수", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0, "note": "옆 칸에서 채수"},
 }
 
 # 도감 '타일'에 적는 지형별 특징. 수치는 위 상수와 함께 바꾼다.
@@ -170,8 +170,8 @@ const TERRAIN_TRAITS: Dictionary = { # [겪은 일의 이름(discover_trait), �
 	TERRAIN_RUINS: [["enter:ruins", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["ruins_ambush", "2일차부터 처음 들어갈 때 15% 확률로 숨어 있던 좀비가 덤빕니다"]],
 	TERRAIN_FARMLAND: [["farmland_scent", "들개와 무리 우두머리가 냄새를 맡아 5칸 떨어진 곳에서도 알아챕니다"], ["farmland_noise", "소음이 났을 때 숨기 어렵습니다"], ["tracks", TRACKS_TRAIT], ["snare_catch", SNARE_TRAIT]],
 	TERRAIN_CITY: [["enter:city", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["city_noise", "큰 소음이 나면 5칸 안의 적이 모두 몰려옵니다"]],
-	TERRAIN_RIVER: [["near:river", "옆 칸에서 물을 뜨고 씻을 수 있습니다"], ["cross:river", "뗏목이나 갈고리 밧줄이 있으면 건널 수 있습니다"], ["bridge:river", "다리가 놓인 칸은 도구 없이 걸어서 건널 수 있습니다"]],
-	TERRAIN_LAKE: [["near:lake", "건널 수 없지만 옆 칸에서 물을 뜨고 씻을 수 있습니다"]],
+	TERRAIN_RIVER: [["near:river", "옆 칸에서 물을 뜰 수 있습니다"], ["cross:river", "뗏목이나 갈고리 밧줄이 있으면 건널 수 있습니다"], ["bridge:river", "다리가 놓인 칸은 도구 없이 걸어서 건널 수 있습니다"]],
+	TERRAIN_LAKE: [["near:lake", "건널 수 없지만 옆 칸에서 물을 뜰 수 있습니다"]],
 	TERRAIN_MOUNTAIN: [["near:mountain", "시야를 가립니다"], ["cross:mountain", "갈고리 밧줄이 있으면 넘을 수 있습니다"]],
 	TERRAIN_CLIFF: [["near:cliff", "옆 칸에 서면 더 멀리 보입니다"], ["cross:cliff", "갈고리 밧줄이 있으면 넘을 수 있습니다"]],
 }
@@ -608,6 +608,11 @@ func get_active_event_id(coord: Vector2i) -> StringName:
 		return &""
 	var tile: Dictionary = _tiles[coord] as Dictionary
 	return &"" if bool(tile.get("event_consumed", false)) else StringName(tile.get("event_id", &""))
+
+
+## 우물이 있는 칸. 이벤트를 끝낸 뒤에도 우물은 남아 물을 길을 수 있다.
+func has_well(coord: Vector2i) -> bool:
+	return _tiles.has(coord) and StringName((_tiles[coord] as Dictionary).get("event_id", &"")) == &"well_spring"
 
 
 func consume_tile_event(coord: Vector2i) -> bool:

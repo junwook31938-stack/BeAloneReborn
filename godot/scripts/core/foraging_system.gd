@@ -2350,7 +2350,7 @@ func get_collect_water_block_reason(
 		return &"missing_hex_grid"
 	if not _hex_grid.has_tile(coord):
 		return &"out_of_bounds"
-	if not is_near_river(coord) and _hex_grid.get_terrain(coord) != HexGrid.TERRAIN_MARSH:
+	if not is_near_river(coord) and _hex_grid.get_terrain(coord) != HexGrid.TERRAIN_MARSH and not _hex_grid.has_well(coord):
 		return &"not_near_water"
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
@@ -2376,7 +2376,7 @@ func can_collect_water_at(
 	return get_collect_water_block_reason(coord, game_state_override, ap_cost, require_empty_bottle) == &""
 
 
-## GDD v0.3.6: 강/물가 인접 타일에서 오염된 물을 채수한다 (빈 물병 empty_bottle 보유 필수, 미보유 시 안내 후 AP 미소모).
+## GDD v0.3.6: 강/물가 인접 타일·습지·우물에서 오염된 물을 채수한다 (빈 물병 empty_bottle 보유 필수, 미보유 시 안내 후 AP 미소모).
 func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, ap_cost: int = 1) -> Dictionary:
 	var reason: StringName = get_collect_water_block_reason(coord, game_state_override, ap_cost, true)
 	if not reason.is_empty():
