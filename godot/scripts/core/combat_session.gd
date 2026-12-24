@@ -520,6 +520,11 @@ func apply_combat_entry_cost() -> Dictionary:
 	return _entry_cost_info.duplicate(true)
 
 
+## 지금까지의 행동 보고를 순서대로 담은 기록 (execute_action()의 반환값과 같은 모양)
+func get_turn_log() -> Array[Dictionary]:
+	return _turn_log.duplicate(true)
+
+
 func get_entry_cost_info() -> Dictionary:
 	return _entry_cost_info.duplicate(true)
 
@@ -801,6 +806,7 @@ func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dict
 	var ev: Dictionary = {
 		"actor": &"player",
 		"action": DiceCombat.ACTION_WEAPON if weapon_bonus > 0 else DiceCombat.ACTION_UNARMED,
+		"target_index": selected_target_index,
 		"target_name": str(target.get("name", "적")),
 		"hit": hit,
 		"hit_die": hit_die,
@@ -908,7 +914,7 @@ func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int 
 			continue
 		var intent: StringName = StringName(e.get("next_intent", DiceCombat.INTENT_STRIKE))
 		if intent == DiceCombat.INTENT_GUARD:
-			events.append({"actor": &"enemy", "enemy_name": str(e.get("name", "적")), "action": intent, "hit": false, "damage": 0})
+			events.append({"actor": &"enemy", "enemy_index": enemy_index, "enemy_name": str(e.get("name", "적")), "action": intent, "hit": false, "damage": 0})
 			continue
 		var atk_bonus: int = -1 if intent == DiceCombat.INTENT_HEAVY_STRIKE else (1 if intent == DiceCombat.INTENT_BITE else 0)
 		var dmg_bonus: int = 2 if intent == DiceCombat.INTENT_HEAVY_STRIKE else (1 if intent == DiceCombat.INTENT_BITE else 0)

@@ -390,6 +390,10 @@ func _initialize() -> void:
 		gs_run.set_hunger(gs_script.DEFAULT_START_HUNGER)
 		gs_run.set_thirst(gs_script.DEFAULT_START_THIRST)
 		gs_run.set_body_temp(gs_script.DEFAULT_BODY_TEMP)
+		var run_grid: Variant = hud_run._resolve_active_hex_grid()
+		if run_grid != null: # 적 턴의 전투가 끼어들지 않게 한다
+			for entry: Dictionary in run_grid.get_hostile_entities():
+				run_grid.clear_tile_entity(entry["coord"])
 		assert(hud_run.trigger_next_day() > 0, "승리 일차 진행 실패")
 	var win_summary: Dictionary = hud_run.get_run_summary()
 	assert(win_summary.get("state", &"") == &"victory", "승리 요약 state는 victory여야 함")
@@ -1600,7 +1604,7 @@ func _initialize() -> void:
 	combat_sess.enemies[1]["next_intent"] = &"guard"
 	combat_sess.set_forced_rolls([6, 1, 5])
 	var ui_atk_rep: Dictionary = hud_b2.execute_manual_combat_action(&"attack")
-	assert(bool(ui_atk_rep.get("ok", false)) and int(ui_atk_rep.get("ap_spent", -1)) == 0 and gs_b2.current_ap == 3 and hud_b2._combat_dice_player_label.text.contains("6"), "전투 중 수동 ATTACK은 추가 AP 소모 0(주사위 판정) 및 주사위 바 갱신이 되어야 함")
+	assert(bool(ui_atk_rep.get("ok", false)) and int(ui_atk_rep.get("ap_spent", -1)) == 0 and gs_b2.current_ap == 3 and hud_b2._combat_dice_summary_label.text.contains("피해"), "전투 중 수동 ATTACK은 추가 AP 소모 0(주사위 판정) 및 결과 문장 갱신이 되어야 함")
 
 	# 도주로 전투 종료 후 결과 반영 확인
 	combat_sess.set_forced_rolls([6, 1])
@@ -1954,17 +1958,17 @@ func _initialize() -> void:
 	hud_ov.close_sleep_summary_modal()
 	assert(not hud_ov.is_manual_combat_active(), "아직 겹치지 않았으므로 전투가 열리지 않아야 함")
 
-	# 2턴 종료 시 (-1,0) → (0,0)으로 진입해 플레이어와 겹침 -> WAKE UP(close_sleep_summary_modal) 직후 전투 발동
-	assert(hud_ov.trigger_next_day() == 3, "턴 2 종료(Day 3) 실패")
+	# 2턴 종료 시 (-1,0) → (0,0)으로 진입해 플레이어와 겹침 -> 날이 넘어가기 전에 바로 전투
+	assert(hud_ov.trigger_next_day() == 0 and gs_ov.day == 2, "적 턴에 조우하면 전투가 끝날 때까지 날이 넘어가지 않아야 함")
 	assert(str(grid_ov.get_hostile_entity_at(Vector2i(0, 0)).get("type", "")) == "raider", "2턴 종료 시 약탈꾼이 (0,0)으로 진입해야 함")
-	hud_ov.close_sleep_summary_modal()
-	assert(hud_ov.is_manual_combat_active(), "적이 이동해 겹친 뒤 기상(WAKE UP)하면 즉시 수동 전투가 시작되어야 함")
+	assert(hud_ov.is_manual_combat_active() and not hud_ov.is_sleep_summary_visible(), "적이 이동해 겹치면 즉시 수동 전투가 시작되어야 함")
 	var ambush_sess = hud_ov.get_active_combat_session()
 	ambush_sess.set_forced_rolls([6, 1])
 	var flee_ov: Dictionary = hud_ov.execute_manual_combat_action(&"flee")
 	assert(bool(flee_ov.get("ok", false)) and ambush_sess.outcome == &"fled", "기습 전투 도주 실패")
 	assert(grid_ov.player_coord != Vector2i(0, 0), "도주 성공 시 적이 있는 (0,0)에서 인접 안전 타일로 후퇴해야 함")
-	hud_ov.close_manual_combat(true)
+	hud_ov._on_combat_close_pressed()
+	assert(gs_ov.day == 3 and hud_ov.is_sleep_summary_visible(), "전투를 마치면 하루가 마무리되고 아침이 되어야 함")
 
 	hud_ov.free()
 	map_ov.free()
@@ -2088,6 +2092,7 @@ func _initialize() -> void:
 	_test_gear_balance(gs_script, hud_script)
 	_test_weapon_repair(gs_script, hud_script)
 	_test_crisis(gs_script, hud_script)
+	await _test_turn_order_and_combat_view(gs_script, hud_script)
 	_test_art_paths(gs_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
@@ -2360,9 +2365,9 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(hud2.start_manual_combat([{"preset": &"zombie"}, {"preset": &"zombie"}, {"preset": &"feral_dog"}], false, "전투 UI 검사", 5) and not hud2.is_action_toast_open() and not hud2.open_action_toast(), "전투 중에는 우측 액션 패널이 닫혀 있어야 함")
 	var ui_sess = hud2.get_active_combat_session()
 	hud2.select_combat_target(0)
-	var dog_dmg: String = hud2._combat_callout_hit_label.text
-	assert(hud2._combat_target_buttons.size() == 3 and hud2.select_combat_target(2) and hud2._combat_callout_hit_label.text != dog_dmg and hud2._combat_target_buttons[2].text.begins_with("▶") and not hud2._combat_target_buttons[0].text.begins_with("▶"), "타겟 전환 시 명중률과 강조가 즉시 바뀌어야 함")
-	assert(hud2._combat_turn_order_label.text.contains("좀비 1 → 좀비 2 → 야생 들개") and hud2._combat_targets_row.get_child(0).get_child(0).text == "눌러서 지정", "턴 순서 유닛 구분/타겟 힌트 표시 불일치")
+	var dog_dmg: String = hud2._combat_hit_chance_label.text
+	assert(hud2._combat_target_buttons.size() == 3 and hud2.select_combat_target(2) and hud2._combat_hit_chance_label.text != dog_dmg and hud2._combat_target_buttons[2].text.begins_with("▶") and not hud2._combat_target_buttons[0].text.begins_with("▶"), "타겟 전환 시 명중률과 강조가 즉시 바뀌어야 함")
+	assert(hud2._combat_turn_order_label.text.contains("좀비 1 → 좀비 2 → 야생 들개"), "턴 순서 유닛 구분 표시 불일치")
 	var chip_list: Array[Dictionary] = hud2.get_combat_chip_entries()
 	assert(chip_list.size() == 3 and chip_list[0]["id"] == "bandage" and chip_list[0]["count"] == 2 and chip_list[1]["id"] == "smoke_bomb", "퀵 칩은 최대 3개이고 수량이 묶여야 함")
 	var flee_before: int = int(ui_sess.compute_flee_chance()["percent"])
@@ -3001,7 +3006,7 @@ func _test_motion(gs_script: GDScript, hud_script: GDScript) -> void:
 			if use_motion:
 				await process_frame
 				hud.skip_motion()
-				assert(not hud._combat_fx.has_running() and not hud.is_motion_locked() and hud._combat_dice_player_icon.scale == Vector2.ONE, "건너뛰면 전투 연출이 모두 끝나야 함")
+				assert(not hud._combat_fx.has_running() and not hud.is_motion_locked(), "건너뛰면 전투 연출이 모두 끝나야 함")
 				await process_frame
 				assert(hud._combat_session_layer.find_children("DamageFloat", "", true, false).is_empty(), "피해 숫자가 남으면 안 됨")
 		if use_motion and not bool(hud.get_active_combat_session().is_finished()):
@@ -4836,6 +4841,11 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 		for text: String in texts:
 			assert(hangul.search(tr(text)) == null, "%s 위기 문구에 한국어가 남음: %s" % [locale, tr(text)])
 	hud.set_locale_code("ko")
+	# 떼는 턴을 끝내는 순간의 위치와 소음으로 쫓거나 놓친다
+	_start_crisis_run(board, &"normal", CrisisSystem.HORDE, 10)
+	CrisisSystem.spawn_horde(grid, 4, 0, 10)
+	hud.trigger_next_day()
+	assert(hud.get_log_history().any(func(entry: Dictionary) -> bool: return str(entry["text"]).contains("좀비 떼가 이쪽으로")), "턴 종료 때 떼의 움직임을 알려야 함")
 	_free_board(board)
 	print("[PASS] 71. 한파와 좀비 떼의 예고·진행·종료와 저장 확인")
 
@@ -4854,6 +4864,86 @@ func _start_crisis_run(board: Dictionary, difficulty: StringName, kind: StringNa
 		gs.world_seed += 1
 	gs.day = day
 	gs.outdoor_temp = 20.0 - 0.6 * gs._get_difficulty_int("outdoor_drop_pct") / 100.0 * (day - 1)
+
+
+# 내 턴 → 적 턴 → 조우 전투 → 하루 마무리 순서와, 화면을 채우는 전투 창·다수의 적·전투 기록
+func _test_turn_order_and_combat_view(gs_script: GDScript, hud_script: GDScript) -> void:
+	for ending: String in ["loot", "ironman_load"]:
+		var board: Dictionary = _make_board(gs_script, hud_script)
+		var gs = board["gs"]
+		var grid = board["grid"]
+		var hud = board["hud"]
+		gs.set_save_mode(&"ironman" if ending == "ironman_load" else &"normal")
+		hud.enable_auto_save(true, TEST_SAVE_PATH)
+		grid.set_player_coord(Vector2i.ZERO, false)
+		grid.set_tile_entity(Vector2i(1, 0), &"zombie", "좀비", "낮음")
+		gs.current_ap = 0
+		gs.set_hp(80)
+		assert(hud.trigger_next_day() == 0 and gs.day == 1 and hud.is_manual_combat_active(), "적 턴에 조우하면 그날 안에 전투가 시작되어야 함")
+		assert(gs.hp == 80 and gs.current_ap == 0, "행동력을 다 쓰고 끝낸 턴의 기습에는 체력 벌칙이 없어야 함")
+		assert(hud._combat_dice_summary_label.text.contains("기습") and hud.trigger_next_day() == -1, "전투 중에는 턴을 다시 끝낼 수 없어야 함")
+		assert(not hud._build_save_extra()["is_turn_ending"], "전투 도중의 저장은 전투를 건너뛰면 안 됨")
+		hud._active_combat_session.outcome = &"victory"
+		hud._active_combat_session._reward_cards.append({"id": "bandage"})
+		hud._finalize_manual_combat_session()
+		assert(gs.day == 1 and hud.has_pending_loot_offer(), "전리품을 고를 때까지 날이 넘어가면 안 됨")
+		if ending == "loot":
+			hud.accept_loot_offer(true)
+			assert(gs.day == 1, "전투 창을 닫기 전에는 결과를 볼 수 있어야 함")
+			hud._on_combat_close_pressed()
+			assert(hud._sleep_night_event_label.text.contains("물리쳤습니다"), "아침 창에 지난밤 전투 결과가 보여야 함")
+		else: # 전투가 끝난 직후 앱을 껐다 켜도 남은 하루 마무리를 이어서 한다
+			assert(bool(hud.trigger_load(TEST_SAVE_PATH)["ok"]), "철인 저장 불러오기 실패")
+		assert(gs.day == 2 and gs.current_ap == gs.max_ap and hud.is_sleep_summary_visible() and not hud.is_manual_combat_active(), "전투가 끝나면 하루가 마무리되어야 함 (%s)" % ending)
+		assert(grid.get_hostile_entity_at(Vector2i.ZERO).is_empty(), "이긴 적은 지도에 남지 않아야 함")
+		hud.close_sleep_summary_modal()
+		assert(gs.day == 2 and not hud._is_turn_ending, "아침 창을 닫아도 날이 또 넘어가면 안 됨")
+		_free_board(board)
+		_cleanup_file(TEST_SAVE_PATH)
+
+	var view: Dictionary = _make_board(gs_script, hud_script)
+	var view_hud = view["hud"]
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for count: int in [1, 3, 5, 8]:
+		var foes: Array = []
+		for i: int in range(count):
+			foes.append({"preset": &"zombie", "hp": 90, "max_hp": 90})
+		assert(view_hud.start_manual_combat(foes, false, "화면 검사", 5), "전투 시작 실패")
+		assert(not view_hud._top_vitals_ribbon_panel.visible and view_hud._combat_session_panel.visible, "전투 중에는 상단 바가 숨어야 함")
+		await process_frame
+		await process_frame
+		var screen: Vector2 = view_hud._root_control.size
+		assert(view_hud._combat_session_panel.size.x <= screen.x + 1.0 and view_hud._combat_session_panel.size.y <= screen.y + 1.0, "적 %d체일 때 전투 창이 화면을 넘침: %s / %s" % [count, view_hud._combat_session_panel.size, screen])
+		assert(view_hud._combat_target_buttons.size() == count, "모든 적을 고를 수 있어야 함")
+		assert((view_hud._combat_targets_row.columns < count) == (count > 3), "한 줄에 못 서는 적은 두 줄로 서야 함: %d체 %d칸" % [count, view_hud._combat_targets_row.columns])
+		if count == 3:
+			assert(view_hud._combat_targets_row.get_child(1).get_child(0).text == "눌러서 지정", "고르지 않은 적에는 지정 안내가 보여야 함")
+		view_hud.close_manual_combat(true)
+		assert(view_hud._top_vitals_ribbon_panel.visible, "전투가 끝나면 상단 바가 돌아와야 함")
+
+	view_hud.start_manual_combat([{"preset": &"zombie", "hp": 90, "max_hp": 90}, {"preset": &"zombie", "hp": 90, "max_hp": 90}], false, "기록 검사", 5)
+	var session = view_hud._active_combat_session
+	session.enemies[0]["next_intent"] = &"strike"
+	session.enemies[1]["next_intent"] = &"guard"
+	view_hud.select_combat_target(1)
+	session.set_forced_rolls([6, 1, 3, 1, 6, 1])
+	view_hud.execute_manual_combat_action(&"attack")
+	assert(view_hud.toggle_combat_log() and view_hud._combat_log_panel.visible and not view_hud._combat_dice_panel.visible, "전투 기록이 열려야 함")
+	var lines: Array = view_hud.get_combat_log_lines().map(func(line: Dictionary) -> String: return line["text"])
+	assert(lines.size() == 4 and lines[0] == "1턴" and lines[1].begins_with("나 → 좀비 2: ") and lines[2].begins_with("좀비 1 → 나: "), "기록은 누가 누구를 쳤는지 순서대로 적어야 함: %s" % [lines])
+	view_hud.open_backpack_modal(&"use")
+	assert(view_hud._top_vitals_ribbon_panel.visible and not view_hud._combat_session_panel.visible, "전투 중 가방에서는 상단 바가 보여야 함")
+	view_hud.close_backpack_modal()
+	assert(not view_hud._top_vitals_ribbon_panel.visible and view_hud._combat_session_panel.visible, "가방을 닫으면 전투 화면으로 돌아와야 함")
+	for locale: String in ["en", "ja"]:
+		view_hud.set_locale_code(locale)
+		for line: Dictionary in view_hud.get_combat_log_lines():
+			assert(hangul.search(tr(str(line["text"]))) == null, "%s 전투 기록에 한국어가 남음: %s" % [locale, tr(str(line["text"]))])
+		assert(hangul.search(tr(view_hud._format_combat_result_line())) == null, "%s 전투 결과 문장에 한국어가 남음" % locale)
+	view_hud.set_locale_code("ko")
+	view_hud.close_manual_combat(true)
+	_free_board(view)
+	print("[PASS] 72. 적 턴 전투 뒤 하루 마무리, 화면을 채우는 전투 창과 전투 기록 확인")
 
 
 # 그림은 res://art/의 새 그림을 쓴다. 데이터가 가리키는 그림이 모두 있고, 예전 저장의 옛 경로는 불러올 때 바뀌어야 한다
