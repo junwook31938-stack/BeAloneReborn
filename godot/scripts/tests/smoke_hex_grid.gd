@@ -541,7 +541,7 @@ func _initialize() -> void:
     var sight: int = reach_grid.get_effective_vision_radius()
     assert(move_view.try_move_to_selected() and stops == [&"enemy"], "새 적이 보이면 멈춰야 함")
     assert(reach_grid.player_coord.x < 4 and move_state.current_ap == 4 - reach_grid.player_coord.x, "멈추면 남은 AP가 그대로여야 함 (시야 %d)" % sight)
-    # 여러 칸을 가도 말은 한 번만 들었다 내려놓는다
+    # 여러 칸을 가면 말은 연출 한 번 안에서 칸마다 뛰며, 한 칸씩 누를 때보다 빠르다
     reach_grid.set_tile_entity_members(Vector2i(5, 0), [] as Array[Dictionary])
     reach_grid.player_coord = Vector2i.ZERO
     move_state.current_ap = 4
@@ -551,7 +551,12 @@ func _initialize() -> void:
     move_view._selected_coord = Vector2i(4, 0)
     assert(move_view.try_move_to_selected() and motion_count[0] == 1 and move_view._motion._pieces.size() == 1, "먼 이동은 연출 한 번이어야 함")
     var far_piece: Dictionary = move_view._motion._pieces[0]
-    assert(far_piece["from"] == Vector2i.ZERO and far_piece["to"] == Vector2i(4, 0) and far_piece["sec"] > move_view._motion.PLAYER_MOVE_SEC and far_piece["hop"] > move_view._motion.HOP_HEIGHT, "출발 칸에서 도착 칸까지 더 높고 길게 옮겨야 함")
+    var far_motion = move_view._motion
+    assert(far_piece["path"].size() == 5 and far_piece["to"] == Vector2i(4, 0) and far_piece["sec"] < 4.0 * (far_motion.PLAYER_MOVE_SEC + far_motion.LAND_SEC), "칸마다 뛰되 한 칸 이동을 이어 붙인 것보다 빨라야 함")
+    for hop_i: int in range(1, 4):
+        far_piece["t"] = hop_i * (far_motion.WALK_HOP_SEC + far_motion.WALK_LAND_SEC)
+        far_motion._place_piece(far_piece)
+        assert(far_piece["root"].position.is_equal_approx(move_view.coord_to_pixel(Vector2i(hop_i, 0))) and is_zero_approx(far_piece["lift"].position.y), "%d번째 칸을 밟아야 함" % hop_i)
     move_view.free()
 
     # 적의 이동 칸 수: 좀비는 언제나 1칸, 사람은 길이 좋을 때만 2칸, 개는 2칸. 붉은 예상 경로도 같다
