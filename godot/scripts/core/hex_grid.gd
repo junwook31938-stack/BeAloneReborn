@@ -791,6 +791,17 @@ func set_entity_target(coord: Vector2i, target: Variant) -> void:
 	grid_changed.emit()
 
 
+## 플레이어의 흔적을 지운다: radius칸 안에서 마지막으로 본 칸을 찾아오던 적이 그곳을 잊는다. 끝까지 쫓는 적과 지금 플레이어를 보고 있는 적은 그대로다.
+func clear_player_trail(radius: int) -> int:
+	var cleared: int = 0
+	for entry: Dictionary in get_hostile_entities():
+		var coord: Vector2i = entry["coord"]
+		if hex_distance(coord, player_coord) <= radius and (entry["entity"] as Dictionary).has("last_seen_coord"):
+			set_entity_target(coord, null)
+			cleared += 1
+	return cleared
+
+
 ## 이미 적이 있는 칸이면 같은 말에 합치고, 빈 칸이면 그대로 놓는다.
 func _join_tile_entity(coord: Vector2i, ent: Dictionary) -> void:
 	var present: Dictionary = get_hostile_entity_at(coord)

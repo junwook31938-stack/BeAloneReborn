@@ -70,6 +70,7 @@
   - 적 말: `hex_map_view.gd`의 `_resolve_enemy_board_piece_path()`
   - 이벤트 토큰: `hex_map_view.gd`의 토큰 표(파일명과 그림 영역)
   - 이벤트 삽화: `survival_hud.gd`의 `EVENT_VIGNETTES`(파일명과 16:9 영역)
+- 게임 오버 창 그림은 `events/vignette_gameover_{원인}.png`(1344x756)를 넣으면 자동으로 나온다. 원인: `combat`, `hunger`(굶주림·탈수), `infection`, `sanity`, `victory`. 창에서 폭 40%, 가로세로 약 4:3으로 보이므로 좌우 끝은 잘린다. 없으면 `END_ART_FALLBACKS`의 기존 그림을 쓴다.
 
 ## 5. 이미지 요청 출력 형식
 

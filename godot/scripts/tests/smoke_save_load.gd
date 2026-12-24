@@ -399,10 +399,10 @@ func _initialize() -> void:
 	assert(win_summary.get("state", &"") == &"victory", "승리 요약 state는 victory여야 함")
 	assert(str(win_summary.get("end_reason", "")).contains("생존 달성"), "승리 종료 사유 문구 누락")
 	assert(hud_run._game_over_box.visible, "승리 시 요약 패널이 표시되어야 함")
-	assert(hud_run._game_over_summary_label.text.contains("생존 일수"), "승리 요약에 생존 일수가 표시되어야 함")
-	assert(hud_run._game_over_summary_label.text.contains("채집 1회"), "승리 요약에 채집 카운트가 표시되어야 함")
-	assert(hud_run._game_over_summary_label.text.contains("전투 1회"), "승리 요약에 전투 카운트가 표시되어야 함")
-	assert(hud_run._game_over_summary_label.text.contains("남은 카드:"), "승리 요약에 남은 카드 수가 표시되어야 함")
+	assert(hud_run._game_over_badge_labels["days"].text.contains("생존 일수"), "승리 요약에 생존 일수가 표시되어야 함")
+	assert(hud_run._game_over_badge_labels["counts"].text.contains("채집 1회"), "승리 요약에 채집 카운트가 표시되어야 함")
+	assert(hud_run._game_over_badge_labels["counts"].text.contains("전투 1회"), "승리 요약에 전투 카운트가 표시되어야 함")
+	assert(hud_run._game_over_badge_labels["cards"].text.contains("남은 카드:"), "승리 요약에 남은 카드 수가 표시되어야 함")
 	assert(not hud_run._retry_button.disabled, "승리 시 Reset/Retry 버튼은 활성화되어야 함")
 	assert(
 		hud_run._forage_button.disabled
@@ -431,7 +431,7 @@ func _initialize() -> void:
 	for end_vp: Vector2 in [Vector2(1404.0, 648.0), Vector2(1152.0, 648.0)]:
 		hud_run.apply_responsive_layout(end_vp)
 		var end_size: Vector2 = hud_run._game_over_box.get_combined_minimum_size()
-		assert(end_size.x <= end_vp.x and end_size.y <= end_vp.y and end_size.x > end_size.y, "게임 오버 창은 가로로 길고, 글이 길어도 버튼까지 화면 안에 들어와야 함: %s" % end_size)
+		assert(end_size.x <= end_vp.x and end_size.y <= end_vp.y * 0.72 and end_size.x > end_size.y, "게임 오버 창은 가로로 길고, 글이 길어도 화면 높이의 72%% 안에 들어와야 함: %s" % end_size)
 	hud_run.apply_responsive_layout()
 	assert(hud_run._forage_button.disabled and hud_run._backpack_button.disabled and hud_run._event_safe_button.disabled, "게임오버 시 행동·배낭·이벤트 버튼은 잠겨야 함")
 
@@ -762,7 +762,7 @@ func _initialize() -> void:
 
 	# 게임오버 요약 패널 기록 로그 노출 및 모드 버튼 잠금 확인
 	gs_s4.set_hp(0)
-	assert(hud_s4._game_over_summary_label.text.contains("조우 기록:") and hud_s4._game_over_summary_label.text.contains("행동 기록:"), "종료 요약 패널에 기록 로그 카운터가 표시되어야 함")
+	assert(hud_s4._game_over_badge_labels["encounters"].text.contains("조우 기록:") and hud_s4._game_over_badge_labels["actions"].text.contains("행동 기록:"), "종료 요약 패널에 기록 로그 카운터가 표시되어야 함")
 	assert(hud_s4._save_mode_button.disabled, "게임오버 상태에서는 저장 모드 버튼도 잠겨야 함")
 
 	# 구버전 세이브 폴백 및 i18n 키 조회/누락 폴백 확인
@@ -1623,6 +1623,14 @@ func _initialize() -> void:
 		and hud_b2._enemy_intel_drops_label.text.contains("x1"),
 		"적 상세정보 창에 위험도·베이스 링 컬러·행동 패턴·드롭 보상(xN)이 표시되어야 함"
 	)
+	for locale_code: String in ["en", "ja", "ko"]: # 글이 긴 언어에서도 닫기 버튼이 화면 밖으로 밀리지 않아야 한다
+		hud_b2.set_locale_code(locale_code)
+		hud_b2.apply_responsive_layout(Vector2(1152.0, 648.0))
+		for entry: Dictionary in hud_b2.get_enemy_intel_entries(false):
+			hud_b2.select_enemy_intel(str(entry["id"]))
+			var intel_width: float = hud_b2._enemy_intel_panel.get_combined_minimum_size().x
+			assert(intel_width <= 1152.0, "도감 창이 화면보다 넓음: %s %s %s" % [locale_code, entry["id"], intel_width])
+	hud_b2.apply_responsive_layout()
 	hud_b2.set_enemy_intel_filter_encountered_only(true)
 	assert(hud_b2.get_enemy_intel_entries(true).size() >= 2, "조우한 적 목록(좀비·약탈자)이 필터에 반영되어야 함")
 	hud_b2.close_enemy_intel_modal()
@@ -1738,28 +1746,41 @@ func _initialize() -> void:
 	assert(bool(hud_b3.trigger_delete_manual_slot(1).get("ok", false)), "수동 슬롯 1 DELETE 실패")
 	assert(not FileAccess.file_exists(test_manual_slots[0]), "DELETE 후 수동 슬롯 1 파일이 삭제되어야 함")
 
-	# 26-c. 루팅/보상 모달 (획득 아이템 xN + PICK 1 SURVIVAL CARD 3장 선택 + TAKE ALL / SKIP)
+	# 26-c. 루팅/보상 모달 (획득 아이템 xN + 전투 후 정비 3택 + TAKE ALL / SKIP)
 	var before_loot_cards: int = gs_b3.get_card_count()
 	assert(hud_b3.present_loot_offer([
 		{"id": "canned_food", "korean_name": "통조림"},
 		{"id": "canned_food", "korean_name": "통조림"},
 		{"id": "bandage", "korean_name": "붕대"},
-	], "보급 상자"), "루팅/보상 모달 표시 실패")
+	], "전투 보상", true), "루팅/보상 모달 표시 실패")
 	assert(hud_b3.is_loot_dialog_visible(), "루팅 모달이 표시되어야 함")
 	assert(hud_b3._loot_body_label.text.contains("x2") and hud_b3._loot_body_label.text.contains("x1"), "루팅 모달 획득 아이템이 xN 스택으로 표시되어야 함")
-	assert(hud_b3._loot_draft_buttons.size() == 3, "PICK 1 SURVIVAL CARD 드래프트 버튼은 3장이어야 함")
+	assert(hud_b3._maintenance_box.visible and hud_b3._maintenance_buttons.size() == 3, "전투 보상에는 전투 후 정비가 3개 나와야 함")
 	assert(hud_b3._loot_accept_button.text.contains("모두 가방에 담기") and hud_b3._loot_cancel_button.text.contains("건너뛰기"), "TAKE ALL / SKIP 버튼 라벨 누락")
-	assert(hud_b3.select_loot_draft_card(1), "생존 카드 드래프트 선택 실패")
+	gs_b3.set_hp(50)
+	gs_b3.set_stress(40)
+	assert(hud_b3.select_maintenance(1), "응급처치 선택 실패")
 	var take_all_res: Dictionary = hud_b3.accept_loot_offer(false)
 	assert(bool(take_all_res.get("ok", false)), "TAKE ALL 실행 실패")
-	assert(gs_b3.get_card_count() == before_loot_cards + 4, "루팅 3장 + 선택한 생존 카드 1장 = 총 4장이 추가되어야 함")
-	assert(not (take_all_res.get("picked_draft_card", {}) as Dictionary).is_empty(), "선택한 생존 카드 반환 누락")
+	assert(gs_b3.get_card_count() == before_loot_cards + 3, "정비는 가방 칸을 쓰지 않으므로 루팅 3장만 추가되어야 함")
+	assert(take_all_res["maintenance"] == &"first_aid" and gs_b3.hp == 56 and gs_b3.stress == 36, "응급처치는 체력 +6, 정신력 +4여야 함")
 
 	# SKIP 검증
 	var before_skip_cards: int = gs_b3.get_card_count()
 	assert(hud_b3.present_loot_offer([{"id": "branch", "korean_name": "나뭇가지"}], "건너뛰기 테스트"), "SKIP 모달 표시 실패")
 	assert(bool(hud_b3.cancel_loot_offer().get("ok", false)), "SKIP 실행 실패")
 	assert(gs_b3.get_card_count() == before_skip_cards and not hud_b3.is_loot_dialog_visible(), "SKIP 시 카드 변동 없이 모달이 닫혀야 함")
+	assert(not hud_b3._maintenance_box.visible and not hud_b3.select_maintenance(0), "전투 보상이 아니면 정비가 나오지 않아야 함")
+
+	# 장비 수습: 닳은 무기가 있으면 내구도 +1, 없으면 재료 +1. 전리품을 건너뛰어도 적용된다
+	gs_b3.add_card({"id": "knife", "durability": 5}, true)
+	assert(hud_b3.present_loot_offer([{"id": "branch"}], "전투 보상", true) and hud_b3.select_maintenance(2), "장비 수습 선택 실패")
+	assert(hud_b3.cancel_loot_offer()["maintenance"] == &"salvage" and int(gs_b3.get_repair_target()["left"]) == 6, "닳은 무기의 내구도가 1 올라야 함")
+	gs_b3.repair_weapon(99)
+	var before_salvage: int = gs_b3.get_card_count()
+	assert(hud_b3.present_loot_offer([{"id": "branch"}], "전투 보상", true) and hud_b3.select_maintenance(2), "장비 수습 선택 실패")
+	hud_b3.cancel_loot_offer()
+	assert(gs_b3.get_card_count() == before_salvage + 1 and str((gs_b3.get_cards()[-1] as Dictionary)["id"]) == "scrap_metal", "고칠 무기가 없으면 고철 1개를 받아야 함")
 
 	# 26-d. 구버전 세이브 JSON 하위 호환 (Phase 1~3 신규 필드 모두 누락된 레거시 v1 포맷)
 	var legacy_v1_payload: Dictionary = {
@@ -1810,22 +1831,29 @@ func _initialize() -> void:
 	assert(bool(hud_b3.trigger_discard_selected_card(0).get("ok", false)) and gs_b3.get_card_count() == cnt_before_discard - 1, "배낭 DISCARD 버리기 동작 실패")
 	hud_b3.close_backpack_modal()
 
-	# 루팅 개별 선택 토글 + 생존 보너스 스킬 카드(SCAVENGER'S LUCK) 버프 발동 검증
+	# 루팅 개별 선택 토글 + 흔적 지우기(소음 감소, 그날 밤 기습 회피) 검증
 	var cnt_before_selective: int = gs_b3.get_card_count()
 	assert(hud_b3.present_loot_offer([
 		{"id": "canned_food", "korean_name": "통조림"},
 		{"id": "branch", "korean_name": "나뭇가지"},
-	], "선택 루팅 테스트"), "선택 루팅 모달 열기 실패")
+	], "전투 보상", true), "선택 루팅 모달 열기 실패")
 	assert(not hud_b3.toggle_loot_item_selection("branch"), "branch 선택 해제 실패")
-	assert(hud_b3.select_loot_draft_card(0), "SCAVENGER'S LUCK 생존 보너스 카드 선택 실패")
+	hud_b3.set_foraging_system(forage_script.new(null, gs_b3, 42))
+	hud_b3._foraging_system.add_noise(3)
+	assert(hud_b3.select_maintenance(0), "흔적 지우기 선택 실패")
 	var sel_loot_res: Dictionary = hud_b3.accept_loot_offer(false)
-	assert(bool(sel_loot_res.get("ok", false)) and gs_b3.get_card_count() == cnt_before_selective + 2, "선택한 1개 아이템 + 보너스 카드 1장 = 2장만 추가되어야 함")
-	var has_luck_buff: bool = false
-	for ef: Dictionary in gs_b3.get_active_effects():
-		if str(ef.get("id", "")) == "scavengers_luck":
-			has_luck_buff = true
-			break
-	assert(has_luck_buff, "생존 보너스 카드(SCAVENGER'S LUCK) 선택 시 활성 버프가 즉시 부여되어야 함")
+	assert(bool(sel_loot_res.get("ok", false)) and gs_b3.get_card_count() == cnt_before_selective + 1, "선택한 1개 아이템만 추가되어야 함")
+	assert(hud_b3._foraging_system.accumulated_noise == 1 and gs_b3.get_night_ambush_avoid_pct() == 20, "흔적 지우기는 소음 -2와 그날 밤 기습 회피 20%를 주어야 함")
+	gs_b3.tick_active_effects(false)
+	assert(gs_b3.get_night_ambush_avoid_pct() == 0, "기습 회피는 하룻밤만 이어져야 함")
+	var trail_grid = load("res://scripts/core/hex_grid.gd").new(gs_b3)
+	for q: int in range(6):
+		trail_grid.set_tile(Vector2i(q, 0), &"plain", 2)
+	trail_grid.set_player_coord(Vector2i.ZERO, false)
+	for foe: Vector2i in [Vector2i(3, 0), Vector2i(5, 0)]:
+		trail_grid.set_tile_entity(foe, &"raider", "", "보통")
+		trail_grid.set_entity_target(foe, Vector2i(1, 0))
+	assert(trail_grid.clear_player_trail(3) == 1 and not trail_grid.get_hostile_entity_at(Vector2i(3, 0)).has("last_seen_coord") and trail_grid.get_hostile_entity_at(Vector2i(5, 0)).has("last_seen_coord"), "흔적 지우기는 3칸 안에서 찾아오던 적만 따돌려야 함")
 
 	# 26-g. 시안 B 리디자인 3단계(수동 전투 아레나·예상 피해·턴 순서·퀵 아이템 팝오버, 적 도감 검색·별점·약점·서식지·유물 힌트)
 	gs_b3.set_hp(65)
