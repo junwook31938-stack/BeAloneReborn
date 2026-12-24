@@ -2134,6 +2134,7 @@ func _initialize() -> void:
 	_test_traders(gs_script, hud_script)
 	await _test_first_guide(gs_script, hud_script)
 	await _test_event_window(gs_script, hud_script)
+	await _test_pre_combat_dice(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -6062,3 +6063,100 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud._day_label.text == "22", "무제한 생존일자 표기 불일치: %s" % hud._day_label.text)
 	_free_board(board)
 	print("[PASS] 이벤트 창 성공·실패·확률, 남는 주사위, 알림 닫기, 생존일자 표기 확인")
+
+
+# 78) 판정에 실패해 바로 전투하는 이벤트: 전투 창보다 먼저 주사위 결과를 보여 주고, 전투는 정확히 한 번만 시작된다
+func _test_pre_combat_dice(gs_script: GDScript, hud_script: GDScript) -> void:
+	var save_path: String = "user://smoke_pre_combat_dice.json"
+	var states: Array = []
+	for use_motion: bool in [true, false]:
+		for way: String in ["wait", "tap", "key", "menu", "main_menu", "slots", "load"]:
+			var board: Dictionary = _make_board(gs_script, hud_script)
+			var hud = board["hud"]
+			var gs = board["gs"]
+			hud.set_foraging_system(load("res://scripts/core/foraging_system.gd").new(board["grid"], gs, 5))
+			hud.motion_enabled = true
+			hud._user_settings["reduce_motion"] = not use_motion
+			hud._apply_motion_setting()
+			var offer: Dictionary = hud._foraging_system.roll_map_event_offer(board["grid"].player_coord, &"move", &"checkpoint")
+			offer["check_options"]["forced_die"] = 1
+			hud.present_map_event(offer)
+			var res: Dictionary = hud.trigger_resolve_map_event(&"risky")
+			var where: String = "%s %s" % [way, use_motion]
+			var session: RefCounted = hud.get_active_combat_session()
+			assert(bool(res["combat_transitioned"]) and session != null, "실패하면 전투가 시작돼야 함: %s" % where)
+			states.append([res["check_result"]["total"], gs.hp, gs.stress, gs.current_ap, session.get("enemies")[0]["hp"]])
+			var turn_before: int = int(session.get("turn_count"))
+			await process_frame
+			assert(hud._is_event_result_visible() and hud._combat_session_layer.modulate.a == 0.0 and hud.is_motion_locked(), "전투 창보다 주사위가 먼저 보여야 함: %s" % where)
+			assert(not hud._popup_close_button.visible and not hud._combat_popup_panel.find_child("CornerCloseButton", true, false).visible and hud._popup_art_frame.is_visible_in_tree(), "확인 버튼 없이 그림 위에 보여야 함: %s" % where)
+			assert(hud._dice_card.is_rolling() == use_motion and hud._popup_dice.visible != use_motion, "연출 줄이기면 결과를 바로 보여야 함: %s" % where)
+			assert(not hud.trigger_resolve_map_event(&"risky")["ok"] and hud.get_active_combat_session() == session, "다시 눌러도 전투가 또 시작되면 안 됨: %s" % where)
+			assert(hud.trigger_save(save_path)["ok"] and hud.get_active_combat_session() == session, "저장해도 전투가 그대로여야 함: %s" % where)
+			match way:
+				"wait":
+					await create_timer(1.3).timeout
+					assert(hud.is_motion_locked() and hud._popup_dice.is_visible_in_tree() and int(hud._popup_dice._dice[0]["face"]) == 1 and hud._popup_dice._result_label.text == "판정 실패" and hud._popup_text_column.modulate.a == 1.0, "굴림 뒤 결과가 남아 있어야 함: %s" % where)
+					await create_timer(1.0).timeout
+				"tap":
+					var tap: InputEventMouseButton = InputEventMouseButton.new()
+					tap.button_index = MOUSE_BUTTON_LEFT
+					tap.pressed = true
+					hud._motion_shield.gui_input.emit(tap)
+				"key":
+					var key: InputEventKey = InputEventKey.new()
+					key.keycode = KEY_ESCAPE
+					key.pressed = true
+					hud._input(key)
+				"menu":
+					hud.open_console_menu_modal()
+					hud.close_console_menu_modal()
+				"main_menu":
+					hud.open_main_menu(save_path)
+					hud.close_main_menu()
+				"slots":
+					hud.open_save_load_modal()
+					hud.close_save_load_modal()
+				"load":
+					hud.trigger_load(save_path)
+			assert(not hud.is_motion_locked() and not hud._is_pre_combat_dice and not hud._is_event_result_visible() and not hud._dice_card.visible and hud._popup_close_button.visible, "주사위 화면이 남으면 안 됨: %s" % where)
+			if way != "load": # 전투 도중의 저장을 불러오면 전투 전 상태로 돌아가는 것은 다른 전투와 같다
+				assert(hud.is_manual_combat_active() and hud.get_active_combat_session() == session and hud._combat_session_layer.modulate.a == 1.0, "같은 전투가 보여야 함: %s" % where)
+				assert(int(session.get("turn_count")) == turn_before, "보여 주는 동안 전투가 진행되면 안 됨: %s" % where)
+				hud.execute_manual_combat_action(&"attack")
+				hud.skip_motion()
+			hud.close_manual_combat()
+			_free_board(board)
+	for state: Array in states:
+		assert(state == states[0], "연출이 판정과 전투를 바꾸면 안 됨: %s / %s" % [state, states[0]])
+	_cleanup_file(save_path)
+
+	# 세 언어, 두 화면 크기에서 화면 안에 들어온다
+	var old_size: Vector2i = root.size
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	hud.set_foraging_system(load("res://scripts/core/foraging_system.gd").new(board["grid"], board["gs"], 5))
+	hud.motion_enabled = true
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for screen: Vector2i in [Vector2i(1404, 648), Vector2i(1152, 648)]:
+		root.size = screen
+		for locale: String in ["ko", "en", "ja"]:
+			board["gs"].reset_state(false)
+			hud.set_locale_code(locale)
+			for event_id: StringName in [&"checkpoint", &"hunting_trail"]:
+				var offer: Dictionary = hud._foraging_system.roll_map_event_offer(board["grid"].player_coord, &"move", event_id)
+				offer["check_options"]["forced_die"] = 1
+				hud.present_map_event(offer)
+				hud.trigger_resolve_map_event(&"risky")
+				hud.apply_responsive_layout()
+				await process_frame
+				await process_frame
+				var rect: Rect2 = hud._combat_popup_panel.get_global_rect()
+				assert(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(rect) and rect.encloses(hud._popup_gameover_hint_label.get_global_rect()), "주사위 화면이 벗어남: %s %s %s" % [event_id, locale, rect])
+				if locale != "ko":
+					assert(hangul.search(hud._popup_gameover_hint_label.text) == null, "안내에 한국어가 남음: %s" % locale)
+				hud.close_manual_combat()
+	root.size = old_size
+	hud.set_locale_code("ko")
+	_free_board(board)
+	print("[PASS] 78. 전투로 이어지는 판정의 주사위 표시 확인")

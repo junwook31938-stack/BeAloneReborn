@@ -187,6 +187,7 @@ const INVERSE_VITAL_CAUTION_RATIO: float = 0.30
 const INVERSE_VITAL_WARN_RATIO: float = 0.70
 const COLOR_KIT_SCRIM: Color = Color(0.93, 0.87, 0.77, 0.62) # 새 창 뒤를 덮는 밝은 양피지색
 const BODY_TEMP_BAR_RANGE: Vector2 = Vector2(30.0, 42.0) # 체온 막대 양 끝(℃)
+const PRE_COMBAT_DICE_SEC: float = 2.0 # 판정에 실패해 바로 전투할 때 주사위를 보여 주는 시간 (굴림 0.8초 포함)
 const COMBAT_END_HOLD_SEC: float = 0.8 # 마지막 타격 뒤 보상·결과 창이 열리기까지
 const KIT_ICON_SIZE: float = 34.0 # 버튼 아이콘 공통 크기 (V2-04)
 const CORNER_CLOSE_BUTTON_SIZE: Vector2 = Vector2(32.0, 30.0)
@@ -532,6 +533,7 @@ var _dice_card: DiceRollCard = null
 var _popup_dice: DiceRollCard = null # 이벤트 결과 창의 그림 위에 계속 남는 판정 주사위
 var _popup_dice_spec: Dictionary = {}
 var _last_check_spec: Dictionary = {}
+var _is_pre_combat_dice: bool = false # 전투는 이미 시작됐고, 화면만 주사위 결과를 먼저 보여 주는 중
 var _popup_left_column: VBoxContainer = null
 var _popup_rolls_box: PanelContainer = null
 var _is_combat_motion: bool = false # 전투 연출 중. 끝날 때까지 전투 창을 행동 전 모습으로 붙잡고 결과 창을 가린다
@@ -2324,8 +2326,13 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 			var single_preset: StringName = StringName(pending.get("fail_enemy_preset", &""))
 			if not single_preset.is_empty():
 				enemy_list = [{"preset": single_preset}]
+		var show_dice: bool = motion_enabled and is_inside_tree() and _ui_built and int(check_res.get("die", 0)) > 0
+		if show_dice:
+			_hold_motion_lock(DiceRollCard.ROLL_SEC) # '연출 줄이기'에서도 전투 창을 먼저 가린다
 		var started: bool = start_manual_combat(enemy_list, false, "이벤트 실패 조우: %s" % title)
 		ev["combat_transitioned"] = started
+		if show_dice and started and is_manual_combat_active():
+			_show_pre_combat_dice(ev, card_detail_labels, _format_event_deltas(deltas))
 	else:
 		# 소음 이벤트가 함께 발동했으면 결과창을 닫은 뒤 _resume_tile_event()가 이어서 띄운다
 		_show_event_result_popup(ev, card_detail_labels, _format_event_deltas(deltas) + ("\n[!] %s" % parts[parts.size() - 1] if ev.has("approacher") else ""), COLOR_WARN if ev.has("approacher") else ev_color)
@@ -3290,6 +3297,7 @@ func trigger_test_combat(triggered_by_noise: bool = false) -> Dictionary:
 
 
 func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool = false) -> bool:
+	_finish_pre_combat_dice()
 	if _game_state == null or not is_instance_valid(_game_state):
 		return false
 
@@ -3606,6 +3614,7 @@ func trigger_save(path: String = "") -> Dictionary:
 
 
 func trigger_load(path: String = "") -> Dictionary:
+	_finish_pre_combat_dice()
 	if _game_state == null or not is_instance_valid(_game_state):
 		_append_log("로드", "실패: GameState 없음", COLOR_WARN)
 		return {"ok": false, "reason": &"missing_game_state"}
@@ -10695,6 +10704,7 @@ func is_console_menu_open() -> bool:
 func open_console_menu_modal() -> bool:
 	if not _ui_built or _root_control == null:
 		return false
+	_finish_pre_combat_dice()
 	if _console_menu_modal_layer == null:
 		_build_console_menu_modal()
 	if _console_menu_modal_layer == null:
@@ -11154,6 +11164,7 @@ func initialize_entry_screen(save_path: String = DEFAULT_SAVE_PATH) -> StringNam
 func open_main_menu(save_path: String = "") -> bool:
 	if not _ui_built or _root_control == null:
 		return false
+	_finish_pre_combat_dice()
 	close_action_toast()
 	close_console_menu_modal()
 	_ensure_main_menu_overlay()
@@ -12508,6 +12519,11 @@ func _end_motion_lock() -> void:
 	if _combat_fx_timer != null:
 		_combat_fx_timer.kill()
 		_combat_fx_timer = null
+	if _is_pre_combat_dice:
+		_is_pre_combat_dice = false
+		_dice_card.hide_card()
+		_set_popup_close_buttons_visible(true)
+		_hide_combat_popup()
 	if _is_combat_motion:
 		_is_combat_motion = false
 		_reset_combat_player_pose()
@@ -12538,6 +12554,41 @@ func _reset_combat_player_pose() -> void:
 func _show_popup_dice() -> void:
 	if _popup_dice != null and not _popup_dice.visible and not _popup_dice_spec.is_empty() and _is_event_result_visible():
 		_popup_dice.show_result(_popup_dice_spec)
+
+
+## 판정에 실패해 바로 전투가 되는 이벤트: 결과 창에 주사위를 잠깐 보여 준 뒤 이미 시작된 전투 창을 드러낸다.
+## 전투를 미루지 않으므로 이 사이에 저장하거나 창을 열어도 전투가 빠지거나 두 번 시작되지 않는다.
+func _show_pre_combat_dice(ev: Dictionary, card_labels: PackedStringArray, delta_summary: String) -> void:
+	_is_pre_combat_dice = true
+	_show_event_result_popup(ev, card_labels, delta_summary, COLOR_WARN)
+	_set_popup_close_buttons_visible(false)
+	_popup_gameover_hint_label.text = _tr("ui.event.combat_soon", "곧 전투가 시작됩니다 (누르면 바로 시작)")
+	_popup_gameover_hint_label.visible = true
+	_hold_motion_lock(PRE_COMBAT_DICE_SEC)
+	if _is_dice_rolling():
+		_combat_fx.call_after(_combat_popup_panel, DiceRollCard.ROLL_SEC, _reveal_pre_combat_result)
+	else:
+		_reveal_pre_combat_result()
+
+
+func _set_popup_close_buttons_visible(is_shown: bool) -> void:
+	_popup_close_button.visible = is_shown
+	(_combat_popup_panel.find_child("CornerCloseButton", true, false) as Control).visible = is_shown
+
+
+func _reveal_pre_combat_result() -> void:
+	if not _is_pre_combat_dice:
+		return
+	_popup_text_column.modulate.a = 1.0
+	_popup_rolls_box.modulate.a = 1.0
+	_dice_card.hide_card()
+	_show_popup_dice()
+
+
+## 주사위를 보여 주는 중이면 바로 전투 화면으로 넘어간다.
+func _finish_pre_combat_dice() -> void:
+	if _is_pre_combat_dice:
+		skip_motion()
 
 
 func _is_dice_rolling() -> bool:
@@ -16053,6 +16104,7 @@ func select_combat_target(target_index: int) -> bool:
 
 
 func execute_manual_combat_action(action: StringName, options: Dictionary = {}) -> Dictionary:
+	_finish_pre_combat_dice()
 	if _active_combat_session == null or not _active_combat_session.has_method("execute_action"):
 		return {"ok": false, "reason": &"no_active_combat"}
 	var target_index: int = int(_active_combat_session.get("selected_target_index"))
@@ -16213,7 +16265,7 @@ func _store_surviving_map_enemies(map_grid: Variant, coord: Vector2i) -> void:
 
 func close_manual_combat(clear_session: bool = true) -> void:
 	close_combat_guide()
-	if _combat_fx.has_running() or _is_dice_rolling() or _is_combat_motion:
+	if _combat_fx.has_running() or _is_dice_rolling() or _is_combat_motion or _is_pre_combat_dice:
 		skip_motion()
 	_combat_quick_item_open = false
 	if clear_session:
@@ -18671,6 +18723,7 @@ func is_save_load_modal_open() -> bool:
 func open_save_load_modal(autosave_path: String = "", manual_slot_paths: Array = []) -> bool:
 	if not _ui_built or _root_control == null:
 		return false
+	_finish_pre_combat_dice()
 	if not autosave_path.strip_edges().is_empty():
 		_save_load_autosave_path = autosave_path.strip_edges()
 	if manual_slot_paths.size() == 3:
