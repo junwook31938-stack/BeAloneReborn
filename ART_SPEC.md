@@ -5,12 +5,12 @@
 ## 0. 직접 그린 그림 (2026-12-24 결정, 아래 절보다 우선)
 
 - 게임 그림은 Claude가 코드로 직접 그린다. `godot/art/`에 있고 게임은 이 폴더를 쓴다. 폴더 구성과 파일명은 `godot/assets/`와 같다.
-- 말(`art/enemies/piece_*.png`)은 사용자가 Gemini로 만들어 바꾼다(2026-12-24 결정). 그림이 오기 전까지는 코드로 그린 평면 견본을 임시로 쓴다. 적과 동물은 왼쪽, 생존자는 오른쪽을 본다. 받침과 그림자는 게임이 그리므로 넣지 않는다.
+- 말 8종(`art/enemies/piece_*.png`)은 사용자가 Gemini로 만든 그림이다(2026-12-24 적용). 화풍은 굵은 갈색 외곽선과 단순한 면의 카툰 말이고, 사람은 머리가 크다. 배경 제거와 크기 맞춤은 `tools/art/pieces_import.py`로 한다. 적과 동물은 왼쪽, 생존자는 오른쪽을 본다. 받침과 그림자는 게임이 그린다. 초상화와 적 카드는 이 말에서 잘라 만든다.
 - 이벤트 삽화(`assets/events/`)와 수면 장면(`assets/ui/sleep_*`)만 이미지 생성(Gemini) 그림을 쓴다. 새 삽화가 필요할 때는 5절의 요청 형식을 따른다.
 - `assets/`의 나머지 옛 그림은 참고와 되돌리기용이다. 게임이 읽지 않으며 APK에서도 뺀다(`export_presets.cfg`의 `exclude_filter`).
 - 되돌리려면 `res://art/`로 바꾼 커밋을 되돌린다.
 - 그리는 코드는 `tools/art/`에 있다(Python, `skia-python`, `numpy`, `scipy`, `Pillow`). 새 그림은 같은 도구로 그려 선 굵기, 종이 질감, 색을 맞춘다.
-- 화풍(2026-12-24 변경): 양피지 바탕, 가는 갈색 펜 선과 빗금, 채도를 낮춘 번지는 수채. 사람과 동물은 실제에 가까운 비율로 그린다. 유아용 그림처럼 보이지 않되 밝고 가볍게 유지한다. 기준은 Drive `wildcamp_v05_mockups_brief`의 시안 1이다.
+- 화풍(2026-12-24 변경): 양피지 바탕, 가는 갈색 펜 선과 빗금, 채도를 낮춘 번지는 수채. 유아용 그림처럼 보이지 않되 밝고 가볍게 유지한다. 기준은 Drive `wildcamp_v05_mockups_brief`의 시안 1이다.
 - 창과 글상자는 밝은 양피지색, 글자는 짙은 갈색이다. 색은 `ui_theme_b.gd`에서 고친다.
 - 지형 타일은 종류마다 10장, 강과 도로 조각은 모양마다 5장이다.
 - 비슷한 유형의 지형은 비슷한 배색으로 묶는다(2026-12-24 결정). 대표색은 1절에 있다.
@@ -42,7 +42,7 @@
 | 아이템 | `items/` | `{id}.png` | 2048x2048 | 물건 하나, 비스듬한 3/4 시점. 긴 물건은 대각선. 50~70% | 512 | `items/knife.png`, `items/canned_food.png` |
 | 지형 타일 | `tiles/` | `tile_{terrain}.png` | 2048x2048 | 꼭짓점이 위인 육각형, 얇은 외곽선. 폭 78%, 높이 88% | 512 | `tiles/tile_plain.png`, `tiles/tile_forest.png` |
 | 시설 | `miniatures/` | `poi_{id}.png` | 2048x2048 | 풀·흙 받침 위 건물, 위에서 본 3/4 시점. 약 65% | 512 | `miniatures/poi_house.png`, `miniatures/poi_tent.png` |
-| 말 | `enemies/` | `piece_{id}.png` | 2048x2048 | 어른 비율의 전신, 발밑 옅은 그림자, 링 없음. 높이 약 76% | 512 | `enemies/piece_player.png`, `enemies/piece_zombie.png` |
+| 말 | `enemies/` | `piece_{id}.png` | 2048x2048 | 굵은 외곽선의 카툰 전신, 발밑 옅은 그림자, 링 없음. 높이 약 76% | 512 | `enemies/piece_player.png`, `enemies/piece_zombie.png` |
 | 초상화 | `enemies/` | `portrait_{id}.png` | 2048x2048 | 가슴 위, 크림색 둥근 사각 틀, 수채 배경. 약 90% | 1024 | `enemies/portrait_player.png`, `enemies/portrait_raider.png` |
 | 맵 이벤트 토큰 | `tokens/` | `token_{이름}.png` | 1024x1024 | 사물 하나 또는 작은 묶음, 3/4 시점. 70~76% | 512 | `tokens/token_old_stone_well.png`, `tokens/token_supply_cache_chest.png` |
 | 이벤트 삽화 | `events/` | `vignette_{이름}.png` | 1344x756 (16:9) | 장면, 가장자리는 수채화로 번지며 사라짐. 주제는 중앙 | 0 | `events/vignette_old_stone_well.png`, `events/vignette_abandoned_campsite.png` |

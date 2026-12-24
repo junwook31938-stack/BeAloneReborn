@@ -63,4 +63,4 @@ PIECES=dict(hound=hound,horde=horde,deer=deer,rabbit=rabbit)
 def go(n): PIECES[n](); finish(n)
 if __name__=='__main__':
     from multiprocessing import Pool as MP
-    with MP(4) as P: P.map(go,sys.argv[1:] or list(PIECES),1)
+    with MP(4) as P: P.map(go,sys.argv[1:],1)

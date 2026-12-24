@@ -146,7 +146,7 @@ def portrait(a):
     """나무 틀 안의 상반신. 말 그림을 잘라 얹는다"""
     from ui import rr, wood, parch
     import watercolor as WC
-    n,bgc,(cx,cy,r)=a; cx=cx if n=='player' else 1024-cx; p=WC.Pic(7,1024,1024,1); f=rr(74,74,876,876,90); q=rr(116,116,792,792,64); wood(p,f,q,6,1024,1024,120); parch(p,q,1024,1024,5,bgc); p.c.save(); p.c.clipPath(q,True)
+    n,bgc,(cx,cy,r)=a; p=WC.Pic(7,1024,1024,1); f=rr(74,74,876,876,90); q=rr(116,116,792,792,64); wood(p,f,q,6,1024,1024,120); parch(p,q,1024,1024,5,bgc); p.c.save(); p.c.clipPath(q,True)
     for x,y,s in((170,900,2.6),(860,920,2.8),(300,880,1.8),(760,890,1.9)): fir(p,x,y,150*s,'#a9ae88','#7f8a70',4,170)
     p.c.restore(); fn=f'/tmp/p{n}.png'; p.save(fn,(1024,1024),.4,.3); b=Image.open(fn)
     m=Image.open(OUT+f'enemies/piece_{n}.png'); z=1024/(2*r)*.80; m=m.resize((round(1024*z),)*2,3); lay=Image.new('RGBA',(1024,1024)); lay.paste(m,(round(512-cx*z),round(512-cy*z)))
@@ -164,7 +164,7 @@ def cards():
     L+=[(f'enemies/card_{k}.png',f'enemies/piece_{k}.png') for k in('horde','hound','raider','seeker','zombie')]
     L+=[('cards/card_supply_post.png','miniatures/poi_supply_post.png'),('cards/card_survival_bonus.png','relics/medic_badge.png')]+[(f'pois/card_{k}.png',v) for k,v in dict(camp_ruin='tokens/token_abandoned_campsite.png',camp_tent='miniatures/poi_tent.png',cave='miniatures/poi_cave.png',checkpoint='tokens/token_roadblock_barricade.png',house='miniatures/poi_house.png',military_post='miniatures/poi_supply_post.png',supply_post='miniatures/poi_supply_post.png').items()]
     return L
-PT=[('player','#dfe2c4',(515,230,175)),('zombie','#dcdcb8',(610,235,175)),('raider','#ecd8b4',(525,240,180)),('seeker','#d6d9d0',(510,220,180)),('horde','#dcd2cc',(512,290,235)),('hound','#ead9b6',(810,400,215))]
+PT=[('player','#dfe2c4',(462,225,205)),('zombie','#dcdcb8',(372,200,185)),('raider','#ecd8b4',(508,215,185)),('seeker','#d6d9d0',(548,215,190)),('horde','#dcd2cc',(506,255,200)),('hound','#ead9b6',(232,372,210))]
 def go(a): globals()[a[0]](a[1])
 if __name__=='__main__':
     J=[('poi',k) for k in POI]+[('trace',k) for k in TRACES]+[('tok',k) for k in TK]+[('portrait',r) for r in PT]
