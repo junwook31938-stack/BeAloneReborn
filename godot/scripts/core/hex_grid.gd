@@ -207,10 +207,13 @@ var last_player_coord: Vector2i = Vector2i.ZERO
 var animal_trail: Dictionary = {} # 토끼·사슴 발자국 한 줄기 (HuntingSystem 참고)
 var next_trail_day: int = 0 # 이 날부터 새 발자국을 찾을 수 있다
 var nests: Dictionary = {} # 좀비 둥지: 칸 -> 생긴 날 (NestSystem 참고)
+var last_special_visit: Dictionary = {} # 마지막 이동에서 특수 타일이 준 효과 (SpecialTiles.enter_tile 참고)
 var last_track_step: StringName = &"" # 마지막 이동에서 발자국에 일어난 일 (HuntingSystem.enter_tile 참고)
 ## 연속 도로 이동 보너스: 도로 1칸(1AP)을 걸으면 이어지는 다음 도로 칸은 0AP로 이동한다.
 # 구역(Vector2i) -> {"river": {좌표: true}, "road": {좌표: true}}
 var _path_plans: Dictionary = {}
+var _new_discoveries: Array[Dictionary] = [] # 아직 화면에 알리지 않은 특수 타일 발견 (take_discoveries로 꺼낸다)
+var _home_lab: Dictionary = {} # {"seed": 맵 시드, "coord": 꼭 있는 연구소 자리 또는 null}
 var is_terrain_clustered: bool = true # 같은 지형을 뭉쳐서 만드는 맵인지. 이 값이 없는 구버전 세이브는 칸마다 따로 뽑던 방식을 이어 쓴다
 var road_bonus_ready: bool = false
 ## 직전 이동이 0AP 도로 보너스였는지 (소음 보정 판정용)
@@ -279,6 +282,7 @@ func clear() -> void:
 	animal_trail = {}
 	next_trail_day = 0
 	nests.clear()
+	_new_discoveries.clear()
 	noise_alert.clear()
 	road_bonus_ready = false
 	grid_changed.emit()
@@ -310,6 +314,13 @@ func set_tile(
 		"event_id": &"",
 		"event_consumed": false,
 		"event_threat": &"",
+		"special_type": &"",
+		"special_category": "",
+		"discovered": false,
+		"loot_tier": 0,
+		"deep_searched": false,
+		"special_used": false,
+		"special_day": 0,
 	}
 	return true
 
@@ -544,6 +555,8 @@ func is_forageable(coord: Vector2i) -> bool:
 		return false
 	if is_tile_depleted(coord):
 		return false
+	if get_remaining_drop_count(coord) > 0 and not get_special_type(coord).is_empty():
+		return true # 건물 안은 바깥 지형과 상관없이 뒤질 수 있다
 	return bool((TERRAIN_TABLE[terrain] as Dictionary).get("forageable", false))
 
 
@@ -559,6 +572,9 @@ func get_risk_level(coord: Vector2i) -> StringName:
 	if terrain.is_empty() or not TERRAIN_TABLE.has(terrain):
 		return RISK_SAFE
 	var level: StringName = StringName((TERRAIN_TABLE[terrain] as Dictionary).get("risk_level", RISK_SAFE))
+	var special: StringName = get_special_type(coord)
+	if not special.is_empty():
+		level = SpecialTiles.TYPES[special]["risk"]
 	if NestSystem.is_near_nest(self, coord) and is_passable(coord): # 둥지 근처는 한 단계 더 위험하다
 		return RISK_MEDIUM if level == RISK_SAFE else RISK_HIGH
 	return level
@@ -1167,7 +1183,7 @@ func spawn_noise_approacher(source: Vector2i, day: int, noise_level: int, spawn_
 			enemy_coord = pool_coords[rng.randi_range(0, pool_coords.size() - 1)]
 			var enemy_pool: Array[Dictionary] = _get_enemy_pool(maxi(1, day))
 			var spec: Dictionary = enemy_pool[rng.randi_range(0, enemy_pool.size() - 1)]
-			_place_fresh_enemy(enemy_coord, spec)
+			place_fresh_enemy(enemy_coord, spec)
 	if not is_new:
 		var best: int = hear_range + 1
 		for entry: Dictionary in hostiles:
@@ -1217,7 +1233,7 @@ func spawn_hidden_enemy(day: int, noise_level: int, rng: RandomNumberGenerator) 
 	pool_coords.sort()
 	var coord: Vector2i = pool_coords[rng.randi_range(0, pool_coords.size() - 1)]
 	var enemy_pool: Array[Dictionary] = _get_enemy_pool(maxi(1, day))
-	_place_fresh_enemy(coord, enemy_pool[rng.randi_range(0, enemy_pool.size() - 1)])
+	place_fresh_enemy(coord, enemy_pool[rng.randi_range(0, enemy_pool.size() - 1)])
 	return {"coord": coord, "entity": get_tile_entity(coord), "is_new": true}
 
 
@@ -1227,7 +1243,7 @@ func _fit_spawn_spec(coord: Vector2i, spec: Dictionary) -> Dictionary:
 
 
 ## 플레이어 행동 중에 나타난 적은 그 턴 종료 때 다가오기만 하고 공격하지 않는다(fresh). 다음 턴부터 공격할 수 있다.
-func _place_fresh_enemy(coord: Vector2i, spec: Dictionary) -> void:
+func place_fresh_enemy(coord: Vector2i, spec: Dictionary) -> void:
 	spec = _fit_spawn_spec(coord, spec)
 	set_tile_entity(coord, spec["type"], str(spec["label"]), str(spec["threat"]))
 	((_tiles[coord] as Dictionary)["entity"] as Dictionary)["fresh"] = true
@@ -1596,17 +1612,32 @@ func set_tile_poi(coord: Vector2i, poi_type: StringName, drop_count: int = -1) -
 	if not _tiles.has(coord):
 		return false
 	var tile: Dictionary = _tiles[coord] as Dictionary
-	if poi_type == POI_NONE or not POI_TABLE.has(poi_type):
+	poi_type = SpecialTiles.to_poi(poi_type)
+	var def: Dictionary = get_poi_definition(poi_type)
+	var special: StringName = SpecialTiles.from_poi(poi_type)
+	if special != tile["special_type"]:
+		tile["special_type"] = special
+		tile["special_category"] = str(SpecialTiles.TYPES[special]["category"]) if not special.is_empty() else ""
+		tile["loot_tier"] = int(SpecialTiles.TYPES[special]["loot_tier"]) if not special.is_empty() else 0
+		tile["discovered"] = false
+		tile["deep_searched"] = false
+		tile["special_used"] = false
+		tile["special_day"] = 0
+	if def.is_empty():
 		tile["poi_type"] = POI_NONE
 		tile["drop_count"] = -1
 		tile["depleted"] = false
 		return true
-	var def: Dictionary = POI_TABLE[poi_type] as Dictionary
 	var effective_drops: int = drop_count if drop_count >= 0 else int(def.get("default_drops", 1))
 	tile["poi_type"] = poi_type
 	tile["drop_count"] = effective_drops
-	tile["depleted"] = (effective_drops <= 0)
+	tile["depleted"] = (effective_drops == 0) # -1은 바탕 지형을 그대로 채집하는 특수 타일
 	return true
+
+
+## 시설의 이름과 기본 파밍 횟수. 특수 타일도 시설로 친다. 모르는 이름이면 빈 값.
+static func get_poi_definition(poi_type: StringName) -> Dictionary:
+	return POI_TABLE.get(poi_type, SpecialTiles.TYPES.get(poi_type, {})) as Dictionary
 
 
 func get_poi_type(coord: Vector2i) -> StringName:
@@ -1630,16 +1661,88 @@ func sync_shelter_state(game_state_override: Node = null) -> bool:
 
 func get_poi_label(coord: Vector2i) -> String:
 	var poi: StringName = get_poi_type(coord)
-	if poi == POI_NONE or not POI_TABLE.has(poi):
-		return ""
-	return str((POI_TABLE[poi] as Dictionary).get("label", String(poi)))
+	return str(get_poi_definition(poi).get("label", String(poi))) if poi != POI_NONE else ""
 
 
 func get_poi_short_label(coord: Vector2i) -> String:
 	var poi: StringName = get_poi_type(coord)
-	if poi == POI_NONE or not POI_TABLE.has(poi):
-		return ""
-	return str((POI_TABLE[poi] as Dictionary).get("short", ""))
+	return str(get_poi_definition(poi).get("short", ""))
+
+
+# ==============================================================================
+# 특수 타일 (종류와 규칙은 SpecialTiles 참고)
+# ==============================================================================
+func get_special_type(coord: Vector2i) -> StringName:
+	return (_tiles[coord] as Dictionary)["special_type"] if _tiles.has(coord) else &""
+
+
+## 특수 타일의 상태를 바꿀 수 있는 원본. 없는 칸이면 빈 값.
+func get_special_tile(coord: Vector2i) -> Dictionary:
+	return _tiles.get(coord, {}) as Dictionary
+
+
+func get_special_coords() -> Array[Vector2i]:
+	var coords: Array[Vector2i] = []
+	for coord: Vector2i in _tiles:
+		if not StringName((_tiles[coord] as Dictionary)["special_type"]).is_empty():
+			coords.append(coord)
+	return coords
+
+
+## 이 맵에 꼭 있는 연구소 자리 (없으면 null). 시드가 바뀌면 다시 정한다.
+func get_home_lab_coord() -> Variant:
+	if _home_lab.get("seed") != map_seed:
+		_home_lab = {"seed": map_seed, "coord": null} # 자리를 찾는 동안 다시 들어와도 멈추지 않게 먼저 적어 둔다
+		_home_lab["coord"] = SpecialTiles.find_home_lab(self)
+	return _home_lab["coord"]
+
+
+## 아직 만들지 않은 칸이 강·호수·도로·도시·산이 아닌 맨땅일지 미리 본다.
+func is_plain_ground(coord: Vector2i) -> bool:
+	var plan: Dictionary = _get_path_plan(_get_path_region(coord))
+	for kind: String in ["river", "lake", "road", "city", "landing"]:
+		if (plan[kind] as Dictionary).has(coord):
+			return false
+	return bool((TERRAIN_TABLE[_get_base_terrain(coord)] as Dictionary)["passable"])
+
+
+## 가장 가까운 특수 타일까지의 방향과 대략 거리. 지금까지 만들어진 지도에서 찾는다.
+## {"found", "special_type", "label", "coord", "direction": 8방향 글자, "distance", "text"}
+func get_direction_hint_to(target_special_type: String, undiscovered_only: bool = false) -> Dictionary:
+	var type: StringName = StringName(target_special_type)
+	var hint: Dictionary = {"found": false, "special_type": type, "label": "", "coord": player_coord, "direction": "", "distance": -1, "text": ""}
+	var coords: Array[Vector2i] = get_special_coords()
+	coords.sort()
+	for coord: Vector2i in coords:
+		var distance: int = hex_distance(player_coord, coord)
+		if get_special_type(coord) != type or coord == player_coord or (undiscovered_only and bool(get_special_tile(coord)["discovered"])):
+			continue
+		if not bool(hint["found"]) or distance < int(hint["distance"]):
+			hint["found"] = true
+			hint["coord"] = coord
+			hint["distance"] = distance
+	if bool(hint["found"]):
+		hint["label"] = get_poi_label(hint["coord"])
+		hint["direction"] = get_direction_label(player_coord, hint["coord"])
+		hint["text"] = "%s: %s 약 %d칸" % [hint["label"], hint["direction"], hint["distance"]]
+	return hint
+
+
+## 화면 기준 방위 (타일 좌표 대신 플레이어가 바로 알아볼 수 있는 방향)
+static func get_direction_label(from_coord: Vector2i, to_coord: Vector2i) -> String:
+	var angle: float = axial_to_pixel(to_coord - from_coord, 1.0).angle()
+	return ["동쪽", "남동쪽", "남쪽", "남서쪽", "서쪽", "북서쪽", "북쪽", "북동쪽"][posmod(roundi(angle / (PI / 4.0)), 8)]
+
+
+## 시야에 처음 들어온 특수 타일을 발견 처리한다. 화면에 알릴 것은 take_discoveries()로 꺼낸다.
+func _discover_specials(state: Node) -> void:
+	_new_discoveries.append_array(SpecialTiles.discover_visible(self, state))
+
+
+func take_discoveries() -> Array[Dictionary]:
+	var found: Array[Dictionary] = _new_discoveries
+	_new_discoveries = []
+	return found
 
 
 func get_remaining_drop_count(coord: Vector2i) -> int:
@@ -1934,6 +2037,13 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"has_campfire": false,
 			"trap": 0,
 			"nest_days": -1,
+			"special_type": &"",
+			"special_category": "",
+			"discovered": false,
+			"loot_tier": 0,
+			"deep_searched": false,
+			"special_used": false,
+			"special_day": 0,
 			"animal": {},
 			"river_mask": 0,
 			"road_mask": 0,
@@ -1946,6 +2056,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		}
 
 	var terrain: StringName = get_terrain(coord)
+	var tile: Dictionary = _tiles[coord] as Dictionary
 	var risk_level: StringName = get_risk_level(coord)
 	var block_reason: StringName = get_move_block_reason(coord, game_state_override)
 	var visit_count: int = get_visit_count(coord)
@@ -1990,6 +2101,13 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"has_campfire": has_tile_campfire(coord),
 		"trap": get_tile_trap(coord),
 		"nest_days": NestSystem.get_days_to_spawn(self, coord, _get_current_day()),
+		"special_type": tile["special_type"],
+		"special_category": tile["special_category"],
+		"discovered": tile["discovered"],
+		"loot_tier": tile["loot_tier"],
+		"deep_searched": tile["deep_searched"],
+		"special_used": tile["special_used"],
+		"special_day": tile["special_day"],
 		"animal": HuntingSystem.get_tile_info(self, coord, _get_current_day()),
 		"river_mask": get_river_connection_mask(coord),
 		"road_mask": get_road_connection_mask(coord),
@@ -2009,6 +2127,7 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	animal_trail = {}
 	next_trail_day = 0
 	nests.clear()
+	_new_discoveries.clear()
 	noise_alert.clear()
 	road_bonus_ready = false
 	map_seed = seed_value
@@ -2640,6 +2759,7 @@ func _generate_tile_at(coord: Vector2i) -> void:
 		elif not is_road:
 			_try_place_landmark(coord, terrain)
 	_apply_terrain_variant(coord)
+	SpecialTiles.try_place(self, coord)
 
 
 ## 풍차(평지)와 동굴(언덕이거나 산에 붙은 칸)을 드물게 놓는다. 별도 난수라 기존 배치는 바뀌지 않는다.
@@ -2698,6 +2818,7 @@ func reveal_area(center: Vector2i, radius: int) -> int:
 			if int(tile.get("visibility", VisibilityState.UNEXPLORED)) == VisibilityState.UNEXPLORED:
 				revealed += 1
 			tile["visibility"] = VisibilityState.VISIBLE
+	_discover_specials(get_game_state())
 	visibility_changed.emit()
 	return revealed
 
@@ -2737,6 +2858,7 @@ func export_tile_progress() -> Dictionary:
 			"trap": int(tile.get("trap", 0)),
 			"entity": ent_export,
 		}
+		(tiles_payload[coord_key] as Dictionary).merge(SpecialTiles.export_tile(tile))
 	return {
 		"map_seed": map_seed,
 		"player_coord": [player_coord.x, player_coord.y],
@@ -2800,8 +2922,10 @@ func import_tile_progress(data: Dictionary) -> bool:
 			set_visit_count(coord, int(t_dict.get("visit_count", 0)))
 			var poi_name: StringName = StringName(str(t_dict.get("poi_type", "")))
 			var drop_val: int = int(t_dict.get("drop_count", -1))
-			if poi_name != POI_NONE and POI_TABLE.has(poi_name):
-				set_tile_poi(coord, poi_name, maxi(0, drop_val))
+			var poi_def: Dictionary = get_poi_definition(poi_name)
+			if not poi_def.is_empty():
+				set_tile_poi(coord, poi_name, maxi(0, drop_val) if int(poi_def["default_drops"]) >= 0 else -1)
+				SpecialTiles.import_tile(_tiles[coord], t_dict)
 			if bool(t_dict.get("depleted", false)):
 				(_tiles[coord] as Dictionary)["depleted"] = true
 				if poi_name != POI_NONE:
@@ -3017,7 +3141,9 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 	if dynamic_expansion_enabled:
 		expand_around(player_coord, maxi(vision_radius, get_effective_vision_radius()) + 1)
 	update_visibility()
+	_discover_specials(state)
 	last_scout_count = reveal_area(player_coord, WINDMILL_SCOUT_RADIUS) if get_poi_type(player_coord) == POI_WINDMILL else 0
+	last_special_visit = SpecialTiles.enter_tile(self, state, _get_current_day())
 	sync_shelter_state(state)
 	last_ruins_ambush = _try_ruins_ambush(player_coord)
 	_mark_hunters()

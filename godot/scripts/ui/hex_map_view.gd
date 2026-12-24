@@ -887,6 +887,7 @@ func _draw() -> void:
 		draw_polyline(_close_polygon(hover_corners), COLOR_BORDER_HOVER, 2.8, true)
 
 	_draw_animal_trail(origin)
+	_draw_danger_traces(origin)
 
 	# GDD v0.3.6: 좀비·약탈꾼 예상 이동경로 화살표 및 적 미니어처 말 렌더링 (가시 타일만)
 	_draw_enemy_expected_paths(origin, font, font_size)
@@ -1718,9 +1719,11 @@ func _draw_tile_markers(
 				poi_path = "res://art/miniatures/poi_lab.png"
 				if _load_board_piece_texture(poi_path) == null: # 그림이 없을 때의 대체
 					poi_path = "res://art/miniatures/poi_supply_post.png"
+			_:
+				poi_path = "res://art/miniatures/poi_%s.png" % poi_type
 		var poi_tex: Texture2D = _load_board_piece_texture(poi_path)
 		if poi_tex != null:
-			var p_sz: float = hex_size * 0.96
+			var p_sz: float = hex_size * (0.96 if grid.get_special_type(coord).is_empty() else 1.60)
 			var p_rect: Rect2 = Rect2(center.x - p_sz * 0.5, center.y - p_sz * 0.62, p_sz, p_sz)
 			var p_alpha: float = alpha * (0.48 if is_depleted else 0.98)
 			draw_texture_rect(poi_tex, p_rect, false, Color(1.0, 1.0, 1.0, p_alpha))
@@ -1749,6 +1752,8 @@ func _draw_tile_markers(
 			draw_texture_rect_region(evac_tex, Rect2(center - evac_size * Vector2(0.5, 0.58), evac_size), Rect2(evac_src.position * evac_unit, evac_src.size * evac_unit))
 		if font != null:
 			_draw_shadowed_string(font, center + Vector2(-hex_size * 0.5, hex_size * 0.78), _get_evac_label(), HORIZONTAL_ALIGNMENT_CENTER, hex_size, maxi(12, font_size), COLOR_PLAYER_OUTER)
+	if not grid.get_special_type(coord).is_empty(): # 그림이 커서 글자가 겹친다. 이름은 타일 정보에 나온다
+		poi_short = ""
 	if (not poi_short.is_empty() or is_depleted) and font != null:
 		var badge_text: String = "고갈" if is_depleted else poi_short
 		var badge_color: Color = Color(0.68, 0.70, 0.74, 0.85 * alpha) if is_depleted else Color(0.98, 0.93, 0.74, 0.96 * alpha)
@@ -1792,6 +1797,18 @@ func _draw_tile_trap(coord: Vector2i, center: Vector2, alpha: float) -> void:
 
 
 ## 토끼·사슴 발자국은 가장 최근에 찾은 칸에서 다음 칸 쪽으로만 그리고, 바로 앞까지 따라갔거나 덫에 걸리면 동물을 그린다.
+## 보이지 않는 가까운 위험의 흔적 (발자국·해골 표지·오염 흔적)
+func _draw_danger_traces(origin: Vector2) -> void:
+	var traces: Dictionary = SpecialTiles.get_danger_traces(grid, grid.get_game_state())
+	for coord: Vector2i in traces:
+		var texture: Texture2D = _load_board_piece_texture("res://art/miniatures/trace_%s.png" % traces[coord])
+		if texture == null:
+			continue
+		var center: Vector2 = origin + HexGrid.axial_to_pixel(coord, hex_size)
+		var side: float = hex_size * 0.92
+		draw_texture_rect(texture, Rect2(center - Vector2(side, side) * 0.5, Vector2(side, side)), false)
+
+
 func _draw_animal_trail(origin: Vector2) -> void:
 	var trail: Dictionary = grid.animal_trail
 	if trail.is_empty():

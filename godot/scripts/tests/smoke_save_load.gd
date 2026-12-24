@@ -1456,7 +1456,7 @@ func _initialize() -> void:
 		and hud_b1._dock_end_turn_label.text == "턴 종료",
 		"하단 버튼과 [다음 날로] 라벨 불일치"
 	)
-	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 7 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button and hud_b1._action_toast_list.get_child(4) == hud_b1._trap_button and hud_b1._action_toast_list.get_child(5) == hud_b1._burn_nest_button and hud_b1._action_toast_list.get_child(6) == hud_b1._cross_button and not hud_b1._trap_button.visible and not hud_b1._burn_nest_button.visible, "ACTION 패널은 행 전체가 버튼인 목록이고, 덫은 가졌을 때, 둥지 태우기는 둥지 위에서만 나오며 도하는 마지막 행이어야 함")
+	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 10 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button and hud_b1._action_toast_list.get_child(4) == hud_b1._trap_button and hud_b1._action_toast_list.get_child(5) == hud_b1._burn_nest_button and hud_b1._action_toast_list.get_child(9) == hud_b1._cross_button and not hud_b1._deep_search_button.visible and not hud_b1._radio_button.visible and not hud_b1._research_button.visible and not hud_b1._trap_button.visible and not hud_b1._burn_nest_button.visible, "ACTION 패널은 행 전체가 버튼인 목록이고, 덫은 가졌을 때, 둥지 태우기는 둥지 위에서만 나오며 도하는 마지막 행이어야 함")
 	assert(not hud_b1.is_action_toast_open(), "초기 상태에서 ACTION 토스트는 닫혀 있어야 함")
 	assert(hud_b1.toggle_action_toast() and hud_b1.is_action_toast_open(), "ACTION 클릭 시 2x2 토스트가 열려야 함")
 	hud_b1._on_forage_pressed()
@@ -2083,7 +2083,7 @@ func _initialize() -> void:
 
 	# 29-c. 배낭 조합 탭 빠른 레시피 선택 칩 바 노출 확인
 	assert(hud_loop.open_backpack_modal(hud_script.BACKPACK_TAB_CRAFT), "배낭 조합 탭 열기 실패")
-	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 15 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 15장과 재료 카드가 표시되어야 함")
+	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 16 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 16장과 재료 카드가 표시되어야 함")
 	assert(hud_loop.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and not hud_loop._backpack_materials_box.visible, "사용 탭 전환 시 조합 재료 줄은 숨겨져야 함")
 	hud_loop.close_backpack_modal()
 
@@ -2124,6 +2124,7 @@ func _initialize() -> void:
 	await _test_turn_order_and_combat_view(gs_script, hud_script)
 	_test_art_paths(gs_script)
 	await _test_stat_growth(gs_script, hud_script)
+	await _test_special_tiles_and_guns(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2802,7 +2803,7 @@ func _test_spawn_pressure(gs_script: GDScript, hud_script: GDScript, forage_scri
 
 	# 새로 나타난 적: 그 턴에는 붙기만 하고, 예상 경로와 실제 이동이 같으며, 다음 턴에 공격한다
 	var duel = _make_spawn_grid(hex_script, gs)
-	duel._place_fresh_enemy(Vector2i(2, 0), {"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"})
+	duel.place_fresh_enemy(Vector2i(2, 0), {"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"})
 	var progress: Dictionary = JSON.parse_string(JSON.stringify(duel.export_tile_progress())) as Dictionary
 	assert(duel.import_tile_progress(progress) and bool(duel.get_tile_entity(Vector2i(2, 0)).get("fresh", false)), "공격 유예는 저장·로드로 사라지면 안 됨")
 	var expected_path: Array = duel.get_enemy_expected_path(Vector2i(2, 0))
@@ -3717,17 +3718,25 @@ func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.trigger_resolve_map_event(&"safe")
 	hud._resume_tile_event()
 	assert(not hud.has_pending_map_event(), "물러난 뒤 같은 자리에서 바로 다시 묻지 않아야 함")
-	for die: int in [1, 6]:
-		while gs.get_card_count() > 0:
-			gs.remove_card_at(0)
-		for id: String in ["antibiotics", "syringe"]:
-			gs.add_card({"id": id})
-		var offer: Dictionary = ending.build_offer(&"lab_research", gs, lab)
-		offer["check_options"]["forced_die"] = die
-		hud.present_map_event(offer)
-		hud.trigger_resolve_map_event(&"risky")
-		assert(_count_id(gs, "syringe") == 0 and _count_id(gs, "antibiotics") == (1 if die == 1 else 0), "실패하면 주사기만, 성공하면 재료를 모두 써야 함")
-	assert(gs.get_ending_id() == &"vaccine", "합성에 성공하면 백신 엔딩이 나와야 함")
+	assert(hud._research_button.visible and not hud._research_button.disabled and hud.trigger_research()["ok"] and hud._event_risky_hint_label.text.contains("변이 샘플 0/1"), "연구소에서는 언제든 모자란 재료를 볼 수 있어야 함")
+	hud.trigger_resolve_map_event(&"safe")
+	# 희귀 아이템 둘과 서로 다른 의약품이 모두 있어야 한다. 같은 약이 여러 장이면 한 종류로 센다
+	gs.refill_ap()
+	for id: String in ["mutation_sample", "culture_reagent", "antibiotics", "antibiotics", "antibiotics", "syringe", "bandage"]:
+		gs.add_card({"id": id})
+	for blocked_id: String in ["", "culture_reagent", "mutation_sample"]:
+		if blocked_id.is_empty():
+			assert(not ending.has_research_materials(gs), "보통 난이도는 의약품 4종이 필요함")
+			gs.add_card({"id": "painkiller"})
+			assert(ending.has_research_materials(gs), "재료를 모두 갖추면 연구할 수 있어야 함")
+			continue
+		gs.remove_card_by_id(blocked_id)
+		assert(ending.build_offer(&"lab_research", gs, lab)["choices"][&"risky"]["disabled"], "%s 없이는 백신을 만들 수 없어야 함" % blocked_id)
+		gs.add_card({"id": blocked_id})
+	var ap_before: int = gs.current_ap
+	assert(hud.trigger_research()["ok"] and bool(hud.trigger_resolve_map_event(&"risky")["ok"]), "연구 진행 실패")
+	assert(gs.current_ap == ap_before - 1 and _count_id(gs, "mutation_sample") == 0 and _count_id(gs, "culture_reagent") == 0 and _count_id(gs, "antibiotics") == 2, "재료와 AP를 써야 함")
+	assert(gs.get_ending_id() == &"vaccine", "재료를 모두 모아 연구하면 백신 엔딩이 나와야 함")
 	_free_board(b)
 
 	# 헐크화: 중증 감염에서만, 변이를 두 번 견디면
@@ -4304,7 +4313,7 @@ func _test_trait_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud._enemy_intel_patterns_label.text.begins_with("◆ ??? (아직 겪지 못한 특징)") and not hud._enemy_intel_patterns_label.text.contains("둘 이상"), "겪지 못한 특징은 가려야 함")
 	assert(hud.get_tile_guide_entries("좀비").is_empty(), "가려진 특징은 검색으로 드러나면 안 됨")
 	var gs = board["gs"]
-	for table: Dictionary in [HexGrid.TERRAIN_TRAITS, load("res://scripts/core/combat_session.gd").ENEMY_TRAITS]:
+	for table: Dictionary in [HexGrid.TERRAIN_TRAITS, SpecialTiles.TRAITS, load("res://scripts/core/combat_session.gd").ENEMY_TRAITS]:
 		for entries: Array in table.values():
 			for entry: Array in entries:
 				gs.discover_trait(entry[0])
@@ -4316,17 +4325,17 @@ func _test_trait_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.open_enemy_intel_modal("feral_dog")
 	assert(hud._enemy_intel_patterns_label.text.contains("◆ 둘 이상 모이면 공격 +1") and hud._enemy_intel_detail_panel.visible and not hud._tile_guide_panel.visible, "적 특징이 맨 위에 보여야 함")
 	assert(hud.open_tile_guide(&"hill") and hud._tile_guide_panel.visible and not hud._enemy_intel_detail_panel.visible and hud._tile_guide_name_label.text == "언덕", "타일 도감이 열려야 함")
-	assert(hud._enemy_intel_list_vbox.get_child_count() == HexGrid.TERRAIN_GUIDE_ORDER.size() and hud._tile_guide_traits_label.text.contains("첫 공격이 +2") and hud._tile_guide_drops_row.get_child_count() == 4, "지형 목록·특징·채집물이 보여야 함")
+	assert(hud._enemy_intel_list_vbox.get_child_count() == HexGrid.TERRAIN_GUIDE_ORDER.size() + SpecialTiles.ORDER.size() and hud._tile_guide_traits_label.text.contains("첫 공격이 +2") and hud._tile_guide_drops_row.get_child_count() == 4, "지형 목록·특징·채집물이 보여야 함")
 	hud.set_enemy_intel_search_query("좀비")
-	assert(hud.get_tile_guide_entries("좀비") == ([&"marsh", &"ruins"] as Array[StringName]) and hud._tile_guide_name_label.text == "습지", "특징으로도 검색되어야 함")
+	assert(hud.get_tile_guide_entries("좀비") == ([&"marsh", &"ruins", &"hospital"] as Array[StringName]) and hud._tile_guide_name_label.text == "습지", "특징으로도 검색되어야 함")
 	hud.set_enemy_intel_search_query("")
 	for terrain: StringName in HexGrid.TERRAIN_TABLE:
 		assert(terrain == &"water" or (HexGrid.TERRAIN_TRAITS.has(terrain) and HexGrid.TERRAIN_GUIDE_ORDER.has(terrain)), "도감에 없는 지형: %s" % terrain)
 	for locale: String in ["en", "ja"]:
 		hud.set_locale_code(locale)
 		var leftovers: Array[String] = []
-		for page: StringName in HexGrid.TERRAIN_GUIDE_ORDER + HexGrid.HOSTILE_ENTITY_TYPES:
-			if HexGrid.TERRAIN_TABLE.has(page):
+		for page: StringName in HexGrid.TERRAIN_GUIDE_ORDER + SpecialTiles.ORDER + HexGrid.HOSTILE_ENTITY_TYPES:
+			if HexGrid.TERRAIN_TABLE.has(page) or SpecialTiles.TYPES.has(page):
 				hud.open_tile_guide(page)
 			else:
 				hud.open_enemy_intel_modal(String(page))
@@ -5198,3 +5207,120 @@ func _test_stat_growth(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.set_locale_code("ko")
 	_free_board(board)
 	print("[PASS] 74. 행동에 따른 스탯 성장, 한도, 저장과 알림 확인")
+
+
+# 75) 특수 타일과 총: 저장, 구버전 세이브, 화면 버튼과 문구, 총소리
+func _test_special_tiles_and_guns(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var hud = board["hud"]
+	await process_frame
+	var spot: Vector2i = Vector2i(1, 0)
+	var foraging = load("res://scripts/core/foraging_system.gd").new(grid, gs, 7)
+	hud.set_foraging_system(foraging)
+	hud.use_loot_confirm_dialog = false
+
+	# 군부대에 들어가 발견하고 심층 수색한다
+	grid.set_tile_poi(spot, &"military_base")
+	gs.stress = 40
+	var stress_before: int = gs.stress
+	assert(grid.try_move_to(spot, gs), "특수 타일로 이동 실패")
+	hud._on_map_player_moved(spot)
+	assert(gs.stress == stress_before - 6 and hud.get_log_history().any(func(line: Dictionary) -> bool: return str(line["text"]).contains("새로운 건물 발견: 군부대! (정신력 +6)")), "건물 발견은 정신력 +6과 기록을 남겨야 함")
+	await process_frame
+	assert(hud.is_growth_notice_visible(), "발견 알림이 떠야 함")
+	hud.update_tile_info(grid.get_tile_summary(spot, gs))
+	assert(hud._deep_search_button.visible and not hud._deep_search_button.disabled and not hud._radio_button.visible, "군부대에서는 심층 수색 버튼만 나와야 함")
+	assert(hud._tile_status_label.text.contains("심층 수색: 가능 (2AP · 소음 +6)") and hud._tile_poi_label.text.begins_with("건물: 군부대"), "타일 정보에 특수 타일이 보여야 함")
+	gs.refill_ap()
+	var cards_before: int = gs.get_card_count()
+	assert(hud.trigger_deep_search(6)["ok"] and gs.get_card_count() >= cards_before + 1 and hud._deep_search_button.disabled, "심층 수색은 한 번만 할 수 있어야 함")
+	if hud.has_pending_map_event():
+		hud._clear_pending_map_event()
+
+	# 저장하고 불러오면 특수 타일과 잔탄이 그대로여야 한다
+	gs.add_card({"id": "pistol", "durability": 2}, true)
+	var tiles: Dictionary = JSON.parse_string(JSON.stringify(grid.export_tile_progress()))
+	var loaded_grid = load("res://scripts/core/hex_grid.gd").new()
+	assert(loaded_grid.import_tile_progress(tiles), "타일 저장 불러오기 실패")
+	var tile: Dictionary = loaded_grid.get_special_tile(spot)
+	assert(tile["special_type"] == &"military_base" and tile["special_category"] == "building" and tile["discovered"] and tile["deep_searched"] and tile["loot_tier"] == 3, "특수 타일 상태가 저장되어야 함")
+	var loaded = gs_script.new()
+	assert(loaded.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict()))), "저장 불러오기 실패")
+	assert((loaded.get_cards() as Array).any(func(card: Dictionary) -> bool: return card["id"] == "pistol" and int(card["durability"]) == 2), "잔탄이 저장되어야 함")
+	loaded.free()
+	# 특수 타일이 없던 예전 저장은 기본값으로 읽는다
+	for key: String in tiles["tiles"]:
+		for field: String in ["special_type", "special_category", "discovered", "loot_tier", "deep_searched", "special_used", "special_day"]:
+			tiles["tiles"][key].erase(field)
+		tiles["tiles"][key].erase("poi_type")
+	assert(loaded_grid.import_tile_progress(tiles) and loaded_grid.get_special_type(spot) == &"" and not loaded_grid.get_special_tile(spot)["deep_searched"], "예전 저장은 특수 타일 없이 읽어야 함")
+
+	# 총을 쏘면 바로 소음이 쌓이고, 이긴 뒤에도 남는다
+	gs.clear_cards()
+	for coord: Vector2i in grid.get_all_coords():
+		grid.clear_tile_entity(coord)
+	foraging.reset_noise()
+	gs.add_card({"id": "pistol", "durability": 2}, true)
+	gs.equip_card_at(0)
+	gs.refill_ap()
+	hud.start_manual_combat([{"preset": &"zombie", "hp": 1, "max_hp": 1}], false, "총 검사", 5)
+	assert(hud._combat_modifier_label.text.contains("잔탄 2/6"), "전투 화면에 잔탄이 보여야 함")
+	hud._active_combat_session.set_forced_rolls([6, 1, 6])
+	hud.execute_manual_combat_action(&"attack")
+	assert(foraging.accumulated_noise == 4 and int(gs.get_equipped_item("weapon")["durability"]) == 1, "권총 한 발은 소음 +4, 잔탄 -1이어야 함")
+	if hud.has_pending_loot_offer():
+		hud.accept_loot_offer(true)
+	hud._on_combat_close_pressed()
+	await process_frame
+	assert(hud._format_durability(gs.get_equipped_item("weapon")) == "잔탄 1/6" and hud._format_durability({"id": "pistol", "durability": 0}) == "탄약 없음", "잔탄 문구 불일치")
+	assert(gs.get_repair_target().is_empty(), "총은 수리나 정비로 채우면 안 됨")
+
+	# 통신탑과 위험 흔적
+	grid.set_tile_poi(Vector2i(0, 0), &"radio_tower")
+	grid.set_tile_poi(Vector2i(-3, 0), &"research_lab")
+	grid.set_tile(Vector2i(-2, 0), &"plain", 0)
+	grid.set_tile_poi(Vector2i(-2, 0), &"raider_village")
+	grid.set_player_coord(Vector2i.ZERO, false)
+	gs.base_stats["investigation"] = 5
+	assert(SpecialTiles.get_danger_traces(grid, gs).get(Vector2i(-2, 0)) == &"skull" and hud._format_danger_trace(Vector2i(-2, 0)).contains("해골"), "숨은 마을은 해골 표지로 보여야 함")
+	gs.refill_ap()
+	var radio: Dictionary = hud.trigger_radio()
+	assert(radio["ok"] and gs.current_ap == gs.max_ap - 1 and hud.trigger_radio()["reason"] in [&"radio_used", &"action_blocked"], "통신탑은 한 번만 가동해야 함")
+	if hud.has_pending_map_event():
+		hud._clear_pending_map_event()
+
+	# 영어와 일본어
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		hud._pending_discoveries = [{"type": &"hot_spring", "category": "wonder", "sanity": 12, "coord": spot}, {"type": &"raider_village", "category": "hazard", "sanity": 0, "coord": spot}] as Array[Dictionary]
+		hud._show_growth_notice()
+		var texts: Array = hud._growth_notice_panel.find_children("*", "Label", true, false).map(func(label: Node) -> String: return label.text)
+		hud._log_special_effect({"sanity": 25, "thirst": 9, "hp": -8, "infection": 10, "revealed": 7, "ambush": true})
+		hud._log_direction_hints([{"label": "연구소", "direction": "남동쪽", "distance": 9}])
+		hud._spread_gun_noise(4)
+		for line: Dictionary in hud.get_log_history().slice(-8):
+			texts.append(line["text"])
+		grid.set_player_coord(Vector2i(-3, 0), true)
+		texts.append(hud._format_ending_progress(&"vaccine"))
+		for line: String in hud._describe_special_tile(Vector2i(-3, 0)) + hud._describe_special_tile(spot):
+			texts.append(line)
+		var offer: Dictionary = EndingSystem.build_offer(&"lab_research", gs, Vector2i(-3, 0))
+		for text: String in [offer["description"], offer["choices"][&"safe"]["hint"], offer["choices"][&"risky"]["label"], offer["choices"][&"risky"]["hint"]]:
+			texts.append(text)
+		gs.clear_cards()
+		gs.add_card({"id": "ammo_box"}, true)
+		hud.open_backpack_modal()
+		hud._backpack_active_tab = &"use"
+		hud._backpack_selected_card_index = 0
+		hud._refresh_backpack_modal()
+		assert(hud.get_backpack_action_preview().get("is_reload", false), "탄약 상자는 사용 탭에서 재장전해야 함")
+		texts.append(hud._backpack_action_button.text)
+		hud.close_backpack_modal()
+		for text: String in texts:
+			assert(hangul.search(tr(text)) == null and not text.contains("ui."), "%s 문구가 번역되지 않음: %s" % [locale, tr(text)])
+	hud.set_locale_code("ko")
+	_free_board(board)
+	print("[PASS] 75. 특수 타일 발견·심층 수색·저장·흔적, 총의 잔탄과 총소리, 번역 확인")

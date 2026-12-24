@@ -614,5 +614,58 @@ func _initialize() -> void:
     print("[PASS] 17. 감염 상승·씻기, 거점 진입/설치, 채집 행운·야간 경계, 유물 획득 경로 확인")
     print("[PASS] 18. 인카운터 10종 2지선다·효과 요약 일치·타일 마커 소진 확인")
 
+    # 19) 특수 타일: 조용히 훑기, 심층 수색 1회 제한, 소음과 적 출현, 탄약 상자 재장전
+    for deep_type: StringName in [&"junkyard", &"hospital", &"military_base", &"raider_village"]:
+        for deep_die: int in [1, 6]:
+            gs.reset_state(false)
+            gs.clear_cards()
+            var dg = grid_script.new(gs)
+            for dq: int in range(-4, 5):
+                for dr: int in range(-4, 5):
+                    dg.set_tile(Vector2i(dq, dr), &"plain", grid_script.VisibilityState.VISIBLE)
+            dg.set_tile_poi(Vector2i.ZERO, deep_type)
+            var ds = forage_script.new(dg, gs, 11)
+            ds.set_noise_encounter_threshold(0)
+            if deep_die == 1:
+                gs.base_stats["finesse"] = 1
+                gs.base_stats["investigation"] = 1
+            else:
+                gs.add_card({"id": "crowbar"})
+            var kit_count: int = gs.get_card_count()
+            var deep: Dictionary = ds.deep_search_tile(Vector2i.ZERO, gs, deep_die)
+            assert(deep["ok"] and gs.current_ap == gs.max_ap - 2 and deep["success"] == (deep_die == 6), "%s 심층 수색 판정이 어긋남" % deep_type)
+            var got: int = gs.get_card_count() - kit_count
+            assert(got >= 4 and got <= 6 if deep_die == 6 else got == 1, "성공은 4~6장, 실패는 1장이어야 함")
+            var is_guarded: bool = deep_type != &"junkyard"
+            assert(ds.accumulated_noise == (6 if is_guarded else 3) and (deep["spawned"] as Array).is_empty() != is_guarded, "%s 소음과 적 출현이 어긋남" % deep_type)
+            for enemy_coord: Vector2i in deep["spawned"]:
+                assert(grid_script.hex_distance(Vector2i.ZERO, enemy_coord) in [2, 3] and not dg.get_tile_entity(enemy_coord).is_empty(), "적은 2~3칸 밖에 나와야 함")
+            gs.refill_ap()
+            assert(ds.deep_search_tile(Vector2i.ZERO, gs)["reason"] == &"deep_searched" and gs.current_ap == gs.max_ap, "심층 수색은 타일마다 한 번이어야 함")
+            ds.reset_noise()
+            var quiet: Dictionary = ds.forage_at(Vector2i.ZERO, true, true, gs)
+            assert(quiet["ok"] and int(quiet["ap_cost"]) == 1 and ds.accumulated_noise == 1, "조용히 훑기는 AP 1, 소음 1이어야 함")
+    # 폭포에서는 빈 물병을 모두 깨끗한 물로 채운다
+    gs.reset_state(false)
+    gs.clear_cards()
+    var fall_grid = grid_script.new(gs)
+    fall_grid.set_tile(Vector2i.ZERO, &"forest", grid_script.VisibilityState.VISIBLE)
+    fall_grid.set_tile_poi(Vector2i.ZERO, &"pure_waterfall")
+    for _bi: int in range(3):
+        gs.add_card({"id": "empty_bottle"})
+    var fall_sys = forage_script.new(fall_grid, gs, 3)
+    assert(fall_sys.collect_polluted_water(Vector2i.ZERO, gs, 1)["ok"] and gs.count_cards_by_id("water_bottle") == 3 and gs.infection == 0, "폭포에서는 빈 물병 3개가 모두 생수가 되어야 함")
+    # 재장전: 상자 1개로 가득. 수리로는 채울 수 없다
+    gs.clear_cards()
+    gs.add_card({"id": "shotgun", "durability": 0})
+    gs.add_card({"id": "ammo_box"})
+    gs.add_card({"id": "ammo_box"})
+    gs.refill_ap()
+    assert(gs.get_repair_target().is_empty(), "총은 수리 대상이 아니어야 함")
+    var reload: Dictionary = fall_sys.craft_deterministic(&"reload", gs)
+    assert(reload["ok"] and int(reload["output_card"]["durability"]) == 3 and gs.count_cards_by_id("ammo_box") == 1 and gs.get_card_count() == 2, "재장전은 탄약 상자 1개로 가득 채워야 함")
+    assert(fall_sys.craft_deterministic(&"reload", gs)["reason"] == &"nothing_to_reload" and gs.count_cards_by_id("ammo_box") == 1, "가득 찬 총에는 상자를 쓰지 않아야 함")
+    print("[PASS] 19. 조용히 훑기·심층 수색 1회·소음과 적 출현·폭포·탄약 상자 재장전 확인")
+
     gs.free()
     quit(0)

@@ -242,6 +242,14 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"ingredients": ["scrap_metal", "stone"],
 		"repair_amount": 10,
 	},
+	# 카드를 만들지 않고 총의 잔탄을 가득 채운다 (대상은 GameState.get_reload_target)
+	&"reload": {
+		"id": "ammo_box",
+		"label": "총 재장전 (탄약 상자)",
+		"ap_cost": 1,
+		"ingredients": ["ammo_box"],
+		"reload": true,
+	},
 	# 카드를 만들지 않고 현재 타일에 바로 설치해 거점으로 삼는다.
 	&"tent": {
 		"id": "tent",
@@ -385,6 +393,12 @@ const ITEM_EFFECTS: Dictionary = {
 	"axe": {"category": &"equipment", "kind": &"weapon", "label": "도끼", "durability": 24},
 	"spear": {"category": &"equipment", "kind": &"weapon", "label": "창", "durability": 20},
 	"winter_coat": {"category": &"equipment", "kind": &"armor", "label": "방한 외투", "durability": 15},
+	"pistol": {"category": &"equipment", "kind": &"weapon", "label": "권총", "is_firearm": true, "durability": 6, "max_durability": 6, "fire_noise": 4},
+	"shotgun": {"category": &"equipment", "kind": &"weapon", "label": "산탄총", "is_firearm": true, "durability": 3, "max_durability": 3, "fire_noise": 8},
+	"hunting_rifle": {"category": &"equipment", "kind": &"weapon", "label": "사냥용 소총", "is_firearm": true, "durability": 4, "max_durability": 4, "fire_noise": 6},
+	"ammo_box": {"category": &"tool", "kind": &"ammo", "label": "탄약 상자"},
+	"mutation_sample": {"category": &"general", "kind": &"clue", "label": "변이 샘플"},
+	"culture_reagent": {"category": &"general", "kind": &"clue", "label": "배양 시약"},
 }
 
 # 타일 이벤트 마커에 배정되는 맵 이벤트 10종 (안전/위험 2지선다)
@@ -816,6 +830,8 @@ func is_terrain_forageable(terrain: StringName) -> bool:
 func get_forage_cost(coord: Vector2i) -> int:
 	if _hex_grid == null or not _hex_grid.has_tile(coord):
 		return -1
+	if SpecialTiles.DROPS.has(_hex_grid.get_special_type(coord)) or _hex_grid.get_special_type(coord) == SpecialTiles.LAB:
+		return SpecialTiles.SEARCH_AP
 	var terrain: StringName = _hex_grid.get_terrain(coord)
 	if not FORAGE_TABLE.has(terrain):
 		return -1
@@ -937,7 +953,7 @@ func get_forage_block_reason(
 		return &"not_on_tile"
 
 	var terrain: StringName = _hex_grid.get_terrain(coord)
-	if not is_terrain_forageable(terrain):
+	if not is_terrain_forageable(terrain) and (_hex_grid.get_special_type(coord).is_empty() or _hex_grid.get_remaining_drop_count(coord) < 0):
 		return &"not_forageable"
 	if _hex_grid.has_method("is_tile_depleted") and bool(_hex_grid.call("is_tile_depleted", coord)):
 		return &"tile_depleted"
@@ -1055,10 +1071,12 @@ func forage_at(
 	var current_day: int = _resolve_current_day(state)
 	var visit_count: int = int(_hex_grid.call("get_visit_count", coord)) if _hex_grid.has_method("get_visit_count") else 1
 	var success_chance: float = _apply_luck_to_success_chance(get_forage_success_chance_for_visits(visit_count), luck_pct)
-	var noise_gain: int = get_forage_noise(terrain, current_day)
+	var special: StringName = _hex_grid.get_special_type(coord)
+	var is_quiet_search: bool = not special.is_empty() and _hex_grid.get_remaining_drop_count(coord) > 0
+	var noise_gain: int = SpecialTiles.SEARCH_NOISE if is_quiet_search else get_forage_noise(terrain, current_day)
 	if noise_gain > 0 and _is_connected_road(coord):
 		noise_gain += ROAD_NOISE_BONUS
-	var infection_gain: int = int(POI_FORAGE_INFECTION.get(poi_type, 0))
+	var infection_gain: int = int(POI_FORAGE_INFECTION.get(poi_type, SpecialTiles.SEARCH_INFECTION.get(special, 0)))
 
 	# 재방문 타일 채집 확률 판정 실패 시 AP·소음은 소모되지만 드롭 없음
 	if success_chance < 1.0 and _rng.randf() > success_chance:
@@ -1106,6 +1124,18 @@ func forage_at(
 		if extra_card.is_empty() or not bool(state.call("add_card", extra_card, false)):
 			extra_card = {}
 
+	# 특수 타일은 한 번 훑을 때 1~2장이 나온다. 고대 거목은 늘 2장이고 가끔 유물도 준다
+	var bonus_cards: Array[Dictionary] = []
+	var found_relic: Dictionary = {}
+	if is_quiet_search and (special == SpecialTiles.GROVE or _rng.randf() < SpecialTiles.SEARCH_EXTRA_CHANCE):
+		var second: Dictionary = _roll_drop_card(terrain, poi_type, luck_pct)
+		if defer_card_add or bool(state.call("add_card", second, allow_overflow)):
+			bonus_cards.append(second)
+	if is_quiet_search and special == SpecialTiles.GROVE and _rng.randf() < SpecialTiles.GROVE_RELIC_CHANCE and state.has_method("grant_relic"):
+		found_relic = state.call("grant_relic", SpecialTiles.GROVE_RELIC)
+		if found_relic.is_empty():
+			found_relic = state.call("try_grant_random_relic", 1.0, _rng)
+
 	_gain_stat_exp(state, "investigation", StatGrowth.EXP_FORAGE)
 	_add_infection(state, infection_gain)
 	var remaining_drops: int = -1
@@ -1137,6 +1167,8 @@ func forage_at(
 	result["noise_status"] = get_noise_status_summary()
 	result["card_deferred"] = defer_card_add
 	result["extra_card"] = extra_card
+	result["bonus_cards"] = bonus_cards
+	result["added_relic"] = found_relic
 	result["lab_coord"] = EndingSystem.roll_lab_clue(state, _hex_grid, terrain, _rng.randf()) if EndingSystem.LAB_CLUE_CHANCE.has(terrain) and state.get("ending_progress") != null else null
 	result["infection_added"] = infection_gain
 	result["day"] = current_day
@@ -1145,6 +1177,84 @@ func forage_at(
 	result["remaining_drops"] = remaining_drops
 	result["depleted"] = tile_depleted
 	return result
+
+
+# ==============================================================================
+# 심층 수색: 건물과 약탈꾼 마을을 타일마다 한 번 샅샅이 뒤진다 (수치는 SpecialTiles)
+# ==============================================================================
+func get_deep_search_block_reason(coord: Vector2i, game_state_override: Node = null) -> StringName:
+	if _hex_grid == null:
+		return &"missing_hex_grid"
+	if coord != _hex_grid.player_coord:
+		return &"not_on_tile"
+	if not SpecialTiles.can_deep_search(_hex_grid.get_special_type(coord)):
+		return &"not_deep_searchable"
+	if bool(_hex_grid.get_special_tile(coord)["deep_searched"]):
+		return &"deep_searched"
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return &"missing_game_state"
+	return &"" if bool(state.call("can_consume_ap", SpecialTiles.DEEP_AP)) else &"insufficient_ap"
+
+
+## 심층 수색 판정: 손재주와 조사 가운데 높은 쪽 + 지렛대나 자물쇠따개
+func get_deep_search_check_options(coord: Vector2i, game_state_override: Node = null) -> Dictionary:
+	var state: Node = _resolve_game_state(game_state_override)
+	var stat: String = "finesse" if int(state.call("get_effective_stat", "finesse")) > int(state.call("get_effective_stat", "investigation")) else "investigation"
+	return {
+		"label": "심층 수색", "stat": stat, "stat_label": EVENT_STAT_LABELS[stat],
+		"dc": int(SpecialTiles.TYPES[_hex_grid.get_special_type(coord)]["dc"]), "bonus_items": SpecialTiles.DEEP_BONUS_ITEMS,
+	}
+
+
+## 성공하면 희귀 표에서 4~6장과 유물 기회, 실패하면 평소 표에서 1장. 성공이든 실패든 소리가 나고, 병원·군부대·마을에서는 적이 나타난다.
+## defer_card_add면 카드를 가방에 넣지 않고 cards로만 돌려준다.
+func deep_search_tile(coord: Vector2i, game_state_override: Node = null, forced_die: int = 0, defer_card_add: bool = false) -> Dictionary:
+	var state: Node = _resolve_game_state(game_state_override)
+	var reason: StringName = get_deep_search_block_reason(coord, state)
+	if reason.is_empty() and not bool(state.call("consume_ap", SpecialTiles.DEEP_AP)):
+		reason = &"insufficient_ap"
+	if not reason.is_empty():
+		return {"ok": false, "reason": reason, "coord": coord}
+	var type: StringName = _hex_grid.get_special_type(coord)
+	var terrain: StringName = _hex_grid.get_terrain(coord)
+	_hex_grid.get_special_tile(coord)["deep_searched"] = true
+	var options: Dictionary = get_deep_search_check_options(coord, state)
+	if forced_die > 0:
+		options["forced_die"] = forced_die
+	var check: Dictionary = roll_check(&"deep_search", options, state)
+	var is_success: bool = bool(check["success"])
+	_gain_stat_exp(state, str(options["stat"]), StatGrowth.EXP_CHECK_SUCCESS if is_success else StatGrowth.EXP_CHECK_FAIL)
+
+	var luck_pct: int = _get_scavenge_luck_pct(state)
+	var cards: Array[Dictionary] = []
+	if is_success:
+		var table: Array[Dictionary] = SpecialTiles.build_drop_table(SpecialTiles.DEEP_DROPS[type])
+		for i: int in range(_rng.randi_range(SpecialTiles.DEEP_CARDS.x, SpecialTiles.DEEP_CARDS.y)):
+			cards.append(_roll_drop_card(terrain, SpecialTiles.to_poi(type), luck_pct, table))
+	else:
+		cards.append(_roll_drop_card(terrain, SpecialTiles.to_poi(type), luck_pct))
+	if not defer_card_add:
+		for card: Dictionary in cards:
+			state.call("add_card", card, true)
+	var relic: Dictionary = {}
+	if is_success and state.has_method("try_grant_random_relic"):
+		relic = state.call("try_grant_random_relic", SpecialTiles.DEEP_RELIC_PER_TIER * int(_hex_grid.get_special_tile(coord)["loot_tier"]), _rng)
+
+	var infection_gain: int = int(SpecialTiles.SEARCH_INFECTION.get(type, 0))
+	_add_infection(state, infection_gain)
+	var is_loud: bool = SpecialTiles.DEEP_GUARDS.has(type)
+	var noise_gain: int = SpecialTiles.DEEP_LOUD_NOISE if is_loud else SpecialTiles.DEEP_NOISE
+	add_noise(noise_gain, coord)
+	var spawned: Array[Vector2i] = SpecialTiles.spawn_guards(_hex_grid, coord, _resolve_current_day(state))
+	if state.has_method("discover_trait"):
+		state.call("discover_trait", "deep:%s" % type)
+	_hex_grid.grid_changed.emit()
+	return {
+		"ok": true, "reason": &"", "coord": coord, "special_type": type, "success": is_success, "check": check,
+		"cards": cards, "card_deferred": defer_card_add, "added_relic": relic, "ap_cost": SpecialTiles.DEEP_AP,
+		"noise": noise_gain, "infection_added": infection_gain, "spawned": spawned,
+	}
 
 
 func _add_infection(state: Node, amount: int) -> void:
@@ -1158,7 +1268,7 @@ func _gain_stat_exp(state: Node, stat_name: String, amount: int) -> void:
 
 
 func get_poi_drop_table(poi_type: StringName) -> Array[Dictionary]:
-	var result: Array[Dictionary] = []
+	var result: Array[Dictionary] = SpecialTiles.build_drop_table(SpecialTiles.DROPS.get(poi_type, {}))
 	if not POI_DROP_TABLES.has(poi_type):
 		return result
 	for entry: Variant in (POI_DROP_TABLES[poi_type] as Array):
@@ -1171,9 +1281,8 @@ func get_drop_table_for_coord(coord: Vector2i) -> Array[Dictionary]:
 	if _hex_grid == null or not _hex_grid.has_tile(coord):
 		return []
 	var poi_type: StringName = _hex_grid.get_poi_type(coord) if _hex_grid.has_method("get_poi_type") else &""
-	if poi_type != &"" and POI_DROP_TABLES.has(poi_type):
-		return get_poi_drop_table(poi_type)
-	return get_drop_table(_hex_grid.get_terrain(coord))
+	var poi_table: Array[Dictionary] = get_poi_drop_table(poi_type)
+	return poi_table if not poi_table.is_empty() else get_drop_table(_hex_grid.get_terrain(coord))
 
 
 func _pick_weighted_drop(table: Array[Dictionary], total_weight: int) -> Dictionary:
@@ -1186,8 +1295,11 @@ func _pick_weighted_drop(table: Array[Dictionary], total_weight: int) -> Diction
 	return table[0]
 
 
-func _roll_drop_card(terrain: StringName, poi_type: StringName = &"", luck_pct: int = 0) -> Dictionary:
-	var table: Array[Dictionary] = get_poi_drop_table(poi_type) if (poi_type != &"" and POI_DROP_TABLES.has(poi_type)) else get_drop_table(terrain)
+## special_table을 주면 시설과 지형의 표 대신 그 표에서 뽑는다 (심층 수색).
+func _roll_drop_card(terrain: StringName, poi_type: StringName = &"", luck_pct: int = 0, special_table: Array[Dictionary] = []) -> Dictionary:
+	var table: Array[Dictionary] = special_table.duplicate(true) if not special_table.is_empty() else get_poi_drop_table(poi_type)
+	if table.is_empty():
+		table = get_drop_table(terrain)
 	if table.is_empty():
 		return {}
 
@@ -1219,7 +1331,7 @@ func _roll_drop_card(terrain: StringName, poi_type: StringName = &"", luck_pct: 
 		"label": get_item_label(card_id, false),
 		"description": get_item_description(card_id),
 		"category": String(get_item_category(card_id)),
-		"tags": (chosen.get("tags", []) as Array).duplicate(),
+		"tags": (chosen.get("tags", _get_event_card_tags(card_id)) as Array).duplicate(),
 		"source_terrain": String(terrain),
 	}
 	var name_key: String = get_item_name_key(card_id)
@@ -2297,6 +2409,9 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 	var evac_coord: Variant = null
 	if str(target_card.get("id", "")) == "signal_flare" and _hex_grid != null and state.get("ending_progress") != null:
 		evac_coord = EndingSystem.send_rescue_signal(state, _hex_grid)
+	var hints: Array[Dictionary] = []
+	if str(target_card.get("id", "")) == "radio_clue" and _hex_grid != null:
+		hints = SpecialTiles.get_facility_hints(_hex_grid)
 	if get_item_category(target_card) == ITEM_CATEGORY_MEDICINE:
 		_gain_stat_exp(state, "medicine", StatGrowth.EXP_MEDICINE)
 	card_used.emit(target_card.duplicate(true), effect.duplicate(true))
@@ -2308,6 +2423,7 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 		"field": field,
 		"revealed_tiles": revealed,
 		"evac_coord": evac_coord,
+		"hints": hints,
 		"remaining_charges": remaining_charges,
 		"replaced_with_empty": replaced_with_empty,
 		"became_empty": replaced_with_empty,
@@ -2367,7 +2483,7 @@ func get_collect_water_block_reason(
 		return &"missing_hex_grid"
 	if not _hex_grid.has_tile(coord):
 		return &"out_of_bounds"
-	if not is_near_river(coord) and _hex_grid.get_terrain(coord) != HexGrid.TERRAIN_MARSH and not _hex_grid.has_well(coord):
+	if not is_near_river(coord) and _hex_grid.get_terrain(coord) != HexGrid.TERRAIN_MARSH and not _hex_grid.has_well(coord) and not is_clean_water_tile(coord):
 		return &"not_near_water"
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
@@ -2382,6 +2498,11 @@ func get_collect_water_block_reason(
 	if require_empty_bottle and not has_empty_bottle(state):
 		return &"missing_empty_bottle"
 	return &""
+
+
+## 그대로 마실 수 있는 물이 나오는 칸 (청정 폭포)
+func is_clean_water_tile(coord: Vector2i) -> bool:
+	return _hex_grid != null and _hex_grid.get_special_type(coord) == SpecialTiles.WATERFALL
 
 
 func can_collect_water_at(
@@ -2404,27 +2525,33 @@ func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, a
 	if cost > 0:
 		if not state.has_method("consume_ap") or not bool(state.call("consume_ap", cost)):
 			return {"ok": false, "reason": &"insufficient_ap", "coord": coord}
-	var dirty_card: Dictionary = _build_item_card("polluted_water", ["수분", "오염", "용기"])
+	var is_clean: bool = is_clean_water_tile(coord)
+	var dirty_card: Dictionary = _build_item_card("water_bottle", ["수분", "용기"]) if is_clean else _build_item_card("polluted_water", ["수분", "오염", "용기"])
 	var used_empty_bottle: bool = false
+	var filled: int = 0
 	if state.has_method("get_cards") and state.has_method("update_card_at"):
 		var cards: Array = state.call("get_cards") as Array
 		for i: int in range(cards.size()):
 			if cards[i] is Dictionary and str((cards[i] as Dictionary).get("id", "")) == "empty_bottle":
 				if bool(state.call("update_card_at", i, dirty_card)):
 					used_empty_bottle = true
-					break
+					filled += 1
+					if not is_clean: # 폭포에서는 가진 빈 물병을 한 번에 모두 채운다
+						break
 	if not used_empty_bottle:
 		if cost > 0 and state.has_method("restore_ap"):
 			state.call("restore_ap", cost)
 		return {"ok": false, "reason": &"missing_empty_bottle", "message": "채수하려면 빈 물병이 필요합니다.", "coord": coord}
-	_add_infection(state, WATER_COLLECT_INFECTION)
+	var infection_gain: int = 0 if is_clean else WATER_COLLECT_INFECTION
+	_add_infection(state, infection_gain)
 	return {
 		"ok": true,
 		"reason": &"",
 		"coord": coord,
 		"ap_cost": cost,
 		"used_empty_bottle": used_empty_bottle,
-		"infection_added": WATER_COLLECT_INFECTION,
+		"infection_added": infection_gain,
+		"filled": filled,
 		"card": dirty_card,
 	}
 
@@ -3063,7 +3190,7 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 	for raw_ing: Variant in ingredients:
 		if not keep_ingredients.has(str(raw_ing)):
 			consumed_count += 1
-	var output_count: int = 0 if recipe.has("install_poi") or recipe.has("repair_amount") else 1
+	var output_count: int = 0 if recipe.has("install_poi") or recipe.has("repair_amount") or recipe.has("reload") else 1
 	var ap_cost: int = maxi(0, int(recipe.get("ap_cost", 1)))
 	var inherit_from: String = str(recipe.get("inherit_durability_from", ""))
 	var inherited_durability: int = int(recipe.get("default_durability", 10))
@@ -3151,6 +3278,9 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 	var repair_target: Dictionary = state.call("get_repair_target") as Dictionary if recipe.has("repair_amount") and state.has_method("get_repair_target") else {}
 	if recipe.has("repair_amount") and repair_target.is_empty() and [&"", &"missing_ingredients", &"insufficient_ap"].has(block_reason):
 		block_reason = &"nothing_to_repair"
+	var reload_target: Dictionary = state.call("get_reload_target") as Dictionary if recipe.has("reload") and state.has_method("get_reload_target") else {}
+	if recipe.has("reload") and reload_target.is_empty() and [&"", &"missing_ingredients", &"insufficient_ap"].has(block_reason):
+		block_reason = &"nothing_to_reload"
 
 	var net_delta: int = output_count - consumed_count
 	var card_count: int = int(state.call("get_card_count")) if state.has_method("get_card_count") else cards.size()
@@ -3167,6 +3297,9 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 	if not repair_target.is_empty():
 		output_card = (repair_target["card"] as Dictionary).duplicate(true)
 		output_card["durability"] = mini(int(repair_target["max"]), int(repair_target["left"]) + int(recipe["repair_amount"]))
+	if not reload_target.is_empty():
+		output_card = (reload_target["card"] as Dictionary).duplicate(true)
+		output_card["durability"] = int(reload_target["max"])
 	return {
 		"ok": true,
 		"can_craft": block_reason.is_empty(),
@@ -3339,6 +3472,10 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 	if is_repair and (not state.has_method("get_repair_target") or (state.call("get_repair_target") as Dictionary).is_empty()):
 		return {"ok": false, "reason": &"nothing_to_repair", "recipe_id": recipe_id}
 
+	var is_reload: bool = recipe.has("reload")
+	if is_reload and (not state.has_method("get_reload_target") or (state.call("get_reload_target") as Dictionary).is_empty()):
+		return {"ok": false, "reason": &"nothing_to_reload", "recipe_id": recipe_id}
+
 	var install_block: StringName = _get_install_block_reason(recipe)
 	if not install_block.is_empty():
 		return {"ok": false, "reason": install_block, "recipe_id": recipe_id}
@@ -3373,6 +3510,8 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		_hex_grid.grid_changed.emit()
 	elif is_repair:
 		output_card = state.call("repair_weapon", int(recipe["repair_amount"])) as Dictionary
+	elif is_reload:
+		output_card = state.call("reload_firearm") as Dictionary
 	elif not bool(state.call("add_card", output_card, true)):
 		state.call("restore_cards", backup)
 		if cost > 0:
@@ -3386,6 +3525,7 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		"recipe_id": recipe_id,
 		"installed": installs_poi,
 		"repaired": is_repair,
+		"reloaded": is_reload,
 		"ap_cost": cost,
 		"output_card": output_card.duplicate(true),
 	}

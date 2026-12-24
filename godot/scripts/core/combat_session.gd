@@ -166,6 +166,7 @@ var _vital_deltas: Dictionary = {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0}
 var _reward_cards: Array[Dictionary] = []
 var _consumed_card_ids: Array[String] = []
 var weapon_wear: Array[Dictionary] = [] # 이번 전투에서 닳은 무기: [{"card", "used", "left", "max", "broken"}]
+var fire_noise: int = 0 # 이번 전투에서 총을 쏘아 난 소음의 합
 var _turn_log: Array[Dictionary] = []
 var _total_ap_spent: int = 0
 var _growth_exp: Dictionary = {"strength": 0, "agility": 0} # 전투가 끝나면 GameState에 넘기는 성장 경험 (StatGrowth)
@@ -358,7 +359,7 @@ func compute_hit_chance(target_index: int = -1) -> Dictionary:
 		return {"percent": 0, "attack_power": 0, "target_evade": 0, "weapon_bonus": 0, "hit_penalty": 0}
 	var target: Dictionary = enemies[idx]
 	var weapon_bonus: int = int(player.get("weapon_bonus", 0))
-	var attack_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + weapon_bonus
+	var attack_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + int(player.get("first_shot_bonus", 0)) + weapon_bonus
 	var hit_penalty: int = int(player.get("hit_penalty", 0))
 	var guarding_bonus: int = 1 if StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD else 0
 	var target_evade: int = int(target.get("agility", 1)) + guarding_bonus
@@ -376,6 +377,7 @@ func compute_hit_chance(target_index: int = -1) -> Dictionary:
 		"weapon_bonus": weapon_bonus,
 		"hit_penalty": hit_penalty,
 		"first_attack_bonus": int(player.get("first_attack_bonus", 0)),
+		"first_shot_bonus": int(player.get("first_shot_bonus", 0)),
 		"target_index": idx,
 	}
 
@@ -415,7 +417,7 @@ func compute_expected_damage(target_index: int = -1) -> Dictionary:
 	var target: Dictionary = enemies[idx]
 	var guarding: bool = StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD
 	var weapon_bonus: int = int(player.get("weapon_bonus", 0))
-	var atk_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + weapon_bonus
+	var atk_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + int(player.get("first_shot_bonus", 0)) + weapon_bonus
 	var t_def: int = int(target.get("defense", 1)) + (2 if guarding else 0)
 	var min_dmg: int = maxi(1, 1 + atk_power - t_def)
 	var max_dmg: int = maxi(1, DIE_SIDES + atk_power - t_def)
@@ -786,7 +788,8 @@ func _resolve_attack_turn(target: Dictionary, weapon_bonus: int, events: Array[D
 
 func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dictionary]) -> Dictionary:
 	var guarding: bool = StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD
-	var attack_power: int = int(player["attack"]) + int(player.get("first_attack_bonus", 0)) + weapon_bonus
+	var attack_power: int = int(player["attack"]) + int(player.get("first_attack_bonus", 0)) + int(player.get("first_shot_bonus", 0)) + weapon_bonus
+	player["first_shot_bonus"] = 0
 	player["first_attack_bonus"] = 0 # 언덕을 먼저 차지한 이점은 첫 공격 한 번뿐이다
 	var hit_die: int = _roll_die()
 	var evade_die: int = _roll_die()
@@ -832,7 +835,13 @@ func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dict
 			evade_die, int(target["agility"]) + (1 if guarding else 0),
 		]
 	)
-	if hit:
+	if _is_firing():
+		var gun: Dictionary = _game_state.call("get_combat_weapon") as Dictionary
+		fire_noise += int(_game_state.call("get_fire_noise", str(gun["id"])))
+		if hit:
+			_splash_damage(target, dmg, int(player["splash_pct"]), events)
+		_wear_weapon() # 총은 빗나가도 탄약을 쓴다. 근력 경험은 주지 않는다
+	elif hit:
 		_growth_exp["strength"] += StatGrowth.EXP_MELEE_HIT
 		_wear_weapon()
 	return {
@@ -849,6 +858,27 @@ func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dict
 	}
 
 
+func _is_firing() -> bool:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("get_combat_weapon"):
+		return false
+	var weapon: Dictionary = _game_state.call("get_combat_weapon") as Dictionary
+	return bool(_game_state.call("is_firearm", str(weapon.get("id", "")))) and not bool(_game_state.call("is_empty_firearm", weapon))
+
+
+## 산탄총은 겨눈 적 말고도 살아 있는 적 모두에게 피해의 일부를 준다.
+func _splash_damage(target: Dictionary, damage: int, splash_pct: int, events: Array[Dictionary]) -> void:
+	if splash_pct <= 0:
+		return
+	for i: int in range(enemies.size()):
+		var enemy: Dictionary = enemies[i]
+		if is_same(enemy, target) or not bool(enemy.get("alive", false)):
+			continue
+		var splash: int = maxi(1, damage * splash_pct / 100)
+		enemy["hp"] = maxi(0, int(enemy["hp"]) - splash)
+		enemy["alive"] = int(enemy["hp"]) > 0
+		events.append({"actor": &"player", "action": &"splash", "target_index": i, "target_name": str(enemy.get("name", "적")), "hit": true, "damage": splash, "target_hp": int(enemy["hp"])})
+
+
 ## 무기는 맞힐 때마다 1씩 닳는다. 부러지면 가방의 다음 무기나 맨손으로 이어서 싸운다.
 func _wear_weapon() -> void:
 	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("wear_combat_weapon"):
@@ -863,7 +893,7 @@ func _wear_weapon() -> void:
 	else: # 전투 중에 무기를 바꿨다
 		worn["used"] = 1
 		weapon_wear.append(worn)
-	if bool(worn["broken"]):
+	if bool(worn["broken"]) or int(worn["left"]) <= 0:
 		sync_from_game_state()
 
 
@@ -872,11 +902,14 @@ func _sync_weapon() -> void:
 	var weapon: Dictionary = _game_state.call("get_combat_weapon") as Dictionary if _game_state.has_method("get_combat_weapon") else {}
 	player["hit_penalty"] = int(_game_state.call("get_weapon_hit_penalty", weapon)) if not weapon.is_empty() else 0
 	player["weapon_bonus"] = 0
+	var stats: Dictionary = _game_state.WEAPON_STATS.get(str(weapon.get("id", "")), {}) if _is_firing() else {}
+	player["splash_pct"] = int(stats.get("splash_pct", 0))
+	player["first_shot_bonus"] = int(stats.get("first_shot_bonus", 0)) if turn_count <= 0 else 0
 	if weapon.is_empty():
 		return
 	var equipment: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
 	player["weapon_bonus"] = int(equipment.get("weapon_bonus", 0))
-	if (_game_state.call("get_equipped_item", "weapon") as Dictionary).is_empty():
+	if bool(_game_state.call("is_using_bag_weapon")):
 		player["weapon_bonus"] += int(_game_state.call("get_gear_bonus", weapon, "weapon_bonus"))
 
 
@@ -1051,6 +1084,7 @@ func get_result() -> Dictionary:
 		"reward_cards": rewards_copy,
 		"consumed_card_ids": _consumed_card_ids.duplicate(),
 		"weapon_wear": weapon_wear.duplicate(true),
+		"fire_noise": fire_noise,
 		"ap_spent": _total_ap_spent,
 		"hp_penalty": _total_hp_penalty,
 		"log": _turn_log.duplicate(true),

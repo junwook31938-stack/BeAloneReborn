@@ -23,7 +23,9 @@ const SURVIVOR_CHANCE: float = 0.12    # 아무 일도 없던 이동 끝에 만�
 const EVAC_DISTANCE: Vector2i = Vector2i(6, 8) # 대피 지점까지 걷는 칸 수 (최소, 최대)
 const LAB_DISTANCE: Vector2i = Vector2i(5, 8)
 const LAB_CLUE_CHANCE: Dictionary = {&"city": 0.20, &"ruins": 0.08} # 채집 1회당
-const LAB_MATERIALS: Array[String] = ["antibiotics", "syringe"]
+const LAB_NEAR_DISTANCE: int = 12       # 단서가 가리킬, 이미 있는 연구소를 찾는 거리
+const LAB_AP: int = 1
+const LAB_ITEMS: Array[String] = ["mutation_sample", "culture_reagent"] # 서로 다른 특수 타일에서 나오는 희귀 아이템
 const MUTATION_CHANCE: float = 0.30    # 중증(감염 70 이상)인 채로 맞는 아침마다
 const MUTATION_GOAL: int = 2
 
@@ -40,10 +42,9 @@ const STORY_EVENTS: Dictionary = {
 	},
 	EVENT_LAB: {
 		"title": "버려진 연구소",
-		"description": "비상 전원이 아직 살아 있습니다. 재료만 있으면 백신을 만들어 볼 수 있습니다.",
+		"description": "비상 전원이 아직 살아 있습니다. 재료를 모두 갖추면 백신을 완성할 수 있습니다.",
 		"threat": &"medium",
 		"art_path": "res://art/pois/card_supply_post.png",
-		"check": {"stat": "medicine", "dc": 7, "items": {"medkit": 2, "disinfectant": 1}},
 	},
 	EVENT_MUTATION: {
 		"title": "변이의 징후",
@@ -123,9 +124,14 @@ static func roll_lab_clue(state: Node, grid: HexGrid, terrain: StringName, roll:
 	var progress: Dictionary = state.get("ending_progress")
 	if bool(progress["lab_clue"]) or roll >= float(LAB_CLUE_CHANCE.get(terrain, 0.0)):
 		return null
-	var target: Variant = grid.find_walkable_target(grid.player_coord, LAB_DISTANCE.x, LAB_DISTANCE.y, "lab")
+	var near: Dictionary = grid.get_direction_hint_to(SpecialTiles.LAB, true)
+	var has_near: bool = bool(near["found"]) and int(near["distance"]) <= LAB_NEAR_DISTANCE
+	var target: Variant = near["coord"] if has_near else grid.find_walkable_target(grid.player_coord, LAB_DISTANCE.x, LAB_DISTANCE.y, "lab")
 	if target is Vector2i:
-		grid.set_tile_poi(target, HexGrid.POI_LAB)
+		if has_near:
+			grid.reveal_area(target, 0)
+		else:
+			grid.set_tile_poi(target, HexGrid.POI_LAB)
 		progress["lab_clue"] = true
 		progress["lab_coord"] = [target.x, target.y]
 	return target
@@ -141,12 +147,32 @@ static func should_mutate(state: Node, roll: float) -> bool:
 	return bool(state.call("is_alive")) and int(state.get("infection")) >= int(state.INFECTION_STAGE_SEVERE) and roll < MUTATION_CHANCE
 
 
-static func get_missing_materials(state: Node) -> Array[String]:
-	var missing: Array[String] = []
-	for item_id: String in LAB_MATERIALS:
-		if _find_card(state, func(card: Dictionary) -> bool: return str(card.get("id", "")) == item_id) < 0:
-			missing.append(item_id)
-	return missing
+## 백신을 만드는 조건과 지금 가진 수. id가 빈 항목은 서로 다른 의약품의 종류 수다. [{"id", "label", "have", "need"}]
+static func get_research_needs(state: Node) -> Array[Dictionary]:
+	var needs: Array[Dictionary] = []
+	for item_id: String in LAB_ITEMS:
+		needs.append({"id": item_id, "label": ForagingSystem.get_item_label(item_id, false), "have": mini(1, int(state.call("count_cards_by_id", item_id))), "need": 1})
+	var need_kinds: int = int(state.call("get_vaccine_medicine_kinds"))
+	needs.append({"id": "", "label": "서로 다른 의약품", "have": mini(need_kinds, _get_medicine_kinds(state).size()), "need": need_kinds})
+	return needs
+
+
+static func has_research_materials(state: Node) -> bool:
+	return get_research_needs(state).all(func(need: Dictionary) -> bool: return int(need["have"]) >= int(need["need"]))
+
+
+## "변이 샘플 1/1 · 배양 시약 0/1 · 서로 다른 의약품 2/4"
+static func format_research_needs(state: Node) -> String:
+	return " · ".join(get_research_needs(state).map(func(need: Dictionary) -> String: return "%s %d/%d" % [need["label"], need["have"], need["need"]]))
+
+
+static func _get_medicine_kinds(state: Node) -> Array[String]:
+	var kinds: Array[String] = []
+	for card: Dictionary in state.call("get_cards") as Array:
+		var card_id: String = str(card.get("id", ""))
+		if ForagingSystem.get_item_category(card) == ForagingSystem.ITEM_CATEGORY_MEDICINE and not kinds.has(card_id):
+			kinds.append(card_id)
+	return kinds
 
 
 static func _find_card(state: Node, matcher: Callable) -> int:
@@ -160,10 +186,6 @@ static func _find_food(state: Node) -> int:
 ## 맵 이벤트와 같은 모양의 선택지. 화면과 판정은 맵 이벤트의 것을 그대로 쓴다.
 static func build_offer(event_id: StringName, state: Node, coord: Vector2i) -> Dictionary:
 	var def: Dictionary = STORY_EVENTS[event_id]
-	var check: Dictionary = def["check"]
-	var stat: String = str(check["stat"])
-	if event_id == EVENT_LAB and int(state.call("get_effective_stat", "investigation")) > int(state.call("get_effective_stat", "medicine")):
-		stat = "investigation" # 의술과 조사 중 높은 쪽으로 도전한다
 	var progress: Dictionary = state.get("ending_progress")
 	var safe: Dictionary = {}
 	var risky: Dictionary = {}
@@ -177,15 +199,21 @@ static func build_offer(event_id: StringName, state: Node, coord: Vector2i) -> D
 				safe = {"label": "인사만 나누기", "hint": "나눌 식량이 없음 · 정신력+2 (%s)" % trust_note}
 			risky = {"label": "함께 수색하기", "hint": "신뢰도+2 · 붕대 · 실패 시 신뢰도 그대로, 정신력-6, 소음+2"}
 		EVENT_LAB:
-			var missing: Array[String] = get_missing_materials(state)
-			safe = {"label": "물러나기", "hint": "변화 없음 · 다시 들어와 도전할 수 있음"}
-			risky = {"label": "백신 합성", "hint": "항생제·주사기 소모 · 성공하면 백신 완성 · 실패 시 주사기만 잃고 감염+8"}
-			if not missing.is_empty():
+			safe = {"label": "물러나기", "tag": "대기", "hint": "변화 없음 · 재료를 모아 다시 올 수 있음"}
+			risky = {"label": "백신 만들기", "tag": "연구", "hint": "%s · AP-%d · 재료 소모" % [format_research_needs(state), LAB_AP]}
+			if not has_research_materials(state):
 				risky["disabled"] = true
-				risky["hint"] = "재료 부족: %s" % ", ".join(missing.map(func(id: String) -> String: return ForagingSystem.get_item_label(id, false)))
+				risky["hint"] = "재료 부족 · %s" % format_research_needs(state)
+			elif not bool(state.call("can_consume_ap", LAB_AP)):
+				risky["disabled"] = true
+				risky["hint"] = "행동력 부족 · %s" % format_research_needs(state)
 		EVENT_MUTATION:
 			safe = {"label": "억누르기", "hint": "감염-15 · 체력-10 · 정신력-5"}
 			risky = {"label": "받아들이기", "hint": "변이 단계+1 (%d/%d) · 체력-10 · 실패 시 체력-30, 감염+10" % [int(progress["mutations"]), MUTATION_GOAL]}
+	var check_options: Dictionary = {}
+	if def.has("check"): # 연구소는 조건만 갖추면 주사위 없이 성공한다
+		var check: Dictionary = def["check"]
+		check_options = {"label": def["title"], "stat": check["stat"], "stat_label": ForagingSystem.EVENT_STAT_LABELS[check["stat"]], "dc": int(check["dc"]), "bonus_items": check["items"]}
 	return {
 		"triggered": true,
 		"reason": &"",
@@ -198,7 +226,7 @@ static func build_offer(event_id: StringName, state: Node, coord: Vector2i) -> D
 		"art_path": def["art_path"],
 		"choices": {&"safe": safe, &"risky": risky},
 		"check_type": event_id,
-		"check_options": {"label": def["title"], "stat": stat, "stat_label": ForagingSystem.EVENT_STAT_LABELS[stat], "dc": int(check["dc"]), "bonus_items": check["items"]},
+		"check_options": check_options,
 		"combat_on_fail": false,
 	}
 
@@ -233,14 +261,14 @@ static func resolve(event_id: StringName, choice: StringName, is_success: bool, 
 			note = "신뢰도 %d/%d" % [int(progress["trust"]), TRUST_GOAL]
 		EVENT_LAB:
 			if is_risky:
-				if not get_missing_materials(state).is_empty():
+				if not has_research_materials(state):
 					return {"ok": false, "reason": &"missing_materials"}
-				for item_id: String in LAB_MATERIALS:
-					if is_success or item_id == "syringe":
-						state.call("remove_card_at", _find_card(state, func(card: Dictionary) -> bool: return str(card.get("id", "")) == item_id))
-				progress["vaccine_made"] = is_success
-				deltas["infection"] = 0 if is_success else 8
-				note = "백신 완성" if is_success else "합성 실패"
+				if not bool(state.call("consume_ap", LAB_AP)):
+					return {"ok": false, "reason": &"insufficient_ap"}
+				for item_id: String in LAB_ITEMS + _get_medicine_kinds(state).slice(0, int(state.call("get_vaccine_medicine_kinds"))):
+					state.call("remove_card_by_id", item_id)
+				progress["vaccine_made"] = true
+				note = "백신 완성"
 		EVENT_MUTATION:
 			deltas["hp"] = -10
 			if not is_risky:

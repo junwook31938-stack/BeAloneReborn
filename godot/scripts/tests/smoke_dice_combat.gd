@@ -444,5 +444,44 @@ func _initialize() -> void:
 	assert(charm_sess.outcome == &"fled", "도주 보너스가 실제 판정에 반영되어야 함")
 	print("[PASS] 11. 유물 도주 보너스의 표시 확률·실제 판정 반영 확인")
 
+	# 12) 총: 맞든 빗나가든 1발, 0이 되어도 부서지지 않고 보너스가 사라진다
+	var gun_session: GDScript = load("res://scripts/core/combat_session.gd")
+	gs.reset_state(false)
+	gs.clear_cards()
+	gs.add_card({"id": "pistol", "durability": 2})
+	gs.equip_card_at(0)
+	gs.refill_ap()
+	gs.stat_exp.clear()
+	assert(gs.get_gear_bonus(gs.get_equipped_item("weapon"), "weapon_bonus") == 6, "권총 공격력은 +6이어야 함")
+	var gun_fight = gun_session.new({}, [{"preset": &"zombie", "hp": 500, "max_hp": 500, "agility": 3, "apply_day_scaling": false}], gs, 11)
+	for shot: Array in [[1, 1], [6, 0]]: # [명중 주사위, 남는 탄약]
+		gun_fight.player["hp"] = 100
+		gun_fight.set_forced_rolls([shot[0], 6 if shot[0] == 1 else 1, 3])
+		gun_fight.execute_action(&"attack")
+		assert(int(gs.get_equipped_item("weapon").get("durability", -1)) == shot[1], "한 번 쏠 때마다 탄약이 1씩 줄어야 함")
+	assert(gun_fight.fire_noise == 8 and int(gun_fight.player["weapon_bonus"]) == 0, "소음은 발마다 +4, 빈 총은 보너스가 없어야 함")
+	assert(gs.get_equipped_item("weapon").get("id", "") == "pistol" and gs.get_gear_bonus(gs.get_equipped_item("weapon"), "weapon_bonus") == 0, "빈 총은 부서지지 않아야 함")
+	assert(int(gs.stat_exp.get("strength", 0)) == 0 and gun_fight._growth_exp["strength"] == 0, "총은 근력 경험을 주지 않아야 함")
+	gun_fight.player["hp"] = 100
+	gun_fight.execute_action(&"attack")
+	assert(gun_fight.fire_noise == 8 and gs.get_equipped_item("weapon")["durability"] == 0, "빈 총으로 때리면 소음도 탄약도 쓰지 않아야 함")
+	gs.add_card({"id": "axe"})
+	assert(gs.get_combat_weapon()["id"] == "axe", "총이 비면 가방의 근접 무기를 써야 함")
+	# 산탄총은 다른 적에게도 절반, 사냥용 소총은 첫 발만 +3
+	for gun_id: String in ["shotgun", "hunting_rifle"]:
+		gs.reset_state(false)
+		gs.clear_cards()
+		gs.add_card({"id": gun_id, "durability": 3})
+		gs.equip_card_at(0)
+		gs.refill_ap()
+		var fight = gun_session.new({}, [{"preset": &"zombie", "hp": 90, "max_hp": 90, "apply_day_scaling": false}, {"preset": &"zombie", "hp": 90, "max_hp": 90, "apply_day_scaling": false}], gs, 11)
+		assert(int(fight.compute_hit_chance()["first_shot_bonus"]) == (3 if gun_id == "hunting_rifle" else 0), "첫 사격 보너스 불일치")
+		fight.set_forced_rolls([6, 1, 4])
+		fight.execute_action(&"attack")
+		var dealt: Array = [90 - int(fight.enemies[0]["hp"]), 90 - int(fight.enemies[1]["hp"])]
+		assert(dealt[0] > 0 and dealt[1] == (maxi(1, dealt[0] / 2) if gun_id == "shotgun" else 0), "%s 피해가 어긋남: %s" % [gun_id, dealt])
+		assert(int(fight.compute_hit_chance()["first_shot_bonus"]) == 0, "첫 사격 보너스는 한 번이어야 함")
+	print("[PASS] 12. 총의 탄약 소모·빈 총·소음·산탄·첫 사격 확인")
+
 	gs.free()
 	quit(0)

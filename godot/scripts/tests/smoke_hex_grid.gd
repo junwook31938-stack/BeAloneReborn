@@ -572,5 +572,44 @@ func _initialize() -> void:
         for p: Dictionary in pieces:
             assert(is_zero_approx(fposmod(float(p["rotation_deg"]) + 90.0, 60.0)), "조각 회전은 -90° + 60°*k여야 함")
     print("[PASS] V2-16. 강·도로 생성·연결·안개 구분·구버전 세이브 확장 확인")
+    # 특수 타일: 시드마다 연구소가 하나는 있고, 11종이 모두 나오며, 지형 규칙을 지킨다
+    var seen_types: Dictionary = {}
+    for special_seed: int in range(1, 9):
+        var sg = hex_script.new()
+        sg.generate_demo_map(3, special_seed * 7919)
+        sg.expand_around(Vector2i.ZERO, 16)
+        assert(sg.get_special_coords().any(func(c: Vector2i) -> bool: return sg.get_special_type(c) == &"research_lab"), "맵마다 연구소가 하나는 있어야 함 (시드 %d)" % special_seed)
+        for c: Vector2i in sg.get_special_coords():
+            var special_type: StringName = sg.get_special_type(c)
+            seen_types[special_type] = true
+            assert(sg.is_passable(c) and not sg.is_road_tile(c) and sg.get_special_tile(c)["special_category"] == SpecialTiles.TYPES[special_type]["category"], "특수 타일 배치 규칙 위반")
+        var same = hex_script.new()
+        same.generate_demo_map(3, special_seed * 7919)
+        same.expand_around(Vector2i.ZERO, 16)
+        assert(same.get_special_coords() == sg.get_special_coords(), "같은 시드는 특수 타일도 같아야 함")
+    assert(seen_types.size() == SpecialTiles.ORDER.size(), "특수 타일 11종이 모두 나와야 함: %s" % [seen_types.keys()])
+    # 발견 정신력은 한 번만, 자연경관 +12, 건물 +6, 위험 지역 없음
+    var find_gs = gs_script.new()
+    for find: Array in [[&"hot_spring", 12], [&"hospital", 6], [&"contaminated_zone", 0]]:
+        find_gs.reset_state(false)
+        find_gs.stress = 50
+        var fg = hex_script.new(find_gs)
+        for fc: Vector2i in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(2, 0)]:
+            fg.set_tile(fc, &"plain", hex_script.VisibilityState.UNEXPLORED)
+        fg.set_tile_poi(Vector2i(1, 0), find[0])
+        fg.reveal_area(Vector2i.ZERO, 1)
+        fg.reveal_area(Vector2i.ZERO, 1)
+        assert(find_gs.stress == 50 - int(find[1]) and fg.take_discoveries().size() == 1, "%s 발견 정신력은 한 번만 +%d여야 함" % find)
+    find_gs.free()
+    # 방향 힌트
+    var hint_grid = hex_script.new()
+    for hq: int in range(-6, 7):
+        hint_grid.set_tile(Vector2i(hq, 0), &"plain", hex_script.VisibilityState.UNEXPLORED)
+    assert(not hint_grid.get_direction_hint_to("military_base")["found"], "없는 시설은 찾지 못해야 함")
+    hint_grid.set_tile_poi(Vector2i(5, 0), &"military_base")
+    hint_grid.set_tile_poi(Vector2i(-6, 0), &"military_base")
+    var hint: Dictionary = hint_grid.get_direction_hint_to("military_base")
+    assert(hint["found"] and hint["coord"] == Vector2i(5, 0) and hint["distance"] == 5 and hint["direction"] == hex_script.get_direction_label(Vector2i.ZERO, Vector2i(5, 0)), "가까운 군부대의 방향과 거리가 맞아야 함")
+    print("[PASS] 특수 타일 11종 배치·발견 정신력·방향 힌트 확인")
     print("[PASS] 캠프파이어 타일 직렬화 및 일차·소음 기반 동적 적 스폰 확인")
     quit(0)

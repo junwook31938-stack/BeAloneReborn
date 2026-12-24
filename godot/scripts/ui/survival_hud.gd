@@ -73,6 +73,7 @@ const EVENT_VIGNETTES: Dictionary = {
 	&"quarantine_crate": ["vignette_airdrop_relief_crate.png", Rect2(345, 100, 655, 368)],
 }
 const RELIC_ICON_DIR: String = "res://art/relics/" # 그림이 없으면 별표로 보여 준다
+const AMMO_ITEM_ID: String = "ammo_box"
 const TRAP_ITEM_ID: String = "snare"
 const TRAP_DEFAULT_USES: int = 4
 const NO_NOISE_SOURCE: Vector2i = Vector2i(999999, 999999)
@@ -786,6 +787,8 @@ var _death_warning_tween: Tween = null
 var _growth_notice_panel: PanelContainer = null # 행동으로 스탯이 오른 것을 알리는, 저절로 사라지는 알림
 var _growth_notice_list: VBoxContainer = null
 var _growth_notice_tween: Tween = null
+var _pending_discoveries: Array[Dictionary] = [] # 아직 알리지 못한 특수 타일 발견
+var _is_gun_firing: bool = false # 총소리를 소음에 더하는 중. 이때는 소음 이벤트를 열지 않고 전투 뒤에 적을 부른다
 var _pending_growth: Dictionary = {} # 아직 알리지 못한 성장 {스탯: 오르기 전 기본값}
 var _death_warning_ack_signature: String = ""
 
@@ -801,6 +804,9 @@ var _wash_button: Button = null
 var _collect_water_button: Button = null
 var _campfire_button: Button = null
 var _burn_nest_button: Button = null
+var _deep_search_button: Button = null
+var _radio_button: Button = null
+var _research_button: Button = null
 var _trap_button: Button = null
 var _survival_action_hint_label: Label = null
 var _dock_end_turn_button: Button = null # 행동력 표시 겸 턴 종료
@@ -1154,7 +1160,7 @@ func _finish_turn() -> int:
 
 	if "camp_context" in _game_state:
 		_game_state.set("camp_context", {
-			"campfire": bool(sleep_tile_summary.get("has_campfire", false)),
+			"campfire": bool(sleep_tile_summary.get("has_campfire", false)) or StringName(sleep_tile_summary.get("poi_type", &"")) == SpecialTiles.HOT_SPRING,
 			"cave": StringName(sleep_tile_summary.get("poi_type", &"")) == &"cave",
 		})
 	var next_day: int = int(_game_state.call("advance_day"))
@@ -1166,6 +1172,9 @@ func _finish_turn() -> int:
 		var rest_v: Variant = _game_state.call("apply_sleep_rest_recovery", zone_info)
 		if rest_v is Dictionary:
 			rest_res = rest_v as Dictionary
+	var night_grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if night_grid != null and _is_player_alive():
+		_log_special_effect(SpecialTiles.apply_stay(night_grid, _game_state, next_day))
 
 	var autosave_res: Dictionary = _handle_sleep_autosave()
 	var after_vitals: Dictionary = _game_state.call("get_vitals") as Dictionary if _game_state.has_method("get_vitals") else {}
@@ -1299,8 +1308,12 @@ func trigger_forage() -> Dictionary:
 	var card_dict: Dictionary = res.get("card", {}) as Dictionary
 	var card_display: String = _get_item_display_name(card_dict, true)
 	var ap_cost: int = int(res.get("ap_cost", 0))
+	var bonus_cards: Array = res.get("bonus_cards", []) as Array
 	if bool(res.get("card_deferred", false)) and not card_dict.is_empty():
-		present_loot_offer([card_dict], "채집 전리품")
+		present_loot_offer([card_dict] + bonus_cards, "채집 전리품")
+	for bonus_card: Dictionary in bonus_cards:
+		card_display += ", " + _get_item_display_name(bonus_card, true)
+	_append_relic_log(res.get("added_relic", {}))
 	_queue_noise_event_from_forage(res)
 	var noise_status: Dictionary = res.get("noise_status", {}) as Dictionary
 	var noise_short: String = str(noise_status.get("short_label", "소음: 조용함"))
@@ -1358,8 +1371,7 @@ func _flush_noise_event() -> bool:
 
 ## 화면 기준 방위 (타일 좌표 대신 플레이어가 바로 알아볼 수 있는 방향)
 func _get_direction_label(from_coord: Vector2i, to_coord: Vector2i) -> String:
-	var angle: float = HexGrid.axial_to_pixel(to_coord - from_coord, 1.0).angle()
-	return ["동쪽", "남동쪽", "남쪽", "남서쪽", "서쪽", "북서쪽", "북쪽", "북동쪽"][posmod(roundi(angle / (PI / 4.0)), 8)]
+	return HexGrid.get_direction_label(from_coord, to_coord)
 
 
 func _resolve_pending_noise_event(choice: StringName, pending: Dictionary, foraging: RefCounted) -> Dictionary:
@@ -1754,6 +1766,8 @@ func trigger_collect_water() -> Dictionary:
 		return res
 
 	var card_d: Dictionary = res.get("card", {}) as Dictionary
+	if int(res.get("filled", 0)) > 1:
+		_append_log("채수", "빈 물병 %d개를 모두 채웠습니다" % int(res["filled"]), COLOR_OK)
 	var filled_note: String = "빈 물병에 채움" if bool(res.get("used_empty_bottle", false)) else "신규 획득"
 	_append_log(
 		"채수",
@@ -2296,7 +2310,7 @@ func _resolve_pending_story_event(choice: StringName, pending: Dictionary, forag
 	var coord: Vector2i = pending["coord"]
 	var normalized: StringName = ForagingSystem.normalize_event_choice(choice)
 	var check_res: Dictionary = {}
-	if normalized == ForagingSystem.EVENT_CHOICE_RISKY:
+	if normalized == ForagingSystem.EVENT_CHOICE_RISKY and not (pending["check_options"] as Dictionary).is_empty():
 		check_res = foraging.call("roll_check", event_id, pending["check_options"], _game_state)
 		check_res["summary_line"] = _format_event_check_result(check_res)
 		log_check_result(check_res)
@@ -2322,7 +2336,7 @@ func _resolve_pending_story_event(choice: StringName, pending: Dictionary, forag
 		deltas_text = str(ev["story_note"]) if is_hunt and deltas_text == "효과 없음" else "%s\n%s" % [deltas_text, ev["story_note"]]
 	var color: Color = COLOR_WARN if bool(ev.get("check_failed", false)) else COLOR_OK
 	_append_log("사냥" if is_hunt else "이야기", "%s(%s): %s" % [ev["title"], ev["choice_label"], deltas_text.replace("\n", " · ")], color)
-	if not _try_finish_special_ending(coord):
+	if not _try_finish_special_ending(coord) and event_id != EndingSystem.EVENT_LAB: # 연구소에서 물러날 때는 알릴 결과가 없다
 		var card_labels: PackedStringArray = PackedStringArray()
 		for card: Dictionary in ev["added_cards"]:
 			card_labels.append(_format_event_card_label(card))
@@ -2488,6 +2502,138 @@ func _on_burn_nest_pressed() -> void:
 	_show_action_result_feedback(action_name, is_ok, _tr("ui.action.burn_nest_done", "둥지 제거 (AP-%d)", [int(res["ap_cost"])]) if is_ok else _format_survival_block_reason(res["reason"]))
 
 
+# ==============================================================================
+# 특수 타일: 발견과 진입 효과 기록, 심층 수색, 통신탑, 연구소 (규칙은 SpecialTiles와 ForagingSystem)
+# ==============================================================================
+func _get_current_special() -> StringName:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	return grid.get_special_type(grid.player_coord) if grid != null else &""
+
+
+func _format_discovery(found: Dictionary) -> String:
+	var label: String = str(SpecialTiles.TYPES[found["type"]]["label"])
+	match str(found["category"]):
+		SpecialTiles.WONDER:
+			return "새로운 자연경관 발견: %s! (정신력 +%d)" % [label, int(found["sanity"])]
+		SpecialTiles.BUILDING:
+			return "새로운 건물 발견: %s! (정신력 +%d)" % [label, int(found["sanity"])]
+	return "위험 지역 발견: %s" % label
+
+
+## 새로 찾은 특수 타일을 기록에 남긴다. 화면 알림은 다른 창이 모두 닫힌 뒤에 뜬다.
+func _announce_discoveries(grid: HexGrid) -> void:
+	for found: Dictionary in grid.take_discoveries():
+		_append_log("발견", _format_discovery(found), COLOR_WARN if str(found["category"]) == SpecialTiles.HAZARD else COLOR_OK)
+		_pending_discoveries.append(found)
+	if not _pending_discoveries.is_empty():
+		_show_growth_notice.call_deferred()
+
+
+func _log_special_effect(effect: Dictionary) -> void:
+	if int(effect.get("sanity", 0)) > 0:
+		_append_log("온천", "따뜻한 물에 몸을 녹였습니다. 체온 회복, 정신력 +%d" % int(effect["sanity"]), COLOR_OK)
+	if int(effect.get("thirst", 0)) > 0:
+		_append_log("폭포", "맑은 물을 마음껏 마셨습니다. 갈증 +%d" % int(effect["thirst"]), COLOR_OK)
+	if int(effect.get("hp", 0)) < 0:
+		_append_log("오염", "오염된 공기를 마셨습니다. 체력 %d, 감염 +%d" % [int(effect["hp"]), int(effect["infection"])], COLOR_WARN)
+	if effect.has("revealed"):
+		_append_log("정찰", "전망대에 올라 새로운 칸 %d곳을 찾았습니다" % int(effect["revealed"]), COLOR_OK)
+	if bool(effect.get("ambush", false)):
+		_append_log("위협 출현", "마을을 지키던 약탈꾼이 덤벼듭니다", COLOR_WARN)
+
+
+func _can_start_special_action() -> bool:
+	return _is_player_alive() and not _is_player_victory() and not has_pending_map_event() and not has_pending_loot_offer() and not is_manual_combat_active()
+
+
+## 지금 있는 건물이나 마을을 샅샅이 뒤진다. 찾은 것은 전리품 창으로 보여 준다.
+func trigger_deep_search(forced_die: int = 0) -> Dictionary:
+	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
+	if foraging == null or not _can_start_special_action():
+		return {"ok": false, "reason": &"action_blocked"}
+	_noise_event_deferred = true
+	var res: Dictionary = foraging.call("deep_search_tile", _get_current_player_coord(), _game_state, forced_die, use_loot_confirm_dialog)
+	_noise_event_deferred = false
+	if not bool(res["ok"]):
+		return res
+	_play_sfx(&"sfx_forage")
+	var is_success: bool = bool(res["success"])
+	var check: Dictionary = res["check"]
+	check["summary_line"] = _format_event_check_result(check)
+	log_check_result(check)
+	_play_check_dice(check)
+	_append_log("심층 수색", ("성공: 카드 %d장 (AP-%d · 소음 +%d)" if is_success else "실패: 카드 %d장만 찾음 (AP-%d · 소음 +%d)") % [(res["cards"] as Array).size(), int(res["ap_cost"]), int(res["noise"])], COLOR_OK if is_success else COLOR_CAUTION)
+	if int(res["infection_added"]) > 0:
+		_append_log("감염", "시설 수색으로 감염 +%d" % int(res["infection_added"]), COLOR_CAUTION)
+	if not (res["spawned"] as Array).is_empty():
+		_append_log("위협 출현", "소리를 듣고 적 %d무리가 2~3칸 밖에 나타났습니다" % (res["spawned"] as Array).size(), COLOR_WARN)
+	_append_relic_log(res["added_relic"])
+	refresh_from_state()
+	_sync_tile_info_from_map_view()
+	if bool(res["card_deferred"]):
+		present_loot_offer(res["cards"], "심층 수색 전리품")
+	_flush_noise_event()
+	_handle_ironman_autosave(&"deep_search")
+	return res
+
+
+func _on_deep_search_pressed() -> void:
+	var res: Dictionary = trigger_deep_search()
+	var is_ok: bool = bool(res["ok"])
+	_show_action_result_feedback(_get_action_name("deep_search"), is_ok, _tr("ui.action.deep_search_done", "카드 %d장 발견 (AP-%d)", [(res["cards"] as Array).size(), int(res["ap_cost"])]) if is_ok else _format_survival_block_reason(res["reason"]))
+
+
+## 통신탑을 가동해 주변을 보고, 연구소와 군부대의 방향을 듣는다.
+func trigger_radio() -> Dictionary:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid == null or not _can_start_special_action():
+		return {"ok": false, "reason": &"action_blocked"}
+	var res: Dictionary = SpecialTiles.activate_radio(grid, _game_state)
+	if not bool(res["ok"]):
+		return res
+	_append_log("통신탑", "통신탑을 가동했습니다. 새로운 칸 %d곳이 보입니다" % int(res["revealed"]), COLOR_OK)
+	_log_direction_hints(res["hints"])
+	_announce_discoveries(grid)
+	if _foraging_system != null:
+		_noise_event_deferred = true
+		_foraging_system.call("add_noise", SpecialTiles.RADIO_NOISE, grid.player_coord)
+		_noise_event_deferred = false
+	refresh_from_state()
+	_sync_tile_info_from_map_view()
+	_flush_noise_event()
+	_handle_ironman_autosave(&"radio")
+	return res
+
+
+func _log_direction_hints(hints: Array) -> void:
+	for hint: Dictionary in hints:
+		_append_log("단서", "%s: %s 약 %d칸" % [hint["label"], hint["direction"], int(hint["distance"])], COLOR_OK)
+
+
+func _on_radio_pressed() -> void:
+	var res: Dictionary = trigger_radio()
+	var message: String = _format_survival_block_reason(res["reason"])
+	if bool(res["ok"]):
+		var parts: PackedStringArray = PackedStringArray()
+		for hint: Dictionary in res["hints"]:
+			parts.append("%s: %s 약 %d칸" % [tr(hint["label"]), tr(hint["direction"]), int(hint["distance"])])
+		message = "\n".join(parts) if not parts.is_empty() else _tr("ui.action.radio_done", "주변이 보입니다 (AP-%d)", [int(res["ap_cost"])])
+	_show_action_result_feedback(_get_action_name("radio"), bool(res["ok"]), message)
+
+
+## 연구소 선택 창을 연다. 재료가 모자라면 무엇이 얼마나 모자란지 보여 준다.
+func trigger_research() -> Dictionary:
+	if _get_current_special() != SpecialTiles.LAB:
+		return {"ok": false, "reason": &"no_lab"}
+	if not _can_start_special_action():
+		return {"ok": false, "reason": &"action_blocked"}
+	return {"ok": present_map_event(EndingSystem.build_offer(EndingSystem.EVENT_LAB, _game_state, _get_current_player_coord())), "reason": &""}
+
+
+func _on_research_pressed() -> void:
+	trigger_research()
+
+
 ## 위기를 한 줄로 알린다: "3일 뒤 북쪽에서 좀비 떼가 옵니다", "한파가 왔습니다 (3일 남음)"
 func _format_crisis_line(crisis: Dictionary) -> String:
 	var is_horde: bool = crisis["kind"] == CrisisSystem.HORDE
@@ -2507,7 +2653,7 @@ func _try_hunting(coord: Vector2i) -> bool:
 	if has_pending_map_event() or is_manual_combat_active() or has_pending_loot_offer():
 		return false
 	if HuntingSystem.can_hunt_at(grid, coord):
-		return present_map_event(HuntingSystem.build_offer(grid, coord))
+		return present_map_event(HuntingSystem.build_offer(grid, coord, _game_state))
 	if grid.animal_trail.is_empty() or grid.animal_trail["caught"] != coord:
 		return false
 	var title: String = "덫에 걸린 %s" % HuntingSystem.SPECIES[grid.animal_trail["species"]]["label"]
@@ -2600,8 +2746,8 @@ func _format_ending_progress(id: StringName) -> String:
 			return _tr("ui.ending.survivors.progress", "생존자 무리와의 신뢰도 %d/%d", [int(progress["trust"]), EndingSystem.TRUST_GOAL])
 		EndingSystem.ENDING_VACCINE:
 			if bool(progress["lab_clue"]):
-				return _tr("ui.ending.vaccine.go", "연구소: %s · 항생제와 주사기가 필요합니다", [_format_target_direction("lab_coord")])
-			return _tr("ui.ending.vaccine.hint", "도시나 폐허를 뒤져 연구소의 단서를 찾아보세요")
+				return _tr("ui.ending.vaccine.go", "연구소: %s · %s", [_format_target_direction("lab_coord"), tr(EndingSystem.format_research_needs(_game_state))])
+			return _tr("ui.ending.vaccine.hint", "연구소를 찾으세요. 필요한 것: %s", [tr(EndingSystem.format_research_needs(_game_state))])
 		EndingSystem.ENDING_HULK:
 			return _tr("ui.ending.hulk.progress", "감염 70 이상에서 찾아오는 변이를 받아들인 횟수 %d/%d", [int(progress["mutations"]), EndingSystem.MUTATION_GOAL])
 	return _tr("ui.ending.survival.progress", "%d / %d일 생존", [int(_game_state.get("day")), _get_target_survival_days()])
@@ -2721,6 +2867,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 	var did_reset: bool = false
 	_ribbon_last_shown.clear()
 	_pending_growth.clear()
+	_pending_discoveries.clear()
 	_noise_event_queued = false
 	if grant_starter_kit and _game_state.has_method("start_new_run"):
 		_game_state.call("start_new_run", true, true)
@@ -5953,6 +6100,12 @@ func _build_bottom_action_panel() -> void:
 	_trap_button.visible = false # 덫을 가졌거나 덫 위에 있을 때만 나온다
 	_burn_nest_button = _add_action_row("burn_nest", _on_burn_nest_pressed, "res://art/items/torch.png")
 	_burn_nest_button.visible = false # 둥지 위에서만 나온다
+	_deep_search_button = _add_action_row("deep_search", _on_deep_search_pressed, "res://art/items/crowbar.png")
+	_deep_search_button.visible = false # 건물이나 약탈꾼 마을에서만 나온다
+	_radio_button = _add_action_row("radio", _on_radio_pressed, "res://art/items/radio_clue.png")
+	_radio_button.visible = false # 통신탑에서만 나온다
+	_research_button = _add_action_row("research", _on_research_pressed, "res://art/items/mutation_sample.png")
+	_research_button.visible = false # 연구소에서만 나온다
 	_cross_button = _add_action_row("cross", _on_cross_pressed, "res://art/combat/quick_icons/rope_hook.png")
 	_cross_button.visible = false # 강 옆에서만 나온다
 	_refresh_action_row_texts()
@@ -6068,6 +6221,8 @@ func _get_action_ap_cost(action_id: String) -> int:
 		return 0
 	if action_id == "burn_nest":
 		return NestSystem.BURN_AP
+	if action_id == "deep_search":
+		return SpecialTiles.DEEP_AP
 	if action_id == "cross":
 		return maxi(1, int((_get_cross_target()["crossing"] as Dictionary).get("cost", 1)))
 	return 1
@@ -6717,6 +6872,10 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	_cross_button.visible = not crossing.is_empty()
 	var on_trap: bool = _is_on_own_trap()
 	_burn_nest_button.visible = _is_on_nest()
+	var special: StringName = _get_current_special()
+	_deep_search_button.visible = SpecialTiles.can_deep_search(special)
+	_radio_button.visible = special == SpecialTiles.RADIO
+	_research_button.visible = special == SpecialTiles.LAB
 	_trap_button.visible = _game_state != null and is_instance_valid(_game_state) and (on_trap or int(_game_state.call("count_cards_by_id", TRAP_ITEM_ID)) > 0)
 	if not action_interactive:
 		var locked_reason: StringName = &"pending_map_event" if has_pending_map_event() else (&"in_combat" if is_manual_combat_active() else &"player_dead")
@@ -6772,6 +6931,14 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 		_set_action_row_state("trap", &"" if on_trap else get_place_trap_block_reason())
 	if _burn_nest_button.visible:
 		_set_action_row_state("burn_nest", NestSystem.get_burn_block_reason(_resolve_active_hex_grid(), _game_state))
+	if _deep_search_button.visible and foraging != null:
+		_set_action_row_state("deep_search", foraging.call("get_deep_search_block_reason", coord, _game_state))
+	if _radio_button.visible:
+		_set_action_row_state("radio", SpecialTiles.get_radio_block_reason(_resolve_active_hex_grid(), _game_state))
+	if _research_button.visible: # 재료가 모자라도 눌러서 무엇이 필요한지 볼 수 있다
+		_set_action_row_state("research", &"")
+		if not EndingSystem.has_research_materials(_game_state):
+			(_action_rows["research"]["reason"] as Label).text = _format_survival_block_reason(&"missing_materials")
 	if not crossing.is_empty():
 		_set_action_row_state("cross", _get_cross_block_reason(crossing))
 	var collect_hint: String = _format_survival_block_reason(collect_reason)
@@ -7521,6 +7688,10 @@ func update_tile_info(summary: Dictionary) -> void:
 		_tile_title_label.add_theme_color_override("font_color", COLOR_MUTED)
 		_tile_status_label.text = "시야 밖 · 이동/채집 정보 미확인"
 		_tile_status_label.add_theme_color_override("font_color", COLOR_MUTED)
+		var trace_line: String = _format_danger_trace(coord)
+		if not trace_line.is_empty():
+			_tile_status_label.text = trace_line
+			_tile_status_label.add_theme_color_override("font_color", COLOR_WARN)
 		if _tile_poi_label != null:
 			_tile_poi_label.visible = false
 			_tile_poi_label.text = ""
@@ -7624,6 +7795,9 @@ func update_tile_info(summary: Dictionary) -> void:
 				status_lines.append(_tr("ui.tile.animal", "%s 있음: 들어가면 사냥할 수 있음", [animal_name]))
 			&"caught":
 				status_lines.append(_tr("ui.tile.caught", "덫에 걸린 %s: 들어가면 거둠 · %d일 뒤 사라짐", [animal_name, int(animal["days_left"])]))
+	status_lines.append_array(_describe_special_tile(coord))
+	if vis_name == &"explored" and not _format_danger_trace(coord).is_empty():
+		status_lines.append(_format_danger_trace(coord))
 	if not visit_parts.is_empty():
 		status_lines.append("방문: %s" % " · ".join(visit_parts))
 	_tile_status_label.text = _get_tile_line_break().join(status_lines)
@@ -7633,7 +7807,7 @@ func update_tile_info(summary: Dictionary) -> void:
 	if _tile_poi_label != null:
 		if not poi_label.is_empty():
 			var poi_detail: String = "고갈" if depleted else ("파밍 %d회 남음" % drop_count if drop_count >= 0 else "탐색 가능")
-			_tile_poi_label.text = "시설: %s (%s)" % [poi_label, poi_detail]
+			_tile_poi_label.text = "%s: %s (%s)" % [_get_poi_category_label(coord), poi_label, poi_detail]
 			_tile_poi_label.add_theme_color_override("font_color", COLOR_MUTED if depleted else COLOR_OK)
 			_tile_poi_label.visible = true
 		else:
@@ -7671,6 +7845,36 @@ func update_tile_info(summary: Dictionary) -> void:
 
 	_refresh_tile_card_previews(summary, vis_name == &"visible")
 	_refresh_tile_action_buttons()
+
+
+func _get_poi_category_label(coord: Vector2i) -> String:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	var category: String = str(grid.get_special_tile(coord).get("special_category", "")) if grid != null else ""
+	return str(SpecialTiles.CATEGORY_LABELS.get(category, "시설"))
+
+
+## 심층 수색을 할 수 있는지와 연구소에 필요한 재료
+func _describe_special_tile(coord: Vector2i) -> PackedStringArray:
+	var lines: PackedStringArray = PackedStringArray()
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid == null or grid.get_special_type(coord).is_empty():
+		return lines
+	var tile: Dictionary = grid.get_special_tile(coord)
+	var type: StringName = tile["special_type"]
+	if SpecialTiles.can_deep_search(type):
+		lines.append(_tr("ui.tile.deep_done", "심층 수색: 마침") if bool(tile["deep_searched"]) else _tr("ui.tile.deep_ready", "심층 수색: 가능 (%dAP · 소음 +%d)", [SpecialTiles.DEEP_AP, SpecialTiles.DEEP_LOUD_NOISE if SpecialTiles.DEEP_GUARDS.has(type) else SpecialTiles.DEEP_NOISE]))
+	if type == SpecialTiles.LAB:
+		lines.append(_tr("ui.tile.research", "백신 재료: %s", [tr(EndingSystem.format_research_needs(_game_state))]))
+	elif type == SpecialTiles.CONTAMINATED:
+		lines.append(_tr("ui.tile.contaminated", "들어갈 때와 턴이 끝날 때 체력 -%d · 감염 +%d", [SpecialTiles.CONTAMINATION_HP, SpecialTiles.CONTAMINATION_INFECTION]))
+	return lines
+
+
+## 가까운 위험의 흔적 한 줄. 흔적이 없는 칸이면 빈 글자
+func _format_danger_trace(coord: Vector2i) -> String:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	var trace: StringName = SpecialTiles.get_danger_traces(grid, _game_state).get(coord, &"") if grid != null else &""
+	return _tr("ui.tile.trace.%s" % trace, str(SpecialTiles.TRACE_LABELS[trace])) if not trace.is_empty() else ""
 
 
 ## 다친 적의 남은 체력과 늪에 빠진 좀비가 가라앉기까지 남은 턴
@@ -8933,11 +9137,11 @@ func _on_vitals_changed(vitals: Dictionary) -> void:
 
 ## 특징을 처음 겪으면 활동 로그에 알린다. 도감에 없는 이름은 조용히 넘어간다.
 func _on_trait_discovered(trait_id: String) -> void:
-	for table: Dictionary in [HexGrid.TERRAIN_TRAITS, CombatSession.ENEMY_TRAITS]:
+	for table: Dictionary in [HexGrid.TERRAIN_TRAITS, SpecialTiles.TRAITS, CombatSession.ENEMY_TRAITS]:
 		for owner_id: StringName in table:
 			for entry: Array in table[owner_id]:
 				if entry[0] == trait_id and not trait_id.begins_with("enter:") and not trait_id.begins_with("near:"):
-					_append_log("도감", str(entry[1]) if HexGrid.TERRAIN_TRAITS.has(owner_id) else "%s · %s" % [DiceCombat.get_enemy_preset(owner_id).get("name", owner_id), entry[1]], COLOR_OK)
+					_append_log("도감", str(entry[1]) if table != CombatSession.ENEMY_TRAITS else "%s · %s" % [DiceCombat.get_enemy_preset(owner_id).get("name", owner_id), entry[1]], COLOR_OK)
 					return
 
 
@@ -8980,7 +9184,7 @@ func is_growth_notice_visible() -> bool:
 
 
 func _show_growth_notice() -> void:
-	if _pending_growth.is_empty() or not _ui_built or is_any_dialog_open() or is_manual_combat_active() or has_pending_map_event():
+	if (_pending_growth.is_empty() and _pending_discoveries.is_empty()) or not _ui_built or is_any_dialog_open() or is_manual_combat_active() or has_pending_map_event():
 		return
 	if _combat_session_layer != null and _combat_session_layer.visible: # 전투가 끝난 뒤 결과를 보는 중
 		return
@@ -8996,22 +9200,16 @@ func _show_growth_notice() -> void:
 		_growth_notice_panel.add_child(_growth_notice_list)
 	for old: Node in _growth_notice_list.get_children():
 		old.free()
-	var title: Label = _create_kit_label(_tr("ui.growth.title", "행동으로 스탯이 올랐습니다"), 18, COLOR_MUTED)
+	var title: Label = _create_kit_label(_tr("ui.discovery.title", "새로운 장소를 찾았습니다") if _pending_growth.is_empty() else _tr("ui.growth.title", "행동으로 스탯이 올랐습니다"), 18, COLOR_MUTED)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_growth_notice_list.add_child(title)
 	for stat_name: String in _pending_growth:
-		var row: HBoxContainer = HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 12)
-		row.add_child(_create_icon_rect(_load_cached_item_texture("res://art/ui/icons/icon_buff_stat_up.png"), 38.0))
 		var text: String = _tr("ui.growth.up", "%s %d → %d", [_get_growth_stat_name(stat_name), int(_pending_growth[stat_name]), int(_game_state.call("get_base_stat", stat_name))])
-		var label: Label = _create_kit_label("%s\n%s" % [text, _tr("ui.stat_use.%s" % stat_name, "")], 20, COLOR_TEXT)
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(label)
-		_growth_notice_list.add_child(row)
+		_add_notice_row("res://art/ui/icons/icon_buff_stat_up.png", 38.0, "%s\n%s" % [text, _tr("ui.stat_use.%s" % stat_name, "")])
+	for found: Dictionary in _pending_discoveries:
+		_add_notice_row(_get_special_art_path(found["type"]), 64.0, _format_discovery(found))
 	_pending_growth.clear()
+	_pending_discoveries.clear()
 	_growth_notice_panel.move_to_front()
 	_growth_notice_panel.visible = true
 	_layout_growth_notice()
@@ -9026,6 +9224,19 @@ func _show_growth_notice() -> void:
 		_growth_notice_tween.tween_interval(DEATH_WARNING_SECONDS)
 		_growth_notice_tween.tween_property(_growth_notice_panel, "modulate:a", 0.0, 0.6)
 		_growth_notice_tween.tween_callback(func() -> void: _growth_notice_panel.visible = false)
+
+
+func _add_notice_row(icon_path: String, icon_size: float, text: String) -> void:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 12)
+	row.add_child(_create_icon_rect(_load_cached_item_texture(icon_path), icon_size))
+	var label: Label = _create_kit_label(text, 20, COLOR_TEXT)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(label)
+	_growth_notice_list.add_child(row)
 
 
 ## 상단 바 바로 아래 가운데. 생명 위협 알림이 떠 있으면 그 아래에 놓는다.
@@ -9096,6 +9307,15 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 		_append_log("도하", _tr("ui.log.raft_broke", "%s이(가) 부서졌습니다", [_get_item_display_name({"id": move_grid.get("last_river_crossing")["item_id"]}, false)]), COLOR_CAUTION)
 	if move_grid is HexGrid:
 		_log_track_step(move_grid as HexGrid)
+		_announce_discoveries(move_grid as HexGrid)
+		_log_special_effect((move_grid as HexGrid).last_special_visit)
+		if not SpecialTiles.get_danger_traces(move_grid as HexGrid, _game_state).is_empty():
+			_game_state.call("discover_trait", "trace")
+		if not _is_player_alive(): # 오염 지대에서 쓰러졌다
+			refresh_from_state()
+			_record_run_end_if_dead()
+			_handle_ironman_autosave(&"move")
+			return
 	_action_spawned_enemy = false
 	var loud_noise: bool = false
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
@@ -9267,7 +9487,7 @@ func _on_foraging_loud_noise_triggered(event_info: Dictionary) -> void:
 ## 소음 임계치 도달: 자동 전투 대신 15~30% 확률로 소음 이벤트를 연다.
 func _on_foraging_encounter_triggered(coord: Vector2i, _total_noise: int, _threshold: int) -> void:
 	_loud_noise_logged_this_step = false
-	if _noise_event_queued or _foraging_system == null:
+	if _is_gun_firing or _noise_event_queued or _foraging_system == null:
 		return
 	if bool(_foraging_system.call("roll_noise_event", _game_state)):
 		_noise_event_queued = true
@@ -11594,6 +11814,13 @@ func get_backpack_action_preview() -> Dictionary:
 			"deterministic": true, "reason": trap_reason, "card_index": _backpack_selected_card_index, "card": selected_card.duplicate(true), "effect": {},
 			"ap_cost": 1, "predicted_card_count": card_count - 1, "card_limit": card_limit, "would_exceed_limit": card_count - 1 > card_limit,
 		}
+	if str(selected_card.get("id", "")) == AMMO_ITEM_ID and _resolve_backpack_foraging() != null:
+		var reload: Dictionary = (_resolve_backpack_foraging().call("preview_craft_deterministic", &"reload", _game_state) as Dictionary).duplicate(true)
+		reload.merge({
+			"tab": BACKPACK_TAB_USE, "is_reload": true, "can_use": bool(reload.get("can_craft", false)), "can_execute": run_interactive and bool(reload.get("can_craft", false)),
+			"card_index": _backpack_selected_card_index, "card": selected_card.duplicate(true), "effect": {},
+		}, true)
+		return reload
 	var use_entry: Dictionary = _resolve_selected_usable_entry()
 	var equip_slot: String = _get_selected_card_equip_slot()
 	if use_entry.is_empty() and not equip_slot.is_empty():
@@ -11661,6 +11888,23 @@ func _resolve_selected_dismantle_index() -> int:
 	return -1
 
 
+## 가방에서 고른 탄약 상자로 총을 채운다. 조합의 재장전과 같다.
+func _reload_gun(card_index: int) -> Dictionary:
+	var res: Dictionary = _resolve_backpack_foraging().call("craft_deterministic", &"reload", _game_state) as Dictionary
+	refresh_from_state()
+	if bool(res.get("ok", false)):
+		_play_sfx(&"sfx_craft_ok")
+		var gun: Dictionary = res["output_card"]
+		_append_log("장비", "%s 재장전 완료 (%s) (AP-%d)" % [_get_item_display_name(gun, true), _format_durability(gun), int(res.get("ap_cost", 1))], COLOR_OK)
+		_reselect_backpack_card(card_index, AMMO_ITEM_ID, false)
+		_handle_ironman_autosave(&"craft")
+	else:
+		_append_log("장비", "불가: %s" % _format_backpack_block_reason(StringName(res.get("reason", &""))), COLOR_WARN)
+	if is_backpack_modal_open():
+		_refresh_backpack_modal()
+	return res
+
+
 func trigger_backpack_primary_action() -> Dictionary:
 	if _game_state == null or not is_instance_valid(_game_state):
 		return {"ok": false, "reason": &"missing_game_state"}
@@ -11673,6 +11917,8 @@ func trigger_backpack_primary_action() -> Dictionary:
 
 	if _backpack_active_tab == BACKPACK_TAB_USE:
 		var preview: Dictionary = get_backpack_action_preview()
+		if bool(preview.get("is_reload", false)):
+			return _reload_gun(int(preview["card_index"]))
 		if not bool(preview.get("can_use", false)):
 			return {"ok": false, "reason": &"no_usable_card"}
 		var used_index: int = int(preview.get("card_index", -1))
@@ -11697,7 +11943,7 @@ func trigger_backpack_primary_action() -> Dictionary:
 		if bool(craft_res.get("ok", false)):
 			_play_sfx(&"sfx_craft_ok")
 			var out_c: Dictionary = craft_res.get("output_card", {}) as Dictionary
-			var dur_str: String = " (내구 %d)" % int(out_c.get("durability", 0)) if out_c.has("durability") else ""
+			var dur_str: String = " (%s)" % _format_durability(out_c) if out_c.has("durability") else ""
 			if bool(craft_res.get("installed", false)):
 				_append_log("거점", "%s 설치 — 거점 확보 (AP-%d)" % [_get_item_display_name(out_c, true), int(craft_res.get("ap_cost", 1))], COLOR_OK)
 				if _hex_map_view != null and is_instance_valid(_hex_map_view):
@@ -11705,6 +11951,8 @@ func trigger_backpack_primary_action() -> Dictionary:
 				_sync_tile_info_from_map_view()
 			elif bool(craft_res.get("repaired", false)):
 				_append_log("수리", "%s 수리 완료%s (AP-%d)" % [_get_item_display_name(out_c, true), dur_str, int(craft_res.get("ap_cost", 1))], COLOR_OK)
+			elif bool(craft_res.get("reloaded", false)):
+				_append_log("장비", "%s 재장전 완료%s (AP-%d)" % [_get_item_display_name(out_c, true), dur_str, int(craft_res.get("ap_cost", 1))], COLOR_OK)
 			else:
 				_append_log("조합", "%s%s 확정 제작 (AP-%d)" % [_get_item_display_name(out_c, true), dur_str, int(craft_res.get("ap_cost", 1))], COLOR_OK)
 			_handle_ironman_autosave(&"craft")
@@ -11729,7 +11977,7 @@ func trigger_backpack_primary_action() -> Dictionary:
 		for item: Variant in (dis_res.get("outputs", []) as Array):
 			if item is Dictionary:
 				var d: Dictionary = item as Dictionary
-				var tag_dur: String = "(내구%d)" % int(d.get("durability", 0)) if d.has("durability") else ""
+				var tag_dur: String = "(%s)" % _format_durability(d) if d.has("durability") else ""
 				out_labels.append("%s%s" % [_get_item_display_name(d, false), tag_dur])
 		_append_log("분해", "%s → %s 확정 분해" % [_get_item_display_name(str(dis_res.get("card_id", "")), false), ", ".join(out_labels)], COLOR_OK)
 		_handle_ironman_autosave(&"dismantle")
@@ -11797,6 +12045,8 @@ func _format_backpack_block_reason(reason: StringName) -> String:
 			return "재료 부족"
 		&"nothing_to_repair":
 			return "수리할 무기 없음"
+		&"nothing_to_reload":
+			return _tr("ui.reason.nothing_to_reload", "재장전할 총 없음")
 		&"exceeds_card_limit":
 			return _tr("ui.backpack.reason.exceeds_card_limit", "카드 상한 초과")
 		&"tile_occupied":
@@ -13269,7 +13519,7 @@ func _refresh_backpack_preview_and_action() -> void:
 				disp += "(유지)"
 			ing_strs.append(disp)
 		var out_card: Dictionary = preview.get("output_card", {}) as Dictionary
-		var out_dur: String = " (내구 %d)" % int(out_card.get("durability", 0)) if out_card.has("durability") else ""
+		var out_dur: String = " (%s)" % _format_durability(out_card) if out_card.has("durability") else ""
 		lines.append("소모: %s · AP %d" % [", ".join(ing_strs), int(preview.get("ap_cost", 1))])
 		lines.append("결과: %s%s" % [_get_item_display_name(out_card, true), out_dur])
 		if bool(preview.get("inherits_durability", false)):
@@ -13284,7 +13534,7 @@ func _refresh_backpack_preview_and_action() -> void:
 			for out_v: Variant in (preview.get("outputs", []) as Array):
 				if out_v is Dictionary:
 					var d: Dictionary = out_v as Dictionary
-					var dur_s: String = "(내구 %d)" % int(d.get("durability", 0)) if d.has("durability") else ""
+					var dur_s: String = "(%s)" % _format_durability(d) if d.has("durability") else ""
 					out_strs.append("%s%s" % [_get_item_display_name(d, false), dur_s])
 			lines.append("소모: #%d %s · AP 0" % [int(preview.get("card_index", 0)) + 1, _get_item_display_name(str(preview.get("card_id", "?")), false)])
 			lines.append("결과: %s" % ", ".join(out_strs))
@@ -13298,6 +13548,12 @@ func _refresh_backpack_preview_and_action() -> void:
 			_backpack_action_button.text = _tr("ui.backpack.execute.trap", "덫 설치 (AP 1)")
 			if not StringName(preview["reason"]).is_empty():
 				lines.append(_format_survival_block_reason(preview["reason"]))
+		elif bool(preview.get("is_reload", false)):
+			_backpack_action_button.text = _tr("ui.backpack.execute.reload", "총 재장전 (AP 1)")
+			if bool(preview["can_use"]):
+				lines.append("%s → %s" % [_get_item_display_name(preview["output_card"], false), _format_durability(preview["output_card"])])
+			else:
+				lines.append(_format_backpack_block_reason(StringName(preview.get("reason", &""))))
 		elif bool(preview.get("is_equip", false)):
 			_backpack_action_button.text = _tr("ui.backpack.equip", "장착")
 		if bool(preview.get("can_use", false)):
@@ -13318,7 +13574,7 @@ func _refresh_backpack_preview_and_action() -> void:
 		if not owned.is_empty():
 			lines.append(_tr("ui.backpack.info.count", "수량: %d장", [int(_game_state.call("count_cards_by_id", str(owned["id"])))]))
 			if owned.has("durability"):
-				lines.append(_tr("ui.backpack.info.durability", "내구도: %d", [int(owned["durability"])]))
+				lines.append(_format_durability(owned) if GameStateScript.is_firearm(str(owned["id"])) else _tr("ui.backpack.info.durability", "내구도: %d", [int(owned["durability"])]))
 
 	if bool(preview.get("would_exceed_limit", false)):
 		lines.append(_tr("ui.backpack.preview.limit_warn", "[!] 완료 후 %d/%d장 (이동 차단)", [
@@ -14730,7 +14986,9 @@ func execute_manual_combat_action(action: StringName, options: Dictionary = {}) 
 	if _active_combat_session == null or not _active_combat_session.has_method("execute_action"):
 		return {"ok": false, "reason": &"no_active_combat"}
 	var target_index: int = int(_active_combat_session.get("selected_target_index"))
+	var gun_noise_before: int = int(_active_combat_session.get("fire_noise"))
 	var report_v: Variant = _active_combat_session.call("execute_action", action, options)
+	_spread_gun_noise(int(_active_combat_session.get("fire_noise")) - gun_noise_before)
 	if not (report_v is Dictionary):
 		return {"ok": false, "reason": &"invalid_combat_report"}
 	var report: Dictionary = report_v as Dictionary
@@ -14761,6 +15019,34 @@ func execute_manual_combat_action(action: StringName, options: Dictionary = {}) 
 		_is_combat_motion = true # '연출 줄이기'에서도 쓰러진 적을 잠깐 보여 준 뒤 보상 창을 연다
 		_hold_motion_lock(COMBAT_END_HOLD_SEC)
 	return report
+
+
+## 총을 쏘면 소음이 바로 쌓인다. 다가올 적은 전투가 끝난 뒤에 정한다.
+func _spread_gun_noise(noise: int) -> void:
+	if noise <= 0 or _foraging_system == null:
+		return
+	_is_gun_firing = true
+	_foraging_system.call("add_noise", noise, _get_current_player_coord())
+	_is_gun_firing = false
+	_append_log("소음", "총소리가 멀리 퍼졌습니다 (소음 +%d)" % noise, COLOR_CAUTION)
+
+
+## 이긴 전투는 소음을 지우지만 총소리는 남긴다. 소음 1마다 10%(최대 90%) 확률로 2~3칸 밖에서 적이 다가온다.
+func _follow_gun_noise(gun_noise: int, is_victory: bool) -> void:
+	if gun_noise <= 0 or _foraging_system == null or not _is_player_alive():
+		return
+	if is_victory:
+		_is_gun_firing = true
+		_foraging_system.call("add_noise", mini(gun_noise, int(_foraging_system.get("noise_encounter_threshold"))), _get_current_player_coord())
+		_is_gun_firing = false
+	if float(_foraging_system.call("roll_unit")) >= minf(0.9, gun_noise * 0.1):
+		return
+	var here: Vector2i = _get_current_player_coord()
+	var approacher: Dictionary = _foraging_system.call("spawn_noise_approacher", here, _next_encounter_seq, _game_state, true) as Dictionary
+	if approacher.is_empty():
+		return
+	_next_encounter_seq += 1
+	_append_log("소음", "총소리를 들은 적이 %s %d칸 거리에서 다가옵니다" % [_get_direction_label(here, approacher["coord"]), HexGrid.hex_distance(here, approacher["coord"])], COLOR_WARN)
 
 
 func _finalize_manual_combat_session() -> Dictionary:
@@ -14800,6 +15086,7 @@ func _finalize_manual_combat_session() -> Dictionary:
 		_active_combat_map_enemy_coord = Vector2i(999999, 999999)
 		_active_combat_retreat_coord = Vector2i(999999, 999999)
 
+	_follow_gun_noise(int(_active_combat_session.get("fire_noise")), outcome_val == &"victory" and not _active_combat_session.has_meta("keep_noise"))
 	if bool(_active_combat_session.call("is_robbed_on_flee")):
 		_lose_item_to_robber()
 
@@ -15784,6 +16071,8 @@ func _format_combat_log_event(event: Dictionary) -> Dictionary:
 		if bool(event["escaped"]):
 			return {"text": _tr("ui.combat.log_flee_ok", "나: 도주 성공 (%d 대 %d)", rolls), "color": COLOR_OK}
 		return {"text": _tr("ui.combat.log_flee_fail", "나: 도주 실패 (%d 대 %d)", rolls), "color": COLOR_WARN}
+	if event["action"] == &"splash":
+		return {"text": _tr("ui.combat.log_splash", "산탄 → %s: 피해 %d", [enemy_name, int(event["damage"])]), "color": COLOR_OK}
 	if not event.has("hit_die"):
 		return {"text": _tr("ui.combat.log_guard", "%s: 방어 태세", [enemy_name]), "color": COLOR_MUTED}
 	var totals: Array = [int(event["attack_total"]), int(event["evade_total"])]
@@ -15822,6 +16111,16 @@ func _format_combat_result_line() -> String:
 	return " · ".join(parts)
 
 
+## 총은 "잔탄 4/6"이나 "탄약 없음", 나머지는 "내구 12"로 적는다.
+func _format_durability(card: Dictionary) -> String:
+	var card_id: String = str(card.get("id", ""))
+	if not GameStateScript.is_firearm(card_id):
+		return "내구 %d" % int(card.get("durability", 0))
+	var ammo_max: int = GameStateScript.get_max_durability(card_id)
+	var ammo: int = int(card.get("durability", ammo_max))
+	return _tr("ui.item.ammo", "잔탄 %d/%d", [ammo, ammo_max]) if ammo > 0 else _tr("ui.item.no_ammo", "탄약 없음")
+
+
 ## 이번 전투에서 닳거나 부러진 무기를 알리는 문장들
 func _get_weapon_wear_lines() -> PackedStringArray:
 	var lines: PackedStringArray = PackedStringArray()
@@ -15829,7 +16128,9 @@ func _get_weapon_wear_lines() -> PackedStringArray:
 		return lines
 	for worn: Dictionary in _active_combat_session.get("weapon_wear") as Array:
 		var weapon_name: String = _get_item_display_name(worn["card"], false)
-		if bool(worn["broken"]):
+		if bool(worn.get("is_firearm", false)):
+			lines.append(_tr("ui.combat.gun_empty" if int(worn["left"]) <= 0 else "ui.combat.gun_used", "%s 탄약 -%d (잔탄 %d/%d)", [weapon_name, int(worn["used"]), int(worn["left"]), int(worn["max"])]))
+		elif bool(worn["broken"]):
 			lines.append(_tr("ui.combat.weapon_broken", "%s 부러짐 (내구도 -%d)", [weapon_name, int(worn["used"])]))
 		else:
 			lines.append(_tr("ui.combat.weapon_wear", "%s 내구도 -%d (남은 내구도 %d/%d)", [weapon_name, int(worn["used"]), int(worn["left"]), int(worn["max"])]))
@@ -15897,16 +16198,19 @@ func _refresh_manual_combat_ui() -> void:
 	var w_bonus: int = int(hit_info.get("weapon_bonus", 0))
 	var attack_power: int = int(hit_info.get("attack_power", 0))
 	var high_bonus: int = int(hit_info.get("first_attack_bonus", 0))
-	_combat_modifier_label.text = _tr("ui.combat.modifier", "공격 수정치 +%d\n근력 +%d · %s +%d", [attack_power, attack_power - w_bonus - high_bonus, _get_combat_weapon_name(w_bonus), w_bonus])
+	var first_shot: int = int(hit_info.get("first_shot_bonus", 0))
+	_combat_modifier_label.text = _tr("ui.combat.modifier", "공격 수정치 +%d\n근력 +%d · %s +%d", [attack_power, attack_power - w_bonus - high_bonus - first_shot, _get_combat_weapon_name(w_bonus), w_bonus])
 	if high_bonus > 0:
 		_combat_modifier_label.text += "\n" + _tr("ui.combat.high_ground", "언덕 +%d (첫 공격)", [high_bonus])
+	if first_shot > 0:
+		_combat_modifier_label.text += "\n" + _tr("ui.combat.first_shot", "첫 사격 +%d", [first_shot])
 	if int(hit_info.get("hit_penalty", 0)) > 0:
 		_combat_modifier_label.text += "\n" + _tr("ui.combat.hit_penalty", "명중 -%d (무거운 무기)", [int(hit_info["hit_penalty"])])
 	var held_weapon: Dictionary = _game_state.call("get_combat_weapon") as Dictionary if _game_state != null and _game_state.has_method("get_combat_weapon") else {}
 	var max_durability: int = GameStateScript.get_max_durability(str(held_weapon.get("id", "")))
 	if max_durability > 0:
 		var durability_left: int = int(held_weapon.get("durability", max_durability))
-		_combat_modifier_label.text += "\n" + _tr("ui.combat.durability", "내구도 %d/%d", [durability_left, maxi(max_durability, durability_left)])
+		_combat_modifier_label.text += "\n" + (_format_durability(held_weapon) if GameStateScript.is_firearm(str(held_weapon["id"])) else _tr("ui.combat.durability", "내구도 %d/%d", [durability_left, maxi(max_durability, durability_left)]))
 	_combat_hit_chance_label.text = "%d%%" % hit_pct
 	var hit_color: Color = COLOR_OK if hit_pct >= 65 else (COLOR_CAUTION if hit_pct >= 40 else COLOR_WARN)
 	_combat_hit_chance_label.add_theme_color_override("font_color", hit_color)
@@ -15932,6 +16236,8 @@ func _refresh_manual_combat_ui() -> void:
 	_combat_modifier_label.text = _combat_modifier_label.text.replace("\n", " · ")
 	if _combat_attack_sub_label != null:
 		_combat_attack_sub_label.text = _tr("ui.combat.attack_sub", "대상: %s", [selected_enemy_name])
+		if GameStateScript.is_firearm(str(held_weapon.get("id", ""))):
+			_combat_attack_sub_label.text += " · %s %s" % [_get_item_display_name(held_weapon, false), _format_durability(held_weapon)]
 	if _combat_flee_sub_label != null:
 		_combat_flee_sub_label.text = _tr("ui.combat.flee_sub", "성공률 %d%% (옆 칸으로 후퇴)", [flee_pct])
 		if bool(_active_combat_session.call("has_robber")) and int(_game_state.call("get_card_count")) > 0:
@@ -16580,15 +16886,21 @@ func _create_guide_heading(key: String, fallback: String) -> Label:
 
 
 func _get_terrain_name(terrain: StringName) -> String:
+	if SpecialTiles.TYPES.has(terrain):
+		return str(SpecialTiles.TYPES[terrain]["label"])
 	return _tr("ui.terrain.%s" % terrain, str((HexGrid.TERRAIN_TABLE[terrain] as Dictionary)["label"]))
+
+
+func _get_tile_traits(terrain: StringName) -> Array:
+	return SpecialTiles.TRAITS[terrain] if SpecialTiles.TRAITS.has(terrain) else HexGrid.TERRAIN_TRAITS[terrain]
 
 
 ## 검색어가 이름이나 이미 겪은 특징에 들어 있는 지형 목록 (도감 순서)
 func get_tile_guide_entries(search_query: String = "") -> Array[StringName]:
 	var query: String = search_query.strip_edges().to_lower()
-	return HexGrid.TERRAIN_GUIDE_ORDER.filter(func(terrain: StringName) -> bool:
-		var words: PackedStringArray = PackedStringArray([_get_terrain_name(terrain)])
-		for entry: Array in HexGrid.TERRAIN_TRAITS[terrain]:
+	return (HexGrid.TERRAIN_GUIDE_ORDER + SpecialTiles.ORDER).filter(func(terrain: StringName) -> bool:
+		var words: PackedStringArray = PackedStringArray([tr(_get_terrain_name(terrain))])
+		for entry: Array in _get_tile_traits(terrain):
 			if _is_trait_known(entry[0]):
 				words.append(tr(entry[1]))
 		return query.is_empty() or " ".join(words).to_lower().contains(query)
@@ -16596,7 +16908,7 @@ func get_tile_guide_entries(search_query: String = "") -> Array[StringName]:
 
 
 func _refresh_tile_guide() -> void:
-	_enemy_intel_list_header_label.text = _tr("ui.guide.tile_count", "지형 %d종", [HexGrid.TERRAIN_GUIDE_ORDER.size()])
+	_enemy_intel_list_header_label.text = _tr("ui.guide.tile_count", "지형 %d종", [HexGrid.TERRAIN_GUIDE_ORDER.size() + SpecialTiles.ORDER.size()])
 	_clear_container_children(_enemy_intel_list_vbox)
 	var terrains: Array[StringName] = get_tile_guide_entries(_enemy_intel_search_query)
 	_tile_guide_panel.visible = not terrains.is_empty()
@@ -16624,10 +16936,14 @@ func _refresh_tile_guide() -> void:
 		)
 		_enemy_intel_list_vbox.add_child(row)
 
-	var info: Dictionary = HexGrid.TERRAIN_TABLE[_guide_terrain] as Dictionary
 	_tile_guide_name_label.text = _get_terrain_name(_guide_terrain)
 	_tile_guide_art.texture = _get_terrain_art(_guide_terrain)
 	_clear_container_children(_tile_guide_facts_grid)
+	_tile_guide_traits_label.text = "\n".join(_format_guide_traits(_get_tile_traits(_guide_terrain)))
+	if SpecialTiles.TYPES.has(_guide_terrain):
+		_refresh_special_guide()
+		return
+	var info: Dictionary = HexGrid.TERRAIN_TABLE[_guide_terrain] as Dictionary
 	var sight: int = int(info.get("vision_bonus", 0)) - int(info["vision_penalty"])
 	var forage: Dictionary = ForagingSystem.FORAGE_TABLE.get(_guide_terrain, {}) as Dictionary
 	var can_forage: bool = bool(info["forageable"]) and not (forage.get("drops", []) as Array).is_empty()
@@ -16635,7 +16951,6 @@ func _refresh_tile_guide() -> void:
 	_add_guide_fact(_tr("ui.guide.cover", "숨기"), _tr("ui.guide.yes", "가능") if bool(info["provides_cover"]) else _tr("ui.guide.no", "불가"))
 	_add_guide_fact(_tr("ui.guide.sight", "이 칸에서 시야"), _format_signed(sight) if sight != 0 else _tr("ui.guide.normal", "보통"))
 	_add_guide_fact(_tr("ui.guide.forage", "채집"), _tr("ui.guide.forage_cost", "AP %d · 소음 %d", [int(forage["ap_cost"]), int(forage["noise"])]) if can_forage else _tr("ui.guide.no", "불가"))
-	_tile_guide_traits_label.text = "\n".join(_format_guide_traits(HexGrid.TERRAIN_TRAITS[_guide_terrain]))
 
 	_clear_container_children(_tile_guide_drops_row)
 	if not can_forage:
@@ -16647,7 +16962,32 @@ func _refresh_tile_guide() -> void:
 		_tile_guide_drops_row.add_child(_create_item_card({"name": "TileDrop_%s" % drop["id"], "card": {"id": drop["id"]}, "width": 106.0}))
 
 
+## 특수 타일의 도감: 분류, 위험, 훑기, 심층 수색과 나오는 물건. 아직 찾지 못한 곳은 물건을 가린다.
+func _refresh_special_guide() -> void:
+	var spec: Dictionary = SpecialTiles.TYPES[_guide_terrain]
+	var is_known: bool = _is_trait_known("special:%s" % _guide_terrain)
+	_add_guide_fact(_tr("ui.guide.category", "분류"), str(SpecialTiles.CATEGORY_LABELS[spec["category"]]))
+	_add_guide_fact(_tr("ui.guide.risk", "위험"), str(HexGrid.RISK_LABELS[spec["risk"]]))
+	_add_guide_fact(_tr("ui.guide.forage", "채집"), _tr("ui.guide.special_forage", "%d회 · AP %d · 소음 %d", [int(spec["default_drops"]), SpecialTiles.SEARCH_AP, SpecialTiles.SEARCH_NOISE]) if int(spec["default_drops"]) > 0 else _tr("ui.guide.normal", "보통"))
+	_add_guide_fact(_tr("ui.action.deep_search", "심층 수색"), "AP %d" % SpecialTiles.DEEP_AP if SpecialTiles.can_deep_search(_guide_terrain) else _tr("ui.guide.no", "불가"))
+	_clear_container_children(_tile_guide_drops_row)
+	var drops: Array[Dictionary] = _foraging_system.call("get_poi_drop_table", SpecialTiles.to_poi(_guide_terrain)) if _foraging_system != null else ([] as Array[Dictionary])
+	if not is_known or drops.is_empty():
+		var none_label: Label = _create_combat_strip_label(_tr("ui.guide.no_drops", "없음") if is_known else "???", 13, COLOR_MUTED)
+		none_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_tile_guide_drops_row.add_child(none_label)
+		return
+	for drop: Dictionary in drops.slice(0, 5):
+		_tile_guide_drops_row.add_child(_create_item_card({"name": "TileDrop_%s" % drop["id"], "card": {"id": drop["id"]}, "width": 106.0}))
+
+
+func _get_special_art_path(type: StringName) -> String:
+	return "res://art/miniatures/poi_%s.png" % SpecialTiles.to_poi(type)
+
+
 func _get_terrain_art(terrain: StringName) -> Texture2D:
+	if SpecialTiles.TYPES.has(terrain):
+		return _load_cached_item_texture(_get_special_art_path(terrain))
 	return _hex_map_view.call("get_tile_texture", terrain) as Texture2D if _hex_map_view != null and is_instance_valid(_hex_map_view) else null
 
 

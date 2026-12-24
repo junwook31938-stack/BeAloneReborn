@@ -55,3 +55,33 @@ ITEM_HIDE_NAME,가죽,Animal Hide,毛皮
 ITEM_HIDE_DESC,"방한 외투 재료\n3장 + 밧줄","Winter coat material\n3 hides + rope","防寒コートの素材\n3枚 + ロープ"
 ITEM_AXE_NAME,도끼,Axe,斧
 ITEM_AXE_DESC,"공격 +5 · 잘 빗나감\n무거운 근접 무기","Attack +5, often misses\nHeavy melee weapon","攻撃 +5・外れやすい\n重い近接武器"
+ITEM_PISTOL_NAME,권총,Pistol,拳銃
+ITEM_PISTOL_DESC,"공격 +6 · 6발
+소음 +4","Attack +6, 6 shots
+Noise +4","攻撃 +6・6発
+騒音 +4"
+ITEM_SHOTGUN_NAME,산탄총,Shotgun,散弾銃
+ITEM_SHOTGUN_DESC,"공격 +10 · 3발 · 소음 +8
+다른 적도 절반 피해","Attack +10, 3 shots, noise +8
+Half damage to other enemies","攻撃 +10・3発・騒音 +8
+他の敵にも半分のダメージ"
+ITEM_HUNTING_RIFLE_NAME,사냥용 소총,Hunting Rifle,猟銃
+ITEM_HUNTING_RIFLE_DESC,"공격 +8 · 4발 · 소음 +6
+첫 사격 +3 · 사냥","Attack +8, 4 shots, noise +6
+First shot +3, hunting","攻撃 +8・4発・騒音 +6
+初撃 +3・狩り"
+ITEM_AMMO_BOX_NAME,탄약 상자,Ammo Box,弾薬箱
+ITEM_AMMO_BOX_DESC,"총 한 자루를
+가득 재장전","Fully reloads
+one gun","銃を1丁
+満タンに装填"
+ITEM_MUTATION_SAMPLE_NAME,변이 샘플,Mutation Sample,変異サンプル
+ITEM_MUTATION_SAMPLE_DESC,"백신 재료
+연구소에서 사용","Vaccine material
+Use at a research lab","ワクチンの材料
+研究所で使用"
+ITEM_CULTURE_REAGENT_NAME,배양 시약,Culture Reagent,培養試薬
+ITEM_CULTURE_REAGENT_DESC,"백신 재료
+연구소에서 사용","Vaccine material
+Use at a research lab","ワクチンの材料
+研究所で使用"

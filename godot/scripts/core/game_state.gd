@@ -46,21 +46,21 @@ const DIFFICULTY_PRESETS: Dictionary = {
 		"vital_drain_pct": 60, "outdoor_drop_pct": 70, "noise_threshold_pct": 120, "zero_ap_hp_penalty": 10,
 		"enemy_hp_pct": 70, "enemy_attack_pct": 70, "enemy_count_pct": 70, "enemy_growth": [],
 		"gear_drop_pct": 200, "gear_bonus": 1,
-		"growth_max": 3, "combat_growth_max": 3,
+		"growth_max": 3, "combat_growth_max": 3, "vaccine_medicine": 3,
 	},
 	&"normal": {
 		"label": "보통", "max_ap": DEFAULT_MAX_AP, "target_days": DEFAULT_TARGET_SURVIVAL_DAYS,
 		"vital_drain_pct": 100, "outdoor_drop_pct": 100, "noise_threshold_pct": 100, "zero_ap_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY,
 		"enemy_hp_pct": 100, "enemy_attack_pct": 100, "enemy_count_pct": 100, "enemy_growth": [],
 		"gear_drop_pct": 100, "gear_bonus": 0,
-		"growth_max": 2, "combat_growth_max": 2,
+		"growth_max": 2, "combat_growth_max": 2, "vaccine_medicine": 4,
 	},
 	&"hardcore": {
 		"label": "하드코어", "max_ap": 4, "target_days": 140,
 		"vital_drain_pct": 140, "outdoor_drop_pct": 150, "noise_threshold_pct": 75, "zero_ap_hp_penalty": 30,
 		"enemy_hp_pct": 130, "enemy_attack_pct": 130, "enemy_count_pct": 130, "enemy_growth": [[30, 145], [60, 160]],
 		"gear_drop_pct": 70, "gear_bonus": 0,
-		"growth_max": 2, "combat_growth_max": 1,
+		"growth_max": 2, "combat_growth_max": 1, "vaccine_medicine": 5,
 	},
 }
 const AP_HUNGER_DRAIN_PER_AP: int = 2        # AP 1 소모당 시간 경과 허기 소폭 감소
@@ -156,6 +156,10 @@ const DEFAULT_WEAPON_BONUS: int = 2
 const DEFAULT_ARMOR_BONUS: int = 2
 const WEAPON_STATS: Dictionary = {
 	"axe": {"weapon_bonus": 5, "hit_penalty": 4},
+	# 총. splash_pct: 맞히면 나머지 적에게 주는 피해 비율. first_shot_bonus: 전투의 첫 공격에 더하는 값
+	"pistol": {"weapon_bonus": 6},
+	"shotgun": {"weapon_bonus": 10, "splash_pct": 50},
+	"hunting_rifle": {"weapon_bonus": 8, "first_shot_bonus": 3},
 }
 const BLEEDING_HP_PCT: int = 30
 const HIGH_STRESS_THRESHOLD: int = 70
@@ -336,6 +340,35 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.burn_nest_done": "둥지 제거 (AP-%d)",
 		"ui.reason.missing_torch": "횃불 필요",
 		"ui.reason.no_nest": "둥지 없음",
+		"ui.action.deep_search": "심층 수색",
+		"ui.action.deep_search_done": "카드 %d장 발견 (AP-%d)",
+		"ui.action.radio": "통신탑 가동",
+		"ui.action.radio_done": "주변이 보입니다 (AP-%d)",
+		"ui.action.research": "연구 진행",
+		"ui.reason.deep_searched": "이미 뒤진 곳",
+		"ui.reason.not_deep_searchable": "뒤질 곳 없음",
+		"ui.reason.radio_used": "이미 가동함",
+		"ui.reason.no_radio_tower": "통신탑 아님",
+		"ui.reason.no_lab": "연구소 아님",
+		"ui.reason.nothing_to_reload": "재장전할 총 없음",
+		"ui.item.ammo": "잔탄 %d/%d",
+		"ui.item.no_ammo": "탄약 없음",
+		"ui.combat.gun_used": "%s 탄약 -%d (잔탄 %d/%d)",
+		"ui.combat.gun_empty": "%s 탄약 -%d · 탄약 없음 (%d/%d)",
+		"ui.combat.first_shot": "첫 사격 +%d",
+		"ui.combat.log_splash": "산탄 → %s: 피해 %d",
+		"ui.backpack.execute.reload": "총 재장전 (AP 1)",
+		"ui.discovery.title": "새로운 장소를 찾았습니다",
+		"ui.tile.deep_ready": "심층 수색: 가능 (%dAP · 소음 +%d)",
+		"ui.tile.deep_done": "심층 수색: 마침",
+		"ui.tile.research": "백신 재료: %s",
+		"ui.tile.contaminated": "들어갈 때와 턴이 끝날 때 체력 -%d · 감염 +%d",
+		"ui.tile.trace.footprints": "흔적: 발자국. 근처에 적이 있습니다",
+		"ui.tile.trace.skull": "흔적: 해골 표지. 약탈꾼 마을이 있습니다",
+		"ui.tile.trace.contamination": "흔적: 오염. 완전 오염 지대입니다",
+		"ui.guide.category": "분류",
+		"ui.guide.risk": "위험",
+		"ui.guide.special_forage": "%d회 · AP %d · 소음 %d",
 		"ui.tile.nest": "좀비 둥지: %d일 뒤 좀비가 나옴 · 이 칸에서 횃불 1개, %dAP로 태움",
 		"ui.sleep.goal.nest": "%s %d칸의 좀비 둥지를 횃불로 태우기",
 		"ui.tile.enemy_hurt": "다친 %s: 체력 %d/%d",
@@ -596,8 +629,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.rescue.flare": "무전 단서 확보. 야외에서 조명탄을 쏘아 신호를 보내세요",
 		"ui.ending.rescue.hint": "비상 무전 신호를 찾아보세요",
 		"ui.ending.survivors.progress": "생존자 무리와의 신뢰도 %d/%d",
-		"ui.ending.vaccine.go": "연구소: %s · 항생제와 주사기가 필요합니다",
-		"ui.ending.vaccine.hint": "도시나 폐허를 뒤져 연구소의 단서를 찾아보세요",
+		"ui.ending.vaccine.go": "연구소: %s · %s",
+		"ui.ending.vaccine.hint": "연구소를 찾으세요. 필요한 것: %s",
 		"ui.ending.hulk.progress": "감염 70 이상에서 찾아오는 변이를 받아들인 횟수 %d/%d",
 		"ui.ending.survival.progress": "%d / %d일 생존",
 		"ui.log.relic_extra": "낡은 등산 배낭: %s 1장 추가",
@@ -908,6 +941,35 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.burn_nest_done": "Nest destroyed (AP-%d)",
 		"ui.reason.missing_torch": "Needs a torch",
 		"ui.reason.no_nest": "No nest here",
+		"ui.action.deep_search": "Deep Search",
+		"ui.action.deep_search_done": "Found %d cards (AP-%d)",
+		"ui.action.radio": "Use Radio Tower",
+		"ui.action.radio_done": "The area is revealed (AP-%d)",
+		"ui.action.research": "Do Research",
+		"ui.reason.deep_searched": "Already searched",
+		"ui.reason.not_deep_searchable": "Nothing to search",
+		"ui.reason.radio_used": "Already used",
+		"ui.reason.no_radio_tower": "No radio tower",
+		"ui.reason.no_lab": "Not a lab",
+		"ui.reason.nothing_to_reload": "No gun to reload",
+		"ui.item.ammo": "Ammo %d/%d",
+		"ui.item.no_ammo": "No ammo",
+		"ui.combat.gun_used": "%s ammo -%d (%d/%d left)",
+		"ui.combat.gun_empty": "%s ammo -%d · No ammo (%d/%d)",
+		"ui.combat.first_shot": "First shot +%d",
+		"ui.combat.log_splash": "Buckshot → %s: %d damage",
+		"ui.backpack.execute.reload": "Reload gun (AP 1)",
+		"ui.discovery.title": "You found a new place",
+		"ui.tile.deep_ready": "Deep search: ready (%d AP · noise +%d)",
+		"ui.tile.deep_done": "Deep search: done",
+		"ui.tile.research": "Vaccine needs: %s",
+		"ui.tile.contaminated": "On entry and turn end: HP -%d · infection +%d",
+		"ui.tile.trace.footprints": "Trace: footprints. An enemy is near",
+		"ui.tile.trace.skull": "Trace: skull sign. A raider village",
+		"ui.tile.trace.contamination": "Trace: contamination zone",
+		"ui.guide.category": "Type",
+		"ui.guide.risk": "Danger",
+		"ui.guide.special_forage": "%d times · AP %d · noise %d",
 		"ui.tile.nest": "Zombie nest: next zombie in %d d · burn it here with 1 torch, %d AP",
 		"ui.sleep.goal.nest": "Burn the zombie nest: %s, %d tiles away (torch)",
 		"ui.tile.enemy_hurt": "Wounded %s: HP %d/%d",
@@ -1168,8 +1230,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.rescue.flare": "Radio clue found. Fire a Signal Flare outdoors",
 		"ui.ending.rescue.hint": "Look for an emergency radio signal",
 		"ui.ending.survivors.progress": "Trust with the survivors %d/%d",
-		"ui.ending.vaccine.go": "Lab: %s · needs Antibiotics and a Syringe",
-		"ui.ending.vaccine.hint": "Search cities or ruins for a clue to the lab",
+		"ui.ending.vaccine.go": "Lab: %s · %s",
+		"ui.ending.vaccine.hint": "Find a research lab. You need: %s",
 		"ui.ending.hulk.progress": "Mutations accepted at 70+ infection %d/%d",
 		"ui.ending.survival.progress": "Day %d / %d",
 		"ui.log.relic_extra": "Hiking Backpack: +1 %s",
@@ -1480,6 +1542,35 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.burn_nest_done": "巣を除去 (AP-%d)",
 		"ui.reason.missing_torch": "たいまつが必要",
 		"ui.reason.no_nest": "巣がない",
+		"ui.action.deep_search": "徹底捜索",
+		"ui.action.deep_search_done": "カード%d枚を発見 (AP-%d)",
+		"ui.action.radio": "通信塔を起動",
+		"ui.action.radio_done": "周囲が見えます (AP-%d)",
+		"ui.action.research": "研究を進める",
+		"ui.reason.deep_searched": "捜索済み",
+		"ui.reason.not_deep_searchable": "捜索できない",
+		"ui.reason.radio_used": "起動済み",
+		"ui.reason.no_radio_tower": "通信塔ではない",
+		"ui.reason.no_lab": "研究所ではない",
+		"ui.reason.nothing_to_reload": "装填する銃がない",
+		"ui.item.ammo": "残弾 %d/%d",
+		"ui.item.no_ammo": "弾切れ",
+		"ui.combat.gun_used": "%s 弾薬 -%d (残弾 %d/%d)",
+		"ui.combat.gun_empty": "%s 弾薬 -%d・弾切れ (%d/%d)",
+		"ui.combat.first_shot": "初撃 +%d",
+		"ui.combat.log_splash": "散弾 → %s: ダメージ%d",
+		"ui.backpack.execute.reload": "銃を装填 (AP 1)",
+		"ui.discovery.title": "新しい場所を見つけました",
+		"ui.tile.deep_ready": "徹底捜索: 可能 (%dAP・騒音 +%d)",
+		"ui.tile.deep_done": "徹底捜索: 済み",
+		"ui.tile.research": "ワクチンの材料: %s",
+		"ui.tile.contaminated": "進入時とターン終了時に体力 -%d・感染 +%d",
+		"ui.tile.trace.footprints": "痕跡: 足跡。近くに敵がいます",
+		"ui.tile.trace.skull": "痕跡: 髑髏の標識。略奪者の村です",
+		"ui.tile.trace.contamination": "痕跡: 汚染。完全汚染地帯です",
+		"ui.guide.category": "分類",
+		"ui.guide.risk": "危険度",
+		"ui.guide.special_forage": "%d回・AP %d・騒音 %d",
 		"ui.tile.nest": "ゾンビの巣: %d日後にゾンビが出現 · このマスでたいまつ1本と%dAPで燃やす",
 		"ui.sleep.goal.nest": "%s %dマス先のゾンビの巣をたいまつで燃やす",
 		"ui.tile.enemy_hurt": "負傷した%s: HP %d/%d",
@@ -1740,8 +1831,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.rescue.flare": "無線の手がかりを確保。野外で信号弾を撃とう",
 		"ui.ending.rescue.hint": "緊急無線の信号を探そう",
 		"ui.ending.survivors.progress": "生存者たちとの信頼度 %d/%d",
-		"ui.ending.vaccine.go": "研究所: %s · 抗生物質と注射器が必要",
-		"ui.ending.vaccine.hint": "都市や廃墟で研究所の手がかりを探そう",
+		"ui.ending.vaccine.go": "研究所: %s · %s",
+		"ui.ending.vaccine.hint": "研究所を探そう。必要なもの: %s",
 		"ui.ending.hulk.progress": "感染70以上で訪れる変異を受け入れた回数 %d/%d",
 		"ui.ending.survival.progress": "%d / %d日生存",
 		"ui.log.relic_extra": "古い登山リュック: %sを1枚追加",
@@ -2248,6 +2339,11 @@ func get_difficulty() -> StringName:
 
 func get_difficulty_label() -> String:
 	return str((DIFFICULTY_PRESETS[difficulty] as Dictionary)["label"])
+
+
+## 백신을 만들 때 있어야 하는 서로 다른 의약품의 종류 수
+func get_vaccine_medicine_kinds() -> int:
+	return _get_difficulty_int("vaccine_medicine")
 
 
 func _get_difficulty_int(key: String) -> int:
@@ -4439,6 +4535,9 @@ func evaluate_sleep_zone(tile_summary: Dictionary = {}, noise_summary: Dictionar
 	elif has_shelter:
 		is_safe = true
 		reason = "거점 확보"
+	elif poi_type == SpecialTiles.HOT_SPRING:
+		is_safe = true
+		reason = "온천 휴식"
 	elif poi_type == &"house" or poi_type == &"tent" or poi_type == &"supply_post":
 		is_safe = true
 		reason = "%s 은신처" % (poi_label if not poi_label.is_empty() else "시설")
@@ -4631,8 +4730,10 @@ static func infer_equipment_slot(card: Dictionary) -> String:
 		return explicit_slot
 	var cid: String = str(card.get("id", "")).strip_edges().to_lower()
 	var cat: String = str(card.get("category", "")).strip_edges().to_lower()
+	if cid == "ammo_box": # 탄약은 쥐는 장비가 아니다
+		return ""
 	if (
-		cid.contains("spear") or cid.contains("knife") or cid.contains("blade")
+		is_firearm(cid) or cid.contains("spear") or cid.contains("knife") or cid.contains("blade")
 		or cid.contains("bat") or cid.contains("axe") or cid.contains("bow")
 		or cid.contains("gun") or cid.contains("club") or cid.contains("sword")
 		or cid.contains("crowbar") or cid.contains("weapon")
@@ -4756,23 +4857,46 @@ func get_equipment_bonuses() -> Dictionary:
 func get_gear_bonus(item: Dictionary, field: String) -> int:
 	var fallback: int = DEFAULT_ARMOR_BONUS
 	if field == "weapon_bonus":
+		if is_empty_firearm(item):
+			return 0 # 빈 총은 때리는 데 도움이 되지 않는다
 		fallback = int((WEAPON_STATS.get(str(item.get("id", "")), {}) as Dictionary).get("weapon_bonus", DEFAULT_WEAPON_BONUS))
 	return maxi(1, int(item.get(field, fallback))) + _get_difficulty_int("gear_bonus")
 
 
-## 전투에서 쓰는 무기. 장착한 것이 없으면 가방에서 공격력이 가장 높은 무기를 꺼내 쓴다. 맨손이면 빈 값.
+static func _get_item_definition(card_id: String) -> Dictionary:
+	return load("res://scripts/core/foraging_system.gd").get_item_definition(card_id) as Dictionary
+
+
+## 총의 durability는 남은 탄약이다. 0이 되어도 부서지지 않고, 수리가 아니라 재장전으로 채운다.
+static func is_firearm(card_id: String) -> bool:
+	return bool(_get_item_definition(card_id).get("is_firearm", false))
+
+
+static func is_empty_firearm(card: Dictionary) -> bool:
+	var card_id: String = str(card.get("id", ""))
+	return is_firearm(card_id) and int(card.get("durability", get_max_durability(card_id))) <= 0
+
+
+static func get_fire_noise(card_id: String) -> int:
+	return int(_get_item_definition(card_id).get("fire_noise", 0))
+
+
+## 전투에서 쓰는 무기. 장착한 것이 없거나 탄약이 떨어진 총이면 가방에서 공격력이 가장 높은 근접 무기를 꺼내 쓴다. 맨손이면 빈 값.
 func get_combat_weapon() -> Dictionary:
 	var equipped: Dictionary = get_equipped_item("weapon")
-	if not equipped.is_empty():
-		return equipped
-	var index: int = _find_bag_weapon()
-	return _cards[index].duplicate(true) if index >= 0 else {}
+	var index: int = _find_bag_weapon() if is_using_bag_weapon() else -1
+	return _cards[index].duplicate(true) if index >= 0 else equipped
+
+
+func is_using_bag_weapon() -> bool:
+	var equipped: Dictionary = get_equipped_item("weapon")
+	return (equipped.is_empty() or is_empty_firearm(equipped)) and _find_bag_weapon() >= 0
 
 
 func _find_bag_weapon() -> int:
 	var best: int = -1
 	for i: int in range(_cards.size()):
-		if infer_equipment_slot(_cards[i]) != "weapon":
+		if infer_equipment_slot(_cards[i]) != "weapon" or is_firearm(str(_cards[i].get("id", ""))): # 총은 장착해야만 쏜다
 			continue
 		if best < 0 or get_gear_bonus(_cards[i], "weapon_bonus") > get_gear_bonus(_cards[best], "weapon_bonus"):
 			best = i
@@ -4784,15 +4908,16 @@ static func get_weapon_hit_penalty(weapon: Dictionary) -> int:
 
 
 static func get_max_durability(card_id: String) -> int:
-	return int((load("res://scripts/core/foraging_system.gd").get_item_definition(card_id) as Dictionary).get("durability", 0))
+	var definition: Dictionary = _get_item_definition(card_id)
+	return int(definition.get("max_durability", definition.get("durability", 0)))
 
 
-## 전투에서 쓰는 무기의 내구도를 깎고 0이 되면 없앤다. {"card", "left", "max", "broken"}, 맨손이면 빈 값.
+## 전투에서 쓰는 무기의 내구도를 깎고 0이 되면 없앤다. 총은 탄약이 떨어져도 남는다. {"card", "left", "max", "broken", "is_firearm"}, 맨손이면 빈 값.
 ## 전투 도중에 부르므로 시그널은 보내지 않는다. 화면은 HUD가 행동이 끝난 뒤 새로 그린다.
 func wear_combat_weapon(amount: int = 1) -> Dictionary:
-	var is_equipped: bool = not get_equipped_item("weapon").is_empty()
-	var index: int = -1 if is_equipped else _find_bag_weapon()
-	if not is_equipped and index < 0:
+	var index: int = _find_bag_weapon() if is_using_bag_weapon() else -1
+	var is_equipped: bool = index < 0
+	if is_equipped and (get_equipped_item("weapon").is_empty() or is_empty_firearm(_equipped_items["weapon"])):
 		return {}
 	var weapon: Dictionary = _equipped_items["weapon"] if is_equipped else _cards[index]
 	var max_durability: int = get_max_durability(str(weapon.get("id", "")))
@@ -4800,8 +4925,9 @@ func wear_combat_weapon(amount: int = 1) -> Dictionary:
 		return {}
 	var left: int = maxi(0, int(weapon.get("durability", max_durability)) - amount)
 	weapon["durability"] = left
-	var report: Dictionary = {"card": weapon.duplicate(true), "left": left, "max": maxi(max_durability, left), "broken": left <= 0}
-	if left <= 0:
+	var is_gun: bool = is_firearm(str(weapon.get("id", "")))
+	var report: Dictionary = {"card": weapon.duplicate(true), "left": left, "max": maxi(max_durability, left), "broken": left <= 0 and not is_gun, "is_firearm": is_gun}
+	if left <= 0 and not is_gun:
 		if is_equipped:
 			_equipped_items["weapon"] = {}
 		else:
@@ -4817,7 +4943,7 @@ func get_repair_target() -> Dictionary:
 	weapons.append_array(_cards)
 	for i: int in range(weapons.size()):
 		var card: Dictionary = weapons[i]
-		if card.is_empty() or infer_equipment_slot(card) != "weapon":
+		if card.is_empty() or infer_equipment_slot(card) != "weapon" or is_firearm(str(card.get("id", ""))): # 총은 재장전한다
 			continue
 		var limit: int = get_max_durability(str(card.get("id", "")))
 		var left: int = int(card.get("durability", limit))
@@ -4837,6 +4963,40 @@ func repair_weapon(amount: int) -> Dictionary:
 		return {}
 	var card: Dictionary = _equipped_items["weapon"] if int(target["index"]) < 0 else _cards[target["index"]]
 	card["durability"] = mini(int(target["max"]), int(target["left"]) + amount)
+	if int(target["index"]) < 0:
+		equipment_changed.emit(get_equipped_items())
+	else:
+		_emit_inventory_changed()
+	return card.duplicate(true)
+
+
+## 재장전할 총. 장착한 총이 덜 찼으면 그것, 아니면 가방에서 탄약이 가장 적게 남은 총. {"index": 가방 순번(장착 중이면 -1), "card", "left", "max"}
+func get_reload_target() -> Dictionary:
+	var best: Dictionary = {}
+	var guns: Array[Dictionary] = [get_equipped_item("weapon")]
+	guns.append_array(_cards)
+	for i: int in range(guns.size()):
+		var card_id: String = str(guns[i].get("id", ""))
+		if not is_firearm(card_id):
+			continue
+		var limit: int = get_max_durability(card_id)
+		var left: int = int(guns[i].get("durability", limit))
+		if left >= limit:
+			continue
+		if i == 0:
+			return {"index": -1, "card": guns[i], "left": left, "max": limit}
+		if best.is_empty() or left * int(best["max"]) < int(best["left"]) * limit:
+			best = {"index": i - 1, "card": guns[i].duplicate(true), "left": left, "max": limit}
+	return best
+
+
+## 재장전할 총의 탄약을 가득 채운다. 채운 카드를 돌려주고, 채울 총이 없으면 빈 값. 탄약 상자는 부르는 쪽이 치운다.
+func reload_firearm() -> Dictionary:
+	var target: Dictionary = get_reload_target()
+	if target.is_empty():
+		return {}
+	var card: Dictionary = _equipped_items["weapon"] if int(target["index"]) < 0 else _cards[target["index"]]
+	card["durability"] = int(target["max"])
 	if int(target["index"]) < 0:
 		equipment_changed.emit(get_equipped_items())
 	else:
@@ -4936,6 +5096,14 @@ func add_relic(relic: Dictionary) -> bool:
 	_sync_source_stat_modifiers()
 	stats_changed.emit(get_core_stat_details())
 	return true
+
+
+## 정해진 유물을 얻는다. 이미 가졌거나 모르는 이름이면 빈 값.
+func grant_relic(relic_id: String) -> Dictionary:
+	for relic: Dictionary in RELIC_POOL:
+		if str(relic["id"]) == relic_id and add_relic(relic):
+			return relic.duplicate(true)
+	return {}
 
 
 ## 확률 판정에 성공하면 미보유 유물 1개를 RELIC_POOL에서 뽑아 획득한다. 미획득 시 빈 Dictionary를 반환한다.
