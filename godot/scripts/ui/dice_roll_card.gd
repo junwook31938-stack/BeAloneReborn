@@ -101,6 +101,14 @@ func play(spec: Dictionary, animated: bool) -> void:
 	set_process(true)
 
 
+## 다 구른 모습을 그대로 두고 저절로 사라지지 않게 한다. 무대 크기가 바뀌면 자리만 다시 맞춘다.
+func show_result(spec: Dictionary) -> void:
+	play(spec, false)
+	set_process(false)
+	if not _stage.resized.is_connected(_apply_pose):
+		_stage.resized.connect(_apply_pose)
+
+
 func is_rolling() -> bool:
 	return visible and _time < ROLL_SEC
 

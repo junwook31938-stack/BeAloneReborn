@@ -209,7 +209,10 @@ static func build_offer(grid: HexGrid, coord: Vector2i, state: Node = null) -> D
 		"art_path": "res://art/items/card_snare.png",
 		"choices": {
 			&"safe": {"label": "그냥 보내 주기", "hint": "정신력+%d" % -LET_GO_STRESS},
-			&"risky": {"label": "사냥하기", "hint": "%s · 소음+%d · 실패 시 달아남" % [describe_cards(spec["cards"]), noise]},
+			&"risky": {"label": "사냥하기", "hint": "%s · 소음+%d · 실패 시 달아남" % [describe_cards(spec["cards"]), noise], "outcomes": [
+				{"kind": &"success", "text": "%s · 소음+%d" % [describe_cards(spec["cards"]), noise]},
+				{"kind": &"fail", "text": "동물이 달아남 · 소음+%d" % noise},
+			]},
 		},
 		"check_type": EVENT_HUNT,
 		"check_options": {"label": title, "stat": HUNT_STAT, "stat_label": ForagingSystem.EVENT_STAT_LABELS[HUNT_STAT], "dc": int(spec["dc"]), "bonus_items": bonus_items},

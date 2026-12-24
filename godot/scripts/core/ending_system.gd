@@ -197,7 +197,10 @@ static func build_offer(event_id: StringName, state: Node, coord: Vector2i) -> D
 				safe = {"label": "식량 나누기", "hint": "%s 1장 소모 · 신뢰도+1 · 정신력+4 (%s)" % [ForagingSystem.get_item_label((state.call("get_cards") as Array)[food_index], false), trust_note]}
 			else:
 				safe = {"label": "인사만 나누기", "hint": "나눌 식량이 없음 · 정신력+2 (%s)" % trust_note}
-			risky = {"label": "함께 수색하기", "hint": "신뢰도+2 · 붕대 · 실패 시 신뢰도 그대로, 정신력-6, 소음+2"}
+			risky = {"label": "함께 수색하기", "hint": "신뢰도+2 · 붕대 · 실패 시 신뢰도 그대로, 정신력-6, 소음+2", "outcomes": [
+				{"kind": &"success", "text": "신뢰도+2 · 붕대"},
+				{"kind": &"fail", "text": "신뢰도 그대로 · 정신력-6 · 소음+2"},
+			]}
 		EVENT_LAB:
 			safe = {"label": "물러나기", "tag": "대기", "hint": "변화 없음 · 재료를 모아 다시 올 수 있음"}
 			risky = {"label": "백신 만들기", "tag": "연구", "hint": "%s · AP-%d · 재료 소모" % [format_research_needs(state), LAB_AP]}
@@ -209,7 +212,10 @@ static func build_offer(event_id: StringName, state: Node, coord: Vector2i) -> D
 				risky["hint"] = "행동력 부족 · %s" % format_research_needs(state)
 		EVENT_MUTATION:
 			safe = {"label": "억누르기", "hint": "감염-15 · 체력-10 · 정신력-5"}
-			risky = {"label": "받아들이기", "hint": "변이 단계+1 (%d/%d) · 체력-10 · 실패 시 체력-30, 감염+10" % [int(progress["mutations"]), MUTATION_GOAL]}
+			risky = {"label": "받아들이기", "hint": "변이 단계+1 (%d/%d) · 체력-10 · 실패 시 체력-30, 감염+10" % [int(progress["mutations"]), MUTATION_GOAL], "outcomes": [
+				{"kind": &"success", "text": "변이 단계+1 (%d/%d) · 체력-10" % [int(progress["mutations"]), MUTATION_GOAL]},
+				{"kind": &"fail", "text": "변이 단계 그대로 · 체력-30 · 감염+10"},
+			]}
 	var check_options: Dictionary = {}
 	if def.has("check"): # 연구소는 조건만 갖추면 주사위 없이 성공한다
 		var check: Dictionary = def["check"]

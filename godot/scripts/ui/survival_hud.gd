@@ -429,10 +429,13 @@ var _popup_body: BoxContainer = null
 var _popup_art_frame: PanelContainer = null
 var _popup_text_column: VBoxContainer = null
 var _combat_arena_row: HBoxContainer = null
-var _event_safe_hint_label: Label = null
-var _event_risky_hint_label: Label = null
+var _event_safe_rows: VBoxContainer = null # 선택지별 성공·실패 줄
+var _event_risky_rows: VBoxContainer = null
+var _event_safe_chance: Label = null # 버튼 옆 성공 확률
+var _event_risky_chance: Label = null
 var _event_safe_button: Button = null
 var _event_risky_button: Button = null
+var _event_menu_button: Button = null
 
 # GDD v0.3: 전리품 [획득] / [취소] 다이얼로그 (40장 + 근력 보정 한도 제어) + 시안 B 루팅/보상 드래프트
 var _pending_loot_offer: Dictionary = {}
@@ -526,6 +529,11 @@ var _sound_controls: Array[Dictionary] = []
 var motion_enabled: bool = DisplayServer.get_name() != "headless"
 var _combat_fx: CombatFx = CombatFx.new()
 var _dice_card: DiceRollCard = null
+var _popup_dice: DiceRollCard = null # 이벤트 결과 창의 그림 위에 계속 남는 판정 주사위
+var _popup_dice_spec: Dictionary = {}
+var _last_check_spec: Dictionary = {}
+var _popup_left_column: VBoxContainer = null
+var _popup_rolls_box: PanelContainer = null
 var _is_combat_motion: bool = false # 전투 연출 중. 끝날 때까지 전투 창을 행동 전 모습으로 붙잡고 결과 창을 가린다
 var _bound_texts: Array[Dictionary] = []
 var _trimmed_icons: Dictionary = {} # 경로 -> 투명 여백을 잘라 낸 아이콘
@@ -990,7 +998,7 @@ func refresh_from_state() -> void:
 		return
 
 	if _game_state == null or not is_instance_valid(_game_state):
-		_day_label.text = "일차 - / -"
+		_day_label.text = "- / -"
 		_ap_label.text = "행동력 - / -"
 		if _top_temp_label != null:
 			_top_temp_label.text = "외기 -.-℃"
@@ -4009,8 +4017,14 @@ func _update_board_side_panels_visibility() -> void:
 		# 세로 화면에서 로그를 펼치면 같은 자리를 쓰므로 정보창을 잠시 접는다.
 		var log_covers: bool = _log_expanded and _legacy_log_bar_user_visible and bool(_last_responsive_metrics.get("is_compact", false))
 		_left_panel.visible = (not clean) or (_legacy_inspector_user_visible and chrome_visible and has_tile and not log_covers)
+	if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel) and chrome_visible:
+		_bottom_action_panel.visible = not _is_event_window_open() # 이벤트 창이 행동 버튼 자리까지 쓴다
 	_layout_clean_log_bar()
 	_refresh_end_turn_prompt()
+
+
+func _is_event_window_open() -> bool:
+	return has_pending_map_event() or _is_event_result_visible()
 
 
 func _add_dock_socket_icon(button: Button, icon_name: String) -> void:
@@ -4118,15 +4132,26 @@ func _place_combat_popup(is_event: bool) -> void:
 	_popup_is_event = is_event
 	if _combat_popup_layer == null or not is_instance_valid(_combat_popup_layer) or _last_responsive_metrics.is_empty():
 		return
+	_popup_left_column.visible = is_event
 	_popup_art_frame.visible = is_event
+	var rolls_parent: Node = _popup_left_column if is_event else _popup_text_column
+	if _popup_rolls_box.get_parent() != rolls_parent: # 이벤트 결과에서는 판정 내역을 그림 바로 아래에 둔다
+		_popup_rolls_box.get_parent().remove_child(_popup_rolls_box)
+		rolls_parent.add_child(_popup_rolls_box)
+		if not is_event:
+			rolls_parent.move_child(_popup_rolls_box, _popup_deltas_label.get_index())
+	_popup_rolls_box.modulate.a = 1.0
 	var backdrop: ColorRect = _combat_popup_layer.get_node("DialogBackdrop") as ColorRect
 	backdrop.color = _event_modal_layer.color if is_event else DIALOG_DIM_COLOR
-	backdrop.custom_minimum_size = _last_responsive_metrics["viewport_size"] if is_event else Vector2.ZERO
+	# 이벤트 창은 상단 바 아래로 내려오므로, 가림막은 그만큼 더 커야 화면을 다 덮는다
+	backdrop.custom_minimum_size = _last_responsive_metrics["viewport_size"] + Vector2(0.0, _get_clean_side_panel_top() * 2.0) if is_event else Vector2.ZERO
 	_popup_text_column.modulate.a = 1.0
 	_sync_map_interaction_lock()
 	if is_event:
 		_layout_event_window(_combat_popup_panel, _popup_body, _popup_art_frame, _popup_text_column)
 		return
+	_combat_popup_layer.offset_top = 0.0
+	_combat_popup_layer.offset_bottom = 0.0
 	_popup_text_column.custom_minimum_size = Vector2.ZERO
 	_popup_body.vertical = _is_compact_layout()
 	_popup_rolls_columns.vertical = _popup_body.vertical
@@ -4134,15 +4159,20 @@ func _place_combat_popup(is_event: bool) -> void:
 
 
 ## 이벤트 창과 그 결과 창의 공통 배치: 왼쪽에 큰 16:9 그림, 오른쪽에 글. 세로 화면에서는 위아래로 쌓는다.
+## 상단 바 아래부터 행동 버튼 자리까지 세로를 모두 쓴다.
 func _layout_event_window(panel: PanelContainer, body: BoxContainer, art_frame: Control, text_column: Control) -> void:
 	var vp: Vector2 = _last_responsive_metrics["viewport_size"]
 	var margin: float = float(_last_responsive_metrics["margin"])
 	body.vertical = _is_compact_layout()
 	var art_w: float = vp.x - margin * 2.0 - 40.0 if body.vertical else minf(vp.x * EVENT_ART_WIDTH_RATIO, vp.y * EVENT_ART_HEIGHT_RATIO * 16.0 / 9.0)
 	art_frame.custom_minimum_size = Vector2(roundf(art_w), roundf(art_w * 9.0 / 16.0))
-	art_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	text_column.custom_minimum_size = Vector2(0.0 if body.vertical else roundf(clampf(vp.x * 0.36, 320.0, 520.0)), 0.0)
-	panel.custom_minimum_size = Vector2.ZERO
+	art_frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	text_column.custom_minimum_size = Vector2(0.0 if body.vertical else roundf(clampf(vp.x - margin * 2.0 - 66.0 - art_w, 320.0, 660.0)), 0.0)
+	var top: float = _get_clean_side_panel_top()
+	var area: Control = panel.get_parent() as Control
+	area.offset_top = top
+	area.offset_bottom = -margin
+	panel.custom_minimum_size = Vector2(0.0, 0.0 if body.vertical else vp.y - top - margin)
 
 
 func _is_event_result_visible() -> bool:
@@ -4886,7 +4916,7 @@ func _build_top_dock_bar() -> void:
 	status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status_vbox.add_child(status_row)
 
-	_day_label = _create_label("1일차 / 100일", 13, COLOR_TEXT)
+	_day_label = _create_label("1 / 100", 13, COLOR_TEXT)
 	_day_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status_row.add_child(_day_label)
 
@@ -6283,7 +6313,10 @@ func _build_right_control_panel() -> void:
 	_event_body = BoxContainer.new()
 	_event_body.add_theme_constant_override("separation", 18)
 	_event_choice_box.add_child(_event_body)
-	_event_art_frame = _create_event_art_frame(_event_body)
+	var event_left: VBoxContainer = VBoxContainer.new()
+	event_left.add_theme_constant_override("separation", 8)
+	_event_body.add_child(event_left)
+	_event_art_frame = _create_event_art_frame(event_left)
 	_event_art_rect = _event_art_frame.get_child(0) as TextureRect
 
 	var event_vbox: VBoxContainer = VBoxContainer.new()
@@ -6296,23 +6329,29 @@ func _build_right_control_panel() -> void:
 	_event_title_label = _create_label("[이벤트] 선택 대기", 15, UiThemeB.COLOR_GOLD_DARK)
 	_event_title_label.clip_text = true
 	_event_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	event_vbox.add_child(_event_title_label)
+	var title_row: HBoxContainer = HBoxContainer.new()
+	event_left.add_child(title_row)
+	_event_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_row.add_child(_event_title_label)
+	# 하단 버튼이 가려지는 동안에도 저장·설정에 갈 수 있게 메뉴 버튼을 둔다
+	_event_menu_button = _create_button("", _on_console_menu_pressed)
+	_bind_tr(_event_menu_button, "ui.dock.menu", "메뉴")
+	_event_menu_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_event_menu_button.custom_minimum_size.x = 110.0
+	title_row.add_child(_event_menu_button)
 
 	_event_desc_label = _create_label("", 12, COLOR_TEXT)
 	_event_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	event_vbox.add_child(_event_desc_label)
-
-	# 하단 ACTION 버튼에서 이어지는 손동선에 맞춰 선택지를 패널 맨 아래에 세로로 쌓는다.
-	var event_btn_row: VBoxContainer = VBoxContainer.new()
-	event_btn_row.add_theme_constant_override("separation", 8)
-	event_vbox.add_child(event_btn_row)
+	event_left.add_child(_event_desc_label)
 
 	_event_safe_button = _create_button("안전 선택", _on_event_safe_pressed)
 	UiThemeB.apply_button_theme(_event_safe_button, &"secondary")
 	_event_risky_button = _create_button("위험 선택", _on_event_risky_pressed)
 	UiThemeB.apply_button_theme(_event_risky_button, &"gold")
-	_event_safe_hint_label = _add_event_choice_card(event_btn_row, _event_safe_button)
-	_event_risky_hint_label = _add_event_choice_card(event_btn_row, _event_risky_button)
+	_event_safe_rows = _add_event_choice_card(event_vbox, _event_safe_button)
+	_event_risky_rows = _add_event_choice_card(event_vbox, _event_risky_button)
+	_event_safe_chance = _event_safe_button.get_parent().get_child(1) as Label
+	_event_risky_chance = _event_risky_button.get_parent().get_child(1) as Label
 
 
 ## 이벤트 그림 액자. 판정 주사위가 이 위에서 구른다.
@@ -6328,19 +6367,85 @@ func _create_event_art_frame(parent: Control) -> PanelContainer:
 	return frame
 
 
-## 선택지 1개 = 효과 요약 + 버튼을 한 칸에 묶어, 해당 버튼의 결과만 바로 위에 보여 준다.
-func _add_event_choice_card(parent: Control, button: Button) -> Label:
+## 선택지 1개 = 버튼과 성공 확률 + 그 버튼의 결과 줄을 한 칸에 묶는다. 결과 줄을 넣을 곳을 돌려준다.
+func _add_event_choice_card(parent: Control, button: Button) -> VBoxContainer:
 	var card: PanelContainer = PanelContainer.new()
 	card.add_theme_stylebox_override("panel", _create_inset_style())
 	parent.add_child(card)
 	var box: VBoxContainer = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
+	box.add_theme_constant_override("separation", 6)
 	card.add_child(box)
-	var hint: Label = _create_label("", 11, COLOR_TEXT)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(hint)
-	box.add_child(button)
-	return hint
+	var head: HBoxContainer = HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	box.add_child(head)
+	head.add_child(button)
+	head.add_child(_create_kit_label("", 24, COLOR_TEXT))
+	var rows: VBoxContainer = VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 5)
+	box.add_child(rows)
+	return rows
+
+
+## 선택지의 결과를 성공(초록)·실패(빨강)·결과(중립) 줄로 나눠 채운다. 판정이 있으면 주사위 구성을 맨 위에 적는다.
+func _fill_event_choice_rows(rows: VBoxContainer, meta: Dictionary, check_text: String) -> void:
+	for old: Node in rows.get_children():
+		old.free()
+	if not check_text.is_empty():
+		_add_event_outcome_row(rows, _load_cached_item_texture(DiceRollCard.FACE_PATH % 5), "", check_text, COLOR_MUTED)
+	for outcome: Dictionary in meta.get("outcomes", [{"kind": &"result", "text": str(meta.get("hint", "효과 미상"))}]) as Array:
+		match StringName(outcome["kind"]):
+			&"success":
+				_add_event_outcome_row(rows, _load_cached_item_texture("res://art/ui/icons/icon_buff_stat_up.png"), _tr("ui.event.on_success", "성공"), str(outcome["text"]), COLOR_OK)
+			&"fail":
+				_add_event_outcome_row(rows, _load_cached_item_texture("res://art/ui/icons/icon_debuff_stat_down.png"), _tr("ui.event.on_fail", "실패"), str(outcome["text"]), COLOR_WARN)
+			_:
+				_add_event_outcome_row(rows, _load_cached_item_texture("res://art/ui/icons/icon_search.png"), _tr("ui.event.on_result", "결과"), str(outcome["text"]), COLOR_CAUTION)
+
+
+func _add_event_outcome_row(rows: VBoxContainer, icon: Texture2D, tag: String, text: String, color: Color) -> void:
+	var panel: PanelContainer = PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(color, 0.10), Color(color, 0.45), 1, 6, 8.0, 3.0))
+	rows.add_child(panel)
+	var line: HBoxContainer = HBoxContainer.new()
+	line.add_theme_constant_override("separation", 8)
+	panel.add_child(line)
+	line.add_child(_create_icon_rect(icon, KIT_ICON_SIZE))
+	if not tag.is_empty():
+		line.add_child(_create_kit_label(tag, MIN_FONT_SIZE, color))
+	var label: Label = _create_kit_label(text, MIN_FONT_SIZE, COLOR_TEXT)
+	label.name = "OutcomeText"
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.add_child(label)
+
+
+func _refresh_event_chance(label: Label, pct: int) -> void:
+	label.visible = pct >= 0
+	label.text = _tr("ui.event.check_chance", "성공 %d%%", [pct])
+	label.add_theme_color_override("font_color", get_event_chance_color(pct))
+
+
+static func get_event_chance_color(pct: int) -> Color:
+	if pct < 30:
+		return COLOR_WARN
+	return COLOR_OK if pct >= 70 else COLOR_TEXT
+
+
+## 선택지의 성공 확률(%). 주사위 판정은 여섯 눈을 실제 판정(roll_check)에 하나씩 넣어 센다. 확률이 없으면 -1.
+func _get_event_success_pct(event_offer: Dictionary, choice: StringName) -> int:
+	var meta: Dictionary = (event_offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
+	if meta.has("chance"):
+		return roundi(float(meta["chance"]) * 100.0)
+	var options: Dictionary = (event_offer.get("check_options", {}) as Dictionary).duplicate()
+	if choice != &"risky" or options.is_empty() or _foraging_system == null:
+		return -1
+	var wins: int = 0
+	for die: int in range(1, 7):
+		options["forced_die"] = die
+		if bool((_foraging_system.call("roll_check", event_offer["check_type"], options, _game_state) as Dictionary).get("success", false)):
+			wins += 1
+	return roundi(wins * 100.0 / 6.0)
 
 
 func _build_bottom_action_panel() -> void:
@@ -7514,10 +7619,10 @@ func _update_day_display(day_value: int) -> void:
 		return
 	var is_endless: bool = _is_endless_game_mode()
 	if is_endless:
-		_day_label.text = _tr("ui.top.day_endless", "%d일차 (무한)", [day_value])
+		_day_label.text = _tr("ui.top.day_endless", "%d", [day_value])
 	else:
 		var target_days: int = _get_target_survival_days()
-		_day_label.text = _tr("ui.top.day", "%d일차 / %d일", [day_value, target_days])
+		_day_label.text = _tr("ui.top.day", "%d / %d", [day_value, target_days])
 	_day_label.add_theme_color_override("font_color", _navy_ink(COLOR_OK if _is_player_victory() else COLOR_TEXT))
 	_refresh_day_phase_badge(day_value)
 
@@ -8784,14 +8889,25 @@ func _ensure_combat_popup() -> void:
 	_combat_popup_panel.name = "CombatPopupPanel"
 	_combat_popup_panel.custom_minimum_size = Vector2(COMBAT_POPUP_WIDTH, 0.0)
 	_combat_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_combat_popup_layer.grow_vertical = Control.GROW_DIRECTION_BOTH # 큰 가림막 때문에 늘어나도 창은 제자리에 둔다
 	_combat_popup_panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_MUTED))
 	_combat_popup_layer.add_child(_combat_popup_panel)
 
 	_popup_body = BoxContainer.new()
 	_popup_body.add_theme_constant_override("separation", 18)
 	_combat_popup_panel.add_child(_popup_body)
-	_popup_art_frame = _create_event_art_frame(_popup_body)
+	_popup_left_column = VBoxContainer.new()
+	_popup_left_column.add_theme_constant_override("separation", 8)
+	_popup_left_column.visible = false
+	_popup_body.add_child(_popup_left_column)
+	_popup_art_frame = _create_event_art_frame(_popup_left_column)
 	_popup_art_frame.visible = false
+	var dice_stage: Control = Control.new()
+	dice_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_popup_art_frame.add_child(dice_stage)
+	_popup_dice = DiceRollCard.new()
+	dice_stage.add_child(_popup_dice)
+	_popup_dice.set_stage(dice_stage)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 7)
@@ -8827,6 +8943,7 @@ func _ensure_combat_popup() -> void:
 	var rolls_box: PanelContainer = PanelContainer.new()
 	rolls_box.add_theme_stylebox_override("panel", _create_inset_style())
 	vbox.add_child(rolls_box)
+	_popup_rolls_box = rolls_box
 
 	var rolls_vbox: VBoxContainer = VBoxContainer.new()
 	rolls_vbox.add_theme_constant_override("separation", 3)
@@ -8966,14 +9083,13 @@ func _refresh_event_choice_ui() -> void:
 		_event_art_rect.texture = ev_art
 		_event_art_rect.visible = ev_art != null
 	_event_desc_label.text = desc
-	_event_safe_hint_label.text = "%s | %s" % [str(safe_meta.get("tag", "안전")), str(safe_meta.get("hint", "효과 미상"))]
-	_event_risky_hint_label.text = "%s | %s" % [str(risky_meta.get("tag", "위험")), str(risky_meta.get("hint", "효과 미상"))]
+	_fill_event_choice_rows(_event_safe_rows, safe_meta, "")
+	_fill_event_choice_rows(_event_risky_rows, risky_meta, _format_event_check_preview(_pending_map_event))
+	_refresh_event_chance(_event_safe_chance, _get_event_success_pct(_pending_map_event, &"safe"))
+	_refresh_event_chance(_event_risky_chance, _get_event_success_pct(_pending_map_event, &"risky"))
 	_layout_event_choice_box()
 	_event_safe_button.text = str(safe_meta.get("label", "안전 선택"))
 	_event_risky_button.text = str(risky_meta.get("label", "위험 선택"))
-	var check_text: String = _format_event_check_preview(_pending_map_event)
-	if not check_text.is_empty():
-		_event_risky_button.text += "\n" + check_text
 	_event_choice_box.visible = true
 	if _event_modal_layer != null:
 		_event_modal_layer.visible = true
@@ -9000,7 +9116,7 @@ func _get_stat_label(stat: String) -> String:
 	return _tr("ui.stat.%s" % stat, str(ForagingSystem.EVENT_STAT_LABELS.get(stat, stat)))
 
 
-## 위험 선택지 버튼에 붙는 판정 구성과 성공 확률. 실제 굴림과 같은 계산(roll_check)을 쓴다.
+## 위험 선택지에 적는 판정 구성. 실제 굴림과 같은 계산(roll_check)을 쓴다.
 func _format_event_check_preview(event_offer: Dictionary) -> String:
 	var options: Dictionary = (event_offer.get("check_options", {}) as Dictionary).duplicate()
 	if not options.has("bonus_items") or _foraging_system == null:
@@ -9009,11 +9125,7 @@ func _format_event_check_preview(event_offer: Dictionary) -> String:
 	var res: Dictionary = _foraging_system.call("roll_check", event_offer["check_type"], options, _game_state)
 	if not bool(res.get("ok", false)):
 		return ""
-	var win_faces: int = clampi(7 - (int(res["dc"]) - (int(res["total"]) - 1)), 0, 6)
-	return "%s · %s" % [
-		_tr("ui.event.check_formula", "주사위 + %s(%s)%s / 목표 %d", [_get_stat_label(res["stat"]), _format_signed(int(res["stat_bonus"])), _format_check_bonus_parts(res), int(res["dc"])]),
-		_tr("ui.event.check_chance", "성공 %d%%", [roundi(win_faces * 100.0 / 6.0)]),
-	]
+	return _tr("ui.event.check_formula", "주사위 + %s(%s)%s / 목표 %d", [_get_stat_label(res["stat"]), _format_signed(int(res["stat_bonus"])), _format_check_bonus_parts(res), int(res["dc"])])
 
 
 func _format_event_check_result(res: Dictionary) -> String:
@@ -9070,8 +9182,12 @@ func _layout_event_choice_box() -> void:
 	if _last_responsive_metrics.is_empty():
 		return
 	var body_size: int = clampi(roundi(float(MIN_FONT_SIZE) * float(_last_responsive_metrics["scale_factor"]) * 1.4), 15, 24)
-	for event_lbl: Label in [_event_desc_label, _event_safe_hint_label, _event_risky_hint_label]:
-		event_lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size))
+	_event_desc_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size))
+	for rows: VBoxContainer in [_event_safe_rows, _event_risky_rows]:
+		for row_label: Node in rows.find_children("*", "Label", true, false):
+			(row_label as Label).add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size - 3))
+	for button: Button in [_event_safe_button, _event_risky_button]:
+		button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size - 1))
 	_layout_event_window(_event_choice_box, _event_body, _event_art_frame, _event_text_column)
 
 
@@ -9152,6 +9268,10 @@ func _show_event_result_popup(
 	_popup_enemy_card_slot.visible = false
 	_place_combat_popup(true)
 	_combat_popup_layer.visible = true
+	_popup_dice.hide_card()
+	_popup_dice_spec = _last_check_spec if not (ev.get("check_result", {}) as Dictionary).is_empty() else {}
+	if not is_motion_locked():
+		_show_popup_dice() # 굴리는 중이면 _end_motion_lock()이 이어서 부른다
 	_update_board_side_panels_visibility()
 	if _popup_tween != null and _popup_tween.is_valid():
 		_popup_tween.kill()
@@ -9775,6 +9895,13 @@ func _dismiss_growth_notice() -> void:
 		_growth_notice_panel.visible = false
 
 
+## 직접 닫은 알림은 다시 띄우지 않는다.
+func _on_growth_notice_close_pressed() -> void:
+	_shown_growth = {}
+	_shown_discoveries = []
+	_dismiss_growth_notice()
+
+
 ## 발견한 곳으로 화면만 옮긴다. 여러 곳이면 이어서 볼 수 있게 알림을 남겨 둔다.
 func _on_discovery_goto_pressed(coord: Vector2i) -> void:
 	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("focus_coord"):
@@ -9804,7 +9931,13 @@ func _show_growth_notice() -> void:
 		old.free()
 	var title: Label = _create_kit_label(_tr("ui.discovery.title", "새로운 장소를 찾았습니다") if _pending_growth.is_empty() else _tr("ui.growth.title", "행동으로 스탯이 올랐습니다"), 18, COLOR_MUTED)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_growth_notice_list.add_child(title)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var title_row: HBoxContainer = HBoxContainer.new()
+	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_growth_notice_list.add_child(title_row)
+	title_row.add_child(title)
+	_add_corner_close_button(title_row, _on_growth_notice_close_pressed).custom_minimum_size = Vector2(46.0, 46.0)
 	for stat_name: String in _pending_growth:
 		var text: String = _tr("ui.growth.up", "%s %d → %d", [_get_growth_stat_name(stat_name), int(_pending_growth[stat_name]), int(_game_state.call("get_base_stat", stat_name))])
 		_add_notice_row("res://art/ui/icons/icon_buff_stat_up.png", 38.0, "%s\n%s" % [text, _tr("ui.stat_use.%s" % stat_name, "")])
@@ -11113,7 +11246,7 @@ func close_main_menu() -> void:
 	if _day_phase_badge_panel != null and is_instance_valid(_day_phase_badge_panel):
 		_day_phase_badge_panel.visible = true
 	if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel):
-		_bottom_action_panel.visible = true
+		_bottom_action_panel.visible = not _is_event_window_open()
 
 
 ## NEW GAME 버튼: 기존 저장이 있으면 덮어쓰기 확인을 먼저 띄운다.
@@ -12325,7 +12458,7 @@ func _veil_new_modals() -> void:
 		popup = _popup_text_column
 	elif _is_combat_motion or _is_dice_rolling():
 		popup = _combat_popup_layer
-	for layer: CanvasItem in [_event_modal_layer, _loot_modal_layer, _trade_layer, _sleep_modal_layer, _end_modal_layer, _combat_session_layer if is_board_motion else null, popup]:
+	for layer: CanvasItem in [_event_modal_layer, _loot_modal_layer, _trade_layer, _sleep_modal_layer, _end_modal_layer, _combat_session_layer if is_board_motion else null, popup, _popup_rolls_box if popup != null and popup == _popup_text_column else null]:
 		if layer != null and layer.is_visible_in_tree() and not _veiled_layers.has(layer):
 			layer.modulate.a = 0.0
 			_veiled_layers.append(layer)
@@ -12351,6 +12484,7 @@ func _end_motion_lock() -> void:
 	if not _veiled_layers.is_empty():
 		_play_sfx(&"sfx_ui_popup_open")
 	_veiled_layers.clear()
+	_show_popup_dice()
 	_sync_board_chrome_for_modals()
 	_sync_map_interaction_lock() # 움직이는 동안 미뤄 둔 알림
 
@@ -12362,6 +12496,12 @@ func _reset_combat_player_pose() -> void:
 	_combat_player_mini.rotation_degrees = 0.0
 	_combat_player_mini.modulate = Color.WHITE
 	_combat_player_mini.position = Vector2.ZERO
+
+
+## 이벤트 결과 창이 열려 있는 동안 판정 주사위를 그림 위에 계속 남긴다.
+func _show_popup_dice() -> void:
+	if _popup_dice != null and not _popup_dice.visible and not _popup_dice_spec.is_empty() and _is_event_result_visible():
+		_popup_dice.show_result(_popup_dice_spec)
 
 
 func _is_dice_rolling() -> bool:
@@ -12409,13 +12549,14 @@ func _play_check_dice(check_res: Dictionary) -> void:
 	if int(parts.get("infection_penalty", 0)) != 0:
 		bonuses.append("%s %s" % [_tr("ui.event.check_infection", "감염"), _format_signed(int(parts["infection_penalty"]))])
 	_play_sfx(&"sfx_dice_roll")
-	var lock_sec: float = _show_dice_card({
+	_last_check_spec = {
 		"dice": [{"face": check_res["die"], "caption": _tr("ui.dice.roll", "주사위 %d", [int(check_res["die"])])}],
 		"bonuses": bonuses,
 		"total": _tr("ui.dice.vs_target", "%d / 목표 %d", [int(check_res.get("total", 0)), int(check_res.get("dc", 0))]),
 		"result": _tr("ui.event.check_success", "판정 성공") if is_success else _tr("ui.event.check_fail", "판정 실패"),
 		"color": COLOR_OK if is_success else COLOR_WARN,
-	})
+	}
+	var lock_sec: float = _show_dice_card(_last_check_spec)
 	if lock_sec > 0.0:
 		_hold_motion_lock(lock_sec)
 
@@ -12577,7 +12718,7 @@ func _sync_board_chrome_for_modals() -> void:
 	var show_board_chrome: bool = not (style_b_clean_board_layout and _is_any_book_modal_open())
 	_sync_combat_screen()
 	if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel):
-		_bottom_action_panel.visible = show_board_chrome
+		_bottom_action_panel.visible = show_board_chrome and not _is_event_window_open()
 	if _day_phase_badge_panel != null and is_instance_valid(_day_phase_badge_panel):
 		_day_phase_badge_panel.visible = show_board_chrome or style_b_clean_board_layout
 	# 가방이 아닌 책 모달이 상단 바와 겹치지 않도록, 모달 중에는 게이지와 AP만 남기고 상단 바를 낮춘다.
