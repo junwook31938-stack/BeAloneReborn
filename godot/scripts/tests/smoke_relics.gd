@@ -17,6 +17,7 @@ func _initialize() -> void:
 	_test_checks()
 	_test_map_and_trade()
 	_test_save()
+	_test_tiers()
 	_test_hud()
 	print("[DONE] smoke_relics")
 	quit(0)
@@ -62,6 +63,11 @@ func _test_texts() -> void:
 			for locale: String in ["en", "ja"]:
 				var text: String = GameStateScript.I18N_TABLE[locale].get(key, "")
 				assert(not text.is_empty() and text.length() <= 60 and not PhraseTranslationScript.has_korean(text), "%s %s 번역 확인: %s" % [locale, key, text])
+	PhraseTranslationScript.install() # 상인 창과 활동 기록은 한국어 원문을 문구 표로 옮긴다
+	for relic: Dictionary in GameStateScript.RELIC_POOL:
+		for translation: Translation in PhraseTranslationScript._installed:
+			for text: String in [relic["name"], relic["desc"], "%s 획득 (%s)" % [relic["name"], relic["desc"]]]:
+				assert(not PhraseTranslationScript.has_korean(translation.translate(text)), "%s 번역 누락: %s" % [translation.locale, translation.translate(text)])
 	assert(seen.size() == 34, "유물은 34종이어야 함: %d" % seen.size())
 	print("[PASS] 1. 유물 34종의 그림과 세 언어")
 
@@ -283,6 +289,43 @@ func _test_save() -> void:
 	print("[PASS] 8. 저장과 새 게임")
 
 
+func _test_tiers() -> void:
+	_fresh()
+	var counts: Dictionary = {}
+	for relic: Dictionary in GameStateScript.RELIC_POOL:
+		assert(GameStateScript.RELIC_TIERS.has(relic["tier"]), "등급 누락: %s" % relic["id"])
+	for tier: StringName in GameStateScript.RELIC_TIERS:
+		counts[tier] = 0
+		for locale: String in ["ko", "en", "ja"]:
+			assert(GameStateScript.I18N_TABLE[locale].has("ui.relic.tier.%s" % tier), "%s 등급 이름 누락" % locale)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 5
+	for i: int in range(4000):
+		counts[_gs.pick_unowned_relic(rng)["tier"]] += 1
+		assert(_gs.pick_unowned_relic(rng, &"rare")["tier"] != &"common", "희귀 이상을 부탁하면 일반이 나오면 안 됨")
+	assert(absi(int(counts[&"common"]) - 2609) < 150 and absi(int(counts[&"rare"]) - 1217) < 150 and absi(int(counts[&"legendary"]) - 174) < 60, "등급 비중이 다름: %s" % counts)
+	assert(ForagingSystem.BASE_MAP_EVENTS[&"golden_chest"]["choices"][&"safe"]["relic_tier"] == &"rare", "황금 상자는 희귀 이상을 줘야 함")
+	for relic: Dictionary in GameStateScript.RELIC_POOL: # 부탁한 등급이 떨어지면 남은 것을, 다 가지면 빈 값을 준다
+		if relic["tier"] != &"common":
+			_give(relic["id"])
+	assert(_gs.pick_unowned_relic(rng, &"rare")["tier"] == &"common", "희귀가 떨어지면 남은 것을 줘야 함")
+	for relic: Dictionary in GameStateScript.RELIC_POOL:
+		_gs.grant_relic(relic["id"])
+	assert(_gs.pick_unowned_relic(rng).is_empty(), "다 가졌으면 빈 값")
+	var data: Dictionary = JSON.parse_string(JSON.stringify(_gs.to_save_dict()))
+	for saved: Dictionary in data["relics"]:
+		saved.erase("tier")
+	_gs.from_save_dict(data, false)
+	assert(GameStateScript.get_relic_tier(_gs.get_relics()[0]["id"]) != &"", "등급이 없는 예전 저장도 등급을 알아야 함")
+	for difficulty: StringName in [&"easy", &"normal", &"hardcore"]: # 드문 조합도 빠지지 않게 등급마다 직접 값을 매겨 본다
+		_fresh()
+		_gs.set_difficulty(difficulty)
+		for relic: Dictionary in GameStateScript.RELIC_POOL:
+			var price: float = int(TradeSystem.RELIC_VALUES[relic["tier"]]) * _gs.get_trade_rate_pct() / 100.0
+			assert(TradeSystem._pick_wants(_gs, TradeSystem.MERCHANT, "", price, rng).size() == TradeSystem.WANT_COUNT, "%s에서 %s 값으로 낼 물건이 셋은 있어야 함" % [difficulty, relic["id"]])
+	print("[PASS] 9. 등급별 확률과 황금 상자")
+
+
 func _test_hud() -> void:
 	_fresh(["magnet_dish", "gas_mask", "tool_belt"])
 	_equip("crowbar")
@@ -302,4 +345,4 @@ func _test_hud() -> void:
 	hud.free()
 	_gs.free()
 	_gs = null
-	print("[PASS] 9. 자석 접시와 유물함")
+	print("[PASS] 10. 자석 접시와 유물함")

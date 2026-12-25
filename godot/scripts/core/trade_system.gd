@@ -25,7 +25,7 @@ const WANT_COUNT: int = 3
 const MAX_WANT: int = 4 # 한 번에 달라고 하는 최대 개수
 const MAX_OVERPAY: float = 1.6 # 값어치가 이보다 비싼 물건은 달라고 하지 않는다
 const MERCHANT_RELIC_CHANCE: float = 0.35
-const RELIC_VALUE: int = 16
+const RELIC_VALUES: Dictionary = {&"common": 13, &"rare": 17, &"legendary": 22} # 가장 비싼 값(하드코어)에도 MAX_WANT개로 낼 물건이 WANT_COUNT가지는 있어야 한다
 const MIN_CONDITION: float = 0.5 # 내구도나 탄약이 절반도 안 남은 물건은 받지 않는다
 
 # 물건의 값어치. 여기 없는 물건(백신 재료, 무전 단서 등)은 주고받지 않는다
@@ -197,7 +197,7 @@ static func _build_offers(grid: HexGrid, state: Node, coord: Vector2i, kind: Str
 	if kind == MERCHANT and rng.randf() < MERCHANT_RELIC_CHANCE:
 		var relic: Dictionary = state.call("pick_unowned_relic", rng)
 		if not relic.is_empty():
-			offers.append({"give": str(relic["id"]), "count": 1, "relic": true, "done": false, "wants": _pick_wants(state, kind, "", RELIC_VALUE * rate, rng)})
+			offers.append({"give": str(relic["id"]), "count": 1, "relic": true, "done": false, "wants": _pick_wants(state, kind, "", int(RELIC_VALUES[relic["tier"]]) * rate, rng)})
 	while offers.size() < OFFER_COUNT:
 		var give: Array = pool.pop_at(rng.randi_range(0, pool.size() - 1))
 		var price: float = int(VALUES[give[0]]) * int(give[1]) * rate
