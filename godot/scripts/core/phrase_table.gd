@@ -1200,6 +1200,7 @@ const PHRASES: Dictionary = {
 	"날씨": ["Weather", "天気"],
 	"따뜻한 바람이 불어옵니다. 하루만 더 버티면 됩니다": ["A warm wind is blowing. Hold out one more day", "暖かい風が吹いてきました。あと1日耐えれば終わりです"],
 	"아직 들키지 않음, 소리 난 곳을 벗어나야 함": ["Not spotted yet — move away from the noise", "まだ見つかっていない、音のした場所を離れること"],
+	"적을 따돌림, 이번 턴에는 이 칸에 있으면 들키지 않음": ["Lost them — stay on this tile to stay hidden this turn", "敵をまいた、このターンはこのマスにいれば見つからない"],
 	"방금 난 소리에 좀비들이 사방에서 몰려옵니다. 머뭇거리면 둘러싸입니다.": ["The noise you made is drawing zombies from every side. Hesitate and you will be surrounded.", "今の音で、ゾンビが四方から押し寄せてきます。ためらえば囲まれます。"],
 	"남긴 흔적을 따라 약탈자가 다가옵니다.": ["A raider is following the traces you left.", "残した痕跡をたどって、略奪者が近づいてきます。"],
 }

@@ -1508,6 +1508,10 @@ func _resolve_pending_encounter(choice: StringName, pending: Dictionary, foragin
 	var enemy_coord: Vector2i = pending.get("approacher", NO_COORD) as Vector2i
 	var has_map_enemy: bool = map_grid != null and enemy_coord != NO_COORD
 	var outcome_text: String = "발각되어 전투" if is_combat else ("아직 들키지 않음, 소리 난 곳을 벗어나야 함" if ev["source"] == &"noise" else "추적을 따돌림")
+	if ev["choice"] == ForagingSystem.TRACKER_CHOICE_SMOKE:
+		outcome_text = "적을 따돌림, 이번 턴에는 이 칸에 있으면 들키지 않음"
+		if map_grid != null:
+			map_grid.call("deploy_smoke")
 	if has_map_enemy and not is_combat and int(ev["approach_steps"]) > 0:
 		var moved_to: Vector2i = map_grid.call("approach_player", enemy_coord, int(ev["approach_steps"])) as Vector2i
 		_show_approach_trap(map_grid)

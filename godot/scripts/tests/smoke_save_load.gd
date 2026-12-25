@@ -2147,6 +2147,7 @@ func _initialize() -> void:
 	await _test_morning_save(gs_script, hud_script)
 	await _test_swarm_ambush(gs_script, hud_script)
 	await _test_crisis_notice(gs_script, hud_script)
+	await _test_smoke_escape(gs_script, hud_script)
 	_test_threat_rules(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
@@ -6519,6 +6520,50 @@ func _test_crisis_notice(gs_script: GDScript, hud_script: GDScript) -> void:
 		assert(logged == (noticed.values() as Array), "%s 예고 기록은 처음 알리는 날 한 번씩이어야 함: %s / %s" % [difficulty, logged, noticed])
 	_free_board(board)
 	print("[PASS] 위기 3일 전 예고 확인")
+
+
+# 연막탄을 쓰면 그 턴에 그 칸에 있는 동안 아무도 찾지 못한다. 칸을 벗어나거나 날이 바뀌면 끝난다
+func _test_smoke_escape(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script, 8)
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var hud = board["hud"]
+	await process_frame
+	grid.dynamic_expansion_enabled = false
+	for coord: Vector2i in grid.get_all_coords():
+		grid.set_tile(coord, &"plain", HexGrid.VisibilityState.VISIBLE)
+	_reset_nest_board(board, {})
+	var foraging: ForagingSystem = hud._ensure_foraging_system()
+	gs.add_card({"id": "smoke_bomb"})
+	var swarm: Array = foraging.make_noise(4, Vector2i.ZERO, &"event", true, gs, 0.0)["swarm"]
+	assert(swarm.size() >= 2 and bool(hud.trigger_resolve_map_event(&"smoke").get("ok", false)), "연막탄을 쓸 수 있어야 함")
+	assert(hud._last_event_summary.contains("따돌림") and grid.noise_alert.is_empty(), "따돌렸다고 알리고 소음 표시를 지워야 함: %s" % hud._last_event_summary)
+
+	# 바로 옆의 약탈자와 들개, 많은 흔적, 떼도 찾지 못한다
+	foraging.traces = HexGrid.TRACES_FOLLOW_MIN + 2
+	grid.set_tile_entity(Vector2i(-1, 0), &"raider", "약탈꾼", "보통")
+	grid.set_tile_entity(Vector2i(0, -1), &"feral_dog", "야생 들개", "낮음")
+	grid.set_tile_entity_members(Vector2i(0, 2), [{"type": "raider", "label": "약탈꾼", "threat": "보통", "horde": true}] as Array[Dictionary])
+	assert(grid.import_tile_progress(JSON.parse_string(JSON.stringify(grid.export_tile_progress()))), "저장 왕복 실패")
+	assert(grid.lead_trackers(foraging.traces) == 0 and not CrisisSystem.guide_horde(grid, foraging.traces), "연막 속에서는 흔적으로도 찾지 못해야 함")
+	for entry: Dictionary in grid.get_hostile_entities():
+		assert(not grid.is_player_noticed_by(entry["entity"], entry["coord"]) and not (entry["entity"] as Dictionary).has("last_seen_coord"), "연막 속의 플레이어를 찾으면 안 됨: %s" % entry)
+	assert(grid.is_player_noticed_by(grid.get_tile_entity(Vector2i(-1, 0)), Vector2i(-1, 0), Vector2i(1, 0)), "연막 밖으로 나가면 들켜야 함")
+	gs.day += 1
+	assert(grid.is_player_noticed_by(grid.get_tile_entity(Vector2i(-1, 0)), Vector2i(-1, 0)) and grid.lead_trackers(foraging.traces) == 2, "날이 바뀌면 연막이 걷혀야 함")
+	gs.day -= 1
+	_reset_nest_board(board, {})
+	for near: Vector2i in HexGrid.get_neighbors(Vector2i.ZERO):
+		grid.set_tile_entity(near, &"zombie", "좀비", "낮음")
+	for _turn: int in 6:
+		assert((grid.advance_enemies_turn()["encounters"] as Array).is_empty(), "돌아다니던 적이 연막 속으로 들어오면 안 됨")
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		assert(hangul.search(tr("적을 따돌림, 이번 턴에는 이 칸에 있으면 들키지 않음")) == null, "%s 번역이 없음" % locale)
+	hud.set_locale_code("ko")
+	_free_board(board)
+	print("[PASS] 연막탄으로 따돌리기 확인")
 
 
 # 첫 플레이 안내: 쉬움의 첫 3일에만, 한 번에 하나씩, 알려 준 행동을 하면 다음으로 넘어간다

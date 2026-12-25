@@ -242,6 +242,7 @@ var last_move_used_road_bonus: bool = false
 ## 소음 이벤트 표시 정보 {"source": 소리가 난 칸, "enemy": 접근 중인 적의 칸}. 턴이 끝나면 사라지며 저장하지 않는다.
 var noise_alert: Dictionary = {}
 var tracked_traces: int = 0 # 지금 쌓인 흔적. ForagingSystem이 알려 주며, 약탈자의 예상 경로에 쓴다
+var smoke: Dictionary = {} # 연막탄을 쓴 칸과 날 {"coord", "day"}. 그날 그 칸에 있으면 적이 찾지 못한다
 var map_seed: int = 2026
 var dynamic_expansion_enabled: bool = true
 
@@ -321,6 +322,7 @@ func clear() -> void:
 	nests.clear()
 	traders.clear()
 	_new_discoveries.clear()
+	smoke = {}
 	noise_alert.clear()
 	road_bonus_ready = false
 	grid_changed.emit()
@@ -509,6 +511,18 @@ func is_player_in_cover() -> bool:
 	return is_cover_tile(player_coord)
 
 
+## 플레이어 칸에 연막을 친다. 이번 턴에 이 칸에 있으면 찾지 못하고, 쫓아오던 적은 갈 곳을 잊는다.
+func deploy_smoke() -> void:
+	smoke = {"coord": player_coord, "day": _get_current_day()}
+	noise_alert.clear()
+	clear_player_trail(TRACES_FOLLOW_RANGE)
+	grid_changed.emit()
+
+
+func is_in_smoke(coord: Vector2i) -> bool:
+	return not smoke.is_empty() and smoke["coord"] == coord and int(smoke["day"]) == _get_current_day()
+
+
 func get_terrain_vision_penalty(coord: Vector2i) -> int:
 	var terrain: StringName = get_terrain(coord)
 	if terrain.is_empty() or not TERRAIN_TABLE.has(terrain):
@@ -561,7 +575,7 @@ func can_enemy_detect_target(
 		return true
 	if dist > maxi(1, detection_range):
 		return false
-	if is_cover_tile(target_coord):
+	if is_cover_tile(target_coord) or is_in_smoke(target_coord):
 		return false
 	return has_line_of_sight(enemy_coord, target_coord)
 
@@ -578,7 +592,7 @@ static func _has_member_of(ent: Dictionary, types: Array[StringName]) -> bool:
 ## coord에 있는 이 적이 target_coord의 플레이어를 찾아낼 수 있는지. 짐승은 냄새로, 나머지는 눈으로 찾는다.
 func is_player_noticed_by(ent: Dictionary, coord: Vector2i, target_coord: Vector2i = player_coord) -> bool:
 	var detect_range: int = get_enemy_detect_range(ent, target_coord)
-	if _has_member_of(ent, SCENT_TYPES) and hex_distance(coord, target_coord) <= detect_range:
+	if not is_in_smoke(target_coord) and _has_member_of(ent, SCENT_TYPES) and hex_distance(coord, target_coord) <= detect_range:
 		return true
 	return can_enemy_detect_target(coord, target_coord, detect_range)
 
@@ -1322,7 +1336,7 @@ func spawn_noise_swarm(source: Vector2i, day: int, size: int, spawn_seq: int = 0
 
 ## coord에 있는 적이 턴이 끝날 때 흔적을 따라올지
 func _follows_traces(coord: Vector2i, ent: Dictionary, level: int) -> bool:
-	return level >= TRACES_FOLLOW_MIN and coord != player_coord and hex_distance(coord, player_coord) <= TRACES_FOLLOW_RANGE and _has_member_of(ent, SEARCHER_TYPES)
+	return not is_in_smoke(player_coord) and level >= TRACES_FOLLOW_MIN and coord != player_coord and hex_distance(coord, player_coord) <= TRACES_FOLLOW_RANGE and _has_member_of(ent, SEARCHER_TYPES)
 
 
 ## 흔적이 TRACES_FOLLOW_MIN 이상이면 가까운 약탈자가 플레이어를 따라온다. 숨어 있어도 따라온다. 따라오는 무리 수를 돌려준다.
@@ -1696,7 +1710,7 @@ func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[V
 		var nb: Vector2i = current + AXIAL_DIRECTIONS[(start_dir + offset) % AXIAL_DIRECTIONS.size()]
 		if visited.has(nb) or not has_tile(nb) or not is_passable(nb) or _is_trap_blocked(nb, avoid_trap):
 			continue
-		if nb == player_coord and is_cover_tile(player_coord):
+		if nb == player_coord and (is_cover_tile(player_coord) or is_in_smoke(player_coord)):
 			continue
 		return nb
 	return current
@@ -3102,6 +3116,7 @@ func export_tile_progress() -> Dictionary:
 		"map_seed": map_seed,
 		"player_coord": [player_coord.x, player_coord.y],
 		"road_bonus_ready": road_bonus_ready,
+		"smoke": [smoke["coord"].x, smoke["coord"].y, smoke["day"]] if not smoke.is_empty() else [],
 		"path_plans": _export_path_plans(),
 		"terrain_clustered": is_terrain_clustered,
 		"animal_trail": HuntingSystem.export_trail(self),
@@ -3218,6 +3233,8 @@ func import_tile_progress(data: Dictionary) -> bool:
 		if has_tile(loaded_coord):
 			player_coord = loaded_coord
 	road_bonus_ready = bool(data.get("road_bonus_ready", false)) # 구버전 세이브는 보너스 없음
+	var raw_smoke: Variant = data.get("smoke", null)
+	smoke = {"coord": Vector2i(int(raw_smoke[0]), int(raw_smoke[1])), "day": int(raw_smoke[2])} if raw_smoke is Array and (raw_smoke as Array).size() >= 3 else {}
 	HuntingSystem.import_trail(self, data.get("animal_trail", null))
 	next_trail_day = int(data.get("next_trail_day", 0))
 	NestSystem.import_nests(self, data.get("nests", null))

@@ -150,11 +150,11 @@ static func spawn_horde(grid: HexGrid, size: int, direction: int, day: int, raid
 ## 좀비는 흔적을 읽지 못하고, 떼에 섞인 약탈자만 흔적이 많으면 숨어 있어도 따라온다.
 ## 숨으면 떼라서 알던 방향만 잃고, 직접 보거나 들은 곳은 잊지 않는다. 떼가 하나라도 방향을 잡았으면 true.
 static func guide_horde(grid: HexGrid, traces: int) -> bool:
-	var is_hidden: bool = grid.is_player_in_cover()
+	var is_hidden: bool = grid.is_player_in_cover() or grid.is_in_smoke(grid.player_coord)
 	var is_chasing: bool = false
 	for entry: Dictionary in grid.get_hostile_entities():
 		if HexGrid.get_entity_members(entry["entity"]).any(is_horde_member):
-			var is_led: bool = not is_hidden or (traces >= HexGrid.TRACES_FOLLOW_MIN and HexGrid._has_member_of(entry["entity"], HexGrid.SEARCHER_TYPES))
+			var is_led: bool = not is_hidden or (traces >= HexGrid.TRACES_FOLLOW_MIN and not grid.is_in_smoke(grid.player_coord) and HexGrid._has_member_of(entry["entity"], HexGrid.SEARCHER_TYPES))
 			if is_led:
 				grid.set_entity_target(entry["coord"], grid.player_coord, true)
 			elif bool(entry["entity"].get("horde_led", false)):
