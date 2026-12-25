@@ -142,7 +142,7 @@ func _initialize() -> void:
     gs.reset_state(false)
     gs.set_stress(30)
     var clue_b: Dictionary = sys.resolve_map_event(&"radio_clue", &"choice_b", forage_coord, &"forage", gs)
-    assert(bool(clue_b.get("ok", false)) and gs.stress == 18 and gs.get_card_count() == 3 and sys.traces == 0 and int(clue_b["noise"]["size"]) == 3, "예전 이름 choice_b는 risky로 처리해야 함")
+    assert(bool(clue_b.get("ok", false)) and gs.stress == 18 and gs.get_card_count() == 3 and sys.traces == 0 and int(clue_b["noise"]["size"]) == 2, "예전 이름 choice_b는 risky로 처리해야 함")
     assert(sys.resolve_map_event(&"radio_clue", &"repair", forage_coord, &"move", gs)["reason"] == &"missing_materials" and gs.get_card_count() == 3, "물건이 없으면 그 선택지는 막혀야 함")
     gs.add_card({"id": "duct_tape"}, true)
     var fixed: Dictionary = sys.resolve_map_event(&"radio_clue", &"repair", forage_coord, &"move", gs)
@@ -593,13 +593,13 @@ func _initialize() -> void:
     for _ri: int in range(gs_script.RELIC_POOL.size() - gs.get_relics().size()):
         assert(not gs.try_grant_random_relic(1.0, relic_rng).is_empty(), "미보유 유물이 있으면 획득되어야 함")
     assert(gs.try_grant_random_relic(1.0, relic_rng).is_empty() and gs.get_relics().size() == gs_script.RELIC_POOL.size(), "유물은 중복 획득되면 안 됨")
-    # 18) V2-14: 인카운터 13종의 모든 선택지가 표시한 비용 그대로 적용되고, 결과 적용 시 해당 타일 마커만 소진됨
-    assert(forage_script.get_map_event_ids().size() == 13, "맵 이벤트는 13종이어야 함")
+    # 18) V2-14: 인카운터의 모든 선택지가 표시한 비용 그대로 적용되고, 결과 적용 시 해당 타일 마커만 소진됨
+    assert(forage_script.get_map_event_ids().size() == 29, "맵 이벤트는 29종이어야 함")
     var ev_coord: Vector2i = Vector2i(1, 0)
     for ev_id: StringName in forage_script.get_map_event_ids():
         for ch: StringName in forage_script.MAP_EVENTS[ev_id]["choices"]:
             gs.reset_state(false)
-            for tool_id: String in ["duct_tape", "crowbar", "canned_food", "snare", "branch", "rope", "disinfectant"]:
+            for tool_id: String in ["duct_tape", "crowbar", "canned_food", "snare", "branch", "rope", "disinfectant", "dried_meat", "bandage", "painkiller", "scrap_metal", "grappling_hook", "axe", "stone", "torch", "smoke_bomb"]:
                 gs.add_card({"id": tool_id}, true)
             camp_sys.reset_traces()
             assert(camp_grid.set_tile_event(ev_coord, ev_id), "%s 마커 배정 실패" % ev_id)
@@ -612,12 +612,52 @@ func _initialize() -> void:
             for dk: String in ["hp", "stress", "hunger", "thirst", "infection"]:
                 assert(int(ev_done["vital_deltas"][dk]) == int((meta.get("effect", {}) as Dictionary).get(dk, 0)), "%s/%s %s 결과가 표시와 다름" % [ev_id, ch, dk])
             var reward: Dictionary = meta.get("reward", {}) as Dictionary
-            assert((ev_done["added_cards"] as Array).size() == (reward.get("cards", []) as Array).size() + (1 if reward.has("pool") else 0), "%s/%s 보상 장수가 다름" % [ev_id, ch])
+            assert((ev_done["added_cards"] as Array).size() == (reward.get("cards", []) as Array).size() + (1 if reward.has("pool") else 0) + (reward.get("bonus", []) as Array).size(), "%s/%s 보상 장수가 다름" % [ev_id, ch])
             for card_v: Variant in ev_done["added_cards"]:
                 assert(not forage_script.get_item_definition(str(card_v["id"])).is_empty(), "%s 보상 아이템 미정의" % card_v["id"])
     assert(StringName(camp_sys.roll_map_event_offer(ev_coord, &"move", &"checkpoint").get("fail_enemy_preset", &"")) == &"raider", "검문소 판정 실패 적은 약탈자여야 함")
     print("[PASS] 17. 감염 상승·씻기, 거점 진입/설치, 채집 행운·야간 경계, 유물 획득 경로 확인")
-    print("[PASS] 18. 인카운터 13종 선택지·비용 일치·타일 마커 소진 확인")
+    print("[PASS] 18. 인카운터 선택지·비용 일치·타일 마커 소진 확인")
+
+    # 18-2) 같은 이벤트도 칸마다 다르고, 같은 칸에서는 늘 같다. 어떤 칸이든 값이 정해진 범위를 지키고, 보상 이름과 번역 빠짐이 없다
+    var phrases: Dictionary = load("res://scripts/core/event_phrases.gd").PHRASES.merged(load("res://scripts/core/phrase_table.gd").PHRASES)
+    for ev_id: StringName in forage_script.get_map_event_ids():
+        var base_def: Dictionary = forage_script.get_map_events()[ev_id]
+        if bool(base_def.get("fixed", false)):
+            camp_grid.set_tile(Vector2i(0, 40), &"plain", HexGrid.VisibilityState.VISIBLE)
+            camp_grid.set_tile_event(Vector2i(0, 40), ev_id)
+            assert(camp_sys.get_event_at(ev_id, Vector2i(0, 40)) == base_def, "%s 내용은 바뀌면 안 됨" % ev_id)
+            continue
+        assert((base_def["choices"] as Dictionary).has(&"risky") and forage_script.get_event_checks().has(ev_id), "%s 판정 선택지 누락" % ev_id)
+        for terrain: StringName in forage_script.EVENT_TERRAINS.get(ev_id, []):
+            assert(terrain in [&"plain", &"farmland", &"forest", &"hill", &"marsh", &"ruins", &"city", &"wasteland"], "%s 지형 이름 오류: %s" % [ev_id, terrain])
+        var kinds: Dictionary = {}
+        for i: int in range(150):
+            var spot: Vector2i = Vector2i(i, 40)
+            camp_grid.set_tile(spot, &"plain", HexGrid.VisibilityState.VISIBLE)
+            camp_grid.set_tile_event(spot, ev_id)
+            var varied: Dictionary = camp_sys.get_event_at(ev_id, spot)
+            assert(varied == camp_sys.get_event_at(ev_id, spot), "같은 칸의 이벤트가 바뀌면 안 됨")
+            kinds[hash(varied["choices"])] = true
+            for line: String in [str(varied["title"])] + Array(str(varied["description"]).split("\n")):
+                assert(phrases.has(line), "번역 없는 문장: %s" % line)
+            for ch: StringName in varied["choices"]:
+                var vm: Dictionary = varied["choices"][ch]
+                assert(phrases.has(vm["label"]) and (not vm.has("trap") or phrases.has(vm["trap"]["text"])), "번역 없는 선택지: %s" % vm["label"])
+                assert(int(vm.get("dc", 6)) >= 4 and int(vm.get("dc", 6)) <= 8 and float(vm.get("approach", 0.0)) <= 0.8 and float((vm.get("trap", {}) as Dictionary).get("chance", 0.0)) <= 0.12, "%s 범위 초과" % ev_id)
+                var worst: int = int((vm.get("effect", {}) as Dictionary).get("hp", 0)) + mini(int((vm.get("fail", {}) as Dictionary).get("hp", 0)), int((vm.get("trap", {}) as Dictionary).get("hp", 0)))
+                assert(worst > -45, "%s/%s 피해가 너무 큼: %d" % [ev_id, ch, worst])
+                var vr: Dictionary = vm.get("reward", {})
+                for item_id: String in (vr.get("cards", []) as Array) + (vr.get("pool", []) as Array) + (vr.get("bonus", []) as Array):
+                    assert(not forage_script.get_item_definition(item_id).is_empty(), "%s 없는 물건: %s" % [ev_id, item_id])
+                    assert(not str(varied["description"]).contains(forage_script.get_item_label(item_id, false)), "%s 설명에 보상 이름이 보임: %s" % [ev_id, item_id])
+        assert(kinds.size() >= 40, "%s 변화가 너무 적음: %d" % [ev_id, kinds.size()])
+        assert((base_def["choices"] as Dictionary).size() == 1 or (base_def["choices"] as Dictionary).values().any(func(m: Dictionary) -> bool: return not m.has("items") and not m.has("needs") and not (m.get("effect", {}) as Dictionary).keys().any(func(k: String) -> bool: return k != "infection" and EventChoices.is_loss(k, int(m["effect"][k])))), "%s 비용 없는 선택지 누락" % ev_id)
+    # 끝난 뒤 적이 다가오는 확률도 같은 내용을 읽고, 폭을 0으로 두면 기본 표 그대로다
+    camp_grid.set_tile_event(Vector2i(0, 40), &"supply_cache", &"", true)
+    assert(camp_sys.get_event_at(&"supply_cache", Vector2i(0, 40)) != forage_script.get_map_events()[&"supply_cache"], "끝난 이벤트도 칸의 내용을 써야 함")
+    assert(EventVariation.vary(forage_script.get_map_events()[&"supply_cache"], {}, 1, 0) == forage_script.get_map_events()[&"supply_cache"], "폭이 0이면 변화가 없어야 함")
+    print("[PASS] 18-2. 칸마다 다른 이벤트 내용·범위·번역 확인")
 
     # 19) 특수 타일: 조용히 훑기, 심층 수색 1회 제한, 소음과 적 출현, 탄약 상자 재장전
     for deep_type: StringName in [&"junkyard", &"hospital", &"military_base", &"raider_village"]:

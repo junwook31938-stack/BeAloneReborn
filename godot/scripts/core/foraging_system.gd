@@ -419,7 +419,7 @@ const ITEM_EFFECTS: Dictionary = {
 	"culture_reagent": {"category": &"general", "kind": &"clue", "label": "배양 시약"},
 }
 
-# 타일 이벤트 마커에 배정되는 맵 이벤트 10종. 선택지 형식은 EventChoices에 적혀 있다.
+# 타일 이벤트 마커에 배정되는 맵 이벤트 가운데 처음부터 있던 10종. 나머지와 장면·사정은 event_pack.gd에 있고, 새 이벤트도 거기에 더한다. 선택지 형식은 EventChoices에 적혀 있다.
 # - threat: 타일 정보창·마커에 쓰는 예상 위협도(low/medium/high)
 # - choices: 화면에 나오는 순서. 피할 수 없는 상황은 1개, 보통 2개, 물건으로 다른 길이 열리면 3개 이상이다.
 # - 피할 수 있는 이벤트에는 비용이 없는 선택지가 꼭 하나 있다. 가진 것이 하나도 없어도 막히지 않는다.
@@ -430,6 +430,7 @@ const MOVE_SPAWN_BASE_CHANCE: float = 0.10
 const MOVE_SPAWN_ROAD_BONUS: float = 0.05
 const MOVE_SPAWN_TRACES_BONUS: float = 0.05 # 흔적이 한도의 절반 이상일 때
 const MOVE_SPAWN_FIRST_DAY: int = 2
+const NO_COORD: Vector2i = Vector2i(999999, 999999)
 const EVENT_THREAT_LABELS: Dictionary = {&"low": "낮음", &"medium": "보통", &"high": "높음"}
 const HARDCORE_TRAP_MULT: float = 2.0 # 하드코어에서만 함정이 잦아진다
 const TRAP_CHANCE_MAX: float = 0.15
@@ -437,12 +438,13 @@ const EVENT_APPROACH_FAIL_MULT: float = 2.0 # 판정에 성공하면 적이 오�
 
 # STAT-03 판정: 주사위(1~6) + 스탯 + 가진 아이템 중 가장 큰 보정 1개 >= dc 이면 풀 보상. check가 true인 선택지에서 굴린다.
 # fail: keep = 실패해도 남는 보상 순번(cards 다음에 pool), hp/stress/infection = 추가로 더해지는 손해, noise = 더 커지는 소리의 크기, enemy = 바로 전투하는 적
-const EVENT_CHECKS: Dictionary = {
+static var EVENT_CHECKS: Dictionary = EventPack.merge_field(BASE_EVENT_CHECKS, "check")
+const BASE_EVENT_CHECKS: Dictionary = {
 	&"supply_cache": {"stat": "investigation", "dc": 6, "items": {"torch": 2, "crowbar": 2}, "fail": {"keep": [0], "noise": 1}},
 	&"noise_trap": {"stat": "finesse", "dc": 6, "items": {"lockpick": 3, "knife": 2, "scrap_knife": 1}, "fail": {"keep": [], "hp": -4, "noise": 2}},
 	&"radio_clue": {"stat": "investigation", "dc": 6, "items": {"scrap_metal": 1, "duct_tape": 2}, "fail": {"keep": [0], "stress": 8, "noise": 1}},
 	&"abandoned_car": {"stat": "strength", "dc": 7, "items": {"crowbar": 3, "axe": 2, "spear": 1, "knife": 1}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
-	&"checkpoint": {"stat": "agility", "dc": 6, "items": {}, "fail": {"keep": [1], "enemy": &"raider", "enemy_label": "약탈자"}},
+	&"checkpoint": {"stat": "agility", "dc": 6, "items": {"smoke_bomb": 2, "knife": 1}, "fail": {"keep": [1], "enemy": &"raider", "enemy_label": "약탈자"}},
 	&"hunting_trail": {"stat": "agility", "dc": 6, "items": {"snare": 3, "spear": 1}, "fail": {"keep": [0], "enemy": &"feral_dog", "enemy_label": "야생 들개"}},
 	&"shrine_camp": {"stat": "willpower", "dc": 6, "items": {"torch": 2, "chocolate": 1}, "fail": {"keep": [1], "stress": 6, "infection": 2}},
 	&"well_spring": {"stat": "agility", "dc": 7, "items": {"rope": 3}, "fail": {"keep": [0], "hp": -6}},
@@ -455,7 +457,8 @@ const EVENT_HOOK_BONUS: int = 2 # 갈고리 밧줄은 민첩·손재주 판정 �
 const EVENT_STAT_LABELS: Dictionary = {"strength": "근력", "agility": "민첩", "investigation": "조사", "medicine": "의술", "finesse": "손재주", "willpower": "정신력"}
 
 # 특정 지형에만 어울리는 이벤트. 여기 없는 이벤트는 어디에나 나온다.
-const EVENT_TERRAINS: Dictionary = {
+static var EVENT_TERRAINS: Dictionary = EventPack.merge_field(BASE_EVENT_TERRAINS, "terrains")
+const BASE_EVENT_TERRAINS: Dictionary = {
 	&"abandoned_car": [&"plain", &"farmland", &"ruins", &"city", &"wasteland"],
 	&"checkpoint": [&"plain", &"farmland", &"ruins", &"city", &"wasteland"],
 	&"abandoned_bike": [&"plain", &"farmland", &"ruins", &"city", &"wasteland"],
@@ -467,7 +470,8 @@ const EVENT_TERRAINS: Dictionary = {
 const EVENT_TRUNK_TRAP: Dictionary = {"chance": 0.06, "hp": -14, "noise": 2, "text": "트렁크 안쪽에 묶어 둔 쇠 덫이 튀어 올랐습니다."}
 const EVENT_GAS_TRAP: Dictionary = {"chance": 0.08, "hp": -10, "infection": 8, "text": "터진 약병에서 독한 증기가 뿜어져 나왔습니다."}
 
-const MAP_EVENTS: Dictionary = {
+static var MAP_EVENTS: Dictionary = EventPack.merge_events(BASE_MAP_EVENTS)
+const BASE_MAP_EVENTS: Dictionary = {
 	# 황금 상자는 뽑기에 들지 않고 HexGrid._try_place_golden_chest가 따로 놓는다. 비용도 함정도 없이 늘 좋은 물건과 유물을 준다
 	&"golden_chest": {
 		"id": &"golden_chest",
@@ -542,7 +546,7 @@ const MAP_EVENTS: Dictionary = {
 		"threat": &"low",
 		"choices": {
 			&"risky": {
-				"label": "응답을 보낸다", "check": true, "effect": {"stress": -12, "thirst": -2, "noise": 3},
+				"label": "응답을 보낸다", "check": true, "effect": {"stress": -12, "thirst": -2, "noise": 2},
 				"reward": {"cards": ["radio_clue", "chocolate"], "pool": ["signal_flare", "smoke_bomb", "ammo_box"]}, "relic": 0.20,
 			},
 			&"repair": {
@@ -569,7 +573,7 @@ const MAP_EVENTS: Dictionary = {
 				"reward": {"cards": ["duct_tape"], "pool": ["crowbar", "rope", "matches"]}, "trap": EVENT_TRUNK_TRAP,
 			},
 			&"gamble": {
-				"label": "차를 통째로 뜯어낸다", "check": true, "dc": 9, "effect": {"hp": -8, "hunger": -6, "ap": -1, "noise": 5},
+				"label": "차를 통째로 뜯어낸다", "check": true, "dc": 8, "effect": {"hp": -8, "hunger": -6, "ap": -1, "noise": 5},
 				"reward": {"cards": ["ammo_box", "duct_tape", "scrap_metal"], "pool": ["pistol", "shotgun", "hunting_rifle", "medkit"]}, "relic": 0.25, "approach": 0.60,
 				"fail": {"keep": [2], "hp": -10, "noise": 2},
 			},
@@ -678,7 +682,7 @@ const MAP_EVENTS: Dictionary = {
 				"reward": {"cards": ["antibiotics", "medkit"]}, "relic": 0.20, "approach": 0.50, "trap": EVENT_GAS_TRAP,
 			},
 			&"gamble": {
-				"label": "맨손으로 냉장함까지 부순다", "check": true, "dc": 9, "effect": {"hp": -8, "infection": 14, "noise": 4},
+				"label": "맨손으로 냉장함까지 부순다", "check": true, "dc": 8, "effect": {"hp": -8, "infection": 14, "noise": 4},
 				"reward": {"cards": ["medkit", "antibiotics", "syringe", "antibiotics"], "pool": ["medkit", "syringe", "ration_pack"]}, "relic": 0.30, "approach": 0.60, "trap": EVENT_GAS_TRAP,
 				"fail": {"keep": [1], "hp": -8, "infection": 10},
 			},
@@ -1768,7 +1772,7 @@ static func get_event_approach_chance(event_id: StringName, choice: StringName) 
 
 
 func roll_event_approach(event_id: StringName, choice: StringName, coord: Vector2i, spawn_seq: int = 0, game_state_override: Node = null, forced_roll: float = -1.0, chance_mult: float = 1.0) -> Dictionary:
-	var chance: float = get_event_approach_chance(event_id, choice) * chance_mult
+	var chance: float = float(_get_choice_at(event_id, choice, coord).get("approach", 0.0)) * chance_mult
 	if chance <= 0.0 or _hex_grid == null:
 		return {}
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -2606,7 +2610,7 @@ func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, a
 
 
 # ==============================================================================
-# 맵 이벤트 (타일 이벤트 마커 10종)
+# 맵 이벤트 (타일 이벤트 마커)
 # ==============================================================================
 static func get_map_event_ids() -> Array[StringName]:
 	var ids: Array[StringName] = []
@@ -2663,7 +2667,23 @@ static func get_event_check_options(event_id: StringName) -> Dictionary:
 	return {"label": get_map_event_title(event_id), "stat": stat, "stat_label": EVENT_STAT_LABELS[stat], "dc": int(check["dc"]), "bonus_items": items}
 
 
-## 선택지 하나의 데이터. 없으면 빈 Dictionary.
+## 이 칸에 놓인 이벤트의 실제 내용. 칸마다 장면, 비용, 위험, 보상이 조금씩 다르다. 칸에 놓이지 않은 이벤트는 기본 표 그대로다.
+func get_event_at(event_id: StringName, coord: Vector2i) -> Dictionary:
+	var def: Dictionary = get_map_events()[event_id]
+	if _hex_grid == null or _hex_grid.get_tile_event_id(coord) != event_id: # 끝난 이벤트도 적이 다가오는지 볼 때 같은 내용을 읽는다
+		return def
+	var state: Node = _resolve_game_state(null)
+	var pct: int = int(state.call("get_balance", "event_vary_pct")) if state != null and state.has_method("get_balance") else EventVariation.DEFAULT_PCT
+	return EventVariation.vary(def, get_event_checks().get(event_id, {}), hash([_hex_grid.map_seed, coord.x, coord.y, String(event_id), "event_variation"]), pct)
+
+
+func _get_choice_at(event_id: StringName, choice: StringName, coord: Vector2i) -> Dictionary:
+	if not get_map_events().has(event_id):
+		return {}
+	return (get_event_at(event_id, coord)["choices"] as Dictionary).get(EventChoices.ALIASES.get(choice, choice), {}) as Dictionary
+
+
+## 선택지 하나의 기본 데이터. 없으면 빈 Dictionary.
 static func get_event_choice(event_id: StringName, choice: StringName) -> Dictionary:
 	if not get_map_events().has(event_id):
 		return {}
@@ -2671,9 +2691,9 @@ static func get_event_choice(event_id: StringName, choice: StringName) -> Dictio
 
 
 ## 판정에 실패했을 때 화면에 적는 글. 무엇을 놓치는지는 적지 않는다.
-static func _build_event_fail(event_id: StringName, choice: StringName) -> Dictionary:
-	var meta: Dictionary = get_event_choice(event_id, choice)
-	var fail: Dictionary = get_event_check_fail(event_id, choice).duplicate(true)
+static func _build_event_fail(event_id: StringName, choice: StringName, varied: Dictionary = {}) -> Dictionary:
+	var meta: Dictionary = varied if not varied.is_empty() else get_event_choice(event_id, choice)
+	var fail: Dictionary = (meta.get("fail", get_event_check_fail(event_id, choice)) as Dictionary).duplicate(true)
 	var texts: Array[String] = ["얻는 것 없음" if (fail["keep"] as Array).is_empty() else "일부만 얻음"]
 	if fail.has("enemy"):
 		texts.append("%s 전투" % fail["enemy_label"])
@@ -2701,11 +2721,11 @@ func roll_map_event_offer(
 	if not get_map_events().has(chosen_id):
 		return {"triggered": false, "reason": &"unknown_event", "event_id": chosen_id}
 
-	var def: Dictionary = get_map_events()[chosen_id] as Dictionary
+	var def: Dictionary = get_event_at(chosen_id, coord)
 	var offer_choices: Dictionary = (def["choices"] as Dictionary).duplicate(true)
 	for choice: StringName in offer_choices:
 		if bool((offer_choices[choice] as Dictionary).get("check", false)):
-			offer_choices[choice]["fail"] = _build_event_fail(chosen_id, choice)
+			offer_choices[choice]["fail"] = _build_event_fail(chosen_id, choice, offer_choices[choice])
 	return {
 		"triggered": true,
 		"reason": &"",
@@ -2733,15 +2753,15 @@ func get_tile_event_offer(coord: Vector2i, trigger_source: StringName = &"move")
 
 
 ## 함정일 확률. 하드코어에서는 두 배쯤 잦다. 화면에는 적지 않는다.
-func get_trap_chance(event_id: StringName, choice: StringName, game_state_override: Node = null) -> float:
-	var chance: float = float((get_event_choice(event_id, choice).get("trap", {}) as Dictionary).get("chance", 0.0))
+func get_trap_chance(event_id: StringName, choice: StringName, game_state_override: Node = null, coord: Vector2i = NO_COORD) -> float:
+	var chance: float = float((_get_choice_at(event_id, choice, coord).get("trap", {}) as Dictionary).get("chance", 0.0))
 	var state: Node = _resolve_game_state(game_state_override)
 	return minf(TRAP_CHANCE_MAX, chance * HARDCORE_TRAP_MULT) if state != null and state.get("difficulty") == &"hardcore" else chance
 
 
 ## 이 상자가 함정인지. 지도와 칸으로 정해지는 난수라 저장·로드로 다시 열어도 결과가 같다.
 func is_event_trapped(event_id: StringName, choice: StringName, coord: Vector2i, forced_roll: float = -1.0) -> bool:
-	var trap: Dictionary = get_event_choice(event_id, choice).get("trap", {}) as Dictionary
+	var trap: Dictionary = _get_choice_at(event_id, choice, coord).get("trap", {}) as Dictionary
 	if trap.is_empty():
 		return false
 	var roll: float = forced_roll
@@ -2749,7 +2769,7 @@ func is_event_trapped(event_id: StringName, choice: StringName, coord: Vector2i,
 		var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 		rng.seed = hash([_hex_grid.map_seed if _hex_grid != null else 0, coord.x, coord.y, String(event_id), "event_trap"])
 		roll = rng.randf()
-	return roll < get_trap_chance(event_id, choice)
+	return roll < get_trap_chance(event_id, choice, null, coord)
 
 
 ## 고른 선택지의 결과를 적용한다. 화면에 적힌 값(effect, items)과 같은 데이터를 쓴다.
@@ -2770,20 +2790,21 @@ func resolve_map_event(
 	if not get_map_events().has(event_id):
 		return {"triggered": false, "ok": false, "reason": &"unknown_event", "event_id": event_id}
 
-	var def: Dictionary = get_map_events()[event_id] as Dictionary
+	var def: Dictionary = get_event_at(event_id, coord)
 	var choice_key: StringName = EventChoices.normalize(def["choices"], choice)
 	var meta: Dictionary = def["choices"][choice_key]
 	if not EventChoices.find_lacks(meta, state).is_empty():
 		return {"triggered": false, "ok": false, "reason": &"missing_materials", "event_id": event_id}
 	var trap: Dictionary = meta.get("trap", {}) as Dictionary if is_trapped else {}
 	var is_failed: bool = trap.is_empty() and bool(meta.get("check", false)) and not check_success
-	var fail: Dictionary = get_event_check_fail(event_id, choice_key) if is_failed else {}
+	var fail: Dictionary = meta.get("fail", get_event_check_fail(event_id, choice_key)) if is_failed else {}
 
 	var reward: Dictionary = meta.get("reward", {}) as Dictionary
 	var card_ids: Array = (reward.get("cards", []) as Array).duplicate()
 	var pool: Array = reward.get("pool", []) as Array
 	if not pool.is_empty():
 		card_ids.append(pool[_rng.randi_range(0, pool.size() - 1)])
+	card_ids.append_array(reward.get("bonus", [])) # 사정에 따라 더 얻는 것
 	if is_failed:
 		var all_ids: Array = card_ids
 		card_ids = (fail["keep"] as Array).filter(func(index: int) -> bool: return index < all_ids.size()).map(func(index: int) -> String: return all_ids[index])
@@ -2822,7 +2843,7 @@ func resolve_map_event(
 
 	# 적이 다가올 확률이 따로 있는 선택지에서는 소리가 이미 있는 적만 부른다
 	var noise_size: int = int(effect.get("noise", 0)) + int(extra.get("noise", 0))
-	var noise: Dictionary = make_noise(noise_size, coord, &"event", get_event_approach_chance(event_id, choice_key) <= 0.0, state)
+	var noise: Dictionary = make_noise(noise_size, coord, &"event", float(meta.get("approach", 0.0)) <= 0.0, state)
 	var traces_before: int = traces
 	add_traces(int(effect.get("traces", 0)), coord)
 

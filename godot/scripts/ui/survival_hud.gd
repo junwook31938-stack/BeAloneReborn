@@ -110,7 +110,8 @@ const MAINTENANCE_DURABILITY: int = 1
 const MAINTENANCE_MATERIAL_ID: String = "scrap_metal"
 const EVENT_ART_WIDTH_RATIO: float = 0.5 # 이벤트 창 그림의 화면 대비 최대 폭과 높이
 const EVENT_ART_HEIGHT_RATIO: float = 0.5
-const EVENT_ART_MANY_RATIO: float = 0.36 # 선택지가 넷 이상이면 그림을 줄여 선택지 칸을 넓힌다
+const EVENT_ART_LONG_TEXT_CUT: float = 0.06 # 설명에 사정이 한 줄 더 붙으면 그림을 조금 줄여 자리를 낸다
+const EVENT_ART_MANY_RATIO: float = 0.33 # 선택지가 넷 이상이면 그림을 줄여 선택지 칸을 넓힌다
 const EVENT_CHOICE_MIN_HEIGHT: float = 50.0
 const EVENT_RESULT_ITEM_ICON: float = 56.0
 const BACKPACK_POPUP_WIDTH: float = 620.0
@@ -9367,7 +9368,9 @@ func _refresh_event_choice_ui() -> void:
 		var ev_art: Texture2D = _get_event_vignette(ev_id)
 		if ev_art == null: # 비네트가 없으면 기존 카드 그림을 쓴다
 			var ev_art_tex: Texture2D = _load_cached_item_texture(_resolve_event_art_path(ev_id, title, str(_pending_map_event.get("art_path", ""))))
-			if ev_art_tex != null:
+			if ev_art_tex != null and ev_art_tex.resource_path.begins_with(EVENT_VIGNETTE_DIR + "vignette_"):
+				ev_art = ev_art_tex # 다른 이벤트의 삽화를 빌려 쓴다. 이미 16:9다
+			elif ev_art_tex != null:
 				ev_art = _crop_transparent_margin(ev_art_tex) if ev_id == ForagingSystem.TRACKER_EVENT_ID and ev_art_tex.get_width() > ev_art_tex.get_height() else _create_event_card_atlas(ev_art_tex)
 		_event_art_rect.texture = ev_art
 		_event_art_rect.visible = ev_art != null
@@ -9378,7 +9381,7 @@ func _refresh_event_choice_ui() -> void:
 		_event_choice_list.remove_child(old)
 		old.queue_free() # 방금 누른 버튼의 신호가 끝난 뒤에 지운다
 	_event_choice_views.clear()
-	_event_choice_list.add_theme_constant_override("separation", 10 if choices.size() < 4 else 6) # 선택지가 많으면 조금 붙여 화면 안에 담는다
+	_event_choice_list.add_theme_constant_override("separation", 10 if choices.size() < 4 else 4) # 선택지가 많으면 조금 붙여 화면 안에 담는다
 	for choice: StringName in choices:
 		_add_event_choice(choice, choices[choice], _event_choice_views.is_empty())
 	_layout_event_choice_box()
@@ -9466,9 +9469,7 @@ func _create_event_card_atlas(tex: Texture2D) -> Texture2D:
 
 
 func _get_event_vignette(event_id: StringName) -> Texture2D:
-	if not EVENT_VIGNETTES.has(event_id):
-		return null
-	return _load_cached_item_texture(EVENT_VIGNETTE_DIR + str(EVENT_VIGNETTES[event_id]))
+	return _load_cached_item_texture(EVENT_VIGNETTE_DIR + str(EVENT_VIGNETTES.get(event_id, "vignette_%s.png" % event_id))) # 새 이벤트는 이름만 맞으면 나온다
 
 
 func _layout_event_choice_box() -> void:
@@ -9477,9 +9478,17 @@ func _layout_event_choice_box() -> void:
 	var body_size: int = clampi(roundi(float(MIN_FONT_SIZE) * float(_last_responsive_metrics["scale_factor"]) * 1.4), 15, 24)
 	_event_desc_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size))
 	_event_hint_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size - 3))
-	_layout_event_window(_event_choice_box, _event_body, _event_art_frame, _event_text_column, EVENT_ART_HEIGHT_RATIO if _event_choice_views.size() < 4 else EVENT_ART_MANY_RATIO)
+	var art_ratio: float = EVENT_ART_HEIGHT_RATIO if _event_choice_views.size() < 4 else EVENT_ART_MANY_RATIO
+	if _event_desc_label.text.contains("\n"):
+		art_ratio -= EVENT_ART_LONG_TEXT_CUT
+	_layout_event_window(_event_choice_box, _event_body, _event_art_frame, _event_text_column, art_ratio)
 	if _event_body.vertical:
 		return
+	# 선택지 글과 비용 아이콘이 길어 옆으로 넘치면 넘친 만큼 그림을 줄인다
+	var over: float = _event_choice_list.get_combined_minimum_size().x - _event_text_column.custom_minimum_size.x
+	if over > 0.0:
+		var art_w: float = _event_art_frame.custom_minimum_size.x - ceilf(over)
+		_event_art_frame.custom_minimum_size = Vector2(art_w, roundf(art_w * 9.0 / 16.0))
 	# 그림 밑 설명이 길면 창이 화면 밖으로 밀려나지 않을 때까지 글자를 줄인다
 	var room: float = _event_choice_box.custom_minimum_size.y - _event_choice_box.get_theme_stylebox("panel").get_minimum_size().y - _event_art_frame.custom_minimum_size.y
 	for label: Control in [_event_title_label, _event_hint_row]:

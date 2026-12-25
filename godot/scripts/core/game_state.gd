@@ -81,6 +81,7 @@ const TURN_END_THIRST_DRAIN: int = 10        # 하룻밤 자는 동안 줄어드
 const BALANCE_PARAMS: Dictionary = {
 	"tile_event_pct": {"default": HexGrid.TILE_EVENT_PCT, "min": 0, "max": 60, "step": 1, "tab": "event"},
 	"hidden_event_pct": {"default": HexGrid.HIDDEN_EVENT_PCT, "min": 0, "max": 100, "step": 1, "tab": "event"},
+	"event_vary_pct": {"default": EventVariation.DEFAULT_PCT, "min": 0, "max": 60, "step": 5, "tab": "event"},
 	"trust_goal": {"default": 10, "min": 1, "max": 40, "step": 1, "tab": "ending"}, # 기본값은 난이도 표의 trust_goal
 	"survivor_first_day": {"default": EndingSystem.SURVIVOR_FIRST_DAY, "min": 1, "max": 50, "step": 1, "tab": "ending"},
 	"survivor_cooldown": {"default": EndingSystem.SURVIVOR_COOLDOWN_DAYS, "min": 1, "max": 20, "step": 1, "tab": "ending"},
@@ -415,6 +416,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.forage_ap": "채집에 드는 행동",
 		"ui.dev.forage_traces": "남는 흔적",
 		"ui.dev.hidden_event_pct": "표시 없는 칸의 숨은 이벤트(%)",
+		"ui.dev.event_vary_pct": "같은 이벤트의 수치 변화 폭(%)",
 		"ui.dev.items": "쓰는 물건",
 		"ui.dev.loot_weight": "나오는 비중 (오른쪽은 실제 확률)",
 		"ui.dev.needs": "필요한 물건",
@@ -1292,6 +1294,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.forage_ap": "Foraging AP cost",
 		"ui.dev.forage_traces": "Traces left",
 		"ui.dev.hidden_event_pct": "Hidden events on plain tiles (%)",
+		"ui.dev.event_vary_pct": "How much an event varies (%)",
 		"ui.dev.items": "Items used",
 		"ui.dev.loot_weight": "Weight (actual chance on the right)",
 		"ui.dev.needs": "Items needed",
@@ -2169,6 +2172,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.forage_ap": "採集の行動力",
 		"ui.dev.forage_traces": "残る痕跡",
 		"ui.dev.hidden_event_pct": "印のないマスの隠れた出来事(%)",
+		"ui.dev.event_vary_pct": "同じ出来事の数値の変化幅(%)",
 		"ui.dev.items": "使う物",
 		"ui.dev.loot_weight": "出現の重み (右は実際の確率)",
 		"ui.dev.needs": "必要な物",

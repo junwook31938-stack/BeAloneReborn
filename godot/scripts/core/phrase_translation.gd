@@ -3,7 +3,7 @@ extends Translation
 ## 게임 로직과 저장 데이터는 한국어 원문을 그대로 쓰고, 언어를 바꾸면 이미 쌓인 활동 로그까지 함께 바뀐다.
 ## 번역 키가 있는 문구는 GameState.t()가 먼저 번역하며, 여기는 키가 없는 문구만 맡는다.
 
-const PHRASES: Dictionary = preload("res://scripts/core/phrase_table.gd").PHRASES
+static var PHRASES: Dictionary = preload("res://scripts/core/phrase_table.gd").PHRASES.merged(preload("res://scripts/core/event_phrases.gd").PHRASES)
 const LOCALES: Array[String] = ["en", "ja"] # PHRASES 값의 순서
 const SEPARATORS: Array[String] = ["\n", "  |  ", " | ", " · ", " → ", " & ", ", "]
 const LEADING_TEXT: String = "((?:(?! · |\\] ).)*?)" # 맨 앞의 %s가 앞 문장이나 로그 머리말까지 삼키지 않게 한다

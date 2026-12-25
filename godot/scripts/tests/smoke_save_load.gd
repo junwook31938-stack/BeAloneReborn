@@ -310,7 +310,7 @@ func _initialize() -> void:
 	assert(hud.present_map_event(ev_offer) and hud.has_pending_map_event(), "HUD 이벤트 오퍼 등록 실패")
 	var ev_resolved: Dictionary = hud.trigger_resolve_map_event(&"risky")
 	assert(bool(ev_resolved.get("ok", false)) and not hud.has_pending_map_event(), "HUD 이벤트 risky 분기 실행 실패")
-	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 3 and forage_sys.traces == 0 and int(ev_resolved["noise"]["size"]) == 3, "이벤트 분기 결과(STR 18, 카드 3장, 쌓이지 않는 소음 3) 불일치")
+	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 3 and forage_sys.traces == 0 and int(ev_resolved["noise"]["size"]) == 2, "이벤트 분기 결과(STR 18, 카드 3장, 쌓이지 않는 소음 2) 불일치")
 
 	var ev_save: Dictionary = hud.trigger_save(TEST_SAVE_PATH)
 	assert(bool(ev_save.get("ok", false)), "이벤트 분기 후 세이브 실패")
@@ -2341,7 +2341,8 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	(grid._tiles[ev_c] as Dictionary)["visibility"] = hex_script.VisibilityState.VISIBLE
 	assert(bool(hud2._try_run_map_event(ev_c, &"move").get("triggered", false)) and hud2.has_pending_map_event(), "마커 타일 진입 시 해당 이벤트가 발생해야 함")
 	var safe_text: String = _get_label_texts(hud2._event_choice_views[&"safe"]["root"])
-	assert(safe_text.contains("+15") and safe_text.contains("+1") and _get_label_texts(hud2._event_choice_views[&"risky"]["costs"]).contains("-5") and not hud2._event_desc_label.text.contains("A:"), "선택지 비용은 각 버튼에 나뉘어 표시되어야 함: %s" % safe_text)
+	var well_choices: Dictionary = forage.get_event_at(&"well_spring", ev_c)["choices"] # 칸마다 수치가 조금씩 다르다
+	assert(safe_text.contains("%+d" % int(well_choices[&"safe"]["effect"]["thirst"])) and safe_text.contains("+1") and _get_label_texts(hud2._event_choice_views[&"risky"]["costs"]).contains("%+d" % int(well_choices[&"risky"]["effect"]["hp"])) and not hud2._event_desc_label.text.contains("A:"), "선택지 비용은 각 버튼에 나뉘어 표시되어야 함: %s" % safe_text)
 	hud2.trigger_resolve_map_event(&"safe")
 	assert(grid.get_tile_event_info(ev_c)["state"] == &"consumed", "선택 완료 후 마커가 소진되어야 함")
 	assert(not hud2._try_run_map_event(ev_c, &"move").get("triggered", true), "소진된 이벤트는 재발생하면 안 됨")
@@ -3812,7 +3813,7 @@ func _count_id(gs: Node, id: String) -> int:
 	return gs.get_cards().filter(func(c: Dictionary) -> bool: return str(c.get("id", "")) == id).size()
 
 
-# 51) Batch D: 맵 이벤트 13종 판정(스탯 + 아이템 >= DC), 성공은 풀 보상·실패는 축소, 표시와 굴림의 일치
+# 51) Batch D: 맵 이벤트 판정(스탯 + 아이템 >= DC), 성공은 풀 보상·실패는 축소, 표시와 굴림의 일치
 func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
 	var forage_script: GDScript = load("res://scripts/core/foraging_system.gd")
 	var stats: Dictionary = {}
@@ -3848,7 +3849,7 @@ func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
 			assert(hud._event_choice_views.keys().all(func(key: StringName) -> bool: return _get_label_texts(hud._event_choice_views[key]["detail"]).contains("목표 %d" % int(offer["check_options"]["dc"])) == (key == &"risky")), "%s 선택지에 판정 구성이 보여야 함" % event_id)
 			var res: Dictionary = hud.trigger_resolve_map_event(&"risky")
 			assert(bool(res["check_failed"]) == (die == 1), "%s 주사위 %d 판정 결과 불일치" % [event_id, die])
-			assert(bool(res["combat_triggered"]) == (die == 1 and [&"checkpoint", &"hunting_trail"].has(event_id)), "%s 전투 전환 조건 불일치" % event_id)
+			assert(bool(res["combat_triggered"]) == (die == 1 and [&"checkpoint", &"hunting_trail", &"raider_stash", &"stray_dog", &"cry_for_help"].has(event_id)), "%s 전투 전환 조건 불일치" % event_id)
 			if not bool(res["combat_triggered"]):
 				assert(hud._popup_rolls_label.text.contains("주사위 %d" % die), "결과창에 합산 내역이 보여야 함")
 			got.append((res["added_cards"] as Array).size())
@@ -3869,7 +3870,7 @@ func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(forage_script.get_event_check_options(&"well_spring")["bonus_items"]["grappling_hook"] == 2 and not forage_script.get_event_check_options(&"abandoned_car")["bonus_items"].has("grappling_hook"), "갈고리 보정은 민첩·손재주 판정에만 있어야 함")
 	hud.free()
 	gs.free()
-	print("[PASS] 51. 맵 이벤트 13종 스탯·아이템 판정과 표시 일치 확인")
+	print("[PASS] 51. 맵 이벤트 스탯·아이템 판정과 표시 일치 확인")
 
 
 # 52) Batch E-1: 도시·호수 덩어리(3~6칸), 풍차 정찰, 동굴 거점, 호숫가 채수
@@ -6888,6 +6889,19 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 	var offers: Array[Dictionary] = [forage.build_tracker_event_offer(here), forage.build_tracker_event_offer(here, ForagingSystem.NOISE_EVENT_ID)]
 	for event_id: StringName in forage.get_map_event_ids():
 		offers.append(forage.roll_map_event_offer(here, &"move", event_id))
+	# 칸에 놓인 이벤트는 설명에 사정이 한 줄 더 붙는다. 이벤트마다 가장 긴 설명으로, 가장 좁은 화면에서만 본다
+	var long_offers: Array[Dictionary] = []
+	for event_id: StringName in forage.get_map_event_ids():
+		var longest: Dictionary = {}
+		for i: int in range(40):
+			var spot: Vector2i = Vector2i(60 + i, 0)
+			board["grid"].set_tile(spot, &"plain")
+			board["grid"].set_tile_event(spot, event_id)
+			var varied: Dictionary = forage.get_tile_event_offer(spot)
+			if longest.is_empty() or str(varied["description"]).length() > str(longest["description"]).length():
+				longest = varied
+			board["grid"].set_tile_event(spot, &"")
+		long_offers.append(longest)
 	for event_id: StringName in EndingSystem.STORY_EVENTS:
 		offers.append(EndingSystem.build_offer(event_id, gs, here))
 	var old_size: Vector2i = root.size
@@ -6895,7 +6909,7 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 		root.size = screen
 		for locale: String in ["ko", "en", "ja"]:
 			hud.set_locale_code(locale)
-			for offer: Dictionary in offers:
+			for offer: Dictionary in offers if screen.x > 1152 else long_offers + offers.filter(func(o: Dictionary) -> bool: return not ForagingSystem.MAP_EVENTS.has(o["event_id"])):
 				hud.present_map_event(offer)
 				hud.apply_responsive_layout()
 				await process_frame

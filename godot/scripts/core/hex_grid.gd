@@ -727,7 +727,7 @@ func set_tile_event_hint(coord: Vector2i, enabled: bool) -> bool:
 
 
 # ==============================================================================
-# 타일 이벤트 (마커 = 실제 발생 이벤트). 이벤트 정의·가중치는 ForagingSystem.MAP_EVENTS가 단일 기준이다.
+# 타일 이벤트 (마커 = 실제 발생 이벤트). 이벤트 정의·가중치는 ForagingSystem.get_map_events()가 단일 기준이다.
 # ==============================================================================
 ## event_id가 비어 있으면 이벤트를 제거한다. threat가 비어 있으면 이벤트 기본 위협도를 쓴다.
 func set_tile_event(coord: Vector2i, event_id: StringName, threat: StringName = &"", consumed: bool = false) -> bool:
@@ -741,6 +741,11 @@ func set_tile_event(coord: Vector2i, event_id: StringName, threat: StringName = 
 	else:
 		tile["event_threat"] = threat if ForagingSystem.EVENT_THREAT_LABELS.has(threat) else ForagingSystem.get_map_event_threat(event_id)
 	return true
+
+
+## 이 칸에 놓인 이벤트 ID. 끝난 이벤트도 돌려준다.
+func get_tile_event_id(coord: Vector2i) -> StringName:
+	return StringName((_tiles[coord] as Dictionary).get("event_id", &"")) if _tiles.has(coord) else &""
 
 
 ## 아직 소진되지 않은 이벤트 ID (없으면 빈 값).

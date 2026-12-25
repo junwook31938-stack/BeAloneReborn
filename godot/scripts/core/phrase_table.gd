@@ -218,7 +218,7 @@ const PHRASES: Dictionary = {
 	"정수": ["Purify", "浄水"],
 	"단서": ["Clue", "手がかり"],
 	"오염": ["Tainted", "汚染"],
-	"무너진 창고 틈에 보급 상자가 보입니다. 잔해를 치워야 열 수 있고, 누가 손댄 흔적도 있습니다.": ["A supply crate is visible through a gap in the collapsed warehouse. You must clear the rubble to open it, and there are signs someone tampered with it.", "崩れた倉庫の隙間に補給箱が見えます。瓦礫をどけないと開けられず、誰かが触った跡もあります。"],
+	"무너진 창고 틈에 보급 상자가 보입니다. 잔해를 치워야 열 수 있고, 누가 손댄 흔적도 있습니다.": ["A supply crate sits in a collapsed warehouse. Rubble blocks it, and someone tampered with it.", "崩れた倉庫の隙間に補給箱が見えます。瓦礫をどけないと開けられず、誰かが触った跡もあります。"],
 	"열어본다": ["Open it", "開けてみる"],
 	"열어보지 않는다": ["Leave it closed", "開けないでおく"],
 	"발목에 철사가 걸렸습니다. 조금만 당겨도 매달린 깡통이 쏟아질 것 같습니다.": ["Your ankle is caught on a wire. One tug and the hanging cans will come crashing down.", "足首に針金が引っかかりました。少し引いただけで吊るされた缶が落ちてきそうです。"],

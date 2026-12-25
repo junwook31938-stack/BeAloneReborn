@@ -2038,11 +2038,16 @@ func _draw_print(pos: Vector2, forward: Vector2, half_length: float, half_width:
 	draw_colored_polygon(points, color)
 
 
+## 표에 없는 새 이벤트는 token_<id>.png를 넣으면 나온다. 그림이 없으면 느낌표 마커로 그린다.
+func _get_event_token(event_id: StringName) -> Array:
+	return EVENT_TOKENS.get(event_id, ["token_%s.png" % event_id, Rect2(112, 112, 800, 800)])
+
+
 func get_event_token_texture(event_id: StringName) -> Texture2D:
-	if not EVENT_TOKENS.has(event_id):
+	if event_id.is_empty():
 		return null
 	for dir_path: String in EVENT_TOKEN_DIRS:
-		var tex: Texture2D = _load_board_piece_texture(dir_path + str(EVENT_TOKENS[event_id][0]))
+		var tex: Texture2D = _load_board_piece_texture(dir_path + str(_get_event_token(event_id)[0]))
 		if tex != null:
 			return tex
 	return null
@@ -2058,7 +2063,7 @@ func _draw_tile_event(coord: Vector2i, center: Vector2, alpha: float, font: Font
 		_draw_event_marker(info, badge_pos, alpha, font)
 		return
 	var is_shared: bool = coord == grid.player_coord or grid.get_poi_type(coord) != HexGrid.POI_NONE or not grid.get_tile_entity(coord).is_empty()
-	var src: Rect2 = EVENT_TOKENS[info["id"]][1]
+	var src: Rect2 = _get_event_token(StringName(info["id"]))[1]
 	var unit: float = float(token.get_width()) / EVENT_TOKEN_SOURCE_SIZE
 	var draw_scale: float = hex_size * (0.66 if is_shared else float(EVENT_TOKEN_SCALE_LARGE.get(info["id"], EVENT_TOKEN_SCALE))) / maxf(src.size.x, src.size.y)
 	var draw_size: Vector2 = src.size * draw_scale

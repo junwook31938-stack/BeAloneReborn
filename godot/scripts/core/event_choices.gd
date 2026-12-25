@@ -135,7 +135,7 @@ static func get_reward_types(choices: Dictionary) -> Array[StringName]:
 	var types: Array[StringName] = []
 	for meta: Dictionary in choices.values():
 		var reward: Dictionary = meta.get("reward", {}) as Dictionary
-		for item_id: String in (reward.get("cards", []) as Array) + (reward.get("pool", []) as Array):
+		for item_id: String in (reward.get("cards", []) as Array) + (reward.get("pool", []) as Array): # bonus는 pool에 있던 물건이다
 			var type: StringName = ForagingSystem.get_item_category(item_id)
 			if type == ForagingSystem.ITEM_CATEGORY_GENERAL:
 				type = &"clue" if str(ForagingSystem.get_item_definition(item_id).get("kind", "")) == "clue" else &"material"
