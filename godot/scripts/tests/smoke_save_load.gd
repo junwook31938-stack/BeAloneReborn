@@ -4144,10 +4144,35 @@ func _test_record_day_text(gs_script: GDScript, hud_script: GDScript) -> void:
 		var shown: PackedStringArray = label.atr(label.text).split("\n").slice(1)
 		assert(Array(shown) == expected[locale], "%s 기록의 일차 표기 불일치: %s" % [locale, shown])
 	assert(FileAccess.get_file_as_string(hist) == samples, "기록을 보기만 해서는 파일이 바뀌면 안 됨")
+	# 회차 요약·위협 설명창·새 게임 창·불러오기 확인 창도 같은 표현을 쓴다
+	var gs = board["gs"]
+	gs.day = 3
+	assert(gs.save_to_file(TEST_SAVE_PATH)["ok"], "시험 저장 실패")
+	var save_time: String = str(gs.get_save_metadata(TEST_SAVE_PATH)["saved_at"]).substr(11, 8)
+	var windows: Dictionary = {
+		"ko": ["생존 일수: 3 / 70일", "3일차 · 적 보통", "기존 저장: 보통 · 3일차 · 체력 100 · 배낭 0장", "대상 기록: 3일차 · 카드 0장 · " + save_time],
+		"en": ["Days survived: 3 / 70", "Day 3 · Enemies: Medium", "Existing save: Medium · Day 3 · HP 100 · 0 cards", "Save: Day 3 · 0 cards · " + save_time],
+		"ja": ["生存日数: 3 / 70日", "3日目 · 敵 普通", "既存の保存: 普通 · 3日目 · 体力 100 · リュック 0枚", "対象の記録: 3日目 · カード 0枚 · " + save_time],
+	}
+	for locale: String in windows:
+		hud.set_locale_code(locale)
+		hud._main_menu_save_path = TEST_SAVE_PATH
+		hud.request_new_game_from_menu()
+		hud.request_load_with_confirmation(TEST_SAVE_PATH)
+		var got: Array = [
+			tr(hud._get_run_summary_items({"day": 3, "target_days": 70})["days"]),
+			tr(hud._popover_targets["status:threat"]["provider"].call()["value"]),
+			tr(hud._new_game_confirm_body_label.text).get_slice("\n", 0),
+			tr(hud._load_confirm_body_label.text).get_slice("\n", 1),
+		]
+		assert(got == windows[locale], "%s 창의 일차 표기 불일치: %s" % [locale, got])
+		hud._new_game_confirm_layer.visible = false
+		hud._load_confirm_layer.visible = false
 	hud.set_locale_code("ko")
 	_free_board(board)
 	_cleanup_file(hist)
-	print("[PASS] 79. 예전 기록의 일차 표기 한·영·일 확인")
+	_cleanup_file(TEST_SAVE_PATH)
+	print("[PASS] 79. 예전 기록과 창 4곳의 일차 표기 한·영·일 확인")
 
 
 func _make_ending_board(gs_script: GDScript, hud_script: GDScript, hist: String) -> Dictionary:

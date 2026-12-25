@@ -3912,7 +3912,7 @@ func _get_run_summary_items(summary: Dictionary) -> Dictionary:
 	var mode_label: String = _tr("ui.mode.ironman", "모드: 철인") if mode_name == &"ironman" else _tr("ui.mode.normal", "모드: 일반")
 	return {
 		"mode": _tr("ui.summary.mode", "저장 모드: %s", [mode_label.split(": ")[-1]]),
-		"days": "생존 일수: Day %d / %d" % [int(summary.get("day", 1)), int(summary.get("target_days", 5))],
+		"days": _tr("ui.summary.days", "생존 일수: %d / %d일", [int(summary.get("day", 1)), int(summary.get("target_days", 5))]),
 		"counts": "채집 %d회 · 전투 %d회(처치 %d) · 이벤트 %d회" % [
 			int(summary.get("forage_count", 0)),
 			int(summary.get("combat_count", 0)),
@@ -6090,7 +6090,7 @@ func _register_status_popovers() -> void:
 	_register_popover_target("status:traces", _traces_box, _build_traces_popover)
 	_register_popover_target("status:threat", _threat_box, func() -> Dictionary:
 		var fc: Dictionary = get_current_threat_forecast()
-		return {"icon": _get_hud_icon("icon_defense"), "title": "위협: %s" % str(fc["tier_label"]), "value": "Day %d · 적 %s" % [int(fc["day"]), str(fc["threat_label"])], "desc": str(fc["forecast"])}
+		return {"icon": _get_hud_icon("icon_defense"), "title": "위협: %s" % str(fc["tier_label"]), "value": _tr("ui.threat.day_enemy", "%d일차 · 적 %s", [int(fc["day"]), str(fc["threat_label"])]), "desc": str(fc["forecast"])}
 	)
 	for key: String in _ribbon_cells:
 		_register_popover_target("vital:%s" % key, _ribbon_cells[key]["holder"] as Control, _build_vital_popover.bind(key))
@@ -11588,7 +11588,7 @@ func request_new_game_from_menu() -> bool:
 	if has_save and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
 		var meta: Dictionary = _game_state.call("get_save_metadata", save_path) as Dictionary
 		if bool(meta.get("valid", false)):
-			save_line = "기존 저장: %s · Day %d · 체력 %d · 배낭 %d장\n" % [str(GameStateScript.get_difficulty_preset(StringName(meta.get("difficulty", &"normal")))["label"]), int(meta.get("day", 1)), int(meta.get("hp", 100)), int(meta.get("card_count", 0))]
+			save_line = _tr("ui.save.existing", "기존 저장: %s · %d일차 · 체력 %d · 배낭 %d장", [str(GameStateScript.get_difficulty_preset(StringName(meta.get("difficulty", &"normal")))["label"]), int(meta.get("day", 1)), int(meta.get("hp", 100)), int(meta.get("card_count", 0))]) + "\n"
 	_new_game_confirm_body_label.text = ("%s새 게임을 시작하면 다음 자동 저장 때 덮어씁니다.\n" % save_line if has_save else "") + "이 난이도로 새 게임을 시작할까요?"
 	select_new_game_difficulty(&"normal")
 	_style_new_game_dialog()
@@ -12268,12 +12268,12 @@ func request_load_with_confirmation(path: String = "") -> bool:
 			var saved_at: String = str(dm.get("saved_at", "")).strip_edges()
 			var time_part: String = saved_at.substr(11, 8) if saved_at.length() >= 19 else (saved_at if not saved_at.is_empty() else "시각 미기록")
 			var bak_tag: String = " [백업]" if bool(dm.get("from_backup", false)) else ""
-			meta_line = "대상 기록: Day %d · 카드 %d장 · %s%s" % [
+			meta_line = _tr("ui.save.load_target", "대상 기록: %d일차 · 카드 %d장 · %s%s", [
 				int(dm.get("day", 1)),
 				int(dm.get("card_count", 0)),
 				time_part,
 				bak_tag,
-			]
+			])
 		else:
 			meta_line = "저장된 파일이 없습니다."
 
