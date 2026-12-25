@@ -167,10 +167,10 @@ def cards():
     L=[I(k) for k in "antibiotics bandage branch campfire canned_food chocolate cloth crowbar disinfectant dried_meat duct_tape empty_bottle flint knife lockpick matches medkit painkiller polluted_water radio_clue ration_pack rope scrap_metal snare spear stone torch water_bottle winter_coat wood_log".split()]+[I('purification_tablets','purification_tablet'),I('wild_berries','wild_berry'),I('wild_herbs','wild_herb')]
     for d in('conditions','cards'): L+=[(f'{d}/card_{k}.png',f'ui/icons/icon_debuff_{k}.png') for k in('bleeding','hypothermia','infection')]
     L+=[(f'enemies/card_{k}.png',f'enemies/piece_{k}.png') for k in('horde','hound','raider','seeker','zombie')]
-    L+=[('cards/card_supply_post.png','miniatures/poi_supply_post.png'),('cards/card_survival_bonus.png','relics/medic_badge.png')]+[(f'pois/card_{k}.png',v) for k,v in dict(camp_ruin='tokens/token_abandoned_campsite.png',camp_tent='miniatures/poi_tent.png',cave='miniatures/poi_cave.png',checkpoint='tokens/token_roadblock_barricade.png',house='miniatures/poi_house.png',military_post='miniatures/poi_supply_post.png',supply_post='miniatures/poi_supply_post.png').items()]
+    L+=[('cards/card_supply_post.png','miniatures/poi_supply_post.png'),('cards/card_survival_bonus.png','relics/medic_badge.png')]+[(f'pois/card_{k}.png',v) for k,v in dict(camp_ruin='tokens/token_shrine_camp.png',camp_tent='miniatures/poi_tent.png',cave='miniatures/poi_cave.png',checkpoint='tokens/token_checkpoint.png',house='miniatures/poi_house.png',military_post='miniatures/poi_supply_post.png',supply_post='miniatures/poi_supply_post.png').items()]
     return L
 PT=[('player','#dfe2c4',(462,225,205)),('zombie','#dcdcb8',(372,200,185)),('raider','#ecd8b4',(508,215,185)),('seeker','#d6d9d0',(548,215,190)),('horde','#dcd2cc',(506,255,200)),('hound','#ead9b6',(232,372,210))]
 def go(a): globals()[a[0]](a[1])
 if __name__=='__main__':
-    J=[('poi',k) for k in POI]+[('trace',k) for k in TRACES]+[('tok',k) for k in TK]+[('portrait',r) for r in PT]
+    J=[('poi',k) for k in POI]+[('trace',k) for k in TRACES]+[('portrait',r) for r in PT]
     with Pool(4) as P: P.map(go,J,1); P.map(card,cards())

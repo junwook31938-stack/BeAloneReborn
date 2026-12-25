@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cjcqinajqa2qy"
-path="res://.godot/imported/token_field_radio_map.png-d88546299ef5417a9c44b39f43b7c31d.ctex"
+uid="uid://drjhro2t5ro0o"
+path="res://.godot/imported/token_checkpoint.png-b89674c5ca6412a245e5314a261ccd63.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/tokens/token_field_radio_map.png"
-dest_files=["res://.godot/imported/token_field_radio_map.png-d88546299ef5417a9c44b39f43b7c31d.ctex"]
+source_file="res://art/tokens/token_checkpoint.png"
+dest_files=["res://.godot/imported/token_checkpoint.png-b89674c5ca6412a245e5314a261ccd63.ctex"]
 
 [params]
 

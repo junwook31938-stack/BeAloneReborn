@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://eiog1bm8e7ty"
-path="res://.godot/imported/token_bear_trap_snare.png-3bf3160474394d46e8f84b2356511d75.ctex"
+uid="uid://dfmo3sbllbsfx"
+path="res://.godot/imported/token_radio_clue.png-f942c14658988ad60e7ff11696df0453.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/tokens/token_bear_trap_snare.png"
-dest_files=["res://.godot/imported/token_bear_trap_snare.png-3bf3160474394d46e8f84b2356511d75.ctex"]
+source_file="res://art/tokens/token_radio_clue.png"
+dest_files=["res://.godot/imported/token_radio_clue.png-f942c14658988ad60e7ff11696df0453.ctex"]
 
 [params]
 

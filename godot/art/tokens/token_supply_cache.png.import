@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c74r42k53vtts"
-path="res://.godot/imported/token_abandoned_car_wreck.png-b2aff9bfc078a20c04ca2588f8c3556b.ctex"
+uid="uid://dlmcsg68v2sak"
+path="res://.godot/imported/token_supply_cache.png-8f46170d25ba53095b93c0c2af8f4a9f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/tokens/token_abandoned_car_wreck.png"
-dest_files=["res://.godot/imported/token_abandoned_car_wreck.png-b2aff9bfc078a20c04ca2588f8c3556b.ctex"]
+source_file="res://art/tokens/token_supply_cache.png"
+dest_files=["res://.godot/imported/token_supply_cache.png-8f46170d25ba53095b93c0c2af8f4a9f.ctex"]
 
 [params]
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ypgra4o7ia8s"
-path="res://.godot/imported/token_supply_cache_chest.png-8bcf1cb7fce4bccd36926db8bdf7a963.ctex"
+uid="uid://bfdynyyop01di"
+path="res://.godot/imported/token_hunting_trail.png-e706cd0a124d51ef72d89f7a6640494d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/tokens/token_supply_cache_chest.png"
-dest_files=["res://.godot/imported/token_supply_cache_chest.png-8bcf1cb7fce4bccd36926db8bdf7a963.ctex"]
+source_file="res://art/tokens/token_hunting_trail.png"
+dest_files=["res://.godot/imported/token_hunting_trail.png-e706cd0a124d51ef72d89f7a6640494d.ctex"]
 
 [params]
 

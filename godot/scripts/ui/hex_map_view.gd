@@ -85,25 +85,12 @@ const COLOR_BRIDGE_PLANKS: Array[Color] = [Color(0.68, 0.54, 0.37), Color(0.61, 
 const COLOR_ROAD_SEAM_EDGE: Color = Color(0.68, 0.56, 0.39, 0.82)
 const COLOR_ROAD_SEAM_SURFACE: Color = Color(0.91, 0.84, 0.70, 0.92)
 const TILE_UV_SCALE: float = 0.416
-# V2-14 이벤트 미니어처: [파일, 원본에서 그림이 있는 영역]
+# V2-14 이벤트 미니어처: token_{이벤트 id}.png
 const EVENT_TOKEN_DIRS: Array[String] = ["res://art/tokens/", "res://art/miniatures/"]
-const EVENT_TOKENS: Dictionary = {
-	&"supply_cache": ["token_supply_cache_chest.png", Rect2(200, 272, 626, 512)],
-	&"golden_chest": ["token_golden_chest.png", Rect2(200, 272, 626, 512)],
-	&"abandoned_bike": ["token_abandoned_bike.png", Rect2(120, 230, 784, 540)],
-	&"noise_trap": ["token_bear_trap_snare.png", Rect2(150, 260, 750, 540)],
-	&"radio_clue": ["token_field_radio_map.png", Rect2(143, 224, 740, 574)],
-	&"abandoned_car": ["token_abandoned_car_wreck.png", Rect2(125, 320, 773, 424)],
-	&"checkpoint": ["token_roadblock_barricade.png", Rect2(83, 247, 861, 565)],
-	&"hunting_trail": ["token_animal_hunting_trail.png", Rect2(160, 254, 694, 538)],
-	&"shrine_camp": ["token_abandoned_campsite.png", Rect2(130, 273, 760, 502)],
-	&"well_spring": ["token_old_stone_well.png", Rect2(218, 145, 587, 734)],
-	&"signal_flare": ["token_signal_flare_box.png", Rect2(196, 192, 638, 648)],
-}
-const EVENT_TOKEN_SOURCE_SIZE: float = 1024.0
+const EVENT_TOKEN_AREA: Rect2 = Rect2(0.109375, 0.109375, 0.78125, 0.78125) # 토큰 그림에서 물건이 있는 부분(그림 폭의 비율)
 const EVENT_TOKEN_SCALE: float = 1.06 # 그림의 긴 변 (hex_size 배수)
 const EVENT_TOKEN_SCALE_LARGE: Dictionary = {&"shrine_camp": 1.27} # 납작한 야영지는 같은 폭이면 작아 보인다
-const EVAC_TOKEN: Array = ["res://art/tokens/token_evac_point.png", Rect2(79, 104, 866, 773)]
+const EVAC_TOKEN: String = "res://art/tokens/token_evac_point.png"
 const NEST_ART: StringName = &"nest"
 const CAMPFIRE_ART: StringName = &"campfire"
 const CAMP_ART: StringName = &"survivor_camp"
@@ -1221,7 +1208,7 @@ static func get_site_art_path(hex_grid: HexGrid, coord: Vector2i, state: Node) -
 	if hex_grid.nests.has(coord):
 		return get_poi_art_path(NEST_ART, hex_grid.map_seed, coord)
 	if EndingSystem.get_target_coord(state, "evac_coord") == coord:
-		return EVAC_TOKEN[0]
+		return EVAC_TOKEN
 	return get_poi_art_path(CAMPFIRE_ART, hex_grid.map_seed, coord) if hex_grid.has_tile_campfire(coord) else ""
 
 
@@ -1941,14 +1928,12 @@ func _draw_tile_markers(
 	if grid.get_tile_trap(coord) > 0:
 		_draw_tile_trap(coord, center, alpha)
 	if _is_evac_coord(coord):
-		var evac_tex: Texture2D = _load_board_piece_texture(EVAC_TOKEN[0])
+		var evac_tex: Texture2D = _load_board_piece_texture(EVAC_TOKEN)
 		if evac_tex == null:
 			draw_arc(center, hex_size * 0.62, 0.0, TAU, 40, COLOR_PLAYER_OUTER, maxf(2.5, hex_size * 0.07), true)
 		else:
-			var evac_src: Rect2 = EVAC_TOKEN[1]
-			var evac_unit: float = float(evac_tex.get_width()) / EVENT_TOKEN_SOURCE_SIZE
-			var evac_size: Vector2 = evac_src.size * hex_size * 1.30 / evac_src.size.x
-			draw_texture_rect_region(evac_tex, Rect2(center - evac_size * Vector2(0.5, 0.58), evac_size), Rect2(evac_src.position * evac_unit, evac_src.size * evac_unit))
+			var evac_size: Vector2 = Vector2.ONE * hex_size * 1.30
+			draw_texture_rect_region(evac_tex, Rect2(center - evac_size * Vector2(0.5, 0.58), evac_size), get_event_token_region(evac_tex))
 		if font != null and show_piece_labels:
 			_draw_shadowed_string(font, center + Vector2(-hex_size * 0.5, hex_size * 0.78), _get_evac_label(), HORIZONTAL_ALIGNMENT_CENTER, hex_size, maxi(12, font_size), COLOR_PLAYER_OUTER)
 	if not grid.get_special_type(coord).is_empty(): # 그림이 커서 글자가 겹친다. 이름은 타일 정보에 나온다
@@ -1987,12 +1972,10 @@ func _draw_tile_trap(coord: Vector2i, center: Vector2, alpha: float) -> void:
 	if token == null:
 		draw_arc(center + Vector2(0.0, hex_size * 0.30), hex_size * 0.18, 0.0, TAU, 20, Color(0.36, 0.28, 0.20, alpha), maxf(2.0, hex_size * 0.05), true)
 		return
-	var src: Rect2 = EVENT_TOKENS[&"noise_trap"][1]
-	var unit: float = float(token.get_width()) / EVENT_TOKEN_SOURCE_SIZE
 	var is_shared: bool = coord == grid.player_coord or grid.get_poi_type(coord) != HexGrid.POI_NONE or grid.has_tile_campfire(coord) or not grid.get_tile_entity(coord).is_empty()
-	var size: Vector2 = src.size * hex_size * (0.56 if is_shared else 0.86) / src.size.x
+	var size: Vector2 = Vector2.ONE * hex_size * (0.56 if is_shared else 0.86)
 	var trap_center: Vector2 = center + (Vector2(-hex_size * 0.36, hex_size * 0.36) if is_shared else Vector2.ZERO)
-	draw_texture_rect_region(token, Rect2(trap_center - size * 0.5, size), Rect2(src.position * unit, src.size * unit), Color(1.0, 1.0, 1.0, alpha))
+	draw_texture_rect_region(token, Rect2(trap_center - size * 0.5, size), get_event_token_region(token), Color(1.0, 1.0, 1.0, alpha))
 
 
 ## 토끼·사슴 발자국은 가장 최근에 찾은 칸에서 다음 칸 쪽으로만 그리고, 바로 앞까지 따라갔거나 덫에 걸리면 동물을 그린다.
@@ -2042,10 +2025,8 @@ func _draw_animal_trail(origin: Vector2) -> void:
 		return
 	var token: Texture2D = get_event_token_texture(&"hunting_trail") # 동물 그림이 없을 때의 대체
 	if token != null:
-		var src: Rect2 = EVENT_TOKENS[&"hunting_trail"][1]
-		var unit: float = float(token.get_width()) / EVENT_TOKEN_SOURCE_SIZE
-		var size: Vector2 = src.size * hex_size * 1.06 / src.size.x
-		draw_texture_rect_region(token, Rect2(center - size * 0.5, size), Rect2(src.position * unit, src.size * unit))
+		var size: Vector2 = Vector2.ONE * hex_size * EVENT_TOKEN_SCALE
+		draw_texture_rect_region(token, Rect2(center - size * 0.5, size), get_event_token_region(token))
 
 
 func _draw_footprints(from: Vector2, to: Vector2, species: StringName) -> void:
@@ -2077,26 +2058,20 @@ func _draw_print(pos: Vector2, forward: Vector2, half_length: float, half_width:
 	draw_colored_polygon(points, color)
 
 
-## 표에 없는 새 이벤트는 token_<id>.png를 넣으면 나온다. 그림이 없으면 느낌표 마커로 그린다.
-func _get_event_token(event_id: StringName) -> Array:
-	return EVENT_TOKENS.get(event_id, ["token_%s.png" % event_id, Rect2(112, 112, 800, 800)])
-
-
+## 새 이벤트는 token_<id>.png를 넣으면 나온다. 그림이 없으면 느낌표 마커로 그린다.
 func get_event_token_texture(event_id: StringName) -> Texture2D:
 	if event_id.is_empty():
 		return null
 	for dir_path: String in EVENT_TOKEN_DIRS:
-		var tex: Texture2D = _load_board_piece_texture(dir_path + str(_get_event_token(event_id)[0]))
+		var tex: Texture2D = _load_board_piece_texture(dir_path + "token_%s.png" % event_id)
 		if tex != null:
 			return tex
 	return null
 
 
 ## 토큰 그림에서 실제 물건이 있는 부분(픽셀)
-func get_event_token_region(event_id: StringName, token: Texture2D) -> Rect2:
-	var src: Rect2 = _get_event_token(event_id)[1]
-	var unit: float = float(token.get_width()) / EVENT_TOKEN_SOURCE_SIZE
-	return Rect2(src.position * unit, src.size * unit)
+func get_event_token_region(token: Texture2D) -> Rect2:
+	return Rect2(EVENT_TOKEN_AREA.position * token.get_width(), EVENT_TOKEN_AREA.size * token.get_width())
 
 
 ## 이어지는 이벤트에 전용 미니어처가 없으면 앞선 이벤트의 것을 쓴다.
@@ -2115,13 +2090,11 @@ func _draw_tile_event(coord: Vector2i, center: Vector2, alpha: float, font: Font
 		_draw_event_marker(info, badge_pos, alpha, font)
 		return
 	var is_shared: bool = coord == grid.player_coord or grid.get_poi_type(coord) != HexGrid.POI_NONE or not grid.get_tile_entity(coord).is_empty()
-	var src: Rect2 = _get_event_token(drawn_id)[1]
-	var draw_scale: float = hex_size * (0.66 if is_shared else float(EVENT_TOKEN_SCALE_LARGE.get(drawn_id, EVENT_TOKEN_SCALE))) / maxf(src.size.x, src.size.y)
-	var draw_size: Vector2 = src.size * draw_scale
+	var draw_size: Vector2 = Vector2.ONE * hex_size * (0.66 if is_shared else float(EVENT_TOKEN_SCALE_LARGE.get(drawn_id, EVENT_TOKEN_SCALE)))
 	var token_center: Vector2 = center + (Vector2(-hex_size * 0.42, -hex_size * 0.12) if is_shared else Vector2.ZERO)
 	var tint: Color = Color(0.62, 0.58, 0.52, 0.42 * alpha) if state == &"consumed" and not grid.has_well(coord) else Color(1.0, 1.0, 1.0, alpha)
 	var token_rect: Rect2 = Rect2(token_center - draw_size * 0.5, draw_size)
-	var token_region: Rect2 = get_event_token_region(drawn_id, token)
+	var token_region: Rect2 = get_event_token_region(token)
 	if state == &"active":
 		if info["id"] == HexGrid.GOLDEN_CHEST: # 멀리서도 눈에 띄는 금빛
 			for ring: int in range(4):

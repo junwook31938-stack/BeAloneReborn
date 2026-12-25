@@ -200,7 +200,7 @@ func _initialize() -> void:
     # 평지 그림 10장: 모두 쓰이고, 맞닿은 칸끼리는 다르고, 다시 불러도 같은 그림이어야 함
     assert(ux_view.get_tile_variant_count(&"plain") == 10 and ux_view.get_tile_variant_key(&"nonexistent_terrain_xyz", Vector2i.ZERO) == &"nonexistent_terrain_xyz", "평지 그림은 10장이고, 여러 장이 없는 지형은 원래 그림을 써야 함")
     # 받은 시트에서 쓸 수 있는 칸만 골라 지형마다 장수가 다르다
-    var sheet_counts: Dictionary = {&"city": 9, &"hill_dry": 3, &"marsh": 8, &"mountain": 8, &"mountain_dry": 8, &"wasteland": 7}
+    var sheet_counts: Dictionary = {&"hill_dry": 3, &"marsh": 8, &"mountain": 8, &"mountain_dry": 8, &"wasteland": 7}
     for sheet_terrain: StringName in [&"city", &"farmland", &"forest", &"hill", &"hill_dry", &"lake", &"lake_open", &"marsh", &"mountain", &"mountain_dry", &"ruins", &"wasteland"]:
         var sheet_count: int = int(sheet_counts.get(sheet_terrain, 10))
         assert(ux_view.get_tile_variant_count(sheet_terrain) == sheet_count, "%s 그림은 %d장이어야 함" % [sheet_terrain, sheet_count])

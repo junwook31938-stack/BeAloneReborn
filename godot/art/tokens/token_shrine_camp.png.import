@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bioeqdm084hg2"
-path="res://.godot/imported/token_signal_flare_box.png-1cc52d1c13eb049172448cc65227f56e.ctex"
+uid="uid://b76vo4lab14k7"
+path="res://.godot/imported/token_shrine_camp.png-ad83a11467bb96c14c2cd0491c722233.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/tokens/token_signal_flare_box.png"
-dest_files=["res://.godot/imported/token_signal_flare_box.png-1cc52d1c13eb049172448cc65227f56e.ctex"]
+source_file="res://art/tokens/token_shrine_camp.png"
+dest_files=["res://.godot/imported/token_shrine_camp.png-ad83a11467bb96c14c2cd0491c722233.ctex"]
 
 [params]
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ywxtgryajra2"
-path="res://.godot/imported/token_roadblock_barricade.png-76c58d80d6117f0b8860077b414946de.ctex"
+uid="uid://dnixcg743awfu"
+path="res://.godot/imported/token_signal_flare.png-f3b961aed122b5df9060427e3cc6ec85.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/tokens/token_roadblock_barricade.png"
-dest_files=["res://.godot/imported/token_roadblock_barricade.png-76c58d80d6117f0b8860077b414946de.ctex"]
+source_file="res://art/tokens/token_signal_flare.png"
+dest_files=["res://.godot/imported/token_signal_flare.png-f3b961aed122b5df9060427e3cc6ec85.ctex"]
 
 [params]
 

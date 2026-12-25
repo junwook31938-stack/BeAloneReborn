@@ -61,9 +61,6 @@ void fragment() {
 const EVENT_VIGNETTE_DIR: String = "res://assets/events/"
 const EVENT_VIGNETTES: Dictionary = {
 	&"supply_cache": "vignette_supply_cache_chest.png",
-	&"golden_chest": "vignette_golden_chest.png",
-	&"abandoned_bike": "vignette_abandoned_bike.png",
-	&"guard_post": "vignette_roadblock_barricade.png",
 	&"noise_trap": "vignette_bear_trap_snare.png",
 	&"radio_clue": "vignette_field_radio_map.png",
 	&"abandoned_car": "vignette_abandoned_car_wreck.png",

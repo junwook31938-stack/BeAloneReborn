@@ -1,13 +1,14 @@
 """받은 시트(회색 배경)를 특수 타일, 지형 타일, 시설과 이벤트 미니어처로 자른다.
 
 실행: python sheets_import.py 원본폴더 [special|tiles|house|sites|tokens] (tiles와 sites 뒤에 이름을 적으면 그것만)
-원본은 docs/ui_refs의 Gemini_Generated_Image (3)~(30).png이고, 이벤트 미니어처는 event_tokens_1.png, event_tokens_2.png이다. 바꾸지 않고 읽기만 한다.
+원본은 docs/ui_refs의 Gemini_Generated_Image (3)~(30).png이고, 이벤트 미니어처는 event_tokens_1.png, event_tokens_2.png,
+mini_rest_sheet.png, 도시 타일은 tile_city_sheet.png이다. 뒤의 두 장은 ✦ 표시가 그림에 걸쳐 있어 미리 지운 것을 쓴다. 바꾸지 않고 읽기만 한다.
 """
 import os
 import sys
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 from scipy import ndimage as ndi
 
 OUT = os.environ.get("ART_OUT") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../godot/art")
@@ -51,21 +52,22 @@ SITES = {
     "campfire": (29, range(1, 11)),
 }
 SITE_FIT = (341, 330)
-# 이벤트 미니어처: 원본 이름과 칸 순서대로의 이벤트 이름(4열 2행)
+# 이벤트 미니어처: 원본 이름과 칸 순서대로의 이벤트 이름(4열). evac_point는 대피 지점이다
 TOKENS = {
     "event_tokens_1.png": ["vending_machine", "ruined_pharmacy", "wounded_stranger", "hunter_stand", "sunken_boat", "greenhouse", "lost_backpack", "locked_safe"],
     "event_tokens_2.png": ["raider_stash", "old_chapel", "crashed_helicopter", "stray_dog", "minefield", "rain_barrel", "old_mine", "cry_for_help"],
+    "mini_rest_sheet.png": ["supply_cache", "golden_chest", "abandoned_bike", "noise_trap", "radio_clue", "abandoned_car", "checkpoint", "hunting_trail", "shrine_camp", "well_spring", "signal_flare", "evac_point"],
 }
 TOKENS_FROM_SITES = {"guard_post": (24, 10), "quarantine_crate": (24, 4)}
 TOKEN_FIT = 380 # 게임이 1024 기준 (112, 112, 800, 800)을 잘라 쓴다. 512로 줄이면 400이다
 
-# 타일 시트는 모두 5열 2행이고 육각형 위치가 같다. 좌표는 폭 2688 기준이다
+# 타일 시트는 모두 5열 2행이고 육각형 위치가 같다(다른 시트는 LAYOUTS). 좌표는 폭 2688 기준이다
 SHEET_WIDTH = 2688
 HEX_CENTERS_X = [348.0, 845.9, 1343.8, 1841.7, 2339.6]
 HEX_CENTERS_Y = [475.5, 1038.5]
 HEX_RADIUS = 247.0
 TILE_RADIUS = 230.0 # 게임은 반지름 213까지만 보여 주므로 시트의 갈색 테두리는 화면에 나오지 않는다
-# 지형: [(원본 번호, 쓰는 칸들)]. 칸은 왼쪽 위부터 1번이고, 적은 순서대로 _v4_01부터 번호가 붙는다
+# 지형: [(원본 번호나 파일 이름, 쓰는 칸들)]. 칸은 왼쪽 위부터 1번이고, 적은 순서대로 _v4_01부터 번호가 붙는다
 TILES = {
     # 연못, 오솔길, 시냇물 칸은 옆 칸에서 끊기고 진짜 강과 길로 보여 뺀다(사용자 결정 2026-12-25)
     "forest": [(5, (1, 2, 3, 6, 7, 9, 10)), (21, (5, 9, 10))],
@@ -78,9 +80,10 @@ TILES = {
     "marsh": [(12, (1, 2, 3, 4, 5, 8, 9, 10))], # 6번은 다리, 7번은 시냇물
     "farmland": [(30, range(1, 11))], # 작물 하나에 한 장. 이어진 농지는 같은 작물로 그린다(hex_map_view의 _get_field_index)
     "ruins": [(14, range(1, 11))],
-    "city": [(15, (1, 2, 3, 4, 5, 6, 7, 8, 10))], # 9번은 밭이라 농지로 보인다
+    "city": [("tile_city_sheet.png", range(1, 11))],
     "wasteland": [(17, (1, 3, 4, 6, 7, 8, 10))],
 }
+LAYOUTS = {"tile_city_sheet.png": ([282.0, 813.0, 1344.0, 1875.0, 2406.0], [433.5, 1081.0], 264.0)} # 육각형 자리가 다른 시트: (가로 가운데, 세로 가운데, 반지름)
 SLAB = {17: (18.0, 241.0)} # 아래 옆면이 그려진 시트: (위로 옮길 거리, 육각형 반지름). 옆면이 화면에 나오지 않게 한다
 
 
@@ -248,19 +251,20 @@ def house(folder: str) -> None:
 
 
 
-def grid_cells(rgb: np.ndarray, columns: int) -> list:
+def grid_cells(rgb: np.ndarray, columns: int, rows: int = 2, marked: bool = True) -> list:
     """회색 바탕에 떨어져 놓인 그림들을 칸 순서대로 잘라 돌려준다."""
     background = np.median(rgb[:8].reshape(-1, 3), 0)
     unit = rgb.shape[1] / 2720
-    rgb[round(1315 * unit):round(1425 * unit), round(2505 * unit):round(2615 * unit)] = background # 오른쪽 아래 표시
+    if marked:
+        rgb[round(1315 * unit):round(1425 * unit), round(2505 * unit):round(2615 * unit)] = background # 오른쪽 아래 표시
     near = ndi.binary_dilation((np.sqrt(((rgb - background) ** 2).sum(2)) > 40)[::4, ::4], iterations=4)
     labels, count = ndi.label(near)
     areas = np.bincount(labels.ravel())
     boxes = [box for k, box in enumerate(ndi.find_objects(labels), 1) if areas[k] > 1500]
-    assert len(boxes) == columns * 2, f"그림이 {len(boxes)}개로 나뉘었다"
+    assert len(boxes) == columns * rows, f"그림이 {len(boxes)}개로 나뉘었다"
     boxes.sort(key=lambda b: b[0].start + b[0].stop)
     cells = []
-    for row in (boxes[:columns], boxes[columns:]):
+    for row in (boxes[k:k + columns] for k in range(0, len(boxes), columns)):
         for box in sorted(row, key=lambda b: b[1].start):
             y, x = (slice(max(0, s.start * 4 - 8), s.stop * 4 + 8) for s in box)
             cells.append(rgb[y, x])
@@ -334,11 +338,11 @@ def tokens(folder: str) -> None:
     figures = {}
     for sheet, events in TOKENS.items():
         rgb = np.asarray(Image.open(os.path.join(folder, sheet)).convert("RGB")).astype(float)
-        figures.update(zip(events, grid_cells(rgb, 4)))
+        figures.update(zip(events, grid_cells(rgb, 4, len(events) // 4, sheet != "mini_rest_sheet.png")))
     for event, (number, one) in TOKENS_FROM_SITES.items():
         figures[event] = site_cells(folder, number)[one - 1]
     for event, picture in figures.items():
-        figure = trimmed(cut_glowing(picture, None))
+        figure = trimmed(cut_glowing(picture, "fire" if event == "evac_point" else None))
         figure = scaled(figure, TOKEN_FIT / max(figure.size))
         canvas = Image.new("RGBA", (SIZE, SIZE), (*INK.astype(int), 0))
         canvas.paste(figure, ((SIZE - figure.width) // 2, (SIZE - figure.height) // 2))
@@ -348,8 +352,8 @@ def tokens(folder: str) -> None:
 SMEARED = {7, 8, 21} # 9번 칸 아래에 흰 얼룩이 남은 시트
 
 
-def open_sheet(folder: str, number: int) -> Image.Image:
-    sheet = Image.open(os.path.join(folder, SOURCE % number)).convert("RGB")
+def open_sheet(folder: str, number: int | str) -> Image.Image:
+    sheet = Image.open(os.path.join(folder, number if isinstance(number, str) else SOURCE % number)).convert("RGB")
     if number in SMEARED: # 왼쪽 위의 풀밭을 옮겨 덮는다
         x, y, w, h = [round(v * sheet.width / 2720) for v in (1836, 1222, 54, 62)]
         patch = sheet.crop((x - 30, y - 34, x - 30 + w, y - 34 + h))
@@ -366,11 +370,16 @@ def hexagon_mask() -> Image.Image:
     return mask.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
 
 
-def cell(sheet: Image.Image, number: int, index: int) -> Image.Image:
+def cell(sheet: Image.Image, number: int | str, index: int) -> Image.Image:
     unit = sheet.width / SHEET_WIDTH
-    lift, radius = SLAB.get(number, (0.0, HEX_RADIUS))
-    x, y = HEX_CENTERS_X[index % 5] * unit, (HEX_CENTERS_Y[index // 5] - lift) * unit
+    columns, rows, plain_radius = LAYOUTS.get(number, (HEX_CENTERS_X, HEX_CENTERS_Y, HEX_RADIUS))
+    lift, radius = SLAB.get(number, (0.0, plain_radius))
+    x, y = columns[index % 5] * unit, (rows[index // 5] - lift) * unit
     half = SIZE / 2 * radius / TILE_RADIUS * unit
+    if x < half or x + half > sheet.width: # 자를 네모가 시트 밖으로 나가면 여백을 붙인다. 육각형 밖이라 보이지 않는다
+        margin = int(half) + 1
+        sheet = ImageOps.expand(sheet, margin)
+        x, y = x + margin, y + margin
     return sheet.resize((SIZE, SIZE), Image.Resampling.LANCZOS, box=(x - half, y - half, x + half, y + half))
 
 

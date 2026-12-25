@@ -16,7 +16,7 @@
 | `items.py` | 아이템, 유물, 장비 칸 그림 | `python items.py axe` |
 | `places.py` | 시설, 이벤트 토큰, 말 받침, 얼굴, 카드 | `python places.py` |
 | `maintenance.py` | 전투 후 정비 그림 3장 | `python maintenance.py salvage` |
-| `sheets_import.py` | 받은 시트를 특수 타일 10종, 지형 타일, 폐가 그림, 시설 8종(`sites`), 이벤트 미니어처 18종(`tokens`)으로 자름. 폐가는 색 힌트 지붕(붉은색, 초록색, 파란색)도 함께 만든다. 이벤트 시트 `event_tokens_1.png`, `event_tokens_2.png`도 원본 폴더에 있어야 한다. 호수는 시트의 물결로 물과 물가를 새로 맞추고, 산은 눈을 바위색으로 바꾼다 | `python sheets_import.py 원본폴더 tiles hill` |
+| `sheets_import.py` | 받은 시트를 특수 타일 10종, 지형 타일, 폐가 그림, 시설 8종(`sites`), 이벤트 미니어처 30종(`tokens`)으로 자름. 폐가는 색 힌트 지붕(붉은색, 초록색, 파란색)도 함께 만든다. 이벤트 시트 `event_tokens_1.png`, `event_tokens_2.png`, `mini_rest_sheet.png`와 도시 시트 `tile_city_sheet.png`도 원본 폴더에 있어야 한다(뒤의 두 장은 ✦ 표시를 지운 것). 호수는 시트의 물결로 물과 물가를 새로 맞추고, 산은 눈을 바위색으로 바꾼다 | `python sheets_import.py 원본폴더 tiles hill` |
 
 - `godot/art/`에 바로 덮어쓴다. 다른 곳에 저장하려면 환경 변수 `ART_OUT`에 폴더를 넣는다.
 - `places.py`는 말과 아이콘을 읽는다. 말을 바꾸면 다시 실행해 초상화와 적 카드를 맞춘다.

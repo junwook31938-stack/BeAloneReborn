@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cayquonmci3x3"
-path="res://.godot/imported/token_abandoned_campsite.png-adf4b775bb03abf1a796f4a357bc0f45.ctex"
+uid="uid://bqajhiv3bdyfs"
+path="res://.godot/imported/token_well_spring.png-f6cc1b765e2661473513aa0d101ab70a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/tokens/token_abandoned_campsite.png"
-dest_files=["res://.godot/imported/token_abandoned_campsite.png-adf4b775bb03abf1a796f4a357bc0f45.ctex"]
+source_file="res://art/tokens/token_well_spring.png"
+dest_files=["res://.godot/imported/token_well_spring.png-f6cc1b765e2661473513aa0d101ab70a.ctex"]
 
 [params]
 
