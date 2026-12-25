@@ -145,7 +145,7 @@ const PACK_TYPES: Array[StringName] = [&"feral_dog", &"pack_alpha"]
 # 이기면 보급품을 더 주고, 도망치면 아이템을 빼앗는 적
 const ROBBER_TYPES: Array[StringName] = [&"raider", &"scavenger"]
 const ROBBER_WEAPON_CHANCE: float = 0.15 # 난이도별 장비 비율(gear_drop_pct)을 곱한다
-const ROBBER_WEAPON_WEIGHTS: Dictionary = {"scrap_knife": 50, "knife": 30, "axe": 20}
+const ROBBER_WEAPON_WEIGHTS: Dictionary = {"scrap_knife": 40, "knife": 25, "iron_pipe": 15, "axe": 12, "machete": 8}
 const ROBBER_LOOT_IDS: Array[String] = ["canned_food", "water_bottle", "bandage", "rope", "cloth"]
 
 # 도감에 적는 적의 특징 (지도와 전투에서 실제로 적용되는 규칙)
@@ -172,7 +172,7 @@ var _initial_player_hp: int = 100
 var _vital_deltas: Dictionary = {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0}
 var _reward_cards: Array[Dictionary] = []
 var _consumed_card_ids: Array[String] = []
-var weapon_wear: Array[Dictionary] = [] # 이번 전투에서 닳은 무기: [{"card", "used", "left", "max", "broken"}]
+var gear_wear: Array[Dictionary] = [] # 이번 전투에서 닳은 무기와 방어구: [{"card", "used", "left", "max", "broken"}]
 var gun_shots: Array[int] = [] # 이번 전투에서 쏜 총소리의 크기 (한 발에 하나)
 var _turn_log: Array[Dictionary] = []
 var _failed_roll: Dictionary = {} # 방금 실패해 다시 굴릴 수 있는 판정: {"action", "target_index", "spec"}
@@ -1008,10 +1008,10 @@ func _roll_player_attack(target: Dictionary, target_index: int, spec: Dictionary
 		if not is_reroll: # 다시 굴리는 것은 같은 한 발이라 탄약과 소음이 더 들지 않는다
 			var gun: Dictionary = _game_state.call("get_combat_weapon") as Dictionary
 			gun_shots.append(int(_game_state.call("get_fire_noise", str(gun["id"]))))
-			_wear_weapon() # 총은 빗나가도 탄약을 쓴다. 근력 경험은 주지 않는다
+			_wear_gear(&"wear_combat_weapon") # 총은 빗나가도 탄약을 쓴다. 근력 경험은 주지 않는다
 	elif hit:
 		_growth_exp["strength"] += StatGrowth.EXP_MELEE_HIT
-		_wear_weapon()
+		_wear_gear(&"wear_combat_weapon")
 	return {
 		"action": ACTION_ATTACK,
 		"hit": hit,
@@ -1049,20 +1049,20 @@ func _splash_damage(target: Dictionary, damage: int, splash_pct: int, events: Ar
 		events.append({"actor": &"player", "action": &"splash", "target_index": i, "target_name": str(enemy.get("name", "적")), "hit": true, "damage": splash, "target_hp": int(enemy["hp"])})
 
 
-## 무기는 맞힐 때마다 1씩 닳는다. 부러지면 가방의 다음 무기나 맨손으로 이어서 싸운다.
-func _wear_weapon() -> void:
-	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("wear_combat_weapon"):
+## 무기는 맞힐 때마다("wear_combat_weapon"), 방어구는 맞을 때마다("wear_armor") 1씩 닳는다. 무기가 부러지면 가방의 다음 무기나 맨손으로 이어서 싸운다.
+func _wear_gear(method: StringName) -> void:
+	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method(method):
 		return
-	var worn: Dictionary = _game_state.call("wear_combat_weapon") as Dictionary
+	var worn: Dictionary = _game_state.call(method) as Dictionary
 	if worn.is_empty():
 		return
-	var last: Dictionary = weapon_wear[-1] if not weapon_wear.is_empty() else {}
-	if not last.is_empty() and not bool(last["broken"]) and last["card"]["id"] == worn["card"]["id"] and int(last["left"]) == int(worn["left"]) + 1:
-		worn["used"] = int(last["used"]) + 1
-		weapon_wear[-1] = worn
-	else: # 전투 중에 무기를 바꿨다
-		worn["used"] = 1
-		weapon_wear.append(worn)
+	worn["used"] = 1
+	var index: int = gear_wear.rfind_custom(func(last: Dictionary) -> bool: return not bool(last["broken"]) and last["card"]["id"] == worn["card"]["id"] and int(last["left"]) == int(worn["left"]) + 1)
+	if index >= 0:
+		worn["used"] = int(gear_wear[index]["used"]) + 1
+		gear_wear[index] = worn
+	else: # 처음 닳았거나 전투 중에 장비를 바꿨다
+		gear_wear.append(worn)
 	if bool(worn["broken"]) or int(worn["left"]) <= 0:
 		sync_from_game_state()
 
@@ -1072,7 +1072,7 @@ func _sync_weapon() -> void:
 	var weapon: Dictionary = _game_state.call("get_combat_weapon") as Dictionary if _game_state.has_method("get_combat_weapon") else {}
 	player["hit_penalty"] = int(_game_state.call("get_weapon_hit_penalty", weapon)) if not weapon.is_empty() else 0
 	player["weapon_bonus"] = 0
-	var stats: Dictionary = _game_state.WEAPON_STATS.get(str(weapon.get("id", "")), {}) if _is_firing() else {}
+	var stats: Dictionary = _game_state.call("get_gear_stats", str(weapon.get("id", ""))) if _is_firing() else {}
 	player["splash_pct"] = int(stats.get("splash_pct", 0))
 	player["first_shot_bonus"] = int(stats.get("first_shot_bonus", 0)) if turn_count <= 0 else 0
 	if weapon.is_empty():
@@ -1146,6 +1146,7 @@ func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int 
 			dmg = maxi(1, dmg_die + foe_attack + dmg_bonus - int(player["defense"]))
 			player["hp"] = maxi(0, int(player["hp"]) - dmg)
 			_vital_deltas["stress"] = int(_vital_deltas["stress"]) + int(e.get("stress_on_hit", 5)) + str_bonus
+			_wear_gear(&"wear_armor")
 		else:
 			_growth_exp["agility"] += StatGrowth.EXP_DODGE
 		events.append({
@@ -1285,7 +1286,7 @@ func get_result() -> Dictionary:
 		"vital_deltas": _vital_deltas.duplicate(true),
 		"reward_cards": rewards_copy,
 		"consumed_card_ids": _consumed_card_ids.duplicate(),
-		"weapon_wear": weapon_wear.duplicate(true),
+		"gear_wear": gear_wear.duplicate(true),
 		"gun_shots": gun_shots.duplicate(),
 		"ap_spent": _total_ap_spent,
 		"hp_penalty": _total_hp_penalty,

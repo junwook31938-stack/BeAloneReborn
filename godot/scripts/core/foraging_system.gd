@@ -69,6 +69,8 @@ const ACCIDENT_NOISE: Dictionary = {&"forage": 8, &"move": 6}
 const ACCIDENT_TERRAIN_BONUS: Dictionary = {
 	&"forest": 0.0, &"hill": 0.01, &"mountain": 0.01, &"marsh": -0.02, &"ruins": 0.01, &"city": 0.03,
 }
+# 위협 단계가 시작되는 날. 목표가 50일이라 초반에 끝까지 오르지 않게 나눴다
+const DAY_SCALING: Dictionary = {"start_day": {"alert": 4, "crisis": 16}}
 const ACCIDENT_DAY_BONUS_PER_TIER: float = 0.005
 const ACCIDENT_AGILITY_SUPPRESS_PER_POINT: float = 0.01
 const ACCIDENT_CHANCE_MIN: float = 0.01
@@ -194,23 +196,50 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"id": "winter_coat",
 		"label": "방한 외투",
 		"ingredients": ["hide", "hide", "hide", "rope"],
-		"default_durability": 15,
+		"default_durability": 25,
 		"tags": ["장비", "방한"],
 	},
-	# 카드를 만들지 않고 닳은 무기의 내구도를 되돌린다 (대상은 GameState.get_repair_target)
+	&"leather_vest": {
+		"id": "leather_vest",
+		"label": "가죽 재킷",
+		"ingredients": ["hide", "hide", "cloth", "rope"],
+		"default_durability": 20,
+		"tags": ["장비"],
+	},
+	&"iron_pipe": {
+		"id": "iron_pipe",
+		"label": "쇠파이프",
+		"ingredients": ["scrap_metal", "scrap_metal", "duct_tape"],
+		"default_durability": 22,
+		"tags": ["무기"],
+	},
+	&"snare": {
+		"id": "snare",
+		"label": "덫",
+		"ingredients": ["rope", "scrap_metal"],
+		"default_durability": 4,
+		"tags": ["도구"],
+	},
+	&"bandage": {
+		"id": "bandage",
+		"label": "붕대",
+		"ingredients": ["cloth", "cloth", "cloth"],
+		"tags": ["의약품", "일회용"],
+	},
+	# 카드를 만들지 않고 닳은 무기나 방어구의 내구도를 되돌린다 (대상은 GameState.get_repair_target)
 	&"repair_tape": {
 		"id": "duct_tape",
-		"label": "무기 수리 (덕트 테이프)",
+		"label": "장비 수리 (덕트 테이프)",
 		"ingredients": ["duct_tape"],
 		"repair_amount": 6,
 	},
 	&"repair_scrap": {
 		"id": "scrap_metal",
-		"label": "무기 수리 (고철과 돌)",
+		"label": "장비 수리 (고철과 돌)",
 		"ingredients": ["scrap_metal", "stone"],
 		"repair_amount": 10,
 	},
-	# 카드를 만들지 않고 총의 잔탄을 가득 채운다 (대상은 GameState.get_reload_target)
+	# 카드를 만들지 않고 총의 잔탄을 채운다. 산탄총은 상자 1개에 2발 (대상은 GameState.get_reload_target)
 	&"reload": {
 		"id": "ammo_box",
 		"label": "총 재장전 (탄약 상자)",
@@ -235,7 +264,9 @@ const DETERMINISTIC_DISMANTLE_RECIPES: Dictionary = {
 	},
 	"campfire": {"outputs": [{"id": "branch", "tags": ["재료"]}]},
 	"torch": {"outputs": [{"id": "branch", "tags": ["재료"]}]},
-	"winter_coat": {"outputs": [{"id": "cloth", "tags": ["재료"]}, {"id": "cloth", "tags": ["재료"]}]},
+	"winter_coat": {"outputs": [{"id": "hide", "tags": ["재료"]}, {"id": "hide", "tags": ["재료"]}]},
+	"leather_vest": {"outputs": [{"id": "hide", "tags": ["재료"]}]},
+	"iron_pipe": {"outputs": [{"id": "scrap_metal", "tags": ["재료"]}]},
 	"grappling_hook": {"outputs": [{"id": "rope", "tags": ["재료"]}, {"id": "scrap_metal", "tags": ["재료"]}]},
 	"raft": {"outputs": [{"id": "rope", "tags": ["재료"]}]},
 	"signal_flare": {"outputs": [{"id": "scrap_metal", "tags": ["재료"]}]},
@@ -285,7 +316,7 @@ const ITEM_EFFECTS: Dictionary = {
 		"category": &"food",
 		"kind": &"consumable",
 		"label": "육포",
-		"delta": {"hp": 2, "stress": -1, "hunger": 25, "thirst": -4},
+		"delta": {"hp": 2, "stress": -1, "hunger": 22, "thirst": -4},
 	},
 	"ration_pack": {
 		"category": &"food",
@@ -309,7 +340,7 @@ const ITEM_EFFECTS: Dictionary = {
 		"description": "강가에서 채수한 비정수 물. 모닥불·정수 알약으로 정화할 수 있습니다.",
 		"max_charges": 1,
 		"empty_id": "empty_bottle",
-		"delta": {"hp": -5, "stress": 4, "hunger": 0, "thirst": 18, "infection": 10},
+		"delta": {"hp": -5, "stress": 4, "hunger": 0, "thirst": 15, "infection": 10},
 	},
 	"empty_bottle": {
 		"category": &"tool",
@@ -348,7 +379,7 @@ const ITEM_EFFECTS: Dictionary = {
 	"raft": {"category": &"general", "kind": &"facility", "label": "임시 뗏목", "durability": 2},
 	"grappling_hook": {"category": &"tool", "kind": &"tool", "label": "갈고리 밧줄"},
 	"signal_flare": {"category": &"tool", "kind": &"combat", "label": "조명탄", "delta": {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0}},
-	"syringe": {"category": &"medicine", "kind": &"medicine", "label": "주사기", "delta": {"hp": 25, "stress": 0, "hunger": 0, "thirst": 0, "infection": -20}},
+	"syringe": {"category": &"medicine", "kind": &"medicine", "label": "주사기", "delta": {"hp": 30, "stress": 0, "hunger": 0, "thirst": 0, "infection": -25}},
 	"tent": {"category": &"general", "kind": &"facility", "label": "야영 텐트"},
 	"crowbar": {"category": &"tool", "kind": &"tool", "label": "지렛대", "durability": 30},
 	"snare": {"category": &"tool", "kind": &"tool", "label": "덫", "durability": 4},
@@ -358,7 +389,16 @@ const ITEM_EFFECTS: Dictionary = {
 	"scrap_knife": {"category": &"equipment", "kind": &"weapon", "label": "녹슨 칼", "durability": 12},
 	"axe": {"category": &"equipment", "kind": &"weapon", "label": "도끼", "durability": 24},
 	"spear": {"category": &"equipment", "kind": &"weapon", "label": "창", "durability": 20},
-	"winter_coat": {"category": &"equipment", "kind": &"armor", "label": "방한 외투", "durability": 15},
+	"winter_coat": {"category": &"equipment", "kind": &"armor", "label": "방한 외투", "durability": 25},
+	"leather_vest": {"category": &"equipment", "kind": &"armor", "label": "가죽 재킷", "durability": 20},
+	"helmet": {"category": &"equipment", "kind": &"armor", "label": "헬멧", "durability": 25},
+	"bulletproof_vest": {"category": &"equipment", "kind": &"armor", "label": "방탄조끼", "durability": 30},
+	"iron_pipe": {"category": &"equipment", "kind": &"weapon", "label": "쇠파이프", "durability": 22},
+	"machete": {"category": &"equipment", "kind": &"weapon", "label": "마체테", "durability": 16},
+	"compass": {"category": &"tool", "kind": &"tool", "label": "나침반"},
+	"flashlight": {"category": &"tool", "kind": &"tool", "label": "손전등"},
+	"binoculars": {"category": &"tool", "kind": &"tool", "label": "쌍안경"},
+	"multitool": {"category": &"tool", "kind": &"tool", "label": "만능 공구"},
 	"pistol": {"category": &"equipment", "kind": &"weapon", "label": "권총", "is_firearm": true, "durability": 6, "max_durability": 6, "fire_noise": 4},
 	"shotgun": {"category": &"equipment", "kind": &"weapon", "label": "산탄총", "is_firearm": true, "durability": 3, "max_durability": 3, "fire_noise": 8},
 	"hunting_rifle": {"category": &"equipment", "kind": &"weapon", "label": "사냥용 소총", "is_firearm": true, "durability": 4, "max_durability": 4, "fire_noise": 6},
@@ -663,6 +703,7 @@ const FORAGE_TABLE: Dictionary = {
 			{"id": "canned_food", "weight": 8, "tags": ["식량", "일회용"]},
 			{"id": "bandage", "weight": 7, "tags": ["의약품", "일회용"]},
 			{"id": "axe", "weight": 5, "tags": ["무기", "장비"]},
+			{"id": "iron_pipe", "weight": 6, "tags": ["무기", "장비"]},
 		],
 	},
 	&"farmland": {
@@ -683,9 +724,11 @@ const FORAGE_TABLE: Dictionary = {
 		"drops": [
 			{"id": "bandage", "weight": 16, "tags": ["의약품", "일회용"]},
 			{"id": "canned_food", "weight": 14, "tags": ["식량", "일회용"]},
-			{"id": "syringe", "weight": 12, "tags": ["의약품", "일회용"]},
-			{"id": "antibiotics", "weight": 10, "tags": ["의약품", "일회용"]},
-			{"id": "medkit", "weight": 8, "tags": ["의약품", "일회용"]},
+			{"id": "syringe", "weight": 8, "tags": ["의약품", "일회용"]},
+			{"id": "antibiotics", "weight": 7, "tags": ["의약품", "일회용"]},
+			{"id": "medkit", "weight": 5, "tags": ["의약품", "일회용"]},
+			{"id": "flashlight", "weight": 5, "tags": ["도구"]},
+			{"id": "multitool", "weight": 5, "tags": ["도구"]},
 			{"id": "crowbar", "weight": 10, "tags": ["도구"]},
 			{"id": "lockpick", "weight": 8, "tags": ["도구"]},
 			{"id": "duct_tape", "weight": 10, "tags": ["재료"]},
@@ -737,6 +780,8 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "duct_tape", "weight": 5, "tags": ["재료", "수리"]},
 		{"id": "syringe", "weight": 8, "tags": ["의약품", "일회용"]},
 		{"id": "scrap_knife", "weight": 8, "tags": ["무기", "장비"]},
+		{"id": "flashlight", "weight": 6, "tags": ["도구"]},
+		{"id": "leather_vest", "weight": 4, "tags": ["장비"]},
 	],
 	&"tent": [
 		{"id": "dried_meat", "weight": 25, "tags": ["식량", "일회용"]},
@@ -744,6 +789,7 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "bandage", "weight": 20, "tags": ["의약품", "일회용"]},
 		{"id": "rope", "weight": 15, "tags": ["재료"]},
 		{"id": "knife", "weight": 25, "tags": ["무기", "장비"]},
+		{"id": "compass", "weight": 6, "tags": ["도구"]},
 	],
 	&"supply_post": [
 		{"id": "canned_food", "weight": 25, "tags": ["식량", "일회용"]},
@@ -754,6 +800,8 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "smoke_bomb", "weight": 15, "tags": ["전투", "일회용"]},
 		{"id": "signal_flare", "weight": 10, "tags": ["전투", "신호", "일회용"]},
 		{"id": "syringe", "weight": 10, "tags": ["의약품", "일회용"]},
+		{"id": "helmet", "weight": 5, "tags": ["장비"]},
+		{"id": "binoculars", "weight": 5, "tags": ["도구"]},
 	],
 	&"windmill": [
 		{"id": "canned_food", "weight": 25, "tags": ["식량", "일회용"]},
@@ -762,6 +810,7 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "cloth", "weight": 20, "tags": ["재료"]},
 		{"id": "wood_log", "weight": 20, "tags": ["재료"]},
 		{"id": "axe", "weight": 12, "tags": ["무기", "장비"]},
+		{"id": "machete", "weight": 8, "tags": ["무기", "장비"]},
 	],
 	&"lab": [
 		{"id": "antibiotics", "weight": 30, "tags": ["의약품", "일회용"]},
@@ -913,35 +962,24 @@ func get_tile_forage_traces(coord: Vector2i) -> int:
 	return gain + (ROAD_TRACES if gain > 0 and _is_connected_road(coord) else 0)
 
 
-## 일차 진행에 따른 도주 감쇠/맵 이벤트 스케일링 테이블을 반환한다.
+## 일차에 따른 위협 단계와 그 단계의 규칙, 이벤트 확률 보너스를 돌려준다.
+## 이벤트 보너스는 단계와 따로 2일차와 4일차에 오른다. 단계를 늦춰도 이벤트가 줄지 않게 하려는 것이다.
 static func get_day_scaling(day: int) -> Dictionary:
 	var d: int = maxi(1, day)
-	if d >= 4:
-		return {
-			"day": d,
-			"tier": SCALING_TIER_CRISIS,
-			"tier_label": "위기",
-			"flee_decay_penalty": 1,
-			"event_chance_bonus": 0.20,
-			"noise_trap_weight_bonus": 30,
-		}
-	if d >= 2:
-		return {
-			"day": d,
-			"tier": SCALING_TIER_ALERT,
-			"tier_label": "경계",
-			"flee_decay_penalty": 1,
-			"event_chance_bonus": 0.10,
-			"noise_trap_weight_bonus": 15,
-		}
-	return {
+	var start_days: Dictionary = Tuning.table("scaling", DAY_SCALING)["start_day"]
+	var scaling: Dictionary = {
 		"day": d,
 		"tier": SCALING_TIER_CALM,
 		"tier_label": "평온",
 		"flee_decay_penalty": 0,
-		"event_chance_bonus": 0.0,
+		"event_chance_bonus": 0.20 if d >= 4 else (0.10 if d >= 2 else 0.0),
 		"noise_trap_weight_bonus": 0,
 	}
+	if d >= int(start_days["crisis"]):
+		scaling.merge({"tier": SCALING_TIER_CRISIS, "tier_label": "위기", "flee_decay_penalty": 1, "noise_trap_weight_bonus": 30}, true)
+	elif d >= int(start_days["alert"]):
+		scaling.merge({"tier": SCALING_TIER_ALERT, "tier_label": "경계", "flee_decay_penalty": 1, "noise_trap_weight_bonus": 15}, true)
+	return scaling
 
 
 func get_current_day_scaling(game_state_override: Node = null) -> Dictionary:
@@ -1257,6 +1295,10 @@ func deep_search_tile(coord: Vector2i, game_state_override: Node = null, forced_
 	var is_success: bool = bool(check["success"])
 	_gain_stat_exp(state, str(options["stat"]), StatGrowth.EXP_CHECK_SUCCESS if is_success else StatGrowth.EXP_CHECK_FAIL)
 
+	var worn_tool: Dictionary = {}
+	if (check["breakdown"] as Dictionary)["tool_source"] == SpecialTiles.DEEP_WORN_ITEM and state.has_method("wear_tool"):
+		worn_tool = state.call("wear_tool", SpecialTiles.DEEP_WORN_ITEM)
+
 	var luck_pct: int = _get_scavenge_luck_pct(state)
 	var cards: Array[Dictionary] = []
 	if is_success:
@@ -1284,7 +1326,7 @@ func deep_search_tile(coord: Vector2i, game_state_override: Node = null, forced_
 	return {
 		"ok": true, "reason": &"", "coord": coord, "special_type": type, "success": is_success, "check": check,
 		"cards": cards, "card_deferred": defer_card_add, "added_relic": relic, "ap_cost": SpecialTiles.DEEP_AP,
-		"noise": noise, "traces_added": SpecialTiles.SEARCH_TRACES, "infection_added": infection_gain, "spawned": spawned,
+		"noise": noise, "traces_added": SpecialTiles.SEARCH_TRACES, "infection_added": infection_gain, "spawned": spawned, "worn_tool": worn_tool,
 	}
 
 
@@ -3030,7 +3072,7 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 		output_card["durability"] = mini(int(repair_target["max"]), int(repair_target["left"]) + int(recipe["repair_amount"]))
 	if not reload_target.is_empty():
 		output_card = (reload_target["card"] as Dictionary).duplicate(true)
-		output_card["durability"] = int(reload_target["max"])
+		output_card["durability"] = int(reload_target["loaded"])
 	return {
 		"ok": true,
 		"can_craft": block_reason.is_empty(),
@@ -3233,7 +3275,7 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		_hex_grid.sync_shelter_state(state)
 		_hex_grid.grid_changed.emit()
 	elif is_repair:
-		output_card = state.call("repair_weapon", int(recipe["repair_amount"])) as Dictionary
+		output_card = state.call("repair_gear", int(recipe["repair_amount"])) as Dictionary
 	elif is_reload:
 		output_card = state.call("reload_firearm") as Dictionary
 	elif not bool(state.call("add_card", output_card, true)):

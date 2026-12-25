@@ -363,11 +363,12 @@ func _initialize() -> void:
 
     # Day 4 진행 시 get_current_day_scaling 및 도주 감쇠(일차 페널티 + 민첩 보정 공존) 확인
     gs.advance_day() # Day 2
-    assert(sys.get_current_day_scaling(gs).get("tier", &"") == forage_script.SCALING_TIER_ALERT, "Day 2는 alert 티어여야 함")
     gs.advance_day() # Day 3
+    assert(sys.get_current_day_scaling(gs).get("tier", &"") == forage_script.SCALING_TIER_CALM, "Day 3까지는 calm이어야 함")
     gs.advance_day() # Day 4
     var s4: Dictionary = sys.get_current_day_scaling(gs)
-    assert(s4.get("tier", &"") == forage_script.SCALING_TIER_CRISIS, "Day 4는 crisis여야 함")
+    assert(s4.get("tier", &"") == forage_script.SCALING_TIER_ALERT, "Day 4는 alert여야 함")
+    assert(forage_script.get_day_scaling(15)["tier"] == forage_script.SCALING_TIER_ALERT and forage_script.get_day_scaling(16)["tier"] == forage_script.SCALING_TIER_CRISIS, "crisis는 16일차부터여야 함")
 
     sys.set_traces_limit(6)
     sys.reset_traces()
@@ -647,7 +648,7 @@ func _initialize() -> void:
         gs.add_card({"id": "empty_bottle"})
     var fall_sys = forage_script.new(fall_grid, gs, 3)
     assert(fall_sys.collect_polluted_water(Vector2i.ZERO, gs, 1)["ok"] and gs.count_cards_by_id("water_bottle") == 3 and gs.infection == 0, "폭포에서는 빈 물병 3개가 모두 생수가 되어야 함")
-    # 재장전: 상자 1개로 가득. 수리로는 채울 수 없다
+    # 재장전: 산탄총은 상자 1개로 2발. 수리로는 채울 수 없다
     gs.clear_cards()
     gs.add_card({"id": "shotgun", "durability": 0})
     gs.add_card({"id": "ammo_box"})
@@ -655,7 +656,9 @@ func _initialize() -> void:
     gs.refill_ap()
     assert(gs.get_repair_target().is_empty(), "총은 수리 대상이 아니어야 함")
     var reload: Dictionary = fall_sys.craft_deterministic(&"reload", gs)
-    assert(reload["ok"] and int(reload["output_card"]["durability"]) == 3 and gs.count_cards_by_id("ammo_box") == 1 and gs.get_card_count() == 2, "재장전은 탄약 상자 1개로 가득 채워야 함")
+    assert(reload["ok"] and int(reload["output_card"]["durability"]) == 2 and gs.count_cards_by_id("ammo_box") == 1 and gs.get_card_count() == 2, "산탄총은 탄약 상자 1개로 2발을 채워야 함")
+    assert(int(fall_sys.craft_deterministic(&"reload", gs)["output_card"]["durability"]) == 3 and gs.count_cards_by_id("ammo_box") == 0, "두 번째 상자로 최대치까지만 채워야 함")
+    gs.add_card({"id": "ammo_box"})
     assert(fall_sys.craft_deterministic(&"reload", gs)["reason"] == &"nothing_to_reload" and gs.count_cards_by_id("ammo_box") == 1, "가득 찬 총에는 상자를 쓰지 않아야 함")
     print("[PASS] 19. 조용히 훑기·심층 수색 1회·소음과 적 출현·폭포·탄약 상자 재장전 확인")
 

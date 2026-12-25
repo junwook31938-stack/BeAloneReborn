@@ -127,24 +127,8 @@ const ENEMY_PRESETS: Dictionary = {
 		"flee_modifier": 0,
 		"stress_on_hit": 8,
 		"reward_cards": [
-			{
-				"id": "canned_food",
-				"tags": ["식량", "일회용"],
-				"effect": {
-					"kind": &"consumable",
-					"label": "통조림",
-					"delta": {"hp": 4, "stress": -2, "hunger": 22, "thirst": 4},
-				},
-			},
-			{
-				"id": "bandage",
-				"tags": ["의약품", "일회용"],
-				"effect": {
-					"kind": &"medicine",
-					"label": "붕대",
-					"delta": {"hp": 18, "stress": -3, "hunger": 0, "thirst": 0},
-				},
-			},
+			{"id": "canned_food", "tags": ["식량", "일회용"]},
+			{"id": "bandage", "tags": ["의약품", "일회용"]},
 		],
 	},
 	&"feral_dog": {
@@ -159,15 +143,7 @@ const ENEMY_PRESETS: Dictionary = {
 		"flee_modifier": -1,
 		"stress_on_hit": 5,
 		"reward_cards": [
-			{
-				"id": "wild_herb",
-				"tags": ["식량", "의약품"],
-				"effect": {
-					"kind": &"medicine",
-					"label": "야생 약초",
-					"delta": {"hp": 8, "stress": -4, "hunger": 2, "thirst": 0},
-				},
-			},
+			{"id": "wild_herb", "tags": ["식량", "의약품"]},
 		],
 	},
 	&"infected_brute": {
@@ -182,24 +158,8 @@ const ENEMY_PRESETS: Dictionary = {
 		"flee_modifier": 2,
 		"stress_on_hit": 10,
 		"reward_cards": [
-			{
-				"id": "chocolate",
-				"tags": ["식량", "일회용"],
-				"effect": {
-					"kind": &"luxury",
-					"label": "초콜릿",
-					"delta": {"hp": 0, "stress": -15, "hunger": 8, "thirst": -2},
-				},
-			},
-			{
-				"id": "bandage",
-				"tags": ["의약품", "일회용"],
-				"effect": {
-					"kind": &"medicine",
-					"label": "붕대",
-					"delta": {"hp": 18, "stress": -3, "hunger": 0, "thirst": 0},
-				},
-			},
+			{"id": "chocolate", "tags": ["식량", "일회용"]},
+			{"id": "bandage", "tags": ["의약품", "일회용"]},
 		],
 	},
 	&"scavenger": {
@@ -232,24 +192,8 @@ const ENEMY_PRESETS: Dictionary = {
 		"flee_modifier": -1,
 		"stress_on_hit": 9,
 		"reward_cards": [
-			{
-				"id": "medkit",
-				"tags": ["의약품", "일회용"],
-				"effect": {
-					"kind": &"medicine",
-					"label": "구급상자",
-					"delta": {"hp": 30, "stress": -6, "hunger": 0, "thirst": 0},
-				},
-			},
-			{
-				"id": "canned_food",
-				"tags": ["식량", "일회용"],
-				"effect": {
-					"kind": &"consumable",
-					"label": "통조림",
-					"delta": {"hp": 4, "stress": -2, "hunger": 22, "thirst": 4},
-				},
-			},
+			{"id": "medkit", "tags": ["의약품", "일회용"]},
+			{"id": "canned_food", "tags": ["식량", "일회용"]},
 		],
 	},
 	&"pack_alpha": {
@@ -264,24 +208,8 @@ const ENEMY_PRESETS: Dictionary = {
 		"flee_modifier": -2,
 		"stress_on_hit": 8,
 		"reward_cards": [
-			{
-				"id": "chocolate",
-				"tags": ["식량", "일회용"],
-				"effect": {
-					"kind": &"luxury",
-					"label": "초콜릿",
-					"delta": {"hp": 0, "stress": -15, "hunger": 8, "thirst": -2},
-				},
-			},
-			{
-				"id": "wild_herb",
-				"tags": ["식량", "의약품"],
-				"effect": {
-					"kind": &"medicine",
-					"label": "야생 약초",
-					"delta": {"hp": 8, "stress": -4, "hunger": 2, "thirst": 0},
-				},
-			},
+			{"id": "chocolate", "tags": ["식량", "일회용"]},
+			{"id": "wild_herb", "tags": ["식량", "의약품"]},
 		],
 	},
 }

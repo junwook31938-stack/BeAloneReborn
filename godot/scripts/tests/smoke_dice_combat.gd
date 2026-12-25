@@ -203,8 +203,8 @@ func _initialize() -> void:
 	var stalker_res: Dictionary = stalker_combat.get_result()
 	var stalker_rewards: Array = stalker_res.get("reward_cards", []) as Array
 	assert(stalker_rewards.size() == 2, "장갑 추적자 보상은 2장(medkit, canned_food)이어야 함")
-	var first_effect: Dictionary = (stalker_rewards[0] as Dictionary).get("effect", {}) as Dictionary
-	assert(first_effect.get("kind", &"") == &"medicine" and int((first_effect.get("delta", {}) as Dictionary).get("hp", 0)) == 30, "보상 카드 kind/delta 메타 확인")
+	var item_script: GDScript = load("res://scripts/core/foraging_system.gd")
+	assert(stalker_rewards[0]["id"] == "medkit" and item_script.get_card_effect(stalker_rewards[0]) == item_script.get_item_effect_by_id("medkit"), "전리품의 회복량은 같은 아이템과 같아야 함")
 
 	# allow_overflow = false(엄격 40장 상한): 39장 -> 1장 추가(40장), 2번째 보상은 skipped_cards로 안전 보류
 	var stalker_apply: Dictionary = stalker_combat.apply_to_game_state(gs, false)

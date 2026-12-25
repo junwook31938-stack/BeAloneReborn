@@ -3,9 +3,17 @@ extends ColorRect
 ## 관리자 화면(개발자 모드). 확률, 비용, 얻는 물건, 적의 수치를 게임 안에서 바꾼다. 값의 저장과 적용은 SurvivalHud가 한다.
 ## 단일 수치는 GameState.BALANCE_PARAMS에서, 표 값은 규칙의 기본 표에서 읽으므로 표에 항목을 더하면 화면에도 나온다.
 
-const TABS: Array = [["event", "이벤트"], ["loot", "얻는 물건"], ["enemy", "적"], ["survival", "생존"], ["ending", "엔딩"]]
+const TABS: Array = [["event", "이벤트"], ["loot", "얻는 물건"], ["enemy", "적"], ["gear", "장비"], ["survival", "생존"], ["ending", "엔딩"]]
 const CHOICE_CHANCES: Array = [[["relic"], "ui.dev.relic", "유물 확률(%)"], [["approach"], "ui.dev.approach", "적이 다가올 확률(%)"], [["trap", "chance"], "ui.dev.trap", "함정 확률(%)"]]
 const ENEMY_STATS: Array = [["max_hp", "ui.dev.enemy_hp", "체력", 1, 200], ["attack", "ui.dev.enemy_attack", "공격력", 0, 40], ["defense", "ui.dev.enemy_defense", "방어력", 0, 40], ["agility", "ui.dev.enemy_agility", "민첩", 0, 20]]
+# [수치, 문구 키, 문구, 최소, 최대, 나오는 칸(없으면 모든 칸)]
+const GEAR_FIELDS: Array = [
+	["weapon_bonus", "ui.dev.enemy_attack", "공격력", 1, 30, "weapon"], ["hit_penalty", "ui.dev.gear_hit", "명중에서 빼는 값", 0, 10, "weapon"],
+	["first_shot_bonus", "ui.dev.gear_first_shot", "첫 공격 보너스", 0, 20, "firearm"], ["splash_pct", "ui.dev.gear_splash", "다른 적 피해(%)", 0, 100, "firearm"], ["reload_amount", "ui.dev.gear_reload", "탄약 상자당 발수", 1, 10, "firearm"],
+	["defense_bonus", "ui.dev.enemy_defense", "방어력", 1, 20, "armor"], ["warmth", "ui.dev.gear_warmth", "보온(℃)", 0, 30, "armor"],
+	["strength_bonus", "ui.stat.strength", "근력", -5, 5], ["agility_bonus", "ui.stat.agility", "민첩", -5, 5], ["investigation_bonus", "ui.stat.investigation", "조사", -5, 5], ["finesse_bonus", "ui.stat.finesse", "손재주", -5, 5],
+	["vision_bonus", "ui.dev.gear_vision", "시야(칸)", 0, 5], ["flee_bonus_pct", "ui.derived.flee", "도주 확률", 0, 50],
+]
 const GameStateScript := preload("res://scripts/core/game_state.gd")
 const COLOR_CHANGED: Color = Color(0.65, 0.25, 0.05)
 
@@ -90,6 +98,8 @@ func show_tab(tab: String) -> void:
 			_build_loot_tab()
 		"enemy":
 			_build_enemy_tab()
+		"gear":
+			_build_gear_tab()
 	_restore_scroll.call_deferred(kept_scroll)
 
 
@@ -174,6 +184,8 @@ func _build_loot_tab() -> void:
 
 
 func _build_enemy_tab() -> void:
+	_add_table_number(_t("ui.dev.alert_day", "경계가 시작되는 날"), "scaling", ForagingSystem.DAY_SCALING, ["start_day", "alert"], 1, 100)
+	_add_table_number(_t("ui.dev.crisis_day", "위기가 시작되는 날"), "scaling", ForagingSystem.DAY_SCALING, ["start_day", "crisis"], 1, 100)
 	var presets: Dictionary = DiceCombat.ENEMY_PRESETS
 	var ids: Array = HexGrid.ENEMY_SHARES.keys()
 	var id: StringName = ids[_add_picker(ids.map(func(key: StringName) -> String: return tr(str(presets[key]["name"]))))]
@@ -181,6 +193,18 @@ func _build_enemy_tab() -> void:
 	for spec: Array in ENEMY_STATS:
 		_add_table_number(_t(spec[1], spec[2]), "enemy", presets, [id, spec[0]], spec[3], spec[4])
 	_add_item_list(_t("ui.dev.enemy_reward", "전리품"), "enemy/%s/reward_cards" % id, (presets[id]["reward_cards"] as Array).map(func(card: Dictionary) -> String: return card["id"]))
+
+
+func _build_gear_tab() -> void:
+	var gear: Dictionary = GameStateScript.GEAR_STATS
+	var ids: Array = gear.keys()
+	var id: String = ids[_add_picker(ids.map(func(key: String) -> String: return ForagingSystem.get_item_label(key, false)))]
+	var kinds: Array = [gear[id]["slot"]] + (["firearm"] if GameStateScript.is_firearm(id) else [])
+	for spec: Array in GEAR_FIELDS:
+		if spec.size() > 5 and not kinds.has(spec[5]):
+			continue
+		var default_value: float = float((gear[id] as Dictionary).get(spec[0], GameStateScript.get_max_durability(id) if spec[0] == "reload_amount" else 0))
+		_add_number(_body, _t(spec[1], spec[2]), "gear/%s/%s" % [id, spec[0]], default_value, spec[3], spec[4], 1.0)
 
 
 # ==============================================================================

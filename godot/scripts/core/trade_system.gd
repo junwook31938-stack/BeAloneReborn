@@ -32,20 +32,21 @@ const MIN_CONDITION: float = 0.5 # 내구도나 탄약이 절반도 안 남은 �
 const VALUES: Dictionary = {
 	"branch": 1, "stone": 1, "cloth": 1, "empty_bottle": 1, "wild_berry": 1, "wood_log": 1,
 	"scrap_metal": 2, "rope": 2, "duct_tape": 2, "hide": 2, "wild_herb": 2, "raw_meat": 2, "matches": 2, "flint": 2,
-	"canned_food": 3, "dried_meat": 3, "water_bottle": 3, "chocolate": 3, "purification_tablet": 3, "painkiller": 3,
+	"canned_food": 3, "dried_meat": 3, "water_bottle": 3, "chocolate": 3, "purification_tablet": 4, "painkiller": 3,
 	"bandage": 3, "disinfectant": 3, "torch": 3, "lockpick": 3, "snare": 3, "scrap_knife": 3, "smoke_bomb": 4, "signal_flare": 4,
-	"ration_pack": 5, "antibiotics": 5, "syringe": 5, "ammo_box": 5, "knife": 5, "crowbar": 5, "spear": 5,
+	"ration_pack": 5, "antibiotics": 5, "syringe": 6, "ammo_box": 6, "knife": 5, "crowbar": 5, "spear": 6, "iron_pipe": 6,
+	"compass": 6, "flashlight": 6, "multitool": 6, "leather_vest": 6, "binoculars": 7, "machete": 7, "helmet": 8, "bulletproof_vest": 11,
 	"winter_coat": 6, "tent": 6, "medkit": 7, "axe": 7, "grappling_hook": 7, "pistol": 9, "shotgun": 12, "hunting_rifle": 12,
 }
 # 내놓는 물건과 개수
 const GIVES: Dictionary = {
-	MERCHANT: [["medkit", 1], ["antibiotics", 1], ["syringe", 1], ["ammo_box", 1], ["ration_pack", 2], ["signal_flare", 1], ["smoke_bomb", 1], ["axe", 1], ["pistol", 1], ["shotgun", 1], ["hunting_rifle", 1], ["grappling_hook", 1], ["winter_coat", 1]],
+	MERCHANT: [["medkit", 1], ["antibiotics", 1], ["syringe", 1], ["ammo_box", 1], ["ration_pack", 2], ["signal_flare", 1], ["smoke_bomb", 1], ["axe", 1], ["pistol", 1], ["shotgun", 1], ["hunting_rifle", 1], ["grappling_hook", 1], ["winter_coat", 1], ["compass", 1], ["flashlight", 1], ["binoculars", 1], ["multitool", 1], ["leather_vest", 1], ["helmet", 1], ["bulletproof_vest", 1], ["machete", 1]],
 	CAMP: [["canned_food", 2], ["dried_meat", 2], ["water_bottle", 1], ["bandage", 2], ["disinfectant", 1], ["painkiller", 1], ["purification_tablet", 1], ["chocolate", 1], ["matches", 1], ["torch", 1], ["rope", 1], ["duct_tape", 2], ["snare", 1]],
 }
 # 받고 싶어 하는 물건. 상인은 어디서나 팔리는 것, 캠프는 살림에 쓸 재료와 연장을 찾는다
 const WANTS: Dictionary = {
-	MERCHANT: ["canned_food", "dried_meat", "chocolate", "bandage", "painkiller", "disinfectant", "purification_tablet", "ration_pack", "antibiotics", "ammo_box", "medkit", "torch", "lockpick", "hide", "scrap_metal", "duct_tape", "knife", "crowbar", "spear", "axe", "pistol", "winter_coat"],
-	CAMP: ["branch", "wood_log", "stone", "cloth", "scrap_metal", "rope", "hide", "raw_meat", "wild_herb", "wild_berry", "empty_bottle", "duct_tape", "matches", "flint", "scrap_knife", "knife", "spear", "crowbar"],
+	MERCHANT: ["canned_food", "dried_meat", "chocolate", "bandage", "painkiller", "disinfectant", "purification_tablet", "ration_pack", "antibiotics", "ammo_box", "medkit", "torch", "lockpick", "hide", "scrap_metal", "duct_tape", "knife", "crowbar", "spear", "axe", "pistol", "winter_coat", "leather_vest", "compass", "binoculars", "multitool"],
+	CAMP: ["branch", "wood_log", "stone", "cloth", "scrap_metal", "rope", "hide", "raw_meat", "wild_herb", "wild_berry", "empty_bottle", "duct_tape", "matches", "flint", "scrap_knife", "knife", "spear", "crowbar", "iron_pipe", "flashlight"],
 }
 
 

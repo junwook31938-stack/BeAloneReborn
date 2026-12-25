@@ -13,6 +13,7 @@ const FORGET_DISTANCE: int = 12 # 이보다 멀면 좀비를 내보내지 않고
 const EXTRA_CAP: int = 2 # 맵의 적이 상한보다 이만큼 많아질 때까지 좀비를 내보낸다
 const BURN_AP: int = 2
 const BURN_ITEM: String = "torch"
+const RELIC_PCT: int = 10 # 태운 둥지에서 유물이 함께 나올 확률(%)
 const REWARDS: Array[String] = ["medkit", "antibiotics", "signal_flare", "ration_pack"]
 
 
@@ -72,9 +73,12 @@ static func burn(grid: HexGrid, state: Node) -> Dictionary:
 	state.call("remove_card_at", torch)
 	var coord: Vector2i = grid.player_coord
 	var reward: String = REWARDS[posmod(hash([grid.map_seed, coord.x, coord.y, int(grid.nests[coord]), "nest_reward"]), REWARDS.size())]
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([grid.map_seed, coord.x, coord.y, int(grid.nests[coord]), "nest_relic"]) # 다시 불러와도 같은 결과
+	var relic: Dictionary = state.call("try_grant_random_relic", float(state.call("get_balance", "nest_relic_pct")) / 100.0, rng)
 	grid.nests.erase(coord)
 	grid.grid_changed.emit()
-	return {"ok": true, "reason": &"", "ap_cost": BURN_AP, "reward": reward}
+	return {"ok": true, "reason": &"", "ap_cost": BURN_AP, "reward": reward, "added_relic": relic}
 
 
 ## 폐허와 도시, 아직 못 본 칸을 먼저 고른다. 시드와 날짜로 정해져 다시 불러와도 같은 곳이다.

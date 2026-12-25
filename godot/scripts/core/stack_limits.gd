@@ -19,7 +19,8 @@ const LIMITS: Dictionary = {
 	# 작은 도구
 	"lockpick": 3, "torch": 3, "snare": 2,
 	# 큰 도구, 무기, 방어구
-	"campfire": 1, "tent": 1, "raft": 1, "grappling_hook": 1, "crowbar": 1, "knife": 1, "scrap_knife": 1, "axe": 1, "spear": 1,
+	"campfire": 1, "tent": 1, "raft": 1, "grappling_hook": 1, "crowbar": 1, "knife": 1, "scrap_knife": 1, "axe": 1, "spear": 1, "iron_pipe": 1, "machete": 1,
+	"compass": 1, "flashlight": 1, "binoculars": 1, "multitool": 1, "leather_vest": 1, "helmet": 1, "bulletproof_vest": 1,
 	"pistol": 1, "shotgun": 1, "hunting_rifle": 1, "winter_coat": 1,
 }
 
