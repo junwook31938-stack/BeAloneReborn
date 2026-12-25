@@ -23,6 +23,7 @@ const PLAYER_RING_PATH: String = "res://art/pieces/base_ring_player.png"
 const PLAYER_PIECE_SCALE: float = 1.49
 const GROUP_ICON_MAX: int = 4 # 한 칸에 모인 적의 얼굴은 여기까지 그리고 나머지는 +n으로 줄인다
 const ENEMY_PIECE_SCALE: float = 1.39
+const SIGHTING_ALPHA: float = 0.46 # 마지막으로 본 칸에 남는 적의 흔적. 날이 지날수록 옅어진다
 const SWARM_HIDDEN_ALPHA: float = 0.62 # 소음에 몰려오는, 아직 시야 밖인 좀비
 
 const TERRAIN_COLORS: Dictionary = {
@@ -1010,6 +1011,7 @@ func _draw() -> void:
 	_draw_move_path(origin)
 	_draw_animal_trail(origin)
 	_draw_danger_traces(origin)
+	_draw_sightings(origin)
 
 	# GDD v0.3.6: 좀비·약탈꾼 예상 이동경로 화살표 및 적 미니어처 말 렌더링 (가시 타일만)
 	_draw_enemy_expected_paths(origin, font, font_size)
@@ -2004,6 +2006,16 @@ func _draw_danger_traces(origin: Vector2) -> void:
 		var center: Vector2 = origin + HexGrid.axial_to_pixel(coord, hex_size)
 		var side: float = hex_size * 0.92
 		draw_texture_rect(texture, Rect2(center - Vector2(side, side) * 0.5, Vector2(side, side)), false)
+
+
+## 시야에서 벗어난 적을 마지막으로 본 칸에 흐린 말로 남긴다. 지금 그 칸에 있다는 뜻이 아니므로 위협 고리와 이동 화살표는 그리지 않는다.
+func _draw_sightings(origin: Vector2) -> void:
+	for coord: Vector2i in grid.sightings:
+		var seen: Dictionary = SightingSystem.get_at(grid, coord)
+		if seen.is_empty() or coord in (grid.noise_alert.get("swarm", []) as Array):
+			continue
+		var alpha: float = SIGHTING_ALPHA * (1.0 - 0.28 * float(seen["age"]))
+		_draw_board_miniature_piece(origin + HexGrid.axial_to_pixel(coord, hex_size), _load_board_piece_texture(_resolve_enemy_board_piece_path(str(seen["type"]))), null, hex_size * ENEMY_PIECE_SCALE, alpha)
 
 
 func _draw_animal_trail(origin: Vector2) -> void:

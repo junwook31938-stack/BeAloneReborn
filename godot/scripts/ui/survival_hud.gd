@@ -8893,6 +8893,9 @@ func update_tile_info(summary: Dictionary) -> void:
 				for step_c: Vector2i in (exp_path_v as Array).slice(1):
 					route += "→(%d,%d)" % [step_c.x, step_c.y]
 				entity_parts.append("예상 이동 %d칸%s" % [(exp_path_v as Array).size() - 1, route])
+		var seen_enemy: Dictionary = summary.get("sighting", {}) as Dictionary
+		if not seen_enemy.is_empty():
+			entity_parts.append(_tr("ui.tile.last_seen", "%s을(를) 마지막으로 본 곳. 지금은 다른 곳에 있을 수 있음", [tr(str(seen_enemy["label"]))]))
 		if not entity_parts.is_empty():
 			_tile_entity_label.text = "위협/대상: %s" % _get_tile_line_break().join(entity_parts)
 			_tile_entity_label.add_theme_color_override("font_color", COLOR_WARN if (ent_v is Dictionary and not (ent_v as Dictionary).is_empty()) else COLOR_CAUTION)
@@ -16918,7 +16921,7 @@ func _finalize_manual_combat_session() -> Dictionary:
 					retreat_c = map_grid.call("find_safe_retreat_coord", cur_p, _active_combat_retreat_coord) as Vector2i
 				if retreat_c != cur_p and map_grid.has_method("set_player_coord"):
 					map_grid.call("record_witnesses", cur_p, retreat_c)
-					map_grid.call("set_player_coord", retreat_c, false)
+					map_grid.call("set_player_coord", retreat_c)
 					_sync_shelter_from_player_tile()
 					_append_log("도주", "안전 타일 (%d, %d)로 후퇴했습니다." % [retreat_c.x, retreat_c.y], COLOR_CAUTION)
 			if _hex_map_view != null and is_instance_valid(_hex_map_view):

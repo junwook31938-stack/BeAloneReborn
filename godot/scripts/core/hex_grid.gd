@@ -245,6 +245,7 @@ var last_move_used_road_bonus: bool = false
 ## 소음 이벤트 표시 정보 {"source": 소리가 난 칸, "enemy": 접근 중인 적의 칸}. 턴이 끝나면 사라지며 저장하지 않는다.
 var noise_alert: Dictionary = {}
 var tracked_traces: int = 0 # 지금 쌓인 흔적. ForagingSystem이 알려 주며, 약탈자의 예상 경로에 쓴다
+var sightings: Dictionary = {} # 시야에서 벗어난 적을 마지막으로 본 칸 (SightingSystem 참고)
 var smoke: Dictionary = {} # 연막탄을 쓴 칸과 날 {"coord", "day"}. 그날 그 칸에 있으면 적이 찾지 못한다
 var map_seed: int = 2026
 var dynamic_expansion_enabled: bool = true
@@ -321,6 +322,7 @@ func _resolve_game_state(override_state: Node) -> Node:
 func clear() -> void:
 	_tiles.clear()
 	_visit_counts.clear()
+	sightings.clear()
 	player_coord = Vector2i.ZERO
 	animal_trail = {}
 	next_trail_day = 0
@@ -1066,6 +1068,7 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 		occupied[entry["coord"] as Vector2i] = true
 
 	var any_changed: bool = false
+	var arrived: Dictionary = {} # 이번 턴에 적이 들어선 칸
 	for entry: Dictionary in snapshot:
 		var start_coord: Vector2i = entry["coord"] as Vector2i
 
@@ -1099,6 +1102,7 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 			moved_ent["planned_path"] = _advance_planned_path(moved_ent.get("planned_path", []), cur_coord, dest)
 
 			var left_behind: Array[Dictionary] = stuck if step_i == 1 else ([] as Array[Dictionary])
+			var was_visible: bool = get_visibility(cur_coord) == VisibilityState.VISIBLE
 			(_tiles[cur_coord] as Dictionary)["entity"] = build_entity_group(left_behind)
 			if left_behind.is_empty():
 				occupied.erase(cur_coord)
@@ -1114,6 +1118,9 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 			_join_tile_entity(dest, moved_ent)
 			occupied[dest] = true
 			_update_last_seen(ent, dest)
+			if was_visible and get_visibility(dest) != VisibilityState.VISIBLE: # 시야 밖으로 나가는 모습을 봤다
+				SightingSystem.remember(self, dest)
+				ent["seen_at"] = dest
 
 			if cur_coord == player_coord:
 				encounter_list.append({
@@ -1132,6 +1139,7 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 				_discover("fast:raider")
 		_discover_trap_avoidance(start_coord, cur_coord, ent)
 		if steps_taken > 0:
+			arrived[cur_coord] = true
 			var moved_entry: Dictionary = {
 				"from": start_coord,
 				"to": cur_coord,
@@ -1143,6 +1151,8 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 			moved_list.append(moved_entry)
 
 	for entry: Dictionary in snapshot:
+		if arrived.has(entry["coord"]): # 방금 들어선 좀비는 다음 턴부터 가라앉는다
+			continue
 		var sunk: Array[Dictionary] = _sink_stuck_members(entry["coord"] as Vector2i)
 		for member: Dictionary in sunk:
 			sunk_list.append({"coord": entry["coord"], "entity": member})
@@ -1150,6 +1160,7 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 	for entry: Dictionary in get_hostile_entities():
 		if ((_tiles[entry["coord"]] as Dictionary)["entity"] as Dictionary).erase("fresh"):
 			any_changed = true
+	SightingSystem.refresh(self)
 	_mark_hunters()
 	_discover_surroundings()
 	if any_changed:
@@ -1568,6 +1579,7 @@ func approach_player(enemy_coord: Vector2i, steps: int) -> Vector2i:
 			_join_tile_entity(current, ent)
 		if noise_alert.get("enemy", null) == enemy_coord:
 			noise_alert["enemy"] = current
+		SightingSystem.refresh(self)
 		grid_changed.emit()
 	return current
 
@@ -2425,6 +2437,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"river_mask": get_river_connection_mask(coord),
 		"road_mask": get_road_connection_mask(coord),
 		"entity": visible_entity,
+		"sighting": SightingSystem.get_at(self, coord),
 		"provides_cover": provides_cover,
 		"cover_label": "은엄폐 (적 시야·탐지 차단)" if provides_cover else "",
 		"vision_penalty": get_terrain_vision_penalty(coord),
@@ -2436,6 +2449,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	_tiles.clear()
 	_visit_counts.clear()
+	sightings.clear()
 	_path_plans.clear()
 	animal_trail = {}
 	next_trail_day = 0
@@ -3182,6 +3196,8 @@ func export_tile_progress() -> Dictionary:
 			ent_export["planned_path"] = serialized_path
 		if ent_export.get("last_seen_coord", null) is Vector2i:
 			ent_export["last_seen_coord"] = [ent_export["last_seen_coord"].x, ent_export["last_seen_coord"].y]
+		if ent_export.get("seen_at", null) is Vector2i:
+			ent_export["seen_at"] = [ent_export["seen_at"].x, ent_export["seen_at"].y]
 		tiles_payload[coord_key] = {
 			"terrain": String(tile.get("terrain", TERRAIN_PLAIN)),
 			"visibility": int(tile.get("visibility", VisibilityState.UNEXPLORED)),
@@ -3212,6 +3228,7 @@ func export_tile_progress() -> Dictionary:
 		"next_trail_day": next_trail_day,
 		"nests": NestSystem.export_nests(self),
 		"traders": TradeSystem.export_traders(self),
+		"sightings": SightingSystem.export_sightings(self),
 		"tiles": tiles_payload,
 	}
 
@@ -3310,6 +3327,9 @@ func import_tile_progress(data: Dictionary) -> bool:
 					set_tile_entity_members(coord, saved_members)
 				if bool(ed.get("fresh", false)):
 					((_tiles[coord] as Dictionary)["entity"] as Dictionary)["fresh"] = true
+				var raw_mark: Variant = ed.get("seen_at", null)
+				if raw_mark is Array and (raw_mark as Array).size() >= 2:
+					((_tiles[coord] as Dictionary)["entity"] as Dictionary)["seen_at"] = Vector2i(int(raw_mark[0]), int(raw_mark[1]))
 				var raw_seen: Variant = ed.get("last_seen_coord", null)
 				if raw_seen is Array and (raw_seen as Array).size() >= 2:
 					((_tiles[coord] as Dictionary)["entity"] as Dictionary)["last_seen_coord"] = Vector2i(int(raw_seen[0]), int(raw_seen[1]))
@@ -3328,6 +3348,7 @@ func import_tile_progress(data: Dictionary) -> bool:
 	next_trail_day = int(data.get("next_trail_day", 0))
 	NestSystem.import_nests(self, data.get("nests", null))
 	TradeSystem.import_traders(self, data.get("traders", null))
+	SightingSystem.import_sightings(self, data.get("sightings", null))
 	update_visibility()
 	grid_changed.emit()
 	return true
@@ -3357,6 +3378,7 @@ func update_visibility(radius: int = -1) -> void:
 
 func update_visibility_from(origin: Vector2i, radius: int = -1) -> void:
 	var effective_radius: int = get_effective_vision_radius(origin, radius)
+	var seen_enemies: Array[Vector2i] = SightingSystem.get_visible_enemy_coords(self)
 
 	# 기존 visible 타일은 explored(Fog 유지)로 전환한다.
 	for key: Variant in _tiles.keys():
@@ -3373,6 +3395,10 @@ func update_visibility_from(origin: Vector2i, radius: int = -1) -> void:
 			var visible_tile: Dictionary = _tiles[coord] as Dictionary
 			visible_tile["visibility"] = VisibilityState.VISIBLE
 
+	for coord: Vector2i in seen_enemies:
+		if get_visibility(coord) != VisibilityState.VISIBLE:
+			SightingSystem.remember(self, coord)
+	SightingSystem.refresh(self)
 	visibility_changed.emit()
 
 
