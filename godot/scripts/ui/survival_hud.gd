@@ -66,7 +66,7 @@ const EVENT_VIGNETTES: Dictionary = {
 	&"checkpoint": "vignette_roadblock_barricade.png",
 	&"hunting_trail": "vignette_animal_hunting_trail.png",
 	&"hunt": "vignette_animal_hunting_trail.png",
-	&"tracker_event": "vignette_animal_hunting_trail.png", # 흔적을 따라온 적. 소리를 듣고 온 적은 종 그림을 쓴다
+	&"tracker_event": "vignette_tracker_event.png", # 장화 자국을 쫓는 두 사람. 소리를 듣고 온 적은 종 그림을 쓴다
 	&"shrine_camp": "vignette_abandoned_campsite.png",
 	&"well_spring": "vignette_old_stone_well.png",
 	&"signal_flare": "vignette_signal_flare_box.png",
