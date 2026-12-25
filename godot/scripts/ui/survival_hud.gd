@@ -61,6 +61,9 @@ void fragment() {
 const EVENT_VIGNETTE_DIR: String = "res://assets/events/"
 const EVENT_VIGNETTES: Dictionary = {
 	&"supply_cache": "vignette_supply_cache_chest.png",
+	&"golden_chest": "vignette_golden_chest.png",
+	&"abandoned_bike": "vignette_abandoned_bike.png",
+	&"guard_post": "vignette_roadblock_barricade.png",
 	&"noise_trap": "vignette_bear_trap_snare.png",
 	&"radio_clue": "vignette_field_radio_map.png",
 	&"abandoned_car": "vignette_abandoned_car_wreck.png",
@@ -174,7 +177,7 @@ const POPOVER_ITEM_HEIGHT: float = 58.0
 const POPOVER_ITEM_WIDTH: float = 290.0
 const SANITY_POPOVER_ITEM_ROWS: float = 1.6 # 단계표가 길어 화면 아래로 넘치지 않게 줄인다
 const POPOVER_ITEM_ROWS: float = 3.5 # 이보다 많으면 반쯤 보이는 줄로 더 있음을 알리고 스크롤한다
-const USE_TAB_RECIPES: Dictionary = {AMMO_ITEM_ID: &"reload", "purification_tablet": &"purify_water_tablet"} # 사용 탭에서 바로 하는 조합
+const USE_TAB_RECIPES: Dictionary = {AMMO_ITEM_ID: &"reload", "purification_tablet": &"purify_water_tablet", "matches": &"campfire_matches"} # 사용 탭에서 바로 하는 조합
 const CAMPFIRE_ACTIONS: Dictionary = {"cook_meat": &"cook_meat", "boil_water": &"boil_water_campfire"} # 불이 타는 칸에서만 나오는 행동과 그 레시피
 const BAG_OVER_NOTICE_SECONDS: float = 2.4
 const DOUBLE_TAP_MSEC: int = 400
@@ -882,6 +885,7 @@ var _bottom_move_button: Button = null
 var _wash_button: Button = null
 var _collect_water_button: Button = null
 var _campfire_button: Button = null
+var _overtime_button: Button = null
 var _burn_nest_button: Button = null
 var _trade_button: Button = null
 var _deep_search_button: Button = null
@@ -1995,17 +1999,45 @@ func trigger_use_campfire() -> Dictionary:
 		_append_log("모닥불", "불가: %s" % _format_survival_block_reason(reason), COLOR_WARN)
 		return res
 
+	if bool(res["placed"]):
+		_show_campfire_lit(res, int(res["ap_cost"]))
+	else:
+		_play_sfx(&"sfx_campfire_ignite")
+		_append_log("모닥불", "몸을 데웠습니다 (체온 %.1f→%.1f℃ · AP-%d)" % [float(res["body_temp_before"]), float(res["body_temp_after"]), int(res["ap_cost"])], COLOR_OK)
+	_handle_ironman_autosave(&"campfire")
+	return res
+
+
+## 불을 새로 피운 뒤의 소리, 지도, 기록. warmth는 GameState.warm_body_temp의 결과다.
+func _show_campfire_lit(warmth: Dictionary, ap_cost: int) -> void:
 	_play_sfx(&"sfx_campfire_ignite")
 	if _hex_map_view != null and is_instance_valid(_hex_map_view):
 		_hex_map_view.call("queue_redraw")
 	_sync_tile_info_from_map_view()
-	var change: Array = [float(res["body_temp_before"]), float(res["body_temp_after"]), int(res["ap_cost"])]
-	if bool(res["placed"]):
-		_append_log("모닥불", "불을 피웠습니다. %d밤 동안 탑니다 (체온 %.1f→%.1f℃ · AP-%d)" % ([int(_game_state.call("get_balance", "campfire_nights"))] + change), COLOR_OK)
-	else:
-		_append_log("모닥불", "몸을 데웠습니다 (체온 %.1f→%.1f℃ · AP-%d)" % change, COLOR_OK)
-	_handle_ironman_autosave(&"campfire")
+	_append_log("모닥불", "불을 피웠습니다. %d밤 동안 탑니다 (체온 %.1f→%.1f℃ · AP-%d)" % [int(_game_state.call("get_balance", "campfire_nights")), float(warmth["body_temp_before"]), float(warmth["body_temp_after"]), ap_cost], COLOR_OK)
+
+
+func _get_campfire_plan() -> Dictionary:
+	var foraging: Variant = _resolve_backpack_foraging()
+	return foraging.call("get_campfire_plan", _game_state) if foraging != null and _game_state != null and is_instance_valid(_game_state) else {"source": "", "recipe": &"", "ap_cost": 1}
+
+
+## 무리하기: 행동력이 0일 때 체력을 내고 행동력 1을 더 얻는다 (GameState.use_overtime)
+func trigger_overtime() -> Dictionary:
+	if _game_state == null or not is_instance_valid(_game_state) or has_pending_map_event() or is_manual_combat_active():
+		return {"ok": false, "reason": &"action_blocked"}
+	var res: Dictionary = _game_state.call("use_overtime") as Dictionary
+	refresh_from_state()
+	if bool(res["ok"]):
+		_play_sfx(&"sfx_card_use")
+		_append_log("무리하기", "지친 몸을 일으켜 행동력 1을 짜냈습니다 (체력 -%d)" % int(res["hp_cost"]), COLOR_CAUTION)
+		_handle_ironman_autosave(&"overtime")
 	return res
+
+
+func _on_overtime_pressed() -> void:
+	var res: Dictionary = trigger_overtime()
+	_show_action_result_feedback(_get_action_name("overtime"), bool(res["ok"]), _tr("ui.action.overtime_done", "행동력 +1 (체력 -%d)", [int(res["hp_cost"])]) if bool(res["ok"]) else _format_survival_block_reason(res["reason"]))
 
 
 func _is_on_campfire() -> bool:
@@ -2221,7 +2253,7 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 		_refresh_manual_combat_ui()
 	refresh_from_state()
 	if not bool(res.get("ok", false)):
-		_append_log("사용", "사용 가능한 소비/의약품 카드 없음", COLOR_MUTED)
+		_append_log("사용", _format_survival_block_reason(&"ap_full") if res.get("reason") == &"ap_full" else "사용 가능한 소비/의약품 카드 없음", COLOR_MUTED)
 		return res
 
 	var card_dict: Dictionary = res.get("card", {}) as Dictionary
@@ -2371,8 +2403,6 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 		parts.append("함정!")
 	if not noise.is_empty():
 		parts.append("소음 %d" % int(noise["size"]))
-	if int(deltas.get("ap", 0)) != 0:
-		parts.append("행동력%s" % _format_signed(int(deltas["ap"])))
 	if int(ev["traces_delta"]) != 0:
 		parts.append("흔적%s" % _format_signed(int(ev["traces_delta"])))
 
@@ -5898,7 +5928,7 @@ func get_vital_item_entries(key: String) -> Array[Dictionary]:
 	if _game_state == null or not is_instance_valid(_game_state) or not _ribbon_cells.has(key):
 		return entries
 	if key == "body_temp":
-		var fires: int = 1 if _is_on_campfire() else int(_game_state.call("count_cards_by_id", "campfire"))
+		var fires: int = 0 if str(_get_campfire_plan()["source"]).is_empty() else 1
 		if fires > 0 and not is_manual_combat_active():
 			entries.append({"index": -1, "card": {"id": "campfire"}, "count": fires, "amount": GameStateScript.DEFAULT_CAMPFIRE_TEMP_GAIN, "delta": {}, "is_harmful": false})
 		return entries
@@ -5942,7 +5972,7 @@ func _build_vital_popover(key: String) -> Dictionary:
 		is_blocked = false
 	var items: Array[Dictionary] = []
 	for entry: Dictionary in entries:
-		var effect_text: String = _format_effect_deltas(entry["delta"], key) if key != "body_temp" else _tr("ui.popover.campfire", "체온 +%.1f℃ · AP 1", [float(entry["amount"])])
+		var effect_text: String = _format_effect_deltas(entry["delta"], key) if key != "body_temp" else _tr("ui.popover.campfire", "체온 +%.1f℃ · AP %d", [float(entry["amount"]), int(_get_campfire_plan()["ap_cost"])])
 		var count_text: String = " ×%d" % int(entry["count"]) if int(entry["count"]) > 1 else ""
 		items.append({
 			"text": "%s%s\n%s" % [_get_item_display_name(entry["card"]), count_text, effect_text],
@@ -6999,6 +7029,8 @@ func _build_bottom_action_panel() -> void:
 	_wash_button = _add_action_row("wash", _on_wash_pressed, "res://art/ui/icons/icon_water.png")
 	_wash_button.visible = false # 지금은 쓰지 않는 행동. 규칙(trigger_wash)은 남겨 둔다
 	_collect_water_button = _add_action_row("collect_water", _on_collect_water_pressed, "res://art/items/water_bottle.png")
+	_overtime_button = _add_action_row("overtime", _on_overtime_pressed, "res://art/ui/icons/icon_hp.png")
+	_overtime_button.visible = false # 행동력을 다 썼을 때만 나온다
 	_campfire_button = _add_action_row("campfire", _on_campfire_pressed, "res://art/items/campfire.png")
 	_cook_meat_button = _add_action_row("cook_meat", _on_campfire_recipe_pressed.bind("cook_meat"), "res://art/items/raw_meat.png")
 	_boil_water_button = _add_action_row("boil_water", _on_campfire_recipe_pressed.bind("boil_water"), "res://art/items/polluted_water.png")
@@ -7115,6 +7147,8 @@ func _get_action_name(action_id: String) -> String:
 		return _tr("ui.action.trap_pick", "덫 거두기")
 	if action_id == "campfire" and _is_on_campfire():
 		return _tr("ui.action.warm_up", "몸 데우기")
+	if action_id == "campfire" and _get_campfire_plan()["source"] == "matches":
+		return _tr("ui.action.campfire_matches", "모닥불 설치 (성냥)")
 	return _tr("ui.action.%s" % action_id, action_id)
 
 
@@ -7122,6 +7156,8 @@ func _refresh_action_row_texts() -> void:
 	for action_id: String in _action_rows:
 		(_action_rows[action_id]["name"] as Label).text = _get_action_name(action_id)
 		(_action_rows[action_id]["ap"] as Label).text = _tr("ui.action.ap_cost", "%d AP", [_get_action_ap_cost(action_id)])
+	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_overtime_hp_cost"):
+		(_action_rows["overtime"]["ap"] as Label).text = _tr("ui.action.overtime_cost", "체력 -%d", [int(_game_state.call("get_overtime_hp_cost"))])
 
 
 func _get_action_ap_cost(action_id: String) -> int:
@@ -7129,6 +7165,10 @@ func _get_action_ap_cost(action_id: String) -> int:
 		return maxi(1, int(_foraging_system.call("get_forage_cost", _get_current_player_coord())))
 	if (action_id == "trap" and _is_on_own_trap()) or CAMPFIRE_ACTIONS.has(action_id):
 		return 0
+	if action_id == "campfire":
+		return int(_get_campfire_plan()["ap_cost"])
+	if action_id == "collect_water" and _game_state != null and is_instance_valid(_game_state):
+		return ForagingSystem.get_collect_water_cost(_game_state)
 	if action_id == "burn_nest":
 		return NestSystem.BURN_AP
 	if action_id == "trade":
@@ -7802,6 +7842,7 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	_cook_meat_button.visible = _is_on_campfire()
 	_boil_water_button.visible = _cook_meat_button.visible
 	_burn_nest_button.visible = _is_on_nest()
+	_overtime_button.visible = _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("use_overtime") and _get_current_ap() <= 0 and _is_player_alive()
 	_trade_button.visible = not _get_current_trader().is_empty()
 	var special: StringName = _get_current_special()
 	_deep_search_button.visible = SpecialTiles.can_deep_search(special)
@@ -7849,10 +7890,6 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 			forage_reason = &"insufficient_ap"
 		if wash_reason.is_empty():
 			wash_reason = &"insufficient_ap"
-		if collect_reason.is_empty():
-			collect_reason = &"insufficient_ap"
-		if camp_reason.is_empty():
-			camp_reason = &"insufficient_ap"
 
 	_set_action_row_state("forage", forage_reason)
 	_set_action_row_state("wash", wash_reason)
@@ -7863,6 +7900,8 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 			_set_action_row_state(action_id, _get_campfire_recipe_block_reason(action_id))
 	if _trap_button.visible:
 		_set_action_row_state("trap", &"" if on_trap else get_place_trap_block_reason())
+	if _overtime_button.visible:
+		_set_action_row_state("overtime", _game_state.call("get_overtime_block_reason"))
 	if _burn_nest_button.visible:
 		_set_action_row_state("burn_nest", NestSystem.get_burn_block_reason(_resolve_active_hex_grid(), _game_state))
 	if _trade_button.visible:
@@ -7880,7 +7919,7 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	var collect_hint: String = _format_survival_block_reason(collect_reason)
 	var camp_hint: String = _format_survival_block_reason(camp_reason)
 	if _survival_action_hint_label != null:
-		if not has_ap:
+		if not has_ap and not camp_reason.is_empty() and not collect_reason.is_empty():
 			_survival_action_hint_label.text = "행동력 0 — [턴종료] 또는 [배낭] 이용"
 			_survival_action_hint_label.add_theme_color_override("font_color", COLOR_WARN)
 		else:
@@ -9776,7 +9815,7 @@ func _update_usable_card_hint() -> void:
 ## first_key: 맨 앞에 적을 수치
 func _format_effect_deltas(delta_dict: Dictionary, first_key: String = "") -> String:
 	var parts: PackedStringArray = PackedStringArray()
-	for spec: Array in [["hp", "체력"], ["stress", "정신력"], ["hunger", "허기"], ["thirst", "갈증"], ["infection", "감염"]]:
+	for spec: Array in [["hp", "체력"], ["stress", "정신력"], ["hunger", "허기"], ["thirst", "갈증"], ["infection", "감염"], ["ap", "행동력"]]:
 		var amount: int = int(_get_display_delta(delta_dict, spec[0]))
 		if amount != 0:
 			parts.insert(0 if spec[0] == first_key else parts.size(), "%s%s" % [spec[1], _format_signed(amount)])
@@ -9967,6 +10006,8 @@ func _bind_game_state(state: Node) -> void:
 
 	if _game_state.has_signal("ap_changed") and not _game_state.is_connected("ap_changed", _on_ap_changed):
 		_game_state.connect("ap_changed", _on_ap_changed)
+	if _game_state.has_signal("cold_chilled") and not _game_state.is_connected("cold_chilled", _on_cold_chilled):
+		_game_state.connect("cold_chilled", _on_cold_chilled)
 	if _game_state.has_signal("inventory_changed") and not _game_state.is_connected("inventory_changed", _on_inventory_changed):
 		_game_state.connect("inventory_changed", _on_inventory_changed)
 	if _game_state.has_signal("vitals_changed") and not _game_state.is_connected("vitals_changed", _on_vitals_changed):
@@ -9999,6 +10040,8 @@ func _unbind_game_state() -> void:
 
 	if _game_state.has_signal("ap_changed") and _game_state.is_connected("ap_changed", _on_ap_changed):
 		_game_state.disconnect("ap_changed", _on_ap_changed)
+	if _game_state.has_signal("cold_chilled") and _game_state.is_connected("cold_chilled", _on_cold_chilled):
+		_game_state.disconnect("cold_chilled", _on_cold_chilled)
 	if _game_state.has_signal("inventory_changed") and _game_state.is_connected("inventory_changed", _on_inventory_changed):
 		_game_state.disconnect("inventory_changed", _on_inventory_changed)
 	if _game_state.has_signal("vitals_changed") and _game_state.is_connected("vitals_changed", _on_vitals_changed):
@@ -10077,6 +10120,10 @@ func _on_ap_changed(current_ap: int, max_ap: int) -> void:
 	var card_count: int = int(_game_state.call("get_card_count")) if (has_state and _game_state.has_method("get_card_count")) else 0
 	var alive: bool = _is_player_alive() if has_state else true
 	_set_controls_enabled(has_state, card_count, alive)
+
+
+func _on_cold_chilled(before: float, after: float) -> void:
+	_append_log("한파", "추위 속에서 움직여 체온이 떨어졌습니다 (%.1f→%.1f℃)" % [before, after], COLOR_CAUTION)
 
 
 func _on_inventory_changed(card_count: int, max_cards: int, is_over_limit: bool) -> void:
@@ -13319,7 +13366,7 @@ func get_backpack_action_preview() -> Dictionary:
 		return {
 			"tab": BACKPACK_TAB_USE, "ok": true, "is_campfire": true, "can_use": fire_reason.is_empty(), "can_execute": run_interactive and fire_reason.is_empty(),
 			"deterministic": true, "reason": fire_reason, "card_index": _backpack_selected_card_index, "card": selected_card.duplicate(true), "effect": {},
-			"ap_cost": 1, "predicted_card_count": card_count - 1, "card_limit": card_limit, "would_exceed_limit": card_count - 1 > card_limit,
+			"ap_cost": int(_get_campfire_plan()["ap_cost"]), "predicted_card_count": card_count - 1, "card_limit": card_limit, "would_exceed_limit": card_count - 1 > card_limit,
 		}
 	var recipe_id: StringName = USE_TAB_RECIPES.get(str(selected_card.get("id", "")), &"")
 	if not recipe_id.is_empty() and _resolve_backpack_foraging() != null:
@@ -13353,13 +13400,14 @@ func get_backpack_action_preview() -> Dictionary:
 			"would_exceed_limit": card_count > card_limit,
 		}
 	var predicted_after_use: int = maxi(0, card_count - 1)
+	var is_wasted: bool = int((use_entry.get("effect", {}).get("delta", {}) as Dictionary).get("ap", 0)) > 0 and _get_current_ap() >= int(_game_state.get("max_ap")) # 행동력이 가득이면 아껴 둔다
 	return {
 		"tab": BACKPACK_TAB_USE,
 		"ok": true,
-		"can_use": true,
-		"can_execute": run_interactive,
+		"can_use": not is_wasted,
+		"can_execute": run_interactive and not is_wasted,
 		"deterministic": true,
-		"reason": &"",
+		"reason": &"ap_full" if is_wasted else &"",
 		"card_index": int(use_entry.get("index", -1)),
 		"card": (use_entry.get("card", {}) as Dictionary).duplicate(true),
 		"effect": (use_entry.get("effect", {}) as Dictionary).duplicate(true),
@@ -13406,6 +13454,8 @@ func _craft_from_use_tab(card_index: int, recipe_id: StringName) -> Dictionary:
 		var output: Dictionary = res["output_card"]
 		if bool(res.get("reloaded", false)):
 			_append_log("장비", "%s 재장전 완료 (%s)" % [_get_item_display_name(output, true), _format_durability(output)], COLOR_OK)
+		elif bool(res.get("lit_campfire", false)):
+			_show_campfire_lit(res["warmth"], int(res["ap_cost"]))
 		else:
 			_append_log("조합", "%s 확정 제작" % _get_item_display_name(output, true), COLOR_OK)
 		_reselect_backpack_card(card_index, used_id, false)
@@ -13471,6 +13521,8 @@ func trigger_backpack_primary_action() -> Dictionary:
 				if _hex_map_view != null and is_instance_valid(_hex_map_view):
 					_hex_map_view.call("queue_redraw")
 				_sync_tile_info_from_map_view()
+			elif bool(craft_res.get("lit_campfire", false)):
+				_show_campfire_lit(craft_res["warmth"], int(craft_res["ap_cost"]))
 			elif bool(craft_res.get("repaired", false)):
 				_append_log("수리", "%s 수리 완료%s" % [_get_item_display_name(out_c, true), dur_str], COLOR_OK)
 			elif bool(craft_res.get("reloaded", false)):
@@ -13580,6 +13632,8 @@ func _format_backpack_block_reason(reason: StringName) -> String:
 			return "맵 미연결"
 		&"insufficient_ap":
 			return "AP 부족"
+		&"fire_present", &"ap_full":
+			return _format_survival_block_reason(reason)
 		&"unknown_dismantle_recipe":
 			return "분해 불가 카드"
 		&"no_usable_card":
@@ -15071,7 +15125,7 @@ func _refresh_backpack_preview_and_action() -> void:
 			if not StringName(preview["reason"]).is_empty():
 				lines.append(_format_survival_block_reason(preview["reason"]))
 		elif bool(preview.get("is_campfire", false)):
-			_backpack_action_button.text = _tr("ui.backpack.execute.campfire", "모닥불 설치 (AP 1)")
+			_backpack_action_button.text = _tr("ui.backpack.execute.campfire", "모닥불 설치 (AP %d)", [int(preview["ap_cost"])])
 			if not StringName(preview["reason"]).is_empty():
 				lines.append(_format_survival_block_reason(preview["reason"]))
 		elif bool(preview.get("is_reload", false)):
@@ -15081,8 +15135,11 @@ func _refresh_backpack_preview_and_action() -> void:
 			else:
 				lines.append(_format_backpack_block_reason(StringName(preview.get("reason", &""))))
 		elif preview.has("use_recipe"):
-			_backpack_action_button.text = _tr("ui.backpack.execute.purify", "오염된 물 정수")
-			if bool(preview["can_use"]):
+			var is_fire: bool = preview["use_recipe"] == &"campfire_matches"
+			_backpack_action_button.text = _tr("ui.backpack.execute.campfire", "모닥불 설치 (AP %d)", [int(preview["ap_cost"])]) if is_fire else _tr("ui.backpack.execute.purify", "오염된 물 정수")
+			if is_fire and not bool(preview["can_use"]):
+				lines.append(_format_survival_block_reason(&"missing_campfire" if preview["reason"] == &"missing_ingredients" else preview["reason"]))
+			elif bool(preview["can_use"]):
 				lines.append("결과: %s" % _get_item_display_name(preview["output_card"], true))
 			elif StringName(preview.get("reason", &"")) != &"missing_ingredients":
 				lines.append(_format_backpack_block_reason(StringName(preview.get("reason", &""))))
@@ -15090,6 +15147,8 @@ func _refresh_backpack_preview_and_action() -> void:
 			_backpack_action_button.text = _tr("ui.slot.unequip_action", "장비 해제")
 		elif bool(preview.get("is_equip", false)):
 			_backpack_action_button.text = _tr("ui.backpack.equip", "장착")
+		if preview.get("reason") == &"ap_full":
+			lines.append(_format_survival_block_reason(&"ap_full"))
 		if bool(preview.get("can_use", false)):
 			var c_dict: Dictionary = preview.get("card", {}) as Dictionary
 			var e_dict: Dictionary = preview.get("effect", {}) as Dictionary

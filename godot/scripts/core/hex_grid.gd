@@ -96,6 +96,8 @@ const RISK_HIGH: StringName = &"high"
 # 새로 생기는 칸에는 일차별 event_chance_bonus의 일부만 더한다.
 const TILE_EVENT_PCT: int = 12
 const TILE_EVENT_BONUS_SHARE: float = 0.15
+const GOLDEN_CHEST_PCT: float = 0.2 # 새 칸에 황금 상자가 놓일 확률(%). 한 판에 한 번 볼까 말까 한 정도
+const GOLDEN_CHEST: StringName = &"golden_chest"
 const HIDDEN_EVENT_PCT: int = 10 # 지도에 표시가 없는 칸에 처음 들어섰을 때 이벤트를 만날 확률(%). 미니어처를 늘리지 않고 만남을 늘린다
 const TERRAIN_PATCH_SPACING: int = 2 # 지형 덩어리 중심 사이 간격(칸). 덩어리 평균 크기는 이 값의 제곱이다
 const RISK_LABELS: Dictionary = {
@@ -1249,6 +1251,8 @@ func set_tile_campfire(coord: Vector2i, enabled: bool = true, nights: int = CAMP
 	var tile: Dictionary = _tiles[coord] as Dictionary
 	tile["has_campfire"] = enabled
 	tile["campfire_nights"] = maxi(1, nights) if enabled else 0
+	if coord == player_coord:
+		_sync_fire_state(_resolve_game_state(null))
 	grid_changed.emit()
 	return true
 
@@ -1921,9 +1925,16 @@ func is_shelter_tile(coord: Vector2i) -> bool:
 
 
 ## 플레이어가 서 있는 타일 기준으로 GameState의 거점 플래그를 맞춘다 (진입 시 확보, 이탈 시 해제).
+## 불이 타는 칸과 온천에서는 한파 때 행동력을 써도 체온이 내려가지 않는다
+func _sync_fire_state(state: Node) -> void:
+	if state != null:
+		state.set("by_fire", has_tile_campfire(player_coord) or get_special_type(player_coord) == SpecialTiles.HOT_SPRING)
+
+
 func sync_shelter_state(game_state_override: Node = null) -> bool:
 	var sheltered: bool = is_shelter_tile(player_coord)
 	var state: Node = _resolve_game_state(game_state_override)
+	_sync_fire_state(state)
 	if state != null and state.has_method("set_has_shelter"):
 		state.call("set_has_shelter", sheltered)
 	return sheltered
@@ -2448,6 +2459,7 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	for key: Variant in _tiles.keys():
 		_apply_terrain_variant(key as Vector2i)
 		_fit_sites_to_terrain(key as Vector2i)
+		_try_place_golden_chest(key as Vector2i)
 
 	player_coord = Vector2i.ZERO
 	set_visit_count(player_coord, 1)
@@ -3045,6 +3057,17 @@ func _generate_tile_at(coord: Vector2i) -> void:
 	_apply_terrain_variant(coord)
 	_fit_sites_to_terrain(coord)
 	SpecialTiles.try_place(self, coord)
+	_try_place_golden_chest(coord)
+
+
+## 아주 드물게 황금 상자를 놓는다. 별도 난수라 다른 배치는 바뀌지 않는다. 시설, 이벤트, 특수 타일이 있는 칸은 비켜 간다.
+func _try_place_golden_chest(coord: Vector2i) -> void:
+	if coord == Vector2i.ZERO or not is_passable(coord) or is_bridge_tile(coord) or has_event_hint(coord) or get_poi_type(coord) != POI_NONE:
+		return
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, coord.x, coord.y, "golden_chest"])
+	if rng.randf() * 100.0 < _get_balance("golden_chest_pct", GOLDEN_CHEST_PCT):
+		set_tile_event(coord, GOLDEN_CHEST)
 
 
 ## 지형이 정해진 뒤, 어울리지 않는 시설과 이벤트를 바꾸거나 치운다. 위치 난수를 따로 써서 다른 칸의 배치는 바뀌지 않는다.
@@ -3430,7 +3453,9 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 	if cost < 0:
 		move_rejected.emit(target_coord, &"impassable")
 		return false
+	state.set("by_fire", false) # 불 곁을 떠나는 걸음은 춥다
 	if not bool(state.call("consume_ap", cost)):
+		_sync_fire_state(state)
 		move_rejected.emit(target_coord, &"insufficient_ap")
 		return false
 	if cost > 0 and state.has_method("refund_light_move"):

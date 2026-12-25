@@ -390,18 +390,45 @@
       "icon_path": "res://art/items/wood_log.png",
       "tags": ["재료"]
     },
+    "hand_pump": {
+      "id": "hand_pump",
+      "name_key": "ITEM_HAND_PUMP_NAME",
+      "desc_key": "ITEM_HAND_PUMP_DESC",
+      "korean_name": "휴대용 펌프",
+      "label": "휴대용 펌프",
+      "description": "가지고 있으면 행동력 없이 물을 뜹니다. 세 번 쓰면 망가집니다.",
+      "category": "tool",
+      "kind": "tool",
+      "card_path": "res://art/items/hand_pump.png",
+      "icon_path": "res://art/items/hand_pump.png",
+      "durability": 3,
+      "tags": ["도구"]
+    },
+    "energy_drink": {
+      "id": "energy_drink",
+      "name_key": "ITEM_ENERGY_DRINK_NAME",
+      "desc_key": "ITEM_ENERGY_DRINK_DESC",
+      "korean_name": "에너지 음료",
+      "label": "에너지 음료",
+      "description": "행동력 1을 되찾습니다. 심장이 두근거려 정신력이 조금 떨어집니다.",
+      "category": "food",
+      "kind": "consumable",
+      "card_path": "res://art/items/energy_drink.png",
+      "icon_path": "res://art/items/energy_drink.png",
+      "delta": {"ap": 1, "stress": 3, "hunger": 0, "thirst": 4},
+      "tags": ["식량", "일회용"]
+    },
     "matches": {
       "id": "matches",
       "name_key": "ITEM_MATCHES_NAME",
       "desc_key": "ITEM_MATCHES_DESC",
       "korean_name": "성냥",
       "label": "성냥",
-      "description": "모닥불 점화와 제작에 활용하는 휴대용 점화 도구입니다.",
+      "description": "나뭇가지 1개와 함께 쓰면 행동력 없이 모닥불을 피웁니다.",
       "category": "tool",
       "kind": "tool",
       "card_path": "res://art/items/card_matches.png",
       "icon_path": "res://art/items/matches.png",
-      "durability": 5,
       "tags": ["도구", "불", "재료"]
     },
     "flint": {

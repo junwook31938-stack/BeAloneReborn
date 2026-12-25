@@ -12,6 +12,7 @@ extends Node
 # 시그널 (향후 헥스/시야, 카드 UI, 주사위 전투 모듈 연결용)
 # ==============================================================================
 signal ap_changed(current_ap: int, max_ap: int)
+signal cold_chilled(before: float, after: float) ## 한파 속에서 행동력을 써 체온이 내려갔을 때
 signal inventory_changed(card_count: int, max_cards: int, is_over_limit: bool)
 signal vitals_changed(vitals: Dictionary)
 signal day_advanced(new_day: int)
@@ -94,9 +95,17 @@ const BALANCE_PARAMS: Dictionary = {
 	"wander_spawn_pct": {"default": 4, "min": 0, "max": 50, "step": 1, "tab": "enemy"},
 	"track_pct": {"default": 50, "min": 0, "max": 100, "step": 5, "tab": "survival"}, # HuntingSystem.TRACK_CHANCE
 	"campfire_nights": {"default": 3, "min": 1, "max": 30, "step": 1, "tab": "survival"}, # HexGrid.CAMPFIRE_NIGHTS
+	"cold_ap_drop": {"default": COLD_AP_BODY_TEMP_DROP, "min": 0, "max": 2, "step": 0.1, "tab": "survival"},
+	"campfire_ap": {"default": 1, "min": 0, "max": 4, "step": 1, "tab": "survival"}, # 성냥 없이 나뭇가지로 불을 피울 때
+	"overtime_hp": {"default": COMBAT_ZERO_AP_HP_PENALTY, "min": 0, "max": 90, "step": 1, "tab": "survival"}, # 기본값은 난이도 표의 zero_ap_hp_penalty
+	"overtime_hp_step": {"default": 10, "min": 0, "max": 50, "step": 1, "tab": "survival"},
+	"overtime_per_turn": {"default": 1, "min": 0, "max": 5, "step": 1, "tab": "survival"},
+	"golden_chest_pct": {"default": HexGrid.GOLDEN_CHEST_PCT, "min": 0, "max": 20, "step": 0.1, "tab": "event"},
 	"crisis_interval": {"default": CrisisSystem.INTERVAL_DAYS, "min": 7, "max": 30, "step": 1, "tab": "enemy"},
 	"nest_interval": {"default": NestSystem.INTERVAL_DAYS, "min": 2, "max": 30, "step": 1, "tab": "enemy"},
 }
+const COLD_AP_BODY_TEMP_DROP: float = 0.3    # 한파 때 불에서 떨어져 AP 1을 쓸 때마다 내려가는 체온
+const COLD_AP_SHELTERED_RATIO: float = 0.5   # 방한 외투를 입었거나 거점 안이면 덜 내려간다 (둘 다면 곱한다)
 const HUNGER_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 허기 20 이하 시 체력 감소 연동
 const THIRST_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 갈증 20 이하 시 체력 감소 연동
 const BODY_TEMP_HP_LOSS_LOW: float = 35.0    # v0.3.6: 저체온(35.0℃ 이하) 시 체력 감소 연동
@@ -373,6 +382,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.add_item": "+ 물건 추가",
 		"ui.dev.approach": "적이 다가올 확률(%)",
 		"ui.dev.campfire_nights": "모닥불이 타는 밤 수",
+		"ui.dev.campfire_ap": "성냥 없이 불 피우는 AP",
+		"ui.dev.cold_ap_drop": "한파 때 AP 1당 체온 감소(℃)",
+		"ui.dev.overtime_hp": "무리하기 체력 비용",
+		"ui.dev.overtime_hp_step": "연달아 무리할 때 더 드는 체력",
+		"ui.dev.overtime_per_turn": "한 턴에 무리할 수 있는 횟수",
+		"ui.dev.golden_chest_pct": "황금 상자가 놓일 확률(%)",
 		"ui.dev.cards": "모두 얻는 물건",
 		"ui.dev.choice_dc": "이 선택지의 판정 목표",
 		"ui.dev.copy": "바꾼 값 복사",
@@ -1001,7 +1016,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.infection.desc": "30 이상이면 날마다 나빠지고 판정이 불리해집니다. 70부터는 체력이 줄어듭니다. 항생제·소독약으로 치료합니다.",
 		"ui.popover.use_from_bag": "가방에서 바로 사용",
 		"ui.popover.full": "지금은 더 채울 필요가 없습니다.",
-		"ui.popover.campfire": "체온 +%.1f℃ · AP 1",
+		"ui.popover.campfire": "체온 +%.1f℃ · AP %d",
 		"ui.top.ap.name": "행동력",
 		"ui.top.ap.desc": "이동·채집·전투 돌입에 씁니다. 턴을 마치면 모두 회복됩니다.",
 		"ui.top.effects": "상태 효과",
@@ -1060,11 +1075,15 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.wash": "씻기",
 		"ui.action.collect_water": "채수",
 		"ui.action.campfire": "모닥불 설치",
+		"ui.action.overtime": "무리하기",
+		"ui.action.overtime_cost": "체력 -%d",
+		"ui.action.campfire_matches": "모닥불 설치 (성냥)",
+		"ui.action.overtime_done": "행동력 +1 (체력 -%d)",
 		"ui.action.warm_up": "몸 데우기",
 		"ui.action.cook_meat": "고기 굽기",
 		"ui.action.boil_water": "물 끓이기",
 		"ui.action.made": "%s 완성",
-		"ui.backpack.execute.campfire": "모닥불 설치 (AP 1)",
+		"ui.backpack.execute.campfire": "모닥불 설치 (AP %d)",
 		"ui.action.ap_cost": "%d AP",
 		"ui.action.header": "%s · 행동 선택",
 		"ui.action.gained": "%s 획득 (AP-%d)",
@@ -1077,7 +1096,11 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.fire_present": "이미 불이 있음",
 		"ui.reason.missing_raw_meat": "생고기 필요",
 		"ui.reason.missing_polluted_water": "오염된 물 필요",
-		"ui.reason.missing_campfire": "모닥불 카드 필요",
+		"ui.reason.missing_campfire": "나뭇가지 2개 또는 성냥+나뭇가지",
+		"ui.reason.overtime_has_ap": "행동력이 남아 있음",
+		"ui.reason.ap_full": "행동력이 가득함",
+		"ui.reason.overtime_used": "이번 턴에 이미 무리함",
+		"ui.reason.overtime_low_hp": "체력 부족",
 		"ui.reason.insufficient_ap": "AP 부족",
 		"ui.reason.missing_hex_grid": "맵 미연결",
 		"ui.reason.missing_foraging_system": "맵 미연결",
@@ -1223,6 +1246,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.add_item": "+ Add item",
 		"ui.dev.approach": "Enemy approach (%)",
 		"ui.dev.campfire_nights": "Nights a campfire burns",
+		"ui.dev.campfire_ap": "AP to light a fire without matches",
+		"ui.dev.cold_ap_drop": "Body temp lost per AP in a cold wave (℃)",
+		"ui.dev.overtime_hp": "HP cost to push on",
+		"ui.dev.overtime_hp_step": "Extra HP when pushing on in a row",
+		"ui.dev.overtime_per_turn": "Times you can push on per turn",
+		"ui.dev.golden_chest_pct": "Golden chest chance (%)",
 		"ui.dev.cards": "All gained",
 		"ui.dev.choice_dc": "Check target for this choice",
 		"ui.dev.copy": "Copy changes",
@@ -1851,7 +1880,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.infection.desc": "At 30 or more it worsens daily and hurts your rolls; from 70 you lose HP. Treat it with antibiotics or disinfectant.",
 		"ui.popover.use_from_bag": "Use from bag",
 		"ui.popover.full": "No need to use one right now.",
-		"ui.popover.campfire": "Body temp +%.1f℃ · AP 1",
+		"ui.popover.campfire": "Body temp +%.1f℃ · AP %d",
 		"ui.top.ap.name": "Action Points",
 		"ui.top.ap.desc": "Spent on moving, foraging and entering combat. Fully restored at end of turn.",
 		"ui.top.effects": "Effects",
@@ -1910,11 +1939,15 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.wash": "Wash",
 		"ui.action.collect_water": "Collect Water",
 		"ui.action.campfire": "Set Campfire",
+		"ui.action.overtime": "Push On",
+		"ui.action.overtime_cost": "HP -%d",
+		"ui.action.campfire_matches": "Set Campfire (matches)",
+		"ui.action.overtime_done": "+1 AP (HP -%d)",
 		"ui.action.warm_up": "Warm Up",
 		"ui.action.cook_meat": "Cook Meat",
 		"ui.action.boil_water": "Boil Water",
 		"ui.action.made": "Made %s",
-		"ui.backpack.execute.campfire": "Set Campfire (AP 1)",
+		"ui.backpack.execute.campfire": "Set Campfire (AP %d)",
 		"ui.action.ap_cost": "%d AP",
 		"ui.action.header": "%s · Choose an action",
 		"ui.action.gained": "Got %s (AP-%d)",
@@ -1927,7 +1960,11 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.fire_present": "Fire already lit",
 		"ui.reason.missing_raw_meat": "Need raw meat",
 		"ui.reason.missing_polluted_water": "Need polluted water",
-		"ui.reason.missing_campfire": "No campfire card",
+		"ui.reason.missing_campfire": "2 branches, or matches + branch",
+		"ui.reason.overtime_has_ap": "You still have AP",
+		"ui.reason.ap_full": "AP is full",
+		"ui.reason.overtime_used": "Already pushed on this turn",
+		"ui.reason.overtime_low_hp": "Not enough HP",
 		"ui.reason.insufficient_ap": "Not enough AP",
 		"ui.reason.missing_hex_grid": "No map",
 		"ui.reason.missing_foraging_system": "No map",
@@ -2073,6 +2110,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.add_item": "+ 物を追加",
 		"ui.dev.approach": "敵が近づく確率(%)",
 		"ui.dev.campfire_nights": "焚き火が燃える夜の数",
+		"ui.dev.campfire_ap": "マッチなしで火をおこすAP",
+		"ui.dev.cold_ap_drop": "寒波中のAP1ごとの体温低下(℃)",
+		"ui.dev.overtime_hp": "無理をする体力コスト",
+		"ui.dev.overtime_hp_step": "続けて無理をした時の追加体力",
+		"ui.dev.overtime_per_turn": "1ターンに無理できる回数",
+		"ui.dev.golden_chest_pct": "黄金の箱が置かれる確率(%)",
 		"ui.dev.cards": "すべて入手",
 		"ui.dev.choice_dc": "この選択肢の判定目標",
 		"ui.dev.copy": "変更をコピー",
@@ -2701,7 +2744,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.infection.desc": "30以上になると毎日悪化し、判定が不利になります。70からは体力が減ります。抗生物質か消毒薬で治療します。",
 		"ui.popover.use_from_bag": "バッグからすぐ使う",
 		"ui.popover.full": "今は使う必要がありません。",
-		"ui.popover.campfire": "体温 +%.1f℃ · AP 1",
+		"ui.popover.campfire": "体温 +%.1f℃ · AP %d",
 		"ui.top.ap.name": "行動力",
 		"ui.top.ap.desc": "移動・採集・戦闘開始に使います。ターン終了で全回復します。",
 		"ui.top.effects": "状態効果",
@@ -2760,11 +2803,15 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.wash": "洗う",
 		"ui.action.collect_water": "水くみ",
 		"ui.action.campfire": "焚き火を設置",
+		"ui.action.overtime": "無理をする",
+		"ui.action.overtime_cost": "体力 -%d",
+		"ui.action.campfire_matches": "焚き火を設置 (マッチ)",
+		"ui.action.overtime_done": "行動力 +1 (体力 -%d)",
 		"ui.action.warm_up": "体を温める",
 		"ui.action.cook_meat": "肉を焼く",
 		"ui.action.boil_water": "水を沸かす",
 		"ui.action.made": "%s 完成",
-		"ui.backpack.execute.campfire": "焚き火を設置 (AP 1)",
+		"ui.backpack.execute.campfire": "焚き火を設置 (AP %d)",
 		"ui.action.ap_cost": "%d AP",
 		"ui.action.header": "%s · 行動を選択",
 		"ui.action.gained": "%s を入手 (AP-%d)",
@@ -2777,7 +2824,11 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.fire_present": "すでに火がある",
 		"ui.reason.missing_raw_meat": "生肉が必要",
 		"ui.reason.missing_polluted_water": "汚染水が必要",
-		"ui.reason.missing_campfire": "焚き火カードが必要",
+		"ui.reason.missing_campfire": "枝2本、またはマッチ+枝",
+		"ui.reason.overtime_has_ap": "行動力が残っている",
+		"ui.reason.ap_full": "行動力が満タン",
+		"ui.reason.overtime_used": "このターンはもう無理をした",
+		"ui.reason.overtime_low_hp": "体力不足",
 		"ui.reason.insufficient_ap": "AP不足",
 		"ui.reason.missing_hex_grid": "マップ未接続",
 		"ui.reason.missing_foraging_system": "マップ未接続",
@@ -2955,6 +3006,10 @@ var body_temp: float = DEFAULT_BODY_TEMP
 var infection: int = DEFAULT_START_INFECTION
 var infection_suppressed_days: int = 0
 var died_of_infection: bool = false
+var by_fire: bool = false # 지금 불이 타는 칸(온천 포함)에 있는지. HexGrid.sync_shelter_state가 맞춘다. 저장하지 않는다
+var overtime_day: int = 0 # 마지막으로 무리한 날
+var overtime_used: int = 0 # 그날 무리한 횟수
+var overtime_streak: int = 0 # 이어서 무리한 횟수
 var camp_context: Dictionary = {} # 이번 밤 잠자리: {"campfire": bool, "cave": bool}
 var dev_mode: bool = false # 세이브가 아니라 기기 설정(settings.cfg)에서 온다
 var balance_overrides: Dictionary = {}
@@ -3072,6 +3127,10 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	move_spawn_day = 0
 	light_move_day = 0
 	has_shelter = false
+	by_fire = false
+	overtime_day = 0
+	overtime_used = 0
+	overtime_streak = 0
 	crisis_from_day = 0
 	last_frostbite_loss = 0
 	saved_coord = Vector2i.ZERO
@@ -3207,7 +3266,70 @@ func consume_ap(cost: int, apply_time_drain: bool = true) -> bool:
 	ap_changed.emit(current_ap, max_ap)
 	if apply_time_drain and ap_time_vital_drain_enabled:
 		apply_ap_time_passage_drain(cost)
+	_apply_cold_wave_chill(cost)
 	return true
+
+
+func is_cold_wave_active() -> bool:
+	var crisis: Dictionary = CrisisSystem.get_crisis(self, day)
+	return not crisis.is_empty() and bool(crisis["active"]) and crisis["kind"] == CrisisSystem.COLD_WAVE
+
+
+## 지금 이 자리에서 AP 1을 쓰면 내려가는 체온. 한파가 아니거나 불 곁이면 0이다.
+func get_cold_ap_drop() -> float:
+	if by_fire or not is_cold_wave_active():
+		return 0.0
+	var drop: float = get_balance("cold_ap_drop")
+	if WARMTH_COAT_IDS.has(str(get_equipped_item("armor").get("id", ""))):
+		drop *= COLD_AP_SHELTERED_RATIO
+	return drop * COLD_AP_SHELTERED_RATIO if has_shelter else drop
+
+
+func _apply_cold_wave_chill(ap_spent: int) -> void:
+	var before: float = body_temp
+	modify_body_temp(-get_cold_ap_drop() * float(ap_spent))
+	if body_temp < before:
+		cold_chilled.emit(before, body_temp)
+
+
+# ==============================================================================
+# 무리하기: 행동력이 0일 때 체력을 내고 AP 1을 더 얻는다. 연달은 턴에 쓰면 비용이 오르고, 한 턴 쉬면 처음 값으로 돌아온다
+# ==============================================================================
+func _get_overtime_streak() -> int:
+	return overtime_streak if overtime_day >= day - 1 else 0
+
+
+func get_overtime_used_today() -> int:
+	return overtime_used if overtime_day == day else 0
+
+
+func get_overtime_hp_cost() -> int:
+	return roundi(get_balance("overtime_hp") + get_balance("overtime_hp_step") * float(_get_overtime_streak()))
+
+
+func get_overtime_block_reason() -> StringName:
+	if not is_alive():
+		return &"player_dead"
+	if is_victory():
+		return &"already_victory"
+	if current_ap > 0:
+		return &"overtime_has_ap"
+	if get_overtime_used_today() >= int(get_balance("overtime_per_turn")):
+		return &"overtime_used"
+	return &"" if hp > get_overtime_hp_cost() else &"overtime_low_hp"
+
+
+func use_overtime() -> Dictionary:
+	var reason: StringName = get_overtime_block_reason()
+	if not reason.is_empty():
+		return {"ok": false, "reason": reason}
+	var cost: int = get_overtime_hp_cost()
+	overtime_streak = _get_overtime_streak() + 1
+	overtime_used = get_overtime_used_today() + 1
+	overtime_day = day
+	apply_vital_deltas(-cost)
+	restore_ap(1)
+	return {"ok": true, "reason": &"", "hp_cost": cost, "next_hp_cost": get_overtime_hp_cost()}
 
 
 ## AP 실제 소모에 따른 시간 경과 허기·갈증 소폭 감소 (0 하한 클램프, 재귀/중복 차감 방어).
@@ -3472,7 +3594,12 @@ func get_overnight_body_temp_shift(at_day: int = day) -> float:
 
 
 func get_balance_default(key: String) -> float:
-	return float(_get_difficulty_int("trust_goal")) if key == "trust_goal" else float(BALANCE_PARAMS[key]["default"])
+	match key:
+		"trust_goal":
+			return float(_get_difficulty_int("trust_goal"))
+		"overtime_hp": # 행동력 없이 싸울 때 잃는 체력과 같아야, 싸우기 전에 무리하는 것이 공짜 이득이 되지 않는다
+			return float(get_zero_ap_hp_penalty())
+	return float(BALANCE_PARAMS[key]["default"])
 
 
 ## 개발자 모드에서 바꾼 값이 있으면 그 값을, 아니면 기본값을 쓴다.
@@ -4607,6 +4734,7 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"died_of_infection": died_of_infection,
 		"move_spawn_day": move_spawn_day,
 		"light_move_day": light_move_day,
+		"overtime": [overtime_day, overtime_used, overtime_streak],
 		"has_shelter": has_shelter,
 		"crisis_from_day": crisis_from_day,
 		"save_mode": String(save_mode),
@@ -4843,6 +4971,11 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	move_spawn_day = maxi(0, int(data.get("move_spawn_day", 0)))
 	light_move_day = maxi(0, int(data.get("light_move_day", 0)))
 	has_shelter = next_has_shelter
+	by_fire = false
+	var saved_overtime: Array = data["overtime"] if data.get("overtime") is Array and (data["overtime"] as Array).size() == 3 else [0, 0, 0] # 구버전 세이브에는 없다
+	overtime_day = maxi(0, int(saved_overtime[0]))
+	overtime_used = maxi(0, int(saved_overtime[1]))
+	overtime_streak = maxi(0, int(saved_overtime[2]))
 	crisis_from_day = maxi(0, int(data.get("crisis_from_day", day + CrisisSystem.WARNING_DAYS)))
 	last_frostbite_loss = 0
 	save_mode = next_save_mode

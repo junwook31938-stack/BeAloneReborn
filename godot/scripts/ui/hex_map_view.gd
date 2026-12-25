@@ -87,6 +87,9 @@ const TILE_UV_SCALE: float = 0.416
 const EVENT_TOKEN_DIRS: Array[String] = ["res://art/tokens/", "res://art/miniatures/"]
 const EVENT_TOKENS: Dictionary = {
 	&"supply_cache": ["token_supply_cache_chest.png", Rect2(200, 272, 626, 512)],
+	&"golden_chest": ["token_golden_chest.png", Rect2(200, 272, 626, 512)],
+	&"abandoned_bike": ["token_abandoned_bike.png", Rect2(120, 230, 784, 540)],
+	&"guard_post": ["token_roadblock_barricade.png", Rect2(83, 247, 861, 565)],
 	&"noise_trap": ["token_bear_trap_snare.png", Rect2(150, 260, 750, 540)],
 	&"radio_clue": ["token_field_radio_map.png", Rect2(143, 224, 740, 574)],
 	&"abandoned_car": ["token_abandoned_car_wreck.png", Rect2(125, 320, 773, 424)],
@@ -2064,6 +2067,9 @@ func _draw_tile_event(coord: Vector2i, center: Vector2, alpha: float, font: Font
 	var token_rect: Rect2 = Rect2(token_center - draw_size * 0.5, draw_size)
 	var token_region: Rect2 = Rect2(src.position * unit, src.size * unit)
 	if state == &"active":
+		if info["id"] == HexGrid.GOLDEN_CHEST: # 멀리서도 눈에 띄는 금빛
+			for ring: int in range(4):
+				draw_circle(token_center, hex_size * (0.72 - 0.12 * ring), Color(1.0, 0.82, 0.28, 0.13 * alpha))
 		_draw_piece_outline(token, token_rect, token_region, alpha)
 	draw_texture_rect_region(token, token_rect, token_region, tint)
 	if state == &"active":

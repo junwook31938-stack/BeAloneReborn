@@ -114,6 +114,8 @@ static func pay(meta: Dictionary, state: Node) -> Array[String]:
 	var effect: Dictionary = meta.get("effect", {}) as Dictionary
 	if int(effect.get("ap", 0)) < 0:
 		state.call("consume_ap", -int(effect["ap"]), false) # 화면에 적은 값만 든다. 허기와 갈증은 따로 줄지 않는다
+	elif int(effect.get("ap", 0)) > 0:
+		state.call("restore_ap", int(effect["ap"]))
 	apply_vitals(effect, state)
 	return used
 

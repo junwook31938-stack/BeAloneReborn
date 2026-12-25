@@ -628,7 +628,7 @@ func _initialize() -> void:
 
 	# 조건 미충족 시 씻기/모닥불 버튼 비활성화 및 사유 라벨 표시 확인
 	assert(hud_s3._wash_button.disabled and hud_s3._campfire_button.disabled, "강물 비인접·모닥불 미보유 시 두 버튼 모두 비활성화되어야 함")
-	assert(hud_s3._survival_action_hint_label.text.contains("강·우물 근처 아님") and hud_s3._survival_action_hint_label.text.contains("모닥불 카드 필요"), "비활성화 사유가 힌트 라벨에 표시되어야 함")
+	assert(hud_s3._survival_action_hint_label.text.contains("강·우물 근처 아님") and hud_s3._survival_action_hint_label.text.contains("나뭇가지 2개 또는 성냥+나뭇가지"), "비활성화 사유가 힌트 라벨에 표시되어야 함")
 
 	# 강물 인접 타일 (1,0) 이동 + 모닥불 카드 보유 -> 두 버튼 활성화 및 실행(감염 -10 / AP 1 체온 회복)
 	assert(grid_s3.try_move_to(Vector2i(1, 0), gs_s3), "강물 인접 타일 (1,0) 이동 실패")
@@ -1458,7 +1458,7 @@ func _initialize() -> void:
 		and hud_b1._dock_end_turn_label.text == "턴 종료",
 		"하단 버튼과 [다음 날로] 라벨 불일치"
 	)
-	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 13 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button and hud_b1._action_toast_list.get_child(6) == hud_b1._trap_button and hud_b1._action_toast_list.get_child(7) == hud_b1._burn_nest_button and hud_b1._action_toast_list.get_child(8) == hud_b1._trade_button and hud_b1._action_toast_list.get_child(12) == hud_b1._cross_button and not hud_b1._trade_button.visible and not hud_b1._deep_search_button.visible and not hud_b1._radio_button.visible and not hud_b1._research_button.visible and not hud_b1._trap_button.visible and not hud_b1._cook_meat_button.visible and not hud_b1._burn_nest_button.visible, "ACTION 패널은 행 전체가 버튼인 목록이고, 덫은 가졌을 때, 둥지 태우기는 둥지 위에서만 나오며 도하는 마지막 행이어야 함")
+	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 14 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button and hud_b1._action_toast_list.get_child(7) == hud_b1._trap_button and hud_b1._action_toast_list.get_child(8) == hud_b1._burn_nest_button and hud_b1._action_toast_list.get_child(9) == hud_b1._trade_button and hud_b1._action_toast_list.get_child(13) == hud_b1._cross_button and not hud_b1._overtime_button.visible and not hud_b1._trade_button.visible and not hud_b1._deep_search_button.visible and not hud_b1._radio_button.visible and not hud_b1._research_button.visible and not hud_b1._trap_button.visible and not hud_b1._cook_meat_button.visible and not hud_b1._burn_nest_button.visible, "ACTION 패널은 행 전체가 버튼인 목록이고, 덫은 가졌을 때, 둥지 태우기는 둥지 위에서만 나오며 도하는 마지막 행이어야 함")
 	assert(not hud_b1.is_action_toast_open(), "초기 상태에서 ACTION 토스트는 닫혀 있어야 함")
 	assert(hud_b1.toggle_action_toast() and hud_b1.is_action_toast_open(), "ACTION 클릭 시 2x2 토스트가 열려야 함")
 	hud_b1._on_forage_pressed()
@@ -2094,7 +2094,7 @@ func _initialize() -> void:
 
 	# 29-c. 배낭 조합 탭 빠른 레시피 선택 칩 바 노출 확인
 	assert(hud_loop.open_backpack_modal(hud_script.BACKPACK_TAB_CRAFT), "배낭 조합 탭 열기 실패")
-	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 16 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 16장과 재료 카드가 표시되어야 함")
+	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 17 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 17장과 재료 카드가 표시되어야 함")
 	assert(hud_loop.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and not hud_loop._backpack_materials_box.visible, "사용 탭 전환 시 조합 재료 줄은 숨겨져야 함")
 	hud_loop.close_backpack_modal()
 
@@ -2113,6 +2113,7 @@ func _initialize() -> void:
 	await _test_batch_b(gs_script, hud_script)
 	await _test_batch_c(gs_script, hud_script)
 	await _test_event_checks(gs_script, hud_script)
+	_test_cold_ap_rules(gs_script, hud_script)
 	_test_landmarks(gs_script)
 	_test_new_tools(gs_script, hud_script)
 	_test_relics(gs_script, hud_script)
@@ -2701,7 +2702,7 @@ func _test_fixed_ribbon_and_action_rows(gs_script: GDScript, hud_script: GDScrip
 		for key: String in gs_script.I18N_TABLE["ko"]:
 			assert(table.has(key), "%s 번역 누락: %s" % [code, key])
 
-	assert(hud._campfire_button.disabled and (hud._action_rows["campfire"]["reason"] as Label).text == "모닥불 카드 필요", "실행할 수 없는 행은 잠기고 이유를 보여야 함")
+	assert(hud._campfire_button.disabled and (hud._action_rows["campfire"]["reason"] as Label).text == "나뭇가지 2개 또는 성냥+나뭇가지", "실행할 수 없는 행은 잠기고 이유를 보여야 함")
 	gs.current_ap = gs.max_ap
 	hud.refresh_from_state()
 	var ap_before: int = gs.current_ap
@@ -2987,7 +2988,7 @@ func _test_card_screens(gs_script: GDScript, hud_script: GDScript) -> void:
 	for recipe_id: StringName in forage_script.get_craft_recipe_ids():
 		var recipe: Dictionary = forage_script.get_craft_recipe(recipe_id)
 		var out_id: String = str(recipe["id"])
-		if recipe.has("install_poi") or not forage_script.is_card_dismantlable(out_id):
+		if recipe.has("install_poi") or recipe.has("install_campfire") or not forage_script.is_card_dismantlable(out_id):
 			continue
 		gs.clear_cards()
 		for raw_id: Variant in recipe["ingredients"]:
@@ -3002,11 +3003,11 @@ func _test_card_screens(gs_script: GDScript, hud_script: GDScript) -> void:
 	# 결과 카드를 넣지 못하면 재료와 AP가 그대로 남는다
 	var failing = FailingAddState.new()
 	failing.reset_state(false)
-	for id: String in ["branch", "branch", "winter_coat"]:
+	for id: String in ["branch", "cloth", "winter_coat"]:
 		failing.add_card({"id": id}, true)
 	var fail_forage = forage_script.new(null, failing, 3)
 	failing.fail_after = 0
-	assert(fail_forage.craft_deterministic(&"campfire", failing).get("reason", &"") == &"add_card_failed" and failing.get_card_count() == 3 and failing.current_ap == failing.max_ap, "조합이 실패하면 재료와 AP가 복구되어야 함")
+	assert(fail_forage.craft_deterministic(&"torch", failing).get("reason", &"") == &"add_card_failed" and failing.get_card_count() == 3 and failing.current_ap == failing.max_ap, "조합이 실패하면 재료와 AP가 복구되어야 함")
 	failing.fail_after = 1
 	assert(fail_forage.dismantle_deterministic_at(2, failing).get("reason", &"") == &"add_card_failed" and failing.get_card_count() == 3 and str(failing.get_card_at(2)["id"]) == "winter_coat", "분해가 중간에 실패하면 원래 카드가 복구되어야 함")
 	failing.free()
@@ -3016,11 +3017,13 @@ func _test_card_screens(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.reset_state(false)
 	for id: String in ["branch", "branch", "branch", "canned_food", "snare"]:
 		gs.add_card({"id": id}, true)
+	var fire_grid: HexGrid = HexGrid.new(gs)
+	fire_grid.set_tile(Vector2i.ZERO, &"plain", 1)
 	var hud = hud_script.new()
 	hud.auto_bind_sibling_map_view = false
 	hud._build_ui()
 	hud.set_game_state(gs)
-	hud.set_foraging_system(forage_script.new(null, gs, 3))
+	hud.set_foraging_system(forage_script.new(fire_grid, gs, 3))
 	assert(hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE), "배낭 열기 실패")
 	var first_card: Node = hud._backpack_grid.get_child(0)
 	var icon_atlas: AtlasTexture = (first_card.find_child("ItemIcon", true, false) as TextureRect).texture as AtlasTexture
@@ -3043,9 +3046,9 @@ func _test_card_screens(gs_script: GDScript, hud_script: GDScript) -> void:
 	var ap_before: int = gs.current_ap
 	hud._backpack_action_button.pressed.emit()
 	hud._backpack_action_button.pressed.emit()
-	assert(gs.count_cards_by_id("branch") == 1 and gs.count_cards_by_id("campfire") == 2 and gs.current_ap == ap_before, "빠르게 두 번 눌러도 재료가 한 번만 소모되어야 함")
+	assert(gs.count_cards_by_id("branch") == 1 and gs.count_cards_by_id("campfire") == 1 and fire_grid.has_tile_campfire(Vector2i.ZERO) and gs.current_ap == ap_before - 1, "빠르게 두 번 눌러도 재료가 한 번만 소모되어야 함")
 
-	assert(hud.set_backpack_tab(hud_script.BACKPACK_TAB_DISMANTLE) and hud._backpack_grid.get_child_count() == 3, "분해 탭은 분해할 수 있는 카드(올가미 1장, 겹치지 않는 모닥불 2장)만 보여야 함: %d" % hud._backpack_grid.get_child_count())
+	assert(hud.set_backpack_tab(hud_script.BACKPACK_TAB_DISMANTLE) and hud._backpack_grid.get_child_count() == 2, "분해 탭은 분해할 수 있는 카드(올가미 1장, 예전 저장의 모닥불 1장)만 보여야 함: %d" % hud._backpack_grid.get_child_count())
 	# v2.5: 같은 분류 안에서 종류·이름 순으로 정렬하므로 모닥불이 맨 앞이다. 덫은 직접 고른다
 	assert(hud.get_backpack_action_preview().get("card_id", "") == "campfire", "맨 앞 카드가 골라져 있어야 함")
 	hud.select_backpack_card(range(gs.get_card_count()).filter(func(i: int) -> bool: return gs.get_card_at(i)["id"] == "snare")[0])
@@ -3808,12 +3811,15 @@ func _count_id(gs: Node, id: String) -> int:
 	return gs.get_cards().filter(func(c: Dictionary) -> bool: return str(c.get("id", "")) == id).size()
 
 
-# 51) Batch D: 맵 이벤트 10종 판정(스탯 + 아이템 >= DC), 성공은 풀 보상·실패는 축소, 표시와 굴림의 일치
+# 51) Batch D: 맵 이벤트 13종 판정(스탯 + 아이템 >= DC), 성공은 풀 보상·실패는 축소, 표시와 굴림의 일치
 func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
 	var forage_script: GDScript = load("res://scripts/core/foraging_system.gd")
 	var stats: Dictionary = {}
 	for event_id: StringName in forage_script.get_map_event_ids():
 		var opts: Dictionary = forage_script.get_event_check_options(event_id)
+		if event_id == HexGrid.GOLDEN_CHEST: # 위험 없이 여는 상자
+			assert(opts.is_empty(), "황금 상자에는 판정이 없어야 함")
+			continue
 		assert(not opts.is_empty() and gs_script.CORE_STAT_KEYS.has(opts["stat"]), "%s 판정이 있어야 함" % event_id)
 		stats[opts["stat"]] = true
 		for item_id: String in opts["bonus_items"]:
@@ -3829,6 +3835,8 @@ func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.set_foraging_system(forage)
 	hud._build_ui()
 	for event_id: StringName in forage_script.get_map_event_ids():
+		if event_id == HexGrid.GOLDEN_CHEST:
+			continue
 		var got: Array[int] = []
 		for die: int in [6, 1]:
 			gs.reset_state(false)
@@ -3860,7 +3868,7 @@ func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(forage_script.get_event_check_options(&"well_spring")["bonus_items"]["grappling_hook"] == 2 and not forage_script.get_event_check_options(&"abandoned_car")["bonus_items"].has("grappling_hook"), "갈고리 보정은 민첩·손재주 판정에만 있어야 함")
 	hud.free()
 	gs.free()
-	print("[PASS] 51. 맵 이벤트 10종 스탯·아이템 판정과 표시 일치 확인")
+	print("[PASS] 51. 맵 이벤트 13종 스탯·아이템 판정과 표시 일치 확인")
 
 
 # 52) Batch E-1: 도시·호수 덩어리(3~6칸), 풍차 정찰, 동굴 거점, 호숫가 채수
@@ -6736,6 +6744,8 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 
 	# 표시한 실패 수치와 실제로 적용되는 수치가 같다
 	for event_id: StringName in forage.get_map_event_ids():
+		if event_id == HexGrid.GOLDEN_CHEST:
+			continue
 		gs.reset_state(false)
 		hud.present_map_event(forage.roll_map_event_offer(here, &"move", event_id))
 		var fail: Dictionary = hud._pending_map_event["choices"][&"risky"]["fail"]
@@ -7330,3 +7340,124 @@ func _test_hidden_hint(gs: Node, hud: Node, gs_script: GDScript) -> void:
 		for secret: String in ["헐크", "Hulk", "ハルク"]:
 			assert(not text.contains(secret) and not text.contains(str(gs_script.I18N_TABLE[locale]["ui.ending.hulk.title"])), "힌트에 엔딩 이름이 나오면 안 됨: %s" % text)
 	print("[PASS] 숨은 엔딩 힌트: 얻기 전 숨김, 얻은 뒤·써 버린 뒤·불러온 뒤 표시, 예전 저장과 새 게임 확인")
+
+
+# 한파 때 AP와 체온, 무리하기, 성냥, 행동력 아이템과 이벤트, 황금 상자
+func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var hud = board["hud"]
+	var forage: ForagingSystem = hud._ensure_foraging_system()
+
+	# 한파가 아니면 체온은 그대로, 한파면 AP 1마다 내려간다. 외투와 거점은 절반, 불 곁은 0
+	gs.consume_ap(1)
+	assert(is_equal_approx(gs.body_temp, 36.5), "한파가 아니면 체온이 그대로여야 함")
+	gs.day = 15
+	assert(gs.is_cold_wave_active(), "15일은 한파여야 함")
+	gs.refill_ap()
+	gs.consume_ap(2)
+	assert(is_equal_approx(gs.body_temp, 36.5 - 0.6), "한파에는 AP 1마다 0.3℃ 내려가야 함: %f" % gs.body_temp)
+	assert(hud._log_entries.any(func(entry: Dictionary) -> bool: return str(entry["text"]).contains("추위 속에서 움직여")), "기록에 알려야 함")
+	gs._equipped_items["armor"] = {"id": "winter_coat"}
+	assert(is_equal_approx(gs.get_cold_ap_drop(), 0.15), "외투는 절반으로 줄여야 함")
+	gs.has_shelter = true
+	assert(is_equal_approx(gs.get_cold_ap_drop(), 0.075), "거점도 절반으로 줄여야 함")
+	gs._equipped_items["armor"] = {}
+	gs.has_shelter = false
+	grid.set_tile_campfire(grid.player_coord, true)
+	gs.by_fire = false
+	grid.sync_shelter_state(gs)
+	gs.set_body_temp(36.0)
+	gs.consume_ap(1)
+	assert(gs.by_fire and is_equal_approx(gs.body_temp, 36.0), "불 곁에서는 체온이 내려가지 않아야 함")
+	# 불 곁을 떠나는 걸음은 춥다
+	assert(grid.try_move_to(Vector2i(1, 0), gs) and not gs.by_fire and is_equal_approx(gs.body_temp, 35.7), "불을 떠나면 추워야 함: %f" % gs.body_temp)
+	assert(grid.try_move_to(Vector2i.ZERO, gs) == false or gs.by_fire, "불로 돌아오면 다시 따뜻해야 함")
+	assert(CrisisSystem.describe(gs, CrisisSystem.get_crisis(gs, 15)).contains("체온 -0.3℃"), "한파 설명에 새 규칙이 있어야 함")
+
+	# 무리하기: 행동력 0, 턴당 한 번, 연달아 쓰면 비싸지고 한 턴 쉬면 되돌아온다
+	gs.reset_state(false)
+	hud.refresh_from_state()
+	assert(gs.use_overtime()["reason"] == &"overtime_has_ap" and not hud._overtime_button.visible, "행동력이 남으면 쓸 수 없어야 함")
+	gs.current_ap = 0
+	gs.hp = 100
+	hud.refresh_from_state()
+	assert(hud._overtime_button.visible and not hud._overtime_button.disabled and (hud._action_rows["overtime"]["ap"] as Label).text == "체력 -20", "행동력 0이면 비용과 함께 나와야 함")
+	assert(bool(hud.trigger_overtime()["ok"]) and gs.current_ap == 1 and gs.hp == 80, "체력 20을 내고 AP 1을 얻어야 함")
+	gs.current_ap = 0
+	assert(gs.use_overtime()["reason"] == &"overtime_used" and gs.hp == 80, "한 턴에 한 번만 써야 함")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
+	var loaded = gs_script.new()
+	assert(loaded.from_save_dict(saved, false) and loaded.get_overtime_block_reason() == &"overtime_used" and loaded.overtime_streak == 1, "저장해도 이어져야 함")
+	saved.erase("overtime")
+	assert(loaded.from_save_dict(saved, false) and loaded.get_overtime_block_reason() == &"", "구버전 저장은 처음 상태여야 함")
+	loaded.free()
+	gs.day += 1
+	assert(gs.get_overtime_hp_cost() == 30, "연달아 쓰면 더 비싸야 함")
+	gs.hp = 30
+	assert(gs.get_overtime_block_reason() == &"overtime_low_hp", "쓰면 죽을 체력에서는 막아야 함")
+	gs.day += 1
+	assert(gs.get_overtime_hp_cost() == 20 and gs.get_overtime_block_reason() == &"", "한 턴 쉬면 처음 값으로 돌아와야 함")
+	gs.set_dev_options(true, {"overtime_hp": 5, "overtime_per_turn": 0, "cold_ap_drop": 1.0, "campfire_ap": 2})
+	assert(gs.get_overtime_hp_cost() == 5 and gs.get_overtime_block_reason() == &"overtime_used" and forage.get_campfire_plan(gs)["ap_cost"] == 2, "관리자 화면의 값이 쓰여야 함")
+	gs.set_dev_options(false, {})
+
+	# 성냥: AP 0에서도 행동 목록과 가방에서 바로 피운다
+	gs.reset_state(false)
+	grid.set_tile_campfire(grid.player_coord, false)
+	gs.add_card({"id": "branch"}, true)
+	gs.add_card({"id": "matches"}, true)
+	gs.current_ap = 0
+	hud.refresh_from_state()
+	assert(not hud._campfire_button.disabled and hud._get_action_name("campfire") == "모닥불 설치 (성냥)" and hud._get_action_ap_cost("campfire") == 0, "행동력이 없어도 성냥으로 피울 수 있어야 함")
+	assert(hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud.select_backpack_card(1) and hud._backpack_action_button.text == "모닥불 설치 (AP 0)" and not hud._backpack_action_button.disabled, "가방의 성냥으로도 피울 수 있어야 함: %s" % hud._backpack_action_button.text)
+	assert(bool(hud.trigger_backpack_primary_action()["ok"]) and grid.has_tile_campfire(grid.player_coord) and gs.get_card_count() == 0, "성냥과 나뭇가지를 쓰고 불을 피워야 함")
+
+	# 에너지 음료: AP가 가득이면 막고, 아니면 1 회복. 펌프: AP 없이 물을 뜨고 세 번 쓰면 없어진다
+	gs.reset_state(false)
+	gs.add_card({"id": "energy_drink"}, true)
+	assert(forage.use_card_at(0, gs)["reason"] == &"ap_full" and gs.get_card_count() == 1, "가득 찼을 때 버리지 않아야 함")
+	assert(hud.select_backpack_card(0) and hud._backpack_action_button.disabled and hud._backpack_preview_body_label.text.contains("행동력이 가득함"), "가방에서 이유를 보여야 함")
+	gs.current_ap = 0
+	assert(bool(forage.use_card_at(0, gs)["ok"]) and gs.current_ap == 1 and gs.get_card_count() == 0, "행동력 1을 되찾아야 함")
+	hud.close_backpack_modal()
+	grid.set_tile(Vector2i(1, 0), &"river", 1)
+	gs.current_ap = 0
+	gs.add_card({"id": "hand_pump", "durability": 3}, true)
+	for i: int in range(3):
+		gs.add_card({"id": "empty_bottle"}, true)
+		assert(hud._get_action_ap_cost("collect_water") == 0 and bool(forage.collect_polluted_water(grid.player_coord, gs)["ok"]), "펌프로 AP 없이 떠야 함")
+	assert(gs.count_cards_by_id("hand_pump") == 0 and gs.count_cards_by_id("polluted_water") == 3 and hud._get_action_ap_cost("collect_water") == 1, "세 번 쓰면 망가져야 함")
+
+	# 행동력을 주는 이벤트. 최대치를 넘지 않는다
+	gs.current_ap = 1
+	gs.add_card({"id": "duct_tape"}, true)
+	forage.resolve_map_event(&"abandoned_bike", &"repair", Vector2i.ZERO, &"move", gs)
+	assert(gs.current_ap == 3, "자전거를 고치면 AP 2를 얻어야 함")
+	forage.resolve_map_event(&"guard_post", &"nap", Vector2i.ZERO, &"move", gs)
+	forage.resolve_map_event(&"guard_post", &"nap", Vector2i.ZERO, &"move", gs)
+	assert(gs.current_ap == gs.max_ap, "최대치를 넘지 않아야 함")
+
+	# 황금 상자: 이벤트 뽑기에는 나오지 않고 아주 드물게 따로 놓인다. 늘 무기와 유물을 준다
+	for i: int in range(200):
+		assert(ForagingSystem.pick_map_event_id(i / 200.0, 20) != HexGrid.GOLDEN_CHEST, "일반 뽑기에 나오면 안 됨")
+	for i: int in range(20):
+		gs.reset_state(false)
+		var chest: Dictionary = forage.resolve_map_event(HexGrid.GOLDEN_CHEST, &"safe", Vector2i.ZERO, &"move", gs)
+		assert((chest["added_cards"] as Array).size() == 4 and ["shotgun", "hunting_rifle"].has(chest["added_cards"][3]["id"]) and not (chest["added_relic"] as Dictionary).is_empty() and not forage.is_event_trapped(HexGrid.GOLDEN_CHEST, &"safe", Vector2i.ZERO), "늘 좋은 물건을 줘야 함")
+	var wide: HexGrid = HexGrid.new(gs)
+	wide.map_seed = 77
+	for q: int in range(-40, 41):
+		for r: int in range(-40, 41):
+			wide.set_tile(Vector2i(q, r), &"plain", 1)
+			wide._try_place_golden_chest(Vector2i(q, r))
+	var chests: int = wide.get_all_coords().filter(func(coord: Vector2i) -> bool: return wide.get_active_event_id(coord) == HexGrid.GOLDEN_CHEST).size()
+	assert(chests >= 4 and chests <= 26, "6560칸에 13개 안팎이어야 함: %d" % chests)
+	gs.set_dev_options(true, {"golden_chest_pct": 0})
+	wide.set_tile_event(Vector2i(3, 3), &"")
+	wide._try_place_golden_chest(Vector2i(3, 3))
+	assert(wide.get_active_event_id(Vector2i(3, 3)).is_empty(), "확률 0이면 놓이지 않아야 함")
+	gs.set_dev_options(false, {})
+	_free_board(board)
+	print("[PASS] 한파 AP 체온·무리하기·성냥 모닥불·행동력 아이템과 이벤트·황금 상자 확인")

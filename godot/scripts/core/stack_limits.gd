@@ -11,7 +11,7 @@ const LIMITS: Dictionary = {
 	# 의약품
 	"purification_tablet": 10, "painkiller": 5, "antibiotics": 5, "bandage": 5, "wild_herb": 5, "syringe": 5, "disinfectant": 3, "medkit": 2,
 	# 전투와 신호
-	"ammo_box": 3, "smoke_bomb": 3, "signal_flare": 3,
+	"ammo_box": 3, "smoke_bomb": 3, "signal_flare": 3, "energy_drink": 3,
 	# 재료
 	"branch": 5, "stone": 5, "cloth": 5, "scrap_metal": 5, "matches": 5, "flint": 5, "hide": 3, "rope": 3, "duct_tape": 3, "wood_log": 2,
 	# 엔딩 단서와 연구 재료
@@ -19,7 +19,7 @@ const LIMITS: Dictionary = {
 	# 작은 도구
 	"lockpick": 3, "torch": 3, "snare": 2,
 	# 큰 도구, 무기, 방어구
-	"campfire": 1, "tent": 1, "raft": 1, "grappling_hook": 1, "crowbar": 1, "knife": 1, "scrap_knife": 1, "axe": 1, "spear": 1,
+	"hand_pump": 1, "campfire": 1, "tent": 1, "raft": 1, "grappling_hook": 1, "crowbar": 1, "knife": 1, "scrap_knife": 1, "axe": 1, "spear": 1,
 	"pistol": 1, "shotgun": 1, "hunting_rifle": 1, "winter_coat": 1,
 }
 
