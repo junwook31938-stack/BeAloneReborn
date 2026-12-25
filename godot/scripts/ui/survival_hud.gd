@@ -15,6 +15,7 @@ const UserSettings := preload("res://scripts/ui/user_settings.gd")
 const AudioManager := preload("res://scripts/ui/audio_manager.gd")
 const StackLimits := preload("res://scripts/core/stack_limits.gd")
 const RelicFanfare := preload("res://scripts/ui/relic_fanfare.gd")
+const ChestFanfare := preload("res://scripts/ui/chest_fanfare.gd")
 const SwarmAlert := preload("res://scripts/ui/swarm_alert.gd")
 const SILENT_LAYERS: Array[String] = ["MainMenuOverlayLayer", "InfoPopoverLayer"] # 열고 닫을 때 창 소리를 내지 않는 층
 const PANEL_MARGIN: float = 14.0
@@ -847,6 +848,7 @@ var _save_load_manual_paths: Array[String] = [
 var _death_warning_panel: PanelContainer = null
 var _death_warning_list: VBoxContainer = null
 var _death_warning_tween: Tween = null
+var _chest_fanfare: ChestFanfare = null # 황금 상자를 여는 연출
 var _swarm_alert: SwarmAlert = null # 소음에 좀비가 몰려올 때 화면을 붉게 물들이는 경고
 var _relic_fanfare: RelicFanfare = null # 유물을 얻으면 가운데에 잠깐 뜨는 연출
 var _pending_relics: Array[Dictionary] = [] # 다른 창이나 움직임이 끝나면 보여 줄 유물
@@ -2448,6 +2450,8 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	else:
 		# 적이 다가오는 이벤트가 함께 발동했으면 결과창을 닫은 뒤 _resume_tile_event()가 이어서 띄운다
 		_show_event_result_popup(ev, card_detail_labels, _format_event_deltas(deltas) + ("\n[!] %s" % parts[parts.size() - 1] if ev.has("approacher") else ""), COLOR_WARN if ev.has("approacher") else ev_color)
+		if event_id == HexGrid.GOLDEN_CHEST:
+			_play_chest_fanfare()
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"map_event")
 	return ev
@@ -9666,12 +9670,50 @@ func _show_victory_popup(current_day: int, target_days: int) -> void:
 		_combat_popup_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
 
 
+## 황금 상자를 연 결과창 위에서 상자가 떨리다 터진다. 결과창은 터질 때 나타난다. 연출을 줄이면 소리만 낸다.
+func _play_chest_fanfare() -> void:
+	if not _can_play_motion() or not is_inside_tree() or not _is_event_result_visible():
+		_play_sfx(&"sfx_ending_safe")
+		return
+	if _chest_fanfare == null:
+		_chest_fanfare = ChestFanfare.new()
+		_chest_fanfare.burst.connect(_reveal_chest_result)
+		_root_control.add_child(_chest_fanfare)
+	if _popup_tween != null:
+		_popup_tween.kill()
+	_combat_popup_panel.modulate.a = 0.0
+	var token: Texture2D = _hex_map_view.call("get_event_token_texture", HexGrid.GOLDEN_CHEST) if _hex_map_view != null else null
+	_chest_fanfare.play(token, _hex_map_view.call("get_event_token_region", HexGrid.GOLDEN_CHEST, token) if token != null else Rect2())
+	_play_sfx(&"sfx_dice_roll") # 덜컹거리는 소리
+
+
+## 결과창을 띄우고 얻은 물건을 하나씩 튀어나오게 한다.
+func _reveal_chest_result() -> void:
+	if _popup_tween != null:
+		_popup_tween.kill()
+	_popup_tween = create_tween()
+	_popup_tween.tween_property(_combat_popup_panel, "modulate:a", 1.0, 0.25)
+	if not _is_event_result_visible():
+		return
+	_play_sfx(&"sfx_ending_safe")
+	for chip: Control in _popup_item_row.get_children():
+		chip.pivot_offset = chip.size * 0.5
+		chip.scale = Vector2.ONE * 0.3
+		chip.modulate = Color(2.2, 1.9, 1.2, 0.0) # 금빛으로 밝게 나타나 제 색으로 돌아온다
+		_popup_tween.tween_callback(_play_sfx.bind(&"sfx_card_draw"))
+		_popup_tween.tween_property(chip, "modulate:a", 1.0, 0.06)
+		_popup_tween.parallel().tween_property(chip, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_popup_tween.parallel().tween_property(chip, "modulate", Color.WHITE, 0.22)
+
+
 func _hide_combat_popup() -> void:
 	if _popup_tween != null and _popup_tween.is_valid():
 		_popup_tween.kill()
 		_popup_tween = null
 	if _combat_popup_layer != null:
 		_combat_popup_layer.visible = false
+	if _chest_fanfare != null:
+		_chest_fanfare.stop()
 	_update_board_side_panels_visibility()
 
 
@@ -10252,6 +10294,8 @@ func _clear_relic_fanfare() -> void:
 		_relic_fanfare.stop()
 	if _swarm_alert != null:
 		_swarm_alert.stop()
+	if _chest_fanfare != null:
+		_chest_fanfare.stop()
 
 
 ## 얻은 유물을 하나씩 보여 준다. 이벤트, 전투, 말의 움직임, 다른 창이 끝난 뒤에 뜬다.
@@ -12892,6 +12936,8 @@ func skip_motion() -> void:
 		_audio.cancel_delayed()
 	if _swarm_alert != null:
 		_swarm_alert.stop()
+	if _chest_fanfare != null:
+		_chest_fanfare.stop()
 	_end_motion_lock()
 
 

@@ -16,6 +16,7 @@ signal motion_finished
 signal walk_stopped(reason: StringName) # 여러 칸을 걷다가 목적지 전에 멈춤
 
 const BoardMotion := preload("res://scripts/ui/board_motion.gd")
+const GoldenGlint := preload("res://scripts/ui/golden_glint.gd")
 const PAN_SEC: float = 0.35
 const PLAYER_PIECE_PATH: String = "res://art/enemies/piece_player.png"
 const PLAYER_RING_PATH: String = "res://art/pieces/base_ring_player.png"
@@ -213,6 +214,8 @@ var _board_piece_texture_cache: Dictionary = {}
 # 화면이 없는 테스트에서는 연출 없이 바로 도착한다. '연출 줄이기'를 켜도 끈다.
 var motion_enabled: bool = DisplayServer.get_name() != "headless"
 var _motion: BoardMotion = null
+var _golden_glint: GoldenGlint = null # 황금 상자의 빛기둥과 반짝임
+var _golden_spots: Array[Vector3] = []
 var walk_guard: Callable = Callable() # 한 칸 걸을 때마다 불러 멈출 이유를 묻는다. 빈 값이면 계속 걷는다
 var _is_walking: bool = false # 여러 칸을 한 번에 옮기는 중. 이때의 이동 그림은 한 길로 잇는다
 var _move_range: Dictionary = {} # 그리기용. 지도를 끄는 동안에는 다시 계산하지 않는다
@@ -514,6 +517,17 @@ func is_motion_playing() -> bool:
 func finish_motion() -> void:
 	if _motion != null and is_instance_valid(_motion):
 		_motion.finish()
+
+
+## 이번에 그린 황금 상자 자리에 빛기둥을 세운다. 연출을 줄이면 은은한 금빛 원만 남는다.
+func _update_golden_glint() -> void:
+	if _golden_glint == null:
+		if _golden_spots.is_empty() or not motion_enabled:
+			return
+		_golden_glint = GoldenGlint.new()
+		add_child(_golden_glint)
+		move_child(_golden_glint, 0) # 움직이는 말보다 아래에 둔다
+	_golden_glint.set_spots(_golden_spots if motion_enabled else [] as Array[Vector3], hex_size)
 
 
 func _get_motion() -> BoardMotion:
@@ -840,6 +854,7 @@ func _draw_tabletop_board_backdrop() -> void:
 
 
 func _draw() -> void:
+	_golden_spots = []
 	_draw_tabletop_board_backdrop()
 	if grid == null:
 		return
@@ -980,6 +995,8 @@ func _draw() -> void:
 		var sel_corners: PackedVector2Array = HexGrid.get_hex_corners(sel_center, hex_size * 0.86)
 		draw_polyline(_close_polygon(sel_corners), COLOR_BORDER_SELECTED_EDGE, 5.0, true)
 		draw_polyline(_close_polygon(sel_corners), COLOR_BORDER_SELECTED, 3.0, true)
+
+	_update_golden_glint()
 
 	# 호버 타일 외곽 강조 테두리
 	if _has_hovered_coord and grid.has_tile(_hovered_coord):
@@ -2053,6 +2070,13 @@ func get_event_token_texture(event_id: StringName) -> Texture2D:
 	return null
 
 
+## 토큰 그림에서 실제 물건이 있는 부분(픽셀)
+func get_event_token_region(event_id: StringName, token: Texture2D) -> Rect2:
+	var src: Rect2 = _get_event_token(event_id)[1]
+	var unit: float = float(token.get_width()) / EVENT_TOKEN_SOURCE_SIZE
+	return Rect2(src.position * unit, src.size * unit)
+
+
 ## 토큰 이미지가 있으면 활성은 미니어처 + 위협도 배지, 소진은 반투명 잔해로 그린다. 없거나 안개 속이면 기존 마커를 쓴다.
 func _draw_tile_event(coord: Vector2i, center: Vector2, alpha: float, font: Font) -> void:
 	var info: Dictionary = grid.get_tile_event_info(coord)
@@ -2064,17 +2088,17 @@ func _draw_tile_event(coord: Vector2i, center: Vector2, alpha: float, font: Font
 		return
 	var is_shared: bool = coord == grid.player_coord or grid.get_poi_type(coord) != HexGrid.POI_NONE or not grid.get_tile_entity(coord).is_empty()
 	var src: Rect2 = _get_event_token(StringName(info["id"]))[1]
-	var unit: float = float(token.get_width()) / EVENT_TOKEN_SOURCE_SIZE
 	var draw_scale: float = hex_size * (0.66 if is_shared else float(EVENT_TOKEN_SCALE_LARGE.get(info["id"], EVENT_TOKEN_SCALE))) / maxf(src.size.x, src.size.y)
 	var draw_size: Vector2 = src.size * draw_scale
 	var token_center: Vector2 = center + (Vector2(-hex_size * 0.42, -hex_size * 0.12) if is_shared else Vector2.ZERO)
 	var tint: Color = Color(0.62, 0.58, 0.52, 0.42 * alpha) if state == &"consumed" and not grid.has_well(coord) else Color(1.0, 1.0, 1.0, alpha)
 	var token_rect: Rect2 = Rect2(token_center - draw_size * 0.5, draw_size)
-	var token_region: Rect2 = Rect2(src.position * unit, src.size * unit)
+	var token_region: Rect2 = get_event_token_region(StringName(info["id"]), token)
 	if state == &"active":
 		if info["id"] == HexGrid.GOLDEN_CHEST: # 멀리서도 눈에 띄는 금빛
 			for ring: int in range(4):
 				draw_circle(token_center, hex_size * (0.72 - 0.12 * ring), Color(1.0, 0.82, 0.28, 0.13 * alpha))
+			_golden_spots.append(Vector3(token_center.x, token_center.y, alpha))
 		_draw_piece_outline(token, token_rect, token_region, alpha)
 	draw_texture_rect_region(token, token_rect, token_region, tint)
 	if state == &"active":
