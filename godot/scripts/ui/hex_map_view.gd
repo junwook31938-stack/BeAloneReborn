@@ -2053,19 +2053,25 @@ func get_event_token_texture(event_id: StringName) -> Texture2D:
 	return null
 
 
+## 이어지는 이벤트에 전용 미니어처가 없으면 앞선 이벤트의 것을 쓴다.
+func _get_drawn_event_id(event_id: StringName) -> StringName:
+	return event_id if get_event_token_texture(event_id) != null or EventStory.get_art_source(event_id).is_empty() else EventStory.get_art_source(event_id)
+
+
 ## 토큰 이미지가 있으면 활성은 미니어처 + 위협도 배지, 소진은 반투명 잔해로 그린다. 없거나 안개 속이면 기존 마커를 쓴다.
 func _draw_tile_event(coord: Vector2i, center: Vector2, alpha: float, font: Font) -> void:
 	var info: Dictionary = grid.get_tile_event_info(coord)
 	var state: StringName = StringName(info["state"])
 	var badge_pos: Vector2 = center + Vector2(-hex_size * 0.48, -hex_size * 0.28)
-	var token: Texture2D = get_event_token_texture(StringName(info["id"])) if state == &"active" or state == &"consumed" else null
+	var drawn_id: StringName = _get_drawn_event_id(StringName(info["id"]))
+	var token: Texture2D = get_event_token_texture(drawn_id) if state == &"active" or state == &"consumed" else null
 	if token == null:
 		_draw_event_marker(info, badge_pos, alpha, font)
 		return
 	var is_shared: bool = coord == grid.player_coord or grid.get_poi_type(coord) != HexGrid.POI_NONE or not grid.get_tile_entity(coord).is_empty()
-	var src: Rect2 = _get_event_token(StringName(info["id"]))[1]
+	var src: Rect2 = _get_event_token(drawn_id)[1]
 	var unit: float = float(token.get_width()) / EVENT_TOKEN_SOURCE_SIZE
-	var draw_scale: float = hex_size * (0.66 if is_shared else float(EVENT_TOKEN_SCALE_LARGE.get(info["id"], EVENT_TOKEN_SCALE))) / maxf(src.size.x, src.size.y)
+	var draw_scale: float = hex_size * (0.66 if is_shared else float(EVENT_TOKEN_SCALE_LARGE.get(drawn_id, EVENT_TOKEN_SCALE))) / maxf(src.size.x, src.size.y)
 	var draw_size: Vector2 = src.size * draw_scale
 	var token_center: Vector2 = center + (Vector2(-hex_size * 0.42, -hex_size * 0.12) if is_shared else Vector2.ZERO)
 	var tint: Color = Color(0.62, 0.58, 0.52, 0.42 * alpha) if state == &"consumed" and not grid.has_well(coord) else Color(1.0, 1.0, 1.0, alpha)

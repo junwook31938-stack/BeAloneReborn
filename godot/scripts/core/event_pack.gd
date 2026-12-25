@@ -3,6 +3,8 @@ extends RefCounted
 ## 추가 맵 이벤트와, 같은 이벤트를 매번 다르게 만드는 장면·사정 표.
 ## 새 이벤트를 넣는 방법: EVENTS에 한 덩어리를 더하고, event_phrases.gd에 영어·일본어를 더한다. 다른 코드는 고치지 않는다.
 ##
+## 며칠 뒤로 이어지는 이벤트는 event_story.gd에 있다.
+##
 ## 이벤트 = {
 ##   "title", "description", "weight", "threat", "choices": ForagingSystem.MAP_EVENTS와 같다. 선택지 형식은 EventChoices에 적혀 있다.
 ##       판정이 있는 선택지 risky와, 비용이 없는 선택지가 하나씩 꼭 있어야 한다.
@@ -354,15 +356,17 @@ static func merge_events(base: Dictionary) -> Dictionary:
 	var merged: Dictionary = {}
 	for id: StringName in base:
 		merged[id] = (base[id] as Dictionary).merged(BASE_EXTRAS.get(id, {}))
-	for id: StringName in EVENTS:
-		merged[id] = (EVENTS[id] as Dictionary).merged({"id": id})
+	for table: Dictionary in [EVENTS, EventStory.EVENTS]:
+		for id: StringName in table:
+			merged[id] = (table[id] as Dictionary).merged({"id": id})
 	return merged
 
 
 ## 이벤트에 적힌 check, terrains를 따로 있는 표에 합친다.
 static func merge_field(base: Dictionary, field: String) -> Dictionary:
 	var merged: Dictionary = base.duplicate()
-	for id: StringName in EVENTS:
-		if (EVENTS[id] as Dictionary).has(field):
-			merged[id] = EVENTS[id][field]
+	for table: Dictionary in [EVENTS, EventStory.EVENTS]:
+		for id: StringName in table:
+			if (table[id] as Dictionary).has(field):
+				merged[id] = table[id][field]
 	return merged

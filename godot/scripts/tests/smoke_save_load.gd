@@ -2148,6 +2148,7 @@ func _initialize() -> void:
 	await _test_first_guide(gs_script, hud_script)
 	await _test_event_window(gs_script, hud_script)
 	_test_event_choices(gs_script, hud_script)
+	await _test_event_story(gs_script, hud_script)
 	await _test_pre_combat_dice(gs_script, hud_script)
 	await _test_traces_and_noise(gs_script, hud_script)
 	await _test_site_info(gs_script, hud_script)
@@ -3849,7 +3850,7 @@ func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
 			assert(hud._event_choice_views.keys().all(func(key: StringName) -> bool: return _get_label_texts(hud._event_choice_views[key]["detail"]).contains("목표 %d" % int(offer["check_options"]["dc"])) == (key == &"risky")), "%s 선택지에 판정 구성이 보여야 함" % event_id)
 			var res: Dictionary = hud.trigger_resolve_map_event(&"risky")
 			assert(bool(res["check_failed"]) == (die == 1), "%s 주사위 %d 판정 결과 불일치" % [event_id, die])
-			assert(bool(res["combat_triggered"]) == (die == 1 and [&"checkpoint", &"hunting_trail", &"raider_stash", &"stray_dog", &"cry_for_help"].has(event_id)), "%s 전투 전환 조건 불일치" % event_id)
+			assert(bool(res["combat_triggered"]) == (die == 1 and [&"checkpoint", &"hunting_trail", &"raider_stash", &"stray_dog", &"cry_for_help", &"stranger_revenge", &"backpack_owner", &"raider_meeting", &"raider_hunt"].has(event_id)), "%s 전투 전환 조건 불일치" % event_id)
 			if not bool(res["combat_triggered"]):
 				assert(hud._popup_rolls_label.text.contains("주사위 %d" % die), "결과창에 합산 내역이 보여야 함")
 			got.append((res["added_cards"] as Array).size())
@@ -7580,3 +7581,63 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.set_dev_options(false, {})
 	_free_board(board)
 	print("[PASS] 한파 AP 체온·무리하기·성냥 모닥불·행동력 아이템과 이벤트·황금 상자 확인")
+
+
+# 며칠 뒤로 이어지는 이벤트: 결과 창의 예고, 날짜 창의 목록, 걷다가 만나기, 찾아갈 곳 알림, 저장과 번역
+func _test_event_story(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script, 8)
+	var gs = board["gs"]
+	var hud = board["hud"]
+	var grid = board["grid"]
+	var first: Vector2i = Vector2i(1, 0)
+	var second: Vector2i = Vector2i(2, 0)
+	gs.day = 5
+	gs.add_card({"id": "bandage"}, true)
+	grid.set_player_coord(first, true)
+	grid.set_tile_event(first, &"wounded_stranger")
+	hud._on_map_player_moved(first)
+	assert(hud.has_pending_map_event() and (hud._build_day_popover()["sections"] as Array).filter(func(section: Array) -> bool: return section[0] == "이어지는 이야기").is_empty(), "이야기가 없을 때는 목록도 없어야 함")
+	hud.trigger_resolve_map_event(&"bandage")
+	var memo: String = EventStory.get_memo(&"stranger_return")
+	assert(hud._popup_subtitle_label.text.contains(memo), "결과 창에 이어질 일을 적어야 함")
+	assert(str(hud._build_day_popover()["sections"][0][1]) == memo, "날짜 창에 이어지는 이야기가 나와야 함")
+
+	# 저장했다가 불러와도 이어진다. 날이 되면 걷다가 만난다
+	gs.save_to_file(TEST_SAVE_PATH)
+	gs.reset_state(false)
+	assert(bool(gs.load_from_file(TEST_SAVE_PATH, false).get("ok", false)) and EventStory.get_threads(gs).size() == 1, "저장한 이야기를 불러와야 함")
+	gs.day = 10
+	hud._hide_combat_popup()
+	grid.set_player_coord(second, true)
+	hud._last_move_was_loud = false
+	for attempt: int in range(5): # 실수로 소리를 낸 걸음에서는 만나지 않는다
+		if not hud.has_pending_map_event():
+			hud._on_map_player_moved(second)
+	assert(hud.has_pending_map_event() and hud._pending_map_event["event_id"] == &"stranger_return", "날이 되면 만나야 함")
+
+	# 은신처를 물으면 바로 근처에 놓이고 알림과 방향이 나온다
+	hud.trigger_resolve_map_event(&"map")
+	var target: Variant = EventStory.get_thread_coord(EventStory.get_threads(gs)[0])
+	assert(target != null and grid.get_active_event_id(target) == &"stranger_hideout" and str(hud._build_day_popover()["sections"][0][1]).contains("칸"), "찾아갈 곳의 방향을 알려야 함")
+	hud._hide_combat_popup()
+	hud._pending_discoveries.assign([{"category": "story", "type": &"stranger_hideout", "coord": target}])
+	hud._show_growth_notice()
+	assert(hud.is_growth_notice_visible(), "찾아갈 곳을 알림으로 보여야 함")
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		var section: Array = hud._build_day_popover()["sections"][0]
+		for text: String in [section[0], section[1], hud._format_discovery({"category": "story", "type": &"stranger_hideout", "coord": target}), hud.get_log_history().back()["text"]]:
+			assert(hangul.search(tr(text)) == null, "이야기에 한국어가 남음: %s" % tr(text))
+	hud.set_locale_code("ko")
+	hud._dismiss_growth_notice()
+
+	# 신뢰도가 오르는 선택은 결과 창에 적는다
+	grid.set_tile_event(second, &"rescued_family")
+	hud.present_map_event(hud._foraging_system.get_tile_event_offer(second))
+	hud.trigger_resolve_map_event(&"escort")
+	assert(hud._popup_deltas_label.text.contains("신뢰도 1/"), "신뢰도가 오른 것을 보여야 함")
+	_cleanup_file(TEST_SAVE_PATH)
+	_free_board(board)
+	await process_frame
+	print("[PASS] 며칠 뒤로 이어지는 이벤트의 화면·저장·번역 확인")

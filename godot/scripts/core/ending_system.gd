@@ -95,6 +95,13 @@ static func get_trust_goal(state: Node) -> int:
 	return int(state.call("get_balance", "trust_goal"))
 
 
+## 신뢰도를 올리고 화면에 적을 글을 돌려준다.
+static func add_trust(state: Node, amount: int) -> String:
+	var progress: Dictionary = state.get("ending_progress")
+	progress["trust"] = int(progress["trust"]) + amount
+	return "신뢰도 %d/%d" % [int(progress["trust"]), get_trust_goal(state)]
+
+
 static func is_story_event(event_id: StringName) -> bool:
 	return STORY_EVENTS.has(event_id)
 
