@@ -16,6 +16,10 @@ const ENDING_TITLES: Dictionary = {
 	ENDING_HULK: "헐크화",
 }
 
+# 엔딩 단서와 기록 화면에 이름, 개수, 조건을 드러내지 않는 엔딩. 힌트를 여는 아이템은 아직 없다.
+const HIDDEN_ENDINGS: Array[StringName] = [ENDING_HULK]
+const RESCUE_STEPS: Array[String] = ["radio_clue", "flare_sent"] # 대피 지점에 가기 전에 마쳐야 하는 일
+
 const TRUST_GOAL: int = 6              # 생존자 팀 합류에 필요한 신뢰도
 const SURVIVOR_FAIL_NOISE: int = 2
 const SURVIVOR_FIRST_DAY: int = 3
@@ -106,6 +110,27 @@ static func evaluate(state: Node, player_coord: Vector2i) -> StringName:
 	if int(progress["mutations"]) >= MUTATION_GOAL and int(state.get("infection")) >= int(state.INFECTION_STAGE_SEVERE):
 		return ENDING_HULK
 	return &""
+
+
+## 화면에 보여 줘도 되는 엔딩
+static func get_listed_endings() -> Array[StringName]:
+	return ENDING_IDS.filter(func(id: StringName) -> bool: return not HIDDEN_ENDINGS.has(id))
+
+
+## 특수 엔딩의 단서를 모은 정도 (모은 수, 필요한 수). 백신은 연구소의 위치도 단서로 센다.
+static func get_clue_progress(state: Node, id: StringName) -> Vector2i:
+	var progress: Dictionary = state.get("ending_progress")
+	match id:
+		ENDING_RESCUE:
+			return Vector2i(RESCUE_STEPS.filter(func(step: String) -> bool: return bool(progress[step])).size(), RESCUE_STEPS.size())
+		ENDING_SURVIVORS:
+			return Vector2i(mini(int(progress["trust"]), TRUST_GOAL), TRUST_GOAL)
+		ENDING_VACCINE:
+			var clues: Vector2i = Vector2i(int(bool(progress["lab_clue"])), 1)
+			for need: Dictionary in get_research_needs(state):
+				clues += Vector2i(int(need["have"]), int(need["need"]))
+			return clues
+	return Vector2i.ZERO
 
 
 ## 무전 단서를 얻은 뒤 야외에서 조명탄을 쏘면 대피 지점이 정해진다. 성공하면 좌표, 아니면 null.

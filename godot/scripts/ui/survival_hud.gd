@@ -96,6 +96,8 @@ const MAINTENANCE_SALVAGE: StringName = &"salvage"
 const MAINTENANCE_IDS: Array[StringName] = [MAINTENANCE_COVER_TRACKS, MAINTENANCE_FIRST_AID, MAINTENANCE_SALVAGE]
 const MAINTENANCE_TRACES: int = 2
 const TRACES_POPOVER_WIDTH: float = 640.0
+const SITE_POPOVER_WIDTH: float = 420.0
+const TILE_SITE_MIN_HEIGHT: float = 52.0 # 설명 두 줄
 const SANITY_POPOVER_WIDTH: float = 520.0
 const MAINTENANCE_TRAIL_RADIUS: int = 3
 const MAINTENANCE_HP: int = 6
@@ -393,6 +395,9 @@ var _tile_info_box: PanelContainer = null
 var _tile_title_label: Label = null
 var _tile_status_label: Label = null
 var _tile_poi_label: Label = null
+var _tile_site_label: Label = null
+var _tile_site_scroll: ScrollContainer = null
+var _focused_site: Dictionary = {} # 고른 칸의 시설 설명 (SiteInfo.describe)
 var _tile_entity_label: Label = null
 var _tile_event_label: Label = null
 var _tile_road_label: Label = null
@@ -3190,8 +3195,8 @@ func open_ending_panel() -> bool:
 	var title: Label = _create_dev_label(_tr("ui.ending.panel", "엔딩 단서"), 17)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
-	for id: StringName in EndingSystem.ENDING_IDS:
-		vbox.add_child(_create_label(_get_ending_title(id), 14, UiThemeB.COLOR_GOLD_DARK))
+	for id: StringName in EndingSystem.get_listed_endings():
+		vbox.add_child(_create_label(_format_ending_clue_title(id), 14, UiThemeB.COLOR_GOLD_DARK))
 		var line: Label = _create_label(_format_ending_progress(id), 13, COLOR_TEXT)
 		line.name = "Ending_%s" % id
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -3215,9 +3220,32 @@ func _format_ending_progress(id: StringName) -> String:
 			if bool(progress["lab_clue"]):
 				return _tr("ui.ending.vaccine.go", "연구소: %s · %s", [_format_target_direction("lab_coord"), tr(EndingSystem.format_research_needs(_game_state))])
 			return _tr("ui.ending.vaccine.hint", "연구소를 찾으세요. 필요한 것: %s", [tr(EndingSystem.format_research_needs(_game_state))])
-		EndingSystem.ENDING_HULK:
-			return _tr("ui.ending.hulk.progress", "감염 70 이상에서 찾아오는 변이를 받아들인 횟수 %d/%d", [int(progress["mutations"]), EndingSystem.MUTATION_GOAL])
 	return _tr("ui.ending.survival.progress", "%d / %d일 생존", [int(_game_state.get("day")), _get_target_survival_days()])
+
+
+## "군인 구출 · 단서 1/2". 기간 생존은 날짜가 곧 진행도라 이름만 쓴다.
+func _format_ending_clue_title(id: StringName) -> String:
+	if id == EndingSystem.ENDING_SURVIVAL:
+		return _get_ending_title(id)
+	var clues: Vector2i = EndingSystem.get_clue_progress(_game_state, id)
+	return _tr("ui.ending.clues", "%s · 단서 %d/%d", [_get_ending_title(id), clues.x, clues.y])
+
+
+## 날짜를 누르면 나오는 설명창: 지금까지 생존한 날, 목표까지 남은 날, 엔딩별로 모은 단서
+func _build_day_popover() -> Dictionary:
+	var day: int = int(_game_state.get("day"))
+	var target: int = _get_target_survival_days()
+	var is_endless: bool = _is_endless_game_mode()
+	var sections: Array = []
+	for id: StringName in EndingSystem.get_listed_endings():
+		if id != EndingSystem.ENDING_SURVIVAL:
+			sections.append([_format_ending_clue_title(id), _format_ending_progress(id)])
+	return {
+		"icon": _get_hud_icon("icon_menu"), "title": _tr("ui.day.survived", "지금까지 %d일 생존", [day]),
+		"value": "%s · %s · 난이도 %s" % [_tr("ui.day.no_target", "목표 일수 없음") if is_endless else _tr("ui.day.left", "목표 %d일까지 %d일 남음", [target, maxi(0, target - day)]), _day_phase_label.text, _get_difficulty_label()],
+		"desc": _tr("ui.day.endless", "%d일째부터는 거점에서 밤을 보내면 엔딩을 봅니다.", [target]) if is_endless else "목표 일수까지 살아남으면 엔딩을 봅니다. 시간대는 남은 행동력에 따라 바뀝니다.",
+		"width": TRACES_POPOVER_WIDTH, "sections": sections,
+	}
 
 
 func _format_target_direction(key: String) -> String:
@@ -4536,7 +4564,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			if side_lbl != null and is_instance_valid(side_lbl):
 				side_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 		_tile_title_label.add_theme_font_size_override("font_size", 18)
-		for detail_lbl: Label in [_tile_status_label, _tile_poi_label, _tile_entity_label, _tile_event_label, _tile_road_label]:
+		for detail_lbl: Label in [_tile_status_label, _tile_poi_label, _tile_site_label, _tile_entity_label, _tile_event_label, _tile_road_label]:
 			detail_lbl.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 
 	var btn_font: int = maxi(min_font, int(roundf(float(min_font) * 1.08)))
@@ -6048,11 +6076,7 @@ func _input(event: InputEvent) -> void:
 func _register_status_popovers() -> void:
 	if not style_b_clean_board_layout:
 		return
-	_register_popover_target("status:day", _day_phase_badge_panel, func() -> Dictionary: return {
-		"icon": _get_hud_icon("icon_menu"), "title": _day_phase_label.text,
-		"value": "%s · 난이도 %s" % [_day_label.text, _get_difficulty_label()],
-		"desc": "목표 일수까지 살아남으면 엔딩을 봅니다. 시간대는 남은 행동력에 따라 바뀝니다.",
-	})
+	_register_popover_target("status:day", _day_phase_badge_panel, _build_day_popover)
 	_register_popover_target("status:temp", _top_temp_label, func() -> Dictionary: return {
 		"icon": _load_cached_item_texture("res://art/ui/icons/icon_debuff_hypothermia.png"), "title": "외기", "value": _top_temp_label.text,
 		"desc": "외기는 날마다 내려갑니다. 밤마다 외기에 따라 체온이 오르내리며, 방한 외투·모닥불·거점·동굴이 추위를 막아 줍니다.",
@@ -6066,8 +6090,8 @@ func _register_status_popovers() -> void:
 		_register_popover_target("vital:%s" % key, _ribbon_cells[key]["holder"] as Control, _build_vital_popover.bind(key))
 	_register_popover_target("tile:terrain", _tile_terrain_icon, _get_terrain_popover)
 	_register_popover_target("tile:facility", _tile_poi_row.get_child(0) as Control, func() -> Dictionary: return {
-		"icon": _get_hud_icon("icon_shelter"), "title": str(_focused_tile_summary.get("poi_label", "시설")), "value": _tile_poi_label.text.get_slice("(", 1).trim_suffix(")"),
-		"desc": "파밍 횟수가 남아 있으면 채집으로 물품을 얻습니다. 폐가와 야영 텐트는 거점이 되어 추위를 덜어 줍니다.",
+		"icon": _get_hud_icon("icon_shelter"), "title": str(_focused_site.get("title", "시설")), "value": _tile_poi_label.text,
+		"desc": _tile_site_label.text, "width": SITE_POPOVER_WIDTH,
 	})
 	_register_popover_target("tile:threat", _tile_threat_row.get_child(0) as Control, func() -> Dictionary: return {
 		"icon": _get_hud_icon("icon_defense"), "title": "위협 · 이벤트",
@@ -6210,6 +6234,18 @@ func _build_left_status_panel() -> void:
 	_tile_poi_separator = _add_tile_section_separator(tile_vbox)
 	_tile_poi_row = _add_tile_section(tile_vbox, "icon_shelter")
 	_tile_poi_label = _create_label("", 11, COLOR_OK)
+	# 시설 설명은 아이콘 아래까지 창 전체 폭을 쓴다. 그래도 하단 버튼에 닿을 만큼 길면 이 부분만 밀어서 읽는다
+	_tile_site_scroll = ScrollContainer.new()
+	_tile_site_scroll.name = "TileSiteScroll"
+	_tile_site_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_tile_site_scroll.scroll_deadzone = 8
+	tile_vbox.add_child(_tile_site_scroll)
+	_tile_site_label = _create_label("", 11, COLOR_TEXT)
+	_tile_site_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tile_site_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tile_site_label.add_theme_constant_override("line_spacing", 0)
+	_tile_site_scroll.add_child(_tile_site_label)
+	_left_panel.minimum_size_changed.connect(_fit_tile_site_scroll, CONNECT_DEFERRED)
 	_tile_entity_separator = _add_tile_section_separator(tile_vbox)
 	_tile_threat_row = _add_tile_section(tile_vbox, "icon_defense")
 	_tile_entity_label = _create_label("", 11, COLOR_WARN)
@@ -6282,8 +6318,23 @@ func _add_tile_section_separator(parent: Control) -> HSeparator:
 func _sync_tile_section_separators() -> void:
 	_tile_poi_separator.visible = _tile_poi_label.visible
 	_tile_poi_row.visible = _tile_poi_label.visible
+	_tile_site_scroll.visible = _tile_poi_label.visible and not _tile_site_label.text.is_empty()
+	_fit_tile_site_scroll.call_deferred()
 	_tile_threat_row.visible = _tile_entity_label.visible or _tile_event_label.visible
 	_tile_entity_separator.visible = _tile_threat_row.visible
+
+
+## 시설 설명 칸의 높이를 글에 맞추되, 정보창이 하단 버튼을 덮지 않는 데까지만 늘린다.
+func _fit_tile_site_scroll() -> void:
+	if not _tile_site_scroll.visible:
+		return
+	var others: float = _left_panel.get_combined_minimum_size().y - _tile_site_scroll.custom_minimum_size.y
+	var room: float = _bottom_action_panel.position.y - _left_panel.position.y - others - 4.0
+	var height: float = _tile_site_label.get_combined_minimum_size().y
+	if height > room: # 넘치면 스크롤한다. 마지막 줄이 반만 보이지 않게 줄 단위로 끊는다
+		height = maxf(floorf(room / _tile_site_label.get_line_height()) * _tile_site_label.get_line_height(), TILE_SITE_MIN_HEIGHT)
+	if not is_equal_approx(_tile_site_scroll.custom_minimum_size.y, height):
+		_tile_site_scroll.custom_minimum_size.y = height
 
 
 func _build_right_control_panel() -> void:
@@ -8578,11 +8629,6 @@ func update_tile_info(summary: Dictionary) -> void:
 		status_lines.append("특성: %s" % terrain_note)
 	if int(summary.get("trap", 0)) > 0:
 		status_lines.append(_tr("ui.tile.trap", "덫: 남은 %d회 · 좀비·들개 피해 %d · 사람은 비켜 감", [int(summary["trap"]), HexGrid.TRAP_DAMAGE]))
-	if int(summary.get("nest_days", -1)) > 0:
-		status_lines.append(_tr("ui.tile.nest", "좀비 둥지: %d일 뒤 좀비가 나옴 · 이 칸에서 횃불 1개, %dAP로 태움", [int(summary["nest_days"]), NestSystem.BURN_AP]))
-	var trader: StringName = StringName(str(summary.get("trader", "")))
-	if not trader.is_empty():
-		status_lines.append(_tr("ui.tile.trader.%s" % trader, "", [TradeSystem.get_days_left(_resolve_active_hex_grid(), coord, int(_game_state.get("day")))]))
 	var animal: Dictionary = summary.get("animal", {}) as Dictionary
 	if not animal.is_empty():
 		var animal_name: String = _get_animal_name(animal["species"])
@@ -8593,7 +8639,6 @@ func update_tile_info(summary: Dictionary) -> void:
 				status_lines.append(_tr("ui.tile.animal", "%s 있음: 들어가면 사냥할 수 있음", [animal_name]))
 			&"caught":
 				status_lines.append(_tr("ui.tile.caught", "덫에 걸린 %s: 들어가면 거둠 · %d일 뒤 사라짐", [animal_name, int(animal["days_left"])]))
-	status_lines.append_array(_describe_special_tile(coord))
 	if vis_name == &"explored" and not _format_danger_trace(coord).is_empty():
 		status_lines.append(_format_danger_trace(coord))
 	if not visit_parts.is_empty():
@@ -8601,16 +8646,19 @@ func update_tile_info(summary: Dictionary) -> void:
 	_tile_status_label.text = _get_tile_line_break().join(status_lines)
 	_tile_status_label.add_theme_color_override("font_color", COLOR_TEXT if vis_name == &"visible" else COLOR_MUTED)
 
-	# 2단: 시설/POI 슬롯 (주택·야영 텐트·보급 초소 존재 시에만 노출)
+	# 2단: 시설 이름과 설명 (시설이 있는 칸에서만 노출)
+	_focused_site = SiteInfo.describe(_resolve_active_hex_grid() as HexGrid, coord, _game_state)
 	if _tile_poi_label != null:
 		if not poi_label.is_empty():
-			var poi_detail: String = "고갈" if depleted else ("파밍 %d회 남음" % drop_count if drop_count >= 0 else "탐색 가능")
-			_tile_poi_label.text = "%s: %s (%s)" % [_get_poi_category_label(coord), poi_label, poi_detail]
+			_tile_poi_label.text = "%s: %s%s" % [_get_poi_category_label(coord), poi_label, " (고갈)" if depleted else ""] # 남은 횟수는 1단에 있다
 			_tile_poi_label.add_theme_color_override("font_color", COLOR_MUTED if depleted else COLOR_OK)
 			_tile_poi_label.visible = true
 		else:
-			_tile_poi_label.text = ""
-			_tile_poi_label.visible = false
+			_tile_poi_label.text = str(_focused_site.get("header", ""))
+			_tile_poi_label.add_theme_color_override("font_color", COLOR_WARN if bool(_focused_site.get("is_danger", false)) else COLOR_OK)
+			_tile_poi_label.visible = not _tile_poi_label.text.is_empty()
+		_tile_site_label.text = "\n".join(_focused_site.get("lines", PackedStringArray()))
+		_tile_site_scroll.scroll_vertical = 0
 
 	# 3단: 적·좀비·생존자 슬롯 (존재 시에만 노출)
 	if _tile_entity_label != null:
@@ -8649,23 +8697,6 @@ func _get_poi_category_label(coord: Vector2i) -> String:
 	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
 	var category: String = str(grid.get_special_tile(coord).get("special_category", "")) if grid != null else ""
 	return str(SpecialTiles.CATEGORY_LABELS.get(category, "시설"))
-
-
-## 심층 수색을 할 수 있는지와 연구소에 필요한 재료
-func _describe_special_tile(coord: Vector2i) -> PackedStringArray:
-	var lines: PackedStringArray = PackedStringArray()
-	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
-	if grid == null or grid.get_special_type(coord).is_empty():
-		return lines
-	var tile: Dictionary = grid.get_special_tile(coord)
-	var type: StringName = tile["special_type"]
-	if SpecialTiles.can_deep_search(type):
-		lines.append(_tr("ui.tile.deep_done", "심층 수색: 마침") if bool(tile["deep_searched"]) else _tr("ui.tile.deep_ready", "심층 수색: 가능 (%dAP · 소음 %d)", [SpecialTiles.DEEP_AP, SpecialTiles.get_deep_noise(type)]))
-	if type == SpecialTiles.LAB:
-		lines.append(_tr("ui.tile.research", "백신 재료: %s", [tr(EndingSystem.format_research_needs(_game_state))]))
-	elif type == SpecialTiles.CONTAMINATED:
-		lines.append(_tr("ui.tile.contaminated", "들어갈 때와 턴이 끝날 때 체력 -%d · 감염 +%d", [SpecialTiles.CONTAMINATION_HP, SpecialTiles.CONTAMINATION_INFECTION]))
-	return lines
 
 
 ## 가까운 위험의 흔적 한 줄. 흔적이 없는 칸이면 빈 글자
@@ -12159,10 +12190,12 @@ func _refresh_menu_history_display() -> void:
 		return
 	var lines: PackedStringArray = PackedStringArray()
 	var reached: PackedStringArray = PackedStringArray()
+	var ending_count: int = EndingSystem.get_listed_endings().size()
 	for id: StringName in EndingSystem.ENDING_IDS:
 		if entries.any(func(e: Variant) -> bool: return e is Dictionary and _get_entry_ending_id(e) == id):
 			reached.append(_get_ending_title(id))
-	lines.append(_tr("ui.ending.records", "본 엔딩 %d/%d%s", [reached.size(), EndingSystem.ENDING_IDS.size(), ": " + ", ".join(reached) if not reached.is_empty() else ""]))
+			ending_count += int(EndingSystem.HIDDEN_ENDINGS.has(id)) # 숨은 엔딩은 본 뒤에만 센다
+	lines.append(_tr("ui.ending.records", "본 엔딩 %d/%d%s", [reached.size(), ending_count, ": " + ", ".join(reached) if not reached.is_empty() else ""]))
 	for idx: int in range(entries.size()):
 		if not (entries[idx] is Dictionary):
 			continue
