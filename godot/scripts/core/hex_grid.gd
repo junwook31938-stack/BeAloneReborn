@@ -3433,6 +3433,8 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 	if not bool(state.call("consume_ap", cost)):
 		move_rejected.emit(target_coord, &"insufficient_ap")
 		return false
+	if cost > 0 and state.has_method("refund_light_move"):
+		state.call("refund_light_move")
 
 	last_river_crossing = {}
 	var arrival: Vector2i = target_coord

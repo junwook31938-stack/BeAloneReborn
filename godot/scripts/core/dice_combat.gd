@@ -894,9 +894,11 @@ func roll_check(
 	if state != null and state.has_method("get_infection_penalty"):
 		infection_penalty = int(state.call("get_infection_penalty"))
 
-	var total: int = die_val + stat_bonus + tool_bonus + item_bonus + infection_penalty
+	var relic_bonus: int = int(state.call("get_relic_check_bonus", str(options.get("relic_check", "")))) if state != null and state.has_method("get_relic_check_bonus") else 0
+
+	var total: int = die_val + stat_bonus + tool_bonus + item_bonus + infection_penalty + relic_bonus
 	var success: bool = total >= dc
-	var summary_line: String = "%s [%s] %d/%d (주사위 %d + %s %d + 도구 %d + 아이템 %d%s)" % [
+	var summary_line: String = "%s [%s] %d/%d (주사위 %d + %s %d + 도구 %d + 아이템 %d%s%s)" % [
 		label,
 		"성공" if success else "실패",
 		total,
@@ -907,6 +909,7 @@ func roll_check(
 		tool_bonus,
 		item_bonus,
 		(" + 감염 %d" % infection_penalty) if infection_penalty != 0 else "",
+		(" + 유물 %d" % relic_bonus) if relic_bonus != 0 else "",
 	]
 
 	return {
@@ -921,6 +924,7 @@ func roll_check(
 		"tool_bonus": tool_bonus,
 		"item_bonus": item_bonus,
 		"infection_penalty": infection_penalty,
+		"relic_bonus": relic_bonus,
 		"total": total,
 		"success": success,
 		"breakdown": {
@@ -933,6 +937,7 @@ func roll_check(
 			"item_bonus": item_bonus,
 			"item_source": item_source,
 			"infection_penalty": infection_penalty,
+			"relic_bonus": relic_bonus,
 		},
 		"summary_line": summary_line,
 	}

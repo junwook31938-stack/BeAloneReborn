@@ -177,6 +177,7 @@ var gun_shots: Array[int] = [] # 이번 전투에서 쏜 총소리의 크기 (�
 var _turn_log: Array[Dictionary] = []
 var _failed_roll: Dictionary = {} # 방금 실패해 다시 굴릴 수 있는 판정: {"action", "target_index", "spec"}
 var _total_ap_spent: int = 0
+var _reroll_count: int = 0
 var _growth_exp: Dictionary = {"strength": 0, "agility": 0} # 전투가 끝나면 GameState에 넘기는 성장 경험 (StatGrowth)
 var _total_hp_penalty: int = 0
 var _entry_cost_applied: bool = false
@@ -375,6 +376,20 @@ func get_focus_bonus() -> int:
 	return int(player.get("focus_bonus", 0))
 
 
+## 집중을 쓰면 얻는 보정
+func get_focus_value() -> int:
+	return FOCUS_BONUS + _get_relic_effect("focus_bonus")
+
+
+## 유물이 지금 공격에 더하는 값. 전투 중의 체력은 끝난 뒤에야 GameState에 반영되므로 여기 값을 넘긴다.
+func get_relic_attack() -> int:
+	return int(_game_state.call("get_relic_attack_bonus", int(player["hp"]))) if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_relic_attack_bonus") else 0
+
+
+func _get_relic_effect(key: String) -> int:
+	return int(_game_state.call("get_relic_effect", key)) if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_relic_effect") else 0
+
+
 func get_available_ap() -> int:
 	if _game_state != null and is_instance_valid(_game_state) and _game_state.get("current_ap") != null:
 		return int(_game_state.get("current_ap"))
@@ -391,7 +406,11 @@ func has_failed_roll() -> bool:
 
 
 func can_reroll() -> bool:
-	return has_failed_roll() and get_available_ap() >= REROLL_AP_COST
+	return has_failed_roll() and get_available_ap() >= get_reroll_cost()
+
+
+func get_reroll_cost() -> int:
+	return 0 if _reroll_count < _get_relic_effect("free_rerolls") else REROLL_AP_COST
 
 
 ## 다시 굴렸을 때 성공할 확률(%). 처음 굴릴 때의 보정을 그대로 쓴다.
@@ -429,7 +448,7 @@ func get_attack_spec(target: Dictionary, weapon_bonus: int = -1) -> Dictionary:
 	var mods: Array[Dictionary] = _make_mods([
 		[&"base", base_attack - strength], [&"strength", strength], [&"weapon", weapon_value],
 		[&"high_ground", int(player.get("first_attack_bonus", 0))], [&"first_shot", int(player.get("first_shot_bonus", 0))],
-		[&"focus", get_focus_bonus()], [&"heavy_weapon", -hit_penalty],
+		[&"focus", get_focus_bonus()], [&"relic", get_relic_attack()], [&"heavy_weapon", -hit_penalty],
 	])
 	for mod: Dictionary in mods:
 		if mod["key"] == &"weapon" and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_combat_weapon"):
@@ -451,7 +470,7 @@ func compute_hit_chance(target_index: int = -1) -> Dictionary:
 		return {"percent": 0, "attack_power": 0, "target_evade": 0, "weapon_bonus": 0, "hit_penalty": 0}
 	var target: Dictionary = enemies[idx]
 	var weapon_bonus: int = int(player.get("weapon_bonus", 0))
-	var attack_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + int(player.get("first_shot_bonus", 0)) + get_focus_bonus() + weapon_bonus
+	var attack_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + int(player.get("first_shot_bonus", 0)) + get_focus_bonus() + get_relic_attack() + weapon_bonus
 	var hit_penalty: int = int(player.get("hit_penalty", 0))
 	var guarding_bonus: int = 1 if StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD else 0
 	var target_evade: int = int(target.get("agility", 1)) + guarding_bonus
@@ -499,7 +518,7 @@ func compute_expected_damage(target_index: int = -1) -> Dictionary:
 	var target: Dictionary = enemies[idx]
 	var guarding: bool = StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD
 	var weapon_bonus: int = int(player.get("weapon_bonus", 0))
-	var atk_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + int(player.get("first_shot_bonus", 0)) + get_focus_bonus() + weapon_bonus
+	var atk_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + int(player.get("first_shot_bonus", 0)) + get_focus_bonus() + get_relic_attack() + weapon_bonus
 	var t_def: int = int(target.get("defense", 1)) + (2 if guarding else 0)
 	var min_dmg: int = maxi(1, 1 + atk_power - t_def)
 	var max_dmg: int = maxi(1, DIE_SIDES + atk_power - t_def)
@@ -741,7 +760,7 @@ func _execute_focus_action() -> Dictionary:
 		return {"ok": false, "reason": &"already_active", "outcome": outcome, "turn": turn_count}
 	if not _spend_ap(FOCUS_AP_COST):
 		return {"ok": false, "reason": &"not_enough_ap", "outcome": outcome, "turn": turn_count}
-	player["focus_bonus"] = FOCUS_BONUS
+	player["focus_bonus"] = get_focus_value()
 	return _log_report({
 		"ok": true, "reason": &"", "turn": turn_count, "action": ACTION_FOCUS, "ap_spent": FOCUS_AP_COST, "hp_penalty": 0,
 		"target_index": selected_target_index, "player_hp": int(player["hp"]), "alive_enemies": get_alive_enemy_count(),
@@ -753,8 +772,10 @@ func _execute_focus_action() -> Dictionary:
 func _execute_reroll_action() -> Dictionary:
 	if _failed_roll.is_empty():
 		return {"ok": false, "reason": &"nothing_to_reroll", "outcome": outcome, "turn": turn_count}
-	if not _spend_ap(REROLL_AP_COST):
+	var cost: int = get_reroll_cost()
+	if not _spend_ap(cost):
 		return {"ok": false, "reason": &"not_enough_ap", "outcome": outcome, "turn": turn_count}
+	_reroll_count += 1
 	var failed: Dictionary = _failed_roll.duplicate(true)
 	_failed_roll.clear()
 	var target_index: int = int(failed["target_index"])
@@ -771,7 +792,7 @@ func _execute_reroll_action() -> Dictionary:
 		_retarget_if_dead()
 	last_dice_snapshot = dice_snap.duplicate(true)
 	var report: Dictionary = _log_report({
-		"ok": true, "reason": &"", "turn": turn_count, "action": failed["action"], "is_reroll": true, "ap_spent": REROLL_AP_COST, "hp_penalty": 0,
+		"ok": true, "reason": &"", "turn": turn_count, "action": failed["action"], "is_reroll": true, "ap_spent": cost, "hp_penalty": 0,
 		"target_index": target_index, "player_hp": int(player["hp"]), "alive_enemies": get_alive_enemy_count(),
 		"outcome": outcome, "events": events, "dice": dice_snap,
 	})
@@ -1007,11 +1028,13 @@ func _roll_player_attack(target: Dictionary, target_index: int, spec: Dictionary
 			_splash_damage(target, dmg, int(spec["splash_pct"]), events)
 		if not is_reroll: # 다시 굴리는 것은 같은 한 발이라 탄약과 소음이 더 들지 않는다
 			var gun: Dictionary = _game_state.call("get_combat_weapon") as Dictionary
-			gun_shots.append(int(_game_state.call("get_fire_noise", str(gun["id"]))))
-			_wear_weapon() # 총은 빗나가도 탄약을 쓴다. 근력 경험은 주지 않는다
+			gun_shots.append(int(_game_state.call("get_shot_noise", str(gun["id"]))))
+			_wear_weapon(1) # 총은 빗나가도 탄약을 쓴다. 근력 경험은 주지 않는다
 	elif hit:
 		_growth_exp["strength"] += StatGrowth.EXP_MELEE_HIT
-		_wear_weapon()
+		var save_pct: int = _get_relic_effect("wear_save_pct")
+		if save_pct <= 0 or _rng.randi_range(1, 100) > save_pct:
+			_wear_weapon(1 + _get_relic_effect("extra_wear"))
 	return {
 		"action": ACTION_ATTACK,
 		"hit": hit,
@@ -1050,18 +1073,18 @@ func _splash_damage(target: Dictionary, damage: int, splash_pct: int, events: Ar
 
 
 ## 무기는 맞힐 때마다 1씩 닳는다. 부러지면 가방의 다음 무기나 맨손으로 이어서 싸운다.
-func _wear_weapon() -> void:
+func _wear_weapon(amount: int) -> void:
 	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("wear_combat_weapon"):
 		return
-	var worn: Dictionary = _game_state.call("wear_combat_weapon") as Dictionary
+	var worn: Dictionary = _game_state.call("wear_combat_weapon", amount) as Dictionary
 	if worn.is_empty():
 		return
 	var last: Dictionary = weapon_wear[-1] if not weapon_wear.is_empty() else {}
-	if not last.is_empty() and not bool(last["broken"]) and last["card"]["id"] == worn["card"]["id"] and int(last["left"]) == int(worn["left"]) + 1:
-		worn["used"] = int(last["used"]) + 1
+	if not last.is_empty() and not bool(last["broken"]) and last["card"]["id"] == worn["card"]["id"] and maxi(0, int(last["left"]) - amount) == int(worn["left"]):
+		worn["used"] = int(last["used"]) + mini(amount, int(last["left"]))
 		weapon_wear[-1] = worn
 	else: # 전투 중에 무기를 바꿨다
-		worn["used"] = 1
+		worn["used"] = amount
 		weapon_wear.append(worn)
 	if bool(worn["broken"]) or int(worn["left"]) <= 0:
 		sync_from_game_state()
@@ -1091,6 +1114,8 @@ func _discover(trait_id: String) -> void:
 ## 들개는 살아 있는 들개나 무리 우두머리가 곁에 있으면 더 세게 문다.
 func get_enemy_attack(enemy: Dictionary) -> int:
 	var attack: int = int(enemy["attack"])
+	if StringName(enemy.get("id", "")) == &"zombie":
+		return maxi(mini(1, attack), attack - _get_relic_effect("zombie_attack_cut"))
 	if StringName(enemy.get("id", "")) != &"feral_dog":
 		return attack
 	var pack_size: int = 0
@@ -1134,7 +1159,8 @@ func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int 
 		var eva_die: int = _roll_die()
 		var surround: int = get_surround_bonus()
 		var foe_attack: int = get_enemy_attack(e) + surround
-		var mods: Array[Dictionary] = _make_mods([[&"attack", int(e["attack"])], [&"pack", foe_attack - surround - int(e["attack"])], [&"surround", surround], [intent, atk_bonus]])
+		var extra: int = foe_attack - surround - int(e["attack"]) # 들개는 무리를 지으면 오르고, 좀비는 유물이 있으면 내린다
+		var mods: Array[Dictionary] = _make_mods([[&"attack", int(e["attack"])], [&"pack" if extra > 0 else &"disguise", extra], [&"surround", surround], [intent, atk_bonus]])
 		var my_mods: Array[Dictionary] = _make_mods([[&"agility", int(player["agility"])], [&"retreat", extra_evade]])
 		var atk_total: int = hit_die + foe_attack + atk_bonus
 		var eva_total: int = eva_die + int(player["agility"]) + extra_evade

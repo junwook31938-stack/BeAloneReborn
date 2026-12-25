@@ -1140,7 +1140,7 @@ func forage_at(
 	# 재방문 타일 채집 확률 판정 실패 시 AP와 흔적은 그대로 들지만 드롭 없음
 	if success_chance < 1.0 and _rng.randf() > success_chance:
 		_gain_stat_exp(state, "investigation", StatGrowth.EXP_FORAGE)
-		_add_infection(state, infection_gain)
+		infection_gain = _add_infection(state, infection_gain)
 		var miss_marks: Dictionary = _leave_search_marks(coord, traces_gain, state)
 		var miss_result: Dictionary = _make_result(false, &"nothing_found", coord, terrain, ap_cost, {}, traces_gain)
 		miss_result.merge(miss_marks, true)
@@ -1182,7 +1182,7 @@ func forage_at(
 			found_relic = state.call("try_grant_random_relic", 1.0, _rng)
 
 	_gain_stat_exp(state, "investigation", StatGrowth.EXP_FORAGE)
-	_add_infection(state, infection_gain)
+	infection_gain = _add_infection(state, infection_gain)
 	var remaining_drops: int = -1
 	var tile_depleted: bool = false
 	if _hex_grid.has_method("consume_tile_drop"):
@@ -1234,7 +1234,7 @@ func get_deep_search_check_options(coord: Vector2i, game_state_override: Node = 
 	var stat: String = "finesse" if int(state.call("get_effective_stat", "finesse")) > int(state.call("get_effective_stat", "investigation")) else "investigation"
 	return {
 		"label": "심층 수색", "stat": stat, "stat_label": EVENT_STAT_LABELS[stat],
-		"dc": int(SpecialTiles.TYPES[_hex_grid.get_special_type(coord)]["dc"]), "bonus_items": SpecialTiles.DEEP_BONUS_ITEMS,
+		"dc": int(SpecialTiles.TYPES[_hex_grid.get_special_type(coord)]["dc"]), "bonus_items": SpecialTiles.DEEP_BONUS_ITEMS, "relic_check": "deep_search_check",
 	}
 
 
@@ -1273,7 +1273,7 @@ func deep_search_tile(coord: Vector2i, game_state_override: Node = null, forced_
 		relic = state.call("try_grant_random_relic", SpecialTiles.DEEP_RELIC_PER_TIER * int(_hex_grid.get_special_tile(coord)["loot_tier"]), _rng)
 
 	var infection_gain: int = int(SpecialTiles.SEARCH_INFECTION.get(type, 0))
-	_add_infection(state, infection_gain)
+	infection_gain = _add_infection(state, infection_gain)
 	add_traces(SpecialTiles.SEARCH_TRACES, coord)
 	var spawned: Array[Vector2i] = SpecialTiles.spawn_guards(_hex_grid, coord, _resolve_current_day(state))
 	# 지키던 적이 나타나는 곳에서는 소리로 적을 더 부르지 않는다
@@ -1288,9 +1288,12 @@ func deep_search_tile(coord: Vector2i, game_state_override: Node = null, forced_
 	}
 
 
-func _add_infection(state: Node, amount: int) -> void:
-	if amount != 0 and state != null and state.has_method("modify_infection"):
-		state.call("modify_infection", amount)
+## 유물까지 따져 실제로 더한 양을 돌려준다.
+func _add_infection(state: Node, amount: int) -> int:
+	if amount == 0 or state == null or not state.has_method("modify_infection"):
+		return amount
+	state.call("modify_infection", amount)
+	return int(state.call("get_infection_gain", amount)) if state.has_method("get_infection_gain") else amount
 
 
 func _gain_stat_exp(state: Node, stat_name: String, amount: int) -> void:
@@ -2199,7 +2202,28 @@ static func get_field_effect(card: Dictionary) -> Dictionary:
 ## 지금 상태(식중독)를 반영한 변화량. effect는 get_card_effect()의 결과다.
 static func get_adjusted_delta(card: Dictionary, effect: Dictionary, state: Node) -> Dictionary:
 	var is_poisoned: bool = state != null and state.has_method("has_food_poisoning") and bool(state.call("has_food_poisoning"))
-	return RestRecovery.adjust_food_delta(effect.get("delta", {}) as Dictionary, get_item_category(card) == ITEM_CATEGORY_FOOD, is_poisoned)
+	var is_food: bool = get_item_category(card) == ITEM_CATEGORY_FOOD
+	var delta: Dictionary = RestRecovery.adjust_food_delta(effect.get("delta", {}) as Dictionary, is_food, is_poisoned)
+	if state == null or not state.has_method("get_relic_effect"):
+		return delta
+	var food_hunger: int = int(state.call("get_relic_effect", "food_hunger"))
+	if is_food and food_hunger > 0 and int(delta.get("hunger", 0)) > 0:
+		delta = delta.duplicate()
+		delta["hunger"] = int(delta["hunger"]) + food_hunger
+	if _is_safe_water(card, state):
+		delta = delta.duplicate()
+		delta.merge({"hp": maxi(0, int(delta.get("hp", 0))), "stress": mini(0, int(delta.get("stress", 0))), "infection": 0}, true)
+	return delta
+
+
+## 유물(정수 빨대)이 있으면 오염된 물도 탈 없이 마신다.
+static func _is_safe_water(card: Dictionary, state: Node) -> bool:
+	return str(card.get("id", "")) == "polluted_water" and state.has_method("get_relic_effect") and int(state.call("get_relic_effect", "safe_water")) > 0
+
+
+## 턴이 끝날 때 옅어지는 흔적. 유물에 따라 늘거나 준다.
+static func get_turn_traces_decay(state: Node) -> int:
+	return maxi(0, TURN_TRACES_DECAY + int(state.call("get_relic_effect", "traces_decay")))
 
 
 static func is_card_usable(card: Dictionary) -> bool:
@@ -2268,7 +2292,7 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 	if state.has_method("contract_food_poisoning"):
 		if RestRecovery.FOOD_POISONING_CURES.has(card_id):
 			state.call("remove_active_effect", RestRecovery.FOOD_POISONING_ID)
-		elif _rng.randf() < float(RestRecovery.FOOD_POISONING_CHANCE.get(card_id, 0.0)):
+		elif not _is_safe_water(target_card, state) and _rng.randf() < float(RestRecovery.FOOD_POISONING_CHANCE.get(card_id, 0.0)):
 			state.call("contract_food_poisoning")
 		if RestRecovery.BLEEDING_STOPPERS.has(card_id):
 			state.call("stop_bleeding")
@@ -2438,7 +2462,7 @@ func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, a
 			state.call("restore_ap", cost)
 		return {"ok": false, "reason": &"missing_empty_bottle", "message": "채수하려면 빈 물병이 필요합니다.", "coord": coord}
 	var infection_gain: int = 0 if is_clean else WATER_COLLECT_INFECTION
-	_add_infection(state, infection_gain)
+	infection_gain = _add_infection(state, infection_gain)
 	return {
 		"ok": true,
 		"reason": &"",
@@ -2645,6 +2669,8 @@ func resolve_map_event(
 	var vital_deltas: Dictionary = {}
 	for key: String in ["hp", "stress", "hunger", "thirst", "infection"]:
 		vital_deltas[key] = int(effect.get(key, 0)) + int(extra.get(key, 0))
+	if state.has_method("get_infection_gain"): # 비용과 손해는 따로 치르므로 따로 계산한다
+		vital_deltas["infection"] = int(state.call("get_infection_gain", int(effect.get("infection", 0)))) + int(state.call("get_infection_gain", int(extra.get("infection", 0))))
 	if int(effect.get("ap", 0)) != 0:
 		vital_deltas["ap"] = int(effect["ap"])
 

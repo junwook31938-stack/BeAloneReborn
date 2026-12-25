@@ -36,6 +36,8 @@ static func get_check_options(offer: Dictionary, choice: StringName) -> Dictiona
 	var meta: Dictionary = (offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
 	if meta.has("dc"):
 		options["dc"] = int(meta["dc"])
+	if choice == &"gamble":
+		options["relic_check"] = "gamble_check"
 	return options
 
 

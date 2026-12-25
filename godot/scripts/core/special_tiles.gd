@@ -289,7 +289,7 @@ static func apply_stay(grid: HexGrid, state: Node, day: int) -> Dictionary:
 		CONTAMINATED:
 			state.call("modify_infection", CONTAMINATION_INFECTION)
 			state.call("apply_vital_deltas", -CONTAMINATION_HP, 0, 0, 0)
-			return {"hp": -CONTAMINATION_HP, "infection": CONTAMINATION_INFECTION}
+			return {"hp": -CONTAMINATION_HP, "infection": int(state.call("get_infection_gain", CONTAMINATION_INFECTION))}
 	return {}
 
 

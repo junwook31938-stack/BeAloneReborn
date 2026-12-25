@@ -3987,7 +3987,7 @@ func _test_relics(gs_script: GDScript, hud_script: GDScript) -> void:
 		assert(not pool.has(relic["id"]) and not str(relic["desc"]).is_empty(), "유물 ID 중복 또는 설명 누락")
 		pool[relic["id"]] = relic
 		assert(gs_script.I18N_TABLE["en"].has("ui.relic.%s.name" % relic["id"]) and gs_script.I18N_TABLE["ja"].has("ui.relic.%s.desc" % relic["id"]), "%s 번역 누락" % relic["id"])
-	assert(pool.size() == 14, "유물은 기존 5종 + 새 9종이어야 함")
+	assert(pool.size() == 34, "유물은 34종이어야 함")
 	var limit: int = gs.get_card_limit()
 
 	# 체온: 목도리 +3, 성냥갑은 모닥불 옆에서만 +4

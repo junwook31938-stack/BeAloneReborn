@@ -1258,7 +1258,7 @@ func _finish_turn() -> int:
 	_pass_trader_night(next_day)
 	_pass_campfire_night()
 	if _foraging_system != null: # 잠자리의 위험은 옅어지기 전의 흔적으로 이미 정했다
-		_foraging_system.call("decay_traces", ForagingSystem.TURN_TRACES_DECAY)
+		_foraging_system.call("decay_traces", ForagingSystem.get_turn_traces_decay(_game_state))
 	var rest_res: Dictionary = {}
 	if _is_player_alive() and _game_state.has_method("apply_sleep_rest_recovery"):
 		var rest_v: Variant = _game_state.call("apply_sleep_rest_recovery", zone_info)
@@ -5853,10 +5853,10 @@ func _build_traces_popover() -> Dictionary:
 	data["sections"] = [
 		[_tr("ui.traces.causes"), forage_line + "\n" + _tr("ui.traces.causes.other", "", [SpecialTiles.SEARCH_TRACES, ForagingSystem.ROAD_TRACES, HuntingSystem.HUNT_TRACES])],
 		[_tr("ui.traces.effects"), _tr("ui.traces.effects.follow", "", [HexGrid.TRACES_FOLLOW_MIN, HexGrid.TRACES_FOLLOW_RANGE]) + "\n" + _tr("ui.traces.effects.half", "", [ceili(limit * 0.5)])],
-		[_tr("ui.traces.lower"), _tr("ui.traces.lower.desc", "", [ForagingSystem.TURN_TRACES_DECAY, MAINTENANCE_TRACES])],
+		[_tr("ui.traces.lower"), _tr("ui.traces.lower.desc", "", [ForagingSystem.get_turn_traces_decay(_game_state), MAINTENANCE_TRACES])],
 		[_tr("ui.noise.title"), "\n".join([
 			_tr("ui.noise.rule", "", [roundi(ForagingSystem.NOISE_CHANCE_PER_SIZE * 100.0)]),
-			_tr("ui.noise.sizes.gun", "", [GameStateScript.get_fire_noise("pistol"), GameStateScript.get_fire_noise("hunting_rifle"), GameStateScript.get_fire_noise("shotgun")]),
+			_tr("ui.noise.sizes.gun", "", ["pistol", "hunting_rifle", "shotgun"].map(func(id: String) -> int: return int(_game_state.call("get_shot_noise", id)))),
 			_tr("ui.noise.sizes.other", "", [SpecialTiles.DEEP_NOISE, SpecialTiles.DEEP_LOUD_NOISE, SpecialTiles.RADIO_NOISE]),
 			_tr("ui.noise.sizes.accident", "", [roundi(foraging.get_accident_chance(&"move", _get_player_terrain(), -1, _game_state) * 100.0)]),
 		])],
@@ -6601,6 +6601,8 @@ func _add_event_effect_chips(parent: Control, effect: Dictionary, is_extra: bool
 		var amount: int = int(effect.get(key, 0))
 		if amount == 0:
 			continue
+		if key == "infection" and _game_state != null:
+			amount = int(_game_state.call("get_infection_gain", amount))
 		var text: String = _format_signed(EventChoices.get_shown_amount(key, amount))
 		if key == "noise" and not is_extra: # 쌓이는 값이 아니라 소리의 크기다
 			text = "소음 %d" % amount
@@ -9345,6 +9347,8 @@ func _format_check_bonus_parts(check_res: Dictionary) -> String:
 		text += " + %s(%s)" % [_get_item_display_name({"id": bd["tool_source"]}, false), _format_signed(int(bd["tool_bonus"]))]
 	if int(bd.get("infection_penalty", 0)) != 0:
 		text += " + %s(%s)" % [_tr("ui.event.check_infection", "감염"), _format_signed(int(bd["infection_penalty"]))]
+	if int(bd.get("relic_bonus", 0)) != 0:
+		text += " + %s(%s)" % [_tr("ui.stat_source.relic", "유물"), _format_signed(int(bd["relic_bonus"]))]
 	return text
 
 
@@ -13010,6 +13014,8 @@ func _play_check_dice(check_res: Dictionary) -> void:
 		bonuses.append("%s %s" % [_get_item_display_name({"id": parts["tool_source"]}, false), _format_signed(int(parts["tool_bonus"]))])
 	if int(parts.get("infection_penalty", 0)) != 0:
 		bonuses.append("%s %s" % [_tr("ui.event.check_infection", "감염"), _format_signed(int(parts["infection_penalty"]))])
+	if int(parts.get("relic_bonus", 0)) != 0:
+		bonuses.append("%s %s" % [_tr("ui.stat_source.relic", "유물"), _format_signed(int(parts["relic_bonus"]))])
 	_play_sfx(&"sfx_dice_roll")
 	_last_check_spec = {
 		"dice": [{"face": check_res["die"], "caption": _tr("ui.dice.roll", "주사위 %d", [int(check_res["die"])])}],
@@ -13056,7 +13062,7 @@ func _play_combat_dice(dice: Dictionary) -> float:
 func _format_combat_mod(mod: Dictionary) -> String:
 	var fallbacks: Dictionary = {
 		"base": "기본", "strength": "근력", "agility": "민첩", "attack": "공격력", "high_ground": "언덕", "first_shot": "첫 사격", "focus": "집중",
-		"heavy_weapon": "무거운 무기", "guard": "방어 태세", "pack": "무리", "surround": "포위", "heavy_strike": "강타", "bite": "물어뜯기", "foe_speed": "상대 속도", "retreat": "달아나는 중",
+		"heavy_weapon": "무거운 무기", "guard": "방어 태세", "pack": "무리", "surround": "포위", "heavy_strike": "강타", "bite": "물어뜯기", "foe_speed": "상대 속도", "retreat": "달아나는 중", "relic": "유물", "disguise": "썩은 냄새",
 	}
 	var key: String = str(mod["key"])
 	var label: String = ""
@@ -15870,6 +15876,18 @@ func _get_maintenance_name(id: StringName) -> String:
 
 ## 수리할 무기가 있으면 내구도, 없으면 재료로 바뀌므로 지금 받을 효과를 그대로 적는다.
 func _get_maintenance_description(id: StringName) -> String:
+	var text: String = _get_maintenance_effect_text(id)
+	return text + " · " + _tr("ui.maintenance.magnet", "무기 내구도 +%d", [_get_magnet_repair(id)]) if _get_magnet_repair(id) > 0 else text
+
+
+## 유물(자석 접시): 무기 손질이 아닌 정비를 골라도 무기를 조금 고친다. 고칠 무기가 없으면 0.
+func _get_magnet_repair(id: StringName) -> int:
+	if id == MAINTENANCE_SALVAGE or _game_state == null or (_game_state.call("get_repair_target") as Dictionary).is_empty():
+		return 0
+	return int(_game_state.call("get_relic_effect", "salvage_extra"))
+
+
+func _get_maintenance_effect_text(id: StringName) -> String:
 	match id:
 		MAINTENANCE_COVER_TRACKS:
 			return _tr("ui.maintenance.cover_tracks.desc", "흔적 -%d · 추적 따돌림 · 밤 기습 -%d%%", [MAINTENANCE_TRACES, int(GameStateScript.EFFECT_NIGHT_AMBUSH_AVOID_PCT[String(id)])])
@@ -15887,6 +15905,8 @@ func _apply_selected_maintenance() -> StringName:
 	if id.is_empty():
 		return id
 	var detail: String = _get_maintenance_description(id)
+	if _get_magnet_repair(id) > 0:
+		_game_state.call("repair_weapon", _get_magnet_repair(id))
 	match id:
 		MAINTENANCE_COVER_TRACKS:
 			if _foraging_system != null:
@@ -16652,7 +16672,7 @@ func execute_manual_combat_action(action: StringName, options: Dictionary = {}) 
 	var dice_d: Dictionary = report.get("dice", {}) as Dictionary
 	if StringName(report["action"]) == &"focus":
 		_play_sfx(&"sfx_card_use")
-		_append_log("전투", _tr("ui.combat.log_focus", "집중: 다음 굴림 +%d", [CombatSession.FOCUS_BONUS]), COLOR_OK)
+		_append_log("전투", _tr("ui.combat.log_focus", "집중: 다음 굴림 +%d", [int(_active_combat_session.call("get_focus_value"))]), COLOR_OK)
 	elif bool(report.get("is_reroll", false)):
 		_append_log("전투", _tr("ui.combat.log_reroll", "행동력을 써서 다시 굴림"), COLOR_CAUTION)
 	if int(dice_d.get("player_die", 0)) > 0:
@@ -17257,16 +17277,18 @@ func _refresh_combat_ap_buttons(finished: bool) -> void:
 	if finished:
 		return
 	var focus_bonus: int = int(_active_combat_session.call("get_focus_bonus"))
-	var focus_text: String = _tr("ui.combat.focus_on", "집중 중\n다음 굴림 +%d", [focus_bonus]) if focus_bonus > 0 else _tr("ui.combat.focus", "집중 +%d\nAP %d", [CombatSession.FOCUS_BONUS, CombatSession.FOCUS_AP_COST])
+	var focus_value: int = int(_active_combat_session.call("get_focus_value"))
+	var reroll_cost: int = int(_active_combat_session.call("get_reroll_cost"))
+	var focus_text: String = _tr("ui.combat.focus_on", "집중 중\n다음 굴림 +%d", [focus_bonus]) if focus_bonus > 0 else _tr("ui.combat.focus", "집중 +%d\nAP %d", [focus_value, CombatSession.FOCUS_AP_COST])
 	_style_combat_ap_button(_combat_focus_button, focus_text, bool(_active_combat_session.call("can_focus")), focus_bonus > 0)
 	var has_failed: bool = bool(_active_combat_session.call("has_failed_roll"))
-	var reroll_text: String = _tr("ui.combat.reroll_idle", "다시 굴리기\nAP %d", [CombatSession.REROLL_AP_COST])
+	var reroll_text: String = _tr("ui.combat.reroll_idle", "다시 굴리기\nAP %d", [reroll_cost])
 	if has_failed:
-		reroll_text = _tr("ui.combat.reroll", "다시 굴리기\nAP %d · %d%%", [CombatSession.REROLL_AP_COST, int(_active_combat_session.call("compute_reroll_chance"))])
+		reroll_text = _tr("ui.combat.reroll", "다시 굴리기\nAP %d · %d%%", [reroll_cost, int(_active_combat_session.call("compute_reroll_chance"))])
 	var can_reroll: bool = bool(_active_combat_session.call("can_reroll"))
 	_style_combat_ap_button(_combat_reroll_button, reroll_text, can_reroll, can_reroll)
-	_combat_focus_button.tooltip_text = _tr("ui.combat.guide_focus", "", [CombatSession.FOCUS_AP_COST, CombatSession.FOCUS_BONUS])
-	_combat_reroll_button.tooltip_text = _tr("ui.combat.guide_reroll", "", [CombatSession.REROLL_AP_COST])
+	_combat_focus_button.tooltip_text = _tr("ui.combat.guide_focus", "", [CombatSession.FOCUS_AP_COST, focus_value])
+	_combat_reroll_button.tooltip_text = _tr("ui.combat.guide_reroll", "", [reroll_cost])
 
 
 func is_combat_guide_open() -> bool:
@@ -17338,7 +17360,7 @@ func _get_combat_guide_sections() -> Array[Array]:
 		[_tr("ui.combat.guide_damage_title", "피해"), _tr("ui.combat.guide_damage", "주사위를 한 번 더 굴려 공격력을 더하고 상대의 방어를 뺍니다. 맞으면 최소 1은 들어갑니다.")],
 		[_tr("ui.combat.guide_order_title", "순서"), _tr("ui.combat.guide_order", "내 민첩이 고른 적보다 낮으면 적들이 먼저 공격합니다. 살아 있는 적은 매 턴 모두 움직입니다.")],
 		[_tr("ui.combat.guide_intent_title", "적의 예고"), _tr("ui.combat.guide_intent", "강타: 명중 -1, 피해 +2. 물어뜯기: 명중 +1, 피해 +1. 방어 태세: 공격하지 않고 회피 +1, 방어 +2.") + " " + _tr("ui.combat.guide_relentless") + _describe_surround()],
-		[_tr("ui.combat.guide_ap_title", "행동력(AP) 쓰기"), _tr("ui.combat.guide_focus", "집중: AP %d로 다음 굴림 한 번에 +%d. 공격이면 피해도 오릅니다.", [CombatSession.FOCUS_AP_COST, CombatSession.FOCUS_BONUS]) + "\n" + _tr("ui.combat.guide_reroll", "다시 굴리기: 빗나간 공격이나 실패한 도주를 AP %d로 한 번 더 굴립니다. 적은 다시 움직이지 않습니다.", [CombatSession.REROLL_AP_COST])],
+		[_tr("ui.combat.guide_ap_title", "행동력(AP) 쓰기"), _tr("ui.combat.guide_focus", "집중: AP %d로 다음 굴림 한 번에 +%d. 공격이면 피해도 오릅니다.", [CombatSession.FOCUS_AP_COST, CombatSession.FOCUS_BONUS + int(_game_state.call("get_relic_effect", "focus_bonus")) if _game_state != null else CombatSession.FOCUS_BONUS]) + "\n" + _tr("ui.combat.guide_reroll", "다시 굴리기: 빗나간 공격이나 실패한 도주를 AP %d로 한 번 더 굴립니다. 적은 다시 움직이지 않습니다.", [CombatSession.REROLL_AP_COST])],
 		[_tr("ui.combat.guide_flee_title", "도주와 시작 비용"), _tr("ui.combat.guide_flee", "도주는 민첩으로 겨루고, 실패하면 적들이 공격합니다. 전투를 걸면 AP 1을 쓰고, 없으면 체력이 %d 줄어듭니다. 적이 걸어온 전투는 비용이 없습니다.", [penalty])],
 	]
 
@@ -17893,7 +17915,7 @@ func get_combat_log_lines() -> Array[Dictionary]:
 			last_turn = int(report["turn"])
 			lines.append({"text": _tr("ui.combat.log_turn", "%d턴", [last_turn]), "color": COLOR_MUTED})
 		if StringName(report["action"]) == &"focus":
-			lines.append({"text": _tr("ui.combat.log_focus", "집중: 다음 굴림 +%d", [CombatSession.FOCUS_BONUS]), "color": COLOR_OK})
+			lines.append({"text": _tr("ui.combat.log_focus", "집중: 다음 굴림 +%d", [int(_active_combat_session.call("get_focus_value"))]), "color": COLOR_OK})
 			continue
 		if bool(report.get("is_reroll", false)):
 			lines.append({"text": _tr("ui.combat.log_reroll", "행동력을 써서 다시 굴림"), "color": COLOR_CAUTION})

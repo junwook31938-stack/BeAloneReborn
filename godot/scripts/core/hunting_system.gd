@@ -218,7 +218,7 @@ static func _build_choices(spec: Dictionary, state: Node) -> Dictionary:
 	return {
 		&"risky": {
 			"label": "사냥하기", "check": true,
-			"effect": {"noise": int(state.call("get_fire_noise", HUNT_RIFLE))} if has_rifle else {"traces": HUNT_TRACES},
+			"effect": {"noise": int(state.call("get_shot_noise", HUNT_RIFLE))} if has_rifle else {"traces": HUNT_TRACES},
 			"reward": {"cards": spec["cards"]}, "notes": ["탄약 1발"] if has_rifle else [], "fail": {"texts": ["동물이 달아남"]},
 		},
 		&"safe": {"label": "그냥 보내 주기", "effect": {"stress": LET_GO_STRESS}},
@@ -238,7 +238,7 @@ static func resolve(choice: StringName, is_success: bool, state: Node, foraging:
 	var noise: Dictionary = {}
 	var traces_delta: int = 0
 	if is_hunt and _has_loaded_rifle(state):
-		noise = foraging.make_noise(int(state.call("get_fire_noise", HUNT_RIFLE)), coord, &"hunt", true, state)
+		noise = foraging.make_noise(int(state.call("get_shot_noise", HUNT_RIFLE)), coord, &"hunt", true, state)
 		state.call("wear_combat_weapon", 1)
 	elif is_hunt:
 		traces_delta = HUNT_TRACES

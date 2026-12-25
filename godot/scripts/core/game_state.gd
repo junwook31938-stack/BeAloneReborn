@@ -197,7 +197,30 @@ const RELIC_POOL: Array[Dictionary] = [
 	{"id": "wool_scarf", "name": "두꺼운 양모 목도리", "desc": "체감 온도 항상 +3℃", "warmth": 3},
 	{"id": "pocket_watch", "name": "낡은 회중시계", "desc": "정신력 +1 · 잠잘 때 정신력 회복 +4", "willpower_bonus": 1, "sleep_sanity": 4},
 	{"id": "medic_badge", "name": "구급대원 배지", "desc": "의술 +1 · 의약품 체력 회복 +5", "medicine_bonus": 1, "medicine_heal": 5},
+	# 새 유물 20종: 값은 get_relic_effect()로 각 규칙에서 읽고, 뒤의 네 개는 이득과 손해가 함께 있다
+	{"id": "oiled_whetstone", "name": "기름 먹인 숫돌", "desc": "근접 공격이 맞아도 35% 확률로 무기가 닳지 않음", "wear_save_pct": 35},
+	{"id": "can_silencer", "name": "깡통 소음기", "desc": "총소리 크기 -3", "gun_noise_cut": 3},
+	{"id": "rigged_dice", "name": "납 박힌 주사위", "desc": "전투마다 첫 다시 굴리기 AP 0", "free_rerolls": 1},
+	{"id": "boxing_gloves", "name": "낡은 권투 장갑", "desc": "무기 없이 싸울 때 공격 +4", "unarmed_attack": 4},
+	{"id": "shooting_glasses", "name": "금 간 사격 안경", "desc": "전투 집중 보정 +1", "focus_bonus": 1},
+	{"id": "rear_mirror", "name": "헬멧용 후방 거울", "desc": "포위당해도 적의 공격이 오르지 않음", "ignore_surround": 1},
+	{"id": "magnet_dish", "name": "정비공의 자석 접시", "desc": "승리 후 다른 정비를 골라도 무기 내구도 +1", "salvage_extra": 1},
+	{"id": "water_straw", "name": "휴대용 정수 빨대", "desc": "오염된 물을 탈 없이 마심", "safe_water": 1},
+	{"id": "gas_mask", "name": "낡은 방독면", "desc": "감염이 오르는 양 -25%", "infection_cut_pct": 25},
+	{"id": "family_photo", "name": "코팅된 가족 사진", "desc": "체력 30% 이하면 공격 +2 · 판정 +2", "low_hp_power": 2},
+	{"id": "tin_lunchbox", "name": "양철 도시락", "desc": "음식의 허기 회복 +5", "food_hunger": 5},
+	{"id": "pine_broom", "name": "솔가지 빗자루", "desc": "턴이 끝날 때 흔적 1 더 지움", "traces_decay": 1},
+	{"id": "access_card", "name": "보안 출입증", "desc": "심층 수색 판정 +2", "deep_search_check": 2},
+	{"id": "trekking_pole", "name": "경량 등산 스틱", "desc": "가방 20장 이하면 하루 첫 이동의 AP 1 돌려받음", "light_move": 1},
+	{"id": "dealer_ledger", "name": "고물상 장부", "desc": "유물 3개마다 교환 값 -5% (최대 -30%)", "trade_cut_per_3": 5},
+	{"id": "joker_card", "name": "접힌 조커 카드", "desc": "이벤트 도박 판정 +2", "gamble_check": 2},
+	{"id": "tool_belt", "name": "덜컹거리는 공구 벨트", "desc": "하루 AP +1 · 턴이 끝날 때 흔적이 1 덜 지워짐", "max_ap_bonus": 1, "traces_decay": -1},
+	{"id": "wire_gloves", "name": "철사 감은 장갑", "desc": "근접 공격 +2 · 무기가 두 배로 닳음", "melee_attack": 2, "extra_wear": 1},
+	{"id": "rot_vial", "name": "부패액 병", "desc": "좀비의 공격 -2 · 밤마다 감염 +2 (29까지)", "zombie_attack_cut": 2, "night_infection": 2},
+	{"id": "steel_plate", "name": "찌그러진 철판", "desc": "방어 +2 · 민첩 -1", "defense_bonus": 2, "agility_bonus": -1},
 ]
+const RELIC_TRADE_CUT_MAX_PCT: int = 30
+const LIGHT_MOVE_MAX_CARDS: int = 20
 const RELIC_DROP_CHANCE_BY_THREAT: Dictionary = {
 	&"low": 0.0,
 	&"medium": 0.10,
@@ -506,6 +529,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.mod_bite": "물어뜯기",
 		"ui.combat.mod_foe_speed": "상대 속도",
 		"ui.combat.mod_retreat": "달아나는 중",
+		"ui.combat.mod_relic": "유물",
+		"ui.combat.mod_disguise": "썩은 냄새",
 		"ui.combat.guide": "전투 방법",
 		"ui.combat.guide_hit_title": "명중",
 		"ui.combat.guide_hit": "내 주사위와 보정의 합이 상대의 합보다 같거나 크면 맞습니다. 적이 나를 때릴 때도 같습니다.",
@@ -580,6 +605,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.maintenance.first_aid.desc": "체력 +%d · 정신력 +%d",
 		"ui.maintenance.salvage.repair": "%s 내구도 +%d (%d/%d)",
 		"ui.maintenance.salvage.material": "%s +1",
+		"ui.maintenance.magnet": "무기 내구도 +%d",
 		"ui.maintenance.bag_full": "가방이 가득 차 재료를 담지 못했습니다",
 		"ui.intel.title": "생존 도감",
 		"ui.intel.met": "변이체와 괴물 (%d종 조우)",
@@ -812,6 +838,46 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.pocket_watch.desc": "정신력 +1 · 잠잘 때 정신력 회복 +4",
 		"ui.relic.medic_badge.name": "구급대원 배지",
 		"ui.relic.medic_badge.desc": "의술 +1 · 의약품 체력 회복 +5",
+		"ui.relic.oiled_whetstone.name": "기름 먹인 숫돌",
+		"ui.relic.oiled_whetstone.desc": "근접 공격이 맞아도 35% 확률로 무기가 닳지 않음",
+		"ui.relic.can_silencer.name": "깡통 소음기",
+		"ui.relic.can_silencer.desc": "총소리 크기 -3",
+		"ui.relic.rigged_dice.name": "납 박힌 주사위",
+		"ui.relic.rigged_dice.desc": "전투마다 첫 다시 굴리기 AP 0",
+		"ui.relic.boxing_gloves.name": "낡은 권투 장갑",
+		"ui.relic.boxing_gloves.desc": "무기 없이 싸울 때 공격 +4",
+		"ui.relic.shooting_glasses.name": "금 간 사격 안경",
+		"ui.relic.shooting_glasses.desc": "전투 집중 보정 +1",
+		"ui.relic.rear_mirror.name": "헬멧용 후방 거울",
+		"ui.relic.rear_mirror.desc": "포위당해도 적의 공격이 오르지 않음",
+		"ui.relic.magnet_dish.name": "정비공의 자석 접시",
+		"ui.relic.magnet_dish.desc": "승리 후 다른 정비를 골라도 무기 내구도 +1",
+		"ui.relic.water_straw.name": "휴대용 정수 빨대",
+		"ui.relic.water_straw.desc": "오염된 물을 탈 없이 마심",
+		"ui.relic.gas_mask.name": "낡은 방독면",
+		"ui.relic.gas_mask.desc": "감염이 오르는 양 -25%",
+		"ui.relic.family_photo.name": "코팅된 가족 사진",
+		"ui.relic.family_photo.desc": "체력 30% 이하면 공격 +2 · 판정 +2",
+		"ui.relic.tin_lunchbox.name": "양철 도시락",
+		"ui.relic.tin_lunchbox.desc": "음식의 허기 회복 +5",
+		"ui.relic.pine_broom.name": "솔가지 빗자루",
+		"ui.relic.pine_broom.desc": "턴이 끝날 때 흔적 1 더 지움",
+		"ui.relic.access_card.name": "보안 출입증",
+		"ui.relic.access_card.desc": "심층 수색 판정 +2",
+		"ui.relic.trekking_pole.name": "경량 등산 스틱",
+		"ui.relic.trekking_pole.desc": "가방 20장 이하면 하루 첫 이동의 AP 1 돌려받음",
+		"ui.relic.dealer_ledger.name": "고물상 장부",
+		"ui.relic.dealer_ledger.desc": "유물 3개마다 교환 값 -5% (최대 -30%)",
+		"ui.relic.joker_card.name": "접힌 조커 카드",
+		"ui.relic.joker_card.desc": "이벤트 도박 판정 +2",
+		"ui.relic.tool_belt.name": "덜컹거리는 공구 벨트",
+		"ui.relic.tool_belt.desc": "하루 AP +1 · 턴이 끝날 때 흔적이 1 덜 지워짐",
+		"ui.relic.wire_gloves.name": "철사 감은 장갑",
+		"ui.relic.wire_gloves.desc": "근접 공격 +2 · 무기가 두 배로 닳음",
+		"ui.relic.rot_vial.name": "부패액 병",
+		"ui.relic.rot_vial.desc": "좀비의 공격 -2 · 밤마다 감염 +2 (29까지)",
+		"ui.relic.steel_plate.name": "찌그러진 철판",
+		"ui.relic.steel_plate.desc": "방어 +2 · 민첩 -1",
 		"ui.terrain.city": "도시",
 		"ui.terrain.lake": "호수",
 		"ui.poi.windmill": "풍차",
@@ -1313,6 +1379,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.mod_bite": "Bite",
 		"ui.combat.mod_foe_speed": "Foe speed",
 		"ui.combat.mod_retreat": "Fleeing",
+		"ui.combat.mod_relic": "Relic",
+		"ui.combat.mod_disguise": "Rot scent",
 		"ui.combat.guide": "How to fight",
 		"ui.combat.guide_hit_title": "Hitting",
 		"ui.combat.guide_hit": "You hit when your die plus bonuses is equal to or higher than theirs. Enemies follow the same rule.",
@@ -1387,6 +1455,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.maintenance.first_aid.desc": "HP +%d · Sanity +%d",
 		"ui.maintenance.salvage.repair": "%s durability +%d (%d/%d)",
 		"ui.maintenance.salvage.material": "%s +1",
+		"ui.maintenance.magnet": "weapon durability +%d",
 		"ui.maintenance.bag_full": "The bag is full, so the material was left behind",
 		"ui.intel.title": "Survival guide",
 		"ui.intel.met": "Mutants and monsters (%d met)",
@@ -1619,6 +1688,46 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.pocket_watch.desc": "Willpower +1 · +4 sanity when sleeping",
 		"ui.relic.medic_badge.name": "Medic Badge",
 		"ui.relic.medic_badge.desc": "Medicine +1 · medicine heals +5 HP",
+		"ui.relic.oiled_whetstone.name": "Oiled Whetstone",
+		"ui.relic.oiled_whetstone.desc": "35% chance a melee hit costs no durability",
+		"ui.relic.can_silencer.name": "Tin Can Silencer",
+		"ui.relic.can_silencer.desc": "Gunshot noise -3",
+		"ui.relic.rigged_dice.name": "Loaded Dice",
+		"ui.relic.rigged_dice.desc": "First reroll in each fight costs 0 AP",
+		"ui.relic.boxing_gloves.name": "Old Boxing Gloves",
+		"ui.relic.boxing_gloves.desc": "Attack +4 when fighting unarmed",
+		"ui.relic.shooting_glasses.name": "Cracked Shooting Glasses",
+		"ui.relic.shooting_glasses.desc": "Focus bonus in combat +1",
+		"ui.relic.rear_mirror.name": "Helmet Rear Mirror",
+		"ui.relic.rear_mirror.desc": "Being surrounded no longer raises enemy attack",
+		"ui.relic.magnet_dish.name": "Mechanic's Magnet Dish",
+		"ui.relic.magnet_dish.desc": "Any upkeep after a win also gives weapon durability +1",
+		"ui.relic.water_straw.name": "Filter Straw",
+		"ui.relic.water_straw.desc": "Drink polluted water with no ill effects",
+		"ui.relic.gas_mask.name": "Old Gas Mask",
+		"ui.relic.gas_mask.desc": "Infection gains -25%",
+		"ui.relic.family_photo.name": "Laminated Family Photo",
+		"ui.relic.family_photo.desc": "At 30% HP or less: Attack +2 · checks +2",
+		"ui.relic.tin_lunchbox.name": "Tin Lunchbox",
+		"ui.relic.tin_lunchbox.desc": "Food restores +5 Hunger",
+		"ui.relic.pine_broom.name": "Pine Broom",
+		"ui.relic.pine_broom.desc": "Clears 1 more Trace at the end of each turn",
+		"ui.relic.access_card.name": "Security Pass",
+		"ui.relic.access_card.desc": "Deep search checks +2",
+		"ui.relic.trekking_pole.name": "Light Trekking Pole",
+		"ui.relic.trekking_pole.desc": "First move each day refunds 1 AP with 20 cards or fewer",
+		"ui.relic.dealer_ledger.name": "Junk Dealer's Ledger",
+		"ui.relic.dealer_ledger.desc": "Trade prices -5% per 3 relics (max -30%)",
+		"ui.relic.joker_card.name": "Folded Joker",
+		"ui.relic.joker_card.desc": "Gamble checks in events +2",
+		"ui.relic.tool_belt.name": "Rattling Tool Belt",
+		"ui.relic.tool_belt.desc": "Daily AP +1 · clears 1 less Trace each turn",
+		"ui.relic.wire_gloves.name": "Wire-Wrapped Gloves",
+		"ui.relic.wire_gloves.desc": "Melee attack +2 · weapons wear twice as fast",
+		"ui.relic.rot_vial.name": "Vial of Rot",
+		"ui.relic.rot_vial.desc": "Zombie attack -2 · infection +2 each night (up to 29)",
+		"ui.relic.steel_plate.name": "Dented Steel Plate",
+		"ui.relic.steel_plate.desc": "Defense +2 · Agility -1",
 		"ui.terrain.city": "City",
 		"ui.terrain.lake": "Lake",
 		"ui.poi.windmill": "Windmill",
@@ -2120,6 +2229,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.mod_bite": "噛みつき",
 		"ui.combat.mod_foe_speed": "相手の速さ",
 		"ui.combat.mod_retreat": "逃走中",
+		"ui.combat.mod_relic": "遺物",
+		"ui.combat.mod_disguise": "腐臭",
 		"ui.combat.guide": "戦い方",
 		"ui.combat.guide_hit_title": "命中",
 		"ui.combat.guide_hit": "自分のダイスと補正の合計が相手の合計以上なら命中します。敵の攻撃も同じです。",
@@ -2194,6 +2305,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.maintenance.first_aid.desc": "体力 +%d・精神力 +%d",
 		"ui.maintenance.salvage.repair": "%sの耐久度 +%d (%d/%d)",
 		"ui.maintenance.salvage.material": "%s +1",
+		"ui.maintenance.magnet": "武器の耐久 +%d",
 		"ui.maintenance.bag_full": "バッグがいっぱいで素材を入れられませんでした",
 		"ui.intel.title": "サバイバル図鑑",
 		"ui.intel.met": "変異体と怪物 (%d種に遭遇)",
@@ -2426,6 +2538,46 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.pocket_watch.desc": "精神力 +1 · 睡眠時の精神力回復 +4",
 		"ui.relic.medic_badge.name": "救急隊員バッジ",
 		"ui.relic.medic_badge.desc": "医術 +1 · 医薬品の体力回復 +5",
+		"ui.relic.oiled_whetstone.name": "油を引いた砥石",
+		"ui.relic.oiled_whetstone.desc": "近接攻撃が当たっても35%で武器が傷まない",
+		"ui.relic.can_silencer.name": "空き缶サイレンサー",
+		"ui.relic.can_silencer.desc": "銃声の大きさ -3",
+		"ui.relic.rigged_dice.name": "鉛入りのサイコロ",
+		"ui.relic.rigged_dice.desc": "戦闘ごとに最初の振り直しがAP 0",
+		"ui.relic.boxing_gloves.name": "古いボクシンググローブ",
+		"ui.relic.boxing_gloves.desc": "武器なしで戦うとき攻撃 +4",
+		"ui.relic.shooting_glasses.name": "ひび割れた射撃用眼鏡",
+		"ui.relic.shooting_glasses.desc": "戦闘の集中補正 +1",
+		"ui.relic.rear_mirror.name": "ヘルメット用バックミラー",
+		"ui.relic.rear_mirror.desc": "囲まれても敵の攻撃が上がらない",
+		"ui.relic.magnet_dish.name": "整備士の磁石皿",
+		"ui.relic.magnet_dish.desc": "勝利後にどの整備を選んでも武器の耐久 +1",
+		"ui.relic.water_straw.name": "携帯浄水ストロー",
+		"ui.relic.water_straw.desc": "汚染水を害なく飲める",
+		"ui.relic.gas_mask.name": "古いガスマスク",
+		"ui.relic.gas_mask.desc": "感染の増加量 -25%",
+		"ui.relic.family_photo.name": "ラミネートの家族写真",
+		"ui.relic.family_photo.desc": "体力30%以下で攻撃 +2 · 判定 +2",
+		"ui.relic.tin_lunchbox.name": "ブリキの弁当箱",
+		"ui.relic.tin_lunchbox.desc": "食べ物の空腹回復 +5",
+		"ui.relic.pine_broom.name": "松枝のほうき",
+		"ui.relic.pine_broom.desc": "ターン終了時に痕跡をさらに1消す",
+		"ui.relic.access_card.name": "保安通行証",
+		"ui.relic.access_card.desc": "深層捜索の判定 +2",
+		"ui.relic.trekking_pole.name": "軽量トレッキングポール",
+		"ui.relic.trekking_pole.desc": "バッグ20枚以下なら1日の最初の移動でAP 1が戻る",
+		"ui.relic.dealer_ledger.name": "古物商の帳簿",
+		"ui.relic.dealer_ledger.desc": "遺物3個ごとに交換の値段 -5%（最大 -30%）",
+		"ui.relic.joker_card.name": "折れたジョーカー",
+		"ui.relic.joker_card.desc": "イベントの賭け判定 +2",
+		"ui.relic.tool_belt.name": "ガタつく工具ベルト",
+		"ui.relic.tool_belt.desc": "1日のAP +1 · ターン終了時に消える痕跡 -1",
+		"ui.relic.wire_gloves.name": "針金を巻いた手袋",
+		"ui.relic.wire_gloves.desc": "近接攻撃 +2 · 武器の消耗が2倍",
+		"ui.relic.rot_vial.name": "腐敗液の瓶",
+		"ui.relic.rot_vial.desc": "ゾンビの攻撃 -2 · 毎晩感染 +2（29まで）",
+		"ui.relic.steel_plate.name": "へこんだ鉄板",
+		"ui.relic.steel_plate.desc": "防御 +2 · 敏捷 -1",
 		"ui.terrain.city": "都市",
 		"ui.terrain.lake": "湖",
 		"ui.poi.windmill": "風車",
@@ -2806,6 +2958,7 @@ var died_of_infection: bool = false
 var camp_context: Dictionary = {} # 이번 밤 잠자리: {"campfire": bool, "cave": bool}
 var dev_mode: bool = false # 세이브가 아니라 기기 설정(settings.cfg)에서 온다
 var balance_overrides: Dictionary = {}
+var light_move_day: int = 0 # 등산 스틱으로 행동력을 돌려받은 마지막 날 (하루 한 번)
 var move_spawn_day: int = 0 # 이동 중 적이 마지막으로 나타난 날 (하루 1체 제한)
 # 거점(주택/텐트) 보유 여부: 거점이 없을 때만 모닥불(AP 1) 체온 회복 사용 가능
 var has_shelter: bool = false
@@ -2917,6 +3070,7 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	infection_suppressed_days = 0
 	died_of_infection = false
 	move_spawn_day = 0
+	light_move_day = 0
 	has_shelter = false
 	crisis_from_day = 0
 	last_frostbite_loss = 0
@@ -3010,7 +3164,8 @@ func get_gear_drop_pct() -> int:
 
 
 func get_trade_rate_pct() -> int:
-	return _get_difficulty_int("trade_rate_pct")
+	var cut: int = mini(RELIC_TRADE_CUT_MAX_PCT, get_relic_effect("trade_cut_per_3") * floori(_relics.size() / 3.0))
+	return roundi(_get_difficulty_int("trade_rate_pct") * (100 - cut) / 100.0)
 
 
 func get_zero_ap_hp_penalty() -> int:
@@ -3161,9 +3316,7 @@ func preview_rest(camp: Dictionary = {}) -> Dictionary:
 	var pct: int = _get_difficulty_int("vital_drain_pct")
 	var next_hunger: int = maxi(MIN_VITAL, hunger - floori(float(int(get_balance("sleep_hunger")) * pct + _hunger_drain_carry) / 100.0))
 	var next_thirst: int = maxi(MIN_VITAL, thirst - floori(float(_get_sleep_thirst_drain() * pct + _thirst_drain_carry) / 100.0))
-	var next_infection: int = infection
-	if infection_suppressed_days <= 0 and infection >= INFECTION_STAGE_INFECTED:
-		next_infection = mini(MAX_INFECTION, infection + DAILY_INFECTION_GROWTH)
+	var next_infection: int = infection + get_night_infection_gain()
 	var prev_camp: Dictionary = camp_context
 	camp_context = camp
 	var next_temp: float = clampf(body_temp + get_overnight_body_temp_shift(day), MIN_BODY_TEMP, MAX_BODY_TEMP)
@@ -3231,8 +3384,8 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	if infection_suppressed_days > 0:
 		infection_suppressed_days -= 1
 		vitals_dirty = true
-	elif infection >= INFECTION_STAGE_INFECTED and infection < MAX_INFECTION:
-		infection = mini(MAX_INFECTION, infection + DAILY_INFECTION_GROWTH)
+	elif get_night_infection_gain() > 0:
+		infection += get_night_infection_gain()
 		vitals_dirty = true
 	if turn_end_vital_drain_enabled:
 		var prev_hunger: int = hunger
@@ -3283,7 +3436,7 @@ func is_thaw_eve() -> bool:
 
 ## 전투에서 적이 한 체 늘 때마다 오르는 포위 보정의 한도
 func get_surround_max() -> int:
-	return _get_difficulty_int("surround_max")
+	return 0 if get_relic_effect("ignore_surround") > 0 else _get_difficulty_int("surround_max")
 
 
 ## 그날의 위기. 없으면 빈 Dictionary (CrisisSystem.get_crisis 참고)
@@ -3941,7 +4094,22 @@ func set_infection(value: int) -> void:
 		_emit_vitals_changed()
 
 func modify_infection(delta: int) -> void:
-	set_infection(infection + delta)
+	set_infection(infection + get_infection_gain(delta))
+
+
+## 유물까지 따진 실제 감염 증가량. 화면과 보고에도 이 값을 쓴다. 줄어드는 값은 그대로 둔다.
+func get_infection_gain(amount: int) -> int:
+	var cut_pct: int = get_relic_effect("infection_cut_pct")
+	return amount if amount <= 0 or cut_pct <= 0 else maxi(1, roundi(amount * (100 - cut_pct) / 100.0))
+
+
+## 오늘 밤 오르는 감염. 억제 중이면 0이다. 유물이 올리는 몫은 진행 단계 직전에서 멈춘다.
+func get_night_infection_gain() -> int:
+	if infection_suppressed_days > 0:
+		return 0
+	if infection >= INFECTION_STAGE_INFECTED:
+		return mini(MAX_INFECTION - infection, get_infection_gain(DAILY_INFECTION_GROWTH))
+	return mini(INFECTION_STAGE_INFECTED - 1 - infection, get_infection_gain(get_relic_effect("night_infection")))
 
 static func get_infection_stage(value: int) -> StringName:
 	if value >= INFECTION_STAGE_CRITICAL:
@@ -4438,6 +4606,7 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"infection_suppressed_days": infection_suppressed_days,
 		"died_of_infection": died_of_infection,
 		"move_spawn_day": move_spawn_day,
+		"light_move_day": light_move_day,
 		"has_shelter": has_shelter,
 		"crisis_from_day": crisis_from_day,
 		"save_mode": String(save_mode),
@@ -4672,6 +4841,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	infection_suppressed_days = next_suppressed_days
 	died_of_infection = bool(data.get("died_of_infection", false))
 	move_spawn_day = maxi(0, int(data.get("move_spawn_day", 0)))
+	light_move_day = maxi(0, int(data.get("light_move_day", 0)))
 	has_shelter = next_has_shelter
 	crisis_from_day = maxi(0, int(data.get("crisis_from_day", day + CrisisSystem.WARNING_DAYS)))
 	last_frostbite_loss = 0
@@ -5296,8 +5466,8 @@ func _describe_infection_effects() -> String:
 		parts.append("하루 체력 -%d" % get_infection_daily_hp_loss())
 	var rest_pct: int = RestRecovery.FACTOR_PCT[get_infection_stage(infection)]
 	parts.append("수면 회복 %d%%" % rest_pct if rest_pct > 0 else "수면 회복 없음")
-	if infection_suppressed_days <= 0 and infection < MAX_INFECTION:
-		parts.append("하루 감염 +%d" % DAILY_INFECTION_GROWTH)
+	if get_night_infection_gain() > 0:
+		parts.append("하루 감염 +%d" % get_night_infection_gain())
 	return " · ".join(parts)
 
 
@@ -5676,6 +5846,11 @@ static func get_fire_noise(card_id: String) -> int:
 	return int(_get_item_definition(card_id).get("fire_noise", 0))
 
 
+## 유물까지 따진 총소리 크기. 소음기가 있어도 소리가 아주 사라지지는 않는다.
+func get_shot_noise(card_id: String) -> int:
+	return maxi(mini(1, get_fire_noise(card_id)), get_fire_noise(card_id) - get_relic_effect("gun_noise_cut"))
+
+
 ## 전투에서 쓰는 무기. 장착한 것이 없거나 탄약이 떨어진 총이면 가방에서 공격력이 가장 높은 근접 무기를 꺼내 쓴다. 맨손이면 빈 값.
 func get_combat_weapon() -> Dictionary:
 	var equipped: Dictionary = get_equipped_item("weapon")
@@ -5902,6 +6077,10 @@ func add_relic(relic: Dictionary) -> bool:
 	_relics.append(copy)
 	_unseen_relic_ids.append(rid)
 	_sync_source_stat_modifiers()
+	var ap_bonus: int = int(copy.get("max_ap_bonus", 0))
+	if ap_bonus > 0: # 최대 행동력은 저장되므로 얻을 때 한 번만 더한다
+		max_ap += ap_bonus
+		restore_ap(ap_bonus)
 	stats_changed.emit(get_core_stat_details())
 	relic_added.emit(copy.duplicate(true))
 	return true
@@ -5968,8 +6147,32 @@ func get_relic_effect(key: String) -> int:
 	return total
 
 
+## 지금 든 무기와 체력에 따라 달라지는 유물 공격 보정. 전투 중에는 전투의 체력을 넘긴다.
+func get_relic_attack_bonus(at_hp: int = hp) -> int:
+	var weapon: Dictionary = get_combat_weapon()
+	var bonus: int = get_relic_effect("unarmed_attack") if weapon.is_empty() else 0
+	if not is_firearm(str(weapon.get("id", ""))) or is_empty_firearm(weapon):
+		bonus += get_relic_effect("melee_attack")
+	return bonus + (get_relic_effect("low_hp_power") if is_bleeding(at_hp) else 0)
+
+
+## 판정에 더하는 유물 보정. check_key는 그 판정만 올리는 유물 키다.
+func get_relic_check_bonus(check_key: String = "") -> int:
+	return (get_relic_effect("low_hp_power") if is_bleeding() else 0) + (get_relic_effect(check_key) if not check_key.is_empty() else 0)
+
+
+## 짐이 가벼우면 하루 첫 이동의 행동력을 조금 돌려준다. 돌려준 양을 반환한다.
+func refund_light_move() -> int:
+	var refund: int = get_relic_effect("light_move")
+	if refund <= 0 or light_move_day == day or get_card_count() > LIGHT_MOVE_MAX_CARDS:
+		return 0
+	light_move_day = day
+	restore_ap(refund)
+	return refund
+
+
 func get_relic_bonuses() -> Dictionary:
-	var attack_bonus: int = 0
+	var attack_bonus: int = get_relic_attack_bonus()
 	var defense_bonus: int = 0
 	var scavenge_pct: int = 0
 	var flee_pct: int = 0
