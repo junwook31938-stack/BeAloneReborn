@@ -3070,14 +3070,15 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	# GDD v0.3.6: 완만한 외기 온도 하강(0.6℃/일), 저온 노출 시 체온 점진 하강,
 	# 그리고 허기·갈증·체온 임계치 이하 시에만 HP 감소를 연동한다.
 	var vitals_dirty: bool = false
+	# 지난밤의 추위는 기온을 새 날로 바꾸기 전에 정한다. 그래야 턴 종료 창의 예상과 같다
+	var body_shift: float = get_overnight_body_temp_shift(day - 1)
+	last_frostbite_loss = CrisisSystem.get_frostbite_loss(self, get_felt_temp(day - 1), day - 1)
+	camp_context = {} # 잠자리 정보는 그 밤에만 쓴다
 	var next_outdoor: float = clampf(outdoor_temp - DAILY_OUTDOOR_TEMP_DROP * float(_get_difficulty_int("outdoor_drop_pct")) / 100.0, MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
 	next_outdoor = maxf(next_outdoor, _get_thaw_temp())
 	if not is_equal_approx(next_outdoor, outdoor_temp):
 		outdoor_temp = next_outdoor
 		vitals_dirty = true
-	var body_shift: float = get_overnight_body_temp_shift(day - 1)
-	last_frostbite_loss = CrisisSystem.get_frostbite_loss(self, get_felt_temp(day - 1), day - 1)
-	camp_context = {} # 잠자리 정보는 그 밤에만 쓴다
 	if last_frostbite_loss > 0:
 		hp = maxi(MIN_VITAL, hp - last_frostbite_loss)
 		vitals_dirty = true

@@ -2141,6 +2141,7 @@ func _initialize() -> void:
 	await _test_traces_and_noise(gs_script, hud_script)
 	await _test_site_info(gs_script, hud_script)
 	await _test_day_popover(gs_script, hud_script)
+	await _test_night_cold_preview(gs_script, hud_script)
 	_test_threat_rules(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
@@ -6333,6 +6334,28 @@ func _test_threat_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.set_locale_code("ko")
 	_free_board(board)
 	print("[PASS] 좀비와 약탈자의 추적, 먼 적 정리, 포위와 거점 방어, 마지막 날 날씨 확인")
+
+
+# 밤의 추위는 그날 보이던 기온으로 정하므로, 턴 종료 창의 예상과 실제 결과가 늘 같다
+func _test_night_cold_preview(gs_script: GDScript, _hud_script: GDScript) -> void:
+	for difficulty: StringName in gs_script.DIFFICULTY_IDS:
+		for has_shelter: bool in [false, true]:
+			var gs = gs_script.new()
+			gs.set_difficulty(difficulty)
+			gs.reset_state(false)
+			for day: int in range(1, gs.target_survival_days):
+				gs.hp = 60
+				gs.hunger = 90
+				gs.thirst = 90
+				gs.body_temp = 36.5
+				gs.has_shelter = has_shelter
+				var preview: Dictionary = gs.preview_rest()
+				var temp_shift: float = gs.get_overnight_body_temp_shift()
+				gs.advance_day(false)
+				assert(gs.hp - 60 == preview["hp_delta"], "%s %d일차 밤(거점 %s) 예상 체력 %d, 실제 %d" % [difficulty, day, has_shelter, preview["hp_delta"], gs.hp - 60])
+				assert(is_equal_approx(gs.body_temp, 36.5 + temp_shift), "%s %d일차 밤의 체온 변화가 예상과 다름: %s" % [difficulty, day, gs.body_temp - 36.5])
+			gs.free()
+	print("[PASS] 턴 종료 창의 예상과 실제 밤 추위 일치 확인")
 
 
 # 첫 플레이 안내: 쉬움의 첫 3일에만, 한 번에 하나씩, 알려 준 행동을 하면 다음으로 넘어간다
