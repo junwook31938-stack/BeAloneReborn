@@ -48,5 +48,6 @@ static func apply(table: Array[Dictionary], hint: StringName) -> Array[Dictionar
 		return table
 	for entry: Dictionary in table:
 		if get_kind(entry) == hint:
+			entry["base_weight"] = int(entry["weight"]) # 행운은 원래 가중치로 희귀한지 본다
 			entry["weight"] = roundi(int(entry["weight"]) * (1.0 + float(total) / hinted))
 	return table

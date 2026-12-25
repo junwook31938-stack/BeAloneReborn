@@ -1455,7 +1455,9 @@ func _roll_drop_card(terrain: StringName, poi_type: StringName = &"", luck_pct: 
 	var gear_pct: int = int(state.call("get_gear_drop_pct")) if state != null and state.has_method("get_gear_drop_pct") else 100
 	for entry: Dictionary in table:
 		var is_gear: bool = GameStateScript.infer_equipment_slot({"id": entry["id"]}) in ["weapon", "armor"]
-		entry["weight"] = int(entry.get("weight", 0)) * (gear_pct if is_gear else 100)
+		var scale: int = gear_pct if is_gear else 100
+		entry["base_weight"] = int(entry.get("base_weight", entry.get("weight", 0))) * scale
+		entry["weight"] = int(entry.get("weight", 0)) * scale
 
 	var total_weight: int = 0
 	for entry: Dictionary in table:
@@ -1467,7 +1469,7 @@ func _roll_drop_card(terrain: StringName, poi_type: StringName = &"", luck_pct: 
 	# 채집 행운: |행운|% 확률로 한 번 더 뽑아 양수면 더 희귀한(가중치 낮은) 쪽, 음수면 더 흔한 쪽을 택한다.
 	if luck_pct != 0 and _rng.randi_range(1, 100) <= absi(luck_pct):
 		var alt: Dictionary = _pick_weighted_drop(table, total_weight)
-		var weight_diff: int = int(alt.get("weight", 0)) - int(chosen.get("weight", 0))
+		var weight_diff: int = int(alt.get("base_weight", 0)) - int(chosen.get("base_weight", 0))
 		if weight_diff * signi(luck_pct) < 0:
 			chosen = alt
 

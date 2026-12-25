@@ -230,6 +230,22 @@ func _initialize() -> void:
         for near_field: Vector2i in hex_script.get_neighbors(field_coord):
             assert(field_view.grid.get_terrain(near_field) != &"farmland" or field_view.get_tile_variant_key(&"farmland", near_field) == crop, "이어진 농지는 같은 작물이어야 함: %s" % field_coord)
     assert(crops.size() >= 3, "밭마다 작물이 달라야 함: %d" % crops.size())
+    # 걸어서 지도가 넓어져도 이미 본 밭의 작물은 그대로이고, 새로 이어진 칸도 같은 작물이어야 함
+    for walk_seed: int in range(1, 7):
+        field_view.grid = hex_script.new()
+        field_view.grid.generate_demo_map(8, walk_seed)
+        var seen_crops: Dictionary = {}
+        for walk_step: int in range(0, 40, 2):
+            field_view.grid.expand_around(Vector2i(walk_step, 0) if walk_seed % 2 == 1 else Vector2i(0, walk_step))
+            for walked: Vector2i in field_view.grid.get_all_coords():
+                if field_view.grid.get_terrain(walked) != &"farmland":
+                    continue
+                var walked_crop: StringName = field_view.get_tile_variant_key(&"farmland", walked)
+                assert(seen_crops.get(walked, walked_crop) == walked_crop, "지도가 넓어져도 작물이 바뀌면 안 됨: %d %s" % [walk_seed, walked])
+                seen_crops[walked] = walked_crop
+        for walked: Vector2i in seen_crops:
+            for near_walked: Vector2i in hex_script.get_neighbors(walked):
+                assert(seen_crops.get(near_walked, seen_crops[walked]) == seen_crops[walked], "이어진 농지는 같은 작물이어야 함: %d %s" % [walk_seed, walked])
     field_view.free()
     var variant_view: Node2D = ux_view.get_script().new()
     variant_view.grid = ux_view.grid

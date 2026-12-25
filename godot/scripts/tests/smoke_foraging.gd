@@ -460,6 +460,10 @@ func _initialize() -> void:
     assert(LootHint.get_hint(&"tent", 11, Vector2i.ZERO) == LootHint.NONE and hint_counts.has(LootHint.NONE), "힌트는 폐가에만 있고, 힌트 없는 집도 있어야 함")
     for hint_kind: StringName in LootHint.NOTES:
         assert(hint_parts[hint_kind] > 0.6 and absf(hint_mix[hint_kind] - base_mix[hint_kind]) < 0.03, "색 힌트의 비율이 어긋남: %s %s %s" % [hint_kind, hint_mix, base_mix])
+    # 행운은 힌트로 올린 가중치가 아니라 원래 가중치로 희귀한지 본다
+    for hint_entry: Dictionary in LootHint.apply(sys.get_poi_drop_table(&"house"), LootHint.MEDICINE):
+        var plain_entry: Dictionary = house_table.filter(func(entry: Dictionary) -> bool: return entry["id"] == hint_entry["id"])[0]
+        assert(int(hint_entry.get("base_weight", hint_entry["weight"])) == int(plain_entry["weight"]), "행운 판정의 가중치가 원래 표와 다름: %s" % hint_entry["id"])
     assert(house_ids.has("canned_food") and house_ids.has("bandage") and house_ids.has("water_bottle"), "폐가(POI_HOUSE) 드롭 테이블에는 도시 보급품(통조림/붕대/생수병)이 포함되어야 함")
 
     # 한글명 헬퍼 검증

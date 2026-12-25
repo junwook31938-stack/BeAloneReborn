@@ -2205,18 +2205,33 @@ func get_tile_variant_key(terrain: StringName, coord: Vector2i) -> StringName:
 	return _pick_variant(toned, count, coord)
 
 
-## 이어진 농지는 한 밭으로 보고 같은 작물을 그린다. 밭의 가장 앞 칸으로 작물을 고르므로 이어해도 같다.
+var _field_firsts: Dictionary = {} # 농지 칸 → 그 밭의 가장 앞 칸
+var _field_firsts_key: Array = []
+
+
+## 이어진 농지는 한 밭으로 보고 같은 작물을 그린다. 밭의 가장 앞 칸으로 작물을 고른다.
+## 아직 만들지 않은 칸까지 시드로 따지므로, 지도가 넓어지거나 이어해도 작물이 바뀌지 않는다.
 func _get_field_index(coord: Vector2i, count: int) -> int:
-	var first: Vector2i = coord
-	var field: Dictionary = {coord: true}
-	var open: Array[Vector2i] = [coord]
-	while not open.is_empty():
-		for near: Vector2i in HexGrid.get_neighbors(open.pop_back()):
-			if not field.has(near) and grid.get_terrain(near) == HexGrid.TERRAIN_FARMLAND:
-				field[near] = true
-				open.append(near)
-				first = near if near < first else first
-	return posmod(hash([grid.map_seed, first.x, first.y, "field"]), count)
+	var map_key: Array = [grid.map_seed, grid.is_terrain_clustered]
+	if _field_firsts_key != map_key:
+		_field_firsts_key = map_key
+		_field_firsts.clear()
+	if not _field_firsts.has(coord):
+		var first: Vector2i = coord
+		var field: Dictionary = {coord: true}
+		var open: Array[Vector2i] = []
+		if grid.is_field_ground(coord):
+			open.append(coord)
+		while not open.is_empty():
+			for near: Vector2i in HexGrid.get_neighbors(open.pop_back()):
+				if not field.has(near) and grid.is_field_ground(near):
+					field[near] = true
+					open.append(near)
+					first = near if near < first else first
+		for part: Vector2i in field:
+			_field_firsts[part] = first
+	var start: Vector2i = _field_firsts[coord]
+	return posmod(hash([grid.map_seed, start.x, start.y, "field"]), count)
 
 
 ## 언덕과 산은 옆에 있는 땅과 비슷한 색으로 그린다. 황무지에 닿아 있거나, 황무지에 닿은 언덕·산과 이어져 있으면 흙빛이고 나머지는 풀빛이다.

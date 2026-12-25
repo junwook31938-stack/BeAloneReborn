@@ -551,16 +551,25 @@ func get_terrain_vision_bonus(coord: Vector2i) -> int:
 	return int((TERRAIN_TABLE[terrain] as Dictionary).get("vision_bonus", 0))
 
 
+func _get_variant_roll(coord: Vector2i) -> float:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	var source: Vector2i = _get_terrain_patch(coord) if is_terrain_clustered else coord # 덩어리째 같은 지형으로 바꾼다
+	rng.seed = hash([map_seed, source.x, source.y, "terrain_variant"])
+	return rng.randf()
+
+
+## 농지가 될 수 있는 땅인지. 시드로만 정하므로 아직 만들지 않은 칸도 알 수 있다.
+func is_field_ground(coord: Vector2i) -> bool:
+	return _get_variant_roll(coord) < float(TERRAIN_VARIANTS[TERRAIN_PLAIN][0][1])
+
+
 ## 도로·이벤트·시설은 그대로 두고 지형만 신규 지형으로 바꾼다.
 ## 좌표별 별도 난수를 써서 기존 시드의 강·도로·적 배치가 바뀌지 않는다.
 func _apply_terrain_variant(coord: Vector2i) -> void:
 	var terrain: StringName = get_terrain(coord)
 	if coord == Vector2i.ZERO or is_road_tile(coord) or not TERRAIN_VARIANTS.has(terrain):
 		return
-	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	var source: Vector2i = _get_terrain_patch(coord) if is_terrain_clustered else coord # 덩어리째 같은 지형으로 바꾼다
-	rng.seed = hash([map_seed, source.x, source.y, "terrain_variant"])
-	var roll: float = rng.randf()
+	var roll: float = _get_variant_roll(coord)
 	for option: Array in TERRAIN_VARIANTS[terrain] as Array:
 		if roll < float(option[1]):
 			(_tiles[coord] as Dictionary)["terrain"] = option[0]
