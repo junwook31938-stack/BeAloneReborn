@@ -43,6 +43,15 @@ def tent(p): a_tent(p,575,800,470,u=6)
 def horn(p):
     p.shape(box(236,520,120,170,30),'#c98549',K,20); p.shape(curve([(280,430,1),(640,240,1),(640,800,1),(280,610,1)],True,.02),'#f0b04a',K,50); p.shape(oval(640,520,70,284),'#fbe3a8',K,30); p.shape(curve([(330,640,1),(420,680,1),(450,850),(360,860)]),'#c98549',K,14)
     for r,w in((130,24),(230,24)): p.line([(700+r*math.cos(a/10),520+r*1.15*math.sin(a/10)) for a in range(-9,10,3)],w,(217,80,63))
+def prints(p):
+    """흔적: 왼발과 오른발의 장화 자국"""
+    def one_print(x,y,a,s,m):
+        p.c.save(); p.c.translate(x,y); p.c.rotate(a); p.c.scale(s*m,s)
+        p.shape(curve([(-20,-250),(70,-262),(128,-190),(126,-70),(84,40),(70,92,1),(-78,92,1),(-92,20),(-118,-90),(-96,-196)]),'#b26f3d',K,34)
+        p.shape(curve([(-74,136,1),(72,136,1),(84,210),(40,268),(-34,268),(-82,212)]),'#b26f3d',K,24)
+        for yy,w in((-170,74),(-100,82),(-30,70),(40,52)): p.line([(-w+4,yy+10),(4,yy-12),(w+4,yy+10)],26,INK,215)
+        p.line([(-38,200),(42,200)],26,INK,215); p.c.restore()
+    one_print(296,622,-10,1.36,1); one_print(728,402,12,1.36,-1)
 def shield(p,c='#5f8fb0'):
     q=curve([(512,130,1),(660,210),(850,220,1),(836,520),(720,760),(512,900,1),(304,760),(188,520),(174,220,1),(364,210)],True,.12); p.shape(q,c,K,50); m=skia.Path(q); m.transform(skia.Matrix().setScale(.72,.72,512,500)); p.shape(m,'#e9d9a8',12,30); p.c.save(); p.c.clipPath(m,True); p.fill(skia.Path().addRect(skia.Rect.MakeLTRB(512,0,1024,1024)),c); p.c.restore(); p.line(m,12)
 def terrain(p):
@@ -97,7 +106,7 @@ def cup(p):
     p.shape(curve([(270,170,1),(754,170,1),(720,480),(570,620),(454,620),(304,480)]),'#f6bf3c',K*1.6,60); p.shape(box(512,700,100,170,10),'#e0a22e',K*1.6,16); p.shape(box(512,820,400,110,24),'#a4632f',K*1.6,18)
 def door(p): p.shape(box(420,512,480,760,30),'#b26f3d',K*1.6,40); p.shape(box(420,512,330,610,16),'#8b4f2c',K,14); p.fill(oval(530,530,34),(246,200,90)); q=curve([(620,440,1),(760,440,1),(760,330,1),(950,512,1),(760,694,1),(760,584,1),(620,584,1)],True,0); p.shape(q,'#e2684f',K*1.6,24)
 I=dict(icon_hp=heart,icon_food=food,icon_water=drop,icon_stress=brain,icon_debuff_infection=germ,icon_debuff_food_poisoning=spoiled,icon_body_temp=thermo,icon_bag=pack,icon_menu=gear,icon_ap=bolt,icon_attack=swords,icon_flee=boot2,icon_forage=basket,icon_search=lens,icon_buff_stat_up=lambda p:arrow_badge(p,1),icon_debuff_stat_down=lambda p:arrow_badge(p,0),icon_buff_well_rested=moon,icon_debuff_bleeding=bleed,icon_debuff_high_stress=stress,icon_debuff_hypothermia=snow,icon_debuff_restless=eye2,icon_passive_cover=hedge,icon_passive_ironman=iron,icon_passive_river=river,icon_passive_shelter=tent)
-H=dict(icon_ap=star,icon_bag=pack,icon_defense=shield,icon_food=food,icon_hp=heart,icon_menu=gear,icon_noise=horn,icon_shelter=tent,icon_stress=brain,icon_terrain=terrain,icon_water=drop)
+H=dict(icon_ap=star,icon_bag=pack,icon_defense=shield,icon_food=food,icon_hp=heart,icon_menu=gear,icon_noise=horn,icon_shelter=tent,icon_stress=brain,icon_terrain=terrain,icon_traces=prints,icon_water=drop)
 M=dict(icon_autosave=cloud,icon_continue=play,icon_new_game=dice2,icon_quit=door,icon_records=cup,icon_settings=lambda p:gear(p))
 def one(a):
     d,n,f=a; p=Pic(sum(map(ord,n)),ss=1); q=.86; p.c.translate(512*(1-q),512*(1-q)); p.c.scale(q,q); {'i':I,'h':H,'m':M}[d][n](p)

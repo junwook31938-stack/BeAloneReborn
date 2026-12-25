@@ -66,7 +66,7 @@ const EVENT_VIGNETTES: Dictionary = {
 	&"checkpoint": "vignette_roadblock_barricade.png",
 	&"hunting_trail": "vignette_animal_hunting_trail.png",
 	&"hunt": "vignette_animal_hunting_trail.png",
-	&"tracker_event": "vignette_animal_hunting_trail.png", # 흔적을 따라온 적. 소리를 듣고 온 적은 종 그림을 쓴다
+	&"tracker_event": "vignette_tracker_event.png", # 장화 자국을 쫓는 두 사람. 소리를 듣고 온 적은 종 그림을 쓴다
 	&"shrine_camp": "vignette_abandoned_campsite.png",
 	&"well_spring": "vignette_old_stone_well.png",
 	&"signal_flare": "vignette_signal_flare_box.png",
@@ -5474,7 +5474,7 @@ func _compose_top_status_ribbon() -> void:
 	traces_row.add_theme_constant_override("separation", 5)
 	status_vbox.add_child(traces_row)
 	_top_temp_label.reparent(traces_row, false)
-	var traces_icon: Texture2D = _get_hud_icon("icon_noise")
+	var traces_icon: Texture2D = _get_hud_icon("icon_traces")
 	_traces_box = HBoxContainer.new() # 아이콘과 글자 어느 쪽을 눌러도 설명이 열린다
 	_traces_box.add_theme_constant_override("separation", 5)
 	_traces_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -5734,7 +5734,7 @@ func _fill_popover_sections(sections: Array, width: float) -> void:
 ## 흔적 설명창: 지금 쌓인 양, 흔적이 남는 행동, 쌓였을 때 생기는 일, 줄이는 방법, 그리고 소음과의 차이. 수치는 모두 규칙의 상수에서 읽는다.
 func _build_traces_popover() -> Dictionary:
 	var foraging: ForagingSystem = _foraging_system as ForagingSystem
-	var data: Dictionary = {"icon": _get_hud_icon("icon_noise"), "title": _tr("ui.traces.title", "흔적"), "value": "", "desc": _traces_detail_text}
+	var data: Dictionary = {"icon": _get_hud_icon("icon_traces"), "title": _tr("ui.traces.title", "흔적"), "value": "", "desc": _traces_detail_text}
 	if foraging == null or foraging.traces_limit <= 0:
 		return data
 	var limit: int = foraging.traces_limit
@@ -11687,7 +11687,7 @@ func _ensure_sleep_summary_modal() -> void:
 	_sleep_alert_cards.clear()
 	alert_row.add_child(_create_sleep_alert_card("temp", UiGlyph.make(&"thermometer", 38.0, Color(0.74, 0.27, 0.20))))
 	alert_row.add_child(_create_sleep_alert_card("enemy", _create_icon_rect(_get_enemy_piece_texture("zombie"), 38.0)))
-	alert_row.add_child(_create_sleep_alert_card("traces", _create_icon_rect(_get_hud_icon("icon_noise"), 38.0)))
+	alert_row.add_child(_create_sleep_alert_card("traces", _create_icon_rect(_get_hud_icon("icon_traces"), 38.0)))
 
 	# 2) 상태 변화 | 야간 이벤트
 	var two_col: HBoxContainer = HBoxContainer.new()
@@ -12032,12 +12032,12 @@ func _refresh_menu_history_display() -> void:
 		var e: Dictionary = entries[idx] as Dictionary
 		var st: String = str(e.get("state", "ended"))
 		var st_label: String = "승리 · %s" % _get_ending_title(_get_entry_ending_id(e)) if st == "victory" else ("사망" if st == "game_over" else "중단")
-		lines.append("#%d [%s] Day %d · %s" % [
+		lines.append(_tr("ui.record.line", "#%d [%s] %d일차 · %s", [
 			idx + 1,
 			st_label,
 			int(e.get("day", 1)),
 			str(e.get("end_reason", "")),
-		])
+		]))
 	_menu_history_label.text = "\n".join(lines)
 
 
