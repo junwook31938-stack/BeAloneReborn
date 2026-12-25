@@ -1,0 +1,71 @@
+class_name SightingSystem
+extends RefCounted
+## 시야에서 벗어난 적을 마지막으로 본 칸에 남기는 표시. 적의 실제 위치가 아니라 플레이어의 기억이며, 규칙에는 영향을 주지 않는다.
+## 표시는 HexGrid.sightings에 {칸: {"type", "label", "threat", "day"}}로 두고, 적의 entity에는 자기 표시가 있는 칸을 seen_at으로 적는다.
+
+const KEEP_DAYS: int = 3 # 이만큼 날이 지나면 잊는다
+
+
+static func get_visible_enemy_coords(grid: HexGrid) -> Array[Vector2i]:
+	var coords: Array[Vector2i] = []
+	for entry: Dictionary in grid.get_hostile_entities():
+		if grid.get_visibility(entry["coord"]) == HexGrid.VisibilityState.VISIBLE:
+			coords.append(entry["coord"])
+	return coords
+
+
+## enemy_coord에 있는 적의 표시를 그 칸에 남긴다. 같은 적의 예전 표시는 지운다.
+static func remember(grid: HexGrid, enemy_coord: Vector2i) -> void:
+	var ent: Dictionary = grid.get_hostile_entity_at(enemy_coord)
+	if ent.is_empty():
+		return
+	if ent.get("seen_at", null) is Vector2i:
+		grid.sightings.erase(ent["seen_at"])
+	grid.sightings[enemy_coord] = {"type": str(ent["type"]), "label": str(ent.get("label", "")), "threat": str(ent.get("threat", "")), "day": grid._get_current_day()}
+	(grid._tiles[enemy_coord] as Dictionary)["entity"]["seen_at"] = enemy_coord
+
+
+## 다시 보인 적의 표시, 지금 보이는 칸의 표시, 오래된 표시를 지운다.
+static func refresh(grid: HexGrid) -> void:
+	if grid.sightings.is_empty():
+		return
+	for coord: Vector2i in get_visible_enemy_coords(grid):
+		var ent: Dictionary = (grid._tiles[coord] as Dictionary)["entity"]
+		if ent.has("seen_at"):
+			grid.sightings.erase(ent["seen_at"])
+			ent.erase("seen_at")
+	for coord: Vector2i in grid.sightings.keys():
+		if grid.get_visibility(coord) == HexGrid.VisibilityState.VISIBLE or _get_age(grid, coord) >= KEEP_DAYS:
+			grid.sightings.erase(coord)
+
+
+## 이 칸에 보여 줄 표시. 없으면 빈 Dictionary. age는 본 뒤로 지난 날 수다.
+static func get_at(grid: HexGrid, coord: Vector2i) -> Dictionary:
+	if not grid.sightings.has(coord) or grid.get_visibility(coord) == HexGrid.VisibilityState.VISIBLE or _get_age(grid, coord) >= KEEP_DAYS:
+		return {}
+	return (grid.sightings[coord] as Dictionary).merged({"age": _get_age(grid, coord)})
+
+
+static func _get_age(grid: HexGrid, coord: Vector2i) -> int:
+	return maxi(0, grid._get_current_day() - int(grid.sightings[coord]["day"]))
+
+
+# ==============================================================================
+# 저장
+# ==============================================================================
+static func export_sightings(grid: HexGrid) -> Array:
+	return grid.sightings.keys().map(func(coord: Vector2i) -> Array:
+		var seen: Dictionary = grid.sightings[coord]
+		return [coord.x, coord.y, seen["type"], seen["label"], seen["threat"], seen["day"]])
+
+
+## 표시가 없던 구버전 세이브는 빈 채로 시작한다.
+static func import_sightings(grid: HexGrid, raw: Variant) -> void:
+	grid.sightings.clear()
+	if not raw is Array:
+		return
+	for entry: Variant in raw:
+		if entry is Array and (entry as Array).size() >= 6 and HexGrid.is_hostile_entity_type(StringName(str(entry[2]))):
+			var coord: Vector2i = Vector2i(int(entry[0]), int(entry[1]))
+			if grid.has_tile(coord):
+				grid.sightings[coord] = {"type": str(entry[2]), "label": str(entry[3]), "threat": str(entry[4]), "day": int(entry[5])}
