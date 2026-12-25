@@ -1,7 +1,7 @@
-"""받은 시트(회색 배경)를 특수 타일, 숲 타일, 폐가(오두막) 그림으로 자른다.
+"""받은 시트(회색 배경)를 특수 타일, 지형 타일, 폐가(오두막) 그림으로 자른다.
 
-실행: python sheets_import.py 원본폴더 [special|forest|house]
-원본은 docs/ui_refs의 Gemini_Generated_Image (3)~(6).png이다. 바꾸지 않고 읽기만 한다.
+실행: python sheets_import.py 원본폴더 [special|tiles|house] (tiles 뒤에 지형 이름을 적으면 그 지형만)
+원본은 docs/ui_refs의 Gemini_Generated_Image (3)~(21).png이다. 바꾸지 않고 읽기만 한다.
 """
 import os
 import sys
@@ -37,13 +37,31 @@ HOUSE_SCALE = 0.65 # 열 채의 크기 비율을 유지하려고 같은 배율�
 HOUSE_POCKETS = {5: [(2520, 455, 2610, 600)]}
 FEET_Y = 408
 # 시트에서 쓰지 않는 칸(왼쪽 위부터 1번). 사용자 결정 2026-12-25
-FOREST_SKIP = {4, 5, 8} # 연못, 오솔길, 시냇물: 옆 칸에서 끊기고 진짜 강과 길로 보인다
 HOUSE_SKIP = {2, 3} # 창문에 불이 켜져 있어 폐가와 맞지 않는다
 
+# 타일 시트는 모두 5열 2행이고 육각형 위치가 같다. 좌표는 폭 2688 기준이다
+SHEET_WIDTH = 2688
 HEX_CENTERS_X = [348.0, 845.9, 1343.8, 1841.7, 2339.6]
 HEX_CENTERS_Y = [475.5, 1038.5]
 HEX_RADIUS = 247.0
 TILE_RADIUS = 230.0 # 게임은 반지름 213까지만 보여 주므로 시트의 갈색 테두리는 화면에 나오지 않는다
+# 지형: [(원본 번호, 쓰는 칸들)]. 칸은 왼쪽 위부터 1번이고, 적은 순서대로 _v4_01부터 번호가 붙는다
+TILES = {
+    # 연못, 오솔길, 시냇물 칸은 옆 칸에서 끊기고 진짜 강과 길로 보여 뺀다(사용자 결정 2026-12-25)
+    "forest": [(5, (1, 2, 3, 6, 7, 9, 10)), (21, (5, 9, 10))],
+    "plain": [(7, range(1, 11))],
+    "hill": [(8, range(1, 11))], # (9)도 언덕이지만 가운데가 평평해 평지와 구별되지 않는다
+    "hill_dry": [(17, (2, 5, 9))],
+    # 가운데가 빈 2, 7번은 지나갈 수 있어 보여 뺀다. 눈은 바위색으로, 땅은 옆 지형의 색으로 바꾼다
+    "mountain": [(10, (1, 3, 4, 5, 6, 8, 9, 10))],
+    "mountain_dry": [(10, (1, 3, 4, 5, 6, 8, 9, 10))],
+    "marsh": [(12, (1, 2, 3, 4, 5, 8, 9, 10))], # 6번은 다리, 7번은 시냇물
+    "farmland": [(13, (1, 3, 4, 5, 7, 8, 9))], # 2, 6, 10번은 칸을 가로지르는 길
+    "ruins": [(14, range(1, 11))],
+    "city": [(15, (1, 2, 3, 4, 5, 6, 7, 8, 10))], # 9번은 밭이라 농지로 보인다
+    "wasteland": [(17, (1, 3, 4, 6, 7, 8, 10))],
+}
+SLAB = {17: (18.0, 241.0)} # 아래 옆면이 그려진 시트: (위로 옮길 거리, 육각형 반지름). 옆면이 화면에 나오지 않게 한다
 
 
 def read(folder: str, number: int) -> np.ndarray:
@@ -143,25 +161,159 @@ def house(folder: str) -> None:
         figure = trimmed(cut_out(sheet, box, HOUSE_POCKETS.get(index + 1, [])))
         save(place(scaled(figure, HOUSE_SCALE)), "miniatures", f"poi_house_v4_{number:02d}.png")
 
+SMEARED = {7, 8, 21} # 9번 칸 아래에 흰 얼룩이 남은 시트
 
-def forest(folder: str) -> None:
-    sheet = Image.open(os.path.join(folder, SOURCE % 5)).convert("RGB")
-    ratio = HEX_RADIUS / TILE_RADIUS
+
+def open_sheet(folder: str, number: int) -> Image.Image:
+    sheet = Image.open(os.path.join(folder, SOURCE % number)).convert("RGB")
+    if number in SMEARED: # 왼쪽 위의 풀밭을 옮겨 덮는다
+        x, y, w, h = [round(v * sheet.width / 2720) for v in (1836, 1222, 54, 62)]
+        patch = sheet.crop((x - 30, y - 34, x - 30 + w, y - 34 + h))
+        soft = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(soft).ellipse((5, 4, w - 5, h - 4), fill=255)
+        sheet.paste(patch, (x, y), soft.filter(ImageFilter.GaussianBlur(3)))
+    return sheet
+
+
+def hexagon_mask() -> Image.Image:
     corners = [(SIZE / 2 + TILE_RADIUS * np.sin(a), SIZE / 2 - TILE_RADIUS * np.cos(a)) for a in np.arange(6) * np.pi / 3]
     mask = Image.new("L", (SIZE * 4, SIZE * 4), 0)
     ImageDraw.Draw(mask).polygon([(x * 4, y * 4) for x, y in corners], fill=255)
-    mask = mask.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
-    for number, index in enumerate(kept(FOREST_SKIP), 1):
-        x, y = HEX_CENTERS_X[index % 5], HEX_CENTERS_Y[index // 5]
-        half = SIZE / 2 * ratio
-        tile = sheet.resize((SIZE, SIZE), Image.Resampling.LANCZOS, box=(x - half, y - half, x + half, y + half))
-        tile.putalpha(mask)
-        save(tile, "tiles", f"tile_forest_v4_{number:02d}.png")
-        if number == 1:
-            save(tile, "tiles", "tile_forest.png") # 번호 없는 그림은 01번의 복사본이다
+    return mask.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+
+
+def cell(sheet: Image.Image, number: int, index: int) -> Image.Image:
+    unit = sheet.width / SHEET_WIDTH
+    lift, radius = SLAB.get(number, (0.0, HEX_RADIUS))
+    x, y = HEX_CENTERS_X[index % 5] * unit, (HEX_CENTERS_Y[index // 5] - lift) * unit
+    half = SIZE / 2 * radius / TILE_RADIUS * unit
+    return sheet.resize((SIZE, SIZE), Image.Resampling.LANCZOS, box=(x - half, y - half, x + half, y + half))
+
+
+def blur(values: np.ndarray, sigma: float) -> np.ndarray:
+    return ndi.gaussian_filter(values, (sigma, sigma) + (0,) * (values.ndim - 2), mode="reflect")
+
+
+def recolor_mountain(tile: Image.Image, dry: bool) -> Image.Image:
+    p = np.asarray(tile).astype(np.float32)
+    light = p.mean(2, keepdims=True)
+    # 눈: 밝고 푸른 곳. 산에 눈을 그리지 않는 규칙에 맞춰 밝은 바위색으로 눌러 준다
+    snow = np.clip((p[..., 2:] - p[..., :1] + 9) / 12, 0, 1) * np.clip((light - 118) / 30, 0, 1)
+    rock = np.array([1.05, 1.0, 0.95], np.float32) * (132 + (light - 140) * 0.3)
+    p = p * (1 - blur(snow, 1.0)) + rock * blur(snow, 1.0)
+    light = p.mean(2, keepdims=True)
+    if dry: # 황무지 옆: 전체를 붉은 흙빛으로
+        p = p * 0.45 + light * np.array([1.22, 0.98, 0.76], np.float32) * 0.55
+    else: # 풀밭 옆: 누런 땅만 풀빛으로
+        ground = blur(np.clip((p[..., :1] - p[..., 2:] - 34) / 16, 0, 1) * np.clip((light - 80) / 30, 0, 1), 1.2)
+        p = p * (1 - ground) + light * np.array([1.06, 1.12, 0.62], np.float32) * ground
+    return Image.fromarray(np.clip(p, 0, 255).astype(np.uint8))
+
+
+# 호수: 시트(11)는 칸마다 물색과 물가 모양이 달라 이어 붙일 수 없다. 물 부분만 오려 한 색으로 맞춘 뒤 섞고,
+# 물가는 여섯 변에 고르게 두른다(hex_map_view의 _draw_connected_lake가 뭍 쪽 변의 물가만 골라 쓴다)
+WATER_PATCHES = [(0, -95, -65, 190, 100), (3, -110, -75, 170, 100), (5, -190, 10, 380, 110), (6, -190, -115, 380, 120), (8, -120, -55, 240, 110)]
+WATER_COLOR = np.array([94.0, 157.0, 187.0], np.float32)
+SHORE = 0.80 # 물가선의 자리(가운데 0, 변 1)
+
+
+def water(sheet: Image.Image, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    total, weight = np.zeros((SIZE, SIZE, 3), np.float32), np.full((SIZE, SIZE, 1), 1e-4, np.float32)
+    grid = [(x, y) for y in range(20, SIZE + 60, 84) for x in range(0, SIZE + 120, 130)]
+    for x, y in grid:
+        index, left, top, width, height = WATER_PATCHES[rng.integers(len(WATER_PATCHES))]
+        x0, y0 = HEX_CENTERS_X[index % 5] + left, HEX_CENTERS_Y[index // 5] + top
+        part = np.asarray(sheet.crop([round(v) for v in (x0, y0, x0 + width, y0 + height)])).astype(np.float32)
+        if rng.random() < 0.5:
+            part = part[:, ::-1]
+        part = part - blur(part, 26) # 물결 선과 붓 자국만 남긴다
+        yy, xx = np.mgrid[:part.shape[0], :part.shape[1]]
+        soft = np.minimum(np.minimum(xx, part.shape[1] - 1 - xx) / 40, np.minimum(yy, part.shape[0] - 1 - yy) / 24).clip(0, 1)[..., None] ** 2 + 1e-5
+        x, y = int(x + rng.integers(-25, 26) - part.shape[1] / 2), int(y + rng.integers(-12, 13) - part.shape[0] / 2)
+        a, b, c, d = max(x, 0), max(y, 0), min(x + part.shape[1], SIZE), min(y + part.shape[0], SIZE)
+        if a < c and b < d:
+            own = (slice(b - y, d - y), slice(a - x, c - x))
+            total[b:d, a:c] += (part * soft)[own]
+            weight[b:d, a:c] += soft[own]
+    return WATER_COLOR + total / weight
+
+
+def shore(sheet_water: np.ndarray, grass: np.ndarray, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[:SIZE, :SIZE].astype(np.float32) - SIZE / 2
+    apothem = 213.0 * np.sqrt(3) / 2
+    # 변 쪽으로 잰 거리. 최댓값 대신 부드러운 최댓값을 써서 모서리가 둥글다
+    away = 20 * np.log(sum(np.exp((np.cos(a) * xx + np.sin(a) * yy) / 20) for a in np.arange(6) * np.pi / 3))
+    wave = blur(rng.standard_normal((SIZE, SIZE)).astype(np.float32), 22)
+    away = away + wave / wave.std() * 5 - SHORE * apothem # 0이 물가선, 밖이 +
+    out = sheet_water * (1 - 0.16 * np.clip(1 + away / 26, 0, 1)[..., None]) # 물가 아래 그늘
+    line = lambda at, half: np.clip(half + 0.7 - np.abs(away - at), 0, 1)[..., None]
+    broken = np.clip(blur(rng.standard_normal((SIZE, SIZE)).astype(np.float32), 14) * 60 + 0.4, 0, 1)[..., None]
+    for at, strength in ((-11, 0.75), (-21, 0.45)): # 잔물결
+        out = out * (1 - line(at, 1.0) * broken * strength) + np.array([214, 236, 238], np.float32) * line(at, 1.0) * broken * strength
+    speck = blur(rng.standard_normal((SIZE, SIZE)).astype(np.float32), 2)[..., None] * 60
+    for start, color in ((0, (150, 118, 84)), (7, (208, 180, 130))): # 흙 둑, 모래
+        inside = np.clip(away - start + 0.5, 0, 1)[..., None]
+        out = out * (1 - inside) + (np.array(color, np.float32) + speck) * inside
+    edge = away - 19 - blur(rng.standard_normal((SIZE, SIZE)).astype(np.float32), 5) * 45
+    inside = np.clip(edge + 0.5, 0, 1)[..., None]
+    out = out * (1 - inside) + grass * inside
+    for value, half, strength in ((away, 1.3, 0.9), (edge, 0.7, 0.75)): # 갈색 펜선
+        pen = np.clip(half + 0.7 - np.abs(value), 0, 1)[..., None] * strength
+        out = out * (1 - pen) + np.array([74, 52, 36], np.float32) * pen
+    return out
+
+
+def lakes(folder: str) -> None:
+    sheet, plain = (open_sheet(folder, n) for n in (11, 7))
+    mask = hexagon_mask()
+    for order in range(10):
+        surface = water(sheet, 100 + order)
+        grass = np.asarray(cell(plain, 7, (2, 4, 9)[order % 3])).astype(np.float32)
+        for terrain, picture in (("lake_open", surface), ("lake", shore(surface, grass, 200 + order))):
+            tile = Image.fromarray(np.clip(picture, 0, 255).astype(np.uint8))
+            tile.putalpha(mask)
+            save(tile, "tiles", f"tile_{terrain}_v4_{order + 1:02d}.png")
+            if terrain == "lake" and order == 0:
+                save(tile, "tiles", "tile_lake.png")
+
+
+def river(folder: str) -> None:
+    """이웃한 강이 없는 강 칸 하나짜리 그림: 새 평지 위에 지금 쓰는 곧은 강 조각을 얹는다."""
+    tile = cell(open_sheet(folder, 7), 7, 4).convert("RGBA")
+    piece = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../godot/art/overlays/river_straight_v4_01.png")
+    tile.alpha_composite(Image.open(piece).convert("RGBA"))
+    tile.putalpha(hexagon_mask())
+    save(tile, "tiles", "tile_river.png")
+
+
+def tiles(folder: str, names: list) -> None:
+    mask = hexagon_mask()
+    if not names or "lake" in names:
+        lakes(folder)
+    if not names or "river" in names:
+        river(folder)
+    for terrain in [t for t in names or TILES if t in TILES]:
+        order = 0
+        for number, cells in TILES[terrain]:
+            sheet = open_sheet(folder, number)
+            for one in cells:
+                order += 1
+                tile = cell(sheet, number, one - 1)
+                if number == 10:
+                    tile = recolor_mountain(tile, terrain.endswith("_dry"))
+                tile.putalpha(mask)
+                save(tile, "tiles", f"tile_{terrain}_v4_{order:02d}.png")
+                if terrain == "forest" and order == 1:
+                    save(tile, "tiles", "tile_forest.png") # 번호 없는 그림은 01번의 복사본이다
 
 
 if __name__ == "__main__":
-    jobs = {"special": special, "forest": forest, "house": house}
-    for job in sys.argv[2:] or jobs:
-        jobs[job](sys.argv[1])
+    job = sys.argv[2] if len(sys.argv) > 2 else ""
+    if job in ("", "special"):
+        special(sys.argv[1])
+    if job in ("", "house"):
+        house(sys.argv[1])
+    if job in ("", "tiles"):
+        tiles(sys.argv[1], sys.argv[3:])

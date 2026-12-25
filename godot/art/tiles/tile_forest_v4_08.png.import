@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bs01lysh06sq5"
-path="res://.godot/imported/tile_hill_dry_v4_09.png-ac52606062ea6fda751e66f1bd6da880.ctex"
+uid="uid://ckjmiedifdicl"
+path="res://.godot/imported/tile_forest_v4_08.png-baa7cfa22d4c127db6267430ff9e0b4f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/tiles/tile_hill_dry_v4_09.png"
-dest_files=["res://.godot/imported/tile_hill_dry_v4_09.png-ac52606062ea6fda751e66f1bd6da880.ctex"]
+source_file="res://art/tiles/tile_forest_v4_08.png"
+dest_files=["res://.godot/imported/tile_forest_v4_08.png-baa7cfa22d4c127db6267430ff9e0b4f.ctex"]
 
 [params]
 
