@@ -136,15 +136,19 @@ static func spawn_horde(grid: HexGrid, size: int, direction: int, day: int, raid
 
 
 ## 밤마다 적이 움직이기 전에 부른다. 은엄폐하지 않았으면 떼가 플레이어가 있는 곳으로 방향을 잡는다.
-## 좀비는 흔적을 읽지 못하고, 떼에 섞인 약탈자만 흔적이 많으면 숨어 있어도 따라온다. 떼가 하나라도 방향을 잡았으면 true.
+## 좀비는 흔적을 읽지 못하고, 떼에 섞인 약탈자만 흔적이 많으면 숨어 있어도 따라온다.
+## 숨으면 떼라서 알던 방향만 잃고, 직접 보거나 들은 곳은 잊지 않는다. 떼가 하나라도 방향을 잡았으면 true.
 static func guide_horde(grid: HexGrid, traces: int) -> bool:
 	var is_hidden: bool = grid.is_player_in_cover()
 	var is_chasing: bool = false
 	for entry: Dictionary in grid.get_hostile_entities():
 		if HexGrid.get_entity_members(entry["entity"]).any(is_horde_member):
 			var is_led: bool = not is_hidden or (traces >= HexGrid.TRACES_FOLLOW_MIN and HexGrid._has_member_of(entry["entity"], HexGrid.SEARCHER_TYPES))
-			grid.set_entity_target(entry["coord"], grid.player_coord if is_led else null)
-			is_chasing = is_chasing or is_led
+			if is_led:
+				grid.set_entity_target(entry["coord"], grid.player_coord, true)
+			elif bool(entry["entity"].get("horde_led", false)):
+				grid.set_entity_target(entry["coord"], null)
+			is_chasing = is_chasing or is_led or grid.get_hostile_entity_at(entry["coord"]).get("last_seen_coord") == grid.player_coord
 	return is_chasing
 
 

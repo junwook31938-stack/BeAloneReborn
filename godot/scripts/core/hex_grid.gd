@@ -909,7 +909,8 @@ func set_tile_entity_members(coord: Vector2i, members: Array[Dictionary]) -> voi
 
 
 ## 칸에 있는 적이 찾아갈 곳을 정한다. null이면 찾아가던 곳을 잊는다.
-func set_entity_target(coord: Vector2i, target: Variant) -> void:
+## is_horde_led는 떼라서 알게 된 방향이라는 표시다(entity의 horde_led). 직접 보거나 들으면 지워진다.
+func set_entity_target(coord: Vector2i, target: Variant, is_horde_led: bool = false) -> void:
 	if get_hostile_entity_at(coord).is_empty():
 		return
 	var ent: Dictionary = (_tiles[coord] as Dictionary)["entity"]
@@ -918,6 +919,10 @@ func set_entity_target(coord: Vector2i, target: Variant) -> void:
 		ent["last_seen_coord"] = target
 	else:
 		ent.erase("last_seen_coord")
+	if is_horde_led:
+		ent["horde_led"] = true
+	else:
+		ent.erase("horde_led")
 	grid_changed.emit()
 
 
@@ -1375,6 +1380,7 @@ func spawn_approacher(source: Vector2i, day: int, traces_level: int, spawn_seq: 
 func _lead_enemy_to(coord: Vector2i, source: Vector2i) -> void:
 	var entity: Dictionary = (_tiles[coord] as Dictionary)["entity"]
 	entity["last_seen_coord"] = source
+	entity.erase("horde_led")
 	entity["planned_path"] = [] as Array[Vector2i]
 
 
@@ -1707,6 +1713,7 @@ func record_witnesses(from_coord: Vector2i, to_coord: Vector2i) -> void:
 			continue
 		var ent: Dictionary = (_tiles[coord] as Dictionary)["entity"]
 		ent["last_seen_coord"] = to_coord if is_hiding else from_coord
+		ent.erase("horde_led") # 직접 봤으므로 떼가 방향을 잃어도 기억한다
 		ent["planned_path"] = [] as Array[Vector2i]
 		var is_visible: bool = get_visibility(coord) == VisibilityState.VISIBLE
 		if is_hiding:
@@ -3195,6 +3202,8 @@ func import_tile_progress(data: Dictionary) -> bool:
 				var raw_seen: Variant = ed.get("last_seen_coord", null)
 				if raw_seen is Array and (raw_seen as Array).size() >= 2:
 					((_tiles[coord] as Dictionary)["entity"] as Dictionary)["last_seen_coord"] = Vector2i(int(raw_seen[0]), int(raw_seen[1]))
+					if bool(ed.get("horde_led", false)):
+						((_tiles[coord] as Dictionary)["entity"] as Dictionary)["horde_led"] = true
 
 	var p_variant: Variant = data.get("player_coord", null)
 	if p_variant is Array and (p_variant as Array).size() >= 2:

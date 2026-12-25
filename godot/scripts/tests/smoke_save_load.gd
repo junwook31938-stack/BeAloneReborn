@@ -2142,6 +2142,7 @@ func _initialize() -> void:
 	await _test_site_info(gs_script, hud_script)
 	await _test_day_popover(gs_script, hud_script)
 	await _test_night_cold_preview(gs_script, hud_script)
+	await _test_horde_memory(gs_script, hud_script)
 	_test_threat_rules(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
@@ -6356,6 +6357,39 @@ func _test_night_cold_preview(gs_script: GDScript, _hud_script: GDScript) -> voi
 				assert(is_equal_approx(gs.body_temp, 36.5 + temp_shift), "%s %d일차 밤의 체온 변화가 예상과 다름: %s" % [difficulty, day, gs.body_temp - 36.5])
 			gs.free()
 	print("[PASS] 턴 종료 창의 예상과 실제 밤 추위 일치 확인")
+
+
+# 떼에 섞여 있어도 직접 보거나 들은 곳은 잊지 않는다. 떼라서 알게 된 방향만 숨으면 잃는다
+func _test_horde_memory(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script, 8)
+	var grid = board["grid"]
+	grid.dynamic_expansion_enabled = false
+	_reset_nest_board(board, {})
+	var hideout: Vector2i = Vector2i(-1, 0)
+	var spot: Vector2i = Vector2i(2, 0)
+	grid.set_tile(Vector2i.ZERO, &"plain", HexGrid.VisibilityState.VISIBLE)
+	grid.set_tile(hideout, &"forest", HexGrid.VisibilityState.VISIBLE)
+	for type: String in ["raider", "zombie"]:
+		grid.set_player_coord(Vector2i.ZERO, false)
+		grid.set_tile_entity_members(spot, [{"type": type, "label": type, "threat": "보통", "horde": true}] as Array[Dictionary])
+		CrisisSystem.guide_horde(grid, 0)
+		grid.record_witnesses(Vector2i.ZERO, hideout)
+		grid.set_player_coord(hideout, false)
+		assert(CrisisSystem.guide_horde(grid, 0) == (type == "raider"), "숨는 모습을 본 약탈자만 찾아와야 함: %s" % type)
+		assert(grid.get_tile_entity(spot).get("last_seen_coord") == (hideout if type == "raider" else null), "%s의 기억 불일치" % type)
+		grid.clear_tile_entity(spot)
+
+	# 소리를 들은 떼는 숨어 있어도 소리 난 곳으로 간다. 떼라서 알던 방향은 저장을 거쳐도 숨으면 잃는다
+	grid.set_tile_entity_members(spot, [{"type": "zombie", "label": "좀비", "threat": "낮음", "horde": true}] as Array[Dictionary])
+	grid.attract_enemies(Vector2i(4, 0), 4)
+	assert(not CrisisSystem.guide_horde(grid, 0) and grid.get_tile_entity(spot)["last_seen_coord"] == Vector2i(4, 0), "들은 소리를 잊으면 안 됨")
+	grid.set_player_coord(Vector2i.ZERO, false)
+	CrisisSystem.guide_horde(grid, 0)
+	assert(grid.import_tile_progress(JSON.parse_string(JSON.stringify(grid.export_tile_progress()))), "저장 왕복 실패")
+	grid.set_player_coord(hideout, false)
+	assert(not CrisisSystem.guide_horde(grid, 0) and not grid.get_tile_entity(spot).has("last_seen_coord"), "불러온 뒤에도 숨으면 떼가 방향을 잃어야 함")
+	_free_board(board)
+	print("[PASS] 떼에 섞인 적의 목격과 소리 기억 확인")
 
 
 # 첫 플레이 안내: 쉬움의 첫 3일에만, 한 번에 하나씩, 알려 준 행동을 하면 다음으로 넘어간다
