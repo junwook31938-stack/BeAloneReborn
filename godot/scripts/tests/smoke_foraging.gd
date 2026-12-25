@@ -436,6 +436,34 @@ func _initialize() -> void:
     var house_ids: Array[String] = []
     for e_h: Dictionary in house_table:
         house_ids.append(str(e_h.get("id", "")))
+    # 색 힌트: 가리키는 물건이 더 잘 나오되, 모든 집을 합치면 힌트가 없을 때와 비율이 같아야 함
+    var hint_mix: Dictionary = {}
+    var base_mix: Dictionary = {}
+    var hint_counts: Dictionary = {}
+    var hint_parts: Dictionary = {}
+    for hint_q: int in range(4000):
+        var hint_name: StringName = LootHint.get_hint(&"house", 11, Vector2i(hint_q, 3))
+        hint_counts[hint_name] = int(hint_counts.get(hint_name, 0)) + 1
+    for hint_name: StringName in hint_counts:
+        var hint_table: Array[Dictionary] = LootHint.apply(sys.get_poi_drop_table(&"house"), hint_name)
+        var hint_total: float = 0.0
+        for hint_entry: Dictionary in hint_table:
+            hint_total += int(hint_entry["weight"])
+        for hint_entry: Dictionary in hint_table:
+            var hint_kind: StringName = LootHint.get_kind(hint_entry)
+            var hint_part: float = int(hint_entry["weight"]) / hint_total
+            hint_mix[hint_kind] = float(hint_mix.get(hint_kind, 0.0)) + hint_part * int(hint_counts[hint_name]) / 4000.0
+            if hint_name == LootHint.NONE:
+                base_mix[hint_kind] = float(base_mix.get(hint_kind, 0.0)) + hint_part
+            elif hint_kind == hint_name:
+                hint_parts[hint_name] = float(hint_parts.get(hint_name, 0.0)) + hint_part
+    assert(LootHint.get_hint(&"tent", 11, Vector2i.ZERO) == LootHint.NONE and hint_counts.has(LootHint.NONE), "힌트는 폐가에만 있고, 힌트 없는 집도 있어야 함")
+    for hint_kind: StringName in LootHint.NOTES:
+        assert(hint_parts[hint_kind] > 0.6 and absf(hint_mix[hint_kind] - base_mix[hint_kind]) < 0.03, "색 힌트의 비율이 어긋남: %s %s %s" % [hint_kind, hint_mix, base_mix])
+    # 행운은 힌트로 올린 가중치가 아니라 원래 가중치로 희귀한지 본다
+    for hint_entry: Dictionary in LootHint.apply(sys.get_poi_drop_table(&"house"), LootHint.MEDICINE):
+        var plain_entry: Dictionary = house_table.filter(func(entry: Dictionary) -> bool: return entry["id"] == hint_entry["id"])[0]
+        assert(int(hint_entry.get("base_weight", hint_entry["weight"])) == int(plain_entry["weight"]), "행운 판정의 가중치가 원래 표와 다름: %s" % hint_entry["id"])
     assert(house_ids.has("canned_food") and house_ids.has("bandage") and house_ids.has("water_bottle"), "폐가(POI_HOUSE) 드롭 테이블에는 도시 보급품(통조림/붕대/생수병)이 포함되어야 함")
 
     # 한글명 헬퍼 검증

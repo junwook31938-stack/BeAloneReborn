@@ -7262,8 +7262,17 @@ func _test_site_info(gs_script: GDScript, hud_script: GDScript) -> void:
 	grid.get_special_tile(spot)["visibility"] = HexGrid.VisibilityState.UNEXPLORED
 	assert(SiteInfo.describe(grid, spot, gs).is_empty() and read_site.call() == "", "못 본 칸의 시설은 드러내지 않아야 함")
 	grid.get_special_tile(spot)["visibility"] = HexGrid.VisibilityState.VISIBLE
-	var text: String = read_site.call()
-	assert(text.contains("시설: 폐가") and text.contains("얻는 것: 통조림") and text.contains("감염 +%d" % ForagingSystem.POI_FORAGE_INFECTION[&"house"]), "폐가 설명 불일치: %s" % text)
+	# 색 힌트에 따라 가장 잘 나오는 물건이 다르다: 힌트 없는 집은 통조림, 파란 지붕은 성냥
+	var text: String = ""
+	var board_seed: int = grid.map_seed
+	for roof: Array in [[LootHint.NONE, "통조림"], [LootHint.TOOLS, "성냥"]]:
+		while LootHint.get_hint(&"house", grid.map_seed, spot) != roof[0]:
+			grid.map_seed += 1
+		text = read_site.call()
+		assert(text.contains("시설: 폐가") and text.contains("얻는 것: %s" % roof[1]) and text.contains("감염 +%d" % ForagingSystem.POI_FORAGE_INFECTION[&"house"]), "폐가 설명 불일치: %s" % text)
+		assert(text.contains("지붕:") == (roof[0] != LootHint.NONE) and text.contains(str(LootHint.NOTES.get(roof[0], "얻는 것"))), "색 힌트 문구 불일치: %s" % text)
+	grid.map_seed = board_seed
+	read_site.call()
 	hud.toggle_info_popover("tile:facility")
 	assert(hud._popover_title_label.text == "폐가" and hud._popover_desc_label.text == hud._tile_site_label.text, "아이콘을 눌러도 같은 설명이 나와야 함")
 	hud.close_info_popover()
@@ -7312,8 +7321,9 @@ func _test_site_info(gs_script: GDScript, hud_script: GDScript) -> void:
 		var art: AtlasTexture = site_icon.texture as AtlasTexture
 		assert(art != null and art.region.has_area() and Rect2(Vector2.ZERO, art.atlas.get_size()).encloses(art.region), "시설 그림이 없음: %s" % kind)
 		var expected: String = {&"merchant": "piece_merchant", &"camp": "poi_survivor_camp", &"evac": "token_evac_point"}.get(kind, "poi_%s" % kind)
-		if kind == &"house":
-			expected = load("res://scripts/ui/hex_map_view.gd").get_poi_art_path(kind, grid.map_seed, spot).get_file().get_basename()
+		var art_name: StringName = {&"camp": &"survivor_camp"}.get(kind, kind)
+		if load("res://scripts/ui/hex_map_view.gd").POI_ART_VARIANTS.has(art_name):
+			expected = load("res://scripts/ui/hex_map_view.gd").get_poi_art_path(art_name, grid.map_seed, spot).get_file().get_basename()
 		assert(art.atlas.resource_path.get_file() == expected + ".png" and not seen_art.has(art.atlas.resource_path), "시설과 그림이 어긋남: %s → %s" % [kind, art.atlas.resource_path])
 		seen_art[art.atlas.resource_path] = true
 		hud.toggle_info_popover("tile:facility")
@@ -7324,7 +7334,8 @@ func _test_site_info(gs_script: GDScript, hud_script: GDScript) -> void:
 	_place_test_site(grid, gs, spot, &"house")
 	grid.set_tile_poi(other_spot, &"windmill")
 	var house_art: String = load("res://scripts/ui/hex_map_view.gd").get_poi_art_path(&"house", grid.map_seed, spot).get_file()
-	for pick: Array in [[spot, house_art], [other_spot, "poi_windmill.png"], [spot, house_art]]:
+	var windmill_art: String = load("res://scripts/ui/hex_map_view.gd").get_poi_art_path(&"windmill", grid.map_seed, other_spot).get_file()
+	for pick: Array in [[spot, house_art], [other_spot, windmill_art], [spot, house_art]]:
 		hud.update_tile_info(grid.get_tile_summary(pick[0], gs))
 		assert((site_icon.texture as AtlasTexture).atlas.resource_path.get_file() == pick[1], "다른 칸을 고르면 그림이 바뀌어야 함: %s" % pick[1])
 	hud.set_locale_code("ko")

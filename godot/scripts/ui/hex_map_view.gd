@@ -90,7 +90,6 @@ const EVENT_TOKENS: Dictionary = {
 	&"supply_cache": ["token_supply_cache_chest.png", Rect2(200, 272, 626, 512)],
 	&"golden_chest": ["token_golden_chest.png", Rect2(200, 272, 626, 512)],
 	&"abandoned_bike": ["token_abandoned_bike.png", Rect2(120, 230, 784, 540)],
-	&"guard_post": ["token_roadblock_barricade.png", Rect2(83, 247, 861, 565)],
 	&"noise_trap": ["token_bear_trap_snare.png", Rect2(150, 260, 750, 540)],
 	&"radio_clue": ["token_field_radio_map.png", Rect2(143, 224, 740, 574)],
 	&"abandoned_car": ["token_abandoned_car_wreck.png", Rect2(125, 320, 773, 424)],
@@ -99,15 +98,19 @@ const EVENT_TOKENS: Dictionary = {
 	&"shrine_camp": ["token_abandoned_campsite.png", Rect2(130, 273, 760, 502)],
 	&"well_spring": ["token_old_stone_well.png", Rect2(218, 145, 587, 734)],
 	&"signal_flare": ["token_signal_flare_box.png", Rect2(196, 192, 638, 648)],
-	&"quarantine_crate": ["token_airdrop_relief_crate.png", Rect2(137, 257, 776, 547)],
 }
 const EVENT_TOKEN_SOURCE_SIZE: float = 1024.0
 const EVENT_TOKEN_SCALE: float = 1.06 # 그림의 긴 변 (hex_size 배수)
-const EVENT_TOKEN_SCALE_LARGE: Dictionary = {&"shrine_camp": 1.27, &"quarantine_crate": 1.27} # 납작한 야영지와 구호물자는 같은 폭이면 작아 보인다
+const EVENT_TOKEN_SCALE_LARGE: Dictionary = {&"shrine_camp": 1.27} # 납작한 야영지는 같은 폭이면 작아 보인다
 const EVAC_TOKEN: Array = ["res://art/tokens/token_evac_point.png", Rect2(79, 104, 866, 773)]
-const NEST_ART_PATH: String = "res://art/miniatures/poi_nest.png"
-const CAMPFIRE_ART_PATH: String = "res://art/miniatures/poi_campfire.png"
-const POI_ART_VARIANTS: Dictionary = {HexGrid.POI_HOUSE: 8} # 그림이 여러 장인 시설: poi_{시설}_v4_01.png부터 이 수만큼
+const NEST_ART: StringName = &"nest"
+const CAMPFIRE_ART: StringName = &"campfire"
+const CAMP_ART: StringName = &"survivor_camp"
+# 그림이 여러 장인 시설: poi_{시설}_v4_01.png부터 이 수만큼. 색 힌트가 있는 집은 poi_{시설}_{힌트}_v4_01.png부터 같은 수만큼
+const POI_ART_VARIANTS: Dictionary = {
+	HexGrid.POI_HOUSE: 8, HexGrid.POI_TENT: 10, HexGrid.POI_SUPPLY_POST: 7, HexGrid.POI_WINDMILL: 10, HexGrid.POI_CAVE: 7, HexGrid.POI_LAB: 5,
+	NEST_ART: 10, CAMPFIRE_ART: 10, CAMP_ART: 10,
+}
 # 물가 없는 호수 그림. 이어진 호수는 이 그림 위에 뭍과 맞닿은 변에만 물가를 얹는다
 const LAKE_OPEN_KEY: StringName = &"lake_open"
 const OVERLAY_SQUARE_UV_SCALE: float = 0.412
@@ -1194,9 +1197,16 @@ func _get_evac_label() -> String:
 static func get_poi_art_path(poi_type: StringName, map_seed: int, coord: Vector2i) -> String:
 	var path: String = "res://art/miniatures/poi_%s" % poi_type
 	if POI_ART_VARIANTS.has(poi_type):
+		var hint: StringName = LootHint.get_hint(poi_type, map_seed, coord)
+		if hint != LootHint.NONE:
+			path += "_%s" % hint
 		var roll: int = hash([map_seed, coord.x, coord.y, "poi_variant"])
 		path = TILE_VARIANT_FORMAT % [path, posmod(roll, int(POI_ART_VARIANTS[poi_type])) + 1]
 	return path + ".png"
+
+
+static func get_trader_art_path(trader: StringName, map_seed: int, coord: Vector2i) -> String:
+	return get_poi_art_path(CAMP_ART, map_seed, coord) if trader == TradeSystem.CAMP else str(TradeSystem.ART_PATHS[trader])
 
 
 ## 이 칸에서 대표로 보여 줄 시설의 그림 경로. 시설이 없으면 빈 글자. 고르는 순서는 SiteInfo.describe와 같다.
@@ -1205,12 +1215,12 @@ static func get_site_art_path(hex_grid: HexGrid, coord: Vector2i, state: Node) -
 	if hex_grid.get_poi_type(coord) != HexGrid.POI_NONE:
 		return get_poi_art_path(hex_grid.get_poi_type(coord), hex_grid.map_seed, coord)
 	if not trader.is_empty():
-		return TradeSystem.ART_PATHS[trader]
+		return get_trader_art_path(trader, hex_grid.map_seed, coord)
 	if hex_grid.nests.has(coord):
-		return NEST_ART_PATH
+		return get_poi_art_path(NEST_ART, hex_grid.map_seed, coord)
 	if EndingSystem.get_target_coord(state, "evac_coord") == coord:
 		return EVAC_TOKEN[0]
-	return CAMPFIRE_ART_PATH if hex_grid.has_tile_campfire(coord) else ""
+	return get_poi_art_path(CAMPFIRE_ART, hex_grid.map_seed, coord) if hex_grid.has_tile_campfire(coord) else ""
 
 
 func _load_board_piece_texture(path: String) -> Texture2D:
@@ -1905,14 +1915,14 @@ func _draw_tile_markers(
 			draw_texture_rect(poi_tex, p_rect, false, Color(1.0, 1.0, 1.0, p_alpha))
 	var trader: StringName = TradeSystem.get_kind(grid, coord)
 	if has_camp and trader != TradeSystem.CAMP: # 캠프 그림에는 불이 들어 있다
-		var camp_tex: Texture2D = _load_board_piece_texture(CAMPFIRE_ART_PATH)
+		var camp_tex: Texture2D = _load_board_piece_texture(get_poi_art_path(CAMPFIRE_ART, grid.map_seed, coord))
 		if camp_tex != null:
 			var c_sz: float = hex_size * 0.86
 			var c_offset: Vector2 = Vector2(hex_size * 0.34, hex_size * 0.16) if (coord == grid.player_coord or poi_type != HexGrid.POI_NONE) else Vector2.ZERO
 			var c_rect: Rect2 = Rect2(center.x + c_offset.x - c_sz * 0.5, center.y + c_offset.y - c_sz * 0.58, c_sz, c_sz)
 			draw_texture_rect(camp_tex, c_rect, false, Color(1.0, 1.0, 1.0, alpha))
 	if not trader.is_empty():
-		var trader_tex: Texture2D = _load_board_piece_texture(TradeSystem.ART_PATHS[trader])
+		var trader_tex: Texture2D = _load_board_piece_texture(get_trader_art_path(trader, grid.map_seed, coord))
 		if trader_tex != null:
 			var t_sz: float = hex_size * TRADER_PIECE_SCALE[trader]
 			var t_shift: Vector2 = Vector2.ZERO # 플레이어가 서 있으면 상인은 옆으로, 캠프는 뒤로 비켜 그린다
@@ -1922,7 +1932,7 @@ func _draw_tile_markers(
 			_draw_piece_outline(trader_tex, t_rect, Rect2(Vector2.ZERO, trader_tex.get_size()), alpha)
 			draw_texture_rect(trader_tex, t_rect, false, Color(1.0, 1.0, 1.0, alpha))
 	if grid.nests.has(coord):
-		var nest_tex: Texture2D = _load_board_piece_texture(NEST_ART_PATH)
+		var nest_tex: Texture2D = _load_board_piece_texture(get_poi_art_path(NEST_ART, grid.map_seed, coord))
 		if nest_tex != null:
 			var n_sz: float = hex_size * 1.30
 			draw_texture_rect(nest_tex, Rect2(center.x - n_sz * 0.5, center.y - n_sz * 0.60, n_sz, n_sz), false, Color(1.0, 1.0, 1.0, alpha))
@@ -2213,7 +2223,39 @@ func _count_variants(base_path: String) -> int:
 # 맞닿은 칸은 (q - r)을 3으로 나눈 나머지가 항상 달라서, 그림을 세 묶음으로 나누면 이웃끼리 겹치지 않는다.
 func get_tile_variant_key(terrain: StringName, coord: Vector2i) -> StringName:
 	var toned: StringName = StringName("%s_dry" % terrain) if _is_dry_highland(terrain, coord) else terrain
-	return _pick_variant(toned, get_tile_variant_count(toned), coord)
+	var count: int = get_tile_variant_count(toned)
+	if terrain == HexGrid.TERRAIN_FARMLAND and grid != null and count > 0:
+		return StringName(TILE_VARIANT_FORMAT % [toned, _get_field_index(coord, count) + 1])
+	return _pick_variant(toned, count, coord)
+
+
+var _field_firsts: Dictionary = {} # 농지 칸 → 그 밭의 가장 앞 칸
+var _field_firsts_key: Array = []
+
+
+## 이어진 농지는 한 밭으로 보고 같은 작물을 그린다. 밭의 가장 앞 칸으로 작물을 고른다.
+## 아직 만들지 않은 칸까지 시드로 따지므로, 지도가 넓어지거나 이어해도 작물이 바뀌지 않는다.
+func _get_field_index(coord: Vector2i, count: int) -> int:
+	var map_key: Array = [grid.map_seed, grid.is_terrain_clustered]
+	if _field_firsts_key != map_key:
+		_field_firsts_key = map_key
+		_field_firsts.clear()
+	if not _field_firsts.has(coord):
+		var first: Vector2i = coord
+		var field: Dictionary = {coord: true}
+		var open: Array[Vector2i] = []
+		if grid.is_field_ground(coord):
+			open.append(coord)
+		while not open.is_empty():
+			for near: Vector2i in HexGrid.get_neighbors(open.pop_back()):
+				if not field.has(near) and grid.is_field_ground(near):
+					field[near] = true
+					open.append(near)
+					first = near if near < first else first
+		for part: Vector2i in field:
+			_field_firsts[part] = first
+	var start: Vector2i = _field_firsts[coord]
+	return posmod(hash([grid.map_seed, start.x, start.y, "field"]), count)
 
 
 ## 언덕과 산은 옆에 있는 땅과 비슷한 색으로 그린다. 황무지에 닿아 있거나, 황무지에 닿은 언덕·산과 이어져 있으면 흙빛이고 나머지는 풀빛이다.

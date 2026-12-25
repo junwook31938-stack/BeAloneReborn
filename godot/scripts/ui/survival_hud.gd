@@ -2932,7 +2932,7 @@ func _refresh_trade_window() -> void:
 	var days_left: int = TradeSystem.get_days_left(grid, grid.player_coord, day)
 	var is_merchant: bool = kind == TradeSystem.MERCHANT
 	_trade_title_label.text = str(TradeSystem.LABELS[kind])
-	_trade_art_rect.texture = _get_trimmed_icon(TradeSystem.ART_PATHS[kind])
+	_trade_art_rect.texture = _get_trimmed_icon(HexMapView.get_trader_art_path(kind, grid.map_seed, grid.player_coord))
 	_trade_talk_label.text = "%s\n%s" % [
 		_tr("ui.trade.talk.%s" % kind, ""),
 		_tr("ui.trade.leaves" if is_merchant else "ui.trade.restock", "", [days_left]),
@@ -10346,7 +10346,7 @@ func _show_growth_notice() -> void:
 		var text: String = _tr("ui.growth.up", "%s %d → %d", [_get_growth_stat_name(stat_name), int(_pending_growth[stat_name]), int(_game_state.call("get_base_stat", stat_name))])
 		_add_notice_row("res://art/ui/icons/icon_buff_stat_up.png", 38.0, "%s\n%s" % [text, _tr("ui.stat_use.%s" % stat_name, "")])
 	for found: Dictionary in _pending_discoveries:
-		var row: HBoxContainer = _add_notice_row(_get_special_art_path(found["type"]), 64.0, _format_discovery(found))
+		var row: HBoxContainer = _add_notice_row(HexMapView.get_poi_art_path(SpecialTiles.to_poi(found["type"]), _resolve_active_hex_grid().map_seed, found["coord"]), 64.0, _format_discovery(found))
 		var goto_button: Button = _create_kit_goto_button(found["coord"])
 		row.add_child(goto_button)
 	_shown_growth = _pending_growth

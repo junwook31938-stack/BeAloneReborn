@@ -200,19 +200,53 @@ func _initialize() -> void:
     # 평지 그림 10장: 모두 쓰이고, 맞닿은 칸끼리는 다르고, 다시 불러도 같은 그림이어야 함
     assert(ux_view.get_tile_variant_count(&"plain") == 10 and ux_view.get_tile_variant_key(&"nonexistent_terrain_xyz", Vector2i.ZERO) == &"nonexistent_terrain_xyz", "평지 그림은 10장이고, 여러 장이 없는 지형은 원래 그림을 써야 함")
     # 받은 시트에서 쓸 수 있는 칸만 골라 지형마다 장수가 다르다
-    var sheet_counts: Dictionary = {&"city": 9, &"farmland": 7, &"hill_dry": 3, &"marsh": 8, &"mountain": 8, &"mountain_dry": 8, &"wasteland": 7}
+    var sheet_counts: Dictionary = {&"city": 9, &"hill_dry": 3, &"marsh": 8, &"mountain": 8, &"mountain_dry": 8, &"wasteland": 7}
     for sheet_terrain: StringName in [&"city", &"farmland", &"forest", &"hill", &"hill_dry", &"lake", &"lake_open", &"marsh", &"mountain", &"mountain_dry", &"ruins", &"wasteland"]:
         var sheet_count: int = int(sheet_counts.get(sheet_terrain, 10))
         assert(ux_view.get_tile_variant_count(sheet_terrain) == sheet_count, "%s 그림은 %d장이어야 함" % [sheet_terrain, sheet_count])
         for sheet_index: int in range(1, sheet_count + 1):
             assert(ux_view.get_tile_texture(StringName("%s_v4_%02d" % [sheet_terrain, sheet_index])) != null, "%s 그림 %d번이 불러와져야 함" % [sheet_terrain, sheet_index])
-    # 폐가 그림 8장: 모두 쓰이고 파일이 있으며, 같은 칸은 다시 불러도 같아야 함
+    # 폐가 그림 8장에 힌트 없음과 색 힌트 셋: 모두 쓰이고 파일이 있으며, 같은 칸은 다시 불러도 같아야 함
     var house_paths: Dictionary = {}
-    for house_q: int in range(200):
+    for house_q: int in range(1200):
         var house_path: String = ux_view.get_poi_art_path(&"house", 7, Vector2i(house_q, -3))
         assert(house_path == ux_view.get_poi_art_path(&"house", 7, Vector2i(house_q, -3)) and ResourceLoader.exists(house_path), "폐가 그림은 칸마다 정해져 있고 파일이 있어야 함: %s" % house_path)
         house_paths[house_path] = true
-    assert(house_paths.size() == 8 and ux_view.get_poi_art_path(&"tent", 7, Vector2i.ZERO) == "res://art/miniatures/poi_tent.png", "폐가 그림 8장이 모두 쓰이고 다른 시설은 한 장이어야 함")
+    assert(house_paths.size() == 32 and ux_view.get_poi_art_path(&"hospital", 7, Vector2i.ZERO) == "res://art/miniatures/poi_hospital.png", "폐가 그림 32장이 모두 쓰이고 특수 건물은 한 장이어야 함: %d" % house_paths.size())
+    for art_name: StringName in ux_view.POI_ART_VARIANTS:
+        for art_index: int in range(1, int(ux_view.POI_ART_VARIANTS[art_name]) + 1):
+            assert(ResourceLoader.exists("res://art/miniatures/poi_%s_v4_%02d.png" % [art_name, art_index]), "시설 그림이 없음: %s %d" % [art_name, art_index])
+        assert(not ResourceLoader.exists("res://art/miniatures/poi_%s_v4_%02d.png" % [art_name, int(ux_view.POI_ART_VARIANTS[art_name]) + 1]), "쓰이지 않는 시설 그림이 남음: %s" % art_name)
+    # 이어진 농지는 같은 작물이고, 떨어진 밭끼리는 작물이 갈린다
+    var field_view: Node2D = ux_view.get_script().new()
+    field_view.grid = hex_script.new()
+    field_view.grid.generate_demo_map(12, 5)
+    var crops: Dictionary = {}
+    for field_coord: Vector2i in field_view.grid.get_all_coords():
+        if field_view.grid.get_terrain(field_coord) != &"farmland":
+            continue
+        var crop: StringName = field_view.get_tile_variant_key(&"farmland", field_coord)
+        crops[crop] = true
+        for near_field: Vector2i in hex_script.get_neighbors(field_coord):
+            assert(field_view.grid.get_terrain(near_field) != &"farmland" or field_view.get_tile_variant_key(&"farmland", near_field) == crop, "이어진 농지는 같은 작물이어야 함: %s" % field_coord)
+    assert(crops.size() >= 3, "밭마다 작물이 달라야 함: %d" % crops.size())
+    # 걸어서 지도가 넓어져도 이미 본 밭의 작물은 그대로이고, 새로 이어진 칸도 같은 작물이어야 함
+    for walk_seed: int in range(1, 7):
+        field_view.grid = hex_script.new()
+        field_view.grid.generate_demo_map(8, walk_seed)
+        var seen_crops: Dictionary = {}
+        for walk_step: int in range(0, 40, 2):
+            field_view.grid.expand_around(Vector2i(walk_step, 0) if walk_seed % 2 == 1 else Vector2i(0, walk_step))
+            for walked: Vector2i in field_view.grid.get_all_coords():
+                if field_view.grid.get_terrain(walked) != &"farmland":
+                    continue
+                var walked_crop: StringName = field_view.get_tile_variant_key(&"farmland", walked)
+                assert(seen_crops.get(walked, walked_crop) == walked_crop, "지도가 넓어져도 작물이 바뀌면 안 됨: %d %s" % [walk_seed, walked])
+                seen_crops[walked] = walked_crop
+        for walked: Vector2i in seen_crops:
+            for near_walked: Vector2i in hex_script.get_neighbors(walked):
+                assert(seen_crops.get(near_walked, seen_crops[walked]) == seen_crops[walked], "이어진 농지는 같은 작물이어야 함: %d %s" % [walk_seed, walked])
+    field_view.free()
     var variant_view: Node2D = ux_view.get_script().new()
     variant_view.grid = ux_view.grid
     var used_variants: Dictionary = {}

@@ -1221,7 +1221,8 @@ func forage_at(
 	var state: Node = _resolve_game_state(game_state_override)
 	var poi_type: StringName = _hex_grid.get_poi_type(coord) if _hex_grid.has_method("get_poi_type") else &""
 	var luck_pct: int = _get_scavenge_luck_pct(state)
-	var rolled_card: Dictionary = _roll_drop_card(terrain, poi_type, luck_pct)
+	var site_table: Array[Dictionary] = get_site_drop_table(coord)
+	var rolled_card: Dictionary = _roll_drop_card(terrain, poi_type, luck_pct, site_table)
 	if rolled_card.is_empty():
 		forage_rejected.emit(coord, &"empty_drop_table")
 		return _make_result(false, &"empty_drop_table", coord, terrain, ap_cost, {}, 0)
@@ -1266,7 +1267,7 @@ func forage_at(
 	var extra_card: Dictionary = {}
 	var extra_pct: int = int(state.call("get_relic_effect", "forage_extra_pct")) if state.has_method("get_relic_effect") else 0
 	if extra_pct > 0 and _rng.randi_range(1, 100) <= extra_pct:
-		extra_card = _roll_drop_card(terrain, poi_type, luck_pct)
+		extra_card = _roll_drop_card(terrain, poi_type, luck_pct, site_table)
 		if extra_card.is_empty() or not bool(state.call("add_card", extra_card, allow_overflow)):
 			extra_card = {}
 
@@ -1274,7 +1275,7 @@ func forage_at(
 	var bonus_cards: Array[Dictionary] = []
 	var found_relic: Dictionary = {}
 	if is_quiet_search and (special == SpecialTiles.GROVE or _rng.randf() < SpecialTiles.SEARCH_EXTRA_CHANCE):
-		var second: Dictionary = _roll_drop_card(terrain, poi_type, luck_pct)
+		var second: Dictionary = _roll_drop_card(terrain, poi_type, luck_pct, site_table)
 		if defer_card_add or bool(state.call("add_card", second, allow_overflow)):
 			bonus_cards.append(second)
 	if is_quiet_search and special == SpecialTiles.GROVE and _rng.randf() < SpecialTiles.GROVE_RELIC_CHANCE and state.has_method("grant_relic"):
@@ -1416,11 +1417,18 @@ func get_poi_drop_table(poi_type: StringName) -> Array[Dictionary]:
 	return result
 
 
+## 이 칸의 시설에서 나오는 물건 표. 색 힌트가 있는 집은 그 물건의 가중치가 높다. 시설이 없으면 빈 표.
+func get_site_drop_table(coord: Vector2i) -> Array[Dictionary]:
+	if _hex_grid == null or not _hex_grid.has_method("get_poi_type"):
+		return []
+	var poi_type: StringName = _hex_grid.get_poi_type(coord)
+	return LootHint.apply(get_poi_drop_table(poi_type), LootHint.get_hint(poi_type, _hex_grid.map_seed, coord))
+
+
 func get_drop_table_for_coord(coord: Vector2i) -> Array[Dictionary]:
 	if _hex_grid == null or not _hex_grid.has_tile(coord):
 		return []
-	var poi_type: StringName = _hex_grid.get_poi_type(coord) if _hex_grid.has_method("get_poi_type") else &""
-	var poi_table: Array[Dictionary] = get_poi_drop_table(poi_type)
+	var poi_table: Array[Dictionary] = get_site_drop_table(coord)
 	return poi_table if not poi_table.is_empty() else get_drop_table(_hex_grid.get_terrain(coord))
 
 
@@ -1434,7 +1442,7 @@ func _pick_weighted_drop(table: Array[Dictionary], total_weight: int) -> Diction
 	return table[0]
 
 
-## special_table을 주면 시설과 지형의 표 대신 그 표에서 뽑는다 (심층 수색).
+## special_table을 주면 시설과 지형의 표 대신 그 표에서 뽑는다 (심층 수색, 색 힌트가 있는 집).
 func _roll_drop_card(terrain: StringName, poi_type: StringName = &"", luck_pct: int = 0, special_table: Array[Dictionary] = []) -> Dictionary:
 	var table: Array[Dictionary] = special_table.duplicate(true) if not special_table.is_empty() else get_poi_drop_table(poi_type)
 	if table.is_empty():
@@ -1447,7 +1455,9 @@ func _roll_drop_card(terrain: StringName, poi_type: StringName = &"", luck_pct: 
 	var gear_pct: int = int(state.call("get_gear_drop_pct")) if state != null and state.has_method("get_gear_drop_pct") else 100
 	for entry: Dictionary in table:
 		var is_gear: bool = GameStateScript.infer_equipment_slot({"id": entry["id"]}) in ["weapon", "armor"]
-		entry["weight"] = int(entry.get("weight", 0)) * (gear_pct if is_gear else 100)
+		var scale: int = gear_pct if is_gear else 100
+		entry["base_weight"] = int(entry.get("base_weight", entry.get("weight", 0))) * scale
+		entry["weight"] = int(entry.get("weight", 0)) * scale
 
 	var total_weight: int = 0
 	for entry: Dictionary in table:
@@ -1459,7 +1469,7 @@ func _roll_drop_card(terrain: StringName, poi_type: StringName = &"", luck_pct: 
 	# 채집 행운: |행운|% 확률로 한 번 더 뽑아 양수면 더 희귀한(가중치 낮은) 쪽, 음수면 더 흔한 쪽을 택한다.
 	if luck_pct != 0 and _rng.randi_range(1, 100) <= absi(luck_pct):
 		var alt: Dictionary = _pick_weighted_drop(table, total_weight)
-		var weight_diff: int = int(alt.get("weight", 0)) - int(chosen.get("weight", 0))
+		var weight_diff: int = int(alt.get("base_weight", 0)) - int(chosen.get("base_weight", 0))
 		if weight_diff * signi(luck_pct) < 0:
 			chosen = alt
 
