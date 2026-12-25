@@ -8,12 +8,13 @@ const FADE_SEC: float = 0.45
 const ICON_PX: float = 96.0
 const ICON_CENTER: Vector2 = Vector2(0.0, -58.0) # 화면 가운데 기준
 const RAY_COUNT: int = 12
-## 등급마다 빛의 색, 크기, 반짝임 수가 다르다
+## 등급은 빛의 색으로만 구별한다. 크기와 세기는 모두 같다
 const TIER_LOOKS: Dictionary = {
-	&"common": {"glow": Color(1.0, 0.97, 0.85), "spark": Color(1.0, 0.86, 0.42), "scale": 1.0, "sparks": 18},
-	&"rare": {"glow": Color(0.62, 0.86, 1.0), "spark": Color(0.36, 0.68, 0.95), "scale": 1.15, "sparks": 28},
-	&"legendary": {"glow": Color(1.0, 0.76, 0.3), "spark": Color(1.0, 0.5, 0.14), "scale": 1.4, "sparks": 44},
+	&"common": {"glow": Color(1.0, 0.97, 0.85), "spark": Color(1.0, 0.86, 0.42)},
+	&"rare": {"glow": Color(0.72, 0.89, 1.0), "spark": Color(0.45, 0.72, 0.95)},
+	&"legendary": {"glow": Color(1.0, 0.84, 0.5), "spark": Color(1.0, 0.62, 0.26)},
 }
+const SPARK_COUNT: int = 18
 
 var is_animated: bool = true
 var _panel: PanelContainer = null
@@ -97,26 +98,24 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var center: Vector2 = size * 0.5 + ICON_CENTER
 	var glow: Color = _look["glow"]
-	var reach: float = _look["scale"]
-	var spark_count: int = _look["sparks"]
 	var grow: float = clampf(_time / 0.35, 0.0, 1.0) if is_animated else 1.0
 	for i: int in range(RAY_COUNT):
 		var angle: float = TAU * float(i) / float(RAY_COUNT) + _time * 0.35
-		var length: float = (190.0 if i % 2 == 0 else 140.0) * grow * reach
-		var side: Vector2 = Vector2.from_angle(angle + PI * 0.5) * 15.0 * grow * reach
+		var length: float = (190.0 if i % 2 == 0 else 140.0) * grow
+		var side: Vector2 = Vector2.from_angle(angle + PI * 0.5) * 15.0 * grow
 		var tip: Vector2 = center + Vector2.from_angle(angle) * length
 		draw_polygon(PackedVector2Array([center, tip - side, tip + side]), PackedColorArray([Color(glow, 0.75), Color(glow, 0.0), Color(glow, 0.0)]))
 	for ring: int in range(5):
-		draw_circle(center, (88.0 - float(ring) * 11.0) * grow * reach, Color(glow, 0.16))
+		draw_circle(center, (88.0 - float(ring) * 11.0) * grow, Color(glow, 0.16))
 	if not is_animated:
 		return
 	# 한 번 터져 나가는 반짝임. 자리는 번호로 정해 프레임마다 같다
-	for i: int in range(spark_count):
+	for i: int in range(SPARK_COUNT):
 		var life: float = _time / (0.9 + 0.5 * fposmod(float(i) * 0.37, 1.0))
 		if life >= 1.0:
 			continue
 		var angle: float = float(i) * 2.399
-		var spark: Vector2 = center + Vector2.from_angle(angle) * (50.0 + (120.0 + 70.0 * fposmod(float(i) * 0.61, 1.0)) * reach * ease(life, 0.35)) + Vector2(0.0, 40.0 * life * life)
+		var spark: Vector2 = center + Vector2.from_angle(angle) * (50.0 + (120.0 + 70.0 * fposmod(float(i) * 0.61, 1.0)) * ease(life, 0.35)) + Vector2(0.0, 40.0 * life * life)
 		var radius: float = 7.0 * (1.0 - life) + 1.5
 		var color: Color = Color(_look["spark"] as Color, 1.0 - life) if i % 3 == 0 else Color(1.0, 1.0, 0.95, 1.0 - life)
 		draw_colored_polygon(PackedVector2Array([
