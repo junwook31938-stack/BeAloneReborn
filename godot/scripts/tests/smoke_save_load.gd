@@ -1993,10 +1993,16 @@ func _initialize() -> void:
 	assert(str(grid_ov.get_hostile_entity_at(Vector2i(0, 0)).get("type", "")) == "raider", "2턴 종료 시 약탈꾼이 (0,0)으로 진입해야 함")
 	assert(hud_ov.is_manual_combat_active() and not hud_ov.is_sleep_summary_visible(), "적이 이동해 겹치면 즉시 수동 전투가 시작되어야 함")
 	var ambush_sess = hud_ov.get_active_combat_session()
+	grid_ov.update_visibility()
 	ambush_sess.set_forced_rolls([6, 1])
 	var flee_ov: Dictionary = hud_ov.execute_manual_combat_action(&"flee")
 	assert(bool(flee_ov.get("ok", false)) and ambush_sess.outcome == &"fled", "기습 전투 도주 실패")
 	assert(grid_ov.player_coord != Vector2i(0, 0), "도주 성공 시 적이 있는 (0,0)에서 인접 안전 타일로 후퇴해야 함")
+	# 후퇴한 칸에서 보이는 칸이 바로 밝아져야 근처 적이 화면에서 빠지지 않는다
+	var get_seen_ov: Callable = func() -> Array: return grid_ov.get_all_coords().filter(func(c: Vector2i) -> bool: return grid_ov.get_visibility(c) == ov_hex_script.VisibilityState.VISIBLE)
+	var seen_after_flee: Array = get_seen_ov.call()
+	grid_ov.update_visibility()
+	assert(seen_after_flee == get_seen_ov.call(), "도주로 물러난 뒤에는 새 위치 기준으로 시야가 갱신되어야 함")
 	hud_ov._on_combat_close_pressed()
 	assert(gs_ov.day == 3 and hud_ov.is_sleep_summary_visible(), "전투를 마치면 하루가 마무리되고 아침이 되어야 함")
 
@@ -4653,6 +4659,12 @@ func _test_trap_and_swamp(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(grid.get_enemy_expected_path(Vector2i(2, 0)).size() == 1, "늪에 빠진 좀비는 이동 예고가 없어야 함")
 	report = grid.advance_enemies_turn(1)
 	assert((report["sunk"] as Array).size() == 1 and grid.get_hostile_entity_at(Vector2i(2, 0)).is_empty(), "늪에 빠진 좀비는 %d턴 뒤 사라져야 함" % HexGrid.MARSH_SINK_TURNS)
+	# 다른 적이 막 비운 늪에 들어선 좀비도 들어온 턴은 세지 않는다
+	grid.set_tile(Vector2i(2, 0), &"marsh", HexGrid.VisibilityState.VISIBLE)
+	grid.set_tile_entity(Vector2i(2, 0), &"raider", "약탈꾼", "보통", [Vector2i(1, 0)])
+	grid.set_tile_entity(Vector2i(3, 0), &"zombie", "좀비", "낮음", [Vector2i(2, 0)])
+	grid.advance_enemies_turn(1)
+	assert(grid.get_hostile_entity_at(Vector2i(2, 0))["type"] == "zombie" and not grid.get_hostile_entity_at(Vector2i(2, 0)).has("stuck_turns"), "늪에 들어선 턴에는 가라앉기 시작하지 않아야 함")
 	_free_board(board)
 	print("[PASS] 63. 덫 설치·회피·피해 연출과 늪에 빠지는 좀비 확인")
 

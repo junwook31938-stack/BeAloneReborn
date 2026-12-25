@@ -1052,6 +1052,7 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 		occupied[entry["coord"] as Vector2i] = true
 
 	var any_changed: bool = false
+	var arrived: Dictionary = {} # 이번 턴에 적이 들어선 칸
 	for entry: Dictionary in snapshot:
 		var start_coord: Vector2i = entry["coord"] as Vector2i
 
@@ -1118,6 +1119,7 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 				_discover("fast:raider")
 		_discover_trap_avoidance(start_coord, cur_coord, ent)
 		if steps_taken > 0:
+			arrived[cur_coord] = true
 			var moved_entry: Dictionary = {
 				"from": start_coord,
 				"to": cur_coord,
@@ -1129,6 +1131,8 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 			moved_list.append(moved_entry)
 
 	for entry: Dictionary in snapshot:
+		if arrived.has(entry["coord"]): # 방금 들어선 좀비는 다음 턴부터 가라앉는다
+			continue
 		var sunk: Array[Dictionary] = _sink_stuck_members(entry["coord"] as Vector2i)
 		for member: Dictionary in sunk:
 			sunk_list.append({"coord": entry["coord"], "entity": member})

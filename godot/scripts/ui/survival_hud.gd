@@ -16844,7 +16844,7 @@ func _finalize_manual_combat_session() -> Dictionary:
 					retreat_c = map_grid.call("find_safe_retreat_coord", cur_p, _active_combat_retreat_coord) as Vector2i
 				if retreat_c != cur_p and map_grid.has_method("set_player_coord"):
 					map_grid.call("record_witnesses", cur_p, retreat_c)
-					map_grid.call("set_player_coord", retreat_c, false)
+					map_grid.call("set_player_coord", retreat_c)
 					_sync_shelter_from_player_tile()
 					_append_log("도주", "안전 타일 (%d, %d)로 후퇴했습니다." % [retreat_c.x, retreat_c.y], COLOR_CAUTION)
 			if _hex_map_view != null and is_instance_valid(_hex_map_view):
