@@ -103,7 +103,7 @@ const EVENT_TOKEN_SCALE_LARGE: Dictionary = {&"shrine_camp": 1.27, &"quarantine_
 const EVAC_TOKEN: Array = ["res://art/tokens/token_evac_point.png", Rect2(79, 104, 866, 773)]
 const NEST_ART_PATH: String = "res://art/miniatures/poi_nest.png"
 const CAMPFIRE_ART_PATH: String = "res://art/miniatures/poi_campfire.png"
-const POI_ART_VARIANTS: Dictionary = {HexGrid.POI_HOUSE: 10} # 그림이 여러 장인 시설: poi_{시설}_v4_01.png부터 이 수만큼
+const POI_ART_VARIANTS: Dictionary = {HexGrid.POI_HOUSE: 8} # 그림이 여러 장인 시설: poi_{시설}_v4_01.png부터 이 수만큼
 # 물가 없는 호수 그림. 이어진 호수는 이 그림 위에 뭍과 맞닿은 변에만 물가를 얹는다
 const LAKE_OPEN_KEY: StringName = &"lake_open"
 const OVERLAY_SQUARE_UV_SCALE: float = 0.412

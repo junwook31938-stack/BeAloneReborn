@@ -36,6 +36,9 @@ HOUSE_ROWS = [(190, 700), (860, 1325)]
 HOUSE_SCALE = 0.65 # 열 채의 크기 비율을 유지하려고 같은 배율을 쓴다
 HOUSE_POCKETS = {5: [(2520, 455, 2610, 600)]}
 FEET_Y = 408
+# 시트에서 쓰지 않는 칸(왼쪽 위부터 1번). 사용자 결정 2026-12-25
+FOREST_SKIP = {4, 5, 8} # 연못, 오솔길, 시냇물: 옆 칸에서 끊기고 진짜 강과 길로 보인다
+HOUSE_SKIP = {2, 3} # 창문에 불이 켜져 있어 폐가와 맞지 않는다
 
 HEX_CENTERS_X = [348.0, 845.9, 1343.8, 1841.7, 2339.6]
 HEX_CENTERS_Y = [475.5, 1038.5]
@@ -119,6 +122,10 @@ def save(image: Image.Image, *parts: str) -> None:
     print(parts[-1], image.getchannel("A").getbbox())
 
 
+def kept(skip: set) -> list:
+    return [index for index in range(10) if index + 1 not in skip]
+
+
 def special(folder: str) -> None:
     sheets = {number: read(folder, number) for number in (3, 4)}
     for name, (number, box, pockets) in SPECIAL.items():
@@ -129,12 +136,12 @@ def special(folder: str) -> None:
 
 def house(folder: str) -> None:
     sheet = read(folder, 6)
-    for index in range(10):
+    for number, index in enumerate(kept(HOUSE_SKIP), 1):
         top, bottom = HOUSE_ROWS[index // 5]
         center = HOUSE_COLUMNS[index % 5]
         box = (max(0, center - 250), top, center + 250, bottom)
         figure = trimmed(cut_out(sheet, box, HOUSE_POCKETS.get(index + 1, [])))
-        save(place(scaled(figure, HOUSE_SCALE)), "miniatures", f"poi_house_v4_{index + 1:02d}.png")
+        save(place(scaled(figure, HOUSE_SCALE)), "miniatures", f"poi_house_v4_{number:02d}.png")
 
 
 def forest(folder: str) -> None:
@@ -144,13 +151,13 @@ def forest(folder: str) -> None:
     mask = Image.new("L", (SIZE * 4, SIZE * 4), 0)
     ImageDraw.Draw(mask).polygon([(x * 4, y * 4) for x, y in corners], fill=255)
     mask = mask.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
-    for index in range(10):
+    for number, index in enumerate(kept(FOREST_SKIP), 1):
         x, y = HEX_CENTERS_X[index % 5], HEX_CENTERS_Y[index // 5]
         half = SIZE / 2 * ratio
         tile = sheet.resize((SIZE, SIZE), Image.Resampling.LANCZOS, box=(x - half, y - half, x + half, y + half))
         tile.putalpha(mask)
-        save(tile, "tiles", f"tile_forest_v4_{index + 1:02d}.png")
-        if index == 0:
+        save(tile, "tiles", f"tile_forest_v4_{number:02d}.png")
+        if number == 1:
             save(tile, "tiles", "tile_forest.png") # 번호 없는 그림은 01번의 복사본이다
 
 
