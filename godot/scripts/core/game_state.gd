@@ -817,6 +817,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.panel": "엔딩 단서",
 		"ui.ending.evac": "대피",
 		"ui.ending.here": "현재 위치",
+		"ui.story.title": "이어지는 이야기",
 		"ui.ending.clear": "엔딩: %s",
 		"ui.ending.records": "본 엔딩 %d/%d%s",
 		"ui.record.line": "#%d [%s] %d일차 · %s",
@@ -1695,6 +1696,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.panel": "Endings",
 		"ui.ending.evac": "EVAC",
 		"ui.ending.here": "here",
+		"ui.story.title": "Unfinished stories",
 		"ui.ending.clear": "Ending: %s",
 		"ui.ending.records": "Endings seen %d/%d%s",
 		"ui.record.line": "#%d [%s] Day %d · %s",
@@ -2573,6 +2575,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.panel": "エンディングの手がかり",
 		"ui.ending.evac": "避難",
 		"ui.ending.here": "現在地",
+		"ui.story.title": "続いている物語",
 		"ui.ending.clear": "エンディング: %s",
 		"ui.ending.records": "見たエンディング %d/%d%s",
 		"ui.record.line": "#%d [%s] %d日目 · %s",
@@ -3041,6 +3044,7 @@ var ending_achieved: bool = false
 var ending_reason: String = ""
 var ending_id: StringName = &"" # EndingSystem.ENDING_IDS 중 하나. 구버전 세이브는 비어 있다
 var ending_progress: Dictionary = EndingSystem.make_default_progress()
+var event_story: Dictionary = EventStory.make_default() # 며칠 뒤로 이어질 이벤트
 var max_ap: int = DEFAULT_MAX_AP
 var current_ap: int = DEFAULT_MAX_AP
 var ap_time_vital_drain_enabled: bool = true
@@ -3163,6 +3167,7 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	ending_reason = ""
 	ending_id = &""
 	ending_progress = EndingSystem.make_default_progress()
+	event_story = EventStory.make_default()
 	_applying_ap_vital_drain = false
 	max_hp = DEFAULT_MAX_HP
 	hp = DEFAULT_START_HP
@@ -4773,6 +4778,7 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"ending_reason": ending_reason,
 		"ending_id": String(ending_id),
 		"ending_progress": ending_progress.duplicate(true),
+		"event_story": event_story.duplicate(true),
 		"max_ap": max_ap,
 		"current_ap": current_ap,
 		"vitals": get_vitals(),
@@ -5003,6 +5009,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	ending_reason = next_ending_reason
 	ending_id = StringName(str(data.get("ending_id", "")))
 	ending_progress = EndingSystem.normalize_progress(data.get("ending_progress", null))
+	event_story = EventStory.normalize(data.get("event_story", null))
 	max_ap = next_max_ap
 	current_ap = next_current_ap
 	max_hp = next_max_hp

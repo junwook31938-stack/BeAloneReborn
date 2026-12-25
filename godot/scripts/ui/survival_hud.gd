@@ -108,6 +108,7 @@ const MAINTENANCE_HP: int = 6
 const MAINTENANCE_SANITY: int = 4
 const MAINTENANCE_DURABILITY: int = 1
 const MAINTENANCE_MATERIAL_ID: String = "scrap_metal"
+const STORY_LINES: int = 4 # 날짜 창에 적는 이야기 수. 더 많으면 창이 화면을 넘는다
 const EVENT_ART_WIDTH_RATIO: float = 0.5 # 이벤트 창 그림의 화면 대비 최대 폭과 높이
 const EVENT_ART_HEIGHT_RATIO: float = 0.5
 const EVENT_ART_LONG_TEXT_CUT: float = 0.06 # 설명에 사정이 한 줄 더 붙으면 그림을 조금 줄여 자리를 낸다
@@ -1332,6 +1333,7 @@ func _finish_turn() -> int:
 		var rest_report: Dictionary = _last_sleep_summary["rest_report"]
 		if not rest_report.is_empty():
 			_append_log("휴식", _format_rest_report(rest_report), COLOR_OK if int(rest_report["hp_delta"]) >= 0 else COLOR_WARN)
+		_place_due_stories()
 		_mutation_due = _foraging_system != null and EndingSystem.should_mutate(_game_state, float(_foraging_system.call("roll_unit")))
 		_append_log("일차", "%d일차 시작 (%s · 정신력%s · 위협:%s)" % [next_day, zone_tag, _format_signed(GameStateScript.to_sanity_delta(stress_d)), tier_label], COLOR_OK)
 		if show_sleep_summary_on_rest and _ui_built:
@@ -2420,6 +2422,10 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 			ev["approacher"] = approacher["coord"]
 			parts.append("%s %d칸 거리에서 적 접근" % [_get_direction_label(coord, approacher["coord"]), HexGrid.hex_distance(coord, approacher["coord"])])
 
+	if not str(ev.get("story_note", "")).is_empty():
+		parts.append(str(ev["story_note"]))
+	_place_due_stories()
+
 	_run_event_count += 1
 	var detail_text: String = " · ".join(parts) if not parts.is_empty() else "변화 없음"
 	_last_event_summary = "%s(%s): %s" % [title, choice_label, detail_text]
@@ -3069,6 +3075,9 @@ func _get_current_special() -> StringName:
 
 
 func _format_discovery(found: Dictionary) -> String:
+	if str(found["category"]) == "story":
+		var spot: Vector2i = _get_current_player_coord()
+		return "%s\n%s" % [EventStory.get_memo(found["type"]), _tr("ui.ending.dist", "%s %d칸", [_get_direction_label(spot, found["coord"]), HexGrid.hex_distance(spot, found["coord"])])]
 	if str(found["category"]) == "trader":
 		var here: Vector2i = _get_current_player_coord()
 		var place: Array = [_get_direction_label(here, found["coord"]), HexGrid.hex_distance(here, found["coord"])]
@@ -3088,6 +3097,19 @@ func _format_discovery(found: Dictionary) -> String:
 func _announce_discoveries(grid: HexGrid) -> void:
 	for found: Dictionary in grid.take_discoveries():
 		_append_log("발견", _format_discovery(found), COLOR_WARN if str(found["category"]) == SpecialTiles.HAZARD else COLOR_OK)
+		_pending_discoveries.append(found)
+	if not _pending_discoveries.is_empty():
+		_show_growth_notice.call_deferred()
+
+
+## 날이 된 이야기를 근처 칸에 놓고 알린다.
+func _place_due_stories() -> void:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid == null or _game_state == null or not _is_player_alive() or _is_player_victory():
+		return
+	for placed: Dictionary in EventStory.place_due(_game_state, grid):
+		var found: Dictionary = {"category": "story", "type": placed["id"], "coord": placed["coord"]}
+		_append_log("이야기", _format_discovery(found).replace("\n", " · "), COLOR_CAUTION)
 		_pending_discoveries.append(found)
 	if not _pending_discoveries.is_empty():
 		_show_growth_notice.call_deferred()
@@ -3346,12 +3368,28 @@ func _build_day_popover() -> Dictionary:
 			sections.append([_format_ending_clue_title(id), _format_ending_progress(id)])
 	if EndingSystem.can_show_hidden_hint(_game_state): # 어떤 엔딩의 힌트인지 드러나지 않게 힌트 글만 색을 달리해 쓴다
 		sections.append([_tr("ui.ending.hidden_hint"), ""])
+	var stories: PackedStringArray = _format_story_threads()
+	if not stories.is_empty():
+		sections.push_front([_tr("ui.story.title", "이어지는 이야기"), "\n".join(stories)])
 	return {
 		"icon": _get_hud_icon("icon_menu"), "title": _tr("ui.day.survived", "지금까지 %d일 생존", [day]),
 		"value": "%s · %s · 난이도 %s" % [_tr("ui.day.no_target", "목표 일수 없음") if is_endless else _tr("ui.day.left", "목표 %d일까지 %d일 남음", [target, maxi(0, target - day)]), _day_phase_label.text, _get_difficulty_label()],
 		"desc": _tr("ui.day.endless", "%d일째부터는 거점에서 밤을 보내면 엔딩을 봅니다.", [target]) if is_endless else "목표 일수까지 살아남으면 엔딩을 봅니다. 시간대는 남은 행동력에 따라 바뀝니다.",
 		"width": TRACES_POPOVER_WIDTH, "sections": sections,
 	}
+
+
+## 아직 끝나지 않은 이야기. 찾아갈 곳이 정해졌으면 방향과 거리를 붙인다.
+func _format_story_threads() -> PackedStringArray:
+	var lines: PackedStringArray = PackedStringArray()
+	var here: Vector2i = _get_current_player_coord()
+	for thread: Dictionary in EventStory.get_threads(_game_state):
+		var line: String = EventStory.get_memo(StringName(thread["next"]))
+		var target: Variant = EventStory.get_thread_coord(thread)
+		if target != null and target != here:
+			line = "%s · %s" % [line, _tr("ui.ending.dist", "%s %d칸", [_get_direction_label(here, target), HexGrid.hex_distance(here, target)])]
+		lines.append(line)
+	return lines.slice(-STORY_LINES)
 
 
 func _format_target_direction(key: String) -> String:
@@ -9469,7 +9507,9 @@ func _create_event_card_atlas(tex: Texture2D) -> Texture2D:
 
 
 func _get_event_vignette(event_id: StringName) -> Texture2D:
-	return _load_cached_item_texture(EVENT_VIGNETTE_DIR + str(EVENT_VIGNETTES.get(event_id, "vignette_%s.png" % event_id))) # 새 이벤트는 이름만 맞으면 나온다
+	var art: Texture2D = _load_cached_item_texture(EVENT_VIGNETTE_DIR + str(EVENT_VIGNETTES.get(event_id, "vignette_%s.png" % event_id))) # 새 이벤트는 이름만 맞으면 나온다
+	var source: StringName = EventStory.get_art_source(event_id)
+	return _get_event_vignette(source) if art == null and not source.is_empty() else art
 
 
 func _layout_event_choice_box() -> void:
@@ -9549,11 +9589,16 @@ func _show_event_result_popup(
 	_popup_subtitle_label.text = "선택: %s" % choice_label
 	if not trap_text.is_empty():
 		_popup_subtitle_label.text += "\n" + trap_text
+	var story_memo: String = EventStory.get_memo(ev.get("story_next", &""))
+	if not story_memo.is_empty(): # 이 선택이 며칠 뒤로 이어진다
+		_popup_subtitle_label.text += "\n" + story_memo
 	_popup_rolls_label.text = "\n".join(marks) if not marks.is_empty() else "흔적·소음 없음"
 	var check_line: String = str((ev.get("check_result", {}) as Dictionary).get("summary_line", ""))
 	if not check_line.is_empty():
 		_popup_rolls_label.text = "%s\n%s" % [check_line, _popup_rolls_label.text]
 	_popup_deltas_label.text = "생존 변화: %s" % delta_summary
+	if ev.has("story_next") and not str(ev.get("story_note", "")).is_empty():
+		_popup_deltas_label.text += "\n" + str(ev["story_note"])
 	var skipped_variant: Variant = ev.get("skipped_cards", [])
 	var skipped_count: int = (skipped_variant as Array).size() if skipped_variant is Array else 0
 	var loot_msg: String = "획득 카드: %s" % (", ".join(card_ids) if not card_ids.is_empty() else "없음")
@@ -10346,7 +10391,7 @@ func _show_growth_notice() -> void:
 		var text: String = _tr("ui.growth.up", "%s %d → %d", [_get_growth_stat_name(stat_name), int(_pending_growth[stat_name]), int(_game_state.call("get_base_stat", stat_name))])
 		_add_notice_row("res://art/ui/icons/icon_buff_stat_up.png", 38.0, "%s\n%s" % [text, _tr("ui.stat_use.%s" % stat_name, "")])
 	for found: Dictionary in _pending_discoveries:
-		var row: HBoxContainer = _add_notice_row(HexMapView.get_poi_art_path(SpecialTiles.to_poi(found["type"]), _resolve_active_hex_grid().map_seed, found["coord"]), 64.0, _format_discovery(found))
+		var row: HBoxContainer = _add_notice_row("res://art/ui/icons/icon_search.png" if str(found["category"]) == "story" else HexMapView.get_poi_art_path(SpecialTiles.to_poi(found["type"]), _resolve_active_hex_grid().map_seed, found["coord"]), 64.0, _format_discovery(found))
 		var goto_button: Button = _create_kit_goto_button(found["coord"])
 		row.add_child(goto_button)
 	_shown_growth = _pending_growth
@@ -10670,6 +10715,10 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 	if _flush_encounter():
 		return # 다가오는 적을 먼저 처리하고, 결과창을 닫으면 _resume_tile_event()가 타일 이벤트를 잇는다
 	if _try_finish_special_ending(coord):
+		return
+	_place_due_stories()
+	if not _last_move_was_loud and move_grid is HexGrid and EventStory.meet_due(_game_state, move_grid as HexGrid, coord):
+		_try_run_map_event(coord, &"move")
 		return
 	var tile_event: Dictionary = _try_run_map_event(coord, &"move")
 	if not bool(tile_event.get("triggered", false)) and _try_story_event(coord, not _last_move_was_loud):

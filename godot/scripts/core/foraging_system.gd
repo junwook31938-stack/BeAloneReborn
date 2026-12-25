@@ -2881,6 +2881,11 @@ func resolve_map_event(
 	}
 	if _hex_grid != null and _hex_grid.get_active_event_id(coord) == event_id:
 		_hex_grid.consume_tile_event(coord)
+	if state.get("event_story") is Dictionary:
+		var next_id: StringName = EventStory.record(state, event_id, choice_key, not is_failed, is_trapped, hash([_hex_grid.map_seed if _hex_grid != null else 0, coord.x, coord.y]))
+		event_result["story_next"] = next_id
+		if int(meta.get("trust", 0)) > 0 and not is_failed and not is_trapped:
+			event_result["story_note"] = EndingSystem.add_trust(state, int(meta["trust"]))
 	map_event_triggered.emit(event_result.duplicate(true))
 	return event_result
 

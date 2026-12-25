@@ -819,6 +819,11 @@ func _pick_tile_event_id(coord: Vector2i) -> StringName:
 	return &"supply_cache"
 
 
+## 이벤트를 새로 놓아도 되는 빈 칸인지. 시설, 상인, 둥지, 모닥불, 다른 이벤트가 있던 칸에는 놓지 않는다.
+func can_host_event(coord: Vector2i) -> bool:
+	return _tiles.has(coord) and coord != Vector2i.ZERO and get_tile_event_id(coord).is_empty() and get_poi_type(coord) == POI_NONE and not traders.has(coord) and not nests.has(coord) and not has_tile_campfire(coord)
+
+
 ## 표시 없는 칸에 처음 들어섰을 때 숨은 이벤트를 만나는지 정한다. 만나면 그 칸에 이벤트를 놓고 true.
 ## 지도와 칸으로 정해지는 난수라 저장·로드로 다시 굴릴 수 없다.
 func try_reveal_hidden_event(coord: Vector2i) -> bool:
@@ -826,7 +831,7 @@ func try_reveal_hidden_event(coord: Vector2i) -> bool:
 		return false
 	if not animal_trail.is_empty() and (animal_trail["path"] as Array).has(coord): # 사냥감을 쫓는 길은 끊지 않는다
 		return false
-	if get_poi_type(coord) != POI_NONE or traders.has(coord) or nests.has(coord) or has_tile_campfire(coord):
+	if not can_host_event(coord):
 		return false
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = hash([map_seed, coord.x, coord.y, "hidden_event"])
@@ -3110,7 +3115,7 @@ func _try_place_landmark(coord: Vector2i, terrain: StringName) -> void:
 
 
 ## 직선으로 min_steps칸 이상 떨어져 있고 걸어서 max_steps칸 안에 닿는 빈 칸 하나를 고르고 지도에 드러낸다. 같은 맵·출발점이면 결과가 같다. 없으면 null.
-func find_walkable_target(from: Vector2i, min_steps: int, max_steps: int, salt: String) -> Variant:
+func find_walkable_target(from: Vector2i, min_steps: int, max_steps: int, salt: String, should_reveal: bool = true) -> Variant:
 	if dynamic_expansion_enabled:
 		expand_around(from, max_steps)
 	var steps: Dictionary = {from: 0}
@@ -3131,7 +3136,8 @@ func find_walkable_target(from: Vector2i, min_steps: int, max_steps: int, salt: 
 	if candidates.is_empty():
 		return null
 	var target: Vector2i = candidates[posmod(hash([map_seed, from.x, from.y, salt]), candidates.size())]
-	mark_explored(target)
+	if should_reveal:
+		mark_explored(target)
 	return target
 
 

@@ -622,12 +622,12 @@ func _initialize() -> void:
         assert(not gs.try_grant_random_relic(1.0, relic_rng).is_empty(), "미보유 유물이 있으면 획득되어야 함")
     assert(gs.try_grant_random_relic(1.0, relic_rng).is_empty() and gs.get_relics().size() == gs_script.RELIC_POOL.size(), "유물은 중복 획득되면 안 됨")
     # 18) V2-14: 인카운터의 모든 선택지가 표시한 비용 그대로 적용되고, 결과 적용 시 해당 타일 마커만 소진됨
-    assert(forage_script.get_map_event_ids().size() == 29, "맵 이벤트는 29종이어야 함")
+    assert(forage_script.get_map_event_ids().size() == 46, "맵 이벤트는 46종이어야 함")
     var ev_coord: Vector2i = Vector2i(1, 0)
     for ev_id: StringName in forage_script.get_map_event_ids():
         for ch: StringName in forage_script.MAP_EVENTS[ev_id]["choices"]:
             gs.reset_state(false)
-            for tool_id: String in ["duct_tape", "crowbar", "canned_food", "snare", "branch", "rope", "disinfectant", "dried_meat", "bandage", "painkiller", "scrap_metal", "grappling_hook", "axe", "stone", "torch", "smoke_bomb"]:
+            for tool_id: String in ["duct_tape", "crowbar", "canned_food", "snare", "branch", "rope", "disinfectant", "dried_meat", "bandage", "painkiller", "scrap_metal", "grappling_hook", "axe", "stone", "torch", "smoke_bomb", "cloth", "knife", "matches", "ammo_box"]:
                 gs.add_card({"id": tool_id}, true)
             camp_sys.reset_traces()
             assert(camp_grid.set_tile_event(ev_coord, ev_id), "%s 마커 배정 실패" % ev_id)
@@ -686,6 +686,58 @@ func _initialize() -> void:
     assert(camp_sys.get_event_at(&"supply_cache", Vector2i(0, 40)) != forage_script.get_map_events()[&"supply_cache"], "끝난 이벤트도 칸의 내용을 써야 함")
     assert(EventVariation.vary(forage_script.get_map_events()[&"supply_cache"], {}, 1, 0) == forage_script.get_map_events()[&"supply_cache"], "폭이 0이면 변화가 없어야 함")
     print("[PASS] 18-2. 칸마다 다른 이벤트 내용·범위·번역 확인")
+
+    # 18-3) 며칠 뒤로 이어지는 이벤트: 표에 적힌 이름이 모두 맞고, 이어지는 이벤트마다 부르는 선택이 있다
+    var called: Dictionary = {}
+    for from_id: StringName in EventStory.LINKS:
+        for ch: StringName in EventStory.LINKS[from_id]:
+            assert((forage_script.MAP_EVENTS[from_id]["choices"] as Dictionary).has(ch), "%s에 없는 선택지: %s" % [from_id, ch])
+            for link: Array in (EventStory.LINKS[from_id][ch] as Dictionary).values():
+                assert(EventStory.is_follow_up(link[0]) and int(link[1]) <= int(link[2]), "이어질 이벤트 오류: %s" % [link])
+                called[link[0]] = true
+    for next_id: StringName in EventStory.EVENTS:
+        assert(called.has(next_id) and phrases.has(EventStory.get_memo(next_id)) and forage_script.MAP_EVENTS.has(EventStory.get_art_source(next_id)), "%s를 부르는 선택, 번역, 그림이 있어야 함" % next_id)
+    for i: int in range(300):
+        assert(not EventStory.is_follow_up(forage_script.pick_map_event_id(i / 300.0, 20)), "이어지는 이벤트는 뽑기에 나오면 안 됨")
+
+    # 도운 사람은 며칠 뒤 걷다가 만나고, 은신처를 물으면 바로 근처 칸에 놓인다. 같은 이야기는 한 번만 이어진다
+    var story_grid: HexGrid = HexGrid.new(gs)
+    story_grid.map_seed = 5
+    for q: int in range(-8, 9):
+        for r: int in range(-8, 9):
+            story_grid.set_tile(Vector2i(q, r), &"plain", HexGrid.VisibilityState.UNEXPLORED)
+    var story_sys: RefCounted = forage_script.new(story_grid, gs, 1)
+    var first: Vector2i = Vector2i(1, 0)
+    gs.reset_state(false)
+    gs.add_card({"id": "bandage"}, true)
+    story_grid.set_tile_event(first, &"wounded_stranger")
+    assert(story_sys.resolve_map_event(&"wounded_stranger", &"bandage", first, &"move", gs)["story_next"] == &"stranger_return", "도우면 이야기가 이어져야 함")
+    var walk: Vector2i = Vector2i(2, 0)
+    assert(not EventStory.meet_due(gs, story_grid, walk), "날이 되기 전에는 만나면 안 됨")
+    gs.day += 5
+    assert(EventStory.place_due(gs, story_grid).is_empty() and not EventStory.meet_due(gs, story_grid, first) and EventStory.meet_due(gs, story_grid, walk) and story_grid.get_active_event_id(walk) == &"stranger_return", "날이 되면 빈 칸에서 만나야 함")
+    var saved_story: Dictionary = EventStory.normalize(JSON.parse_string(JSON.stringify(gs.event_story)))
+    assert(saved_story == gs.event_story and (EventStory.normalize(null)["threads"] as Array).is_empty() and (EventStory.normalize({"threads": [{"next": "없는 것"}, 3], "seen": ["x"]})["seen"] as Array).is_empty(), "저장한 이야기를 그대로 읽어야 함")
+    assert(story_sys.resolve_map_event(&"stranger_return", &"map", walk, &"move", gs)["story_next"] == &"stranger_hideout", "은신처로 이어져야 함")
+    var placed: Array[Dictionary] = EventStory.place_due(gs, story_grid)
+    assert(placed.size() == 1 and story_grid.get_active_event_id(placed[0]["coord"]) == &"stranger_hideout" and HexGrid.hex_distance(story_grid.player_coord, placed[0]["coord"]) >= 3 and story_grid.get_visibility(placed[0]["coord"]) != HexGrid.VisibilityState.UNEXPLORED and EventStory.place_due(gs, story_grid).is_empty(), "찾아갈 곳은 한 번만 놓이고 지도에 보여야 함")
+    story_sys.resolve_map_event(&"stranger_hideout", &"safe", placed[0]["coord"], &"move", gs)
+    assert(EventStory.get_threads(gs).is_empty(), "끝난 이야기는 목록에서 빠져야 함")
+    gs.add_card({"id": "bandage"}, true)
+    story_grid.set_tile_event(Vector2i(3, 0), &"wounded_stranger")
+    assert(story_sys.resolve_map_event(&"wounded_stranger", &"bandage", Vector2i(3, 0), &"move", gs)["story_next"] == &"", "같은 이야기는 한 번만 이어져야 함")
+
+    # 실패와 함정은 이야기를 잇지 않고, 무리에 소개하면 신뢰도가 오른다
+    gs.reset_state(false)
+    story_grid.set_tile_event(Vector2i(4, 0), &"raider_stash")
+    assert(story_sys.resolve_map_event(&"raider_stash", &"risky", Vector2i(4, 0), &"move", gs, true, false)["story_next"] == &"", "실패하면 이어지면 안 됨")
+    story_grid.set_tile_event(Vector2i(5, 0), &"raider_stash")
+    assert(story_sys.resolve_map_event(&"raider_stash", &"risky", Vector2i(5, 0), &"move", gs, true, true, true)["story_next"] == &"", "함정이면 이어지면 안 됨")
+    story_sys.resolve_map_event(&"rescued_family", &"escort", Vector2i(6, 0), &"move", gs)
+    assert(int(gs.ending_progress["trust"]) == 1, "무리에 데려다주면 신뢰도가 올라야 함")
+    gs.reset_state(false)
+    assert(EventStory.get_threads(gs).is_empty() and (gs.event_story["seen"] as Array).is_empty(), "새 게임에서는 이야기가 비어야 함")
+    print("[PASS] 18-3. 며칠 뒤로 이어지는 이벤트 확인")
 
     # 19) 특수 타일: 조용히 훑기, 심층 수색 1회 제한, 소음과 적 출현, 탄약 상자 재장전
     for deep_type: StringName in [&"junkyard", &"hospital", &"military_base", &"raider_village"]:
