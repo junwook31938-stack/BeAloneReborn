@@ -1,25 +1,25 @@
 key,ko,en,ja
 CARD_ZOMBIE_NAME,좀비,Zombie,ゾンビ
-CARD_ZOMBIE_DESC,"느리지만 끈질긴 감염자\n근접 위협","Slow relentless infected\nMelee threat","鈍重だが執拗な感染者\n近接脅威"
+CARD_ZOMBIE_DESC,"느리지만 끈질긴 감염자\n근접 위협","Slow relentless infected\nMelee threat","鈍重だが執拗な感染者\n近接の脅威"
 CARD_RAIDER_NAME,약탈자,Raider,略奪者
 CARD_RAIDER_DESC,"물자를 노리는 무장 생존자\n보급품 드롭","Armed looter\nDrops supplies","物資を狙う武装生存者\n補給品ドロップ"
-CARD_SEEKER_NAME,추적자,Seeker,追跡者
-CARD_SEEKER_DESC,"소음에 민감한 고위협 개체\n집요한 추적","Noise-sensitive hunter\nRelentless pursuit","騒音に敏感な高脅威個体\n執拗な追跡"
-CARD_HOUND_NAME,야생 들개,Feral Hound,野犬
+CARD_SEEKER_NAME,추적자,Stalker,追跡者
+CARD_SEEKER_DESC,"소음에 민감한 고위협 개체\n집요한 추적","Noise-sensitive hunter\nRelentless pursuit","騒音に敏感な危険個体\n執拗な追跡"
+CARD_HOUND_NAME,야생 들개,Feral Dog,野犬
 CARD_HOUND_DESC,"민첩한 추격자\n도주 판정 방해","Agile predator\nHinders escape","俊敏な捕食者\n逃走判定を妨害"
 CARD_HORDE_NAME,감염자 무리,Infected Horde,感染者の群れ
-CARD_HORDE_DESC,"압도적 숫자의 위협 집단\n우회·은신 권장","Overwhelming swarm\nStealth advised","圧倒的な数の脅威集団\n回避・隠密推奨"
+CARD_HORDE_DESC,"압도적 숫자의 위협 집단\n우회·은신 권장","Overwhelming swarm\nAvoid or use stealth","圧倒的な数の脅威集団\n回避・隠密推奨"
 CARD_BLEEDING_NAME,출혈,Bleeding,出血
-CARD_BLEEDING_DESC,"위험 수준의 외상\n붕대·구급상자 필요","Critical wound\nNeeds bandage/medkit","危険水準の外傷\n包帯・救急箱が必要"
+CARD_BLEEDING_DESC,"위험 수준의 외상\n붕대·구급상자 필요","Critical wound\nNeeds bandage/medkit","危険な外傷\n包帯・救急箱が必要"
 CARD_INFECTION_NAME,감염,Infection,感染
-CARD_INFECTION_DESC,"내부 감염 진행·판정 불이익\n항생제·소독약 필요","Internal infection penalty\nNeeds antibiotics","内部感染進行・判定ペナルティ\n抗生物質が必要"
+CARD_INFECTION_DESC,"내부 감염 진행·판정 불이익\n항생제·소독약 필요","Spreading infection · roll penalty\nNeeds antibiotics/disinfectant","内部感染進行・判定ペナルティ\n抗生物質・消毒薬が必要"
 CARD_HYPOTHERMIA_NAME,저체온증,Hypothermia,低体温症
 CARD_HYPOTHERMIA_DESC,"체온 35.0℃ 이하·체력 감소\n모닥불·거점 필요","Body temp ≤35.0℃ · HP loss\nNeeds campfire/shelter","体温35.0℃以下・HP減少\n焚き火・拠点が必要"
 CARD_HOUSE_NAME,폐가,Abandoned House,廃屋
 CARD_HOUSE_DESC,"식량·의약품 보급처\n거점 활용 가능","Food & medical loot\nUsable as shelter","食料・医薬品の補給地\n拠点として活用可能"
 CARD_CAVE_NAME,동굴,Cave,洞窟
-CARD_CAVE_DESC,"한파 회피 자연 은신처\n어둠 속 위협 주의","Cold shelter refuge\nWatch for hidden danger","寒波を避ける自然隠れ家\n暗闇の脅威に注意"
-CARD_TENT_NAME,야영 텐트,Camp Tent,キャンプテント
-CARD_TENT_DESC,"남겨진 야영지 보급\n1회성 파밍","Abandoned camp gear\nOne-time loot","残された野営地の物資\n1回限り探索"
-CARD_SUPPLY_POST_NAME,보급 초소,Supply Post,補給哨所
-CARD_SUPPLY_POST_DESC,"비상 식량·의료품 보관\n다회 파밍 가능","Emergency ration depot\nMulti-loot site","非常食・医薬品を保管\n複数回探索可能"
+CARD_CAVE_DESC,"한파 회피 자연 은신처\n어둠 속 위협 주의","Natural shelter from cold\nWatch for hidden danger","寒波を避ける天然の隠れ家\n暗闇の脅威に注意"
+CARD_TENT_NAME,야영 텐트,Camping Tent,野営テント
+CARD_TENT_DESC,"남겨진 야영지 보급\n1회성 파밍","Abandoned camp gear\nOne-time loot","残された野営地の物資\n1回限りの探索"
+CARD_SUPPLY_POST_NAME,보급 초소,Supply Post,補給所
+CARD_SUPPLY_POST_DESC,"비상 식량·의료품 보관\n다회 파밍 가능","Emergency rations & meds\nMulti-loot site","非常食・医薬品を保管\n複数回探索可能"

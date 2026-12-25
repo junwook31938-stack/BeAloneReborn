@@ -241,6 +241,8 @@ var road_bonus_ready: bool = false
 var last_move_used_road_bonus: bool = false
 ## 소음 이벤트 표시 정보 {"source": 소리가 난 칸, "enemy": 접근 중인 적의 칸}. 턴이 끝나면 사라지며 저장하지 않는다.
 var noise_alert: Dictionary = {}
+var tracked_traces: int = 0 # 지금 쌓인 흔적. ForagingSystem이 알려 주며, 약탈자의 예상 경로에 쓴다
+var smoke: Dictionary = {} # 연막탄을 쓴 칸과 날 {"coord", "day"}. 그날 그 칸에 있으면 적이 찾지 못한다
 var map_seed: int = 2026
 var dynamic_expansion_enabled: bool = true
 
@@ -320,6 +322,7 @@ func clear() -> void:
 	nests.clear()
 	traders.clear()
 	_new_discoveries.clear()
+	smoke = {}
 	noise_alert.clear()
 	road_bonus_ready = false
 	grid_changed.emit()
@@ -508,6 +511,18 @@ func is_player_in_cover() -> bool:
 	return is_cover_tile(player_coord)
 
 
+## 플레이어 칸에 연막을 친다. 이번 턴에 이 칸에 있으면 찾지 못하고, 쫓아오던 적은 갈 곳을 잊는다.
+func deploy_smoke() -> void:
+	smoke = {"coord": player_coord, "day": _get_current_day()}
+	noise_alert.clear()
+	clear_player_trail(TRACES_FOLLOW_RANGE)
+	grid_changed.emit()
+
+
+func is_in_smoke(coord: Vector2i) -> bool:
+	return not smoke.is_empty() and smoke["coord"] == coord and int(smoke["day"]) == _get_current_day()
+
+
 func get_terrain_vision_penalty(coord: Vector2i) -> int:
 	var terrain: StringName = get_terrain(coord)
 	if terrain.is_empty() or not TERRAIN_TABLE.has(terrain):
@@ -560,7 +575,7 @@ func can_enemy_detect_target(
 		return true
 	if dist > maxi(1, detection_range):
 		return false
-	if is_cover_tile(target_coord):
+	if is_cover_tile(target_coord) or is_in_smoke(target_coord):
 		return false
 	return has_line_of_sight(enemy_coord, target_coord)
 
@@ -577,7 +592,7 @@ static func _has_member_of(ent: Dictionary, types: Array[StringName]) -> bool:
 ## coord에 있는 이 적이 target_coord의 플레이어를 찾아낼 수 있는지. 짐승은 냄새로, 나머지는 눈으로 찾는다.
 func is_player_noticed_by(ent: Dictionary, coord: Vector2i, target_coord: Vector2i = player_coord) -> bool:
 	var detect_range: int = get_enemy_detect_range(ent, target_coord)
-	if _has_member_of(ent, SCENT_TYPES) and hex_distance(coord, target_coord) <= detect_range:
+	if not is_in_smoke(target_coord) and _has_member_of(ent, SCENT_TYPES) and hex_distance(coord, target_coord) <= detect_range:
 		return true
 	return can_enemy_detect_target(coord, target_coord, detect_range)
 
@@ -909,7 +924,8 @@ func set_tile_entity_members(coord: Vector2i, members: Array[Dictionary]) -> voi
 
 
 ## 칸에 있는 적이 찾아갈 곳을 정한다. null이면 찾아가던 곳을 잊는다.
-func set_entity_target(coord: Vector2i, target: Variant) -> void:
+## is_horde_led는 떼라서 알게 된 방향이라는 표시다(entity의 horde_led). 직접 보거나 들으면 지워진다.
+func set_entity_target(coord: Vector2i, target: Variant, is_horde_led: bool = false) -> void:
 	if get_hostile_entity_at(coord).is_empty():
 		return
 	var ent: Dictionary = (_tiles[coord] as Dictionary)["entity"]
@@ -918,6 +934,10 @@ func set_entity_target(coord: Vector2i, target: Variant) -> void:
 		ent["last_seen_coord"] = target
 	else:
 		ent.erase("last_seen_coord")
+	if is_horde_led:
+		ent["horde_led"] = true
+	else:
+		ent.erase("horde_led")
 	grid_changed.emit()
 
 
@@ -1314,14 +1334,17 @@ func spawn_noise_swarm(source: Vector2i, day: int, size: int, spawn_seq: int = 0
 	return placed
 
 
+## coord에 있는 적이 턴이 끝날 때 흔적을 따라올지
+func _follows_traces(coord: Vector2i, ent: Dictionary, level: int) -> bool:
+	return not is_in_smoke(player_coord) and level >= TRACES_FOLLOW_MIN and coord != player_coord and hex_distance(coord, player_coord) <= TRACES_FOLLOW_RANGE and _has_member_of(ent, SEARCHER_TYPES)
+
+
 ## 흔적이 TRACES_FOLLOW_MIN 이상이면 가까운 약탈자가 플레이어를 따라온다. 숨어 있어도 따라온다. 따라오는 무리 수를 돌려준다.
-func lead_trackers(traces_level: int) -> int:
-	if traces_level < TRACES_FOLLOW_MIN:
-		return 0
+func lead_trackers(level: int) -> int:
 	var followers: int = 0
 	for entry: Dictionary in get_hostile_entities():
 		var c: Vector2i = entry["coord"]
-		if c == player_coord or hex_distance(c, player_coord) > TRACES_FOLLOW_RANGE or not _has_member_of(entry["entity"], SEARCHER_TYPES):
+		if not _follows_traces(c, entry["entity"], level):
 			continue
 		_lead_enemy_to(c, player_coord)
 		followers += 1
@@ -1375,6 +1398,7 @@ func spawn_approacher(source: Vector2i, day: int, traces_level: int, spawn_seq: 
 func _lead_enemy_to(coord: Vector2i, source: Vector2i) -> void:
 	var entity: Dictionary = (_tiles[coord] as Dictionary)["entity"]
 	entity["last_seen_coord"] = source
+	entity.erase("horde_led")
 	entity["planned_path"] = [] as Array[Vector2i]
 
 
@@ -1581,7 +1605,10 @@ func _plan_all_enemy_turn_paths(steps_override: int = -1) -> Dictionary:
 	var paths: Dictionary = {}
 	for entry: Dictionary in snapshot:
 		var coord: Vector2i = entry["coord"] as Vector2i
-		var path: Array[Vector2i] = _plan_enemy_turn_path(coord, entry["entity"] as Dictionary, occupied, steps_override)
+		var ent: Dictionary = entry["entity"]
+		if _follows_traces(coord, ent, tracked_traces): # 턴이 끝날 때 lead_trackers가 정할 목표를 미리 반영한다
+			ent = ent.merged({"last_seen_coord": player_coord, "planned_path": []}, true)
+		var path: Array[Vector2i] = _plan_enemy_turn_path(coord, ent, occupied, steps_override)
 		paths[coord] = path
 		if path.size() > 1 and _get_stuck_members(coord, entry["entity"] as Dictionary).is_empty():
 			occupied.erase(coord)
@@ -1683,7 +1710,7 @@ func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[V
 		var nb: Vector2i = current + AXIAL_DIRECTIONS[(start_dir + offset) % AXIAL_DIRECTIONS.size()]
 		if visited.has(nb) or not has_tile(nb) or not is_passable(nb) or _is_trap_blocked(nb, avoid_trap):
 			continue
-		if nb == player_coord and is_cover_tile(player_coord):
+		if nb == player_coord and (is_cover_tile(player_coord) or is_in_smoke(player_coord)):
 			continue
 		return nb
 	return current
@@ -1707,6 +1734,7 @@ func record_witnesses(from_coord: Vector2i, to_coord: Vector2i) -> void:
 			continue
 		var ent: Dictionary = (_tiles[coord] as Dictionary)["entity"]
 		ent["last_seen_coord"] = to_coord if is_hiding else from_coord
+		ent.erase("horde_led") # 직접 봤으므로 떼가 방향을 잃어도 기억한다
 		ent["planned_path"] = [] as Array[Vector2i]
 		var is_visible: bool = get_visibility(coord) == VisibilityState.VISIBLE
 		if is_hiding:
@@ -1752,7 +1780,7 @@ func get_all_enemy_expected_paths(visible_only: bool = true, steps: int = -1) ->
 			"entity": ent,
 			"path": path,
 			"detects_player": is_player_noticed_by(ent, coord),
-			"is_searching": ent.has("last_seen_coord") or is_hunting(ent),
+			"is_searching": ent.has("last_seen_coord") or is_hunting(ent) or _follows_traces(coord, ent, tracked_traces),
 		})
 	return entries
 
@@ -3088,6 +3116,7 @@ func export_tile_progress() -> Dictionary:
 		"map_seed": map_seed,
 		"player_coord": [player_coord.x, player_coord.y],
 		"road_bonus_ready": road_bonus_ready,
+		"smoke": [smoke["coord"].x, smoke["coord"].y, smoke["day"]] if not smoke.is_empty() else [],
 		"path_plans": _export_path_plans(),
 		"terrain_clustered": is_terrain_clustered,
 		"animal_trail": HuntingSystem.export_trail(self),
@@ -3195,6 +3224,8 @@ func import_tile_progress(data: Dictionary) -> bool:
 				var raw_seen: Variant = ed.get("last_seen_coord", null)
 				if raw_seen is Array and (raw_seen as Array).size() >= 2:
 					((_tiles[coord] as Dictionary)["entity"] as Dictionary)["last_seen_coord"] = Vector2i(int(raw_seen[0]), int(raw_seen[1]))
+					if bool(ed.get("horde_led", false)):
+						((_tiles[coord] as Dictionary)["entity"] as Dictionary)["horde_led"] = true
 
 	var p_variant: Variant = data.get("player_coord", null)
 	if p_variant is Array and (p_variant as Array).size() >= 2:
@@ -3202,6 +3233,8 @@ func import_tile_progress(data: Dictionary) -> bool:
 		if has_tile(loaded_coord):
 			player_coord = loaded_coord
 	road_bonus_ready = bool(data.get("road_bonus_ready", false)) # 구버전 세이브는 보너스 없음
+	var raw_smoke: Variant = data.get("smoke", null)
+	smoke = {"coord": Vector2i(int(raw_smoke[0]), int(raw_smoke[1])), "day": int(raw_smoke[2])} if raw_smoke is Array and (raw_smoke as Array).size() >= 3 else {}
 	HuntingSystem.import_trail(self, data.get("animal_trail", null))
 	next_trail_day = int(data.get("next_trail_day", 0))
 	NestSystem.import_nests(self, data.get("nests", null))

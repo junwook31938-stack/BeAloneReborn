@@ -343,71 +343,77 @@ func get_tile_summary(coord: Vector2i) -> Dictionary:
 	return summary
 
 
-func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
-	if grid == null or not grid.has_tile(coord):
-		return {"valid": false, "coord": coord}
-
+## 지도를 그릴 때 쓰는 값. 다시 그릴 때마다 칸마다 부르므로, 그리지 않는 값은 get_tile_visual_spec에 둔다.
+func _get_tile_draw_spec(coord: Vector2i) -> Dictionary:
 	var visibility: HexGrid.VisibilityState = grid.get_visibility(coord)
 	var is_unexplored: bool = visibility == HexGrid.VisibilityState.UNEXPLORED
-	var is_visible: bool = visibility == HexGrid.VisibilityState.VISIBLE
 	var passable: bool = grid.is_passable(coord)
 	var block_reason: StringName = grid.get_move_block_reason(coord, _game_state)
-	var can_move: bool = block_reason == &""
-	var is_adjacent_blocked: bool = (
-		not is_unexplored
-		and passable
-		and not can_move
-		and (block_reason == &"insufficient_ap" or block_reason == &"inventory_over_limit")
-	)
-
 	var border_role: StringName = &"default"
 	var border_color: Color = COLOR_BORDER_DEFAULT
 	var border_width: float = 1.5
 	if not is_unexplored and not passable:
 		border_role = &"impassable"
 		border_color = COLOR_BORDER_IMPASSABLE
-	elif can_move:
+	elif block_reason == &"":
 		border_role = &"movable"
 		border_color = COLOR_BORDER_MOVABLE
 		border_width = maxf(3.2, hex_size * 0.065)
-	elif is_adjacent_blocked:
+	elif not is_unexplored and (block_reason == &"insufficient_ap" or block_reason == &"inventory_over_limit"):
 		border_role = &"blocked"
 		border_color = COLOR_BORDER_BLOCKED
 		border_width = 2.1
 
-	var risk_level: StringName = &"" if is_unexplored else grid.get_risk_level(coord)
-	var risk_color: Color = _get_risk_color(risk_level)
-	var label_text: String = "?"
-	var tex_path: String = ""
-	var has_tex: bool = false
-	if not is_unexplored:
-		var terrain: StringName = grid.get_terrain(coord)
-		var short_code: String = str(TERRAIN_SHORT_LABELS.get(terrain, "?"))
-		var cost: int = grid.get_move_cost(coord)
-		label_text = "%s %d" % [short_code, cost] if cost >= 0 else "%s X" % short_code
-		tex_path = get_tile_texture_path(get_tile_variant_key(terrain, coord))
-		has_tex = get_tile_texture(terrain) != null
-
-	var is_water_like: bool = (not is_unexplored) and HexGrid.is_water_terrain(grid.get_terrain(coord))
+	var river_mask: int = 0 if is_unexplored else grid.get_river_connection_mask(coord)
+	var road_mask: int = 0 if is_unexplored else grid.get_road_connection_mask(coord)
+	var hidden_mask: int = 0 # 이웃 칸이 아직 미발견인 방향
+	if river_mask | road_mask != 0:
+		for i: int in HexGrid.AXIAL_DIRECTIONS.size():
+			if grid.get_visibility(coord + HexGrid.AXIAL_DIRECTIONS[i]) == HexGrid.VisibilityState.UNEXPLORED:
+				hidden_mask |= 1 << i
 	return {
-		"valid": true,
-		"coord": coord,
 		"visibility": visibility,
-		"visibility_name": grid.get_visibility_name(coord),
 		"fill_color": _get_tile_fill_color(coord, visibility),
-		"has_texture": has_tex,
-		"texture_path": tex_path,
 		"border_role": border_role,
 		"border_color": border_color,
 		"border_width": border_width,
-		"risk_level": risk_level,
-		"risk_color": risk_color,
 		# GDD v0.3.4: 강/호수 위 검은 사선 해치를 제거해 물줄기 시인성 확보 (산 등 육상 장애물에만 해치 유지)
-		"show_impassable_hatch": (not is_unexplored) and (not passable) and (not is_water_like),
+		"show_impassable_hatch": not is_unexplored and not passable and not HexGrid.is_water_terrain(grid.get_terrain(coord)),
+		"is_player_tile": coord == grid.player_coord,
+		"has_road": false if is_unexplored else grid.is_road_tile(coord),
+		"river_mask": river_mask,
+		"road_mask": road_mask,
+		"river_fog_mask": river_mask & hidden_mask,
+		"road_fog_mask": road_mask & hidden_mask,
+	}
+
+
+func _get_tile_label_text(coord: Vector2i) -> String:
+	var short_code: String = str(TERRAIN_SHORT_LABELS.get(grid.get_terrain(coord), "?"))
+	var cost: int = grid.get_move_cost(coord)
+	return "%s %d" % [short_code, cost] if cost >= 0 else "%s X" % short_code
+
+
+func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
+	if grid == null or not grid.has_tile(coord):
+		return {"valid": false, "coord": coord}
+
+	var spec: Dictionary = _get_tile_draw_spec(coord)
+	var is_unexplored: bool = spec["visibility"] == HexGrid.VisibilityState.UNEXPLORED
+	var is_visible: bool = spec["visibility"] == HexGrid.VisibilityState.VISIBLE
+	var risk_level: StringName = &"" if is_unexplored else grid.get_risk_level(coord)
+	var terrain: StringName = grid.get_terrain(coord)
+	spec.merge({
+		"valid": true,
+		"coord": coord,
+		"visibility_name": grid.get_visibility_name(coord),
+		"has_texture": not is_unexplored and get_tile_texture(terrain) != null,
+		"texture_path": "" if is_unexplored else get_tile_texture_path(get_tile_variant_key(terrain, coord)),
+		"risk_level": risk_level,
+		"risk_color": _get_risk_color(risk_level),
 		"show_event_marker": is_visible and grid.has_event_hint(coord),
 		"event_state": grid.get_tile_event_info(coord)["state"],
-		"label_text": label_text,
-		"is_player_tile": coord == grid.player_coord,
+		"label_text": "?" if is_unexplored else _get_tile_label_text(coord),
 		"already_passed": is_tile_passed(coord),
 		"is_selected": _has_selected_coord and coord == _selected_coord,
 		"is_hovered": _has_hovered_coord and coord == _hovered_coord,
@@ -416,15 +422,11 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"poi_label": "" if is_unexplored else grid.get_poi_label(coord),
 		"drop_count": -1 if is_unexplored else grid.get_remaining_drop_count(coord),
 		"depleted": false if is_unexplored else grid.is_tile_depleted(coord),
-		"has_road": false if is_unexplored else grid.is_road_tile(coord),
-		"river_mask": 0 if is_unexplored else grid.get_river_connection_mask(coord),
-		"road_mask": 0 if is_unexplored else grid.get_road_connection_mask(coord),
-		"river_fog_mask": 0 if is_unexplored else grid.get_fog_connection_mask(coord, &"river"),
-		"road_fog_mask": 0 if is_unexplored else grid.get_fog_connection_mask(coord, &"road"),
 		"entity": grid.get_tile_entity(coord) if is_visible else {},
 		"provides_cover": false if is_unexplored else grid.is_cover_tile(coord),
 		"expected_path": grid.get_enemy_expected_path(coord) if is_visible else [],
-	}
+	})
+	return spec
 
 
 func get_focused_tile_summary() -> Dictionary:
@@ -849,7 +851,7 @@ func _draw() -> void:
 	# Pass 1: 빈틈없이 맞닿는 지형 베이스 타일 + 은은한 공용 헥스 경계선
 	var fill_radius: float = hex_size + 0.75
 	for coord: Vector2i in coords:
-		var spec: Dictionary = get_tile_visual_spec(coord)
+		var spec: Dictionary = _get_tile_draw_spec(coord)
 		var center: Vector2 = origin + HexGrid.axial_to_pixel(coord, hex_size)
 		var fill_corners: PackedVector2Array = HexGrid.get_hex_corners(center, fill_radius)
 		var grid_corners: PackedVector2Array = HexGrid.get_hex_corners(center, hex_size)
@@ -949,7 +951,7 @@ func _draw() -> void:
 			_draw_tile_markers(coord, center, visibility, marker_alpha, font, font_size)
 
 		if show_tile_labels and font != null and visibility != HexGrid.VisibilityState.UNEXPLORED:
-			var label: String = str(spec.get("label_text", "?"))
+			var label: String = _get_tile_label_text(coord)
 			var text_color: Color = (
 				Color(0.24, 0.17, 0.10, 0.94)
 				if visibility == HexGrid.VisibilityState.VISIBLE

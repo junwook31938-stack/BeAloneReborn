@@ -1264,7 +1264,6 @@ func _finish_turn() -> int:
 	if night_grid != null and _is_player_alive():
 		_log_special_effect(SpecialTiles.apply_stay(night_grid, _game_state, next_day))
 
-	var autosave_res: Dictionary = _handle_sleep_autosave()
 	var after_vitals: Dictionary = _game_state.call("get_vitals") as Dictionary if _game_state.has_method("get_vitals") else {}
 
 	var spawned_enemies: Array[Dictionary] = []
@@ -1273,6 +1272,7 @@ func _finish_turn() -> int:
 			night_grid.despawn_far_enemies()
 		spawned_enemies = _spawn_dynamic_map_enemies_on_turn_end(next_day)
 	_last_enemy_turn_report["spawned"] = spawned_enemies
+	var autosave_res: Dictionary = _handle_sleep_autosave() # 먼 적을 지우고 새 적을 놓은 뒤에 저장해야 이어해도 같다
 
 	_last_sleep_summary = {
 		"day": next_day,
@@ -1508,6 +1508,10 @@ func _resolve_pending_encounter(choice: StringName, pending: Dictionary, foragin
 	var enemy_coord: Vector2i = pending.get("approacher", NO_COORD) as Vector2i
 	var has_map_enemy: bool = map_grid != null and enemy_coord != NO_COORD
 	var outcome_text: String = "발각되어 전투" if is_combat else ("아직 들키지 않음, 소리 난 곳을 벗어나야 함" if ev["source"] == &"noise" else "추적을 따돌림")
+	if ev["choice"] == ForagingSystem.TRACKER_CHOICE_SMOKE:
+		outcome_text = "적을 따돌림, 이번 턴에는 이 칸에 있으면 들키지 않음"
+		if map_grid != null:
+			map_grid.call("deploy_smoke")
 	if has_map_enemy and not is_combat and int(ev["approach_steps"]) > 0:
 		var moved_to: Vector2i = map_grid.call("approach_player", enemy_coord, int(ev["approach_steps"])) as Vector2i
 		_show_approach_trap(map_grid)
@@ -1522,15 +1526,18 @@ func _resolve_pending_encounter(choice: StringName, pending: Dictionary, foragin
 	ev["combat_transitioned"] = false
 	if bool(ev["combat_triggered"]):
 		# 맵에 배치된 적이 플레이어 칸까지 들어와 싸운다. 배치된 적이 없거나 길이 막혔으면 맵과 무관한 조우로 대신한다.
-		if has_map_enemy and is_noise: # 몰려온 좀비 가운데 가까운 둘이 함께 덮친다
-			for other: Vector2i in (map_grid.get("noise_alert").get("swarm", []) as Array).slice(1, NOISE_AMBUSH_COUNT):
-				map_grid.call("approach_player", other, 99)
-		if has_map_enemy and (map_grid.call("approach_player", enemy_coord, 99) as Vector2i) == _get_current_player_coord():
-			ev["combat_transitioned"] = _trigger_map_enemy_overlap_combat(_get_current_player_coord(), ev["source"])
 		if has_map_enemy:
+			if is_noise: # 몰려온 좀비 가운데 가까운 둘이 함께 덮친다
+				for other: Vector2i in (map_grid.get("noise_alert").get("swarm", []) as Array).slice(1, NOISE_AMBUSH_COUNT):
+					map_grid.call("approach_player", other, 99)
+					_show_approach_trap(map_grid)
+			map_grid.call("approach_player", enemy_coord, 99)
 			_show_approach_trap(map_grid)
+			var player_coord: Vector2i = _get_current_player_coord()
+			if not (map_grid.call("get_hostile_entity_at", player_coord) as Dictionary).is_empty():
+				ev["combat_transitioned"] = _trigger_map_enemy_overlap_combat(player_coord, ev["source"])
 		if not bool(ev["combat_transitioned"]):
-			ev["combat_transitioned"] = start_manual_combat([] if is_noise else [{"preset": &"raider"}], is_noise, "소음 조우" if is_noise else "흔적 조우")
+			ev["combat_transitioned"] = start_manual_combat([{"preset": &"zombie"}] if is_noise else [{"preset": &"raider"}], is_noise, "소음 조우" if is_noise else "흔적 조우")
 		if _active_combat_session != null and is_manual_combat_active():
 			_active_combat_session.set_meta("keep_traces", true) # 흔적은 이미 정리했으므로 전투 후 0으로 지우지 않는다
 			for enemy: Dictionary in _active_combat_session.get("enemies") as Array:
@@ -2554,28 +2561,25 @@ func _pass_crisis_night(day: int) -> void:
 	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
 	var before: Dictionary = CrisisSystem.get_crisis(_game_state, day - 1)
 	var crisis: Dictionary = CrisisSystem.get_crisis(_game_state, day)
-	if crisis.is_empty():
-		if bool(before.get("active", false)):
-			_finish_crisis(before, grid)
-		return
-	var is_same: bool = before.get("start", -1) == crisis["start"]
+	var is_same: bool = not crisis.is_empty() and before.get("start", -1) == crisis["start"]
 	if bool(before.get("active", false)) and not is_same:
 		_finish_crisis(before, grid) # 떼가 물러가는 날 바로 한파 예고가 이어질 수 있다
-	var is_horde: bool = crisis["kind"] == CrisisSystem.HORDE
-	if not bool(crisis["active"]):
-		if not is_same:
-			_append_log("위기 예고", _format_crisis_line(crisis), COLOR_CAUTION)
-		return
-	if not is_same or not bool(before["active"]):
-		if is_horde and grid != null:
-			var wave: Array = CrisisSystem.get_horde_wave(_game_state.get("difficulty"), crisis["index"])
-			CrisisSystem.spawn_horde(grid, int(wave[0]) + int(wave[1]), CrisisSystem.get_horde_direction(_game_state, crisis["index"]), day, int(wave[1]))
-			_game_state.call("discover_trait", "horde")
-		_append_log("위기", _format_crisis_line(crisis), COLOR_WARN)
-	if is_horde:
-		_guide_horde(false) # 낮 동안 예상 경로를 보여 준다. 실제 방향은 적 턴 직전에 다시 정한다
-	if _hex_map_view != null and is_instance_valid(_hex_map_view):
-		_hex_map_view.call("queue_redraw")
+	if not crisis.is_empty() and bool(crisis["active"]):
+		var is_horde: bool = crisis["kind"] == CrisisSystem.HORDE
+		if not is_same or not bool(before.get("active", false)):
+			if is_horde and grid != null:
+				var wave: Array = CrisisSystem.get_horde_wave(_game_state.get("difficulty"), crisis["index"])
+				CrisisSystem.spawn_horde(grid, int(wave[0]) + int(wave[1]), CrisisSystem.get_horde_direction(_game_state, crisis["index"]), day, int(wave[1]))
+				_game_state.call("discover_trait", "horde")
+			_append_log("위기", _format_crisis_line(crisis), COLOR_WARN)
+		if is_horde:
+			_guide_horde(false) # 낮 동안 예상 경로를 보여 준다. 실제 방향은 적 턴 직전에 다시 정한다
+		if _hex_map_view != null and is_instance_valid(_hex_map_view):
+			_hex_map_view.call("queue_redraw")
+	var forecast: Dictionary = CrisisSystem.get_forecast(_game_state, day)
+	var before_forecast: Dictionary = CrisisSystem.get_forecast(_game_state, day - 1)
+	if not forecast.is_empty() and before_forecast.get("start", -1) != forecast["start"]:
+		_append_log("위기 예고", _format_crisis_line(forecast), COLOR_CAUTION)
 
 
 ## 적 턴 직전에 좀비 떼의 방향을 정한다. 이때 숨어 있으면 떼가 방향을 잃는다.
@@ -7916,9 +7920,11 @@ func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
 
 	var target_days: int = _get_target_survival_days()
 	var next_day_warning: String = ""
-	var crisis: Dictionary = CrisisSystem.get_crisis(_game_state, cur_day) if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_crisis") else {}
+	var has_crisis_api: bool = _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_crisis")
+	var crisis: Dictionary = CrisisSystem.get_crisis(_game_state, cur_day) if has_crisis_api else {}
+	var forecast: Dictionary = CrisisSystem.get_forecast(_game_state, cur_day) if has_crisis_api else {}
 	if not crisis.is_empty():
-		next_day_warning = _format_crisis_line(crisis)
+		next_day_warning = "%s · %s" % [_format_crisis_line(crisis), _format_crisis_line(forecast)] if bool(crisis["active"]) and not forecast.is_empty() else _format_crisis_line(crisis)
 	elif cur_day < target_days:
 		if cur_day == 1:
 			next_day_warning = _tr("ui.threat.warn_day2", "예고: 내일(2일차) 경계 진입 (적 HP+3)")

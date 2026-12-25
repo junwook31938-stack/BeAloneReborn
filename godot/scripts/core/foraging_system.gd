@@ -800,12 +800,15 @@ var _hex_grid: HexGrid = null
 var _game_state: Node = null
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
-var traces: int = 0
+var traces: int = 0:
+	set(value):
+		traces = value
+		_share_traces()
 var traces_limit: int = TRACES_LIMIT
 
 
 func _init(hex_grid: HexGrid = null, game_state: Node = null, rng_seed: int = -1) -> void:
-	_hex_grid = hex_grid
+	set_hex_grid(hex_grid)
 	_game_state = game_state
 	if rng_seed >= 0:
 		_rng.seed = rng_seed
@@ -818,6 +821,13 @@ func _init(hex_grid: HexGrid = null, game_state: Node = null, rng_seed: int = -1
 # ==============================================================================
 func set_hex_grid(hex_grid: HexGrid) -> void:
 	_hex_grid = hex_grid
+	_share_traces()
+
+
+## 지도의 예상 경로가 흔적을 따라올 약탈자까지 보여 주게 한다.
+func _share_traces() -> void:
+	if _hex_grid != null:
+		_hex_grid.tracked_traces = traces
 
 
 func get_hex_grid() -> HexGrid:

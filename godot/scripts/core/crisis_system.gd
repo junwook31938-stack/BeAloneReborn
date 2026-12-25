@@ -35,6 +35,15 @@ const HORDE_DISTANCE: Vector2i = Vector2i(3, 4) # 나타나는 거리(칸): 최�
 ## 진행 중인 위기가 먼저이고, 없으면 예고가 시작된 가장 가까운 위기다.
 ## {"kind", "label", "index": 몇 번째 떼(한파면 그 앞의 떼), "start": 시작하는 날, "end": 끝난 다음 날, "active": 진행 중, "days": 시작까지 또는 끝까지 남은 날}
 static func get_crisis(state: Node, day: int) -> Dictionary:
+	return _find_crisis(state, day, true)
+
+
+## 아직 시작하지 않았고 WARNING_DAYS일 안에 시작하는 가장 가까운 위기. 진행 중인 위기가 있어도 돌려준다. 없으면 빈 Dictionary.
+static func get_forecast(state: Node, day: int) -> Dictionary:
+	return _find_crisis(state, day, false)
+
+
+static func _find_crisis(state: Node, day: int, include_active: bool) -> Dictionary:
 	var interval: int = maxi(WARNING_DAYS + HORDE_DAYS, int(state.call("get_balance", "crisis_interval")))
 	var upcoming: Dictionary = {}
 	for index: int in range(maxi(1, day / interval), day / interval + 2):
@@ -46,6 +55,8 @@ static func get_crisis(state: Node, day: int) -> Dictionary:
 			if day < start - WARNING_DAYS or day >= end or not _is_scheduled(state, start):
 				continue
 			var is_active: bool = day >= start
+			if is_active and not include_active:
+				continue
 			var crisis: Dictionary = {"kind": kind, "label": LABELS[kind], "index": index, "start": start, "end": end, "active": is_active, "days": end - day if is_active else start - day}
 			if is_active:
 				return crisis
@@ -136,15 +147,19 @@ static func spawn_horde(grid: HexGrid, size: int, direction: int, day: int, raid
 
 
 ## 밤마다 적이 움직이기 전에 부른다. 은엄폐하지 않았으면 떼가 플레이어가 있는 곳으로 방향을 잡는다.
-## 좀비는 흔적을 읽지 못하고, 떼에 섞인 약탈자만 흔적이 많으면 숨어 있어도 따라온다. 떼가 하나라도 방향을 잡았으면 true.
+## 좀비는 흔적을 읽지 못하고, 떼에 섞인 약탈자만 흔적이 많으면 숨어 있어도 따라온다.
+## 숨으면 떼라서 알던 방향만 잃고, 직접 보거나 들은 곳은 잊지 않는다. 떼가 하나라도 방향을 잡았으면 true.
 static func guide_horde(grid: HexGrid, traces: int) -> bool:
-	var is_hidden: bool = grid.is_player_in_cover()
+	var is_hidden: bool = grid.is_player_in_cover() or grid.is_in_smoke(grid.player_coord)
 	var is_chasing: bool = false
 	for entry: Dictionary in grid.get_hostile_entities():
 		if HexGrid.get_entity_members(entry["entity"]).any(is_horde_member):
-			var is_led: bool = not is_hidden or (traces >= HexGrid.TRACES_FOLLOW_MIN and HexGrid._has_member_of(entry["entity"], HexGrid.SEARCHER_TYPES))
-			grid.set_entity_target(entry["coord"], grid.player_coord if is_led else null)
-			is_chasing = is_chasing or is_led
+			var is_led: bool = not is_hidden or (traces >= HexGrid.TRACES_FOLLOW_MIN and not grid.is_in_smoke(grid.player_coord) and HexGrid._has_member_of(entry["entity"], HexGrid.SEARCHER_TYPES))
+			if is_led:
+				grid.set_entity_target(entry["coord"], grid.player_coord, true)
+			elif bool(entry["entity"].get("horde_led", false)):
+				grid.set_entity_target(entry["coord"], null)
+			is_chasing = is_chasing or is_led or grid.get_hostile_entity_at(entry["coord"]).get("last_seen_coord") == grid.player_coord
 	return is_chasing
 
 

@@ -2,51 +2,51 @@ key,ko,en,ja
 ITEM_CANNED_FOOD_NAME,통조림,Canned Food,缶詰
 ITEM_CANNED_FOOD_DESC,"허기 +22 · 체력 +4\n보존식","+22 Hunger · +4 HP\nPreserved ration","空腹 +22 · HP +4\n保存食"
 ITEM_BRANCH_NAME,나뭇가지,Branches,小枝
-ITEM_BRANCH_DESC,"모닥불·창 제작 재료\n기본 목재","Campfire/spear mat.\nBasic wood","焚き火・槍の素材\n基本木材"
+ITEM_BRANCH_DESC,"모닥불·창 제작 재료\n기본 목재","Campfire/spear material\nBasic wood","焚き火・槍の素材\n基本木材"
 ITEM_WATER_BOTTLE_NAME,생수병,Water Bottle,浄水ボトル
-ITEM_WATER_BOTTLE_DESC,"갈증 +30 회복 (3회)\n정제수","+30 Thirst (3 uses)\nClean water","喉の渇き +30 (3回)\n飲料水"
+ITEM_WATER_BOTTLE_DESC,"갈증 +30 회복 (3회)\n정제수","+30 Thirst (3 uses)\nClean water","渇き +30 (3回)\n飲料水"
 ITEM_EMPTY_BOTTLE_NAME,빈 물병,Empty Bottle,空きボトル
-ITEM_EMPTY_BOTTLE_DESC,"강가 채수 가능\n빈 용기","For collecting water\nEmpty container","汲水用\n空き容器"
+ITEM_EMPTY_BOTTLE_DESC,"강가 채수 가능\n빈 용기","For collecting water\nEmpty container","川で採水可能\n空き容器"
 ITEM_BANDAGE_NAME,붕대,Bandage,包帯
 ITEM_BANDAGE_DESC,"체력 +20 회복\n지혈 의약품","+20 HP\nStops bleeding","HP +20\n止血"
 ITEM_DISINFECTANT_NAME,소독약,Disinfectant,消毒薬
-ITEM_DISINFECTANT_DESC,"체력 +12 · 위생 개선\n상처 소독","+12 HP · Hygiene\nAntiseptic","HP +12 · 衛生改善\n傷口消毒"
+ITEM_DISINFECTANT_DESC,"체력 +12 · 위생 개선\n상처 소독","+12 HP · Better hygiene\nAntiseptic","HP +12 · 衛生改善\n傷口消毒"
 ITEM_PAINKILLER_NAME,진통제,Painkiller,鎮痛剤
-ITEM_PAINKILLER_DESC,"체력 +8 · 정신력 +12\n통증 완화","+8 HP · +12 Sanity\nRelieves pain","HP +8 · 正気度 +12\n鎮痛手当て"
+ITEM_PAINKILLER_DESC,"체력 +8 · 정신력 +12\n통증 완화","+8 HP · +12 Sanity\nRelieves pain","HP +8 · 精神力 +12\n痛みを緩和"
 ITEM_DUCT_TAPE_NAME,덕트 테이프,Duct Tape,ダクトテープ
 ITEM_DUCT_TAPE_DESC,"접착·수리\n제작용","Repair & binding\nCrafting","補修・固定\nクラフト用"
 ITEM_ROPE_NAME,밧줄,Rope,ロープ
 ITEM_ROPE_DESC,"결속·설치\n제작용","Binding & rigging\nCrafting","結束・設置\nクラフト用"
 ITEM_KNIFE_NAME,단검,Survival Knife,サバイバルナイフ
-ITEM_KNIFE_DESC,"근접 무기·내구 상속\n수색·전투용","Melee & durability\nSearch & combat","近接武器・耐久継承\n探索・戦闘"
+ITEM_KNIFE_DESC,"근접 무기·내구 상속\n수색·전투용","Melee · keeps durability\nSearch & combat","近接武器・耐久継承\n探索・戦闘"
 ITEM_ANTIBIOTICS_NAME,항생제,Antibiotics,抗生物質
 ITEM_ANTIBIOTICS_DESC,"중증 감염과 식중독 치료\n의약품","Cures severe infection and food poisoning\nMedicine","重度感染と食中毒を治療\n医薬品"
 ITEM_DRIED_MEAT_NAME,육포,Dried Meat,干し肉
 ITEM_DRIED_MEAT_DESC,"허기 +25 회복\n장기 보관","+25 Hunger\nLong shelf life","空腹 +25\n長期保存"
 ITEM_POLLUTED_WATER_NAME,오염수,Polluted Water,汚染水
-ITEM_POLLUTED_WATER_DESC,"정화 필요\n갈증 +15 · 식중독 위험","Needs boiling\n+15 Thirst · may cause food poisoning","浄水が必要\n喉の渇き +15 · 食中毒の危険"
+ITEM_POLLUTED_WATER_DESC,"정화 필요\n갈증 +15 · 식중독 위험","Needs purifying\n+15 Thirst · may cause food poisoning","浄水が必要\n渇き +15 · 食中毒の危険"
 ITEM_MEDKIT_NAME,구급상자,Medkit,救急箱
-ITEM_MEDKIT_DESC,"체력 +45·출혈 완화\n응급 처치","+45 HP & stops bleed\nFirst aid","HP +45・止血\n応急処置"
+ITEM_MEDKIT_DESC,"체력 +45·출혈 완화\n응급 처치","+45 HP · stops bleeding\nFirst aid","HP +45・止血\n応急処置"
 ITEM_MATCHES_NAME,성냥,Matches,マッチ
-ITEM_MATCHES_DESC,"점화 도구\n모닥불/제작","Ignition tool\nFire & crafting","着火具\n焚き火・クラフト"
+ITEM_MATCHES_DESC,"점화 도구\n모닥불/제작","Fire starter\nCampfire & crafting","着火具\n焚き火・クラフト"
 ITEM_SCRAP_METAL_NAME,고철,Scrap Metal,スクラップ鉄
-ITEM_SCRAP_METAL_DESC,"무기·수리 재료\n금속 부품","Weapon/repair mat.\nMetal parts","武器・補修素材\n金属部品"
+ITEM_SCRAP_METAL_DESC,"무기·수리 재료\n금속 부품","Weapon/repair material\nMetal parts","武器・補修素材\n金属部品"
 ITEM_CLOTH_NAME,천 조각,Cloth Scraps,布切れ
-ITEM_CLOTH_DESC,"붕대·방한 재료\n직물","Bandage/warmth mat.\nFabric","包帯・防寒素材\n布地"
+ITEM_CLOTH_DESC,"붕대·방한 재료\n직물","Bandage/warmth material\nFabric","包帯・防寒素材\n布地"
 ITEM_CROWBAR_NAME,지렛대,Crowbar,バール
 ITEM_CROWBAR_DESC,"강제 개방·근접 무기\n수색/전투","Prying & melee\nBreach & combat","こじ開け・近接武器\n探索・戦闘"
 ITEM_SNARE_NAME,덫,Snare Trap,罠
 ITEM_SNARE_DESC,"설치: 좀비·들개 피해 8\n사람은 비켜 감","Set: 8 dmg to zombies/dogs\nHumans avoid it","設置: ゾンビ・野犬に8ダメージ\n人間は避ける"
 ITEM_RATION_PACK_NAME,전투식량,Ration Pack,レーション
-ITEM_RATION_PACK_DESC,"허기 +40·사기 유지\n비상 식량","+40 Hunger\nEmergency ration","空腹 +40\n非常食"
+ITEM_RATION_PACK_DESC,"허기 +40·사기 유지\n비상 식량","+40 Hunger · steady morale\nEmergency ration","空腹 +40・士気維持\n非常食"
 ITEM_SMOKE_BOMB_NAME,연막탄,Smoke Bomb,煙幕弾
-ITEM_SMOKE_BOMB_DESC,"전투 중 도주 성공률 +40%p\n이번 전투 동안 유지","+40% flee chance\nLasts this battle","逃走成功率 +40%\nこの戦闘中のみ"
+ITEM_SMOKE_BOMB_DESC,"전투 중 도주 성공률 +40%p\n이번 전투 동안 유지","+40% escape chance\nLasts this battle","逃走成功率 +40%\nこの戦闘中のみ"
 ITEM_RAFT_NAME,임시 뗏목,Makeshift Raft,簡易いかだ
 ITEM_RAFT_DESC,"강 건너기 AP 1\n쓸 때마다 내구도 -1","Cross a river for 1 AP\n-1 durability per use","川を渡る AP 1\n使うたび耐久度-1"
 ITEM_GRAPPLING_HOOK_NAME,갈고리 밧줄,Grappling Hook,鉤縄
-ITEM_GRAPPLING_HOOK_DESC,"강이나 산 넘기 AP 2\n전투 도주율 +20%p","Cross rivers & mountains: 2 AP\n+20% flee chance","川や山を越える AP 2\n逃走成功率 +20%"
+ITEM_GRAPPLING_HOOK_DESC,"강이나 산 넘기 AP 2\n전투 도주율 +20%p","Cross rivers & mountains: 2 AP\n+20% escape chance","川や山を越える AP 2\n逃走成功率 +20%"
 ITEM_SIGNAL_FLARE_NAME,조명탄,Signal Flare,信号弾
-ITEM_SIGNAL_FLARE_DESC,"전투 도주율 +60%p\n야외: 4칸 정찰·소음 3","+60% flee chance\nField: scout 4 tiles, noise 3","逃走成功率 +60%\n野外: 4マス偵察・騒音 3"
+ITEM_SIGNAL_FLARE_DESC,"전투 도주율 +60%p\n야외: 4칸 정찰·소음 3","+60% escape chance\nOutdoors: scout 4 tiles, noise 3","逃走成功率 +60%\n野外: 4マス偵察・騒音 3"
 ITEM_SYRINGE_NAME,주사기,Syringe,注射器
 ITEM_SYRINGE_DESC,"체력 +25·감염 -20\n응급 주사","+25 HP, -20 infection\nEmergency shot","HP +25・感染 -20\n応急注射"
 ITEM_RAW_MEAT_NAME,생고기,Raw Meat,生肉
@@ -74,7 +74,7 @@ ITEM_AMMO_BOX_NAME,탄약 상자,Ammo Box,弾薬箱
 ITEM_AMMO_BOX_DESC,"총 한 자루를
 가득 재장전","Fully reloads
 one gun","銃を1丁
-満タンに装填"
+最大まで装填"
 ITEM_MUTATION_SAMPLE_NAME,변이 샘플,Mutation Sample,変異サンプル
 ITEM_MUTATION_SAMPLE_DESC,"백신 재료
 연구소에서 사용","Vaccine material
