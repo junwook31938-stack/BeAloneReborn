@@ -85,6 +85,7 @@ const BALANCE_PARAMS: Dictionary = {
 	"move_spawn_pct": {"default": 10, "min": 0, "max": 100, "step": 5}, # ForagingSystem.MOVE_SPAWN_BASE_CHANCE
 	"wander_spawn_pct": {"default": 4, "min": 0, "max": 50, "step": 1},
 	"track_pct": {"default": 50, "min": 0, "max": 100, "step": 5}, # HuntingSystem.TRACK_CHANCE
+	"campfire_nights": {"default": 3, "min": 1, "max": 30, "step": 1}, # HexGrid.CAMPFIRE_NIGHTS
 	"crisis_interval": {"default": CrisisSystem.INTERVAL_DAYS, "min": 7, "max": 30, "step": 1},
 	"nest_interval": {"default": NestSystem.INTERVAL_DAYS, "min": 2, "max": 30, "step": 1},
 }
@@ -376,7 +377,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.gun_used": "%s 탄약 -%d (잔탄 %d/%d)",
 		"ui.combat.gun_empty": "%s 탄약 -%d · 탄약 없음 (%d/%d)",
 		"ui.combat.log_splash": "산탄 → %s: 피해 %d",
-		"ui.backpack.execute.reload": "총 재장전 (AP 1)",
+		"ui.backpack.execute.reload": "총 재장전",
 		"ui.first_guide.title": "첫 안내 · %s",
 		"ui.first_guide.close": "이 안내 닫기",
 		"ui.first_guide.move": "이동",
@@ -651,7 +652,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.empty": "비우기",
 		"ui.backpack.ap_combat": "[전투 중 공유 인벤토리] 아이템·장비·공격·도주 AP 0 (주사위 판정)",
 		"ui.backpack.ap_event": "[이벤트 대기] 인벤토리 확인 가능 · 이벤트 선택 후 사용 가능",
-		"ui.backpack.ap_guide": "전투: 돌입 AP 1 · 행동 AP 0\n캠프: 조합 AP 1 · 그 외 AP 0",
+		"ui.backpack.ap_guide": "전투: 돌입 AP 1 · 행동 AP 0\n캠프: 조합·분해 AP 0",
 		"ui.backpack.capacity": "카드 %d / %d장",
 		"ui.backpack.no_effects": "✔ 상태 이상 없음",
 		"ui.derived.attack_short": "공격력",
@@ -675,7 +676,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.gear.defense": "방어 +%d",
 		"ui.gear.stat": "%s %+d",
 		"ui.backpack.info.stack": "한 카드에 최대 %d",
-		"ui.backpack.execute.purify": "오염된 물 정수 (AP %d)",
+		"ui.backpack.execute.purify": "오염된 물 정수",
 		"ui.backpack.need_polluted_water": "오염된 물이 있어야 정수할 수 있습니다",
 		"ui.backpack.relic_hint": "유물은 가지고만 있어도 효과가 계속 적용됩니다.",
 		"ui.relic.gained": "새로운 유물 획득!",
@@ -849,7 +850,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.miss": "빗나감",
 		"ui.backpack.craftable": "제작 가능",
 		"ui.backpack.materials": "재료 (보유/필요)",
-		"ui.backpack.keep": "유지",
+		"ui.backpack.this_tile": "이 칸",
 		"ui.backpack.short": "부족",
 		"ui.backpack.no_dismantle": "분해할 수 있는 아이템이 없습니다.\n창·모닥불·횃불·방한복·올가미를 분해할 수 있습니다.",
 		"ui.backpack.info.category": "분류: %s",
@@ -948,7 +949,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.forage": "채집",
 		"ui.action.wash": "씻기",
 		"ui.action.collect_water": "채수",
-		"ui.action.campfire": "모닥불",
+		"ui.action.campfire": "모닥불 설치",
+		"ui.action.warm_up": "몸 데우기",
+		"ui.action.cook_meat": "고기 굽기",
+		"ui.action.boil_water": "물 끓이기",
+		"ui.action.made": "%s 완성",
+		"ui.backpack.execute.campfire": "모닥불 설치 (AP 1)",
 		"ui.action.ap_cost": "%d AP",
 		"ui.action.header": "%s · 행동 선택",
 		"ui.action.gained": "%s 획득 (AP-%d)",
@@ -957,7 +963,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.ok": "가능",
 		"ui.reason.not_near_water": "강·우물 근처 아님",
 		"ui.reason.missing_empty_bottle": "빈 물병 필요",
-		"ui.reason.has_shelter": "거점 보유 중",
+		"ui.reason.body_warm": "이미 따뜻함",
+		"ui.reason.fire_present": "이미 불이 있음",
+		"ui.reason.missing_raw_meat": "생고기 필요",
+		"ui.reason.missing_polluted_water": "오염된 물 필요",
 		"ui.reason.missing_campfire": "모닥불 카드 필요",
 		"ui.reason.insufficient_ap": "AP 부족",
 		"ui.reason.missing_hex_grid": "맵 미연결",
@@ -1139,7 +1148,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.gun_used": "%s ammo -%d (%d/%d left)",
 		"ui.combat.gun_empty": "%s ammo -%d · No ammo (%d/%d)",
 		"ui.combat.log_splash": "Buckshot → %s: %d damage",
-		"ui.backpack.execute.reload": "Reload gun (AP 1)",
+		"ui.backpack.execute.reload": "Reload gun",
 		"ui.first_guide.title": "First steps · %s",
 		"ui.first_guide.close": "Close this tip",
 		"ui.first_guide.move": "Moving",
@@ -1414,7 +1423,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.empty": "Empty",
 		"ui.backpack.ap_combat": "[In combat] Items, gear, attack and flee cost 0 AP (dice check)",
 		"ui.backpack.ap_event": "[Event] You can look now; use items after choosing",
-		"ui.backpack.ap_guide": "Combat: enter 1 · act 0 AP\nCamp: craft 1 · others 0 AP",
+		"ui.backpack.ap_guide": "Combat: enter 1 · act 0 AP\nCamp: craft, dismantle 0 AP",
 		"ui.backpack.capacity": "Cards %d / %d",
 		"ui.backpack.no_effects": "✔ No active effects",
 		"ui.derived.attack_short": "Attack",
@@ -1438,7 +1447,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.gear.defense": "Defense +%d",
 		"ui.gear.stat": "%s %+d",
 		"ui.backpack.info.stack": "Up to %d per card",
-		"ui.backpack.execute.purify": "Purify water (AP %d)",
+		"ui.backpack.execute.purify": "Purify water",
 		"ui.backpack.need_polluted_water": "You need polluted water to purify",
 		"ui.backpack.relic_hint": "Relics work all the time just by owning them.",
 		"ui.relic.gained": "New relic!",
@@ -1612,7 +1621,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.miss": "Miss",
 		"ui.backpack.craftable": "Craftable",
 		"ui.backpack.materials": "Materials (have/need)",
-		"ui.backpack.keep": "Kept",
+		"ui.backpack.this_tile": "This tile",
 		"ui.backpack.short": "Missing",
 		"ui.backpack.no_dismantle": "Nothing to dismantle.\nSpears, campfires, torches, winter coats and snares can be dismantled.",
 		"ui.backpack.info.category": "Type: %s",
@@ -1711,7 +1720,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.forage": "Forage",
 		"ui.action.wash": "Wash",
 		"ui.action.collect_water": "Collect Water",
-		"ui.action.campfire": "Campfire",
+		"ui.action.campfire": "Set Campfire",
+		"ui.action.warm_up": "Warm Up",
+		"ui.action.cook_meat": "Cook Meat",
+		"ui.action.boil_water": "Boil Water",
+		"ui.action.made": "Made %s",
+		"ui.backpack.execute.campfire": "Set Campfire (AP 1)",
 		"ui.action.ap_cost": "%d AP",
 		"ui.action.header": "%s · Choose an action",
 		"ui.action.gained": "Got %s (AP-%d)",
@@ -1720,7 +1734,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.ok": "Ready",
 		"ui.reason.not_near_water": "No river or well here",
 		"ui.reason.missing_empty_bottle": "No empty bottle",
-		"ui.reason.has_shelter": "Already sheltered",
+		"ui.reason.body_warm": "Already warm",
+		"ui.reason.fire_present": "Fire already lit",
+		"ui.reason.missing_raw_meat": "Need raw meat",
+		"ui.reason.missing_polluted_water": "Need polluted water",
 		"ui.reason.missing_campfire": "No campfire card",
 		"ui.reason.insufficient_ap": "Not enough AP",
 		"ui.reason.missing_hex_grid": "No map",
@@ -1902,7 +1919,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.gun_used": "%s 弾薬 -%d (残弾 %d/%d)",
 		"ui.combat.gun_empty": "%s 弾薬 -%d・弾切れ (%d/%d)",
 		"ui.combat.log_splash": "散弾 → %s: ダメージ%d",
-		"ui.backpack.execute.reload": "銃を装填 (AP 1)",
+		"ui.backpack.execute.reload": "銃を装填",
 		"ui.first_guide.title": "はじめの案内・%s",
 		"ui.first_guide.close": "この案内を閉じる",
 		"ui.first_guide.move": "移動",
@@ -2177,7 +2194,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.empty": "空にする",
 		"ui.backpack.ap_combat": "[戦闘中] アイテム・装備・攻撃・逃走はAP 0（ダイス判定）",
 		"ui.backpack.ap_event": "[イベント中] 確認のみ可能・選択後に使用できます",
-		"ui.backpack.ap_guide": "戦闘: 突入AP 1・行動AP 0\nキャンプ: クラフトAP 1・他AP 0",
+		"ui.backpack.ap_guide": "戦闘: 突入AP 1・行動AP 0\nキャンプ: クラフト・分解AP 0",
 		"ui.backpack.capacity": "カード %d / %d枚",
 		"ui.backpack.no_effects": "✔ 状態異常なし",
 		"ui.derived.attack_short": "攻撃力",
@@ -2201,7 +2218,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.gear.defense": "防御 +%d",
 		"ui.gear.stat": "%s %+d",
 		"ui.backpack.info.stack": "1枚に最大%d個",
-		"ui.backpack.execute.purify": "汚染水を浄化 (AP %d)",
+		"ui.backpack.execute.purify": "汚染水を浄化",
 		"ui.backpack.need_polluted_water": "浄化には汚染された水が必要です",
 		"ui.backpack.relic_hint": "遺物は持っているだけで効果が続きます。",
 		"ui.relic.gained": "新しい遺物を獲得！",
@@ -2375,7 +2392,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.miss": "ミス",
 		"ui.backpack.craftable": "作成可能",
 		"ui.backpack.materials": "素材 (所持/必要)",
-		"ui.backpack.keep": "維持",
+		"ui.backpack.this_tile": "このマス",
 		"ui.backpack.short": "不足",
 		"ui.backpack.no_dismantle": "分解できるアイテムがありません。\n槍・焚き火・たいまつ・防寒コート・罠を分解できます。",
 		"ui.backpack.info.category": "分類: %s",
@@ -2474,7 +2491,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.forage": "採集",
 		"ui.action.wash": "洗う",
 		"ui.action.collect_water": "水くみ",
-		"ui.action.campfire": "焚き火",
+		"ui.action.campfire": "焚き火を設置",
+		"ui.action.warm_up": "体を温める",
+		"ui.action.cook_meat": "肉を焼く",
+		"ui.action.boil_water": "水を沸かす",
+		"ui.action.made": "%s 完成",
+		"ui.backpack.execute.campfire": "焚き火を設置 (AP 1)",
 		"ui.action.ap_cost": "%d AP",
 		"ui.action.header": "%s · 行動を選択",
 		"ui.action.gained": "%s を入手 (AP-%d)",
@@ -2483,7 +2505,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.ok": "可能",
 		"ui.reason.not_near_water": "川や井戸の近くではない",
 		"ui.reason.missing_empty_bottle": "空きボトルが必要",
-		"ui.reason.has_shelter": "拠点あり",
+		"ui.reason.body_warm": "もう暖かい",
+		"ui.reason.fire_present": "すでに火がある",
+		"ui.reason.missing_raw_meat": "生肉が必要",
+		"ui.reason.missing_polluted_water": "汚染水が必要",
 		"ui.reason.missing_campfire": "焚き火カードが必要",
 		"ui.reason.insufficient_ap": "AP不足",
 		"ui.reason.missing_hex_grid": "マップ未接続",
@@ -3336,6 +3361,7 @@ func add_card(card: Dictionary, allow_overflow: bool = true) -> bool:
 		return false
 	var normalized: Dictionary = card.duplicate(true)
 	normalized["id"] = card_id
+	_normalize_charges(normalized)
 	_cards.append(normalized)
 	if card_id == "radio_clue":
 		ending_progress["radio_clue"] = true # 카드를 써 버려도 구조 신호의 단서는 남는다
@@ -4329,6 +4355,16 @@ static func _migrate_legacy_card(card: Dictionary) -> Dictionary:
 	return card
 
 
+## 여러 번 쓰는 물건(생수병)은 어디서 얻었든 같은 종류로 맞춘다. 횟수가 없는 카드는 새것으로 보고, 카드에 따로 적힌 효과는 지운다.
+func _normalize_charges(card: Dictionary) -> void:
+	var full: int = int(_get_item_definition(str(card["id"])).get("max_charges", 0))
+	if full <= 0:
+		return
+	card.erase("effect")
+	card["max_charges"] = full
+	card["charges"] = clampi(int(card.get("charges", full)), 1, full)
+
+
 func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	if data.is_empty():
 		push_warning("GameState.from_save_dict: 빈 저장 데이터입니다.")
@@ -4484,6 +4520,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 			var normalized: Dictionary = card_dict.duplicate(true)
 			normalized["id"] = card_id
 			_migrate_legacy_card(normalized)
+			_normalize_charges(normalized)
 			if normalized.has("durability"):
 				normalized["durability"] = int(normalized["durability"])
 			next_cards.append(normalized)

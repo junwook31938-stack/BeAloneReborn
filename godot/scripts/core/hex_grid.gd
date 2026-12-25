@@ -247,6 +247,7 @@ var map_seed: int = 2026
 var dynamic_expansion_enabled: bool = true
 
 # 적 출현량. 개발자 모드 밸런스 패널에서 바꿀 수 있다 (GameState.BALANCE_PARAMS)
+const CAMPFIRE_NIGHTS: int = 3 # 설치한 모닥불이 버티는 밤의 수
 const ENEMY_CAP_MIN: int = 6
 const ENEMY_CAP_MAX: int = 11
 const ENEMY_SPAWN_PER_TURN: int = 2
@@ -1225,14 +1226,34 @@ func find_safe_retreat_coord(from_coord: Vector2i, preferred_coord: Vector2i = V
 	return from_coord
 
 
-## 타일 캠프파이어 설치 상태 설정/조회
-func set_tile_campfire(coord: Vector2i, enabled: bool = true) -> bool:
+## 타일 모닥불 설치 상태 설정/조회. nights는 앞으로 불이 버티는 밤의 수다.
+func set_tile_campfire(coord: Vector2i, enabled: bool = true, nights: int = CAMPFIRE_NIGHTS) -> bool:
 	if not _tiles.has(coord):
 		return false
 	var tile: Dictionary = _tiles[coord] as Dictionary
 	tile["has_campfire"] = enabled
+	tile["campfire_nights"] = maxi(1, nights) if enabled else 0
 	grid_changed.emit()
 	return true
+
+
+func get_campfire_nights(coord: Vector2i) -> int:
+	return int((_tiles[coord] as Dictionary).get("campfire_nights", 0)) if _tiles.has(coord) else 0
+
+
+## 하룻밤이 지나면 불이 한 단계 사그라든다. 다 탄 불은 사라지고, 꺼진 칸들을 돌려준다. 생존자 캠프의 불은 꺼지지 않는다.
+func pass_campfire_night() -> Array[Vector2i]:
+	var burnt_out: Array[Vector2i] = []
+	for coord: Vector2i in _tiles:
+		if not has_tile_campfire(coord) or TradeSystem.get_kind(self, coord) == TradeSystem.CAMP:
+			continue
+		var left: int = get_campfire_nights(coord) - 1
+		(_tiles[coord] as Dictionary)["campfire_nights"] = left
+		if left <= 0:
+			burnt_out.append(coord)
+	for coord: Vector2i in burnt_out:
+		set_tile_campfire(coord, false)
+	return burnt_out
 
 
 func has_tile_campfire(coord: Vector2i) -> bool:
@@ -3108,6 +3129,7 @@ func export_tile_progress() -> Dictionary:
 			"has_road": bool(tile.get("has_road", false)),
 			"has_bridge": bool(tile.get("has_bridge", false)),
 			"has_campfire": bool(tile.get("has_campfire", false)),
+			"campfire_nights": int(tile.get("campfire_nights", 0)),
 			"trap": int(tile.get("trap", 0)),
 			"entity": ent_export,
 		}
@@ -3193,7 +3215,7 @@ func import_tile_progress(data: Dictionary) -> bool:
 			if vis_int == VisibilityState.UNEXPLORED: # 이미 본 칸은 그대로 두고, 아직 못 본 칸만 새 배치 규칙에 맞춘다
 				_fit_sites_to_terrain(coord)
 			if bool(t_dict.get("has_campfire", false)):
-				set_tile_campfire(coord, true)
+				set_tile_campfire(coord, true, int(t_dict.get("campfire_nights", CAMPFIRE_NIGHTS))) # 구버전 세이브의 불도 이제부터 타 들어간다
 			(_tiles[coord] as Dictionary)["trap"] = maxi(0, int(t_dict.get("trap", 0))) # 구버전 세이브에는 없다
 			var ent_v: Variant = t_dict.get("entity", null)
 			if ent_v is Dictionary and not (ent_v as Dictionary).is_empty():

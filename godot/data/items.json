@@ -423,7 +423,7 @@
       "desc_key": "ITEM_CAMPFIRE_DESC",
       "korean_name": "모닥불",
       "label": "모닥불",
-      "description": "거점이 없을 때 AP 1로 체온을 회복하고 오염된 물을 끓여 정화합니다.",
+      "description": "지금 있는 칸에 설치합니다. 불이 타는 며칠 동안 그 칸에서 고기를 굽고, 물을 끓이고, 몸을 데울 수 있습니다.",
       "category": "tool",
       "kind": "tool",
       "card_path": "res://art/items/card_campfire.png",

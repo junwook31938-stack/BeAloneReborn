@@ -216,12 +216,7 @@ const ENEMY_PRESETS: Dictionary = {
 		"reward_cards": [
 			{
 				"id": "water_bottle",
-				"tags": ["식량", "일회용"],
-				"effect": {
-					"kind": &"consumable",
-					"label": "생수병",
-					"delta": {"hp": 0, "stress": -2, "hunger": 0, "thirst": 25},
-				},
+				"tags": ["수분", "용기"],
 			},
 		],
 	},

@@ -46,6 +46,8 @@ static func describe(grid: HexGrid, coord: Vector2i, state: Node) -> Dictionary:
 		info["header"] = "모닥불: 이 칸에서 밤을 보내면 덜 춥습니다"
 	else:
 		return {}
+	if grid.has_tile_campfire(coord) and trader != TradeSystem.CAMP:
+		lines.append("불이 앞으로 %d밤 더 탑니다. 고기를 굽고, 물을 끓이고, 몸을 데울 수 있습니다" % grid.get_campfire_nights(coord))
 	info["lines"] = lines
 	return info
 

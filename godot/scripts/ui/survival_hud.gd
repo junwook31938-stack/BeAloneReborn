@@ -175,6 +175,7 @@ const POPOVER_ITEM_WIDTH: float = 290.0
 const SANITY_POPOVER_ITEM_ROWS: float = 1.6 # 단계표가 길어 화면 아래로 넘치지 않게 줄인다
 const POPOVER_ITEM_ROWS: float = 3.5 # 이보다 많으면 반쯤 보이는 줄로 더 있음을 알리고 스크롤한다
 const USE_TAB_RECIPES: Dictionary = {AMMO_ITEM_ID: &"reload", "purification_tablet": &"purify_water_tablet"} # 사용 탭에서 바로 하는 조합
+const CAMPFIRE_ACTIONS: Dictionary = {"cook_meat": &"cook_meat", "boil_water": &"boil_water_campfire"} # 불이 타는 칸에서만 나오는 행동과 그 레시피
 const BAG_OVER_NOTICE_SECONDS: float = 2.4
 const DOUBLE_TAP_MSEC: int = 400
 const ACTION_REPEAT_LOCK_MSEC: int = 350 # 연속 터치 한 번으로 행동이 두 번 실행되지 않게 막는 시간
@@ -886,6 +887,8 @@ var _trade_button: Button = null
 var _deep_search_button: Button = null
 var _radio_button: Button = null
 var _research_button: Button = null
+var _cook_meat_button: Button = null # 물 끓이기와 함께 불이 타는 칸에서만 나온다
+var _boil_water_button: Button = null
 var _trap_button: Button = null
 var _survival_action_hint_label: Label = null
 var _dock_end_turn_button: Button = null # 행동력 표시 겸 턴 종료
@@ -1253,6 +1256,7 @@ func _finish_turn() -> int:
 		_append_log("날씨", "따뜻한 바람이 불어옵니다. 하루만 더 버티면 됩니다", COLOR_OK)
 	_pass_nest_night(next_day)
 	_pass_trader_night(next_day)
+	_pass_campfire_night()
 	if _foraging_system != null: # 잠자리의 위험은 옅어지기 전의 흔적으로 이미 정했다
 		_foraging_system.call("decay_traces", ForagingSystem.TURN_TRACES_DECAY)
 	var rest_res: Dictionary = {}
@@ -1969,6 +1973,8 @@ func trigger_use_campfire() -> Dictionary:
 	if has_pending_map_event():
 		_append_log("모닥불", "진행 중인 이벤트 선택을 먼저 완료하세요", COLOR_CAUTION)
 		return {"ok": false, "reason": &"pending_map_event"}
+	if is_manual_combat_active():
+		return {"ok": false, "reason": &"in_combat"}
 
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
 	if foraging == null:
@@ -1990,24 +1996,45 @@ func trigger_use_campfire() -> Dictionary:
 		return res
 
 	_play_sfx(&"sfx_campfire_ignite")
-	var map_grid_cf: Variant = _resolve_active_hex_grid()
-	if map_grid_cf != null and map_grid_cf.has_method("set_tile_campfire"):
-		map_grid_cf.call("set_tile_campfire", _get_current_player_coord(), true)
-		if _hex_map_view != null and is_instance_valid(_hex_map_view):
-			_hex_map_view.call("queue_redraw")
-		_sync_tile_info_from_map_view()
-
-	_append_log(
-		"모닥불",
-		"체온 %.1f→%.1f℃ (AP-%d · 타일 모닥불 설치)" % [
-			float(res.get("body_temp_before", 36.5)),
-			float(res.get("body_temp_after", 36.5)),
-			int(res.get("ap_cost", 1)),
-		],
-		COLOR_OK
-	)
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		_hex_map_view.call("queue_redraw")
+	_sync_tile_info_from_map_view()
+	var change: Array = [float(res["body_temp_before"]), float(res["body_temp_after"]), int(res["ap_cost"])]
+	if bool(res["placed"]):
+		_append_log("모닥불", "불을 피웠습니다. %d밤 동안 탑니다 (체온 %.1f→%.1f℃ · AP-%d)" % ([int(_game_state.call("get_balance", "campfire_nights"))] + change), COLOR_OK)
+	else:
+		_append_log("모닥불", "몸을 데웠습니다 (체온 %.1f→%.1f℃ · AP-%d)" % change, COLOR_OK)
 	_handle_ironman_autosave(&"campfire")
 	return res
+
+
+func _is_on_campfire() -> bool:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	return grid != null and grid.has_tile_campfire(grid.player_coord)
+
+
+## 불이 타는 칸의 행동(고기 굽기, 물 끓이기). 조합 탭의 같은 레시피를 그대로 실행한다.
+func trigger_campfire_recipe(recipe_id: StringName) -> Dictionary:
+	if _game_state == null or not _is_player_alive() or _is_player_victory() or has_pending_map_event() or is_manual_combat_active():
+		return {"ok": false, "reason": &"action_blocked"}
+	var res: Dictionary = _resolve_backpack_foraging().call("craft_deterministic", recipe_id, _game_state) as Dictionary
+	refresh_from_state()
+	if bool(res["ok"]):
+		_play_sfx(&"sfx_craft_ok")
+		_append_log("모닥불", "%s 확정 제작" % _get_item_display_name(res["output_card"], true), COLOR_OK)
+		_handle_ironman_autosave(&"craft")
+	return res
+
+
+func _get_campfire_recipe_block_reason(action_id: String) -> StringName:
+	var preview: Dictionary = _resolve_backpack_foraging().call("preview_craft_deterministic", CAMPFIRE_ACTIONS[action_id], _game_state)
+	return StringName("missing_%s" % preview["missing_ids"][0]) if preview["reason"] == &"missing_ingredients" else preview["reason"]
+
+
+func _on_campfire_recipe_pressed(action_id: String) -> void:
+	var res: Dictionary = trigger_campfire_recipe(CAMPFIRE_ACTIONS[action_id])
+	var is_ok: bool = bool(res["ok"])
+	_show_action_result_feedback(_get_action_name(action_id), is_ok, _tr("ui.action.made", "%s 완성", [_get_item_display_name(res["output_card"], true)]) if is_ok else _format_survival_block_reason(res["reason"]))
 
 
 func get_place_trap_block_reason() -> StringName:
@@ -2682,6 +2709,12 @@ func _pass_trader_night(day: int) -> void:
 		_pending_discoveries.append(found) # 아침 창이 닫힌 뒤에 뜬다
 	if _hex_map_view != null and is_instance_valid(_hex_map_view):
 		_hex_map_view.call("queue_redraw")
+
+
+func _pass_campfire_night() -> void:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid != null and not grid.pass_campfire_night().is_empty():
+		_append_log("모닥불", "모닥불이 다 타서 꺼졌습니다", COLOR_CAUTION)
 
 
 func _get_current_trader() -> StringName:
@@ -5865,8 +5898,9 @@ func get_vital_item_entries(key: String) -> Array[Dictionary]:
 	if _game_state == null or not is_instance_valid(_game_state) or not _ribbon_cells.has(key):
 		return entries
 	if key == "body_temp":
-		if int(_game_state.call("count_cards_by_id", "campfire")) > 0 and not is_manual_combat_active():
-			entries.append({"index": -1, "card": {"id": "campfire"}, "count": int(_game_state.call("count_cards_by_id", "campfire")), "amount": GameStateScript.DEFAULT_CAMPFIRE_TEMP_GAIN, "delta": {}, "is_harmful": false})
+		var fires: int = 1 if _is_on_campfire() else int(_game_state.call("count_cards_by_id", "campfire"))
+		if fires > 0 and not is_manual_combat_active():
+			entries.append({"index": -1, "card": {"id": "campfire"}, "count": fires, "amount": GameStateScript.DEFAULT_CAMPFIRE_TEMP_GAIN, "delta": {}, "is_harmful": false})
 		return entries
 	for stack: Dictionary in get_stacked_backpack_cards(BACKPACK_FILTER_ALL, false):
 		var card: Dictionary = stack["card"] as Dictionary
@@ -5902,8 +5936,8 @@ func _build_vital_popover(key: String) -> Dictionary:
 		entries.clear()
 	elif _is_vital_full(key):
 		note = _tr("ui.popover.full", "지금은 더 채울 필요가 없습니다.")
-	elif key == "body_temp" and not entries.is_empty() and not ForagingSystem.new(null, _game_state, -1).can_use_campfire(_game_state):
-		note = _format_survival_block_reason(ForagingSystem.new(null, _game_state, -1).get_campfire_block_reason(_game_state))
+	elif key == "body_temp" and not entries.is_empty() and not bool(_resolve_backpack_foraging().call("can_use_campfire", _game_state)):
+		note = _format_survival_block_reason(_resolve_backpack_foraging().call("get_campfire_block_reason", _game_state))
 	else:
 		is_blocked = false
 	var items: Array[Dictionary] = []
@@ -6964,6 +6998,8 @@ func _build_bottom_action_panel() -> void:
 	_wash_button.visible = false # 지금은 쓰지 않는 행동. 규칙(trigger_wash)은 남겨 둔다
 	_collect_water_button = _add_action_row("collect_water", _on_collect_water_pressed, "res://art/items/water_bottle.png")
 	_campfire_button = _add_action_row("campfire", _on_campfire_pressed, "res://art/items/campfire.png")
+	_cook_meat_button = _add_action_row("cook_meat", _on_campfire_recipe_pressed.bind("cook_meat"), "res://art/items/raw_meat.png")
+	_boil_water_button = _add_action_row("boil_water", _on_campfire_recipe_pressed.bind("boil_water"), "res://art/items/polluted_water.png")
 	_trap_button = _add_action_row("trap", _on_trap_pressed, "res://art/items/snare.png")
 	_trap_button.visible = false # 덫을 가졌거나 덫 위에 있을 때만 나온다
 	_burn_nest_button = _add_action_row("burn_nest", _on_burn_nest_pressed, "res://art/items/torch.png")
@@ -7075,6 +7111,8 @@ func _add_action_row(action_id: String, callback: Callable, icon_path: String) -
 func _get_action_name(action_id: String) -> String:
 	if action_id == "trap" and _is_on_own_trap():
 		return _tr("ui.action.trap_pick", "덫 거두기")
+	if action_id == "campfire" and _is_on_campfire():
+		return _tr("ui.action.warm_up", "몸 데우기")
 	return _tr("ui.action.%s" % action_id, action_id)
 
 
@@ -7087,7 +7125,7 @@ func _refresh_action_row_texts() -> void:
 func _get_action_ap_cost(action_id: String) -> int:
 	if action_id == "forage" and _foraging_system != null and _foraging_system.has_method("get_forage_cost"):
 		return maxi(1, int(_foraging_system.call("get_forage_cost", _get_current_player_coord())))
-	if action_id == "trap" and _is_on_own_trap():
+	if (action_id == "trap" and _is_on_own_trap()) or CAMPFIRE_ACTIONS.has(action_id):
 		return 0
 	if action_id == "burn_nest":
 		return NestSystem.BURN_AP
@@ -7759,6 +7797,8 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	var crossing: Dictionary = _get_cross_target()["crossing"]
 	_cross_button.visible = not crossing.is_empty()
 	var on_trap: bool = _is_on_own_trap()
+	_cook_meat_button.visible = _is_on_campfire()
+	_boil_water_button.visible = _cook_meat_button.visible
 	_burn_nest_button.visible = _is_on_nest()
 	_trade_button.visible = not _get_current_trader().is_empty()
 	var special: StringName = _get_current_special()
@@ -7816,6 +7856,9 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	_set_action_row_state("wash", wash_reason)
 	_set_action_row_state("collect_water", collect_reason)
 	_set_action_row_state("campfire", camp_reason)
+	if _cook_meat_button.visible:
+		for action_id: String in CAMPFIRE_ACTIONS:
+			_set_action_row_state(action_id, _get_campfire_recipe_block_reason(action_id))
 	if _trap_button.visible:
 		_set_action_row_state("trap", &"" if on_trap else get_place_trap_block_reason())
 	if _burn_nest_button.visible:
@@ -13295,6 +13338,13 @@ func get_backpack_action_preview() -> Dictionary:
 			"deterministic": true, "reason": trap_reason, "card_index": _backpack_selected_card_index, "card": selected_card.duplicate(true), "effect": {},
 			"ap_cost": 1, "predicted_card_count": card_count - 1, "card_limit": card_limit, "would_exceed_limit": card_count - 1 > card_limit,
 		}
+	if str(selected_card.get("id", "")) == "campfire":
+		var fire_reason: StringName = &"fire_present" if _is_on_campfire() else (&"in_combat" if is_manual_combat_active() else StringName(_resolve_backpack_foraging().call("get_campfire_block_reason", _game_state)))
+		return {
+			"tab": BACKPACK_TAB_USE, "ok": true, "is_campfire": true, "can_use": fire_reason.is_empty(), "can_execute": run_interactive and fire_reason.is_empty(),
+			"deterministic": true, "reason": fire_reason, "card_index": _backpack_selected_card_index, "card": selected_card.duplicate(true), "effect": {},
+			"ap_cost": 1, "predicted_card_count": card_count - 1, "card_limit": card_limit, "would_exceed_limit": card_count - 1 > card_limit,
+		}
 	var recipe_id: StringName = USE_TAB_RECIPES.get(str(selected_card.get("id", "")), &"")
 	if not recipe_id.is_empty() and _resolve_backpack_foraging() != null:
 		var craft: Dictionary = (_resolve_backpack_foraging().call("preview_craft_deterministic", recipe_id, _game_state) as Dictionary).duplicate(true)
@@ -13379,9 +13429,9 @@ func _craft_from_use_tab(card_index: int, recipe_id: StringName) -> Dictionary:
 		_play_sfx(&"sfx_craft_ok")
 		var output: Dictionary = res["output_card"]
 		if bool(res.get("reloaded", false)):
-			_append_log("장비", "%s 재장전 완료 (%s) (AP-%d)" % [_get_item_display_name(output, true), _format_durability(output), int(res.get("ap_cost", 1))], COLOR_OK)
+			_append_log("장비", "%s 재장전 완료 (%s)" % [_get_item_display_name(output, true), _format_durability(output)], COLOR_OK)
 		else:
-			_append_log("조합", "%s 확정 제작 (AP-%d)" % [_get_item_display_name(output, true), int(res.get("ap_cost", 1))], COLOR_OK)
+			_append_log("조합", "%s 확정 제작" % _get_item_display_name(output, true), COLOR_OK)
 		_reselect_backpack_card(card_index, used_id, false)
 		_handle_ironman_autosave(&"craft")
 	else:
@@ -13413,7 +13463,13 @@ func trigger_backpack_primary_action() -> Dictionary:
 		if bool(preview.get("is_equip", false)):
 			return trigger_equip_selected_card(used_index)
 		var used_id: String = str((_game_state.call("get_card_at", used_index) as Dictionary).get("id", ""))
-		var res: Dictionary = trigger_place_trap(used_index) if bool(preview.get("is_trap", false)) else trigger_use_card(used_index)
+		var res: Dictionary = {}
+		if bool(preview.get("is_trap", false)):
+			res = trigger_place_trap(used_index)
+		elif bool(preview.get("is_campfire", false)):
+			res = trigger_use_campfire()
+		else:
+			res = trigger_use_card(used_index)
 		_reselect_backpack_card(used_index, used_id, bool(res.get("became_empty", false)))
 		if is_backpack_modal_open():
 			_refresh_backpack_modal()
@@ -13435,16 +13491,16 @@ func trigger_backpack_primary_action() -> Dictionary:
 			var out_c: Dictionary = craft_res.get("output_card", {}) as Dictionary
 			var dur_str: String = " (%s)" % _format_durability(out_c) if out_c.has("durability") else ""
 			if bool(craft_res.get("installed", false)):
-				_append_log("거점", "%s 설치 — 거점 확보 (AP-%d)" % [_get_item_display_name(out_c, true), int(craft_res.get("ap_cost", 1))], COLOR_OK)
+				_append_log("거점", "%s 설치 — 거점 확보" % _get_item_display_name(out_c, true), COLOR_OK)
 				if _hex_map_view != null and is_instance_valid(_hex_map_view):
 					_hex_map_view.call("queue_redraw")
 				_sync_tile_info_from_map_view()
 			elif bool(craft_res.get("repaired", false)):
-				_append_log("수리", "%s 수리 완료%s (AP-%d)" % [_get_item_display_name(out_c, true), dur_str, int(craft_res.get("ap_cost", 1))], COLOR_OK)
+				_append_log("수리", "%s 수리 완료%s" % [_get_item_display_name(out_c, true), dur_str], COLOR_OK)
 			elif bool(craft_res.get("reloaded", false)):
-				_append_log("장비", "%s 재장전 완료%s (AP-%d)" % [_get_item_display_name(out_c, true), dur_str, int(craft_res.get("ap_cost", 1))], COLOR_OK)
+				_append_log("장비", "%s 재장전 완료%s" % [_get_item_display_name(out_c, true), dur_str], COLOR_OK)
 			else:
-				_append_log("조합", "%s%s 확정 제작 (AP-%d)" % [_get_item_display_name(out_c, true), dur_str, int(craft_res.get("ap_cost", 1))], COLOR_OK)
+				_append_log("조합", "%s%s 확정 제작" % [_get_item_display_name(out_c, true), dur_str], COLOR_OK)
 			_handle_ironman_autosave(&"craft")
 		else:
 			_append_log("조합", "불가: %s" % _format_backpack_block_reason(StringName(craft_res.get("reason", &""))), COLOR_WARN)
@@ -13533,6 +13589,8 @@ func _format_backpack_block_reason(reason: StringName) -> String:
 	match reason:
 		&"missing_ingredients":
 			return "재료 부족"
+		&"needs_campfire":
+			return "모닥불이 있는 칸에서만 가능"
 		&"nothing_to_repair":
 			return "수리할 무기 없음"
 		&"nothing_to_reload":
@@ -14090,7 +14148,7 @@ func _ensure_backpack_modal() -> void:
 	detail_vbox.add_child(ap_guide_box)
 
 	_backpack_ap_guide_label = Label.new()
-	_backpack_ap_guide_label.text = "전투: 돌입 AP 1 · 행동 AP 0\n캠프: 조합 AP 1 · 그 외 AP 0"
+	_backpack_ap_guide_label.text = "전투: 돌입 AP 1 · 행동 AP 0\n캠프: 조합·분해 AP 0"
 	_backpack_ap_guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_backpack_ap_guide_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_backpack_ap_guide_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
@@ -15003,17 +15061,12 @@ func _refresh_backpack_preview_and_action() -> void:
 	if _backpack_active_tab == BACKPACK_TAB_CRAFT:
 		_backpack_action_button.text = _tr("ui.backpack.execute.craft", "확정 조합 실행")
 		var ing_arr: Array = preview.get("ingredients", []) as Array
-		var keep_arr: Array = preview.get("keep_ingredients", []) as Array
 		var ing_strs: PackedStringArray = PackedStringArray()
 		for item: Variant in ing_arr:
-			var item_str: String = str(item)
-			var disp: String = _get_item_display_name(item_str, false)
-			if keep_arr.has(item_str):
-				disp += "(유지)"
-			ing_strs.append(disp)
+			ing_strs.append(_get_item_display_name(str(item), false))
 		var out_card: Dictionary = preview.get("output_card", {}) as Dictionary
 		var out_dur: String = " (%s)" % _format_durability(out_card) if out_card.has("durability") else ""
-		lines.append("소모: %s · AP %d" % [", ".join(ing_strs), int(preview.get("ap_cost", 1))])
+		lines.append("소모: %s" % ", ".join(ing_strs))
 		lines.append("결과: %s%s" % [_get_item_display_name(out_card, true), out_dur])
 		if bool(preview.get("inherits_durability", false)):
 			lines.append(_tr("ui.backpack.preview.durability_inherit", "핵심 재료 내구도 상속: %d", [int(preview.get("inherited_durability", 0))]))
@@ -15029,7 +15082,7 @@ func _refresh_backpack_preview_and_action() -> void:
 					var d: Dictionary = out_v as Dictionary
 					var dur_s: String = "(%s)" % _format_durability(d) if d.has("durability") else ""
 					out_strs.append("%s%s" % [_get_item_display_name(d, false), dur_s])
-			lines.append("소모: #%d %s · AP 0" % [int(preview.get("card_index", 0)) + 1, _get_item_display_name(str(preview.get("card_id", "?")), false)])
+			lines.append("소모: #%d %s" % [int(preview.get("card_index", 0)) + 1, _get_item_display_name(str(preview.get("card_id", "?")), false)])
 			lines.append("결과: %s" % ", ".join(out_strs))
 			if bool(preview.get("inherits_durability", false)):
 				lines.append(_tr("ui.backpack.preview.durability_inherit", "핵심 재료 내구도 상속: %d", [int(preview.get("inherited_durability", 0))]))
@@ -15041,14 +15094,18 @@ func _refresh_backpack_preview_and_action() -> void:
 			_backpack_action_button.text = _tr("ui.backpack.execute.trap", "덫 설치 (AP 1)")
 			if not StringName(preview["reason"]).is_empty():
 				lines.append(_format_survival_block_reason(preview["reason"]))
+		elif bool(preview.get("is_campfire", false)):
+			_backpack_action_button.text = _tr("ui.backpack.execute.campfire", "모닥불 설치 (AP 1)")
+			if not StringName(preview["reason"]).is_empty():
+				lines.append(_format_survival_block_reason(preview["reason"]))
 		elif bool(preview.get("is_reload", false)):
-			_backpack_action_button.text = _tr("ui.backpack.execute.reload", "총 재장전 (AP 1)")
+			_backpack_action_button.text = _tr("ui.backpack.execute.reload", "총 재장전")
 			if bool(preview["can_use"]):
 				lines.append("%s → %s" % [_get_item_display_name(preview["output_card"], false), _format_durability(preview["output_card"])])
 			else:
 				lines.append(_format_backpack_block_reason(StringName(preview.get("reason", &""))))
 		elif preview.has("use_recipe"):
-			_backpack_action_button.text = _tr("ui.backpack.execute.purify", "오염된 물 정수 (AP %d)", [int(preview.get("ap_cost", 1))])
+			_backpack_action_button.text = _tr("ui.backpack.execute.purify", "오염된 물 정수")
 			if bool(preview["can_use"]):
 				lines.append("결과: %s" % _get_item_display_name(preview["output_card"], true))
 			elif StringName(preview.get("reason", &"")) != &"missing_ingredients":
@@ -15160,7 +15217,7 @@ func _refresh_backpack_stats_and_equipment() -> void:
 			_backpack_ap_guide_label.text = _tr("ui.backpack.ap_event", "[이벤트 대기] 인벤토리 확인 가능 · 이벤트 선택 후 사용 가능")
 			_backpack_ap_guide_label.add_theme_color_override("font_color", COLOR_CAUTION)
 		else:
-			_backpack_ap_guide_label.text = _tr("ui.backpack.ap_guide", "전투: 돌입 AP 1 · 행동 AP 0\n캠프: 조합 AP 1 · 그 외 AP 0")
+			_backpack_ap_guide_label.text = _tr("ui.backpack.ap_guide", "전투: 돌입 AP 1 · 행동 AP 0\n캠프: 조합·분해 AP 0")
 			_backpack_ap_guide_label.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK)
 
 	if _backpack_weight_label != null:
@@ -15516,8 +15573,6 @@ func get_stacked_backpack_cards(category_override: StringName = &"", splits_by_l
 		var card: Dictionary = entry.get("card", {}) as Dictionary
 		var cid: String = str(card.get("id", "?")).strip_edges()
 		var stack_key: String = cid
-		if card.has("charges"):
-			stack_key += "|c:%d" % int(card.get("charges", 0))
 		if card.has("durability"):
 			stack_key += "|d:%d" % int(card.get("durability", 0))
 		if key_to_pos.has(stack_key) and (not splits_by_limit or int(stacked[key_to_pos[stack_key]]["count"]) < StackLimits.get_limit(cid)):
@@ -15527,6 +15582,13 @@ func get_stacked_backpack_cards(category_override: StringName = &"", splits_by_l
 			idx_arr.append(idx)
 			existing["indices"] = idx_arr
 			existing["count"] = idx_arr.size()
+			if card.has("charges"): # 쓰던 것부터 쓰고, 묶음에는 남은 횟수의 합을 보여 준다
+				var pile: Dictionary = existing["card"]
+				if int(card["charges"]) < int(existing["least_charges"]):
+					existing["least_charges"] = int(card["charges"])
+					existing["primary_index"] = idx
+				pile["charges"] = int(pile["charges"]) + int(card["charges"])
+				pile["max_charges"] = int(pile.get("max_charges", 0)) + int(card.get("max_charges", card["charges"]))
 			stacked[pos] = existing
 		else:
 			key_to_pos[stack_key] = stacked.size()
@@ -15534,8 +15596,9 @@ func get_stacked_backpack_cards(category_override: StringName = &"", splits_by_l
 				"stack_key": stack_key,
 				"id": cid,
 				"category": entry.get("category", &"general"),
-				"card": card,
+				"card": card.duplicate(),
 				"primary_index": idx,
+				"least_charges": int(card.get("charges", 0)),
 				"indices": [idx],
 				"count": 1,
 			})
@@ -16813,11 +16876,16 @@ func _refresh_backpack_materials() -> void:
 		var have: int = int(_game_state.call("count_cards_by_id", card_id))
 		var need: int = int(needed[card_id])
 		var is_enough: bool = have >= need
-		var is_kept: bool = (preview.get("keep_ingredients", []) as Array).has(card_id)
-		var note: String = _tr("ui.backpack.keep", "유지") if is_enough and is_kept else "" # 모자란 재료는 0/1 배지와 빨간 이름으로 알린다
+
 		_backpack_materials_flow.add_child(_create_item_card({
 			"name": "Material_%s" % card_id, "card": {"id": card_id}, "width": BACKPACK_MATERIAL_WIDTH,
-			"badge": "%d/%d" % [have, need], "sub": note, "selected": is_enough and not is_kept, "dimmed": not is_enough, "warn": not is_enough,
+			"badge": "%d/%d" % [have, need], "selected": is_enough, "dimmed": not is_enough, "warn": not is_enough,
+		}))
+	if bool(preview.get("needs_campfire", false)): # 재료가 아니라 서 있는 칸의 불
+		var is_lit: bool = _is_on_campfire()
+		_backpack_materials_flow.add_child(_create_item_card({
+			"name": "Material_campfire", "card": {"id": "campfire"}, "width": BACKPACK_MATERIAL_WIDTH,
+			"badge": "%d/1" % int(is_lit), "sub": _tr("ui.backpack.this_tile", "이 칸"), "dimmed": not is_lit, "warn": not is_lit,
 		}))
 
 

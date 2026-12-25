@@ -111,12 +111,12 @@ const POI_FORAGE_INFECTION: Dictionary = {
 	&"supply_post": 3,
 	&"tent": 2,
 }
-# GDD v0.3: 확정 조합/분해 레시피 (RNG 완전 배제, 핵심 재료 내구도 상속 유지)
+# GDD v0.3: 확정 조합/분해 레시피 (RNG 완전 배제, 핵심 재료 내구도 상속 유지). 조합과 분해에는 행동력이 들지 않는다.
+# needs_campfire: 불이 타는 칸에 서 있어야 한다
 const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"spear": {
 		"id": "spear",
 		"label": "창",
-		"ap_cost": 1,
 		"ingredients": ["branch", "knife", "rope"],
 		"inherit_durability_from": "knife",
 		"default_durability": 20,
@@ -125,7 +125,6 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"campfire": {
 		"id": "campfire",
 		"label": "모닥불",
-		"ap_cost": 1,
 		"ingredients": ["branch", "branch"],
 		"default_durability": 3,
 		"tags": ["시설", "불"],
@@ -133,7 +132,6 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"torch": {
 		"id": "torch",
 		"label": "횃불",
-		"ap_cost": 1,
 		"ingredients": ["branch", "cloth"],
 		"default_durability": 4,
 		"tags": ["도구", "불"],
@@ -141,7 +139,6 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"purify_water_tablet": {
 		"id": "water_bottle",
 		"label": "생수 정수 (정수 알약)",
-		"ap_cost": 1,
 		"ingredients": ["polluted_water", "purification_tablet"],
 		"output_charges": 3,
 		"tags": ["수분", "용기"],
@@ -149,16 +146,14 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"boil_water_campfire": {
 		"id": "water_bottle",
 		"label": "생수 정수 (모닥불 가열)",
-		"ap_cost": 1,
-		"ingredients": ["polluted_water", "campfire"],
-		"keep_ingredients": ["campfire"],
+		"ingredients": ["polluted_water"],
+		"needs_campfire": true,
 		"output_charges": 3,
 		"tags": ["수분", "용기"],
 	},
 	&"raft": {
 		"id": "raft",
 		"label": "임시 뗏목",
-		"ap_cost": 1,
 		"ingredients": ["wood_log", "wood_log", "rope"],
 		"default_durability": 2,
 		"tags": ["도구", "도하"],
@@ -166,7 +161,6 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"raft_branch": {
 		"id": "raft",
 		"label": "임시 뗏목 (나뭇가지)",
-		"ap_cost": 1,
 		"ingredients": ["branch", "branch", "branch", "branch", "rope"],
 		"default_durability": 1,
 		"tags": ["도구", "도하"],
@@ -174,36 +168,31 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"grappling_hook": {
 		"id": "grappling_hook",
 		"label": "갈고리 밧줄",
-		"ap_cost": 1,
 		"ingredients": ["rope", "scrap_metal", "scrap_metal"],
 		"tags": ["도구", "도하"],
 	},
 	&"signal_flare": {
 		"id": "signal_flare",
 		"label": "조명탄",
-		"ap_cost": 1,
 		"ingredients": ["flint", "duct_tape", "scrap_metal"],
 		"tags": ["전투", "신호", "일회용"],
 	},
 	&"syringe": {
 		"id": "syringe",
 		"label": "주사기",
-		"ap_cost": 1,
 		"ingredients": ["painkiller", "disinfectant", "scrap_metal"],
 		"tags": ["의약품", "일회용"],
 	},
 	&"cook_meat": {
 		"id": "dried_meat",
 		"label": "육포 만들기 (모닥불)",
-		"ap_cost": 1,
-		"ingredients": ["raw_meat", "campfire"],
-		"keep_ingredients": ["campfire"],
+		"ingredients": ["raw_meat"],
+		"needs_campfire": true,
 		"tags": ["식량", "일회용"],
 	},
 	&"winter_coat": {
 		"id": "winter_coat",
 		"label": "방한 외투",
-		"ap_cost": 1,
 		"ingredients": ["hide", "hide", "hide", "rope"],
 		"default_durability": 15,
 		"tags": ["장비", "방한"],
@@ -212,14 +201,12 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"repair_tape": {
 		"id": "duct_tape",
 		"label": "무기 수리 (덕트 테이프)",
-		"ap_cost": 1,
 		"ingredients": ["duct_tape"],
 		"repair_amount": 6,
 	},
 	&"repair_scrap": {
 		"id": "scrap_metal",
 		"label": "무기 수리 (고철과 돌)",
-		"ap_cost": 1,
 		"ingredients": ["scrap_metal", "stone"],
 		"repair_amount": 10,
 	},
@@ -227,7 +214,6 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"reload": {
 		"id": "ammo_box",
 		"label": "총 재장전 (탄약 상자)",
-		"ap_cost": 1,
 		"ingredients": ["ammo_box"],
 		"reload": true,
 	},
@@ -235,7 +221,6 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"tent": {
 		"id": "tent",
 		"label": "야영 텐트 설치",
-		"ap_cost": 1,
 		"ingredients": ["branch", "branch", "cloth", "cloth", "rope"],
 		"install_poi": &"tent",
 		"tags": ["시설"],
@@ -2878,8 +2863,14 @@ static func get_craft_recipe(recipe_id: StringName) -> Dictionary:
 	return (DETERMINISTIC_CRAFT_RECIPES[recipe_id] as Dictionary).duplicate(true)
 
 
-## 설치형 레시피(텐트)를 현재 타일에 놓을 수 없는 사유. 일반 레시피는 항상 빈 값을 반환한다.
-func _get_install_block_reason(recipe: Dictionary) -> StringName:
+func is_on_campfire() -> bool:
+	return _hex_grid != null and _hex_grid.has_tile_campfire(_hex_grid.player_coord)
+
+
+## 지금 칸에서 할 수 없는 사유: 불이 필요한 요리, 설치형 레시피(텐트). 일반 레시피는 항상 빈 값을 반환한다.
+func _get_place_block_reason(recipe: Dictionary) -> StringName:
+	if bool(recipe.get("needs_campfire", false)) and not is_on_campfire():
+		return &"needs_campfire"
 	if not recipe.has("install_poi"):
 		return &""
 	if _hex_grid == null or not _hex_grid.has_tile(_hex_grid.player_coord):
@@ -2908,13 +2899,9 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 
 	var recipe: Dictionary = DETERMINISTIC_CRAFT_RECIPES[recipe_id] as Dictionary
 	var ingredients: Array = (recipe.get("ingredients", []) as Array).duplicate()
-	var keep_ingredients: Array = (recipe.get("keep_ingredients", []) as Array).duplicate()
-	var consumed_count: int = 0
-	for raw_ing: Variant in ingredients:
-		if not keep_ingredients.has(str(raw_ing)):
-			consumed_count += 1
+	var needs_campfire: bool = bool(recipe.get("needs_campfire", false))
 	var output_count: int = 0 if recipe.has("install_poi") or recipe.has("repair_amount") or recipe.has("reload") else 1
-	var ap_cost: int = maxi(0, int(recipe.get("ap_cost", 1)))
+	var ap_cost: int = maxi(0, int(recipe.get("ap_cost", 0)))
 	var inherit_from: String = str(recipe.get("inherit_durability_from", ""))
 	var inherited_durability: int = int(recipe.get("default_durability", 10))
 	var has_inherited_source: bool = false
@@ -2943,12 +2930,12 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 			"label": label,
 			"ap_cost": ap_cost,
 			"ingredients": ingredients,
-			"keep_ingredients": keep_ingredients,
+			"needs_campfire": needs_campfire,
 			"missing_ids": ingredients.duplicate(),
 			"output_card": preview_out,
 			"inherits_durability": not inherit_from.is_empty(),
 			"inherited_durability": inherited_durability,
-			"net_card_delta": output_count - consumed_count,
+			"net_card_delta": output_count - ingredients.size(),
 			"predicted_card_count": 0,
 			"card_limit": 40,
 			"would_exceed_limit": false,
@@ -2997,7 +2984,7 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 	elif ap_cost > 0 and state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", ap_cost)):
 		block_reason = &"insufficient_ap"
 	else:
-		block_reason = _get_install_block_reason(recipe)
+		block_reason = _get_place_block_reason(recipe)
 	var repair_target: Dictionary = state.call("get_repair_target") as Dictionary if recipe.has("repair_amount") and state.has_method("get_repair_target") else {}
 	if recipe.has("repair_amount") and repair_target.is_empty() and [&"", &"missing_ingredients", &"insufficient_ap"].has(block_reason):
 		block_reason = &"nothing_to_repair"
@@ -3005,7 +2992,7 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 	if recipe.has("reload") and reload_target.is_empty() and [&"", &"missing_ingredients", &"insufficient_ap"].has(block_reason):
 		block_reason = &"nothing_to_reload"
 
-	var net_delta: int = output_count - consumed_count
+	var net_delta: int = output_count - ingredients.size()
 	var card_count: int = int(state.call("get_card_count")) if state.has_method("get_card_count") else cards.size()
 	var card_limit: int = int(state.call("get_card_limit")) if state.has_method("get_card_limit") else 40
 	var predicted_count: int = maxi(0, card_count + net_delta)
@@ -3032,7 +3019,7 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 		"label": label,
 		"ap_cost": ap_cost,
 		"ingredients": ingredients,
-		"keep_ingredients": keep_ingredients,
+		"needs_campfire": needs_campfire,
 		"missing_ids": missing_ids,
 		"output_card": output_card,
 		"inherits_durability": (not inherit_from.is_empty()) and has_inherited_source,
@@ -3196,11 +3183,11 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 	if is_reload and (not state.has_method("get_reload_target") or (state.call("get_reload_target") as Dictionary).is_empty()):
 		return {"ok": false, "reason": &"nothing_to_reload", "recipe_id": recipe_id}
 
-	var install_block: StringName = _get_install_block_reason(recipe)
-	if not install_block.is_empty():
-		return {"ok": false, "reason": install_block, "recipe_id": recipe_id}
+	var place_block: StringName = _get_place_block_reason(recipe)
+	if not place_block.is_empty():
+		return {"ok": false, "reason": place_block, "recipe_id": recipe_id}
 
-	var cost: int = maxi(0, int(recipe.get("ap_cost", 1)))
+	var cost: int = maxi(0, int(recipe.get("ap_cost", 0)))
 	if cost > 0:
 		if state.has_method("can_consume_ap") and not bool(state.call("can_consume_ap", cost)):
 			return {"ok": false, "reason": &"insufficient_ap", "recipe_id": recipe_id}
@@ -3208,12 +3195,8 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 			return {"ok": false, "reason": &"insufficient_ap", "recipe_id": recipe_id}
 
 	var backup: Array = state.call("get_cards") as Array
-	var keep_ingredients: Array = recipe.get("keep_ingredients", []) as Array
 	for raw_id: Variant in ingredients:
-		var req_str: String = str(raw_id)
-		if keep_ingredients.has(req_str):
-			continue
-		state.call("remove_card_by_id", req_str)
+		state.call("remove_card_by_id", str(raw_id))
 
 	var out_id: String = str(recipe.get("id", String(recipe_id)))
 	var output_card: Dictionary = _build_item_card(out_id, (recipe.get("tags", []) as Array).duplicate())
@@ -3303,7 +3286,7 @@ func dismantle_deterministic(card_id: String, game_state_override: Node = null) 
 
 
 # ==============================================================================
-# GDD v0.3: 거점 미보유 시 모닥불(AP 1) 체온 회복 액션
+# 모닥불(AP 1): 불이 없는 칸이면 카드를 써서 설치하고, 불이 타는 칸이면 몸을 데운다. 설치할 때도 바로 몸이 데워진다.
 # ==============================================================================
 func get_campfire_block_reason(game_state_override: Node = null, ap_cost: int = 1) -> StringName:
 	var state: Node = _resolve_game_state(game_state_override)
@@ -3313,18 +3296,15 @@ func get_campfire_block_reason(game_state_override: Node = null, ap_cost: int = 
 		return &"player_dead"
 	if state.has_method("is_victory") and bool(state.call("is_victory")):
 		return &"already_victory"
-	var is_cold_outside: bool = state.has_method("get_outdoor_temp") and float(state.call("get_outdoor_temp")) < CrisisSystem.FROSTBITE_FELT_TEMP
-	if state.has_method("has_active_shelter") and bool(state.call("has_active_shelter")) and not is_cold_outside: # 추운 날에는 거점 안에서도 불을 피운다
-		return &"has_shelter"
-	if not state.has_method("get_cards") or not state.has_method("warm_body_temp"):
+	if not state.has_method("count_cards_by_id") or not state.has_method("warm_body_temp"):
 		return &"invalid_game_state"
+	if _hex_grid == null or not _hex_grid.has_tile(_hex_grid.player_coord):
+		return &"missing_hex_grid"
 
-	var has_campfire: bool = false
-	for raw_card: Variant in (state.call("get_cards") as Array):
-		if raw_card is Dictionary and str((raw_card as Dictionary).get("id", "")) == "campfire":
-			has_campfire = true
-			break
-	if not has_campfire:
+	if is_on_campfire():
+		if float(state.get("body_temp")) >= GameStateScript.CAMPFIRE_MAX_BODY_TEMP:
+			return &"body_warm"
+	elif int(state.call("count_cards_by_id", "campfire")) <= 0:
 		return &"missing_campfire"
 
 	var cost: int = maxi(0, ap_cost)
@@ -3337,7 +3317,7 @@ func can_use_campfire(game_state_override: Node = null, ap_cost: int = 1) -> boo
 	return get_campfire_block_reason(game_state_override, ap_cost) == &""
 
 
-## 거점(주택/텐트)이 없을 때 나뭇가지 조합으로 만든 모닥불을 이용해 AP 1을 소모하고 body_temp를 회복한다.
+## 결과의 placed가 true면 이번에 불을 새로 피운 것이다.
 func use_campfire(
 	game_state_override: Node = null,
 	ap_cost: int = 1,
@@ -3353,8 +3333,13 @@ func use_campfire(
 		if not state.has_method("consume_ap") or not bool(state.call("consume_ap", cost)):
 			return {"ok": false, "reason": &"insufficient_ap"}
 
+	var is_placing: bool = not is_on_campfire()
+	if is_placing:
+		state.call("remove_card_by_id", "campfire")
+		_hex_grid.set_tile_campfire(_hex_grid.player_coord, true, int(state.call("get_balance", "campfire_nights")))
 	var warm_res: Dictionary = state.call("warm_body_temp", maxf(0.0, temp_gain)) as Dictionary
 	return {
+		"placed": is_placing,
 		"ok": bool(warm_res.get("ok", false)),
 		"reason": &"",
 		"ap_cost": cost,

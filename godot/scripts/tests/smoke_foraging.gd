@@ -230,7 +230,7 @@ func _initialize() -> void:
     gs.add_card({"id": "rope", "tags": ["재료"]}, true)
     var craft_res: Dictionary = sys.craft_deterministic(&"spear", gs)
     assert(bool(craft_res.get("ok", false)) and bool(craft_res.get("deterministic", false)), "창 확정 조합은 항상 성공해야 함")
-    assert(gs.current_ap == 3 and int((craft_res.get("output_card", {}) as Dictionary).get("durability", -1)) == 7, "확정 조합 시 AP 1 소모 및 칼 내구도(7) 상속되어야 함")
+    assert(gs.current_ap == 4 and int((craft_res.get("output_card", {}) as Dictionary).get("durability", -1)) == 7, "확정 조합은 AP가 들지 않고 칼 내구도(7)를 상속해야 함")
     var dismantle_res: Dictionary = sys.dismantle_deterministic("spear", gs)
     assert(bool(dismantle_res.get("ok", false)) and bool(dismantle_res.get("deterministic", false)), "창 확정 분해는 항상 성공해야 함")
     var found_knife_dur: int = -1
@@ -240,7 +240,7 @@ func _initialize() -> void:
     assert(found_knife_dur == 7, "창 확정 분해 시 칼 내구도(7)가 그대로 유지되어야 함")
     print("[PASS] 9. 강물 씻기(감염 30 미만 -10)·감염 보정·확정 조합/분해 확인")
 
-    # 10) 강물(river) 인접 씻기 + 나뭇가지 확정 조합 모닥불(AP 1) 체온 회복 및 거점 보유 차단 확인
+    # 10) 강물(river) 인접 씻기 + 나뭇가지 확정 조합 모닥불 설치(AP 1)와 몸 데우기, 밤이 지나 꺼지는 것 확인
     gs.reset_state(false)
     var river_grid = grid_script.new(gs)
     river_grid.set_tile(Vector2i(0, 0), &"plain", grid_script.VisibilityState.VISIBLE)
@@ -251,24 +251,36 @@ func _initialize() -> void:
     var river_wash: Dictionary = river_sys.wash_near_water(Vector2i(0, 0), gs, 1)
     assert(bool(river_wash.get("ok", false)) and gs.infection == 19, "river 인접 씻기는 감염을 10 낮춰야 함(29->19)")
 
-    # 나뭇가지 2개로 모닥불 확정 조합 (RNG 배제) -> 저체온 상태에서 거점 없을 때 AP 1 체온 회복
+    # 나뭇가지 2개로 모닥불 확정 조합 (RNG 배제) -> 지금 칸에 설치하며 바로 몸을 데운다
     gs.reset_state(false)
     gs.set_body_temp(34.5)
     gs.add_card({"id": "branch", "tags": ["재료"]}, true)
     gs.add_card({"id": "branch", "tags": ["재료"]}, true)
     var camp_craft: Dictionary = river_sys.craft_deterministic(&"campfire", gs)
     assert(bool(camp_craft.get("ok", false)) and bool(camp_craft.get("deterministic", false)), "나뭇가지 모닥불 조합은 확정 성공해야 함")
-    assert(gs.current_ap == 3, "모닥불 조합 시 AP 1이 소모되어야 함")
+    assert(gs.current_ap == 4, "모닥불 조합에는 AP가 들지 않아야 함")
 
     var camp_use: Dictionary = river_sys.use_campfire(gs, 1, 1.5)
-    assert(bool(camp_use.get("ok", false)) and gs.current_ap == 2 and is_equal_approx(gs.body_temp, 36.0), "거점 미보유 시 모닥불 사용으로 AP 1 소모 및 body_temp 회복(34.5->36.0)되어야 함")
+    assert(bool(camp_use["placed"]) and gs.current_ap == 3 and is_equal_approx(gs.body_temp, 36.0), "설치는 AP 1을 쓰고 체온을 올려야 함(34.5->36.0)")
+    assert(river_grid.has_tile_campfire(Vector2i.ZERO) and gs.count_cards_by_id("campfire") == 0, "카드가 없어지고 칸에 불이 남아야 함")
 
-    # 거점(주택/텐트) 보유 시 모닥불 사용 거절 확인
+    # 카드가 없어도 불이 있는 칸이면 몸을 데운다. 충분히 따뜻하면 막는다
     gs.set_has_shelter(true)
-    var camp_blocked: Dictionary = river_sys.use_campfire(gs, 1, 1.5)
-    assert(not bool(camp_blocked.get("ok", true)) and camp_blocked.get("reason", &"") == &"has_shelter", "거점 보유 중에는 모닥불 사용이 has_shelter로 거절되어야 함")
-    assert(gs.current_ap == 2 and is_equal_approx(gs.body_temp, 36.0), "모닥불 거절 시 AP와 체온이 변하면 안 됨")
-    print("[PASS] 10. river 씻기(잠복 감염 -10)·나뭇가지 모닥불 확정 조합 및 AP 1 체온 회복·거점 차단 확인")
+    var warm_res: Dictionary = river_sys.use_campfire(gs, 1, 1.5)
+    assert(bool(warm_res["ok"]) and not bool(warm_res["placed"]) and gs.current_ap == 2 and is_equal_approx(gs.body_temp, 37.0), "불이 있는 칸에서는 카드 없이 몸을 데워야 함")
+    assert(river_sys.use_campfire(gs, 1, 1.5)["reason"] == &"body_warm" and gs.current_ap == 2, "따뜻하면 AP를 쓰지 않아야 함")
+
+    # 불은 정한 밤만큼 타고 꺼진다. 저장해도 남은 밤이 이어지고, 예전 세이브의 불도 언젠가 꺼진다
+    assert(river_grid.pass_campfire_night().is_empty() and river_grid.get_campfire_nights(Vector2i.ZERO) == 2, "첫 밤에는 꺼지지 않아야 함")
+    var fire_save: Dictionary = JSON.parse_string(JSON.stringify(river_grid.export_tile_progress()))
+    var fire_grid = grid_script.new(gs)
+    assert(fire_grid.import_tile_progress(fire_save) and fire_grid.get_campfire_nights(Vector2i.ZERO) == 2, "남은 밤이 저장되어야 함")
+    for key: String in fire_save["tiles"]:
+        fire_save["tiles"][key].erase("campfire_nights")
+    assert(fire_grid.import_tile_progress(fire_save) and fire_grid.get_campfire_nights(Vector2i.ZERO) == grid_script.CAMPFIRE_NIGHTS, "예전 세이브의 불은 기본 밤 수를 받아야 함")
+    river_grid.pass_campfire_night()
+    assert(river_grid.pass_campfire_night() == [Vector2i.ZERO] and not river_grid.has_tile_campfire(Vector2i.ZERO), "세 번째 밤이 지나면 꺼져야 함")
+    print("[PASS] 10. river 씻기(잠복 감염 -10)·모닥불 조합과 설치·몸 데우기·밤이 지나 꺼지기·저장 확인")
 
     # 11) 재방문 채집 확률 감소 및 1회성 POI 고갈 차단 회귀 확인
     gs.reset_state(false)
@@ -307,10 +319,10 @@ func _initialize() -> void:
     assert(
         bool(ok_preview.get("can_craft", false))
         and bool(ok_preview.get("deterministic", false))
-        and int(ok_preview.get("ap_cost", 0)) == 1
+        and int(ok_preview.get("ap_cost", 0)) == 0
         and bool(ok_preview.get("inherits_durability", false))
         and int(ok_preview.get("inherited_durability", -1)) == 6,
-        "창 확정 조합 미리보기(AP 1, 내구도 6 상속) 불일치"
+        "창 확정 조합 미리보기(AP 0, 내구도 6 상속) 불일치"
     )
     assert(bool(sys.craft_deterministic(&"spear", gs).get("ok", false)), "창 확정 조합 실행 실패")
 
@@ -456,23 +468,24 @@ func _initialize() -> void:
     var tab_craft: Dictionary = water_sys.craft_deterministic(&"purify_water_tablet", gs)
     assert(bool(tab_craft.get("ok", false)) and gs.get_card_count() == 1 and str((gs.get_cards()[0] as Dictionary).get("id", "")) == "water_bottle" and int((gs.get_cards()[0] as Dictionary).get("charges", 0)) == 3, "정수 알약 정화 시 water_bottle(3/3) 1장이 생성되어야 함")
 
-    # 확정 물 정화 2: 모닥불 끓이기 (polluted_water + campfire -> water_bottle 3/3, campfire 유지!)
+    # 확정 물 정화 2: 불이 타는 칸에서 끓이기 (polluted_water -> water_bottle 3/3)
     gs.clear_cards()
     gs.refill_ap(false)
     gs.add_card({"id": "polluted_water", "charges": 1, "max_charges": 1}, true)
-    gs.add_card({"id": "campfire", "durability": 3}, true)
+    assert(water_sys.preview_craft_deterministic(&"boil_water_campfire", gs)["reason"] == &"needs_campfire", "불이 없는 칸에서는 끓일 수 없어야 함")
+    water_sys._hex_grid.set_tile_campfire(water_sys._hex_grid.player_coord)
     var boil_prev: Dictionary = water_sys.preview_craft_deterministic(&"boil_water_campfire", gs)
-    assert(bool(boil_prev.get("can_craft", false)) and int(boil_prev.get("net_card_delta", -99)) == 0, "모닥불 끓이기 미리보기에서 모닥불 유지로 순 카드 변화는 0이어야 함")
+    assert(bool(boil_prev.get("can_craft", false)) and int(boil_prev.get("net_card_delta", -99)) == 0, "모닥불 끓이기의 순 카드 변화는 0이어야 함")
     var boil_res: Dictionary = water_sys.craft_deterministic(&"boil_water_campfire", gs)
-    assert(bool(boil_res.get("ok", false)) and gs.get_card_count() == 2, "모닥불 끓이기 후 모닥불 유지 + 생수병 생성으로 2장이어야 함")
-    var has_campfire_left: bool = false
-    var has_purified_water: bool = false
-    for c_boil: Dictionary in gs.get_cards():
-        if str(c_boil.get("id", "")) == "campfire":
-            has_campfire_left = true
-        if str(c_boil.get("id", "")) == "water_bottle" and int(c_boil.get("charges", 0)) == 3:
-            has_purified_water = true
-    assert(has_campfire_left and has_purified_water, "모닥불 끓이기 후 campfire 유지 및 water_bottle(3/3) 생성 확인")
+    assert(bool(boil_res.get("ok", false)) and gs.get_card_count() == 1 and gs.get_card_at(0)["id"] == "water_bottle" and int(gs.get_card_at(0)["charges"]) == 3, "끓이면 생수병(3/3) 1장이 되어야 함")
+
+    # 생수는 어디서 얻어도 한 종류다: 횟수가 없던 약탈꾼의 생수와 옛 세이브의 생수도 3번 마신다
+    gs.clear_cards()
+    gs.add_card({"id": "water_bottle", "effect": {"kind": &"consumable", "delta": {"thirst": 25}}}, true)
+    var old_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
+    old_save["cards"] = [{"id": "water_bottle", "effect": {"delta": {"thirst": 25}}}, {"id": "water_bottle", "charges": 2, "max_charges": 3}]
+    assert(int(gs.get_card_at(0)["charges"]) == 3 and not gs.get_card_at(0).has("effect"), "횟수 없는 생수도 3번짜리가 되어야 함")
+    assert(gs.from_save_dict(old_save, false) and int(gs.get_card_at(0)["charges"]) == 3 and int(gs.get_card_at(1)["charges"]) == 2 and not gs.get_card_at(0).has("effect"), "옛 세이브의 생수도 같은 종류로 맞춰야 함")
     print("[PASS] 15. v0.3.3 현실적 드롭 분리·생수병 3/3 다회 사용/비우기·강물 채수·정화 조합(알약/모닥불 유지)·한글명 확인")
 
     # 16) 실수로 내는 소리(행동·지형·일차·민첩 보정), 끄기, 흔적 단계, 저장과 예전 소음 값 이어받기
