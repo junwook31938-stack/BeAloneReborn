@@ -17,6 +17,7 @@ func _initialize() -> void:
 	_test_checks()
 	_test_map_and_trade()
 	_test_save()
+	_test_tiers()
 	_test_hud()
 	print("[DONE] smoke_relics")
 	quit(0)
@@ -283,6 +284,37 @@ func _test_save() -> void:
 	print("[PASS] 8. 저장과 새 게임")
 
 
+func _test_tiers() -> void:
+	_fresh()
+	var counts: Dictionary = {}
+	for relic: Dictionary in GameStateScript.RELIC_POOL:
+		assert(GameStateScript.RELIC_TIERS.has(relic["tier"]), "등급 누락: %s" % relic["id"])
+	for tier: StringName in GameStateScript.RELIC_TIERS:
+		counts[tier] = 0
+		for locale: String in ["ko", "en", "ja"]:
+			assert(GameStateScript.I18N_TABLE[locale].has("ui.relic.tier.%s" % tier), "%s 등급 이름 누락" % locale)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 5
+	for i: int in range(4000):
+		counts[_gs.pick_unowned_relic(rng)["tier"]] += 1
+		assert(_gs.pick_unowned_relic(rng, &"rare")["tier"] != &"common", "희귀 이상을 부탁하면 일반이 나오면 안 됨")
+	assert(absi(int(counts[&"common"]) - 2609) < 150 and absi(int(counts[&"rare"]) - 1217) < 150 and absi(int(counts[&"legendary"]) - 174) < 60, "등급 비중이 다름: %s" % counts)
+	assert(ForagingSystem.BASE_MAP_EVENTS[&"golden_chest"]["choices"][&"safe"]["relic_tier"] == &"rare", "황금 상자는 희귀 이상을 줘야 함")
+	for relic: Dictionary in GameStateScript.RELIC_POOL: # 부탁한 등급이 떨어지면 남은 것을, 다 가지면 빈 값을 준다
+		if relic["tier"] != &"common":
+			_give(relic["id"])
+	assert(_gs.pick_unowned_relic(rng, &"rare")["tier"] == &"common", "희귀가 떨어지면 남은 것을 줘야 함")
+	for relic: Dictionary in GameStateScript.RELIC_POOL:
+		_gs.grant_relic(relic["id"])
+	assert(_gs.pick_unowned_relic(rng).is_empty(), "다 가졌으면 빈 값")
+	var data: Dictionary = JSON.parse_string(JSON.stringify(_gs.to_save_dict()))
+	for saved: Dictionary in data["relics"]:
+		saved.erase("tier")
+	_gs.from_save_dict(data, false)
+	assert(GameStateScript.get_relic_tier(_gs.get_relics()[0]["id"]) != &"", "등급이 없는 예전 저장도 등급을 알아야 함")
+	print("[PASS] 9. 등급별 확률과 황금 상자")
+
+
 func _test_hud() -> void:
 	_fresh(["magnet_dish", "gas_mask", "tool_belt"])
 	_equip("crowbar")
@@ -302,4 +334,4 @@ func _test_hud() -> void:
 	hud.free()
 	_gs.free()
 	_gs = null
-	print("[PASS] 9. 자석 접시와 유물함")
+	print("[PASS] 10. 자석 접시와 유물함")

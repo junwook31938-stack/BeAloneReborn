@@ -204,43 +204,49 @@ const HIGH_STRESS_THRESHOLD: int = 70
 
 # 이벤트·전투 보상으로 얻을 수 있는 유물 풀 (중복 획득 없음)
 const RELIC_POOL: Array[Dictionary] = [
-	{"id": "hunters_compass", "name": "사냥꾼의 나침반", "desc": "채집 행운 +15% · 도주율 +5%", "scavenge_bonus_pct": 15, "flee_bonus_pct": 5},
-	{"id": "lucky_coin", "name": "행운의 동전", "desc": "채집 행운 +10%", "scavenge_bonus_pct": 10},
-	{"id": "runner_charm", "name": "주자의 부적", "desc": "도주율 +10%", "flee_bonus_pct": 10},
-	{"id": "climber_harness", "name": "등반가의 하네스", "desc": "근력 +1 (카드 한도 +2)", "strength_bonus": 1},
-	{"id": "worn_dancing_shoes", "name": "낡은 무용화", "desc": "민첩 +1 (소음·도주 보정)", "agility_bonus": 1},
+	{"id": "hunters_compass", "tier": &"rare", "name": "사냥꾼의 나침반", "desc": "채집 행운 +15% · 도주율 +5%", "scavenge_bonus_pct": 15, "flee_bonus_pct": 5},
+	{"id": "lucky_coin", "tier": &"common", "name": "행운의 동전", "desc": "채집 행운 +10%", "scavenge_bonus_pct": 10},
+	{"id": "runner_charm", "tier": &"common", "name": "주자의 부적", "desc": "도주율 +10%", "flee_bonus_pct": 10},
+	{"id": "climber_harness", "tier": &"common", "name": "등반가의 하네스", "desc": "근력 +1 (카드 한도 +2)", "strength_bonus": 1},
+	{"id": "worn_dancing_shoes", "tier": &"common", "name": "낡은 무용화", "desc": "민첩 +1 (소음·도주 보정)", "agility_bonus": 1},
 	# F-2: *_bonus는 스탯·전투, 나머지 키는 get_relic_effect()로 각 규칙에서 읽는다
-	{"id": "hiking_backpack", "name": "낡은 등산 배낭", "desc": "채집에 성공하면 15% 확률로 1장 더", "forage_extra_pct": 15},
-	{"id": "copper_canteen", "name": "구리 수통", "desc": "밤사이 갈증 -3 덜 소모", "sleep_thirst_relief": 3},
-	{"id": "emergency_matchbox", "name": "비상 성냥갑", "desc": "모닥불 옆에서 잘 때 체감 온도 +4℃", "campfire_warmth": 4},
-	{"id": "brass_compass", "name": "황동 나침반", "desc": "시야 +1칸", "vision_bonus": 1},
-	{"id": "skeleton_keys", "name": "다용도 열쇠뭉치", "desc": "손재주 +1 · 조사 +1", "finesse_bonus": 1, "investigation_bonus": 1},
-	{"id": "dog_tag", "name": "군용 인식표", "desc": "전투 방어 +1", "defense_bonus": 1},
-	{"id": "wool_scarf", "name": "두꺼운 양모 목도리", "desc": "체감 온도 항상 +3℃", "warmth": 3},
-	{"id": "pocket_watch", "name": "낡은 회중시계", "desc": "정신력 +1 · 잠잘 때 정신력 회복 +4", "willpower_bonus": 1, "sleep_sanity": 4},
-	{"id": "medic_badge", "name": "구급대원 배지", "desc": "의술 +1 · 의약품 체력 회복 +5", "medicine_bonus": 1, "medicine_heal": 5},
+	{"id": "hiking_backpack", "tier": &"rare", "name": "낡은 등산 배낭", "desc": "채집에 성공하면 15% 확률로 1장 더", "forage_extra_pct": 15},
+	{"id": "copper_canteen", "tier": &"common", "name": "구리 수통", "desc": "밤사이 갈증 -3 덜 소모", "sleep_thirst_relief": 3},
+	{"id": "emergency_matchbox", "tier": &"common", "name": "비상 성냥갑", "desc": "모닥불 옆에서 잘 때 체감 온도 +4℃", "campfire_warmth": 4},
+	{"id": "brass_compass", "tier": &"legendary", "name": "황동 나침반", "desc": "시야 +1칸", "vision_bonus": 1},
+	{"id": "skeleton_keys", "tier": &"rare", "name": "다용도 열쇠뭉치", "desc": "손재주 +1 · 조사 +1", "finesse_bonus": 1, "investigation_bonus": 1},
+	{"id": "dog_tag", "tier": &"rare", "name": "군용 인식표", "desc": "전투 방어 +1", "defense_bonus": 1},
+	{"id": "wool_scarf", "tier": &"common", "name": "두꺼운 양모 목도리", "desc": "체감 온도 항상 +3℃", "warmth": 3},
+	{"id": "pocket_watch", "tier": &"rare", "name": "낡은 회중시계", "desc": "정신력 +1 · 잠잘 때 정신력 회복 +4", "willpower_bonus": 1, "sleep_sanity": 4},
+	{"id": "medic_badge", "tier": &"rare", "name": "구급대원 배지", "desc": "의술 +1 · 의약품 체력 회복 +5", "medicine_bonus": 1, "medicine_heal": 5},
 	# 새 유물 20종: 값은 get_relic_effect()로 각 규칙에서 읽고, 뒤의 네 개는 이득과 손해가 함께 있다
-	{"id": "oiled_whetstone", "name": "기름 먹인 숫돌", "desc": "근접 공격이 맞아도 35% 확률로 무기가 닳지 않음", "wear_save_pct": 35},
-	{"id": "can_silencer", "name": "깡통 소음기", "desc": "총소리 크기 -3", "gun_noise_cut": 3},
-	{"id": "rigged_dice", "name": "납 박힌 주사위", "desc": "전투마다 첫 다시 굴리기 AP 0", "free_rerolls": 1},
-	{"id": "boxing_gloves", "name": "낡은 권투 장갑", "desc": "무기 없이 싸울 때 공격 +4", "unarmed_attack": 4},
-	{"id": "shooting_glasses", "name": "금 간 사격 안경", "desc": "전투 집중 보정 +1", "focus_bonus": 1},
-	{"id": "rear_mirror", "name": "헬멧용 후방 거울", "desc": "포위당해도 적의 공격이 오르지 않음", "ignore_surround": 1},
-	{"id": "magnet_dish", "name": "정비공의 자석 접시", "desc": "승리 후 다른 정비를 골라도 장비 내구도 +1", "salvage_extra": 1},
-	{"id": "water_straw", "name": "휴대용 정수 빨대", "desc": "오염된 물을 탈 없이 마심", "safe_water": 1},
-	{"id": "gas_mask", "name": "낡은 방독면", "desc": "감염이 오르는 양 -25%", "infection_cut_pct": 25},
-	{"id": "family_photo", "name": "코팅된 가족 사진", "desc": "체력 30% 이하면 공격 +2 · 판정 +2", "low_hp_power": 2},
-	{"id": "tin_lunchbox", "name": "양철 도시락", "desc": "음식의 허기 회복 +5", "food_hunger": 5},
-	{"id": "pine_broom", "name": "솔가지 빗자루", "desc": "턴이 끝날 때 흔적 1 더 지움", "traces_decay": 1},
-	{"id": "access_card", "name": "보안 출입증", "desc": "심층 수색 판정 +2", "deep_search_check": 2},
-	{"id": "trekking_pole", "name": "경량 등산 스틱", "desc": "가방 20장 이하면 하루 첫 이동의 AP 1 돌려받음", "light_move": 1},
-	{"id": "dealer_ledger", "name": "고물상 장부", "desc": "유물 3개마다 교환 값 -5% (최대 -30%)", "trade_cut_per_3": 5},
-	{"id": "joker_card", "name": "접힌 조커 카드", "desc": "이벤트 도박 판정 +2", "gamble_check": 2},
-	{"id": "tool_belt", "name": "덜컹거리는 공구 벨트", "desc": "하루 AP +1 · 턴이 끝날 때 흔적이 1 덜 지워짐", "max_ap_bonus": 1, "traces_decay": -1},
-	{"id": "wire_gloves", "name": "철사 감은 장갑", "desc": "근접 공격 +2 · 무기가 두 배로 닳음", "melee_attack": 2, "extra_wear": 1},
-	{"id": "rot_vial", "name": "부패액 병", "desc": "좀비의 공격 -2 · 밤마다 감염 +2 (29까지)", "zombie_attack_cut": 2, "night_infection": 2},
-	{"id": "steel_plate", "name": "찌그러진 철판", "desc": "방어 +2 · 민첩 -1", "defense_bonus": 2, "agility_bonus": -1},
+	{"id": "oiled_whetstone", "tier": &"rare", "name": "기름 먹인 숫돌", "desc": "근접 공격이 맞아도 35% 확률로 무기가 닳지 않음", "wear_save_pct": 35},
+	{"id": "can_silencer", "tier": &"common", "name": "깡통 소음기", "desc": "총소리 크기 -3", "gun_noise_cut": 3},
+	{"id": "rigged_dice", "tier": &"legendary", "name": "납 박힌 주사위", "desc": "전투마다 첫 다시 굴리기 AP 0", "free_rerolls": 1},
+	{"id": "boxing_gloves", "tier": &"rare", "name": "낡은 권투 장갑", "desc": "무기 없이 싸울 때 공격 +4", "unarmed_attack": 4},
+	{"id": "shooting_glasses", "tier": &"common", "name": "금 간 사격 안경", "desc": "전투 집중 보정 +1", "focus_bonus": 1},
+	{"id": "rear_mirror", "tier": &"rare", "name": "헬멧용 후방 거울", "desc": "포위당해도 적의 공격이 오르지 않음", "ignore_surround": 1},
+	{"id": "magnet_dish", "tier": &"common", "name": "정비공의 자석 접시", "desc": "승리 후 다른 정비를 골라도 장비 내구도 +1", "salvage_extra": 1},
+	{"id": "water_straw", "tier": &"common", "name": "휴대용 정수 빨대", "desc": "오염된 물을 탈 없이 마심", "safe_water": 1},
+	{"id": "gas_mask", "tier": &"rare", "name": "낡은 방독면", "desc": "감염이 오르는 양 -25%", "infection_cut_pct": 25},
+	{"id": "family_photo", "tier": &"rare", "name": "코팅된 가족 사진", "desc": "체력 30% 이하면 공격 +2 · 판정 +2", "low_hp_power": 2},
+	{"id": "tin_lunchbox", "tier": &"common", "name": "양철 도시락", "desc": "음식의 허기 회복 +5", "food_hunger": 5},
+	{"id": "pine_broom", "tier": &"common", "name": "솔가지 빗자루", "desc": "턴이 끝날 때 흔적 1 더 지움", "traces_decay": 1},
+	{"id": "access_card", "tier": &"common", "name": "보안 출입증", "desc": "심층 수색 판정 +2", "deep_search_check": 2},
+	{"id": "trekking_pole", "tier": &"rare", "name": "경량 등산 스틱", "desc": "가방 20장 이하면 하루 첫 이동의 AP 1 돌려받음", "light_move": 1},
+	{"id": "dealer_ledger", "tier": &"rare", "name": "고물상 장부", "desc": "유물 3개마다 교환 값 -5% (최대 -30%)", "trade_cut_per_3": 5},
+	{"id": "joker_card", "tier": &"common", "name": "접힌 조커 카드", "desc": "이벤트 도박 판정 +2", "gamble_check": 2},
+	{"id": "tool_belt", "tier": &"legendary", "name": "덜컹거리는 공구 벨트", "desc": "하루 AP +1 · 턴이 끝날 때 흔적이 1 덜 지워짐", "max_ap_bonus": 1, "traces_decay": -1},
+	{"id": "wire_gloves", "tier": &"rare", "name": "철사 감은 장갑", "desc": "근접 공격 +2 · 무기가 두 배로 닳음", "melee_attack": 2, "extra_wear": 1},
+	{"id": "rot_vial", "tier": &"legendary", "name": "부패액 병", "desc": "좀비의 공격 -2 · 밤마다 감염 +2 (29까지)", "zombie_attack_cut": 2, "night_infection": 2},
+	{"id": "steel_plate", "tier": &"legendary", "name": "찌그러진 철판", "desc": "방어 +2 · 민첩 -1", "defense_bonus": 2, "agility_bonus": -1},
 ]
+## 낮은 등급부터. weight는 아직 없는 유물 하나하나가 뽑힐 비중이다. 처음에는 일반 66%, 희귀 29%, 전설 5%쯤이다.
+const RELIC_TIERS: Dictionary = {
+	&"common": {"weight": 10, "label": "일반"},
+	&"rare": {"weight": 5, "label": "희귀"},
+	&"legendary": {"weight": 2, "label": "전설"},
+}
 const RELIC_TRADE_CUT_MAX_PCT: int = 30
 const LIGHT_MOVE_MAX_CARDS: int = 20
 const RELIC_DROP_CHANCE_BY_THREAT: Dictionary = {
@@ -791,7 +797,11 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.execute.purify": "오염된 물 정수",
 		"ui.backpack.need_polluted_water": "오염된 물이 있어야 정수할 수 있습니다",
 		"ui.backpack.relic_hint": "유물은 가지고만 있어도 효과가 계속 적용됩니다.",
-		"ui.relic.gained": "새로운 유물 획득!",
+		"ui.relic.gained": "%s 유물 획득!",
+		"ui.relic.kind": "%s 유물",
+		"ui.relic.tier.common": "일반",
+		"ui.relic.tier.rare": "희귀",
+		"ui.relic.tier.legendary": "전설",
 		"ui.move.bag_over": "가방 초과 +%d장 · 줄여야 이동할 수 있습니다",
 		"ui.stat.willpower_short": "의지",
 		"ui.category.all": "전체",
@@ -1669,7 +1679,11 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.execute.purify": "Purify water",
 		"ui.backpack.need_polluted_water": "You need polluted water to purify",
 		"ui.backpack.relic_hint": "Relics work all the time just by owning them.",
-		"ui.relic.gained": "New relic!",
+		"ui.relic.gained": "%s relic found!",
+		"ui.relic.kind": "%s relic",
+		"ui.relic.tier.common": "Common",
+		"ui.relic.tier.rare": "Rare",
+		"ui.relic.tier.legendary": "Legendary",
 		"ui.move.bag_over": "Bag over by %d · Drop some to move",
 		"ui.stat.willpower_short": "Will",
 		"ui.category.all": "All",
@@ -2547,7 +2561,11 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.execute.purify": "汚染水を浄化",
 		"ui.backpack.need_polluted_water": "浄化には汚染された水が必要です",
 		"ui.backpack.relic_hint": "遺物は持っているだけで効果が続きます。",
-		"ui.relic.gained": "新しい遺物を獲得！",
+		"ui.relic.gained": "%sの遺物を獲得！",
+		"ui.relic.kind": "%sの遺物",
+		"ui.relic.tier.common": "一般",
+		"ui.relic.tier.rare": "希少",
+		"ui.relic.tier.legendary": "伝説",
 		"ui.move.bag_over": "バッグ超過 +%d枚・減らすと移動できます",
 		"ui.stat.willpower_short": "意志",
 		"ui.category.all": "全て",
@@ -6298,20 +6316,39 @@ func grant_relic(relic_id: String) -> Dictionary:
 
 
 ## 확률 판정에 성공하면 미보유 유물 1개를 RELIC_POOL에서 뽑아 획득한다. 미획득 시 빈 Dictionary를 반환한다.
-func try_grant_random_relic(chance: float, rng: RandomNumberGenerator) -> Dictionary:
+func try_grant_random_relic(chance: float, rng: RandomNumberGenerator, min_tier: StringName = &"common") -> Dictionary:
 	if chance <= 0.0 or rng == null or rng.randf() >= chance:
 		return {}
-	var picked: Dictionary = pick_unowned_relic(rng)
+	var picked: Dictionary = pick_unowned_relic(rng, min_tier)
 	return picked if add_relic(picked) else {}
 
 
-## 아직 없는 유물 하나를 고르기만 한다. 다 가졌으면 빈 값.
-func pick_unowned_relic(rng: RandomNumberGenerator) -> Dictionary:
-	var candidates: Array[Dictionary] = []
+## 유물의 등급. 예전 저장의 유물에는 등급이 없으므로 늘 목록에서 찾는다.
+static func get_relic_tier(relic_id: String) -> StringName:
 	for relic: Dictionary in RELIC_POOL:
-		if not has_relic(str(relic["id"])):
-			candidates.append(relic)
-	return {} if candidates.is_empty() else candidates[rng.randi_range(0, candidates.size() - 1)].duplicate(true)
+		if str(relic["id"]) == relic_id:
+			return relic["tier"]
+	return &"common"
+
+
+## 아직 없는 유물 하나를 등급 비중에 따라 고르기만 한다. min_tier 이상이 남지 않았으면 남은 것에서 고르고, 다 가졌으면 빈 값.
+func pick_unowned_relic(rng: RandomNumberGenerator, min_tier: StringName = &"common") -> Dictionary:
+	var unowned: Array[Dictionary] = RELIC_POOL.filter(func(relic: Dictionary) -> bool: return not has_relic(str(relic["id"])))
+	var tiers: Array = RELIC_TIERS.keys()
+	var candidates: Array[Dictionary] = unowned.filter(func(relic: Dictionary) -> bool: return tiers.find(relic["tier"]) >= tiers.find(min_tier))
+	if candidates.is_empty():
+		candidates = unowned
+	if candidates.is_empty():
+		return {}
+	var total: int = 0
+	for relic: Dictionary in candidates:
+		total += int(RELIC_TIERS[relic["tier"]]["weight"])
+	var roll: int = rng.randi_range(1, total)
+	for relic: Dictionary in candidates:
+		roll -= int(RELIC_TIERS[relic["tier"]]["weight"])
+		if roll <= 0:
+			return relic.duplicate(true)
+	return {}
 
 
 ## 전투 승리 시 적 위협도에 따른 유물 드롭을 판정한다.

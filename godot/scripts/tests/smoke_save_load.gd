@@ -6237,7 +6237,7 @@ func _test_traders(gs_script: GDScript, hud_script: GDScript) -> void:
 				var offers: Array = TradeSystem._build_offers(grid, gs, Vector2i(3, 0), kind, 4)
 				assert(offers.size() == 3 and str(offers) == str(TradeSystem._build_offers(grid, gs, Vector2i(3, 0), kind, 4)), "제안은 셋이고 같은 시드에서 같아야 함")
 				for offer: Dictionary in offers:
-					var price: float = (TradeSystem.RELIC_VALUE if offer["relic"] else TradeSystem.VALUES[offer["give"]] * int(offer["count"])) * gs.get_trade_rate_pct() / 100.0
+					var price: float = (int(TradeSystem.RELIC_VALUES[gs_script.get_relic_tier(offer["give"])]) if offer["relic"] else TradeSystem.VALUES[offer["give"]] * int(offer["count"])) * gs.get_trade_rate_pct() / 100.0
 					assert((offer["wants"] as Array).size() == 3, "줄 물건은 셋 가운데 고르게 해야 함: %s %s" % [difficulty, offer])
 					for want: Dictionary in offer["wants"]:
 						var paid: float = TradeSystem.VALUES[want["id"]] * int(want["count"])
@@ -7558,13 +7558,13 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	forage.resolve_map_event(&"guard_post", &"nap", Vector2i.ZERO, &"move", gs)
 	assert(gs.current_ap == gs.max_ap, "최대치를 넘지 않아야 함")
 
-	# 황금 상자: 이벤트 뽑기에는 나오지 않고 아주 드물게 따로 놓인다. 늘 무기와 유물을 준다
+	# 황금 상자: 이벤트 뽑기에는 나오지 않고 아주 드물게 따로 놓인다. 늘 무기와 희귀 이상의 유물을 준다
 	for i: int in range(200):
 		assert(ForagingSystem.pick_map_event_id(i / 200.0, 20) != HexGrid.GOLDEN_CHEST, "일반 뽑기에 나오면 안 됨")
 	for i: int in range(20):
 		gs.reset_state(false)
 		var chest: Dictionary = forage.resolve_map_event(HexGrid.GOLDEN_CHEST, &"safe", Vector2i.ZERO, &"move", gs)
-		assert((chest["added_cards"] as Array).size() == 4 and ["shotgun", "hunting_rifle"].has(chest["added_cards"][3]["id"]) and not (chest["added_relic"] as Dictionary).is_empty() and not forage.is_event_trapped(HexGrid.GOLDEN_CHEST, &"safe", Vector2i.ZERO), "늘 좋은 물건을 줘야 함")
+		assert((chest["added_cards"] as Array).size() == 4 and ["shotgun", "hunting_rifle"].has(chest["added_cards"][3]["id"]) and (chest["added_relic"] as Dictionary).get("tier", &"common") != &"common" and not forage.is_event_trapped(HexGrid.GOLDEN_CHEST, &"safe", Vector2i.ZERO), "늘 좋은 물건을 줘야 함")
 	var wide: HexGrid = HexGrid.new(gs)
 	wide.map_seed = 77
 	for q: int in range(-40, 41):

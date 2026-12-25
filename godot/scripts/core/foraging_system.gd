@@ -480,7 +480,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"weight": 0,
 		"threat": &"low",
 		"choices": {
-			&"safe": {"label": "황금 상자를 연다", "reward": {"cards": ["medkit", "ammo_box", "energy_drink"], "pool": ["shotgun", "hunting_rifle"]}, "relic": 1.0},
+			&"safe": {"label": "황금 상자를 연다", "reward": {"cards": ["medkit", "ammo_box", "energy_drink"], "pool": ["shotgun", "hunting_rifle"]}, "relic": 1.0, "relic_tier": &"rare"},
 		},
 	},
 	&"abandoned_bike": {
@@ -2829,7 +2829,7 @@ func resolve_map_event(
 	var relic_chance: float = float(meta.get("relic", 0.0))
 	var survived: bool = not state.has_method("is_alive") or bool(state.call("is_alive"))
 	if relic_chance > 0.0 and survived and extra.is_empty() and state.has_method("try_grant_random_relic"):
-		added_relic = state.call("try_grant_random_relic", relic_chance, _rng) as Dictionary
+		added_relic = state.call("try_grant_random_relic", relic_chance, _rng, StringName(meta.get("relic_tier", &"common"))) as Dictionary
 
 	var added_cards: Array[Dictionary] = []
 	var skipped_cards: Array[Dictionary] = []

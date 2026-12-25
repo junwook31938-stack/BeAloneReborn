@@ -79,6 +79,7 @@ const EVENT_VIGNETTES: Dictionary = {
 	&"mutation": "vignette_mutation.png",
 	&"quarantine_crate": "vignette_airdrop_relief_crate.png",
 }
+const RELIC_TIER_COLORS: Dictionary = {&"common": UiThemeB.COLOR_GOLD_DARK, &"rare": Color("2f6690"), &"legendary": Color("b5480f")}
 const RELIC_ICON_DIR: String = "res://art/relics/" # 그림이 없으면 별표로 보여 준다
 const AMMO_ITEM_ID: String = "ammo_box"
 const TRAP_ITEM_ID: String = "snare"
@@ -2843,6 +2844,20 @@ func _get_trade_item_name(item_id: String, is_relic: bool) -> String:
 	return item_id
 
 
+## "희귀 유물"처럼 등급을 붙인 이름
+func _get_relic_kind_text(relic_id: String) -> String:
+	return _tr("ui.relic.kind", "%s 유물", [_get_relic_tier_text(relic_id)])
+
+
+func _get_relic_tier_text(relic_id: String) -> String:
+	var tier: StringName = GameStateScript.get_relic_tier(relic_id)
+	return _tr("ui.relic.tier.%s" % tier, str(GameStateScript.RELIC_TIERS[tier]["label"]))
+
+
+func _get_relic_tier_color(relic_id: String) -> Color:
+	return RELIC_TIER_COLORS[GameStateScript.get_relic_tier(relic_id)]
+
+
 func _get_trade_item_description(item_id: String, is_relic: bool) -> String:
 	if not is_relic:
 		return _get_item_short_description(item_id)
@@ -2962,11 +2977,11 @@ func _add_trade_offer_row(offer_index: int, offer: Dictionary) -> void:
 	texts.alignment = BoxContainer.ALIGNMENT_CENTER
 	texts.add_theme_constant_override("separation", 0)
 	row.add_child(texts)
-	var name_label: Label = _create_kit_label(_format_trade_item(offer["give"], int(offer["count"]), bool(offer["relic"])), 20, UiThemeB.COLOR_WOOD_DARK)
+	var name_label: Label = _create_kit_label(_format_trade_item(offer["give"], int(offer["count"]), bool(offer["relic"])), 20, _get_relic_tier_color(offer["give"]) if bool(offer["relic"]) else UiThemeB.COLOR_WOOD_DARK)
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	texts.add_child(name_label)
-	var note: Label = _create_kit_label(_get_trade_item_description(offer["give"], bool(offer["relic"])), 18, COLOR_MUTED)
+	var note: Label = _create_kit_label((_get_relic_kind_text(offer["give"]) + "\n" if bool(offer["relic"]) else "") + _get_trade_item_description(offer["give"], bool(offer["relic"])), 18, COLOR_MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.max_lines_visible = 3
 	note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -9613,7 +9628,7 @@ func _fill_event_result_items(ev: Dictionary) -> void:
 		_add_event_chip(_popup_item_row, _get_item_art_texture({"id": item_id}), item_name if int(counts[item_id]) == 1 else "%s x%d" % [item_name, int(counts[item_id])], COLOR_TEXT, true, EVENT_RESULT_ITEM_ICON)
 	var relic: Dictionary = ev.get("added_relic", {}) as Dictionary
 	if not relic.is_empty():
-		_add_event_chip(_popup_item_row, _load_cached_item_texture("%s%s.png" % [RELIC_ICON_DIR, relic["id"]]), str(relic.get("name", relic["id"])), UiThemeB.COLOR_GOLD_DARK, true, EVENT_RESULT_ITEM_ICON)
+		_add_event_chip(_popup_item_row, _load_cached_item_texture("%s%s.png" % [RELIC_ICON_DIR, relic["id"]]), str(relic.get("name", relic["id"])), _get_relic_tier_color(str(relic["id"])), true, EVENT_RESULT_ITEM_ICON)
 
 
 func _show_victory_popup(current_day: int, target_days: int) -> void:
@@ -10271,7 +10286,7 @@ func _show_relic_fanfare() -> void:
 	column.add_theme_constant_override("separation", 2)
 	panel.add_child(column)
 	for line: Array in [
-		[_tr("ui.relic.gained", "새로운 유물 획득!"), 20, UiThemeB.COLOR_GOLD_DARK],
+		[_tr("ui.relic.gained", "%s 유물 획득!", [_get_relic_tier_text(rid)]), 20, _get_relic_tier_color(rid)],
 		[_tr("ui.relic.%s.name" % rid, str(_shown_relic.get("name", rid))), 27, UiThemeB.COLOR_WOOD_DARK],
 		[_tr("ui.relic.%s.desc" % rid, str(_shown_relic.get("desc", ""))), 19, COLOR_TEXT],
 	]:
@@ -10280,7 +10295,7 @@ func _show_relic_fanfare() -> void:
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_child(label)
 	var icon_tex: Texture2D = _load_cached_item_texture(RELIC_ICON_DIR + rid + ".png")
-	_relic_fanfare.play(panel, _create_icon_rect(icon_tex if icon_tex != null else _load_cached_item_texture("res://art/ui/icons/slot_accessory.png"), RelicFanfare.ICON_PX), _can_play_motion())
+	_relic_fanfare.play(panel, _create_icon_rect(icon_tex if icon_tex != null else _load_cached_item_texture("res://art/ui/icons/slot_accessory.png"), RelicFanfare.ICON_PX), _can_play_motion(), GameStateScript.get_relic_tier(rid))
 	_play_sfx(&"sfx_ending_safe")
 
 
@@ -15553,20 +15568,24 @@ func _refresh_backpack_reliquary_panel() -> void:
 			continue
 		var r: Dictionary = rv as Dictionary
 		var r_card: PanelContainer = PanelContainer.new()
-		r_card.add_theme_stylebox_override("panel", UiThemeB.create_toast_card_style())
+		var rid: String = str(r.get("id", ""))
+		var tier_color: Color = _get_relic_tier_color(rid)
+		var card_style: StyleBoxFlat = UiThemeB.create_toast_card_style()
+		if GameStateScript.get_relic_tier(rid) != &"common":
+			card_style.border_color = tier_color
+		r_card.add_theme_stylebox_override("panel", card_style)
 		var r_vbox: VBoxContainer = VBoxContainer.new()
 		r_vbox.add_theme_constant_override("separation", 2)
 		r_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var r_row: HBoxContainer = HBoxContainer.new()
 		r_row.add_theme_constant_override("separation", 10)
 		r_card.add_child(r_row)
-		var rid: String = str(r.get("id", ""))
 		var icon_path: String = RELIC_ICON_DIR + rid + ".png"
 		var icon_tex: Texture2D = _load_cached_item_texture(icon_path) if ResourceLoader.exists(icon_path) else null
 		if icon_tex != null:
 			r_row.add_child(_create_icon_rect(icon_tex, 52.0))
 		r_row.add_child(r_vbox)
-		r_vbox.add_child(_create_label(("" if icon_tex != null else "★ ") + _tr("ui.relic.%s.name" % rid, str(r.get("name", rid))), 13, UiThemeB.COLOR_GOLD_DARK))
+		r_vbox.add_child(_create_label(("" if icon_tex != null else "★ ") + _tr("ui.relic.%s.name" % rid, str(r.get("name", rid))), 13, tier_color))
 		var b_parts: PackedStringArray = PackedStringArray()
 		if int(r.get("attack_bonus", 0)) != 0:
 			b_parts.append("공격 +%d" % int(r.get("attack_bonus", 0)))
@@ -15581,6 +15600,9 @@ func _refresh_backpack_reliquary_panel() -> void:
 		var sub_lbl: Label = _create_label(sub_line, 11, COLOR_TEXT)
 		sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		r_vbox.add_child(sub_lbl)
+		var tier_lbl: Label = _create_label(_get_relic_tier_text(rid), 11, tier_color)
+		tier_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		r_row.add_child(tier_lbl)
 		_backpack_reliquary_list_vbox.add_child(r_card)
 
 
