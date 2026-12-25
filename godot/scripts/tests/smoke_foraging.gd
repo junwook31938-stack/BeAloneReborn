@@ -482,7 +482,7 @@ func _initialize() -> void:
     var ch_move: float = sys.get_accident_chance(&"move", &"plain", 1, gs)
     var ch_ruins: float = sys.get_accident_chance(&"forage", &"ruins", 1, gs)
     var ch_ruins_d4: float = sys.get_accident_chance(&"forage", &"ruins", 4, gs)
-    assert(is_equal_approx(ch_move, 0.05) and is_equal_approx(ch_ruins, 0.22) and ch_ruins_d4 > ch_ruins, "실수로 소리를 낼 확률은 행동·지형·일차에 따라 올라야 함")
+    assert(is_equal_approx(ch_move, 0.01) and is_equal_approx(ch_ruins, 0.04) and ch_ruins_d4 > ch_ruins, "실수로 소리를 낼 확률은 행동·지형·일차에 따라 올라야 함")
     gs.apply_stat_modifier("agility", 2)
     assert(sys.get_accident_chance(&"forage", &"ruins", 4, gs) < ch_ruins_d4, "민첩이 높으면 실수가 줄어야 함")
     gs.clear_stat_modifiers()
@@ -491,7 +491,7 @@ func _initialize() -> void:
     sys.noise_made.connect(func(report: Dictionary): noises.append(report))
     assert(sys.roll_accident(forage_coord, &"forage", gs, 0.99).is_empty() and noises.is_empty(), "확률에 들지 않으면 소리가 나면 안 됨")
     var slip: Dictionary = sys.roll_accident(forage_coord, &"forage", gs, 0.0)
-    assert(int(slip["size"]) == 6 and slip["coord"] == forage_coord and noises.size() == 1 and sys.traces == 0, "실수로 난 소리는 그 칸에서 한 번 나고 흔적에 더해지지 않아야 함")
+    assert(int(slip["size"]) == 8 and slip["coord"] == forage_coord and noises.size() == 1 and sys.traces == 0, "실수로 난 소리는 그 칸에서 한 번 나고 흔적에 더해지지 않아야 함")
     sys.set_traces_limit(0)
     assert(is_equal_approx(sys.get_accident_chance(&"forage", &"ruins", 4, gs), 0.0) and (sys.make_noise(8, forage_coord, &"event", true, gs, 0.0)["enemy"] as Dictionary).is_empty(), "한도 0이면 소리가 적을 부르지 않아야 함")
 

@@ -22,6 +22,7 @@ const PLAYER_RING_PATH: String = "res://art/pieces/base_ring_player.png"
 const PLAYER_PIECE_SCALE: float = 1.49
 const GROUP_ICON_MAX: int = 4 # 한 칸에 모인 적의 얼굴은 여기까지 그리고 나머지는 +n으로 줄인다
 const ENEMY_PIECE_SCALE: float = 1.39
+const SWARM_HIDDEN_ALPHA: float = 0.62 # 소음에 몰려오는, 아직 시야 밖인 좀비
 
 const TERRAIN_COLORS: Dictionary = {
 	&"plain": Color(0.56, 0.67, 0.43, 1.0),
@@ -1039,7 +1040,7 @@ func get_rendered_enemy_path_specs() -> Array[Dictionary]:
 	return specs
 
 
-## 소리가 난 칸의 물결 링(흔적을 따라온 적이면 없음) + 적이 있는 방향 화살표. 시야 밖 적의 정확한 위치는 드러내지 않는다.
+## 소리가 난 칸의 물결 링(흔적을 따라온 적이면 없음) + 적이 있는 방향 화살표. 흔적을 따라온 적의 정확한 위치는 드러내지 않지만, 몰려오는 좀비는 시야 밖이어도 옅게 보여 준다.
 func _draw_noise_alert(origin: Vector2) -> void:
 	if grid == null or not grid.noise_alert.has("source"):
 		return
@@ -1049,14 +1050,25 @@ func _draw_noise_alert(origin: Vector2) -> void:
 		var fade: float = 0.85 - 0.24 * float(ring_i)
 		draw_arc(center, radius, 0.0, TAU, 48, Color(1.0, 0.97, 0.86, fade * 0.8), 4.5, true)
 		draw_arc(center, radius, 0.0, TAU, 48, Color(COLOR_NOISE_ALERT, fade), 2.2, true)
-	if not grid.noise_alert.has("enemy") or grid.get_hostile_entity_at(grid.noise_alert["enemy"] as Vector2i).is_empty():
-		return
-	var toward: Vector2 = origin + HexGrid.axial_to_pixel(grid.noise_alert["enemy"] as Vector2i, hex_size) - center
+	if grid.noise_alert.has("swarm"):
+		for coord: Vector2i in grid.noise_alert["swarm"]:
+			var ent: Dictionary = grid.get_hostile_entity_at(coord)
+			if ent.is_empty():
+				continue
+			if grid.get_visibility(coord) != HexGrid.VisibilityState.VISIBLE and not (is_motion_playing() and _motion.hides_enemy(coord)):
+				var type: String = str(ent.get("type", "zombie"))
+				_draw_board_miniature_piece(origin + HexGrid.axial_to_pixel(coord, hex_size), _load_board_piece_texture(_resolve_enemy_board_piece_path(type)), _load_board_piece_texture(_resolve_enemy_board_ring_path(str(ent.get("threat", "")), type)), hex_size * ENEMY_PIECE_SCALE, SWARM_HIDDEN_ALPHA)
+			_draw_approach_arrow(center, origin + HexGrid.axial_to_pixel(coord, hex_size) - center)
+	elif grid.noise_alert.has("enemy") and not grid.get_hostile_entity_at(grid.noise_alert["enemy"] as Vector2i).is_empty():
+		_draw_approach_arrow(center, origin + HexGrid.axial_to_pixel(grid.noise_alert["enemy"] as Vector2i, hex_size) - center)
+
+
+## 화살표 2개를 겹쳐 toward 쪽의 적이 center로 다가오는 방향을 나타낸다.
+func _draw_approach_arrow(center: Vector2, toward: Vector2) -> void:
 	if toward.length() < 1.0:
 		return
 	var dir: Vector2 = toward.normalized()
 	var side: Vector2 = dir.orthogonal()
-	# 화살표 2개를 겹쳐 적이 안쪽으로 다가오는 방향을 나타낸다
 	for arrow_i: int in range(2):
 		var tip: Vector2 = center + dir * hex_size * (1.36 + 0.26 * float(arrow_i))
 		var tail: Vector2 = tip + dir * hex_size * 0.26

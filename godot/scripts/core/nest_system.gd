@@ -1,11 +1,11 @@
 class_name NestSystem
 extends RefCounted
-## 7일마다 하나씩 생기는 좀비 둥지. 없애기 전까지 3일마다 가까운 칸에 좀비를 한 마리 내보내고, 주변 칸의 위험도를 한 단계 올린다.
+## 7일마다 하나씩 생기는 좀비 둥지. 없애기 전까지 2일마다 가까운 칸에 좀비를 한 마리 내보내고, 주변 칸의 위험도를 한 단계 올린다.
 ## 둥지 위에 서서 횃불 하나와 AP 2를 쓰면 태워 없앤다. 위치와 생긴 날은 HexGrid.nests에 있고 맵과 함께 저장된다.
 
 const INTERVAL_DAYS: int = 7 # GameState.BALANCE_PARAMS의 nest_interval로 바꿀 수 있다
 const MAX_NESTS: int = 2
-const SPAWN_DAYS: int = 3
+const SPAWN_DAYS: int = 2
 const SPAWN_RANGE: int = 2 # 좀비가 나오는 범위이자 위험도가 오르는 범위
 const BIRTH_DISTANCE: Vector2i = Vector2i(4, 7) # 플레이어에게서 떨어진 거리(칸): 최소, 최대
 const MIN_GAP: int = 4 # 둥지끼리 떨어진 거리

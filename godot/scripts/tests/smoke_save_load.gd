@@ -1061,10 +1061,10 @@ func _initialize() -> void:
 	gs_ux.free()
 	print("[PASS] 20. AP 시간 경과 허기·갈증 감소(음수 방어) 및 모바일/PC 레이아웃 분기·프리뷰 배치 확인")
 
-	# 21) v0.3.2: 게임 모드(100일/무한엔딩)·로그 150줄/6줄·배낭 카테고리 필터 & 더블클릭·한글 상태창/스탯 분리·디버그 제거·중앙 종료 모달 확인
+	# 21) v0.3.2: 게임 모드(50일/무한엔딩)·로그 150줄/6줄·배낭 카테고리 필터 & 더블클릭·한글 상태창/스탯 분리·디버그 제거·중앙 종료 모달 확인
 	var gs_v32 = gs_script.new()
 	gs_v32.reset_state(false)
-	assert(gs_v32.target_survival_days == 100 and gs_v32.get_game_mode() == gs_script.GAME_MODE_SURVIVAL_DAYS, "기본 게임 모드는 survival_days(100일)여야 함")
+	assert(gs_v32.target_survival_days == 50 and gs_v32.get_game_mode() == gs_script.GAME_MODE_SURVIVAL_DAYS, "기본 게임 모드는 survival_days(50일)여야 함")
 
 	# 무한 엔딩 모드 전환: 105일 경과해도 미승리, 특수 엔딩 트리거 시 승리 확정 + 세이브 왕복 호환
 	assert(gs_v32.set_game_mode(gs_script.GAME_MODE_ENDLESS_ENDING) and gs_v32.is_endless_mode(), "endless_ending 모드 전환 실패")
@@ -2141,6 +2141,7 @@ func _initialize() -> void:
 	await _test_traces_and_noise(gs_script, hud_script)
 	await _test_site_info(gs_script, hud_script)
 	await _test_day_popover(gs_script, hud_script)
+	_test_threat_rules(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2351,9 +2352,9 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	forage.reset_traces()
 	forage.set_traces_limit(6)
 	forage.traces = 6
-	assert(is_equal_approx(forage.get_tracker_event_chance(gs), 0.15) and forage.roll_tracker_event(gs, 0.14) and not forage.roll_tracker_event(gs, 0.15), "흔적을 따라오는 기본 확률은 15%여야 함")
+	assert(is_equal_approx(forage.get_tracker_event_chance(gs), 0.25) and forage.roll_tracker_event(gs, 0.24) and not forage.roll_tracker_event(gs, 0.25), "흔적을 따라오는 기본 확률은 25%여야 함")
 	forage.traces = 60
-	assert(is_equal_approx(forage.get_tracker_event_chance(gs), 0.30), "흔적을 따라오는 확률 상한은 30%여야 함")
+	assert(is_equal_approx(forage.get_tracker_event_chance(gs), 0.50), "흔적을 따라오는 확률 상한은 50%여야 함")
 	forage.traces = 10
 	assert(forage.resolve_tracker_event(&"safe", Vector2i.ZERO, gs, 0.0)["traces_delta"] == -5 and forage.traces == 5, "숨기 성공 시 흔적 -50%여야 함")
 	forage.traces = 10
@@ -2361,7 +2362,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	forage.traces = 20
 	assert(forage.resolve_tracker_event(&"risky", Vector2i.ZERO, gs, 0.9)["traces_delta"] == -7, "방어 태세 시 흔적 -35%여야 함")
 	hud2._encounter_queued = true
-	assert(hud2._flush_encounter() and hud2.has_pending_map_event() and not hud2.is_manual_combat_active() and _get_label_texts(hud2._event_choice_views[&"safe"]["costs"]).contains("불 끄고 숨기") and is_equal_approx(hud2._event_art_frame.custom_minimum_size.aspect(), 16.0 / 9.0) and hud2._pending_map_event["title"] == "흔적을 따라온 적", "흔적을 따라온 적은 전투 대신 16:9 그림 창으로 열려야 함")
+	assert(hud2._flush_encounter() and hud2.has_pending_map_event() and not hud2.is_manual_combat_active() and _get_label_texts(hud2._event_choice_views[&"safe"]["costs"]).contains("불 끄고 숨기") and is_equal_approx(hud2._event_art_frame.custom_minimum_size.aspect(), 16.0 / 9.0) and hud2._pending_map_event["title"] == "흔적을 따라온 약탈자", "흔적을 따라온 적은 전투 대신 16:9 그림 창으로 열려야 함")
 	var noise_ev: Dictionary = hud2.trigger_resolve_map_event(&"risky")
 	assert(forage.traces > 0 and bool(noise_ev["combat_triggered"]) == hud2.is_manual_combat_active(), "선택 결과에 따라서만 전투가 열리고 흔적은 일부 남아야 함")
 	hud2.close_manual_combat(true)
@@ -2376,9 +2377,9 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud2._new_game_confirm_yes_button.pressed.emit()
 	assert(not hud2.is_main_menu_open() and gs.hp == 100, "예 선택 시 새 게임이 시작되어야 함")
 	# 36) V2-11: 난이도 프리셋 수치·팝업 연동·세이브 왕복·구버전 폴백
-	assert(gs.get_difficulty() == &"normal" and gs.max_ap == 4 and gs.target_survival_days == 100 and forage.traces_limit == 6, "기본 난이도는 보통이어야 함")
+	assert(gs.get_difficulty() == &"normal" and gs.max_ap == 4 and gs.target_survival_days == 50 and forage.traces_limit == 6, "기본 난이도는 보통이어야 함")
 	# [난이도, AP, 목표, 임계치, AP 0 패널티, AP 10 소모 시 허기·갈증, 외기 하강, 5일차 적 상한, 기준 적(체력 20·공격 5)]
-	for row: Array in [[&"easy", 5, 70, 7, 10, 12, 18, 0.42, 4, 14, 4], [&"normal", 4, 100, 6, 20, 20, 30, 0.6, 6, 20, 5], [&"hardcore", 4, 140, 5, 30, 28, 42, 0.9, 8, 26, 7]]: # 하드코어의 후반 배율은 69번에서 본다
+	for row: Array in [[&"easy", 5, 35, 7, 10, 12, 18, 0.7, 6, 14, 4], [&"normal", 4, 50, 6, 20, 20, 30, 1.0, 8, 20, 5], [&"hardcore", 4, 70, 5, 30, 28, 42, 1.5, 10, 26, 7]]: # 하드코어의 후반 배율은 69번에서 본다
 		hud2.open_main_menu(TEST_SAVE_PATH)
 		hud2.request_new_game_from_menu()
 		assert(hud2._new_game_difficulty == &"normal", "팝업 기본 선택은 보통이어야 함")
@@ -2405,7 +2406,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 		assert(diff_gs.from_save_dict(diff_save, false) and diff_gs.get_difficulty() == row[0] and diff_gs.max_ap == row[1] and diff_gs.target_survival_days == row[2], "%s 세이브 왕복 불일치" % row[0])
 		for old_key: String in ["difficulty", "vital_drain_carry", "max_ap", "target_survival_days"]:
 			diff_save.erase(old_key)
-		assert(diff_gs.from_save_dict(diff_save, false) and diff_gs.get_difficulty() == &"normal" and diff_gs.max_ap == 4 and diff_gs.target_survival_days == 100, "difficulty 키가 없으면 보통으로 폴백해야 함")
+		assert(diff_gs.from_save_dict(diff_save, false) and diff_gs.get_difficulty() == &"normal" and diff_gs.max_ap == 4 and diff_gs.target_survival_days == 50, "difficulty 키가 없으면 보통으로 폴백해야 함")
 		diff_gs.free()
 	# 37) 전투 UI: 액션 패널 숨김/복원, 다중 적 타겟 전환, 퀵 칩 수량·도주 보정, 구버전 세이브 영향 없음
 	gs.set_difficulty(&"normal")
@@ -2472,7 +2473,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(hud2._traces_label.tooltip_text.is_empty() and hud2._threat_level_label.tooltip_text.is_empty() and (hud2._ribbon_chip_row.get_child(0) as Control).tooltip_text.is_empty(), "상태 표시는 호버 툴팁에 의존하면 안 됨")
 	assert(FileAccess.file_exists("res://art/ui/hud/slices/ribbon_navy.png") == (hud2._top_vitals_ribbon_panel.get_theme_stylebox("panel") is StyleBoxTexture), "리본은 조각이 있으면 9-slice, 없으면 단색 폴백이어야 함")
 	hud2.trigger_reset_retry(true)
-	assert(gs.get_difficulty() == &"hardcore" and gs.max_ap == 4 and gs.target_survival_days == 140, "다시 시작은 고른 난이도를 유지해야 함")
+	assert(gs.get_difficulty() == &"hardcore" and gs.max_ap == 4 and gs.target_survival_days == 70, "다시 시작은 고른 난이도를 유지해야 함")
 	hud2.free()
 	gs.free()
 	print("[PASS] 30. 수면 3단계 차등·일차 정산 엔딩·스탯 보정 적용/해제·전투/이벤트 사망 기록 회귀 확인")
@@ -3671,10 +3672,10 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	print("[PASS] 49. Batch B 개발자 모드·수면 소모·체온 연동·턴 종료 조작·가방 설명·적 아이콘 확인")
 
 
-# 50) Batch C: 적 상한 4~8체, 숲으로 숨는 모습을 본 적의 추적·포기, 도구로 강 건너기
+# 50) Batch C: 적 상한 6~11체, 숲으로 숨는 모습을 본 적의 추적·포기, 도구로 강 건너기
 func _test_batch_c(gs_script: GDScript, hud_script: GDScript) -> void:
 	var hex_script: GDScript = load("res://scripts/core/hex_grid.gd")
-	assert(hex_script.get_enemy_cap(1) == 4 and hex_script.get_enemy_cap(30, 9) == 8, "적 상한은 4체에서 시작해 8체까지여야 함")
+	assert(hex_script.get_enemy_cap(1) == 6 and hex_script.get_enemy_cap(30, 9) == 11, "적 상한은 6체에서 시작해 11체까지여야 함")
 	var b: Dictionary = _make_board(gs_script, hud_script, 6)
 	var gs = b["gs"]
 	var grid = b["grid"]
@@ -3682,13 +3683,13 @@ func _test_batch_c(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.set_dev_options(true, {"enemy_cap_min": 1, "enemy_cap_max": 2})
 	assert(grid.get_current_enemy_cap(30, 9) == 2, "개발자 모드의 상한 조절값이 적용되어야 함")
 	gs.set_dev_options(false, {})
-	assert(grid.get_current_enemy_cap(1) == 4, "개발자 모드를 끄면 기본 상한으로 돌아와야 함")
+	assert(grid.get_current_enemy_cap(1) == 6, "개발자 모드를 끄면 기본 상한으로 돌아와야 함")
 
 	# 숲 추적: 들어가는 모습을 본 적은 그 숲까지 온다
 	grid.dynamic_expansion_enabled = false
 	grid.set_tile(Vector2i(0, 1), &"forest", 1)
 	grid.set_player_coord(Vector2i.ZERO, true)
-	grid.set_tile_entity(Vector2i(3, 0), &"zombie", "좀비")
+	grid.set_tile_entity(Vector2i(3, 0), &"raider", "약탈꾼")
 	gs.current_ap = 4
 	assert(grid.try_move_to(Vector2i(0, 1), gs) and grid.last_witness_count == 1, "숲으로 숨는 모습을 적이 봐야 함")
 	assert(not grid.can_enemy_detect_target(Vector2i(3, 0), grid.player_coord, 3) and grid.get_tile_entity(Vector2i(3, 0))["last_seen_coord"] == Vector2i(0, 1), "보이지 않아도 들어간 숲을 기억해야 함")
@@ -4737,7 +4738,7 @@ func _test_trait_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud.open_tile_guide(&"hill") and hud._tile_guide_panel.visible and not hud._enemy_intel_detail_panel.visible and hud._tile_guide_name_label.text == "언덕", "타일 도감이 열려야 함")
 	assert(hud._enemy_intel_list_vbox.get_child_count() == HexGrid.TERRAIN_GUIDE_ORDER.size() + SpecialTiles.ORDER.size() and hud._tile_guide_traits_label.text.contains("첫 공격이 +2") and hud._tile_guide_drops_row.get_child_count() == 4, "지형 목록·특징·채집물이 보여야 함")
 	hud.set_enemy_intel_search_query("좀비")
-	assert(hud.get_tile_guide_entries("좀비") == ([&"marsh", &"ruins", &"hospital"] as Array[StringName]) and hud._tile_guide_name_label.text == "습지", "특징으로도 검색되어야 함")
+	assert(hud.get_tile_guide_entries("좀비") == ([&"forest", &"marsh", &"ruins", &"hospital"] as Array[StringName]) and hud._tile_guide_name_label.text == "숲", "특징으로도 검색되어야 함: %s" % [hud.get_tile_guide_entries("좀비")])
 	hud.set_enemy_intel_search_query("")
 	for terrain: StringName in HexGrid.TERRAIN_TABLE:
 		assert(terrain == &"water" or (HexGrid.TERRAIN_TRAITS.has(terrain) and HexGrid.TERRAIN_GUIDE_ORDER.has(terrain)), "도감에 없는 지형: %s" % terrain)
@@ -4765,7 +4766,7 @@ func _test_trait_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	print("[PASS] 66. 도감의 적·타일 특징과 번역 확인")
 
 
-# 67) 추적 규칙: 좀비는 습지까지 따라와 빠지고, 짐승은 냄새로 찾고, 사람은 마지막으로 본 곳까지 온다
+# 67) 추적 규칙: 좀비는 숨은 사람을 놓치고 습지에 빠지고, 짐승은 냄새로 찾고, 사람은 마지막으로 본 곳까지 온다
 func _test_chase_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	var board: Dictionary = _make_board(gs_script, hud_script)
 	var gs = board["gs"]
@@ -4777,11 +4778,15 @@ func _test_chase_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 		grid.set_tile(Vector2i(-1, 0), terrain, HexGrid.VisibilityState.VISIBLE)
 		grid.set_tile_entity(Vector2i(2, 0), &"zombie", "좀비", "낮음")
 		gs.current_ap = 4
-		assert(grid.try_move_to(Vector2i(-1, 0), gs) and grid.last_witness_count == 1, "%s에 숨는 모습을 좀비가 봐야 함" % terrain)
-		for turn: int in range(3):
-			grid.advance_enemies_turn()
-		assert(grid.get_hostile_entities()[0]["coord"] == Vector2i(-1, 0), "좀비는 %s까지 따라와야 함" % terrain)
-	assert(gs.is_trait_discovered("witness") and gs.is_trait_discovered("enter:marsh") and not gs.is_trait_discovered("scent"), "겪은 특징만 열려야 함")
+		assert(grid.try_move_to(Vector2i(-1, 0), gs) and grid.last_witness_count == 0, "%s에 숨는 모습을 봐도 좀비는 찾지 못해야 함" % terrain)
+		assert(not grid.get_hostile_entities()[0]["entity"].has("last_seen_coord"), "좀비는 %s에 숨은 곳을 기억하지 못해야 함" % terrain)
+		grid.advance_enemies_turn()
+		_reset_trait_ground(board)
+		grid.set_tile(Vector2i(-1, 0), terrain, HexGrid.VisibilityState.VISIBLE)
+		grid.set_tile_entity(Vector2i(2, 0), &"raider", "약탈꾼", "보통")
+		gs.current_ap = 4
+		assert(grid.try_move_to(Vector2i(-1, 0), gs) and grid.last_witness_count == 1, "%s에 숨는 모습을 약탈꾼은 기억해야 함" % terrain)
+	assert(gs.is_trait_discovered("zombie_blind") and gs.is_trait_discovered("witness") and gs.is_trait_discovered("enter:marsh") and not gs.is_trait_discovered("scent"), "겪은 특징만 열려야 함")
 
 	# 길목의 습지도 피하지 않아 빠진다
 	_reset_trait_ground(board)
@@ -4989,7 +4994,7 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 	var dice_script: GDScript = load("res://scripts/core/dice_combat.gd")
 
 	# 적의 체력·공격은 난이도와 날짜를 따르고, 지도에서 세는 최대 체력도 같다
-	for row: Array in [[&"easy", 5, 0.7], [&"normal", 99, 1.0], [&"hardcore", 29, 1.3], [&"hardcore", 30, 1.45], [&"hardcore", 60, 1.6]]:
+	for row: Array in [[&"easy", 5, 0.7], [&"normal", 99, 1.0], [&"hardcore", 14, 1.3], [&"hardcore", 15, 1.45], [&"hardcore", 30, 1.6]]:
 		gs.set_difficulty(row[0])
 		gs.day = row[1]
 		assert(is_equal_approx(gs.get_enemy_stat_multiplier("enemy_hp_pct"), row[2]) and is_equal_approx(gs.get_enemy_stat_multiplier("enemy_attack_pct"), row[2]), "%s %d일차 배율 불일치" % [row[0], row[1]])
@@ -5168,29 +5173,31 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 	var hud = board["hud"]
 	grid.dynamic_expansion_enabled = false
 
-	# 일정: 3일 전부터 예고, 10일 배수에 시작, 두 번마다 한파와 떼가 한 번씩. 목표 날짜와 그 뒤에는 오지 않는다
+	# 일정: 10일마다 떼가 오고, 홀수 번째 떼가 물러간 뒤 15일, 35일, 55일에 한파가 온다. 모두 3일 전부터 예고하고 목표 날짜와 그 뒤에는 오지 않는다
 	for difficulty: StringName in gs_script.DIFFICULTY_IDS:
 		gs.set_difficulty(difficulty)
-		for seed_value: int in range(1, 30):
-			gs.world_seed = seed_value
-			var kinds: Array[StringName] = []
-			for day: int in range(1, gs.target_survival_days + 20):
-				var crisis: Dictionary = CrisisSystem.get_crisis(gs, day)
-				var start: int = roundi(float(day + 2) / 10.0) * 10 if day % 10 >= 7 else day - day % 10
-				if start < 10 or start >= gs.target_survival_days:
-					assert(crisis.is_empty(), "%d일차에는 위기가 없어야 함" % day)
-				elif day % 10 >= 7:
-					assert(crisis["start"] == start and not crisis["active"] and crisis["days"] == start - day, "%d일차 예고 불일치: %s" % [day, crisis])
-				elif day % 10 == 0:
-					assert(crisis["active"] and crisis["start"] == day, "%d일차에 위기가 시작되어야 함" % day)
-					kinds.append(crisis["kind"])
-			for i: int in range(0, kinds.size() - 1, 2):
-				assert(kinds[i] != kinds[i + 1], "두 번 중 한 번은 다른 위기여야 함: %s" % [kinds])
+		var starts: Dictionary = {}
+		var before_crisis: Dictionary = {}
+		for day: int in range(1, gs.target_survival_days + 20):
+			var crisis: Dictionary = CrisisSystem.get_crisis(gs, day)
+			if not crisis.is_empty():
+				assert(crisis["active"] == (day >= crisis["start"]) and day < crisis["end"] and crisis["start"] - day <= CrisisSystem.WARNING_DAYS, "%d일차 위기 불일치: %s" % [day, crisis])
+				if crisis["active"] and day == crisis["start"]:
+					assert(before_crisis["start"] == day and before_crisis["days"] == 1, "%d일차 위기는 전날까지 예고해야 함" % day)
+					starts[day] = crisis["kind"]
+			before_crisis = crisis
+		var expected: Dictionary = {}
+		for day: int in range(10, gs.target_survival_days, 5):
+			if day % 10 == 0:
+				expected[day] = CrisisSystem.HORDE
+			elif day % 20 == 15:
+				expected[day] = CrisisSystem.COLD_WAVE
+		assert(starts == expected, "%s 위기 일정 불일치: %s" % [difficulty, starts])
 
 	# 한파: 낮에 보이는 외기와 밤의 체온이 함께 내려가고, 대비하지 않은 밤에만 체력을 잃는다. 끝나면 원래 외기로 돌아온다
-	for row: Array in [[&"easy", 2, 5], [&"normal", 3, 8], [&"hardcore", 3, 12]]:
+	for row: Array in [[&"easy", 2, 5], [&"normal", 2, 8], [&"hardcore", 3, 12]]:
 		for prepared: bool in [false, true]:
-			_start_crisis_run(board, row[0], CrisisSystem.COLD_WAVE, 9)
+			_start_crisis_run(board, row[0], CrisisSystem.COLD_WAVE, 14)
 			assert(is_equal_approx(gs.get_vitals()["outdoor_temp"], gs.outdoor_temp), "예고 중에는 외기가 그대로여야 함")
 			for night: int in range(row[1] + 1):
 				gs.camp_context = {"campfire": prepared, "cave": prepared}
@@ -5201,9 +5208,7 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 				gs.advance_day(false)
 				assert(gs.hp == hp - (row[2] if night > 0 and not prepared else 0) and gs.last_frostbite_loss == hp - gs.hp, "%s 한파 %d번째 밤 체력 불일치: %d" % [row[0], night, hp - gs.hp])
 				assert((gs.get_outdoor_temp() < gs.outdoor_temp - 7.0) == (night < row[1]), "한파 동안만 외기가 더 낮아야 함")
-	gs.outdoor_temp = -20.0
-	gs.day = 10
-	_start_crisis_run(board, &"normal", CrisisSystem.COLD_WAVE, 10)
+	_start_crisis_run(board, &"normal", CrisisSystem.COLD_WAVE, 15)
 	gs.outdoor_temp = -20.0
 	assert(is_equal_approx(gs.get_outdoor_temp(), -22.0), "한파의 바닥 온도를 넘지 않아야 함")
 	var saved_state: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
@@ -5225,9 +5230,9 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(foraging.get_campfire_block_reason(gs) == &"has_shelter", "춥지 않으면 거점에서 불을 피우지 않음")
 
 	# 좀비 떼: 예고한 방향에서 나타나 한 턴에 1칸씩 다가오고, 끝나면 흩어진다. 다른 적은 남는다
-	for row: Array in [[&"easy", 3], [&"normal", 4], [&"hardcore", 4]]:
+	for row: Array in [[&"easy", 3, 5], [&"normal", 4, 8], [&"hardcore", 5, 9]]:
 		_start_crisis_run(board, row[0], CrisisSystem.HORDE, 9)
-		assert(CrisisSystem.get_horde_size(row[0], 10) == row[1] and CrisisSystem.get_horde_size(row[0], 60) == row[1] + 1, "떼의 크기 불일치")
+		assert(CrisisSystem.get_horde_size(row[0], 1) == row[1] and CrisisSystem.get_horde_size(row[0], 9) == row[2], "떼의 크기 불일치")
 		gs.advance_day(false)
 		hud._pass_crisis_night(gs.day)
 		assert(CrisisSystem.count_horde(grid) == row[1], "%s 떼의 수 불일치: %d" % [row[0], CrisisSystem.count_horde(grid)])
@@ -5238,22 +5243,28 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 	grid.set_tile_entity(Vector2i(-7, 0), &"raider", "약탈꾼", "보통")
 	var saved_grid: Dictionary = JSON.parse_string(JSON.stringify(grid.export_tile_progress()))
 	var loaded_grid = HexGrid.new(gs)
-	assert(loaded_grid.import_tile_progress(saved_grid) and CrisisSystem.count_horde(loaded_grid) == 4, "떼는 저장되어야 함")
+	assert(loaded_grid.import_tile_progress(saved_grid) and CrisisSystem.count_horde(loaded_grid) == 5, "떼는 저장되어야 함")
 	var before: Array = grid.get_hostile_entities().filter(func(entry: Dictionary) -> bool: return CrisisSystem.is_horde_member(entry["entity"])).map(func(entry: Dictionary) -> int: return HexGrid.hex_distance(Vector2i.ZERO, entry["coord"]))
 	var report: Dictionary = grid.advance_enemies_turn()
 	for moved: Dictionary in report["moved"]:
 		if CrisisSystem.is_horde_member(moved["entity"]):
 			assert(HexGrid.hex_distance(Vector2i.ZERO, moved["to"]) < HexGrid.hex_distance(Vector2i.ZERO, moved["from"]), "떼는 다가와야 함")
-	assert(before.size() == 4 and report["moved"].all(func(moved: Dictionary) -> bool: return moved["steps"] == 1), "좀비는 떼로 와도 한 턴에 1칸만 움직여야 함")
-	assert(CrisisSystem.disperse_horde(grid) == 4 and grid.get_hostile_count() == 1, "끝나면 떼만 사라져야 함")
+	assert(before.size() == 5 and report["moved"].all(func(moved: Dictionary) -> bool: return moved["entity"]["type"] != "zombie" or moved["steps"] == 1), "좀비는 떼로 와도 한 턴에 1칸만 움직여야 함")
+	assert(CrisisSystem.disperse_horde(grid) == 5 and grid.get_hostile_count() == 1, "끝나면 떼만 사라져야 함")
 
-	# 숲에 숨고 흔적이 적으면 방향을 잃는다. 흔적이 많거나 숨지 않으면 쫓아온다
+	# 숨으면 좀비는 흔적이 많아도 방향을 잃고, 떼에 섞인 약탈자만 흔적을 따라온다
 	_start_crisis_run(board, &"normal", CrisisSystem.HORDE, 10)
 	CrisisSystem.spawn_horde(grid, 4, 0, 10)
 	assert(CrisisSystem.guide_horde(grid, 0) and grid.get_hostile_entities()[0]["entity"]["last_seen_coord"] == Vector2i.ZERO, "숨지 않으면 쫓아와야 함")
 	grid.set_tile(Vector2i.ZERO, &"forest", HexGrid.VisibilityState.VISIBLE)
-	assert(CrisisSystem.guide_horde(grid, 3) and not CrisisSystem.guide_horde(grid, 2), "숲에서는 흔적 3부터 들켜야 함")
+	assert(not CrisisSystem.guide_horde(grid, 7), "숲에 숨으면 좀비 떼는 흔적이 많아도 찾지 못해야 함")
 	assert(not grid.get_hostile_entities()[0]["entity"].has("last_seen_coord"), "방향을 잃으면 찾아가던 곳을 잊어야 함")
+	CrisisSystem.disperse_horde(grid)
+	CrisisSystem.spawn_horde(grid, 3, 0, 20, 1)
+	assert(CrisisSystem.guide_horde(grid, HexGrid.TRACES_FOLLOW_MIN) and not CrisisSystem.guide_horde(grid, HexGrid.TRACES_FOLLOW_MIN - 1), "떼에 섞인 약탈자는 흔적이 많으면 숨어도 따라와야 함")
+	CrisisSystem.guide_horde(grid, HexGrid.TRACES_FOLLOW_MIN)
+	for entry: Dictionary in grid.get_hostile_entities():
+		assert(entry["entity"].has("last_seen_coord") == (entry["entity"]["type"] == "raider"), "숨었을 때는 약탈자만 방향을 잡아야 함")
 
 	# 한 회차를 이어서: 턴 종료만으로 떼가 나타나고, 끝나는 날 사라지며 정신력이 오른다
 	_start_crisis_run(board, &"normal", CrisisSystem.HORDE, 9 + CrisisSystem.HORDE_DAYS)
@@ -5272,7 +5283,7 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 		hud._log_entries.clear()
 		var texts: Array[String] = [str(load("res://scripts/core/combat_session.gd").ENEMY_TRAITS[&"zombie"][-1][1])]
 		for kind: StringName in CrisisSystem.LABELS:
-			for day: int in [6, 9]:
+			for day: int in ([6, 9] if kind == CrisisSystem.HORDE else [13, 14]):
 				_start_crisis_run(board, &"normal", kind, day)
 				gs.last_frostbite_loss = 8
 				gs.day += 1
@@ -5283,7 +5294,6 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 				hud.show_sleep_summary_modal({"day": gs.day})
 				texts.append(hud._sleep_objective_label.text)
 				hud.close_sleep_summary_modal()
-			gs.day = 14
 			hud._finish_crisis({"kind": kind}, grid)
 			hud._finish_crisis({"kind": kind}, grid)
 		for entry: Dictionary in hud.get_log_history():
@@ -5319,21 +5329,21 @@ func _test_nests(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(second != null and HexGrid.hex_distance(Vector2i.ZERO, second) in range(4, 8) and HexGrid.hex_distance(second, Vector2i(5, 0)) >= NestSystem.MIN_GAP, "두 번째 둥지 자리 불일치: %s" % second)
 	assert(NestSystem.pass_night(grid, gs, 21)["born"] == null and grid.nests.size() == 2, "둥지는 둘을 넘지 않아야 함")
 
-	# 배출: 생긴 날부터 3일마다 2칸 안에 좀비 한 마리. 적이 너무 많거나 멀면 나오지 않는다
+	# 배출: 생긴 날부터 2일마다 2칸 안에 좀비 한 마리. 적이 너무 많거나 멀면 나오지 않는다
 	_reset_nest_board(board, {Vector2i(5, 0): 7})
 	for day: int in range(8, 14):
 		var spawned: Array = NestSystem.pass_night(grid, gs, day)["spawned"]
-		assert(spawned.size() == (1 if day in [10, 13] else 0), "%d일차 배출 수 불일치: %d" % [day, spawned.size()])
+		assert(spawned.size() == (1 if day in [9, 11, 13] else 0), "%d일차 배출 수 불일치: %d" % [day, spawned.size()])
 		if not spawned.is_empty():
 			assert(HexGrid.hex_distance(spawned[0], Vector2i(5, 0)) <= 2 and grid.get_hostile_entity_at(spawned[0])["type"] == "zombie", "둥지 2칸 안의 좀비여야 함")
 	var filler: int = 0
-	while grid.get_hostile_count() < grid.get_current_enemy_cap(16) + NestSystem.EXTRA_CAP:
+	while grid.get_hostile_count() < grid.get_current_enemy_cap(17) + NestSystem.EXTRA_CAP:
+		grid.set_tile_entity(Vector2i(-9 + filler / 8, 1 + filler % 8), &"raider", "약탈꾼", "보통")
 		filler += 1
-		grid.set_tile_entity(Vector2i(-9, filler), &"raider", "약탈꾼", "보통")
-	assert(NestSystem.pass_night(grid, gs, 16)["spawned"].is_empty(), "적이 가득 차면 둥지도 쉬어야 함")
+	assert(NestSystem.pass_night(grid, gs, 17)["spawned"].is_empty(), "적이 가득 차면 둥지도 쉬어야 함")
 	_reset_nest_board(board, {Vector2i(9, 0): 7})
 	grid.set_player_coord(Vector2i(-9, 0), false)
-	assert(NestSystem.pass_night(grid, gs, 10)["spawned"].is_empty(), "먼 둥지는 좀비를 내보내지 않아야 함")
+	assert(NestSystem.pass_night(grid, gs, 9)["spawned"].is_empty(), "먼 둥지는 좀비를 내보내지 않아야 함")
 	grid.nests[Vector2i(9, -4)] = 7
 	assert(NestSystem.pass_night(grid, gs, 14)["born"] != null and grid.nests.size() == 1, "멀리 두고 온 둥지는 새 둥지에 자리를 내줘야 함")
 
@@ -5387,7 +5397,7 @@ func _test_nests(gs_script: GDScript, hud_script: GDScript) -> void:
 		gs.add_card({"id": "torch"})
 		gs.current_ap = 4
 		hud.update_tile_info(grid.get_tile_summary(Vector2i(5, 0), gs))
-		assert(hud._tile_poi_label.text == hud._tr("ui.tile.nest", "", [3, 2]), "타일 정보에 둥지가 보여야 함: %s" % hud._tile_poi_label.text)
+		assert(hud._tile_poi_label.text == hud._tr("ui.tile.nest", "", [NestSystem.SPAWN_DAYS, 2]), "타일 정보에 둥지가 보여야 함: %s" % hud._tile_poi_label.text)
 		hud._on_burn_nest_pressed()
 		texts.append_array([hud._action_result_label.text, "둥지 보급품"])
 		hud.accept_loot_offer(false)
@@ -5411,7 +5421,7 @@ func _reset_nest_board(board: Dictionary, nests: Dictionary) -> void:
 		grid.set_tile(coord, &"plain", HexGrid.VisibilityState.VISIBLE)
 
 
-## 첫 위기(10일차)가 kind인 회차의 day일차로 되돌린다
+## day일차의 새 회차로 되돌린다. 그날이나 다음 날의 위기가 kind여야 한다
 func _start_crisis_run(board: Dictionary, difficulty: StringName, kind: StringName, day: int) -> void:
 	var gs = board["gs"]
 	var grid = board["grid"]
@@ -5421,10 +5431,9 @@ func _start_crisis_run(board: Dictionary, difficulty: StringName, kind: StringNa
 	gs.set_difficulty(difficulty)
 	gs.reset_state(false)
 	gs.world_seed = 1
-	while CrisisSystem._pick_kind(gs.world_seed, 1) != kind:
-		gs.world_seed += 1
 	gs.day = day
-	gs.outdoor_temp = 20.0 - 0.6 * gs._get_difficulty_int("outdoor_drop_pct") / 100.0 * (day - 1)
+	assert(kind in [CrisisSystem.get_crisis(gs, day).get("kind"), CrisisSystem.get_crisis(gs, day + 1).get("kind")], "%d일차에는 %s이(가) 없음" % [day, kind])
+	gs.outdoor_temp = 20.0 - gs.DAILY_OUTDOOR_TEMP_DROP * gs._get_difficulty_int("outdoor_drop_pct") / 100.0 * (day - 1)
 
 
 # 내 턴 → 적 턴 → 조우 전투 → 하루 마무리 순서와, 화면을 채우는 전투 창·다수의 적·전투 기록
@@ -5785,7 +5794,7 @@ func _test_special_tiles_and_guns(gs_script: GDScript, hud_script: GDScript) -> 
 		hud._log_special_effect({"sanity": 25, "thirst": 9, "hp": -8, "infection": 10, "revealed": 7, "ambush": true})
 		hud._log_direction_hints([{"label": "연구소", "direction": "남동쪽", "distance": 9}])
 		hud._note_gun_noise(4)
-		hud._report_noise({"size": 4, "coord": spot, "cause": &"gun", "radius": 4, "listeners": 2, "enemy": {"coord": spot + Vector2i(2, 0)}})
+		hud._report_noise({"size": 4, "coord": spot, "cause": &"gun", "radius": 4, "listeners": 2, "enemy": {"coord": spot + Vector2i(2, 0)}, "swarm": [spot + Vector2i(2, 0)]})
 		for cause: String in ["gun", "hunt", "forage", "move", "deep_search", "radio", "flare", "event"]:
 			texts.append(hud._tr("ui.noise.cause.%s" % cause))
 		for section: Array in hud._build_traces_popover()["sections"]:
@@ -6192,17 +6201,22 @@ func _test_traces_and_noise(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(grid.get_tile_entity(Vector2i(5, 0))["last_seen_coord"] == spot and not grid.get_tile_entity(Vector2i(-4, 0)).has("last_seen_coord"), "들은 적은 플레이어가 아니라 소리가 난 칸으로 가야 함")
 	assert(not hud.has_pending_map_event(), "새 적이 없으면 선택 창을 열지 않아야 함")
 
-	# 새 적: 소리가 난 칸에서 2~3칸 밖에 나타나 그 칸으로 향하고, 소리 때문이라고 알린다
+	# 좀비가 몰려온다: 소리가 난 칸에서 3~4칸 밖 사방에 나타나 그 칸으로 향하고, 소리 때문이라고 크게 알린다
 	var hit: Dictionary = foraging.make_noise(4, spot, &"event", true, gs, 0.0)
 	var enemy_coord: Vector2i = hit["enemy"]["coord"]
-	assert(HexGrid.hex_distance(spot, enemy_coord) in [2, 3] and grid.get_tile_entity(enemy_coord)["last_seen_coord"] == spot, "새 적은 소리 난 칸 가까이에서 그 칸으로 와야 함")
-	assert(hud._pending_map_event["event_id"] == &"noise_event" and hud._pending_map_event["title"] == "소리를 듣고 온 적" and hud._pending_map_event["approacher"] == enemy_coord, "왜 적이 왔는지 알려야 함")
+	assert((hit["swarm"] as Array).size() == foraging.get_noise_swarm_size(4, gs) and grid.noise_alert["swarm"] == hit["swarm"], "크기에 맞는 수의 좀비가 몰려와야 함")
+	var sides: Dictionary = {}
+	for coord: Vector2i in hit["swarm"]:
+		sides[floori(HexGrid.axial_to_pixel(coord - spot, 1.0).angle() / (PI / 2.0))] = true
+		assert(HexGrid.hex_distance(spot, coord) in [3, 4] and grid.get_tile_entity(coord)["type"] == "zombie" and grid.get_tile_entity(coord)["last_seen_coord"] == spot, "몰려온 좀비는 소리 난 칸으로 와야 함")
+	assert(sides.size() >= 2 and hud._swarm_alert.visible and _get_label_texts(hud._swarm_alert).contains("좀비 %d체" % (hit["swarm"] as Array).size()), "여러 방향에서 몰려오고 화면에 크게 알려야 함")
+	assert(hud._pending_map_event["event_id"] == &"noise_event" and hud._pending_map_event["title"] == "좀비들이 몰려온다" and hud._pending_map_event["approacher"] == enemy_coord, "왜 적이 왔는지 알려야 함")
 	hud.trigger_resolve_map_event(&"safe")
 	assert(foraging.traces == 2 or hud.is_manual_combat_active(), "소리를 듣고 온 적을 피해도 흔적은 줄지 않아야 함")
 	hud.close_manual_combat(true)
 	hud._hide_combat_popup()
 
-	# 총: 세 발을 쏴도 새 적은 1체까지, 쏜 칸으로 온다. 흔적에는 더하지 않고 선택 창도 열지 않는다
+	# 총: 세 발을 쏴도 좀비는 한 번만 몰려온다. 흔적에는 더하지 않고 선택 창도 열지 않는다
 	for try_i: int in 12:
 		for entry: Dictionary in grid.get_hostile_entities():
 			grid.clear_tile_entity(entry["coord"])
@@ -6210,7 +6224,7 @@ func _test_traces_and_noise(gs_script: GDScript, hud_script: GDScript) -> void:
 		for shot: int in 3:
 			hud._note_gun_noise(8)
 		hud._follow_gun_noise()
-		assert(grid.get_hostile_count() <= 1 and foraging.traces == 0 and hud._gun_shots.is_empty() and not hud.has_pending_map_event(), "총소리는 전투 한 번에 적 1체까지만 불러야 함")
+		assert(grid.get_hostile_count() <= foraging.get_noise_swarm_size(8, gs) and foraging.traces == 0 and hud._gun_shots.is_empty() and not hud.has_pending_map_event(), "총소리는 전투 한 번에 한 번만 좀비를 불러야 함")
 
 	# 심층 수색: 흔적은 1만 남고, 지키는 적이 있는 곳에서는 소리로 새 적을 더 부르지 않는다
 	for entry: Dictionary in grid.get_hostile_entities():
@@ -6227,6 +6241,98 @@ func _test_traces_and_noise(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(gs.save_to_file(TEST_SAVE_PATH, {})["ok"] and gs.load_from_file(TEST_SAVE_PATH, true)["ok"] and gs.first_guide_done.has(&"traces"), "예전 소음 안내 기록은 흔적 안내로 읽어야 함")
 	_free_board(board)
 	print("[PASS] 흔적은 쌓이고 소음은 난 칸에서 한 번만 적을 부르는지 확인")
+
+
+# 좀비는 흔적을 못 읽고 약탈자만 따라온다. 멀어진 적 정리, 포위 보정, 거점 방어, 마지막 날의 날씨
+func _test_threat_rules(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script, 8)
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var hud = board["hud"]
+	var session_script: GDScript = load("res://scripts/core/combat_session.gd")
+	grid.dynamic_expansion_enabled = false
+
+	# 숨어 있어도 흔적이 3 이상이면 6칸 안의 약탈자만 따라온다
+	_reset_nest_board(board, {})
+	grid.set_tile(Vector2i.ZERO, &"forest", HexGrid.VisibilityState.VISIBLE)
+	grid.set_tile_entity(Vector2i(4, 0), &"zombie", "좀비", "낮음")
+	grid.set_tile_entity(Vector2i(-4, 0), &"raider", "약탈꾼", "보통")
+	grid.set_tile_entity(Vector2i(0, 7), &"scavenger", "방랑 약탈꾼", "보통")
+	assert(grid.lead_trackers(HexGrid.TRACES_FOLLOW_MIN - 1) == 0 and grid.lead_trackers(HexGrid.TRACES_FOLLOW_MIN) == 1, "흔적이 많을 때 가까운 약탈자만 따라와야 함")
+	assert(grid.get_tile_entity(Vector2i(-4, 0))["last_seen_coord"] == Vector2i.ZERO and not grid.get_tile_entity(Vector2i(4, 0)).has("last_seen_coord"), "좀비는 흔적을 따라오면 안 됨")
+
+	# 흔적을 따라와 새로 나타나는 적은 시야 밖의 약탈자다. 적이 상한까지 차 있어도 나타난다
+	for seed_value: int in 20:
+		var hunt_grid = HexGrid.new(gs)
+		hunt_grid.generate_demo_map(5, seed_value)
+		var hunter: Dictionary = hunt_grid.spawn_approacher(Vector2i.ZERO, 5, 6, seed_value, true, true)
+		if not hunter.is_empty() and bool(hunter["is_new"]):
+			assert(StringName(hunter["entity"]["type"]) in HexGrid.SEARCHER_TYPES and hunt_grid.get_visibility(hunter["coord"]) != HexGrid.VisibilityState.VISIBLE, "시야 밖의 약탈자여야 함: %s" % hunter)
+
+	# 멀어진 적은 지우고, 예정된 떼는 남긴다
+	_reset_nest_board(board, {})
+	for coord: Vector2i in [Vector2i(HexGrid.DESPAWN_DISTANCE, 0), Vector2i(HexGrid.DESPAWN_DISTANCE + 1, 0), Vector2i(0, HexGrid.DESPAWN_DISTANCE + 1)]:
+		grid.set_tile(coord, &"plain", HexGrid.VisibilityState.EXPLORED)
+		grid.set_tile_entity_members(coord, [{"type": "zombie", "label": "좀비", "threat": "낮음", "horde": coord.x == 0}] as Array[Dictionary])
+	assert(grid.despawn_far_enemies() == 1 and grid.get_hostile_count() == 2 and CrisisSystem.count_horde(grid) == 1, "멀어진 적만 지우고 떼는 남겨야 함")
+
+	# 적의 종류: 어느 때나 좀비가 가장 많다
+	for day: int in [1, 3, 10, 40]:
+		var counts: Dictionary = {}
+		for enemy: Dictionary in grid._get_enemy_pool(day):
+			counts[enemy["type"]] = int(counts.get(enemy["type"], 0)) + 1
+		assert(counts.values().max() == counts[&"zombie"] and counts.values().count(counts[&"zombie"]) == 1, "%d일차에는 좀비가 가장 많아야 함: %s" % [day, counts])
+
+	# 포위: 난이도 한도까지 적 수만큼, 쓰러뜨리면 줄어든다. 좀비는 방어하지 않는다. 거점 방어는 전투에 들어간다
+	for row: Array in [[&"easy", 0], [&"normal", 1], [&"hardcore", 2]]:
+		gs.set_difficulty(row[0])
+		var bonuses: Array[int] = []
+		for count: int in range(1, 5):
+			var foes: Array = []
+			for _i: int in count:
+				foes.append({"preset": &"zombie"})
+			var fight = session_script.new({}, foes, gs, count)
+			bonuses.append(fight.get_surround_bonus())
+			assert(fight.enemies.all(func(e: Dictionary) -> bool: return e["next_intent"] != DiceCombat.INTENT_GUARD), "좀비는 방어 태세를 잡지 않아야 함")
+			if count == 2:
+				fight.enemies[0]["hp"] = 0
+				assert(fight.get_surround_bonus() == 0, "하나만 남으면 포위가 풀려야 함")
+		assert(bonuses == ([0, mini(1, row[1]), row[1], row[1]] as Array[int]), "%s 포위 보정 불일치: %s" % [row[0], bonuses])
+	gs.set_has_shelter(false)
+	var open_defense: int = session_script.new({}, [{"preset": &"zombie"}], gs, 1).player["defense"]
+	gs.set_has_shelter(true)
+	assert(session_script.new({}, [{"preset": &"zombie"}], gs, 1).player["defense"] == open_defense + gs.SHELTER_DEFENSE, "거점의 방어 보너스가 전투에 들어가야 함")
+
+	# 마지막 날: 전날부터 날씨가 풀리고, 목표일에 살아남은 엔딩을 맞는다. 무한 모드에서는 풀리지 않는다
+	for difficulty: StringName in gs_script.DIFFICULTY_IDS:
+		gs.set_difficulty(difficulty)
+		gs.reset_state(false)
+		gs.day = gs.target_survival_days - 2
+		gs.outdoor_temp = -20.0
+		gs.advance_day(false)
+		assert(gs.is_thaw_eve() and is_equal_approx(gs.get_outdoor_temp(), gs.THAW_EVE_TEMP) and not gs.is_victory(), "%s 마지막 날 전날에는 날씨가 풀려야 함: %d일차 %s" % [difficulty, gs.day, gs.get_outdoor_temp()])
+		gs.advance_day(false)
+		assert(gs.is_victory() and is_equal_approx(gs.get_outdoor_temp(), gs.DEFAULT_OUTDOOR_TEMP), "%s 마지막 날은 따뜻해지고 엔딩이 나와야 함" % difficulty)
+	gs.set_difficulty(&"normal")
+	gs.reset_state(false)
+	gs.set_game_mode(gs_script.GAME_MODE_ENDLESS_ENDING)
+	gs.day = 48
+	gs.outdoor_temp = -20.0
+	gs.advance_day(false)
+	assert(not gs.is_thaw_eve() and gs.outdoor_temp < 0.0, "무한 모드에서는 날씨가 풀리지 않아야 함")
+
+	# 새 문구는 세 언어로 나온다
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		for text: String in ["따뜻한 바람이 불어옵니다. 하루만 더 버티면 됩니다", "날씨", "약탈자가 흔적을 따라오고 있습니다", "아직 들키지 않음, 소리 난 곳을 벗어나야 함", CrisisSystem.describe(gs, {"kind": CrisisSystem.HORDE, "index": 2})]:
+			assert(hangul.search(tr(text)) == null, "%s 번역이 없음: %s" % [locale, tr(text)])
+		for key: String in ["ui.combat.mod_surround", "ui.combat.guide_surround", "ui.combat.guide_relentless", "ui.traces.effects.follow", "ui.noise.swarm_title", "ui.noise.swarm_count", "ui.ending.survival.body"]:
+			var line: String = hud._tr(key)
+			assert(hangul.search(line) == null and line != key and not line.is_empty(), "%s 번역이 없음: %s" % [locale, key])
+	hud.set_locale_code("ko")
+	_free_board(board)
+	print("[PASS] 좀비와 약탈자의 추적, 먼 적 정리, 포위와 거점 방어, 마지막 날 날씨 확인")
 
 
 # 첫 플레이 안내: 쉬움의 첫 3일에만, 한 번에 하나씩, 알려 준 행동을 하면 다음으로 넘어간다
@@ -6739,7 +6845,8 @@ func _test_site_info(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.toggle_info_popover("tile:facility")
 	assert(hud._popover_title_label.text == "폐가" and hud._popover_desc_label.text == hud._tile_site_label.text, "아이콘을 눌러도 같은 설명이 나와야 함")
 	hud.close_info_popover()
-	grid.consume_tile_drop(spot)
+	while not grid.is_tile_depleted(spot):
+		grid.consume_tile_drop(spot)
 	text = read_site.call()
 	assert(text.contains("고갈") and text.contains("이미 다 뒤진 곳입니다") and not text.contains("얻는 것"), "다 뒤진 시설은 그 상태가 보여야 함: %s" % text)
 	grid.set_tile_poi(spot, &"hospital")

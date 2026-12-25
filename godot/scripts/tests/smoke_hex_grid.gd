@@ -422,7 +422,7 @@ func _initialize() -> void:
     for q_cap: int in range(-3, 4):
         for r_cap: int in range(-3, 4):
             cap_grid.set_tile(Vector2i(q_cap, r_cap), &"plain", hex_script.VisibilityState.EXPLORED)
-    for cap_c: Vector2i in [Vector2i(3, 0), Vector2i(-3, 0), Vector2i(0, 2), Vector2i(0, -3), Vector2i(3, -3)]:
+    for cap_c: Vector2i in [Vector2i(3, 0), Vector2i(-3, 0), Vector2i(0, 2), Vector2i(0, -3), Vector2i(3, -3), Vector2i(-3, 3), Vector2i(3, -1), Vector2i(-3, 1), Vector2i(-1, 3), Vector2i(1, -3), Vector2i(-2, 3), Vector2i(2, -3)].slice(0, hex_script.get_enemy_cap(1, 6)):
         cap_grid.set_tile_entity(cap_c, &"zombie", "좀비")
     var cap_hit: Dictionary = cap_grid.spawn_approacher(Vector2i.ZERO, 1, 6)
     assert(cap_grid.get_hostile_entities().size() == hex_script.get_enemy_cap(1, 6) and not bool(cap_hit["is_new"]) and cap_hit["coord"] == Vector2i(0, 2), "상한에서는 새로 만들지 않고 가장 가까운 기존 적이 접근해야 함")
@@ -448,10 +448,12 @@ func _initialize() -> void:
         var sp_coord: Vector2i = sp_item.get("coord", Vector2i.ZERO)
         var sp_dist: int = hex_script.hex_distance(Vector2i.ZERO, sp_coord)
         assert(sp_dist >= 2 and sp_dist <= 4, "동적 스폰 적은 플레이어 거리 2~4 범위에 배치되어야 함: " + str(sp_coord))
-    var spawned_cap: Array[Dictionary] = dyn_grid.spawn_dynamic_enemies_for_day(1, 0, 2)
-    assert(spawned_cap.size() == 2 and dyn_grid.spawn_dynamic_enemies_for_day(1, 0, 3).is_empty(), "목표 상한(4체) 도달 시 추가 스폰되지 않아야 함")
+    for cap_seq: int in range(2, 12):
+        dyn_grid.spawn_dynamic_enemies_for_day(1, 0, cap_seq)
+    var day1_cap: int = hex_script.get_enemy_cap(1, 0)
+    assert(dyn_grid.get_hostile_count() == day1_cap and dyn_grid.spawn_dynamic_enemies_for_day(1, 0, 12).is_empty(), "목표 상한(%d체) 도달 시 추가 스폰되지 않아야 함" % day1_cap)
     var spawned_d4: Array[Dictionary] = dyn_grid.spawn_dynamic_enemies_for_day(4, 6, 3)
-    assert(spawned_d4.size() >= 1 and dyn_grid.get_hostile_entities().size() >= 5, "Day 4 + 많은 흔적 시 목표 상한이 올라 추가 스폰되어야 함")
+    assert(spawned_d4.size() >= 1 and dyn_grid.get_hostile_count() > day1_cap, "Day 4 + 많은 흔적 시 목표 상한이 올라 추가 스폰되어야 함")
 
     auto_view.free()
     ux_view.free()

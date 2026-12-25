@@ -31,12 +31,12 @@ const DEFAULT_TRACES_LIMIT: int = TRACES_LIMIT
 # 도로 노출 보정: 도로 위 채집과 0AP 연속 도로 이동에 더해지는 흔적
 const ROAD_TRACES: int = 1
 const TURN_TRACES_DECAY: int = 2 # 턴이 끝날 때마다 옅어지는 양
-# 적이 흔적을 따라오는 이벤트: 한도에 닿으면 15~30% 확률로 발동 (일차 단계 + 넘친 흔적 1당 2%p)
+# 적이 흔적을 따라오는 이벤트: 한도에 닿으면 25~50% 확률로 발동 (일차 단계 + 넘친 흔적 1당 2%p)
 const TRACKER_EVENT_ID: StringName = &"tracker_event"
 const NOISE_EVENT_ID: StringName = &"noise_event" # 소리를 듣고 새 적이 다가올 때
-const TRACKER_EVENT_CHANCE_MIN: float = 0.15
-const TRACKER_EVENT_CHANCE_MAX: float = 0.30
-const TRACKER_EVENT_CHANCE_BY_TIER: Dictionary = {&"calm": 0.15, &"alert": 0.20, &"crisis": 0.25}
+const TRACKER_EVENT_CHANCE_MIN: float = 0.25
+const TRACKER_EVENT_CHANCE_MAX: float = 0.50
+const TRACKER_EVENT_CHANCE_BY_TIER: Dictionary = {&"calm": 0.25, &"alert": 0.30, &"crisis": 0.40}
 const TRACKER_EVENT_HIDE_CHANCE: float = 0.70
 const TRACKER_EVENT_HIDE_COVER_BONUS: float = 0.15
 const TRACKER_EVENT_HIDE_FARMLAND_PENALTY: float = 0.15
@@ -57,21 +57,22 @@ const TRACES_LOW: StringName = &"low"
 const TRACES_CAUTION: StringName = &"caution"
 const TRACES_HIGH: StringName = &"high"
 
-# 소음은 쌓이지 않는다. 크기 1마다 새 적이 나타날 확률이 10%씩 늘고, 크기에 따라 들리는 거리가 정해진다.
+# 소음은 쌓이지 않는다. 드물지만 큰 사건이라, 크기 1마다 10%의 확률로 좀비가 한꺼번에 몰려온다. 들리는 거리와 몰려오는 수도 크기를 따른다.
 const NOISE_CHANCE_PER_SIZE: float = 0.10
 const NOISE_CHANCE_MAX: float = 0.90
+const NOISE_SWARM_BASE: int = 2 # 몰려오는 좀비 수: 이 값 + 크기 3마다 1, 난이도의 적 배율을 곱한다
 const NOISE_RADIUS_MIN: int = 3
 const NOISE_RADIUS_MAX: int = 6
 # 실수로 내는 소리: 이동 중이거나 폐허·도시·특수 장소를 뒤질 때
-const ACCIDENT_CHANCE: Dictionary = {&"forage": 0.14, &"move": 0.05}
-const ACCIDENT_NOISE: Dictionary = {&"forage": 6, &"move": 2}
+const ACCIDENT_CHANCE: Dictionary = {&"forage": 0.03, &"move": 0.01}
+const ACCIDENT_NOISE: Dictionary = {&"forage": 8, &"move": 6}
 const ACCIDENT_TERRAIN_BONUS: Dictionary = {
-	&"forest": 0.05, &"hill": 0.08, &"mountain": 0.06, &"marsh": -0.06, &"ruins": 0.08, &"city": 0.12,
+	&"forest": 0.0, &"hill": 0.01, &"mountain": 0.01, &"marsh": -0.02, &"ruins": 0.01, &"city": 0.03,
 }
-const ACCIDENT_DAY_BONUS_PER_TIER: float = 0.06
-const ACCIDENT_AGILITY_SUPPRESS_PER_POINT: float = 0.03
-const ACCIDENT_CHANCE_MIN: float = 0.02
-const ACCIDENT_CHANCE_MAX: float = 0.75
+const ACCIDENT_DAY_BONUS_PER_TIER: float = 0.005
+const ACCIDENT_AGILITY_SUPPRESS_PER_POINT: float = 0.01
+const ACCIDENT_CHANCE_MIN: float = 0.01
+const ACCIDENT_CHANCE_MAX: float = 0.20
 
 const EVENT_CHOICE_SAFE: StringName = &"safe"
 const EVENT_CHOICE_RISKY: StringName = &"risky"
@@ -1499,22 +1500,31 @@ func get_noise_radius(size: int, coord: Vector2i) -> int:
 	return clampi(2 + floori(size / 2.0), NOISE_RADIUS_MIN, NOISE_RADIUS_MAX) + (1 if is_city else 0)
 
 
-## 소리를 듣고 새 적이 나타날 확률
+## 그 크기의 소리에 몰려오는 좀비 수
+func get_noise_swarm_size(size: int, game_state_override: Node = null) -> int:
+	return maxi(2, roundi((NOISE_SWARM_BASE + floori(size / 3.0)) * _get_threat_multiplier(game_state_override)))
+
+
+## 소리를 듣고 좀비가 몰려올 확률
 func get_noise_enemy_chance(size: int) -> float:
 	return minf(NOISE_CHANCE_PER_SIZE * float(size), NOISE_CHANCE_MAX)
 
 
-## coord에서 size만큼 큰 소리를 낸다. 들리는 거리 안의 적은 그 칸으로 오고, 크기에 따른 확률로 그 칸 가까이에 새 적이 나타난다.
+## coord에서 size만큼 큰 소리를 낸다. 들리는 거리 안의 적은 그 칸으로 오고, 크기에 따른 확률로 좀비가 사방에서 몰려온다.
+## 결과의 swarm은 몰려온 좀비의 칸(가까운 순서), enemy는 그중 가장 가까운 좀비다.
 ## allow_new가 false면 이미 있는 적만 듣는다 (같은 행동에서 적이 이미 나타나는 경우).
 func make_noise(size: int, coord: Vector2i, cause: StringName, allow_new: bool = true, game_state_override: Node = null, forced_roll: float = -1.0) -> Dictionary:
 	if size <= 0:
 		return {}
-	var report: Dictionary = {"size": size, "coord": coord, "cause": cause, "radius": get_noise_radius(size, coord), "listeners": 0, "enemy": {}}
+	var report: Dictionary = {"size": size, "coord": coord, "cause": cause, "radius": get_noise_radius(size, coord), "listeners": 0, "enemy": {}, "swarm": []}
 	if traces_limit > 0 and _hex_grid != null and _hex_grid.has_tile(coord):
 		report["listeners"] = _hex_grid.attract_enemies(coord, int(report["radius"]))
 		var roll: float = forced_roll if forced_roll >= 0.0 else _rng.randf()
 		if allow_new and roll < get_noise_enemy_chance(size):
-			report["enemy"] = _hex_grid.spawn_noise_enemy(coord, _resolve_current_day(game_state_override), maxi(traces, size), _rng.randi())
+			var swarm: Array[Vector2i] = _hex_grid.spawn_noise_swarm(coord, _resolve_current_day(game_state_override), get_noise_swarm_size(size, game_state_override), _rng.randi())
+			report["swarm"] = swarm
+			if not swarm.is_empty():
+				report["enemy"] = {"coord": swarm[0], "entity": _hex_grid.get_tile_entity(swarm[0]), "is_new": true}
 	noise_made.emit(report)
 	return report
 
@@ -1564,8 +1574,8 @@ func build_tracker_event_offer(coord: Vector2i, event_id: StringName = TRACKER_E
 		"source": &"noise" if is_noise else &"traces",
 		"coord": coord,
 		"event_id": event_id,
-		"title": "소리를 듣고 온 적" if is_noise else "흔적을 따라온 적",
-		"description": "방금 난 소리를 듣고 무언가가 다가옵니다." if is_noise else "남긴 흔적을 따라 무언가가 다가옵니다.",
+		"title": "좀비들이 몰려온다" if is_noise else "흔적을 따라온 약탈자",
+		"description": "방금 난 소리에 좀비들이 사방에서 몰려옵니다. 머뭇거리면 둘러싸입니다." if is_noise else "남긴 흔적을 따라 약탈자가 다가옵니다.",
 		"threat": &"high",
 		"art_path": "res://assets/events/event_noise.png",
 		"choices": EventChoices.prepare({
@@ -1588,7 +1598,7 @@ func build_tracker_event_offer(coord: Vector2i, event_id: StringName = TRACKER_E
 				"forced": true,
 				"effect": {"stress": TRACKER_EVENT_HIDE_STRESS},
 				"chance": get_hide_chance(coord),
-				"success": ["적을 따돌림"],
+				"success": ["지금은 들키지 않음"] if is_noise else ["적을 따돌림"],
 				"fail": {"texts": ["적과 전투"]},
 			},
 		}, _resolve_game_state(game_state_override)),
@@ -1596,10 +1606,10 @@ func build_tracker_event_offer(coord: Vector2i, event_id: StringName = TRACKER_E
 
 
 ## 흔적을 따라오거나 이벤트에 끌린 적을 주변에 배치한다 (맵이 없거나 자리가 없으면 빈 Dictionary).
-func spawn_approacher(source: Vector2i, spawn_seq: int = 0, game_state_override: Node = null, allow_new: bool = true) -> Dictionary:
+func spawn_approacher(source: Vector2i, spawn_seq: int = 0, game_state_override: Node = null, allow_new: bool = true, is_tracker: bool = false) -> Dictionary:
 	if _hex_grid == null or not _hex_grid.has_tile(source):
 		return {}
-	return _hex_grid.spawn_approacher(source, _resolve_current_day(game_state_override), traces, spawn_seq, allow_new)
+	return _hex_grid.spawn_approacher(source, _resolve_current_day(game_state_override), traces, spawn_seq, allow_new, is_tracker)
 
 
 func get_move_spawn_chance(coord: Vector2i, game_state_override: Node = null) -> float:

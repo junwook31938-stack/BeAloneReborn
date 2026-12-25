@@ -15,6 +15,7 @@ const UserSettings := preload("res://scripts/ui/user_settings.gd")
 const AudioManager := preload("res://scripts/ui/audio_manager.gd")
 const StackLimits := preload("res://scripts/core/stack_limits.gd")
 const RelicFanfare := preload("res://scripts/ui/relic_fanfare.gd")
+const SwarmAlert := preload("res://scripts/ui/swarm_alert.gd")
 const SILENT_LAYERS: Array[String] = ["MainMenuOverlayLayer", "InfoPopoverLayer"] # 열고 닫을 때 창 소리를 내지 않는 층
 const PANEL_MARGIN: float = 14.0
 const GAME_TITLE: String = "WildCamp"
@@ -112,6 +113,7 @@ const EVENT_RESULT_ITEM_ICON: float = 56.0
 const BACKPACK_POPUP_WIDTH: float = 620.0
 const DEATH_WARNING_POPUP_WIDTH: float = 520.0
 const DEATH_WARNING_SECONDS: float = 4.0 # 생명 위협 알림이 떠 있는 시간
+const NOISE_AMBUSH_COUNT: int = 2 # 소음 이벤트에서 들켰을 때 한꺼번에 덮치는 좀비 수
 const DISCOVERY_NOTICE_SECONDS: float = 7.0 # 발견 알림은 버튼을 누를 시간을 더 준다
 const FIRST_GUIDE_SECONDS: float = 14.0 # 따라 할 행동이 없는 안내(흔적, 적)는 이만큼 보인 뒤 사라진다
 const FIRST_GUIDE_WIDTH: float = 440.0
@@ -840,6 +842,7 @@ var _save_load_manual_paths: Array[String] = [
 var _death_warning_panel: PanelContainer = null
 var _death_warning_list: VBoxContainer = null
 var _death_warning_tween: Tween = null
+var _swarm_alert: SwarmAlert = null # 소음에 좀비가 몰려올 때 화면을 붉게 물들이는 경고
 var _relic_fanfare: RelicFanfare = null # 유물을 얻으면 가운데에 잠깐 뜨는 연출
 var _pending_relics: Array[Dictionary] = [] # 다른 창이나 움직임이 끝나면 보여 줄 유물
 var _shown_relic: Dictionary = {}
@@ -1192,6 +1195,7 @@ func trigger_next_day() -> int:
 
 	_turn_encounter = {}
 	_guide_horde()
+	_lead_trackers()
 	_last_enemy_turn_report = _advance_map_enemies_on_turn_end()
 	var encounters: Array = _last_enemy_turn_report.get("encounters", []) as Array
 	if not encounters.is_empty():
@@ -1245,6 +1249,8 @@ func _finish_turn() -> int:
 	var next_day: int = int(_game_state.call("advance_day"))
 	_pass_hunting_night(next_day) # 자동 저장보다 먼저 처리해 불러와도 결과가 남게 한다
 	_pass_crisis_night(next_day)
+	if _is_player_alive() and bool(_game_state.call("is_thaw_eve")):
+		_append_log("날씨", "따뜻한 바람이 불어옵니다. 하루만 더 버티면 됩니다", COLOR_OK)
 	_pass_nest_night(next_day)
 	_pass_trader_night(next_day)
 	if _foraging_system != null: # 잠자리의 위험은 옅어지기 전의 흔적으로 이미 정했다
@@ -1263,6 +1269,8 @@ func _finish_turn() -> int:
 
 	var spawned_enemies: Array[Dictionary] = []
 	if _is_player_alive() and not _is_player_victory():
+		if night_grid != null:
+			night_grid.despawn_far_enemies()
 		spawned_enemies = _spawn_dynamic_map_enemies_on_turn_end(next_day)
 	_last_enemy_turn_report["spawned"] = spawned_enemies
 
@@ -1468,7 +1476,7 @@ func _flush_encounter() -> bool:
 	if is_noise:
 		offer["approacher"] = enemy_coord # 나타난 것은 소리가 났을 때 이미 알렸다
 	else:
-		var approacher: Dictionary = _foraging_system.call("spawn_approacher", source, _next_encounter_seq, _game_state, not _action_spawned_enemy) as Dictionary
+		var approacher: Dictionary = _foraging_system.call("spawn_approacher", source, _next_encounter_seq, _game_state, not _action_spawned_enemy, true) as Dictionary
 		if not approacher.is_empty():
 			_next_encounter_seq += 1
 			offer["approacher"] = approacher["coord"]
@@ -1499,7 +1507,7 @@ func _resolve_pending_encounter(choice: StringName, pending: Dictionary, foragin
 	var map_grid: Variant = _resolve_active_hex_grid()
 	var enemy_coord: Vector2i = pending.get("approacher", NO_COORD) as Vector2i
 	var has_map_enemy: bool = map_grid != null and enemy_coord != NO_COORD
-	var outcome_text: String = "발각되어 전투" if is_combat else "추적을 따돌림"
+	var outcome_text: String = "발각되어 전투" if is_combat else ("아직 들키지 않음, 소리 난 곳을 벗어나야 함" if ev["source"] == &"noise" else "추적을 따돌림")
 	if has_map_enemy and not is_combat and int(ev["approach_steps"]) > 0:
 		var moved_to: Vector2i = map_grid.call("approach_player", enemy_coord, int(ev["approach_steps"])) as Vector2i
 		_show_approach_trap(map_grid)
@@ -1514,12 +1522,15 @@ func _resolve_pending_encounter(choice: StringName, pending: Dictionary, foragin
 	ev["combat_transitioned"] = false
 	if bool(ev["combat_triggered"]):
 		# 맵에 배치된 적이 플레이어 칸까지 들어와 싸운다. 배치된 적이 없거나 길이 막혔으면 맵과 무관한 조우로 대신한다.
+		if has_map_enemy and is_noise: # 몰려온 좀비 가운데 가까운 둘이 함께 덮친다
+			for other: Vector2i in (map_grid.get("noise_alert").get("swarm", []) as Array).slice(1, NOISE_AMBUSH_COUNT):
+				map_grid.call("approach_player", other, 99)
 		if has_map_enemy and (map_grid.call("approach_player", enemy_coord, 99) as Vector2i) == _get_current_player_coord():
 			ev["combat_transitioned"] = _trigger_map_enemy_overlap_combat(_get_current_player_coord(), ev["source"])
 		if has_map_enemy:
 			_show_approach_trap(map_grid)
 		if not bool(ev["combat_transitioned"]):
-			ev["combat_transitioned"] = start_manual_combat([], is_noise, "소음 조우" if is_noise else "흔적 조우")
+			ev["combat_transitioned"] = start_manual_combat([] if is_noise else [{"preset": &"raider"}], is_noise, "소음 조우" if is_noise else "흔적 조우")
 		if _active_combat_session != null and is_manual_combat_active():
 			_active_combat_session.set_meta("keep_traces", true) # 흔적은 이미 정리했으므로 전투 후 0으로 지우지 않는다
 			for enemy: Dictionary in _active_combat_session.get("enemies") as Array:
@@ -2547,15 +2558,18 @@ func _pass_crisis_night(day: int) -> void:
 		if bool(before.get("active", false)):
 			_finish_crisis(before, grid)
 		return
+	var is_same: bool = before.get("start", -1) == crisis["start"]
+	if bool(before.get("active", false)) and not is_same:
+		_finish_crisis(before, grid) # 떼가 물러가는 날 바로 한파 예고가 이어질 수 있다
 	var is_horde: bool = crisis["kind"] == CrisisSystem.HORDE
 	if not bool(crisis["active"]):
-		if before.is_empty():
+		if not is_same:
 			_append_log("위기 예고", _format_crisis_line(crisis), COLOR_CAUTION)
 		return
-	if not bool(before.get("active", false)):
+	if not is_same or not bool(before["active"]):
 		if is_horde and grid != null:
-			var size: int = CrisisSystem.get_horde_size(_game_state.get("difficulty"), day)
-			CrisisSystem.spawn_horde(grid, size, CrisisSystem.get_horde_direction(_game_state, crisis["index"]), day)
+			var wave: Array = CrisisSystem.get_horde_wave(_game_state.get("difficulty"), crisis["index"])
+			CrisisSystem.spawn_horde(grid, int(wave[0]) + int(wave[1]), CrisisSystem.get_horde_direction(_game_state, crisis["index"]), day, int(wave[1]))
 			_game_state.call("discover_trait", "horde")
 		_append_log("위기", _format_crisis_line(crisis), COLOR_WARN)
 	if is_horde:
@@ -2578,6 +2592,15 @@ func _guide_horde(is_logged: bool = true) -> void:
 		_append_log("좀비 떼", "숨어 있어서 좀비 떼가 방향을 잃었습니다", COLOR_OK)
 
 
+## 적 턴 직전에 가까운 약탈자가 흔적을 따라오게 한다.
+func _lead_trackers() -> void:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid == null or _foraging_system == null:
+		return
+	if grid.lead_trackers(int(_foraging_system.call("get_traces"))) > 0:
+		_append_log("흔적", "약탈자가 흔적을 따라오고 있습니다", COLOR_WARN)
+
+
 func _finish_crisis(crisis: Dictionary, grid: HexGrid) -> void:
 	_game_state.call("apply_vital_deltas", 0, CrisisSystem.SURVIVED_STRESS, 0, 0)
 	if crisis["kind"] == CrisisSystem.COLD_WAVE:
@@ -2585,7 +2608,7 @@ func _finish_crisis(crisis: Dictionary, grid: HexGrid) -> void:
 		return
 	var gone: int = CrisisSystem.disperse_horde(grid) if grid != null else 0
 	if gone > 0:
-		_append_log("위기", "남은 좀비 %d체가 흩어졌습니다. 정신력 +%d" % [gone, -CrisisSystem.SURVIVED_STRESS], COLOR_OK)
+		_append_log("위기", "남은 적 %d체가 흩어졌습니다. 정신력 +%d" % [gone, -CrisisSystem.SURVIVED_STRESS], COLOR_OK)
 	else:
 		_append_log("위기", "좀비 떼를 모두 물리쳤습니다. 정신력 +%d" % -CrisisSystem.SURVIVED_STRESS, COLOR_OK)
 	if _hex_map_view != null and is_instance_valid(_hex_map_view):
@@ -3109,6 +3132,12 @@ func _on_research_pressed() -> void:
 
 
 ## 위기를 한 줄로 알린다: "3일 뒤 북쪽에서 좀비 떼가 옵니다", "한파가 왔습니다 (3일 남음)"
+## 포위 규칙 설명. 포위 보정이 없는 난이도에서는 빈 글이다.
+func _describe_surround() -> String:
+	var limit: int = int(_game_state.call("get_surround_max"))
+	return "\n" + _tr("ui.combat.guide_surround", "", [limit]) if limit > 0 else ""
+
+
 func _format_crisis_line(crisis: Dictionary) -> String:
 	var is_horde: bool = crisis["kind"] == CrisisSystem.HORDE
 	if bool(crisis["active"]):
@@ -5786,7 +5815,7 @@ func _build_traces_popover() -> Dictionary:
 	data["width"] = TRACES_POPOVER_WIDTH
 	data["sections"] = [
 		[_tr("ui.traces.causes"), forage_line + "\n" + _tr("ui.traces.causes.other", "", [SpecialTiles.SEARCH_TRACES, ForagingSystem.ROAD_TRACES, HuntingSystem.HUNT_TRACES])],
-		[_tr("ui.traces.effects"), _tr("ui.traces.effects.half", "", [ceili(limit * 0.5)])],
+		[_tr("ui.traces.effects"), _tr("ui.traces.effects.follow", "", [HexGrid.TRACES_FOLLOW_MIN, HexGrid.TRACES_FOLLOW_RANGE]) + "\n" + _tr("ui.traces.effects.half", "", [ceili(limit * 0.5)])],
 		[_tr("ui.traces.lower"), _tr("ui.traces.lower.desc", "", [ForagingSystem.TURN_TRACES_DECAY, MAINTENANCE_TRACES])],
 		[_tr("ui.noise.title"), "\n".join([
 			_tr("ui.noise.rule", "", [roundi(ForagingSystem.NOISE_CHANCE_PER_SIZE * 100.0)]),
@@ -10098,6 +10127,8 @@ func _clear_relic_fanfare() -> void:
 	_pending_relics.clear()
 	if _relic_fanfare != null:
 		_relic_fanfare.stop()
+	if _swarm_alert != null:
+		_swarm_alert.stop()
 
 
 ## 얻은 유물을 하나씩 보여 준다. 이벤트, 전투, 말의 움직임, 다른 창이 끝난 뒤에 뜬다.
@@ -10730,6 +10761,7 @@ func _report_noise(report: Dictionary) -> void:
 		return
 	_next_encounter_seq += 1
 	_action_spawned_enemy = true
+	_show_swarm_alert((report["swarm"] as Array).size())
 	if report["cause"] == &"gun":
 		return
 	_encounter_queued = true
@@ -10739,19 +10771,44 @@ func _report_noise(report: Dictionary) -> void:
 		_flush_encounter()
 
 
+## 좀비가 몰려올 때의 큰 경고. 지도에 몰려오는 모습이 먼저 보이게 이어지는 창은 잠깐 미룬다. 탭하면 건너뛴다.
+func _show_swarm_alert(count: int) -> void:
+	if not _ui_built or _root_control == null:
+		return
+	if _swarm_alert == null:
+		_swarm_alert = SwarmAlert.new()
+		_root_control.add_child(_swarm_alert)
+	var panel: PanelContainer = PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(44.0, 18.0, 44.0, 14.0)))
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 2)
+	panel.add_child(column)
+	for line: Array in [
+		[_tr("ui.noise.swarm_title", "좀비들이 몰려온다!"), 34, COLOR_WARN],
+		[_tr("ui.noise.swarm_count", "소리를 들은 좀비 %d체가 사방에서 다가옵니다", [count]), 21, COLOR_TEXT],
+	]:
+		var label: Label = _create_kit_label(line[0], line[1], line[2])
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_child(label)
+	_swarm_alert.play(panel, _can_play_motion())
+	if _can_play_motion() and is_inside_tree() and not is_motion_locked():
+		_hold_motion_lock(SwarmAlert.HOLD_SEC)
+		_swarm_alert.move_to_front()
+
+
 func _describe_noise(report: Dictionary) -> String:
 	var parts: PackedStringArray = PackedStringArray([_tr("ui.noise.size", "소음 %d", [int(report["size"])])])
 	if int(report["listeners"]) > 0:
 		parts.append(_tr("ui.noise.heard", "%d칸 안의 적 %d무리가 그 칸으로 옵니다", [int(report["radius"]), int(report["listeners"])]))
 	if not (report["enemy"] as Dictionary).is_empty():
-		var at: Vector2i = report["enemy"]["coord"]
-		parts.append(_tr("ui.noise.new_enemy", "%s %d칸 거리에서 소리를 들은 적이 다가옵니다", [tr(_get_direction_label(report["coord"], at)), HexGrid.hex_distance(report["coord"], at)]))
+		parts.append(_tr("ui.noise.swarm_count", "소리를 들은 좀비 %d체가 사방에서 다가옵니다", [(report["swarm"] as Array).size()]))
 	if parts.size() == 1:
 		parts.append(_tr("ui.noise.unheard", "들은 적이 없습니다"))
 	return " · ".join(parts)
 
 
-## 흔적이 한도에 닿음: 15~30% 확률로 적이 따라온다.
+## 흔적이 한도에 닿음: 25~50% 확률로 약탈자가 따라온다.
 func _on_foraging_traces_limit_reached(coord: Vector2i, _traces: int, _limit: int) -> void:
 	if _encounter_queued or _foraging_system == null:
 		return
@@ -10936,7 +10993,7 @@ func _build_console_menu_modal() -> void:
 
 	# 2) 게임 규칙·언어
 	_save_mode_button = _create_button("모드: 일반", _on_save_mode_pressed)
-	_game_mode_button = _create_button("규칙: 100일", _on_game_mode_pressed)
+	_game_mode_button = _create_button("규칙: 50일", _on_game_mode_pressed)
 	body.add_child(_create_kit_button_row([_save_mode_button, _game_mode_button], 5))
 	_locale_button = _create_button(_format_locale_button_text(get_locale_code()), _on_locale_button_pressed)
 	_apply_kit_button(_locale_button, false, 46.0, 18, &"globe")
@@ -11403,7 +11460,7 @@ func _ensure_main_menu_overlay() -> void:
 		trigger_toggle_save_mode()
 		_refresh_menu_settings_display()
 	)
-	_menu_settings_game_mode_button = _create_button("규칙: 100일", func():
+	_menu_settings_game_mode_button = _create_button("규칙: 50일", func():
 		trigger_toggle_game_mode()
 		_refresh_menu_settings_display()
 	)
@@ -12740,6 +12797,8 @@ func skip_motion() -> void:
 		_dice_card.finish_roll()
 	if _audio != null:
 		_audio.cancel_delayed()
+	if _swarm_alert != null:
+		_swarm_alert.stop()
 	_end_motion_lock()
 
 
@@ -12978,7 +13037,7 @@ func _play_combat_dice(dice: Dictionary) -> float:
 func _format_combat_mod(mod: Dictionary) -> String:
 	var fallbacks: Dictionary = {
 		"base": "기본", "strength": "근력", "agility": "민첩", "attack": "공격력", "high_ground": "언덕", "first_shot": "첫 사격", "focus": "집중",
-		"heavy_weapon": "무거운 무기", "guard": "방어 태세", "pack": "무리", "heavy_strike": "강타", "bite": "물어뜯기", "foe_speed": "상대 속도", "retreat": "달아나는 중",
+		"heavy_weapon": "무거운 무기", "guard": "방어 태세", "pack": "무리", "surround": "포위", "heavy_strike": "강타", "bite": "물어뜯기", "foe_speed": "상대 속도", "retreat": "달아나는 중",
 	}
 	var key: String = str(mod["key"])
 	var label: String = ""
@@ -13669,7 +13728,7 @@ func _build_derived_popover(key: String) -> Dictionary:
 			add_line.call(base_name, 1)
 			add_gear.call("defense_bonus")
 			add_line.call(relic_name, int(relics["defense_bonus"]))
-			add_line.call(_tr("ui.derived.shelter", "거점 확보"), 2 if bool(_game_state.get("has_shelter")) else 0)
+			add_line.call(_tr("ui.derived.shelter", "거점 확보"), int(_game_state.call("get_shelter_defense")))
 			note = _tr("ui.derived.defense_note", "적에게 받는 피해를 이만큼 줄입니다.")
 		"luck":
 			title = "%s %+d%%" % [_tr("ui.derived.luck", "탐색 운"), int(stats["scavenge_luck_pct"])]
@@ -17234,7 +17293,7 @@ func _get_combat_guide_sections() -> Array[Array]:
 		[_tr("ui.combat.guide_hit_title", "명중"), _tr("ui.combat.guide_hit", "내 주사위와 보정의 합이 상대의 합보다 같거나 크면 맞습니다. 적이 나를 때릴 때도 같습니다.")],
 		[_tr("ui.combat.guide_damage_title", "피해"), _tr("ui.combat.guide_damage", "주사위를 한 번 더 굴려 공격력을 더하고 상대의 방어를 뺍니다. 맞으면 최소 1은 들어갑니다.")],
 		[_tr("ui.combat.guide_order_title", "순서"), _tr("ui.combat.guide_order", "내 민첩이 고른 적보다 낮으면 적들이 먼저 공격합니다. 살아 있는 적은 매 턴 모두 움직입니다.")],
-		[_tr("ui.combat.guide_intent_title", "적의 예고"), _tr("ui.combat.guide_intent", "강타: 명중 -1, 피해 +2. 물어뜯기: 명중 +1, 피해 +1. 방어 태세: 공격하지 않고 회피 +1, 방어 +2.")],
+		[_tr("ui.combat.guide_intent_title", "적의 예고"), _tr("ui.combat.guide_intent", "강타: 명중 -1, 피해 +2. 물어뜯기: 명중 +1, 피해 +1. 방어 태세: 공격하지 않고 회피 +1, 방어 +2.") + " " + _tr("ui.combat.guide_relentless") + _describe_surround()],
 		[_tr("ui.combat.guide_ap_title", "행동력(AP) 쓰기"), _tr("ui.combat.guide_focus", "집중: AP %d로 다음 굴림 한 번에 +%d. 공격이면 피해도 오릅니다.", [CombatSession.FOCUS_AP_COST, CombatSession.FOCUS_BONUS]) + "\n" + _tr("ui.combat.guide_reroll", "다시 굴리기: 빗나간 공격이나 실패한 도주를 AP %d로 한 번 더 굴립니다. 적은 다시 움직이지 않습니다.", [CombatSession.REROLL_AP_COST])],
 		[_tr("ui.combat.guide_flee_title", "도주와 시작 비용"), _tr("ui.combat.guide_flee", "도주는 민첩으로 겨루고, 실패하면 적들이 공격합니다. 전투를 걸면 AP 1을 쓰고, 없으면 체력이 %d 줄어듭니다. 적이 걸어온 전투는 비용이 없습니다.", [penalty])],
 	]

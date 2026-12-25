@@ -63,6 +63,12 @@ const SCENT_TYPES: Array[StringName] = [&"feral_dog", &"pack_alpha"]
 const DOG_SLOW_TERRAINS: Array[StringName] = [TERRAIN_FOREST, TERRAIN_MARSH] # 들개가 1칸만 움직이는 지형
 # 눈앞에서 놓치면 마지막으로 본 곳까지 가서 찾아보는 적 (사람)
 const SEARCHER_TYPES: Array[StringName] = [&"raider", &"scavenger"]
+# 눈앞의 것만 쫓는 적: 흔적을 읽지 못하고, 은엄폐하는 모습을 봤어도 그 안의 사람은 찾지 못한다
+const ZOMBIE_TYPES: Array[StringName] = [&"zombie", &"infected_brute"]
+const TRACES_FOLLOW_MIN: int = 3 # 흔적이 이만큼 쌓이면 가까운 약탈자가 따라온다
+const TRACES_FOLLOW_RANGE: int = 6
+const DESPAWN_DISTANCE: int = 10 # 이보다 멀어진 적은 턴이 끝날 때 지운다. 상한이 멀리 두고 온 적으로 차지 않게 한다
+const SWARM_DISTANCE: Vector2i = Vector2i(3, 4) # 소음에 몰려드는 좀비가 나타나는 거리(칸): 최소, 최대
 const FARMLAND_SCENT_BONUS: int = 2
 const RUINS_AMBUSH_CHANCE: float = 0.15 # 처음 들어간 폐허에서 숨어 있던 좀비가 나올 확률
 const RUINS_AMBUSH_FIRST_DAY: int = 2
@@ -117,9 +123,9 @@ const POI_CAVE: StringName = &"cave"
 const POI_LAB: StringName = &"lab"
 
 const POI_TABLE: Dictionary = {
-	POI_HOUSE: {"label": "폐가", "short": "집", "default_drops": 1},
-	POI_TENT: {"label": "야영 텐트", "short": "텐", "default_drops": 1},
-	POI_SUPPLY_POST: {"label": "보급 초소", "short": "초", "default_drops": 2},
+	POI_HOUSE: {"label": "폐가", "short": "집", "default_drops": 2},
+	POI_TENT: {"label": "야영 텐트", "short": "텐", "default_drops": 2},
+	POI_SUPPLY_POST: {"label": "보급 초소", "short": "초", "default_drops": 3},
 	POI_WINDMILL: {"label": "풍차", "short": "풍", "default_drops": 2},
 	POI_CAVE: {"label": "동굴", "short": "굴", "default_drops": 1},
 	POI_LAB: {"label": "연구소", "short": "연", "default_drops": 3},
@@ -159,7 +165,7 @@ const TERRAIN_TABLE: Dictionary = {
 	TERRAIN_PLAIN: {"label": "평지", "move_cost": 1, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0},
 	TERRAIN_FOREST: {"label": "숲", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 1},
 	TERRAIN_HILL: {"label": "언덕", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0},
-	TERRAIN_MOUNTAIN: {"label": "산", "move_cost": -1, "passable": false, "blocks_vision": true, "forageable": false, "risk_level": RISK_HIGH, "provides_cover": false, "vision_penalty": 0},
+	TERRAIN_MOUNTAIN: {"label": "산", "move_cost": -1, "passable": false, "blocks_vision": true, "forageable": false, "risk_level": RISK_HIGH, "provides_cover": true, "vision_penalty": 0},
 	TERRAIN_WATER: {"label": "강", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0},
 	TERRAIN_RIVER: {"label": "강", "move_cost": -1, "passable": false, "blocks_vision": false, "forageable": false, "risk_level": RISK_SAFE, "provides_cover": false, "vision_penalty": 0},
 	TERRAIN_MARSH: {"label": "습지", "move_cost": 2, "passable": true, "blocks_vision": false, "forageable": true, "risk_level": RISK_MEDIUM, "provides_cover": true, "vision_penalty": 1, "note": "은엄폐 · 채수 가능 · 시야-1"},
@@ -179,7 +185,7 @@ const TRACKS_TRAIT: String = "가끔 토끼나 사슴의 발자국이 있습니�
 const SNARE_TRAIT: String = "발자국 길목에 덫을 놓고 자리를 비우면 밤사이 동물이 걸리기도 합니다"
 const TERRAIN_TRAITS: Dictionary = { # [겪은 일의 이름(discover_trait), 도감 문구]
 	TERRAIN_PLAIN: [["enter:plain", "걷기 쉬워 AP가 적게 들지만 숨을 곳이 없습니다"], ["fast", "방랑 약탈꾼은 평지에서 한 턴에 2칸 움직입니다"]],
-	TERRAIN_FOREST: [["enter:forest", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["witness", "들어가는 모습을 본 적은 그곳까지 쫓아옵니다"], ["scent", "들개와 무리 우두머리는 숨어도 냄새로 찾아냅니다"], ["tracks", TRACKS_TRAIT], ["snare_catch", SNARE_TRAIT]],
+	TERRAIN_FOREST: [["enter:forest", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["witness", "들어가는 모습을 본 사람과 짐승은 그곳까지 쫓아옵니다. 좀비는 찾지 못합니다"], ["scent", "들개와 무리 우두머리는 숨어도 냄새로 찾아냅니다"], ["tracks", TRACKS_TRAIT], ["snare_catch", SNARE_TRAIT]],
 	TERRAIN_HILL: [["hill_first", "언덕에 먼저 서 있다가 싸우면 첫 공격이 +2 됩니다"], ["hill_late", "적이 있는 언덕으로 올라가 싸우면 받지 못합니다"]],
 	TERRAIN_MARSH: [["enter:marsh", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["marsh_stuck", "좀비는 습지를 피하지 않습니다. 빠지면 나오지 못하고 2턴 뒤 가라앉습니다"]],
 	TERRAIN_RUINS: [["enter:ruins", "숨으면 눈으로 찾는 적은 나를 찾지 못합니다"], ["ruins_ambush", "2일차부터 처음 들어갈 때 15% 확률로 숨어 있던 좀비가 덤빕니다"]],
@@ -239,9 +245,24 @@ var map_seed: int = 2026
 var dynamic_expansion_enabled: bool = true
 
 # 적 출현량. 개발자 모드 밸런스 패널에서 바꿀 수 있다 (GameState.BALANCE_PARAMS)
-const ENEMY_CAP_MIN: int = 4
-const ENEMY_CAP_MAX: int = 8
+const ENEMY_CAP_MIN: int = 6
+const ENEMY_CAP_MAX: int = 11
 const ENEMY_SPAWN_PER_TURN: int = 2
+const ENEMY_SPAWN_INFO: Dictionary = { # [이름, 위협]
+	&"zombie": ["좀비", "낮음"], &"raider": ["약탈꾼", "보통"], &"feral_dog": ["야생 들개", "낮음"], &"scavenger": ["방랑 약탈꾼", "보통"],
+	&"infected_brute": ["감염된 거구", "높음"], &"armored_stalker": ["장갑 추적자", "높음"], &"pack_alpha": ["무리 우두머리", "높음"],
+}
+const ENEMY_POOL_WEIGHTS: Array = [ # [시작하는 날, 종류별 비중]
+	[1, {&"zombie": 3, &"raider": 1, &"feral_dog": 1}],
+	[2, {&"zombie": 5, &"raider": 1, &"feral_dog": 1, &"scavenger": 1, &"infected_brute": 1}],
+	[4, {&"zombie": 7, &"raider": 2, &"feral_dog": 2, &"scavenger": 1, &"infected_brute": 1, &"armored_stalker": 1, &"pack_alpha": 1}],
+	[20, {&"zombie": 7, &"raider": 2, &"feral_dog": 2, &"scavenger": 1, &"infected_brute": 2, &"armored_stalker": 2, &"pack_alpha": 1}],
+]
+const TRACKER_POOL: Array[Dictionary] = [ # 흔적을 따라오는 적
+	{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
+	{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
+	{"type": &"scavenger", "label": "방랑 약탈꾼", "threat": "보통"},
+]
 const WANDER_SPAWN_CHANCE: float = 0.04 # 새로 밝혀지는 칸에 배회하는 적이 있을 확률
 const WANDER_SPAWN_FIRST_DAY: int = 2
 const ENEMY_DETECT_RANGE: int = 3
@@ -604,6 +625,8 @@ func _discover_surroundings() -> void:
 				if dist > ENEMY_DETECT_RANGE:
 					_discover("farmland_scent")
 					_discover("farmland_scent:%s" % type)
+			if ZOMBIE_TYPES.has(type) and is_cover_tile(player_coord) and dist <= ENEMY_DETECT_RANGE:
+				_discover("zombie_blind")
 			if bool(member.get("hunting", false)) and not can_enemy_detect_target(coord, player_coord, ENEMY_DETECT_RANGE):
 				_discover("hunt")
 			if is_stuck_in_marsh(coord, member):
@@ -1203,7 +1226,7 @@ func is_spawn_blocked(coord: Vector2i) -> bool:
 	return has_tile_campfire(coord) or traders.has(coord)
 
 
-## 맵 위 적 상한 (일차·흔적에 따라 4~8체 × 난이도). 모든 스폰이 함께 지킨다.
+## 맵 위 적 상한 (일차·흔적에 따라 6~11체 × 난이도). 모든 스폰이 함께 지킨다.
 static func get_enemy_cap(day: int, traces_level: int = 0, density_mult: float = 1.0, cap_min: int = ENEMY_CAP_MIN, cap_max: int = ENEMY_CAP_MAX) -> int:
 	var base_cap: int = clampi(cap_min + int((maxi(1, day) - 1) / 2) + (1 if traces_level >= 6 else 0), cap_min, maxi(cap_min, cap_max))
 	return maxi(1, roundi(float(base_cap) * density_mult))
@@ -1225,30 +1248,16 @@ func _get_enemy_density_mult() -> float:
 	return float(state.call("get_threat_multiplier")) if state != null and state.has_method("get_threat_multiplier") else 1.0
 
 
+## 새로 나타나는 적의 종류. 어느 때든 좀비가 가장 많고, 날이 갈수록 강한 적이 섞인다.
 static func _get_enemy_pool(cur_day: int) -> Array[Dictionary]:
+	var weights: Dictionary = ENEMY_POOL_WEIGHTS[0][1]
+	for stage: Array in ENEMY_POOL_WEIGHTS:
+		if cur_day >= int(stage[0]):
+			weights = stage[1]
 	var enemy_pool: Array[Dictionary] = []
-	if cur_day <= 1:
-		enemy_pool = [
-			{"type": &"zombie", "label": "좀비", "threat": "낮음"},
-			{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
-			{"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"},
-		]
-	elif cur_day <= 3:
-		enemy_pool = [
-			{"type": &"zombie", "label": "좀비", "threat": "낮음"},
-			{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
-			{"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"},
-			{"type": &"scavenger", "label": "방랑 약탈꾼", "threat": "보통"},
-			{"type": &"infected_brute", "label": "감염된 거구", "threat": "높음"},
-		]
-	else:
-		enemy_pool = [
-			{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
-			{"type": &"feral_dog", "label": "야생 들개", "threat": "낮음"},
-			{"type": &"infected_brute", "label": "감염된 거구", "threat": "높음"},
-			{"type": &"armored_stalker", "label": "장갑 추적자", "threat": "높음"},
-			{"type": &"pack_alpha", "label": "무리 우두머리", "threat": "높음"},
-		]
+	for type: StringName in weights:
+		for _i: int in range(int(weights[type])):
+			enemy_pool.append({"type": type, "label": ENEMY_SPAWN_INFO[type][0], "threat": ENEMY_SPAWN_INFO[type][1]})
 	return enemy_pool
 
 
@@ -1270,26 +1279,87 @@ func attract_enemies(source: Vector2i, radius: int) -> int:
 	return listeners
 
 
-## 소리가 난 칸 가까이에 그 소리를 듣고 온 새 적 1체를 놓는다. 자리가 없거나 상한이면 빈 Dictionary.
-func spawn_noise_enemy(source: Vector2i, day: int, level: int, spawn_seq: int = 0) -> Dictionary:
-	var coord: Vector2i = _place_near_source(source, day, level, spawn_seq)
-	if coord == player_coord:
-		return {}
-	noise_alert["enemy"] = coord
-	grid_changed.emit()
-	return {"coord": coord, "entity": get_tile_entity(coord), "is_new": true}
+## 소리가 난 칸으로 몰려오는 좀비를 사방에 놓고, 놓은 칸을 가까운 순서로 돌려준다. 드물고 큰 사건이라 적의 상한을 따지지 않는다.
+func spawn_noise_swarm(source: Vector2i, day: int, size: int, spawn_seq: int = 0) -> Array[Vector2i]:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, source.x, source.y, day, size, spawn_seq, "noise_swarm"])
+	var candidates: Array[Vector2i] = []
+	for c: Vector2i in _get_walk_distances(source, SWARM_DISTANCE.y + 3):
+		var dist: int = hex_distance(source, c)
+		if dist < SWARM_DISTANCE.x or dist > SWARM_DISTANCE.y or hex_distance(player_coord, c) < 2 or get_terrain(c) == TERRAIN_MARSH:
+			continue
+		if get_tile_entity(c).is_empty() and not is_spawn_blocked(c):
+			candidates.append(c)
+	candidates.sort()
+	var placed: Array[Vector2i] = []
+	while placed.size() < size and not candidates.is_empty():
+		# 이미 놓은 좀비에게서 먼 칸을 골라 한쪽이 아니라 사방에서 오게 한다
+		var best: Vector2i = candidates[rng.randi_range(0, candidates.size() - 1)]
+		if not placed.is_empty():
+			var best_gap: int = -1
+			for c: Vector2i in candidates:
+				var gap: int = placed.map(func(p: Vector2i) -> int: return hex_distance(p, c)).min()
+				if gap > best_gap:
+					best_gap = gap
+					best = c
+		candidates.erase(best)
+		place_fresh_enemy(best, {"type": &"zombie", "label": "좀비", "threat": "낮음"})
+		_lead_enemy_to(best, source)
+		placed.append(best)
+	placed.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return hex_distance(player_coord, a) < hex_distance(player_coord, b))
+	if not placed.is_empty():
+		noise_alert["enemy"] = placed[0]
+		noise_alert["swarm"] = placed.duplicate()
+		grid_changed.emit()
+	return placed
 
 
-## 흔적을 따라오거나 이벤트에 끌린 적 1체를 정한다.
+## 흔적이 TRACES_FOLLOW_MIN 이상이면 가까운 약탈자가 플레이어를 따라온다. 숨어 있어도 따라온다. 따라오는 무리 수를 돌려준다.
+func lead_trackers(traces_level: int) -> int:
+	if traces_level < TRACES_FOLLOW_MIN:
+		return 0
+	var followers: int = 0
+	for entry: Dictionary in get_hostile_entities():
+		var c: Vector2i = entry["coord"]
+		if c == player_coord or hex_distance(c, player_coord) > TRACES_FOLLOW_RANGE or not _has_member_of(entry["entity"], SEARCHER_TYPES):
+			continue
+		_lead_enemy_to(c, player_coord)
+		followers += 1
+		if get_visibility(c) == VisibilityState.VISIBLE:
+			for member: Dictionary in get_entity_members(entry["entity"]):
+				if SEARCHER_TYPES.has(StringName(str(member["type"]))):
+					_discover("track:%s" % member["type"])
+	if followers > 0:
+		grid_changed.emit()
+	return followers
+
+
+## 플레이어에게서 너무 멀어진 적을 지우고 지운 칸 수를 돌려준다. 좀비 떼와 끝까지 쫓는 적은 남긴다. 둥지는 적이 아니라 그대로다.
+func despawn_far_enemies() -> int:
+	var gone: int = 0
+	for entry: Dictionary in get_hostile_entities():
+		var c: Vector2i = entry["coord"]
+		if hex_distance(c, player_coord) <= DESPAWN_DISTANCE or is_hunting(entry["entity"]) or get_entity_members(entry["entity"]).any(CrisisSystem.is_horde_member):
+			continue
+		(_tiles[c] as Dictionary)["entity"] = {}
+		gone += 1
+	if gone > 0:
+		grid_changed.emit()
+	return gone
+
+
+## 흔적을 따라오거나 이벤트에 끌린 적 1체를 정한다. 흔적을 따라오는 적(is_tracker)은 약탈자뿐이고, 새로 나타날 때는 늘 시야 밖에 놓는다.
 ## 새로 놓을 수 없으면 가까운 기존 적이 대신 온다. 마땅한 적이 없으면 빈 Dictionary.
-func spawn_approacher(source: Vector2i, day: int, traces_level: int, spawn_seq: int = 0, allow_new: bool = true) -> Dictionary:
-	var enemy_coord: Vector2i = _place_near_source(source, day, traces_level, spawn_seq) if allow_new else player_coord
+func spawn_approacher(source: Vector2i, day: int, traces_level: int, spawn_seq: int = 0, allow_new: bool = true, is_tracker: bool = false) -> Dictionary:
+	var enemy_coord: Vector2i = _place_near_source(source, day, traces_level, spawn_seq, is_tracker) if allow_new else player_coord
 	var is_new: bool = enemy_coord != player_coord
 	if not is_new:
 		var reachable: Dictionary = _get_walk_distances(player_coord, 6)
 		var best: int = TRACKER_RANGE + 1
 		for entry: Dictionary in get_hostile_entities():
 			var c: Vector2i = entry["coord"] as Vector2i
+			if is_tracker and not _has_member_of(entry["entity"], SEARCHER_TYPES):
+				continue
 			if c != player_coord and reachable.has(c) and hex_distance(source, c) < best:
 				best = hex_distance(source, c)
 				enemy_coord = c
@@ -1309,19 +1379,19 @@ func _lead_enemy_to(coord: Vector2i, source: Vector2i) -> void:
 
 
 ## source에서 2~3칸 떨어진 곳에 source로 향하는 새 적을 놓고 그 칸을 돌려준다. 시야 밖을 먼저 쓰고, 없으면 숲·폐허·도로를 쓴다.
-## 상한이거나 자리가 없으면 player_coord를 돌려준다.
-func _place_near_source(source: Vector2i, day: int, level: int, spawn_seq: int) -> Vector2i:
-	if get_hostile_count() >= get_current_enemy_cap(day, level):
+## 흔적을 따라온 약탈자는 시야 밖 2~4칸에만 놓고 상한을 따지지 않는다. 자리가 없거나 상한이면 player_coord를 돌려준다.
+func _place_near_source(source: Vector2i, day: int, level: int, spawn_seq: int, is_tracker: bool = false) -> Vector2i:
+	if not is_tracker and get_hostile_count() >= get_current_enemy_cap(day, level):
 		return player_coord
 	var hidden: Array[Vector2i] = []
 	var covered: Array[Vector2i] = []
 	for c: Vector2i in _get_walk_distances(player_coord, 6):
 		var dist: int = hex_distance(source, c)
-		if dist < 2 or dist > 3 or hex_distance(player_coord, c) < 2 or not get_tile_entity(c).is_empty() or is_spawn_blocked(c):
+		if dist < 2 or dist > (4 if is_tracker else 3) or hex_distance(player_coord, c) < 2 or not get_tile_entity(c).is_empty() or is_spawn_blocked(c):
 			continue
 		if get_visibility(c) != VisibilityState.VISIBLE:
 			hidden.append(c)
-		elif get_terrain(c) == TERRAIN_FOREST or get_terrain(c) == TERRAIN_RUINS or is_road_tile(c):
+		elif not is_tracker and (get_terrain(c) == TERRAIN_FOREST or get_terrain(c) == TERRAIN_RUINS or is_road_tile(c)):
 			covered.append(c)
 	var pool_coords: Array[Vector2i] = hidden if not hidden.is_empty() else covered
 	if pool_coords.is_empty():
@@ -1330,7 +1400,7 @@ func _place_near_source(source: Vector2i, day: int, level: int, spawn_seq: int) 
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = hash([map_seed, source.x, source.y, day, level, spawn_seq, "noise_spawn"])
 	var enemy_coord: Vector2i = pool_coords[rng.randi_range(0, pool_coords.size() - 1)]
-	var enemy_pool: Array[Dictionary] = _get_enemy_pool(maxi(1, day))
+	var enemy_pool: Array[Dictionary] = TRACKER_POOL if is_tracker else _get_enemy_pool(maxi(1, day))
 	place_fresh_enemy(enemy_coord, enemy_pool[rng.randi_range(0, enemy_pool.size() - 1)])
 	_lead_enemy_to(enemy_coord, source)
 	return enemy_coord
@@ -1620,7 +1690,7 @@ func _pick_enemy_next_step(current: Vector2i, planned: Variant, visited: Array[V
 
 
 ## 플레이어를 보고 있던 적이 이번 이동으로 놓치면 찾아갈 칸을 기억한다.
-## 숨는 모습을 봤으면 누구든 그 은엄폐 칸으로, 시야 밖으로 벗어났으면 사람만 마지막으로 본 칸으로 간다.
+## 숨는 모습을 봤으면 좀비가 아닌 적은 그 은엄폐 칸으로, 시야 밖으로 벗어났으면 사람만 마지막으로 본 칸으로 간다.
 func record_witnesses(from_coord: Vector2i, to_coord: Vector2i) -> void:
 	last_witness_count = 0
 	var is_hiding: bool = is_cover_tile(to_coord)
@@ -1630,6 +1700,10 @@ func record_witnesses(from_coord: Vector2i, to_coord: Vector2i) -> void:
 		if not is_player_noticed_by(seen, coord, from_coord) or is_player_noticed_by(seen, coord, to_coord):
 			continue
 		if not is_hiding and not _has_member_of(seen, SEARCHER_TYPES):
+			continue
+		if is_hiding and get_entity_members(seen).all(func(member: Dictionary) -> bool: return ZOMBIE_TYPES.has(StringName(str(member["type"])))):
+			if get_visibility(coord) == VisibilityState.VISIBLE:
+				_discover("zombie_blind")
 			continue
 		var ent: Dictionary = (_tiles[coord] as Dictionary)["entity"]
 		ent["last_seen_coord"] = to_coord if is_hiding else from_coord

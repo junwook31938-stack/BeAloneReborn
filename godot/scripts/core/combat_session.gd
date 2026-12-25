@@ -139,6 +139,8 @@ const ENEMY_INTEL_META: Dictionary = {
 
 const HIGH_GROUND_ATTACK_BONUS: int = 2
 const PACK_ATTACK_BONUS: int = 1
+const SURROUND_MAX: int = 1 # GameState가 없을 때의 포위 보정 한도
+const RELENTLESS_TYPES: Array[StringName] = [&"zombie", &"infected_brute"] # 방어하지 않고 매 턴 덤비는 적
 const PACK_TYPES: Array[StringName] = [&"feral_dog", &"pack_alpha"]
 # 이기면 보급품을 더 주고, 도망치면 아이템을 빼앗는 적
 const ROBBER_TYPES: Array[StringName] = [&"raider", &"scavenger"]
@@ -148,11 +150,11 @@ const ROBBER_LOOT_IDS: Array[String] = ["canned_food", "water_bottle", "bandage"
 
 # 도감에 적는 적의 특징 (지도와 전투에서 실제로 적용되는 규칙)
 const ENEMY_TRAITS: Dictionary = { # [겪은 일의 이름(GameState.discover_trait), 도감 문구]
-	&"zombie": [["marsh_stuck", "습지를 피하지 않고, 빠지면 2턴 뒤 가라앉음"], ["trap:zombie", "덫을 알아보지 못하고 밟음"], ["horde", "떼로 몰려와도 흔적을 줄이고 숲에 숨으면 방향을 잃음"]],
-	&"raider": [["rob:raider", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["search:raider", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["fast:raider", "도로에서는 한 턴에 2칸 이동"], ["trap_aware:raider", "덫을 알아보고 피해 감"]],
+	&"zombie": [["marsh_stuck", "습지를 피하지 않고, 빠지면 2턴 뒤 가라앉음"], ["trap:zombie", "덫을 알아보지 못하고 밟음"], ["zombie_blind", "흔적을 따라오지 못하고, 숨은 사람을 찾지 못함"], ["horde", "떼로 몰려와도 숲처럼 숨을 수 있는 칸에 있으면 방향을 잃음"]],
+	&"raider": [["rob:raider", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["search:raider", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["track:raider", "흔적이 3 이상이면 숨어 있어도 흔적을 따라옴"], ["fast:raider", "도로에서는 한 턴에 2칸 이동"], ["trap_aware:raider", "덫을 알아보고 피해 감"]],
 	&"feral_dog": [["scent:feral_dog", "숨어 있어도 냄새로 찾아냄"], ["slow:feral_dog", "숲과 습지에서는 한 턴에 1칸만 이동"], ["pack", "둘 이상 모이면 공격 +1"], ["farmland_scent:feral_dog", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔"], ["trap:feral_dog", "덫을 알아보지 못하고 밟음"]],
 	&"infected_brute": [["trap:infected_brute", "밟은 덫을 부수지만 피해는 입음"]],
-	&"scavenger": [["rob:scavenger", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["search:scavenger", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["fast", "도로와 평지에서는 한 턴에 2칸 이동"], ["trap_aware:scavenger", "덫을 알아보고 피해 감"]],
+	&"scavenger": [["rob:scavenger", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["search:scavenger", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["track:scavenger", "흔적이 3 이상이면 숨어 있어도 흔적을 따라옴"], ["fast", "도로와 평지에서는 한 턴에 2칸 이동"], ["trap_aware:scavenger", "덫을 알아보고 피해 감"]],
 	&"armored_stalker": [["hunt", "한 턴에 1칸으로 느리지만, 한 번 본 사람을 끝까지 쫓음"], ["trap_aware:armored_stalker", "덫을 알아보고 피해 감"]],
 	&"pack_alpha": [["scent:pack_alpha", "숨어 있어도 냄새로 찾아냄"], ["pack_alpha", "곁에 있는 들개의 공격 +1"], ["farmland_scent:pack_alpha", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔"], ["trap:pack_alpha", "덫을 알아보지 못하고 밟음"]],
 }
@@ -688,7 +690,7 @@ func execute_action(action: StringName, options: Dictionary = {}) -> Dictionary:
 	if not is_finished():
 		for e: Dictionary in enemies:
 			if bool(e.get("alive", false)):
-				e["next_intent"] = _pick_enemy_intent()
+				e["next_intent"] = _pick_enemy_intent(StringName(e.get("id", "")))
 		_retarget_if_dead()
 
 	last_dice_snapshot = dice_snap.duplicate(true)
@@ -1098,6 +1100,12 @@ func get_enemy_attack(enemy: Dictionary) -> int:
 	return attack + (PACK_ATTACK_BONUS if pack_size >= 2 else 0)
 
 
+## 포위: 살아 있는 적이 둘 이상이면 한 체 늘 때마다 모든 적의 공격이 1 오른다. 한도는 난이도마다 다르다.
+func get_surround_bonus() -> int:
+	var limit: int = int(_game_state.call("get_surround_max")) if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_surround_max") else SURROUND_MAX
+	return clampi(get_alive_enemy_count() - 1, 0, limit)
+
+
 ## 살아 있는 약탈자가 있는 전투에서 도망쳤는지
 func is_robbed_on_flee() -> bool:
 	return outcome == OUTCOME_FLED and has_robber()
@@ -1124,8 +1132,9 @@ func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int 
 		var str_bonus: int = 2 if intent == DiceCombat.INTENT_HEAVY_STRIKE else (3 if intent == DiceCombat.INTENT_BITE else 0)
 		var hit_die: int = _roll_die()
 		var eva_die: int = _roll_die()
-		var foe_attack: int = get_enemy_attack(e)
-		var mods: Array[Dictionary] = _make_mods([[&"attack", int(e["attack"])], [&"pack", foe_attack - int(e["attack"])], [intent, atk_bonus]])
+		var surround: int = get_surround_bonus()
+		var foe_attack: int = get_enemy_attack(e) + surround
+		var mods: Array[Dictionary] = _make_mods([[&"attack", int(e["attack"])], [&"pack", foe_attack - surround - int(e["attack"])], [&"surround", surround], [intent, atk_bonus]])
 		var my_mods: Array[Dictionary] = _make_mods([[&"agility", int(player["agility"])], [&"retreat", extra_evade]])
 		var atk_total: int = hit_die + foe_attack + atk_bonus
 		var eva_total: int = eva_die + int(player["agility"]) + extra_evade
@@ -1134,7 +1143,7 @@ func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int 
 		var dmg: int = 0
 		if hit:
 			dmg_die = _roll_die()
-			dmg = maxi(1, dmg_die + get_enemy_attack(e) + dmg_bonus - int(player["defense"]))
+			dmg = maxi(1, dmg_die + foe_attack + dmg_bonus - int(player["defense"]))
 			player["hp"] = maxi(0, int(player["hp"]) - dmg)
 			_vital_deltas["stress"] = int(_vital_deltas["stress"]) + int(e.get("stress_on_hit", 5)) + str_bonus
 		else:
@@ -1378,7 +1387,7 @@ func _setup_player(player_config: Dictionary) -> void:
 		if _game_state.has_method("get_equipment_bonuses"):
 			var eq_b: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
 			_sync_weapon()
-			player["defense"] = int(player.get("defense", 1)) + int(eq_b.get("defense_bonus", 0)) + _get_relic_defense()
+			player["defense"] = int(player.get("defense", 1)) + int(eq_b.get("defense_bonus", 0)) + _get_relic_defense() + _get_shelter_defense()
 			# 장비 민첩은 get_effective_stat("agility")에 이미 포함된다.
 		player["flee_bonus_pct"] = DiceCombat.get_flee_bonus_pct(_game_state)
 	for k: Variant in player_config.keys():
@@ -1395,6 +1404,11 @@ func _setup_player(player_config: Dictionary) -> void:
 
 func _get_relic_defense() -> int:
 	return int(_game_state.call("get_relic_effect", "defense_bonus")) if _game_state.has_method("get_relic_effect") else 0
+
+
+## 거점 안에서 싸우면 방어가 오른다.
+func _get_shelter_defense() -> int:
+	return int(_game_state.call("get_shelter_defense")) if _game_state.has_method("get_shelter_defense") else 0
 
 
 ## 전투 중 공유 인벤토리(배낭)에서 아이템 사용/장비 변경 시 세션 전투 수치를 즉시 동기화한다.
@@ -1414,7 +1428,7 @@ func sync_from_game_state(hp_delta_applied: int = 0) -> void:
 	if _game_state.has_method("get_equipment_bonuses"):
 		var eq_b: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
 		_sync_weapon()
-		player["defense"] = base_def + int(eq_b.get("defense_bonus", 0)) + _get_relic_defense()
+		player["defense"] = base_def + int(eq_b.get("defense_bonus", 0)) + _get_relic_defense() + _get_shelter_defense()
 	player["agility"] = base_agi
 	player["flee_bonus_pct"] = DiceCombat.get_flee_bonus_pct(_game_state)
 
@@ -1463,17 +1477,15 @@ func _setup_enemies(enemy_configs: Array) -> void:
 		e["ring_hex"] = str(ring_spec.get("ring_hex", "#2E7D4F"))
 		e["ring_name"] = str(ring_spec.get("ring_name", "에메랄드 링"))
 		e["ring_color"] = ring_spec.get("ring_color", Color(0.18, 0.49, 0.31, 1.0))
-		e["next_intent"] = _pick_enemy_intent()
+		e["next_intent"] = _pick_enemy_intent(StringName(e["id"]))
 		enemies.append(e)
 
 
-func _pick_enemy_intent() -> StringName:
-	var intents: Array[StringName] = [
-		DiceCombat.INTENT_STRIKE,
-		DiceCombat.INTENT_HEAVY_STRIKE,
-		DiceCombat.INTENT_BITE,
-		DiceCombat.INTENT_GUARD,
-	]
+## 좀비와 거구는 몸을 사리지 않는다. 나머지는 네 번에 한 번꼴로 방어 태세를 잡는다.
+func _pick_enemy_intent(enemy_id: StringName) -> StringName:
+	var intents: Array[StringName] = [DiceCombat.INTENT_STRIKE, DiceCombat.INTENT_HEAVY_STRIKE, DiceCombat.INTENT_BITE]
+	if not RELENTLESS_TYPES.has(enemy_id):
+		intents.append(DiceCombat.INTENT_GUARD)
 	return intents[_rng.randi_range(0, intents.size() - 1)]
 
 

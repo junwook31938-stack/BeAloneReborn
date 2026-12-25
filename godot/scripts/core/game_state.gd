@@ -31,12 +31,13 @@ signal relic_added(relic: Dictionary)
 ## 옛 세이브에 남아 있는 아이템 id와 지금 쓰는 id
 const LEGACY_ITEM_IDS: Dictionary = {"scrap_cloth": "cloth", "med_kit": "medkit"}
 const DEFAULT_START_DAY: int = 1
-const DEFAULT_TARGET_SURVIVAL_DAYS: int = 100 # 프로스트펑크형 목표 일수 생존 기본값(100일)
+const DEFAULT_TARGET_SURVIVAL_DAYS: int = 50 # 보통 난이도의 목표 일수. 한 판 30분 정도를 겨냥한다
 const GAME_MODE_SURVIVAL_DAYS: StringName = &"survival_days"
 const GAME_MODE_ENDLESS_ENDING: StringName = &"endless_ending"
 const DEFAULT_MAX_AP: int = 4                # GDD [T-01] 확정: 일일 행동력 4
 ## V2-11: 난이도 프리셋. 배율은 %(정수)로 두며, 보통(100%)이 기준이다. 난이도를 더하려면 여기와 DIFFICULTY_IDS에만 넣으면 된다.
 ## enemy_count_pct: 지도 위 적의 수와 적이 흔적을 따라올 확률. enemy_growth: [일차, 적 체력·공격 배율]이며 그날부터 앞의 배율을 대신한다.
+## surround_max: 여러 적과 싸울 때 적의 공격에 더하는 포위 보정의 한도 (CombatSession.get_surround_bonus).
 ## gear_drop_pct: 채집·전리품에서 무기와 방어구가 나오는 비율. gear_bonus: 무기 공격력과 방어구 방어에 더하는 값.
 ## trade_rate_pct: 상인과 캠프가 교환할 때 달라고 하는 물건의 양.
 ## sleep_hp: 하룻밤 기본 체력 회복. sleep_hp_per_ap: 남기고 잔 행동력 1당 더하는 회복. sleep_bleed: 출혈 중에 잘 때 잃는 체력 (RestRecovery)
@@ -45,9 +46,9 @@ const DEFAULT_DIFFICULTY: StringName = &"normal"
 const DIFFICULTY_IDS: Array[StringName] = [&"easy", &"normal", &"hardcore"]
 const DIFFICULTY_PRESETS: Dictionary = {
 	&"easy": {
-		"label": "쉬움", "max_ap": 5, "target_days": 70,
+		"label": "쉬움", "max_ap": 5, "target_days": 35,
 		"vital_drain_pct": 60, "outdoor_drop_pct": 70, "traces_limit_pct": 120, "zero_ap_hp_penalty": 10,
-		"enemy_hp_pct": 70, "enemy_attack_pct": 70, "enemy_count_pct": 70, "enemy_growth": [],
+		"enemy_hp_pct": 70, "enemy_attack_pct": 70, "enemy_count_pct": 70, "enemy_growth": [], "surround_max": 0,
 		"gear_drop_pct": 200, "gear_bonus": 1, "trade_rate_pct": 80,
 		"growth_max": 3, "combat_growth_max": 3, "vaccine_medicine": 3,
 		"sleep_hp": 5, "sleep_hp_per_ap": 3, "sleep_bleed": 5,
@@ -55,15 +56,15 @@ const DIFFICULTY_PRESETS: Dictionary = {
 	&"normal": {
 		"label": "보통", "max_ap": DEFAULT_MAX_AP, "target_days": DEFAULT_TARGET_SURVIVAL_DAYS,
 		"vital_drain_pct": 100, "outdoor_drop_pct": 100, "traces_limit_pct": 100, "zero_ap_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY,
-		"enemy_hp_pct": 100, "enemy_attack_pct": 100, "enemy_count_pct": 100, "enemy_growth": [],
+		"enemy_hp_pct": 100, "enemy_attack_pct": 100, "enemy_count_pct": 100, "enemy_growth": [], "surround_max": 1,
 		"gear_drop_pct": 100, "gear_bonus": 0, "trade_rate_pct": 100,
 		"growth_max": 2, "combat_growth_max": 2, "vaccine_medicine": 4,
 		"sleep_hp": 3, "sleep_hp_per_ap": 2, "sleep_bleed": 6,
 	},
 	&"hardcore": {
-		"label": "하드코어", "max_ap": 4, "target_days": 140,
+		"label": "하드코어", "max_ap": 4, "target_days": 70,
 		"vital_drain_pct": 140, "outdoor_drop_pct": 150, "traces_limit_pct": 75, "zero_ap_hp_penalty": 30,
-		"enemy_hp_pct": 130, "enemy_attack_pct": 130, "enemy_count_pct": 130, "enemy_growth": [[30, 145], [60, 160]],
+		"enemy_hp_pct": 130, "enemy_attack_pct": 130, "enemy_count_pct": 130, "enemy_growth": [[15, 145], [30, 160]], "surround_max": 2,
 		"gear_drop_pct": 70, "gear_bonus": 0, "trade_rate_pct": 125,
 		"growth_max": 2, "combat_growth_max": 1, "vaccine_medicine": 5,
 		"sleep_hp": 1, "sleep_hp_per_ap": 1, "sleep_bleed": 6,
@@ -78,8 +79,8 @@ const TURN_END_THIRST_DRAIN: int = 10        # 하룻밤 자는 동안 줄어드
 const BALANCE_PARAMS: Dictionary = {
 	"sleep_hunger": {"default": TURN_END_HUNGER_DRAIN, "min": 0, "max": 40, "step": 1},
 	"sleep_thirst": {"default": TURN_END_THIRST_DRAIN, "min": 0, "max": 40, "step": 1},
-	"enemy_cap_min": {"default": 4, "min": 1, "max": 20, "step": 1}, # HexGrid.ENEMY_CAP_MIN
-	"enemy_cap_max": {"default": 8, "min": 1, "max": 30, "step": 1}, # HexGrid.ENEMY_CAP_MAX
+	"enemy_cap_min": {"default": 6, "min": 1, "max": 20, "step": 1}, # HexGrid.ENEMY_CAP_MIN
+	"enemy_cap_max": {"default": 11, "min": 1, "max": 30, "step": 1}, # HexGrid.ENEMY_CAP_MAX
 	"enemy_spawn_per_turn": {"default": 2, "min": 0, "max": 10, "step": 1},
 	"move_spawn_pct": {"default": 10, "min": 0, "max": 100, "step": 5}, # ForagingSystem.MOVE_SPAWN_BASE_CHANCE
 	"wander_spawn_pct": {"default": 4, "min": 0, "max": 50, "step": 1},
@@ -92,6 +93,7 @@ const THIRST_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 갈증 20 이하 시 체�
 const BODY_TEMP_HP_LOSS_LOW: float = 35.0    # v0.3.6: 저체온(35.0℃ 이하) 시 체력 감소 연동
 const BODY_TEMP_HP_LOSS_HIGH: float = 38.5   # v0.3.6: 고열(38.5℃ 이상) 시 체력 감소 연동
 const VITAL_THRESHOLD_HP_PENALTY: int = 4    # v0.3.6: 임계치 위반 항목당 턴 종료 HP 감소량
+const SHELTER_DEFENSE: int = 2               # 거점 안에서 싸울 때 더하는 방어
 const COMBAT_ENTRY_AP_COST: int = 1          # 전투 진입/반영 시 AP 1 강제 소모
 const COMBAT_ZERO_AP_HP_PENALTY: int = 20    # AP 0 이하 상태에서 전투 시 HP 20 차감
 const MAX_CARDS: int = 40                    # GDD [T-02] 확정: 이동 시 40장 이하 필수
@@ -454,6 +456,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.mod_heavy_weapon": "무거운 무기",
 		"ui.combat.mod_guard": "방어 태세",
 		"ui.combat.mod_pack": "무리",
+		"ui.combat.mod_surround": "포위",
 		"ui.combat.mod_heavy_strike": "강타",
 		"ui.combat.mod_bite": "물어뜯기",
 		"ui.combat.mod_foe_speed": "상대 속도",
@@ -467,6 +470,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.guide_order": "내 민첩이 고른 적보다 낮으면 적들이 먼저 공격합니다. 살아 있는 적은 매 턴 모두 움직입니다.",
 		"ui.combat.guide_intent_title": "적의 예고",
 		"ui.combat.guide_intent": "강타: 명중 -1, 피해 +2. 물어뜯기: 명중 +1, 피해 +1. 방어 태세: 공격하지 않고 회피 +1, 방어 +2.",
+		"ui.combat.guide_surround": "포위: 살아 있는 적이 둘 이상이면 한 체 늘 때마다 모든 적의 공격 +1 (최대 +%d).",
+		"ui.combat.guide_relentless": "좀비와 거구는 방어 태세를 잡지 않습니다.",
 		"ui.combat.guide_ap_title": "행동력(AP) 쓰기",
 		"ui.combat.guide_focus": "집중: AP %d로 다음 굴림 한 번에 +%d. 공격이면 피해도 오릅니다.",
 		"ui.combat.guide_reroll": "다시 굴리기: 빗나간 공격이나 실패한 도주를 AP %d로 한 번 더 굴립니다. 적은 다시 움직이지 않습니다.",
@@ -711,7 +716,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.survivors.title": "생존자 팀 합류",
 		"ui.ending.vaccine.title": "백신 개발",
 		"ui.ending.hulk.title": "헐크화",
-		"ui.ending.survival.body": "정해 둔 날까지 버텨 냈습니다. 당신은 이 땅에서 살아가는 법을 배웠습니다.",
+		"ui.ending.survival.body": "얼어붙었던 땅에 따뜻한 바람이 돌아왔습니다. 몰려들던 좀비들도 하나둘 멈춰 섰습니다. 세계는 안정을 되찾았고, 당신은 끝까지 살아남았습니다.",
 		"ui.ending.rescue.body": "붉은 빛을 본 헬기가 내려앉습니다. 군인이 손을 내밀고, 숲이 발아래로 멀어집니다.",
 		"ui.ending.survivors.body": "모닥불 곁에 당신의 자리가 생겼습니다. 이제 혼자가 아닙니다.",
 		"ui.ending.vaccine.body": "시험관 안의 용액이 맑아집니다. 이 한 병이 세상을 되돌릴 첫걸음입니다.",
@@ -907,27 +912,29 @@ const I18N_TABLE: Dictionary = {
 		"ui.traces.level.high": "많음",
 		"ui.traces.low.desc": "남긴 흔적이 거의 없습니다.",
 		"ui.traces.caution.desc": "지나온 자리에 흔적이 남아 있습니다.",
-		"ui.traces.high.desc": "흔적이 많아 적이 따라올 수 있습니다.",
+		"ui.traces.high.desc": "흔적이 많아 약탈자가 따라올 수 있습니다.",
 		"ui.traces.gain": "흔적 +%d",
 		"ui.traces.causes": "흔적이 남는 행동",
 		"ui.traces.causes.forage": "· 지금 이 칸에서 채집: +%d",
 		"ui.traces.causes.no_forage": "· 채집: 폐허 +%d, 도시 +%d (야외 채집은 남지 않음)",
 		"ui.traces.causes.other": "· 특수 장소 수색 +%d · 도로로 빠르게 이동 +%d · 총 없이 사냥 +%d",
 		"ui.traces.effects": "흔적이 쌓이면",
-		"ui.traces.effects.limit": "쌓여서 %d에 닿으면 적이 흔적을 따라올 수 있습니다.",
-		"ui.traces.effects.half": "· %d부터는 이동 중 적이 더 잘 나타나고, 한도에 닿은 채로 자면 위험합니다.",
+		"ui.traces.effects.limit": "쌓여서 %d에 닿으면 시야 밖에서 약탈자가 나타나 따라올 수 있습니다.",
+		"ui.traces.effects.follow": "· %d부터는 %d칸 안의 약탈자가 숨어 있어도 따라옵니다.",
+		"ui.traces.effects.half": "· %d부터는 이동 중 적이 더 잘 나타나고, 한도에 닿은 채로 자면 위험합니다. 좀비는 흔적을 따라오지 않습니다.",
 		"ui.traces.lower": "흔적을 줄이려면",
 		"ui.traces.lower.desc": "턴이 끝날 때마다 -%d입니다. 전투가 끝나면 0이 되고, 도망치면 일부만 줄어듭니다. 전투 뒤 '흔적 지우기'는 -%d입니다.",
-		"ui.traces.log.followed": "흔적을 따라 %s %d칸 거리에서 적이 다가옵니다",
+		"ui.traces.log.followed": "흔적을 따라 %s %d칸 거리에서 약탈자가 다가옵니다",
 		"ui.traces.log.not_followed": "흔적이 많이 남았지만 아직 따라오는 적은 없습니다",
 		"ui.noise.title": "소음은 쌓이지 않습니다",
-		"ui.noise.rule": "· 소리가 나면 가까운 적이 그 칸으로 오고, 크기 1마다 %d%% 확률로 새 적이 나타납니다.",
+		"ui.noise.rule": "· 드물지만 큰 사건입니다. 가까운 적이 그 칸으로 오고, 크기 1마다 %d%% 확률로 좀비들이 몰려옵니다.",
 		"ui.noise.sizes.gun": "· 총: 권총 %d, 소총 %d, 산탄총 %d",
 		"ui.noise.sizes.other": "· 심층 수색 %d (병원·군부대·약탈꾼 마을 %d) · 통신탑 %d",
 		"ui.noise.sizes.accident": "· 폐허와 도시를 뒤지거나 이동할 때(%d%%) 실수로 소리를 낼 수 있습니다.",
 		"ui.noise.size": "소음 %d",
 		"ui.noise.heard": "%d칸 안의 적 %d무리가 그 칸으로 옵니다",
-		"ui.noise.new_enemy": "%s %d칸 거리에서 소리를 들은 적이 다가옵니다",
+		"ui.noise.swarm_title": "좀비들이 몰려온다!",
+		"ui.noise.swarm_count": "소리를 들은 좀비 %d체가 사방에서 다가옵니다",
 		"ui.noise.unheard": "들은 적이 없습니다",
 		"ui.noise.log.gun": "총소리가 멀리 퍼졌습니다 (소음 %d)",
 		"ui.noise.cause.gun": "총소리",
@@ -989,10 +996,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.summary.encounters": "조우 기록: 생존자 %d · 좀비 %d · 약탈자 %d",
 		"ui.summary.actions": "행동 기록: 공격 %d회 · 도망 %d회 · 식량 %d · 수분 %d",
 		"ui.warning.event_locked": "이벤트 선택 완료 전까지 행동 잠금",
-		"ui.noise_event.title": "소리를 듣고 온 적",
-		"ui.noise_event.desc": "방금 난 소리를 듣고 무언가가 다가옵니다.",
-		"ui.traces_event.title": "흔적을 따라온 적",
-		"ui.traces_event.desc": "남긴 흔적을 따라 무언가가 다가옵니다.",
+		"ui.noise_event.title": "좀비들이 몰려온다",
+		"ui.noise_event.desc": "방금 난 소리에 좀비들이 사방에서 몰려옵니다. 머뭇거리면 둘러싸입니다.",
+		"ui.traces_event.title": "흔적을 따라온 약탈자",
+		"ui.traces_event.desc": "남긴 흔적을 따라 약탈자가 다가옵니다.",
 		"ui.noise_event.safe": "불 끄고 숨기",
 		"ui.noise_event.risky": "방어 태세·대기",
 		"ui.backpack.title": "배낭 인벤토리",
@@ -1212,6 +1219,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.mod_heavy_weapon": "Heavy weapon",
 		"ui.combat.mod_guard": "Guard",
 		"ui.combat.mod_pack": "Pack",
+		"ui.combat.mod_surround": "Surrounded",
 		"ui.combat.mod_heavy_strike": "Heavy blow",
 		"ui.combat.mod_bite": "Bite",
 		"ui.combat.mod_foe_speed": "Foe speed",
@@ -1225,6 +1233,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.guide_order": "If your agility is lower than your target's, enemies strike first. Every living enemy acts each turn.",
 		"ui.combat.guide_intent_title": "Enemy intent",
 		"ui.combat.guide_intent": "Heavy blow: hit -1, damage +2. Bite: hit +1, damage +1. Guard: no attack, evasion +1, armor +2.",
+		"ui.combat.guide_surround": "Surrounded: with two or more living enemies, each extra one gives all of them attack +1 (up to +%d).",
+		"ui.combat.guide_relentless": "Zombies and brutes never guard.",
 		"ui.combat.guide_ap_title": "Spending AP",
 		"ui.combat.guide_focus": "Focus: %d AP gives +%d to your next roll. For attacks it also raises damage.",
 		"ui.combat.guide_reroll": "Reroll: roll a missed attack or failed escape once more for %d AP. Enemies do not act again.",
@@ -1469,7 +1479,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.survivors.title": "Joined the Survivors",
 		"ui.ending.vaccine.title": "Vaccine Developed",
 		"ui.ending.hulk.title": "Became the Hulk",
-		"ui.ending.survival.body": "You held out to the day you set. You have learned to live in this land.",
+		"ui.ending.survival.body": "Warm winds have returned to the frozen land. One by one, the zombies have gone still. The world is stable again, and you survived to see it.",
 		"ui.ending.rescue.body": "A helicopter saw your red light. A soldier reaches out, and the forest falls away below.",
 		"ui.ending.survivors.body": "There is a place for you by the fire. You are no longer alone.",
 		"ui.ending.vaccine.body": "The solution in the vial turns clear. This one bottle is the first step back.",
@@ -1665,27 +1675,29 @@ const I18N_TABLE: Dictionary = {
 		"ui.traces.level.high": "High",
 		"ui.traces.low.desc": "You have left almost no traces.",
 		"ui.traces.caution.desc": "You have left traces where you went.",
-		"ui.traces.high.desc": "Enemies may follow the traces you left.",
+		"ui.traces.high.desc": "Raiders may follow the traces you left.",
 		"ui.traces.gain": "Traces +%d",
 		"ui.traces.causes": "What leaves traces",
 		"ui.traces.causes.forage": "· Foraging on this tile: +%d",
 		"ui.traces.causes.no_forage": "· Foraging: ruins +%d, city +%d (none outdoors)",
 		"ui.traces.causes.other": "· Special-place search +%d · Fast road travel +%d · Gunless hunting +%d",
 		"ui.traces.effects": "When traces build up",
-		"ui.traces.effects.limit": "They add up. At %d, enemies may follow them to you.",
-		"ui.traces.effects.half": "· From %d, enemies appear more often as you move. Sleeping at the limit is risky.",
+		"ui.traces.effects.limit": "They add up. At %d, raiders may appear out of sight and follow you.",
+		"ui.traces.effects.follow": "· From %d, raiders within %d tiles follow you even if you hide.",
+		"ui.traces.effects.half": "· From %d, enemies appear more often as you move. Sleeping at the limit is risky. Zombies never follow traces.",
 		"ui.traces.lower": "How to lower them",
 		"ui.traces.lower.desc": "-%d at the end of each turn. A finished fight resets them to 0, fleeing lowers them partly, and covering your tracks after a fight gives -%d.",
-		"ui.traces.log.followed": "An enemy is following your traces: %s, %d tiles away",
+		"ui.traces.log.followed": "A raider is following your traces: %s, %d tiles away",
 		"ui.traces.log.not_followed": "You left many traces, but nothing is following you yet",
 		"ui.noise.title": "Noise does not build up",
-		"ui.noise.rule": "· Nearby enemies come to that tile. Each point adds a %d%% chance of a new enemy.",
+		"ui.noise.rule": "· Rare but serious. Nearby enemies come to that tile, and each point adds a %d%% chance that a swarm of zombies rushes in.",
 		"ui.noise.sizes.gun": "· Guns: pistol %d, rifle %d, shotgun %d",
 		"ui.noise.sizes.other": "· Deep search %d (hospital, military base, raider village %d) · Radio tower %d",
 		"ui.noise.sizes.accident": "· Accidents: searching ruins and cities, or moving (%d%%)",
 		"ui.noise.size": "Noise %d",
 		"ui.noise.heard": "within %d tiles, %d enemy groups are coming to that tile",
-		"ui.noise.new_enemy": "an enemy heard it and is coming: %s, %d tiles away",
+		"ui.noise.swarm_title": "The dead are coming!",
+		"ui.noise.swarm_count": "%d zombies heard you and are closing in from all sides",
 		"ui.noise.unheard": "no enemy heard it",
 		"ui.noise.log.gun": "The gunshot carried far (Noise %d)",
 		"ui.noise.cause.gun": "Gunshot",
@@ -1747,10 +1759,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.summary.encounters": "Encounters: Survivors %d · Zombies %d · Raiders %d",
 		"ui.summary.actions": "Actions: Attacks %d · Flees %d · Food %d · Water %d",
 		"ui.warning.event_locked": "Actions locked until event resolved",
-		"ui.noise_event.title": "Drawn by Your Noise",
-		"ui.noise_event.desc": "Something heard the noise you just made and is closing in.",
-		"ui.traces_event.title": "Following Your Traces",
-		"ui.traces_event.desc": "Something is following the traces you left.",
+		"ui.noise_event.title": "The Dead Are Coming",
+		"ui.noise_event.desc": "The noise you made is drawing zombies from every side. Hesitate and you will be surrounded.",
+		"ui.traces_event.title": "Raiders on Your Trail",
+		"ui.traces_event.desc": "A raider is following the traces you left.",
 		"ui.noise_event.safe": "Extinguish Fire & Hide",
 		"ui.noise_event.risky": "Prepare Defenses & Wait",
 		"ui.backpack.title": "Backpack Inventory",
@@ -1970,6 +1982,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.mod_heavy_weapon": "重い武器",
 		"ui.combat.mod_guard": "防御態勢",
 		"ui.combat.mod_pack": "群れ",
+		"ui.combat.mod_surround": "包囲",
 		"ui.combat.mod_heavy_strike": "強打",
 		"ui.combat.mod_bite": "噛みつき",
 		"ui.combat.mod_foe_speed": "相手の速さ",
@@ -1983,6 +1996,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.combat.guide_order": "自分の敏捷が選んだ敵より低いと敵が先に攻撃します。生きている敵は毎ターン全員動きます。",
 		"ui.combat.guide_intent_title": "敵の予告",
 		"ui.combat.guide_intent": "強打: 命中 -1、ダメージ +2。噛みつき: 命中 +1、ダメージ +1。防御態勢: 攻撃せず、回避 +1、防御 +2。",
+		"ui.combat.guide_surround": "包囲: 生きている敵が2体以上なら、1体増えるごとに全員の攻撃 +1(最大 +%d)。",
+		"ui.combat.guide_relentless": "ゾンビと巨体は防御態勢をとりません。",
 		"ui.combat.guide_ap_title": "APの使い方",
 		"ui.combat.guide_focus": "集中: AP %dで次の判定1回に +%d。攻撃ならダメージも上がります。",
 		"ui.combat.guide_reroll": "振り直し: 外れた攻撃や失敗した逃走をAP %dでもう一度振ります。敵は再び動きません。",
@@ -2227,7 +2242,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.survivors.title": "生存者チームに合流",
 		"ui.ending.vaccine.title": "ワクチン開発",
 		"ui.ending.hulk.title": "ハルク化",
-		"ui.ending.survival.body": "決めた日まで耐え抜いた。この地で生きる術を身につけた。",
+		"ui.ending.survival.body": "凍りついた大地に暖かい風が戻ってきた。押し寄せていたゾンビも、次々と動きを止めた。世界は安定を取り戻し、あなたは最後まで生き延びた。",
 		"ui.ending.rescue.body": "赤い光を見たヘリが降り立つ。兵士が手を差し伸べ、森が足元へ遠ざかる。",
 		"ui.ending.survivors.body": "焚き火のそばにあなたの席ができた。もう一人ではない。",
 		"ui.ending.vaccine.body": "試験管の液が澄んでいく。この一本が世界を取り戻す第一歩だ。",
@@ -2423,27 +2438,29 @@ const I18N_TABLE: Dictionary = {
 		"ui.traces.level.high": "多い",
 		"ui.traces.low.desc": "痕跡はほとんど残っていません。",
 		"ui.traces.caution.desc": "通った場所に痕跡が残っています。",
-		"ui.traces.high.desc": "痕跡が多く、敵が追ってくるかもしれません。",
+		"ui.traces.high.desc": "痕跡が多く、略奪者が追ってくるかもしれません。",
 		"ui.traces.gain": "痕跡 +%d",
 		"ui.traces.causes": "痕跡が残る行動",
 		"ui.traces.causes.forage": "・このマスで採集: +%d",
 		"ui.traces.causes.no_forage": "・採集: 廃墟 +%d、都市 +%d（野外は残らない）",
 		"ui.traces.causes.other": "・特殊な場所の捜索 +%d ・ 道路での素早い移動 +%d ・ 銃なしの狩り +%d",
 		"ui.traces.effects": "痕跡がたまると",
-		"ui.traces.effects.limit": "たまって%dに達すると、敵が痕跡を追ってくることがあります。",
-		"ui.traces.effects.half": "・%dからは移動中に敵が出やすくなり、限度に達したまま眠ると危険です。",
+		"ui.traces.effects.limit": "たまって%dに達すると、視界の外から略奪者が現れて追ってくることがあります。",
+		"ui.traces.effects.follow": "・%dからは、%dマス以内の略奪者が隠れていても追ってきます。",
+		"ui.traces.effects.half": "・%dからは移動中に敵が出やすくなり、限度に達したまま眠ると危険です。ゾンビは痕跡を追いません。",
 		"ui.traces.lower": "痕跡を減らすには",
 		"ui.traces.lower.desc": "ターンが終わるたびに-%d。戦闘が終わると0になり、逃走では一部だけ減ります。戦闘後の「痕跡を消す」で-%d。",
-		"ui.traces.log.followed": "痕跡を追って%s %dマス先から敵が近づいています",
+		"ui.traces.log.followed": "痕跡を追って%s %dマス先から略奪者が近づいています",
 		"ui.traces.log.not_followed": "痕跡が多く残っていますが、まだ追ってくる敵はいません",
 		"ui.noise.title": "騒音はたまりません",
-		"ui.noise.rule": "・近くの敵が音のしたマスへ来ます。大きさ1ごとに%d%%の確率で新しい敵が現れます。",
+		"ui.noise.rule": "・まれですが大事件です。近くの敵がそのマスへ来て、大きさ1ごとに%d%%の確率でゾンビが押し寄せます。",
 		"ui.noise.sizes.gun": "・銃: 拳銃 %d、ライフル %d、散弾銃 %d",
 		"ui.noise.sizes.other": "・徹底捜索 %d（病院・軍部隊・略奪者の村 %d） ・ 通信塔 %d",
 		"ui.noise.sizes.accident": "・廃墟や都市の捜索中や移動中（%d%%）に、うっかり音を立てることがあります。",
 		"ui.noise.size": "騒音 %d",
 		"ui.noise.heard": "%dマス以内の敵%d組がそのマスへ来ます",
-		"ui.noise.new_enemy": "%s %dマス先から音を聞いた敵が近づいています",
+		"ui.noise.swarm_title": "ゾンビが押し寄せてくる！",
+		"ui.noise.swarm_count": "音を聞いたゾンビ%d体が四方から近づいています",
 		"ui.noise.unheard": "聞いた敵はいません",
 		"ui.noise.log.gun": "銃声が遠くまで響きました (騒音 %d)",
 		"ui.noise.cause.gun": "銃声",
@@ -2493,10 +2510,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.terrain.ruins": "廃墟",
 		"ui.terrain.farmland": "農地",
 		"ui.terrain.wasteland": "荒れ地",
-		"ui.noise_event.title": "騒音を聞いて来た敵",
-		"ui.noise_event.desc": "今の音を聞いて、何かが近づいてきます。",
-		"ui.traces_event.title": "痕跡を追ってきた敵",
-		"ui.traces_event.desc": "残した痕跡をたどって、何かが近づいてきます。",
+		"ui.noise_event.title": "ゾンビが押し寄せる",
+		"ui.noise_event.desc": "今の音で、ゾンビが四方から押し寄せてきます。ためらえば囲まれます。",
+		"ui.traces_event.title": "痕跡を追ってきた略奪者",
+		"ui.traces_event.desc": "残した痕跡をたどって、略奪者が近づいてきます。",
 		"ui.noise_event.safe": "火を消して隠れる",
 		"ui.noise_event.risky": "防御態勢で待つ",
 		"ui.mode.normal": "モード: 通常",
@@ -2583,7 +2600,8 @@ const DEFAULT_START_THIRST: int = 85   # 수분 보충 여지 확보
 const DEFAULT_OUTDOOR_TEMP: float = 20.0
 const MIN_OUTDOOR_TEMP: float = -20.0
 const MAX_OUTDOOR_TEMP: float = 40.0
-const DAILY_OUTDOOR_TEMP_DROP: float = 0.6
+const DAILY_OUTDOOR_TEMP_DROP: float = 1.0
+const THAW_EVE_TEMP: float = 12.0 # 목표일 전날의 외기. 목표일에는 처음 기온으로 돌아온다
 const DEFAULT_BODY_TEMP: float = 36.5
 # 밤사이 체온 변화: 체감 온도(외기 + 보온)가 이 값 미만이면 표의 폭만큼 떨어지고, 가장 따뜻한 줄 이상이면 정상 체온으로 돌아온다.
 const BODY_TEMP_DROP_TABLE: Array = [[-5.0, 0.7], [4.0, 0.45], [10.0, 0.2], [14.0, 0.1]]
@@ -3053,6 +3071,7 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	# 그리고 허기·갈증·체온 임계치 이하 시에만 HP 감소를 연동한다.
 	var vitals_dirty: bool = false
 	var next_outdoor: float = clampf(outdoor_temp - DAILY_OUTDOOR_TEMP_DROP * float(_get_difficulty_int("outdoor_drop_pct")) / 100.0, MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
+	next_outdoor = maxf(next_outdoor, _get_thaw_temp())
 	if not is_equal_approx(next_outdoor, outdoor_temp):
 		outdoor_temp = next_outdoor
 		vitals_dirty = true
@@ -3107,6 +3126,22 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	if not _try_trigger_day_goal_ending() and is_victory():
 		victory_achieved.emit(day, target_survival_days)
 	return day
+
+
+## 목표일 전날부터 날씨가 풀린다. 아직 아니거나 무한 모드면 가장 낮은 기온을 돌려준다.
+func _get_thaw_temp() -> float:
+	if is_endless_mode() or target_survival_days <= 0 or day < target_survival_days - 1:
+		return MIN_OUTDOOR_TEMP
+	return DEFAULT_OUTDOOR_TEMP if day >= target_survival_days else THAW_EVE_TEMP
+
+
+func is_thaw_eve() -> bool:
+	return not is_endless_mode() and target_survival_days > 1 and day == target_survival_days - 1
+
+
+## 전투에서 적이 한 체 늘 때마다 오르는 포위 보정의 한도
+func get_surround_max() -> int:
+	return _get_difficulty_int("surround_max")
 
 
 ## 그날의 위기. 없으면 빈 Dictionary (CrisisSystem.get_crisis 참고)
@@ -3837,6 +3872,10 @@ func wash_infection(amount: int = WASH_INFECTION_REDUCTION) -> Dictionary:
 
 func can_wash_infection() -> bool:
 	return infection < INFECTION_STAGE_INFECTED
+
+
+func get_shelter_defense() -> int:
+	return SHELTER_DEFENSE if has_shelter else 0
 
 
 func set_has_shelter(enabled: bool) -> void:
@@ -5812,7 +5851,7 @@ func get_derived_combat_stats() -> Dictionary:
 	var eq_b: Dictionary = get_equipment_bonuses()
 	var rel_b: Dictionary = get_relic_bonuses()
 	var atk_base: int = 1 + str_v + int(eq_b.get("weapon_bonus", 0)) + int(rel_b.get("attack_bonus", 0))
-	var def_val: int = 1 + int(eq_b.get("defense_bonus", 0)) + int(rel_b.get("defense_bonus", 0)) + (2 if has_shelter else 0)
+	var def_val: int = 1 + int(eq_b.get("defense_bonus", 0)) + int(rel_b.get("defense_bonus", 0)) + get_shelter_defense()
 	var scavenge_luck: int = clampi((inv_v - 2) * 5 + (fin_v - 2) * 3 + int(rel_b.get("scavenge_bonus_pct", 0)) + _sum_effect_values(EFFECT_SCAVENGE_BONUS_PCT), -20, 60)
 	# 장비 민첩은 유효 민첩(agi_v)에 이미 포함된다. flee_bonus_pct는 전투 도주 판정에 그대로 더해지는 몫이다.
 	var flee_bonus_pct: int = clampi(int(rel_b.get("flee_bonus_pct", 0)), 0, 50)

@@ -1,55 +1,62 @@
 class_name CrisisSystem
 extends RefCounted
-## 10일마다 찾아오는 예고된 위기(한파, 좀비 떼). 언제 무엇이 오는지는 월드 시드와 날짜로 정해지므로 따로 저장하지 않는다.
-## 좀비 떼는 HexGrid의 적 가운데 member의 horde가 true인 좀비다. 규칙에 쓰는 난이도별 수치는 모두 여기에 둔다.
+## 10일마다 몰려오는 적(좀비 떼)과 그 사이에 드문드문 오는 한파. 언제 무엇이 오는지는 날짜로, 방향은 월드 시드로 정해지므로 따로 저장하지 않는다.
+## 떼는 HexGrid의 적 가운데 member의 horde가 true인 적이다. 규칙에 쓰는 난이도별 수치는 모두 여기에 둔다.
 
 const COLD_WAVE: StringName = &"cold_wave"
 const HORDE: StringName = &"horde"
 const LABELS: Dictionary = {COLD_WAVE: "한파", HORDE: "좀비 떼"}
 const HINTS: Dictionary = {COLD_WAVE: "모닥불, 방한 외투, 거점으로 대비하세요", HORDE: "덫을 놓거나 숲에 조용히 숨으세요"}
-const INTERVAL_DAYS: int = 10 # GameState.BALANCE_PARAMS의 crisis_interval로 바꿀 수 있다
+const INTERVAL_DAYS: int = 10 # 떼가 오는 간격. GameState.BALANCE_PARAMS의 crisis_interval로 바꿀 수 있다
 const WARNING_DAYS: int = 3
-const HORDE_DAYS: int = 5 # 한 턴에 1칸씩 걸어와 닿을 시간. WARNING_DAYS와 더해도 간격보다 짧아야 한다
+const HORDE_DAYS: int = 4 # 한 턴에 1칸씩 걸어와 닿을 시간
+const COLD_WAVE_OFFSET: int = 5 # 한파는 홀수 번째 떼가 오고 이만큼 뒤에 시작한다 (15일, 35일, 55일). HORDE_DAYS보다 커야 겹치지 않는다
 const SURVIVED_STRESS: int = -10
 
 # 한파: 외기가 drop만큼 더 내려가되 floor 밑으로는 가지 않는다. 체감 온도가 FROSTBITE_FELT_TEMP보다 낮은 밤마다 체력을 잃는다
 const FROSTBITE_FELT_TEMP: float = 4.0
 const COLD_WAVE_RULES: Dictionary = {
-	&"easy": {"nights": 2, "drop": 13.0, "floor": -20.0, "hp_loss": 5},
-	&"normal": {"nights": 3, "drop": 15.0, "floor": -22.0, "hp_loss": 8},
-	&"hardcore": {"nights": 3, "drop": 18.0, "floor": -22.0, "hp_loss": 12},
+	&"easy": {"nights": 2, "drop": 9.0, "floor": -20.0, "hp_loss": 5},
+	&"normal": {"nights": 2, "drop": 9.0, "floor": -22.0, "hp_loss": 8},
+	&"hardcore": {"nights": 3, "drop": 8.0, "floor": -22.0, "hp_loss": 12},
 }
 
-# 좀비 떼: 60일차부터 한 체 늘어난다. 적 한 체의 세기는 난이도 배율이 따로 올린다.
-const HORDE_SIZE: Dictionary = {&"easy": 3, &"normal": 4, &"hardcore": 4}
-const HORDE_GROWTH_DAYS: int = 60
-const HORDE_MAX_GROWTH: int = 1
+# 좀비 떼: 몇 번째 떼인지에 따라 [좀비, 약탈자] 수가 늘고, 마지막 값이 계속 쓰인다. 적 한 체의 세기는 난이도 배율이 따로 올린다.
+# 약탈자는 흔적을 읽으므로 숨어 있어도 흔적이 많으면 따라온다.
+const HORDE_WAVES: Dictionary = {
+	&"easy": [[3, 0], [4, 0], [4, 1]],
+	&"normal": [[4, 0], [5, 1], [6, 1], [6, 2]],
+	&"hardcore": [[4, 1], [5, 1], [6, 2], [7, 2]],
+}
 const HORDE_DISTANCE: Vector2i = Vector2i(3, 4) # 나타나는 거리(칸): 최소, 최대
-const HIDE_TRACES_LIMIT: int = 3 # 숲에 숨고 흔적이 이보다 작으면 떼가 방향을 잃는다
 
 
 ## 그날 예고 중이거나 진행 중인 위기. 없으면 빈 Dictionary.
-## {"kind", "label", "index": 몇 번째 위기, "start": 시작하는 날, "end": 끝난 다음 날, "active": 진행 중, "days": 시작까지 또는 끝까지 남은 날}
+## 진행 중인 위기가 먼저이고, 없으면 예고가 시작된 가장 가까운 위기다.
+## {"kind", "label", "index": 몇 번째 떼(한파면 그 앞의 떼), "start": 시작하는 날, "end": 끝난 다음 날, "active": 진행 중, "days": 시작까지 또는 끝까지 남은 날}
 static func get_crisis(state: Node, day: int) -> Dictionary:
 	var interval: int = maxi(WARNING_DAYS + HORDE_DAYS, int(state.call("get_balance", "crisis_interval")))
-	var index: int = (day + WARNING_DAYS) / interval
-	var start: int = index * interval
-	if index < 1 or start < int(state.get("crisis_from_day")):
-		return {}
-	if not bool(state.call("is_endless_mode")) and start >= int(state.get("target_survival_days")):
-		return {}
-	var kind: StringName = _pick_kind(int(state.get("world_seed")), index)
-	var end: int = start + (HORDE_DAYS if kind == HORDE else int(COLD_WAVE_RULES[state.get("difficulty")]["nights"]))
-	if day >= end:
-		return {}
-	var is_active: bool = day >= start
-	return {"kind": kind, "label": LABELS[kind], "index": index, "start": start, "end": end, "active": is_active, "days": end - day if is_active else start - day}
+	var upcoming: Dictionary = {}
+	for index: int in range(maxi(1, day / interval), day / interval + 2):
+		for kind: StringName in [HORDE, COLD_WAVE]:
+			if kind == COLD_WAVE and index % 2 == 0:
+				continue
+			var start: int = index * interval + (COLD_WAVE_OFFSET if kind == COLD_WAVE else 0)
+			var end: int = start + (HORDE_DAYS if kind == HORDE else int(COLD_WAVE_RULES[state.get("difficulty")]["nights"]))
+			if day < start - WARNING_DAYS or day >= end or not _is_scheduled(state, start):
+				continue
+			var is_active: bool = day >= start
+			var crisis: Dictionary = {"kind": kind, "label": LABELS[kind], "index": index, "start": start, "end": end, "active": is_active, "days": end - day if is_active else start - day}
+			if is_active:
+				return crisis
+			if upcoming.is_empty() or start < int(upcoming["start"]):
+				upcoming = crisis
+	return upcoming
 
 
-## 두 번마다 한파와 좀비 떼가 한 번씩, 순서는 시드에 따라 섞인다. 같은 위기는 많아야 두 번 이어진다.
-static func _pick_kind(seed_value: int, index: int) -> StringName:
-	var is_cold_first: bool = posmod(hash([seed_value, (index - 1) / 2, "crisis"]), 2) == 0
-	return COLD_WAVE if ((index - 1) % 2 == 0) == is_cold_first else HORDE
+## 목표일과 그 뒤에는 오지 않는다. 위기가 없던 세이브는 crisis_from_day 전의 위기를 건너뛴다.
+static func _is_scheduled(state: Node, start: int) -> bool:
+	return start >= int(state.get("crisis_from_day")) and (bool(state.call("is_endless_mode")) or start < int(state.get("target_survival_days")))
 
 
 # ==============================================================================
@@ -74,8 +81,15 @@ static func get_frostbite_loss(state: Node, felt_temp: float, day: int) -> int:
 # ==============================================================================
 # 좀비 떼
 # ==============================================================================
-static func get_horde_size(difficulty: StringName, day: int) -> int:
-	return int(HORDE_SIZE[difficulty]) + mini(HORDE_MAX_GROWTH, day / HORDE_GROWTH_DAYS)
+## index번째 떼의 [좀비 수, 약탈자 수]
+static func get_horde_wave(difficulty: StringName, index: int) -> Array:
+	var waves: Array = HORDE_WAVES[difficulty]
+	return waves[clampi(index, 1, waves.size()) - 1]
+
+
+static func get_horde_size(difficulty: StringName, index: int) -> int:
+	var wave: Array = get_horde_wave(difficulty, index)
+	return int(wave[0]) + int(wave[1])
 
 
 ## 떼가 오는 방향(HexGrid.AXIAL_DIRECTIONS의 순번). 예고와 실제가 같다.
@@ -95,7 +109,8 @@ static func count_horde(grid: HexGrid) -> int:
 
 
 ## 예고한 방향의 걸어올 수 있는 칸에 떼를 흩어 놓는다. 그쪽에 자리가 모자라면 가까운 방향부터 채운다. 놓은 칸을 돌려준다.
-static func spawn_horde(grid: HexGrid, size: int, direction: int, day: int) -> Array[Vector2i]:
+## raiders명은 좀비 대신 약탈자다.
+static func spawn_horde(grid: HexGrid, size: int, direction: int, day: int, raiders: int = 0) -> Array[Vector2i]:
 	if grid.dynamic_expansion_enabled:
 		grid.expand_around(grid.player_coord, HORDE_DISTANCE.y + 1)
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -113,18 +128,24 @@ static func spawn_horde(grid: HexGrid, size: int, direction: int, day: int) -> A
 	candidates.sort() # 각도가 가까운 묶음부터, 묶음 안에서는 무작위
 	var placed: Array[Vector2i] = []
 	for candidate: Array in candidates.slice(0, size):
-		grid.set_tile_entity_members(candidate[2], [{"type": "zombie", "label": "좀비", "threat": "낮음", "horde": true}] as Array[Dictionary])
+		var is_raider: bool = placed.size() >= size - raiders
+		var member: Dictionary = {"type": "raider", "label": "약탈꾼", "threat": "보통", "horde": true} if is_raider else {"type": "zombie", "label": "좀비", "threat": "낮음", "horde": true}
+		grid.set_tile_entity_members(candidate[2], [member] as Array[Dictionary])
 		placed.append(candidate[2])
 	return placed
 
 
-## 밤마다 적이 움직이기 전에 부른다. 숨지 않았으면 떼가 플레이어가 있는 곳으로 방향을 잡는다. 방향을 잡았으면 true.
+## 밤마다 적이 움직이기 전에 부른다. 은엄폐하지 않았으면 떼가 플레이어가 있는 곳으로 방향을 잡는다.
+## 좀비는 흔적을 읽지 못하고, 떼에 섞인 약탈자만 흔적이 많으면 숨어 있어도 따라온다. 떼가 하나라도 방향을 잡았으면 true.
 static func guide_horde(grid: HexGrid, traces: int) -> bool:
-	var is_hidden: bool = grid.is_player_in_cover() and traces < HIDE_TRACES_LIMIT
+	var is_hidden: bool = grid.is_player_in_cover()
+	var is_chasing: bool = false
 	for entry: Dictionary in grid.get_hostile_entities():
 		if HexGrid.get_entity_members(entry["entity"]).any(is_horde_member):
-			grid.set_entity_target(entry["coord"], null if is_hidden else grid.player_coord)
-	return not is_hidden
+			var is_led: bool = not is_hidden or (traces >= HexGrid.TRACES_FOLLOW_MIN and HexGrid._has_member_of(entry["entity"], HexGrid.SEARCHER_TYPES))
+			grid.set_entity_target(entry["coord"], grid.player_coord if is_led else null)
+			is_chasing = is_chasing or is_led
+	return is_chasing
 
 
 ## 위기가 끝나면 남은 떼가 흩어져 사라진다. 떼에 섞인 다른 적은 남는다. 사라진 좀비 수를 돌려준다.
@@ -147,4 +168,8 @@ static func describe(state: Node, crisis: Dictionary) -> String:
 	if crisis["kind"] == COLD_WAVE:
 		var rules: Dictionary = COLD_WAVE_RULES[state.get("difficulty")]
 		return "한파 동안 외기가 최대 %d℃ 더 내려가고, 체감 온도 %d℃ 미만으로 자면 체력 -%d. 모닥불, 방한 외투, 거점이 추위를 막아 줍니다." % [int(rules["drop"]), int(FROSTBITE_FELT_TEMP), int(rules["hp_loss"])]
-	return "좀비 %d체가 %d일 동안 쫓아옵니다. 길목에 덫을 놓거나, 흔적을 %d 미만으로 줄이고 숲에 숨으면 피할 수 있습니다." % [get_horde_size(state.get("difficulty"), int(crisis["start"])), HORDE_DAYS, HIDE_TRACES_LIMIT]
+	var wave: Array = get_horde_wave(state.get("difficulty"), int(crisis["index"]))
+	var text: String = "좀비 %d체가 %d일 동안 몰려옵니다. 길목에 덫을 놓거나 숲, 폐허, 도시처럼 숨을 수 있는 칸에 있으면 피할 수 있습니다." % [int(wave[0]), HORDE_DAYS]
+	if int(wave[1]) > 0:
+		text += "\n" + "약탈자 %d명도 섞여 있습니다. 약탈자는 흔적이 %d 이상이면 숨어 있어도 찾아옵니다." % [int(wave[1]), HexGrid.TRACES_FOLLOW_MIN]
+	return text
