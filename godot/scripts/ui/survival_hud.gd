@@ -398,6 +398,7 @@ var _tile_poi_label: Label = null
 var _tile_site_label: Label = null
 var _tile_site_scroll: ScrollContainer = null
 var _focused_site: Dictionary = {} # 고른 칸의 시설 설명 (SiteInfo.describe)
+var _site_icon_cache: Dictionary = {} # {그림 경로: 빈 곳을 잘라 낸 AtlasTexture 또는 null}
 var _tile_entity_label: Label = null
 var _tile_event_label: Label = null
 var _tile_road_label: Label = null
@@ -6094,7 +6095,7 @@ func _register_status_popovers() -> void:
 		_register_popover_target("vital:%s" % key, _ribbon_cells[key]["holder"] as Control, _build_vital_popover.bind(key))
 	_register_popover_target("tile:terrain", _tile_terrain_icon, _get_terrain_popover)
 	_register_popover_target("tile:facility", _tile_poi_row.get_child(0) as Control, func() -> Dictionary: return {
-		"icon": _get_hud_icon("icon_shelter"), "title": str(_focused_site.get("title", "시설")), "value": _tile_poi_label.text,
+		"icon": (_tile_poi_row.get_child(0) as TextureRect).texture, "title": str(_focused_site.get("title", "시설")), "value": _tile_poi_label.text,
 		"desc": _tile_site_label.text, "width": SITE_POPOVER_WIDTH,
 	})
 	_register_popover_target("tile:threat", _tile_threat_row.get_child(0) as Control, func() -> Dictionary: return {
@@ -6316,6 +6317,20 @@ func _add_tile_section_separator(parent: Control) -> HSeparator:
 	line.visible = false
 	parent.add_child(line)
 	return line
+
+
+## 고른 칸의 시설 그림. 지도와 같은 그림에서 둘레의 빈 곳만 잘라 작은 칸에서도 크게 보이게 한다. 그림이 없으면 거점 아이콘을 쓴다.
+func _get_site_icon(coord: Vector2i) -> Texture2D:
+	var path: String = HexMapView.get_site_art_path(_resolve_active_hex_grid() as HexGrid, coord, _game_state)
+	if not _site_icon_cache.has(path):
+		var source: Texture2D = _load_cached_item_texture(path)
+		var icon: AtlasTexture = null
+		if source != null:
+			icon = AtlasTexture.new()
+			icon.atlas = source
+			icon.region = Rect2(source.get_image().get_used_rect())
+		_site_icon_cache[path] = icon
+	return _site_icon_cache[path] if _site_icon_cache[path] != null else _get_hud_icon("icon_shelter")
 
 
 ## 내용이 있는 구획에만 구분선을 보여 준다.
@@ -8662,6 +8677,8 @@ func update_tile_info(summary: Dictionary) -> void:
 			_tile_poi_label.add_theme_color_override("font_color", COLOR_WARN if bool(_focused_site.get("is_danger", false)) else COLOR_OK)
 			_tile_poi_label.visible = not _tile_poi_label.text.is_empty()
 		_tile_site_label.text = "\n".join(_focused_site.get("lines", PackedStringArray()))
+		if not _focused_site.is_empty():
+			(_tile_poi_row.get_child(0) as TextureRect).texture = _get_site_icon(coord)
 		_tile_site_scroll.scroll_vertical = 0
 
 	# 3단: 적·좀비·생존자 슬롯 (존재 시에만 노출)

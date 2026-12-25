@@ -6701,6 +6701,28 @@ func _test_site_info(gs_script: GDScript, hud_script: GDScript) -> void:
 				assert(root.get_visible_rect().encloses(rect), "%s 설명이 화면을 벗어남: %s %s %s" % [kind, screen, locale, rect])
 				if locale != "ko":
 					assert(not _has_hangul(tr(text)) and not _has_hangul(tr(hud._focused_site["title"])) and not text.contains("ui."), "%s 시설 설명에 한국어가 남음: %s" % [locale, tr(text)])
+
+	# 시설 칸의 그림은 지도에 그리는 그 그림이고, 칸을 바꾸면 따라 바뀐다
+	var site_icon: TextureRect = hud._tile_poi_row.get_child(0)
+	var seen_art: Dictionary = {}
+	for kind: StringName in pois + others:
+		_place_test_site(grid, gs, spot, kind)
+		read_site.call()
+		var art: AtlasTexture = site_icon.texture as AtlasTexture
+		assert(art != null and art.region.has_area() and Rect2(Vector2.ZERO, art.atlas.get_size()).encloses(art.region), "시설 그림이 없음: %s" % kind)
+		var expected: String = {&"merchant": "piece_merchant", &"camp": "poi_survivor_camp", &"evac": "token_evac_point"}.get(kind, "poi_%s" % kind)
+		assert(art.atlas.resource_path.get_file() == expected + ".png" and not seen_art.has(art.atlas.resource_path), "시설과 그림이 어긋남: %s → %s" % [kind, art.atlas.resource_path])
+		seen_art[art.atlas.resource_path] = true
+		hud.toggle_info_popover("tile:facility")
+		assert(hud._popover_icon.texture == art, "설명 창의 그림도 같아야 함: %s" % kind)
+		hud.close_info_popover()
+	assert(site_icon.custom_minimum_size.x >= 34.0 and site_icon.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED, "시설 그림은 34 이상이고 비율을 지켜야 함")
+	var other_spot: Vector2i = Vector2i(1, 0)
+	_place_test_site(grid, gs, spot, &"house")
+	grid.set_tile_poi(other_spot, &"windmill")
+	for pick: Array in [[spot, "poi_house.png"], [other_spot, "poi_windmill.png"], [spot, "poi_house.png"]]:
+		hud.update_tile_info(grid.get_tile_summary(pick[0], gs))
+		assert((site_icon.texture as AtlasTexture).atlas.resource_path.get_file() == pick[1], "다른 칸을 고르면 그림이 바뀌어야 함: %s" % pick[1])
 	hud.set_locale_code("ko")
 	root.size = old_size
 	_free_board(board)
