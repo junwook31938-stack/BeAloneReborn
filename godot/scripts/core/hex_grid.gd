@@ -996,6 +996,8 @@ func clear_player_trail(radius: int) -> int:
 ## 이미 적이 있는 칸이면 같은 말에 합치고, 빈 칸이면 그대로 놓는다.
 func _join_tile_entity(coord: Vector2i, ent: Dictionary) -> void:
 	var present: Dictionary = get_hostile_entity_at(coord)
+	if not present.is_empty():
+		SightingSystem.forget(self, ent)
 	(_tiles[coord] as Dictionary)["entity"] = ent if present.is_empty() else build_entity_group(get_entity_members(present) + get_entity_members(ent), present)
 
 
@@ -1120,7 +1122,7 @@ func advance_enemies_turn(steps_override: int = -1, ambush_avoid_chance: float =
 			_update_last_seen(ent, dest)
 			if was_visible and get_visibility(dest) != VisibilityState.VISIBLE: # 시야 밖으로 나가는 모습을 봤다
 				SightingSystem.remember(self, dest)
-				ent["seen_at"] = dest
+				ent["seen_id"] = get_hostile_entity_at(dest)["seen_id"]
 
 			if cur_coord == player_coord:
 				encounter_list.append({
@@ -1224,6 +1226,8 @@ func _spring_trap(coord: Vector2i, ent: Dictionary) -> Dictionary:
 	var hp_left: int = maxi(0, max_hp - int(victim["hp_damage"]))
 	if hp_left <= 0:
 		members.remove_at(0)
+		if members.is_empty() and get_visibility(coord) == VisibilityState.VISIBLE:
+			SightingSystem.forget(self, ent)
 	return {
 		"coord": coord, "damage": TRAP_DAMAGE, "hp_left": hp_left, "max_hp": max_hp, "killed": hp_left <= 0,
 		"uses_left": uses_left, "broken": is_broken, "victim": victim, "entity": build_entity_group(members, ent),
@@ -2362,6 +2366,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"river_mask": 0,
 			"road_mask": 0,
 			"entity": {},
+			"sighting": SightingSystem.get_at(self, coord),
 			"provides_cover": false,
 			"cover_label": "",
 			"vision_penalty": 0,
@@ -3173,6 +3178,7 @@ func reveal_area(center: Vector2i, radius: int) -> int:
 			if int(tile.get("visibility", VisibilityState.UNEXPLORED)) == VisibilityState.UNEXPLORED:
 				revealed += 1
 			tile["visibility"] = VisibilityState.VISIBLE
+	SightingSystem.refresh(self)
 	_discover_specials(get_game_state())
 	visibility_changed.emit()
 	return revealed
@@ -3196,8 +3202,6 @@ func export_tile_progress() -> Dictionary:
 			ent_export["planned_path"] = serialized_path
 		if ent_export.get("last_seen_coord", null) is Vector2i:
 			ent_export["last_seen_coord"] = [ent_export["last_seen_coord"].x, ent_export["last_seen_coord"].y]
-		if ent_export.get("seen_at", null) is Vector2i:
-			ent_export["seen_at"] = [ent_export["seen_at"].x, ent_export["seen_at"].y]
 		tiles_payload[coord_key] = {
 			"terrain": String(tile.get("terrain", TERRAIN_PLAIN)),
 			"visibility": int(tile.get("visibility", VisibilityState.UNEXPLORED)),
@@ -3327,9 +3331,8 @@ func import_tile_progress(data: Dictionary) -> bool:
 					set_tile_entity_members(coord, saved_members)
 				if bool(ed.get("fresh", false)):
 					((_tiles[coord] as Dictionary)["entity"] as Dictionary)["fresh"] = true
-				var raw_mark: Variant = ed.get("seen_at", null)
-				if raw_mark is Array and (raw_mark as Array).size() >= 2:
-					((_tiles[coord] as Dictionary)["entity"] as Dictionary)["seen_at"] = Vector2i(int(raw_mark[0]), int(raw_mark[1]))
+				if ed.has("seen_id") and not get_hostile_entity_at(coord).is_empty():
+					((_tiles[coord] as Dictionary)["entity"] as Dictionary)["seen_id"] = int(ed["seen_id"])
 				var raw_seen: Variant = ed.get("last_seen_coord", null)
 				if raw_seen is Array and (raw_seen as Array).size() >= 2:
 					((_tiles[coord] as Dictionary)["entity"] as Dictionary)["last_seen_coord"] = Vector2i(int(raw_seen[0]), int(raw_seen[1]))

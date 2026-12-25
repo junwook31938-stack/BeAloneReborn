@@ -2519,7 +2519,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	_test_sanity_and_infection(gs_script, hud_script, forage_script)
 	_test_bag_limits_and_overflow(gs_script, hud_script, forage_script)
 	_test_bag_gear_and_relic_tab(gs_script, hud_script)
-	_test_sightings(gs_script, hud_script)
+	await _test_sightings(gs_script, hud_script)
 
 
 # 39) V2-15: 모든 로드 경로에서 시점·선택·타일 정보가 저장된 칸으로 복원되고 방문 횟수는 늘지 않는다
@@ -7674,6 +7674,7 @@ func _test_sightings(gs_script: GDScript, hud_script: GDScript) -> void:
 	var gs = board["gs"]
 	var hud = board["hud"]
 	var home: Vector2i = Vector2i(2, 0)
+	await process_frame
 	grid.set_player_coord(Vector2i.ZERO)
 	grid.set_tile_entity(home, &"zombie", "좀비", "낮음", [Vector2i(3, 0)])
 	assert(grid.sightings.is_empty() and SightingSystem.get_at(grid, home).is_empty(), "보이는 적에게는 표시가 없어야 함")
@@ -7687,7 +7688,7 @@ func _test_sightings(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(grid.get_hostile_entity_at(home).is_empty() and grid.sightings.keys() == [home], "안 보이는 적의 이동이 표시로 새어 나가면 안 됨")
 	var saved: Dictionary = JSON.parse_string(JSON.stringify(grid.export_tile_progress()))
 	var loaded: HexGrid = HexGrid.new(gs)
-	assert(loaded.import_tile_progress(saved) and loaded.sightings == grid.sightings and loaded.get_hostile_entity_at(Vector2i(3, 0)).get("seen_at") == home, "표시는 저장하고 불러와도 같아야 함")
+	assert(loaded.import_tile_progress(saved) and loaded.sightings == grid.sightings and loaded.get_hostile_entity_at(Vector2i(3, 0)).get("seen_id") == grid.sightings[home]["id"], "표시는 저장하고 불러와도 같아야 함")
 	saved.erase("sightings")
 	assert(loaded.import_tile_progress(saved) and loaded.sightings.is_empty(), "표시가 없던 예전 저장도 불러와야 함")
 
@@ -7700,10 +7701,10 @@ func _test_sightings(gs_script: GDScript, hud_script: GDScript) -> void:
 	grid.set_tile_entity(home, &"raider", "약탈꾼", "보통")
 	grid.set_player_coord(Vector2i(-2, 0))
 	grid.set_tile_entity_members(Vector2i(-2, 1), HexGrid.get_entity_members(grid.get_hostile_entity_at(home)))
-	(grid._tiles[Vector2i(-2, 1)] as Dictionary)["entity"]["seen_at"] = home
+	(grid._tiles[Vector2i(-2, 1)] as Dictionary)["entity"]["seen_id"] = grid.sightings[home]["id"]
 	grid.clear_tile_entity(home)
 	SightingSystem.refresh(grid)
-	assert(grid.sightings.is_empty() and not grid.get_hostile_entity_at(Vector2i(-2, 1)).has("seen_at"), "다시 만난 적의 표시는 지워져야 함")
+	assert(grid.sightings.is_empty() and not grid.get_hostile_entity_at(Vector2i(-2, 1)).has("seen_id"), "다시 만난 적의 표시는 지워져야 함")
 	grid.clear_tile_entity(Vector2i(-2, 1))
 
 	# 눈앞에서 시야 밖으로 나가면 나간 칸에 남고, 날이 지나면 잊는다
@@ -7717,5 +7718,40 @@ func _test_sightings(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(SightingSystem.get_at(grid, Vector2i(3, 0)).is_empty(), "오래된 표시는 보이지 않아야 함")
 	grid.update_visibility()
 	assert(grid.sightings.is_empty(), "오래된 표시는 지워져야 함")
+	grid.clear_tile_entity(Vector2i(3, 0))
+
+	# 아직 가 보지 않은 칸으로 나가도 지도와 타일 정보가 같은 것을 알린다
+	(grid._tiles[Vector2i(3, 0)] as Dictionary)["visibility"] = HexGrid.VisibilityState.UNEXPLORED
+	grid.set_tile_entity(home, &"zombie", "좀비", "낮음", [Vector2i(3, 0)])
+	grid.advance_enemies_turn(1)
+	hud.update_tile_info(grid.get_tile_summary(Vector2i(3, 0)))
+	assert(grid.get_visibility(Vector2i(3, 0)) == HexGrid.VisibilityState.UNEXPLORED and hud._tile_entity_label.visible and hud._tile_entity_label.text.contains("마지막으로 본 곳"), "미탐사 칸의 표시도 무엇인지 알려야 함")
+
+	# 정찰로 그 칸을 밝히면 바로 지워진다
+	grid.clear_tile_entity(Vector2i(3, 0))
+	grid.reveal_area(Vector2i(3, 0), 0)
+	assert(grid.sightings.is_empty(), "정찰로 확인한 칸의 표시는 지워져야 함")
+
+	# 같은 칸에 다른 적의 표시가 새로 남으면, 먼저 있던 적을 다시 봐도 새 표시는 남는다
+	grid.set_player_coord(Vector2i(-2, 0))
+	grid.set_tile_entity(home, &"zombie", "좀비", "낮음")
+	SightingSystem.remember(grid, home)
+	var first: Dictionary = grid.get_hostile_entity_at(home).duplicate(true)
+	grid.set_tile_entity(home, &"raider", "약탈꾼", "보통")
+	SightingSystem.remember(grid, home)
+	SightingSystem.forget(grid, first)
+	assert(grid.sightings.keys() == [home] and grid.sightings[home]["type"] == "raider", "다른 적의 새 표시를 지우면 안 됨")
+
+	# 덫에 걸려 눈앞에서 쓰러지거나 플레이어 칸에서 합쳐진 적의 표시는 지워진다
+	var seen_raider: Dictionary = grid.get_hostile_entity_at(home).duplicate(true)
+	seen_raider["type"] = "zombie"
+	seen_raider["members"] = []
+	seen_raider["hp_damage"] = 999
+	(grid._tiles[Vector2i(-1, 0)] as Dictionary)["trap"] = 1
+	assert((grid._spring_trap(Vector2i(-1, 0), seen_raider)["entity"] as Dictionary).is_empty() and grid.sightings.is_empty(), "덫에 쓰러진 적의 표시는 지워져야 함")
+	SightingSystem.remember(grid, home)
+	grid.set_tile_entity(Vector2i(-2, 0), &"zombie", "좀비", "낮음")
+	grid._join_tile_entity(Vector2i(-2, 0), grid.get_hostile_entity_at(home).duplicate(true))
+	assert(grid.sightings.is_empty(), "합쳐진 적의 표시는 지워져야 함")
 	_free_board(board)
 	print("[PASS] 마지막으로 본 적의 표시 확인")
