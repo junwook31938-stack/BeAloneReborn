@@ -2109,6 +2109,7 @@ func _initialize() -> void:
 	_test_new_tools(gs_script, hud_script)
 	_test_relics(gs_script, hud_script)
 	_test_endings(gs_script, hud_script)
+	_test_record_day_text(gs_script, hud_script)
 	await _test_mockup_windows(gs_script, hud_script)
 	await _test_dice_roll(gs_script, hud_script)
 	await _test_screen_language(gs_script, hud_script)
@@ -4105,6 +4106,39 @@ func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
 	_free_board(b)
 	_cleanup_file(hist)
 	print("[PASS] 55. 특수 엔딩 4종 조건·결과·기록 확인")
+
+
+## 예전에 저장한 기록도 볼 때 고른 언어의 일차 표현으로 나온다. 기록 파일에는 일차가 숫자로만 들어 있다
+func _test_record_day_text(gs_script: GDScript, hud_script: GDScript) -> void:
+	var hist: String = "user://smoke_history_old_format.json"
+	var samples: String = JSON.stringify([ # schema_version과 ending_id가 없던 때의 형식
+		{"day": 23, "state": "victory", "end_reason": "생존자 팀 합류", "ending_id": "survivors"},
+		{"day": 5, "state": "victory", "end_reason": "5일 생존 달성"},
+		{"day": 7, "state": "game_over", "end_reason": "HP 소진 · 굶주림"},
+	])
+	var file: FileAccess = FileAccess.open(hist, FileAccess.WRITE)
+	file.store_string(samples)
+	file.close()
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	hud._run_history_path = hist
+	hud._ensure_main_menu_overlay()
+	var expected: Dictionary = {
+		"ko": ["#1 [승리 · 생존자 팀 합류] 23일차 · 생존자 팀 합류", "#2 [승리 · 목표 기간 생존] 5일차 · 5일 생존 달성", "#3 [사망] 7일차 · HP 소진 · 굶주림"],
+		"en": ["#1 [Victory · Joined the Survivors] Day 23 · Joined the survivors", "#2 [Victory · Survived to the Goal] Day 5 · Survived 5 days", "#3 [Died] Day 7 · Out of HP · Starvation"],
+		"ja": ["#1 [勝利 · 生存者チームに合流] 23日目 · 生存者チームに合流", "#2 [勝利 · 目標期間の生存] 5日目 · 5日生存達成", "#3 [死亡] 7日目 · 体力が尽きた · 餓死"],
+	}
+	for locale: String in expected:
+		hud.set_locale_code(locale)
+		hud._refresh_menu_history_display()
+		var label: Label = hud._menu_history_label
+		var shown: PackedStringArray = label.atr(label.text).split("\n").slice(1)
+		assert(Array(shown) == expected[locale], "%s 기록의 일차 표기 불일치: %s" % [locale, shown])
+	assert(FileAccess.get_file_as_string(hist) == samples, "기록을 보기만 해서는 파일이 바뀌면 안 됨")
+	hud.set_locale_code("ko")
+	_free_board(board)
+	_cleanup_file(hist)
+	print("[PASS] 79. 예전 기록의 일차 표기 한·영·일 확인")
 
 
 func _make_ending_board(gs_script: GDScript, hud_script: GDScript, hist: String) -> Dictionary:

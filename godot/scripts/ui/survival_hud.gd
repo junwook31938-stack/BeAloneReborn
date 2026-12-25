@@ -12032,12 +12032,12 @@ func _refresh_menu_history_display() -> void:
 		var e: Dictionary = entries[idx] as Dictionary
 		var st: String = str(e.get("state", "ended"))
 		var st_label: String = "승리 · %s" % _get_ending_title(_get_entry_ending_id(e)) if st == "victory" else ("사망" if st == "game_over" else "중단")
-		lines.append("#%d [%s] Day %d · %s" % [
+		lines.append(_tr("ui.record.line", "#%d [%s] %d일차 · %s", [
 			idx + 1,
 			st_label,
 			int(e.get("day", 1)),
 			str(e.get("end_reason", "")),
-		])
+		]))
 	_menu_history_label.text = "\n".join(lines)
 
 
