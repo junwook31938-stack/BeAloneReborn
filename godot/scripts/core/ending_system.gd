@@ -184,39 +184,9 @@ static func _find_food(state: Node) -> int:
 	return _find_card(state, func(card: Dictionary) -> bool: return ForagingSystem.get_item_category(card) == ForagingSystem.ITEM_CATEGORY_FOOD)
 
 
-## 맵 이벤트와 같은 모양의 선택지. 화면과 판정은 맵 이벤트의 것을 그대로 쓴다.
+## 맵 이벤트와 같은 모양의 선택지. 화면과 판정은 맵 이벤트의 것을 그대로 쓴다. 형식은 EventChoices 참고.
 static func build_offer(event_id: StringName, state: Node, coord: Vector2i) -> Dictionary:
 	var def: Dictionary = STORY_EVENTS[event_id]
-	var progress: Dictionary = state.get("ending_progress")
-	var safe: Dictionary = {}
-	var risky: Dictionary = {}
-	match event_id:
-		EVENT_SURVIVORS:
-			var trust_note: String = "신뢰도 %d/%d" % [int(progress["trust"]), TRUST_GOAL]
-			var food_index: int = _find_food(state)
-			if food_index >= 0:
-				safe = {"label": "식량 나누기", "hint": "%s 1장 소모 · 신뢰도+1 · 정신력+4 (%s)" % [ForagingSystem.get_item_label((state.call("get_cards") as Array)[food_index], false), trust_note]}
-			else:
-				safe = {"label": "인사만 나누기", "hint": "나눌 식량이 없음 · 정신력+2 (%s)" % trust_note}
-			risky = {"label": "함께 수색하기", "hint": "신뢰도+2 · 붕대 · 실패 시 신뢰도 그대로, 정신력-6, 소음 2", "outcomes": [
-				{"kind": &"success", "text": "신뢰도+2 · 붕대"},
-				{"kind": &"fail", "text": "신뢰도 그대로 · 정신력-6 · 소음 2"},
-			]}
-		EVENT_LAB:
-			safe = {"label": "물러나기", "tag": "대기", "hint": "변화 없음 · 재료를 모아 다시 올 수 있음"}
-			risky = {"label": "백신 만들기", "tag": "연구", "hint": "%s · AP-%d · 재료 소모" % [format_research_needs(state), LAB_AP]}
-			if not has_research_materials(state):
-				risky["disabled"] = true
-				risky["hint"] = "재료 부족 · %s" % format_research_needs(state)
-			elif not bool(state.call("can_consume_ap", LAB_AP)):
-				risky["disabled"] = true
-				risky["hint"] = "행동력 부족 · %s" % format_research_needs(state)
-		EVENT_MUTATION:
-			safe = {"label": "억누르기", "hint": "감염-15 · 체력-10 · 정신력-5"}
-			risky = {"label": "받아들이기", "hint": "변이 단계+1 (%d/%d) · 체력-10 · 실패 시 체력-30, 감염+10" % [int(progress["mutations"]), MUTATION_GOAL], "outcomes": [
-				{"kind": &"success", "text": "변이 단계+1 (%d/%d) · 체력-10" % [int(progress["mutations"]), MUTATION_GOAL]},
-				{"kind": &"fail", "text": "변이 단계 그대로 · 체력-30 · 감염+10"},
-			]}
 	var check_options: Dictionary = {}
 	if def.has("check"): # 연구소는 조건만 갖추면 주사위 없이 성공한다
 		var check: Dictionary = def["check"]
@@ -231,67 +201,103 @@ static func build_offer(event_id: StringName, state: Node, coord: Vector2i) -> D
 		"description": def["description"],
 		"threat": def["threat"],
 		"art_path": def["art_path"],
-		"choices": {&"safe": safe, &"risky": risky},
+		"choices": EventChoices.prepare(_build_choices(event_id, state), state),
 		"check_type": event_id,
 		"check_options": check_options,
 		"combat_on_fail": false,
 	}
 
 
+static func _build_choices(event_id: StringName, state: Node) -> Dictionary:
+	var progress: Dictionary = state.get("ending_progress")
+	match event_id:
+		EVENT_SURVIVORS:
+			var trust_note: String = "신뢰도 %d/%d" % [int(progress["trust"]), TRUST_GOAL]
+			var share: Dictionary = {"label": "식량 나누기", "effect": {"stress": -4}, "notes": ["신뢰도+1", trust_note]}
+			var food_index: int = _find_food(state)
+			if food_index >= 0:
+				share["items"] = {str((state.call("get_cards") as Array)[food_index]["id"]): 1}
+			else:
+				share["item_costs"] = [{"id": "", "icon": "icon_food", "label": "아무 식량", "have": 0, "need": 1, "consumed": true}]
+			return {
+				&"risky": {
+					"label": "함께 수색하기", "check": true, "effect": {"hunger": -2, "thirst": -2}, "reward": {"cards": ["bandage"]},
+					"notes": [trust_note], "success": ["신뢰도+2"], "fail": {"stress": 6, "noise": SURVIVOR_FAIL_NOISE, "texts": ["신뢰도 그대로"]},
+				},
+				&"share": share,
+				&"safe": {"label": "인사만 나누기", "effect": {"stress": -2}},
+			}
+		EVENT_LAB:
+			var costs: Array = []
+			for need: Dictionary in get_research_needs(state):
+				costs.append({"id": need["id"], "icon": "medkit", "label": need["label"], "have": need["have"], "need": need["need"], "consumed": true})
+			return {
+				&"risky": {"label": "백신 만들기", "effect": {"ap": -LAB_AP}, "item_costs": costs},
+				&"safe": {"label": "물러나기", "notes": ["재료를 모아 다시 올 수 있음"]},
+			}
+	# 변이: 몸 안에서 일어나는 일이라 물러날 수 없다
+	var stage: String = "변이 단계 %d/%d" % [int(progress["mutations"]), MUTATION_GOAL]
+	return {
+		&"risky": {
+			"label": "받아들이기", "forced": true, "check": true, "effect": {"hp": -10},
+			"notes": [stage], "success": ["변이 단계+1"], "fail": {"hp": -20, "infection": 10, "texts": ["변이 단계 그대로"]},
+		},
+		&"medicine": {"label": "진통제로 버티기", "items": {"painkiller": 1}, "effect": {"hp": -4, "stress": 2, "infection": -15}},
+		&"safe": {"label": "억누르기", "forced": true, "effect": {"hp": -10, "stress": 5, "infection": -15}},
+	}
+
+
 ## 선택 결과를 적용한다. 반환 형식은 맵 이벤트 결과창이 읽는 것과 같다.
 static func resolve(event_id: StringName, choice: StringName, is_success: bool, state: Node, foraging: ForagingSystem, coord: Vector2i) -> Dictionary:
 	var progress: Dictionary = state.get("ending_progress")
-	var is_risky: bool = choice == ForagingSystem.EVENT_CHOICE_RISKY
-	var deltas: Dictionary = {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0, "infection": 0}
+	var choices: Dictionary = EventChoices.prepare(_build_choices(event_id, state), state)
+	var choice_key: StringName = EventChoices.normalize(choices, choice)
+	var meta: Dictionary = choices[choice_key]
+	if bool(meta["disabled"]):
+		var is_ap: bool = (meta["lacks"] as Array).all(func(lack: Dictionary) -> bool: return lack.get("key", "") == "ap")
+		return {"ok": false, "reason": &"insufficient_ap" if is_ap else &"missing_materials"}
+	var is_failed: bool = bool(meta.get("check", false)) and not is_success
+	var fail: Dictionary = meta["fail"] if is_failed else {}
+	var effect: Dictionary = meta.get("effect", {}) as Dictionary
+	var research_items: Array = LAB_ITEMS + _get_medicine_kinds(state).slice(0, int(state.call("get_vaccine_medicine_kinds"))) if event_id == EVENT_LAB else []
+
+	var used_items: Array[String] = EventChoices.pay(meta, state)
+	if is_failed:
+		EventChoices.apply_vitals(fail, state)
+	var deltas: Dictionary = {}
+	for key: String in ["hp", "stress", "hunger", "thirst", "infection"]:
+		deltas[key] = int(effect.get(key, 0)) + int(fail.get(key, 0))
 	var added: Array[Dictionary] = []
-	var noise: Dictionary = {}
+	if not is_failed:
+		for card_id: String in (meta.get("reward", {}) as Dictionary).get("cards", []) as Array:
+			var card: Dictionary = foraging.build_reward_card(card_id)
+			if bool(state.call("add_card", card, true)):
+				added.append(card)
+	var noise: Dictionary = foraging.make_noise(int(fail.get("noise", 0)), coord, &"event", true, state)
+
 	var note: String = ""
 	match event_id:
 		EVENT_SURVIVORS:
 			progress["survivor_day"] = int(state.get("day"))
 			state.call("increment_run_record", "survivors_met", 1)
-			var food_index: int = _find_food(state)
-			if is_risky and is_success:
-				progress["trust"] = int(progress["trust"]) + 2
-				var card: Dictionary = foraging.build_reward_card("bandage")
-				if bool(state.call("add_card", card, true)):
-					added.append(card)
-			elif is_risky:
-				deltas["stress"] = 6
-				noise = foraging.make_noise(SURVIVOR_FAIL_NOISE, coord, &"event", true, state)
-			elif food_index >= 0:
-				state.call("remove_card_at", food_index)
+			if choice_key == &"share":
 				progress["trust"] = int(progress["trust"]) + 1
-				deltas["stress"] = -4
-			else:
-				deltas["stress"] = -2
+			elif choice_key == &"risky" and is_success:
+				progress["trust"] = int(progress["trust"]) + 2
 			note = "신뢰도 %d/%d" % [int(progress["trust"]), TRUST_GOAL]
 		EVENT_LAB:
-			if is_risky:
-				if not has_research_materials(state):
-					return {"ok": false, "reason": &"missing_materials"}
-				if not bool(state.call("consume_ap", LAB_AP)):
-					return {"ok": false, "reason": &"insufficient_ap"}
-				for item_id: String in LAB_ITEMS + _get_medicine_kinds(state).slice(0, int(state.call("get_vaccine_medicine_kinds"))):
-					state.call("remove_card_by_id", item_id)
+			if choice_key == &"risky":
+				for item_id: String in research_items:
+					if bool(state.call("remove_card_by_id", item_id)):
+						used_items.append(item_id)
 				progress["vaccine_made"] = true
 				note = "백신 완성"
 		EVENT_MUTATION:
-			deltas["hp"] = -10
-			if not is_risky:
-				deltas["infection"] = -15
-				deltas["stress"] = 5
-			elif is_success:
+			if choice_key == &"risky" and is_success:
 				progress["mutations"] = int(progress["mutations"]) + 1
-			else:
-				deltas["hp"] = -30
-				deltas["infection"] = 10
 			note = "변이 단계 %d/%d" % [int(progress["mutations"]), MUTATION_GOAL]
-	state.call("apply_vital_deltas", deltas["hp"], deltas["stress"], 0, 0)
-	if deltas["infection"] != 0:
-		state.call("modify_infection", deltas["infection"])
 	return {
 		"triggered": true, "ok": true, "reason": &"", "coord": coord,
-		"event_id": event_id, "choice": choice, "title": STORY_EVENTS[event_id]["title"],
-		"added_cards": added, "skipped_cards": [], "noise": noise, "vital_deltas": deltas, "story_note": note,
+		"event_id": event_id, "choice": choice_key, "title": STORY_EVENTS[event_id]["title"],
+		"added_cards": added, "skipped_cards": [], "used_items": used_items, "noise": noise, "vital_deltas": deltas, "story_note": note,
 	}

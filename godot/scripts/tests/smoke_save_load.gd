@@ -411,8 +411,7 @@ func _initialize() -> void:
 		and hud_run._backpack_button.disabled
 		and hud_run._wash_button.disabled
 		and hud_run._campfire_button.disabled
-		and hud_run._event_safe_button.disabled
-		and hud_run._event_risky_button.disabled,
+		and hud_run._event_choice_views.keys().all(func(key: StringName) -> bool: return hud_run.get_event_choice_button(key).disabled),
 		"승리 시 Reset/Retry 외 행동·카드·이벤트 버튼은 모두 잠겨야 함"
 	)
 
@@ -434,7 +433,7 @@ func _initialize() -> void:
 		var end_size: Vector2 = hud_run._game_over_box.get_combined_minimum_size()
 		assert(end_size.x <= end_vp.x and end_size.y <= end_vp.y * 0.72 and end_size.x > end_size.y, "게임 오버 창은 가로로 길고, 글이 길어도 화면 높이의 72%% 안에 들어와야 함: %s" % end_size)
 	hud_run.apply_responsive_layout()
-	assert(hud_run._forage_button.disabled and hud_run._backpack_button.disabled and hud_run._event_safe_button.disabled, "게임오버 시 행동·배낭·이벤트 버튼은 잠겨야 함")
+	assert(hud_run._forage_button.disabled and hud_run._backpack_button.disabled and hud_run._event_choice_views.keys().all(func(key: StringName) -> bool: return hud_run.get_event_choice_button(key).disabled), "게임오버 시 행동·배낭·이벤트 버튼은 잠겨야 함")
 
 	# 최종 Reset / Retry 후 상태·요약·패널·버튼 복구 확인
 	assert(hud_run.trigger_reset_retry(), "종료 후 Reset/Retry 실행 실패")
@@ -2137,6 +2136,7 @@ func _initialize() -> void:
 	_test_traders(gs_script, hud_script)
 	await _test_first_guide(gs_script, hud_script)
 	await _test_event_window(gs_script, hud_script)
+	_test_event_choices(gs_script, hud_script)
 	await _test_pre_combat_dice(gs_script, hud_script)
 	await _test_traces_and_noise(gs_script, hud_script)
 
@@ -2228,8 +2228,10 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud._record_run_end_if_dead()
 	assert(gs.load_run_history(hist_path).size() == 1, "같은 런의 사망은 중복 기록되면 안 됨")
 	assert(bool(hud.trigger_load(TEST_SAVE_PATH).get("ok", false)) and gs.is_alive(), "사망 후 로드 실패")
-	gs.set_hp(5)
-	assert(hud.present_map_event(forage.roll_map_event_offer(Vector2i.ZERO, &"move", &"noise_trap", 1.0)), "이벤트 제시 실패")
+	gs.set_hp(4)
+	var deadly: Dictionary = forage.roll_map_event_offer(Vector2i.ZERO, &"move", &"noise_trap", 1.0)
+	deadly["check_options"]["forced_die"] = 1
+	assert(hud.present_map_event(deadly), "이벤트 제시 실패")
 	hud.trigger_resolve_map_event(&"risky")
 	assert(not gs.is_alive() and gs.load_run_history(hist_path).size() == 2, "이벤트 사망이 기록되어야 함")
 	hud.free()
@@ -2317,7 +2319,8 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(grid.get_tile_event_info(ev_c)["state"] == &"", "미탐사 타일은 이벤트 존재를 알리면 안 됨")
 	(grid._tiles[ev_c] as Dictionary)["visibility"] = hex_script.VisibilityState.VISIBLE
 	assert(bool(hud2._try_run_map_event(ev_c, &"move").get("triggered", false)) and hud2.has_pending_map_event(), "마커 타일 진입 시 해당 이벤트가 발생해야 함")
-	assert(_get_label_texts(hud2._event_safe_rows).contains("갈증+15") and not _get_label_texts(hud2._event_safe_rows).contains("체력") and _get_label_texts(hud2._event_risky_rows).contains("체력-5") and not hud2._event_desc_label.text.contains("A:"), "선택지 효과는 각 버튼에 나뉘어 표시되어야 함")
+	var safe_text: String = _get_label_texts(hud2._event_choice_views[&"safe"]["root"])
+	assert(safe_text.contains("+15") and safe_text.contains("+1") and _get_label_texts(hud2._event_choice_views[&"risky"]["costs"]).contains("-4") and not hud2._event_desc_label.text.contains("A:"), "선택지 비용은 각 버튼에 나뉘어 표시되어야 함: %s" % safe_text)
 	hud2.trigger_resolve_map_event(&"safe")
 	assert(grid.get_tile_event_info(ev_c)["state"] == &"consumed", "선택 완료 후 마커가 소진되어야 함")
 	assert(not hud2._try_run_map_event(ev_c, &"move").get("triggered", true), "소진된 이벤트는 재발생하면 안 됨")
@@ -2356,7 +2359,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	forage.traces = 20
 	assert(forage.resolve_tracker_event(&"risky", Vector2i.ZERO, gs, 0.9)["traces_delta"] == -7, "방어 태세 시 흔적 -35%여야 함")
 	hud2._encounter_queued = true
-	assert(hud2._flush_encounter() and hud2.has_pending_map_event() and not hud2.is_manual_combat_active() and hud2._event_safe_button.text == "불 끄고 숨기" and is_equal_approx(hud2._event_art_frame.custom_minimum_size.aspect(), 16.0 / 9.0) and hud2._pending_map_event["title"] == "흔적을 따라온 적", "흔적을 따라온 적은 전투 대신 16:9 그림 창으로 열려야 함")
+	assert(hud2._flush_encounter() and hud2.has_pending_map_event() and not hud2.is_manual_combat_active() and _get_label_texts(hud2._event_choice_views[&"safe"]["costs"]).contains("불 끄고 숨기") and is_equal_approx(hud2._event_art_frame.custom_minimum_size.aspect(), 16.0 / 9.0) and hud2._pending_map_event["title"] == "흔적을 따라온 적", "흔적을 따라온 적은 전투 대신 16:9 그림 창으로 열려야 함")
 	var noise_ev: Dictionary = hud2.trigger_resolve_map_event(&"risky")
 	assert(forage.traces > 0 and bool(noise_ev["combat_triggered"]) == hud2.is_manual_combat_active(), "선택 결과에 따라서만 전투가 열리고 흔적은 일부 남아야 함")
 	hud2.close_manual_combat(true)
@@ -2898,9 +2901,10 @@ func _test_spawn_pressure(gs_script: GDScript, hud_script: GDScript, forage_scri
 	assert(not (duel.advance_enemies_turn()["encounters"] as Array).is_empty(), "다음 턴부터는 공격할 수 있어야 함")
 
 	# 위험 선택지 접근 확률과 안내 문구
-	for spec: Array in [[&"supply_cache", 0.35], [&"noise_trap", 0.35], [&"abandoned_car", 0.35], [&"signal_flare", 0.5], [&"quarantine_crate", 0.5], [&"checkpoint", 0.0], [&"hunting_trail", 0.0], [&"radio_clue", 0.0], [&"shrine_camp", 0.0], [&"well_spring", 0.0]]:
+	for spec: Array in [[&"supply_cache", 0.35], [&"noise_trap", 0.0], [&"abandoned_car", 0.35], [&"signal_flare", 0.5], [&"quarantine_crate", 0.5], [&"checkpoint", 0.0], [&"hunting_trail", 0.0], [&"radio_clue", 0.0], [&"shrine_camp", 0.0], [&"well_spring", 0.0]]:
 		assert(is_equal_approx(forage_script.get_event_approach_chance(spec[0], &"risky"), spec[1]) and forage_script.get_event_approach_chance(spec[0], &"safe") == 0.0, "%s 접근 확률 불일치" % spec[0])
-		assert(forage_script.build_event_choice_hint(spec[0], &"risky").contains("적 접근 가능") == (spec[1] > 0.0) and not forage_script.build_event_choice_hint(spec[0], &"safe").contains("적 접근 가능"), "%s 안내 문구 불일치" % spec[0])
+		var fail_texts: Array = (forage_script._build_event_fail(spec[0], forage_script.get_event_choice(spec[0], &"risky"))["texts"] as Array)
+		assert(fail_texts.has("적 접근 가능") == (spec[1] > 0.0), "%s 안내 문구 불일치" % spec[0])
 	var ev_grid = _make_spawn_grid(hex_script, gs)
 	var ev_forage = forage_script.new(ev_grid, gs, 5)
 	assert(ev_forage.roll_event_approach(&"supply_cache", &"risky", here, 0, gs, 0.35).is_empty(), "접근 확률 경계값과 같으면 나타나면 안 됨")
@@ -3765,7 +3769,7 @@ func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
 			var offer: Dictionary = forage.roll_map_event_offer(Vector2i.ZERO, &"move", event_id)
 			offer["check_options"]["forced_die"] = die
 			hud.present_map_event(offer)
-			assert(_get_label_texts(hud._event_risky_rows).contains("목표 %d" % int(offer["check_options"]["dc"])) and not _get_label_texts(hud._event_safe_rows).contains("목표"), "%s 선택지에 판정 구성이 보여야 함" % event_id)
+			assert(hud._event_choice_views.keys().all(func(key: StringName) -> bool: return _get_label_texts(hud._event_choice_views[key]["detail"]).contains("목표 %d" % int(offer["check_options"]["dc"])) == (key == &"risky")), "%s 선택지에 판정 구성이 보여야 함" % event_id)
 			var res: Dictionary = hud.trigger_resolve_map_event(&"risky")
 			assert(bool(res["check_failed"]) == (die == 1), "%s 주사위 %d 판정 결과 불일치" % [event_id, die])
 			assert(bool(res["combat_triggered"]) == (die == 1 and [&"checkpoint", &"hunting_trail"].has(event_id)), "%s 전투 전환 조건 불일치" % event_id)
@@ -3785,7 +3789,7 @@ func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
 	var pried: Dictionary = forage.roll_check(&"abandoned_car", car, gs)
 	assert(int(pried["tool_bonus"]) == 3 and pried["breakdown"]["tool_source"] == "crowbar" and bool(pried["success"]), "지렛대 +3 하나만 더해져야 함")
 	hud.present_map_event(forage.roll_map_event_offer(Vector2i.ZERO, &"move", &"abandoned_car"))
-	assert(_get_label_texts(hud._event_risky_rows).contains("주사위 + 근력(+2) + 지렛대(+3) / 목표 7"), "판정 문구 불일치: %s" % _get_label_texts(hud._event_risky_rows))
+	assert(_get_label_texts(hud._event_choice_views[&"risky"]["root"]).contains("주사위 + 근력(+2) + 지렛대(+3) / 목표 7"), "판정 문구 불일치: %s" % _get_label_texts(hud._event_choice_views[&"risky"]["root"]))
 	assert(forage_script.get_event_check_options(&"well_spring")["bonus_items"]["grappling_hook"] == 2 and not forage_script.get_event_check_options(&"abandoned_car")["bonus_items"].has("grappling_hook"), "갈고리 보정은 민첩·손재주 판정에만 있어야 함")
 	hud.free()
 	gs.free()
@@ -4028,7 +4032,7 @@ func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
 		gs.add_card({"id": "canned_food"})
 		var offer: Dictionary = ending.build_offer(&"survivor_group", gs, Vector2i.ZERO)
 		offer["check_options"]["forced_die"] = 6
-		assert(hud.present_map_event(offer) and bool(hud.trigger_resolve_map_event(&"risky" if is_risky else &"safe")["ok"]), "생존자 이벤트 실패")
+		assert(hud.present_map_event(offer) and bool(hud.trigger_resolve_map_event(&"risky" if is_risky else &"share")["ok"]), "생존자 이벤트 실패")
 		assert(not ending.should_meet_survivors(gs, 0.0), "같은 날 또 만나면 안 됨")
 		assert(gs.is_victory() == is_risky, "신뢰도 %d에서 엔딩 여부 불일치" % int(gs.ending_progress["trust"]))
 		gs.day += 2
@@ -4046,11 +4050,11 @@ func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(ending.roll_lab_clue(gs, grid, &"city", 0.0) == null, "연구소는 한 곳이어야 함")
 	grid.set_player_coord(lab, true)
 	hud._on_map_player_moved(lab)
-	assert(hud.has_pending_map_event() and hud._event_risky_button.disabled and hud.trigger_resolve_map_event(&"risky")["reason"] == &"missing_materials", "재료가 없으면 합성이 막혀야 함")
+	assert(hud.has_pending_map_event() and hud.get_event_choice_button(&"risky").disabled and hud.trigger_resolve_map_event(&"risky")["reason"] == &"missing_materials", "재료가 없으면 합성이 막혀야 함")
 	hud.trigger_resolve_map_event(&"safe")
 	hud._resume_tile_event()
 	assert(not hud.has_pending_map_event(), "물러난 뒤 같은 자리에서 바로 다시 묻지 않아야 함")
-	assert(hud._research_button.visible and not hud._research_button.disabled and hud.trigger_research()["ok"] and _get_label_texts(hud._event_risky_rows).contains("변이 샘플 0/1"), "연구소에서는 언제든 모자란 재료를 볼 수 있어야 함")
+	assert(hud._research_button.visible and not hud._research_button.disabled and hud.trigger_research()["ok"] and _get_label_texts(hud._event_choice_views[&"risky"]["root"]).contains("변이 샘플 -1 (보유 0)"), "연구소에서는 언제든 모자란 재료를 볼 수 있어야 함")
 	hud.trigger_resolve_map_event(&"safe")
 	# 희귀 아이템 둘과 서로 다른 의약품이 모두 있어야 한다. 같은 약이 여러 장이면 한 종류로 센다
 	gs.refill_ap()
@@ -4837,7 +4841,7 @@ func _test_hunting(gs_script: GDScript, hud_script: GDScript) -> void:
 			assert(not hud.has_pending_map_event() and grid.try_move_to(path[i], gs), "추적 이동 실패")
 			if i == path.size() - 2:
 				assert(grid.last_track_step == &"near" and grid.get_tile_summary(path[-1])["animal"]["state"] == &"animal", "바로 앞에서는 동물이 보여야 함")
-		assert(hud.has_pending_map_event() and _get_label_texts(hud._event_risky_rows).contains("목표 %d" % spec["dc"]), "동물이 있는 칸에서 사냥 창이 열려야 함")
+		assert(hud.has_pending_map_event() and _get_label_texts(hud._event_choice_views[&"risky"]["root"]).contains("목표 %d" % spec["dc"]), "동물이 있는 칸에서 사냥 창이 열려야 함")
 		var before: int = gs.stress
 		hud._pending_map_event["check_options"]["forced_die"] = row[2]
 		var res: Dictionary = hud.trigger_resolve_map_event(row[1])
@@ -5763,7 +5767,7 @@ func _test_special_tiles_and_guns(gs_script: GDScript, hud_script: GDScript) -> 
 		for line: String in hud._describe_special_tile(Vector2i(-3, 0)) + hud._describe_special_tile(spot):
 			texts.append(line)
 		var offer: Dictionary = EndingSystem.build_offer(&"lab_research", gs, Vector2i(-3, 0))
-		for text: String in [offer["description"], offer["choices"][&"safe"]["hint"], offer["choices"][&"risky"]["label"], offer["choices"][&"risky"]["hint"]]:
+		for text: String in [offer["description"], offer["choices"][&"safe"]["notes"][0], offer["choices"][&"risky"]["label"], offer["choices"][&"risky"]["item_costs"][2]["label"]]:
 			texts.append(text)
 		gs.clear_cards()
 		gs.add_card({"id": "ammo_box"}, true)
@@ -6303,14 +6307,20 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 
 	# 표시한 실패 수치와 실제로 적용되는 수치가 같다
 	for event_id: StringName in forage.get_map_event_ids():
-		var fail_text: String = str(forage.build_event_outcomes(event_id, &"risky")[1]["text"])
 		gs.reset_state(false)
+		hud.present_map_event(forage.roll_map_event_offer(here, &"move", event_id))
+		var fail: Dictionary = hud._pending_map_event["choices"][&"risky"]["fail"]
+		var cost: Dictionary = hud._pending_map_event["choices"][&"risky"].get("effect", {})
+		var cost_text: String = _get_label_texts(hud._event_choice_views[&"risky"]["costs"])
+		var detail_text: String = _get_label_texts(hud._event_choice_views[&"risky"]["detail"])
 		var failed: Dictionary = forage.resolve_map_event(event_id, &"risky", here, &"move", gs, true, false)
-		for spec: Array in [["hp", "체력"], ["stress", "정신력"], ["hunger", "허기"], ["thirst", "갈증"], ["infection", "감염"]]:
-			var amount: int = int(failed["vital_deltas"][spec[0]]) * (-1 if spec[0] == "stress" else 1)
-			assert(fail_text.contains("%s%+d" % [spec[1], amount]) if amount != 0 else not fail_text.contains(spec[1]), "%s 실패 안내가 실제와 다름: %s / %s" % [event_id, fail_text, failed["vital_deltas"]])
-		for card: Dictionary in failed["added_cards"]:
-			assert(fail_text.contains(forage.get_item_label(card["id"], false)), "%s 실패 보상 안내 불일치: %s / %s" % [event_id, fail_text, card["id"]])
+		for key: String in ["hp", "stress", "hunger", "thirst", "infection"]:
+			assert(int(failed["vital_deltas"][key]) == int(cost.get(key, 0)) + int(fail.get(key, 0)), "%s 실패 수치가 실제와 다름: %s" % [event_id, key])
+			for shown: Array in [[cost, cost_text], [fail, detail_text]]:
+				var amount: int = EventChoices.get_shown_amount(key, int(shown[0].get(key, 0)))
+				assert(amount == 0 or shown[1].contains("%+d" % amount), "%s 수치가 보이지 않음: %s %d\n%s" % [event_id, key, amount, shown[1]])
+		assert(int((failed["noise"] as Dictionary).get("size", 0)) == int(cost.get("noise", 0)) + int(fail.get("noise", 0)), "%s 소음 안내 불일치" % event_id)
+		hud._clear_pending_map_event()
 
 	# 확률은 여섯 눈의 실제 판정 결과와 같다
 	gs.reset_state(false)
@@ -6319,8 +6329,9 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 		offer["check_options"]["stat_override"] = bonus
 		var expected: int = roundi(clampi(bonus + 1, 0, 6) * 100.0 / 6.0)
 		hud.present_map_event(offer)
-		assert(hud._event_risky_chance.visible and hud._event_risky_chance.text == "성공 %d%%" % expected and not hud._event_safe_chance.visible, "성공 확률 표시 불일치: %s" % hud._event_risky_chance.text)
-		assert(hud._event_risky_chance.get_parent() == hud._event_risky_button.get_parent(), "확률은 버튼 바로 옆에 있어야 함")
+		var chance: Label = hud._event_choice_views[&"risky"]["chance"]
+		assert(chance.visible and chance.text == "성공 %d%%" % expected and not hud._event_choice_views[&"safe"]["chance"].visible, "성공 확률 표시 불일치: %s" % chance.text)
+		assert(chance.get_parent() == hud.get_event_choice_button(&"risky").get_parent().get_parent(), "확률은 버튼 바로 옆에 있어야 함")
 		hud._clear_pending_map_event()
 	for spec: Array in [[29, hud_script.COLOR_WARN], [30, hud_script.COLOR_TEXT], [69, hud_script.COLOR_TEXT], [70, hud_script.COLOR_OK]]:
 		assert(hud_script.get_event_chance_color(spec[0]) == spec[1], "확률 색 경계 불일치: %s" % [spec])
@@ -6349,9 +6360,20 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 				var where: String = "%s %s %s" % [offer["event_id"], locale, screen]
 				var box: Rect2 = hud._event_choice_box.get_global_rect()
 				assert(view.encloses(box) and box.end.y > view.end.y - 30.0, "이벤트 창은 화면 안에서 맨 아래까지 닿아야 함: %s %s" % [where, box])
-				assert(not hud._bottom_action_panel.visible and box.encloses(hud._event_menu_button.get_global_rect()), "이벤트 중에는 행동칸 대신 창 안의 메뉴 버튼이 보여야 함: %s" % where)
-				for button: Button in [hud._event_safe_button, hud._event_risky_button]:
-					assert(box.encloses(button.get_global_rect()), "버튼이 창을 벗어남: %s" % where)
+				assert(not hud._bottom_action_panel.visible, "이벤트 중에는 행동칸이 가려져야 함: %s" % where)
+				var last_end: float = 0.0
+				for key: StringName in hud._event_choice_views:
+					var card: Dictionary = hud._event_choice_views[key]
+					var button_rect: Rect2 = card["button"].get_global_rect()
+					assert(box.encloses(card["root"].get_global_rect()) and button_rect.encloses(card["costs"].get_global_rect()) and button_rect.position.y >= last_end and button_rect.position.x > hud._event_art_frame.get_global_rect().end.x, "선택지가 창이나 버튼을 벗어남: %s %s" % [where, key])
+					last_end = card["root"].get_global_rect().end.y
+				assert(box.end.y - last_end < 40.0, "선택지는 오른쪽 맨 아래에 있어야 함: %s" % where)
+				for label: Node in hud._event_choice_box.find_children("*", "Label", true, false):
+					assert(label.get_theme_font_size("font_size") >= 18, "글자가 너무 작음: %s %s" % [where, label.text])
+				for icon: Node in hud._event_choice_list.find_children("*", "TextureRect", true, false):
+					assert(icon.custom_minimum_size.x >= 34.0, "아이콘이 너무 작음: %s" % where)
+				for label: Node in [hud._event_desc_label, hud._event_hint_label]:
+					assert(not label.is_visible_in_tree() or box.encloses(label.get_global_rect()), "설명이 창을 벗어남: %s" % where)
 				if locale != "ko":
 					assert(hangul.search(tr(_get_label_texts(hud._event_choice_box))) == null, "이벤트 창에 한국어가 남음: %s\n%s" % [where, tr(_get_label_texts(hud._event_choice_box))])
 				hud._clear_pending_map_event()
@@ -6408,6 +6430,116 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud._day_label.text == "22", "무제한 생존일자 표기 불일치: %s" % hud._day_label.text)
 	_free_board(board)
 	print("[PASS] 이벤트 창 성공·실패·확률, 남는 주사위, 알림 닫기, 생존일자 표기 확인")
+
+
+# 이벤트 선택지: 막히지 않음, 표시한 값 = 적용한 값, 고르기 전에는 보상 비공개, 조사 힌트, 함정 범위, 결과 창의 물건
+func _test_event_choices(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var gs = board["gs"]
+	var forage = load("res://scripts/core/foraging_system.gd").new(board["grid"], gs, 9)
+	hud.set_foraging_system(forage)
+	var here: Vector2i = board["grid"].player_coord
+	var make_offers: Callable = func() -> Array[Dictionary]:
+		var offers: Array[Dictionary] = [forage.build_tracker_event_offer(here), forage.build_tracker_event_offer(here, ForagingSystem.NOISE_EVENT_ID)]
+		for event_id: StringName in forage.get_map_event_ids():
+			offers.append(forage.roll_map_event_offer(here, &"move", event_id))
+		for event_id: StringName in EndingSystem.STORY_EVENTS:
+			offers.append(EndingSystem.build_offer(event_id, gs, here))
+		return offers
+
+	# 아무것도 없는 바닥 상태에서도 고를 수 있는 선택지가 남는다. 함정은 드물고 피해가 정해진 범위 안이다
+	gs.reset_state(false)
+	gs.clear_cards()
+	gs.set_hp(1)
+	gs.set_hunger(0)
+	gs.set_thirst(0)
+	gs.set_stress(100)
+	gs.current_ap = 0
+	var sizes: Dictionary = {}
+	for offer: Dictionary in make_offers.call():
+		var metas: Array = (offer["choices"] as Dictionary).values()
+		sizes[metas.size()] = true
+		assert(metas.any(func(meta: Dictionary) -> bool: return not bool(meta["disabled"])), "막다른 이벤트: %s" % offer["event_id"])
+		for meta: Dictionary in metas:
+			if meta.has("trap"):
+				assert(float(meta["trap"]["chance"]) >= 0.03 and float(meta["trap"]["chance"]) <= 0.08 and int(meta["trap"]["hp"]) >= -20, "함정 범위 오류: %s" % offer["event_id"])
+	assert(sizes.has(1) and sizes.has(2) and sizes.has(3) and sizes.has(4), "선택지는 1개부터 4개까지 있어야 함: %s" % [sizes.keys()])
+
+	# 고르기 전 화면과 로그에는 보상 이름이 없고, 조사가 높으면 종류만 보인다
+	for investigation: int in [EventChoices.SENSE_MIN - 1, EventChoices.SENSE_MIN]:
+		gs.reset_state(false)
+		gs.clear_cards()
+		gs.set_base_stat("investigation", investigation)
+		assert(EventChoices.can_sense(gs) == (investigation == EventChoices.SENSE_MIN), "조사 기준 불일치")
+		for offer: Dictionary in make_offers.call():
+			hud.present_map_event(offer)
+			var types: Array[StringName] = EventChoices.get_reward_types(offer["choices"])
+			var shown: String = _get_label_texts(hud._event_choice_box) + str(hud.get_log_history().back())
+			for meta: Dictionary in (offer["choices"] as Dictionary).values():
+				var reward: Dictionary = meta.get("reward", {}) as Dictionary
+				var costs: Array = (meta.get("item_costs", []) as Array).map(func(cost: Dictionary) -> String: return cost["id"])
+				for item_id: String in (reward.get("cards", []) as Array) + (reward.get("pool", []) as Array):
+					var is_cost: bool = (offer["choices"] as Dictionary).values().any(func(other: Dictionary) -> bool: return (other.get("item_costs", []) as Array).any(func(cost: Dictionary) -> bool: return cost["id"] == item_id))
+					# 보정 도구나 비용으로 이미 적힌 이름은 보상 이름이 아니다
+					assert(is_cost or costs.has(item_id) or not shown.contains(forage.get_item_label(item_id, false)), "%s 보상 이름이 미리 보임: %s\n%s" % [offer["event_id"], item_id, shown])
+			assert(hud._event_hint_row.visible == not types.is_empty(), "힌트 줄 표시 불일치: %s" % offer["event_id"])
+			for type: StringName in [&"food", &"medicine", &"tool", &"equipment", &"material", &"clue"]:
+				var names: PackedStringArray = hud._event_hint_label.text.get_slice(": ", 1).split(" · ") if hud._event_hint_label.text.contains("감지") and hud._event_hint_row.visible else PackedStringArray()
+				var is_named: bool = " ".join(names).contains(hud._tr("ui.event.type.%s" % type))
+				assert(is_named == (investigation == EventChoices.SENSE_MIN and types.has(type)), "%s 힌트가 실제 보상과 다름: %s" % [offer["event_id"], hud._event_hint_label.text])
+			hud._clear_pending_map_event()
+
+	# 비용이 모자라면 버튼이 막히고 무엇이 모자란지 보인다. 강제로 눌러도 이벤트가 남는다
+	gs.reset_state(false)
+	gs.clear_cards()
+	gs.set_hp(4)
+	hud.present_map_event(forage.roll_map_event_offer(here, &"move", &"supply_cache"))
+	assert(hud.get_event_choice_button(&"risky").disabled and not hud.get_event_choice_button(&"safe").disabled and _get_label_texts(hud._event_choice_views[&"risky"]["detail"]).contains("부족: 체력 4/5"), "모자란 비용 표시 불일치: %s" % _get_label_texts(hud._event_choice_views[&"risky"]["detail"]))
+	assert(not hud.trigger_resolve_map_event(&"risky")["ok"] and hud.has_pending_map_event() and gs.hp == 4, "모자라면 고를 수 없어야 함")
+	hud._clear_pending_map_event()
+	hud.present_map_event(forage.roll_map_event_offer(here, &"move", &"radio_clue"))
+	var repair_text: String = _get_label_texts(hud._event_choice_views[&"repair"]["root"])
+	assert(repair_text.contains("덕트 테이프 -1 (보유 0)") and repair_text.contains("부족: 덕트 테이프 0/1") and hud._event_choice_views.size() == 3, "물건 비용 표시 불일치: %s" % repair_text)
+	hud._clear_pending_map_event()
+
+	# 함정: 지도와 칸으로 정해져 다시 물어도 같고, 전체로 보면 적힌 확률에 가깝다
+	var trapped: int = 0
+	for i: int in range(4000):
+		var spot: Vector2i = Vector2i(i % 80, i / 80)
+		var is_trap: bool = forage.is_event_trapped(&"supply_cache", &"risky", spot)
+		assert(is_trap == forage.is_event_trapped(&"supply_cache", &"risky", spot), "함정 여부가 바뀌면 안 됨")
+		trapped += 1 if is_trap else 0
+	assert(trapped > 140 and trapped < 260 and not forage.is_event_trapped(&"supply_cache", &"safe", here, 0.0), "함정 비율 불일치: %d/4000" % trapped)
+	var trap_spot: Vector2i = here
+	while not forage.is_event_trapped(&"supply_cache", &"risky", trap_spot):
+		trap_spot.x += 1
+	gs.reset_state(false)
+	gs.clear_cards()
+	var full_hp: int = gs.hp
+	hud.present_map_event(forage.roll_map_event_offer(trap_spot, &"move", &"supply_cache"))
+	assert(hud._event_trap_label.text.contains("함정") and not hud._event_trap_label.text.contains("%"), "함정 확률은 적지 않아야 함")
+	var sprung: Dictionary = hud.trigger_resolve_map_event(&"risky")
+	assert(gs.hp == full_hp - 16 and gs.is_alive() and gs.get_card_count() == 0 and not sprung.has("check_result") and hud._popup_source_label.text == "함정!" and not hud._popup_item_row.visible, "함정 결과 불일치")
+	hud._hide_combat_popup()
+	if hud.has_pending_map_event():
+		hud._clear_pending_map_event()
+
+	# 결과 창에는 얻은 물건이 이름과 그림으로 나온다
+	gs.reset_state(false)
+	gs.clear_cards()
+	gs.add_card({"id": "duct_tape"}, true)
+	hud.present_map_event(forage.roll_map_event_offer(here, &"move", &"radio_clue"))
+	hud.trigger_resolve_map_event(&"repair")
+	assert(hud._popup_item_row.visible and _get_label_texts(hud._popup_item_row).contains("초콜릿") and hud._popup_item_row.find_children("*", "TextureRect", true, false).size() >= 2 and hud._popup_loot_label.text.contains("사용한 물건: 덕트 테이프"), "결과 창 물건 표시 불일치: %s" % _get_label_texts(hud._popup_item_row))
+	hud._hide_combat_popup()
+
+	# 다가오는 적은 연막탄이 있으면 반드시 따돌린다
+	gs.add_card({"id": "smoke_bomb"}, true)
+	var smoked: Dictionary = forage.resolve_tracker_event(&"smoke", here, gs, 0.999)
+	assert(not smoked["combat_triggered"] and gs.count_cards_by_id("smoke_bomb") == 0 and forage.resolve_tracker_event(&"smoke", here, gs)["reason"] == &"missing_materials", "연막탄 선택지 불일치")
+	_free_board(board)
+	print("[PASS] 이벤트 선택지 비용·보상 비공개·조사 힌트·함정·결과 물건 확인")
 
 
 # 78) 판정에 실패해 바로 전투하는 이벤트: 전투 창보다 먼저 주사위 결과를 보여 주고, 전투는 정확히 한 번만 시작된다

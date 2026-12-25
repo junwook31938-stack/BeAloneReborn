@@ -193,10 +193,8 @@ static func build_offer(grid: HexGrid, coord: Vector2i, state: Node = null) -> D
 	var spec: Dictionary = SPECIES[species]
 	var title: String = "%s 발견" % spec["label"]
 	var bonus_items: Dictionary = HUNT_ITEMS.duplicate()
-	var marks: String = "흔적+%d" % HUNT_TRACES
 	if _has_loaded_rifle(state):
 		bonus_items[HUNT_RIFLE] = HUNT_RIFLE_BONUS
-		marks = "소음 %d" % int(state.call("get_fire_noise", HUNT_RIFLE))
 	return {
 		"triggered": true,
 		"reason": &"",
@@ -207,16 +205,23 @@ static func build_offer(grid: HexGrid, coord: Vector2i, state: Node = null) -> D
 		"description": "발자국 끝에서 토끼가 풀을 뜯고 있습니다. 아직 이쪽을 보지 못했습니다." if species == &"rabbit" else "발자국 끝에 사슴이 서 있습니다. 귀를 세우고 주위를 살핍니다.",
 		"threat": &"low",
 		"art_path": "res://art/items/card_snare.png",
-		"choices": {
-			&"safe": {"label": "그냥 보내 주기", "hint": "정신력+%d" % -LET_GO_STRESS},
-			&"risky": {"label": "사냥하기", "hint": "%s · %s · 실패 시 달아남" % [describe_cards(spec["cards"]), marks], "outcomes": [
-				{"kind": &"success", "text": "%s · %s" % [describe_cards(spec["cards"]), marks]},
-				{"kind": &"fail", "text": "동물이 달아남 · %s" % marks},
-			]},
-		},
+		"choices": EventChoices.prepare(_build_choices(spec, state), state),
 		"check_type": EVENT_HUNT,
 		"check_options": {"label": title, "stat": HUNT_STAT, "stat_label": ForagingSystem.EVENT_STAT_LABELS[HUNT_STAT], "dc": int(spec["dc"]), "bonus_items": bonus_items},
 		"combat_on_fail": false,
+	}
+
+
+## 총을 들고 있으면 흔적 대신 총소리가 나고 탄약을 한 발 쓴다.
+static func _build_choices(spec: Dictionary, state: Node) -> Dictionary:
+	var has_rifle: bool = _has_loaded_rifle(state)
+	return {
+		&"risky": {
+			"label": "사냥하기", "check": true,
+			"effect": {"noise": int(state.call("get_fire_noise", HUNT_RIFLE))} if has_rifle else {"traces": HUNT_TRACES},
+			"reward": {"cards": spec["cards"]}, "notes": ["탄약 1발"] if has_rifle else [], "fail": {"texts": ["동물이 달아남"]},
+		},
+		&"safe": {"label": "그냥 보내 주기", "effect": {"stress": LET_GO_STRESS}},
 	}
 
 
