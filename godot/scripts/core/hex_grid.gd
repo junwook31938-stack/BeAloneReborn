@@ -241,6 +241,7 @@ var road_bonus_ready: bool = false
 var last_move_used_road_bonus: bool = false
 ## 소음 이벤트 표시 정보 {"source": 소리가 난 칸, "enemy": 접근 중인 적의 칸}. 턴이 끝나면 사라지며 저장하지 않는다.
 var noise_alert: Dictionary = {}
+var tracked_traces: int = 0 # 지금 쌓인 흔적. ForagingSystem이 알려 주며, 약탈자의 예상 경로에 쓴다
 var map_seed: int = 2026
 var dynamic_expansion_enabled: bool = true
 
@@ -1319,14 +1320,17 @@ func spawn_noise_swarm(source: Vector2i, day: int, size: int, spawn_seq: int = 0
 	return placed
 
 
+## coord에 있는 적이 턴이 끝날 때 흔적을 따라올지
+func _follows_traces(coord: Vector2i, ent: Dictionary, level: int) -> bool:
+	return level >= TRACES_FOLLOW_MIN and coord != player_coord and hex_distance(coord, player_coord) <= TRACES_FOLLOW_RANGE and _has_member_of(ent, SEARCHER_TYPES)
+
+
 ## 흔적이 TRACES_FOLLOW_MIN 이상이면 가까운 약탈자가 플레이어를 따라온다. 숨어 있어도 따라온다. 따라오는 무리 수를 돌려준다.
-func lead_trackers(traces_level: int) -> int:
-	if traces_level < TRACES_FOLLOW_MIN:
-		return 0
+func lead_trackers(level: int) -> int:
 	var followers: int = 0
 	for entry: Dictionary in get_hostile_entities():
 		var c: Vector2i = entry["coord"]
-		if c == player_coord or hex_distance(c, player_coord) > TRACES_FOLLOW_RANGE or not _has_member_of(entry["entity"], SEARCHER_TYPES):
+		if not _follows_traces(c, entry["entity"], level):
 			continue
 		_lead_enemy_to(c, player_coord)
 		followers += 1
@@ -1587,7 +1591,10 @@ func _plan_all_enemy_turn_paths(steps_override: int = -1) -> Dictionary:
 	var paths: Dictionary = {}
 	for entry: Dictionary in snapshot:
 		var coord: Vector2i = entry["coord"] as Vector2i
-		var path: Array[Vector2i] = _plan_enemy_turn_path(coord, entry["entity"] as Dictionary, occupied, steps_override)
+		var ent: Dictionary = entry["entity"]
+		if _follows_traces(coord, ent, tracked_traces): # 턴이 끝날 때 lead_trackers가 정할 목표를 미리 반영한다
+			ent = ent.merged({"last_seen_coord": player_coord, "planned_path": []}, true)
+		var path: Array[Vector2i] = _plan_enemy_turn_path(coord, ent, occupied, steps_override)
 		paths[coord] = path
 		if path.size() > 1 and _get_stuck_members(coord, entry["entity"] as Dictionary).is_empty():
 			occupied.erase(coord)
@@ -1759,7 +1766,7 @@ func get_all_enemy_expected_paths(visible_only: bool = true, steps: int = -1) ->
 			"entity": ent,
 			"path": path,
 			"detects_player": is_player_noticed_by(ent, coord),
-			"is_searching": ent.has("last_seen_coord") or is_hunting(ent),
+			"is_searching": ent.has("last_seen_coord") or is_hunting(ent) or _follows_traces(coord, ent, tracked_traces),
 		})
 	return entries
 

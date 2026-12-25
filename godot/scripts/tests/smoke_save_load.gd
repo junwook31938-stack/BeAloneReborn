@@ -2143,6 +2143,7 @@ func _initialize() -> void:
 	await _test_day_popover(gs_script, hud_script)
 	await _test_night_cold_preview(gs_script, hud_script)
 	await _test_horde_memory(gs_script, hud_script)
+	await _test_tracker_arrows(gs_script, hud_script)
 	_test_threat_rules(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
@@ -6390,6 +6391,35 @@ func _test_horde_memory(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(not CrisisSystem.guide_horde(grid, 0) and not grid.get_tile_entity(spot).has("last_seen_coord"), "불러온 뒤에도 숨으면 떼가 방향을 잃어야 함")
 	_free_board(board)
 	print("[PASS] 떼에 섞인 적의 목격과 소리 기억 확인")
+
+
+# 흔적을 따라올 약탈자의 예상 화살표는 턴이 끝날 때의 실제 이동과 같다
+func _test_tracker_arrows(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script, 8)
+	var grid = board["grid"]
+	grid.dynamic_expansion_enabled = false
+	for coord: Vector2i in grid.get_all_coords():
+		grid.set_tile(coord, &"plain", HexGrid.VisibilityState.VISIBLE)
+	grid.set_tile(Vector2i.ZERO, &"ruins", HexGrid.VisibilityState.VISIBLE)
+	var foraging: ForagingSystem = board["hud"]._ensure_foraging_system()
+	for level: int in [HexGrid.TRACES_FOLLOW_MIN - 1, HexGrid.TRACES_FOLLOW_MIN]:
+		foraging.traces = 0
+		foraging.add_traces(level)
+		for from: Vector2i in grid.get_all_coords():
+			var distance: int = HexGrid.hex_distance(from, Vector2i.ZERO)
+			if distance < 2 or distance > HexGrid.TRACES_FOLLOW_RANGE + 1:
+				continue
+			_reset_nest_board(board, {})
+			grid.set_tile_entity(from, &"raider", "약탈꾼", "보통")
+			var shown: Array = grid.get_enemy_expected_path(from)
+			var arrow: Array = grid.get_all_enemy_expected_paths().filter(func(entry: Dictionary) -> bool: return entry["coord"] == from)
+			var is_led: bool = grid.lead_trackers(foraging.traces) == 1
+			assert(is_led == (level >= HexGrid.TRACES_FOLLOW_MIN and distance <= HexGrid.TRACES_FOLLOW_RANGE), "따라오는 조건 불일치")
+			assert(arrow.is_empty() or bool(arrow[0]["is_searching"]) == is_led, "따라오는 약탈자는 찾는 중으로 보여야 함")
+			grid.advance_enemies_turn()
+			assert(not grid.get_hostile_entity_at(shown[-1]).is_empty(), "흔적 %d, %s의 약탈자가 화살표와 다르게 움직임: %s" % [level, from, shown])
+	_free_board(board)
+	print("[PASS] 흔적을 따라오는 약탈자의 예상 화살표 확인")
 
 
 # 첫 플레이 안내: 쉬움의 첫 3일에만, 한 번에 하나씩, 알려 준 행동을 하면 다음으로 넘어간다
