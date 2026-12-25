@@ -34,13 +34,13 @@ const VALUES: Dictionary = {
 	"scrap_metal": 2, "rope": 2, "duct_tape": 2, "hide": 2, "wild_herb": 2, "raw_meat": 2, "matches": 2, "flint": 2,
 	"canned_food": 3, "dried_meat": 3, "water_bottle": 3, "chocolate": 3, "purification_tablet": 3, "painkiller": 3,
 	"bandage": 3, "disinfectant": 3, "torch": 3, "lockpick": 3, "snare": 3, "scrap_knife": 3, "smoke_bomb": 4, "signal_flare": 4,
-	"ration_pack": 5, "antibiotics": 5, "syringe": 5, "ammo_box": 5, "knife": 5, "crowbar": 5, "spear": 5,
+	"energy_drink": 5, "hand_pump": 5, "ration_pack": 5, "antibiotics": 5, "syringe": 5, "ammo_box": 5, "knife": 5, "crowbar": 5, "spear": 5,
 	"winter_coat": 6, "tent": 6, "medkit": 7, "axe": 7, "grappling_hook": 7, "pistol": 9, "shotgun": 12, "hunting_rifle": 12,
 }
 # 내놓는 물건과 개수
 const GIVES: Dictionary = {
-	MERCHANT: [["medkit", 1], ["antibiotics", 1], ["syringe", 1], ["ammo_box", 1], ["ration_pack", 2], ["signal_flare", 1], ["smoke_bomb", 1], ["axe", 1], ["pistol", 1], ["shotgun", 1], ["hunting_rifle", 1], ["grappling_hook", 1], ["winter_coat", 1]],
-	CAMP: [["canned_food", 2], ["dried_meat", 2], ["water_bottle", 1], ["bandage", 2], ["disinfectant", 1], ["painkiller", 1], ["purification_tablet", 1], ["chocolate", 1], ["matches", 1], ["torch", 1], ["rope", 1], ["duct_tape", 2], ["snare", 1]],
+	MERCHANT: [["energy_drink", 1], ["hand_pump", 1], ["medkit", 1], ["antibiotics", 1], ["syringe", 1], ["ammo_box", 1], ["ration_pack", 2], ["signal_flare", 1], ["smoke_bomb", 1], ["axe", 1], ["pistol", 1], ["shotgun", 1], ["hunting_rifle", 1], ["grappling_hook", 1], ["winter_coat", 1]],
+	CAMP: [["canned_food", 2], ["dried_meat", 2], ["water_bottle", 1], ["bandage", 2], ["disinfectant", 1], ["painkiller", 1], ["purification_tablet", 1], ["chocolate", 1], ["matches", 2], ["torch", 1], ["rope", 1], ["duct_tape", 2], ["snare", 1]],
 }
 # 받고 싶어 하는 물건. 상인은 어디서나 팔리는 것, 캠프는 살림에 쓸 재료와 연장을 찾는다
 const WANTS: Dictionary = {

@@ -258,11 +258,23 @@ func _initialize() -> void:
     gs.add_card({"id": "branch", "tags": ["재료"]}, true)
     var camp_craft: Dictionary = river_sys.craft_deterministic(&"campfire", gs)
     assert(bool(camp_craft.get("ok", false)) and bool(camp_craft.get("deterministic", false)), "나뭇가지 모닥불 조합은 확정 성공해야 함")
-    assert(gs.current_ap == 4, "모닥불 조합에는 AP가 들지 않아야 함")
-
-    var camp_use: Dictionary = river_sys.use_campfire(gs, 1, 1.5)
-    assert(bool(camp_use["placed"]) and gs.current_ap == 3 and is_equal_approx(gs.body_temp, 36.0), "설치는 AP 1을 쓰고 체온을 올려야 함(34.5->36.0)")
-    assert(river_grid.has_tile_campfire(Vector2i.ZERO) and gs.count_cards_by_id("campfire") == 0, "카드가 없어지고 칸에 불이 남아야 함")
+    assert(gs.current_ap == 3 and gs.get_card_count() == 0 and is_equal_approx(gs.body_temp, 36.0), "나뭇가지 2개와 AP 1로 바로 불을 피우고 몸을 데워야 함(34.5->36.0)")
+    assert(river_grid.has_tile_campfire(Vector2i.ZERO) and river_sys.preview_craft_deterministic(&"campfire", gs)["reason"] != &"", "칸에 불이 남아야 함")
+    # 성냥이 있으면 나뭇가지 1개와 함께 AP 없이 피운다. AP가 0이어도 된다
+    river_grid.set_tile_campfire(Vector2i.ZERO, false)
+    for id: String in ["branch", "branch", "matches", "campfire"]:
+        gs.add_card({"id": id}, true)
+    gs.current_ap = 0
+    gs.set_body_temp(34.5)
+    var camp_use: Dictionary = river_sys.use_campfire(gs)
+    assert(bool(camp_use["placed"]) and camp_use["source"] == "matches" and gs.current_ap == 0 and is_equal_approx(gs.body_temp, 36.0), "성냥은 AP 없이 불을 피워야 함")
+    assert(gs.count_cards_by_id("branch") == 1 and gs.count_cards_by_id("matches") == 0 and gs.count_cards_by_id("campfire") == 1, "성냥 1개와 나뭇가지 1개만 써야 함")
+    # 예전 저장에 남은 모닥불 카드도 쓸 수 있고, AP가 없으면 막힌다
+    river_grid.set_tile_campfire(Vector2i.ZERO, false)
+    assert(river_sys.get_campfire_block_reason(gs) == &"insufficient_ap", "성냥이 없으면 AP가 필요함")
+    gs.current_ap = 4
+    assert(river_sys.use_campfire(gs)["source"] == "card" and gs.current_ap == 3 and gs.count_cards_by_id("campfire") == 0 and river_grid.has_tile_campfire(Vector2i.ZERO), "모닥불 카드는 AP 1로 설치해야 함")
+    gs.set_body_temp(36.0)
 
     # 카드가 없어도 불이 있는 칸이면 몸을 데운다. 충분히 따뜻하면 막는다
     gs.set_has_shelter(true)
@@ -580,8 +592,8 @@ func _initialize() -> void:
     for _ri: int in range(gs_script.RELIC_POOL.size() - gs.get_relics().size()):
         assert(not gs.try_grant_random_relic(1.0, relic_rng).is_empty(), "미보유 유물이 있으면 획득되어야 함")
     assert(gs.try_grant_random_relic(1.0, relic_rng).is_empty() and gs.get_relics().size() == gs_script.RELIC_POOL.size(), "유물은 중복 획득되면 안 됨")
-    # 18) V2-14: 인카운터 10종의 모든 선택지가 표시한 비용 그대로 적용되고, 결과 적용 시 해당 타일 마커만 소진됨
-    assert(forage_script.get_map_event_ids().size() == 10, "맵 이벤트는 10종이어야 함")
+    # 18) V2-14: 인카운터 13종의 모든 선택지가 표시한 비용 그대로 적용되고, 결과 적용 시 해당 타일 마커만 소진됨
+    assert(forage_script.get_map_event_ids().size() == 13, "맵 이벤트는 13종이어야 함")
     var ev_coord: Vector2i = Vector2i(1, 0)
     for ev_id: StringName in forage_script.get_map_event_ids():
         for ch: StringName in forage_script.MAP_EVENTS[ev_id]["choices"]:
@@ -604,7 +616,7 @@ func _initialize() -> void:
                 assert(not forage_script.get_item_definition(str(card_v["id"])).is_empty(), "%s 보상 아이템 미정의" % card_v["id"])
     assert(StringName(camp_sys.roll_map_event_offer(ev_coord, &"move", &"checkpoint").get("fail_enemy_preset", &"")) == &"raider", "검문소 판정 실패 적은 약탈자여야 함")
     print("[PASS] 17. 감염 상승·씻기, 거점 진입/설치, 채집 행운·야간 경계, 유물 획득 경로 확인")
-    print("[PASS] 18. 인카운터 10종 선택지·비용 일치·타일 마커 소진 확인")
+    print("[PASS] 18. 인카운터 13종 선택지·비용 일치·타일 마커 소진 확인")
 
     # 19) 특수 타일: 조용히 훑기, 심층 수색 1회 제한, 소음과 적 출현, 탄약 상자 재장전
     for deep_type: StringName in [&"junkyard", &"hospital", &"military_base", &"raider_village"]:

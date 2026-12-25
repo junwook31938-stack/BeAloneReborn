@@ -28,7 +28,7 @@ ITEM_POLLUTED_WATER_DESC,"정화 필요\n갈증 +15 · 식중독 위험","Needs 
 ITEM_MEDKIT_NAME,구급상자,Medkit,救急箱
 ITEM_MEDKIT_DESC,"체력 +45·출혈 완화\n응급 처치","+45 HP · stops bleeding\nFirst aid","HP +45・止血\n応急処置"
 ITEM_MATCHES_NAME,성냥,Matches,マッチ
-ITEM_MATCHES_DESC,"점화 도구\n모닥불/제작","Fire starter\nCampfire & crafting","着火具\n焚き火・クラフト"
+ITEM_MATCHES_DESC,"나뭇가지 1개와 함께\nAP 없이 모닥불","With 1 branch:\ncampfire for 0 AP","枝1本と一緒に\nAPなしで焚き火"
 ITEM_SCRAP_METAL_NAME,고철,Scrap Metal,スクラップ鉄
 ITEM_SCRAP_METAL_DESC,"무기·수리 재료\n금속 부품","Weapon/repair material\nMetal parts","武器・補修素材\n金属部品"
 ITEM_CLOTH_NAME,천 조각,Cloth Scraps,布切れ
@@ -85,3 +85,7 @@ ITEM_CULTURE_REAGENT_DESC,"백신 재료
 연구소에서 사용","Vaccine material
 Use at a research lab","ワクチンの材料
 研究所で使用"
+ITEM_HAND_PUMP_NAME,휴대용 펌프,Hand Pump,携帯ポンプ
+ITEM_HAND_PUMP_DESC,"가지고 있으면\nAP 없이 물 뜨기","While carried:\ncollect water for 0 AP","持っていれば\nAPなしで水くみ"
+ITEM_ENERGY_DRINK_NAME,에너지 음료,Energy Drink,エナジードリンク
+ITEM_ENERGY_DRINK_DESC,"행동력 +1\n정신력 -3 · 갈증 +4","+1 AP\n-3 Sanity · +4 Thirst","行動力 +1\n精神力 -3 · 渇き +4"

@@ -75,8 +75,8 @@ const DEEP_GUARDS: Dictionary = {
 const DROPS: Dictionary = {
 	GROVE: {"wild_herb": 45, "wild_berry": 35, "wood_log": 12, "branch": 8},
 	&"hospital": {"bandage": 25, "antibiotics": 20, "painkiller": 20, "disinfectant": 20, "medkit": 15, "syringe": 10},
-	MILITARY: {"ration_pack": 30, "ammo_box": 22, "bandage": 15, "smoke_bomb": 12, "signal_flare": 10, "pistol": 8},
-	&"junkyard": {"empty_bottle": 28, "scrap_metal": 28, "cloth": 22, "duct_tape": 22},
+	MILITARY: {"ration_pack": 30, "ammo_box": 22, "bandage": 15, "smoke_bomb": 12, "signal_flare": 10, "pistol": 8, "energy_drink": 8},
+	&"junkyard": {"empty_bottle": 28, "scrap_metal": 28, "cloth": 22, "duct_tape": 22, "hand_pump": 6},
 	RADIO: {"radio_clue": 20, "scrap_metal": 25, "duct_tape": 20, "canned_food": 20, "signal_flare": 15},
 	VILLAGE: {"canned_food": 22, "water_bottle": 18, "ammo_box": 18, "rope": 14, "knife": 10, "axe": 10, "pistol": 8},
 	CONTAMINATED: {"mutation_sample": 35, "scrap_metal": 25, "cloth": 20, "disinfectant": 20},
