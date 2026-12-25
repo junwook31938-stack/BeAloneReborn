@@ -203,6 +203,13 @@ func _initialize() -> void:
         assert(ux_view.get_tile_variant_count(sheet_terrain) == 10, "%s 그림은 10장이어야 함" % sheet_terrain)
         for sheet_index: int in range(1, 11):
             assert(ux_view.get_tile_texture(StringName("%s_v4_%02d" % [sheet_terrain, sheet_index])) != null, "%s 그림 %d번이 불러와져야 함" % [sheet_terrain, sheet_index])
+    # 폐가 그림 10장: 모두 쓰이고 파일이 있으며, 같은 칸은 다시 불러도 같아야 함
+    var house_paths: Dictionary = {}
+    for house_q: int in range(200):
+        var house_path: String = ux_view.get_poi_art_path(&"house", 7, Vector2i(house_q, -3))
+        assert(house_path == ux_view.get_poi_art_path(&"house", 7, Vector2i(house_q, -3)) and ResourceLoader.exists(house_path), "폐가 그림은 칸마다 정해져 있고 파일이 있어야 함: %s" % house_path)
+        house_paths[house_path] = true
+    assert(house_paths.size() == 10 and ux_view.get_poi_art_path(&"tent", 7, Vector2i.ZERO) == "res://art/miniatures/poi_tent.png", "폐가 그림 10장이 모두 쓰이고 다른 시설은 한 장이어야 함")
     var variant_view: Node2D = ux_view.get_script().new()
     variant_view.grid = ux_view.grid
     var used_variants: Dictionary = {}

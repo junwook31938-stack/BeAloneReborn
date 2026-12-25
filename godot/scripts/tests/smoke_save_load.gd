@@ -6890,6 +6890,8 @@ func _test_site_info(gs_script: GDScript, hud_script: GDScript) -> void:
 		var art: AtlasTexture = site_icon.texture as AtlasTexture
 		assert(art != null and art.region.has_area() and Rect2(Vector2.ZERO, art.atlas.get_size()).encloses(art.region), "시설 그림이 없음: %s" % kind)
 		var expected: String = {&"merchant": "piece_merchant", &"camp": "poi_survivor_camp", &"evac": "token_evac_point"}.get(kind, "poi_%s" % kind)
+		if kind == &"house":
+			expected = load("res://scripts/ui/hex_map_view.gd").get_poi_art_path(kind, grid.map_seed, spot).get_file().get_basename()
 		assert(art.atlas.resource_path.get_file() == expected + ".png" and not seen_art.has(art.atlas.resource_path), "시설과 그림이 어긋남: %s → %s" % [kind, art.atlas.resource_path])
 		seen_art[art.atlas.resource_path] = true
 		hud.toggle_info_popover("tile:facility")
@@ -6899,7 +6901,8 @@ func _test_site_info(gs_script: GDScript, hud_script: GDScript) -> void:
 	var other_spot: Vector2i = Vector2i(1, 0)
 	_place_test_site(grid, gs, spot, &"house")
 	grid.set_tile_poi(other_spot, &"windmill")
-	for pick: Array in [[spot, "poi_house.png"], [other_spot, "poi_windmill.png"], [spot, "poi_house.png"]]:
+	var house_art: String = load("res://scripts/ui/hex_map_view.gd").get_poi_art_path(&"house", grid.map_seed, spot).get_file()
+	for pick: Array in [[spot, house_art], [other_spot, "poi_windmill.png"], [spot, house_art]]:
 		hud.update_tile_info(grid.get_tile_summary(pick[0], gs))
 		assert((site_icon.texture as AtlasTexture).atlas.resource_path.get_file() == pick[1], "다른 칸을 고르면 그림이 바뀌어야 함: %s" % pick[1])
 	hud.set_locale_code("ko")

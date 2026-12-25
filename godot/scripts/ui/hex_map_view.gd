@@ -103,6 +103,7 @@ const EVENT_TOKEN_SCALE_LARGE: Dictionary = {&"shrine_camp": 1.27, &"quarantine_
 const EVAC_TOKEN: Array = ["res://art/tokens/token_evac_point.png", Rect2(79, 104, 866, 773)]
 const NEST_ART_PATH: String = "res://art/miniatures/poi_nest.png"
 const CAMPFIRE_ART_PATH: String = "res://art/miniatures/poi_campfire.png"
+const POI_ART_VARIANTS: Dictionary = {HexGrid.POI_HOUSE: 10} # 그림이 여러 장인 시설: poi_{시설}_v4_01.png부터 이 수만큼
 # 물가 없는 호수 그림. 이어진 호수는 이 그림 위에 뭍과 맞닿은 변에만 물가를 얹는다
 const LAKE_OPEN_KEY: StringName = &"lake_open"
 const OVERLAY_SQUARE_UV_SCALE: float = 0.412
@@ -1167,16 +1168,20 @@ func _get_evac_label() -> String:
 	return str(_game_state.call("t", "ui.ending.evac", "대피", []))
 
 
-## 시설 그림의 경로. 지도와 타일 정보창이 함께 쓴다.
-static func get_poi_art_path(poi_type: StringName) -> String:
-	return "res://art/miniatures/poi_%s.png" % poi_type
+## 시설 그림의 경로. 지도와 타일 정보창이 함께 쓴다. 여러 장이면 맵 시드와 칸으로 골라 이어해도 같은 그림이 나온다.
+static func get_poi_art_path(poi_type: StringName, map_seed: int, coord: Vector2i) -> String:
+	var path: String = "res://art/miniatures/poi_%s" % poi_type
+	if POI_ART_VARIANTS.has(poi_type):
+		var roll: int = hash([map_seed, coord.x, coord.y, "poi_variant"])
+		path = TILE_VARIANT_FORMAT % [path, posmod(roll, int(POI_ART_VARIANTS[poi_type])) + 1]
+	return path + ".png"
 
 
 ## 이 칸에서 대표로 보여 줄 시설의 그림 경로. 시설이 없으면 빈 글자. 고르는 순서는 SiteInfo.describe와 같다.
 static func get_site_art_path(hex_grid: HexGrid, coord: Vector2i, state: Node) -> String:
 	var trader: StringName = TradeSystem.get_kind(hex_grid, coord)
 	if hex_grid.get_poi_type(coord) != HexGrid.POI_NONE:
-		return get_poi_art_path(hex_grid.get_poi_type(coord))
+		return get_poi_art_path(hex_grid.get_poi_type(coord), hex_grid.map_seed, coord)
 	if not trader.is_empty():
 		return TradeSystem.ART_PATHS[trader]
 	if hex_grid.nests.has(coord):
@@ -1867,7 +1872,7 @@ func _draw_tile_markers(
 	var is_depleted: bool = grid.is_tile_depleted(coord)
 	var has_camp: bool = grid.has_method("has_tile_campfire") and bool(grid.call("has_tile_campfire", coord))
 	if poi_type != HexGrid.POI_NONE:
-		var poi_tex: Texture2D = _load_board_piece_texture(get_poi_art_path(poi_type))
+		var poi_tex: Texture2D = _load_board_piece_texture(get_poi_art_path(poi_type, grid.map_seed, coord))
 		if poi_tex != null:
 			var is_small_poi: bool = grid.get_special_type(coord).is_empty()
 			var p_sz: float = hex_size * (POI_TENT_PIECE_SCALE if poi_type == HexGrid.POI_TENT else POI_PIECE_SCALE if is_small_poi else SPECIAL_POI_PIECE_SCALE)
