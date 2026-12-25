@@ -53,7 +53,7 @@
 | 3 | 문서 정리, 작은 화면 수정 초안 | 시험 전 |
 
 - **Claude가 맡는 일:** 게임 규칙과 밸런스, 여러 파일을 함께 고치는 작업, 안티그래비티 결과 확인, 테스트, 병합.
-- **맡기는 방법:** 별도 worktree와 브랜치에서 `E:\BeAlone_Project\ai-bridge\ask-agy.ps1`을 `-Mode accept-edits -Model gemini-4-neon-high`로 실행한다. 읽기 전용 작업은 `-Mode plan`을 쓴다. 고칠 파일과 범위를 지시서에 지정하고, 같은 파일을 두 실행이 동시에 고치지 않게 한다.
+- **맡기는 방법:** 별도 worktree와 브랜치에서 `E:\BeAlone_Project\ai-bridge\ask-agy.ps1`을 `-Mode accept-edits`로 실행한다. 읽기 전용 작업은 `-Mode plan`을 쓴다. 기본 모델은 `claude-opus-5-5-high`라 `-Model`은 생략해도 된다. Claude 한도가 부족하면 `-Model gemini-4-neon-high`로 바꿔 쓴다. 두 한도는 따로이고 `agy usage`로 확인한다. 고칠 파일과 범위를 지시서에 지정하고, 같은 파일을 두 실행이 동시에 고치지 않게 한다.
 - **하지 않는 것:** 권한 전체를 건너뛰는 옵션(`--dangerously-skip-permissions`)과 안티그래비티 설정 변경은 쓰지 않는다. 커밋과 push는 맡기지 않는다.
 - **확인:** `git diff`로 지정한 파일 외의 변경, 키, 자리표시(`%s`, `%d`, `\n`)를 확인하고, Claude가 전체 테스트를 돌린다. 잘못된 곳은 다시 맡긴다.
 - **문구 길이:** 안티그래비티는 게임을 실행하지 못해 글자가 넘치는지 모른다. 문구를 맡길 때는 길이 기준을 처음부터 준다.
