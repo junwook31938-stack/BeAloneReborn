@@ -1522,15 +1522,18 @@ func _resolve_pending_encounter(choice: StringName, pending: Dictionary, foragin
 	ev["combat_transitioned"] = false
 	if bool(ev["combat_triggered"]):
 		# 맵에 배치된 적이 플레이어 칸까지 들어와 싸운다. 배치된 적이 없거나 길이 막혔으면 맵과 무관한 조우로 대신한다.
-		if has_map_enemy and is_noise: # 몰려온 좀비 가운데 가까운 둘이 함께 덮친다
-			for other: Vector2i in (map_grid.get("noise_alert").get("swarm", []) as Array).slice(1, NOISE_AMBUSH_COUNT):
-				map_grid.call("approach_player", other, 99)
-		if has_map_enemy and (map_grid.call("approach_player", enemy_coord, 99) as Vector2i) == _get_current_player_coord():
-			ev["combat_transitioned"] = _trigger_map_enemy_overlap_combat(_get_current_player_coord(), ev["source"])
 		if has_map_enemy:
+			if is_noise: # 몰려온 좀비 가운데 가까운 둘이 함께 덮친다
+				for other: Vector2i in (map_grid.get("noise_alert").get("swarm", []) as Array).slice(1, NOISE_AMBUSH_COUNT):
+					map_grid.call("approach_player", other, 99)
+					_show_approach_trap(map_grid)
+			map_grid.call("approach_player", enemy_coord, 99)
 			_show_approach_trap(map_grid)
+			var player_coord: Vector2i = _get_current_player_coord()
+			if not (map_grid.call("get_hostile_entity_at", player_coord) as Dictionary).is_empty():
+				ev["combat_transitioned"] = _trigger_map_enemy_overlap_combat(player_coord, ev["source"])
 		if not bool(ev["combat_transitioned"]):
-			ev["combat_transitioned"] = start_manual_combat([] if is_noise else [{"preset": &"raider"}], is_noise, "소음 조우" if is_noise else "흔적 조우")
+			ev["combat_transitioned"] = start_manual_combat([{"preset": &"zombie"}] if is_noise else [{"preset": &"raider"}], is_noise, "소음 조우" if is_noise else "흔적 조우")
 		if _active_combat_session != null and is_manual_combat_active():
 			_active_combat_session.set_meta("keep_traces", true) # 흔적은 이미 정리했으므로 전투 후 0으로 지우지 않는다
 			for enemy: Dictionary in _active_combat_session.get("enemies") as Array:

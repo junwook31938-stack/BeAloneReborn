@@ -2145,6 +2145,7 @@ func _initialize() -> void:
 	await _test_horde_memory(gs_script, hud_script)
 	await _test_tracker_arrows(gs_script, hud_script)
 	await _test_morning_save(gs_script, hud_script)
+	await _test_swarm_ambush(gs_script, hud_script)
 	_test_threat_rules(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
@@ -6448,6 +6449,38 @@ func _test_morning_save(gs_script: GDScript, hud_script: GDScript) -> void:
 	_free_board(board)
 	_cleanup_file(TEST_SAVE_PATH)
 	print("[PASS] 아침 자동 저장의 적 확인")
+
+
+# 소음 이벤트에서 들켰을 때 가장 가까운 좀비가 덫에 막혀도, 도착한 좀비와 싸운다. 아무도 못 오면 좀비 1체와 싸운다
+func _test_swarm_ambush(gs_script: GDScript, hud_script: GDScript) -> void:
+	for is_sealed: bool in [false, true]:
+		var fights: int = 0
+		for attempt: int in 16:
+			var board: Dictionary = _make_board(gs_script, hud_script, 7)
+			var gs = board["gs"]
+			var grid = board["grid"]
+			var hud = board["hud"]
+			await process_frame
+			for coord: Vector2i in grid.get_all_coords():
+				grid.set_tile(coord, &"plain", HexGrid.VisibilityState.EXPLORED)
+			_reset_nest_board(board, {})
+			var foraging: ForagingSystem = hud._ensure_foraging_system()
+			foraging._rng.seed = attempt * 77 + 5
+			var swarm: Array = foraging.make_noise(4, Vector2i.ZERO, &"event", true, gs, 0.0)["swarm"]
+			for blocked: Vector2i in ([Vector2i.ZERO] if is_sealed else [swarm[0]]):
+				for near: Vector2i in HexGrid.get_neighbors(blocked):
+					grid.set_tile_trap(near, 3)
+			if bool(hud.trigger_resolve_map_event(&"safe")["combat_triggered"]):
+				fights += 1
+				var foes: Array = hud._active_combat_session.get("enemies")
+				assert(foes.all(func(foe: Dictionary) -> bool: return StringName(str(foe["id"])) == &"zombie"), "몰려온 좀비와 싸워야 함: %s" % [foes.map(func(foe: Dictionary) -> String: return str(foe["id"]))])
+				var arrived: Dictionary = grid.get_hostile_entity_at(Vector2i.ZERO)
+				assert(hud._active_combat_from_map_overlap == not is_sealed and arrived.is_empty() == is_sealed, "플레이어 칸에 온 좀비와 싸워야 함")
+				assert(is_sealed or foes.size() == int(arrived.get("count", 1)), "도착한 좀비 수만큼 싸워야 함")
+			hud.close_manual_combat(true)
+			_free_board(board)
+		assert(fights > 0, "들킨 경우를 확인하지 못함")
+	print("[PASS] 소음 이벤트에서 몰려온 좀비와의 전투 확인")
 
 
 # 첫 플레이 안내: 쉬움의 첫 3일에만, 한 번에 하나씩, 알려 준 행동을 하면 다음으로 넘어간다
