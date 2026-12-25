@@ -16,6 +16,7 @@
 | `items.py` | 아이템, 유물, 장비 칸 그림 | `python items.py axe` |
 | `places.py` | 시설, 이벤트 토큰, 말 받침, 얼굴, 카드 | `python places.py` |
 | `maintenance.py` | 전투 후 정비 그림 3장 | `python maintenance.py salvage` |
+| `sheets_import.py` | 받은 시트를 특수 타일 10종, 숲 타일, 폐가 그림으로 자름 | `python sheets_import.py 원본폴더 special` |
 
 - `godot/art/`에 바로 덮어쓴다. 다른 곳에 저장하려면 환경 변수 `ART_OUT`에 폴더를 넣는다.
 - `places.py`는 말과 아이콘을 읽는다. 말을 바꾸면 다시 실행해 초상화와 적 카드를 맞춘다.
