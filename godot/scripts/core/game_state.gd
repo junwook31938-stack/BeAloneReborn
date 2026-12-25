@@ -103,6 +103,7 @@ const BALANCE_PARAMS: Dictionary = {
 	"golden_chest_pct": {"default": HexGrid.GOLDEN_CHEST_PCT, "min": 0, "max": 20, "step": 0.1, "tab": "event"},
 	"crisis_interval": {"default": CrisisSystem.INTERVAL_DAYS, "min": 7, "max": 30, "step": 1, "tab": "enemy"},
 	"nest_interval": {"default": NestSystem.INTERVAL_DAYS, "min": 2, "max": 30, "step": 1, "tab": "enemy"},
+	"nest_relic_pct": {"default": NestSystem.RELIC_PCT, "min": 0, "max": 100, "step": 5, "tab": "enemy"},
 }
 const COLD_AP_BODY_TEMP_DROP: float = 0.3    # 한파 때 불에서 떨어져 AP 1을 쓸 때마다 내려가는 체온
 const COLD_AP_SHELTERED_RATIO: float = 0.5   # 방한 외투를 입었거나 거점 안이면 덜 내려간다 (둘 다면 곱한다)
@@ -170,21 +171,32 @@ const CONDITION_STAT_MODIFIERS: Dictionary = {
 	"cond_hypothermia": {"agility": -1},
 	"cond_infection_worse": {"agility": -1},
 }
-# 장비 ID별 스탯 보정 (카드에 "<스탯>_bonus" 필드가 있으면 그 값을 우선한다)
-const EQUIPMENT_STAT_BONUSES: Dictionary = {
-	"spear": {"strength": 1},
-	"crowbar": {"strength": 1},
-}
-# 무기별 공격력과 명중 판정에서 빼는 값. 여기 없는 무기는 공격 +2, 명중 그대로다.
-# 도끼는 공격 +5지만 명중에는 +1만 더해져 단검(+2)보다 잘 빗나간다.
+# 장비의 칸과 수치. 관리자 화면에서 바꿀 수 있으므로 직접 읽지 말고 get_gear_stats()로 읽는다. 카드에 같은 이름의 필드가 있으면 그 값을 우선한다.
+# 도구 칸에는 여기 적힌 것만 낀다. 성냥이나 횃불처럼 들고만 있으면 되는 물건은 장비가 아니다.
+# hit_penalty: 명중 판정에서만 뺀다. 도끼는 공격 +5지만 명중에는 +1만 더해져 단검(+2)보다 잘 빗나간다.
+# splash_pct: 맞히면 나머지 적에게 주는 피해 비율. first_shot_bonus: 전투의 첫 공격에 더하는 값
 const DEFAULT_WEAPON_BONUS: int = 2
 const DEFAULT_ARMOR_BONUS: int = 2
-const WEAPON_STATS: Dictionary = {
-	"axe": {"weapon_bonus": 5, "hit_penalty": 4},
-	# 총. splash_pct: 맞히면 나머지 적에게 주는 피해 비율. first_shot_bonus: 전투의 첫 공격에 더하는 값
-	"pistol": {"weapon_bonus": 6},
-	"shotgun": {"weapon_bonus": 10, "splash_pct": 50},
-	"hunting_rifle": {"weapon_bonus": 8, "first_shot_bonus": 3},
+const GEAR_STATS: Dictionary = {
+	"scrap_knife": {"slot": "weapon", "weapon_bonus": 1},
+	"knife": {"slot": "weapon", "weapon_bonus": 2},
+	"crowbar": {"slot": "weapon", "weapon_bonus": 2, "strength_bonus": 1},
+	"spear": {"slot": "weapon", "weapon_bonus": 3, "strength_bonus": 1},
+	"iron_pipe": {"slot": "weapon", "weapon_bonus": 3},
+	"machete": {"slot": "weapon", "weapon_bonus": 4, "hit_penalty": 2},
+	"axe": {"slot": "weapon", "weapon_bonus": 5, "hit_penalty": 4},
+	"pistol": {"slot": "weapon", "weapon_bonus": 6},
+	"shotgun": {"slot": "weapon", "weapon_bonus": 10, "splash_pct": 50, "reload_amount": 2}, # reload_amount: 탄약 상자 1개로 채우는 발수. 없으면 가득
+	"hunting_rifle": {"slot": "weapon", "weapon_bonus": 8, "first_shot_bonus": 3},
+	"winter_coat": {"slot": "armor", "defense_bonus": 1, "warmth": 8},
+	"leather_vest": {"slot": "armor", "defense_bonus": 2},
+	"helmet": {"slot": "armor", "defense_bonus": 3, "investigation_bonus": -1},
+	"bulletproof_vest": {"slot": "armor", "defense_bonus": 4, "agility_bonus": -1},
+	"compass": {"slot": "accessory", "agility_bonus": 1, "flee_bonus_pct": 5},
+	"flashlight": {"slot": "accessory", "investigation_bonus": 1},
+	"binoculars": {"slot": "accessory", "vision_bonus": 1},
+	"multitool": {"slot": "accessory", "finesse_bonus": 1},
+	"grappling_hook": {"slot": "accessory", "agility_bonus": 1},
 }
 const BLEEDING_HP_PCT: int = 30
 const HIGH_STRESS_THRESHOLD: int = 70
@@ -213,7 +225,7 @@ const RELIC_POOL: Array[Dictionary] = [
 	{"id": "boxing_gloves", "name": "낡은 권투 장갑", "desc": "무기 없이 싸울 때 공격 +4", "unarmed_attack": 4},
 	{"id": "shooting_glasses", "name": "금 간 사격 안경", "desc": "전투 집중 보정 +1", "focus_bonus": 1},
 	{"id": "rear_mirror", "name": "헬멧용 후방 거울", "desc": "포위당해도 적의 공격이 오르지 않음", "ignore_surround": 1},
-	{"id": "magnet_dish", "name": "정비공의 자석 접시", "desc": "승리 후 다른 정비를 골라도 무기 내구도 +1", "salvage_extra": 1},
+	{"id": "magnet_dish", "name": "정비공의 자석 접시", "desc": "승리 후 다른 정비를 골라도 장비 내구도 +1", "salvage_extra": 1},
 	{"id": "water_straw", "name": "휴대용 정수 빨대", "desc": "오염된 물을 탈 없이 마심", "safe_water": 1},
 	{"id": "gas_mask", "name": "낡은 방독면", "desc": "감염이 오르는 양 -25%", "infection_cut_pct": 25},
 	{"id": "family_photo", "name": "코팅된 가족 사진", "desc": "체력 30% 이하면 공격 +2 · 판정 +2", "low_hp_power": 2},
@@ -299,7 +311,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.log.robbed": "약탈자에게 %s을(를) 빼앗겼습니다",
 		"ui.combat.durability": "내구도 %d/%d",
 		"ui.combat.weapon_wear": "%s 내구도 -%d (남은 내구도 %d/%d)",
-		"ui.combat.weapon_broken": "%s 부러짐 (내구도 -%d)",
+		"ui.combat.weapon_broken": "%s 망가짐 (내구도 -%d)",
 		"ui.tile.enemy_hunting": "나를 본 장갑 추적자: 끝까지 쫓아옴",
 		"ui.log.ruins_ambush": "폐허에 숨어 있던 좀비가 덤벼듭니다",
 		"ui.log.trap_smashed": "감염된 거구가 덫을 부쉈습니다",
@@ -415,6 +427,16 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.survivor_pct": "이동할 때 만날 확률(%)",
 		"ui.dev.tab_ending": "엔딩",
 		"ui.dev.tab_enemy": "적",
+		"ui.dev.tab_gear": "장비",
+		"ui.dev.gear_hit": "명중에서 빼는 값",
+		"ui.dev.gear_first_shot": "첫 공격 보너스",
+		"ui.dev.gear_splash": "다른 적 피해(%)",
+		"ui.dev.gear_reload": "탄약 상자당 발수",
+		"ui.dev.gear_warmth": "보온(℃)",
+		"ui.dev.gear_vision": "시야(칸)",
+		"ui.dev.alert_day": "경계가 시작되는 날",
+		"ui.dev.crisis_day": "위기가 시작되는 날",
+		"ui.dev.nest_relic_pct": "둥지를 태울 때 유물 확률(%)",
 		"ui.dev.tab_event": "이벤트",
 		"ui.dev.tab_loot": "얻는 물건",
 		"ui.dev.tab_survival": "생존",
@@ -620,7 +642,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.maintenance.first_aid.desc": "체력 +%d · 정신력 +%d",
 		"ui.maintenance.salvage.repair": "%s 내구도 +%d (%d/%d)",
 		"ui.maintenance.salvage.material": "%s +1",
-		"ui.maintenance.magnet": "무기 내구도 +%d",
+		"ui.maintenance.magnet": "장비 내구도 +%d",
 		"ui.maintenance.bag_full": "가방이 가득 차 재료를 담지 못했습니다",
 		"ui.intel.title": "생존 도감",
 		"ui.intel.met": "변이체와 괴물 (%d종 조우)",
@@ -759,6 +781,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.gear.splash": "맞히면 다른 적에게 피해 %d%%",
 		"ui.gear.first_shot": "첫 공격 +%d",
 		"ui.gear.defense": "방어 +%d",
+		"ui.gear.vision": "시야 +%d칸",
+		"ui.gear.flee": "도주 확률 +%d%%",
+		"ui.gear.warmth": "체감 온도 +%d℃",
 		"ui.gear.stat": "%s %+d",
 		"ui.backpack.info.stack": "한 카드에 최대 %d",
 		"ui.backpack.execute.purify": "오염된 물 정수",
@@ -866,7 +891,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.rear_mirror.name": "헬멧용 후방 거울",
 		"ui.relic.rear_mirror.desc": "포위당해도 적의 공격이 오르지 않음",
 		"ui.relic.magnet_dish.name": "정비공의 자석 접시",
-		"ui.relic.magnet_dish.desc": "승리 후 다른 정비를 골라도 무기 내구도 +1",
+		"ui.relic.magnet_dish.desc": "승리 후 다른 정비를 골라도 장비 내구도 +1",
 		"ui.relic.water_straw.name": "휴대용 정수 빨대",
 		"ui.relic.water_straw.desc": "오염된 물을 탈 없이 마심",
 		"ui.relic.gas_mask.name": "낡은 방독면",
@@ -1279,6 +1304,16 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.survivor_pct": "Meeting chance per move (%)",
 		"ui.dev.tab_ending": "Endings",
 		"ui.dev.tab_enemy": "Enemies",
+		"ui.dev.tab_gear": "Gear",
+		"ui.dev.gear_hit": "Accuracy penalty",
+		"ui.dev.gear_first_shot": "First attack bonus",
+		"ui.dev.gear_splash": "Damage to others (%)",
+		"ui.dev.gear_reload": "Shots per ammo box",
+		"ui.dev.gear_warmth": "Warmth (℃)",
+		"ui.dev.gear_vision": "Sight (tiles)",
+		"ui.dev.alert_day": "Day the Alert level starts",
+		"ui.dev.crisis_day": "Day the Crisis level starts",
+		"ui.dev.nest_relic_pct": "Relic chance when burning a nest (%)",
 		"ui.dev.tab_event": "Events",
 		"ui.dev.tab_loot": "Loot",
 		"ui.dev.tab_survival": "Survival",
@@ -1484,7 +1519,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.maintenance.first_aid.desc": "HP +%d · Sanity +%d",
 		"ui.maintenance.salvage.repair": "%s durability +%d (%d/%d)",
 		"ui.maintenance.salvage.material": "%s +1",
-		"ui.maintenance.magnet": "weapon durability +%d",
+		"ui.maintenance.magnet": "gear durability +%d",
 		"ui.maintenance.bag_full": "The bag is full, so the material was left behind",
 		"ui.intel.title": "Survival guide",
 		"ui.intel.met": "Mutants and monsters (%d met)",
@@ -1623,6 +1658,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.gear.splash": "On hit, %d%% damage to other enemies",
 		"ui.gear.first_shot": "First attack +%d",
 		"ui.gear.defense": "Defense +%d",
+		"ui.gear.vision": "Sight +%d",
+		"ui.gear.flee": "Flee chance +%d%%",
+		"ui.gear.warmth": "Feels +%d℃ warmer",
 		"ui.gear.stat": "%s %+d",
 		"ui.backpack.info.stack": "Up to %d per card",
 		"ui.backpack.execute.purify": "Purify water",
@@ -1730,7 +1768,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.rear_mirror.name": "Helmet Rear Mirror",
 		"ui.relic.rear_mirror.desc": "Being surrounded no longer raises enemy attack",
 		"ui.relic.magnet_dish.name": "Mechanic's Magnet Dish",
-		"ui.relic.magnet_dish.desc": "Any upkeep after a win also gives weapon durability +1",
+		"ui.relic.magnet_dish.desc": "Any upkeep after a win also gives gear durability +1",
 		"ui.relic.water_straw.name": "Filter Straw",
 		"ui.relic.water_straw.desc": "Drink polluted water with no ill effects",
 		"ui.relic.gas_mask.name": "Old Gas Mask",
@@ -2143,6 +2181,16 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.survivor_pct": "移動時の遭遇率(%)",
 		"ui.dev.tab_ending": "エンディング",
 		"ui.dev.tab_enemy": "敵",
+		"ui.dev.tab_gear": "装備",
+		"ui.dev.gear_hit": "命中から引く値",
+		"ui.dev.gear_first_shot": "最初の攻撃ボーナス",
+		"ui.dev.gear_splash": "他の敵へのダメージ(%)",
+		"ui.dev.gear_reload": "弾薬箱1つの弾数",
+		"ui.dev.gear_warmth": "保温(℃)",
+		"ui.dev.gear_vision": "視界(マス)",
+		"ui.dev.alert_day": "警戒が始まる日",
+		"ui.dev.crisis_day": "危機が始まる日",
+		"ui.dev.nest_relic_pct": "巣を焼いた時の遺物確率(%)",
 		"ui.dev.tab_event": "出来事",
 		"ui.dev.tab_loot": "入手品",
 		"ui.dev.tab_survival": "生存",
@@ -2348,7 +2396,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.maintenance.first_aid.desc": "体力 +%d・精神力 +%d",
 		"ui.maintenance.salvage.repair": "%sの耐久度 +%d (%d/%d)",
 		"ui.maintenance.salvage.material": "%s +1",
-		"ui.maintenance.magnet": "武器の耐久 +%d",
+		"ui.maintenance.magnet": "装備の耐久 +%d",
 		"ui.maintenance.bag_full": "バッグがいっぱいで素材を入れられませんでした",
 		"ui.intel.title": "サバイバル図鑑",
 		"ui.intel.met": "変異体と怪物 (%d種に遭遇)",
@@ -2487,6 +2535,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.gear.splash": "命中時、他の敵に%d%%のダメージ",
 		"ui.gear.first_shot": "最初の攻撃 +%d",
 		"ui.gear.defense": "防御 +%d",
+		"ui.gear.vision": "視界 +%dマス",
+		"ui.gear.flee": "逃走率 +%d%%",
+		"ui.gear.warmth": "体感温度 +%d℃",
 		"ui.gear.stat": "%s %+d",
 		"ui.backpack.info.stack": "1枚に最大%d個",
 		"ui.backpack.execute.purify": "汚染水を浄化",
@@ -2594,7 +2645,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.rear_mirror.name": "ヘルメット用バックミラー",
 		"ui.relic.rear_mirror.desc": "囲まれても敵の攻撃が上がらない",
 		"ui.relic.magnet_dish.name": "整備士の磁石皿",
-		"ui.relic.magnet_dish.desc": "勝利後にどの整備を選んでも武器の耐久 +1",
+		"ui.relic.magnet_dish.desc": "勝利後にどの整備を選んでも装備の耐久 +1",
 		"ui.relic.water_straw.name": "携帯浄水ストロー",
 		"ui.relic.water_straw.desc": "汚染水を害なく飲める",
 		"ui.relic.gas_mask.name": "古いガスマスク",
@@ -2950,11 +3001,9 @@ const DEFAULT_BODY_TEMP: float = 36.5
 # 밤사이 체온 변화: 체감 온도(외기 + 보온)가 이 값 미만이면 표의 폭만큼 떨어지고, 가장 따뜻한 줄 이상이면 정상 체온으로 돌아온다.
 const BODY_TEMP_DROP_TABLE: Array = [[-5.0, 0.7], [4.0, 0.45], [10.0, 0.2], [14.0, 0.1]]
 const BODY_TEMP_RECOVER_STEP: float = 0.3
-const WARMTH_COAT: float = 8.0
 const WARMTH_SHELTER: float = 8.0
 const WARMTH_CAVE: float = 8.0
 const WARMTH_CAMPFIRE: float = 10.0
-const WARMTH_COAT_IDS: Array[String] = ["winter_coat"]
 const MIN_BODY_TEMP: float = 30.0
 const MAX_BODY_TEMP: float = 42.0
 const LEGACY_POLLUTION_TO_INFECTION: float = 0.5 # 구버전 오염 수치를 감염으로 바꾸는 비율
@@ -3280,7 +3329,7 @@ func get_cold_ap_drop() -> float:
 	if by_fire or not is_cold_wave_active():
 		return 0.0
 	var drop: float = get_balance("cold_ap_drop")
-	if WARMTH_COAT_IDS.has(str(get_equipped_item("armor").get("id", ""))):
+	if get_equipment_effect("warmth") > 0:
 		drop *= COLD_AP_SHELTERED_RATIO
 	return drop * COLD_AP_SHELTERED_RATIO if has_shelter else drop
 
@@ -3573,9 +3622,7 @@ func get_outdoor_temp(at_day: int = day) -> float:
 
 ## 외기 온도에 방한복·모닥불·거점·동굴 보온을 더한 체감 온도. 거점과 동굴은 겹치지 않는다.
 func get_felt_temp(at_day: int = day) -> float:
-	var warmth: float = float(get_relic_effect("warmth"))
-	if WARMTH_COAT_IDS.has(str(get_equipped_item("armor").get("id", ""))):
-		warmth += WARMTH_COAT
+	var warmth: float = float(get_relic_effect("warmth")) + float(get_equipment_effect("warmth"))
 	if bool(camp_context.get("cave", false)):
 		warmth += WARMTH_CAVE
 	elif has_shelter:
@@ -3611,9 +3658,12 @@ func get_balance(key: String) -> float:
 
 
 func set_dev_options(enabled: bool, overrides: Dictionary) -> void:
+	var gear_before: Dictionary = get_equipment_bonuses()
 	dev_mode = enabled
 	balance_overrides = overrides.duplicate()
 	Tuning.set_overrides(overrides if enabled else {})
+	if get_equipment_bonuses() != gear_before: # 끼고 있는 장비의 수치를 바꿨다
+		_sync_source_stat_modifiers()
 
 
 ## V2-11: 일차 정산 시 목표 생존 일수 달성 조건을 검사해 기본 엔딩을 확정한다.
@@ -3984,8 +4034,8 @@ func get_source_stat_modifiers() -> Dictionary:
 	for key: String in CORE_STAT_KEYS:
 		totals[key] = 0
 	var eq_b: Dictionary = get_equipment_bonuses()
-	totals["strength"] += int(eq_b.get("strength_bonus", 0))
-	totals["agility"] += int(eq_b.get("agility_bonus", 0))
+	for key: String in CORE_STAT_KEYS:
+		totals[key] += int(eq_b["%s_bonus" % key])
 	for relic: Dictionary in _relics:
 		for key: String in CORE_STAT_KEYS:
 			totals[key] += int(relic.get("%s_bonus" % key, 0))
@@ -4007,11 +4057,7 @@ func get_stat_modifier_sources(stat_name: String) -> Array[Dictionary]:
 	var sources: Array[Dictionary] = []
 	for slot_key: String in EQUIPMENT_SLOT_KEYS:
 		var item: Dictionary = get_equipped_item(slot_key)
-		var amount: int = 0
-		if key == "agility" and slot_key == "accessory" and not item.is_empty():
-			amount = int(item.get("agility_bonus", 1))
-		elif key == "strength" or key == "agility":
-			amount = _get_equipment_stat_bonus(item, key)
+		var amount: int = get_gear_value(item, "%s_bonus" % key)
 		sources.append({"kind": &"equipment", "id": str(item.get("id", "")), "label": str(item.get("label", "")), "amount": amount})
 	for relic: Dictionary in _relics:
 		sources.append({"kind": &"relic", "id": str(relic.get("id", "")), "label": str(relic.get("name", "")), "amount": int(relic.get("%s_bonus" % key, 0))})
@@ -5828,6 +5874,8 @@ static func infer_equipment_slot(card: Dictionary) -> String:
 		return explicit_slot
 	var cid: String = str(card.get("id", "")).strip_edges().to_lower()
 	var cat: String = str(card.get("category", "")).strip_edges().to_lower()
+	if GEAR_STATS.has(cid):
+		return GEAR_STATS[cid]["slot"]
 	if cid == "ammo_box": # 탄약은 쥐는 장비가 아니다
 		return ""
 	if (
@@ -5843,15 +5891,24 @@ static func infer_equipment_slot(card: Dictionary) -> String:
 		or cid.contains("pad") or cid.contains("glove") or cid.contains("boot")
 	):
 		return "armor"
-	if (
-		cat == "tool" or cat == "equipment"
-		or cid.contains("lantern") or cid.contains("compass") or cid.contains("flashlight")
-		or cid.contains("rope") or cid.contains("kit") or cid.contains("lighter")
-		or cid.contains("watch") or cid.contains("bag") or cid.contains("shovel")
-		or cid.contains("tool")
-	):
-		return "accessory"
 	return ""
+
+
+static func get_gear_stats(card_id: String) -> Dictionary:
+	return Tuning.table("gear", GEAR_STATS).get(card_id.strip_edges().to_lower(), {})
+
+
+## 장비 하나의 수치. 카드에 적힌 값이 있으면 그 값, 없으면 표의 값.
+static func get_gear_value(item: Dictionary, field: String) -> int:
+	return int(item.get(field, get_gear_stats(str(item.get("id", ""))).get(field, 0)))
+
+
+## 낀 장비 세 칸이 주는 효과의 합 (warmth, vision_bonus, flee_bonus_pct처럼 스탯이 아닌 것)
+func get_equipment_effect(field: String) -> int:
+	var total: int = 0
+	for slot_key: String in EQUIPMENT_SLOT_KEYS:
+		total += get_gear_value(_equipped_items[slot_key], field)
+	return total
 
 
 static func get_card_weight(card: Dictionary) -> float:
@@ -5917,38 +5974,19 @@ func get_equipped_item(slot_key: String) -> Dictionary:
 
 
 func get_equipment_bonuses() -> Dictionary:
-	var weapon_bonus: int = 0
-	var defense_bonus: int = 0
-	var agility_bonus: int = 0
-	var strength_bonus: int = 0
-	var equipped_count: int = 0
-
-	var w_item: Dictionary = get_equipped_item("weapon")
-	if not w_item.is_empty():
-		equipped_count += 1
-		weapon_bonus += get_gear_bonus(w_item, "weapon_bonus")
-		agility_bonus += _get_equipment_stat_bonus(w_item, "agility")
-	var a_item: Dictionary = get_equipped_item("armor")
-	if not a_item.is_empty():
-		equipped_count += 1
-		defense_bonus += get_gear_bonus(a_item, "defense_bonus")
-		agility_bonus += _get_equipment_stat_bonus(a_item, "agility")
-	var acc_item: Dictionary = get_equipped_item("accessory")
-	if not acc_item.is_empty():
-		equipped_count += 1
-		agility_bonus += int(acc_item.get("agility_bonus", 1))
-		defense_bonus += int(acc_item.get("defense_bonus", 0))
-		weapon_bonus += int(acc_item.get("weapon_bonus", 0))
-	for item: Dictionary in [w_item, a_item, acc_item]:
-		strength_bonus += _get_equipment_stat_bonus(item, "strength")
-
-	return {
-		"weapon_bonus": weapon_bonus,
-		"defense_bonus": defense_bonus,
-		"agility_bonus": agility_bonus,
-		"strength_bonus": strength_bonus,
-		"equipped_count": equipped_count,
+	var weapon: Dictionary = get_equipped_item("weapon")
+	var armor: Dictionary = get_equipped_item("armor")
+	var tool: Dictionary = get_equipped_item("accessory")
+	var bonuses: Dictionary = {
+		"weapon_bonus": get_gear_value(tool, "weapon_bonus") + (get_gear_bonus(weapon, "weapon_bonus") if not weapon.is_empty() else 0),
+		"defense_bonus": get_gear_value(tool, "defense_bonus") + (get_gear_bonus(armor, "defense_bonus") if not armor.is_empty() else 0),
+		"equipped_count": [weapon, armor, tool].filter(func(item: Dictionary) -> bool: return not item.is_empty()).size(),
 	}
+	for key: String in CORE_STAT_KEYS:
+		bonuses["%s_bonus" % key] = get_equipment_effect("%s_bonus" % key)
+	for field: String in ["warmth", "vision_bonus", "flee_bonus_pct"]:
+		bonuses[field] = get_equipment_effect(field)
+	return bonuses
 
 
 ## 무기의 공격력(weapon_bonus)이나 방어구의 방어(defense_bonus). 난이도 보너스를 포함한다.
@@ -5957,8 +5995,8 @@ func get_gear_bonus(item: Dictionary, field: String) -> int:
 	if field == "weapon_bonus":
 		if is_empty_firearm(item):
 			return 0 # 빈 총은 때리는 데 도움이 되지 않는다
-		fallback = int((WEAPON_STATS.get(str(item.get("id", "")), {}) as Dictionary).get("weapon_bonus", DEFAULT_WEAPON_BONUS))
-	return maxi(1, int(item.get(field, fallback))) + _get_difficulty_int("gear_bonus")
+		fallback = DEFAULT_WEAPON_BONUS
+	return maxi(1, int(item.get(field, get_gear_stats(str(item.get("id", ""))).get(field, fallback)))) + _get_difficulty_int("gear_bonus")
 
 
 static func _get_item_definition(card_id: String) -> Dictionary:
@@ -6007,7 +6045,7 @@ func _find_bag_weapon() -> int:
 
 
 static func get_weapon_hit_penalty(weapon: Dictionary) -> int:
-	return int((WEAPON_STATS.get(str(weapon.get("id", "")), {}) as Dictionary).get("hit_penalty", 0))
+	return get_gear_value(weapon, "hit_penalty")
 
 
 static func get_max_durability(card_id: String) -> int:
@@ -6039,32 +6077,69 @@ func wear_combat_weapon(amount: int = 1) -> Dictionary:
 	return report
 
 
-## 수리할 무기. 장착한 무기가 닳았으면 그것, 아니면 가방에서 가장 많이 닳은 무기. {"index": 가방 순번(장착 중이면 -1), "card", "left", "max"}
+## 판정에 쓴 소모성 도구를 1 닳게 하고 0이 되면 없앤다. 여러 개면 가장 닳은 것부터. {"card", "left"}, 없으면 빈 값.
+func wear_tool(card_id: String) -> Dictionary:
+	var index: int = -1
+	var limit: int = get_max_durability(card_id)
+	for i: int in range(_cards.size()):
+		if str(_cards[i].get("id", "")) == card_id and (index < 0 or int(_cards[i].get("durability", limit)) < int(_cards[index].get("durability", limit))):
+			index = i
+	if index < 0 or limit <= 0:
+		return {}
+	var card: Dictionary = _cards[index]
+	card["durability"] = maxi(0, int(card.get("durability", limit)) - 1)
+	if int(card["durability"]) <= 0:
+		_cards.remove_at(index)
+	_emit_inventory_changed()
+	return {"card": card.duplicate(true), "left": int(card["durability"])}
+
+
+## 맞을 때마다 입은 방어구의 내구도를 깎고 0이 되면 없앤다. 돌려주는 값은 wear_combat_weapon()과 같다.
+func wear_armor(amount: int = 1) -> Dictionary:
+	var armor: Dictionary = _equipped_items["armor"]
+	var max_durability: int = get_max_durability(str(armor.get("id", "")))
+	if max_durability <= 0:
+		return {}
+	var left: int = maxi(0, int(armor.get("durability", max_durability)) - amount)
+	armor["durability"] = left
+	var report: Dictionary = {"card": armor.duplicate(true), "left": left, "max": maxi(max_durability, left), "broken": left <= 0, "is_firearm": false}
+	if left <= 0:
+		_equipped_items["armor"] = {}
+		_sync_source_stat_modifiers(false)
+	return report
+
+
+## 수리할 장비. 장착한 무기와 방어구 가운데 더 닳은 것, 둘 다 멀쩡하면 가방에서 가장 많이 닳은 것.
+## {"index": 가방 순번(장착 중이면 -1), "slot": 장비 칸, "card", "left", "max"}
 func get_repair_target() -> Dictionary:
+	var worn: Array[Dictionary] = [get_equipped_item("weapon"), get_equipped_item("armor")]
+	var target: Dictionary = _find_most_worn(worn)
+	if not target.is_empty():
+		target["index"] = -1
+		return target
+	return _find_most_worn(_cards)
+
+
+func _find_most_worn(cards: Array[Dictionary]) -> Dictionary:
 	var best: Dictionary = {}
-	var weapons: Array[Dictionary] = [get_equipped_item("weapon")]
-	weapons.append_array(_cards)
-	for i: int in range(weapons.size()):
-		var card: Dictionary = weapons[i]
-		if card.is_empty() or infer_equipment_slot(card) != "weapon" or is_firearm(str(card.get("id", ""))): # 총은 재장전한다
+	for i: int in range(cards.size()):
+		var card: Dictionary = cards[i]
+		var slot: String = infer_equipment_slot(card)
+		if slot not in ["weapon", "armor"] or is_firearm(str(card.get("id", ""))): # 총은 재장전한다
 			continue
 		var limit: int = get_max_durability(str(card.get("id", "")))
 		var left: int = int(card.get("durability", limit))
-		if left >= limit:
-			continue
-		if i == 0:
-			return {"index": -1, "card": card, "left": left, "max": limit}
-		if best.is_empty() or left * int(best["max"]) < int(best["left"]) * limit:
-			best = {"index": i - 1, "card": card.duplicate(true), "left": left, "max": limit}
+		if left < limit and (best.is_empty() or left * int(best["max"]) < int(best["left"]) * limit):
+			best = {"index": i, "slot": slot, "card": card.duplicate(true), "left": left, "max": limit}
 	return best
 
 
-## 수리할 무기의 내구도를 amount만큼 되돌린다(최대치까지). 고친 카드를 돌려주고, 고칠 것이 없으면 빈 값.
-func repair_weapon(amount: int) -> Dictionary:
+## 수리할 장비의 내구도를 amount만큼 되돌린다(최대치까지). 고친 카드를 돌려주고, 고칠 것이 없으면 빈 값.
+func repair_gear(amount: int) -> Dictionary:
 	var target: Dictionary = get_repair_target()
 	if target.is_empty():
 		return {}
-	var card: Dictionary = _equipped_items["weapon"] if int(target["index"]) < 0 else _cards[target["index"]]
+	var card: Dictionary = _equipped_items[target["slot"]] if int(target["index"]) < 0 else _cards[target["index"]]
 	card["durability"] = mini(int(target["max"]), int(target["left"]) + amount)
 	if int(target["index"]) < 0:
 		equipment_changed.emit(get_equipped_items())
@@ -6073,7 +6148,7 @@ func repair_weapon(amount: int) -> Dictionary:
 	return card.duplicate(true)
 
 
-## 재장전할 총. 장착한 총이 덜 찼으면 그것, 아니면 가방에서 탄약이 가장 적게 남은 총. {"index": 가방 순번(장착 중이면 -1), "card", "left", "max"}
+## 재장전할 총. 장착한 총이 덜 찼으면 그것, 아니면 가방에서 탄약이 가장 적게 남은 총. {"index": 가방 순번(장착 중이면 -1), "card", "left", "max", "loaded": 탄약 상자 1개를 쓴 뒤의 잔탄}
 func get_reload_target() -> Dictionary:
 	var best: Dictionary = {}
 	var guns: Array[Dictionary] = [get_equipped_item("weapon")]
@@ -6086,20 +6161,21 @@ func get_reload_target() -> Dictionary:
 		var left: int = int(guns[i].get("durability", limit))
 		if left >= limit:
 			continue
+		var loaded: int = mini(limit, left + int(get_gear_stats(card_id).get("reload_amount", limit)))
 		if i == 0:
-			return {"index": -1, "card": guns[i], "left": left, "max": limit}
+			return {"index": -1, "card": guns[i], "left": left, "max": limit, "loaded": loaded}
 		if best.is_empty() or left * int(best["max"]) < int(best["left"]) * limit:
-			best = {"index": i - 1, "card": guns[i].duplicate(true), "left": left, "max": limit}
+			best = {"index": i - 1, "card": guns[i].duplicate(true), "left": left, "max": limit, "loaded": loaded}
 	return best
 
 
-## 재장전할 총의 탄약을 가득 채운다. 채운 카드를 돌려주고, 채울 총이 없으면 빈 값. 탄약 상자는 부르는 쪽이 치운다.
+## 재장전할 총에 탄약 상자 1개만큼 채운다. 채운 카드를 돌려주고, 채울 총이 없으면 빈 값. 탄약 상자는 부르는 쪽이 치운다.
 func reload_firearm() -> Dictionary:
 	var target: Dictionary = get_reload_target()
 	if target.is_empty():
 		return {}
 	var card: Dictionary = _equipped_items["weapon"] if int(target["index"]) < 0 else _cards[target["index"]]
-	card["durability"] = int(target["max"])
+	card["durability"] = int(target["loaded"])
 	if int(target["index"]) < 0:
 		equipment_changed.emit(get_equipped_items())
 	else:
@@ -6107,17 +6183,7 @@ func reload_firearm() -> Dictionary:
 	return card.duplicate(true)
 
 
-func _get_equipment_stat_bonus(item: Dictionary, stat_name: String) -> int:
-	if item.is_empty():
-		return 0
-	var field: String = "%s_bonus" % stat_name
-	if item.has(field):
-		return int(item[field])
-	var defaults: Dictionary = EQUIPMENT_STAT_BONUSES.get(str(item.get("id", "")).to_lower(), {}) as Dictionary
-	return int(defaults.get(stat_name, 0))
-
-
-## 이 장비 하나가 주는 공격력·방어·민첩·근력. 실제 전투가 쓰는 계산을 그대로 쓴다.
+## 이 장비 하나가 주는 공격력·방어·스탯과 그 밖의 효과. 실제 전투가 쓰는 계산을 그대로 쓴다.
 func get_item_equipment_bonuses(item: Dictionary) -> Dictionary:
 	var slot_key: String = infer_equipment_slot(item)
 	if slot_key.is_empty():
@@ -6129,7 +6195,7 @@ func get_item_equipment_bonuses(item: Dictionary) -> Dictionary:
 	return bonuses
 
 
-## 카드를 장착했을 때의 근력·민첩 변화량을 상태 변경 없이 계산한다 (배낭 적용 전 미리보기용).
+## 카드를 장착했을 때의 스탯 변화량을 상태 변경 없이 계산한다 (배낭 적용 전 미리보기용).
 func preview_equip_stat_deltas(card: Dictionary) -> Dictionary:
 	var slot_key: String = infer_equipment_slot(card)
 	var deltas: Dictionary = {}
@@ -6140,7 +6206,7 @@ func preview_equip_stat_deltas(card: Dictionary) -> Dictionary:
 	_equipped_items[slot_key] = card
 	var after: Dictionary = get_equipment_bonuses()
 	_equipped_items[slot_key] = prev_item
-	for stat_name: String in ["strength", "agility"]:
+	for stat_name: String in CORE_STAT_KEYS:
 		var diff: int = int(after["%s_bonus" % stat_name]) - int(before["%s_bonus" % stat_name])
 		if diff != 0:
 			deltas[stat_name] = diff
@@ -6353,7 +6419,7 @@ func get_derived_combat_stats() -> Dictionary:
 	var def_val: int = 1 + int(eq_b.get("defense_bonus", 0)) + int(rel_b.get("defense_bonus", 0)) + get_shelter_defense()
 	var scavenge_luck: int = clampi((inv_v - 2) * 5 + (fin_v - 2) * 3 + int(rel_b.get("scavenge_bonus_pct", 0)) + _sum_effect_values(EFFECT_SCAVENGE_BONUS_PCT), -20, 60)
 	# 장비 민첩은 유효 민첩(agi_v)에 이미 포함된다. flee_bonus_pct는 전투 도주 판정에 그대로 더해지는 몫이다.
-	var flee_bonus_pct: int = clampi(int(rel_b.get("flee_bonus_pct", 0)), 0, 50)
+	var flee_bonus_pct: int = clampi(int(rel_b.get("flee_bonus_pct", 0)) + int(eq_b["flee_bonus_pct"]), 0, 50)
 	var speed_flee: int = clampi(50 + agi_v * 6 + flee_bonus_pct, 15, 95)
 	return {
 		"attack_min": maxi(1, atk_base + 1),

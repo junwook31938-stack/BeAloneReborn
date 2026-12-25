@@ -2711,6 +2711,7 @@ func trigger_burn_nest() -> Dictionary:
 	if _hex_map_view != null and is_instance_valid(_hex_map_view):
 		_hex_map_view.call("queue_redraw")
 	_sync_tile_info_from_map_view()
+	_append_relic_log(res["added_relic"])
 	present_loot_offer([{"id": res["reward"]}], "둥지 보급품")
 	_handle_ironman_autosave(&"burn_nest")
 	return res
@@ -3126,6 +3127,10 @@ func trigger_deep_search(forced_die: int = 0) -> Dictionary:
 	log_check_result(check)
 	_play_check_dice(check)
 	_append_log("심층 수색", ("성공: 카드 %d장 (AP-%d · 흔적+%d)" if is_success else "실패: 카드 %d장만 찾음 (AP-%d · 흔적+%d)") % [(res["cards"] as Array).size(), int(res["ap_cost"]), int(res["traces_added"])], COLOR_OK if is_success else COLOR_CAUTION)
+	var worn_tool: Dictionary = res["worn_tool"]
+	if not worn_tool.is_empty():
+		var tool_name: String = _get_item_display_name(worn_tool["card"], false)
+		_append_log("장비", "%s 내구도 -1 (남은 내구도 %d)" % [tool_name, int(worn_tool["left"])] if int(worn_tool["left"]) > 0 else "%s 망가짐" % tool_name, COLOR_CAUTION)
 	if int(res["infection_added"]) > 0:
 		_append_log("감염", "시설 수색으로 감염 +%d" % int(res["infection_added"]), COLOR_CAUTION)
 	if not (res["spawned"] as Array).is_empty():
@@ -8010,10 +8015,7 @@ func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
 	if not crisis.is_empty():
 		next_day_warning = "%s · %s" % [_format_crisis_line(crisis), _format_crisis_line(forecast)] if bool(crisis["active"]) and not forecast.is_empty() else _format_crisis_line(crisis)
 	elif cur_day < target_days:
-		if cur_day == 1:
-			next_day_warning = _tr("ui.threat.warn_day2", "예고: 내일(2일차) 경계 진입 (적 HP+3)")
-		elif cur_day == 3:
-			next_day_warning = _tr("ui.threat.warn_day4", "예고: 내일(4일차) 위기 진입 (적 HP+6 공격+1)")
+		next_day_warning = _format_next_day_warning(cur_day + 1, tier, combat_scaling)
 
 	var enemy_mod_text: String = "적 기본"
 	if enemy_hp_bonus > 0 and enemy_atk_bonus > 0:
@@ -8047,6 +8049,18 @@ func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
 		"short_summary": short_summary,
 		"forecast": forecast_text,
 	}
+
+
+## 내일 위협 단계가 바뀌거나 적이 강해지면 알리는 문장. 바뀌는 것이 없으면 빈 글.
+func _format_next_day_warning(next_day: int, tier: StringName, combat_scaling: Dictionary) -> String:
+	var next_enemy: Dictionary = DiceCombat.get_day_combat_scaling(next_day)
+	var enemy_text: String = "적 HP+%d 공격+%d" % [int(next_enemy["hp_bonus"]), int(next_enemy["attack_bonus"])]
+	var next_scaling: Dictionary = ForagingSystem.get_day_scaling(next_day)
+	if next_scaling["tier"] != tier:
+		return "예고: 내일(%d일차) %s 진입 (%s)" % [next_day, next_scaling["tier_label"], enemy_text]
+	if int(next_enemy["hp_bonus"]) != int(combat_scaling["hp_bonus"]) or int(next_enemy["attack_bonus"]) != int(combat_scaling["attack_bonus"]):
+		return "예고: 내일(%d일차)부터 %s" % [next_day, enemy_text]
+	return ""
 
 
 func _update_threat_forecast_display(day_value: int = -1, has_state: bool = true) -> void:
@@ -13620,7 +13634,7 @@ func _format_backpack_block_reason(reason: StringName) -> String:
 		&"needs_campfire":
 			return "모닥불이 있는 칸에서만 가능"
 		&"nothing_to_repair":
-			return "수리할 무기 없음"
+			return "수리할 장비 없음"
 		&"nothing_to_reload":
 			return _tr("ui.reason.nothing_to_reload", "재장전할 총 없음")
 
@@ -13801,7 +13815,7 @@ func _build_derived_popover(key: String) -> Dictionary:
 			var item: Dictionary = equipped.get(slot[0], {}) as Dictionary
 			if item.is_empty() or (slot[0] != "accessory" and slot[1] != field):
 				continue
-			add_line.call("%s · %s" % [slot[2], _get_item_display_name(item, false)], int(item.get(field, 0)) if slot[0] == "accessory" else int(_game_state.call("get_gear_bonus", item, field)))
+			add_line.call("%s · %s" % [slot[2], _get_item_display_name(item, false)], GameStateScript.get_gear_value(item, field) if slot[0] == "accessory" else int(_game_state.call("get_gear_bonus", item, field)))
 	var relic_name: String = _tr("ui.stat_source.relic", "유물")
 	var base_name: String = _tr("ui.derived.base", "기본")
 	var title: String = ""
@@ -13836,7 +13850,9 @@ func _build_derived_popover(key: String) -> Dictionary:
 			title = "%s %d%%" % [_tr("ui.derived.flee", "도주 확률"), int(stats["speed_flee_pct"])]
 			add_line.call(base_name, 50, "%")
 			add_stat.call("agility", int(_game_state.call("get_effective_stat", "agility")) * 6, "%")
-			add_line.call(relic_name, int(stats["flee_bonus_pct"]), "%")
+			var gear_flee: int = int(_game_state.call("get_equipment_effect", "flee_bonus_pct"))
+			add_line.call(_tr("ui.dev.tab_gear", "장비"), gear_flee, "%")
+			add_line.call(relic_name, int(stats["flee_bonus_pct"]) - gear_flee, "%")
 			note = _tr("ui.derived.flee_note", "실제 도주는 적의 민첩에 따라 달라집니다.")
 	return {"icon": null, "title": title, "value": "\n".join(lines), "desc": note}
 
@@ -15355,6 +15371,7 @@ func trigger_equip_selected_card(card_index: int = -1, slot_override: String = "
 		var eq_card: Dictionary = res.get("equipped", {}) as Dictionary
 		var slot_key: String = str(res.get("slot", ""))
 		_append_log("장비", "%s 장착 (%s)" % [_get_item_display_name(eq_card, false), slot_key], COLOR_OK)
+		_refresh_gear_vision()
 		if _active_combat_session != null and _active_combat_session.has_method("sync_from_game_state"):
 			_active_combat_session.call("sync_from_game_state", 0)
 			_refresh_manual_combat_ui()
@@ -15373,6 +15390,7 @@ func trigger_unequip_slot(slot_key: String) -> Dictionary:
 	if bool(res.get("ok", false)):
 		var item_d: Dictionary = res.get("unequipped", {}) as Dictionary
 		_append_log("장비", "%s 해제 → 배낭 복귀" % _get_item_display_name(item_d, false), COLOR_CAUTION)
+		_refresh_gear_vision()
 		if _active_combat_session != null and _active_combat_session.has_method("sync_from_game_state"):
 			_active_combat_session.call("sync_from_game_state", 0)
 			_refresh_manual_combat_ui()
@@ -15380,6 +15398,13 @@ func trigger_unequip_slot(slot_key: String) -> Dictionary:
 	if is_backpack_modal_open():
 		_refresh_backpack_modal()
 	return res
+
+
+## 쌍안경처럼 시야를 바꾸는 장비는 끼고 벗는 즉시 보이는 칸이 달라진다.
+func _refresh_gear_vision() -> void:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid != null:
+		grid.update_visibility()
 
 
 ## 한 번 누르면 능력치와 내구도를 보여 주고, 두 번 누르면 벗는다. 폰의 두 번 탭도 pressed 두 번으로 온다.
@@ -15417,24 +15442,27 @@ func _format_gear_stats(item: Dictionary) -> String:
 		var penalty: int = GameStateScript.get_weapon_hit_penalty(item)
 		if penalty > 0:
 			lines.append(_tr("ui.gear.hit", "명중 +%d", [attack - penalty]))
-		var stats: Dictionary = GameStateScript.WEAPON_STATS.get(str(item.get("id", "")), {}) as Dictionary
+		var stats: Dictionary = GameStateScript.get_gear_stats(str(item.get("id", "")))
 		if attack > 0 and stats.has("first_shot_bonus"):
 			lines.append(_tr("ui.gear.first_shot", "첫 공격 +%d", [int(stats["first_shot_bonus"])]))
 		if attack > 0 and stats.has("splash_pct"):
 			lines.append(_tr("ui.gear.splash", "맞히면 다른 적에게 피해 %d%%", [int(stats["splash_pct"])]))
 	if int(bonuses["defense_bonus"]) != 0:
 		lines.append(_tr("ui.gear.defense", "방어 +%d", [int(bonuses["defense_bonus"])]))
-	for stat_name: String in ["strength", "agility"]:
+	for stat_name: String in GameStateScript.CORE_STAT_KEYS:
 		if int(bonuses["%s_bonus" % stat_name]) != 0:
 			lines.append(_tr("ui.gear.stat", "%s %+d", [_tr("ui.stat.%s" % stat_name, stat_name), int(bonuses["%s_bonus" % stat_name])]))
+	for spec: Array in [["vision_bonus", "ui.gear.vision", "시야 +%d칸"], ["flee_bonus_pct", "ui.gear.flee", "도주 확률 +%d%%"], ["warmth", "ui.gear.warmth", "체감 온도 +%d℃"]]:
+		if int(bonuses[spec[0]]) != 0:
+			lines.append(_tr(spec[1], spec[2], [int(bonuses[spec[0]])]))
 	return "\n".join(lines)
 
 
-## 전리품·거래처럼 한 줄로 보여 주는 설명. 무기와 방어구는 수치를 앞에 둔다.
+## 전리품·거래처럼 한 줄로 보여 주는 설명. 장비는 수치를 앞에 둔다.
 func _get_item_short_description(item_id: String) -> String:
 	var card: Dictionary = {"id": item_id}
 	var desc: String = _get_item_display_description(card).replace("\n", " ").strip_edges()
-	if GameStateScript.infer_equipment_slot(card) not in ["weapon", "armor"]:
+	if GameStateScript.infer_equipment_slot(card).is_empty():
 		return desc
 	return "%s · %s" % [_format_gear_stats(card).get_slice("\n", 0), desc]
 
@@ -15933,13 +15961,13 @@ func _get_maintenance_name(id: StringName) -> String:
 	return _tr("ui.maintenance.%s" % id, String(id))
 
 
-## 수리할 무기가 있으면 내구도, 없으면 재료로 바뀌므로 지금 받을 효과를 그대로 적는다.
+## 수리할 장비가 있으면 내구도, 없으면 재료로 바뀌므로 지금 받을 효과를 그대로 적는다.
 func _get_maintenance_description(id: StringName) -> String:
 	var text: String = _get_maintenance_effect_text(id)
-	return text + " · " + _tr("ui.maintenance.magnet", "무기 내구도 +%d", [_get_magnet_repair(id)]) if _get_magnet_repair(id) > 0 else text
+	return text + " · " + _tr("ui.maintenance.magnet", "장비 내구도 +%d", [_get_magnet_repair(id)]) if _get_magnet_repair(id) > 0 else text
 
 
-## 유물(자석 접시): 무기 손질이 아닌 정비를 골라도 무기를 조금 고친다. 고칠 무기가 없으면 0.
+## 유물(자석 접시): 장비 손질이 아닌 정비를 골라도 장비를 조금 고친다. 고칠 장비가 없으면 0.
 func _get_magnet_repair(id: StringName) -> int:
 	if id == MAINTENANCE_SALVAGE or _game_state == null or (_game_state.call("get_repair_target") as Dictionary).is_empty():
 		return 0
@@ -15965,7 +15993,7 @@ func _apply_selected_maintenance() -> StringName:
 		return id
 	var detail: String = _get_maintenance_description(id)
 	if _get_magnet_repair(id) > 0:
-		_game_state.call("repair_weapon", _get_magnet_repair(id))
+		_game_state.call("repair_gear", _get_magnet_repair(id))
 	match id:
 		MAINTENANCE_COVER_TRACKS:
 			if _foraging_system != null:
@@ -15977,7 +16005,7 @@ func _apply_selected_maintenance() -> StringName:
 		MAINTENANCE_FIRST_AID:
 			_game_state.call("apply_vital_deltas", MAINTENANCE_HP, -MAINTENANCE_SANITY)
 		MAINTENANCE_SALVAGE:
-			if (_game_state.call("repair_weapon", MAINTENANCE_DURABILITY) as Dictionary).is_empty() and not bool(_game_state.call("add_card", {"id": MAINTENANCE_MATERIAL_ID})):
+			if (_game_state.call("repair_gear", MAINTENANCE_DURABILITY) as Dictionary).is_empty() and not bool(_game_state.call("add_card", {"id": MAINTENANCE_MATERIAL_ID})):
 				detail = _tr("ui.maintenance.bag_full", "가방이 가득 차 재료를 담지 못했습니다")
 	_append_log("정비", "%s: %s" % [_get_maintenance_name(id), detail], COLOR_OK)
 	return id
@@ -16821,7 +16849,7 @@ func _finalize_manual_combat_session() -> Dictionary:
 	if bool(_active_combat_session.call("is_robbed_on_flee")):
 		_lose_item_to_robber()
 
-	for wear_line: String in _get_weapon_wear_lines():
+	for wear_line: String in _get_gear_wear_lines():
 		_append_log("장비", wear_line, COLOR_CAUTION)
 
 	if _is_turn_ending:
@@ -16832,7 +16860,7 @@ func _finalize_manual_combat_session() -> Dictionary:
 
 	var deferred_rewards: Variant = summary.get("deferred_reward_cards", [])
 	if use_loot_confirm_dialog and deferred_rewards is Array and not (deferred_rewards as Array).is_empty():
-		present_loot_offer(deferred_rewards as Array, "전투 보상", true, "\n".join(_get_weapon_wear_lines()))
+		present_loot_offer(deferred_rewards as Array, "전투 보상", true, "\n".join(_get_gear_wear_lines()))
 
 	refresh_from_state()
 	_refresh_manual_combat_ui()
@@ -18181,12 +18209,12 @@ func _format_durability(card: Dictionary) -> String:
 	return _tr("ui.item.ammo", "잔탄 %d/%d", [ammo, ammo_max]) if ammo > 0 else _tr("ui.item.no_ammo", "탄약 없음")
 
 
-## 이번 전투에서 닳거나 부러진 무기를 알리는 문장들
-func _get_weapon_wear_lines() -> PackedStringArray:
+## 이번 전투에서 닳거나 부러진 장비를 알리는 문장들
+func _get_gear_wear_lines() -> PackedStringArray:
 	var lines: PackedStringArray = PackedStringArray()
 	if _active_combat_session == null:
 		return lines
-	for worn: Dictionary in _active_combat_session.get("weapon_wear") as Array:
+	for worn: Dictionary in _active_combat_session.get("gear_wear") as Array:
 		var weapon_name: String = _get_item_display_name(worn["card"], false)
 		if bool(worn.get("is_firearm", false)):
 			lines.append(_tr("ui.combat.gun_empty" if int(worn["left"]) <= 0 else "ui.combat.gun_used", "%s 탄약 -%d (잔탄 %d/%d)", [weapon_name, int(worn["used"]), int(worn["left"]), int(worn["max"])]))
@@ -18304,7 +18332,7 @@ func _refresh_manual_combat_ui() -> void:
 	else:
 		_combat_dice_summary_label.text = _format_combat_result_line(last_report)
 	if finished:
-		for wear_line: String in _get_weapon_wear_lines():
+		for wear_line: String in _get_gear_wear_lines():
 			_combat_dice_summary_label.text += "\n" + wear_line
 		_combat_dice_summary_label.text = _combat_dice_summary_label.text.strip_edges()
 	_combat_dice_summary_label.visible = not _combat_dice_summary_label.text.is_empty()

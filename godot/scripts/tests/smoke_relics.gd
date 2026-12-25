@@ -154,7 +154,8 @@ func _test_weapon_wear() -> void:
 	var session: CombatSession = _fight([{"preset": &"zombie", "agility": -20, "hp": 500, "max_hp": 500}])
 	session.execute_action(&"attack")
 	session.execute_action(&"attack")
-	assert(session.weapon_wear.size() == 1 and int(session.weapon_wear[0]["used"]) == 4, "두 번 맞히면 한 줄에 4가 적혀야 함: %s" % [session.weapon_wear])
+	var crowbar_wear: Array[Dictionary] = session.gear_wear.filter(func(row: Dictionary) -> bool: return str(row["card"]["id"]) == "crowbar") # 맞으면 방어구 줄도 생긴다
+	assert(crowbar_wear.size() == 1 and int(crowbar_wear[0]["used"]) == 4, "두 번 맞히면 한 줄에 4가 적혀야 함: %s" % [session.gear_wear])
 
 	_fresh()
 	_equip("pistol")
@@ -290,7 +291,7 @@ func _test_hud() -> void:
 	hud.auto_bind_sibling_map_view = false
 	hud.set_game_state(_gs)
 	hud._build_ui()
-	assert(str(hud._get_maintenance_description(&"first_aid")).ends_with("무기 내구도 +1") and not str(hud._get_maintenance_description(&"salvage")).contains(" · "), "자석 접시는 다른 정비 설명에 붙어야 함")
+	assert(str(hud._get_maintenance_description(&"first_aid")).ends_with("장비 내구도 +1") and not str(hud._get_maintenance_description(&"salvage")).contains(" · "), "자석 접시는 다른 정비 설명에 붙어야 함")
 	hud._pending_loot_offer = {"source": "전리품", "cards": [], "has_maintenance": true}
 	hud._selected_maintenance_index = 1
 	var picked: StringName = hud._apply_selected_maintenance()

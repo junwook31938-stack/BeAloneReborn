@@ -539,7 +539,8 @@ func get_effective_vision_radius(origin: Vector2i = player_coord, base_radius: i
 	var effective_base: int = vision_radius if base_radius < 0 else maxi(1, base_radius)
 	var state: Node = get_game_state()
 	var relic_bonus: int = int(state.call("get_relic_effect", "vision_bonus")) if base_radius < 0 and state != null and state.has_method("get_relic_effect") else 0
-	return maxi(1, effective_base - get_terrain_vision_penalty(origin) + get_terrain_vision_bonus(origin) + relic_bonus)
+	var gear_bonus: int = int(state.call("get_equipment_effect", "vision_bonus")) if base_radius < 0 and state != null and state.has_method("get_equipment_effect") else 0
+	return maxi(1, effective_base - get_terrain_vision_penalty(origin) + get_terrain_vision_bonus(origin) + relic_bonus + gear_bonus)
 
 
 ## 농지처럼 트인 지형이면 시야 +1.

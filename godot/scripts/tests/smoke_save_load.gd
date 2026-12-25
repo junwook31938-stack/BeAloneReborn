@@ -281,7 +281,7 @@ func _initialize() -> void:
 	var stalker_preset: Dictionary = combat_script.get_enemy_preset(&"armored_stalker")
 	var stalker_rewards: Array = stalker_preset.get("reward_cards", []) as Array
 	assert(not stalker_rewards.is_empty(), "armored_stalker 보상 카드가 존재해야 함")
-	gs_loaded.add_card(stalker_rewards[0] as Dictionary, true) # medkit (HP+30, STR-6)
+	gs_loaded.add_card(stalker_rewards[0] as Dictionary, true) # medkit (HP+45, STR-6)
 
 	hud.set_game_state(gs_loaded)
 	hud.set_foraging_system(forage_sys)
@@ -292,10 +292,10 @@ func _initialize() -> void:
 	assert(bool(reward_load.get("ok", false)), "보상 카드 로드 실패")
 
 	var loaded_med: Dictionary = gs_loaded.get_cards()[0] as Dictionary
-	var med_effect: Dictionary = loaded_med.get("effect", {}) as Dictionary
+	var med_effect: Dictionary = forage_script.get_card_effect(loaded_med)
 	assert(str(loaded_med.get("id", "")) == "medkit" and str(med_effect.get("kind", "")) == "medicine", "보상 카드 kind 메타 왕복 실패")
 	var med_use: Dictionary = hud.trigger_use_card(0)
-	assert(bool(med_use.get("ok", false)) and gs_loaded.hp == 70 and gs_loaded.stress == 14 and gs_loaded.get_card_count() == 0, "로드된 medkit 사용 시 HP 40->70, STR 20->14, 소모 반영되어야 함")
+	assert(bool(med_use.get("ok", false)) and gs_loaded.hp == 85 and gs_loaded.stress == 14 and gs_loaded.get_card_count() == 0, "로드된 medkit 사용 시 HP 40->85, STR 20->14, 소모 반영되어야 함")
 	print("[PASS] 8. 전투 보상 카드 메타 세이브·로드 왕복 및 사용 확인")
 
 	# 9) HUD 2지선다 맵 이벤트 분기 적용 -> 세이브·로드 왕복 및 종료 상태 잠금 확인
@@ -971,24 +971,24 @@ func _initialize() -> void:
 	var temp_d1: float = gs_sc.outdoor_temp
 	gs_sc.advance_day() # Day 2
 	var fc2: Dictionary = hud_sc.get_current_threat_forecast()
-	assert(fc2.get("tier", &"") == &"alert" and int(fc2.get("enemy_hp_bonus", 0)) == 3 and int(fc2.get("event_chance_percent", 0)) == 35, "Day 2 위기 예고(alert, HP+3, 35%) 불일치")
-	assert(hud_sc._threat_level_label.text.contains("경계"), "Day 2 HUD 위기 배지에 '경계'가 표시되어야 함")
+	assert(fc2.get("tier", &"") == &"calm" and int(fc2.get("enemy_hp_bonus", 0)) == 3 and int(fc2.get("event_chance_percent", 0)) == 35 and str(fc2.get("next_day_warning", "")).is_empty(), "Day 2 위기 예고(calm, HP+3, 35%) 불일치")
+	assert(hud_sc._threat_level_label.text.contains("평온"), "Day 2 HUD 위기 배지에 '평온'이 표시되어야 함")
 
 	gs_sc.advance_day() # Day 3
 	var fc3: Dictionary = hud_sc.get_current_threat_forecast()
-	assert(str(fc3.get("next_day_warning", "")).contains("4일차"), "Day 3에는 Day 4 위기 진입 예고가 표시되어야 함")
+	assert(str(fc3.get("next_day_warning", "")).contains("내일(4일차) 경계 진입 (적 HP+6 공격+1)"), "Day 3에는 Day 4 경계 진입 예고가 표시되어야 함")
 
 	gs_sc.advance_day() # Day 4
 	var fc4: Dictionary = hud_sc.get_current_threat_forecast()
-	assert(fc4.get("tier", &"") == &"crisis" and int(fc4.get("enemy_hp_bonus", 0)) == 6 and int(fc4.get("enemy_attack_bonus", 0)) == 1 and int(fc4.get("event_chance_percent", 0)) == 45, "Day 4 위기 예고(crisis, HP+6 ATK+1, 45%) 불일치")
-	assert(hud_sc._threat_level_label.text.contains("위기") and gs_sc.outdoor_temp < temp_d1, "Day 4 HUD 위기 배지 및 외기 온도 하강 확인")
+	assert(fc4.get("tier", &"") == &"alert" and int(fc4.get("enemy_hp_bonus", 0)) == 6 and int(fc4.get("enemy_attack_bonus", 0)) == 1 and int(fc4.get("event_chance_percent", 0)) == 45, "Day 4 위기 예고(alert, HP+6 ATK+1, 45%) 불일치")
+	assert(hud_sc._threat_level_label.text.contains("경계") and gs_sc.outdoor_temp < temp_d1, "Day 4 HUD 위기 배지 및 외기 온도 하강 확인")
 
 	# 세이브/로드 왕복 후 Day 4 위기 예고 유지 확인
 	assert(bool(hud_sc.trigger_save(TEST_SAVE_PATH).get("ok", false)), "Day 4 세이브 실패")
 	gs_sc.reset_state(false)
 	assert(hud_sc.get_current_threat_forecast().get("tier", &"") == &"calm", "리셋 후 Day 1 평온 복귀 확인")
 	assert(bool(hud_sc.trigger_load(TEST_SAVE_PATH).get("ok", false)), "Day 4 로드 실패")
-	assert(gs_sc.day == 4 and hud_sc.get_current_threat_forecast().get("tier", &"") == &"crisis" and hud_sc._threat_level_label.text.contains("위기"), "로드 후 Day 4 위기 예고가 정확히 복원되어야 함")
+	assert(gs_sc.day == 4 and hud_sc.get_current_threat_forecast().get("tier", &"") == &"alert" and hud_sc._threat_level_label.text.contains("경계"), "로드 후 Day 4 위기 예고가 정확히 복원되어야 함")
 
 	hud_sc.free()
 	gs_sc.free()
@@ -1778,7 +1778,7 @@ func _initialize() -> void:
 	gs_b3.add_card({"id": "knife", "durability": 5}, true)
 	assert(hud_b3.present_loot_offer([{"id": "branch"}], "전투 보상", true) and hud_b3.select_maintenance(2), "장비 수습 선택 실패")
 	assert(hud_b3.cancel_loot_offer()["maintenance"] == &"salvage" and int(gs_b3.get_repair_target()["left"]) == 6, "닳은 무기의 내구도가 1 올라야 함")
-	gs_b3.repair_weapon(99)
+	gs_b3.repair_gear(99)
 	var before_salvage: int = gs_b3.get_card_count()
 	assert(hud_b3.present_loot_offer([{"id": "branch"}], "전투 보상", true) and hud_b3.select_maintenance(2), "장비 수습 선택 실패")
 	hud_b3.cancel_loot_offer()
@@ -2094,7 +2094,7 @@ func _initialize() -> void:
 
 	# 29-c. 배낭 조합 탭 빠른 레시피 선택 칩 바 노출 확인
 	assert(hud_loop.open_backpack_modal(hud_script.BACKPACK_TAB_CRAFT), "배낭 조합 탭 열기 실패")
-	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 17 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 17장과 재료 카드가 표시되어야 함")
+	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 21 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 21장과 재료 카드가 표시되어야 함")
 	assert(hud_loop.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and not hud_loop._backpack_materials_box.visible, "사용 탭 전환 시 조합 재료 줄은 숨겨져야 함")
 	hud_loop.close_backpack_modal()
 
@@ -2134,6 +2134,7 @@ func _initialize() -> void:
 	_test_hunting(gs_script, hud_script)
 	_test_gear_balance(gs_script, hud_script)
 	_test_weapon_repair(gs_script, hud_script)
+	_test_new_gear(gs_script, hud_script)
 	_test_crisis(gs_script, hud_script)
 	_test_nests(gs_script, hud_script)
 	await _test_turn_order_and_combat_view(gs_script, hud_script)
@@ -2979,7 +2980,7 @@ func _test_card_screens(gs_script: GDScript, hud_script: GDScript) -> void:
 	var gs = gs_script.new()
 	gs.reset_state(false)
 	var foraging = forage_script.new(null, gs, 3)
-	for spec: Array in [["campfire", ["branch"]], ["torch", ["branch"]], ["winter_coat", ["cloth", "cloth"]], ["snare", ["rope"]]]:
+	for spec: Array in [["campfire", ["branch"]], ["torch", ["branch"]], ["winter_coat", ["hide", "hide"]], ["leather_vest", ["hide"]], ["iron_pipe", ["scrap_metal"]], ["snare", ["rope"]]]:
 		gs.clear_cards()
 		gs.add_card({"id": spec[0], "durability": 3}, true)
 		assert(bool(foraging.dismantle_deterministic_at(0, gs).get("ok", false)), "%s 분해 실패" % spec[0])
@@ -3952,7 +3953,7 @@ func _test_new_tools(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.set_hp(40)
 	gs.set_infection(50)
 	gs.add_card({"id": "syringe"})
-	assert(hud.trigger_use_card(0)["ok"] and gs.hp == 65 and gs.infection == 30 and gs.get_card_count() == 0, "주사기는 체력 +25·감염 -20이어야 함")
+	assert(hud.trigger_use_card(0)["ok"] and gs.hp == 70 and gs.infection == 25 and gs.get_card_count() == 0, "주사기는 체력 +30·감염 -25이어야 함")
 	# 전투
 	gs.current_ap = 4
 	for id: String in ["signal_flare", "syringe", "grappling_hook"]:
@@ -4030,7 +4031,7 @@ func _test_relics(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.set_hp(40)
 	gs.add_card({"id": "syringe"})
 	forage_script.new(null, gs, 1).use_card_at(0, gs)
-	assert(gs.hp == 70 and gs.get_effective_stat("medicine") == 3, "구급대원 배지는 의약품 회복 +5여야 함")
+	assert(gs.hp == 75 and gs.get_effective_stat("medicine") == 3, "구급대원 배지는 의약품 회복 +5여야 함")
 	# 시야, 추가 채집
 	var grid = _make_spawn_grid(load("res://scripts/core/hex_grid.gd"), gs)
 	var vision: int = grid.get_effective_vision_radius()
@@ -4562,7 +4563,7 @@ func _test_stat_sources_and_bag(gs_script: GDScript, hud_script: GDScript) -> vo
 	hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE)
 	assert(str(hud._build_stat_popover("agility")["desc"]).contains("▼ 상태 이상 · 저체온증 -1"), "민첩이 낮아진 이유가 보여야 함")
 	var attack: Dictionary = hud._build_derived_popover("attack")
-	assert(str(attack["value"]).contains("근력 ") and str(attack["value"]).contains("▲ 장비 · 창 +1") and str(attack["value"]).contains("▼ 상태 이상 · 출혈 위험") and str(attack["value"]).contains("무기 · 창 +2"), "공격력은 근력과 무기로 풀어 써야 함: %s" % attack["value"])
+	assert(str(attack["value"]).contains("근력 ") and str(attack["value"]).contains("▲ 장비 · 창 +1") and str(attack["value"]).contains("▼ 상태 이상 · 출혈 위험") and str(attack["value"]).contains("무기 · 창 +3"), "공격력은 근력과 무기로 풀어 써야 함: %s" % attack["value"])
 	assert(str(attack["title"]).contains("%d-%d" % [gs.get_derived_combat_stats()["attack_min"], gs.get_derived_combat_stats()["attack_max"]]), "공격력 제목은 화면 수치와 같아야 함")
 	assert(hud.toggle_info_popover("bag:derived:attack") and hud.is_info_popover_open(), "공격력을 누르면 설명이 열려야 함")
 	hud.close_info_popover()
@@ -5080,7 +5081,7 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 		assert(foe["max_hp"] == roundi(24.0 * row[2]) and foe["attack"] == roundi(5.0 * row[2]) and dice_script.get_enemy_max_hp(&"raider", row[1], gs) == foe["max_hp"], "%s %d일차 적 능력치 불일치" % [row[0], row[1]])
 
 	# 난이도별로 텐트에서 단검이 나오는 비율과 무기·방어구 효과
-	for row: Array in [[&"easy", 0.40, 3, 3], [&"normal", 0.227, 2, 2], [&"hardcore", 0.171, 2, 2]]:
+	for row: Array in [[&"easy", 0.355, 3, 2], [&"normal", 0.2155, 2, 1], [&"hardcore", 0.161, 2, 1]]:
 		gs.set_difficulty(row[0])
 		var knives: int = 0
 		for i: int in range(3000):
@@ -5125,7 +5126,7 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 			gs.equip_card_at(0)
 		gs.add_card({"id": "knife", "category": "equipment"})
 		if not equip:
-			gs._cards.reverse() # 같은 공격력이면 앞에 있는 단검부터 쓴다
+			gs._cards.reverse() # 순서와 상관없이 더 센 창부터 쓴다
 		var fight = session_script.new({"hp": 100}, [{"preset": &"zombie", "hp": 90, "max_hp": 90}], gs, 5)
 		var forced: Array = [1, 6, 6, 1] if equip else []
 		if equip:
@@ -5133,20 +5134,20 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 			fight.enemies[0]["next_intent"] = &"guard"
 			fight.set_forced_rolls(forced)
 			fight.execute_action(&"attack")
-			assert(int(gs.get_equipped_item("weapon")["durability"]) == 2 and fight.weapon_wear.is_empty(), "빗나가면 닳지 않아야 함")
+			assert(int(gs.get_equipped_item("weapon")["durability"]) == 2 and fight.gear_wear.is_empty(), "빗나가면 닳지 않아야 함")
 			fight.enemies[0]["agility"] = 0
 			for i: int in range(3):
 				fight.enemies[0]["next_intent"] = &"guard"
 				fight.set_forced_rolls([6, 1, 1])
 				fight.execute_action(&"attack")
 			assert(gs.get_equipped_item("weapon").is_empty() and gs.get_effective_stat("strength") == 2, "부러진 창은 보너스와 함께 사라져야 함")
-			assert(fight.weapon_wear.size() == 2 and bool(fight.weapon_wear[0]["broken"]) and int(fight.weapon_wear[0]["used"]) == 2 and fight.weapon_wear[1]["card"]["id"] == "knife" and int(fight.weapon_wear[1]["left"]) == 19, "무기별로 닳은 양을 나눠 적어야 함: %s" % [fight.weapon_wear])
+			assert(fight.gear_wear.size() == 2 and bool(fight.gear_wear[0]["broken"]) and int(fight.gear_wear[0]["used"]) == 2 and fight.gear_wear[1]["card"]["id"] == "knife" and int(fight.gear_wear[1]["left"]) == 19, "무기별로 닳은 양을 나눠 적어야 함: %s" % [fight.gear_wear])
 			assert(int(fight.player["weapon_bonus"]) == 2 and _count_id(gs, "knife") == 1, "다음 무기로 이어서 싸워야 함")
 		else:
 			fight.enemies[0]["next_intent"] = &"guard"
 			fight.set_forced_rolls([6, 1, 1])
 			fight.execute_action(&"attack")
-			assert(_count_id(gs, "spear") == 1 and int(gs.get_combat_weapon()["durability"]) == 19, "가방에서 꺼내 쓴 무기도 닳아야 함")
+			assert(_count_id(gs, "knife") == 1 and gs.get_combat_weapon()["id"] == "spear" and int(gs.get_combat_weapon()["durability"]) == 1, "가방에서 꺼내 쓴 무기도 닳아야 함")
 
 	# 전투 창과 전리품 창에 닳은 양을 보여 주고 저장에도 남는다
 	_clear_cards(gs)
@@ -5173,7 +5174,7 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
 	for locale: String in ["en", "ja"]:
 		hud.set_locale_code(locale)
-		var texts: Array[String] = [hud._get_weapon_wear_lines()[0], "도끼", str(session_script.ENEMY_TRAITS[&"raider"][0][1]), ForagingSystem.get_item_description("axe"), "예고: 내일(30일차)부터 적 체력·공격 x1.45"]
+		var texts: Array[String] = [hud._get_gear_wear_lines()[0], "도끼", str(session_script.ENEMY_TRAITS[&"raider"][0][1]), ForagingSystem.get_item_description("axe"), "예고: 내일(30일차)부터 적 체력·공격 x1.45"]
 		hud.request_new_game_from_menu()
 		for id: StringName in gs_script.DIFFICULTY_IDS:
 			hud.select_new_game_difficulty(id)
@@ -5189,6 +5190,110 @@ func _clear_cards(gs: Node) -> void:
 	gs.unequip_slot("weapon")
 	while gs.get_card_count() > 0:
 		gs.remove_card_at(0)
+
+
+# 새 장비 9종과 장비 규칙: 표의 수치가 실제 능력에 반영되고, 방어구와 자물쇠 따개가 닳는다
+func _test_new_gear(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var hud = board["hud"]
+	var grid = board["grid"]
+	var forage = hud._ensure_foraging_system()
+	var tuning: GDScript = load("res://scripts/core/tuning.gd")
+	var session_script: GDScript = load("res://scripts/core/combat_session.gd")
+
+	# 데이터: 이름·그림·칸이 있고, 세 언어 화면에 수치가 보인다
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for id: String in gs_script.GEAR_STATS:
+		var card: Dictionary = forage.build_reward_card(id)
+		assert(not ForagingSystem.get_item_definition(id).is_empty() and ResourceLoader.exists("res://art/items/%s.png" % id), "%s 데이터나 그림이 없음" % id)
+		assert(gs_script.infer_equipment_slot(card) == gs_script.GEAR_STATS[id]["slot"], "%s 장비 칸 불일치" % id)
+		for locale: String in ["en", "ja"]:
+			hud.set_locale_code(locale)
+			var text: String = "%s / %s" % [tr(ForagingSystem.get_item_label(id)), tr(hud._get_item_short_description(id))]
+			assert(hangul.search(text) == null and not text.contains("ITEM_"), "%s %s 문구 불일치: %s" % [locale, id, text])
+		hud.set_locale_code("ko")
+	for id: String in ["torch", "rope", "medkit", "lockpick", "crowbar"]:
+		assert(gs_script.infer_equipment_slot(forage.build_reward_card(id)) != "accessory", "%s는 도구 칸에 끼울 수 없어야 함" % id)
+
+	# 도구 칸: 끼운 동안만 능력이 오른다
+	for row: Array in [["compass", "agility"], ["flashlight", "investigation"], ["multitool", "finesse"], ["grappling_hook", "agility"]]:
+		_clear_cards(gs)
+		var before: int = gs.get_effective_stat(row[1])
+		gs.add_card(forage.build_reward_card(row[0]))
+		gs.equip_card_at(0)
+		assert(gs.get_effective_stat(row[1]) == before + 1, "%s 효과 불일치" % row[0])
+		gs.unequip_slot("accessory")
+		assert(gs.get_effective_stat(row[1]) == before, "%s를 빼면 원래대로여야 함" % row[0])
+	_clear_cards(gs)
+	var flee: int = int(gs.get_derived_combat_stats()["flee_bonus_pct"])
+	gs.add_card(forage.build_reward_card("compass"))
+	gs.equip_card_at(0)
+	assert(int(gs.get_derived_combat_stats()["flee_bonus_pct"]) == flee + 5, "나침반은 도주 확률 +5%p여야 함")
+	gs.unequip_slot("accessory")
+	_clear_cards(gs)
+	var sight: int = grid.get_effective_vision_radius(Vector2i.ZERO)
+	gs.add_card(forage.build_reward_card("binoculars"))
+	gs.equip_card_at(0)
+	assert(grid.get_effective_vision_radius(Vector2i.ZERO) == sight + 1, "쌍안경은 시야 +1이어야 함")
+
+	# 관리자 화면에서 바꾼 수치가 낀 장비에 바로 반영된다
+	var agility: int = gs.get_effective_stat("agility")
+	gs.set_dev_options(true, {"gear/binoculars/agility_bonus": 1.0, "gear/binoculars/vision_bonus": 2.0, "scaling/start_day/alert": 2.0})
+	assert(gs.get_effective_stat("agility") == agility + 1 and grid.get_effective_vision_radius(Vector2i.ZERO) == sight + 2 and ForagingSystem.get_day_scaling(2)["tier"] == &"alert", "관리자 화면의 장비 수치가 반영되어야 함")
+	gs.set_dev_options(false, {})
+	assert(gs.get_effective_stat("agility") == agility and tuning.table("gear", gs_script.GEAR_STATS) == gs_script.GEAR_STATS, "끄면 원래 수치로 돌아와야 함")
+	gs.unequip_slot("accessory")
+
+	# 방어구: 맞을 때만 닳고, 다 닳으면 사라지며, 수리할 수 있다
+	_clear_cards(gs)
+	gs.add_card({"id": "bulletproof_vest", "durability": 2})
+	gs.equip_card_at(0)
+	var fight = session_script.new({"hp": 100}, [{"preset": &"zombie", "hp": 90, "max_hp": 90}], gs, 5)
+	var worn_defense: int = int(fight.player["defense"])
+	for i: int in range(12):
+		if gs.get_equipped_item("armor").is_empty():
+			break
+		fight.enemies[0]["next_intent"] = &"strike"
+		fight.player["hp"] = 100
+		fight.set_forced_rolls([1, 6, 1])
+		fight.execute_action(&"attack")
+	assert(gs.get_equipped_item("armor").is_empty() and int(fight.player["defense"]) == worn_defense - 4, "다 닳은 방탄조끼는 방어와 함께 사라져야 함")
+	assert(fight.gear_wear.any(func(w: Dictionary) -> bool: return w["card"]["id"] == "bulletproof_vest" and bool(w["broken"]) and int(w["used"]) == 2), "방어구가 닳은 양을 알려야 함: %s" % [fight.gear_wear])
+	_clear_cards(gs)
+	gs.add_card({"id": "helmet", "durability": 5})
+	gs.equip_card_at(0)
+	gs.add_card({"id": "duct_tape"})
+	assert(bool(forage.craft_deterministic(&"repair_tape", gs)["ok"]) and int(gs.get_equipped_item("armor")["durability"]) > 5, "입은 방어구도 고칠 수 있어야 함")
+	gs.unequip_slot("armor")
+
+	# 새 조합법은 재료로 만들 수 있고 내구도가 가득하다
+	for id: String in ["iron_pipe", "leather_vest", "bandage", "snare"]:
+		_clear_cards(gs)
+		for ingredient: String in forage.DETERMINISTIC_CRAFT_RECIPES[StringName(id)]["ingredients"]:
+			gs.add_card({"id": ingredient})
+		var made: Dictionary = forage.craft_deterministic(StringName(id), gs)
+		assert(bool(made["ok"]) and _count_id(gs, id) == 1 and gs.get_card_count() == 1, "%s 조합 실패: %s" % [id, made])
+		assert(int(gs.get_card_at(0).get("durability", 0)) == gs_script.get_max_durability(id), "%s 내구도 불일치" % id)
+
+	# 자물쇠 따개는 심층 수색에 쓸 때마다 닳고, 쇠지렛대가 있으면 아낀다
+	for row: Array in [[["lockpick"], true], [["lockpick", "crowbar"], false]]:
+		_clear_cards(gs)
+		for id: String in row[0]:
+			gs.add_card(forage.build_reward_card(id))
+		var limit: int = gs_script.get_max_durability("lockpick")
+		gs.current_ap = gs.max_ap
+		grid.set_tile_poi(Vector2i.ZERO, &"")
+		grid.set_tile_poi(Vector2i.ZERO, &"military_base")
+		var result: Dictionary = forage.deep_search_tile(Vector2i.ZERO, gs, 6, true)
+		assert(bool(result["ok"]) and (result["worn_tool"] as Dictionary).is_empty() != row[1], "심층 수색 도구 소모 불일치: %s" % result)
+		var left: int = 0
+		for card: Dictionary in gs.get_cards():
+			if card["id"] == "lockpick":
+				left = int(card.get("durability", limit))
+		assert(left == limit - int(row[1]), "자물쇠 따개 내구도 불일치: %d/%d" % [left, limit])
+	_free_board(board)
+	print("[PASS] 새 장비 9종·방어구 내구도·도구 칸·조합법·자물쇠 따개 확인")
 
 
 # 70) 무기 수리
