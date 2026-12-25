@@ -2,9 +2,9 @@ extends Node2D
 ## 지도 위 황금 상자의 빛기둥과 반짝임. HexMapView가 그릴 때마다 자리를 넘겨받아 그 위에 겹쳐 그린다.
 ## 지도 전체를 다시 그리지 않도록 이 노드만 매 프레임 그리고, 보이는 상자가 없으면 멈춘다.
 
-const ChestFanfare := preload("res://scripts/ui/chest_fanfare.gd")
+const STRENGTH: float = 0.3 # 처음 만든 세기에 대한 비율. 게임 분위기에 맞게 은은하게 둔다
 const RAY_COUNT: int = 10
-const STAR_COUNT: int = 7
+const STAR_COUNT: int = 3
 const GOLD: Color = Color(1.0, 0.74, 0.20)
 const LIGHT: Color = Color(1.0, 0.94, 0.66)
 
@@ -37,7 +37,7 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	for spot: Vector3 in _spots:
-		_draw_spot(Vector2(spot.x, spot.y), spot.z)
+		_draw_spot(Vector2(spot.x, spot.y), spot.z * STRENGTH)
 
 
 func _draw_spot(center: Vector2, alpha: float) -> void:
@@ -61,5 +61,18 @@ func _draw_spot(center: Vector2, alpha: float) -> void:
 		var beat: float = _time * 0.75 + float(i) / float(STAR_COUNT)
 		var life: float = fposmod(beat, 1.0)
 		var seed_id: int = i + STAR_COUNT * (int(beat) % 50)
-		var pos: Vector2 = center + Vector2((ChestFanfare._pick(seed_id, 1.0) - 0.5) * 1.25, (ChestFanfare._pick(seed_id, 2.0) - 0.5) * 0.8 - 0.35 * life) * _hex_size
-		draw_colored_polygon(ChestFanfare.get_star_points(pos, _hex_size * 0.17 * sin(life * PI) + 0.5), Color(LIGHT, sin(life * PI) * alpha))
+		var pos: Vector2 = center + Vector2((_pick(seed_id, 1.0) - 0.5) * 1.25, (_pick(seed_id, 2.0) - 0.5) * 0.8 - 0.35 * life) * _hex_size
+		draw_colored_polygon(_get_star_points(pos, _hex_size * 0.17 * sin(life * PI) + 0.5), Color(LIGHT, sin(life * PI) * alpha))
+
+
+## 번호마다 늘 같은 0~1 값. 프레임이 바뀌어도 반짝임의 자리가 흔들리지 않는다
+static func _pick(index: int, salt: float) -> float:
+	return fposmod(sin(float(index) * 12.9898 + salt * 78.233) * 43758.5453, 1.0)
+
+
+## 네 갈래 반짝임 모양
+static func _get_star_points(pos: Vector2, radius: float) -> PackedVector2Array:
+	var points: PackedVector2Array = PackedVector2Array()
+	for i: int in range(8):
+		points.append(pos + Vector2.from_angle(TAU * float(i) / 8.0) * radius * (1.0 if i % 2 == 0 else 0.24))
+	return points

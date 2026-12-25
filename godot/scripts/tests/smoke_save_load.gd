@@ -7578,22 +7578,5 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	wide._try_place_golden_chest(Vector2i(3, 3))
 	assert(wide.get_active_event_id(Vector2i(3, 3)).is_empty(), "확률 0이면 놓이지 않아야 함")
 	gs.set_dev_options(false, {})
-	# 여는 연출: 터지기 전에는 결과창이 숨고, 터지거나 건너뛰면 나타난다. 연출을 줄이면 결과창만 뜬다
-	var chest_hud = board["hud"]
-	for is_reduced: bool in [false, true]:
-		chest_hud.motion_enabled = not is_reduced
-		chest_hud.present_map_event(chest_hud._ensure_foraging_system().roll_map_event_offer(Vector2i.ZERO, &"move", HexGrid.GOLDEN_CHEST))
-		chest_hud.trigger_resolve_map_event(&"safe")
-		var fanfare = chest_hud._chest_fanfare
-		assert(chest_hud._is_event_result_visible(), "황금 상자 결과창이 열려야 함")
-		if is_reduced:
-			assert(not fanfare.visible, "연출을 줄이면 여는 연출이 없어야 함")
-		else:
-			assert(fanfare.is_charging() and chest_hud._combat_popup_panel.modulate.a == 0.0, "터지기 전에는 결과창이 숨어야 함")
-			fanfare._open()
-			assert(fanfare.visible and not fanfare.is_charging() and fanfare.mouse_filter == Control.MOUSE_FILTER_IGNORE, "터진 뒤에는 터치를 막지 않아야 함")
-		chest_hud._hide_combat_popup()
-		assert(fanfare != null and not fanfare.visible, "창을 닫으면 연출도 끝나야 함")
-	chest_hud.motion_enabled = false
 	_free_board(board)
 	print("[PASS] 한파 AP 체온·무리하기·성냥 모닥불·행동력 아이템과 이벤트·황금 상자 확인")
