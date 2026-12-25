@@ -2844,11 +2844,6 @@ func _get_trade_item_name(item_id: String, is_relic: bool) -> String:
 	return item_id
 
 
-## "희귀 유물"처럼 등급을 붙인 이름
-func _get_relic_kind_text(relic_id: String) -> String:
-	return _tr("ui.relic.kind", "%s 유물", [_get_relic_tier_text(relic_id)])
-
-
 func _get_relic_tier_text(relic_id: String) -> String:
 	var tier: StringName = GameStateScript.get_relic_tier(relic_id)
 	return _tr("ui.relic.tier.%s" % tier, str(GameStateScript.RELIC_TIERS[tier]["label"]))
@@ -2971,7 +2966,15 @@ func _add_trade_offer_row(offer_index: int, offer: Dictionary) -> void:
 	row.add_theme_constant_override("separation", 12)
 	card.add_child(row)
 
-	row.add_child(_create_icon_rect(_get_trade_item_texture(offer["give"], bool(offer["relic"])), 72.0))
+	var icon_box: VBoxContainer = VBoxContainer.new()
+	icon_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	icon_box.add_theme_constant_override("separation", 0)
+	icon_box.add_child(_create_icon_rect(_get_trade_item_texture(offer["give"], bool(offer["relic"])), 72.0))
+	if bool(offer["relic"]): # 등급은 그림 아래에 적어 설명 자리를 줄이지 않는다
+		var tier_label: Label = _create_kit_label(_get_relic_tier_text(offer["give"]), 18, _get_relic_tier_color(offer["give"]))
+		tier_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_box.add_child(tier_label)
+	row.add_child(icon_box)
 	var texts: VBoxContainer = VBoxContainer.new()
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	texts.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2981,7 +2984,7 @@ func _add_trade_offer_row(offer_index: int, offer: Dictionary) -> void:
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	texts.add_child(name_label)
-	var note: Label = _create_kit_label((_get_relic_kind_text(offer["give"]) + "\n" if bool(offer["relic"]) else "") + _get_trade_item_description(offer["give"], bool(offer["relic"])), 18, COLOR_MUTED)
+	var note: Label = _create_kit_label(_get_trade_item_description(offer["give"], bool(offer["relic"])), 18, COLOR_MUTED)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.max_lines_visible = 3
 	note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
