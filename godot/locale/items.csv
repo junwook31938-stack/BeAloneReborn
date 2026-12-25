@@ -28,7 +28,7 @@ ITEM_POLLUTED_WATER_DESC,"정화 필요\n갈증 +15 · 식중독 위험","Needs 
 ITEM_MEDKIT_NAME,구급상자,Medkit,救急箱
 ITEM_MEDKIT_DESC,"체력 +45·출혈 완화\n응급 처치","+45 HP · stops bleeding\nFirst aid","HP +45・止血\n応急処置"
 ITEM_MATCHES_NAME,성냥,Matches,マッチ
-ITEM_MATCHES_DESC,"나뭇가지 1개와 함께\nAP 없이 모닥불","With 1 branch:\ncampfire for 0 AP","枝1本と一緒に\nAPなしで焚き火"
+ITEM_MATCHES_DESC,"나뭇가지 1개와 함께\nAP 없이 모닥불","With 1 branch:\ncampfire for 0 AP","小枝1本と一緒に\nAPなしで焚き火"
 ITEM_SCRAP_METAL_NAME,고철,Scrap Metal,スクラップ鉄
 ITEM_SCRAP_METAL_DESC,"무기·수리 재료\n금속 부품","Weapon/repair material\nMetal parts","武器・補修素材\n金属部品"
 ITEM_CLOTH_NAME,천 조각,Cloth Scraps,布切れ
@@ -48,7 +48,7 @@ ITEM_GRAPPLING_HOOK_DESC,"강이나 산 넘기 AP 2\n전투 도주율 +20%p","Cr
 ITEM_SIGNAL_FLARE_NAME,조명탄,Signal Flare,信号弾
 ITEM_SIGNAL_FLARE_DESC,"전투 도주율 +60%p\n야외: 4칸 정찰·소음 3","+60% escape chance\nOutdoors: scout 4 tiles, noise 3","逃走成功率 +60%\n野外: 4マス偵察・騒音 3"
 ITEM_SYRINGE_NAME,주사기,Syringe,注射器
-ITEM_SYRINGE_DESC,"체력 +30·감염 -25\n응급 주사","+30 HP, -25 infection\nEmergency shot","HP +30・感染 -25\n応急注射"
+ITEM_SYRINGE_DESC,"체력 +30·감염 -25\n응급 주사","+30 HP, -25 Infection\nEmergency shot","体力 +30・感染 -25\n応急注射"
 ITEM_RAW_MEAT_NAME,생고기,Raw Meat,生肉
 ITEM_RAW_MEAT_DESC,"허기 +12 · 감염 +8\n식중독 위험 · 구우면 육포","+12 Hunger · +8 Infection\nMay cause food poisoning · Cook into dried meat","空腹 +12 · 感染 +8\n食中毒の危険 · 焼くと干し肉"
 ITEM_HIDE_NAME,가죽,Animal Hide,毛皮
@@ -95,9 +95,9 @@ ITEM_BULLETPROOF_VEST_DESC,"맞을 때마다 닳음\n무겁고 튼튼함","Wears
 ITEM_IRON_PIPE_NAME,쇠파이프,Iron Pipe,鉄パイプ
 ITEM_IRON_PIPE_DESC,"묵직한 근접 무기\n고철로 제작","Solid melee weapon\nMade from scrap metal","重みのある近接武器\nスクラップ鉄で製作"
 ITEM_MACHETE_NAME,마체테,Machete,マチェーテ
-ITEM_MACHETE_DESC,"긴 근접 무기\n조금 빗나감 · 사냥용","Long melee weapon\nMisses a little · Hunting","長い近接武器\n少し外れやすい・狩り"
+ITEM_MACHETE_DESC,"긴 근접 무기\n조금 빗나감 · 사냥용","Long melee weapon\nBit inaccurate · Hunting","長い近接武器\n少し外れやすい・狩り"
 ITEM_COMPASS_NAME,나침반,Compass,方位磁石
-ITEM_COMPASS_DESC,"도구 칸에 장착\n길 찾기와 도주","Equip as a tool\nWayfinding & escape","道具枠に装備\n道探しと逃走"
+ITEM_COMPASS_DESC,"도구 칸에 장착\n길 찾기와 도주","Equip as a tool\nWayfinding & escape","道具枠に装備\n方角と逃走"
 ITEM_FLASHLIGHT_NAME,손전등,Flashlight,懐中電灯
 ITEM_FLASHLIGHT_DESC,"도구 칸에 장착\n어두운 곳 조사","Equip as a tool\nSearching dark places","道具枠に装備\n暗い場所の調査"
 ITEM_BINOCULARS_NAME,쌍안경,Binoculars,双眼鏡
