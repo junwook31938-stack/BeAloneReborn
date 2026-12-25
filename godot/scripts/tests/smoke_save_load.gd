@@ -6770,6 +6770,8 @@ func _test_day_popover(gs_script: GDScript, hud_script: GDScript) -> void:
 		assert(hud._menu_history_label.text.contains(row[1]), "본 엔딩의 수 불일치: %s" % hud._menu_history_label.text)
 	gs.ending_id = &""
 	gs.ending_achieved = false
+	_test_hidden_hint(gs, hud, gs_script)
+	gs.add_card({"id": EndingSystem.HIDDEN_HINT_ITEM}) # 아래 화면 검사는 힌트까지 나온 가장 긴 상태로 한다
 
 	for screen: Vector2i in [Vector2i(1404, 648), Vector2i(1152, 648)]:
 		root.size = screen
@@ -6794,3 +6796,40 @@ func _test_day_popover(gs_script: GDScript, hud_script: GDScript) -> void:
 	_cleanup_file(hist)
 	_cleanup_file(TEST_SAVE_PATH)
 	print("[PASS] 날짜 창: 생존 일수, 엔딩 단서, 헐크화 숨김, 세 언어와 두 화면 확인")
+
+
+# 숨은 엔딩의 힌트는 여는 아이템을 얻은 뒤부터 나오고, 써 버리거나 저장했다 불러와도 남는다
+func _test_hidden_hint(gs: Node, hud: Node, gs_script: GDScript) -> void:
+	var item_id: String = EndingSystem.HIDDEN_HINT_ITEM
+	var hint: String = gs.t("ui.ending.hidden_hint")
+	var get_shown: Callable = func() -> String:
+		hud.close_info_popover()
+		hud.toggle_info_popover("status:day")
+		var texts: String = _get_label_texts(hud._popover_layer)
+		hud.close_info_popover()
+		return texts
+	gs.start_new_run()
+	hud.open_ending_panel()
+	hud._ensure_main_menu_overlay()
+	assert(not (get_shown.call() + _get_label_texts(hud)).contains(hint), "얻기 전에는 날짜 창과 메뉴에 힌트가 없어야 함")
+	hud.close_ending_panel()
+	var old_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
+	(old_save["ending_progress"] as Dictionary).erase(item_id)
+
+	gs.add_card({"id": item_id})
+	assert(get_shown.call().contains(hint), "얻은 뒤에는 날짜 창에 힌트가 나와야 함")
+	var held_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
+	(held_save["ending_progress"] as Dictionary).erase(item_id)
+	assert(gs.remove_card_by_id(item_id) and gs.count_cards_by_id(item_id) == 0 and get_shown.call().contains(hint), "써 버린 뒤에도 힌트가 남아야 함")
+	var used_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
+
+	gs.start_new_run()
+	assert(not get_shown.call().contains(hint), "새 게임에서는 힌트가 지워져야 함")
+	assert(gs.from_save_dict(used_save) and get_shown.call().contains(hint), "불러온 뒤에도 힌트가 남아야 함")
+	assert(gs.from_save_dict(old_save) and not get_shown.call().contains(hint), "기록이 없는 예전 저장은 얻은 적 없음으로 읽어야 함")
+	assert(gs.from_save_dict(held_save) and get_shown.call().contains(hint), "예전 저장이라도 지금 갖고 있으면 얻은 것으로 읽어야 함")
+	for locale: String in ["ko", "en", "ja"]:
+		var text: String = str(gs_script.I18N_TABLE[locale]["ui.ending.hidden_hint"])
+		for secret: String in ["헐크", "Hulk", "ハルク"]:
+			assert(not text.contains(secret) and not text.contains(str(gs_script.I18N_TABLE[locale]["ui.ending.hulk.title"])), "힌트에 엔딩 이름이 나오면 안 됨: %s" % text)
+	print("[PASS] 숨은 엔딩 힌트: 얻기 전 숨김, 얻은 뒤·써 버린 뒤·불러온 뒤 표시, 예전 저장과 새 게임 확인")

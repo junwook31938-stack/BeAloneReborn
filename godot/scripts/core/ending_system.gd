@@ -16,8 +16,9 @@ const ENDING_TITLES: Dictionary = {
 	ENDING_HULK: "헐크화",
 }
 
-# 엔딩 단서와 기록 화면에 이름, 개수, 조건을 드러내지 않는 엔딩. 힌트를 여는 아이템은 아직 없다.
+# 엔딩 단서와 기록 화면에 이름, 개수, 조건을 드러내지 않는 엔딩.
 const HIDDEN_ENDINGS: Array[StringName] = [ENDING_HULK]
+const HIDDEN_HINT_ITEM: String = "mutation_sample" # 숨은 엔딩의 힌트를 여는 아이템. 여기만 바꾸면 획득 판정과 저장이 함께 바뀐다
 const RESCUE_STEPS: Array[String] = ["radio_clue", "flare_sent"] # 대피 지점에 가기 전에 마쳐야 하는 일
 
 const TRUST_GOAL: int = 6              # 생존자 팀 합류에 필요한 신뢰도
@@ -62,12 +63,14 @@ const STORY_EVENTS: Dictionary = {
 
 
 static func make_default_progress() -> Dictionary:
-	return {
+	var progress: Dictionary = {
 		"radio_clue": false, "flare_sent": false, "evac_coord": [],
 		"trust": 0, "survivor_day": 0,
 		"lab_clue": false, "lab_coord": [], "vaccine_made": false,
 		"mutations": 0,
 	}
+	progress[HIDDEN_HINT_ITEM] = false # 얻은 적이 있는지
+	return progress
 
 
 ## 세이브에서 읽은 값을 기본값 위에 덮는다. 키가 없거나 형식이 다르면 기본값을 쓴다 (구버전 세이브 포함).
@@ -110,6 +113,16 @@ static func evaluate(state: Node, player_coord: Vector2i) -> StringName:
 	if int(progress["mutations"]) >= MUTATION_GOAL and int(state.get("infection")) >= int(state.INFECTION_STAGE_SEVERE):
 		return ENDING_HULK
 	return &""
+
+
+## 힌트를 여는 아이템을 얻었으면 진행도에 남긴다. 나중에 써 버려도 지워지지 않는다.
+static func record_obtained(progress: Dictionary, item_id: String) -> void:
+	if item_id == HIDDEN_HINT_ITEM:
+		progress[HIDDEN_HINT_ITEM] = true
+
+
+static func can_show_hidden_hint(state: Node) -> bool:
+	return bool((state.get("ending_progress") as Dictionary)[HIDDEN_HINT_ITEM])
 
 
 ## 화면에 보여 줘도 되는 엔딩

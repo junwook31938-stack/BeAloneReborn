@@ -3240,6 +3240,8 @@ func _build_day_popover() -> Dictionary:
 	for id: StringName in EndingSystem.get_listed_endings():
 		if id != EndingSystem.ENDING_SURVIVAL:
 			sections.append([_format_ending_clue_title(id), _format_ending_progress(id)])
+	if EndingSystem.can_show_hidden_hint(_game_state): # 어떤 엔딩의 힌트인지 드러나지 않게 힌트 글만 색을 달리해 쓴다
+		sections.append([_tr("ui.ending.hidden_hint"), ""])
 	return {
 		"icon": _get_hud_icon("icon_menu"), "title": _tr("ui.day.survived", "지금까지 %d일 생존", [day]),
 		"value": "%s · %s · 난이도 %s" % [_tr("ui.day.no_target", "목표 일수 없음") if is_endless else _tr("ui.day.left", "목표 %d일까지 %d일 남음", [target, maxi(0, target - day)]), _day_phase_label.text, _get_difficulty_label()],
@@ -5760,6 +5762,8 @@ func _fill_popover_sections(sections: Array, width: float) -> void:
 	_popover_sections_box.visible = not sections.is_empty()
 	for section: Array in sections:
 		for part: int in range(2):
+			if str(section[part]).is_empty():
+				continue
 			var label: Label = _create_kit_label(str(section[part]), MIN_FONT_SIZE, COLOR_CAUTION if part == 0 else COLOR_TEXT)
 			label.custom_minimum_size.x = width
 			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

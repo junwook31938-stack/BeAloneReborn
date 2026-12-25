@@ -719,6 +719,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.vaccine.go": "연구소: %s · %s",
 		"ui.ending.vaccine.hint": "연구소를 찾으세요. 필요한 것: %s",
 		"ui.ending.clues": "%s · 단서 %d/%d",
+		"ui.ending.hidden_hint": "감염이 깊어지면 몸이 달라집니다. 그 변화를 거부하지 않는 길도 있을지 모릅니다.",
 		"ui.day.survived": "지금까지 %d일 생존",
 		"ui.day.left": "목표 %d일까지 %d일 남음",
 		"ui.day.no_target": "목표 일수 없음",
@@ -1472,6 +1473,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.vaccine.go": "Lab: %s · %s",
 		"ui.ending.vaccine.hint": "Find a research lab. You need: %s",
 		"ui.ending.clues": "%s · clues %d/%d",
+		"ui.ending.hidden_hint": "As the infection deepens, the body changes. There may be a path for those who do not resist it.",
 		"ui.day.survived": "Survived %d day(s) so far",
 		"ui.day.left": "Goal: day %d · %d day(s) left",
 		"ui.day.no_target": "No target day",
@@ -2225,6 +2227,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.vaccine.go": "研究所: %s · %s",
 		"ui.ending.vaccine.hint": "研究所を探そう。必要なもの: %s",
 		"ui.ending.clues": "%s · 手がかり %d/%d",
+		"ui.ending.hidden_hint": "感染が深まると体が変わっていきます。その変化を拒まない道もあるのかもしれません。",
 		"ui.day.survived": "これまで%d日生存",
 		"ui.day.left": "目標%d日まであと%d日",
 		"ui.day.no_target": "目標日数なし",
@@ -3288,6 +3291,7 @@ func add_card(card: Dictionary, allow_overflow: bool = true) -> bool:
 	_cards.append(normalized)
 	if card_id == "radio_clue":
 		ending_progress["radio_clue"] = true # 카드를 써 버려도 구조 신호의 단서는 남는다
+	EndingSystem.record_obtained(ending_progress, card_id)
 	_emit_inventory_changed()
 	return true
 
@@ -4483,6 +4487,8 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 			if has_relic(str(relic_id)):
 				_unseen_relic_ids.append(str(relic_id))
 	_cards = next_cards
+	for item: Dictionary in _cards + _equipped_items.values(): # 획득 기록이 없는 구버전 세이브는 지금 가진 것으로 판단한다
+		EndingSystem.record_obtained(ending_progress, str(item.get("id", "")))
 	base_stats = DEFAULT_BASE_STATS.duplicate(true)
 	if data.has("base_stats") and data["base_stats"] is Dictionary:
 		var saved_base: Dictionary = data["base_stats"] as Dictionary
