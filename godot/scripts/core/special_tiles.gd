@@ -20,17 +20,17 @@ const LAB_POI: StringName = &"lab" # 연구소는 예전부터 있던 시설 이
 
 # chance: 놓일 수 있는 빈칸 하나마다의 확률. default_drops -1은 바탕 지형을 그대로 채집한다는 뜻. dc: 심층 수색의 목표값
 const TYPES: Dictionary = {
-	HOT_SPRING: {"label": "천연 온천", "short": "온", "category": WONDER, "chance": 0.011, "terrains": [&"plain", &"forest", &"hill"], "default_drops": -1, "loot_tier": 0, "risk": &"safe"},
-	GROVE: {"label": "고대 거목", "short": "목", "category": WONDER, "chance": 0.018, "terrains": [&"forest"], "default_drops": 4, "loot_tier": 1, "risk": &"safe"},
-	LOOKOUT: {"label": "전망대", "short": "망", "category": WONDER, "chance": 0.030, "terrains": [&"hill"], "default_drops": -1, "loot_tier": 0, "risk": &"safe"},
-	WATERFALL: {"label": "청정 폭포", "short": "폭", "category": WONDER, "chance": 0.015, "terrains": [&"forest", &"hill"], "default_drops": -1, "loot_tier": 0, "risk": &"safe"},
-	&"hospital": {"label": "종합병원", "short": "병", "category": BUILDING, "chance": 0.015, "terrains": [&"plain", &"farmland", &"ruins", &"city"], "default_drops": 3, "loot_tier": 2, "risk": &"high", "dc": 7},
-	MILITARY: {"label": "군부대", "short": "군", "category": BUILDING, "chance": 0.015, "terrains": [&"plain", &"hill", &"farmland"], "default_drops": 3, "loot_tier": 3, "risk": &"high", "dc": 8},
-	LAB: {"label": "연구소", "short": "연", "category": BUILDING, "chance": 0.005, "terrains": [&"plain", &"forest", &"hill", &"city"], "default_drops": 3, "loot_tier": 3, "risk": &"medium", "dc": 7},
-	&"junkyard": {"label": "쓰레기장", "short": "쓰", "category": BUILDING, "chance": 0.027, "terrains": [&"plain", &"farmland", &"ruins", &"city"], "default_drops": 5, "loot_tier": 1, "risk": &"medium", "dc": 6},
-	RADIO: {"label": "통신탑", "short": "통", "category": BUILDING, "chance": 0.015, "terrains": [&"plain", &"hill"], "default_drops": 2, "loot_tier": 2, "risk": &"medium", "dc": 7},
-	VILLAGE: {"label": "약탈꾼 마을", "short": "약", "category": HAZARD, "chance": 0.015, "terrains": [&"plain", &"forest", &"farmland"], "default_drops": 3, "loot_tier": 3, "risk": &"high", "dc": 8},
-	CONTAMINATED: {"label": "완전 오염 지대", "short": "오", "category": HAZARD, "chance": 0.015, "terrains": [&"plain", &"forest", &"farmland", &"ruins"], "default_drops": 2, "loot_tier": 1, "risk": &"high"},
+	HOT_SPRING: {"label": "천연 온천", "short": "온", "category": WONDER, "chance": 0.008, "terrains": [&"plain", &"forest", &"hill"], "default_drops": -1, "loot_tier": 0, "risk": &"safe"},
+	GROVE: {"label": "고대 거목", "short": "목", "category": WONDER, "chance": 0.013, "terrains": [&"forest"], "default_drops": 4, "loot_tier": 1, "risk": &"safe"},
+	LOOKOUT: {"label": "전망대", "short": "망", "category": WONDER, "chance": 0.022, "terrains": [&"hill"], "default_drops": -1, "loot_tier": 0, "risk": &"safe"},
+	WATERFALL: {"label": "청정 폭포", "short": "폭", "category": WONDER, "chance": 0.011, "terrains": [&"forest", &"hill"], "default_drops": -1, "loot_tier": 0, "risk": &"safe"},
+	&"hospital": {"label": "종합병원", "short": "병", "category": BUILDING, "chance": 0.011, "terrains": [&"plain", &"farmland", &"ruins", &"city"], "default_drops": 3, "loot_tier": 2, "risk": &"high", "dc": 7},
+	MILITARY: {"label": "군부대", "short": "군", "category": BUILDING, "chance": 0.011, "terrains": [&"plain", &"hill", &"farmland"], "default_drops": 3, "loot_tier": 3, "risk": &"high", "dc": 8},
+	LAB: {"label": "연구소", "short": "연", "category": BUILDING, "chance": 0.004, "terrains": [&"plain", &"forest", &"hill", &"city"], "default_drops": 3, "loot_tier": 3, "risk": &"medium", "dc": 7},
+	&"junkyard": {"label": "쓰레기장", "short": "쓰", "category": BUILDING, "chance": 0.019, "terrains": [&"plain", &"farmland", &"ruins", &"city"], "default_drops": 5, "loot_tier": 1, "risk": &"medium", "dc": 6},
+	RADIO: {"label": "통신탑", "short": "통", "category": BUILDING, "chance": 0.011, "terrains": [&"plain", &"hill"], "default_drops": 2, "loot_tier": 2, "risk": &"medium", "dc": 7},
+	VILLAGE: {"label": "약탈꾼 마을", "short": "약", "category": HAZARD, "chance": 0.011, "terrains": [&"plain", &"forest", &"farmland"], "default_drops": 3, "loot_tier": 3, "risk": &"high", "dc": 8},
+	CONTAMINATED: {"label": "완전 오염 지대", "short": "오", "category": HAZARD, "chance": 0.011, "terrains": [&"plain", &"forest", &"farmland", &"ruins"], "default_drops": 2, "loot_tier": 1, "risk": &"high"},
 }
 const ORDER: Array[StringName] = [HOT_SPRING, GROVE, LOOKOUT, WATERFALL, &"hospital", MILITARY, LAB, &"junkyard", RADIO, VILLAGE, CONTAMINATED]
 const CATEGORY_LABELS: Dictionary = {WONDER: "자연경관", BUILDING: "건물", HAZARD: "위험 지역"}

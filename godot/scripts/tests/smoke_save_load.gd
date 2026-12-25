@@ -310,7 +310,7 @@ func _initialize() -> void:
 	assert(hud.present_map_event(ev_offer) and hud.has_pending_map_event(), "HUD 이벤트 오퍼 등록 실패")
 	var ev_resolved: Dictionary = hud.trigger_resolve_map_event(&"risky")
 	assert(bool(ev_resolved.get("ok", false)) and not hud.has_pending_map_event(), "HUD 이벤트 risky 분기 실행 실패")
-	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 2 and forage_sys.traces == 0 and int(ev_resolved["noise"]["size"]) == 2, "이벤트 분기 결과(STR 18, 카드 2장, 쌓이지 않는 소음 2) 불일치")
+	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 3 and forage_sys.traces == 0 and int(ev_resolved["noise"]["size"]) == 3, "이벤트 분기 결과(STR 18, 카드 3장, 쌓이지 않는 소음 3) 불일치")
 
 	var ev_save: Dictionary = hud.trigger_save(TEST_SAVE_PATH)
 	assert(bool(ev_save.get("ok", false)), "이벤트 분기 후 세이브 실패")
@@ -319,7 +319,7 @@ func _initialize() -> void:
 	hud._clear_encounter()
 	var ev_load: Dictionary = hud.trigger_load(TEST_SAVE_PATH)
 	assert(bool(ev_load.get("ok", false)), "이벤트 분기 후 로드 실패")
-	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 2 and forage_sys.traces == 0, "이벤트 분기 결과 세이브·로드 왕복 불일치")
+	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 3 and forage_sys.traces == 0, "이벤트 분기 결과 세이브·로드 왕복 불일치")
 
 	# 게임오버 상태에서는 이벤트 선택 실행 차단 확인
 	gs_loaded.set_hp(0)
@@ -2319,7 +2319,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	(grid._tiles[ev_c] as Dictionary)["visibility"] = hex_script.VisibilityState.VISIBLE
 	assert(bool(hud2._try_run_map_event(ev_c, &"move").get("triggered", false)) and hud2.has_pending_map_event(), "마커 타일 진입 시 해당 이벤트가 발생해야 함")
 	var safe_text: String = _get_label_texts(hud2._event_choice_views[&"safe"]["root"])
-	assert(safe_text.contains("+15") and safe_text.contains("+1") and _get_label_texts(hud2._event_choice_views[&"risky"]["costs"]).contains("-4") and not hud2._event_desc_label.text.contains("A:"), "선택지 비용은 각 버튼에 나뉘어 표시되어야 함: %s" % safe_text)
+	assert(safe_text.contains("+15") and safe_text.contains("+1") and _get_label_texts(hud2._event_choice_views[&"risky"]["costs"]).contains("-5") and not hud2._event_desc_label.text.contains("A:"), "선택지 비용은 각 버튼에 나뉘어 표시되어야 함: %s" % safe_text)
 	hud2.trigger_resolve_map_event(&"safe")
 	assert(grid.get_tile_event_info(ev_c)["state"] == &"consumed", "선택 완료 후 마커가 소진되어야 함")
 	assert(not hud2._try_run_map_event(ev_c, &"move").get("triggered", true), "소진된 이벤트는 재발생하면 안 됨")
@@ -2900,13 +2900,13 @@ func _test_spawn_pressure(gs_script: GDScript, hud_script: GDScript, forage_scri
 	assert(not (duel.advance_enemies_turn()["encounters"] as Array).is_empty(), "다음 턴부터는 공격할 수 있어야 함")
 
 	# 위험 선택지 접근 확률과 안내 문구
-	for spec: Array in [[&"supply_cache", 0.35], [&"noise_trap", 0.0], [&"abandoned_car", 0.35], [&"signal_flare", 0.5], [&"quarantine_crate", 0.5], [&"checkpoint", 0.0], [&"hunting_trail", 0.0], [&"radio_clue", 0.0], [&"shrine_camp", 0.0], [&"well_spring", 0.0]]:
+	for spec: Array in [[&"supply_cache", 0.45], [&"noise_trap", 0.0], [&"abandoned_car", 0.40], [&"signal_flare", 0.5], [&"quarantine_crate", 0.5], [&"checkpoint", 0.0], [&"hunting_trail", 0.0], [&"radio_clue", 0.0], [&"shrine_camp", 0.0], [&"well_spring", 0.0]]:
 		assert(is_equal_approx(forage_script.get_event_approach_chance(spec[0], &"risky"), spec[1]) and forage_script.get_event_approach_chance(spec[0], &"safe") == 0.0, "%s 접근 확률 불일치" % spec[0])
-		var fail_texts: Array = (forage_script._build_event_fail(spec[0], forage_script.get_event_choice(spec[0], &"risky"))["texts"] as Array)
+		var fail_texts: Array = (forage_script._build_event_fail(spec[0], &"risky")["texts"] as Array)
 		assert(fail_texts.has("적 접근 가능") == (spec[1] > 0.0), "%s 안내 문구 불일치" % spec[0])
 	var ev_grid = _make_spawn_grid(hex_script, gs)
 	var ev_forage = forage_script.new(ev_grid, gs, 5)
-	assert(ev_forage.roll_event_approach(&"supply_cache", &"risky", here, 0, gs, 0.35).is_empty(), "접근 확률 경계값과 같으면 나타나면 안 됨")
+	assert(ev_forage.roll_event_approach(&"supply_cache", &"risky", here, 0, gs, 0.45).is_empty(), "접근 확률 경계값과 같으면 나타나면 안 됨")
 	var approacher: Dictionary = ev_forage.roll_event_approach(&"supply_cache", &"risky", here, 0, gs, 0.3499)
 	assert(bool(approacher.get("is_new", false)) and hex_script.hex_distance(here, approacher["coord"]) in [2, 3] and ev_grid.noise_alert.get("enemy") == approacher["coord"], "2~3칸 밖에 놓고 방향 힌트를 보여야 함")
 
@@ -6461,7 +6461,7 @@ func _test_event_choices(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.clear_cards()
 	gs.set_hp(4)
 	hud.present_map_event(forage.roll_map_event_offer(here, &"move", &"supply_cache"))
-	assert(hud.get_event_choice_button(&"risky").disabled and not hud.get_event_choice_button(&"safe").disabled and _get_label_texts(hud._event_choice_views[&"risky"]["detail"]).contains("부족: 체력 4/5"), "모자란 비용 표시 불일치: %s" % _get_label_texts(hud._event_choice_views[&"risky"]["detail"]))
+	assert(hud.get_event_choice_button(&"risky").disabled and not hud.get_event_choice_button(&"safe").disabled and _get_label_texts(hud._event_choice_views[&"risky"]["detail"]).contains("부족: 체력 4/7"), "모자란 비용 표시 불일치: %s" % _get_label_texts(hud._event_choice_views[&"risky"]["detail"]))
 	assert(not hud.trigger_resolve_map_event(&"risky")["ok"] and hud.has_pending_map_event() and gs.hp == 4, "모자라면 고를 수 없어야 함")
 	hud._clear_pending_map_event()
 	hud.present_map_event(forage.roll_map_event_offer(here, &"move", &"radio_clue"))
@@ -6477,6 +6477,53 @@ func _test_event_choices(gs_script: GDScript, hud_script: GDScript) -> void:
 		assert(is_trap == forage.is_event_trapped(&"supply_cache", &"risky", spot), "함정 여부가 바뀌면 안 됨")
 		trapped += 1 if is_trap else 0
 	assert(trapped > 140 and trapped < 260 and not forage.is_event_trapped(&"supply_cache", &"safe", here, 0.0), "함정 비율 불일치: %d/4000" % trapped)
+	# 하드코어에서만 함정이 잦아지고, 15%를 넘지 않는다. 비용과 함정이 겹쳐도 건강하면 살아남는다
+	for difficulty: StringName in [&"easy", &"normal", &"hardcore"]:
+		gs.difficulty = difficulty
+		for event_id: StringName in forage.get_map_event_ids():
+			for choice: StringName in forage.MAP_EVENTS[event_id]["choices"]:
+				var meta: Dictionary = forage.get_event_choice(event_id, choice)
+				if not meta.has("trap"):
+					continue
+				var base: float = float(meta["trap"]["chance"])
+				assert(is_equal_approx(forage.get_trap_chance(event_id, choice), minf(0.15, base * 2.0) if difficulty == &"hardcore" else base), "%s %s 함정 확률 불일치" % [difficulty, event_id])
+				assert(int(meta["trap"]["hp"]) + int((meta["effect"] as Dictionary).get("hp", 0)) > -50, "%s 함정 피해가 너무 큼" % event_id)
+	gs.difficulty = &"normal"
+
+	# 큰 도박: 목표값과 실패 손해가 따로 있고, 화면의 확률과 손해가 실제와 같으며, 다른 선택지보다 비싸고 보상이 많다
+	var gambles: int = 0
+	for event_id: StringName in forage.get_map_event_ids():
+		if forage.get_event_choice(event_id, &"gamble").is_empty():
+			continue
+		gambles += 1
+		for die: int in [1, 6]:
+			gs.reset_state(false)
+			gs.clear_cards()
+			for stat: String in ["strength", "agility", "finesse", "medicine"]:
+				gs.set_base_stat(stat, 4)
+			hud.present_map_event(forage.roll_map_event_offer(here, &"move", event_id))
+			var choices: Dictionary = hud._pending_map_event["choices"]
+			var gamble: Dictionary = choices[&"gamble"]
+			assert((gamble["reward"]["cards"] as Array).size() > (choices[&"risky"]["reward"]["cards"] as Array).size() and float(gamble["relic"]) > float(choices[&"risky"].get("relic", 0.0)), "%s 도박 보상이 더 커야 함" % event_id)
+			var view: Dictionary = hud._event_choice_views[&"gamble"]
+			assert(view["chance"].text == "성공 %d%%" % roundi((11 - int(gamble["dc"])) * 100.0 / 6.0) and _get_label_texts(view["detail"]).contains("목표 %d" % int(gamble["dc"])) and _get_label_texts(view["detail"]).contains(str(gamble["fail"]["hp"])), "%s 도박 표시 불일치: %s %s" % [event_id, view["chance"].text, _get_label_texts(view["detail"])])
+			var spot: Vector2i = here
+			while forage.is_event_trapped(event_id, &"gamble", spot):
+				spot.x += 1
+			hud._pending_map_event["coord"] = spot
+			hud._pending_map_event["check_options"]["forced_die"] = die
+			var hp_before: int = gs.hp
+			var done: Dictionary = hud.trigger_resolve_map_event(&"gamble")
+			var hp_loss: int = int(gamble["effect"].get("hp", 0)) + (int(gamble["fail"]["hp"]) if die == 1 else 0)
+			assert(bool(done["check_failed"]) == (die == 1) and int(done["vital_deltas"]["hp"]) == hp_loss and hp_before + hp_loss > 0, "%s 도박 결과 불일치: %s" % [event_id, done["vital_deltas"]])
+			assert(bool(done["combat_triggered"]) == (die == 1 and (gamble["fail"] as Dictionary).has("enemy")), "%s 도박 전투 전환 불일치" % event_id)
+			assert((done["added_cards"] as Array).size() == ((gamble["fail"]["keep"] as Array).size() if die == 1 else (gamble["reward"]["cards"] as Array).size() + 1), "%s 도박 보상 불일치" % event_id)
+			hud.close_manual_combat(true)
+			hud._hide_combat_popup()
+			if hud.has_pending_map_event():
+				hud._clear_pending_map_event()
+	assert(gambles >= 5, "큰 도박이 있는 이벤트가 모자람: %d" % gambles)
+
 	var trap_spot: Vector2i = here
 	while not forage.is_event_trapped(&"supply_cache", &"risky", trap_spot):
 		trap_spot.x += 1
@@ -6486,7 +6533,7 @@ func _test_event_choices(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.present_map_event(forage.roll_map_event_offer(trap_spot, &"move", &"supply_cache"))
 	assert(hud._event_trap_label.text.contains("함정") and not hud._event_trap_label.text.contains("%"), "함정 확률은 적지 않아야 함")
 	var sprung: Dictionary = hud.trigger_resolve_map_event(&"risky")
-	assert(gs.hp == full_hp - 16 and gs.is_alive() and gs.get_card_count() == 0 and not sprung.has("check_result") and hud._popup_source_label.text == "함정!" and not hud._popup_item_row.visible, "함정 결과 불일치")
+	assert(gs.hp == full_hp - 22 and gs.is_alive() and gs.get_card_count() == 0 and not sprung.has("check_result") and hud._popup_source_label.text == "함정!" and not hud._popup_item_row.visible, "함정 결과 불일치")
 	hud._hide_combat_popup()
 	if hud.has_pending_map_event():
 		hud._clear_pending_map_event()

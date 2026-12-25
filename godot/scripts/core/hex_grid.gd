@@ -86,8 +86,10 @@ const RISK_SAFE: StringName = &"safe"
 const RISK_MEDIUM: StringName = &"medium"
 const RISK_HIGH: StringName = &"high"
 
-# 타일 이벤트 마커 배치 확률 (신규 생성 타일은 일차별 event_chance_bonus가 더해진다)
-const TILE_EVENT_CHANCE: float = 0.22
+# 타일 이벤트 마커 배치 확률. 시설과 이벤트는 드문드문 보여야 찾아가는 재미가 있다.
+# 새로 생기는 칸에는 일차별 event_chance_bonus의 일부만 더한다.
+const TILE_EVENT_CHANCE: float = 0.085
+const TILE_EVENT_BONUS_SHARE: float = 0.15
 const TERRAIN_PATCH_SPACING: int = 2 # 지형 덩어리 중심 사이 간격(칸). 덩어리 평균 크기는 이 값의 제곱이다
 const RISK_LABELS: Dictionary = {
 	RISK_SAFE: "안전",
@@ -143,8 +145,8 @@ const CLUSTER_HOME_DISTANCE: int = 4
 const CITY_REGION_CHANCE: float = 0.55 # 시작 구역은 항상 있다
 const LAKE_REGION_CHANCE: float = 0.60 # 강이 있는 구역에만, 강 끝에 붙여서
 const CITY_ENEMY_CHANCE: float = 0.35  # 도시 칸이 처음 드러날 때 적이 있을 확률 (상한은 지킨다)
-const WINDMILL_CHANCE: float = 0.04    # 평지·농지
-const CAVE_CHANCE: float = 0.12        # 언덕이거나 산에 붙은 칸
+const WINDMILL_CHANCE: float = 0.02    # 평지·농지
+const CAVE_CHANCE: float = 0.06        # 언덕이거나 산에 붙은 칸
 const WINDMILL_SCOUT_RADIUS: int = 4
 
 # 확정 지형 테이블:
@@ -2852,11 +2854,11 @@ static func _pick_base_terrain(roll: float) -> StringName:
 
 
 static func _pick_poi(roll: float) -> StringName:
-	if roll < 0.08:
+	if roll < 0.032:
 		return POI_HOUSE
-	if roll < 0.14:
+	if roll < 0.056:
 		return POI_TENT
-	return POI_SUPPLY_POST if roll < 0.17 else POI_NONE
+	return POI_SUPPLY_POST if roll < 0.072 else POI_NONE
 
 
 func _generate_tile_at(coord: Vector2i) -> void:
@@ -2887,7 +2889,7 @@ func _generate_tile_at(coord: Vector2i) -> void:
 		set_tile_road(coord, true)
 	if is_passable(coord):
 		var event_bonus: float = float(ForagingSystem.get_day_scaling(_get_current_day()).get("event_chance_bonus", 0.0))
-		if rng.randf() < TILE_EVENT_CHANCE + event_bonus:
+		if rng.randf() < TILE_EVENT_CHANCE + event_bonus * TILE_EVENT_BONUS_SHARE:
 			set_tile_event_hint(coord, true)
 		var poi: StringName = _pick_poi(rng.randf())
 		if poi != POI_NONE:
