@@ -16,6 +16,11 @@ const ENDING_TITLES: Dictionary = {
 	ENDING_HULK: "헐크화",
 }
 
+# 엔딩 단서와 기록 화면에 이름, 개수, 조건을 드러내지 않는 엔딩.
+const HIDDEN_ENDINGS: Array[StringName] = [ENDING_HULK]
+const HIDDEN_HINT_ITEM: String = "mutation_sample" # 숨은 엔딩의 힌트를 여는 아이템. 여기만 바꾸면 획득 판정과 저장이 함께 바뀐다
+const RESCUE_STEPS: Array[String] = ["radio_clue", "flare_sent"] # 대피 지점에 가기 전에 마쳐야 하는 일
+
 const TRUST_GOAL: int = 6              # 생존자 팀 합류에 필요한 신뢰도
 const SURVIVOR_FAIL_NOISE: int = 2
 const SURVIVOR_FIRST_DAY: int = 3
@@ -58,12 +63,14 @@ const STORY_EVENTS: Dictionary = {
 
 
 static func make_default_progress() -> Dictionary:
-	return {
+	var progress: Dictionary = {
 		"radio_clue": false, "flare_sent": false, "evac_coord": [],
 		"trust": 0, "survivor_day": 0,
 		"lab_clue": false, "lab_coord": [], "vaccine_made": false,
 		"mutations": 0,
 	}
+	progress[HIDDEN_HINT_ITEM] = false # 얻은 적이 있는지
+	return progress
 
 
 ## 세이브에서 읽은 값을 기본값 위에 덮는다. 키가 없거나 형식이 다르면 기본값을 쓴다 (구버전 세이브 포함).
@@ -106,6 +113,37 @@ static func evaluate(state: Node, player_coord: Vector2i) -> StringName:
 	if int(progress["mutations"]) >= MUTATION_GOAL and int(state.get("infection")) >= int(state.INFECTION_STAGE_SEVERE):
 		return ENDING_HULK
 	return &""
+
+
+## 힌트를 여는 아이템을 얻었으면 진행도에 남긴다. 나중에 써 버려도 지워지지 않는다.
+static func record_obtained(progress: Dictionary, item_id: String) -> void:
+	if item_id == HIDDEN_HINT_ITEM:
+		progress[HIDDEN_HINT_ITEM] = true
+
+
+static func can_show_hidden_hint(state: Node) -> bool:
+	return bool((state.get("ending_progress") as Dictionary)[HIDDEN_HINT_ITEM])
+
+
+## 화면에 보여 줘도 되는 엔딩
+static func get_listed_endings() -> Array[StringName]:
+	return ENDING_IDS.filter(func(id: StringName) -> bool: return not HIDDEN_ENDINGS.has(id))
+
+
+## 특수 엔딩의 단서를 모은 정도 (모은 수, 필요한 수). 백신은 연구소의 위치도 단서로 센다.
+static func get_clue_progress(state: Node, id: StringName) -> Vector2i:
+	var progress: Dictionary = state.get("ending_progress")
+	match id:
+		ENDING_RESCUE:
+			return Vector2i(RESCUE_STEPS.filter(func(step: String) -> bool: return bool(progress[step])).size(), RESCUE_STEPS.size())
+		ENDING_SURVIVORS:
+			return Vector2i(mini(int(progress["trust"]), TRUST_GOAL), TRUST_GOAL)
+		ENDING_VACCINE:
+			var clues: Vector2i = Vector2i(int(bool(progress["lab_clue"])), 1)
+			for need: Dictionary in get_research_needs(state):
+				clues += Vector2i(int(need["have"]), int(need["need"]))
+			return clues
+	return Vector2i.ZERO
 
 
 ## 무전 단서를 얻은 뒤 야외에서 조명탄을 쏘면 대피 지점이 정해진다. 성공하면 좌표, 아니면 null.
@@ -235,12 +273,11 @@ static func _build_choices(event_id: StringName, state: Node) -> Dictionary:
 				&"risky": {"label": "백신 만들기", "effect": {"ap": -LAB_AP}, "item_costs": costs},
 				&"safe": {"label": "물러나기", "notes": ["재료를 모아 다시 올 수 있음"]},
 			}
-	# 변이: 몸 안에서 일어나는 일이라 물러날 수 없다
-	var stage: String = "변이 단계 %d/%d" % [int(progress["mutations"]), MUTATION_GOAL]
+	# 변이: 몸 안에서 일어나는 일이라 물러날 수 없다. 숨은 엔딩의 진행도는 화면에 적지 않는다
 	return {
 		&"risky": {
 			"label": "받아들이기", "forced": true, "check": true, "effect": {"hp": -10},
-			"notes": [stage], "success": ["변이 단계+1"], "fail": {"hp": -20, "infection": 10, "texts": ["변이 단계 그대로"]},
+			"fail": {"hp": -20, "infection": 10},
 		},
 		&"medicine": {"label": "진통제로 버티기", "items": {"painkiller": 1}, "effect": {"hp": -4, "stress": 2, "infection": -15}},
 		&"safe": {"label": "억누르기", "forced": true, "effect": {"hp": -10, "stress": 5, "infection": -15}},
@@ -295,7 +332,6 @@ static func resolve(event_id: StringName, choice: StringName, is_success: bool, 
 		EVENT_MUTATION:
 			if choice_key == &"risky" and is_success:
 				progress["mutations"] = int(progress["mutations"]) + 1
-			note = "변이 단계 %d/%d" % [int(progress["mutations"]), MUTATION_GOAL]
 	return {
 		"triggered": true, "ok": true, "reason": &"", "coord": coord,
 		"event_id": event_id, "choice": choice_key, "title": STORY_EVENTS[event_id]["title"],

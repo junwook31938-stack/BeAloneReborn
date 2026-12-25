@@ -392,7 +392,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.tile.deep_ready": "심층 수색: 가능 (%dAP · 소음 %d)",
 		"ui.tile.deep_done": "심층 수색: 마침",
 		"ui.tile.research": "백신 재료: %s",
-		"ui.tile.contaminated": "들어갈 때와 턴이 끝날 때 체력 -%d · 감염 +%d",
 		"ui.tile.trace.footprints": "징후: 발자국. 근처에 적이 있습니다",
 		"ui.tile.trace.skull": "징후: 해골 표지. 약탈꾼 마을이 있습니다",
 		"ui.tile.trace.contamination": "징후: 오염. 완전 오염 지대입니다",
@@ -719,7 +718,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.survivors.progress": "생존자 무리와의 신뢰도 %d/%d",
 		"ui.ending.vaccine.go": "연구소: %s · %s",
 		"ui.ending.vaccine.hint": "연구소를 찾으세요. 필요한 것: %s",
-		"ui.ending.hulk.progress": "감염 70 이상에서 찾아오는 변이를 받아들인 횟수 %d/%d",
+		"ui.ending.clues": "%s · 단서 %d/%d",
+		"ui.ending.hidden_hint": "감염이 깊어지면 몸이 달라집니다. 그 변화를 거부하지 않는 길도 있을지 모릅니다.",
+		"ui.day.survived": "지금까지 %d일 생존",
+		"ui.day.left": "목표 %d일까지 %d일 남음",
+		"ui.day.no_target": "목표 일수 없음",
+		"ui.day.endless": "%d일째부터는 거점에서 밤을 보내면 엔딩을 봅니다.",
 		"ui.ending.survival.progress": "%d / %d일 생존",
 		"ui.log.relic_extra": "낡은 등산 배낭: %s 1장 추가",
 		"ui.log.lab_clue": "연구소 위치를 알아냈습니다: %s",
@@ -1142,7 +1146,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.tile.deep_ready": "Deep search: ready (%d AP · noise %d)",
 		"ui.tile.deep_done": "Deep search: done",
 		"ui.tile.research": "Vaccine needs: %s",
-		"ui.tile.contaminated": "On entry and turn end: HP -%d · infection +%d",
 		"ui.tile.trace.footprints": "Sign: footprints. An enemy is near",
 		"ui.tile.trace.skull": "Sign: skull mark. A raider village",
 		"ui.tile.trace.contamination": "Sign: contamination zone",
@@ -1469,7 +1472,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.survivors.progress": "Trust with the survivors %d/%d",
 		"ui.ending.vaccine.go": "Lab: %s · %s",
 		"ui.ending.vaccine.hint": "Find a research lab. You need: %s",
-		"ui.ending.hulk.progress": "Mutations accepted at 70+ infection %d/%d",
+		"ui.ending.clues": "%s · clues %d/%d",
+		"ui.ending.hidden_hint": "As the infection deepens, the body changes. There may be a path for those who do not resist it.",
+		"ui.day.survived": "Survived %d day(s) so far",
+		"ui.day.left": "Goal: day %d · %d day(s) left",
+		"ui.day.no_target": "No target day",
+		"ui.day.endless": "From day %d, spending a night in a shelter brings an ending.",
 		"ui.ending.survival.progress": "Day %d / %d",
 		"ui.log.relic_extra": "Hiking Backpack: +1 %s",
 		"ui.log.lab_clue": "You learned where the lab is: %s",
@@ -1892,7 +1900,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.tile.deep_ready": "徹底捜索: 可能 (%dAP・騒音 %d)",
 		"ui.tile.deep_done": "徹底捜索: 済み",
 		"ui.tile.research": "ワクチンの材料: %s",
-		"ui.tile.contaminated": "進入時とターン終了時に体力 -%d・感染 +%d",
 		"ui.tile.trace.footprints": "兆し: 足跡。近くに敵がいます",
 		"ui.tile.trace.skull": "兆し: 髑髏の標識。略奪者の村です",
 		"ui.tile.trace.contamination": "兆し: 汚染。完全汚染地帯です",
@@ -2219,7 +2226,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.survivors.progress": "生存者たちとの信頼度 %d/%d",
 		"ui.ending.vaccine.go": "研究所: %s · %s",
 		"ui.ending.vaccine.hint": "研究所を探そう。必要なもの: %s",
-		"ui.ending.hulk.progress": "感染70以上で訪れる変異を受け入れた回数 %d/%d",
+		"ui.ending.clues": "%s · 手がかり %d/%d",
+		"ui.ending.hidden_hint": "感染が深まると体が変わっていきます。その変化を拒まない道もあるのかもしれません。",
+		"ui.day.survived": "これまで%d日生存",
+		"ui.day.left": "目標%d日まであと%d日",
+		"ui.day.no_target": "目標日数なし",
+		"ui.day.endless": "%d日目からは、拠点で夜を過ごすとエンディングです。",
 		"ui.ending.survival.progress": "%d / %d日生存",
 		"ui.log.relic_extra": "古い登山リュック: %sを1枚追加",
 		"ui.log.lab_clue": "研究所の場所が分かった: %s",
@@ -3279,6 +3291,7 @@ func add_card(card: Dictionary, allow_overflow: bool = true) -> bool:
 	_cards.append(normalized)
 	if card_id == "radio_clue":
 		ending_progress["radio_clue"] = true # 카드를 써 버려도 구조 신호의 단서는 남는다
+	EndingSystem.record_obtained(ending_progress, card_id)
 	_emit_inventory_changed()
 	return true
 
@@ -4474,6 +4487,8 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 			if has_relic(str(relic_id)):
 				_unseen_relic_ids.append(str(relic_id))
 	_cards = next_cards
+	for item: Dictionary in _cards + _equipped_items.values(): # 획득 기록이 없는 구버전 세이브는 지금 가진 것으로 판단한다
+		EndingSystem.record_obtained(ending_progress, str(item.get("id", "")))
 	base_stats = DEFAULT_BASE_STATS.duplicate(true)
 	if data.has("base_stats") and data["base_stats"] is Dictionary:
 		var saved_base: Dictionary = data["base_stats"] as Dictionary

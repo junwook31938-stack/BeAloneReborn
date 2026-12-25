@@ -100,6 +100,8 @@ const EVENT_TOKEN_SOURCE_SIZE: float = 1024.0
 const EVENT_TOKEN_SCALE: float = 1.06 # 그림의 긴 변 (hex_size 배수)
 const EVENT_TOKEN_SCALE_LARGE: Dictionary = {&"shrine_camp": 1.27, &"quarantine_crate": 1.27} # 납작한 야영지와 구호물자는 같은 폭이면 작아 보인다
 const EVAC_TOKEN: Array = ["res://art/tokens/token_evac_point.png", Rect2(79, 104, 866, 773)]
+const NEST_ART_PATH: String = "res://art/miniatures/poi_nest.png"
+const CAMPFIRE_ART_PATH: String = "res://art/miniatures/poi_campfire.png"
 # 물가 없는 호수 그림. 이어진 호수는 이 그림 위에 뭍과 맞닿은 변에만 물가를 얹는다
 const LAKE_OPEN_KEY: StringName = &"lake_open"
 const OVERLAY_SQUARE_UV_SCALE: float = 0.412
@@ -1153,6 +1155,25 @@ func _get_evac_label() -> String:
 	return str(_game_state.call("t", "ui.ending.evac", "대피", []))
 
 
+## 시설 그림의 경로. 지도와 타일 정보창이 함께 쓴다.
+static func get_poi_art_path(poi_type: StringName) -> String:
+	return "res://art/miniatures/poi_%s.png" % poi_type
+
+
+## 이 칸에서 대표로 보여 줄 시설의 그림 경로. 시설이 없으면 빈 글자. 고르는 순서는 SiteInfo.describe와 같다.
+static func get_site_art_path(hex_grid: HexGrid, coord: Vector2i, state: Node) -> String:
+	var trader: StringName = TradeSystem.get_kind(hex_grid, coord)
+	if hex_grid.get_poi_type(coord) != HexGrid.POI_NONE:
+		return get_poi_art_path(hex_grid.get_poi_type(coord))
+	if not trader.is_empty():
+		return TradeSystem.ART_PATHS[trader]
+	if hex_grid.nests.has(coord):
+		return NEST_ART_PATH
+	if EndingSystem.get_target_coord(state, "evac_coord") == coord:
+		return EVAC_TOKEN[0]
+	return CAMPFIRE_ART_PATH if hex_grid.has_tile_campfire(coord) else ""
+
+
 func _load_board_piece_texture(path: String) -> Texture2D:
 	if path.is_empty():
 		return null
@@ -1834,25 +1855,7 @@ func _draw_tile_markers(
 	var is_depleted: bool = grid.is_tile_depleted(coord)
 	var has_camp: bool = grid.has_method("has_tile_campfire") and bool(grid.call("has_tile_campfire", coord))
 	if poi_type != HexGrid.POI_NONE:
-		var poi_path: String = ""
-		match poi_type:
-			HexGrid.POI_HOUSE:
-				poi_path = "res://art/miniatures/poi_house.png"
-			HexGrid.POI_TENT:
-				poi_path = "res://art/miniatures/poi_tent.png"
-			HexGrid.POI_SUPPLY_POST:
-				poi_path = "res://art/miniatures/poi_supply_post.png"
-			HexGrid.POI_WINDMILL:
-				poi_path = "res://art/miniatures/poi_windmill.png"
-			HexGrid.POI_CAVE:
-				poi_path = "res://art/miniatures/poi_cave.png"
-			HexGrid.POI_LAB:
-				poi_path = "res://art/miniatures/poi_lab.png"
-				if _load_board_piece_texture(poi_path) == null: # 그림이 없을 때의 대체
-					poi_path = "res://art/miniatures/poi_supply_post.png"
-			_:
-				poi_path = "res://art/miniatures/poi_%s.png" % poi_type
-		var poi_tex: Texture2D = _load_board_piece_texture(poi_path)
+		var poi_tex: Texture2D = _load_board_piece_texture(get_poi_art_path(poi_type))
 		if poi_tex != null:
 			var is_small_poi: bool = grid.get_special_type(coord).is_empty()
 			var p_sz: float = hex_size * (POI_TENT_PIECE_SCALE if poi_type == HexGrid.POI_TENT else POI_PIECE_SCALE if is_small_poi else SPECIAL_POI_PIECE_SCALE)
@@ -1863,7 +1866,7 @@ func _draw_tile_markers(
 			draw_texture_rect(poi_tex, p_rect, false, Color(1.0, 1.0, 1.0, p_alpha))
 	var trader: StringName = TradeSystem.get_kind(grid, coord)
 	if has_camp and trader != TradeSystem.CAMP: # 캠프 그림에는 불이 들어 있다
-		var camp_tex: Texture2D = _load_board_piece_texture("res://art/miniatures/poi_campfire.png")
+		var camp_tex: Texture2D = _load_board_piece_texture(CAMPFIRE_ART_PATH)
 		if camp_tex != null:
 			var c_sz: float = hex_size * 0.86
 			var c_offset: Vector2 = Vector2(hex_size * 0.34, hex_size * 0.16) if (coord == grid.player_coord or poi_type != HexGrid.POI_NONE) else Vector2.ZERO
@@ -1880,7 +1883,7 @@ func _draw_tile_markers(
 			_draw_piece_outline(trader_tex, t_rect, Rect2(Vector2.ZERO, trader_tex.get_size()), alpha)
 			draw_texture_rect(trader_tex, t_rect, false, Color(1.0, 1.0, 1.0, alpha))
 	if grid.nests.has(coord):
-		var nest_tex: Texture2D = _load_board_piece_texture("res://art/miniatures/poi_nest.png")
+		var nest_tex: Texture2D = _load_board_piece_texture(NEST_ART_PATH)
 		if nest_tex != null:
 			var n_sz: float = hex_size * 1.30
 			draw_texture_rect(nest_tex, Rect2(center.x - n_sz * 0.5, center.y - n_sz * 0.60, n_sz, n_sz), false, Color(1.0, 1.0, 1.0, alpha))

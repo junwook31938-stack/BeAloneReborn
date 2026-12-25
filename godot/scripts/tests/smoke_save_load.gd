@@ -2139,6 +2139,8 @@ func _initialize() -> void:
 	_test_event_choices(gs_script, hud_script)
 	await _test_pre_combat_dice(gs_script, hud_script)
 	await _test_traces_and_noise(gs_script, hud_script)
+	await _test_site_info(gs_script, hud_script)
+	await _test_day_popover(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
 	hud.free()
@@ -2443,8 +2445,9 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(hud2.toggle_info_popover(effect_key) and hud2.is_info_popover_open() and hud2._popover_title_label.text == "푹 쉼" and hud2._popover_value_label.text.contains("남은 3턴") and hud2._popover_desc_label.text == "휴식 보너스", "효과 칩 팝오버는 명칭·남은 턴·설명을 보여야 함")
 	assert(not hud2.toggle_info_popover(effect_key) and not hud2.is_info_popover_open(), "같은 칩을 다시 누르면 닫혀야 함")
 	# 현재 타일에 시설·위협이 없으면 해당 줄은 숨겨지므로 문구를 채워 놓고 확인한다
-	hud2._focused_tile_summary["poi_label"] = "폐가"
-	hud2._tile_poi_label.text = "시설: 폐가 (파밍 1회 남음)"
+	hud2._focused_site["title"] = "폐가"
+	hud2._tile_poi_label.text = "시설: 폐가"
+	hud2._tile_site_label.text = "사람이 떠난 낡은 집입니다"
 	hud2._tile_entity_label.text = "위협/대상: 좀비(낮음)"
 	for popover_key: String in ["status:day", "status:temp", "status:traces", "status:threat", "vital:hp", "vital:stress", "vital:body_temp", "tile:terrain", "tile:facility", "tile:threat"]:
 		assert(hud2.toggle_info_popover(popover_key) and hud2._popover_key == popover_key and not hud2._popover_title_label.text.is_empty() and not hud2._popover_desc_label.text.is_empty(), "%s 설명 누락" % popover_key)
@@ -4085,9 +4088,11 @@ func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
 	for step: int in range(2):
 		hud._mutation_due = true
 		assert(hud._try_story_event(Vector2i.ZERO, false), "변이 이벤트가 떠야 함")
+		var shown: String = str(hud._pending_map_event) + _get_label_texts(hud)
 		hud._pending_map_event["check_options"]["forced_die"] = 6
 		hud.trigger_resolve_map_event(&"risky")
 		assert(gs.is_victory() == (step == 1), "변이 두 번째에 엔딩이 나와야 함")
+		assert(not (shown + str(hud._log_entries) + _get_label_texts(hud)).contains("변이 단계") and gs.ending_progress["mutations"] == step + 1, "숨은 엔딩의 진행도는 세기만 하고 화면에는 나오지 않아야 함")
 	assert(gs.get_ending_id() == &"hulk" and hud._popup_outcome_label.text.contains("헐크화"), "헐크화 엔딩 결과창 불일치")
 	for ending_name: StringName in EndingSystem.ENDING_IDS:
 		gs.ending_id = ending_name
@@ -5357,7 +5362,7 @@ func _test_nests(gs_script: GDScript, hud_script: GDScript) -> void:
 		gs.add_card({"id": "torch"})
 		gs.current_ap = 4
 		hud.update_tile_info(grid.get_tile_summary(Vector2i(5, 0), gs))
-		assert(hud._tile_status_label.text.contains(hud._tr("ui.tile.nest", "", [3, 2])), "타일 정보에 둥지가 보여야 함: %s" % hud._tile_status_label.text)
+		assert(hud._tile_poi_label.text == hud._tr("ui.tile.nest", "", [3, 2]), "타일 정보에 둥지가 보여야 함: %s" % hud._tile_poi_label.text)
 		hud._on_burn_nest_pressed()
 		texts.append_array([hud._action_result_label.text, "둥지 보급품"])
 		hud.accept_loot_offer(false)
@@ -5686,7 +5691,7 @@ func _test_special_tiles_and_guns(gs_script: GDScript, hud_script: GDScript) -> 
 	hud.refresh_from_state()
 	hud.update_tile_info(grid.get_tile_summary(spot, gs))
 	assert(hud._deep_search_button.visible and not hud._deep_search_button.disabled and not hud._radio_button.visible, "군부대에서는 심층 수색 버튼만 나와야 함")
-	assert(hud._tile_status_label.text.contains("심층 수색: 가능 (2AP · 소음 6)") and hud._tile_poi_label.text.begins_with("건물: 군부대"), "타일 정보에 특수 타일이 보여야 함")
+	assert(hud._tile_site_label.text.contains("심층 수색: 가능 (2AP · 소음 6)") and hud._tile_poi_label.text.begins_with("건물: 군부대"), "타일 정보에 특수 타일이 보여야 함")
 	gs.refill_ap()
 	var cards_before: int = gs.get_card_count()
 	assert(hud.trigger_deep_search(6)["ok"] and gs.get_card_count() >= cards_before + 1 and hud._deep_search_button.disabled, "심층 수색은 한 번만 할 수 있어야 함")
@@ -5764,7 +5769,7 @@ func _test_special_tiles_and_guns(gs_script: GDScript, hud_script: GDScript) -> 
 			texts.append(line["text"])
 		grid.set_player_coord(Vector2i(-3, 0), true)
 		texts.append(hud._format_ending_progress(&"vaccine"))
-		for line: String in hud._describe_special_tile(Vector2i(-3, 0)) + hud._describe_special_tile(spot):
+		for line: String in SiteInfo.describe(grid, Vector2i(-3, 0), gs)["lines"] + SiteInfo.describe(grid, spot, gs)["lines"]:
 			texts.append(line)
 		var offer: Dictionary = EndingSystem.build_offer(&"lab_research", gs, Vector2i(-3, 0))
 		for text: String in [offer["description"], offer["choices"][&"safe"]["notes"][0], offer["choices"][&"risky"]["label"], offer["choices"][&"risky"]["item_costs"][2]["label"]]:
@@ -6109,7 +6114,7 @@ func _test_traders(gs_script: GDScript, hud_script: GDScript) -> void:
 			hud.refresh_from_state()
 			assert(not hud.is_any_dialog_open() and hud._trade_button.visible and not hud._trade_button.disabled, "닫은 뒤 행동 창에서 다시 열 수 있어야 함")
 			hud.update_tile_info(grid.get_tile_summary(Vector2i(1, 0), gs))
-			texts.append_array([hud._tile_status_label.text, hud._get_action_name("trade")])
+			texts.append_array([hud._tile_poi_label.text, hud._get_action_name("trade")])
 			for reason: StringName in [&"no_trader", &"trade_done", &"relic_owned", &"trade_short"]:
 				texts.append(hud._format_survival_block_reason(reason))
 			assert(hud.open_trade(), "행동 창에서 다시 열려야 함")
@@ -6684,3 +6689,216 @@ func _test_pre_combat_dice(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.set_locale_code("ko")
 	_free_board(board)
 	print("[PASS] 78. 전투로 이어지는 판정의 주사위 표시 확인")
+
+
+# 시설이 있는 칸을 고르면 이름, 얻는 것, 위험, 이미 뒤졌는지가 규칙과 같은 수치로 나온다. 못 본 칸의 시설은 드러내지 않는다
+func _test_site_info(gs_script: GDScript, hud_script: GDScript) -> void:
+	var old_size: Vector2i = root.size
+	var board: Dictionary = _make_board(gs_script, hud_script, 4)
+	await process_frame
+	var hud = board["hud"]
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var spot: Vector2i = Vector2i(2, 0)
+	gs.day = 6
+	var read_site: Callable = func() -> String:
+		hud.update_tile_info(grid.get_tile_summary(spot, gs))
+		return "%s\n%s" % [hud._tile_poi_label.text, hud._tile_site_label.text] if hud._tile_poi_label.visible else ""
+
+	grid.set_tile_poi(spot, &"house")
+	grid.get_special_tile(spot)["visibility"] = HexGrid.VisibilityState.UNEXPLORED
+	assert(SiteInfo.describe(grid, spot, gs).is_empty() and read_site.call() == "", "못 본 칸의 시설은 드러내지 않아야 함")
+	grid.get_special_tile(spot)["visibility"] = HexGrid.VisibilityState.VISIBLE
+	var text: String = read_site.call()
+	assert(text.contains("시설: 폐가") and text.contains("얻는 것: 통조림") and text.contains("감염 +%d" % ForagingSystem.POI_FORAGE_INFECTION[&"house"]), "폐가 설명 불일치: %s" % text)
+	hud.toggle_info_popover("tile:facility")
+	assert(hud._popover_title_label.text == "폐가" and hud._popover_desc_label.text == hud._tile_site_label.text, "아이콘을 눌러도 같은 설명이 나와야 함")
+	hud.close_info_popover()
+	grid.consume_tile_drop(spot)
+	text = read_site.call()
+	assert(text.contains("고갈") and text.contains("이미 다 뒤진 곳입니다") and not text.contains("얻는 것"), "다 뒤진 시설은 그 상태가 보여야 함: %s" % text)
+	grid.set_tile_poi(spot, &"hospital")
+	assert((read_site.call() as String).contains("심층 수색: 가능") and (read_site.call() as String).contains("좀비가 모여듭니다"), "심층 수색의 위험이 보여야 함")
+	grid.get_special_tile(spot)["deep_searched"] = true
+	assert((read_site.call() as String).contains("심층 수색: 마침") and not (read_site.call() as String).contains("좀비가 모여듭니다"), "마친 심층 수색은 마침으로 보여야 함")
+	for used: Array in [[&"radio_tower", "special_used", true, "이미 가동한"], [&"cliff_lookout", "special_used", true, "이미 올라가"], [&"hot_spring", "special_day", 6, "이미 몸을"]]:
+		grid.set_tile_poi(spot, used[0])
+		assert(not (read_site.call() as String).contains(used[3]), "쓰지 않은 시설을 쓴 것으로 보이면 안 됨: %s" % used[0])
+		grid.get_special_tile(spot)[used[1]] = used[2]
+		assert((read_site.call() as String).contains(used[3]), "이미 쓴 시설은 그 상태가 보여야 함: %s" % used[0])
+	grid.set_tile_poi(spot, &"")
+	assert(read_site.call() == "", "시설이 없는 칸에는 설명이 없어야 함")
+
+	# 모든 시설이 세 언어, 두 화면 크기에서 정보창 안에 들어온다
+	var pois: Array = HexGrid.POI_TABLE.keys() + SpecialTiles.TYPES.keys().filter(func(type: StringName) -> bool: return type != SpecialTiles.LAB)
+	var others: Array[StringName] = [&"nest", &"merchant", &"camp", &"evac", &"campfire"]
+	for screen: Vector2i in [Vector2i(1404, 648), Vector2i(1152, 648)]:
+		root.size = screen
+		for locale: String in ["ko", "en", "ja"]:
+			hud.set_locale_code(locale)
+			hud.apply_responsive_layout()
+			for kind: StringName in pois + others:
+				_place_test_site(grid, gs, spot, kind)
+				text = read_site.call()
+				assert(not text.is_empty() and not hud._focused_site["title"].is_empty(), "시설 설명이 없음: %s" % kind)
+				await process_frame
+				await process_frame
+				var rect: Rect2 = hud._left_panel.get_global_rect()
+				assert(rect.end.y <= hud._bottom_action_panel.get_global_rect().position.y or rect.end.x <= hud._bottom_action_panel.get_global_rect().position.x, "%s 설명이 아래 버튼과 겹침: %s %s %s" % [kind, screen, locale, rect])
+				assert(root.get_visible_rect().encloses(rect), "%s 설명이 화면을 벗어남: %s %s %s" % [kind, screen, locale, rect])
+				if locale != "ko":
+					assert(not _has_hangul(tr(text)) and not _has_hangul(tr(hud._focused_site["title"])) and not text.contains("ui."), "%s 시설 설명에 한국어가 남음: %s" % [locale, tr(text)])
+
+	# 시설 칸의 그림은 지도에 그리는 그 그림이고, 칸을 바꾸면 따라 바뀐다
+	var site_icon: TextureRect = hud._tile_poi_row.get_child(0)
+	var seen_art: Dictionary = {}
+	for kind: StringName in pois + others:
+		_place_test_site(grid, gs, spot, kind)
+		read_site.call()
+		var art: AtlasTexture = site_icon.texture as AtlasTexture
+		assert(art != null and art.region.has_area() and Rect2(Vector2.ZERO, art.atlas.get_size()).encloses(art.region), "시설 그림이 없음: %s" % kind)
+		var expected: String = {&"merchant": "piece_merchant", &"camp": "poi_survivor_camp", &"evac": "token_evac_point"}.get(kind, "poi_%s" % kind)
+		assert(art.atlas.resource_path.get_file() == expected + ".png" and not seen_art.has(art.atlas.resource_path), "시설과 그림이 어긋남: %s → %s" % [kind, art.atlas.resource_path])
+		seen_art[art.atlas.resource_path] = true
+		hud.toggle_info_popover("tile:facility")
+		assert(hud._popover_icon.texture == art, "설명 창의 그림도 같아야 함: %s" % kind)
+		hud.close_info_popover()
+	assert(site_icon.custom_minimum_size.x >= 34.0 and site_icon.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED, "시설 그림은 34 이상이고 비율을 지켜야 함")
+	var other_spot: Vector2i = Vector2i(1, 0)
+	_place_test_site(grid, gs, spot, &"house")
+	grid.set_tile_poi(other_spot, &"windmill")
+	for pick: Array in [[spot, "poi_house.png"], [other_spot, "poi_windmill.png"], [spot, "poi_house.png"]]:
+		hud.update_tile_info(grid.get_tile_summary(pick[0], gs))
+		assert((site_icon.texture as AtlasTexture).atlas.resource_path.get_file() == pick[1], "다른 칸을 고르면 그림이 바뀌어야 함: %s" % pick[1])
+	hud.set_locale_code("ko")
+	root.size = old_size
+	_free_board(board)
+	print("[PASS] 시설 설명: 규칙과 같은 수치, 뒤진 상태, 안개, 세 언어와 두 화면 확인")
+
+
+func _place_test_site(grid: HexGrid, gs: Node, spot: Vector2i, kind: StringName) -> void:
+	grid.set_tile_poi(spot, &"")
+	grid.nests.clear()
+	grid.traders.clear()
+	grid.set_tile_campfire(spot, kind == &"campfire")
+	gs.ending_progress["evac_coord"] = [spot.x, spot.y] if kind == &"evac" else []
+	match kind:
+		&"nest":
+			grid.nests[spot] = int(gs.day)
+		&"merchant", &"camp":
+			grid.traders[spot] = {"kind": kind, "born": int(gs.day), "stock_day": 0, "visited": false, "offers": []}
+		_:
+			grid.set_tile_poi(spot, kind)
+
+
+func _has_hangul(text: String) -> bool:
+	return RegEx.create_from_string("[가-힣]").search(text) != null
+
+
+# 날짜를 누르면 생존한 날과 엔딩별 단서가 나온다. 헐크화는 이름도 개수도 드러나지 않는다
+func _test_day_popover(gs_script: GDScript, hud_script: GDScript) -> void:
+	var old_size: Vector2i = root.size
+	var hist: String = "user://smoke_history_hidden_ending.json"
+	var board: Dictionary = _make_ending_board(gs_script, hud_script, hist)
+	await process_frame
+	var hud = board["hud"]
+	var gs = board["gs"]
+	gs.day = 12
+	gs.target_survival_days = 40
+	hud.refresh_from_state()
+	assert(EndingSystem.get_clue_progress(gs, &"rescue") == Vector2i(0, 2) and EndingSystem.get_clue_progress(gs, &"survivors") == Vector2i(0, EndingSystem.TRUST_GOAL), "처음에는 단서가 없어야 함")
+	var vaccine_need: int = 1 + EndingSystem.LAB_ITEMS.size() + int(gs.get_vaccine_medicine_kinds())
+	assert(EndingSystem.get_clue_progress(gs, &"vaccine") == Vector2i(0, vaccine_need), "백신 단서의 수는 실제 재료 조건과 같아야 함")
+	gs.ending_progress["radio_clue"] = true
+	gs.ending_progress["trust"] = 3
+	gs.ending_progress["lab_clue"] = true
+	gs.ending_progress["mutations"] = 1
+	gs.set_infection(80)
+	for id: String in ["mutation_sample", "mutation_sample", "antibiotics", "antibiotics"]:
+		gs.add_card({"id": id})
+	assert(EndingSystem.get_clue_progress(gs, &"vaccine") == Vector2i(3, vaccine_need), "같은 재료는 한 번만 세야 함")
+
+	assert(hud.toggle_info_popover("status:day"), "날짜를 누르면 설명창이 열려야 함")
+	assert(hud._popover_title_label.text == "지금까지 12일 생존" and hud._popover_value_label.text.contains("목표 40일까지 28일 남음"), "생존 일수와 남은 일수 불일치: %s" % hud._popover_value_label.text)
+	var shown: String = _get_label_texts(hud._popover_layer)
+	for expected: String in ["군인 구출 · 단서 1/2", "생존자 팀 합류 · 단서 3/6", "백신 개발 · 단서 3/%d" % vaccine_need]:
+		assert(shown.contains(expected), "단서가 보여야 함: %s / %s" % [expected, shown])
+	hud.close_info_popover()
+	assert(hud.open_ending_panel(), "메뉴의 엔딩 단서 창이 열려야 함")
+	shown += _get_label_texts(hud._ending_panel_layer)
+	hud.close_ending_panel()
+	for secret: String in ["헐크", "변이를", "숨은"]:
+		assert(not shown.contains(secret), "헐크화 엔딩이 드러나면 안 됨: %s" % secret)
+	hud._ensure_main_menu_overlay()
+	for row: Array in [["rescue", "1/4"], ["hulk", "2/5"]]: # 기록 화면의 전체 수는 헐크화를 본 뒤에만 하나 늘어난다
+		gs.ending_id = StringName(row[0])
+		gs.ending_achieved = true
+		hud._run_end_recorded = false
+		hud._record_run_history_once(&"victory")
+		hud._refresh_menu_history_display()
+		assert(hud._menu_history_label.text.contains(row[1]), "본 엔딩의 수 불일치: %s" % hud._menu_history_label.text)
+	gs.ending_id = &""
+	gs.ending_achieved = false
+	_test_hidden_hint(gs, hud, gs_script)
+	gs.add_card({"id": EndingSystem.HIDDEN_HINT_ITEM}) # 아래 화면 검사는 힌트까지 나온 가장 긴 상태로 한다
+
+	for screen: Vector2i in [Vector2i(1404, 648), Vector2i(1152, 648)]:
+		root.size = screen
+		for locale: String in ["ko", "en", "ja"]:
+			hud.set_locale_code(locale)
+			hud.close_main_menu()
+			for is_endless: bool in [false, true]:
+				gs.set_game_mode(&"endless_ending" if is_endless else &"survival_days")
+				hud.close_info_popover()
+				hud.toggle_info_popover("status:day")
+				hud.apply_responsive_layout()
+				await process_frame
+				await process_frame
+				hud._refresh_info_popover()
+				await process_frame
+				assert(root.get_visible_rect().encloses(hud._popover_panel.get_global_rect()), "날짜 창이 화면을 벗어남: %s %s %s" % [screen, locale, hud._popover_panel.get_global_rect()])
+				for text: String in _collect_label_texts(hud._popover_panel):
+					assert(not text.contains("ui.") and (locale == "ko" or not _has_hangul(tr(text))), "%s 날짜 창에 한국어가 남음: %s" % [locale, tr(text)])
+	hud.set_locale_code("ko")
+	root.size = old_size
+	_free_board(board)
+	_cleanup_file(hist)
+	_cleanup_file(TEST_SAVE_PATH)
+	print("[PASS] 날짜 창: 생존 일수, 엔딩 단서, 헐크화 숨김, 세 언어와 두 화면 확인")
+
+
+# 숨은 엔딩의 힌트는 여는 아이템을 얻은 뒤부터 나오고, 써 버리거나 저장했다 불러와도 남는다
+func _test_hidden_hint(gs: Node, hud: Node, gs_script: GDScript) -> void:
+	var item_id: String = EndingSystem.HIDDEN_HINT_ITEM
+	var hint: String = gs.t("ui.ending.hidden_hint")
+	var get_shown: Callable = func() -> String:
+		hud.close_info_popover()
+		hud.toggle_info_popover("status:day")
+		var texts: String = _get_label_texts(hud._popover_layer)
+		hud.close_info_popover()
+		return texts
+	gs.start_new_run()
+	hud.open_ending_panel()
+	hud._ensure_main_menu_overlay()
+	assert(not (get_shown.call() + _get_label_texts(hud)).contains(hint), "얻기 전에는 날짜 창과 메뉴에 힌트가 없어야 함")
+	hud.close_ending_panel()
+	var old_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
+	(old_save["ending_progress"] as Dictionary).erase(item_id)
+
+	gs.add_card({"id": item_id})
+	assert(get_shown.call().contains(hint), "얻은 뒤에는 날짜 창에 힌트가 나와야 함")
+	var held_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
+	(held_save["ending_progress"] as Dictionary).erase(item_id)
+	assert(gs.remove_card_by_id(item_id) and gs.count_cards_by_id(item_id) == 0 and get_shown.call().contains(hint), "써 버린 뒤에도 힌트가 남아야 함")
+	var used_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
+
+	gs.start_new_run()
+	assert(not get_shown.call().contains(hint), "새 게임에서는 힌트가 지워져야 함")
+	assert(gs.from_save_dict(used_save) and get_shown.call().contains(hint), "불러온 뒤에도 힌트가 남아야 함")
+	assert(gs.from_save_dict(old_save) and not get_shown.call().contains(hint), "기록이 없는 예전 저장은 얻은 적 없음으로 읽어야 함")
+	assert(gs.from_save_dict(held_save) and get_shown.call().contains(hint), "예전 저장이라도 지금 갖고 있으면 얻은 것으로 읽어야 함")
+	for locale: String in ["ko", "en", "ja"]:
+		var text: String = str(gs_script.I18N_TABLE[locale]["ui.ending.hidden_hint"])
+		for secret: String in ["헐크", "Hulk", "ハルク"]:
+			assert(not text.contains(secret) and not text.contains(str(gs_script.I18N_TABLE[locale]["ui.ending.hulk.title"])), "힌트에 엔딩 이름이 나오면 안 됨: %s" % text)
+	print("[PASS] 숨은 엔딩 힌트: 얻기 전 숨김, 얻은 뒤·써 버린 뒤·불러온 뒤 표시, 예전 저장과 새 게임 확인")
