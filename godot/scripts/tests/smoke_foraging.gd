@@ -98,16 +98,16 @@ func _initialize() -> void:
     assert(bool(use_res.get("ok", false)), "붕대 카드 사용은 성공해야 함")
     assert(gs.hp > 50 and gs.get_card_count() == 0, "붕대 사용 시 HP 회복 및 카드 소모되어야 함")
 
-    var ev_cache: Dictionary = sys.try_trigger_map_event(forage_coord, &"move", &"supply_cache", gs)
-    assert(bool(ev_cache.get("triggered", false)) and gs.get_card_count() == 1, "보급품 캐시 이벤트는 보급 카드를 추가해야 함")
+    var ev_cache: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs)
+    assert(bool(ev_cache.get("triggered", false)) and gs.get_card_count() == 2, "보급품 캐시 이벤트는 보급 카드를 추가해야 함")
 
     var stress_before_trap: int = gs.stress
-    var ev_trap: Dictionary = sys.try_trigger_map_event(forage_coord, &"forage", &"noise_trap", gs)
+    var ev_trap: Dictionary = sys.resolve_map_event(&"noise_trap", &"risky", forage_coord, &"forage", gs, true, false)
     assert(bool(ev_trap.get("triggered", false)) and int(ev_trap["noise"]["size"]) == 2 and sys.traces == 0 and gs.stress > stress_before_trap, "소음 함정 이벤트는 소리를 한 번 내고 스트레스를 증가시켜야 함")
 
     var stress_before_clue: int = gs.stress
-    var ev_clue: Dictionary = sys.try_trigger_map_event(forage_coord, &"move", &"radio_clue", gs)
-    assert(bool(ev_clue.get("triggered", false)) and gs.stress < stress_before_clue and gs.get_card_count() == 2, "무전 단서 이벤트는 스트레스 완화 및 단서 카드를 추가해야 함")
+    var ev_clue: Dictionary = sys.resolve_map_event(&"radio_clue", &"safe", forage_coord, &"move", gs)
+    assert(bool(ev_clue.get("triggered", false)) and gs.stress < stress_before_clue and gs.get_card_count() == 3, "무전 단서 이벤트는 스트레스 완화 및 단서 카드를 추가해야 함")
 
     # 비사용 재료 카드는 not_usable 거절(카드·바이탈 불변), 메타 보유 단서 카드는 사용 가능 확인
     gs.reset_state(false)
@@ -116,41 +116,37 @@ func _initialize() -> void:
     assert(not bool(unusable_res.get("ok", false)) and unusable_res.get("reason", &"") == &"not_usable" and gs.get_card_count() == 1, "재료 카드는 사용 거절되고 소모되지 않아야 함")
     print("[PASS] 6. 카드 효과 사용 및 맵 이벤트 3종 확인")
 
-    # 7) 맵 이벤트 2지선다 분기(safe/risky, choice_a/choice_b 별칭) 결과 차이 회귀 확인
+    # 7) 맵 이벤트 선택지별 결과: 열지 않으면 비용이 없고, 열면 비용과 보상이 있고, 함정이면 비용과 피해만 남는다
     gs.reset_state(false)
     sys.reset_traces()
     var offer: Dictionary = sys.roll_map_event_offer(forage_coord, &"move", &"supply_cache", 1.0)
-    assert(bool(offer.get("triggered", false)) and (offer.get("choices", {}) as Dictionary).has(&"safe") and (offer.get("choices", {}) as Dictionary).has(&"risky"), "맵 이벤트 오퍼는 safe/risky 2지선다를 제공해야 함")
+    assert(bool(offer.get("triggered", false)) and (offer["choices"] as Dictionary).size() == 2, "상자는 여는 것과 열지 않는 것 중에 골라야 함")
     assert(gs.get_card_count() == 0 and sys.traces == 0, "오퍼 추첨만으로는 GameState/흔적이 변하면 안 됨")
-
+    var full: Array = [gs.hp, gs.stress, gs.hunger, gs.thirst]
     var sc_safe: Dictionary = sys.resolve_map_event(&"supply_cache", &"safe", forage_coord, &"move", gs)
-    assert(bool(sc_safe.get("ok", false)) and gs.get_card_count() == 1 and sys.traces == 0 and (sc_safe["noise"] as Dictionary).is_empty(), "보급품 캐시 safe 분기는 카드 1장·소음 없음이어야 함")
-
-    gs.reset_state(false)
-    sys.reset_traces()
-    var hp_before_risky: int = gs.hp
-    var stress_before_risky: int = gs.stress
+    assert(bool(sc_safe["ok"]) and gs.get_card_count() == 0 and (sc_safe["noise"] as Dictionary).is_empty() and [gs.hp, gs.stress, gs.hunger, gs.thirst] == full, "열어보지 않으면 비용도 보상도 없어야 함")
     var sc_risky: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs)
-    assert(bool(sc_risky.get("ok", false)) and gs.get_card_count() == 2 and sys.traces == 0 and int(sc_risky["noise"]["size"]) == 2 and gs.stress > stress_before_risky and gs.hp < hp_before_risky, "보급품 캐시 risky 분기는 카드 2장·HP 감소·소음 2·스트레스 증가여야 함")
+    assert(bool(sc_risky["ok"]) and gs.get_card_count() == 2 and [gs.hp, gs.stress, gs.hunger] == [full[0] - 4, full[1] + 2, full[2] - 2], "상자를 열면 적힌 비용만 들고 카드 2장을 얻어야 함")
+    gs.reset_state(false)
+    var sc_trap: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs, true, true, true)
+    assert(gs.get_card_count() == 0 and gs.hp == full[0] - 16 and int(sc_trap["noise"]["size"]) == 2 and not str(sc_trap["trap_text"]).is_empty() and (sc_trap["added_relic"] as Dictionary).is_empty(), "함정이면 비용에 피해가 더해지고 얻는 것이 없어야 함")
 
-    # 소음 함정 safe(흔적 -1) vs risky(HP 감소·소음 3·붕대 kind/delta 메타 카드)
+    # 소음 함정은 피할 수 없어 선택지가 하나다. 없는 이름을 넘겨도 그 하나로 처리한다
     gs.reset_state(false)
     sys.reset_traces()
-    sys.add_traces(3, forage_coord)
-    var trap_safe: Dictionary = sys.resolve_map_event(&"noise_trap", &"safe", forage_coord, &"move", gs)
-    assert(bool(trap_safe.get("ok", false)) and sys.traces == 2 and int(trap_safe.get("traces_delta", 0)) == -1 and gs.get_card_count() == 0, "소음 함정 safe 분기는 흔적 -1여야 함")
-    sys.reset_traces()
-    var hp_before_trap_risky: int = gs.hp
-    var trap_risky: Dictionary = sys.resolve_map_event(&"noise_trap", &"risky", forage_coord, &"move", gs)
-    assert(bool(trap_risky.get("ok", false)) and sys.traces == 0 and int(trap_risky["noise"]["size"]) == 3 and gs.hp < hp_before_trap_risky and gs.get_card_count() == 1, "소음 함정 risky 분기는 HP 감소·소음 3·보상 카드 1장이어야 함")
-    var trap_card: Dictionary = trap_risky.get("added_card", {}) as Dictionary
+    var trap_res: Dictionary = sys.resolve_map_event(&"noise_trap", &"safe", forage_coord, &"move", gs)
+    assert(trap_res["choice"] == &"risky" and (trap_res["noise"] as Dictionary).is_empty() and gs.get_card_count() == 1, "철사를 조용히 풀면 소리 없이 덫을 얻어야 함")
+    var trap_card: Dictionary = trap_res.get("added_card", {}) as Dictionary
     assert(str(trap_card.get("id", "")) == "snare" and int(trap_card.get("durability", 0)) == 4, "소음 함정을 걷으면 다시 설치할 수 있는 덫을 얻어야 함")
 
     gs.reset_state(false)
-    sys.reset_traces()
     gs.set_stress(30)
-    var clue_b: Dictionary = sys.try_trigger_map_event(forage_coord, &"forage", &"radio_clue", gs, 1.0, &"choice_b")
-    assert(bool(clue_b.get("ok", false)) and gs.stress == 18 and gs.get_card_count() == 2 and sys.traces == 0 and int(clue_b["noise"]["size"]) == 2, "무전 단서 choice_b(risky) 분기는 STR-12·카드 2장·소음 2여야 함")
+    var clue_b: Dictionary = sys.resolve_map_event(&"radio_clue", &"choice_b", forage_coord, &"forage", gs)
+    assert(bool(clue_b.get("ok", false)) and gs.stress == 18 and gs.get_card_count() == 2 and sys.traces == 0 and int(clue_b["noise"]["size"]) == 2, "예전 이름 choice_b는 risky로 처리해야 함")
+    assert(sys.resolve_map_event(&"radio_clue", &"repair", forage_coord, &"move", gs)["reason"] == &"missing_materials" and gs.get_card_count() == 2, "물건이 없으면 그 선택지는 막혀야 함")
+    gs.add_card({"id": "duct_tape"}, true)
+    var fixed: Dictionary = sys.resolve_map_event(&"radio_clue", &"repair", forage_coord, &"move", gs)
+    assert(fixed["used_items"] == (["duct_tape"] as Array[String]) and gs.count_cards_by_id("duct_tape") == 0 and (fixed["noise"] as Dictionary).is_empty(), "드는 물건은 실제로 줄어야 함")
 
     # 40장 상한(allow_overflow = false) 시 맵 이벤트 2장 보상 안전 처리(1장 추가 + 1장 skipped_cards)
     gs.reset_state(false)
@@ -160,7 +156,7 @@ func _initialize() -> void:
     var cap_ev: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs, false)
     assert(bool(cap_ev.get("ok", false)) and gs.get_card_count() == 40 and gs.can_move_with_inventory(), "엄격 40장 상한에서는 40장을 넘지 않아야 함")
     assert((cap_ev.get("added_cards", []) as Array).size() == 1 and (cap_ev.get("skipped_cards", []) as Array).size() == 1, "상한 초과 보상 1장은 skipped_cards로 안전 보류되어야 함")
-    print("[PASS] 7. 맵 이벤트 2지선다 분기(HP/흔적·소음/메타/40장 상한) 확인")
+    print("[PASS] 7. 맵 이벤트 선택지(비용·함정·물건·40장 상한) 확인")
 
     # 8) GDD [STAT-01]~[STAT-03]: 민첩 흔적 감쇠 보정 및 독립 판정(roll_check) 구성 요소 분해 확인
     gs.reset_state(false)
@@ -526,8 +522,8 @@ func _initialize() -> void:
     camp_sys.set_traces_limit(0)
     assert(camp_grid.try_move_to(Vector2i(1, 0), gs) and gs.has_active_shelter(), "폐가 진입 시 거점이 확보되어야 함")
     assert(bool(camp_sys.forage_current_tile(true, gs).get("ok", false)) and gs.infection == 4, "폐가 수색 시 감염이 4 올라야 함")
-    camp_sys.resolve_map_event(&"supply_cache", &"risky", Vector2i(1, 0), &"move", gs)
-    assert(gs.infection == 7, "보급 캐시 위험 분기에서 감염이 3 올라야 함")
+    camp_sys.resolve_map_event(&"well_spring", &"risky", Vector2i(1, 0), &"move", gs)
+    assert(gs.infection == 7, "우물에 내려가면 감염이 3 올라야 함")
     assert(int(camp_sys.wash_near_water(Vector2i(0, 0), gs, 0).get("infection_reduced", 0)) == 7, "씻기로 실제 감염이 줄어야 함")
     assert(camp_grid.try_move_to(Vector2i(2, 0), gs) and not gs.has_active_shelter(), "폐가 이탈 시 거점이 해제되어야 함")
     gs.clear_cards()
@@ -571,30 +567,31 @@ func _initialize() -> void:
     for _ri: int in range(gs_script.RELIC_POOL.size() - gs.get_relics().size()):
         assert(not gs.try_grant_random_relic(1.0, relic_rng).is_empty(), "미보유 유물이 있으면 획득되어야 함")
     assert(gs.try_grant_random_relic(1.0, relic_rng).is_empty() and gs.get_relics().size() == gs_script.RELIC_POOL.size(), "유물은 중복 획득되면 안 됨")
-    # 18) V2-14: 인카운터 10종이 모두 2지선다·개별 효과 요약을 갖고, 결과 적용 시 해당 타일 마커만 소진됨
-    var new_ids: Array[StringName] = [&"abandoned_car", &"checkpoint", &"hunting_trail", &"shrine_camp", &"well_spring", &"signal_flare", &"quarantine_crate"]
+    # 18) V2-14: 인카운터 10종의 모든 선택지가 표시한 비용 그대로 적용되고, 결과 적용 시 해당 타일 마커만 소진됨
     assert(forage_script.get_map_event_ids().size() == 10, "맵 이벤트는 10종이어야 함")
     var ev_coord: Vector2i = Vector2i(1, 0)
     for ev_id: StringName in forage_script.get_map_event_ids():
-        for ch: StringName in [&"safe", &"risky"]:
+        for ch: StringName in forage_script.MAP_EVENTS[ev_id]["choices"]:
             gs.reset_state(false)
+            for tool_id: String in ["duct_tape", "crowbar", "canned_food", "snare", "branch", "rope", "disinfectant"]:
+                gs.add_card({"id": tool_id}, true)
             camp_sys.reset_traces()
             assert(camp_grid.set_tile_event(ev_coord, ev_id), "%s 마커 배정 실패" % ev_id)
             var ev_offer: Dictionary = camp_sys.get_tile_event_offer(ev_coord)
-            assert(ev_offer.get("event_id", &"") == ev_id and not str(ev_offer["choices"][ch].get("hint", "")).is_empty(), "%s 오퍼/효과 요약 누락" % ev_id)
+            assert(ev_offer.get("event_id", &"") == ev_id and not bool(ev_offer["choices"][ch]["disabled"]), "%s 오퍼 누락" % ev_id)
             var ev_done: Dictionary = camp_sys.resolve_map_event(ev_id, ch, ev_coord, &"move", gs)
             assert(bool(ev_done.get("ok", false)) and not camp_grid.has_event_hint(ev_coord), "%s 해결 후 마커가 소진되어야 함" % ev_id)
             assert(camp_sys.get_tile_event_offer(ev_coord).get("reason", &"") == &"no_tile_event", "소진된 타일은 이벤트가 다시 발생하면 안 됨")
-            if new_ids.has(ev_id):
-                var out: Dictionary = ev_offer["choices"][ch]["outcome"]
-                for dk: String in ["hp", "stress", "hunger", "thirst", "infection"]:
-                    assert(int(ev_done["vital_deltas"][dk]) == int(out.get(dk, 0)), "%s/%s %s 결과가 표시와 다름" % [ev_id, ch, dk])
-                assert((ev_done["added_cards"] as Array).size() == (out.get("cards", []) as Array).size() + (1 if out.has("pool") else 0), "%s/%s 보상 장수가 표시와 다름" % [ev_id, ch])
-                for card_v: Variant in ev_done["added_cards"]:
-                    assert(not forage_script.get_item_definition(str(card_v["id"])).is_empty(), "%s 보상 아이템 미정의" % card_v["id"])
+            var meta: Dictionary = ev_offer["choices"][ch]
+            for dk: String in ["hp", "stress", "hunger", "thirst", "infection"]:
+                assert(int(ev_done["vital_deltas"][dk]) == int((meta.get("effect", {}) as Dictionary).get(dk, 0)), "%s/%s %s 결과가 표시와 다름" % [ev_id, ch, dk])
+            var reward: Dictionary = meta.get("reward", {}) as Dictionary
+            assert((ev_done["added_cards"] as Array).size() == (reward.get("cards", []) as Array).size() + (1 if reward.has("pool") else 0), "%s/%s 보상 장수가 다름" % [ev_id, ch])
+            for card_v: Variant in ev_done["added_cards"]:
+                assert(not forage_script.get_item_definition(str(card_v["id"])).is_empty(), "%s 보상 아이템 미정의" % card_v["id"])
     assert(StringName(camp_sys.roll_map_event_offer(ev_coord, &"move", &"checkpoint").get("fail_enemy_preset", &"")) == &"raider", "검문소 판정 실패 적은 약탈자여야 함")
     print("[PASS] 17. 감염 상승·씻기, 거점 진입/설치, 채집 행운·야간 경계, 유물 획득 경로 확인")
-    print("[PASS] 18. 인카운터 10종 2지선다·효과 요약 일치·타일 마커 소진 확인")
+    print("[PASS] 18. 인카운터 10종 선택지·비용 일치·타일 마커 소진 확인")
 
     # 19) 특수 타일: 조용히 훑기, 심층 수색 1회 제한, 소음과 적 출현, 탄약 상자 재장전
     for deep_type: StringName in [&"junkyard", &"hospital", &"military_base", &"raider_village"]:
