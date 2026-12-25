@@ -35,6 +35,15 @@ const HORDE_DISTANCE: Vector2i = Vector2i(3, 4) # 나타나는 거리(칸): 최�
 ## 진행 중인 위기가 먼저이고, 없으면 예고가 시작된 가장 가까운 위기다.
 ## {"kind", "label", "index": 몇 번째 떼(한파면 그 앞의 떼), "start": 시작하는 날, "end": 끝난 다음 날, "active": 진행 중, "days": 시작까지 또는 끝까지 남은 날}
 static func get_crisis(state: Node, day: int) -> Dictionary:
+	return _find_crisis(state, day, true)
+
+
+## 아직 시작하지 않았고 WARNING_DAYS일 안에 시작하는 가장 가까운 위기. 진행 중인 위기가 있어도 돌려준다. 없으면 빈 Dictionary.
+static func get_forecast(state: Node, day: int) -> Dictionary:
+	return _find_crisis(state, day, false)
+
+
+static func _find_crisis(state: Node, day: int, include_active: bool) -> Dictionary:
 	var interval: int = maxi(WARNING_DAYS + HORDE_DAYS, int(state.call("get_balance", "crisis_interval")))
 	var upcoming: Dictionary = {}
 	for index: int in range(maxi(1, day / interval), day / interval + 2):
@@ -46,6 +55,8 @@ static func get_crisis(state: Node, day: int) -> Dictionary:
 			if day < start - WARNING_DAYS or day >= end or not _is_scheduled(state, start):
 				continue
 			var is_active: bool = day >= start
+			if is_active and not include_active:
+				continue
 			var crisis: Dictionary = {"kind": kind, "label": LABELS[kind], "index": index, "start": start, "end": end, "active": is_active, "days": end - day if is_active else start - day}
 			if is_active:
 				return crisis

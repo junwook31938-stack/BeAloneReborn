@@ -2557,28 +2557,25 @@ func _pass_crisis_night(day: int) -> void:
 	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
 	var before: Dictionary = CrisisSystem.get_crisis(_game_state, day - 1)
 	var crisis: Dictionary = CrisisSystem.get_crisis(_game_state, day)
-	if crisis.is_empty():
-		if bool(before.get("active", false)):
-			_finish_crisis(before, grid)
-		return
-	var is_same: bool = before.get("start", -1) == crisis["start"]
+	var is_same: bool = not crisis.is_empty() and before.get("start", -1) == crisis["start"]
 	if bool(before.get("active", false)) and not is_same:
 		_finish_crisis(before, grid) # 떼가 물러가는 날 바로 한파 예고가 이어질 수 있다
-	var is_horde: bool = crisis["kind"] == CrisisSystem.HORDE
-	if not bool(crisis["active"]):
-		if not is_same:
-			_append_log("위기 예고", _format_crisis_line(crisis), COLOR_CAUTION)
-		return
-	if not is_same or not bool(before["active"]):
-		if is_horde and grid != null:
-			var wave: Array = CrisisSystem.get_horde_wave(_game_state.get("difficulty"), crisis["index"])
-			CrisisSystem.spawn_horde(grid, int(wave[0]) + int(wave[1]), CrisisSystem.get_horde_direction(_game_state, crisis["index"]), day, int(wave[1]))
-			_game_state.call("discover_trait", "horde")
-		_append_log("위기", _format_crisis_line(crisis), COLOR_WARN)
-	if is_horde:
-		_guide_horde(false) # 낮 동안 예상 경로를 보여 준다. 실제 방향은 적 턴 직전에 다시 정한다
-	if _hex_map_view != null and is_instance_valid(_hex_map_view):
-		_hex_map_view.call("queue_redraw")
+	if not crisis.is_empty() and bool(crisis["active"]):
+		var is_horde: bool = crisis["kind"] == CrisisSystem.HORDE
+		if not is_same or not bool(before.get("active", false)):
+			if is_horde and grid != null:
+				var wave: Array = CrisisSystem.get_horde_wave(_game_state.get("difficulty"), crisis["index"])
+				CrisisSystem.spawn_horde(grid, int(wave[0]) + int(wave[1]), CrisisSystem.get_horde_direction(_game_state, crisis["index"]), day, int(wave[1]))
+				_game_state.call("discover_trait", "horde")
+			_append_log("위기", _format_crisis_line(crisis), COLOR_WARN)
+		if is_horde:
+			_guide_horde(false) # 낮 동안 예상 경로를 보여 준다. 실제 방향은 적 턴 직전에 다시 정한다
+		if _hex_map_view != null and is_instance_valid(_hex_map_view):
+			_hex_map_view.call("queue_redraw")
+	var forecast: Dictionary = CrisisSystem.get_forecast(_game_state, day)
+	var before_forecast: Dictionary = CrisisSystem.get_forecast(_game_state, day - 1)
+	if not forecast.is_empty() and before_forecast.get("start", -1) != forecast["start"]:
+		_append_log("위기 예고", _format_crisis_line(forecast), COLOR_CAUTION)
 
 
 ## 적 턴 직전에 좀비 떼의 방향을 정한다. 이때 숨어 있으면 떼가 방향을 잃는다.
@@ -7919,9 +7916,11 @@ func get_current_threat_forecast(day_override: int = -1) -> Dictionary:
 
 	var target_days: int = _get_target_survival_days()
 	var next_day_warning: String = ""
-	var crisis: Dictionary = CrisisSystem.get_crisis(_game_state, cur_day) if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_crisis") else {}
+	var has_crisis_api: bool = _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_crisis")
+	var crisis: Dictionary = CrisisSystem.get_crisis(_game_state, cur_day) if has_crisis_api else {}
+	var forecast: Dictionary = CrisisSystem.get_forecast(_game_state, cur_day) if has_crisis_api else {}
 	if not crisis.is_empty():
-		next_day_warning = _format_crisis_line(crisis)
+		next_day_warning = "%s · %s" % [_format_crisis_line(crisis), _format_crisis_line(forecast)] if bool(crisis["active"]) and not forecast.is_empty() else _format_crisis_line(crisis)
 	elif cur_day < target_days:
 		if cur_day == 1:
 			next_day_warning = _tr("ui.threat.warn_day2", "예고: 내일(2일차) 경계 진입 (적 HP+3)")

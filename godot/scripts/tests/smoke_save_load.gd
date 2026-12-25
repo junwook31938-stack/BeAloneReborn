@@ -2146,6 +2146,7 @@ func _initialize() -> void:
 	await _test_tracker_arrows(gs_script, hud_script)
 	await _test_morning_save(gs_script, hud_script)
 	await _test_swarm_ambush(gs_script, hud_script)
+	await _test_crisis_notice(gs_script, hud_script)
 	_test_threat_rules(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
@@ -6481,6 +6482,43 @@ func _test_swarm_ambush(gs_script: GDScript, hud_script: GDScript) -> void:
 			_free_board(board)
 		assert(fights > 0, "들킨 경우를 확인하지 못함")
 	print("[PASS] 소음 이벤트에서 몰려온 좀비와의 전투 확인")
+
+
+# 다른 위기가 진행 중이어도 다음 위기는 늘 3일 전부터 알린다
+func _test_crisis_notice(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script, 8)
+	var gs = board["gs"]
+	var hud = board["hud"]
+	board["grid"].dynamic_expansion_enabled = false
+	for difficulty: StringName in gs_script.DIFFICULTY_IDS:
+		gs.set_difficulty(difficulty)
+		gs.reset_state(false)
+		var starts: Array[int] = []
+		var noticed: Dictionary = {} # 시작하는 날 -> 처음 알린 날
+		var logged: Array[int] = []
+		for day: int in range(1, gs.target_survival_days + 1):
+			gs.day = day
+			var crisis: Dictionary = CrisisSystem.get_crisis(gs, day)
+			var forecast: Dictionary = CrisisSystem.get_forecast(gs, day)
+			if not crisis.is_empty() and crisis["active"] and crisis["start"] == day:
+				starts.append(day)
+			if not forecast.is_empty():
+				assert(not forecast["active"] and forecast["days"] == forecast["start"] - day, "예고 내용 불일치: %s" % forecast)
+				if not noticed.has(forecast["start"]):
+					noticed[forecast["start"]] = day
+				var line: String = hud._format_crisis_line(forecast)
+				assert(str(hud.get_current_threat_forecast(day)["next_day_warning"]).contains(line), "%d일차 위협 예고에 빠짐" % day)
+				assert(gs.get_active_effects().any(func(effect: Dictionary) -> bool: return effect["id"] == "crisis_%s" % forecast["kind"]), "%d일차 효과 칩에 예고가 빠짐" % day)
+			hud._log_entries.clear()
+			hud._pass_crisis_night(day)
+			if hud._log_entries.any(func(entry: Variant) -> bool: return str(entry).contains("위기 예고")):
+				logged.append(day)
+		assert(not starts.is_empty() and noticed.keys() == starts, "%s 예고한 위기 불일치: %s / %s" % [difficulty, noticed, starts])
+		for start: int in starts:
+			assert(noticed[start] == start - CrisisSystem.WARNING_DAYS, "%s %d일차 위기를 %d일차에야 알림" % [difficulty, start, noticed[start]])
+		assert(logged == (noticed.values() as Array), "%s 예고 기록은 처음 알리는 날 한 번씩이어야 함: %s / %s" % [difficulty, logged, noticed])
+	_free_board(board)
+	print("[PASS] 위기 3일 전 예고 확인")
 
 
 # 첫 플레이 안내: 쉬움의 첫 3일에만, 한 번에 하나씩, 알려 준 행동을 하면 다음으로 넘어간다

@@ -5111,8 +5111,12 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 		})
 
 	var merged: Array[Dictionary] = []
-	var crisis: Dictionary = get_crisis()
-	if not crisis.is_empty(): # 가장 먼저 보이게 맨 앞에 둔다
+	var crises: Array[Dictionary] = [get_crisis()]
+	if crises[0].get("active", false):
+		crises.append(CrisisSystem.get_forecast(self, day)) # 진행 중인 위기가 다음 예고를 가리지 않게 한다
+	for crisis: Dictionary in crises: # 가장 먼저 보이게 맨 앞에 둔다
+		if crisis.is_empty():
+			continue
 		merged.append({
 			"id": "crisis_%s" % crisis["kind"],
 			"label": ("%s %d일 남음" if crisis["active"] else "%s %d일 전") % [crisis["label"], crisis["days"]],
