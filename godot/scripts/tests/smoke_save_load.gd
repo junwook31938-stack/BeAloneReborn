@@ -4088,9 +4088,11 @@ func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
 	for step: int in range(2):
 		hud._mutation_due = true
 		assert(hud._try_story_event(Vector2i.ZERO, false), "변이 이벤트가 떠야 함")
+		var shown: String = str(hud._pending_map_event) + _get_label_texts(hud)
 		hud._pending_map_event["check_options"]["forced_die"] = 6
 		hud.trigger_resolve_map_event(&"risky")
 		assert(gs.is_victory() == (step == 1), "변이 두 번째에 엔딩이 나와야 함")
+		assert(not (shown + str(hud._log_entries) + _get_label_texts(hud)).contains("변이 단계") and gs.ending_progress["mutations"] == step + 1, "숨은 엔딩의 진행도는 세기만 하고 화면에는 나오지 않아야 함")
 	assert(gs.get_ending_id() == &"hulk" and hud._popup_outcome_label.text.contains("헐크화"), "헐크화 엔딩 결과창 불일치")
 	for ending_name: StringName in EndingSystem.ENDING_IDS:
 		gs.ending_id = ending_name

@@ -260,12 +260,11 @@ static func _build_choices(event_id: StringName, state: Node) -> Dictionary:
 				&"risky": {"label": "백신 만들기", "effect": {"ap": -LAB_AP}, "item_costs": costs},
 				&"safe": {"label": "물러나기", "notes": ["재료를 모아 다시 올 수 있음"]},
 			}
-	# 변이: 몸 안에서 일어나는 일이라 물러날 수 없다
-	var stage: String = "변이 단계 %d/%d" % [int(progress["mutations"]), MUTATION_GOAL]
+	# 변이: 몸 안에서 일어나는 일이라 물러날 수 없다. 숨은 엔딩의 진행도는 화면에 적지 않는다
 	return {
 		&"risky": {
 			"label": "받아들이기", "forced": true, "check": true, "effect": {"hp": -10},
-			"notes": [stage], "success": ["변이 단계+1"], "fail": {"hp": -20, "infection": 10, "texts": ["변이 단계 그대로"]},
+			"fail": {"hp": -20, "infection": 10},
 		},
 		&"medicine": {"label": "진통제로 버티기", "items": {"painkiller": 1}, "effect": {"hp": -4, "stress": 2, "infection": -15}},
 		&"safe": {"label": "억누르기", "forced": true, "effect": {"hp": -10, "stress": 5, "infection": -15}},
@@ -320,7 +319,6 @@ static func resolve(event_id: StringName, choice: StringName, is_success: bool, 
 		EVENT_MUTATION:
 			if choice_key == &"risky" and is_success:
 				progress["mutations"] = int(progress["mutations"]) + 1
-			note = "변이 단계 %d/%d" % [int(progress["mutations"]), MUTATION_GOAL]
 	return {
 		"triggered": true, "ok": true, "reason": &"", "coord": coord,
 		"event_id": event_id, "choice": choice_key, "title": STORY_EVENTS[event_id]["title"],
