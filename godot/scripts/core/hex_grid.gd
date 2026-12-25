@@ -92,10 +92,11 @@ const RISK_SAFE: StringName = &"safe"
 const RISK_MEDIUM: StringName = &"medium"
 const RISK_HIGH: StringName = &"high"
 
-# 타일 이벤트 마커 배치 확률. 시설과 이벤트는 드문드문 보여야 찾아가는 재미가 있다.
+# 지도에 보이는 이벤트의 배치 확률(%). 시설과 이벤트는 드문드문 보여야 찾아가는 재미가 있다.
 # 새로 생기는 칸에는 일차별 event_chance_bonus의 일부만 더한다.
-const TILE_EVENT_CHANCE: float = 0.085
+const TILE_EVENT_PCT: int = 12
 const TILE_EVENT_BONUS_SHARE: float = 0.15
+const HIDDEN_EVENT_PCT: int = 10 # 지도에 표시가 없는 칸에 처음 들어섰을 때 이벤트를 만날 확률(%). 미니어처를 늘리지 않고 만남을 늘린다
 const TERRAIN_PATCH_SPACING: int = 2 # 지형 덩어리 중심 사이 간격(칸). 덩어리 평균 크기는 이 값의 제곱이다
 const RISK_LABELS: Dictionary = {
 	RISK_SAFE: "안전",
@@ -261,6 +262,7 @@ const ENEMY_POOL_WEIGHTS: Array = [ # [시작하는 날, 종류별 비중]
 	[4, {&"zombie": 7, &"raider": 2, &"feral_dog": 2, &"scavenger": 1, &"infected_brute": 1, &"armored_stalker": 1, &"pack_alpha": 1}],
 	[20, {&"zombie": 7, &"raider": 2, &"feral_dog": 2, &"scavenger": 1, &"infected_brute": 2, &"armored_stalker": 2, &"pack_alpha": 1}],
 ]
+const ENEMY_SHARES: Dictionary = {&"zombie": 100, &"raider": 100, &"feral_dog": 100, &"scavenger": 100, &"infected_brute": 100, &"armored_stalker": 100, &"pack_alpha": 100} # 위 비중에 곱하는 비율(%). 관리자 화면에서 바꾼다
 const TRACKER_POOL: Array[Dictionary] = [ # 흔적을 따라오는 적
 	{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
 	{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
@@ -800,6 +802,20 @@ func _pick_tile_event_id(coord: Vector2i) -> StringName:
 	return &"supply_cache"
 
 
+## 표시 없는 칸에 처음 들어섰을 때 숨은 이벤트를 만나는지 정한다. 만나면 그 칸에 이벤트를 놓고 true.
+## 지도와 칸으로 정해지는 난수라 저장·로드로 다시 굴릴 수 없다.
+func try_reveal_hidden_event(coord: Vector2i) -> bool:
+	if not _tiles.has(coord) or coord == Vector2i.ZERO or get_visit_count(coord) > 1 or not StringName((_tiles[coord] as Dictionary).get("event_id", &"")).is_empty():
+		return false
+	if not animal_trail.is_empty() and (animal_trail["path"] as Array).has(coord): # 사냥감을 쫓는 길은 끊지 않는다
+		return false
+	if get_poi_type(coord) != POI_NONE or traders.has(coord) or nests.has(coord) or has_tile_campfire(coord):
+		return false
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = hash([map_seed, coord.x, coord.y, "hidden_event"])
+	return rng.randf() < _get_balance("hidden_event_pct", HIDDEN_EVENT_PCT) / 100.0 and set_tile_event(coord, _pick_tile_event_id(coord))
+
+
 ## GDD v0.3.4~v0.3.6: 타일 위 적·좀비·약탈자·생존자 엔티티 및 예상 이동경로 설정/조회
 static func is_hostile_entity_type(entity_type: StringName) -> bool:
 	return HOSTILE_ENTITY_TYPES.has(entity_type)
@@ -1295,6 +1311,13 @@ static func _get_enemy_pool(cur_day: int) -> Array[Dictionary]:
 	for stage: Array in ENEMY_POOL_WEIGHTS:
 		if cur_day >= int(stage[0]):
 			weights = stage[1]
+	var shares: Dictionary = Tuning.table("enemy_share", ENEMY_SHARES)
+	if shares != ENEMY_SHARES: # 관리자 화면에서 종류별 비율(%)을 바꿨다
+		var scaled: Dictionary = {}
+		for type: StringName in weights:
+			scaled[type] = roundi(float(weights[type]) * float(shares[type]) / 10.0)
+		if scaled.values().max() > 0:
+			weights = scaled
 	var enemy_pool: Array[Dictionary] = []
 	for type: StringName in weights:
 		for _i: int in range(int(weights[type])):
@@ -2405,7 +2428,7 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 			if coord != Vector2i.ZERO:
 				terrain = _get_base_terrain(coord)
 			set_tile(coord, terrain, VisibilityState.UNEXPLORED)
-			if coord != Vector2i.ZERO and is_passable(coord) and rng.randf() < TILE_EVENT_CHANCE:
+			if coord != Vector2i.ZERO and is_passable(coord) and rng.randf() < _get_balance("tile_event_pct", TILE_EVENT_PCT) / 100.0:
 				set_tile_event_hint(coord, true)
 
 	# 시작 지점(0, 0)을 평지로 확보하고, 구역 계획에 따라 강과 도로를 놓는다.
@@ -3012,7 +3035,7 @@ func _generate_tile_at(coord: Vector2i) -> void:
 		set_tile_road(coord, true)
 	if is_passable(coord):
 		var event_bonus: float = float(ForagingSystem.get_day_scaling(_get_current_day()).get("event_chance_bonus", 0.0))
-		if rng.randf() < TILE_EVENT_CHANCE + event_bonus * TILE_EVENT_BONUS_SHARE:
+		if rng.randf() < _get_balance("tile_event_pct", TILE_EVENT_PCT) / 100.0 + event_bonus * TILE_EVENT_BONUS_SHARE:
 			set_tile_event_hint(coord, true)
 		var poi: StringName = _pick_poi(rng.randf())
 		if poi != POI_NONE:

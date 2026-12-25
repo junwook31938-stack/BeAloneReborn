@@ -343,7 +343,9 @@ func _init(
 static func get_enemy_preset(preset_id: StringName) -> Dictionary:
 	if not ENEMY_PRESETS.has(preset_id):
 		return {}
-	return (ENEMY_PRESETS[preset_id] as Dictionary).duplicate(true)
+	var preset: Dictionary = (Tuning.table("enemy", ENEMY_PRESETS)[preset_id] as Dictionary).duplicate(true)
+	preset["hp"] = preset["max_hp"]
+	return preset
 
 
 static func get_enemy_preset_ids() -> Array[StringName]:

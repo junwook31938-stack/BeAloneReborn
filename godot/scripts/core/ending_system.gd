@@ -21,11 +21,13 @@ const HIDDEN_ENDINGS: Array[StringName] = [ENDING_HULK]
 const HIDDEN_HINT_ITEM: String = "mutation_sample" # 숨은 엔딩의 힌트를 여는 아이템. 여기만 바꾸면 획득 판정과 저장이 함께 바뀐다
 const RESCUE_STEPS: Array[String] = ["radio_clue", "flare_sent"] # 대피 지점에 가기 전에 마쳐야 하는 일
 
-const TRUST_GOAL: int = 6              # 생존자 팀 합류에 필요한 신뢰도
+# 생존자 팀 합류의 난이도. 필요한 신뢰도는 GameState.DIFFICULTY_PRESETS의 trust_goal이고, 모두 관리자 화면에서 바꿀 수 있다.
+# 보통(50일)에서 만날 때마다 함께 수색하면 40일 무렵, 식량만 나누면 목표 기간이 끝날 무렵에 채워지도록 맞췄다.
+const SURVIVOR_FIRST_DAY: int = 5
+const SURVIVOR_COOLDOWN_DAYS: int = 3
+const SURVIVOR_PCT: int = 10           # 아무 일도 없던 이동 끝에 만날 확률(%)
+const SURVIVOR_DC: int = 7             # 함께 수색하기의 판정 목표
 const SURVIVOR_FAIL_NOISE: int = 2
-const SURVIVOR_FIRST_DAY: int = 3
-const SURVIVOR_COOLDOWN_DAYS: int = 2
-const SURVIVOR_CHANCE: float = 0.12    # 아무 일도 없던 이동 끝에 만날 확률
 const EVAC_DISTANCE: Vector2i = Vector2i(6, 8) # 대피 지점까지 걷는 칸 수 (최소, 최대)
 const LAB_DISTANCE: Vector2i = Vector2i(5, 8)
 const LAB_CLUE_CHANCE: Dictionary = {&"city": 0.20, &"ruins": 0.08} # 채집 1회당
@@ -44,7 +46,7 @@ const STORY_EVENTS: Dictionary = {
 		"description": "모닥불 연기 너머에서 몇 사람이 손을 흔듭니다. 함께 살아남을 동료가 될지도 모릅니다.",
 		"threat": &"low",
 		"art_path": "res://art/pois/card_camp_tent.png",
-		"check": {"stat": "willpower", "dc": 6, "items": {"medkit": 2, "radio_clue": 1, "chocolate": 1}},
+		"check": {"stat": "willpower", "dc": SURVIVOR_DC, "items": {"medkit": 2, "radio_clue": 1, "chocolate": 1}},
 	},
 	EVENT_LAB: {
 		"title": "버려진 연구소",
@@ -89,6 +91,10 @@ static func normalize_progress(raw: Variant) -> Dictionary:
 	return progress
 
 
+static func get_trust_goal(state: Node) -> int:
+	return int(state.call("get_balance", "trust_goal"))
+
+
 static func is_story_event(event_id: StringName) -> bool:
 	return STORY_EVENTS.has(event_id)
 
@@ -108,7 +114,7 @@ static func evaluate(state: Node, player_coord: Vector2i) -> StringName:
 		return ENDING_VACCINE
 	if bool(progress["flare_sent"]) and get_target_coord(state, "evac_coord") == player_coord:
 		return ENDING_RESCUE
-	if int(progress["trust"]) >= TRUST_GOAL:
+	if int(progress["trust"]) >= get_trust_goal(state):
 		return ENDING_SURVIVORS
 	if int(progress["mutations"]) >= MUTATION_GOAL and int(state.get("infection")) >= int(state.INFECTION_STAGE_SEVERE):
 		return ENDING_HULK
@@ -137,7 +143,8 @@ static func get_clue_progress(state: Node, id: StringName) -> Vector2i:
 		ENDING_RESCUE:
 			return Vector2i(RESCUE_STEPS.filter(func(step: String) -> bool: return bool(progress[step])).size(), RESCUE_STEPS.size())
 		ENDING_SURVIVORS:
-			return Vector2i(mini(int(progress["trust"]), TRUST_GOAL), TRUST_GOAL)
+			var goal: int = get_trust_goal(state)
+			return Vector2i(mini(int(progress["trust"]), goal), goal)
 		ENDING_VACCINE:
 			var clues: Vector2i = Vector2i(int(bool(progress["lab_clue"])), 1)
 			for need: Dictionary in get_research_needs(state):
@@ -179,7 +186,7 @@ static func roll_lab_clue(state: Node, grid: HexGrid, terrain: StringName, roll:
 static func should_meet_survivors(state: Node, roll: float) -> bool:
 	var day: int = int(state.get("day"))
 	var last_day: int = int((state.get("ending_progress") as Dictionary)["survivor_day"])
-	return day >= SURVIVOR_FIRST_DAY and (last_day == 0 or day - last_day >= SURVIVOR_COOLDOWN_DAYS) and roll < SURVIVOR_CHANCE
+	return day >= int(state.call("get_balance", "survivor_first_day")) and (last_day == 0 or day - last_day >= int(state.call("get_balance", "survivor_cooldown"))) and roll < float(state.call("get_balance", "survivor_pct")) / 100.0
 
 
 static func should_mutate(state: Node, roll: float) -> bool:
@@ -228,7 +235,7 @@ static func build_offer(event_id: StringName, state: Node, coord: Vector2i) -> D
 	var check_options: Dictionary = {}
 	if def.has("check"): # 연구소는 조건만 갖추면 주사위 없이 성공한다
 		var check: Dictionary = def["check"]
-		check_options = {"label": def["title"], "stat": check["stat"], "stat_label": ForagingSystem.EVENT_STAT_LABELS[check["stat"]], "dc": int(check["dc"]), "bonus_items": check["items"]}
+		check_options = {"label": def["title"], "stat": check["stat"], "stat_label": ForagingSystem.EVENT_STAT_LABELS[check["stat"]], "dc": int(state.call("get_balance", "survivor_dc")) if event_id == EVENT_SURVIVORS else int(check["dc"]), "bonus_items": check["items"]}
 	return {
 		"triggered": true,
 		"reason": &"",
@@ -250,7 +257,7 @@ static func _build_choices(event_id: StringName, state: Node) -> Dictionary:
 	var progress: Dictionary = state.get("ending_progress")
 	match event_id:
 		EVENT_SURVIVORS:
-			var trust_note: String = "신뢰도 %d/%d" % [int(progress["trust"]), TRUST_GOAL]
+			var trust_note: String = "신뢰도 %d/%d" % [int(progress["trust"]), get_trust_goal(state)]
 			var share: Dictionary = {"label": "식량 나누기", "effect": {"stress": -4}, "notes": ["신뢰도+1", trust_note]}
 			var food_index: int = _find_food(state)
 			if food_index >= 0:
@@ -321,7 +328,7 @@ static func resolve(event_id: StringName, choice: StringName, is_success: bool, 
 				progress["trust"] = int(progress["trust"]) + 1
 			elif choice_key == &"risky" and is_success:
 				progress["trust"] = int(progress["trust"]) + 2
-			note = "신뢰도 %d/%d" % [int(progress["trust"]), TRUST_GOAL]
+			note = "신뢰도 %d/%d" % [int(progress["trust"]), get_trust_goal(state)]
 		EVENT_LAB:
 			if choice_key == &"risky":
 				for item_id: String in research_items:

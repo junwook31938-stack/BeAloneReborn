@@ -3283,7 +3283,7 @@ func _format_ending_progress(id: StringName) -> String:
 				return _tr("ui.ending.rescue.flare", "무전 단서 확보. 야외에서 조명탄을 쏘아 신호를 보내세요")
 			return _tr("ui.ending.rescue.hint", "비상 무전 신호를 찾아보세요")
 		EndingSystem.ENDING_SURVIVORS:
-			return _tr("ui.ending.survivors.progress", "생존자 무리와의 신뢰도 %d/%d", [int(progress["trust"]), EndingSystem.TRUST_GOAL])
+			return _tr("ui.ending.survivors.progress", "생존자 무리와의 신뢰도 %d/%d", [int(progress["trust"]), EndingSystem.get_trust_goal(_game_state)])
 		EndingSystem.ENDING_VACCINE:
 			if bool(progress["lab_clue"]):
 				return _tr("ui.ending.vaccine.go", "연구소: %s · %s", [_format_target_direction("lab_coord"), tr(EndingSystem.format_research_needs(_game_state))])
@@ -10602,6 +10602,9 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 		return
 	if _try_hunting(coord) or _try_meet_trader():
 		return
+	if not _last_move_was_loud and move_grid is HexGrid and (move_grid as HexGrid).try_reveal_hidden_event(coord):
+		_try_run_map_event(coord, &"move")
+		return
 	if not _last_move_was_loud and not bool(tile_event.get("triggered", false)) and not has_pending_map_event():
 		_try_move_spawn(coord)
 
@@ -12687,8 +12690,9 @@ func _refresh_sound_controls() -> void:
 			(row["slider"] as HSlider).set_value_no_signal(value)
 			(row["percent"] as Label).text = "%d%%" % roundi(value * 100.0)
 		(controls["dev"] as Button).text = _tr("ui.dev.toggle_on", "개발자 모드: 켬") if bool(_user_settings["dev_mode"]) else _tr("ui.dev.toggle_off", "개발자 모드: 끔")
-		(controls["dev_panel"] as Button).text = _tr("ui.dev.panel", "밸런스 조절 패널")
-		(controls["dev_panel"] as Button).visible = bool(_user_settings["dev_mode"])
+		(controls["dev_panel"] as Button).text = _tr("ui.dev.panel", "관리자 화면")
+		(controls["dev_panel"] as Button).visible = is_dev_mode()
+		(controls["dev"] as Button).visible = can_use_dev_tools()
 		(controls["mute"] as Button).text = _tr("ui.settings.sound_off", "소리: 끔") if bool(_user_settings["muted"]) else _tr("ui.settings.sound_on", "소리: 켬")
 		if bool(controls["is_kit"]):
 			_apply_kit_switch(controls["mute"], not bool(_user_settings["muted"]))
@@ -12696,14 +12700,19 @@ func _refresh_sound_controls() -> void:
 
 
 # ==============================================================================
-# 개발자 모드: 타일 위험도 점과 밸런스 조절 패널. 기기 설정에만 저장하고 세이브에는 넣지 않는다.
+# 개발자 모드: 타일 위험도 점과 관리자 화면. 기기 설정에만 저장하고 세이브에는 넣지 않는다.
 # ==============================================================================
+## 테스트용(디버그) 빌드와 편집기에서만 쓴다. 출시용(릴리스) 빌드에는 버튼도 나오지 않는다.
+static func can_use_dev_tools() -> bool:
+	return OS.is_debug_build()
+
+
 func is_dev_mode() -> bool:
-	return bool(_user_settings.get("dev_mode", false))
+	return can_use_dev_tools() and bool(_user_settings.get("dev_mode", false))
 
 
 func set_dev_mode(enabled: bool) -> void:
-	_user_settings["dev_mode"] = enabled
+	_user_settings["dev_mode"] = enabled and can_use_dev_tools()
 	UserSettings.save_all(_user_settings, _settings_path)
 	if not enabled:
 		close_dev_panel()
@@ -12757,72 +12766,33 @@ func reset_balance_values() -> void:
 
 
 func _build_dev_panel() -> void:
-	_dev_panel_layer = ColorRect.new()
-	_dev_panel_layer.name = "DevPanelLayer"
-	_dev_panel_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_dev_panel_layer.color = DIALOG_DIM_COLOR
-	_dev_panel_layer.mouse_filter = Control.MOUSE_FILTER_STOP
-	_dev_panel_layer.visible = false
-	_root_control.add_child(_dev_panel_layer)
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_dev_panel_layer.add_child(center)
-	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(float(_last_responsive_metrics.get("popup_width", COMBAT_POPUP_WIDTH)), 0.0)
-	panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_MUTED))
-	center.add_child(panel)
-	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
-	panel.add_child(vbox)
-	var title: Label = _create_dev_label(_tr("ui.dev.title", "밸런스 조절 (개발자 모드)"), 17)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(title)
-	for key: String in GameStateScript.BALANCE_PARAMS:
-		var spec: Dictionary = GameStateScript.BALANCE_PARAMS[key]
-		var row: HBoxContainer = HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		vbox.add_child(row)
-		var label: Label = _create_dev_label(_tr("ui.dev.%s" % key, key), 15)
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(label)
-		var value_label: Label = _create_dev_label("", 17)
-		value_label.name = "Balance_%s" % key
-		value_label.custom_minimum_size = Vector2(56.0, 0.0)
-		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var show_value: Callable = func() -> void: value_label.text = String.num(_get_balance_setting(key), 2).trim_suffix(".0")
-		show_value.call()
-		row.add_child(_create_dev_step_button("−", func() -> void: set_balance_value(key, _get_balance_setting(key) - float(spec["step"])); show_value.call()))
-		row.add_child(value_label)
-		row.add_child(_create_dev_step_button("+", func() -> void: set_balance_value(key, _get_balance_setting(key) + float(spec["step"])); show_value.call()))
-	var note: Label = _create_dev_label(_tr("ui.dev.note", "바로 적용되고 이 기기에 저장됩니다. 개발자 모드를 끄면 기본값으로 돌아갑니다."), 13)
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vbox.add_child(note)
-	var button_row: HBoxContainer = HBoxContainer.new()
-	button_row.add_theme_constant_override("separation", 8)
-	vbox.add_child(button_row)
-	for button_spec: Array in [[_tr("ui.dev.reset", "기본값으로"), reset_balance_values.call_deferred], [_tr("ui.common.close", "닫기"), close_dev_panel]]:
-		var button: Button = Button.new()
-		button.text = button_spec[0]
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size = Vector2(0.0, 42.0)
-		UiThemeB.apply_button_theme(button, &"secondary")
-		button.pressed.connect(button_spec[1])
-		button_row.add_child(button)
+	var panel: DevPanel = DevPanel.new()
+	panel.name = "DevPanelLayer"
+	panel.visible = false
+	_dev_panel_layer = panel
+	_root_control.add_child(panel)
+	panel.setup(self)
 
 
-func _get_balance_setting(key: String) -> float:
-	return float((_user_settings["balance"] as Dictionary).get(key, GameStateScript.BALANCE_PARAMS[key]["default"]))
+func get_balance_default(key: String) -> float:
+	return float(_game_state.call("get_balance_default", key))
 
 
-func _create_dev_step_button(text: String, handler: Callable) -> Button:
-	var button: Button = Button.new()
-	button.text = text
-	button.custom_minimum_size = Vector2(46.0, 42.0)
-	button.add_theme_font_size_override("font_size", 20)
-	UiThemeB.apply_button_theme(button, &"secondary")
-	button.pressed.connect(handler)
-	return button
+## 이 기기에서 바꾼 값. 단일 수치는 이름, 표 값은 "표/키/..." 경로로 적는다.
+func get_balance_overrides() -> Dictionary:
+	return _user_settings["balance"]
+
+
+## 기본값과 같아지면 지워서, 나중에 기본값이 바뀌면 따라가게 한다.
+func set_tuning_value(path: String, value: Variant, default_value: Variant) -> void:
+	var overrides: Dictionary = _user_settings["balance"]
+	var is_default: bool = value == default_value if value is Array else is_equal_approx(float(value), float(default_value))
+	if is_default:
+		overrides.erase(path)
+	else:
+		overrides[path] = value
+	_apply_dev_options()
+	UserSettings.save_all(_user_settings, _settings_path)
 
 
 func _create_dev_label(text: String, font_size: int) -> Label:

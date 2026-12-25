@@ -851,16 +851,37 @@ func _resolve_game_state(override_state: Node) -> Node:
 # ==============================================================================
 # 드롭 테이블 및 비용 조회
 # ==============================================================================
+## 규칙이 읽는 표. 관리자 화면에서 바꾼 값이 있으면 덮어쓴 표가 나온다.
+static func get_map_events() -> Dictionary:
+	return Tuning.table("event", MAP_EVENTS)
+
+
+static func get_event_checks() -> Dictionary:
+	return Tuning.table("check", EVENT_CHECKS)
+
+
+static func get_forage_table() -> Dictionary:
+	return Tuning.table("forage", FORAGE_TABLE)
+
+
+static func get_poi_table() -> Dictionary:
+	return Tuning.table("poi", POI_DROP_TABLES)
+
+
+static func get_special_drops() -> Dictionary:
+	return Tuning.table("special", SpecialTiles.DROPS)
+
+
 func get_forage_config(terrain: StringName) -> Dictionary:
-	if not FORAGE_TABLE.has(terrain):
+	if not get_forage_table().has(terrain):
 		return {}
-	return (FORAGE_TABLE[terrain] as Dictionary).duplicate(true)
+	return (get_forage_table()[terrain] as Dictionary).duplicate(true)
 
 
 func is_terrain_forageable(terrain: StringName) -> bool:
-	if not FORAGE_TABLE.has(terrain):
+	if not get_forage_table().has(terrain):
 		return false
-	var config: Dictionary = FORAGE_TABLE[terrain] as Dictionary
+	var config: Dictionary = get_forage_table()[terrain] as Dictionary
 	if not bool(config.get("forageable", false)):
 		return false
 	var drops: Variant = config.get("drops", [])
@@ -873,14 +894,14 @@ func get_forage_cost(coord: Vector2i) -> int:
 	if SpecialTiles.DROPS.has(_hex_grid.get_special_type(coord)) or _hex_grid.get_special_type(coord) == SpecialTiles.LAB:
 		return SpecialTiles.SEARCH_AP
 	var terrain: StringName = _hex_grid.get_terrain(coord)
-	if not FORAGE_TABLE.has(terrain):
+	if not get_forage_table().has(terrain):
 		return -1
-	return int((FORAGE_TABLE[terrain] as Dictionary).get("ap_cost", -1))
+	return int((get_forage_table()[terrain] as Dictionary).get("ap_cost", -1))
 
 
 ## 야외에서 손으로 하는 채집은 흔적이 남지 않고, 건물을 뒤지는 폐허와 도시만 남는다. 날짜와는 상관없다.
 func get_forage_traces(terrain: StringName) -> int:
-	return int((FORAGE_TABLE[terrain] as Dictionary)["traces"]) if FORAGE_TABLE.has(terrain) else 0
+	return int((get_forage_table()[terrain] as Dictionary)["traces"]) if get_forage_table().has(terrain) else 0
 
 
 ## 이 칸에서 한 번 채집할 때 실제로 쌓이는 흔적 (특수 타일의 조용한 수색, 도로 보너스 포함).
@@ -945,9 +966,9 @@ static func get_event_weights_for_day(day: int) -> Dictionary:
 	var scaling: Dictionary = get_day_scaling(day)
 	var trap_bonus: int = int(scaling.get("noise_trap_weight_bonus", 0))
 	var weights: Dictionary = {}
-	for key: Variant in MAP_EVENTS.keys():
+	for key: Variant in get_map_events().keys():
 		var ev_id: StringName = StringName(key)
-		var base_w: int = maxi(0, int((MAP_EVENTS[key] as Dictionary).get("weight", 0)))
+		var base_w: int = maxi(0, int((get_map_events()[key] as Dictionary).get("weight", 0)))
 		if ev_id == &"noise_trap":
 			base_w += trap_bonus
 		weights[ev_id] = base_w
@@ -965,9 +986,9 @@ func _resolve_current_day(game_state_override: Node = null) -> int:
 
 func get_drop_table(terrain: StringName) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if not FORAGE_TABLE.has(terrain):
+	if not get_forage_table().has(terrain):
 		return result
-	var drops_variant: Variant = (FORAGE_TABLE[terrain] as Dictionary).get("drops", [])
+	var drops_variant: Variant = (get_forage_table()[terrain] as Dictionary).get("drops", [])
 	if not (drops_variant is Array):
 		return result
 	for entry: Variant in (drops_variant as Array):
@@ -1239,7 +1260,7 @@ func deep_search_tile(coord: Vector2i, game_state_override: Node = null, forced_
 	var luck_pct: int = _get_scavenge_luck_pct(state)
 	var cards: Array[Dictionary] = []
 	if is_success:
-		var table: Array[Dictionary] = SpecialTiles.build_drop_table(SpecialTiles.DEEP_DROPS[type])
+		var table: Array[Dictionary] = SpecialTiles.build_drop_table(Tuning.table("deep", SpecialTiles.DEEP_DROPS)[type])
 		for i: int in range(_rng.randi_range(SpecialTiles.DEEP_CARDS.x, SpecialTiles.DEEP_CARDS.y)):
 			cards.append(_roll_drop_card(terrain, SpecialTiles.to_poi(type), luck_pct, table))
 	else:
@@ -1278,10 +1299,10 @@ func _gain_stat_exp(state: Node, stat_name: String, amount: int) -> void:
 
 
 func get_poi_drop_table(poi_type: StringName) -> Array[Dictionary]:
-	var result: Array[Dictionary] = SpecialTiles.build_drop_table(SpecialTiles.DROPS.get(poi_type, {}))
-	if not POI_DROP_TABLES.has(poi_type):
+	var result: Array[Dictionary] = SpecialTiles.build_drop_table(get_special_drops().get(poi_type, {}))
+	if not get_poi_table().has(poi_type):
 		return result
-	for entry: Variant in (POI_DROP_TABLES[poi_type] as Array):
+	for entry: Variant in (get_poi_table()[poi_type] as Array):
 		if entry is Dictionary:
 			result.append((entry as Dictionary).duplicate(true))
 	return result
@@ -1341,7 +1362,7 @@ func _roll_drop_card(terrain: StringName, poi_type: StringName = &"", luck_pct: 
 		"label": get_item_label(card_id, false),
 		"description": get_item_description(card_id),
 		"category": String(get_item_category(card_id)),
-		"tags": (chosen.get("tags", _get_event_card_tags(card_id)) as Array).duplicate(),
+		"tags": (chosen.get("tags", get_event_card_tags(card_id)) as Array).duplicate(),
 		"source_terrain": String(terrain),
 	}
 	var name_key: String = get_item_name_key(card_id)
@@ -2435,21 +2456,21 @@ func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, a
 # ==============================================================================
 static func get_map_event_ids() -> Array[StringName]:
 	var ids: Array[StringName] = []
-	for key: Variant in MAP_EVENTS.keys():
+	for key: Variant in get_map_events().keys():
 		ids.append(StringName(key))
 	return ids
 
 
 static func has_map_event(event_id: StringName) -> bool:
-	return MAP_EVENTS.has(event_id)
+	return get_map_events().has(event_id)
 
 
 static func get_map_event_title(event_id: StringName) -> String:
-	return str((MAP_EVENTS.get(event_id, {}) as Dictionary).get("title", String(event_id)))
+	return str((get_map_events().get(event_id, {}) as Dictionary).get("title", String(event_id)))
 
 
 static func get_map_event_threat(event_id: StringName) -> StringName:
-	return StringName((MAP_EVENTS.get(event_id, {}) as Dictionary).get("threat", &"medium"))
+	return StringName((get_map_events().get(event_id, {}) as Dictionary).get("threat", &"medium"))
 
 
 ## 0.0~1.0 값과 일차 가중치로 이벤트 ID를 고른다 (타일 생성 시 시드 고정 배정용).
@@ -2473,12 +2494,12 @@ static func is_event_fit_for_terrain(event_id: StringName, terrain: StringName) 
 ## 판정에 실패했을 때의 손해. 선택지가 따로 정해 두었으면(큰 도박) 그것을 쓴다.
 static func get_event_check_fail(event_id: StringName, choice: StringName = &"") -> Dictionary:
 	var own: Dictionary = get_event_choice(event_id, choice)
-	return own["fail"] if own.has("fail") else (EVENT_CHECKS.get(event_id, {}) as Dictionary).get("fail", {}) as Dictionary
+	return own["fail"] if own.has("fail") else (get_event_checks().get(event_id, {}) as Dictionary).get("fail", {}) as Dictionary
 
 
 ## roll_check()에 넘길 판정 설정. 판정이 없는 이벤트는 빈 Dictionary.
 static func get_event_check_options(event_id: StringName) -> Dictionary:
-	var check: Dictionary = EVENT_CHECKS.get(event_id, {}) as Dictionary
+	var check: Dictionary = get_event_checks().get(event_id, {}) as Dictionary
 	if check.is_empty():
 		return {}
 	var stat: String = str(check["stat"])
@@ -2490,9 +2511,9 @@ static func get_event_check_options(event_id: StringName) -> Dictionary:
 
 ## 선택지 하나의 데이터. 없으면 빈 Dictionary.
 static func get_event_choice(event_id: StringName, choice: StringName) -> Dictionary:
-	if not MAP_EVENTS.has(event_id):
+	if not get_map_events().has(event_id):
 		return {}
-	return (MAP_EVENTS[event_id]["choices"] as Dictionary).get(EventChoices.ALIASES.get(choice, choice), {}) as Dictionary
+	return (get_map_events()[event_id]["choices"] as Dictionary).get(EventChoices.ALIASES.get(choice, choice), {}) as Dictionary
 
 
 ## 판정에 실패했을 때 화면에 적는 글. 무엇을 놓치는지는 적지 않는다.
@@ -2523,10 +2544,10 @@ func roll_map_event_offer(
 			return {"triggered": false, "reason": &"not_rolled", "event_id": &""}
 		chosen_id = _roll_map_event_id(current_day)
 
-	if not MAP_EVENTS.has(chosen_id):
+	if not get_map_events().has(chosen_id):
 		return {"triggered": false, "reason": &"unknown_event", "event_id": chosen_id}
 
-	var def: Dictionary = MAP_EVENTS[chosen_id] as Dictionary
+	var def: Dictionary = get_map_events()[chosen_id] as Dictionary
 	var offer_choices: Dictionary = (def["choices"] as Dictionary).duplicate(true)
 	for choice: StringName in offer_choices:
 		if bool((offer_choices[choice] as Dictionary).get("check", false)):
@@ -2592,10 +2613,10 @@ func resolve_map_event(
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
 		return {"triggered": false, "ok": false, "reason": &"missing_game_state", "event_id": event_id}
-	if not MAP_EVENTS.has(event_id):
+	if not get_map_events().has(event_id):
 		return {"triggered": false, "ok": false, "reason": &"unknown_event", "event_id": event_id}
 
-	var def: Dictionary = MAP_EVENTS[event_id] as Dictionary
+	var def: Dictionary = get_map_events()[event_id] as Dictionary
 	var choice_key: StringName = EventChoices.normalize(def["choices"], choice)
 	var meta: Dictionary = def["choices"][choice_key]
 	if not EventChoices.find_lacks(meta, state).is_empty():
@@ -2611,7 +2632,7 @@ func resolve_map_event(
 		card_ids.append(pool[_rng.randi_range(0, pool.size() - 1)])
 	if is_failed:
 		var all_ids: Array = card_ids
-		card_ids = (fail["keep"] as Array).map(func(index: int) -> String: return all_ids[index])
+		card_ids = (fail["keep"] as Array).filter(func(index: int) -> bool: return index < all_ids.size()).map(func(index: int) -> String: return all_ids[index])
 	elif not trap.is_empty():
 		card_ids = []
 
@@ -2683,10 +2704,10 @@ func roll_unit() -> float:
 
 
 func build_reward_card(card_id: String) -> Dictionary:
-	return _build_item_card(card_id, _get_event_card_tags(card_id))
+	return _build_item_card(card_id, get_event_card_tags(card_id))
 
 
-func _get_event_card_tags(card_id: String) -> Array:
+static func get_event_card_tags(card_id: String) -> Array:
 	match get_item_category(card_id):
 		ITEM_CATEGORY_FOOD:
 			return ["식량", "일회용"]

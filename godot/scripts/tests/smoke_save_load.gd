@@ -3087,6 +3087,7 @@ func _test_motion(gs_script: GDScript, hud_script: GDScript) -> void:
 		hud.set_game_state(gs)
 		root.add_child(hud)
 		hud._bind_hex_map_view(map)
+		hud._ensure_foraging_system().set_seed(7) # 실수로 낸 소리의 연출이 끼어들지 않게 한다
 		assert(map.motion_enabled == use_motion, "연출 설정이 지도에 전달되어야 함")
 
 		# 이동: 좌표는 곧바로 확정되고 그림만 뒤따라온다
@@ -3598,6 +3599,50 @@ func _test_legacy_item_ids(gs_script: GDScript) -> void:
 	print("[PASS] 48. A-2 cloth·medkit id 통일과 옛 세이브 자동 치환 확인")
 
 
+# 관리자 화면: 모든 탭을 그리고, 바꾼 표 값이 규칙에 그대로 쓰이는지 확인한다
+func _check_admin_panel(hud: Node, gs: Node) -> void:
+	var panel: DevPanel = hud._dev_panel_layer
+	for tab: Array in DevPanel.TABS:
+		for picked: int in range(30):
+			DevPanel._picked[tab[0]] = picked
+			panel.show_tab(tab[0])
+			assert(panel._body.get_child_count() > 0, "빈 탭: %s" % tab[0])
+	for path_value: Array in [
+		["event/supply_cache/weight", 0], ["event/supply_cache/choices/risky/effect/hp", 0], ["event/supply_cache/choices/risky/effect/thirst", -9.0],
+		["event/supply_cache/choices/risky/items/rope", 1], ["event/supply_cache/choices/risky/reward/cards", ["axe"]], ["event/supply_cache/choices/risky/reward/pool", []],
+		["event/supply_cache/choices/risky/trap/chance", 0.5], ["check/supply_cache/dc", 9], ["event/removed_event/weight", 5], ["forage/plain/drops/axe", 30],
+		["special/hospital/axe", 7], ["poi/tent/knife", 0], ["enemy/zombie/max_hp", 33], ["enemy/zombie/attack", 8], ["enemy/zombie/reward_cards", ["cloth", "medkit"]], ["enemy_share/zombie", 0],
+	]:
+		hud.set_tuning_value(path_value[0], path_value[1], -12345 if not path_value[1] is Array else ["none"])
+	var forage: ForagingSystem = hud._ensure_foraging_system()
+	assert(int(ForagingSystem.get_event_weights_for_day(1)[&"supply_cache"]) == 0 and not ForagingSystem.has_map_event(&"removed_event"), "이벤트 비중이 바뀌고, 없어진 이벤트는 생기지 않아야 함")
+	var offer: Dictionary = forage.roll_map_event_offer(Vector2i.ZERO, &"move", &"supply_cache")
+	var risky: Dictionary = offer["choices"][&"risky"]
+	assert(risky["effect"] == {"stress": 3, "hunger": -3, "thirst": -9} and risky["items"] == {"rope": 1} and bool(risky["disabled"]) and int(offer["check_options"]["dc"]) == 9, "화면의 비용과 판정 목표가 바뀌어야 함: %s" % [risky])
+	assert(forage.get_trap_chance(&"supply_cache", &"risky", gs) == 0.5, "함정 확률이 바뀌어야 함")
+	gs.add_card({"id": "rope"})
+	var thirst: int = gs.thirst
+	var result: Dictionary = forage.resolve_map_event(&"supply_cache", &"risky", Vector2i.ZERO, &"move", gs)
+	assert(result["added_cards"].map(func(card: Dictionary) -> String: return card["id"]) == ["axe"] and gs.thirst == thirst - 9 and result["used_items"] == ["rope"], "실제 결과도 바꾼 값과 같아야 함: %s" % [result])
+	assert(forage.get_drop_table(&"plain").any(func(entry: Dictionary) -> bool: return entry["id"] == "axe" and entry["weight"] == 30), "채집 표에 물건이 더해져야 함")
+	assert(forage.get_poi_drop_table(&"hospital").any(func(entry: Dictionary) -> bool: return entry["id"] == "axe") and forage.get_poi_drop_table(&"tent").any(func(entry: Dictionary) -> bool: return entry["id"] == "knife" and entry["weight"] == 0), "시설 표가 바뀌어야 함")
+	var zombie: Dictionary = DiceCombat.get_enemy_preset(&"zombie")
+	assert(zombie["hp"] == 33 and zombie["max_hp"] == 33 and zombie["attack"] == 8 and zombie["reward_cards"].size() == 2, "적의 수치가 바뀌어야 함: %s" % [zombie])
+	assert(not HexGrid._get_enemy_pool(4).any(func(enemy: Dictionary) -> bool: return enemy["type"] == &"zombie"), "비율 0인 적은 나오지 않아야 함")
+	var saved: Dictionary = load("res://scripts/ui/user_settings.gd").load_all(TEST_SETTINGS_PATH)["balance"]
+	assert(saved["event/supply_cache/choices/risky/reward/cards"] == ["axe"], "표 값도 기기에 저장해야 함")
+	for tab: Array in DevPanel.TABS:
+		DevPanel._picked[tab[0]] = 0
+		panel.show_tab(tab[0])
+	hud.set_tuning_value("enemy/zombie/attack", 3, 3)
+	assert(not hud.get_balance_overrides().has("enemy/zombie/attack"), "기본값으로 되돌리면 저장에서 지워야 함")
+	panel._on_reset_pressed()
+	assert(not hud.get_balance_overrides().is_empty(), "초기화는 두 번 눌러야 함")
+	hud.reset_balance_values()
+	assert(hud.get_balance_overrides().is_empty() and ForagingSystem.get_map_events() == ForagingSystem.MAP_EVENTS, "초기화하면 기본 표로 돌아가야 함")
+	gs.remove_card_by_id("axe")
+
+
 # 49) Batch B: 개발자 모드, 수면 소모, 체온, 턴 종료, 가방 설명, 적 아이콘
 func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	var board: Dictionary = _make_board(gs_script, hud_script)
@@ -3616,7 +3661,9 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.set_hunger(80)
 	gs.advance_day(false)
 	assert(gs.hunger == 55, "조절한 허기 소모가 수면에 반영되어야 함: %d" % gs.hunger)
+	_check_admin_panel(hud, gs)
 	hud.set_dev_mode(false)
+	assert(ForagingSystem.get_map_events() == ForagingSystem.MAP_EVENTS and DiceCombat.get_enemy_preset(&"zombie")["attack"] == DiceCombat.ENEMY_PRESETS[&"zombie"]["attack"], "끄면 표 값도 기본으로 돌아가야 함")
 	assert(not map.show_risk_markers and not hud.is_dev_panel_open() and gs.get_balance("sleep_hunger") == 8.0, "끄면 기본값으로 돌아가야 함")
 
 	# B-2: 기본 소모량
@@ -4045,7 +4092,11 @@ func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
 	b = _make_ending_board(gs_script, hud_script, hist)
 	gs = b["gs"]
 	hud = b["hud"]
-	gs.day = 3
+	assert(int(ending.get_trust_goal(gs)) == 10, "보통 난이도의 신뢰도 목표는 10")
+	gs.day = EndingSystem.SURVIVOR_FIRST_DAY - 1
+	assert(not ending.should_meet_survivors(gs, 0.0), "처음 며칠은 생존자를 만나지 않아야 함")
+	gs.day += 1
+	gs.ending_progress["trust"] = 4
 	assert(not ending.should_meet_survivors(gs, 0.99) and ending.should_meet_survivors(gs, 0.0), "생존자는 확률로 만나야 함")
 	for step: int in range(5):
 		var is_risky: bool = step == 4
@@ -4055,8 +4106,8 @@ func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
 		assert(hud.present_map_event(offer) and bool(hud.trigger_resolve_map_event(&"risky" if is_risky else &"share")["ok"]), "생존자 이벤트 실패")
 		assert(not ending.should_meet_survivors(gs, 0.0), "같은 날 또 만나면 안 됨")
 		assert(gs.is_victory() == is_risky, "신뢰도 %d에서 엔딩 여부 불일치" % int(gs.ending_progress["trust"]))
-		gs.day += 2
-	assert(gs.get_ending_id() == &"survivors" and int(gs.ending_progress["trust"]) == 6, "신뢰도 6에서 합류 엔딩이 나와야 함")
+		gs.day += EndingSystem.SURVIVOR_COOLDOWN_DAYS
+	assert(gs.get_ending_id() == &"survivors" and int(gs.ending_progress["trust"]) == 10, "신뢰도 10에서 합류 엔딩이 나와야 함")
 	_free_board(b)
 
 	# 연구소: 단서, 재료, 실패, 성공
@@ -6705,7 +6756,7 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 	for bonus: int in [-5, 0, 2, 5, 9]:
 		var offer: Dictionary = EndingSystem.build_offer(&"survivor_group", gs, here)
 		offer["check_options"]["stat_override"] = bonus
-		var expected: int = roundi(clampi(bonus + 1, 0, 6) * 100.0 / 6.0)
+		var expected: int = roundi(clampi(bonus + 7 - EndingSystem.SURVIVOR_DC, 0, 6) * 100.0 / 6.0)
 		hud.present_map_event(offer)
 		var chance: Label = hud._event_choice_views[&"risky"]["chance"]
 		assert(chance.visible and chance.text == "성공 %d%%" % expected and not hud._event_choice_views[&"safe"]["chance"].visible, "성공 확률 표시 불일치: %s" % chance.text)
@@ -7183,7 +7234,7 @@ func _test_day_popover(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.day = 12
 	gs.target_survival_days = 40
 	hud.refresh_from_state()
-	assert(EndingSystem.get_clue_progress(gs, &"rescue") == Vector2i(0, 2) and EndingSystem.get_clue_progress(gs, &"survivors") == Vector2i(0, EndingSystem.TRUST_GOAL), "처음에는 단서가 없어야 함")
+	assert(EndingSystem.get_clue_progress(gs, &"rescue") == Vector2i(0, 2) and EndingSystem.get_clue_progress(gs, &"survivors") == Vector2i(0, EndingSystem.get_trust_goal(gs)), "처음에는 단서가 없어야 함")
 	var vaccine_need: int = 1 + EndingSystem.LAB_ITEMS.size() + int(gs.get_vaccine_medicine_kinds())
 	assert(EndingSystem.get_clue_progress(gs, &"vaccine") == Vector2i(0, vaccine_need), "백신 단서의 수는 실제 재료 조건과 같아야 함")
 	gs.ending_progress["radio_clue"] = true
@@ -7198,7 +7249,7 @@ func _test_day_popover(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud.toggle_info_popover("status:day"), "날짜를 누르면 설명창이 열려야 함")
 	assert(hud._popover_title_label.text == "지금까지 12일 생존" and hud._popover_value_label.text.contains("목표 40일까지 28일 남음"), "생존 일수와 남은 일수 불일치: %s" % hud._popover_value_label.text)
 	var shown: String = _get_label_texts(hud._popover_layer)
-	for expected: String in ["군인 구출 · 단서 1/2", "생존자 팀 합류 · 단서 3/6", "백신 개발 · 단서 3/%d" % vaccine_need]:
+	for expected: String in ["군인 구출 · 단서 1/2", "생존자 팀 합류 · 단서 3/10", "백신 개발 · 단서 3/%d" % vaccine_need]:
 		assert(shown.contains(expected), "단서가 보여야 함: %s / %s" % [expected, shown])
 	hud.close_info_popover()
 	assert(hud.open_ending_panel(), "메뉴의 엔딩 단서 창이 열려야 함")

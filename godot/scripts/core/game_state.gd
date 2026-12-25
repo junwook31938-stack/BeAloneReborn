@@ -50,7 +50,7 @@ const DIFFICULTY_PRESETS: Dictionary = {
 		"vital_drain_pct": 60, "outdoor_drop_pct": 70, "traces_limit_pct": 120, "zero_ap_hp_penalty": 10,
 		"enemy_hp_pct": 70, "enemy_attack_pct": 70, "enemy_count_pct": 70, "enemy_growth": [], "surround_max": 0,
 		"gear_drop_pct": 200, "gear_bonus": 1, "trade_rate_pct": 80,
-		"growth_max": 3, "combat_growth_max": 3, "vaccine_medicine": 3,
+		"growth_max": 3, "combat_growth_max": 3, "vaccine_medicine": 3, "trust_goal": 7,
 		"sleep_hp": 5, "sleep_hp_per_ap": 3, "sleep_bleed": 5,
 	},
 	&"normal": {
@@ -58,7 +58,7 @@ const DIFFICULTY_PRESETS: Dictionary = {
 		"vital_drain_pct": 100, "outdoor_drop_pct": 100, "traces_limit_pct": 100, "zero_ap_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY,
 		"enemy_hp_pct": 100, "enemy_attack_pct": 100, "enemy_count_pct": 100, "enemy_growth": [], "surround_max": 1,
 		"gear_drop_pct": 100, "gear_bonus": 0, "trade_rate_pct": 100,
-		"growth_max": 2, "combat_growth_max": 2, "vaccine_medicine": 4,
+		"growth_max": 2, "combat_growth_max": 2, "vaccine_medicine": 4, "trust_goal": 10,
 		"sleep_hp": 3, "sleep_hp_per_ap": 2, "sleep_bleed": 6,
 	},
 	&"hardcore": {
@@ -66,7 +66,7 @@ const DIFFICULTY_PRESETS: Dictionary = {
 		"vital_drain_pct": 140, "outdoor_drop_pct": 150, "traces_limit_pct": 75, "zero_ap_hp_penalty": 30,
 		"enemy_hp_pct": 130, "enemy_attack_pct": 130, "enemy_count_pct": 130, "enemy_growth": [[15, 145], [30, 160]], "surround_max": 2,
 		"gear_drop_pct": 70, "gear_bonus": 0, "trade_rate_pct": 125,
-		"growth_max": 2, "combat_growth_max": 1, "vaccine_medicine": 5,
+		"growth_max": 2, "combat_growth_max": 1, "vaccine_medicine": 5, "trust_goal": 14,
 		"sleep_hp": 1, "sleep_hp_per_ap": 1, "sleep_bleed": 6,
 	},
 }
@@ -75,19 +75,27 @@ const AP_THIRST_DRAIN_PER_AP: int = 3        # AP 1 소모당 시간 경과 갈�
 const TURN_END_HP_DRAIN: int = 0             # v0.3.6: 정상 상태 턴 종료 시 기본 HP 감소 없음 (임계치 이하 시에만 연동)
 const TURN_END_HUNGER_DRAIN: int = 8         # 하룻밤 자는 동안 줄어드는 허기
 const TURN_END_THIRST_DRAIN: int = 10        # 하룻밤 자는 동안 줄어드는 갈증
-# 개발자 모드 밸런스 패널에 나오는 수치. 항목을 더하면 패널에도 저절로 나온다. 이름은 ui.dev.<key>
+# 관리자 화면(개발자 모드)에 나오는 수치. 항목을 더하면 tab에 적은 화면에 저절로 나온다. 이름은 ui.dev.<key>
+# 이벤트의 선택지, 채집 표, 적의 능력치처럼 표에 있는 값은 Tuning이 따로 덮어쓴다
 const BALANCE_PARAMS: Dictionary = {
-	"sleep_hunger": {"default": TURN_END_HUNGER_DRAIN, "min": 0, "max": 40, "step": 1},
-	"sleep_thirst": {"default": TURN_END_THIRST_DRAIN, "min": 0, "max": 40, "step": 1},
-	"enemy_cap_min": {"default": 6, "min": 1, "max": 20, "step": 1}, # HexGrid.ENEMY_CAP_MIN
-	"enemy_cap_max": {"default": 11, "min": 1, "max": 30, "step": 1}, # HexGrid.ENEMY_CAP_MAX
-	"enemy_spawn_per_turn": {"default": 2, "min": 0, "max": 10, "step": 1},
-	"move_spawn_pct": {"default": 10, "min": 0, "max": 100, "step": 5}, # ForagingSystem.MOVE_SPAWN_BASE_CHANCE
-	"wander_spawn_pct": {"default": 4, "min": 0, "max": 50, "step": 1},
-	"track_pct": {"default": 50, "min": 0, "max": 100, "step": 5}, # HuntingSystem.TRACK_CHANCE
-	"campfire_nights": {"default": 3, "min": 1, "max": 30, "step": 1}, # HexGrid.CAMPFIRE_NIGHTS
-	"crisis_interval": {"default": CrisisSystem.INTERVAL_DAYS, "min": 7, "max": 30, "step": 1},
-	"nest_interval": {"default": NestSystem.INTERVAL_DAYS, "min": 2, "max": 30, "step": 1},
+	"tile_event_pct": {"default": HexGrid.TILE_EVENT_PCT, "min": 0, "max": 60, "step": 1, "tab": "event"},
+	"hidden_event_pct": {"default": HexGrid.HIDDEN_EVENT_PCT, "min": 0, "max": 100, "step": 1, "tab": "event"},
+	"trust_goal": {"default": 10, "min": 1, "max": 40, "step": 1, "tab": "ending"}, # 기본값은 난이도 표의 trust_goal
+	"survivor_first_day": {"default": EndingSystem.SURVIVOR_FIRST_DAY, "min": 1, "max": 50, "step": 1, "tab": "ending"},
+	"survivor_cooldown": {"default": EndingSystem.SURVIVOR_COOLDOWN_DAYS, "min": 1, "max": 20, "step": 1, "tab": "ending"},
+	"survivor_pct": {"default": EndingSystem.SURVIVOR_PCT, "min": 0, "max": 100, "step": 1, "tab": "ending"},
+	"survivor_dc": {"default": EndingSystem.SURVIVOR_DC, "min": 1, "max": 15, "step": 1, "tab": "ending"},
+	"sleep_hunger": {"default": TURN_END_HUNGER_DRAIN, "min": 0, "max": 40, "step": 1, "tab": "survival"},
+	"sleep_thirst": {"default": TURN_END_THIRST_DRAIN, "min": 0, "max": 40, "step": 1, "tab": "survival"},
+	"enemy_cap_min": {"default": 6, "min": 1, "max": 20, "step": 1, "tab": "enemy"}, # HexGrid.ENEMY_CAP_MIN
+	"enemy_cap_max": {"default": 11, "min": 1, "max": 30, "step": 1, "tab": "enemy"}, # HexGrid.ENEMY_CAP_MAX
+	"enemy_spawn_per_turn": {"default": 2, "min": 0, "max": 10, "step": 1, "tab": "enemy"},
+	"move_spawn_pct": {"default": 10, "min": 0, "max": 100, "step": 5, "tab": "enemy"}, # ForagingSystem.MOVE_SPAWN_BASE_CHANCE
+	"wander_spawn_pct": {"default": 4, "min": 0, "max": 50, "step": 1, "tab": "enemy"},
+	"track_pct": {"default": 50, "min": 0, "max": 100, "step": 5, "tab": "survival"}, # HuntingSystem.TRACK_CHANCE
+	"campfire_nights": {"default": 3, "min": 1, "max": 30, "step": 1, "tab": "survival"}, # HexGrid.CAMPFIRE_NIGHTS
+	"crisis_interval": {"default": CrisisSystem.INTERVAL_DAYS, "min": 7, "max": 30, "step": 1, "tab": "enemy"},
+	"nest_interval": {"default": NestSystem.INTERVAL_DAYS, "min": 2, "max": 30, "step": 1, "tab": "enemy"},
 }
 const HUNGER_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 허기 20 이하 시 체력 감소 연동
 const THIRST_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 갈증 20 이하 시 체력 감소 연동
@@ -339,6 +347,42 @@ const I18N_TABLE: Dictionary = {
 		"ui.log.trap_on_trail": "발자국 길목에 덫을 놓았습니다 (남은 횟수 %d). 자리를 비우고 하루를 보내면 걸릴 수 있습니다",
 		"ui.hunt.collect": "덫 거두기",
 		"ui.dev.track_pct": "발자국 발견 확률(%)",
+		"ui.dev.add_item": "+ 물건 추가",
+		"ui.dev.approach": "적이 다가올 확률(%)",
+		"ui.dev.campfire_nights": "모닥불이 타는 밤 수",
+		"ui.dev.cards": "모두 얻는 물건",
+		"ui.dev.choice_dc": "이 선택지의 판정 목표",
+		"ui.dev.copy": "바꾼 값 복사",
+		"ui.dev.deep": "심층 수색",
+		"ui.dev.enemy_agility": "민첩",
+		"ui.dev.enemy_attack": "공격력",
+		"ui.dev.enemy_defense": "방어력",
+		"ui.dev.enemy_hp": "체력",
+		"ui.dev.enemy_reward": "전리품",
+		"ui.dev.enemy_share": "나오는 비율(%)",
+		"ui.dev.event_dc": "판정 목표",
+		"ui.dev.event_weight": "나오는 비중",
+		"ui.dev.forage_ap": "채집에 드는 행동",
+		"ui.dev.forage_traces": "남는 흔적",
+		"ui.dev.hidden_event_pct": "표시 없는 칸의 숨은 이벤트(%)",
+		"ui.dev.items": "쓰는 물건",
+		"ui.dev.loot_weight": "나오는 비중 (오른쪽은 실제 확률)",
+		"ui.dev.needs": "필요한 물건",
+		"ui.dev.pool": "이 중 하나",
+		"ui.dev.relic": "유물 확률(%)",
+		"ui.dev.reset_confirm": "한 번 더 누르면 초기화",
+		"ui.dev.survivor_cooldown": "다시 만나기까지(일)",
+		"ui.dev.survivor_dc": "함께 수색 판정 목표",
+		"ui.dev.survivor_first_day": "생존자를 만나는 첫날",
+		"ui.dev.survivor_pct": "이동할 때 만날 확률(%)",
+		"ui.dev.tab_ending": "엔딩",
+		"ui.dev.tab_enemy": "적",
+		"ui.dev.tab_event": "이벤트",
+		"ui.dev.tab_loot": "얻는 물건",
+		"ui.dev.tab_survival": "생존",
+		"ui.dev.tile_event_pct": "지도에 보이는 이벤트(칸당 %)",
+		"ui.dev.trap": "함정 확률(%)",
+		"ui.dev.trust_goal": "생존자 합류에 필요한 신뢰도",
 		"ui.dev.crisis_interval": "위기 간격(일)",
 		"ui.dev.nest_interval": "둥지 간격(일)",
 		"ui.action.trade": "물물교환",
@@ -831,10 +875,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.end_turn.float": "다음 날로",
 		"ui.dev.toggle_on": "개발자 모드: 켬",
 		"ui.dev.toggle_off": "개발자 모드: 끔",
-		"ui.dev.panel": "밸런스 조절 패널",
-		"ui.dev.title": "밸런스 조절 (개발자 모드)",
-		"ui.dev.note": "바로 적용되고 이 기기에 저장됩니다. 개발자 모드를 끄면 기본값으로 돌아갑니다.",
-		"ui.dev.reset": "기본값으로",
+		"ui.dev.panel": "관리자 화면",
+		"ui.dev.title": "관리자 화면",
+		"ui.dev.note": "바로 적용되고 이 기기에 저장됩니다. 지도에 놓이는 이벤트와 적은 새로 생기는 칸부터 바뀝니다.",
+		"ui.dev.reset": "모두 기본값으로",
 		"ui.dev.sleep_hunger": "수면 후 허기 소모",
 		"ui.dev.sleep_thirst": "수면 후 갈증 소모",
 		"ui.tile.enemy_tip": "누르면 적 도감을 봅니다",
@@ -1110,6 +1154,42 @@ const I18N_TABLE: Dictionary = {
 		"ui.log.trap_on_trail": "Trap set on the trail (%d uses). Leave the tile overnight and something may get caught",
 		"ui.hunt.collect": "Collect the catch",
 		"ui.dev.track_pct": "Animal track chance (%)",
+		"ui.dev.add_item": "+ Add item",
+		"ui.dev.approach": "Enemy approach (%)",
+		"ui.dev.campfire_nights": "Nights a campfire burns",
+		"ui.dev.cards": "All gained",
+		"ui.dev.choice_dc": "Check target for this choice",
+		"ui.dev.copy": "Copy changes",
+		"ui.dev.deep": "Deep search",
+		"ui.dev.enemy_agility": "Agility",
+		"ui.dev.enemy_attack": "Attack",
+		"ui.dev.enemy_defense": "Defense",
+		"ui.dev.enemy_hp": "Health",
+		"ui.dev.enemy_reward": "Spoils",
+		"ui.dev.enemy_share": "Spawn share (%)",
+		"ui.dev.event_dc": "Check target",
+		"ui.dev.event_weight": "Weight",
+		"ui.dev.forage_ap": "Foraging AP cost",
+		"ui.dev.forage_traces": "Traces left",
+		"ui.dev.hidden_event_pct": "Hidden events on plain tiles (%)",
+		"ui.dev.items": "Items used",
+		"ui.dev.loot_weight": "Weight (actual chance on the right)",
+		"ui.dev.needs": "Items needed",
+		"ui.dev.pool": "One of these",
+		"ui.dev.relic": "Relic chance (%)",
+		"ui.dev.reset_confirm": "Tap again to reset",
+		"ui.dev.survivor_cooldown": "Days until next meeting",
+		"ui.dev.survivor_dc": "Joint search target",
+		"ui.dev.survivor_first_day": "First day to meet survivors",
+		"ui.dev.survivor_pct": "Meeting chance per move (%)",
+		"ui.dev.tab_ending": "Endings",
+		"ui.dev.tab_enemy": "Enemies",
+		"ui.dev.tab_event": "Events",
+		"ui.dev.tab_loot": "Loot",
+		"ui.dev.tab_survival": "Survival",
+		"ui.dev.tile_event_pct": "Visible events (% per tile)",
+		"ui.dev.trap": "Trap chance (%)",
+		"ui.dev.trust_goal": "Trust needed to join survivors",
 		"ui.dev.crisis_interval": "Days between crises",
 		"ui.dev.nest_interval": "Days between nests",
 		"ui.action.trade": "Barter",
@@ -1602,10 +1682,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.end_turn.float": "Next Day",
 		"ui.dev.toggle_on": "Developer mode: On",
 		"ui.dev.toggle_off": "Developer mode: Off",
-		"ui.dev.panel": "Balance panel",
-		"ui.dev.title": "Balance tuning (developer mode)",
-		"ui.dev.note": "Applied at once and stored on this device. Turning developer mode off restores the defaults.",
-		"ui.dev.reset": "Reset to defaults",
+		"ui.dev.panel": "Admin panel",
+		"ui.dev.title": "Admin panel",
+		"ui.dev.note": "Applied at once and saved on this device. Events and enemies on the map change from newly created tiles on.",
+		"ui.dev.reset": "Reset all",
 		"ui.dev.sleep_hunger": "Hunger lost per sleep",
 		"ui.dev.sleep_thirst": "Thirst lost per sleep",
 		"ui.tile.enemy_tip": "Tap to open Enemy Intel",
@@ -1881,6 +1961,42 @@ const I18N_TABLE: Dictionary = {
 		"ui.log.trap_on_trail": "足跡の通り道に罠を設置しました (残り%d回)。この場を離れて一晩待つとかかることがあります",
 		"ui.hunt.collect": "獲物を回収",
 		"ui.dev.track_pct": "足跡の発見率(%)",
+		"ui.dev.add_item": "+ 物を追加",
+		"ui.dev.approach": "敵が近づく確率(%)",
+		"ui.dev.campfire_nights": "焚き火が燃える夜の数",
+		"ui.dev.cards": "すべて入手",
+		"ui.dev.choice_dc": "この選択肢の判定目標",
+		"ui.dev.copy": "変更をコピー",
+		"ui.dev.deep": "深層捜索",
+		"ui.dev.enemy_agility": "敏捷",
+		"ui.dev.enemy_attack": "攻撃力",
+		"ui.dev.enemy_defense": "防御力",
+		"ui.dev.enemy_hp": "体力",
+		"ui.dev.enemy_reward": "戦利品",
+		"ui.dev.enemy_share": "出現比率(%)",
+		"ui.dev.event_dc": "判定目標",
+		"ui.dev.event_weight": "出現の重み",
+		"ui.dev.forage_ap": "採集の行動力",
+		"ui.dev.forage_traces": "残る痕跡",
+		"ui.dev.hidden_event_pct": "印のないマスの隠れた出来事(%)",
+		"ui.dev.items": "使う物",
+		"ui.dev.loot_weight": "出現の重み (右は実際の確率)",
+		"ui.dev.needs": "必要な物",
+		"ui.dev.pool": "この中の一つ",
+		"ui.dev.relic": "遺物の確率(%)",
+		"ui.dev.reset_confirm": "もう一度押すと初期化",
+		"ui.dev.survivor_cooldown": "再会までの日数",
+		"ui.dev.survivor_dc": "合同捜索の判定目標",
+		"ui.dev.survivor_first_day": "生存者に出会う最初の日",
+		"ui.dev.survivor_pct": "移動時の遭遇率(%)",
+		"ui.dev.tab_ending": "エンディング",
+		"ui.dev.tab_enemy": "敵",
+		"ui.dev.tab_event": "出来事",
+		"ui.dev.tab_loot": "入手品",
+		"ui.dev.tab_survival": "生存",
+		"ui.dev.tile_event_pct": "地図に見える出来事(マスごと%)",
+		"ui.dev.trap": "罠の確率(%)",
+		"ui.dev.trust_goal": "生存者合流に必要な信頼度",
 		"ui.dev.crisis_interval": "危機の間隔(日)",
 		"ui.dev.nest_interval": "巣の間隔(日)",
 		"ui.action.trade": "物々交換",
@@ -2373,10 +2489,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.end_turn.float": "翌日へ",
 		"ui.dev.toggle_on": "開発者モード: オン",
 		"ui.dev.toggle_off": "開発者モード: オフ",
-		"ui.dev.panel": "バランス調整パネル",
-		"ui.dev.title": "バランス調整(開発者モード)",
-		"ui.dev.note": "すぐに適用され、この端末に保存されます。開発者モードをオフにすると既定値に戻ります。",
-		"ui.dev.reset": "既定値に戻す",
+		"ui.dev.panel": "管理者画面",
+		"ui.dev.title": "管理者画面",
+		"ui.dev.note": "すぐに適用され、この端末に保存されます。地図上の出来事と敵は、新しくできるマスから変わります。",
+		"ui.dev.reset": "すべて初期値に",
 		"ui.dev.sleep_hunger": "睡眠後の空腹消費",
 		"ui.dev.sleep_thirst": "睡眠後の渇き消費",
 		"ui.tile.enemy_tip": "押すと敵図鑑を開きます",
@@ -3202,17 +3318,22 @@ func get_overnight_body_temp_shift(at_day: int = day) -> float:
 	return clampf(DEFAULT_BODY_TEMP - body_temp, -BODY_TEMP_RECOVER_STEP, BODY_TEMP_RECOVER_STEP)
 
 
+func get_balance_default(key: String) -> float:
+	return float(_get_difficulty_int("trust_goal")) if key == "trust_goal" else float(BALANCE_PARAMS[key]["default"])
+
+
 ## 개발자 모드에서 바꾼 값이 있으면 그 값을, 아니면 기본값을 쓴다.
 func get_balance(key: String) -> float:
 	var spec: Dictionary = BALANCE_PARAMS[key]
 	if not dev_mode or not balance_overrides.has(key):
-		return float(spec["default"])
+		return get_balance_default(key)
 	return clampf(float(balance_overrides[key]), float(spec["min"]), float(spec["max"]))
 
 
 func set_dev_options(enabled: bool, overrides: Dictionary) -> void:
 	dev_mode = enabled
 	balance_overrides = overrides.duplicate()
+	Tuning.set_overrides(overrides if enabled else {})
 
 
 ## V2-11: 일차 정산 시 목표 생존 일수 달성 조건을 검사해 기본 엔딩을 확정한다.
