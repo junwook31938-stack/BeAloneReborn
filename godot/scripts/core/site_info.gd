@@ -58,6 +58,9 @@ static func _describe_poi(grid: HexGrid, coord: Vector2i, state: Node, poi: Stri
 	var is_deep_ready: bool = SpecialTiles.can_deep_search(special) and not bool(tile["deep_searched"])
 	var lines: PackedStringArray = PackedStringArray()
 	lines.append_array(PackedStringArray(POI_NOTES.get(poi, [])))
+	var hint: StringName = LootHint.get_hint(poi, grid.map_seed, coord)
+	if hint != LootHint.NONE and not grid.is_tile_depleted(coord):
+		lines.append(LootHint.NOTES[hint])
 	if poi == HexGrid.POI_WINDMILL:
 		lines.append("높은 풍차입니다. 들어가면 주변 %d칸이 보입니다" % HexGrid.WINDMILL_SCOUT_RADIUS)
 	for entry: Array in SpecialTiles.TRAITS.get(special, []):
@@ -67,7 +70,7 @@ static func _describe_poi(grid: HexGrid, coord: Vector2i, state: Node, poi: Stri
 	if grid.is_tile_depleted(coord):
 		lines.append("이미 다 뒤진 곳입니다")
 	elif grid.get_remaining_drop_count(coord) > 0:
-		lines.append("얻는 것: %s 등" % ", ".join(_get_main_loot(poi)))
+		lines.append("얻는 것: %s 등" % ", ".join(_get_main_loot(poi, hint)))
 		if ForagingSystem.POI_FORAGE_INFECTION.has(poi):
 			lines.append("위험: 뒤질 때마다 감염 +%d" % int(ForagingSystem.POI_FORAGE_INFECTION[poi]))
 	if is_deep_ready:
@@ -90,10 +93,10 @@ static func _describe_poi(grid: HexGrid, coord: Vector2i, state: Node, poi: Stri
 
 
 ## 한 번 뒤질 때 가장 잘 나오는 물건들의 이름
-static func _get_main_loot(poi: StringName) -> PackedStringArray:
+static func _get_main_loot(poi: StringName, hint: StringName) -> PackedStringArray:
 	ForagingSystem.ensure_item_translations_loaded()
 	var ranked: Array[Array] = []
-	for entry: Dictionary in ForagingSystem.new().get_poi_drop_table(poi):
+	for entry: Dictionary in LootHint.apply(ForagingSystem.new().get_poi_drop_table(poi), hint):
 		ranked.append([-int(entry["weight"]), ranked.size(), str(entry["id"])])
 	ranked.sort()
 	var names: PackedStringArray = PackedStringArray()

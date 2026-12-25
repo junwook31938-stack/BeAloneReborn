@@ -1,7 +1,7 @@
-"""받은 시트(회색 배경)를 특수 타일, 지형 타일, 폐가(오두막) 그림으로 자른다.
+"""받은 시트(회색 배경)를 특수 타일, 지형 타일, 시설과 이벤트 미니어처로 자른다.
 
-실행: python sheets_import.py 원본폴더 [special|tiles|house] (tiles 뒤에 지형 이름을 적으면 그 지형만)
-원본은 docs/ui_refs의 Gemini_Generated_Image (3)~(21).png이다. 바꾸지 않고 읽기만 한다.
+실행: python sheets_import.py 원본폴더 [special|tiles|house|sites|tokens] (tiles와 sites 뒤에 이름을 적으면 그것만)
+원본은 docs/ui_refs의 Gemini_Generated_Image (3)~(30).png이고, 이벤트 미니어처는 event_tokens_1.png, event_tokens_2.png이다. 바꾸지 않고 읽기만 한다.
 """
 import os
 import sys
@@ -39,6 +39,26 @@ FEET_Y = 408
 # 시트에서 쓰지 않는 칸(왼쪽 위부터 1번). 사용자 결정 2026-12-25
 HOUSE_SKIP = {2, 3} # 창문에 불이 켜져 있어 폐가와 맞지 않는다
 
+# 시설: (원본 번호, 쓰는 칸들). 5열 2행이고 칸은 왼쪽 위부터 1번이다
+SITES = {
+    "lab": (22, (1, 4, 6, 7, 10)), # 2는 집, 3은 온실, 5는 텐트, 8은 자동차, 9는 무전탑으로 보인다
+    "tent": (23, range(1, 11)),
+    "supply_post": (24, (1, 2, 3, 5, 6, 7, 9)), # 4는 구호물자, 10은 초소 이벤트에 쓰고, 8은 텐트로 보인다
+    "cave": (25, (1, 2, 3, 4, 6, 8, 10)), # 5는 모닥불을 피운 칸, 9는 둥지로 보이고, 7은 얼음이라 풀밭과 맞지 않는다
+    "windmill": (26, range(1, 11)),
+    "survivor_camp": (27, range(1, 11)),
+    "nest": (28, range(1, 11)),
+    "campfire": (29, range(1, 11)),
+}
+SITE_FIT = (341, 330)
+# 이벤트 미니어처: 원본 이름과 칸 순서대로의 이벤트 이름(4열 2행)
+TOKENS = {
+    "event_tokens_1.png": ["vending_machine", "ruined_pharmacy", "wounded_stranger", "hunter_stand", "sunken_boat", "greenhouse", "lost_backpack", "locked_safe"],
+    "event_tokens_2.png": ["raider_stash", "old_chapel", "crashed_helicopter", "stray_dog", "minefield", "rain_barrel", "old_mine", "cry_for_help"],
+}
+TOKENS_FROM_SITES = {"guard_post": (24, 10), "quarantine_crate": (24, 4)}
+TOKEN_FIT = 380 # 게임이 1024 기준 (112, 112, 800, 800)을 잘라 쓴다. 512로 줄이면 400이다
+
 # 타일 시트는 모두 5열 2행이고 육각형 위치가 같다. 좌표는 폭 2688 기준이다
 SHEET_WIDTH = 2688
 HEX_CENTERS_X = [348.0, 845.9, 1343.8, 1841.7, 2339.6]
@@ -56,7 +76,7 @@ TILES = {
     "mountain": [(10, (1, 3, 4, 5, 6, 8, 9, 10))],
     "mountain_dry": [(10, (1, 3, 4, 5, 6, 8, 9, 10))],
     "marsh": [(12, (1, 2, 3, 4, 5, 8, 9, 10))], # 6번은 다리, 7번은 시냇물
-    "farmland": [(13, (1, 3, 4, 5, 7, 8, 9))], # 2, 6, 10번은 칸을 가로지르는 길
+    "farmland": [(30, range(1, 11))], # 작물 하나에 한 장. 이어진 농지는 같은 작물로 그린다(hex_map_view의 _get_field_index)
     "ruins": [(14, range(1, 11))],
     "city": [(15, (1, 2, 3, 4, 5, 6, 7, 8, 10))], # 9번은 밭이라 농지로 보인다
     "wasteland": [(17, (1, 3, 4, 6, 7, 8, 10))],
@@ -152,6 +172,64 @@ def special(folder: str) -> None:
         save(place(scaled(figure, scale)), "miniatures", f"poi_{name}.png")
 
 
+# 폐가의 색 힌트: 지붕 색과 옆에 놓인 소품이 그 집에서 더 잘 나오는 물건을 알려 준다(loot_hint.gd). 힌트가 없는 집은 원래 색이다
+ROOF_COLORS = {"medicine": (176, 78, 64), "food": (100, 140, 74), "tools": (78, 116, 160)}
+STRAW = (186, 152, 92) # 초록 이엉은 식량 힌트로 보이므로 힌트가 없는 집에서는 짚 색으로 바꾼다
+ROOFS = [ # 완성된 512 그림에서 지붕이 있는 자리
+    [(215, 187), (333, 150), (398, 252), (258, 305), (201, 233), (215, 215)],
+    [(125, 220), (175, 150), (178, 173), (202, 185), (225, 160), (225, 133), (327, 165), (253, 270)],
+    [(171, 188), (307, 145), (359, 227), (401, 251), (272, 305), (225, 270)],
+    [(180, 195), (327, 139), (398, 243), (253, 305)],
+    [(200, 208), (310, 160), (350, 175), (380, 215), (389, 265), (265, 318), (255, 265), (235, 225)],
+    [(192, 200), (220, 190), (220, 215), (245, 228), (265, 215), (263, 165), (330, 143), (397, 250), (258, 310), (192, 215)],
+    [(117, 265), (185, 198), (230, 172), (320, 140), (340, 165), (399, 258), (262, 314), (225, 275), (187, 215), (125, 275)],
+    [(187, 198), (215, 178), (320, 142), (395, 245), (260, 308)],
+]
+THATCHED = 7
+
+
+def paint_roof(picture: Image.Image, polygon: list, color: tuple) -> Image.Image:
+    mask = Image.new("L", (SIZE, SIZE), 0)
+    ImageDraw.Draw(mask).polygon(polygon, fill=255)
+    amount = np.asarray(mask.filter(ImageFilter.GaussianBlur(1.5))).astype(float)[..., None] / 255
+    p = np.asarray(picture).astype(float)
+    weights = np.array([0.299, 0.587, 0.114])
+    paint = np.array(color, float)
+    light = (p[..., :3] @ weights)[..., None]
+    roof_light = np.median(light[(amount[..., 0] > 0.9) & (light[..., 0] > 70)])
+    painted = np.clip(light / roof_light, 0, 1.35) * paint # 판자와 기와의 선과 명암은 그대로 둔다
+    p[..., :3] = p[..., :3] * (1 - amount) + painted * amount
+    return Image.fromarray(np.clip(p, 0, 255).round().astype(np.uint8))
+
+
+def hint_prop(kind: str) -> Image.Image:
+    """집 앞에 놓는 소품: 구급 상자, 채소 상자, 공구함. 네 배로 그려 줄인다."""
+    ink = (*INK.astype(int), 255)
+    image = Image.new("RGBA", (400, 360), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    front, side, top = {"medicine": ((240, 234, 220), (204, 196, 180), (252, 249, 240)), "food": ((190, 138, 84), (156, 108, 62), (120, 82, 48)), "tools": ((74, 122, 178), (52, 92, 142), (112, 156, 204))}[kind]
+    if kind != "food":
+        draw.line([(120, 120), (120, 60), (290, 60), (290, 120)], fill=ink, width=26, joint="curve")
+    else:
+        for x, y, size, color in ((80, 70, 50, (208, 74, 54)), (150, 48, 54, (232, 168, 62)), (225, 58, 52, (112, 162, 70)), (290, 84, 44, (208, 74, 54))):
+            draw.ellipse((x - size, y - size + 40, x + size, y + size + 40), fill=(*color, 255), outline=ink, width=13)
+    draw.polygon([(25, 130), (75, 95), (380, 95), (330, 130)], fill=(*top, 255) if kind != "food" else None)
+    draw.polygon([(330, 130), (380, 95), (380, 285), (330, 335)], fill=(*side, 255), outline=ink, width=13)
+    if kind != "food":
+        draw.polygon([(25, 130), (75, 95), (380, 95), (330, 130)], fill=(*top, 255), outline=ink, width=13)
+    draw.rectangle((20, 130, 334, 340), fill=(*front, 255), outline=ink, width=14)
+    if kind == "medicine":
+        draw.rectangle((150, 160, 204, 312), fill=(70, 146, 82, 255))
+        draw.rectangle((101, 209, 253, 263), fill=(70, 146, 82, 255))
+    elif kind == "food":
+        for y in (198, 268):
+            draw.line([(24, y), (330, y)], fill=ink, width=11)
+    else:
+        draw.line([(24, 200), (330, 200)], fill=ink, width=11)
+        draw.rectangle((150, 178, 204, 232), fill=(226, 186, 84, 255), outline=ink, width=11)
+    return image.convert("RGBa").resize((92, 83), Image.Resampling.LANCZOS).convert("RGBA")
+
+
 def house(folder: str) -> None:
     sheet = read(folder, 6)
     for number, index in enumerate(kept(HOUSE_SKIP), 1):
@@ -159,7 +237,113 @@ def house(folder: str) -> None:
         center = HOUSE_COLUMNS[index % 5]
         box = (max(0, center - 250), top, center + 250, bottom)
         figure = trimmed(cut_out(sheet, box, HOUSE_POCKETS.get(index + 1, [])))
-        save(place(scaled(figure, HOUSE_SCALE)), "miniatures", f"poi_house_v4_{number:02d}.png")
+        picture = place(scaled(figure, HOUSE_SCALE))
+        for kind, color in ROOF_COLORS.items():
+            hinted = paint_roof(picture, ROOFS[number - 1], color)
+            hinted.alpha_composite(hint_prop(kind), (330, 338))
+            save(hinted, "miniatures", f"poi_house_{kind}_v4_{number:02d}.png")
+        if number == THATCHED:
+            picture = paint_roof(picture, ROOFS[number - 1], STRAW)
+        save(picture, "miniatures", f"poi_house_v4_{number:02d}.png")
+
+
+
+def grid_cells(rgb: np.ndarray, columns: int) -> list:
+    """회색 바탕에 떨어져 놓인 그림들을 칸 순서대로 잘라 돌려준다."""
+    background = np.median(rgb[:8].reshape(-1, 3), 0)
+    unit = rgb.shape[1] / 2720
+    rgb[round(1315 * unit):round(1425 * unit), round(2505 * unit):round(2615 * unit)] = background # 오른쪽 아래 표시
+    near = ndi.binary_dilation((np.sqrt(((rgb - background) ** 2).sum(2)) > 40)[::4, ::4], iterations=4)
+    labels, count = ndi.label(near)
+    areas = np.bincount(labels.ravel())
+    boxes = [box for k, box in enumerate(ndi.find_objects(labels), 1) if areas[k] > 1500]
+    assert len(boxes) == columns * 2, f"그림이 {len(boxes)}개로 나뉘었다"
+    boxes.sort(key=lambda b: b[0].start + b[0].stop)
+    cells = []
+    for row in (boxes[:columns], boxes[columns:]):
+        for box in sorted(row, key=lambda b: b[1].start):
+            y, x = (slice(max(0, s.start * 4 - 8), s.stop * 4 + 8) for s in box)
+            cells.append(rgb[y, x])
+    return cells
+
+
+GLOW = {"fire": np.array([255.0, 158.0, 70.0]), "slime": np.array([190.0, 235.0, 90.0])}
+
+
+def cut_glowing(rgb: np.ndarray, glow: str | None) -> Image.Image:
+    """그림 하나를 떼어 낸다. 불과 점액 둘레의 번진 빛은 그 빛깔의 투명도로 바꾼다."""
+    background = np.median(np.concatenate([rgb[:6].reshape(-1, 3), rgb[-6:].reshape(-1, 3)]), 0)
+    distance = np.sqrt(((rgb - background) ** 2).sum(2))
+    # 그림 안쪽으로 비치는 배경. 회색으로 칠한 돌과 쇠는 배경색에서 조금 더 벗어나 있다
+    pockets, _ = ndi.label(distance < 9)
+    areas = np.bincount(pockets.ravel())
+    means = np.bincount(pockets.ravel(), distance.ravel()) / np.maximum(areas, 1)
+    holes = np.isin(pockets, [k for k in range(1, len(areas)) if areas[k] > 120 and means[k] < 5.2])
+    clear = holes | (distance < BACKGROUND_TOLERANCE)
+    halo = np.zeros_like(clear)
+    if glow:
+        axis = GLOW[glow] - background
+        amount = np.clip(((rgb - background) @ axis) / (axis @ axis), 0, 1)
+        off = np.sqrt(((rgb - (background + amount[..., None] * axis)) ** 2).sum(2))
+        halo = (off < 26) & (amount < 0.5)
+    labels, _ = ndi.label(clear | halo)
+    seeds = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1], labels[holes]]))
+    outside = np.isin(labels, seeds[seeds > 0])
+    solid, count = ndi.label(~outside)
+    areas = np.bincount(solid.ravel())
+    figure = np.isin(solid, [k for k in range(1, count + 1) if areas[k] > 60])
+    ink = INK - background
+    ratio = np.clip(((rgb - background) @ ink) / (ink @ ink), 0, 1)
+    rim = figure & ndi.binary_dilation(~figure, iterations=3)
+    mixed = rim & (np.sqrt(((rgb - (background + ratio[..., None] * ink)) ** 2).sum(2)) < 26)
+    alpha = figure.astype(float)
+    alpha[mixed] = np.clip((ratio[mixed] - 0.08) / 0.82, 0, 1)
+    color = rgb.copy()
+    color[mixed | ~figure] = INK
+    if glow:
+        lit = outside & halo & (amount > 0.03)
+        alpha[lit] = amount[lit]
+        color[lit | (outside & ~lit & ~mixed)] = GLOW[glow]
+    return Image.fromarray(np.dstack([color, alpha * 255]).round().astype(np.uint8))
+
+
+def site_cells(folder: str, number: int) -> list:
+    rgb = read(folder, number)
+    if number == 24: # 7번 매점의 붉은 십자는 쓸 수 없는 표장이라 흰 벽으로 지운다
+        region = rgb[1190:1300, 880:976]
+        red = ndi.binary_dilation(region[..., 0] - region[..., 1] > 40, iterations=3)
+        region[red] = np.median(region[~red], 0)
+    return grid_cells(rgb, 5)
+
+
+def sites(folder: str, names: list) -> None:
+    for name in names or SITES:
+        number, cells = SITES[name]
+        glow = {"campfire": "fire", "survivor_camp": "fire", "nest": "slime"}.get(name)
+        pictures = site_cells(folder, number)
+        for order, one in enumerate(cells, 1):
+            figure = trimmed(cut_glowing(pictures[one - 1], glow))
+            scale = min(SITE_FIT[0] / figure.width, SITE_FIT[1] / figure.height)
+            picture = place(scaled(figure, scale))
+            save(picture, "miniatures", f"poi_{name}_v4_{order:02d}.png")
+            if order == 1:
+                save(picture, "miniatures", f"poi_{name}.png") # 칸이 없는 화면에서 쓰는 01번의 복사본
+
+
+def tokens(folder: str) -> None:
+    figures = {}
+    for sheet, events in TOKENS.items():
+        rgb = np.asarray(Image.open(os.path.join(folder, sheet)).convert("RGB")).astype(float)
+        figures.update(zip(events, grid_cells(rgb, 4)))
+    for event, (number, one) in TOKENS_FROM_SITES.items():
+        figures[event] = site_cells(folder, number)[one - 1]
+    for event, picture in figures.items():
+        figure = trimmed(cut_glowing(picture, None))
+        figure = scaled(figure, TOKEN_FIT / max(figure.size))
+        canvas = Image.new("RGBA", (SIZE, SIZE), (*INK.astype(int), 0))
+        canvas.paste(figure, ((SIZE - figure.width) // 2, (SIZE - figure.height) // 2))
+        save(canvas, "tokens", f"token_{event}.png")
+
 
 SMEARED = {7, 8, 21} # 9번 칸 아래에 흰 얼룩이 남은 시트
 
@@ -317,3 +501,7 @@ if __name__ == "__main__":
         house(sys.argv[1])
     if job in ("", "tiles"):
         tiles(sys.argv[1], sys.argv[3:])
+    if job in ("", "sites"):
+        sites(sys.argv[1], sys.argv[3:])
+    if job in ("", "tokens"):
+        tokens(sys.argv[1])
