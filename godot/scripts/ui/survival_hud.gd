@@ -104,6 +104,7 @@ const MAINTENANCE_DURABILITY: int = 1
 const MAINTENANCE_MATERIAL_ID: String = "scrap_metal"
 const EVENT_ART_WIDTH_RATIO: float = 0.5 # 이벤트 창 그림의 화면 대비 최대 폭과 높이
 const EVENT_ART_HEIGHT_RATIO: float = 0.5
+const EVENT_ART_MANY_RATIO: float = 0.36 # 선택지가 넷 이상이면 그림을 줄여 선택지 칸을 넓힌다
 const EVENT_CHOICE_MIN_HEIGHT: float = 50.0
 const EVENT_RESULT_ITEM_ICON: float = 56.0
 const BACKPACK_POPUP_WIDTH: float = 620.0
@@ -2261,7 +2262,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	var check_res: Dictionary = {}
 	var pending_check_type: StringName = StringName(pending.get("check_type", &""))
 	if bool((pending["choices"][choice] as Dictionary).get("check", false)) and not is_trapped:
-		var check_opts: Dictionary = pending.get("check_options", {}) as Dictionary if pending.get("check_options", null) is Dictionary else {}
+		var check_opts: Dictionary = EventChoices.get_check_options(pending, choice)
 		var chk_v: Variant = foraging.call("roll_check", pending_check_type, check_opts, _game_state)
 		if chk_v is Dictionary:
 			check_res = chk_v as Dictionary
@@ -4177,14 +4178,14 @@ func _place_combat_popup(is_event: bool) -> void:
 
 ## 이벤트 창과 그 결과 창의 공통 배치: 왼쪽에 큰 16:9 그림, 오른쪽에 글. 세로 화면에서는 위아래로 쌓는다.
 ## 상단 바 아래부터 행동 버튼 자리까지 세로를 모두 쓴다.
-func _layout_event_window(panel: PanelContainer, body: BoxContainer, art_frame: Control, text_column: Control) -> void:
+func _layout_event_window(panel: PanelContainer, body: BoxContainer, art_frame: Control, text_column: Control, art_height_ratio: float = EVENT_ART_HEIGHT_RATIO) -> void:
 	var vp: Vector2 = _last_responsive_metrics["viewport_size"]
 	var margin: float = float(_last_responsive_metrics["margin"])
 	body.vertical = _is_compact_layout()
-	var art_w: float = vp.x - margin * 2.0 - 40.0 if body.vertical else minf(vp.x * EVENT_ART_WIDTH_RATIO, vp.y * EVENT_ART_HEIGHT_RATIO * 16.0 / 9.0)
+	var art_w: float = vp.x - margin * 2.0 - 40.0 if body.vertical else minf(vp.x * EVENT_ART_WIDTH_RATIO, vp.y * art_height_ratio * 16.0 / 9.0)
 	art_frame.custom_minimum_size = Vector2(roundf(art_w), roundf(art_w * 9.0 / 16.0))
 	art_frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	text_column.custom_minimum_size = Vector2(0.0 if body.vertical else roundf(clampf(vp.x - margin * 2.0 - 66.0 - art_w, 320.0, 660.0)), 0.0)
+	text_column.custom_minimum_size = Vector2(0.0 if body.vertical else roundf(clampf(vp.x - margin * 2.0 - 66.0 - art_w, 320.0, 660.0 if art_height_ratio >= EVENT_ART_HEIGHT_RATIO else 820.0)), 0.0)
 	var top: float = _get_clean_side_panel_top()
 	var area: Control = panel.get_parent() as Control
 	area.offset_top = top
@@ -6429,7 +6430,7 @@ func _add_event_choice(choice: StringName, meta: Dictionary, is_main: bool) -> v
 	_refresh_event_chance(chance, _get_event_success_pct(_pending_map_event, choice))
 	var detail: HFlowContainer = _create_event_flow(12)
 	root_box.add_child(detail)
-	_fill_event_choice_detail(detail, meta)
+	_fill_event_choice_detail(detail, choice, meta)
 	detail.visible = detail.get_child_count() > 0
 	_event_choice_views[choice] = {"root": root_box, "button": button, "costs": flow, "chance": chance, "detail": detail}
 
@@ -6492,14 +6493,14 @@ func _add_event_item_chip(parent: Control, cost: Dictionary) -> void:
 
 
 ## 버튼 아래 줄: 모자란 것, 판정 구성, 성공하면 바뀌는 것, 실패했을 때 더해지는 손해. 보상으로 나올 물건은 적지 않는다.
-func _fill_event_choice_detail(detail: Control, meta: Dictionary) -> void:
+func _fill_event_choice_detail(detail: Control, choice: StringName, meta: Dictionary) -> void:
 	var lack_format: String = "부족: %s"
 	for lack: Dictionary in meta.get("lacks", []) as Array: # 하나씩 나눠 놓아야 좁을 때 다음 줄로 넘어간다
 		var lack_text: String = "%s %d/%d" % [_get_event_item_name(lack), int(lack["have"]), int(lack["need"])]
 		_add_event_chip(detail, null, lack_format % lack_text, COLOR_WARN, false)
 		lack_format = "%s"
 	if bool(meta.get("check", false)):
-		_add_event_chip(detail, _load_cached_item_texture(DiceRollCard.FACE_PATH % 5), _format_event_check_preview(_pending_map_event), COLOR_MUTED, false)
+		_add_event_chip(detail, _load_cached_item_texture(DiceRollCard.FACE_PATH % 5), _format_event_check_preview(_pending_map_event, choice), COLOR_MUTED, false)
 	for note: String in meta.get("notes", []) as Array:
 		_add_event_chip(detail, null, note, COLOR_MUTED, false)
 	if meta.has("success"):
@@ -6555,7 +6556,7 @@ func _get_event_success_pct(event_offer: Dictionary, choice: StringName) -> int:
 	var meta: Dictionary = (event_offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
 	if meta.has("chance"):
 		return roundi(float(meta["chance"]) * 100.0)
-	var options: Dictionary = (event_offer.get("check_options", {}) as Dictionary).duplicate()
+	var options: Dictionary = EventChoices.get_check_options(event_offer, choice)
 	if not bool(meta.get("check", false)) or options.is_empty() or _foraging_system == null:
 		return -1
 	var wins: int = 0
@@ -9192,6 +9193,7 @@ func _refresh_event_choice_ui() -> void:
 		_event_choice_list.remove_child(old)
 		old.queue_free() # 방금 누른 버튼의 신호가 끝난 뒤에 지운다
 	_event_choice_views.clear()
+	_event_choice_list.add_theme_constant_override("separation", 10 if choices.size() < 4 else 6) # 선택지가 많으면 조금 붙여 화면 안에 담는다
 	for choice: StringName in choices:
 		_add_event_choice(choice, choices[choice], _event_choice_views.is_empty())
 	_layout_event_choice_box()
@@ -9221,8 +9223,8 @@ func _get_stat_label(stat: String) -> String:
 
 
 ## 선택지에 적는 판정 구성. 실제 굴림과 같은 계산(roll_check)을 쓴다.
-func _format_event_check_preview(event_offer: Dictionary) -> String:
-	var options: Dictionary = (event_offer.get("check_options", {}) as Dictionary).duplicate()
+func _format_event_check_preview(event_offer: Dictionary, choice: StringName) -> String:
+	var options: Dictionary = EventChoices.get_check_options(event_offer, choice)
 	if not options.has("bonus_items") or _foraging_system == null:
 		return ""
 	options["forced_die"] = 1
@@ -9288,7 +9290,7 @@ func _layout_event_choice_box() -> void:
 	var body_size: int = clampi(roundi(float(MIN_FONT_SIZE) * float(_last_responsive_metrics["scale_factor"]) * 1.4), 15, 24)
 	_event_desc_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size))
 	_event_hint_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size - 3))
-	_layout_event_window(_event_choice_box, _event_body, _event_art_frame, _event_text_column)
+	_layout_event_window(_event_choice_box, _event_body, _event_art_frame, _event_text_column, EVENT_ART_HEIGHT_RATIO if _event_choice_views.size() < 4 else EVENT_ART_MANY_RATIO)
 	if _event_body.vertical:
 		return
 	# 그림 밑 설명이 길면 창이 화면 밖으로 밀려나지 않을 때까지 글자를 줄인다

@@ -8,7 +8,7 @@ extends RefCounted
 ##   "effect": 고르면 언제나 바뀌는 값 {EFFECT_KEYS}. stress는 내부 값이라 +가 정신력 감소다. noise는 크기,
 ##   "items": 써 버리는 물건 {id: 수}, "needs": 가지고만 있으면 되는 물건 {id: 수},
 ##   "forced": true면 비용이 모자라도 고를 수 있다 (피할 수 없는 상황),
-##   "check": true면 offer의 check_options로 주사위를 굴린다. "chance"는 주사위가 없는 확률(0~1),
+##   "check": true면 offer의 check_options로 주사위를 굴린다. "dc"가 있으면 목표값만 바꾼다. "chance"는 주사위가 없는 확률(0~1),
 ##   "reward": {"cards", "pool"(하나만)} 고르기 전에는 화면에 내지 않는다, "relic": 유물 확률,
 ##   "trap": {"chance", "text", 손해...}, "approach": 적이 다가올 확률,
 ##   "notes" / "success" / "fail": 화면에 적는 글. fail은 {손해..., "texts"}
@@ -28,6 +28,15 @@ static func normalize(choices: Dictionary, choice: StringName) -> StringName:
 	if choices.has(key):
 		return key
 	return &"safe" if choices.has(&"safe") else StringName(choices.keys().back())
+
+
+## 이 선택지에서 굴릴 판정 설정. 선택지에 목표값이 따로 있으면 그것을 쓴다.
+static func get_check_options(offer: Dictionary, choice: StringName) -> Dictionary:
+	var options: Dictionary = (offer.get("check_options", {}) as Dictionary).duplicate()
+	var meta: Dictionary = (offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
+	if meta.has("dc"):
+		options["dc"] = int(meta["dc"])
+	return options
 
 
 ## 화면에 적는 부호로 바꾼 값. 정신력만 내부 값과 부호가 반대다.

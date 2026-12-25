@@ -385,6 +385,7 @@ const ITEM_EFFECTS: Dictionary = {
 # - threat: 타일 정보창·마커에 쓰는 예상 위협도(low/medium/high)
 # - choices: 화면에 나오는 순서. 피할 수 없는 상황은 1개, 보통 2개, 물건으로 다른 길이 열리면 3개 이상이다.
 # - 피할 수 있는 이벤트에는 비용이 없는 선택지가 꼭 하나 있다. 가진 것이 하나도 없어도 막히지 않는다.
+# - gamble은 큰 도박이다. 판정 목표(dc)와 실패 손해(fail)를 따로 갖고, 비용과 보상이 모두 크다. 실패하면 싸우는 적은 그 이벤트의 EVENT_CHECKS와 같아야 한다.
 # - 상자를 여는 선택지에는 아주 드물게 함정(trap)이 있다. 확률은 화면에 적지 않는다.
 # V2-20 이동 중 스폰
 const MOVE_SPAWN_BASE_CHANCE: float = 0.10
@@ -392,6 +393,8 @@ const MOVE_SPAWN_ROAD_BONUS: float = 0.05
 const MOVE_SPAWN_TRACES_BONUS: float = 0.05 # 흔적이 한도의 절반 이상일 때
 const MOVE_SPAWN_FIRST_DAY: int = 2
 const EVENT_THREAT_LABELS: Dictionary = {&"low": "낮음", &"medium": "보통", &"high": "높음"}
+const HARDCORE_TRAP_MULT: float = 2.0 # 하드코어에서만 함정이 잦아진다
+const TRAP_CHANCE_MAX: float = 0.15
 const EVENT_APPROACH_FAIL_MULT: float = 2.0 # 판정에 성공하면 적이 오지 않고, 실패하면 확률이 두 배가 된다
 
 # STAT-03 판정: 주사위(1~6) + 스탯 + 가진 아이템 중 가장 큰 보정 1개 >= dc 이면 풀 보상. check가 true인 선택지에서 굴린다.
@@ -428,13 +431,13 @@ const MAP_EVENTS: Dictionary = {
 		"id": &"supply_cache",
 		"title": "보급품 캐시",
 		"description": "무너진 창고 틈에 보급 상자가 보입니다. 잔해를 치워야 열 수 있고, 누가 손댄 흔적도 있습니다.",
-		"weight": 40,
+		"weight": 34,
 		"threat": &"medium",
 		"choices": {
 			&"risky": {
-				"label": "열어본다", "check": true, "effect": {"hp": -4, "stress": 2, "hunger": -2},
-				"reward": {"cards": ["bandage"], "pool": ["canned_food", "water_bottle", "chocolate"]}, "relic": 0.20, "approach": 0.35,
-				"trap": {"chance": 0.05, "hp": -12, "noise": 2, "text": "뚜껑에 걸린 철사가 끊어지며 못이 튀었습니다."},
+				"label": "열어본다", "check": true, "effect": {"hp": -6, "stress": 3, "hunger": -3},
+				"reward": {"cards": ["bandage", "canned_food"], "pool": ["water_bottle", "ration_pack", "medkit", "knife"]}, "relic": 0.20, "approach": 0.45,
+				"trap": {"chance": 0.05, "hp": -16, "noise": 2, "text": "뚜껑에 걸린 철사가 끊어지며 못이 튀었습니다."},
 			},
 			&"safe": {"label": "열어보지 않는다"},
 		},
@@ -443,7 +446,7 @@ const MAP_EVENTS: Dictionary = {
 		"id": &"noise_trap",
 		"title": "소음 함정",
 		"description": "발목에 철사가 걸렸습니다. 조금만 당겨도 매달린 깡통이 쏟아질 것 같습니다.",
-		"weight": 35,
+		"weight": 15,
 		"threat": &"medium",
 		"choices": {
 			&"risky": {
@@ -456,12 +459,12 @@ const MAP_EVENTS: Dictionary = {
 		"id": &"radio_clue",
 		"title": "비상 무전",
 		"description": "잡음 섞인 비상 무전 신호가 잡힙니다.",
-		"weight": 25,
+		"weight": 18,
 		"threat": &"low",
 		"choices": {
 			&"risky": {
-				"label": "응답을 보낸다", "check": true, "effect": {"stress": -12, "thirst": -2, "noise": 2},
-				"reward": {"cards": ["radio_clue", "chocolate"]}, "relic": 0.15,
+				"label": "응답을 보낸다", "check": true, "effect": {"stress": -12, "thirst": -2, "noise": 3},
+				"reward": {"cards": ["radio_clue", "chocolate"], "pool": ["signal_flare", "smoke_bomb", "ammo_box"]}, "relic": 0.20,
 			},
 			&"repair": {
 				"label": "안테나를 고쳐 조용히 교신한다", "items": {"duct_tape": 1}, "effect": {"stress": -12, "thirst": -2},
@@ -474,17 +477,22 @@ const MAP_EVENTS: Dictionary = {
 		"id": &"abandoned_car",
 		"title": "방치 차량",
 		"description": "문이 반쯤 열린 차량이 길가에 버려져 있습니다. 잠긴 트렁크에서 무언가 덜그럭거립니다.",
-		"weight": 20,
+		"weight": 22,
 		"threat": &"medium",
 		"art_path": "res://art/items/card_crowbar.png",
 		"choices": {
 			&"risky": {
-				"label": "트렁크를 힘으로 연다", "check": true, "effect": {"hp": -3, "noise": 3},
-				"reward": {"cards": ["duct_tape"], "pool": ["crowbar", "rope", "matches"]}, "approach": 0.35, "trap": EVENT_TRUNK_TRAP,
+				"label": "트렁크를 힘으로 연다", "check": true, "effect": {"hp": -5, "noise": 3},
+				"reward": {"cards": ["duct_tape", "scrap_metal"], "pool": ["crowbar", "axe", "torch"]}, "relic": 0.10, "approach": 0.40, "trap": EVENT_TRUNK_TRAP,
 			},
 			&"pry": {
 				"label": "지렛대로 조용히 연다", "needs": {"crowbar": 1}, "effect": {"hunger": -2, "noise": 1},
 				"reward": {"cards": ["duct_tape"], "pool": ["crowbar", "rope", "matches"]}, "trap": EVENT_TRUNK_TRAP,
+			},
+			&"gamble": {
+				"label": "차를 통째로 뜯어낸다", "check": true, "dc": 9, "effect": {"hp": -8, "hunger": -6, "ap": -1, "noise": 5},
+				"reward": {"cards": ["ammo_box", "duct_tape", "scrap_metal"], "pool": ["pistol", "shotgun", "hunting_rifle", "medkit"]}, "relic": 0.25, "approach": 0.60,
+				"fail": {"keep": [2], "hp": -10, "noise": 2},
 			},
 			&"safe": {"label": "열지 않고 겉만 살핀다", "reward": {"cards": ["scrap_metal"]}},
 		},
@@ -493,17 +501,21 @@ const MAP_EVENTS: Dictionary = {
 		"id": &"checkpoint",
 		"title": "검문소 잔해",
 		"description": "바리케이드 너머로 인기척이 납니다.",
-		"weight": 12,
+		"weight": 16,
 		"threat": &"high",
 		"art_path": "res://art/pois/card_checkpoint.png",
 		"choices": {
 			&"risky": {
-				"label": "안쪽 막사로 숨어든다", "check": true, "effect": {"stress": 4, "thirst": -1, "noise": 1},
-				"reward": {"cards": ["medkit", "ration_pack"]}, "relic": 0.15,
+				"label": "안쪽 막사로 숨어든다", "check": true, "effect": {"stress": 6, "thirst": -2, "noise": 1},
+				"reward": {"cards": ["medkit", "ration_pack"]}, "relic": 0.20,
 			},
 			&"trade": {"label": "먹을 것을 건네고 바꾼다", "items": {"canned_food": 1}, "effect": {"stress": 2}, "reward": {"cards": ["medkit"]}},
-			&"search": {"label": "바깥 초소만 뒤진다", "effect": {"stress": 2, "hunger": -1}, "reward": {"cards": ["bandage"]}},
-			&"safe": {"label": "조용히 돌아간다"},
+			&"gamble": {
+				"label": "잠긴 무기고를 턴다", "check": true, "dc": 8, "effect": {"stress": 12, "thirst": -4, "ap": -1, "noise": 2},
+				"reward": {"cards": ["ammo_box", "medkit", "ration_pack"], "pool": ["pistol", "shotgun", "hunting_rifle"]}, "relic": 0.30,
+				"fail": {"keep": [], "hp": -12, "noise": 2, "enemy": &"raider", "enemy_label": "약탈자"},
+			},
+			&"safe": {"label": "바깥 초소만 훑고 돌아간다", "reward": {"cards": ["bandage"]}},
 		},
 	},
 	&"hunting_trail": {
@@ -515,6 +527,11 @@ const MAP_EVENTS: Dictionary = {
 		"art_path": "res://art/items/card_snare.png",
 		"choices": {
 			&"risky": {"label": "끝까지 쫓는다", "check": true, "effect": {"hunger": -3, "thirst": -3}, "reward": {"cards": ["dried_meat", "dried_meat"]}},
+			&"gamble": {
+				"label": "굴속까지 쫓아 들어간다", "check": true, "dc": 8, "effect": {"hp": -5, "stress": 6, "hunger": -6, "thirst": -6},
+				"reward": {"cards": ["dried_meat", "dried_meat", "dried_meat", "hide", "hide"], "pool": ["winter_coat", "hunting_rifle", "axe"]}, "relic": 0.20,
+				"fail": {"keep": [], "hp": -12, "enemy": &"feral_dog", "enemy_label": "야생 들개"},
+			},
 			&"ambush": {"label": "덫을 놓고 기다린다", "needs": {"snare": 1}, "effect": {"ap": -1, "traces": 1}, "reward": {"cards": ["dried_meat", "dried_meat"]}},
 			&"safe": {"label": "주변만 가볍게 둘러본다", "effect": {"stress": -2}, "reward": {"cards": ["wild_berry"]}},
 		},
@@ -527,7 +544,7 @@ const MAP_EVENTS: Dictionary = {
 		"threat": &"low",
 		"art_path": "res://art/pois/card_camp_ruin.png",
 		"choices": {
-			&"risky": {"label": "남은 짐을 뒤진다", "check": true, "effect": {"stress": 4, "infection": 2}, "reward": {"cards": ["matches", "cloth"]}, "relic": 0.10},
+			&"risky": {"label": "남은 짐을 뒤진다", "check": true, "effect": {"stress": 5, "infection": 3}, "reward": {"cards": ["matches", "cloth"], "pool": ["torch", "canned_food", "tent"]}, "relic": 0.15},
 			&"fire": {"label": "모닥불을 되살려 쉰다", "items": {"branch": 1}, "effect": {"stress": -20, "traces": 1}},
 			&"safe": {"label": "잠시 숨을 고른다", "effect": {"stress": -7}},
 		},
@@ -540,7 +557,7 @@ const MAP_EVENTS: Dictionary = {
 		"threat": &"low",
 		"art_path": "res://art/items/card_water_bottle.png",
 		"choices": {
-			&"risky": {"label": "우물 안으로 내려간다", "check": true, "effect": {"hp": -4, "infection": 3}, "reward": {"cards": ["water_bottle", "purification_tablet"]}},
+			&"risky": {"label": "우물 안으로 내려간다", "check": true, "effect": {"hp": -5, "infection": 4}, "reward": {"cards": ["water_bottle", "purification_tablet"], "pool": ["water_bottle", "rope", "grappling_hook"]}},
 			&"bucket": {"label": "밧줄로 두레박을 내린다", "needs": {"rope": 1}, "effect": {"hunger": -2}, "reward": {"cards": ["water_bottle"]}},
 			&"safe": {"label": "고인 윗물만 떠 마신다", "effect": {"thirst": 15, "infection": 1}},
 		},
@@ -549,7 +566,7 @@ const MAP_EVENTS: Dictionary = {
 		"id": &"signal_flare",
 		"title": "구조대 상자",
 		"description": "구조대 표식이 찍힌 상자 옆에 신호 발사기가 놓여 있습니다.",
-		"weight": 10,
+		"weight": 14,
 		"threat": &"medium",
 		"art_path": "res://assets/events/event_signal.png",
 		"choices": {
@@ -559,7 +576,12 @@ const MAP_EVENTS: Dictionary = {
 			},
 			&"risky": {
 				"label": "발사기로 신호를 쏜다", "check": true, "effect": {"stress": -10, "noise": 4},
-				"reward": {"cards": ["radio_clue", "ration_pack"]}, "relic": 0.10, "approach": 0.50,
+				"reward": {"cards": ["radio_clue", "ration_pack"]}, "relic": 0.15, "approach": 0.50,
+			},
+			&"gamble": {
+				"label": "신호탄을 모두 쏘아 보급을 부른다", "check": true, "dc": 8, "effect": {"stress": 6, "hunger": -4, "noise": 7},
+				"reward": {"cards": ["ration_pack", "medkit", "ammo_box", "antibiotics"], "pool": ["ration_pack", "syringe", "pistol"]}, "relic": 0.25, "approach": 0.75,
+				"fail": {"keep": [0], "hp": -8, "noise": 1},
 			},
 			&"safe": {"label": "열어보지 않는다"},
 		},
@@ -568,13 +590,18 @@ const MAP_EVENTS: Dictionary = {
 		"id": &"quarantine_crate",
 		"title": "구호품 낙하",
 		"description": "격리 표식이 붙은 구호품 상자가 낙하산에 걸려 있습니다. 봉인 틈에서 시큼한 냄새가 납니다.",
-		"weight": 10,
+		"weight": 14,
 		"threat": &"high",
 		"art_path": "res://assets/events/event_cache.png",
 		"choices": {
 			&"risky": {
-				"label": "봉인을 뜯고 열어본다", "check": true, "effect": {"hp": -4, "infection": 6, "noise": 2},
-				"reward": {"cards": ["antibiotics", "medkit"]}, "relic": 0.15, "approach": 0.50, "trap": EVENT_GAS_TRAP,
+				"label": "봉인을 뜯고 열어본다", "check": true, "effect": {"hp": -5, "infection": 8, "noise": 2},
+				"reward": {"cards": ["antibiotics", "medkit"]}, "relic": 0.20, "approach": 0.50, "trap": EVENT_GAS_TRAP,
+			},
+			&"gamble": {
+				"label": "맨손으로 냉장함까지 부순다", "check": true, "dc": 9, "effect": {"hp": -8, "infection": 14, "noise": 4},
+				"reward": {"cards": ["medkit", "antibiotics", "syringe", "antibiotics"], "pool": ["medkit", "syringe", "ration_pack"]}, "relic": 0.30, "approach": 0.60, "trap": EVENT_GAS_TRAP,
+				"fail": {"keep": [1], "hp": -8, "infection": 10},
 			},
 			&"clean": {
 				"label": "소독하고 천천히 연다", "items": {"disinfectant": 1}, "effect": {"hunger": -2, "infection": 2, "noise": 1},
@@ -2438,8 +2465,10 @@ static func is_event_fit_for_terrain(event_id: StringName, terrain: StringName) 
 	return not EVENT_TERRAINS.has(event_id) or (EVENT_TERRAINS[event_id] as Array).has(terrain)
 
 
-static func get_event_check_fail(event_id: StringName) -> Dictionary:
-	return (EVENT_CHECKS.get(event_id, {}) as Dictionary).get("fail", {}) as Dictionary
+## 판정에 실패했을 때의 손해. 선택지가 따로 정해 두었으면(큰 도박) 그것을 쓴다.
+static func get_event_check_fail(event_id: StringName, choice: StringName = &"") -> Dictionary:
+	var own: Dictionary = get_event_choice(event_id, choice)
+	return own["fail"] if own.has("fail") else (EVENT_CHECKS.get(event_id, {}) as Dictionary).get("fail", {}) as Dictionary
 
 
 ## roll_check()에 넘길 판정 설정. 판정이 없는 이벤트는 빈 Dictionary.
@@ -2462,8 +2491,9 @@ static func get_event_choice(event_id: StringName, choice: StringName) -> Dictio
 
 
 ## 판정에 실패했을 때 화면에 적는 글. 무엇을 놓치는지는 적지 않는다.
-static func _build_event_fail(event_id: StringName, meta: Dictionary) -> Dictionary:
-	var fail: Dictionary = get_event_check_fail(event_id).duplicate(true)
+static func _build_event_fail(event_id: StringName, choice: StringName) -> Dictionary:
+	var meta: Dictionary = get_event_choice(event_id, choice)
+	var fail: Dictionary = get_event_check_fail(event_id, choice).duplicate(true)
 	var texts: Array[String] = ["얻는 것 없음" if (fail["keep"] as Array).is_empty() else "일부만 얻음"]
 	if fail.has("enemy"):
 		texts.append("%s 전투" % fail["enemy_label"])
@@ -2493,9 +2523,9 @@ func roll_map_event_offer(
 
 	var def: Dictionary = MAP_EVENTS[chosen_id] as Dictionary
 	var offer_choices: Dictionary = (def["choices"] as Dictionary).duplicate(true)
-	for meta: Dictionary in offer_choices.values():
-		if bool(meta.get("check", false)):
-			meta["fail"] = _build_event_fail(chosen_id, meta)
+	for choice: StringName in offer_choices:
+		if bool((offer_choices[choice] as Dictionary).get("check", false)):
+			offer_choices[choice]["fail"] = _build_event_fail(chosen_id, choice)
 	return {
 		"triggered": true,
 		"reason": &"",
@@ -2522,6 +2552,13 @@ func get_tile_event_offer(coord: Vector2i, trigger_source: StringName = &"move")
 	return roll_map_event_offer(coord, trigger_source, event_id)
 
 
+## 함정일 확률. 하드코어에서는 두 배쯤 잦다. 화면에는 적지 않는다.
+func get_trap_chance(event_id: StringName, choice: StringName, game_state_override: Node = null) -> float:
+	var chance: float = float((get_event_choice(event_id, choice).get("trap", {}) as Dictionary).get("chance", 0.0))
+	var state: Node = _resolve_game_state(game_state_override)
+	return minf(TRAP_CHANCE_MAX, chance * HARDCORE_TRAP_MULT) if state != null and state.get("difficulty") == &"hardcore" else chance
+
+
 ## 이 상자가 함정인지. 지도와 칸으로 정해지는 난수라 저장·로드로 다시 열어도 결과가 같다.
 func is_event_trapped(event_id: StringName, choice: StringName, coord: Vector2i, forced_roll: float = -1.0) -> bool:
 	var trap: Dictionary = get_event_choice(event_id, choice).get("trap", {}) as Dictionary
@@ -2532,7 +2569,7 @@ func is_event_trapped(event_id: StringName, choice: StringName, coord: Vector2i,
 		var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 		rng.seed = hash([_hex_grid.map_seed if _hex_grid != null else 0, coord.x, coord.y, String(event_id), "event_trap"])
 		roll = rng.randf()
-	return roll < float(trap["chance"])
+	return roll < get_trap_chance(event_id, choice)
 
 
 ## 고른 선택지의 결과를 적용한다. 화면에 적힌 값(effect, items)과 같은 데이터를 쓴다.
@@ -2560,7 +2597,7 @@ func resolve_map_event(
 		return {"triggered": false, "ok": false, "reason": &"missing_materials", "event_id": event_id}
 	var trap: Dictionary = meta.get("trap", {}) as Dictionary if is_trapped else {}
 	var is_failed: bool = trap.is_empty() and bool(meta.get("check", false)) and not check_success
-	var fail: Dictionary = get_event_check_fail(event_id) if is_failed else {}
+	var fail: Dictionary = get_event_check_fail(event_id, choice_key) if is_failed else {}
 
 	var reward: Dictionary = meta.get("reward", {}) as Dictionary
 	var card_ids: Array = (reward.get("cards", []) as Array).duplicate()

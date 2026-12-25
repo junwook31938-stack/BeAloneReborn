@@ -709,6 +709,31 @@ func _initialize() -> void:
     var marsh_back = hex_script.new()
     assert(marsh_back.import_tile_progress(JSON.parse_string(JSON.stringify(marsh_grid.export_tile_progress()))), "습지 세이브 불러오기 실패")
     assert(marsh_back.get_poi_type(Vector2i(1, 0)) == &"house" and marsh_back.get_poi_type(Vector2i(2, 0)).is_empty(), "이미 본 습지의 집은 남고, 못 본 습지의 집은 사라져야 함")
+    # 시설과 이벤트는 드문드문 있고(100칸에 14~25개), 그래도 시작 지점 가까이에 들를 곳과 물이 있으며 연구소는 꼭 있다
+    var spread_gs = load("res://scripts/core/game_state.gd").new()
+    spread_gs.reset_state(false)
+    spread_gs.day = 10
+    var spread_tiles: int = 0
+    var spread_sites: int = 0
+    for spread_seed: int in range(6):
+        var spread = hex_script.new(spread_gs)
+        spread.dynamic_expansion_enabled = true
+        spread.generate_demo_map(3, 3000 + spread_seed)
+        spread.expand_around(Vector2i.ZERO, 11)
+        var near_sites: int = 0
+        var has_water: bool = false
+        var has_lab: bool = false
+        for sp: Vector2i in spread.get_all_coords():
+            var site_count: int = int(not spread.get_active_event_id(sp).is_empty()) + int(not spread.get_poi_type(sp).is_empty())
+            var is_near: bool = hex_script.hex_distance(Vector2i.ZERO, sp) <= 5
+            spread_tiles += 1
+            spread_sites += site_count
+            near_sites += site_count if is_near else 0
+            has_water = has_water or hex_script.hex_distance(Vector2i.ZERO, sp) <= 6 and spread.is_near_river(sp) and spread.is_passable(sp)
+            has_lab = has_lab or spread.get_poi_type(sp) == &"lab"
+        assert(near_sites >= 3 and has_water and has_lab, "시작 지점 둘레가 비어 있음: 시드 %d 들를 곳 %d 물 %s 연구소 %s" % [spread_seed, near_sites, has_water, has_lab])
+    assert(spread_sites * 100 > spread_tiles * 14 and spread_sites * 100 < spread_tiles * 25, "시설·이벤트 밀도 오류: %d/%d" % [spread_sites, spread_tiles])
+    spread_gs.free()
     print("[PASS] 시설·이벤트 지형 적합성 확인: %s" % [site_counts])
     print("[PASS] 특수 타일 11종 배치·발견 정신력·방향 힌트 확인")
     print("[PASS] 캠프파이어 타일 직렬화 및 일차·흔적 기반 동적 적 스폰 확인")
