@@ -2144,6 +2144,7 @@ func _initialize() -> void:
 	await _test_night_cold_preview(gs_script, hud_script)
 	await _test_horde_memory(gs_script, hud_script)
 	await _test_tracker_arrows(gs_script, hud_script)
+	await _test_morning_save(gs_script, hud_script)
 	_test_threat_rules(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
@@ -6420,6 +6421,33 @@ func _test_tracker_arrows(gs_script: GDScript, hud_script: GDScript) -> void:
 			assert(not grid.get_hostile_entity_at(shown[-1]).is_empty(), "흔적 %d, %s의 약탈자가 화살표와 다르게 움직임: %s" % [level, from, shown])
 	_free_board(board)
 	print("[PASS] 흔적을 따라오는 약탈자의 예상 화살표 확인")
+
+
+# 아침 자동 저장에는 밤사이 사라진 먼 적과 새로 나타난 적이 모두 반영된다
+func _test_morning_save(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script, 8)
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var hud = board["hud"]
+	grid.dynamic_expansion_enabled = false
+	_reset_nest_board(board, {})
+	var far: Vector2i = Vector2i(HexGrid.DESPAWN_DISTANCE + 1, 0)
+	grid.set_tile(far, &"plain", HexGrid.VisibilityState.EXPLORED)
+	grid.set_tile_entity(far, &"zombie", "좀비", "낮음")
+	hud.enable_auto_save(true, TEST_SAVE_PATH)
+	gs.day = 3
+	hud._finish_turn()
+	var living: Array = grid.get_hostile_entities().map(func(entry: Dictionary) -> Vector2i: return entry["coord"])
+	assert(not living.is_empty() and not living.has(far), "아침에 새 적이 나타나고 먼 적은 사라져야 함: %s" % [living])
+	assert(bool(hud.trigger_load(TEST_SAVE_PATH).get("ok", false)), "아침 저장을 불러오지 못함")
+	var loaded: Array = hud._resolve_active_hex_grid().get_hostile_entities().map(func(entry: Dictionary) -> Vector2i: return entry["coord"])
+	living.sort()
+	loaded.sort()
+	assert(loaded == living, "이어하기의 적이 저장할 때와 다름: %s / %s" % [loaded, living])
+	hud.enable_auto_save(false)
+	_free_board(board)
+	_cleanup_file(TEST_SAVE_PATH)
+	print("[PASS] 아침 자동 저장의 적 확인")
 
 
 # 첫 플레이 안내: 쉬움의 첫 3일에만, 한 번에 하나씩, 알려 준 행동을 하면 다음으로 넘어간다

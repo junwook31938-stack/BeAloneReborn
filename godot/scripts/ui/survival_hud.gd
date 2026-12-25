@@ -1264,7 +1264,6 @@ func _finish_turn() -> int:
 	if night_grid != null and _is_player_alive():
 		_log_special_effect(SpecialTiles.apply_stay(night_grid, _game_state, next_day))
 
-	var autosave_res: Dictionary = _handle_sleep_autosave()
 	var after_vitals: Dictionary = _game_state.call("get_vitals") as Dictionary if _game_state.has_method("get_vitals") else {}
 
 	var spawned_enemies: Array[Dictionary] = []
@@ -1273,6 +1272,7 @@ func _finish_turn() -> int:
 			night_grid.despawn_far_enemies()
 		spawned_enemies = _spawn_dynamic_map_enemies_on_turn_end(next_day)
 	_last_enemy_turn_report["spawned"] = spawned_enemies
+	var autosave_res: Dictionary = _handle_sleep_autosave() # 먼 적을 지우고 새 적을 놓은 뒤에 저장해야 이어해도 같다
 
 	_last_sleep_summary = {
 		"day": next_day,
