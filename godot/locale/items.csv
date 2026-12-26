@@ -52,7 +52,7 @@ ITEM_SYRINGE_DESC,"체력 +30·감염 -25\n응급 주사","+30 HP, -25 Infection
 ITEM_RAW_MEAT_NAME,생고기,Raw Meat,生肉
 ITEM_RAW_MEAT_DESC,"허기 +12 · 감염 +8\n식중독 위험 · 구우면 안전","+12 Hunger · +8 Infection\nFood poisoning risk · Safe cooked","空腹 +12 · 感染 +8\n食中毒の危険 · 焼けば安全"
 ITEM_HIDE_NAME,가죽,Animal Hide,毛皮
-ITEM_HIDE_DESC,"외투와 재킷 재료\n외투 3장, 재킷 2장","Coat and jacket material\nCoat 3, jacket 2","コートと上着の素材\nコート3枚・上着2枚"
+ITEM_HIDE_DESC,"가죽 재킷 재료\n2장 + 천 + 밧줄","Leather jacket material\n2 + cloth + rope","革の上着の素材\n2枚＋布＋ロープ"
 ITEM_AXE_NAME,도끼,Axe,斧
 ITEM_AXE_DESC,"잘 빗나감\n무거운 근접 무기","Often misses\nHeavy melee weapon","外れやすい\n重い近接武器"
 ITEM_PISTOL_NAME,권총,Pistol,拳銃
