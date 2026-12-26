@@ -53,7 +53,7 @@ const CHECK_PRESETS: Dictionary = {
 		"stat_label": "근력",
 		"dc": 7,
 		"tool_ids": ["crowbar", "axe", "spear", "knife", "scrap_knife"],
-		"item_ids": ["rope", "wood_log"],
+		"item_ids": ["rope"],
 	},
 	&"disarm_device": {
 		"label": "장치 해제",

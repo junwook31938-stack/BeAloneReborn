@@ -225,7 +225,8 @@ var last_witness_count: int = 0 # 마지막 이동에서 플레이어가 숲으�
 var last_approach_trap: Dictionary = {} # 마지막 approach_player에서 덫을 밟은 결과 (_spring_trap 참고)
 var last_ruins_ambush: bool = false # 방금 이동에서 폐허에 숨어 있던 좀비가 나왔는지
 var last_scout_count: int = 0 # 방금 이동에서 풍차로 새로 드러난 칸 수
-var last_river_crossing: Dictionary = {} # 마지막 이동이 도하였으면 {"river", "item_id", "broke"}
+var last_river_crossing: Dictionary = {} # 마지막 이동이 도하였으면 {"river", "item_id"}
+var last_move_left_fire: bool = false # 마지막 이동으로 떠난 칸의 모닥불이 꺼졌는지
 var last_player_coord: Vector2i = Vector2i.ZERO
 var animal_trail: Dictionary = {} # 토끼·사슴 발자국 한 줄기 (HuntingSystem 참고)
 var next_trail_day: int = 0 # 이 날부터 새 발자국을 찾을 수 있다
@@ -251,7 +252,6 @@ var map_seed: int = 2026
 var dynamic_expansion_enabled: bool = true
 
 # 적 출현량. 개발자 모드 밸런스 패널에서 바꿀 수 있다 (GameState.BALANCE_PARAMS)
-const CAMPFIRE_NIGHTS: int = 3 # 설치한 모닥불이 버티는 밤의 수
 const ENEMY_CAP_MIN: int = 6
 const ENEMY_CAP_MAX: int = 11
 const ENEMY_SPAWN_PER_TURN: int = 2
@@ -275,10 +275,11 @@ const WANDER_SPAWN_CHANCE: float = 0.04 # 새로 밝혀지는 칸에 배회하�
 const WANDER_SPAWN_FIRST_DAY: int = 2
 const ENEMY_DETECT_RANGE: int = 3
 const LAST_SEEN_SEARCH_STEPS: int = 12 # 목격한 숲까지 걸어갈 수 있는지 찾아보는 최대 걸음 수
-# 강을 건너는 도구. 앞에 있는 것부터 쓴다. wears: 쓸 때마다 내구도가 1 줄어든다
+# 강을 건너는 도구. 앞에 있는 것부터 쓰고, 쓰면 없어진다
+const NO_LANDING: Vector2i = Vector2i(999999, 999999)
 const RIVER_CROSS_TOOLS: Array[Dictionary] = [
-	{"id": "grappling_hook", "ap": 2, "wears": false, "climbs": true},
-	{"id": "raft", "ap": 1, "wears": true},
+	{"id": "raft", "ap": 1},
+	{"id": "grappling_hook", "ap": 2, "climbs": true},
 ]
 
 # key: Vector2i(q, r) -> value: {"coord", "terrain", "visibility", "visit_count", "poi_type", "drop_count", "depleted", ...}
@@ -1279,36 +1280,24 @@ func find_safe_retreat_coord(from_coord: Vector2i, preferred_coord: Vector2i = V
 	return from_coord
 
 
-## 타일 모닥불 설치 상태 설정/조회. nights는 앞으로 불이 버티는 밤의 수다.
-func set_tile_campfire(coord: Vector2i, enabled: bool = true, nights: int = CAMPFIRE_NIGHTS) -> bool:
+## 타일 모닥불 설치 상태 설정/조회. 불은 그 칸에 머무는 동안 계속 타고, 떠나면 꺼진다.
+func set_tile_campfire(coord: Vector2i, enabled: bool = true) -> bool:
 	if not _tiles.has(coord):
 		return false
 	var tile: Dictionary = _tiles[coord] as Dictionary
 	tile["has_campfire"] = enabled
-	tile["campfire_nights"] = maxi(1, nights) if enabled else 0
 	if coord == player_coord:
 		_sync_fire_state(_resolve_game_state(null))
 	grid_changed.emit()
 	return true
 
 
-func get_campfire_nights(coord: Vector2i) -> int:
-	return int((_tiles[coord] as Dictionary).get("campfire_nights", 0)) if _tiles.has(coord) else 0
-
-
-## 하룻밤이 지나면 불이 한 단계 사그라든다. 다 탄 불은 사라지고, 꺼진 칸들을 돌려준다. 생존자 캠프의 불은 꺼지지 않는다.
-func pass_campfire_night() -> Array[Vector2i]:
-	var burnt_out: Array[Vector2i] = []
-	for coord: Vector2i in _tiles:
-		if not has_tile_campfire(coord) or TradeSystem.get_kind(self, coord) == TradeSystem.CAMP:
-			continue
-		var left: int = get_campfire_nights(coord) - 1
-		(_tiles[coord] as Dictionary)["campfire_nights"] = left
-		if left <= 0:
-			burnt_out.append(coord)
-	for coord: Vector2i in burnt_out:
-		set_tile_campfire(coord, false)
-	return burnt_out
+## 플레이어가 떠난 칸의 불을 끈다. 생존자 캠프의 불은 남는다. 껐으면 true.
+func _put_out_left_campfire(coord: Vector2i) -> bool:
+	if coord == player_coord or not has_tile_campfire(coord) or TradeSystem.get_kind(self, coord) == TradeSystem.CAMP:
+		return false
+	(_tiles[coord] as Dictionary)["has_campfire"] = false
+	return true
 
 
 func has_tile_campfire(coord: Vector2i) -> bool:
@@ -2391,6 +2380,12 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 	var already_passed: bool = is_already_passed(coord)
 	var provides_cover: bool = is_cover_tile(coord)
 	var crossing: Dictionary = get_river_crossing(coord, _resolve_game_state(game_state_override))
+	if block_reason == &"not_adjacent": # 걸어서는 못 가도 옆의 강만 건너면 닿는 칸
+		var route: Dictionary = find_crossing_to(coord, _resolve_game_state(game_state_override))
+		if not route.is_empty() and bool(route["crossing"]["has_route"]):
+			crossing = route["crossing"]
+			crossing["via"] = route["river"]
+			block_reason = get_move_block_reason(route["river"], game_state_override)
 	var visible_entity: Dictionary = get_tile_entity(coord) if vis == VisibilityState.VISIBLE else {}
 	var expected_path: Array[Vector2i] = []
 	if vis == VisibilityState.VISIBLE and not visible_entity.is_empty():
@@ -3216,7 +3211,6 @@ func export_tile_progress() -> Dictionary:
 			"has_road": bool(tile.get("has_road", false)),
 			"has_bridge": bool(tile.get("has_bridge", false)),
 			"has_campfire": bool(tile.get("has_campfire", false)),
-			"campfire_nights": int(tile.get("campfire_nights", 0)),
 			"trap": int(tile.get("trap", 0)),
 			"entity": ent_export,
 		}
@@ -3303,7 +3297,7 @@ func import_tile_progress(data: Dictionary) -> bool:
 			if vis_int == VisibilityState.UNEXPLORED: # 이미 본 칸은 그대로 두고, 아직 못 본 칸만 새 배치 규칙에 맞춘다
 				_fit_sites_to_terrain(coord)
 			if bool(t_dict.get("has_campfire", false)):
-				set_tile_campfire(coord, true, int(t_dict.get("campfire_nights", CAMPFIRE_NIGHTS))) # 구버전 세이브의 불도 이제부터 타 들어간다
+				set_tile_campfire(coord, true)
 			(_tiles[coord] as Dictionary)["trap"] = maxi(0, int(t_dict.get("trap", 0))) # 구버전 세이브에는 없다
 			var ent_v: Variant = t_dict.get("entity", null)
 			if ent_v is Dictionary and not (ent_v as Dictionary).is_empty():
@@ -3351,6 +3345,8 @@ func import_tile_progress(data: Dictionary) -> bool:
 	next_trail_day = int(data.get("next_trail_day", 0))
 	NestSystem.import_nests(self, data.get("nests", null))
 	TradeSystem.import_traders(self, data.get("traders", null))
+	for coord: Vector2i in _tiles: # 구버전 세이브에는 떠난 칸에도 불이 남아 있다
+		_put_out_left_campfire(coord)
 	SightingSystem.import_sightings(self, data.get("sightings", null))
 	update_visibility()
 	grid_changed.emit()
@@ -3413,7 +3409,9 @@ func set_player_coord(coord: Vector2i, refresh_visibility: bool = true) -> bool:
 		return false
 	if coord != player_coord:
 		road_bonus_ready = false
+	var left_coord: Vector2i = player_coord
 	player_coord = coord
+	_put_out_left_campfire(left_coord)
 	increment_visit_count(player_coord)
 	if refresh_visibility:
 		update_visibility()
@@ -3464,7 +3462,8 @@ func get_movable_neighbors(game_state_override: Node = null) -> Array[Vector2i]:
 	return result
 
 
-func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bool:
+## wanted_landing: 강을 건널 때 내리고 싶은 건너편 칸. 그 강 칸에서 내릴 수 없는 곳이면 무시한다.
+func try_move_to(target_coord: Vector2i, game_state_override: Node = null, wanted_landing: Vector2i = NO_LANDING) -> bool:
 	if target_coord == player_coord:
 		move_rejected.emit(target_coord, &"same_tile")
 		return false
@@ -3475,7 +3474,7 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 		move_rejected.emit(target_coord, &"not_adjacent")
 		return false
 	var state: Node = _resolve_game_state(game_state_override)
-	var crossing: Dictionary = get_river_crossing(target_coord, state)
+	var crossing: Dictionary = get_river_crossing(target_coord, state, wanted_landing)
 	if not is_passable(target_coord) and not bool(crossing.get("has_route", false)):
 		move_rejected.emit(target_coord, &"impassable")
 		return false
@@ -3515,12 +3514,14 @@ func try_move_to(target_coord: Vector2i, game_state_override: Node = null) -> bo
 	var arrival: Vector2i = target_coord
 	if not crossing.is_empty():
 		arrival = crossing["landing"]
-		last_river_crossing = {"river": target_coord, "item_id": crossing["item_id"], "broke": _wear_river_tool(crossing, state)}
+		last_river_crossing = {"river": target_coord, "item_id": crossing["item_id"]}
+		_use_up_river_tool(crossing, state)
 	last_move_used_road_bonus = cost == 0
 	road_bonus_ready = cost > 0 and is_road_step(player_coord, arrival)
 	record_witnesses(player_coord, arrival)
 	last_player_coord = player_coord
 	player_coord = arrival
+	last_move_left_fire = _put_out_left_campfire(last_player_coord)
 	increment_visit_count(player_coord)
 	if dynamic_expansion_enabled:
 		expand_around(player_coord, maxi(vision_radius, get_effective_vision_radius()) + 1)
@@ -3559,37 +3560,49 @@ func _try_ruins_ambush(coord: Vector2i) -> bool:
 # 도하: 옆에 있는 강 칸을 고르면 도구를 써서 맞은편 칸으로 건너간다 (강 위에 멈춰 서지 않는다). 갈고리 밧줄은 산도 넘는다
 # ==============================================================================
 ## 강 칸(갈고리가 있으면 산 포함)이 아니거나 플레이어 옆이 아니면 빈 Dictionary. has_route: 도구와 내릴 곳이 모두 있다.
-func get_river_crossing(river_coord: Vector2i, state: Node) -> Dictionary:
+func get_river_crossing(river_coord: Vector2i, state: Node, wanted_landing: Vector2i = NO_LANDING) -> Dictionary:
 	if not has_tile(river_coord) or hex_distance(player_coord, river_coord) != 1:
 		return {}
 	var is_climb: bool = get_terrain(river_coord) == TERRAIN_MOUNTAIN
 	if not is_climb and (not is_river_terrain(get_terrain(river_coord)) or is_bridge_tile(river_coord)):
 		return {}
-	var landing: Variant = _find_river_landing(river_coord)
+	var landings: Array[Vector2i] = _get_river_landings(river_coord)
+	var landing: Vector2i = NO_LANDING if landings.is_empty() else (wanted_landing if landings.has(wanted_landing) else landings[0])
 	var tool: Dictionary = _find_river_tool(state, is_climb)
 	if is_climb and tool.is_empty():
 		return {}
 	return {
 		"is_climb": is_climb,
-		"has_route": landing is Vector2i and not tool.is_empty(),
-		"has_landing": landing is Vector2i,
+		"has_route": not landings.is_empty() and not tool.is_empty(),
+		"has_landing": not landings.is_empty(),
 		"has_tool": not tool.is_empty(),
-		"landing": landing if landing is Vector2i else river_coord,
+		"landing": landing if not landings.is_empty() else river_coord,
 		"cost": int(tool.get("ap", -1)),
 		"item_id": str(tool.get("id", "")),
 		"card_index": int(tool.get("card_index", -1)),
-		"wears": bool(tool.get("wears", false)),
 	}
 
 
-## 곧장 맞은편을 먼저 보고, 막혀 있으면 그 양옆 칸을 본다.
-func _find_river_landing(river_coord: Vector2i) -> Variant:
+## 고른 칸이 옆의 강을 건너 내릴 수 있는 칸이면 {"river": 건널 강 칸, "crossing"}, 아니면 빈 Dictionary.
+func find_crossing_to(landing: Vector2i, state: Node) -> Dictionary:
+	if hex_distance(player_coord, landing) != 2:
+		return {}
+	for river_coord: Vector2i in get_neighbors(player_coord):
+		var crossing: Dictionary = get_river_crossing(river_coord, state, landing)
+		if not crossing.is_empty() and not bool(crossing["is_climb"]) and bool(crossing["has_landing"]) and crossing["landing"] == landing:
+			return {"river": river_coord, "crossing": crossing}
+	return {}
+
+
+## 내릴 수 있는 칸. 곧장 맞은편이 맨 앞이고 그 양옆이 뒤따른다.
+func _get_river_landings(river_coord: Vector2i) -> Array[Vector2i]:
+	var landings: Array[Vector2i] = []
 	var dir_index: int = AXIAL_DIRECTIONS.find(river_coord - player_coord)
 	for offset: int in [0, 1, -1]:
 		var landing: Vector2i = river_coord + AXIAL_DIRECTIONS[posmod(dir_index + offset, AXIAL_DIRECTIONS.size())]
 		if has_tile(landing) and is_passable(landing):
-			return landing
-	return null
+			landings.append(landing)
+	return landings
 
 
 func _find_river_tool(state: Node, is_climb: bool = false) -> Dictionary:
@@ -3616,19 +3629,13 @@ func _find_river_tool(state: Node, is_climb: bool = false) -> Dictionary:
 	return fallback
 
 
-## 뗏목처럼 닳는 도구의 내구도를 1 줄이고, 다 닳아 없어졌으면 true를 돌려준다.
-func _wear_river_tool(crossing: Dictionary, state: Node) -> bool:
+## 건널 때 쓴 도구를 없앤다. 도구 칸에 낀 것이면 빼서 없앤다.
+func _use_up_river_tool(crossing: Dictionary, state: Node) -> void:
 	var index: int = int(crossing["card_index"])
-	if not bool(crossing["wears"]) or index < 0:
-		return false
-	var card: Dictionary = (state.call("get_cards") as Array)[index]
-	var left: int = int(card.get("durability", 1)) - 1
-	if left <= 0:
-		state.call("remove_card_at", index)
-		return true
-	card["durability"] = left
-	state.call("update_card_at", index, card)
-	return false
+	if index < 0:
+		state.call("unequip_slot", "accessory") # 뺀 장비는 가방 맨 뒤로 간다
+		index = (state.call("get_cards") as Array).size() - 1
+	state.call("remove_card_at", index)
 
 
 # ==============================================================================

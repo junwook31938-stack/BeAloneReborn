@@ -297,17 +297,19 @@ func _initialize() -> void:
     assert(bool(warm_res["ok"]) and not bool(warm_res["placed"]) and gs.current_ap == 2 and is_equal_approx(gs.body_temp, 37.0), "불이 있는 칸에서는 카드 없이 몸을 데워야 함")
     assert(river_sys.use_campfire(gs, 1, 1.5)["reason"] == &"body_warm" and gs.current_ap == 2, "따뜻하면 AP를 쓰지 않아야 함")
 
-    # 불은 정한 밤만큼 타고 꺼진다. 저장해도 남은 밤이 이어지고, 예전 세이브의 불도 언젠가 꺼진다
-    assert(river_grid.pass_campfire_night().is_empty() and river_grid.get_campfire_nights(Vector2i.ZERO) == 2, "첫 밤에는 꺼지지 않아야 함")
+    # 불은 머무는 동안 계속 타고, 저장해도 이어지고, 떠나면 꺼진다. 예전 세이브의 떠난 칸 불도 꺼진다
+    river_grid.set_tile(Vector2i(-1, 0), &"plain", grid_script.VisibilityState.VISIBLE)
+    river_grid.set_tile_campfire(Vector2i(-1, 0), true)
     var fire_save: Dictionary = JSON.parse_string(JSON.stringify(river_grid.export_tile_progress()))
-    var fire_grid = grid_script.new(gs)
-    assert(fire_grid.import_tile_progress(fire_save) and fire_grid.get_campfire_nights(Vector2i.ZERO) == 2, "남은 밤이 저장되어야 함")
     for key: String in fire_save["tiles"]:
-        fire_save["tiles"][key].erase("campfire_nights")
-    assert(fire_grid.import_tile_progress(fire_save) and fire_grid.get_campfire_nights(Vector2i.ZERO) == grid_script.CAMPFIRE_NIGHTS, "예전 세이브의 불은 기본 밤 수를 받아야 함")
-    river_grid.pass_campfire_night()
-    assert(river_grid.pass_campfire_night() == [Vector2i.ZERO] and not river_grid.has_tile_campfire(Vector2i.ZERO), "세 번째 밤이 지나면 꺼져야 함")
-    print("[PASS] 10. river 씻기(잠복 감염 -10)·모닥불 조합과 설치·몸 데우기·밤이 지나 꺼지기·저장 확인")
+        fire_save["tiles"][key]["campfire_nights"] = 2
+    var fire_grid = grid_script.new(gs)
+    assert(fire_grid.import_tile_progress(fire_save) and fire_grid.has_tile_campfire(Vector2i.ZERO) and not fire_grid.has_tile_campfire(Vector2i(-1, 0)), "불러오면 지금 칸의 불만 남아야 함")
+    river_grid.set_tile_campfire(Vector2i(-1, 0), false)
+    gs.current_ap = 4
+    assert(river_grid.try_move_to(Vector2i(-1, 0), gs) and river_grid.last_move_left_fire and not river_grid.has_tile_campfire(Vector2i.ZERO), "칸을 떠나면 불이 꺼져야 함")
+    assert(river_grid.try_move_to(Vector2i.ZERO, gs) and not river_grid.last_move_left_fire and not river_grid.has_tile_campfire(Vector2i.ZERO), "돌아와도 불은 없어야 함")
+    print("[PASS] 10. river 씻기(잠복 감염 -10)·모닥불 조합과 설치·몸 데우기·떠나면 꺼지기·저장 확인")
 
     # 11) 재방문 채집 확률 감소 및 1회성 POI 고갈 차단 회귀 확인
     gs.reset_state(false)
@@ -599,9 +601,7 @@ func _initialize() -> void:
     for mat_id: String in ["branch", "branch", "cloth", "cloth", "rope"]:
         gs.add_card({"id": mat_id}, true)
     gs.refill_ap()
-    assert(int(camp_sys.preview_craft_deterministic(&"tent", gs).get("net_card_delta", 0)) == -5, "텐트 설치는 카드 5장을 소모해야 함")
-    assert(bool(camp_sys.craft_deterministic(&"tent", gs).get("installed", false)) and gs.has_active_shelter() and gs.get_card_count() == 0, "텐트 설치 시 거점이 확보되어야 함")
-    assert(camp_sys.preview_craft_deterministic(&"tent", gs).get("can_craft", true) == false, "재료·빈 타일 없이는 재설치할 수 없어야 함")
+    assert(bool(camp_sys.craft_deterministic(&"tent", gs)["ok"]) and gs.get_card_count() == 1 and int(gs.get_card_at(0)["durability"]) == 5 and not gs.has_active_shelter(), "텐트는 5번 쓰는 물건으로 만들어져야 함")
 
     gs.set_stress(40) # 정신력 보정이 없는 단계
     assert(is_equal_approx(camp_sys._apply_luck_to_success_chance(0.5, 15), 0.65) and camp_sys._get_scavenge_luck_pct(gs) == 0, "채집 행운 기본값/확률 반영 불일치")

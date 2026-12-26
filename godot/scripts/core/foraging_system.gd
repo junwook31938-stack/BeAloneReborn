@@ -166,15 +166,7 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 	&"raft": {
 		"id": "raft",
 		"label": "임시 뗏목",
-		"ingredients": ["wood_log", "wood_log", "rope"],
-		"default_durability": 2,
-		"tags": ["도구", "도하"],
-	},
-	&"raft_branch": {
-		"id": "raft",
-		"label": "임시 뗏목 (나뭇가지)",
 		"ingredients": ["branch", "branch", "branch", "branch", "rope"],
-		"default_durability": 1,
 		"tags": ["도구", "도하"],
 	},
 	&"grappling_hook": {
@@ -196,8 +188,8 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"tags": ["의약품", "일회용"],
 	},
 	&"cook_meat": {
-		"id": "dried_meat",
-		"label": "육포 만들기 (모닥불)",
+		"id": "cooked_meat",
+		"label": "고기 굽기 (모닥불)",
 		"ingredients": ["raw_meat"],
 		"needs_campfire": true,
 		"tags": ["식량", "일회용"],
@@ -214,6 +206,21 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"label": "가죽 재킷",
 		"ingredients": ["hide", "hide", "cloth", "rope"],
 		"default_durability": 20,
+		"tags": ["장비"],
+	},
+	# 파밍 운이 없을 때 쓰는 기본 장비. 주운 장비보다 약하고 빨리 닳는다
+	&"scrap_knife": {
+		"id": "scrap_knife",
+		"label": "조잡한 고철 칼",
+		"ingredients": ["scrap_metal", "duct_tape"],
+		"default_durability": 8,
+		"tags": ["무기", "장비"],
+	},
+	&"rag_clothes": {
+		"id": "rag_clothes",
+		"label": "누더기 옷",
+		"ingredients": ["cloth", "cloth", "duct_tape"],
+		"default_durability": 8,
 		"tags": ["장비"],
 	},
 	&"iron_pipe": {
@@ -256,12 +263,11 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"ingredients": ["ammo_box"],
 		"reload": true,
 	},
-	# 카드를 만들지 않고 현재 타일에 바로 설치해 거점으로 삼는다.
 	&"tent": {
 		"id": "tent",
-		"label": "야영 텐트 설치",
+		"label": "야영 텐트",
 		"ingredients": ["branch", "branch", "cloth", "cloth", "rope"],
-		"install_poi": &"tent",
+		"default_durability": 5,
 		"tags": ["시설"],
 	},
 }
@@ -276,6 +282,8 @@ const DETERMINISTIC_DISMANTLE_RECIPES: Dictionary = {
 	"torch": {"outputs": [{"id": "branch", "tags": ["재료"]}]},
 	"winter_coat": {"outputs": [{"id": "hide", "tags": ["재료"]}, {"id": "hide", "tags": ["재료"]}]},
 	"leather_vest": {"outputs": [{"id": "hide", "tags": ["재료"]}]},
+	"scrap_knife": {"outputs": [{"id": "scrap_metal", "tags": ["재료"]}]},
+	"rag_clothes": {"outputs": [{"id": "cloth", "tags": ["재료"]}]},
 	"iron_pipe": {"outputs": [{"id": "scrap_metal", "tags": ["재료"]}]},
 	"grappling_hook": {"outputs": [{"id": "rope", "tags": ["재료"]}, {"id": "scrap_metal", "tags": ["재료"]}]},
 	"raft": {"outputs": [{"id": "rope", "tags": ["재료"]}]},
@@ -327,6 +335,12 @@ const ITEM_EFFECTS: Dictionary = {
 		"kind": &"consumable",
 		"label": "육포",
 		"delta": {"hp": 2, "stress": 0, "hunger": 22, "thirst": -4},
+	},
+	"cooked_meat": {
+		"category": &"food",
+		"kind": &"consumable",
+		"label": "조리된 고기",
+		"delta": {"hp": 4, "stress": 0, "hunger": 24, "thirst": 0},
 	},
 	"ration_pack": {
 		"category": &"food",
@@ -383,29 +397,29 @@ const ITEM_EFFECTS: Dictionary = {
 	"hide": {"category": &"general", "kind": &"material", "label": "가죽"},
 	"branch": {"category": &"general", "kind": &"material", "label": "나뭇가지"},
 	"rope": {"category": &"general", "kind": &"material", "label": "밧줄"},
-	"stone": {"category": &"general", "kind": &"material", "label": "돌멩이"},
+	"stone": {"category": &"general", "kind": &"material", "label": "돌멩이", "max_durability": 4},
 	"scrap_metal": {"category": &"general", "kind": &"material", "label": "고철"},
 	"cloth": {"category": &"general", "kind": &"material", "label": "천 조각"},
-	"wood_log": {"category": &"general", "kind": &"material", "label": "통나무"},
 	"matches": {"category": &"tool", "kind": &"tool", "label": "성냥"},
 	"hand_pump": {"category": &"tool", "kind": &"tool", "label": "휴대용 펌프", "durability": 3},
 	"energy_drink": {"category": &"food", "kind": &"consumable", "label": "에너지 음료", "delta": {"ap": 1, "stress": 3, "thirst": 4}},
 	"flint": {"category": &"tool", "kind": &"tool", "label": "부싯돌"},
 	"campfire": {"category": &"tool", "kind": &"tool", "label": "모닥불", "durability": 3},
-	"raft": {"category": &"general", "kind": &"facility", "label": "임시 뗏목", "durability": 2},
+	"raft": {"category": &"general", "kind": &"facility", "label": "임시 뗏목"},
 	"grappling_hook": {"category": &"tool", "kind": &"tool", "label": "갈고리 밧줄"},
 	"signal_flare": {"category": &"tool", "kind": &"combat", "label": "조명탄", "delta": {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0}},
 	"syringe": {"category": &"medicine", "kind": &"medicine", "label": "주사기", "delta": {"hp": 30, "stress": 0, "hunger": 0, "thirst": 0, "infection": -25}},
-	"tent": {"category": &"general", "kind": &"facility", "label": "야영 텐트"},
+	"tent": {"category": &"general", "kind": &"facility", "label": "야영 텐트", "durability": 5},
 	"crowbar": {"category": &"tool", "kind": &"tool", "label": "지렛대", "durability": 30},
 	"snare": {"category": &"tool", "kind": &"tool", "label": "덫", "durability": 4},
 	"lockpick": {"category": &"tool", "kind": &"tool", "label": "자물쇠따개", "durability": 5},
 	"torch": {"category": &"tool", "kind": &"tool", "label": "횃불", "durability": 4},
 	"knife": {"category": &"equipment", "kind": &"weapon", "label": "단검", "durability": 20},
-	"scrap_knife": {"category": &"equipment", "kind": &"weapon", "label": "녹슨 칼", "durability": 12},
+	"scrap_knife": {"category": &"equipment", "kind": &"weapon", "label": "조잡한 고철 칼", "durability": 8},
 	"axe": {"category": &"equipment", "kind": &"weapon", "label": "도끼", "durability": 24},
 	"spear": {"category": &"equipment", "kind": &"weapon", "label": "창", "durability": 20},
 	"winter_coat": {"category": &"equipment", "kind": &"armor", "label": "방한 외투", "durability": 25},
+	"rag_clothes": {"category": &"equipment", "kind": &"armor", "label": "누더기 옷", "durability": 8},
 	"leather_vest": {"category": &"equipment", "kind": &"armor", "label": "가죽 재킷", "durability": 20},
 	"helmet": {"category": &"equipment", "kind": &"armor", "label": "헬멧", "durability": 25},
 	"bulletproof_vest": {"category": &"equipment", "kind": &"armor", "label": "방탄조끼", "durability": 30},
@@ -724,10 +738,9 @@ const FORAGE_TABLE: Dictionary = {
 		"ap_cost": 1,
 		"traces": 0,
 		"drops": [
-			{"id": "branch", "weight": 55, "tags": ["재료"]},
+			{"id": "branch", "weight": 65, "tags": ["재료"]},
 			{"id": "wild_berry", "weight": 20, "tags": ["식량", "일회용"]},
 			{"id": "rope", "weight": 15, "tags": ["재료"]},
-			{"id": "wood_log", "weight": 10, "tags": ["재료"]},
 		],
 	},
 	&"hill": {
@@ -882,7 +895,7 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "dried_meat", "weight": 15, "tags": ["식량", "일회용"]},
 		{"id": "rope", "weight": 20, "tags": ["재료"]},
 		{"id": "cloth", "weight": 20, "tags": ["재료"]},
-		{"id": "wood_log", "weight": 20, "tags": ["재료"]},
+		{"id": "branch", "weight": 20, "tags": ["재료"]},
 		{"id": "axe", "weight": 12, "tags": ["무기", "장비"]},
 		{"id": "machete", "weight": 8, "tags": ["무기", "장비"]},
 	],
@@ -1465,7 +1478,7 @@ func _roll_drop_card(terrain: StringName, poi_type: StringName = &"", luck_pct: 
 	var state: Node = _resolve_game_state(null)
 	var gear_pct: int = int(state.call("get_gear_drop_pct")) if state != null and state.has_method("get_gear_drop_pct") else 100
 	for entry: Dictionary in table:
-		var is_gear: bool = GameStateScript.infer_equipment_slot({"id": entry["id"]}) in ["weapon", "armor"]
+		var is_gear: bool = GameStateScript.infer_equipment_slot({"id": entry["id"]}) in ["weapon", "armor"] and not GameStateScript.is_makeshift(entry["id"])
 		var scale: int = gear_pct if is_gear else 100
 		entry["base_weight"] = int(entry.get("base_weight", entry.get("weight", 0))) * scale
 		entry["weight"] = int(entry.get("weight", 0)) * scale
@@ -3123,7 +3136,7 @@ func is_on_campfire() -> bool:
 	return _hex_grid != null and _hex_grid.has_tile_campfire(_hex_grid.player_coord)
 
 
-## 지금 칸에서 할 수 없는 사유: 불이 필요한 요리, 설치형 레시피(텐트). 일반 레시피는 항상 빈 값을 반환한다.
+## 지금 칸에서 할 수 없는 사유: 불이 필요한 요리, 모닥불 설치. 일반 레시피는 항상 빈 값을 반환한다.
 func _get_place_block_reason(recipe: Dictionary) -> StringName:
 	if bool(recipe.get("needs_campfire", false)) and not is_on_campfire():
 		return &"needs_campfire"
@@ -3131,14 +3144,6 @@ func _get_place_block_reason(recipe: Dictionary) -> StringName:
 		if _hex_grid == null or not _hex_grid.has_tile(_hex_grid.player_coord):
 			return &"missing_hex_grid"
 		return &"fire_present" if is_on_campfire() else &""
-	if not recipe.has("install_poi"):
-		return &""
-	if _hex_grid == null or not _hex_grid.has_tile(_hex_grid.player_coord):
-		return &"missing_hex_grid"
-	if _hex_grid.get_poi_type(_hex_grid.player_coord) != HexGrid.POI_NONE:
-		return &"tile_occupied"
-	if not _hex_grid.get_hostile_entity_at(_hex_grid.player_coord).is_empty():
-		return &"hostile_present"
 	return &""
 
 
@@ -3166,7 +3171,7 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 	var recipe: Dictionary = DETERMINISTIC_CRAFT_RECIPES[recipe_id] as Dictionary
 	var ingredients: Array = (recipe.get("ingredients", []) as Array).duplicate()
 	var needs_campfire: bool = bool(recipe.get("needs_campfire", false))
-	var output_count: int = 0 if recipe.has("install_poi") or recipe.has("install_campfire") or recipe.has("repair_amount") or recipe.has("reload") else 1
+	var output_count: int = 0 if recipe.has("install_campfire") or recipe.has("repair_amount") or recipe.has("reload") else 1
 	var ap_cost: int = _get_recipe_ap_cost(recipe, _resolve_game_state(game_state_override))
 	var inherit_from: String = str(recipe.get("inherit_durability_from", ""))
 	var inherited_durability: int = int(recipe.get("default_durability", 10))
@@ -3476,12 +3481,7 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		var out_ch: int = maxi(1, int(recipe.get("output_charges", 1)))
 		output_card["charges"] = out_ch
 		output_card["max_charges"] = out_ch
-	var installs_poi: bool = recipe.has("install_poi")
-	if installs_poi:
-		_hex_grid.set_tile_poi(_hex_grid.player_coord, StringName(recipe["install_poi"]), 0)
-		_hex_grid.sync_shelter_state(state)
-		_hex_grid.grid_changed.emit()
-	elif lights_fire:
+	if lights_fire:
 		warmth = _light_campfire(state, GameStateScript.DEFAULT_CAMPFIRE_TEMP_GAIN)
 	elif is_repair:
 		output_card = state.call("repair_gear", int(recipe["repair_amount"])) as Dictionary
@@ -3498,7 +3498,6 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		"reason": &"",
 		"deterministic": true,
 		"recipe_id": recipe_id,
-		"installed": installs_poi,
 		"lit_campfire": lights_fire,
 		"warmth": warmth,
 		"repaired": is_repair,
@@ -3606,7 +3605,7 @@ func can_use_campfire(game_state_override: Node = null, warm_ap_cost: int = 1) -
 
 
 func _light_campfire(state: Node, temp_gain: float) -> Dictionary:
-	_hex_grid.set_tile_campfire(_hex_grid.player_coord, true, int(state.call("get_balance", "campfire_nights")))
+	_hex_grid.set_tile_campfire(_hex_grid.player_coord, true)
 	state.set("by_fire", true)
 	return state.call("warm_body_temp", maxf(0.0, temp_gain)) as Dictionary
 

@@ -178,6 +178,7 @@ const RIBBON_BAR_COLORS: Dictionary = {
 }
 const RIBBON_BAR_HEIGHT: float = 8.0
 const RIBBON_BODY_TEMP_RANGE: Vector2 = Vector2(30.0, 42.0) # 체온 막대의 양 끝
+const TENT_ON_TINT: Color = Color(1.0, 0.84, 0.42)
 const AP_SPENT_TINT: Color = Color(1.0, 0.62, 0.45)
 const TILE_ENEMY_ICON_MAX: int = 4
 const TILE_ENEMY_ICON_SIZE: Vector2 = Vector2(42.0, 42.0)
@@ -950,6 +951,9 @@ var _cook_meat_button: Button = null # 물 끓이기와 함께 불이 타는 칸
 var _boil_water_button: Button = null
 var _trap_button: Button = null
 var _survival_action_hint_label: Label = null
+var _dock_tent_button: Button = null # 텐트가 있고, 치면 더 안전한 칸에서만 나온다
+var _dock_tent_label: Label = null
+var _tent_night: Array = [] # 텐트를 켠 칸과 날짜. 저장하지 않는다
 var _dock_end_turn_button: Button = null # 행동력 표시 겸 턴 종료
 var _dock_ap_label: Label = null
 var _dock_end_turn_label: Label = null
@@ -1283,7 +1287,67 @@ func _continue_turn_end() -> bool:
 ## 체온 계산에 쓰는 잠자리 정보
 func _get_camp_context(tile_summary: Dictionary) -> Dictionary:
 	var poi_type: StringName = StringName(tile_summary.get("poi_type", &""))
-	return {"campfire": bool(tile_summary.get("has_campfire", false)) or poi_type == SpecialTiles.HOT_SPRING, "cave": poi_type == &"cave"}
+	return {"campfire": bool(tile_summary.get("has_campfire", false)) or poi_type == SpecialTiles.HOT_SPRING, "cave": poi_type == &"cave", "tent": bool(tile_summary.get("tent", false))}
+
+
+func _find_tent() -> int:
+	var best: int = -1
+	var cards: Array = _game_state.call("get_cards")
+	for i: int in range(cards.size()): # 여러 개면 가장 낡은 것부터 쓴다
+		if cards[i]["id"] == "tent" and (best < 0 or _get_tent_uses(cards[i]) < _get_tent_uses(cards[best])):
+			best = i
+	return best
+
+
+func _get_tent_uses(card: Dictionary) -> int:
+	return int(card.get("durability", GameStateScript.get_max_durability("tent"))) # 횟수가 없던 때의 텐트는 새것으로 본다
+
+
+## 텐트를 치면 이 칸의 잠자리가 더 안전해지는지. 이미 안전하거나, 적과 흔적 때문에 텐트가 소용없으면 false.
+func _can_tent_help(tile: Dictionary) -> bool:
+	if _find_tent() < 0:
+		return false
+	var marks: Dictionary = _get_current_traces_summary_for_sleep()
+	return not bool(_game_state.call("evaluate_sleep_zone", tile.merged({"tent": false}, true), marks)["is_safe"]) and bool(_game_state.call("evaluate_sleep_zone", tile.merged({"tent": true}, true), marks)["is_safe"])
+
+
+func is_tent_on() -> bool:
+	return _tent_night == [_get_current_player_coord(), int(_game_state.get("day"))]
+
+
+## 오늘 밤 텐트에서 잘지 켜고 끈다. 칸을 옮기거나 하루가 지나면 저절로 꺼진다.
+func toggle_tent() -> void:
+	_tent_night = [] if is_tent_on() else [_get_current_player_coord(), int(_game_state.get("day"))]
+	_refresh_tent_button(true)
+	if is_end_turn_confirm_visible():
+		_refresh_end_turn_confirm(_get_current_ap())
+
+
+func _refresh_tent_button(interactive: bool) -> void:
+	var index: int = _find_tent()
+	_dock_tent_button.visible = index >= 0 and _can_tent_help(_get_known_sleep_summary())
+	if not _dock_tent_button.visible:
+		return
+	_dock_tent_button.disabled = not interactive
+	_dock_tent_button.self_modulate = TENT_ON_TINT if is_tent_on() else Color.WHITE
+	_dock_tent_label.text = _tr("ui.tent.on" if is_tent_on() else "ui.tent.off", "", [_get_tent_uses(_game_state.call("get_card_at", index)), GameStateScript.get_max_durability("tent")])
+
+
+## 켜 둔 텐트를 한 번 쓴다. 밤사이 적이 다가와 소용없게 됐으면 아끼고 false를 돌려준다.
+func _spend_tent(tile: Dictionary) -> bool:
+	if not is_tent_on() or not _can_tent_help(tile):
+		return false
+	var index: int = _find_tent()
+	var card: Dictionary = _game_state.call("get_card_at", index)
+	var left: int = _get_tent_uses(card) - 1
+	if left <= 0:
+		_game_state.call("remove_card_at", index)
+		_append_log("텐트", "텐트에서 잤습니다. 낡은 텐트가 찢어져 버렸습니다", COLOR_CAUTION)
+		return true
+	card["durability"] = left
+	_game_state.call("update_card_at", index, card)
+	_append_log("텐트", "텐트에서 잤습니다 (남은 횟수 %d)" % left, COLOR_OK)
+	return true
 
 
 ## 하루 마무리: 밤사이 상태 변화와 휴식, 자동 저장, 새로운 적 출현, 아침 결과 창.
@@ -1295,6 +1359,7 @@ func _finish_turn() -> int:
 	var before_vitals: Dictionary = _game_state.call("get_vitals") as Dictionary if _game_state.has_method("get_vitals") else {}
 	var sleep_tile_summary: Dictionary = _get_current_tile_summary_for_sleep()
 	var sleep_traces_summary: Dictionary = _get_current_traces_summary_for_sleep()
+	sleep_tile_summary["tent"] = _spend_tent(sleep_tile_summary)
 	var zone_info: Dictionary = {
 		"zone": &"safe",
 		"is_safe": true,
@@ -1317,7 +1382,6 @@ func _finish_turn() -> int:
 		_append_log("날씨", "따뜻한 바람이 불어옵니다. 하루만 더 버티면 됩니다", COLOR_OK)
 	_pass_nest_night(next_day)
 	_pass_trader_night(next_day)
-	_pass_campfire_night()
 	var companion_lines: PackedStringArray = _pass_companion_night()
 	if _foraging_system != null: # 잠자리의 위험은 옅어지기 전의 흔적으로 이미 정했다
 		_foraging_system.call("decay_traces", ForagingSystem.get_turn_traces_decay(_game_state))
@@ -2074,7 +2138,7 @@ func _show_campfire_lit(warmth: Dictionary, ap_cost: int) -> void:
 	if _hex_map_view != null and is_instance_valid(_hex_map_view):
 		_hex_map_view.call("queue_redraw")
 	_sync_tile_info_from_map_view()
-	_append_log("모닥불", "불을 피웠습니다. %d밤 동안 탑니다 (체온 %.1f→%.1f℃ · AP-%d)" % [int(_game_state.call("get_balance", "campfire_nights")), float(warmth["body_temp_before"]), float(warmth["body_temp_after"]), ap_cost], COLOR_OK)
+	_append_log("모닥불", "불을 피웠습니다. 이 칸을 떠나면 꺼집니다 (체온 %.1f→%.1f℃ · AP-%d)" % [float(warmth["body_temp_before"]), float(warmth["body_temp_after"]), ap_cost], COLOR_OK)
 
 
 func _get_campfire_plan() -> Dictionary:
@@ -2870,12 +2934,6 @@ func _lose_companion_on_flee() -> void:
 	_append_log("동료", _tr("ui.companion.lost", "", [_get_companion_name(lost)]), COLOR_WARN)
 	if CompanionSystem.leave(_game_state, lost):
 		_append_log("동료", _tr("ui.companion.broken"), COLOR_WARN)
-
-
-func _pass_campfire_night() -> void:
-	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
-	if grid != null and not grid.pass_campfire_night().is_empty():
-		_append_log("모닥불", "모닥불이 다 타서 꺼졌습니다", COLOR_CAUTION)
 
 
 func _get_current_trader() -> StringName:
@@ -3705,6 +3763,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 			_foraging_system.call("sync_traces_limit_to_difficulty", _game_state)
 
 	if did_reset:
+		_tent_night = []
 		_sync_shelter_from_player_tile()
 		_next_test_card_seq = 1
 		_next_encounter_seq = 0
@@ -3970,6 +4029,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	_food_poisoning_state = -1
 	_last_sanity_tier = -1
 	_pending_growth.clear()
+	_tent_night = []
 	_ribbon_last_shown.clear() # 로드로 바뀐 감염은 '최근 변화량'으로 표시하지 않는다
 	var res_variant: Variant = _game_state.call("load_from_file", target_path, true)
 	if not (res_variant is Dictionary):
@@ -4914,6 +4974,8 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	_backpack_button.custom_minimum_size = Vector2(roundf(84.0 * dock_k), card_size.y)
 	_dock_divider.custom_minimum_size.x = roundf(16.0 * dock_k)
 	_action_page_button.custom_minimum_size = Vector2(roundf(50.0 * dock_k), card_size.y)
+	_dock_tent_button.custom_minimum_size = Vector2(roundf(124.0 * dock_k), card_size.y)
+	_dock_tent_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(MIN_FONT_SIZE * dock_k)))
 	_dock_end_turn_button.custom_minimum_size.x = roundf(132.0 * dock_k)
 	_layout_dock_end_turn_button(card_size.y, roundi(btn_font * (1.2 if is_compact else 1.0)))
 	_action_page_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(20.0 * dock_k)))
@@ -7463,10 +7525,21 @@ func _build_bottom_action_panel() -> void:
 	_action_page_button = _create_button("", show_next_action_page)
 	_action_page_button.name = "ActionPageButton"
 	_action_page_label = _add_dock_card_content(_action_page_button, UiGlyph.make(&"down", 34.0, UiThemeB.COLOR_INK))
+	_dock_tent_button = _create_button("", toggle_tent)
+	_dock_tent_button.name = "DockTentButton"
+	_dock_tent_button.visible = false
+	var tent_icon: TextureRect = TextureRect.new()
+	tent_icon.texture = _get_hud_icon("icon_shelter")
+	tent_icon.custom_minimum_size = Vector2(44.0, 32.0)
+	tent_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tent_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tent_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dock_tent_label = _add_dock_card_content(_dock_tent_button, tent_icon)
+	_dock_tent_label.add_theme_constant_override("line_spacing", -5)
 	# 행동력과 턴 종료를 한 버튼에 둔다.
 	_dock_end_turn_button = _create_button("", _on_next_day_pressed)
 	_dock_end_turn_button.name = "DockEndTurnButton"
-	for dock_button: Button in [_backpack_button, _action_page_button, _dock_end_turn_button]:
+	for dock_button: Button in [_backpack_button, _action_page_button, _dock_tent_button, _dock_end_turn_button]:
 		_responsive_buttons.erase(dock_button)
 		dock_button.size_flags_horizontal = Control.SIZE_FILL
 	var end_turn_col: VBoxContainer = VBoxContainer.new()
@@ -7486,7 +7559,7 @@ func _build_bottom_action_panel() -> void:
 	sleep_info.name = "SleepInfoButton"
 	_dock_end_turn_button.add_child(sleep_info)
 	_register_popover_target("sleep:dock", sleep_info, _build_sleep_popover)
-	for dock_part: Control in [_backpack_button, _dock_divider, _action_bar, _action_page_button, _dock_end_turn_button]:
+	for dock_part: Control in [_backpack_button, _dock_divider, _action_bar, _action_page_button, _dock_tent_button, _dock_end_turn_button]:
 		_dock_row.add_child(dock_part)
 
 	# 방금 한 행동의 결과. 독 바로 위에 잠깐 떴다가 사라진다 (기록은 활동 로그에 남는다)
@@ -7742,6 +7815,8 @@ func _layout_action_bar() -> void:
 	var gap: float = float(_action_bar.get_theme_constant("separation"))
 	var room: float = _bottom_action_panel.custom_minimum_size.x - _bottom_action_panel.get_theme_stylebox("panel").get_minimum_size().x
 	room -= _backpack_button.custom_minimum_size.x + _dock_divider.custom_minimum_size.x + _dock_end_turn_button.get_combined_minimum_size().x + gap * 3.0
+	if _dock_tent_button.visible:
+		room -= _dock_tent_button.get_combined_minimum_size().x + gap
 	var card_w: float = (_action_rows["forage"]["button"] as Button).custom_minimum_size.x
 	var per_page: int = maxi(1, floori((room + gap) / (card_w + gap)))
 	var has_pages: bool = order.size() > per_page
@@ -7878,13 +7953,19 @@ func _get_action_ap_cost(action_id: String) -> int:
 	return 1
 
 
-## 건널 강 칸: 지금 고른 칸이 옆의 강이면 그 칸, 아니면 건널 수 있는 첫 강 칸. 강 옆이 아니면 crossing이 비어 있다.
+## 건널 강 칸: 지금 고른 칸이 건너편이면 그 칸에 내리는 강 칸, 옆의 강이면 그 칸, 아니면 건널 수 있는 첫 강 칸. 강 옆이 아니면 crossing이 비어 있다.
 func _get_cross_target() -> Dictionary:
 	var grid: Variant = _resolve_active_hex_grid()
 	var target: Dictionary = {"coord": Vector2i.ZERO, "crossing": {}}
 	if grid == null or not grid.has_method("get_river_crossing"):
 		return target
-	var coords: Array = [_focused_tile_summary.get("coord", grid.player_coord)]
+	var picked: Vector2i = _focused_tile_summary.get("coord", grid.player_coord)
+	if _hex_map_view != null and bool(_hex_map_view.call("has_selected_coord")): # 버튼으로 오는 길에 스친 칸보다 누른 칸이 먼저다
+		picked = _hex_map_view.call("get_selected_coord")
+	var coords: Array = [picked]
+	var route: Dictionary = grid.find_crossing_to(coords[0], _game_state)
+	if not route.is_empty():
+		return {"coord": route["river"], "crossing": route["crossing"]}
 	coords.append_array(HexGrid.get_neighbors(grid.player_coord))
 	for coord: Vector2i in coords:
 		var crossing: Dictionary = grid.get_river_crossing(coord, _game_state)
@@ -7911,7 +7992,7 @@ func trigger_cross_river() -> Dictionary:
 	var reason: StringName = _get_cross_block_reason(crossing)
 	if not reason.is_empty():
 		return {"ok": false, "reason": reason}
-	var moved: bool = bool(_hex_map_view.call("_try_player_move", target["coord"]))
+	var moved: bool = bool(_hex_map_view.call("_try_player_move", target["coord"], crossing["landing"]))
 	return {"ok": moved, "reason": &"" if moved else &"no_landing", "item_id": crossing["item_id"], "ap_cost": crossing["cost"]}
 
 
@@ -8533,6 +8614,8 @@ func _format_survival_block_reason(reason: StringName) -> String:
 func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	if not _ui_built or _wash_button == null or _campfire_button == null:
 		return
+	if _game_state != null:
+		_refresh_tent_button(action_interactive)
 	_refresh_action_states(action_interactive)
 	_layout_action_bar()
 	_refresh_action_info()
@@ -9453,6 +9536,8 @@ func update_tile_info(summary: Dictionary) -> void:
 	var crossing: Dictionary = summary.get("river_crossing", {}) as Dictionary
 	if bool(crossing.get("is_climb", false)):
 		move_text = _tr("ui.tile.climb_ready", "넘어가기: %dAP · %s", [int(crossing["cost"]), _get_item_display_name({"id": crossing["item_id"]}, false)]) if bool(crossing["has_landing"]) else _tr("ui.tile.climb_blocked", "넘어가기: 반대편에 설 곳이 없음")
+	elif crossing.has("via"):
+		move_text = _tr("ui.tile.cross_ready" if can_move else "ui.tile.cross_no_ap", "도하: %dAP · %s", [int(crossing["cost"]), _get_item_display_name({"id": crossing["item_id"]}, false)])
 	elif HexGrid.is_river_terrain(StringName(summary.get("terrain", &""))) and not is_player_tile and not passable:
 		if crossing.is_empty():
 			move_text = _tr("ui.tile.cross_far", "도하: 강 바로 옆에서 가능")
@@ -11405,8 +11490,10 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 		_append_log("위협 출현", _tr("ui.log.ruins_ambush", "폐허에 숨어 있던 좀비가 덤벼듭니다"), COLOR_WARN)
 	if move_grid != null and int(move_grid.get("last_witness_count")) > 0:
 		_append_log("은엄폐", _tr("ui.log.witness", "숨는 모습을 적 %d체가 봤습니다. 그곳까지 쫓아옵니다", [int(move_grid.get("last_witness_count"))]), COLOR_CAUTION)
-	if move_grid != null and bool((move_grid.get("last_river_crossing") as Dictionary).get("broke", false)):
-		_append_log("도하", _tr("ui.log.raft_broke", "%s이(가) 부서졌습니다", [_get_item_display_name({"id": move_grid.get("last_river_crossing")["item_id"]}, false)]), COLOR_CAUTION)
+	if move_grid != null and bool(move_grid.get("last_move_left_fire")):
+		_append_log("모닥불", "자리를 떠나 모닥불이 꺼졌습니다", COLOR_CAUTION)
+	if move_grid != null and not (move_grid.get("last_river_crossing") as Dictionary).is_empty():
+		_append_log("도하", _tr("ui.log.raft_broke", "%s을(를) 써서 건넜습니다", [_get_item_display_name({"id": move_grid.get("last_river_crossing")["item_id"]}, false)]), COLOR_CAUTION)
 	if move_grid is HexGrid:
 		_log_track_step(move_grid as HexGrid)
 		_announce_discoveries(move_grid as HexGrid)
@@ -11643,6 +11730,9 @@ func _unbind_foraging_system() -> void:
 
 func _on_traces_changed(_traces: int, _limit: int) -> void:
 	_update_traces_display()
+	if _ui_built and _game_state != null: # 흔적이 가득 차면 텐트가 소용없다
+		_refresh_tent_button(not _dock_end_turn_button.disabled)
+		_layout_action_bar()
 
 
 func _on_noise_made(report: Dictionary) -> void:
@@ -12022,7 +12112,9 @@ func _refresh_end_turn_confirm(remaining_ap: int) -> void:
 	_end_turn_confirm_title_label.text = _tr("ui.turn_end.title", "오늘은 여기까지?")
 	_end_turn_confirm_body_label.text = _tr("ui.turn_end.warning", "행동력(AP) %d이 남았습니다.\n남긴 만큼 푹 쉬어 체력을 더 회복합니다.", [remaining_ap])
 	if _game_state.has_method("preview_rest"):
-		_end_turn_confirm_body_label.text += "\n" + tr(_format_rest_report(_game_state.call("preview_rest", _get_camp_context(_get_current_tile_summary_for_sleep()))))
+		var bed: Dictionary = _get_known_sleep_summary()
+		bed["tent"] = bool(bed.get("tent", false)) and _can_tent_help(bed)
+		_end_turn_confirm_body_label.text += "\n" + tr(_format_rest_report(_game_state.call("preview_rest", _get_camp_context(bed))))
 	_end_turn_yes_button.text = _tr("ui.end_turn.badge", "턴 종료")
 	for old: Node in _end_turn_token_row.get_children():
 		old.free()
@@ -12056,6 +12148,8 @@ func _build_sleep_popover() -> Dictionary:
 	var bed: String = "" if calm["rule"] != &"building" else tr(str(tile.get("poi_label", "")))
 	if calm["rule"] == &"building" and bed.is_empty():
 		bed = tr(str(TradeSystem.LABELS.get(tile.get("trader", &""), calm["reason"])))
+	if calm["reason"] == GameStateScript.TENT_SLEEP_REASON:
+		bed = tr("야영 텐트")
 	var terrain: String = "%s (%s)" % [tr(str(tile.get("terrain_label", ""))), tr(str(tile.get("risk_label", "")))]
 	var rows: Array = [
 		[&"enemy", _tr("ui.night.enemy.%s" % ("near" if rule == &"enemy" else "none"))],
@@ -12799,6 +12893,7 @@ func _get_current_tile_summary_for_sleep() -> Dictionary:
 		var s_v: Variant = grid_obj.call("get_tile_summary", coord, _game_state)
 		if s_v is Dictionary:
 			summary = (s_v as Dictionary).duplicate(true)
+		summary["tent"] = is_tent_on() and _find_tent() >= 0
 		# 인접 6칸 적대 엔티티 존재 여부 체크
 		var nearby_hostile: bool = false
 		if grid_obj.has_method("get_neighbors") and grid_obj.has_method("get_tile_entity"):
@@ -14436,12 +14531,7 @@ func trigger_backpack_primary_action() -> Dictionary:
 			_play_sfx(&"sfx_craft_ok")
 			var out_c: Dictionary = craft_res.get("output_card", {}) as Dictionary
 			var dur_str: String = " (%s)" % _format_durability(out_c) if out_c.has("durability") else ""
-			if bool(craft_res.get("installed", false)):
-				_append_log("거점", "%s 설치 — 거점 확보" % _get_item_display_name(out_c, true), COLOR_OK)
-				if _hex_map_view != null and is_instance_valid(_hex_map_view):
-					_hex_map_view.call("queue_redraw")
-				_sync_tile_info_from_map_view()
-			elif bool(craft_res.get("lit_campfire", false)):
+			if bool(craft_res.get("lit_campfire", false)):
 				_show_campfire_lit(craft_res["warmth"], int(craft_res["ap_cost"]))
 			elif bool(craft_res.get("repaired", false)):
 				_append_log("수리", "%s 수리 완료%s" % [_get_item_display_name(out_c, true), dur_str], COLOR_OK)
@@ -14544,10 +14634,6 @@ func _format_backpack_block_reason(reason: StringName) -> String:
 		&"nothing_to_reload":
 			return _tr("ui.reason.nothing_to_reload", "재장전할 총 없음")
 
-		&"tile_occupied":
-			return "이미 시설이 있는 타일"
-		&"hostile_present":
-			return "적이 있는 타일"
 		&"missing_hex_grid":
 			return "맵 미연결"
 		&"insufficient_ap":

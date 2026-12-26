@@ -72,7 +72,7 @@ const DEEP_GUARDS: Dictionary = {
 
 # 조용히 훑을 때 나오는 카드와 가중치. 연구소의 것은 ForagingSystem.POI_DROP_TABLES에 있다.
 const DROPS: Dictionary = {
-	GROVE: {"wild_herb": 45, "wild_berry": 35, "wood_log": 12, "branch": 8},
+	GROVE: {"wild_herb": 45, "wild_berry": 35, "branch": 20},
 	&"hospital": {"bandage": 25, "antibiotics": 20, "painkiller": 20, "disinfectant": 20, "medkit": 15, "syringe": 10},
 	MILITARY: {"ration_pack": 30, "ammo_box": 22, "bandage": 15, "smoke_bomb": 12, "signal_flare": 10, "pistol": 8, "energy_drink": 8, "helmet": 6, "chocolate": 5, "playing_cards": 4},
 	&"junkyard": {"empty_bottle": 28, "scrap_metal": 28, "cloth": 22, "duct_tape": 22, "hand_pump": 6, "iron_pipe": 8},

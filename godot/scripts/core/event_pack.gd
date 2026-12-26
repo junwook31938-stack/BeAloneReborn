@@ -206,7 +206,7 @@ const EVENTS: Dictionary = {
 			{"text": "목줄을 한 개가 무너진 집 앞을 지키고 있습니다. 낮게 으르렁거립니다.", "pool": ["canned_food", "matches", "duct_tape"], "dc": 1},
 			{"text": "어린 개 한 마리가 멀찍이서 따라옵니다. 가까이 오지는 않습니다.", "pool": ["cloth", "wild_berry", "rope"], "dc": -1},
 		],
-		"check": {"stat": "willpower", "dc": 6, "items": {"dried_meat": 2, "chocolate": 1}, "fail": {"keep": [], "hp": -4, "enemy": &"feral_dog", "enemy_label": "야생 들개"}},
+		"check": {"stat": "willpower", "dc": 6, "items": {"dried_meat": 2, "cooked_meat": 2, "chocolate": 1}, "fail": {"keep": [], "hp": -4, "enemy": &"feral_dog", "enemy_label": "야생 들개"}},
 		"choices": {
 			&"risky": {"label": "천천히 손을 내민다", "check": true, "reward": {"cards": [], "pool": ["rope", "canned_food", "cloth"]}, "relic": 0.10},
 			&"feed": {"label": "먹을 것을 나눠 준다", "items": {"canned_food": 1}, "swap_cost": true, "reward": {"cards": [], "pool": ["knife", "rope", "bandage"]}, "relic": 0.15},

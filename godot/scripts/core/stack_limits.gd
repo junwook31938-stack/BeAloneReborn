@@ -6,7 +6,7 @@ extends RefCounted
 const DEFAULT_LIMIT: int = 5
 const LIMITS: Dictionary = {
 	# 음식과 물
-	"canned_food": 3, "dried_meat": 5, "ration_pack": 3, "chocolate": 5, "coffee": 5, "wild_berry": 5, "raw_meat": 3,
+	"canned_food": 3, "dried_meat": 5, "ration_pack": 3, "chocolate": 5, "coffee": 5, "wild_berry": 5, "raw_meat": 3, "cooked_meat": 3,
 	"water_bottle": 3, "polluted_water": 3, "empty_bottle": 5,
 	# 기호품
 	"book": 2, "playing_cards": 2, "music_box": 1,
@@ -15,14 +15,14 @@ const LIMITS: Dictionary = {
 	# 전투와 신호
 	"ammo_box": 3, "smoke_bomb": 3, "signal_flare": 3, "energy_drink": 3,
 	# 재료
-	"branch": 5, "stone": 5, "cloth": 5, "scrap_metal": 5, "matches": 5, "flint": 5, "hide": 3, "rope": 3, "duct_tape": 3, "wood_log": 2,
+	"branch": 5, "stone": 5, "cloth": 5, "scrap_metal": 5, "matches": 5, "flint": 5, "hide": 3, "rope": 3, "duct_tape": 3,
 	# 엔딩 단서와 연구 재료
 	"radio_clue": 5, "mutation_sample": 3, "culture_reagent": 3,
 	# 작은 도구
 	"lockpick": 3, "torch": 3, "snare": 2,
 	# 큰 도구, 무기, 방어구
 	"hand_pump": 1, "campfire": 1, "tent": 1, "raft": 1, "grappling_hook": 1, "crowbar": 1, "knife": 1, "scrap_knife": 1, "axe": 1, "spear": 1, "iron_pipe": 1, "machete": 1,
-	"compass": 1, "flashlight": 1, "binoculars": 1, "multitool": 1, "leather_vest": 1, "helmet": 1, "bulletproof_vest": 1,
+	"compass": 1, "flashlight": 1, "binoculars": 1, "multitool": 1, "rag_clothes": 1, "leather_vest": 1, "helmet": 1, "bulletproof_vest": 1,
 	"pistol": 1, "shotgun": 1, "hunting_rifle": 1, "winter_coat": 1,
 }
 
