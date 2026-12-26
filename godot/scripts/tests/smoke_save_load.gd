@@ -3349,7 +3349,25 @@ func _test_audio(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(is_equal_approx((hud._sound_controls[1]["bgm_volume"]["slider"] as HSlider).value, 0.5) and AudioServer.is_bus_mute(AudioServer.get_bus_index(&"BGM")), "음량·음소거가 바로 적용되어야 함")
 	var saved: Dictionary = load("res://scripts/ui/user_settings.gd").load_all(TEST_SETTINGS_PATH)
 	assert(is_equal_approx(float(saved["bgm_volume"]), 0.5) and bool(saved["muted"]), "소리 설정이 저장되어야 함")
-	audio.apply_settings(load("res://scripts/ui/user_settings.gd").DEFAULTS)
+	# 크기: 기본 50%는 원본 진폭의 20%, 100%는 40%다. 기준이 바뀌기 전 파일은 두 음량만 기본값으로 돌아간다
+	var settings_script: GDScript = load("res://scripts/ui/user_settings.gd")
+	for row: Array in [[settings_script.DEFAULTS, 0.2], [settings_script.DEFAULTS.merged({"bgm_volume": 1.0, "sfx_volume": 1.0}, true), 0.4]]:
+		audio.apply_settings(row[0])
+		for bus: StringName in [&"BGM", &"SFX"]:
+			var bus_index: int = AudioServer.get_bus_index(bus)
+			assert(absf(db_to_linear(AudioServer.get_bus_volume_db(bus_index)) - float(row[1])) < 0.001 and not AudioServer.is_bus_mute(bus_index), "실제 음량이 어긋남: %s %s" % [bus, row[1]])
+	var old_config: ConfigFile = ConfigFile.new()
+	for pair: Array in [["bgm_volume", 0.7], ["sfx_volume", 0.8], ["reduce_motion", true]]:
+		old_config.set_value("options", pair[0], pair[1])
+	old_config.save(TEST_SETTINGS_PATH)
+	var migrated: Dictionary = settings_script.load_all(TEST_SETTINGS_PATH)
+	assert(is_equal_approx(float(migrated["bgm_volume"]), 0.5) and is_equal_approx(float(migrated["sfx_volume"]), 0.5) and bool(migrated["reduce_motion"]), "예전 설정은 두 음량만 기본값으로 돌아가야 함: %s" % migrated)
+	migrated["bgm_volume"] = 0.3
+	migrated["sfx_volume"] = 0.9
+	settings_script.save_all(migrated, TEST_SETTINGS_PATH)
+	var reloaded: Dictionary = settings_script.load_all(TEST_SETTINGS_PATH)
+	assert(is_equal_approx(float(reloaded["bgm_volume"]), 0.3) and is_equal_approx(float(reloaded["sfx_volume"]), 0.9) and bool(reloaded["reduce_motion"]), "그 뒤에 바꾼 음량은 유지되어야 함: %s" % reloaded)
+	audio.apply_settings(settings_script.DEFAULTS)
 	hud.free()
 	gs.free()
 	_cleanup_file(TEST_SETTINGS_PATH)
@@ -6975,12 +6993,16 @@ func _test_smoke_escape(gs_script: GDScript, hud_script: GDScript) -> void:
 
 # 첫 플레이 안내: 쉬움의 첫 3일에만, 한 번에 하나씩, 알려 준 행동을 하면 다음으로 넘어간다
 func _test_first_guide(gs_script: GDScript, hud_script: GDScript) -> void:
-	var calm: Dictionary = {"day": 1, "ap": 5, "can_forage": true, "is_fighting": false, "traces_ratio": 0.0, "enemy_distance": -1}
+	var calm: Dictionary = {"day": 1, "ap": 5, "can_forage": true, "is_fighting": false, "can_use_item": false, "traces_ratio": 0.0, "enemy_distance": -1}
 	# [끝낸 안내, 달라진 상황, 나와야 할 안내]
 	for row: Array in [
 		[[], {}, &"move"], [[], {"ap": 0}, &""], [["move"], {}, &"forage"], [["move"], {"enemy_distance": 1}, &"forage"],
 		[["move"], {"can_forage": false}, &""], [["move"], {"can_forage": false, "enemy_distance": 1}, &"enemy"],
 		[["move", "forage"], {}, &""], [["move", "forage"], {"traces_ratio": 0.6}, &"traces"], [["move", "forage"], {"day": 2}, &"traces"],
+		[[], {"can_use_item": true}, &"move"], [["move"], {"can_use_item": true}, &"forage"], [["move"], {"can_use_item": true, "can_forage": false}, &""],
+		[["move", "forage"], {"can_use_item": true}, &"items"], [["move", "forage"], {"can_use_item": true, "day": 2}, &"items"],
+		[["move", "forage"], {"can_use_item": true, "enemy_distance": 2}, &"enemy"], [["move", "forage", "items"], {"can_use_item": true}, &""],
+		[["move", "forage", "items"], {"can_use_item": true, "day": 2}, &"traces"], [["move", "forage"], {"can_use_item": true, "is_fighting": true}, &"fight"],
 		[["move", "forage"], {"enemy_distance": 3}, &""], [["move", "forage"], {"enemy_distance": 2}, &"enemy"],
 		[["move", "forage", "traces"], {"day": 2}, &""], [["move", "forage", "traces"], {"day": 3}, &"enemy"],
 		[["move", "forage", "traces", "enemy"], {"day": 3}, &""], [[], {"is_fighting": true}, &"fight"], [["fight"], {"is_fighting": true}, &""],
@@ -6989,7 +7011,7 @@ func _test_first_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 		for id: String in row[0]:
 			done[StringName(id)] = true
 		assert(FirstGuide.pick(done, calm.merged(row[1], true)) == row[2], "안내 순서가 어긋남: %s" % [row])
-	for step: StringName in [&"move", &"forage", &"traces", &"enemy", &"fight"]:
+	for step: StringName in [&"move", &"forage", &"items", &"traces", &"enemy", &"fight"]:
 		for code: String in ["ko", "en", "ja"]:
 			for key: String in ["ui.first_guide.%s" % step, "ui.first_guide.%s.desc" % step]:
 				assert((gs_script.I18N_TABLE[code] as Dictionary).has(key), "안내 문구 누락: %s %s" % [code, key])
@@ -7013,6 +7035,26 @@ func _test_first_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.close_manual_combat(true)
 	hud._finish_first_guide(&"forage")
 	hud._finish_first_guide(&"enemy")
+	# 채집 안내 뒤, 수치 설명창에서 바로 쓸 물건이 있을 때만 쓰는 법을 알려 주고, 수치를 눌러 보면 끝난다
+	gs.clear_cards()
+	gs.set_thirst(40)
+	hud.refresh_from_state()
+	hud._refresh_first_guide()
+	assert(not hud.is_first_guide_visible(), "쓸 물건이 없으면 물건 안내가 없어야 함: %s" % hud._first_guide_step)
+	gs.add_card({"id": "water_bottle"}, true)
+	hud.refresh_from_state()
+	hud._refresh_first_guide()
+	assert(hud.is_first_guide_visible() and hud._first_guide_step == &"items" and hud._is_timed_guide(&"items"), "쓸 물건이 생기면 바로 쓰는 법을 알려야 함: %s" % hud._first_guide_step)
+	gs.set_thirst(100)
+	hud.refresh_from_state()
+	hud._refresh_first_guide()
+	assert(not hud.is_first_guide_visible() and not gs.first_guide_done.has(&"items"), "수치가 가득 차 쓸 수 없으면 알려 주지 않고, 끝난 것으로도 치지 않아야 함")
+	gs.set_thirst(40)
+	hud.refresh_from_state()
+	hud._refresh_first_guide()
+	assert(hud._first_guide_step == &"items" and hud.toggle_info_popover("vital:thirst"), "수치 설명창이 열려야 함")
+	assert(gs.first_guide_done.has(&"items") and not hud.is_first_guide_visible(), "수치 설명창을 열면 물건 안내가 끝나야 함")
+	hud.close_info_popover()
 	gs.day = 2
 	hud._refresh_first_guide()
 	assert(hud._first_guide_step == &"traces", "2일차에는 흔적을 알려야 함: %s" % hud._first_guide_step)
@@ -7051,6 +7093,9 @@ func _test_first_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.consume_ap(1)
 	hud._refresh_first_guide()
 	assert(hud._first_guide_step == &"forage", "행동한 뒤에는 다음 안내가 나와야 함: %s" % hud._first_guide_step)
+	hud.toggle_info_popover("vital:hp")
+	assert(gs.first_guide_done.has(&"items") and hud._first_guide_step == &"forage", "채집하기 전에 수치를 눌러 봐도 물건 안내는 끝난 것으로 남고, 보이던 안내는 그대로여야 함")
+	hud.close_info_popover()
 	# 새 게임 창에서 끄면 나오지 않고, 쉬움이 아니면 누를 수 없다
 	hud.request_new_game_from_menu()
 	hud.select_new_game_difficulty(&"normal")

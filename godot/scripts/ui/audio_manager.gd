@@ -12,6 +12,7 @@ const SFX_KEYS: Array[StringName] = [
 const SFX_VARIANTS: Dictionary = {&"sfx_dice_roll": 29} # 이름 -> 녹음 수. <이름>_01.wav부터 있고, 낼 때마다 그중 하나를 고른다
 const BGM_BUS: StringName = &"BGM"
 const SFX_BUS: StringName = &"SFX"
+const VOLUME_SCALE: float = 0.4 # 음원이 커서 전체를 줄인다. 설정 100%가 원본 진폭의 40%, 기본 50%가 20%다
 const BGM_FADE_SEC: float = 0.8
 const SFX_MAX_VOICES: int = 8
 const SFX_MIN_INTERVAL_MSEC: int = 70 # 같은 소리가 이보다 빨리 다시 나면 무시한다
@@ -70,7 +71,7 @@ func apply_settings(settings: Dictionary) -> void:
 	for spec: Array in [[BGM_BUS, "bgm_volume"], [SFX_BUS, "sfx_volume"]]:
 		var bus_index: int = AudioServer.get_bus_index(spec[0])
 		var volume: float = clampf(float(settings[spec[1]]), 0.0, 1.0)
-		AudioServer.set_bus_volume_db(bus_index, linear_to_db(maxf(volume, 0.0001)))
+		AudioServer.set_bus_volume_db(bus_index, linear_to_db(maxf(volume * VOLUME_SCALE, 0.0001)))
 		AudioServer.set_bus_mute(bus_index, bool(settings["muted"]) or volume <= 0.0)
 
 

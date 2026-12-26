@@ -128,7 +128,7 @@ const DEATH_WARNING_POPUP_WIDTH: float = 520.0
 const DEATH_WARNING_SECONDS: float = 4.0 # 생명 위협 알림이 떠 있는 시간
 const NOISE_AMBUSH_COUNT: int = 2 # 소음 이벤트에서 들켰을 때 한꺼번에 덮치는 좀비 수
 const DISCOVERY_NOTICE_SECONDS: float = 7.0 # 발견 알림은 버튼을 누를 시간을 더 준다
-const FIRST_GUIDE_SECONDS: float = 14.0 # 따라 할 행동이 없는 안내(흔적, 적)는 이만큼 보인 뒤 사라진다
+const FIRST_GUIDE_SECONDS: float = 14.0 # 따라 할 행동이 없는 안내(물건, 흔적, 적)는 이만큼 보인 뒤 사라진다
 const FIRST_GUIDE_WIDTH: float = 440.0
 const FIRST_GUIDE_COMBAT_WIDTH: float = 560.0
 const NOTICE_READ_SECONDS: float = 2.5 # 이보다 짧게 보이고 다른 창에 가려진 알림은 창이 닫힌 뒤 다시 띄운다
@@ -6247,6 +6247,8 @@ func toggle_info_popover(key: String) -> bool:
 	_popover_key = key
 	if key == "status:traces":
 		_finish_first_guide(FirstGuide.TRACES)
+	elif key.begins_with("vital:"):
+		_finish_first_guide(FirstGuide.ITEMS)
 	_popover_layer.move_to_front()
 	_popover_layer.visible = true
 	_refresh_info_popover()
@@ -11323,7 +11325,7 @@ func _refresh_first_guide() -> void:
 
 
 func _is_timed_guide(step: StringName) -> bool:
-	return step == FirstGuide.TRACES or step == FirstGuide.ENEMY
+	return step in [FirstGuide.ITEMS, FirstGuide.TRACES, FirstGuide.ENEMY]
 
 
 ## 지금 띄울 안내. 창·이벤트가 떠 있거나 말이 움직이는 동안에는 없다.
@@ -11350,9 +11352,18 @@ func _pick_first_guide() -> StringName:
 		"ap": _get_current_ap(),
 		"can_forage": foraging != null and foraging.can_forage_at(_get_current_player_coord(), true, true, _game_state),
 		"is_fighting": is_fighting,
+		"can_use_item": _has_usable_vital_item(),
 		"traces_ratio": float(foraging.traces) / float(traces_limit) if traces_limit > 0 else 0.0,
 		"enemy_distance": _get_seen_enemy_distance(),
 	})
+
+
+## 수치 설명창을 열면 바로 쓸 수 있는 가방 속 물건이 하나라도 있는지. 체온은 물건이 아니라 모닥불이 나오므로 뺀다.
+func _has_usable_vital_item() -> bool:
+	for key: String in _ribbon_cells:
+		if key != "body_temp" and not _is_vital_full(key) and not get_vital_item_entries(key).is_empty():
+			return true
+	return false
 
 
 func _get_first_guide_moment() -> Array:
