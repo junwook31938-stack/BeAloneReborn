@@ -60,7 +60,7 @@ const EVENTS: Dictionary = {
 		"description": "며칠 전 도와준 사람이 이제는 멀쩡히 걸어옵니다. 그때 일을 잊지 않았다며 웃습니다.",
 		"check": {"stat": "investigation", "dc": 6, "items": {"torch": 1, "crowbar": 2}, "fail": {"keep": [0], "stress": 3}},
 		"choices": {
-			&"risky": {"label": "함께 근처를 뒤진다", "check": true, "effect": {"hunger": -2}, "reward": {"cards": ["canned_food"], "pool": ["ammo_box", "medkit", "rope"]}, "relic": 0.15},
+			&"risky": {"label": "함께 근처를 뒤진다", "check": true, "effect": {"hp": -2}, "reward": {"cards": ["canned_food"], "pool": ["ammo_box", "medkit", "rope"]}, "relic": 0.15},
 			&"map": {"label": "숨겨 둔 은신처를 묻는다"},
 			&"join": {"label": "먹을 것을 나누며 무리에 소개받는다", "items": {"canned_food": 1}, "swap_cost": true, "trust": 1},
 			&"safe": {"label": "무사해서 다행이라고 전한다"},
@@ -73,7 +73,7 @@ const EVENTS: Dictionary = {
 		"description": "들은 대로 넝쿨 뒤에 낮은 문이 있습니다. 안에는 꼼꼼히 모아 둔 짐이 쌓여 있습니다.",
 		"check": {"stat": "finesse", "dc": 5, "items": {"lockpick": 2, "knife": 1}, "fail": {"keep": [0], "hp": -3}},
 		"choices": {
-			&"risky": {"label": "잠긴 궤짝까지 연다", "check": true, "effect": {"hunger": -2}, "reward": {"cards": ["ration_pack", "bandage"], "pool": ["pistol", "medkit", "ammo_box"]}, "relic": 0.30},
+			&"risky": {"label": "잠긴 궤짝까지 연다", "check": true, "effect": {"hp": -2}, "reward": {"cards": ["ration_pack", "bandage"], "pool": ["pistol", "medkit", "ammo_box"]}, "relic": 0.30},
 			&"rest": {"label": "문을 닫고 푹 쉰다", "effect": {"ap": -1, "hp": 12}},
 			&"travel": {"label": "돌아온 그 사람과 함께 떠난다", "items": {"canned_food": 1}, "swap_cost": true, "companion": "stranger", "notes": ["동료 합류", "사흘마다 식량 1개"]},
 			&"safe": {"label": "꼭 필요한 것만 가져간다", "reward": {"cards": ["canned_food", "water_bottle"]}},
@@ -98,7 +98,7 @@ const EVENTS: Dictionary = {
 		"description": "며칠 전 그 개가 꼬리를 흔들며 다가옵니다. 옷자락을 물고 어딘가로 끌고 가려 합니다.",
 		"check": {"stat": "agility", "dc": 5, "items": {"dried_meat": 1, "cooked_meat": 1, "rope": 1}, "fail": {"keep": [0], "hp": -3, "stress": 2}},
 		"choices": {
-			&"risky": {"label": "개가 이끄는 대로 뛰어간다", "check": true, "effect": {"hunger": -3}, "reward": {"cards": ["dried_meat"], "pool": ["hide", "rope", "cloth"]}, "relic": 0.08},
+			&"risky": {"label": "개가 이끄는 대로 뛰어간다", "check": true, "effect": {"hp": -3}, "reward": {"cards": ["dried_meat"], "pool": ["hide", "rope", "cloth"]}, "relic": 0.08},
 			&"feed": {"label": "먹을 것을 나누고 함께 걷는다", "items": {"canned_food": 1}, "swap_cost": true},
 			&"adopt": {"label": "곁에 두고 함께 다닌다", "items": {"canned_food": 1}, "swap_cost": true, "companion": "dog", "notes": ["개가 합류", "나흘마다 식량 1개"]},
 			&"safe": {"label": "머리를 쓰다듬고 보내 준다"},
@@ -111,7 +111,7 @@ const EVENTS: Dictionary = {
 		"description": "개가 무너진 집 앞에 앉아 이쪽을 기다립니다. 문 안쪽에 주인이 남긴 물건이 그대로 있습니다.",
 		"check": {"stat": "strength", "dc": 6, "items": {"crowbar": 3, "axe": 2}, "fail": {"keep": [0], "hp": -6}},
 		"choices": {
-			&"risky": {"label": "무너진 들보를 들어 올린다", "check": true, "effect": {"hp": -3, "hunger": -3}, "reward": {"cards": ["canned_food", "matches"], "pool": ["winter_coat", "medkit", "hunting_rifle"]}, "relic": 0.35},
+			&"risky": {"label": "무너진 들보를 들어 올린다", "check": true, "effect": {"hp": -6}, "reward": {"cards": ["canned_food", "matches"], "pool": ["winter_coat", "medkit", "hunting_rifle"]}, "relic": 0.35},
 			&"bury": {"label": "주인을 묻어 주고 곁을 지킨다", "effect": {"ap": -1}, "relic": 0.20},
 			&"safe": {"label": "문가의 물건만 챙긴다", "reward": {"cards": ["cloth", "canned_food"]}},
 		},
@@ -135,7 +135,7 @@ const EVENTS: Dictionary = {
 		"description": "편지의 그림과 똑같은 집입니다. 식탁에는 두 사람 몫의 그릇이 놓여 있습니다.",
 		"check": {"stat": "investigation", "dc": 6, "items": {"torch": 2, "crowbar": 1}, "fail": {"keep": [0], "stress": 5}},
 		"choices": {
-			&"risky": {"label": "마룻바닥 밑을 뒤진다", "check": true, "effect": {"stress": 6, "hunger": -2}, "reward": {"cards": ["canned_food"], "pool": ["medkit", "pistol", "ration_pack"]}, "relic": 0.25},
+			&"risky": {"label": "마룻바닥 밑을 뒤진다", "check": true, "effect": {"hp": -2, "stress": 6}, "reward": {"cards": ["canned_food"], "pool": ["medkit", "pistol", "ration_pack"]}, "relic": 0.25},
 			&"leave": {"label": "편지를 식탁에 두고 나온다"},
 			&"safe": {"label": "잠시 앉아 쉰다"},
 		},
@@ -197,7 +197,7 @@ const EVENTS: Dictionary = {
 		"description": "멀리서 엔진 소리가 멎고, 낙하산 하나가 내려와 있습니다. 상자에 손으로 쓴 감사 인사가 붙어 있습니다.",
 		"check": {"stat": "strength", "dc": 6, "items": {"crowbar": 3, "axe": 2}, "fail": {"keep": [0, 1], "hp": -4, "noise": 2}},
 		"choices": {
-			&"risky": {"label": "그 자리에서 모두 뜯어낸다", "check": true, "effect": {"hunger": -3, "noise": 3}, "reward": {"cards": ["medkit", "ration_pack", "ammo_box"], "pool": ["hunting_rifle", "winter_coat", "bulletproof_vest"]}, "relic": 0.45, "approach": 0.40},
+			&"risky": {"label": "그 자리에서 모두 뜯어낸다", "check": true, "effect": {"hp": -3, "noise": 3}, "reward": {"cards": ["medkit", "ration_pack", "ammo_box"], "pool": ["hunting_rifle", "winter_coat", "bulletproof_vest"]}, "relic": 0.45, "approach": 0.40},
 			&"safe": {"label": "겉에 묶인 것만 조용히 챙긴다", "reward": {"cards": ["ration_pack", "medkit"]}},
 		},
 	},
@@ -208,7 +208,7 @@ const EVENTS: Dictionary = {
 		"description": "며칠 전 구한 사람들이 손을 흔듭니다. 아이가 달려와 손에 무언가를 쥐여 주려 합니다.",
 		"check": {"stat": "finesse", "dc": 6, "items": {"duct_tape": 2, "multitool": 3}, "fail": {"keep": [0], "stress": 3}},
 		"choices": {
-			&"risky": {"label": "망가진 수레를 고쳐 준다", "check": true, "effect": {"hunger": -3}, "reward": {"cards": ["canned_food", "water_bottle"], "pool": ["medkit", "winter_coat", "ammo_box"]}, "relic": 0.25},
+			&"risky": {"label": "망가진 수레를 고쳐 준다", "check": true, "effect": {"hp": -3}, "reward": {"cards": ["canned_food", "water_bottle"], "pool": ["medkit", "winter_coat", "ammo_box"]}, "relic": 0.25},
 			&"escort": {"label": "무리가 있는 곳까지 바래다준다", "effect": {"ap": -1, "thirst": -4}, "trust": 1},
 			&"travel": {"label": "한 사람과 함께 길을 나선다", "effect": {"ap": -1, "thirst": -4}, "companion": "family", "notes": ["동료 합류", "사흘마다 식량 1개"]},
 			&"safe": {"label": "아이의 선물만 고맙게 받는다", "reward": {"cards": ["chocolate"]}},
@@ -245,7 +245,7 @@ const EVENTS: Dictionary = {
 		"description": "그 개가 무언가를 입에 물고 돌아왔습니다. 발치에 내려놓고 이쪽을 올려다봅니다.",
 		"check": {"stat": "investigation", "dc": 5, "items": {"torch": 1, "rope": 1}, "fail": {"keep": [0], "hp": -3}},
 		"choices": {
-			&"risky": {"label": "개가 온 길을 되짚어 본다", "check": true, "effect": {"hunger": -3}, "reward": {"cards": ["dried_meat"], "pool": ["hide", "rope", "matches"]}, "relic": 0.15},
+			&"risky": {"label": "개가 온 길을 되짚어 본다", "check": true, "effect": {"hp": -3}, "reward": {"cards": ["dried_meat"], "pool": ["hide", "rope", "matches"]}, "relic": 0.15},
 			&"feed": {"label": "먹을 것을 나눠 준다", "items": {"canned_food": 1}, "swap_cost": true, "reward": {"cards": ["dried_meat"]}, "relic": 0.20},
 			&"safe": {"label": "고맙게 받고 놓아준다", "reward": {"cards": ["dried_meat"]}},
 		},

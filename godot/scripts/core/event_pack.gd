@@ -32,7 +32,7 @@ const EVENTS: Dictionary = {
 		],
 		"check": {"stat": "strength", "dc": 6, "items": {"crowbar": 3, "axe": 2}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
 		"choices": {
-			&"risky": {"label": "흔들어 넘어뜨린다", "check": true, "effect": {"hp": -3, "hunger": -2, "noise": 3}, "reward": {"cards": ["water_bottle", "chocolate"], "pool": ["canned_food", "water_bottle", "chocolate"]}, "relic": 0.08, "approach": 0.35},
+			&"risky": {"label": "흔들어 넘어뜨린다", "check": true, "effect": {"hp": -5, "noise": 3}, "reward": {"cards": ["water_bottle", "chocolate"], "pool": ["canned_food", "water_bottle", "chocolate"]}, "relic": 0.08, "approach": 0.35},
 			&"coin": {"label": "쇠붙이를 동전처럼 밀어 넣는다", "items": {"scrap_metal": 1}, "reward": {"cards": ["water_bottle"]}},
 			&"safe": {"label": "그냥 지나간다"},
 		},
@@ -47,7 +47,7 @@ const EVENTS: Dictionary = {
 		],
 		"check": {"stat": "medicine", "dc": 7, "items": {"disinfectant": 2, "bandage": 1}, "fail": {"keep": [0], "hp": -2, "infection": 4}},
 		"choices": {
-			&"risky": {"label": "쏟아진 약을 골라낸다", "check": true, "effect": {"hunger": -2, "infection": 4}, "reward": {"cards": ["painkiller", "disinfectant"], "pool": ["antibiotics", "syringe", "bandage"]}, "relic": 0.10},
+			&"risky": {"label": "쏟아진 약을 골라낸다", "check": true, "effect": {"hp": -2, "infection": 4}, "reward": {"cards": ["painkiller", "disinfectant"], "pool": ["antibiotics", "syringe", "bandage"]}, "relic": 0.10},
 			&"gamble": {
 				"label": "무너진 조제실로 기어든다", "check": true, "dc": 8, "effect": {"hp": -7, "infection": 6, "ap": -1, "noise": 2},
 				"reward": {"cards": ["antibiotics", "medkit", "syringe"], "pool": ["medkit", "antibiotics", "purification_tablet"]}, "relic": 0.25,
@@ -82,7 +82,7 @@ const EVENTS: Dictionary = {
 		],
 		"check": {"stat": "agility", "dc": 6, "items": {"rope": 2}, "fail": {"keep": [0], "hp": -8}},
 		"choices": {
-			&"risky": {"label": "썩은 사다리를 탄다", "check": true, "effect": {"hp": -3, "hunger": -3}, "reward": {"cards": ["dried_meat", "cloth"], "pool": ["snare", "ammo_box", "hide", "matches", "hunting_rifle"]}, "relic": 0.12},
+			&"risky": {"label": "썩은 사다리를 탄다", "check": true, "effect": {"hp": -6}, "reward": {"cards": ["dried_meat", "cloth"], "pool": ["snare", "ammo_box", "hide", "matches", "hunting_rifle"]}, "relic": 0.12},
 			&"watch": {"label": "망루에 기대 주변을 살핀다", "effect": {"ap": -1, "hp": 8}},
 			&"safe": {"label": "떨어진 판자만 줍는다", "reward": {"cards": ["branch"]}},
 		},
@@ -98,7 +98,7 @@ const EVENTS: Dictionary = {
 		"check": {"stat": "agility", "dc": 7, "items": {"rope": 3, "raft": 2}, "fail": {"keep": [0], "hp": -5, "infection": 5}},
 		"choices": {
 			&"risky": {"label": "물을 헤치고 들어간다", "check": true, "effect": {"hp": -3, "infection": 5, "stress": 3}, "reward": {"cards": ["cloth", "canned_food"], "pool": ["signal_flare", "ration_pack", "flint"]}, "relic": 0.18},
-			&"hook": {"label": "갈고리로 끌어당긴다", "needs": {"grappling_hook": 1}, "effect": {"hunger": -4, "noise": 1}, "reward": {"cards": ["canned_food"], "pool": ["signal_flare", "duct_tape", "purification_tablet"]}, "relic": 0.10},
+			&"hook": {"label": "갈고리로 끌어당긴다", "needs": {"grappling_hook": 1}, "effect": {"hp": -4, "noise": 1}, "reward": {"cards": ["canned_food"], "pool": ["signal_flare", "duct_tape", "purification_tablet"]}, "relic": 0.10},
 			&"safe": {"label": "떠내려온 나무만 건진다", "reward": {"cards": ["branch"]}},
 		},
 	},
@@ -112,7 +112,7 @@ const EVENTS: Dictionary = {
 		],
 		"check": {"stat": "investigation", "dc": 6, "items": {"knife": 1, "scrap_knife": 1}, "fail": {"keep": [0], "hp": -4, "infection": 3}},
 		"choices": {
-			&"risky": {"label": "안쪽까지 살펴 캐낸다", "check": true, "effect": {"hunger": -2, "infection": 2}, "reward": {"cards": ["wild_herb", "wild_herb"], "pool": ["painkiller", "wild_berry", "purification_tablet"]}, "relic": 0.05},
+			&"risky": {"label": "안쪽까지 살펴 캐낸다", "check": true, "effect": {"hp": -2, "infection": 2}, "reward": {"cards": ["wild_herb", "wild_herb"], "pool": ["painkiller", "wild_berry", "purification_tablet"]}, "relic": 0.05},
 			&"rest": {"label": "볕이 드는 곳에서 쉰다", "effect": {"ap": -1, "hp": 8}},
 			&"safe": {"label": "입구의 열매만 딴다", "reward": {"cards": ["wild_berry"]}},
 		},
@@ -144,7 +144,7 @@ const EVENTS: Dictionary = {
 		"check": {"stat": "finesse", "dc": 7, "items": {"lockpick": 3, "crowbar": 1}, "fail": {"keep": [], "stress": 5, "noise": 1}},
 		"choices": {
 			&"risky": {"label": "다이얼 소리를 듣고 연다", "check": true, "effect": {"ap": -1, "stress": 4}, "reward": {"cards": ["ammo_box"], "pool": ["pistol", "medkit", "syringe"]}, "relic": 0.35},
-			&"smash": {"label": "도끼로 경첩을 부순다", "needs": {"axe": 1}, "effect": {"hp": -4, "hunger": -5, "noise": 6}, "reward": {"cards": ["scrap_metal"], "pool": ["pistol", "medkit", "ammo_box"]}, "relic": 0.20, "approach": 0.60},
+			&"smash": {"label": "도끼로 경첩을 부순다", "needs": {"axe": 1}, "effect": {"hp": -9, "noise": 6}, "reward": {"cards": ["scrap_metal"], "pool": ["pistol", "medkit", "ammo_box"]}, "relic": 0.20, "approach": 0.60},
 			&"safe": {"label": "금고는 두고 간다"},
 		},
 	},
@@ -173,7 +173,7 @@ const EVENTS: Dictionary = {
 		],
 		"check": {"stat": "willpower", "dc": 6, "items": {"torch": 3, "chocolate": 1}, "fail": {"keep": [0], "stress": 10}},
 		"choices": {
-			&"risky": {"label": "어두운 지하로 내려간다", "check": true, "effect": {"stress": 8, "thirst": -2}, "reward": {"cards": ["cloth"], "pool": ["matches", "canned_food", "water_bottle", "bandage"]}, "relic": 0.35},
+			&"risky": {"label": "어두운 지하로 내려간다", "check": true, "effect": {"hp": -2, "stress": 8}, "reward": {"cards": ["cloth"], "pool": ["matches", "canned_food", "water_bottle", "bandage"]}, "relic": 0.35},
 			&"pray": {"label": "긴 의자에 앉아 마음을 다잡는다", "effect": {"ap": -1, "hp": 8}},
 			&"safe": {"label": "문 앞에서 잠시 숨을 돌린다"},
 		},
@@ -223,7 +223,7 @@ const EVENTS: Dictionary = {
 		],
 		"check": {"stat": "finesse", "dc": 7, "items": {"knife": 2, "branch": 1}, "fail": {"keep": [], "hp": -16, "noise": 4}},
 		"choices": {
-			&"risky": {"label": "땅을 짚어 가며 건너간다", "check": true, "effect": {"stress": 8, "thirst": -3}, "reward": {"cards": ["ammo_box", "ration_pack"], "pool": ["smoke_bomb", "signal_flare", "medkit"]}, "relic": 0.20},
+			&"risky": {"label": "땅을 짚어 가며 건너간다", "check": true, "effect": {"hp": -3, "stress": 8}, "reward": {"cards": ["ammo_box", "ration_pack"], "pool": ["smoke_bomb", "signal_flare", "medkit"]}, "relic": 0.20},
 			&"stone": {"label": "돌을 던져 먼저 터뜨린다", "items": {"stone": 1}, "effect": {"noise": 6}, "reward": {"cards": ["scrap_metal"], "pool": ["ammo_box", "ration_pack", "smoke_bomb"]}},
 			&"safe": {"label": "왔던 길로 물러선다"},
 		},
@@ -238,7 +238,7 @@ const EVENTS: Dictionary = {
 		],
 		"check": {"stat": "investigation", "dc": 6, "items": {"purification_tablet": 2, "cloth": 1}, "fail": {"keep": [], "infection": 6, "thirst": -3}},
 		"choices": {
-			&"risky": {"label": "물을 거르며 바닥을 더듬는다", "check": true, "effect": {"infection": 2, "hunger": -1}, "reward": {"cards": ["water_bottle"], "pool": ["purification_tablet", "knife", "water_bottle"]}, "relic": 0.06},
+			&"risky": {"label": "물을 거르며 바닥을 더듬는다", "check": true, "effect": {"hp": -1, "infection": 2}, "reward": {"cards": ["water_bottle"], "pool": ["purification_tablet", "knife", "water_bottle"]}, "relic": 0.06},
 			&"wash": {"label": "얼굴과 손을 씻는다", "effect": {"infection": -3}},
 			&"safe": {"label": "그 자리에서 떠 마신다", "effect": {"thirst": 18, "infection": 2}},
 		},
@@ -253,8 +253,8 @@ const EVENTS: Dictionary = {
 		],
 		"check": {"stat": "strength", "dc": 7, "items": {"torch": 2, "crowbar": 2, "rope": 1}, "fail": {"keep": [0], "hp": -8, "noise": 2}},
 		"choices": {
-			&"risky": {"label": "버팀목을 밀고 들어간다", "check": true, "effect": {"hp": -5, "stress": 5, "hunger": -4}, "reward": {"cards": ["scrap_metal", "flint"], "pool": ["crowbar", "torch", "ammo_box"]}, "relic": 0.30},
-			&"torch": {"label": "횃불을 던져 안을 밝힌다", "items": {"torch": 1}, "effect": {"hunger": -2}, "reward": {"cards": ["scrap_metal"], "pool": ["crowbar", "ammo_box", "rope"]}, "relic": 0.25},
+			&"risky": {"label": "버팀목을 밀고 들어간다", "check": true, "effect": {"hp": -9, "stress": 5}, "reward": {"cards": ["scrap_metal", "flint"], "pool": ["crowbar", "torch", "ammo_box"]}, "relic": 0.30},
+			&"torch": {"label": "횃불을 던져 안을 밝힌다", "items": {"torch": 1}, "effect": {"hp": -2}, "reward": {"cards": ["scrap_metal"], "pool": ["crowbar", "ammo_box", "rope"]}, "relic": 0.25},
 			&"safe": {"label": "입구의 돌만 줍는다", "reward": {"cards": ["stone"]}},
 		},
 	},
@@ -268,8 +268,8 @@ const EVENTS: Dictionary = {
 		],
 		"check": {"stat": "investigation", "dc": 7, "items": {"signal_flare": 2, "torch": 1}, "fail": {"keep": [], "stress": 6, "enemy": &"raider", "enemy_label": "약탈자"}},
 		"choices": {
-			&"risky": {"label": "발자국을 확인하며 다가간다", "check": true, "effect": {"thirst": -2}, "reward": {"cards": ["ration_pack"], "pool": ["medkit", "ammo_box", "water_bottle"]}, "relic": 0.20},
-			&"smoke": {"label": "연막을 터뜨리고 뛰어든다", "items": {"smoke_bomb": 1}, "effect": {"hunger": -3, "noise": 1}, "reward": {"cards": ["ration_pack"], "pool": ["medkit", "ammo_box"]}, "relic": 0.20},
+			&"risky": {"label": "발자국을 확인하며 다가간다", "check": true, "effect": {"hp": -2}, "reward": {"cards": ["ration_pack"], "pool": ["medkit", "ammo_box", "water_bottle"]}, "relic": 0.20},
+			&"smoke": {"label": "연막을 터뜨리고 뛰어든다", "items": {"smoke_bomb": 1}, "effect": {"hp": -3, "noise": 1}, "reward": {"cards": ["ration_pack"], "pool": ["medkit", "ammo_box"]}, "relic": 0.20},
 			&"safe": {"label": "못 들은 척 떠난다"},
 		},
 	},

@@ -16,7 +16,7 @@ const NOTES: Dictionary = {
 ## 시설마다 힌트가 붙는 비율(%). 나머지는 힌트가 없다.
 ## 비율을 원래 표에서 그 물건들이 차지하는 비중에 맞춰, 모든 집을 합치면 나오는 물건의 비율이 힌트가 없을 때와 같다.
 const SHARES: Dictionary = {
-	&"house": {MEDICINE: 35, FOOD: 21, TOOLS: 18},
+	&"house": {MEDICINE: 17, FOOD: 35, TOOLS: 22},
 }
 
 

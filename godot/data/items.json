@@ -136,13 +136,13 @@
       "desc_key": "ITEM_COFFEE_DESC",
       "korean_name": "커피",
       "label": "커피",
-      "description": "향이 남은 인스턴트 커피. 정신력을 조금 회복하고 목을 축입니다.",
+      "description": "향이 남은 인스턴트 커피. 정신력을 회복하고 목을 축입니다.",
       "category": "food",
       "kind": "luxury",
       "card_path": "res://art/items/coffee.png",
       "icon_path": "res://art/items/coffee.png",
       "tags": ["식량", "기호품", "일회용"],
-      "delta": { "hp": 0, "stress": -8, "hunger": 0, "thirst": 6 }
+      "delta": { "hp": 0, "stress": -10, "hunger": 0, "thirst": 6 }
     },
     "book": {
       "id": "book",
@@ -172,7 +172,7 @@
       "icon_path": "res://art/items/playing_cards.png",
       "tags": ["기호품"],
       "max_charges": 5,
-      "delta": { "hp": 0, "stress": -4, "hunger": 0, "thirst": 0 }
+      "delta": { "hp": 0, "stress": -10, "hunger": 0, "thirst": 0 }
     },
     "music_box": {
       "id": "music_box",

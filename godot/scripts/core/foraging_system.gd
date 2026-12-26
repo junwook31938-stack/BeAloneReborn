@@ -378,9 +378,9 @@ const ITEM_EFFECTS: Dictionary = {
 		"label": "초콜릿",
 		"delta": {"hp": 0, "stress": -16, "hunger": 10, "thirst": -2},
 	},
-	"coffee": {"category": &"food", "kind": &"luxury", "label": "커피", "delta": {"stress": -8, "thirst": 6}},
+	"coffee": {"category": &"food", "kind": &"luxury", "label": "커피", "delta": {"stress": -10, "thirst": 6}},
 	"book": {"category": &"general", "kind": &"luxury", "label": "책", "max_charges": 3, "delta": {"stress": -5}},
-	"playing_cards": {"category": &"general", "kind": &"luxury", "label": "카드 한 벌", "max_charges": 5, "delta": {"stress": -4}},
+	"playing_cards": {"category": &"general", "kind": &"luxury", "label": "카드 한 벌", "max_charges": 5, "delta": {"stress": -10}},
 	"music_box": {"category": &"general", "kind": &"luxury", "label": "음악 상자", "max_charges": 4, "delta": {"stress": -10}},
 	"radio_clue": {
 		"category": &"general",
@@ -444,7 +444,7 @@ const ITEM_EFFECTS: Dictionary = {
 # - gamble은 큰 도박이다. 판정 목표(dc)와 실패 손해(fail)를 따로 갖고, 비용과 보상이 모두 크다. 실패하면 싸우는 적은 그 이벤트의 EVENT_CHECKS와 같아야 한다.
 # - 상자를 여는 선택지에는 아주 드물게 함정(trap)이 있다. 확률은 화면에 적지 않는다.
 # V2-20 이동 중 스폰
-const MOVE_SPAWN_BASE_CHANCE: float = 0.10
+const MOVE_SPAWN_BASE_CHANCE: float = 0.15
 const MOVE_SPAWN_ROAD_BONUS: float = 0.05
 const MOVE_SPAWN_TRACES_BONUS: float = 0.05 # 흔적이 한도의 절반 이상일 때
 const MOVE_SPAWN_FIRST_DAY: int = 2
@@ -511,7 +511,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"choices": {
 			&"repair": {"label": "바퀴를 고쳐 타고 간다", "items": {"duct_tape": 1}, "effect": {"ap": 2}},
 			&"risky": {"label": "휜 채로 타고 달린다", "check": true, "effect": {"ap": 1, "noise": 2}, "reward": {"cards": ["water_bottle"]}},
-			&"strip": {"label": "쓸 만한 부품을 떼어 낸다", "effect": {"hunger": -2}, "reward": {"cards": ["scrap_metal"], "pool": ["rope", "duct_tape", "hand_pump"]}},
+			&"strip": {"label": "쓸 만한 부품을 떼어 낸다", "effect": {"hp": -2}, "reward": {"cards": ["scrap_metal"], "pool": ["rope", "duct_tape", "hand_pump"]}},
 			&"safe": {"label": "그냥 지나간다"},
 		},
 	},
@@ -524,7 +524,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"art_path": "res://art/pois/card_checkpoint.png",
 		"choices": {
 			&"nap": {"label": "문을 걸고 잠깐 눈을 붙인다", "effect": {"ap": 1, "hunger": -5, "thirst": -5}, "approach": 0.20},
-			&"risky": {"label": "선반을 샅샅이 뒤진다", "check": true, "effect": {"hunger": -2, "noise": 1}, "reward": {"cards": ["matches"], "pool": ["energy_drink", "hand_pump", "torch"]}, "relic": 0.10},
+			&"risky": {"label": "선반을 샅샅이 뒤진다", "check": true, "effect": {"hp": -2, "noise": 1}, "reward": {"cards": ["matches"], "pool": ["energy_drink", "hand_pump", "torch"]}, "relic": 0.10},
 			&"safe": {"label": "그냥 지나간다"},
 		},
 	},
@@ -536,7 +536,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"threat": &"medium",
 		"choices": {
 			&"risky": {
-				"label": "열어본다", "check": true, "effect": {"hp": -6, "stress": 3, "hunger": -3},
+				"label": "열어본다", "check": true, "effect": {"hp": -9, "stress": 3},
 				"reward": {"cards": ["bandage", "canned_food"], "pool": ["water_bottle", "ration_pack", "medkit", "knife"]}, "relic": 0.20, "approach": 0.45,
 				"trap": {"chance": 0.05, "hp": -16, "noise": 2, "text": "뚜껑에 걸린 철사가 끊어지며 못이 튀었습니다."},
 			},
@@ -551,7 +551,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"threat": &"medium",
 		"choices": {
 			&"risky": {
-				"label": "숨을 죽이고 철사를 푼다", "forced": true, "check": true, "effect": {"stress": 5, "hunger": -1},
+				"label": "숨을 죽이고 철사를 푼다", "forced": true, "check": true, "effect": {"stress": 5}, # 피할 수 없으니 체력을 비용으로 두지 않는다. 체력 1이면 성공해도 쓰러진다
 				"reward": {"cards": ["snare"]},
 			},
 		},
@@ -568,7 +568,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 				"reward": {"cards": ["radio_clue", "chocolate"], "pool": ["signal_flare", "smoke_bomb", "ammo_box"]}, "relic": 0.20,
 			},
 			&"repair": {
-				"label": "안테나를 고쳐 조용히 교신한다", "items": {"duct_tape": 1}, "effect": {"thirst": -2},
+				"label": "안테나를 고쳐 조용히 교신한다", "items": {"duct_tape": 1}, "effect": {"hp": -2},
 				"reward": {"cards": ["radio_clue", "chocolate"]}, "relic": 0.15,
 			},
 			&"safe": {"label": "듣기만 하고 받아 적는다", "reward": {"cards": ["radio_clue"]}},
@@ -587,11 +587,11 @@ const BASE_MAP_EVENTS: Dictionary = {
 				"reward": {"cards": ["duct_tape", "scrap_metal"], "pool": ["crowbar", "axe", "torch"]}, "relic": 0.10, "approach": 0.40, "trap": EVENT_TRUNK_TRAP,
 			},
 			&"pry": {
-				"label": "지렛대로 조용히 연다", "needs": {"crowbar": 1}, "effect": {"hunger": -2, "noise": 1},
+				"label": "지렛대로 조용히 연다", "needs": {"crowbar": 1}, "effect": {"hp": -2, "noise": 1},
 				"reward": {"cards": ["duct_tape"], "pool": ["crowbar", "rope", "matches"]}, "trap": EVENT_TRUNK_TRAP,
 			},
 			&"gamble": {
-				"label": "차를 통째로 뜯어낸다", "check": true, "dc": 8, "effect": {"hp": -8, "hunger": -6, "ap": -1, "noise": 5},
+				"label": "차를 통째로 뜯어낸다", "check": true, "dc": 8, "effect": {"hp": -14, "ap": -1, "noise": 5},
 				"reward": {"cards": ["ammo_box", "duct_tape", "scrap_metal"], "pool": ["pistol", "shotgun", "hunting_rifle", "medkit"]}, "relic": 0.25, "approach": 0.60,
 				"fail": {"keep": [2], "hp": -10, "noise": 2},
 			},
@@ -607,12 +607,12 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"art_path": "res://art/pois/card_checkpoint.png",
 		"choices": {
 			&"risky": {
-				"label": "안쪽 막사로 숨어든다", "check": true, "effect": {"stress": 6, "thirst": -2, "noise": 1},
+				"label": "안쪽 막사로 숨어든다", "check": true, "effect": {"hp": -2, "stress": 6, "noise": 1},
 				"reward": {"cards": ["medkit", "ration_pack"]}, "relic": 0.20,
 			},
 			&"trade": {"label": "먹을 것을 건네고 바꾼다", "items": {"canned_food": 1}, "effect": {"stress": 2}, "reward": {"cards": ["medkit"]}},
 			&"gamble": {
-				"label": "잠긴 무기고를 턴다", "check": true, "dc": 8, "effect": {"stress": 12, "thirst": -4, "ap": -1, "noise": 2},
+				"label": "잠긴 무기고를 턴다", "check": true, "dc": 8, "effect": {"hp": -4, "stress": 12, "ap": -1, "noise": 2},
 				"reward": {"cards": ["ammo_box", "medkit", "ration_pack"], "pool": ["pistol", "shotgun", "hunting_rifle"]}, "relic": 0.30,
 				"fail": {"keep": [], "hp": -12, "noise": 2, "enemy": &"raider", "enemy_label": "약탈자"},
 			},
@@ -659,7 +659,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"art_path": "res://art/items/card_water_bottle.png",
 		"choices": {
 			&"risky": {"label": "우물 안으로 내려간다", "check": true, "effect": {"hp": -5, "infection": 4}, "reward": {"cards": ["water_bottle", "purification_tablet"], "pool": ["water_bottle", "rope", "grappling_hook"]}},
-			&"bucket": {"label": "밧줄로 두레박을 내린다", "needs": {"rope": 1}, "effect": {"hunger": -2}, "reward": {"cards": ["water_bottle"]}},
+			&"bucket": {"label": "밧줄로 두레박을 내린다", "needs": {"rope": 1}, "effect": {"hp": -2}, "reward": {"cards": ["water_bottle"]}},
 			&"safe": {"label": "고인 윗물만 떠 마신다", "effect": {"thirst": 15, "infection": 1}},
 		},
 	},
@@ -672,7 +672,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"art_path": "res://assets/events/event_signal.png",
 		"choices": {
 			&"open": {
-				"label": "상자를 열어본다", "effect": {"hunger": -1}, "reward": {"cards": ["signal_flare"]},
+				"label": "상자를 열어본다", "effect": {"hp": -1}, "reward": {"cards": ["signal_flare"]},
 				"trap": {"chance": 0.03, "hp": -10, "stress": 4, "text": "상자 안의 화약이 손 앞에서 터졌습니다."},
 			},
 			&"risky": {
@@ -680,7 +680,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 				"reward": {"cards": ["radio_clue", "ration_pack"]}, "relic": 0.15, "approach": 0.50,
 			},
 			&"gamble": {
-				"label": "신호탄을 모두 쏘아 보급을 부른다", "check": true, "dc": 8, "effect": {"stress": 6, "hunger": -4, "noise": 7},
+				"label": "신호탄을 모두 쏘아 보급을 부른다", "check": true, "dc": 8, "effect": {"hp": -4, "stress": 6, "noise": 7},
 				"reward": {"cards": ["ration_pack", "medkit", "ammo_box", "antibiotics"], "pool": ["ration_pack", "syringe", "pistol"]}, "relic": 0.25, "approach": 0.75,
 				"fail": {"keep": [0], "hp": -8, "noise": 1},
 			},
@@ -705,7 +705,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 				"fail": {"keep": [1], "hp": -8, "infection": 10},
 			},
 			&"clean": {
-				"label": "소독하고 천천히 연다", "items": {"disinfectant": 1}, "effect": {"hunger": -2, "infection": 2, "noise": 1},
+				"label": "소독하고 천천히 연다", "items": {"disinfectant": 1}, "effect": {"hp": -2, "infection": 2, "noise": 1},
 				"reward": {"cards": ["antibiotics", "medkit"]}, "trap": EVENT_GAS_TRAP,
 			},
 			&"safe": {"label": "열어보지 않는다"},
@@ -722,13 +722,33 @@ const BASE_MAP_EVENTS: Dictionary = {
 # - mountain(동굴/주택 POI: GDD [M-04]) 및 water(인접 강/호수 취수·낚시: GDD [M-05])는
 #   통행 불가 타일이므로 현재 채집 불가로 두고 추후 별도 상호작용 규칙에서 확장한다.
 const EXTRA_COUNTS: Array[int] = [2, 3] # 관리자 화면에서 확률을 줄 수 있는, 한 번에 나오는 개수
+## 한 번에 2개, 3개 나올 확률(%). "표/장소"마다 {물건: {개수: 확률}}. 적지 않은 물건은 늘 1개다
+const DROP_COUNTS: Dictionary = {
+	"deep/hospital": {"antibiotics": {2: 10}, "medkit": {2: 10}, "painkiller": {2: 10}, "syringe": {2: 10}},
+	"deep/junkyard": {"cloth": {2: 10, 3: 10}, "duct_tape": {2: 10, 3: 10}, "empty_bottle": {2: 10}, "scrap_metal": {2: 10, 3: 10}},
+	"deep/military_base": {"pistol": {2: 10}, "ration_pack": {2: 10}},
+	"forage/city": {"antibiotics": {2: 10}, "canned_food": {2: 10}, "duct_tape": {2: 10}},
+	"forage/farmland": {"wild_berry": {2: 15, 3: 5}},
+	"forage/forest": {"branch": {2: 20}},
+	"forage/hill": {"wild_herb": {2: 20}},
+	"poi/lab": {"book": {2: 10}},
+	"poi/supply_post": {"smoke_bomb": {2: 10, 3: 5}},
+	"poi/tent": {"dried_meat": {2: 5}},
+	"poi/windmill": {"rope": {2: 10}},
+	"special/ancient_grove": {"wild_berry": {2: 50, 3: 50}},
+	"special/contaminated_zone": {"polluted_water": {2: 10}},
+	"special/hospital": {"antibiotics": {2: 10}, "bandage": {2: 10}, "disinfectant": {2: 10}, "painkiller": {2: 10}},
+	"special/junkyard": {"cloth": {2: 10}, "empty_bottle": {2: 10}, "scrap_metal": {2: 20, 3: 10}},
+	"special/military_base": {"pistol": {2: 10}, "playing_cards": {2: 10}, "smoke_bomb": {2: 10}},
+	"special/raider_village": {"canned_food": {2: 10}, "knife": {2: 10}},
+}
 const FORAGE_TABLE: Dictionary = {
 	&"plain": {
 		"forageable": true,
 		"ap_cost": 1,
 		"traces": 0,
 		"drops": [
-			{"id": "branch", "weight": 45, "tags": ["재료"]},
+			{"id": "branch", "weight": 10, "tags": ["재료"]},
 			{"id": "wild_herb", "weight": 30, "tags": ["식량", "의약품"]},
 			{"id": "cloth", "weight": 15, "tags": ["재료"]},
 			{"id": "wild_berry", "weight": 10, "tags": ["식량", "일회용"]},
@@ -746,7 +766,7 @@ const FORAGE_TABLE: Dictionary = {
 	},
 	&"hill": {
 		"forageable": true,
-		"ap_cost": 2,
+		"ap_cost": 1,
 		"traces": 0,
 		"drops": [
 			{"id": "stone", "weight": 40, "tags": ["재료"]},
@@ -764,6 +784,7 @@ const FORAGE_TABLE: Dictionary = {
 			{"id": "wild_berry", "weight": 20, "tags": ["식량", "일회용"]},
 			{"id": "branch", "weight": 20, "tags": ["재료"]},
 			{"id": "water_bottle", "weight": 15, "tags": ["식량", "수분"]},
+			{"id": "empty_bottle", "weight": 10, "tags": ["재료"]},
 		],
 	},
 	&"ruins": {
@@ -789,7 +810,6 @@ const FORAGE_TABLE: Dictionary = {
 		"drops": [
 			{"id": "wild_berry", "weight": 55, "tags": ["식량", "일회용"]},
 			{"id": "wild_herb", "weight": 20, "tags": ["식량", "의약품"]},
-			{"id": "branch", "weight": 15, "tags": ["재료"]},
 			{"id": "canned_food", "weight": 10, "tags": ["식량", "일회용"]},
 		],
 	},
@@ -808,8 +828,7 @@ const FORAGE_TABLE: Dictionary = {
 			{"id": "crowbar", "weight": 10, "tags": ["도구"]},
 			{"id": "lockpick", "weight": 8, "tags": ["도구"]},
 			{"id": "duct_tape", "weight": 10, "tags": ["재료"]},
-			{"id": "signal_flare", "weight": 6, "tags": ["전투", "신호", "일회용"]},
-			{"id": "grappling_hook", "weight": 6, "tags": ["도구", "도하"]},
+			{"id": "grappling_hook", "weight": 5, "tags": ["도구", "도하"]},
 		],
 	},
 	&"lake": {
@@ -844,18 +863,14 @@ const FORAGE_TABLE: Dictionary = {
 	},
 }
 
-# v0.3.3: POI별 개연성 보급 드롭 테이블 (주택가·폐가=통조림/항생제/의약품, 텐트=야영 보급, 초소=군/의료 보급)
+# v0.3.3: POI별 개연성 보급 드롭 테이블 (주택가·폐가=통조림/생활용품/기본 의약품, 텐트=야영 보급, 초소=군/의료 보급)
 const POI_DROP_TABLES: Dictionary = {
 	&"house": [
 		{"id": "canned_food", "weight": 25, "tags": ["식량", "일회용"]},
-		{"id": "bandage", "weight": 20, "tags": ["의약품", "일회용"]},
-		{"id": "antibiotics", "weight": 15, "tags": ["의약품", "일회용"]},
+		{"id": "bandage", "weight": 10, "tags": ["의약품", "일회용"]},
 		{"id": "painkiller", "weight": 15, "tags": ["의약품", "일회용"]},
-		{"id": "disinfectant", "weight": 10, "tags": ["의약품", "일회용"]},
 		{"id": "water_bottle", "weight": 10, "tags": ["수분", "용기"]},
 		{"id": "duct_tape", "weight": 5, "tags": ["재료", "수리"]},
-		{"id": "syringe", "weight": 8, "tags": ["의약품", "일회용"]},
-		{"id": "scrap_knife", "weight": 8, "tags": ["무기", "장비"]},
 		{"id": "matches", "weight": 12, "tags": ["도구"]},
 		{"id": "energy_drink", "weight": 6, "tags": ["식량", "일회용"]},
 		{"id": "flashlight", "weight": 6, "tags": ["도구"]},
@@ -878,11 +893,9 @@ const POI_DROP_TABLES: Dictionary = {
 	&"supply_post": [
 		{"id": "canned_food", "weight": 25, "tags": ["식량", "일회용"]},
 		{"id": "medkit", "weight": 20, "tags": ["의약품", "일회용"]},
-		{"id": "purification_tablet", "weight": 20, "tags": ["의약품", "정수", "일회용"]},
 		{"id": "water_bottle", "weight": 20, "tags": ["수분", "용기"]},
 		{"id": "antibiotics", "weight": 15, "tags": ["의약품", "일회용"]},
 		{"id": "smoke_bomb", "weight": 15, "tags": ["전투", "일회용"]},
-		{"id": "signal_flare", "weight": 10, "tags": ["전투", "신호", "일회용"]},
 		{"id": "syringe", "weight": 10, "tags": ["의약품", "일회용"]},
 		{"id": "energy_drink", "weight": 10, "tags": ["식량", "일회용"]},
 		{"id": "helmet", "weight": 5, "tags": ["장비"]},
@@ -892,26 +905,30 @@ const POI_DROP_TABLES: Dictionary = {
 	],
 	&"windmill": [
 		{"id": "hand_pump", "weight": 10, "tags": ["도구"]},
-		{"id": "canned_food", "weight": 25, "tags": ["식량", "일회용"]},
-		{"id": "dried_meat", "weight": 15, "tags": ["식량", "일회용"]},
-		{"id": "rope", "weight": 20, "tags": ["재료"]},
-		{"id": "cloth", "weight": 20, "tags": ["재료"]},
+		{"id": "rope", "weight": 45, "tags": ["재료"]},
 		{"id": "branch", "weight": 20, "tags": ["재료"]},
 		{"id": "axe", "weight": 12, "tags": ["무기", "장비"]},
-		{"id": "machete", "weight": 8, "tags": ["무기", "장비"]},
+		{"id": "duct_tape", "weight": 10, "tags": ["재료", "수리"]},
+		{"id": "scrap_metal", "weight": 10, "tags": ["재료"]},
 	],
 	&"lab": [
 		{"id": "antibiotics", "weight": 30, "tags": ["의약품", "일회용"]},
 		{"id": "syringe", "weight": 30, "tags": ["의약품", "일회용"]},
 		{"id": "disinfectant", "weight": 25, "tags": ["의약품", "일회용"]},
 		{"id": "painkiller", "weight": 15, "tags": ["의약품", "일회용"]},
+		{"id": "book", "weight": 30, "tags": ["기호품"]},
+		{"id": "culture_reagent", "weight": 5, "tags": ["의약품", "재료"]},
+		{"id": "energy_drink", "weight": 20, "tags": ["식량", "일회용"]},
+		{"id": "winter_coat", "weight": 10, "tags": ["장비"]},
 	],
 	&"cave": [
 		{"id": "flint", "weight": 30, "tags": ["도구", "재료"]},
-		{"id": "stone", "weight": 25, "tags": ["재료"]},
+		{"id": "stone", "weight": 40, "tags": ["재료"]},
 		{"id": "torch", "weight": 20, "tags": ["도구"]},
 		{"id": "rope", "weight": 15, "tags": ["재료"]},
 		{"id": "grappling_hook", "weight": 10, "tags": ["도구", "도하"]},
+		{"id": "matches", "weight": 10, "tags": ["도구"]},
+		{"id": "signal_flare", "weight": 10, "tags": ["전투", "신호", "일회용"]},
 	],
 }
 
@@ -997,10 +1014,14 @@ static func get_event_checks() -> Dictionary:
 	return Tuning.table("check", EVENT_CHECKS)
 
 
-## 이 물건이 한 번에 몇 개 나오는지 정한다. 기본은 늘 1개이고, 관리자 화면에서 2개와 3개의 확률을 준다. 둘의 합이 100을 넘으면 많은 쪽이 먼저다.
-## source = "표/장소". 확률을 바꾸지 않았으면 난수를 쓰지 않아 같은 시드의 결과가 그대로다.
+static func get_default_count_chance(source: String, item_id: String, count: int) -> int:
+	return int(((DROP_COUNTS.get(source, {}) as Dictionary).get(item_id, {}) as Dictionary).get(count, 0))
+
+
+## 이 물건이 한 번에 몇 개 나오는지 정한다. 기본 확률은 DROP_COUNTS이고 관리자 화면에서 바꾼다. 둘의 합이 100을 넘으면 많은 쪽이 먼저다.
+## source = "표/장소". 확률이 없는 물건은 난수를 쓰지 않는다.
 func roll_drop_count(source: String, item_id: String) -> int:
-	var chances: Array = EXTRA_COUNTS.map(func(count: int) -> int: return int(Tuning.get_value("count/%s/%s/%d" % [source, item_id, count], 0)))
+	var chances: Array = EXTRA_COUNTS.map(func(count: int) -> int: return int(Tuning.get_value("count/%s/%s/%d" % [source, item_id, count], get_default_count_chance(source, item_id, count))))
 	if chances.max() <= 0:
 		return 1
 	var roll: int = _rng.randi_range(1, 100)
@@ -1326,7 +1347,7 @@ func forage_at(
 		if extra_card.is_empty() or not bool(state.call("add_card", extra_card, allow_overflow)):
 			extra_card = {}
 
-	# 특수 타일은 한 번 훑을 때 1~2장이 나온다. 고대 거목은 늘 2장이고 가끔 유물도 준다
+	# 특수 타일은 한 번 훑을 때 1~2번 뽑는다(개수 확률로 더 늘 수 있다). 고대 거목은 늘 2번이고 가끔 유물도 준다
 	var bonus_cards: Array[Dictionary] = []
 	var found_relic: Dictionary = {}
 	var loot_source: String = _get_loot_source(terrain, poi_type)

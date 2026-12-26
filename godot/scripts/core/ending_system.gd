@@ -279,7 +279,7 @@ static func _build_choices(event_id: StringName, state: Node) -> Dictionary:
 				share["item_costs"] = [{"id": "", "icon": "icon_food", "label": "아무 식량", "have": 0, "need": 1, "consumed": true}]
 			var choices: Dictionary = {
 				&"risky": {
-					"label": "함께 수색하기", "check": true, "effect": {"hunger": -2, "thirst": -2}, "reward": {"cards": ["bandage"]},
+					"label": "함께 수색하기", "check": true, "effect": {"hp": -4}, "reward": {"cards": ["bandage"]},
 					"notes": [trust_note], "success": ["신뢰도+2"], "fail": {"stress": 6, "noise": SURVIVOR_FAIL_NOISE, "texts": ["신뢰도 그대로"]},
 				},
 				&"share": share,

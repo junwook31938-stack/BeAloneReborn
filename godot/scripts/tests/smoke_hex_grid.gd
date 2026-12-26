@@ -489,7 +489,7 @@ func _initialize() -> void:
         dyn_grid.clear_tile_entity(ent_d.get("coord", Vector2i.ZERO))
     assert(dyn_grid.get_hostile_entities().is_empty(), "동적 스폰 사전 정리 실패")
     var spawned_d1: Array[Dictionary] = dyn_grid.spawn_dynamic_enemies_for_day(1, 0, 1)
-    assert(spawned_d1.size() == 2 and dyn_grid.get_hostile_entities().size() == 2, "Day 1 빈 맵에서 2체가 동적 스폰되어야 함")
+    assert(spawned_d1.size() == 3 and dyn_grid.get_hostile_entities().size() == 3, "Day 1 빈 맵에서 3체가 동적 스폰되어야 함")
     for sp_item: Dictionary in spawned_d1:
         var sp_coord: Vector2i = sp_item.get("coord", Vector2i.ZERO)
         var sp_dist: int = hex_script.hex_distance(Vector2i.ZERO, sp_coord)
