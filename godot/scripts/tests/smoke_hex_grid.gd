@@ -57,6 +57,8 @@ func _initialize() -> void:
     map_view.set_grid(grid)
     var focused: Dictionary = map_view.get_focused_tile_summary()
     assert(bool(focused.get("valid", false)) and focused.get("coord", Vector2i(-99, -99)) == Vector2i(0, 0), "HexMapView 포커스 타일 요약 불일치")
+    map_view.handle_pointer_move(map_view.coord_to_pixel(Vector2i(1, 0)))
+    assert(map_view.get_focused_tile_summary()["coord"] == Vector2i(0, 0), "마우스를 올려도 고른 칸의 정보가 그대로여야 함")
 
     # 시각화 스펙: 이동 가능 / 통행 불가 사선 / 채집 마커 / 위험도 / Fog / 플레이어+선택 겹침 확인
     var spec_origin: Dictionary = map_view.get_tile_visual_spec(Vector2i(0, 0))

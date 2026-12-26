@@ -256,11 +256,7 @@ const BACKPACK_CATEGORY_FILTERS: Array[Dictionary] = [
 	{"id": &"equipment", "label": "장비"},
 ]
 
-# GDD [UI-05] 치명 경고 임계치
-const CRITICAL_HP_RATIO: float = 0.20
-const CRITICAL_HUNGER_THRESHOLD: int = 15
-const CRITICAL_THIRST_THRESHOLD: int = 15
-const CRITICAL_STRESS_THRESHOLD: int = 85
+# GDD [UI-05] 목숨이 위험한 체온
 const CRITICAL_BODY_TEMP_LOW: float = 34.5
 const CRITICAL_BODY_TEMP_HIGH: float = 39.0
 
@@ -928,7 +924,7 @@ var _first_guide_hold: Array = [] # 안내를 눌러 닫은 순간의 상황. �
 var _pending_discoveries: Array[Dictionary] = [] # 아직 알리지 못한 특수 타일 발견
 var _gun_shots: Array[Dictionary] = [] # 이번 전투에서 쏜 총소리 {"size", "coord"}. 적은 전투가 끝난 뒤에 듣는다
 var _pending_growth: Dictionary = {} # 아직 알리지 못한 성장 {스탯: 오르기 전 기본값}
-var _death_warning_ack_signature: String = ""
+var _death_warning_acks: Dictionary = {} # 수치마다 마지막으로 알린 [날, 단계]
 
 var _add_one_button: Button = null
 var _remove_one_button: Button = null
@@ -3788,7 +3784,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 		_log_expanded = false
 		_active_effects_expanded = false
 		_active_effects_show_all = false
-		_death_warning_ack_signature = ""
+		_death_warning_acks.clear()
 		_last_sleep_summary.clear()
 		_is_turn_ending = false
 		_turn_encounter = {}
@@ -4097,7 +4093,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	close_enemy_intel_modal()
 	close_save_load_modal()
 	clear_vital_preview()
-	_death_warning_ack_signature = ""
+	_death_warning_acks.clear()
 	dismiss_death_warning()
 	_pending_growth.clear()
 	_pending_discoveries.clear()
@@ -5699,22 +5695,25 @@ func _set_ribbon_gauge(key: String, ratio: float) -> void:
 
 ## 0 안전 / 1 주의 / 2 위험. 체력·허기·수분·정신력은 30%와 15%, 감염과 체온은 규칙이 바뀌는 값으로 나눈다.
 func get_vital_danger(key: String) -> int:
-	var value: float = float(_ribbon_cells[key]["value"])
+	return _rate_vital(key, float(_ribbon_cells[key]["value"]), float(_ribbon_cells[key]["max"]))
+
+
+static func _rate_vital(key: String, value: float, max_value: float) -> int:
 	if key == "infection":
 		return 2 if value >= GameStateScript.INFECTION_STAGE_SEVERE else (1 if value >= GameStateScript.INFECTION_STAGE_INFECTED else 0)
 	if key == "body_temp":
 		return 2 if value <= CRITICAL_BODY_TEMP_LOW or value >= CRITICAL_BODY_TEMP_HIGH else (1 if get_body_temp_color(value) != COLOR_OK else 0)
-	var ratio: float = value / float(maxi(1, int(_ribbon_cells[key]["max"])))
+	var ratio: float = value / maxf(1.0, max_value)
 	return 2 if ratio <= VITAL_DANGER_RATIO else (1 if ratio <= VITAL_LOW_RATIO else 0)
 
 
-## 주의: 숫자와 막대만 적갈색. 위험: 숫자가 붉고, 아이콘 뒤에 둥근 빛이 깔리며 아이콘이 천천히 맥동한다.
+## 주의부터 숫자와 막대가 적갈색이 되고, 아이콘 뒤에 둥근 빛이 깔리며 아이콘이 천천히 맥동한다. 위험이면 숫자가 더 붉다.
 ## 움직임을 꺼 두면 색과 빛만 가만히 보인다.
 func _refresh_vital_alarm(key: String) -> void:
 	var cell: Dictionary = _ribbon_cells[key]
 	var danger: int = get_vital_danger(key)
 	(cell["label"] as Label).add_theme_color_override("font_color", [COLOR_NAVY_TEXT, VITAL_LOW_COLOR, VITAL_DANGER_COLOR][danger])
-	var should_pulse: bool = danger == 2 and _is_player_alive() and is_inside_tree() and _can_play_motion()
+	var should_pulse: bool = danger > 0 and _is_player_alive() and is_inside_tree() and _can_play_motion()
 	if danger == int(cell["danger"]) and should_pulse == is_vital_blinking(key):
 		return
 	cell["danger"] = danger
@@ -5743,7 +5742,7 @@ func _set_vital_pulse(value: float, key: String) -> void:
 
 func _draw_vital_aura(key: String) -> void:
 	var cell: Dictionary = _ribbon_cells[key]
-	if int(cell["danger"]) < 2:
+	if int(cell["danger"]) == 0:
 		return
 	if _vital_aura == null:
 		var fade: Gradient = Gradient.new()
@@ -9470,7 +9469,7 @@ func update_tile_info(summary: Dictionary) -> void:
 			_set_tile_box_style(_create_inset_style())
 		_tile_title_label.text = "타일: -"
 		_tile_title_label.add_theme_color_override("font_color", COLOR_MUTED)
-		_tile_status_label.text = "맵 타일에 마우스를 올리거나 클릭하세요."
+		_tile_status_label.text = "맵 타일을 누르세요."
 		_tile_status_label.add_theme_color_override("font_color", COLOR_MUTED)
 		if _tile_poi_label != null:
 			_tile_poi_label.visible = false
@@ -10459,7 +10458,7 @@ func _show_event_result_popup(
 		_popup_tween.kill()
 		_popup_tween = null
 
-	if is_inside_tree():
+	if is_inside_tree() and not _is_dice_rolling(): # 주사위가 구를 때 서서히 나타나면 지도가 비쳐 창이 두 번 뜬 것처럼 보인다
 		_combat_popup_panel.modulate = Color(1.0, 1.0, 1.0, 0.0)
 		_popup_tween = create_tween()
 		_popup_tween.tween_property(_combat_popup_panel, "modulate:a", 1.0, POPUP_FADE_DURATION)
@@ -10970,8 +10969,6 @@ func _bind_hex_map_view(map_view: Node) -> void:
 		_hex_map_view.connect("player_moved", _on_map_player_moved)
 	if _hex_map_view.has_signal("move_rejected") and not _hex_map_view.is_connected("move_rejected", _on_map_move_rejected):
 		_hex_map_view.connect("move_rejected", _on_map_move_rejected)
-	if _hex_map_view.has_signal("tile_hovered") and not _hex_map_view.is_connected("tile_hovered", _on_map_tile_focused):
-		_hex_map_view.connect("tile_hovered", _on_map_tile_focused)
 	if _hex_map_view.has_signal("tile_selected") and not _hex_map_view.is_connected("tile_selected", _on_map_tile_focused):
 		_hex_map_view.connect("tile_selected", _on_map_tile_focused)
 	if _hex_map_view.has_signal("tile_clicked") and not _hex_map_view.is_connected("tile_clicked", _on_map_tile_clicked):
@@ -10996,8 +10993,6 @@ func _unbind_hex_map_view() -> void:
 		_hex_map_view.disconnect("player_moved", _on_map_player_moved)
 	if _hex_map_view.has_signal("move_rejected") and _hex_map_view.is_connected("move_rejected", _on_map_move_rejected):
 		_hex_map_view.disconnect("move_rejected", _on_map_move_rejected)
-	if _hex_map_view.has_signal("tile_hovered") and _hex_map_view.is_connected("tile_hovered", _on_map_tile_focused):
-		_hex_map_view.disconnect("tile_hovered", _on_map_tile_focused)
 	if _hex_map_view.has_signal("tile_selected") and _hex_map_view.is_connected("tile_selected", _on_map_tile_focused):
 		_hex_map_view.disconnect("tile_selected", _on_map_tile_focused)
 	if _hex_map_view.has_signal("tile_clicked") and _hex_map_view.is_connected("tile_clicked", _on_map_tile_clicked):
@@ -11098,7 +11093,7 @@ func _is_notice_covered() -> bool:
 func _hide_covered_notices() -> void:
 	if is_death_warning_visible():
 		if _death_warning_tween == null or _death_warning_tween.get_total_elapsed_time() < NOTICE_READ_SECONDS:
-			_death_warning_ack_signature = ""
+			_death_warning_acks.clear()
 		dismiss_death_warning()
 	if is_growth_notice_visible():
 		if _growth_notice_tween == null or _growth_notice_tween.get_total_elapsed_time() < NOTICE_READ_SECONDS:
@@ -13995,6 +13990,8 @@ func _reset_combat_player_pose() -> void:
 ## 이벤트 결과 창이 열려 있는 동안 판정 주사위를 그림 위에 계속 남긴다.
 func _show_popup_dice() -> void:
 	if _popup_dice != null and not _popup_dice.visible and not _popup_dice_spec.is_empty() and _is_event_result_visible():
+		if _dice_card != null:
+			_dice_card.hide_card() # 같은 주사위를 두 장 겹쳐 보이지 않는다
 		_popup_dice.show_result(_popup_dice_spec)
 
 
@@ -16835,53 +16832,45 @@ func evaluate_critical_danger(vitals_override: Dictionary = {}) -> Dictionary:
 		if v is Dictionary:
 			vitals = v as Dictionary
 
-	var hp_val: int = int(vitals.get("hp", 100))
-	var max_hp_val: int = maxi(1, int(vitals.get("max_hp", 100)))
-	var hunger_val: int = int(vitals.get("hunger", 100))
-	var thirst_val: int = int(vitals.get("thirst", 100))
-	var stress_val: int = int(vitals.get("stress", 0))
-	var body_temp_val: float = float(vitals.get("body_temp", 36.5))
-
 	var reasons: Array[Dictionary] = []
-	if hp_val <= 0:
-		return {"is_critical": false, "reasons": reasons, "signature": ""}
+	if int(vitals.get("hp", 100)) <= 0:
+		return {"is_critical": false, "reasons": reasons}
 
-	if float(hp_val) / float(max_hp_val) <= CRITICAL_HP_RATIO:
-		reasons.append({"key": "hp", "text": "많이 다쳤어요. 치료가 필요해요."})
-	if hunger_val <= CRITICAL_HUNGER_THRESHOLD:
-		reasons.append({"key": "hunger", "text": "배가 많이 고파요. 먹을 것을 찾아볼까요?"})
-	if thirst_val <= CRITICAL_THIRST_THRESHOLD:
-		reasons.append({"key": "thirst", "text": "목이 많이 말라요. 물을 마셔 두세요."})
-	if stress_val >= CRITICAL_STRESS_THRESHOLD:
-		reasons.append({"key": "stress", "text": "마음이 많이 지쳤어요. 잠시 숨을 돌려요."})
-	if body_temp_val <= CRITICAL_BODY_TEMP_LOW:
-		reasons.append({"key": "body_temp", "text": "몸이 많이 차가워요. 불을 쬐어 주세요."})
-	elif body_temp_val >= CRITICAL_BODY_TEMP_HIGH:
-		reasons.append({"key": "body_temp", "text": "열이 높아요. 몸을 식히고 쉬어 주세요."})
-
-	var kinds: PackedStringArray = PackedStringArray()
-	for reason: Dictionary in reasons:
-		kinds.append(str(reason["key"]))
-	return {"is_critical": not reasons.is_empty(), "reasons": reasons, "signature": ",".join(kinds)}
+	var max_stress: float = float(vitals.get("max_stress", 100))
+	var body_temp: float = float(vitals.get("body_temp", 36.5))
+	# 상단 숫자가 붉어지는 지점과 같은 기준으로 알린다
+	for spec: Array in [
+		["hp", float(vitals.get("hp", 100)), float(vitals.get("max_hp", 100)), "많이 다쳤어요. 치료가 필요해요."],
+		["hunger", float(vitals.get("hunger", 100)), float(vitals.get("max_hunger", 100)), "배가 많이 고파요. 먹을 것을 찾아볼까요?"],
+		["thirst", float(vitals.get("thirst", 100)), float(vitals.get("max_thirst", 100)), "목이 많이 말라요. 물을 마셔 두세요."],
+		["stress", max_stress - float(vitals.get("stress", 0)), max_stress, "마음이 많이 지쳤어요. 잠시 숨을 돌려요."],
+		["body_temp", body_temp, 0.0, "몸이 많이 차가워요. 불을 쬐어 주세요." if body_temp < 36.5 else "열이 높아요. 몸을 식히고 쉬어 주세요."],
+	]:
+		var level: int = _rate_vital(spec[0], spec[1], spec[2])
+		if level > 0:
+			reasons.append({"key": spec[0], "level": level, "text": spec[3]})
+	return {"is_critical": not reasons.is_empty(), "reasons": reasons}
 
 
 func is_death_warning_visible() -> bool:
 	return _death_warning_panel != null and is_instance_valid(_death_warning_panel) and _death_warning_panel.visible
 
 
-## 같은 위험은 하루에 한 번만 알린다. 창이나 전투가 떠 있으면 미뤘다가 모두 닫힌 뒤에 알린다.
+## 같은 위험은 하루에 한 번만 알리고, 더 나빠져 위험 단계가 되면 한 번 더 알린다. 창이나 전투가 떠 있으면 미뤘다가 모두 닫힌 뒤에 알린다.
 func check_and_show_death_warning(force: bool = false) -> bool:
 	if not _ui_built or _root_control == null:
 		return false
 	var eval_res: Dictionary = evaluate_critical_danger()
 	if not bool(eval_res["is_critical"]):
-		_death_warning_ack_signature = ""
+		_death_warning_acks.clear()
 		dismiss_death_warning()
 		return false
-	var sig: String = "%d:%s" % [int(_game_state.get("day")) if _game_state != null and is_instance_valid(_game_state) else 0, eval_res["signature"]]
-	if not force and (_death_warning_ack_signature == sig or _is_notice_blocked()):
+	var today: int = int(_game_state.get("day")) if _game_state != null and is_instance_valid(_game_state) else 0
+	var is_known: bool = (eval_res["reasons"] as Array).all(func(reason: Dictionary) -> bool: return _death_warning_acks.get(reason["key"], []) >= [today, reason["level"]])
+	if not force and (is_known or _is_notice_blocked()):
 		return false
-	_death_warning_ack_signature = sig
+	for reason: Dictionary in eval_res["reasons"]:
+		_death_warning_acks[reason["key"]] = [today, reason["level"]]
 	_show_death_warning(eval_res["reasons"] as Array)
 	return true
 

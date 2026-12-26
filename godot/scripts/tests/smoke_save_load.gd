@@ -588,6 +588,18 @@ func _initialize() -> void:
 	gs_ui.set_hp(14)
 	assert(not hud_ui.is_death_warning_visible(), "같은 위험은 같은 날 다시 알리지 않아야 함")
 	gs_ui.set_hp(80)
+	# 숫자가 붉어지는 지점(30%)에서 알리고, 15% 이하로 더 나빠지면 한 번 더 알린다
+	for step: Array in [["hunger", 31, false], ["hunger", 30, true], ["hunger", 29, false], ["thirst", 30, true], ["hunger", 16, false], ["hunger", 15, true], ["thirst", 28, false]]:
+		hud_ui.dismiss_death_warning()
+		gs_ui.set(step[0], step[1])
+		hud_ui.refresh_from_state()
+		assert(hud_ui.is_death_warning_visible() == step[2], "%s %d의 알림이 다름" % [step[0], step[1]])
+	gs_ui.hunger = 80
+	gs_ui.thirst = 80
+	hud_ui.refresh_from_state()
+	assert(not hud_ui.is_death_warning_visible(), "회복하면 알림이 사라져야 함")
+	for case: Array in [[{"stress": 69}, 0], [{"stress": 70}, 1], [{"hp": 45, "max_hp": 150}, 1], [{"hp": 46, "max_hp": 150}, 0], [{"body_temp": 35.5}, 0], [{"body_temp": 35.4}, 1], [{"body_temp": 37.6}, 1], [{"hp": 0}, 0]]:
+		assert((hud_ui.evaluate_critical_danger(case[0])["reasons"] as Array).size() == case[1], "알림 기준이 다름: %s" % [case[0]])
 	gs_ui.set_hp(15)
 	assert(hud_ui.is_death_warning_visible(), "정상 복구 후 다시 치명 임계치 진입 시 경고 팝업이 재노출되어야 함")
 
@@ -2711,8 +2723,9 @@ func _test_fixed_ribbon_and_action_rows(gs_script: GDScript, hud_script: GDScrip
 	hud.motion_enabled = true # 화면 없는 검사에서는 연출이 꺼져 있다
 	hud._user_settings["reduce_motion"] = false
 	hud._set_ribbon_value("hp", 9, 100)
-	hud._set_ribbon_value("hunger", 45, 100)
-	assert(hud.is_vital_blinking("hp") and not hud.is_vital_blinking("hunger"), "위험한 수치만 깜빡여야 함")
+	hud._set_ribbon_value("hunger", 31, 100)
+	hud._set_ribbon_value("thirst", 30, 100)
+	assert(hud.is_vital_blinking("hp") and hud.is_vital_blinking("thirst") and not hud.is_vital_blinking("hunger"), "붉어진 수치만 깜빡여야 함")
 	hud._user_settings["reduce_motion"] = true
 	hud._apply_motion_setting()
 	assert(not hud.is_vital_blinking("hp") and hud._ribbon_cells["hp"]["holder"].modulate.a == 1.0, "연출을 줄이면 깜빡이지 않아야 함")
@@ -4514,14 +4527,21 @@ func _test_dice_roll(gs_script: GDScript, hud_script: GDScript) -> void:
 		var result: Dictionary = hud.trigger_resolve_map_event(&"risky")
 		var check: Dictionary = result["check_result"]
 		outcomes.append([check["die"], check["total"], check["success"], gs.hp, gs.stress, gs.infection])
-		assert(hud._dice_card.visible and int(hud._dice_card._dice[0]["face"]) == int(check["die"]) and hud._dice_card._result_label.text == "판정 성공", "카드의 눈금과 성패가 판정과 같아야 함")
+		var shown: DiceRollCard = hud._dice_card if use_motion else hud._popup_dice
+		assert(shown.visible and int(shown._dice[0]["face"]) == int(check["die"]) and shown._result_label.text == "판정 성공", "카드의 눈금과 성패가 판정과 같아야 함")
+		assert(hud._dice_card.visible != hud._popup_dice.visible, "같은 주사위가 두 장 겹쳐 보이면 안 됨")
 		assert(hud._dice_card.is_rolling() == use_motion and hud.is_motion_locked() == use_motion, "연출 줄이기면 결과를 바로 보이고 입력을 막지 않아야 함")
 		if use_motion:
 			await process_frame
 			assert(hud._combat_popup_layer.visible and hud._popup_text_column.modulate.a == 0.0 and hud._popup_art_frame.is_visible_in_tree(), "결과 글이 주사위보다 먼저 보이면 안 되고 그림은 보여야 함")
 			assert(hud._dice_card._stage == hud._popup_art_frame and hud._dice_card.get_global_rect().is_equal_approx(hud._popup_art_frame.get_global_rect()), "이벤트 주사위는 그림 위에서 굴러야 함")
+			assert(hud._combat_popup_panel.modulate.a == 1.0, "주사위가 구르는 동안 창 뒤로 지도가 비치면 안 됨")
 			hud.skip_motion()
 			assert(not hud.is_motion_locked() and not hud._dice_card.is_rolling() and hud._popup_text_column.modulate.a == 1.0, "탭하면 결과로 건너뛰어야 함")
+			assert(not hud._dice_card.visible and hud._popup_dice.visible, "굴림이 끝나면 결과 주사위 한 장만 보여야 함")
+			for _frame: int in range(3):
+				await process_frame
+			assert(hud._popup_dice._text_column.size.is_equal_approx(hud._popup_dice._text_column.get_combined_minimum_size()), "첫 굴림에서도 결과 글이 제자리에 있어야 함")
 
 		# 전투: 두 주사위, 연출이 끝날 때까지 창은 행동 전 모습을 유지한다
 		assert(hud.start_manual_combat([{"preset": &"zombie"}], false, "주사위", 30), "전투 시작 실패")

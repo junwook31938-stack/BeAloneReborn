@@ -107,6 +107,7 @@ func show_result(spec: Dictionary) -> void:
 	set_process(false)
 	if not _stage.resized.is_connected(_apply_pose):
 		_stage.resized.connect(_apply_pose)
+		_text_column.minimum_size_changed.connect(_apply_pose) # 처음 보일 때는 글자 칸의 높이가 한 박자 늦게 정해진다
 
 
 func is_rolling() -> bool:

@@ -717,7 +717,7 @@ const PHRASES: Dictionary = {
 	"판정": ["Check", "判定"],
 	"엔딩 달성! (%d일차)": ["Ending reached! (Day %d)", "エンディング達成！（%d日目）"],
 	"생존 성공! (%d/%d일)": ["You survived! (%d/%d days)", "生存成功！（%d/%d日）"],
-	"맵 타일에 마우스를 올리거나 클릭하세요.": ["Hover over or tap a map tile.", "マップのタイルにカーソルを合わせるか押してください。"],
+	"맵 타일을 누르세요.": ["Tap a map tile.", "マップのタイルを押してください。"],
 	"타일 (%d,%d) · 미탐사": ["Tile (%d,%d) · Unexplored", "タイル (%d,%d) · 未探索"],
 	"시야 밖 · 이동/채집 정보 미확인": ["Out of sight · details unknown", "視界外 · 移動・採集情報は不明"],
 	"%s (안개)": ["%s (fog)", "%s（霧）"],

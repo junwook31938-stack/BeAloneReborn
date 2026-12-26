@@ -7,7 +7,6 @@ extends Node2D
 ## - Autoload GameState가 없어도 파싱/씬 실행/테스트에서 크래시 나지 않도록 방어적으로 연결한다.
 
 signal tile_clicked(coord: Vector2i)
-signal tile_hovered(summary: Dictionary)
 signal tile_selected(summary: Dictionary)
 signal player_moved(coord: Vector2i)
 signal move_rejected(coord: Vector2i, reason: StringName)
@@ -79,7 +78,6 @@ const COLOR_BORDER_MOVABLE_EDGE: Color = Color(0.42, 0.24, 0.10, 0.35)
 const COLOR_BORDER_BLOCKED: Color = Color(0.82, 0.34, 0.24, 0.82)
 const COLOR_BORDER_SELECTED: Color = Color(1.0, 0.98, 0.90, 1.0)
 const COLOR_BORDER_SELECTED_EDGE: Color = Color(0.24, 0.17, 0.10, 0.60)
-const COLOR_BORDER_HOVER: Color = Color(1.0, 0.96, 0.84, 0.96)
 const COLOR_TEXT_SHADOW: Color = Color(0.16, 0.12, 0.08, 0.72)
 const COLOR_PLAYER_HALO: Color = Color(0.28, 0.20, 0.12, 0.42)
 const COLOR_PLAYER_OUTER: Color = Color(0.83, 0.68, 0.22, 1.0)
@@ -188,8 +186,6 @@ var _backdrop_texture: Texture2D = null
 
 var grid: HexGrid = null
 var _game_state: Node = null
-var _has_hovered_coord: bool = false
-var _hovered_coord: Vector2i = Vector2i.ZERO
 var _has_selected_coord: bool = false
 var _selected_coord: Vector2i = Vector2i.ZERO
 # GDD [UI-01]: 플레이어가 한 번 이상 밟았던 타일 기록 (현재 위치 제외 시 "이미 지나간 타일")
@@ -318,9 +314,6 @@ func _cancel_pointer() -> void:
 	_is_pointer_down = false
 	_is_dragging = false
 	_active_touch_index = -1
-	if _has_hovered_coord:
-		_has_hovered_coord = false
-		queue_redraw()
 
 
 func is_interaction_locked() -> bool:
@@ -424,7 +417,6 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 		"label_text": "?" if is_unexplored else _get_tile_label_text(coord),
 		"already_passed": is_tile_passed(coord),
 		"is_selected": _has_selected_coord and coord == _selected_coord,
-		"is_hovered": _has_hovered_coord and coord == _hovered_coord,
 		"visit_count": 0 if is_unexplored else grid.get_visit_count(coord),
 		"poi_type": HexGrid.POI_NONE if is_unexplored else grid.get_poi_type(coord),
 		"poi_label": "" if is_unexplored else grid.get_poi_label(coord),
@@ -437,11 +429,10 @@ func get_tile_visual_spec(coord: Vector2i) -> Dictionary:
 	return spec
 
 
+## 정보창에 보일 칸: 고른 칸, 없으면 내가 선 칸. 마우스가 어디 있는지는 보지 않는다.
 func get_focused_tile_summary() -> Dictionary:
 	if grid == null:
 		return {"valid": false}
-	if _has_hovered_coord and grid.has_tile(_hovered_coord):
-		return get_tile_summary(_hovered_coord)
 	if _has_selected_coord and grid.has_tile(_selected_coord):
 		return get_tile_summary(_selected_coord)
 	if grid.has_tile(grid.player_coord):
@@ -631,7 +622,6 @@ func focus_player_tile() -> void:
 	_is_pointer_down = false
 	_is_dragging = false
 	_active_touch_index = -1
-	_has_hovered_coord = false
 	_has_selected_coord = grid != null and grid.has_tile(grid.player_coord)
 	if _has_selected_coord:
 		_selected_coord = grid.player_coord
@@ -742,16 +732,6 @@ func handle_pointer_move(local_pos: Vector2) -> bool:
 				queue_redraw()
 			return true
 		_drag_last_pos = local_pos
-		return false
-
-	if grid != null:
-		var coord: Vector2i = pixel_to_coord(local_pos)
-		var next_has_hover: bool = grid.has_tile(coord)
-		if next_has_hover != _has_hovered_coord or (next_has_hover and coord != _hovered_coord):
-			_has_hovered_coord = next_has_hover
-			_hovered_coord = coord
-			tile_hovered.emit(get_tile_summary(_hovered_coord) if _has_hovered_coord else get_focused_tile_summary())
-			queue_redraw()
 	return false
 
 
@@ -1002,12 +982,6 @@ func _draw() -> void:
 		draw_polyline(_close_polygon(sel_corners), COLOR_BORDER_SELECTED, 3.0, true)
 
 	_update_golden_glint()
-
-	# 호버 타일 외곽 강조 테두리
-	if _has_hovered_coord and grid.has_tile(_hovered_coord):
-		var hover_center: Vector2 = origin + HexGrid.axial_to_pixel(_hovered_coord, hex_size)
-		var hover_corners: PackedVector2Array = HexGrid.get_hex_corners(hover_center, hex_size)
-		draw_polyline(_close_polygon(hover_corners), COLOR_BORDER_HOVER, 2.8, true)
 
 	_draw_move_path(origin)
 	_draw_animal_trail(origin)
