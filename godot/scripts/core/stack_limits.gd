@@ -6,8 +6,10 @@ extends RefCounted
 const DEFAULT_LIMIT: int = 5
 const LIMITS: Dictionary = {
 	# 음식과 물
-	"canned_food": 3, "dried_meat": 5, "ration_pack": 3, "chocolate": 5, "wild_berry": 5, "raw_meat": 3,
+	"canned_food": 3, "dried_meat": 5, "ration_pack": 3, "chocolate": 5, "coffee": 5, "wild_berry": 5, "raw_meat": 3,
 	"water_bottle": 3, "polluted_water": 3, "empty_bottle": 5,
+	# 기호품
+	"book": 2, "playing_cards": 2, "music_box": 1,
 	# 의약품
 	"purification_tablet": 10, "painkiller": 5, "antibiotics": 5, "bandage": 5, "wild_herb": 5, "syringe": 5, "disinfectant": 3, "medkit": 2,
 	# 전투와 신호

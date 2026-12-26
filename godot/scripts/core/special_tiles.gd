@@ -74,10 +74,10 @@ const DEEP_GUARDS: Dictionary = {
 const DROPS: Dictionary = {
 	GROVE: {"wild_herb": 45, "wild_berry": 35, "wood_log": 12, "branch": 8},
 	&"hospital": {"bandage": 25, "antibiotics": 20, "painkiller": 20, "disinfectant": 20, "medkit": 15, "syringe": 10},
-	MILITARY: {"ration_pack": 30, "ammo_box": 22, "bandage": 15, "smoke_bomb": 12, "signal_flare": 10, "pistol": 8, "energy_drink": 8, "helmet": 6},
+	MILITARY: {"ration_pack": 30, "ammo_box": 22, "bandage": 15, "smoke_bomb": 12, "signal_flare": 10, "pistol": 8, "energy_drink": 8, "helmet": 6, "chocolate": 5, "playing_cards": 4},
 	&"junkyard": {"empty_bottle": 28, "scrap_metal": 28, "cloth": 22, "duct_tape": 22, "hand_pump": 6, "iron_pipe": 8},
 	RADIO: {"radio_clue": 20, "scrap_metal": 25, "duct_tape": 20, "canned_food": 20, "signal_flare": 15, "flashlight": 10},
-	VILLAGE: {"canned_food": 22, "water_bottle": 18, "ammo_box": 18, "rope": 14, "knife": 10, "axe": 10, "machete": 8, "pistol": 8},
+	VILLAGE: {"canned_food": 22, "water_bottle": 18, "ammo_box": 18, "rope": 14, "knife": 10, "axe": 10, "machete": 8, "pistol": 8, "chocolate": 6, "book": 5},
 	CONTAMINATED: {"mutation_sample": 35, "scrap_metal": 25, "cloth": 20, "disinfectant": 20},
 }
 const DEEP_DROPS: Dictionary = {
@@ -86,7 +86,7 @@ const DEEP_DROPS: Dictionary = {
 	LAB: {"antibiotics": 28, "syringe": 26, "medkit": 20, "purification_tablet": 14, "disinfectant": 12},
 	&"junkyard": {"scrap_metal": 26, "duct_tape": 24, "cloth": 18, "empty_bottle": 14, "rope": 10, "crowbar": 8, "iron_pipe": 8, "multitool": 8},
 	RADIO: {"radio_clue": 14, "signal_flare": 20, "duct_tape": 20, "scrap_metal": 20, "ration_pack": 14, "compass": 12, "binoculars": 10},
-	VILLAGE: {"ammo_box": 24, "shotgun": 12, "pistol": 12, "hunting_rifle": 10, "axe": 12, "ration_pack": 16, "medkit": 14, "culture_reagent": 10, "machete": 8, "bulletproof_vest": 5},
+	VILLAGE: {"ammo_box": 24, "shotgun": 12, "pistol": 12, "hunting_rifle": 10, "axe": 12, "ration_pack": 16, "medkit": 14, "culture_reagent": 10, "machete": 8, "bulletproof_vest": 5, "music_box": 5},
 }
 
 const TRACE_RANGE: int = 2

@@ -13,6 +13,7 @@ func _initialize() -> void:
 	_test_attack()
 	_test_combat_actions()
 	_test_weapon_wear()
+	_test_guilt()
 	_test_survival()
 	_test_checks()
 	_test_map_and_trade()
@@ -68,8 +69,8 @@ func _test_texts() -> void:
 		for translation: Translation in PhraseTranslationScript._installed:
 			for text: String in [relic["name"], relic["desc"], "%s 획득 (%s)" % [relic["name"], relic["desc"]]]:
 				assert(not PhraseTranslationScript.has_korean(translation.translate(text)), "%s 번역 누락: %s" % [translation.locale, translation.translate(text)])
-	assert(seen.size() == 34, "유물은 34종이어야 함: %d" % seen.size())
-	print("[PASS] 1. 유물 34종의 그림과 세 언어")
+	assert(seen.size() == 36, "유물은 36종이어야 함: %d" % seen.size())
+	print("[PASS] 1. 유물 36종의 그림과 세 언어")
 
 
 func _test_attack() -> void:
@@ -172,6 +173,51 @@ func _test_weapon_wear() -> void:
 	assert(session.gun_shots == [noise - 3] or noise <= 3, "소음기는 실제 총소리를 3 줄임: %s" % [session.gun_shots])
 	assert(_gs.get_shot_noise("crowbar") == 0 and _gs.get_shot_noise("pistol") >= 1, "소리는 총에만, 최소 1")
 	print("[PASS] 4. 무기 닳음과 총소리")
+
+
+## 싸움을 이긴 것으로 끝낸다. 반영까지 하고 결과를 돌려준다.
+func _win(presets: Array) -> Dictionary:
+	_gs.set_stress(50)
+	var session: CombatSession = _fight(presets.map(func(id: StringName) -> Dictionary: return {"preset": id, "agility": -20, "hp": 1, "max_hp": 1, "defense": 0}))
+	for i: int in range(20):
+		if session.is_finished():
+			break
+		_gs.current_ap = _gs.max_ap
+		for enemy: Dictionary in session.enemies: # 맞아서 떨어지는 정신력이 섞이지 않게 한다
+			enemy["stress_on_hit"] = 0
+			enemy["attack"] = -50
+		session.execute_action(&"attack")
+	assert(session.outcome == &"victory", "이겨야 함: %s" % [presets])
+	assert(bool(session.apply_to_game_state(_gs)["ok"]), "결과가 반영되어야 함")
+	return session.get_result()
+
+
+func _test_guilt() -> void:
+	for row: Array in [[[&"raider"], 6, 1], [[&"scavenger", &"zombie"], 6, 1], [[&"raider", &"scavenger"], 9, 2], [[&"zombie"], 0, 0], [[&"feral_dog"], 0, 0], [[&"armored_stalker"], 0, 0]]:
+		_fresh()
+		var result: Dictionary = _win(row[0])
+		assert(int(result["guilt"].get("sanity", 0)) == row[1] and int(result["guilt"].get("people", 0)) == row[2], "%s의 죄책감이 다름: %s" % [row[0], result["guilt"]])
+		assert(_gs.stress == 50 + int(result["vital_deltas"]["stress"]) and int(result["vital_deltas"]["stress"]) >= row[1], "죄책감이 정신력에 반영되어야 함: %d" % _gs.stress)
+		assert(_gs.is_trait_discovered("guilt") == (row[2] > 0), "사람을 이겼을 때만 도감이 열려야 함")
+	assert(_gs.get_guilt(4) == 15 and _gs.get_guilt(9) == 15 and _gs.get_guilt(0) == 0, "떼를 이겨도 15까지만")
+	var fled: CombatSession = _fight([{"preset": &"raider", "hp": 0, "alive": false}, {"preset": &"raider"}])
+	fled.outcome = &"fled"
+	fled._evaluate_end_state()
+	assert((fled.get_result()["guilt"] as Dictionary).is_empty(), "도망치면 죄책감은 없음")
+	_gs.set_dev_options(true, {"guilt_sanity": 0.0})
+	assert((_win([&"raider"])["guilt"] as Dictionary).is_empty(), "관리자 화면에서 끄면 죄책감 안내도 없어야 함")
+	_gs.set_dev_options(false, {})
+	_give("prayer_beads")
+	assert(_gs.get_guilt(1) == 3, "묵주는 죄책감을 절반으로")
+	_fresh(["raider_mask"])
+	assert(_win([&"raider"])["guilt"] == {"people": 1, "sanity": 0}, "가면은 죄책감을 없앰")
+	_give("prayer_beads")
+	assert(_gs.get_guilt(2) == 0, "겹쳐도 0 아래로 가면 안 됨")
+	for row: Array in [["chocolate", -12], ["playing_cards", -1]]: # 가면의 대가. 그래도 1은 회복한다
+		assert(int(ForagingSystem.get_adjusted_delta({"id": row[0]}, ForagingSystem.get_card_effect({"id": row[0]}), _gs)["stress"]) == row[1], "가면은 기호품의 회복을 4 줄임: %s" % row[0])
+	_give("pocket_watch")
+	assert(int(ForagingSystem.get_adjusted_delta({"id": "chocolate"}, ForagingSystem.get_card_effect({"id": "chocolate"}), _gs)["stress"]) == -16, "회중시계와 가면은 서로 지워야 함")
+	print("[PASS] 5-1. 사람을 이긴 죄책감과 유물")
 
 
 func _test_survival() -> void:
@@ -303,7 +349,7 @@ func _test_tiers() -> void:
 	for i: int in range(4000):
 		counts[_gs.pick_unowned_relic(rng)["tier"]] += 1
 		assert(_gs.pick_unowned_relic(rng, &"rare")["tier"] != &"common", "희귀 이상을 부탁하면 일반이 나오면 안 됨")
-	assert(absi(int(counts[&"common"]) - 2609) < 150 and absi(int(counts[&"rare"]) - 1217) < 150 and absi(int(counts[&"legendary"]) - 174) < 60, "등급 비중이 다름: %s" % counts)
+	assert(absi(int(counts[&"common"]) - 2612) < 150 and absi(int(counts[&"rare"]) - 1224) < 150 and absi(int(counts[&"legendary"]) - 163) < 60, "등급 비중이 다름: %s" % counts)
 	assert(ForagingSystem.BASE_MAP_EVENTS[&"golden_chest"]["choices"][&"safe"]["relic_tier"] == &"rare", "황금 상자는 희귀 이상을 줘야 함")
 	for relic: Dictionary in GameStateScript.RELIC_POOL: # 부탁한 등급이 떨어지면 남은 것을, 다 가지면 빈 값을 준다
 		if relic["tier"] != &"common":
@@ -341,7 +387,7 @@ func _test_hud() -> void:
 	assert(picked != &"" and int(_gs.get_equipped_item("weapon")["durability"]) == 4, "정비 %s를 골라도 무기가 1 고쳐져야 함" % picked)
 	for id: Dictionary in GameStateScript.RELIC_POOL:
 		_gs.grant_relic(id["id"])
-	assert(hud.open_backpack_modal(hud.BACKPACK_TAB_RELIQUARY) and hud._backpack_reliquary_list_vbox.get_child_count() == 35, "유물함에 34종이 모두 나와야 함")
+	assert(hud.open_backpack_modal(hud.BACKPACK_TAB_RELIQUARY) and hud._backpack_reliquary_list_vbox.get_child_count() == 37, "유물함에 36종이 모두 나와야 함")
 	hud.free()
 	_gs.free()
 	_gs = null

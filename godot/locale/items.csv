@@ -104,3 +104,11 @@ ITEM_BINOCULARS_NAME,쌍안경,Binoculars,双眼鏡
 ITEM_BINOCULARS_DESC,"도구 칸에 장착\n먼 곳 살피기","Equip as a tool\nSpotting from afar","道具枠に装備\n遠くを見る"
 ITEM_MULTITOOL_NAME,만능 공구,Multitool,万能ツール
 ITEM_MULTITOOL_DESC,"도구 칸에 장착\n섬세한 작업","Equip as a tool\nDelicate work","道具枠に装備\n細かい作業"
+ITEM_COFFEE_NAME,커피,Coffee,コーヒー
+ITEM_COFFEE_DESC,"정신력 +8 · 갈증 +6\n기호품","+8 Sanity · +6 Thirst\nComfort","精神力 +8 · 渇き +6\n嗜好品"
+ITEM_BOOK_NAME,책,Book,本
+ITEM_BOOK_DESC,"정신력 +5\n기호품 · 3번 읽음","+5 Sanity\nComfort · 3 uses","精神力 +5\n嗜好品・3回"
+ITEM_PLAYING_CARDS_NAME,카드 한 벌,Deck of Cards,トランプ
+ITEM_PLAYING_CARDS_DESC,"정신력 +4\n기호품 · 5번 사용","+4 Sanity\nComfort · 5 uses","精神力 +4\n嗜好品・5回"
+ITEM_MUSIC_BOX_NAME,음악 상자,Music Box,オルゴール
+ITEM_MUSIC_BOX_DESC,"정신력 +10 · 소음 2\n기호품 · 4번 사용","+10 Sanity · Noise 2\nComfort · 4 uses","精神力 +10 · 騒音 2\n嗜好品・4回"
