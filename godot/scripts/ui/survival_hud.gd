@@ -43,7 +43,10 @@ const MOBILE_MAX_FPS: int = 30
 const MOBILE_BACKGROUND_MAX_FPS: int = 5
 # 시험용. 일부 Android 기기에서 화면이 깜빡인 사례가 있어 실기기 확인 전에는 켜지 않는다.
 const MOBILE_LOW_PROCESSOR_MODE: bool = false
-const MENU_SLICE_DIR: String = "res://art/ui/slices/" # tools/slice_main_menu_kit.gd 가 만든다
+const MENU_SLICE_DIR: String = "res://art/ui/slices/" # 버튼, 기록판, 아이콘, 로고는 tools/art/menu_kit.py 가 만든다
+const MENU_SUB_MIN_FONT_SIZE: int = 14 # 메뉴 버튼의 긴 설명이 아이콘과 겹칠 때만 여기까지 줄인다
+const MENU_ICON_COLOR: Color = Color(0.25, 0.15, 0.08) # 흰 모양 아이콘에 입히는 색
+const TITLE_FONT_DIR: String = "res://art/ui/fonts/" # tools/art/title_font.py 가 만든다
 const TITLE_BADGE_PATH: String = MENU_SLICE_DIR + "logo_badge.png"
 const TITLE_LOGO_PATH: String = "res://assets/ui/WildCamp_Title_Logo_Silhouette.png"
 # 로고 원본(1344x756)에서 장식 테두리를 뺀 엠블럼 영역 (비율)
@@ -5111,30 +5114,31 @@ func _layout_main_menu(vp_size: Vector2, is_compact: bool) -> void:
 		return
 	var k: float = _get_main_menu_scale(vp_size)
 	var top: float = maxf(0.0, (vp_size.y - 648.0 * k) * 0.5)
-	var buttons_top: float = top + (306.0 if _main_menu_has_badge_logo else 286.0) * k
-	_main_menu_title_anchor.offset_top = top + (24.0 if _main_menu_has_badge_logo else 8.0) * k
+	var buttons_top: float = top + (314.0 if _main_menu_has_badge_logo else 286.0) * k
+	_main_menu_title_anchor.offset_top = top + (22.0 if _main_menu_has_badge_logo else 8.0) * k
 	if _main_menu_logo_rect != null:
-		_main_menu_logo_rect.custom_minimum_size = (Vector2(272.0, 276.0) if _main_menu_has_badge_logo else Vector2(498.0, 275.0)) * k
+		_main_menu_logo_rect.custom_minimum_size = (Vector2(270.0, 288.0) if _main_menu_has_badge_logo else Vector2(498.0, 275.0)) * k
 	_main_menu_panel.anchor_top = 0.0
 	_main_menu_panel.anchor_bottom = 0.0
 	_main_menu_panel.grow_vertical = Control.GROW_DIRECTION_END
 	_main_menu_panel.offset_top = buttons_top
 	_main_menu_panel.offset_bottom = buttons_top
-	_main_menu_panel.custom_minimum_size = Vector2(minf(352.0 * k, vp_size.x - 24.0), 0.0)
+	_main_menu_panel.custom_minimum_size = Vector2(minf(296.0 * k, vp_size.x - 24.0), 0.0)
 	# 넓은 화면에서는 배경 그림의 양피지 테두리 안쪽에, 좁은 화면에서는 모서리에 붙인다
 	var inset: Vector2 = Vector2(18.0, 14.0) if is_compact else Vector2(54.0, 46.0) * k
 	var side: float = inset.x if is_compact else 82.0 * k
 	_main_menu_status_badge.offset_top = inset.y
-	_main_menu_status_badge.offset_left = -side
-	_main_menu_status_badge.offset_right = -side
+	var badge_side: float = inset.x if is_compact else 60.0 * k # 글이 길어도 로고에 닿지 않게 테두리 가까이 붙인다
+	_main_menu_status_badge.offset_left = -badge_side
+	_main_menu_status_badge.offset_right = -badge_side
 	_main_menu_copy_strip.offset_left = side
-	# 배경 그림 속 생존자의 발과 겹치지 않게 저작권 문구는 화면 아래쪽에 붙인다
-	var copy_bottom: float = inset.y if is_compact else 18.0 * k
+	# 저작권 문구는 배경 그림 속 풀밭과 아래쪽 장식 선 사이에 둔다
+	var copy_bottom: float = inset.y if is_compact else 33.0 * k
 	_main_menu_copy_strip.offset_top = -copy_bottom
 	_main_menu_copy_strip.offset_bottom = -copy_bottom
 	if _menu_latest_record_card != null and is_instance_valid(_menu_latest_record_card):
 		_menu_latest_record_card.visible = not is_compact
-		_menu_latest_record_card.custom_minimum_size = Vector2(268.0, 314.0) * k
+		_menu_latest_record_card.custom_minimum_size = Vector2(268.0, 324.0) * k
 		_menu_latest_record_card.offset_right = -46.0 * k
 		_menu_latest_record_card.offset_left = -46.0 * k
 		_menu_latest_record_card.offset_bottom = -38.0 * k
@@ -5147,21 +5151,13 @@ func _style_main_menu_buttons(vp_size: Vector2) -> void:
 		return
 	var k: float = _get_main_menu_scale(vp_size)
 	for mm_btn: Button in _menu_button_parts:
-		mm_btn.custom_minimum_size = Vector2(0.0, 60.0 * k)
+		mm_btn.custom_minimum_size = Vector2(0.0, 53.0 * k)
 		var parts: Dictionary = _menu_button_parts[mm_btn] as Dictionary
-		# 긴 제목이 오른쪽 아이콘과 겹치지 않을 때까지 글자를 줄인다 (서체는 기기마다 다르다)
-		var title_label: Label = parts["title"] as Label
-		var title_size: int = roundi(20.0 * k)
-		var title_room: float = _main_menu_panel.custom_minimum_size.x - 104.0 * k
-		while title_size > MIN_FONT_SIZE and _get_menu_title_font().get_string_size(title_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x > title_room:
-			title_size -= 1
-		title_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, title_size))
-		(parts["sub"] as Label).add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(11.5 * k)))
 		var icon: TextureRect = parts["icon"] as TextureRect
-		icon.offset_left = -54.0 * k
-		icon.offset_right = -20.0 * k
-		icon.offset_top = -17.0 * k
-		icon.offset_bottom = 17.0 * k
+		icon.offset_left = -45.0 * k
+		icon.offset_right = -17.0 * k
+		icon.offset_top = -14.0 * k
+		icon.offset_bottom = 14.0 * k
 		for state: Array in [["normal", "button_normal"], ["hover", "button_hover"], ["pressed", "button_pressed"], ["disabled", "button_normal"]]:
 			var style: StyleBoxTexture = _create_menu_slice_style(String(state[1]), 0.235 * k, 66.0, 66.0, Vector4(12.0, 2.0, 12.0, 2.0) * k)
 			if style != null:
@@ -5172,7 +5168,8 @@ func _style_main_menu_buttons(vp_size: Vector2) -> void:
 				var box: StyleBox = mm_btn.get_theme_stylebox(String(state[0]))
 				box.content_margin_top = 3.0
 				box.content_margin_bottom = 3.0
-	var body_size: int = maxi(MIN_FONT_SIZE, roundi(18.0 * k))
+	_fit_main_menu_text(k)
+	var body_size: int = maxi(MIN_FONT_SIZE, roundi(16.0 * k))
 	_menu_latest_record_title_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(17.0 * k)))
 	for size_key: String in ["normal_font_size", "bold_font_size"]:
 		_menu_latest_record_body_label.add_theme_font_size_override(size_key, body_size)
@@ -5191,6 +5188,19 @@ func _style_main_menu_buttons(vp_size: Vector2) -> void:
 	if ribbon_style != null:
 		_main_menu_status_badge.add_theme_stylebox_override("panel", ribbon_style)
 		_main_menu_status_badge.custom_minimum_size = Vector2(320.0, 78.0) * k
+
+
+## 제목과 설명이 오른쪽 아이콘과 겹치지 않을 때까지 글자를 줄인다. 언어나 저장 기록이 바뀌면 다시 부른다.
+func _fit_main_menu_text(k: float) -> void:
+	var room: float = _main_menu_panel.custom_minimum_size.x - 92.0 * k
+	for parts: Dictionary in _menu_button_parts.values():
+		for part: Array in [["title", roundi(21.0 * k), MIN_FONT_SIZE], ["sub", roundi(11.5 * k), MENU_SUB_MIN_FONT_SIZE]]:
+			var label: Label = parts[part[0]] as Label
+			var text: String = label.text.to_upper() if label.uppercase else label.text
+			var font_size: int = maxi(MIN_FONT_SIZE, int(part[1]))
+			while font_size > int(part[2]) and label.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > room:
+				font_size -= 1
+			label.add_theme_font_size_override("font_size", font_size)
 
 
 ## 키트 조각을 화면 크기에 맞게 줄인 텍스처. 조각 파일이 없으면 null (호출부는 기존 StyleBox를 그대로 쓴다).
@@ -5271,9 +5281,10 @@ func _style_new_game_dialog() -> void:
 
 func _get_menu_title_font() -> Font:
 	if _menu_title_font == null:
-		var serif: SystemFont = SystemFont.new()
-		serif.font_names = PackedStringArray(["Georgia", "Noto Serif", "DejaVu Serif", "serif"])
-		serif.font_weight = 700
+		# 게임에 넣은 글씨체라 기기가 달라도 같게 보인다. 없는 글자만 기본 글씨체로 나온다
+		var serif: FontVariation = FontVariation.new()
+		serif.base_font = load(TITLE_FONT_DIR + "menu_title_ko.ttf") as Font
+		serif.fallbacks = [load(TITLE_FONT_DIR + "menu_title_ja.ttf") as Font, ThemeDB.fallback_font]
 		_menu_title_font = serif
 	return _menu_title_font
 
@@ -5286,12 +5297,13 @@ func _create_main_menu_button(id: String, title: String, sub: String, icon_name:
 	var text_box: VBoxContainer = VBoxContainer.new()
 	text_box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	text_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	text_box.add_theme_constant_override("separation", -4)
+	text_box.add_theme_constant_override("separation", -8)
 	text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(text_box)
 	var title_label: Label = Label.new()
 	_bind_tr(title_label, "ui.title.%s" % id, title)
 	title_label.add_theme_font_override("font", _get_menu_title_font())
+	title_label.uppercase = true
 	var sub_label: Label = Label.new()
 	_bind_tr(sub_label, "ui.title.%s_sub" % id, sub)
 	for label: Label in [title_label, sub_label]:
@@ -5318,7 +5330,7 @@ func _create_main_menu_button(id: String, title: String, sub: String, icon_name:
 			ink = Color(UiThemeB.COLOR_INK_MUTED, 0.80)
 		title_label.add_theme_color_override("font_color", ink)
 		sub_label.add_theme_color_override("font_color", ink)
-		icon.modulate.a = 0.45 if mode == BaseButton.DRAW_DISABLED else 1.0
+		icon.modulate = Color(MENU_ICON_COLOR, 0.45) if mode == BaseButton.DRAW_DISABLED else (UiThemeB.COLOR_CREAM if ink == UiThemeB.COLOR_CREAM else MENU_ICON_COLOR)
 	)
 	return button
 
@@ -8113,7 +8125,9 @@ func _build_end_modal() -> void:
 	_add_end_badge(record_column, "encounters", _create_icon_rect(_get_hud_icon("icon_search"), END_BADGE_ICON_SIZE))
 	_add_end_badge(record_column, "actions", _create_icon_rect(_get_hud_icon("icon_attack"), END_BADGE_ICON_SIZE))
 	_add_end_badge(record_column, "last_event", _create_icon_rect(_get_hud_icon("icon_noise"), END_BADGE_ICON_SIZE))
-	_add_end_badge(record_column, "save", _create_icon_rect(_load_cached_item_texture("res://art/ui/slices/icon_autosave.png"), END_BADGE_ICON_SIZE))
+	var save_icon: TextureRect = _create_icon_rect(_load_cached_item_texture("res://art/ui/slices/icon_autosave.png"), END_BADGE_ICON_SIZE)
+	save_icon.modulate = MENU_ICON_COLOR
+	_add_end_badge(record_column, "save", save_icon)
 
 	_retry_button = _create_button(_tr("ui.end.retry", "다시 시작"), _on_retry_pressed)
 	_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.68, 0.20, 0.18, 1.0)))
@@ -12286,6 +12300,7 @@ func _ensure_main_menu_overlay() -> void:
 	if cloud_tex != null:
 		_main_menu_status_icon = TextureRect.new()
 		_main_menu_status_icon.texture = cloud_tex
+		_main_menu_status_icon.modulate = MENU_ICON_COLOR
 		_main_menu_status_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_main_menu_status_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		status_row.add_child(_main_menu_status_icon)
@@ -12665,6 +12680,8 @@ func open_main_menu(save_path: String = "") -> bool:
 	if _menu_continue_button != null:
 		_menu_continue_button.disabled = not has_save
 		((_menu_button_parts[_menu_continue_button] as Dictionary)["sub"] as Label).text = continue_sub
+	if _menu_new_game_button != null:
+		_fit_main_menu_text(_get_main_menu_scale(_last_responsive_metrics["viewport_size"] as Vector2))
 	_refresh_menu_history_display()
 	_refresh_menu_settings_display()
 	_main_menu_layer.visible = true
