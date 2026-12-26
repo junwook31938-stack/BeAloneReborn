@@ -12,7 +12,7 @@ ITEM_BANDAGE_DESC,"체력 +20 회복\n지혈 의약품","+20 HP\nStops bleeding"
 ITEM_DISINFECTANT_NAME,소독약,Disinfectant,消毒薬
 ITEM_DISINFECTANT_DESC,"체력 +12 · 위생 개선\n상처 소독","+12 HP · Better hygiene\nAntiseptic","HP +12 · 衛生改善\n傷口消毒"
 ITEM_PAINKILLER_NAME,진통제,Painkiller,鎮痛剤
-ITEM_PAINKILLER_DESC,"체력 +8 · 정신력 +12\n통증 완화","+8 HP · +12 Sanity\nRelieves pain","HP +8 · 精神力 +12\n痛みを緩和"
+ITEM_PAINKILLER_DESC,"체력 +8 · 갈증 -2\n통증 완화","+8 HP · -2 Thirst\nRelieves pain","HP +8 · 渇き -2\n痛みを緩和"
 ITEM_DUCT_TAPE_NAME,덕트 테이프,Duct Tape,ダクトテープ
 ITEM_DUCT_TAPE_DESC,"접착·수리\n제작용","Repair & binding\nCrafting","補修・固定\nクラフト用"
 ITEM_ROPE_NAME,밧줄,Rope,ロープ
@@ -38,7 +38,7 @@ ITEM_CROWBAR_DESC,"강제 개방·근접 무기\n수색/전투","Prying & melee\
 ITEM_SNARE_NAME,덫,Snare Trap,罠
 ITEM_SNARE_DESC,"설치: 좀비·들개 피해 8\n사람은 비켜 감","Set: 8 dmg to zombies/dogs\nHumans avoid it","設置: ゾンビ・野犬に8ダメージ\n人間は避ける"
 ITEM_RATION_PACK_NAME,전투식량,Ration Pack,レーション
-ITEM_RATION_PACK_DESC,"허기 +40·사기 유지\n비상 식량","+40 Hunger · steady morale\nEmergency ration","空腹 +40・士気維持\n非常食"
+ITEM_RATION_PACK_DESC,"허기 +40·갈증 +6\n비상 식량","+40 Hunger · +6 Thirst\nEmergency ration","空腹 +40・渇き +6\n非常食"
 ITEM_SMOKE_BOMB_NAME,연막탄,Smoke Bomb,煙幕弾
 ITEM_SMOKE_BOMB_DESC,"전투 중 도주 성공률 +40%p\n이번 전투 동안 유지","+40% escape chance\nLasts this battle","逃走成功率 +40%\nこの戦闘中のみ"
 ITEM_RAFT_NAME,임시 뗏목,Makeshift Raft,簡易いかだ

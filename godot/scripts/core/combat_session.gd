@@ -1266,7 +1266,6 @@ func _evaluate_end_state() -> void:
 		outcome = OUTCOME_DEFEAT
 	elif get_alive_enemy_count() <= 0:
 		outcome = OUTCOME_VICTORY
-		_vital_deltas["stress"] = int(_vital_deltas["stress"]) + DiceCombat.VICTORY_STRESS_DELTA
 		_reward_cards.clear()
 		for e: Dictionary in enemies:
 			var raw_r: Variant = e.get("reward_cards", [])

@@ -11,7 +11,6 @@ const INTERVAL_DAYS: int = 10 # 떼가 오는 간격. GameState.BALANCE_PARAMS�
 const WARNING_DAYS: int = 3
 const HORDE_DAYS: int = 4 # 한 턴에 1칸씩 걸어와 닿을 시간
 const COLD_WAVE_OFFSET: int = 5 # 한파는 홀수 번째 떼가 오고 이만큼 뒤에 시작한다 (15일, 35일, 55일). HORDE_DAYS보다 커야 겹치지 않는다
-const SURVIVED_STRESS: int = -10
 
 # 한파: 외기가 drop만큼 더 내려가되 floor 밑으로는 가지 않는다. 체감 온도가 FROSTBITE_FELT_TEMP보다 낮은 밤마다 체력을 잃는다
 const FROSTBITE_FELT_TEMP: float = 4.0

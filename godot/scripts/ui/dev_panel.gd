@@ -3,17 +3,13 @@ extends ColorRect
 ## 관리자 화면(개발자 모드). 확률, 비용, 얻는 물건, 적의 수치를 게임 안에서 바꾼다. 값의 저장과 적용은 SurvivalHud가 한다.
 ## 단일 수치는 GameState.BALANCE_PARAMS에서, 표 값은 규칙의 기본 표에서 읽으므로 표에 항목을 더하면 화면에도 나온다.
 
-const TABS: Array = [["event", "이벤트"], ["loot", "얻는 물건"], ["enemy", "적"], ["gear", "장비"], ["survival", "생존"], ["ending", "엔딩"]]
+const TABS: Array = [["event", "이벤트"], ["loot", "얻는 물건"], ["enemy", "적"], ["gear", "장비"], ["item", "음식·약"], ["survival", "생존"], ["ending", "엔딩"]]
 const CHOICE_CHANCES: Array = [[["relic"], "ui.dev.relic", "유물 확률(%)"], [["approach"], "ui.dev.approach", "적이 다가올 확률(%)"], [["trap", "chance"], "ui.dev.trap", "함정 확률(%)"]]
-const ENEMY_STATS: Array = [["max_hp", "ui.dev.enemy_hp", "체력", 1, 200], ["attack", "ui.dev.enemy_attack", "공격력", 0, 40], ["defense", "ui.dev.enemy_defense", "방어력", 0, 40], ["agility", "ui.dev.enemy_agility", "민첩", 0, 20]]
-# [수치, 문구 키, 문구, 최소, 최대, 나오는 칸(없으면 모든 칸)]
-const GEAR_FIELDS: Array = [
-	["weapon_bonus", "ui.dev.enemy_attack", "공격력", 1, 30, "weapon"], ["hit_penalty", "ui.dev.gear_hit", "명중에서 빼는 값", 0, 10, "weapon"],
-	["first_shot_bonus", "ui.dev.gear_first_shot", "첫 공격 보너스", 0, 20, "firearm"], ["splash_pct", "ui.dev.gear_splash", "다른 적 피해(%)", 0, 100, "firearm"], ["reload_amount", "ui.dev.gear_reload", "탄약 상자당 발수", 1, 10, "firearm"],
-	["defense_bonus", "ui.dev.enemy_defense", "방어력", 1, 20, "armor"], ["warmth", "ui.dev.gear_warmth", "보온(℃)", 0, 30, "armor"],
-	["strength_bonus", "ui.stat.strength", "근력", -5, 5], ["agility_bonus", "ui.stat.agility", "민첩", -5, 5], ["investigation_bonus", "ui.stat.investigation", "조사", -5, 5], ["finesse_bonus", "ui.stat.finesse", "손재주", -5, 5],
-	["vision_bonus", "ui.dev.gear_vision", "시야(칸)", 0, 5], ["flee_bonus_pct", "ui.derived.flee", "도주 확률", 0, 50],
-]
+const CODE_ERRORS: Dictionary = {
+	TuningCode.ERROR_NOT_FOUND: ["ui.dev.code_not_found", "복사해 둔 코드가 없습니다. WC1-로 시작하는 코드를 복사한 뒤 다시 눌러 주세요."],
+	TuningCode.ERROR_VERSION: ["ui.dev.code_version", "다른 버전의 게임에서 만든 코드라서 쓸 수 없습니다. 지금 값은 그대로입니다."],
+	TuningCode.ERROR_BROKEN: ["ui.dev.code_broken", "코드가 잘렸거나 글자가 바뀌었습니다. 전체를 다시 복사해 주세요. 지금 값은 그대로입니다."],
+}
 const GameStateScript := preload("res://scripts/core/game_state.gd")
 const COLOR_CHANGED: Color = Color(0.65, 0.25, 0.05)
 
@@ -24,8 +20,11 @@ var _hud: Node = null
 var _tab_row: HBoxContainer = null
 var _scroll: ScrollContainer = null
 var _body: VBoxContainer = null
+var _note: Label = null
 var _reset_button: Button = null
 var _is_reset_armed: bool = false
+var _paste_button: Button = null
+var _pasted: Dictionary = {} # 한 번 더 누르면 적용할 코드의 내용
 
 
 func setup(hud: Node) -> void:
@@ -53,7 +52,9 @@ func setup(hud: Node) -> void:
 	head.add_child(title)
 	_reset_button = _create_button(_t("ui.dev.reset", "모두 기본값으로"), _on_reset_pressed)
 	head.add_child(_reset_button)
-	head.add_child(_create_button(_t("ui.dev.copy", "바꾼 값 복사"), copy_changes))
+	head.add_child(_create_button(_t("ui.dev.copy", "코드 복사"), copy_changes))
+	_paste_button = _create_button(_t("ui.dev.paste", "코드 붙여넣기"), func() -> void: paste_code(DisplayServer.clipboard_get()))
+	head.add_child(_paste_button)
 	head.add_child(_create_button(_t("ui.common.close", "닫기"), func() -> void: _hud.close_dev_panel()))
 
 	_tab_row = _add_row(box)
@@ -68,9 +69,9 @@ func setup(hud: Node) -> void:
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(_scroll)
-	var note: Label = _create_label(_t("ui.dev.note", "바로 적용되고 이 기기에 저장됩니다. 지도에 놓이는 이벤트와 적은 새로 생기는 칸부터 바뀝니다."), 13)
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(note)
+	_note = _create_label(_t("ui.dev.note", "바로 적용되고 이 기기에 저장됩니다. 지도에 놓이는 이벤트와 적은 새로 생기는 칸부터 바뀝니다."), 13)
+	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_note)
 	show_tab(_last_tab)
 
 
@@ -90,7 +91,7 @@ func show_tab(tab: String) -> void:
 	for key: String in GameStateScript.BALANCE_PARAMS:
 		var spec: Dictionary = GameStateScript.BALANCE_PARAMS[key]
 		if spec["tab"] == tab:
-			_add_number(_body, _t("ui.dev.%s" % key, key), key, _hud.get_balance_default(key), float(spec["min"]), float(spec["max"]), float(spec["step"]))
+			_add_number(_body, _t("ui.dev.%s" % key, key), key, _hud.get_balance_default(key), float(spec["step"]))
 	match tab:
 		"event":
 			_build_event_tab()
@@ -100,6 +101,8 @@ func show_tab(tab: String) -> void:
 			_build_enemy_tab()
 		"gear":
 			_build_gear_tab()
+		"item":
+			_build_item_tab()
 	_restore_scroll.call_deferred(kept_scroll)
 
 
@@ -119,21 +122,21 @@ func _build_event_tab() -> void:
 	var ids: Array = events.keys()
 	var id: StringName = ids[_add_picker(ids.map(func(key: StringName) -> String: return tr(str(events[key]["title"]))))]
 	var def: Dictionary = events[id]
-	_add_table_number(_t("ui.dev.event_weight", "나오는 비중"), "event", events, [id, "weight"], 0, 200)
+	_add_table_number(_t("ui.dev.event_weight", "나오는 비중"), "event", events, [id, "weight"])
 	if ForagingSystem.EVENT_CHECKS.has(id):
-		_add_table_number(_t("ui.dev.event_dc", "판정 목표"), "check", ForagingSystem.EVENT_CHECKS, [id, "dc"], 1, 15)
+		_add_table_number(_t("ui.dev.event_dc", "판정 목표"), "check", ForagingSystem.EVENT_CHECKS, [id, "dc"])
 	for choice: StringName in def["choices"]:
 		var meta: Dictionary = def["choices"][choice]
 		var base: Array = [id, "choices", choice]
 		_add_heading(tr(str(meta["label"])))
 		if meta.has("dc"):
-			_add_table_number(_t("ui.dev.choice_dc", "이 선택지의 판정 목표"), "event", events, base + ["dc"], 1, 15)
+			_add_table_number(_t("ui.dev.choice_dc", "이 선택지의 판정 목표"), "event", events, base + ["dc"])
 		var grid: GridContainer = _add_grid()
 		for key: String in EventChoices.EFFECT_KEYS: # 정신력은 화면에 보이는 부호로 적는다
-			_add_table_number(tr(EventChoices.EFFECT_LABELS[key]), "event", events, base + ["effect", key], -100, 100, -1.0 if key == "stress" else 1.0, grid)
+			_add_table_number(tr(EventChoices.EFFECT_LABELS[key]), "event", events, base + ["effect", key], -1.0 if key == "stress" else 1.0, grid)
 		for spec: Array in CHOICE_CHANCES:
 			if spec[0].size() == 1 or meta.has(spec[0][0]):
-				_add_table_number(_t(spec[1], spec[2]), "event", events, base + spec[0], 0, 100, 100.0, grid)
+				_add_table_number(_t(spec[1], spec[2]), "event", events, base + spec[0], 100.0, grid)
 		_add_item_counts(_t("ui.dev.items", "쓰는 물건"), "event/%s/choices/%s/items" % [id, choice], meta.get("items", {}))
 		_add_item_counts(_t("ui.dev.needs", "필요한 물건"), "event/%s/choices/%s/needs" % [id, choice], meta.get("needs", {}))
 		var reward: Dictionary = meta.get("reward", {})
@@ -154,8 +157,8 @@ func _build_loot_tab() -> void:
 		places.append(["%s · %s" % [tr(str(SpecialTiles.TYPES[type]["label"])), _t("ui.dev.deep", "심층 수색")], "deep", SpecialTiles.DEEP_DROPS, [type]])
 	var place: Array = places[_add_picker(places.map(func(row: Array) -> String: return row[0]))]
 	if place[1] == "forage":
-		_add_table_number(_t("ui.dev.forage_ap", "채집에 드는 행동"), "forage", place[2], [place[3][0], "ap_cost"], 0, 10)
-		_add_table_number(_t("ui.dev.forage_traces", "남는 흔적"), "forage", place[2], [place[3][0], "traces"], 0, 10)
+		_add_table_number(_t("ui.dev.forage_ap", "채집에 드는 행동"), "forage", place[2], [place[3][0], "ap_cost"])
+		_add_table_number(_t("ui.dev.forage_traces", "남는 흔적"), "forage", place[2], [place[3][0], "traces"])
 	_add_heading(_t("ui.dev.loot_weight", "나오는 비중 (오른쪽은 실제 확률)"))
 	var prefix: String = "%s/%s" % [place[1], "/".join(place[3])]
 	var source: Variant = Tuning.read(place[2], PackedStringArray(place[3]))
@@ -169,7 +172,7 @@ func _build_loot_tab() -> void:
 			share.call()
 	var get_weight: Callable = func(item_id: String) -> float: return float(_get_value("%s/%s" % [prefix, item_id], _read_or_zero(place[2], place[3] + [item_id])))
 	for item_id: String in ids:
-		var row: HBoxContainer = _add_number(_body, ForagingSystem.get_item_label(item_id, false), "%s/%s" % [prefix, item_id], _read_or_zero(place[2], place[3] + [item_id]), 0, 999, 1, 1.0, refresh)
+		var row: HBoxContainer = _add_number(_body, ForagingSystem.get_item_label(item_id, false), "%s/%s" % [prefix, item_id], _read_or_zero(place[2], place[3] + [item_id]), 1, 1.0, refresh)
 		var share_label: Label = _create_label("", 15)
 		share_label.custom_minimum_size.x = 64.0
 		share_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -184,14 +187,14 @@ func _build_loot_tab() -> void:
 
 
 func _build_enemy_tab() -> void:
-	_add_table_number(_t("ui.dev.alert_day", "경계가 시작되는 날"), "scaling", ForagingSystem.DAY_SCALING, ["start_day", "alert"], 1, 100)
-	_add_table_number(_t("ui.dev.crisis_day", "위기가 시작되는 날"), "scaling", ForagingSystem.DAY_SCALING, ["start_day", "crisis"], 1, 100)
+	_add_table_number(_t("ui.dev.alert_day", "경계가 시작되는 날"), "scaling", ForagingSystem.DAY_SCALING, ["start_day", "alert"])
+	_add_table_number(_t("ui.dev.crisis_day", "위기가 시작되는 날"), "scaling", ForagingSystem.DAY_SCALING, ["start_day", "crisis"])
 	var presets: Dictionary = DiceCombat.ENEMY_PRESETS
 	var ids: Array = HexGrid.ENEMY_SHARES.keys()
 	var id: StringName = ids[_add_picker(ids.map(func(key: StringName) -> String: return tr(str(presets[key]["name"]))))]
-	_add_table_number(_t("ui.dev.enemy_share", "나오는 비율(%)"), "enemy_share", HexGrid.ENEMY_SHARES, [id], 0, 1000, 1.0, null, 10)
-	for spec: Array in ENEMY_STATS:
-		_add_table_number(_t(spec[1], spec[2]), "enemy", presets, [id, spec[0]], spec[3], spec[4])
+	_add_table_number(_t("ui.dev.enemy_share", "나오는 비율(%)"), "enemy_share", HexGrid.ENEMY_SHARES, [id], 1.0, null, 10)
+	for spec: Array in TuningRanges.ENEMY_STATS:
+		_add_table_number(_t(spec[1], spec[2]), "enemy", presets, [id, spec[0]])
 	_add_item_list(_t("ui.dev.enemy_reward", "전리품"), "enemy/%s/reward_cards" % id, (presets[id]["reward_cards"] as Array).map(func(card: Dictionary) -> String: return card["id"]))
 
 
@@ -199,12 +202,17 @@ func _build_gear_tab() -> void:
 	var gear: Dictionary = GameStateScript.GEAR_STATS
 	var ids: Array = gear.keys()
 	var id: String = ids[_add_picker(ids.map(func(key: String) -> String: return ForagingSystem.get_item_label(key, false)))]
-	var kinds: Array = [gear[id]["slot"]] + (["firearm"] if GameStateScript.is_firearm(id) else [])
-	for spec: Array in GEAR_FIELDS:
-		if spec.size() > 5 and not kinds.has(spec[5]):
-			continue
+	for spec: Array in TuningRanges.get_gear_fields(id):
 		var default_value: float = float((gear[id] as Dictionary).get(spec[0], GameStateScript.get_max_durability(id) if spec[0] == "reload_amount" else 0))
-		_add_number(_body, _t(spec[1], spec[2]), "gear/%s/%s" % [id, spec[0]], default_value, spec[3], spec[4], 1.0)
+		_add_number(_body, _t(spec[1], spec[2]), "gear/%s/%s" % [id, spec[0]], default_value, 1.0)
+
+
+func _build_item_tab() -> void:
+	var items: Dictionary = ForagingSystem.get_item_deltas()
+	var ids: Array = items.keys()
+	var id: String = ids[_add_picker(ids.map(func(key: String) -> String: return ForagingSystem.get_item_label(key, false)))]
+	for key: String in TuningRanges.ITEM_KEYS:
+		_add_table_number(tr(EventChoices.EFFECT_LABELS[key]), "item", items, [id, key], -1.0 if key == "stress" else 1.0)
 
 
 # ==============================================================================
@@ -273,12 +281,13 @@ func _add_picker(names: Array) -> int:
 	return picked
 
 
-func _add_table_number(text: String, table: String, base: Dictionary, keys: Array, low: float, high: float, scale: float = 1.0, parent: Container = null, step: float = 1.0) -> void:
-	_add_number(parent if parent != null else _body, text, "%s/%s" % [table, "/".join(keys)], _read_or_zero(base, keys), low, high, step, scale)
+func _add_table_number(text: String, table: String, base: Dictionary, keys: Array, scale: float = 1.0, parent: Container = null, step: float = 1.0) -> void:
+	_add_number(parent if parent != null else _body, text, "%s/%s" % [table, "/".join(keys)], _read_or_zero(base, keys), step, scale)
 
 
-## 이름, −, 직접 쓰는 칸, +. 화면의 값 = 저장하는 값 × scale (확률은 100, 정신력은 -1). 바꾼 값은 주황색이다.
-func _add_number(parent: Container, text: String, path: String, default_value: float, low: float, high: float, step: float, scale: float = 1.0, on_changed: Callable = Callable()) -> HBoxContainer:
+## 이름, −, 직접 쓰는 칸, +. 화면의 값 = 저장하는 값 × scale (확률은 100, 정신력은 -1). 바꾼 값은 주황색이다. 범위는 TuningRanges에 있다.
+func _add_number(parent: Container, text: String, path: String, default_value: float, step: float, scale: float = 1.0, on_changed: Callable = Callable()) -> HBoxContainer:
+	var limits: Array = TuningRanges.get_limits(path)
 	var row: HBoxContainer = _add_row(parent)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var label: Label = _create_label(text, 15)
@@ -289,7 +298,7 @@ func _add_number(parent: Container, text: String, path: String, default_value: f
 	edit.name = "Balance_%s" % path.replace("/", "_")
 	edit.custom_minimum_size = Vector2(72.0, 42.0)
 	edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL if low >= 0.0 else LineEdit.KEYBOARD_TYPE_DEFAULT
+	edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL if limits[0] >= 0 and scale > 0.0 else LineEdit.KEYBOARD_TYPE_DEFAULT
 	edit.select_all_on_focus = true
 	edit.add_theme_font_size_override("font_size", 17)
 	edit.add_theme_stylebox_override("normal", UiThemeB.create_panel_style(Color.WHITE, UiThemeB.COLOR_SAND_DEEP, 1, 6, 4.0, 4.0))
@@ -304,7 +313,7 @@ func _add_number(parent: Container, text: String, path: String, default_value: f
 		edit.add_theme_color_override("font_color", COLOR_CHANGED if is_changed else UiThemeB.COLOR_INK)
 	var apply: Callable = func(shown: float) -> void:
 		_disarm_reset()
-		_hud.set_tuning_value(path, clampf(shown, low, high) / scale, default_value)
+		_hud.set_tuning_value(path, TuningRanges.fit(path, shown / scale), default_value)
 		show_value.call()
 		if on_changed.is_valid():
 			on_changed.call()
@@ -331,18 +340,19 @@ func _add_item_list(text: String, path: String, default_ids: Array) -> void:
 			var next: Array = ids.duplicate()
 			next.remove_at(index)
 			_store(path, next, default_ids)))
-	_add_item_adder(flow, [], func(item_id: String) -> void: _store(path, ids + [item_id], default_ids))
+	if ids.size() < TuningRanges.MAX_LIST_ITEMS:
+		_add_item_adder(flow, [], func(item_id: String) -> void: _store(path, ids + [item_id], default_ids))
 
 
 ## 물건과 개수. 0개로 줄이면 빠진다.
 func _add_item_counts(text: String, prefix: String, defaults: Dictionary) -> void:
 	var ids: Array = defaults.keys()
 	for path: String in _hud.get_balance_overrides():
-		if path.begins_with(prefix + "/") and not ids.has(path.get_file()):
+		if path.begins_with(prefix + "/") and not ids.has(path.get_file()) and ForagingSystem.load_items_table().has(path.get_file()):
 			ids.append(path.get_file())
 	_add_item_adder(_add_flow(text, false), ids, func(item_id: String) -> void: _store("%s/%s" % [prefix, item_id], 1, 0))
 	for item_id: String in ids:
-		_add_number(_body, "    " + ForagingSystem.get_item_label(item_id, false), "%s/%s" % [prefix, item_id], float(defaults.get(item_id, 0)), 0, 20, 1)
+		_add_number(_body, "    " + ForagingSystem.get_item_label(item_id, false), "%s/%s" % [prefix, item_id], float(defaults.get(item_id, 0)), 1)
 
 
 func _add_flow(text: String, is_changed: bool) -> HFlowContainer:
@@ -403,14 +413,42 @@ func _create_label(text: String, font_size: int) -> Label:
 # ==============================================================================
 # 전체 버튼
 # ==============================================================================
-## 다른 기기나 개발자에게 넘길 수 있게 바꾼 값만 글로 복사한다.
+## 다른 기기나 개발자에게 넘길 수 있게 바꾼 값만 코드로 복사한다.
 func copy_changes() -> void:
-	DisplayServer.clipboard_set(JSON.stringify(_hud.get_balance_overrides(), "\t"))
+	_disarm_reset()
+	var values: Dictionary = _hud.get_balance_overrides()
+	DisplayServer.clipboard_set(TuningCode.encode(values))
+	_note.text = _t("ui.dev.code_copied", "바꾼 값 %d개를 코드로 복사했습니다. 메신저나 메모에 붙여 넣어 보관하세요.") % values.size()
+
+
+## 붙여 넣은 값은 지금 값을 모두 대신하므로, 무엇이 바뀌는지 알린 뒤 한 번 더 눌러야 적용한다.
+func paste_code(text: String) -> void:
+	var result: Dictionary = TuningCode.decode(text)
+	if not str(result["error"]).is_empty():
+		_disarm_reset()
+		var message: Array = CODE_ERRORS[result["error"]]
+		_note.text = _t(message[0], message[1])
+		return
+	if result != _pasted:
+		_disarm_reset()
+		_pasted = result
+		_paste_button.text = _t("ui.dev.paste_confirm", "한 번 더 누르면 적용")
+		_note.text = _t("ui.dev.code_ready", "코드에 값 %d개가 있습니다. 적용하면 지금 바꿔 둔 값은 사라집니다.") % (result["values"] as Dictionary).size() + _get_skipped_text(result)
+		return
+	_disarm_reset()
+	_hud.replace_balance_values(result["values"])
+	_note.text = _t("ui.dev.code_applied", "코드의 값 %d개를 적용했습니다.") % (result["values"] as Dictionary).size() + _get_skipped_text(result)
+	_rebuild()
+
+
+func _get_skipped_text(result: Dictionary) -> String:
+	return "" if int(result["skipped"]) == 0 else " " + _t("ui.dev.code_skipped", "이 버전에 없는 값 %d개는 건너뜁니다.") % int(result["skipped"])
 
 
 ## 애써 맞춘 값이 한 번의 실수로 사라지지 않게 두 번 눌러야 지운다.
 func _on_reset_pressed() -> void:
 	if not _is_reset_armed:
+		_disarm_reset()
 		_is_reset_armed = true
 		_reset_button.text = _t("ui.dev.reset_confirm", "한 번 더 누르면 초기화")
 		return
@@ -421,3 +459,5 @@ func _on_reset_pressed() -> void:
 func _disarm_reset() -> void:
 	_is_reset_armed = false
 	_reset_button.text = _t("ui.dev.reset", "모두 기본값으로")
+	_pasted = {}
+	_paste_button.text = _t("ui.dev.paste", "코드 붙여넣기")

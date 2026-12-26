@@ -245,7 +245,7 @@ func _initialize() -> void:
 
 	var hud_use_res: Dictionary = hud.trigger_use_card()
 	assert(bool(hud_use_res.get("ok", false)), "HUD 선택 카드 사용 실패")
-	assert(gs_loaded.hp == 68 and gs_loaded.stress == 27, "붕대 사용 바이탈 델타(HP 50->68, STR 30->27) 불일치")
+	assert(gs_loaded.hp == 70 and gs_loaded.stress == 30, "카드에 저장된 옛 수치(HP +18) 대신 물건 표의 값(HP 50->70)을 써야 함")
 	assert(gs_loaded.get_card_count() == 2, "카드 1장 소모 후 2장 남아야 함")
 
 	var post_use_save: Dictionary = hud.trigger_save(TEST_SAVE_PATH)
@@ -253,7 +253,7 @@ func _initialize() -> void:
 	gs_loaded.reset_state(false)
 	var post_use_load: Dictionary = hud.trigger_load(TEST_SAVE_PATH)
 	assert(bool(post_use_load.get("ok", false)), "카드 사용 후 HUD 로드 실패")
-	assert(gs_loaded.hp == 68 and gs_loaded.stress == 27 and gs_loaded.get_card_count() == 2, "세이브/로드 왕복 후 카드 사용 결과 유지 불일치")
+	assert(gs_loaded.hp == 70 and gs_loaded.stress == 30 and gs_loaded.get_card_count() == 2, "세이브/로드 왕복 후 카드 사용 결과 유지 불일치")
 
 	# 승리 상태 및 게임오버 상태에서는 카드 사용이 차단되어야 함 (99일 경과 동안 임계치 이상 생존 유지 후 스킵)
 	gs_loaded.set_hp(100)
@@ -295,7 +295,7 @@ func _initialize() -> void:
 	var med_effect: Dictionary = forage_script.get_card_effect(loaded_med)
 	assert(str(loaded_med.get("id", "")) == "medkit" and str(med_effect.get("kind", "")) == "medicine", "보상 카드 kind 메타 왕복 실패")
 	var med_use: Dictionary = hud.trigger_use_card(0)
-	assert(bool(med_use.get("ok", false)) and gs_loaded.hp == 85 and gs_loaded.stress == 14 and gs_loaded.get_card_count() == 0, "로드된 medkit 사용 시 HP 40->85, STR 20->14, 소모 반영되어야 함")
+	assert(bool(med_use.get("ok", false)) and gs_loaded.hp == 85 and gs_loaded.stress == 20 and gs_loaded.get_card_count() == 0, "로드된 medkit 사용 시 HP 40->85, 정신력 그대로, 소모 반영되어야 함")
 	print("[PASS] 8. 전투 보상 카드 메타 세이브·로드 왕복 및 사용 확인")
 
 	# 9) HUD 2지선다 맵 이벤트 분기 적용 -> 세이브·로드 왕복 및 종료 상태 잠금 확인
@@ -310,7 +310,7 @@ func _initialize() -> void:
 	assert(hud.present_map_event(ev_offer) and hud.has_pending_map_event(), "HUD 이벤트 오퍼 등록 실패")
 	var ev_resolved: Dictionary = hud.trigger_resolve_map_event(&"risky")
 	assert(bool(ev_resolved.get("ok", false)) and not hud.has_pending_map_event(), "HUD 이벤트 risky 분기 실행 실패")
-	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 4 and forage_sys.traces == 0 and int(ev_resolved["noise"]["size"]) == 2, "이벤트 분기 결과(STR 18, 대성공으로 카드 4장, 쌓이지 않는 소음 2) 불일치")
+	assert(gs_loaded.stress == 30 and gs_loaded.get_card_count() == 4 and forage_sys.traces == 0 and int(ev_resolved["noise"]["size"]) == 2, "이벤트 분기 결과(정신력 그대로, 대성공으로 카드 4장, 쌓이지 않는 소음 2) 불일치")
 
 	var ev_save: Dictionary = hud.trigger_save(TEST_SAVE_PATH)
 	assert(bool(ev_save.get("ok", false)), "이벤트 분기 후 세이브 실패")
@@ -319,7 +319,7 @@ func _initialize() -> void:
 	hud._clear_encounter()
 	var ev_load: Dictionary = hud.trigger_load(TEST_SAVE_PATH)
 	assert(bool(ev_load.get("ok", false)), "이벤트 분기 후 로드 실패")
-	assert(gs_loaded.stress == 18 and gs_loaded.get_card_count() == 4 and forage_sys.traces == 0, "이벤트 분기 결과 세이브·로드 왕복 불일치")
+	assert(gs_loaded.stress == 30 and gs_loaded.get_card_count() == 4 and forage_sys.traces == 0, "이벤트 분기 결과 세이브·로드 왕복 불일치")
 
 	# 게임오버 상태에서는 이벤트 선택 실행 차단 확인
 	gs_loaded.set_hp(0)
@@ -1466,6 +1466,7 @@ func _initialize() -> void:
 
 	# 3) 수면/휴식 결과 모달: 안전 구역(스트레스 -16, 숙면 2T, GAME AUTO-SAVED) vs 위험 구역(스트레스 -5, 불안한 밤 1T)
 	gs_b1.set_stress(40)
+	gs_b1.set_dev_options(true, {"sleep_sanity_pct": 100}) # 기본은 0이라, 되돌렸을 때도 맞는지 본다
 	gs_b1.set_has_shelter(true)
 	assert(hud_b1.trigger_next_day() == 2, "안전 구역 수면 실행 실패")
 	var safe_sleep: Dictionary = hud_b1.get_last_sleep_summary()
@@ -1697,7 +1698,7 @@ func _initialize() -> void:
 	assert(hud_b3._backpack_ap_guide_label.text.contains("전투 중 공유 인벤토리"), "전투 중 배낭 AP 안내 문구 불일치")
 	var use_combat_bag_res: Dictionary = hud_b3.trigger_use_card(3)
 	assert(bool(use_combat_bag_res.get("ok", false)), "전투 중 공유 배낭에서 붕대 사용 실패")
-	assert(gs_b3.hp == 78 and int((sess_b3.get("player") as Dictionary).get("hp", 0)) == 78, "전투 중 공유 배낭 회복이 CombatSession HP에 즉시 동기화되어야 함")
+	assert(gs_b3.hp == 80 and int((sess_b3.get("player") as Dictionary).get("hp", 0)) == 80, "전투 중 공유 배낭 회복이 CombatSession HP에 즉시 동기화되어야 함")
 	hud_b3.close_backpack_modal()
 	hud_b3.close_manual_combat(true)
 
@@ -1764,7 +1765,7 @@ func _initialize() -> void:
 	var take_all_res: Dictionary = hud_b3.accept_loot_offer(false)
 	assert(bool(take_all_res.get("ok", false)), "TAKE ALL 실행 실패")
 	assert(gs_b3.get_card_count() == before_loot_cards + 3, "정비는 가방 칸을 쓰지 않으므로 루팅 3장만 추가되어야 함")
-	assert(take_all_res["maintenance"] == &"first_aid" and gs_b3.hp == 56 and gs_b3.stress == 36, "응급처치는 체력 +6, 정신력 +4여야 함")
+	assert(take_all_res["maintenance"] == &"first_aid" and gs_b3.hp == 56 and gs_b3.stress == 40, "응급처치는 체력만 +6이어야 함")
 
 	# SKIP 검증
 	var before_skip_cards: int = gs_b3.get_card_count()
@@ -2524,6 +2525,8 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	_test_sanity_and_infection(gs_script, hud_script, forage_script)
 	_test_bag_limits_and_overflow(gs_script, hud_script, forage_script)
 	_test_bag_gear_and_relic_tab(gs_script, hud_script)
+	_test_sanity_luxury_only(gs_script, hud_script)
+	_test_tuning_code(gs_script, hud_script)
 
 
 # 39) V2-15: 모든 로드 경로에서 시점·선택·타일 정보가 저장된 칸으로 복원되고 방문 횟수는 늘지 않는다
@@ -4102,10 +4105,12 @@ func _test_relics(gs_script: GDScript, hud_script: GDScript) -> void:
 		gs.advance_day(false)
 		thirst.append(before - gs.thirst)
 	assert(thirst[0] - thirst[1] == 3, "수통은 밤사이 갈증을 3 덜어야 함: %s" % [thirst])
-	gs.set_stress(50)
+	gs.set_stress(36)
 	gs.add_relic(pool["pocket_watch"])
 	gs.apply_sleep_rest_recovery({"zone": &"normal", "stress_relief": 10})
-	assert(gs.stress == 36 and gs.get_effective_stat("willpower") == 3, "회중시계는 수면 회복 +4, 정신력 +1이어야 함")
+	assert(gs.stress == 36 and gs.get_effective_stat("willpower") == 3, "회중시계는 정신력 +1이고, 잠으로는 회복하지 않아야 함")
+	assert(int(ForagingSystem.get_adjusted_delta({"id": "chocolate"}, ForagingSystem.get_card_effect({"id": "chocolate"}), gs)["stress"]) == -20, "회중시계는 기호품의 회복을 +4 해야 함")
+	assert(int(ForagingSystem.get_adjusted_delta({"id": "canned_food"}, ForagingSystem.get_card_effect({"id": "canned_food"}), gs)["stress"]) == 0, "회중시계가 다른 음식까지 바꾸면 안 됨")
 	# 스탯·전투·의약품
 	gs.add_relic(pool["skeleton_keys"])
 	assert(gs.get_effective_stat("finesse") == 3 and gs.get_effective_stat("investigation") == 3, "열쇠뭉치는 손재주·조사 +1이어야 함")
@@ -5056,7 +5061,7 @@ func _test_hunting(gs_script: GDScript, hud_script: GDScript) -> void:
 		var meat: int = _count_id(gs, "raw_meat")
 		var hides: int = _count_id(gs, "hide")
 		assert(bool(res["ok"]) and meat + hides == ((spec["cards"] as Array).size() + 1 if won else 0) and (not won or (meat >= spec["cards"].count("raw_meat") and hides >= spec["cards"].count("hide"))), "%s 사냥 보상 불일치" % row[0])
-		assert(gs.stress == before + (HuntingSystem.LET_GO_STRESS if row[1] == &"safe" else 0), "정신력 변화 불일치")
+		assert(gs.stress == before, "사냥은 정신력을 바꾸지 않아야 함")
 		assert(grid.animal_trail.is_empty() and grid.next_trail_day == gs.day + 1, "사냥이 끝나면 발자국도 끝나야 함")
 	gs.reset_state(false)
 	_start_test_trail(board, &"deer")
@@ -5553,7 +5558,7 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.advance_day(false)
 	var stress: int = gs.stress
 	hud._pass_crisis_night(gs.day)
-	assert(gs.day == 10 + CrisisSystem.HORDE_DAYS and CrisisSystem.count_horde(grid) == 0 and gs.stress == stress + CrisisSystem.SURVIVED_STRESS, "위기가 끝나면 떼가 흩어지고 정신력이 회복되어야 함")
+	assert(gs.day == 10 + CrisisSystem.HORDE_DAYS and CrisisSystem.count_horde(grid) == 0 and gs.stress == stress, "위기가 끝나면 떼가 흩어지고 정신력은 그대로여야 함")
 
 	# 화면 문구: 세 언어 모두, 한국어가 남지 않는다
 	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
@@ -5981,7 +5986,7 @@ func _test_special_tiles_and_guns(gs_script: GDScript, hud_script: GDScript) -> 
 	var stress_before: int = gs.stress
 	assert(grid.try_move_to(spot, gs), "특수 타일로 이동 실패")
 	hud._on_map_player_moved(spot)
-	assert(gs.stress == stress_before - 6 and hud.get_log_history().any(func(line: Dictionary) -> bool: return str(line["text"]).contains("새로운 건물 발견: 군부대! (정신력 +6)")), "건물 발견은 정신력 +6과 기록을 남겨야 함")
+	assert(gs.stress == stress_before and hud.get_log_history().any(func(line: Dictionary) -> bool: return str(line["text"]).contains("새로운 건물 발견: 군부대!")), "건물 발견은 기록을 남겨야 함")
 	await process_frame
 	assert(hud.is_growth_notice_visible(), "발견 알림이 떠야 함")
 	var goto_button: Button = hud._growth_notice_panel.find_child("DiscoveryGotoButton", true, false)
@@ -6068,10 +6073,10 @@ func _test_special_tiles_and_guns(gs_script: GDScript, hud_script: GDScript) -> 
 	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
 	for locale: String in ["en", "ja"]:
 		hud.set_locale_code(locale)
-		hud._pending_discoveries = [{"type": &"hot_spring", "category": "wonder", "sanity": 12, "coord": spot}, {"type": &"raider_village", "category": "hazard", "sanity": 0, "coord": spot}] as Array[Dictionary]
+		hud._pending_discoveries = [{"type": &"hot_spring", "category": "wonder", "coord": spot}, {"type": &"raider_village", "category": "hazard", "coord": spot}] as Array[Dictionary]
 		hud._show_growth_notice()
 		var texts: Array = hud._growth_notice_panel.find_children("*", "Label", true, false).map(func(label: Node) -> String: return label.text)
-		hud._log_special_effect({"sanity": 25, "thirst": 9, "hp": -8, "infection": 10, "revealed": 7, "ambush": true})
+		hud._log_special_effect({"warmed": true, "thirst": 9, "hp": -8, "infection": 10, "revealed": 7, "ambush": true})
 		hud._log_direction_hints([{"label": "연구소", "direction": "남동쪽", "distance": 9}])
 		hud._note_gun_noise(4)
 		hud._report_noise({"size": 4, "coord": spot, "cause": &"gun", "radius": 4, "listeners": 2, "enemy": {"coord": spot + Vector2i(2, 0)}, "swarm": [spot + Vector2i(2, 0)]})
@@ -6384,11 +6389,11 @@ func _test_traders(gs_script: GDScript, hud_script: GDScript) -> void:
 	saved.erase("traders")
 	assert(loaded.import_tile_progress(saved) and loaded.traders.is_empty(), "구버전 세이브는 상인 없이 열려야 함")
 
-	# 캠프: 처음 찾으면 정신력 회복, 5일마다 새 물건, 안전한 잠자리
+	# 캠프: 정신력은 그대로, 5일마다 새 물건, 안전한 잠자리
 	assert(bool(gs.evaluate_sleep_zone(grid.get_tile_summary(Vector2i(1, 0), gs))["is_safe"]) and gs.evaluate_sleep_zone(grid.get_tile_summary(Vector2i(1, 0), gs))["reason"] == "생존자 캠프", "캠프에서는 안전하게 자야 함")
 	grid.traders = {Vector2i(1, 0): {"kind": TradeSystem.CAMP, "born": 3, "stock_day": -1, "visited": false, "offers": []}}
 	gs.set_stress(50)
-	assert(int(TradeSystem.meet(grid, gs, 4)["sanity"]) == 10 and gs.stress == 40 and int(TradeSystem.meet(grid, gs, 7)["sanity"]) == 0, "정신력은 처음에만 올라야 함")
+	assert(bool(TradeSystem.meet(grid, gs, 4)["first"]) and gs.stress == 50 and not bool(TradeSystem.meet(grid, gs, 7)["first"]), "캠프 방문은 정신력을 바꾸지 않아야 함")
 	var first_offers: Array = grid.traders[Vector2i(1, 0)]["offers"]
 	TradeSystem.meet(grid, gs, 7)
 	assert(grid.traders[Vector2i(1, 0)]["offers"] == first_offers and int(grid.traders[Vector2i(1, 0)]["stock_day"]) == 3, "5일 안에는 제안이 그대로여야 함")
@@ -6983,7 +6988,7 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 		if expected < 100:
 			heads.append("실패(%d%%):" % (100 - expected))
 		assert(chances.map(func(label: Label) -> String: return label.text) == heads and not hud._event_choice_views[&"safe"].has("chances"), "확률은 결과 이름 바로 옆에 있어야 함: %s" % [heads])
-		assert(_get_label_texts(hud._event_choice_views[&"safe"]["detail"]).contains("성공(100%):"), "판정이 없는 결과도 같은 자리에 확률을 적어야 함")
+		assert(_get_label_texts(hud._event_choice_views[&"share"]["detail"]).contains("성공(100%):"), "판정이 없는 결과도 같은 자리에 확률을 적어야 함")
 		assert(not _get_label_texts(hud._event_choice_views[&"risky"]["costs"]).contains("%"), "제목 옆에는 확률을 적지 않아야 함")
 		assert(hud._event_choice_views[&"risky"]["root"].is_ancestor_of(chances[0]) and hud.get_event_choice_button(&"risky").get_parent() == hud._event_choice_views[&"risky"]["root"], "확률은 버튼 안에 있어야 함")
 		hud._clear_pending_map_event()
@@ -7091,7 +7096,7 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud._hide_combat_popup()
 
 	# 발견 알림은 X로 닫히고 다시 뜨지 않는다
-	hud._pending_discoveries = [{"type": &"hot_spring", "category": "wonder", "sanity": 12, "coord": here}] as Array[Dictionary]
+	hud._pending_discoveries = [{"type": &"hot_spring", "category": "wonder", "coord": here}] as Array[Dictionary]
 	hud._show_growth_notice()
 	assert(hud.is_growth_notice_visible() and hud._growth_notice_panel.find_child("DiscoveryGotoButton", true, false) != null, "발견 알림이 떠야 함")
 	(hud._growth_notice_panel.find_child("CornerCloseButton", true, false) as Button).pressed.emit()
@@ -7987,3 +7992,124 @@ func _test_ui_scale_and_alarms(gs_script: GDScript, hud_script: GDScript) -> voi
 	_free_board(board)
 	root.size = old_size
 	print("[PASS] UI 크기, 가방 버튼, 위험 경고, 잠자리 판정 설명 확인")
+
+
+# 정신력은 사치품(kind가 luxury인 물건)으로만 오른다. 표에 새 항목을 더할 때 실수로 어기지 않게 모두 훑는다
+func _test_sanity_luxury_only(gs_script: GDScript, hud_script: GDScript) -> void:
+	for table: Dictionary in [ForagingSystem.load_items_table(), ForagingSystem.ITEM_EFFECTS]:
+		for id: String in table:
+			var stress: int = int((table[id].get("delta", {}) as Dictionary).get("stress", 0))
+			assert(stress < 0 if str(table[id].get("kind", "")) == "luxury" else stress >= 0, "정신력을 올리는 물건은 사치품뿐이어야 함: %s" % id)
+	for id: StringName in ForagingSystem.MAP_EVENTS:
+		for choice: StringName in ForagingSystem.MAP_EVENTS[id]["choices"]:
+			var meta: Dictionary = ForagingSystem.MAP_EVENTS[id]["choices"][choice]
+			for group: String in ["effect", "fail", "trap"]:
+				assert(int((meta.get(group, {}) as Dictionary).get("stress", 0)) >= 0, "정신력을 올리는 선택지가 있음: %s/%s" % [id, choice])
+
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	for id: StringName in [EndingSystem.EVENT_SURVIVORS, EndingSystem.EVENT_LAB, EndingSystem.EVENT_MUTATION]:
+		for meta: Dictionary in EndingSystem._build_choices(id, gs).values():
+			assert(int((meta.get("effect", {}) as Dictionary).get("stress", 0)) >= 0, "엔딩 이벤트가 정신력을 올리면 안 됨: %s" % id)
+	# 안전한 잠도 올리지 않는다. 값 하나로 되돌린다
+	gs.set_stress(50)
+	gs.apply_sleep_rest_recovery({"zone": &"safe", "is_safe": true, "stress_relief": 16})
+	assert(gs.stress == 50, "잠으로 정신력이 오르면 안 됨")
+	gs.set_dev_options(true, {"sleep_sanity_pct": 50.0})
+	gs.apply_sleep_rest_recovery({"zone": &"safe", "is_safe": true, "stress_relief": 16})
+	assert(gs.stress == 42, "50%%로 바꾸면 절반만 회복해야 함: %d" % gs.stress)
+	gs.set_dev_options(false, {})
+	# 옛 저장에 남은 카드의 수치는 쓰지 않는다
+	gs.set_stress(50)
+	gs.add_card({"id": "canned_food", "category": "food", "effect": {"category": &"food", "kind": &"consumable", "label": "통조림", "delta": {"hp": 4, "stress": -2, "hunger": 22, "thirst": 4}}}, true)
+	gs.add_card({"id": "chocolate"}, true)
+	var forage: ForagingSystem = board["hud"]._ensure_foraging_system()
+	forage.use_card_at(0, gs)
+	assert(gs.stress == 50, "통조림은 정신력을 올리지 않아야 함")
+	forage.use_card_at(0, gs)
+	assert(gs.stress == 34, "초콜릿은 정신력을 16 올려야 함")
+	_free_board(board)
+	print("[PASS] 정신력은 사치품으로만 오르는지 확인")
+
+
+func _test_tuning_code(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var gs = board["gs"]
+	hud.set_dev_mode(true)
+	hud.reset_balance_values()
+	assert(hud.open_dev_panel(), "관리자 화면이 열려야 함")
+	var panel: DevPanel = hud._dev_panel_layer
+
+	# 음식 수치: 바꾸면 이미 가방에 있는 것에도 적용된다
+	gs.set_hunger(20)
+	gs.add_card(hud._ensure_foraging_system()._build_item_card("canned_food", []), true)
+	hud.set_tuning_value("item/canned_food/hunger", 50.0, 22.0)
+	hud.set_tuning_value("item/canned_food/infection", 3.0, 0.0)
+	var used: Dictionary = hud._ensure_foraging_system().use_card_at(0, gs)
+	assert(bool(used["ok"]) and gs.hunger == 70 and gs.infection > 0, "바꾼 음식 수치가 적용되어야 함: %d" % gs.hunger)
+
+	# 왕복: 숫자, 확률, 물건 목록이 그대로 돌아온다
+	var values: Dictionary = {
+		"item/chocolate/stress": -30.0, "sleep_hunger": 12.0, "cold_ap_drop": 0.7, "event/supply_cache/choices/risky/relic": 0.35, "event/supply_cache/choices/risky/reward/cards": ["axe", "axe"],
+		"event/supply_cache/choices/risky/items/rope": 2.0, "enemy/zombie/reward_cards": [], "enemy/zombie/max_hp": 33.0, "gear/axe/weapon_bonus": 9.0, "forage/plain/drops/axe": 30.0, "scaling/start_day/alert": 4.0,
+		"special/hospital/axe": 7.0, "poi/tent/knife": 0.0, "enemy_share/zombie": 5.0, "check/supply_cache/dc": 9.0, "event/supply_cache/choices/risky/trap/chance": 0.5, "forage/plain/ap_cost": 2.0,
+	}
+	var code: String = TuningCode.encode(values)
+	var back: Dictionary = TuningCode.decode("이 코드 써 봐\n%s 어때?" % code)
+	assert(back["error"] == &"" and back["values"] == values and back["skipped"] == 0, "왕복한 값이 달라짐: %s" % [back])
+
+	# 두 번 눌러야 적용되고, 다시 열어도 남는다
+	var before: Dictionary = hud.get_balance_overrides().duplicate()
+	panel.paste_code(code)
+	assert(hud.get_balance_overrides() == before and panel._note.text.contains("%d" % values.size()), "한 번 눌러서는 바뀌지 않아야 함")
+	panel.paste_code(code)
+	assert(hud.get_balance_overrides() == values and DiceCombat.get_enemy_preset(&"zombie")["max_hp"] == 33 and load("res://scripts/ui/user_settings.gd").load_all(TEST_SETTINGS_PATH)["balance"] == values, "두 번 누르면 적용하고 저장해야 함")
+	for tab: Array in DevPanel.TABS:
+		panel.show_tab(tab[0])
+
+	# 틀린 코드: 한 글자만 바뀌거나 잘려도 거절하고 지금 값을 지킨다
+	for i: int in range(4, code.length()):
+		assert(TuningCode.decode(code.left(i))["error"] != &"", "잘린 코드를 받아들임: %d" % i)
+		var changed: String = code.left(i) + ("A" if code[i] != "A" else "B") + code.substr(i + 1)
+		var result: Dictionary = TuningCode.decode(changed)
+		assert(result["error"] != &"" or result["values"] == values, "바뀐 코드가 다른 값을 냄: %d" % i) # 마지막 글자의 남는 비트는 뜻이 없다
+	for bad: Array in [["", &"not_found"], ["안녕하세요", &"not_found"], ["WC1-", &"broken"], ["WC1-A", &"broken"], ["WC1-AAAAAAAAAAAA", &"broken"], [code.replace("WC1-", "WC2-"), &"version"], ["WC1-" + "A".repeat(200000), &"broken"]]:
+		assert(TuningCode.decode(bad[0])["error"] == bad[1], "거절 이유가 다름: %s" % str(bad[0]).left(20))
+		panel.paste_code(bad[0])
+		assert(hud.get_balance_overrides() == values, "틀린 코드가 지금 값을 바꾸면 안 됨")
+
+	# 형식은 맞지만 이 버전에 없는 항목, 틀린 형식, 범위를 벗어난 값
+	var odd: Dictionary = {
+		"event/removed/weight": 5, "event/supply_cache/choices/removed/relic": 0.5, "event/supply_cache": 3, "event/supply_cache/choices": 3, "event/supply_cache/choices/safe/trap/chance": 0.5, "removed_param": 3, "": 1, "/": 1, "//////": 1,
+		"item/removed/hp": 5, "item/canned_food/label": 5, "item/canned_food/hp": "많이", "enemy/zombie/reward_cards": 3, "enemy/raider/reward_cards": ["removed_item"], "enemy/feral_dog/reward_cards": [1, null], "enemy/zombie/attack": [1], "sleep_thirst": true, "gear/axe/warmth": 5, "gear/removed/warmth": 5, "scaling/start_day/calm": 2,
+		"sleep_hunger": 9999, "enemy/zombie/max_hp": -5, "item/chocolate/ap": -4, "event/supply_cache/choices/risky/items/rope": 0.4,
+	}
+	var cleaned: Dictionary = TuningCode.decode(TuningCode.encode(odd))
+	assert(cleaned["error"] == &"" and cleaned["values"] == {"sleep_hunger": 40.0, "enemy/zombie/max_hp": 1.0, "item/chocolate/ap": 0.0, "event/supply_cache/choices/risky/items/rope": 0.0} and cleaned["skipped"] == odd.size() - 4, "없는 값은 건너뛰고 범위 안으로 옮겨야 함: %s" % [cleaned])
+	assert(TuningCode.decode(TuningCode.encode({}))["values"] == {}, "바꾼 값이 없는 코드도 읽어야 함")
+
+	# 기기에 남아 있던 없어진 물건의 값으로도 모든 탭이 열린다
+	hud.replace_balance_values({"event/supply_cache/choices/risky/items/removed_item": 1.0, "item/removed_item/hp": 3.0, "event/supply_cache/choices/risky/reward/cards": ["axe"]})
+	DevPanel._picked["event"] = ForagingSystem.MAP_EVENTS.keys().find(&"supply_cache")
+	for tab: Array in DevPanel.TABS:
+		panel.show_tab(tab[0])
+		assert(panel._body.get_child_count() > 1, "없어진 물건 때문에 탭이 비면 안 됨: %s" % tab[0])
+
+	# 문구: 세 언어
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		hud.open_dev_panel()
+		panel = hud._dev_panel_layer
+		panel.show_tab("item")
+		for bad: String in ["", "WC2-AAAA", "WC1-AAAA", TuningCode.encode(odd), TuningCode.encode(odd)]:
+			panel.paste_code(bad)
+			assert(not panel._note.text.is_empty() and hangul.search(panel._note.text) == null, "%s 문구에 한국어가 남음: %s" % [locale, panel._note.text])
+		for label: Node in panel.find_children("*", "Label", true, false) + panel.find_children("*", "Button", true, false):
+			assert(hangul.search(tr(label.text)) == null, "%s 화면에 한국어가 남음: %s" % [locale, label.text])
+	hud.set_locale_code("ko")
+	hud.reset_balance_values()
+	hud.set_dev_mode(false)
+	_free_board(board)
+	print("[PASS] 음식 수치 조절과 값 코드의 복사·붙여넣기·검사 확인")

@@ -10,7 +10,6 @@ const TRACK_CHANCE: float = 0.50 # 숲·농지에 들어갈 때 발자국을 찾
 const DEER_SHARE: Dictionary = {HexGrid.TERRAIN_FOREST: 0.45, HexGrid.TERRAIN_FARMLAND: 0.25}
 const TRAIL_DAYS: int = 3 # 찾은 날을 포함해 발자국이 남아 있는 날 수. 덫에 걸린 동물도 같은 기간 남는다
 const HUNT_TRACES: int = 1
-const LET_GO_STRESS: int = -4
 const HUNT_STAT: String = "agility"
 const HUNT_ITEMS: Dictionary = {"spear": 2, "knife": 1, "scrap_knife": 1, "machete": 1}
 const HUNT_RIFLE: String = "hunting_rifle" # 장착하고 탄약이 있을 때만 쏜다. 탄약 1발과 총소리가 든다
@@ -221,7 +220,7 @@ static func _build_choices(spec: Dictionary, state: Node) -> Dictionary:
 			"effect": {"noise": int(state.call("get_shot_noise", HUNT_RIFLE))} if has_rifle else {"traces": HUNT_TRACES},
 			"reward": {"cards": spec["cards"]}, "notes": ["탄약 1발"] if has_rifle else [], "fail": {"texts": ["동물이 달아남"]},
 		},
-		&"safe": {"label": "그냥 보내 주기", "effect": {"stress": LET_GO_STRESS}},
+		&"safe": {"label": "그냥 보내 주기"},
 	}
 
 
@@ -244,8 +243,6 @@ static func resolve(choice: StringName, is_success: bool, state: Node, foraging:
 		traces_delta = HUNT_TRACES
 		foraging.add_traces(HUNT_TRACES, coord)
 	if not is_hunt:
-		deltas["stress"] = LET_GO_STRESS
-		state.call("apply_vital_deltas", 0, LET_GO_STRESS, 0, 0)
 		note = "%s 보내 줌" % spec["label"]
 	elif is_success:
 		note = "%s 사냥 성공" % spec["label"]

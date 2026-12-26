@@ -18,7 +18,6 @@ const CAMP_FIRST_DAY: int = 3
 const CAMP_DISTANCE: Vector2i = Vector2i(5, 8)
 const CAMP_GAP: int = 14 # 이 거리 안에 캠프가 없을 때만 새 캠프가 생긴다
 const CAMP_RESTOCK_DAYS: int = 5
-const CAMP_VISIT_SANITY: int = 10
 
 const OFFER_COUNT: int = 3
 const WANT_COUNT: int = 3
@@ -89,7 +88,7 @@ static func get_days_left(grid: HexGrid, coord: Vector2i, day: int) -> int:
 
 
 ## 지금 있는 칸의 상대를 만난다. 처음이거나 새 물건이 들어올 때가 됐으면 제안을 새로 정한다.
-## {"kind", "first": 처음 만남, "sanity": 처음 찾은 캠프에서 회복한 정신력}. 아무도 없으면 빈 값.
+## {"kind", "first": 처음 만남}. 아무도 없으면 빈 값.
 static func meet(grid: HexGrid, state: Node, day: int) -> Dictionary:
 	var coord: Vector2i = grid.player_coord
 	if not grid.traders.has(coord):
@@ -103,10 +102,7 @@ static func meet(grid: HexGrid, state: Node, day: int) -> Dictionary:
 		trader["offers"] = _build_offers(grid, state, coord, trader["kind"], stock_day)
 	var is_first: bool = not bool(trader["visited"])
 	trader["visited"] = true
-	var sanity: int = CAMP_VISIT_SANITY if is_first and trader["kind"] == CAMP else 0
-	if sanity > 0:
-		state.call("apply_vital_deltas", 0, -sanity, 0, 0)
-	return {"kind": trader["kind"], "first": is_first, "sanity": sanity}
+	return {"kind": trader["kind"], "first": is_first}
 
 
 ## 넘길 수 있는 카드의 위치. 많이 닳은 것부터다. 절반도 안 남은 물건과 덜 찬 물병은 빼고, 장착한 것은 가방에 없으므로 들어가지 않는다.

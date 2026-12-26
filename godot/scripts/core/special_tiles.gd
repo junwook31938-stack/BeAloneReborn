@@ -39,8 +39,6 @@ const MIN_GAP: int = 2 # 특수 타일끼리 이 거리 안에는 하나만
 const HOME_LAB_DISTANCE: Vector2i = Vector2i(7, 10) # 맵마다 하나는 꼭 있는 연구소
 const HIDDEN_LAB_DISTANCE: Vector2i = Vector2i(6, 10)
 
-const DISCOVER_SANITY: Dictionary = {WONDER: 12, BUILDING: 6}
-const HOT_SPRING_SANITY: int = 25
 const LOOKOUT_RADIUS: int = 5
 const CONTAMINATION_HP: int = 8
 const CONTAMINATION_INFECTION: int = 10
@@ -98,7 +96,7 @@ const TRACE_LABELS: Dictionary = {&"footprints": "발자국", &"skull": "해골 
 
 # 도감 문구. 첫 줄은 발견하면, 나머지는 겪으면 열린다. [겪은 일의 이름(GameState.discover_trait), 도감 문구]
 const TRAITS: Dictionary = {
-	HOT_SPRING: [["special:hot_spring", "들어가거나 자면 하루 한 번 체온이 가득 차고 정신력 +25"]],
+	HOT_SPRING: [["special:hot_spring", "들어가거나 자면 하루 한 번 체온이 가득 찹니다"]],
 	GROVE: [["special:ancient_grove", "약초와 열매를 한 번에 2장씩 얻습니다. 가끔 유물이 나옵니다"]],
 	LOOKOUT: [["special:cliff_lookout", "처음 오르면 5칸 안이 모두 보입니다"], ["trace", "높은 곳에서는 3칸 안에 숨은 위험의 흔적이 보입니다"]],
 	WATERFALL: [["special:pure_waterfall", "들어가면 갈증이 모두 풀립니다. 빈 물병을 모두 깨끗한 물로 채울 수 있습니다"]],
@@ -225,7 +223,7 @@ static func place_hidden_lab(grid: HexGrid) -> Variant:
 # ==============================================================================
 # 발견과 진입
 # ==============================================================================
-## 처음 시야에 들어온 특수 타일을 발견한 것으로 바꾸고 정신력을 올린다. [{"coord", "type", "category", "sanity"}]
+## 처음 시야에 들어온 특수 타일을 발견한 것으로 바꾼다. [{"coord", "type", "category"}]
 static func discover_visible(grid: HexGrid, state: Node) -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	for coord: Vector2i in grid.get_special_coords():
@@ -234,14 +232,11 @@ static func discover_visible(grid: HexGrid, state: Node) -> Array[Dictionary]:
 			continue
 		tile["discovered"] = true
 		var type: StringName = tile["special_type"]
-		var sanity: int = int(DISCOVER_SANITY.get(tile["special_category"], 0))
-		if sanity > 0 and state != null and state.has_method("apply_vital_deltas"):
-			state.call("apply_vital_deltas", 0, -sanity, 0, 0)
 		if state != null and state.has_method("discover_trait"):
 			state.call("discover_trait", "special:%s" % type)
 		if type == LAB and state != null and state.get("ending_progress") != null:
 			_learn_lab(state, coord)
-		found.append({"coord": coord, "type": type, "category": tile["special_category"], "sanity": sanity})
+		found.append({"coord": coord, "type": type, "category": tile["special_category"]})
 	return found
 
 
@@ -281,8 +276,7 @@ static func apply_stay(grid: HexGrid, state: Node, day: int) -> Dictionary:
 				return {}
 			tile["special_day"] = day
 			state.call("warm_body_temp", 99.0)
-			state.call("apply_vital_deltas", 0, -HOT_SPRING_SANITY, 0, 0)
-			return {"sanity": HOT_SPRING_SANITY}
+			return {"warmed": true}
 		WATERFALL:
 			var before: int = int(state.get("thirst"))
 			state.call("apply_vital_deltas", 0, 0, 0, int(state.get("max_thirst")))

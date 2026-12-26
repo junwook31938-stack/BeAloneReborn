@@ -217,7 +217,6 @@ const ENEMY_PRESETS: Dictionary = {
 const TURN_HUNGER_DELTA: int = -1
 const TURN_THIRST_DELTA: int = -1
 const FLEE_SUCCESS_STRESS_DELTA: int = 2
-const VICTORY_STRESS_DELTA: int = -2
 const COMBAT_ENTRY_AP_COST: int = 1
 const COMBAT_ZERO_AP_HP_PENALTY: int = 20
 
@@ -723,7 +722,6 @@ func _evaluate_combat_end() -> void:
 		outcome = OUTCOME_DEFEAT
 	elif int(enemy["hp"]) <= 0:
 		outcome = OUTCOME_VICTORY
-		_vital_deltas["stress"] = int(_vital_deltas["stress"]) + VICTORY_STRESS_DELTA
 		_reward_cards = _extract_enemy_rewards()
 
 

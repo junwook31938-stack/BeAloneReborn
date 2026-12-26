@@ -30,8 +30,6 @@ static func describe(grid: HexGrid, coord: Vector2i, state: Node) -> Dictionary:
 		info["title"] = TradeSystem.LABELS[trader]
 		info["header"] = _t(state, "ui.tile.trader.%s" % trader, [TradeSystem.get_days_left(grid, coord, day)])
 		lines.append("가진 물건을 상대의 물건과 맞바꿉니다. 행동력은 들지 않습니다")
-		if trader == TradeSystem.CAMP and not bool(grid.traders[coord]["visited"]):
-			lines.append("처음 찾아가면 정신력 +%d" % TradeSystem.CAMP_VISIT_SANITY)
 	elif grid.nests.has(coord):
 		info["title"] = "좀비 둥지"
 		info["is_danger"] = true

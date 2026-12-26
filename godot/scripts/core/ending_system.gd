@@ -265,7 +265,7 @@ static func _build_choices(event_id: StringName, state: Node) -> Dictionary:
 	match event_id:
 		EVENT_SURVIVORS:
 			var trust_note: String = "신뢰도 %d/%d" % [int(progress["trust"]), get_trust_goal(state)]
-			var share: Dictionary = {"label": "식량 나누기", "effect": {"stress": -4}, "notes": ["신뢰도+1", trust_note]}
+			var share: Dictionary = {"label": "식량 나누기", "notes": ["신뢰도+1", trust_note]}
 			var food_index: int = _find_food(state)
 			if food_index >= 0:
 				share["items"] = {str((state.call("get_cards") as Array)[food_index]["id"]): 1}
@@ -277,7 +277,7 @@ static func _build_choices(event_id: StringName, state: Node) -> Dictionary:
 					"notes": [trust_note], "success": ["신뢰도+2"], "fail": {"stress": 6, "noise": SURVIVOR_FAIL_NOISE, "texts": ["신뢰도 그대로"]},
 				},
 				&"share": share,
-				&"safe": {"label": "인사만 나누기", "effect": {"stress": -2}},
+				&"safe": {"label": "인사만 나누기"},
 			}
 		EVENT_LAB:
 			var costs: Array = []
