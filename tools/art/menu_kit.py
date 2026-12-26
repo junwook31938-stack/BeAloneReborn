@@ -1,4 +1,4 @@
-"""메인 메뉴 그림: 사용자의 배경과 로고를 게임 크기로 맞추고, 버튼 틀·기록판·아이콘·앱 아이콘을 만든다.
+"""메인 메뉴 그림: 사용자의 배경과 로고를 게임 크기로 맞추고, 버튼 틀·기록판·아이콘을 만든다. 앱 아이콘은 app_icon.py.
 
 사용법: python tools/art/menu_kit.py <원본 폴더> <✦ 견본(star_alpha_80.png)> <godot 폴더>
 원본 폴더에는 main_menu_bg.png(2720x1530)와 logo.png(2048x2048, 투명 배경)가 있어야 한다.
@@ -212,15 +212,9 @@ def fit(image: Image.Image, width: int, height: int) -> Image.Image:
     return image.convert("RGBa").resize((round(image.width * scale), round(image.height * scale)), Image.LANCZOS).convert("RGBA")
 
 
-def on_canvas(image: Image.Image, size: int, base: Image.Image | None = None) -> Image.Image:
-    canvas = base.copy() if base is not None else Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    canvas.alpha_composite(image, ((size - image.width) // 2, (size - image.height) // 2))
-    return canvas
-
-
 def main() -> None:
     source, star_path, godot = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-    ui, slices, app = godot / "art/ui", godot / "art/ui/slices", godot / "assets/ui/icons"
+    ui, slices = godot / "art/ui", godot / "art/ui/slices"
     star = np.array(Image.open(star_path).convert("L")).astype(np.float32) / 255
     background = remove_mark(Image.open(source / "main_menu_bg.png"), star, (2560, 1370))
     background.resize((1920, 1080), Image.LANCZOS).save(ui / "main_menu_bg.png")
@@ -232,21 +226,6 @@ def main() -> None:
     framed((675, 857), PAPERS["normal"], 15, 74, 23).save(slices / "panel_record.png")
     for name, image in icons().items():
         image.save(slices / f"{name}.png")
-
-    # 앱 아이콘. 둥글게 잘려도 남는 가운데 66/108 안에 로고를 넣는다
-    ground = paper((432, 432), (250, 240, 216), (224, 200, 160), 170, 5)
-    ground.save(app / "app_icon_background_432.png")
-    on_canvas(fit(logo, 272, 272), 432).save(app / "app_icon_432.png")
-    # 테마 아이콘(안드로이드 13+)은 알파만 쓰므로 어두운 선과 글자만 남긴다
-    small = fit(logo, 272, 272)
-    ink = Image.new("RGBA", small.size, (0, 0, 0, 0))
-    ink.putalpha(ImageChops.multiply(small.convert("RGB").convert("L").point(lambda v: int(max(0, min(255, (190 - v) * 2.4)))), small.getchannel("A")))
-    on_canvas(ink, 432).save(app / "app_icon_monochrome_432.png")
-    whole = on_canvas(fit(logo, 400, 400), 432, ground)
-    mask = Image.new("L", (432, 432), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, 431, 431], radius=80, fill=255)
-    whole.putalpha(mask)
-    whole.convert("RGBa").resize((192, 192), Image.LANCZOS).convert("RGBA").save(app / "app_icon_192.png")
 
 
 if __name__ == "__main__":
