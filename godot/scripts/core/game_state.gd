@@ -87,7 +87,8 @@ const BALANCE_PARAMS: Dictionary = {
 	"survivor_cooldown": {"default": EndingSystem.SURVIVOR_COOLDOWN_DAYS, "min": 1, "max": 20, "step": 1, "tab": "ending"},
 	"survivor_pct": {"default": EndingSystem.SURVIVOR_PCT, "min": 0, "max": 100, "step": 1, "tab": "ending"},
 	"survivor_dc": {"default": EndingSystem.SURVIVOR_DC, "min": 1, "max": 15, "step": 1, "tab": "ending"},
-	"sleep_sanity_pct": {"default": SLEEP_SANITY_PCT, "min": 0, "max": 200, "step": 10, "tab": "survival"},
+	"sleep_sanity": {"default": SLEEP_SAFE_STRESS_RELIEF, "min": 0, "max": 40, "step": 1, "tab": "survival"},
+	"guilt_sanity": {"default": GUILT_SANITY, "min": 0, "max": 40, "step": 1, "tab": "survival"},
 	"sleep_hunger": {"default": TURN_END_HUNGER_DRAIN, "min": 0, "max": 40, "step": 1, "tab": "survival"},
 	"sleep_thirst": {"default": TURN_END_THIRST_DRAIN, "min": 0, "max": 40, "step": 1, "tab": "survival"},
 	"enemy_cap_min": {"default": 6, "min": 1, "max": 20, "step": 1, "tab": "enemy"}, # HexGrid.ENEMY_CAP_MIN
@@ -145,10 +146,9 @@ const EFFECT_CATEGORY_DEBUFF: StringName = &"debuff"
 const SLEEP_ZONE_SAFE: StringName = &"safe"
 const SLEEP_ZONE_DANGER: StringName = &"danger"
 const SLEEP_ZONE_NORMAL: StringName = &"normal"
-const SLEEP_SANITY_PCT: int = 0 # 정신력은 사치품만 올린다. 잠으로도 올리려면 이 값만 바꾼다 (100이면 아래 세 값을 그대로 회복한다)
-const SLEEP_SAFE_STRESS_RELIEF: int = 16
-const SLEEP_NORMAL_STRESS_RELIEF: int = 10
-const SLEEP_DANGER_STRESS_RELIEF: int = 5
+const SLEEP_SAFE_STRESS_RELIEF: int = 4 # 정신력은 사치품과 안전한 잠으로만 오른다. 보통과 위험한 잠자리는 0
+const GUILT_SANITY: int = 6 # 사람 하나를 쓰러뜨리고 이겼을 때 떨어지는 정신력. 한 사람 늘 때마다 절반씩 더한다
+const GUILT_MAX_PEOPLE: int = 4
 const SLEEP_SAFE_WELL_RESTED_TURNS: int = 2
 const SLEEP_DANGER_RESTLESS_TURNS: int = 1
 const ENDING_REASON_SAFE_RETURN: String = "무사 귀환"
@@ -241,6 +241,9 @@ const RELIC_POOL: Array[Dictionary] = [
 	{"id": "tool_belt", "tier": &"legendary", "name": "덜컹거리는 공구 벨트", "desc": "하루 AP +1 · 턴이 끝날 때 흔적이 1 덜 지워짐", "max_ap_bonus": 1, "traces_decay": -1},
 	{"id": "wire_gloves", "tier": &"rare", "name": "철사 감은 장갑", "desc": "근접 공격 +2 · 무기가 두 배로 닳음", "melee_attack": 2, "extra_wear": 1},
 	{"id": "rot_vial", "tier": &"legendary", "name": "부패액 병", "desc": "좀비의 공격 -2 · 밤마다 감염 +2 (29까지)", "zombie_attack_cut": 2, "night_infection": 2},
+	# 사람을 이긴 죄책감을 줄이는 유물
+	{"id": "prayer_beads", "tier": &"common", "name": "닳은 묵주", "desc": "사람을 이긴 죄책감 -50%", "guilt_cut_pct": 50},
+	{"id": "raider_mask", "tier": &"rare", "name": "약탈자의 가면", "desc": "사람을 이겨도 죄책감 없음 · 기호품의 정신력 회복 -4", "guilt_cut_pct": 100, "luxury_sanity": -4},
 	{"id": "steel_plate", "tier": &"legendary", "name": "찌그러진 철판", "desc": "방어 +2 · 민첩 -1", "defense_bonus": 2, "agility_bonus": -1},
 ]
 ## 낮은 등급부터. weight는 아직 없는 유물 하나하나가 뽑힐 비중이다. 처음에는 일반 66%, 희귀 29%, 전설 5%쯤이다.
@@ -423,7 +426,11 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.code_version": "다른 버전의 게임에서 만든 코드라서 쓸 수 없습니다. 지금 값은 그대로입니다.",
 		"ui.dev.code_broken": "코드가 잘렸거나 글자가 바뀌었습니다. 전체를 다시 복사해 주세요. 지금 값은 그대로입니다.",
 		"ui.dev.tab_item": "음식·약",
-		"ui.dev.sleep_sanity_pct": "잠잘 때 정신력 회복(%)",
+		"ui.dev.sleep_sanity": "안전한 잠의 정신력 회복",
+		"ui.dev.guilt_sanity": "사람을 이긴 죄책감(정신력)",
+		"ui.combat.guilt": "죄책감: 정신력 -%d (쓰러뜨린 사람 %d명)",
+		"ui.combat.guilt_none": "유물 덕분에 죄책감을 느끼지 않습니다",
+		"ui.log.item_noise": "소음 %d",
 		"ui.dev.deep": "심층 수색",
 		"ui.dev.enemy_agility": "민첩",
 		"ui.dev.enemy_attack": "공격력",
@@ -973,6 +980,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.wire_gloves.desc": "근접 공격 +2 · 무기가 두 배로 닳음",
 		"ui.relic.rot_vial.name": "부패액 병",
 		"ui.relic.rot_vial.desc": "좀비의 공격 -2 · 밤마다 감염 +2 (29까지)",
+		"ui.relic.prayer_beads.name": "닳은 묵주",
+		"ui.relic.prayer_beads.desc": "사람을 이긴 죄책감 -50%",
+		"ui.relic.raider_mask.name": "약탈자의 가면",
+		"ui.relic.raider_mask.desc": "사람을 이겨도 죄책감 없음 · 기호품의 정신력 회복 -4",
 		"ui.relic.steel_plate.name": "찌그러진 철판",
 		"ui.relic.steel_plate.desc": "방어 +2 · 민첩 -1",
 		"ui.terrain.city": "도시",
@@ -1083,8 +1094,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.night.terrain.blocked": "타일: %s, 건물이 막아 줌",
 		"ui.night.result": "결과: %s",
 		"ui.night.effect.safe": "정신력 +%d · 숙면 2턴 (민첩 +1, 채집 행운 +5%%)",
-		"ui.night.effect.normal": "정신력 +%d · 다음 날 효과 없음",
-		"ui.night.effect.danger": "정신력 +%d · 불안한 밤 1턴 (민첩 -1, 채집 행운 -10%%)",
+		"ui.night.effect.normal": "정신력 회복 없음 · 다음 날 효과 없음",
+		"ui.night.effect.danger": "정신력 회복 없음 · 불안한 밤 1턴 (민첩 -1, 채집 행운 -10%%)",
 		"ui.night.notes": "알아 두기",
 		"ui.night.notes.desc": "· 턴을 끝내면 적이 먼저 움직여 결과가 바뀔 수 있습니다.\n· 폐가, 텐트, 동굴에서도 적은 들어옵니다. 안에서 싸우면 방어 +%d.\n· 체력 회복은 이 판정과 상관없습니다.",
 		"ui.first_guide.on": "첫 플레이 안내: 켬",
@@ -1120,7 +1131,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.thirst.name": "갈증",
 		"ui.vital.thirst.desc": "행동과 턴 종료 때 줄어듭니다. 20 이하면 턴마다 체력이 줄어듭니다.",
 		"ui.vital.stress.name": "정신력",
-		"ui.vital.stress.desc": "전투와 이벤트로 줄고, 초콜릿 같은 기호품으로만 회복합니다.",
+		"ui.vital.stress.desc": "전투와 이벤트로 줄고, 사람을 이겨도 죄책감으로 줄어듭니다. 초콜릿 같은 기호품과 안전한 잠으로 회복합니다. 0이 되어도 쓰러지지는 않지만 능력치가 크게 떨어집니다.",
 		"ui.sanity.tier.clear": "맑은 정신",
 		"ui.sanity.tier.calm": "안정",
 		"ui.sanity.tier.normal": "보통",
@@ -1190,6 +1201,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.noise.cause.deep_search": "심층 수색",
 		"ui.noise.cause.radio": "통신탑 가동",
 		"ui.noise.cause.flare": "조명탄",
+		"ui.noise.cause.item": "음악 소리",
 		"ui.noise.cause.event": "요란한 행동",
 		"ui.action.forage": "채집",
 		"ui.action.short.forage": "채집",
@@ -1420,7 +1432,11 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.code_version": "This code was made in a different version of the game. Your values are unchanged.",
 		"ui.dev.code_broken": "The code is cut off or altered. Copy the whole code again. Your values are unchanged.",
 		"ui.dev.tab_item": "Food & meds",
-		"ui.dev.sleep_sanity_pct": "Sanity from sleeping (%)",
+		"ui.dev.sleep_sanity": "Sanity from safe sleep",
+		"ui.dev.guilt_sanity": "Guilt for defeating a person (Sanity)",
+		"ui.combat.guilt": "Guilt: Sanity -%d (people defeated: %d)",
+		"ui.combat.guilt_none": "Your relic keeps the guilt away",
+		"ui.log.item_noise": "noise %d",
 		"ui.dev.deep": "Deep search",
 		"ui.dev.enemy_agility": "Agility",
 		"ui.dev.enemy_attack": "Attack",
@@ -1929,7 +1945,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.wool_scarf.name": "Thick Wool Scarf",
 		"ui.relic.wool_scarf.desc": "Felt temp always +3℃",
 		"ui.relic.pocket_watch.name": "Old Pocket Watch",
-		"ui.relic.pocket_watch.desc": "Willpower +1 · Treats restore +4 Sanity",
+		"ui.relic.pocket_watch.desc": "Willpower +1 · +4 Sanity from comforts",
 		"ui.relic.medic_badge.name": "Medic Badge",
 		"ui.relic.medic_badge.desc": "Medicine +1 · medicine heals +5 HP",
 		"ui.relic.oiled_whetstone.name": "Oiled Whetstone",
@@ -1970,6 +1986,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.wire_gloves.desc": "Melee attack +2 · weapons wear twice as fast",
 		"ui.relic.rot_vial.name": "Vial of Rot",
 		"ui.relic.rot_vial.desc": "Zombie attack -2 · infection +2 each night (up to 29)",
+		"ui.relic.prayer_beads.name": "Worn Rosary",
+		"ui.relic.prayer_beads.desc": "Guilt for defeating people -50%",
+		"ui.relic.raider_mask.name": "Raider's Mask",
+		"ui.relic.raider_mask.desc": "No guilt for defeating people · -4 Sanity from comforts",
 		"ui.relic.steel_plate.name": "Dented Steel Plate",
 		"ui.relic.steel_plate.desc": "Defense +2 · Agility -1",
 		"ui.terrain.city": "City",
@@ -2080,8 +2100,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.night.terrain.blocked": "Tile: %s, blocked by shelter",
 		"ui.night.result": "Result: %s",
 		"ui.night.effect.safe": "Sanity +%d · Well rested for 2 turns (Agility +1, foraging luck +5%%)",
-		"ui.night.effect.normal": "Sanity +%d · No effect the next day",
-		"ui.night.effect.danger": "Sanity +%d · Restless night for 1 turn (Agility -1, foraging luck -10%%)",
+		"ui.night.effect.normal": "No Sanity recovery · No effect the next day",
+		"ui.night.effect.danger": "No Sanity recovery · Restless night for 1 turn (Agility -1, foraging luck -10%%)",
 		"ui.night.notes": "Good to know",
 		"ui.night.notes.desc": "· Enemies move first when you end the turn, so the result can change.\n· Enemies can still enter abandoned houses, tents, and caves. Fighting inside gives Defense +%d.\n· HP recovery does not depend on this check.",
 		"ui.first_guide.on": "First steps tips: On",
@@ -2117,7 +2137,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.thirst.name": "Thirst",
 		"ui.vital.thirst.desc": "Drops with actions and at end of turn. At 20 or less you lose HP every turn.",
 		"ui.vital.stress.name": "Sanity",
-		"ui.vital.stress.desc": "Falls in combat and events. Only treats like chocolate restore it.",
+		"ui.vital.stress.desc": "Falls in combat and events, and from guilt when you defeat people. Comforts like chocolate and safe sleep restore it. Hitting 0 does not kill you, but your stats drop sharply.",
 		"ui.sanity.tier.clear": "Clear mind",
 		"ui.sanity.tier.calm": "Calm",
 		"ui.sanity.tier.normal": "Neutral",
@@ -2187,6 +2207,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.noise.cause.deep_search": "Deep search",
 		"ui.noise.cause.radio": "Radio tower",
 		"ui.noise.cause.flare": "Signal flare",
+		"ui.noise.cause.item": "Music",
 		"ui.noise.cause.event": "A noisy act",
 		"ui.action.forage": "Forage",
 		"ui.action.short.forage": "Forage",
@@ -2417,7 +2438,11 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.code_version": "別のバージョンのゲームで作られたコードなので使えません。今の値はそのままです。",
 		"ui.dev.code_broken": "コードが途中で切れているか、文字が変わっています。全体をもう一度コピーしてください。今の値はそのままです。",
 		"ui.dev.tab_item": "食べ物・薬",
-		"ui.dev.sleep_sanity_pct": "睡眠時の精神力回復(%)",
+		"ui.dev.sleep_sanity": "安全な睡眠の精神力回復",
+		"ui.dev.guilt_sanity": "人を倒した罪悪感(精神力)",
+		"ui.combat.guilt": "罪悪感: 精神力 -%d（倒した人 %d人）",
+		"ui.combat.guilt_none": "遺物のおかげで罪悪感を感じません",
+		"ui.log.item_noise": "騒音 %d",
 		"ui.dev.deep": "深層捜索",
 		"ui.dev.enemy_agility": "敏捷",
 		"ui.dev.enemy_attack": "攻撃力",
@@ -2967,6 +2992,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.wire_gloves.desc": "近接攻撃 +2 · 武器の消耗が2倍",
 		"ui.relic.rot_vial.name": "腐敗液の瓶",
 		"ui.relic.rot_vial.desc": "ゾンビの攻撃 -2 · 毎晩感染 +2（29まで）",
+		"ui.relic.prayer_beads.name": "すり減ったロザリオ",
+		"ui.relic.prayer_beads.desc": "人を倒した罪悪感 -50%",
+		"ui.relic.raider_mask.name": "略奪者の仮面",
+		"ui.relic.raider_mask.desc": "人を倒しても罪悪感なし · 嗜好品の精神力回復 -4",
 		"ui.relic.steel_plate.name": "へこんだ鉄板",
 		"ui.relic.steel_plate.desc": "防御 +2 · 敏捷 -1",
 		"ui.terrain.city": "都市",
@@ -3077,8 +3106,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.night.terrain.blocked": "マス: %s、建物が防ぐ",
 		"ui.night.result": "結果: %s",
 		"ui.night.effect.safe": "精神力 +%d ・ 熟睡 2ターン（敏捷 +1、採集の運 +5%%）",
-		"ui.night.effect.normal": "精神力 +%d ・ 翌日の効果なし",
-		"ui.night.effect.danger": "精神力 +%d ・ 不安な夜 1ターン（敏捷 -1、採集の運 -10%%）",
+		"ui.night.effect.normal": "精神力の回復なし ・ 翌日の効果なし",
+		"ui.night.effect.danger": "精神力の回復なし ・ 不安な夜 1ターン（敏捷 -1、採集の運 -10%%）",
 		"ui.night.notes": "覚えておくこと",
 		"ui.night.notes.desc": "・ターンを終えると敵が先に動くため、結果が変わることがあります。\n・廃屋、テント、洞窟にも敵は入ってきます。中で戦うと防御 +%d。\n・体力の回復はこの判定と関係ありません。",
 		"ui.first_guide.on": "はじめの案内: オン",
@@ -3114,7 +3143,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.thirst.name": "渇き",
 		"ui.vital.thirst.desc": "行動とターン終了で減ります。20以下になるとターンごとに体力が減ります。",
 		"ui.vital.stress.name": "精神力",
-		"ui.vital.stress.desc": "戦闘やイベントで減り、チョコレートなどの嗜好品でだけ回復します。",
+		"ui.vital.stress.desc": "戦闘やイベントで減り、人を倒しても罪悪感で減ります。チョコレートなどの嗜好品と安全な睡眠で回復します。0になっても倒れませんが、能力値が大きく下がります。",
 		"ui.sanity.tier.clear": "澄んだ心",
 		"ui.sanity.tier.calm": "安定",
 		"ui.sanity.tier.normal": "普通",
@@ -3184,6 +3213,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.noise.cause.deep_search": "徹底捜索",
 		"ui.noise.cause.radio": "通信塔の起動",
 		"ui.noise.cause.flare": "信号弾",
+		"ui.noise.cause.item": "音楽の音",
 		"ui.noise.cause.event": "騒がしい行動",
 		"ui.action.forage": "採集",
 		"ui.action.short.forage": "採集",
@@ -6091,10 +6121,10 @@ func evaluate_sleep_zone(tile_summary: Dictionary = {}, traces_summary: Dictiona
 			"zone_label": "보통 구역",
 			"zone_badge": "NORMAL ZONE",
 			"reason": reason,
-			"stress_relief": SLEEP_NORMAL_STRESS_RELIEF,
+			"stress_relief": 0,
 		}
 	var zone_id: StringName = SLEEP_ZONE_SAFE if is_safe else SLEEP_ZONE_DANGER
-	var stress_relief: int = SLEEP_SAFE_STRESS_RELIEF if is_safe else SLEEP_DANGER_STRESS_RELIEF
+	var stress_relief: int = int(get_balance("sleep_sanity")) if is_safe else 0
 	return {
 		"zone": zone_id,
 		"rule": rule,
@@ -6109,8 +6139,7 @@ func evaluate_sleep_zone(tile_summary: Dictionary = {}, traces_summary: Dictiona
 func apply_sleep_rest_recovery(zone_info: Dictionary) -> Dictionary:
 	var is_safe: bool = bool(zone_info.get("is_safe", false))
 	var is_normal: bool = StringName(str(zone_info.get("zone", ""))) == SLEEP_ZONE_NORMAL
-	var requested_relief: int = maxi(0, int(zone_info.get("stress_relief", SLEEP_SAFE_STRESS_RELIEF if is_safe else SLEEP_DANGER_STRESS_RELIEF)))
-	requested_relief = roundi(requested_relief * get_balance("sleep_sanity_pct") / 100.0)
+	var requested_relief: int = maxi(0, int(zone_info.get("stress_relief", 0)))
 	var before_stress: int = stress
 	if stress >= StatGrowth.ROUGH_NIGHT_STRESS or not (is_safe or is_normal):
 		gain_stat_exp("willpower", StatGrowth.EXP_ROUGH_NIGHT)
@@ -6749,6 +6778,14 @@ func get_relic_effect(key: String) -> int:
 	for relic: Dictionary in _relics:
 		total += int(relic.get(key, 0))
 	return total
+
+
+## 사람 people명을 쓰러뜨리고 이겼을 때 떨어지는 정신력. 유물이 줄인 뒤의 값이다.
+func get_guilt(people: int) -> int:
+	if people <= 0:
+		return 0
+	var raw: float = get_balance("guilt_sanity") * (1.0 + 0.5 * (mini(people, GUILT_MAX_PEOPLE) - 1))
+	return roundi(raw * (100 - mini(100, get_relic_effect("guilt_cut_pct"))) / 100.0)
 
 
 ## 지금 든 무기와 체력에 따라 달라지는 유물 공격 보정. 전투 중에는 전투의 체력을 넘긴다.

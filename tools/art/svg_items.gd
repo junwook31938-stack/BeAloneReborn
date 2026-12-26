@@ -1,5 +1,5 @@
 extends SceneTree
-## svg/의 아이템 밑그림을 게임 그림(512x512 PNG)으로 바꾼다. Python이 없는 PC에서도 돌아간다.
+## svg/의 아이템과 svg/relics/의 유물 밑그림을 게임 그림(512x512 PNG)으로 바꾼다. Python이 없는 PC에서도 돌아간다.
 ## 선을 손으로 그은 듯 흔들고 수채화처럼 얼룩을 넣는다. godot/ 폴더에서 실행:
 ##   godot --headless --path . --script ../tools/art/svg_items.gd -- helmet (이름을 빼면 전부)
 
@@ -9,9 +9,10 @@ const SIZE: int = 512
 func _init() -> void:
 	var folder: String = ProjectSettings.globalize_path("res://").path_join("../tools/art/svg")
 	var names: PackedStringArray = OS.get_cmdline_user_args()
-	for file: String in DirAccess.get_files_at(folder):
-		if names.is_empty() or names.has(file.get_basename()):
-			_render(folder.path_join(file), ProjectSettings.globalize_path("res://art/items/%s.png" % file.get_basename()))
+	for place: Array in [["", "items"], ["relics", "relics"]]:
+		for file: String in DirAccess.get_files_at(folder.path_join(place[0])):
+			if names.is_empty() or names.has(file.get_basename()):
+				_render(folder.path_join(place[0]).path_join(file), ProjectSettings.globalize_path("res://art/%s/%s.png" % [place[1], file.get_basename()]))
 	quit()
 
 

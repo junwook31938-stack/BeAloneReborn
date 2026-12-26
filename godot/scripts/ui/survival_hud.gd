@@ -1298,7 +1298,7 @@ func _finish_turn() -> int:
 		"zone_label": "안전 구역",
 		"zone_badge": "SAFE ZONE",
 		"reason": "평온한 지형",
-		"stress_relief": 16,
+		"stress_relief": 4,
 	}
 	if _game_state.has_method("evaluate_sleep_zone"):
 		var eval_v: Variant = _game_state.call("evaluate_sleep_zone", sleep_tile_summary, sleep_traces_summary)
@@ -2327,7 +2327,9 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 	elif int(res.get("remaining_charges", 0)) > 0:
 		charge_note = " · 잔여 %d회" % int(res.get("remaining_charges", 0))
 	var field: Dictionary = res.get("field", {}) as Dictionary
-	if not field.is_empty():
+	if field.has("noise") and not field.has("reveal_radius"):
+		delta_summary += " · " + _tr("ui.log.item_noise", "소음 %d", [int(field["noise"])])
+	elif not field.is_empty():
 		delta_summary = _tr("ui.log.flare", "주변 %d칸 정찰 · 새로 드러난 칸 %d · 소음 %d", [int(field["reveal_radius"]), int(res["revealed_tiles"]), int(field["noise"])])
 	_append_log("사용", "%s (%s%s)" % [item_label, delta_summary, charge_note], COLOR_OK)
 	if res.get("evac_coord", null) is Vector2i:
@@ -12062,12 +12064,11 @@ func _build_sleep_popover() -> Dictionary:
 	var lines: PackedStringArray = PackedStringArray()
 	for row: Array in rows:
 		lines.append(("▶ " if row[0] == rule else "· ") + str(row[1]))
-	var relief: int = int(zone["stress_relief"]) + int(_game_state.call("get_relic_effect", "sleep_sanity"))
 	return {
 		"icon": _get_hud_icon("icon_shelter"), "title": _tr("ui.night.title"), "width": SLEEP_POPOVER_WIDTH,
 		"sections": [
 			[_tr("ui.night.order"), "\n".join(lines)],
-			[_tr("ui.night.result", "", [zone_name]), _tr("ui.night.effect.%s" % zone["zone"], "", [relief])],
+			[_tr("ui.night.result", "", [zone_name]), _tr("ui.night.effect.%s" % zone["zone"], "", [int(zone["stress_relief"])] if zone["zone"] == &"safe" else [])],
 			[_tr("ui.night.notes"), _tr("ui.night.notes.desc", "", [GameStateScript.SHELTER_DEFENSE])],
 		],
 	}
@@ -17820,6 +17821,8 @@ func _finalize_manual_combat_session() -> Dictionary:
 
 	for wear_line: String in _get_gear_wear_lines():
 		_append_log("장비", wear_line, COLOR_CAUTION)
+	if not _get_guilt_line().is_empty():
+		_append_log("정신력", _get_guilt_line(), COLOR_CAUTION)
 
 	if _is_turn_ending:
 		_turn_encounter["outcome"] = outcome_val
@@ -17829,7 +17832,7 @@ func _finalize_manual_combat_session() -> Dictionary:
 
 	var deferred_rewards: Variant = summary.get("deferred_reward_cards", [])
 	if use_loot_confirm_dialog and deferred_rewards is Array and not (deferred_rewards as Array).is_empty():
-		present_loot_offer(deferred_rewards as Array, "전투 보상", true, "\n".join(_get_gear_wear_lines()))
+		present_loot_offer(deferred_rewards as Array, "전투 보상", true, "\n".join(_get_gear_wear_lines() + PackedStringArray([_get_guilt_line()])).strip_edges())
 
 	refresh_from_state()
 	_refresh_manual_combat_ui()
@@ -18026,7 +18029,7 @@ func is_combat_quick_items_open() -> bool:
 
 ## 전투에서 쓸 수 있는 가방 아이템: 일반 소비품 + 연막탄 같은 전투 전용품. [{"index", "card", "effect", "flee_pct"}]
 func get_combat_item_entries() -> Array[Dictionary]:
-	var entries: Array[Dictionary] = get_usable_card_entries().filter(func(e: Dictionary) -> bool: return ForagingSystem.get_combat_effect(e["card"] as Dictionary).is_empty())
+	var entries: Array[Dictionary] = get_usable_card_entries().filter(func(e: Dictionary) -> bool: return ForagingSystem.get_combat_effect(e["card"] as Dictionary).is_empty() and not ForagingSystem.is_pastime(e["card"] as Dictionary))
 	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("get_cards"):
 		return entries
 	var cards: Array = _game_state.call("get_cards") as Array
@@ -19227,6 +19230,14 @@ func _get_gear_wear_lines() -> PackedStringArray:
 	return lines
 
 
+## 사람을 쓰러뜨리고 이긴 뒤의 죄책감. 사람이 없었으면 빈 문자열.
+func _get_guilt_line() -> String:
+	var guilt: Dictionary = _active_combat_session.call("get_result")["guilt"] if _active_combat_session != null else {}
+	if guilt.is_empty():
+		return ""
+	return _tr("ui.combat.guilt", "", [int(guilt["sanity"]), int(guilt["people"])]) if int(guilt["sanity"]) > 0 else _tr("ui.combat.guilt_none")
+
+
 func _refresh_manual_combat_ui() -> void:
 	if not _ui_built or _combat_session_panel == null or _active_combat_session == null or _is_combat_motion:
 		return
@@ -19338,6 +19349,7 @@ func _refresh_manual_combat_ui() -> void:
 	if finished:
 		for wear_line: String in _get_gear_wear_lines():
 			_combat_dice_summary_label.text += "\n" + wear_line
+		_combat_dice_summary_label.text += "\n" + _get_guilt_line()
 		_combat_dice_summary_label.text = _combat_dice_summary_label.text.strip_edges()
 	_combat_dice_summary_label.visible = not _combat_dice_summary_label.text.is_empty()
 

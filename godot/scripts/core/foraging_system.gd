@@ -364,6 +364,10 @@ const ITEM_EFFECTS: Dictionary = {
 		"label": "초콜릿",
 		"delta": {"hp": 0, "stress": -16, "hunger": 10, "thirst": -2},
 	},
+	"coffee": {"category": &"food", "kind": &"luxury", "label": "커피", "delta": {"stress": -8, "thirst": 6}},
+	"book": {"category": &"general", "kind": &"luxury", "label": "책", "max_charges": 3, "delta": {"stress": -5}},
+	"playing_cards": {"category": &"general", "kind": &"luxury", "label": "카드 한 벌", "max_charges": 5, "delta": {"stress": -4}},
+	"music_box": {"category": &"general", "kind": &"luxury", "label": "음악 상자", "max_charges": 4, "delta": {"stress": -10}},
 	"radio_clue": {
 		"category": &"general",
 		"kind": &"clue",
@@ -842,6 +846,9 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "energy_drink", "weight": 6, "tags": ["식량", "일회용"]},
 		{"id": "flashlight", "weight": 6, "tags": ["도구"]},
 		{"id": "leather_vest", "weight": 4, "tags": ["장비"]},
+		{"id": "chocolate", "weight": 6, "tags": ["식량", "일회용"]},
+		{"id": "coffee", "weight": 4, "tags": ["식량", "일회용"]},
+		{"id": "book", "weight": 4, "tags": ["기호품"]},
 	],
 	&"tent": [
 		{"id": "matches", "weight": 15, "tags": ["도구"]},
@@ -851,6 +858,8 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "rope", "weight": 15, "tags": ["재료"]},
 		{"id": "knife", "weight": 25, "tags": ["무기", "장비"]},
 		{"id": "compass", "weight": 6, "tags": ["도구"]},
+		{"id": "chocolate", "weight": 5, "tags": ["식량", "일회용"]},
+		{"id": "playing_cards", "weight": 4, "tags": ["기호품"]},
 	],
 	&"supply_post": [
 		{"id": "canned_food", "weight": 25, "tags": ["식량", "일회용"]},
@@ -864,6 +873,8 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "energy_drink", "weight": 10, "tags": ["식량", "일회용"]},
 		{"id": "helmet", "weight": 5, "tags": ["장비"]},
 		{"id": "binoculars", "weight": 5, "tags": ["도구"]},
+		{"id": "chocolate", "weight": 6, "tags": ["식량", "일회용"]},
+		{"id": "coffee", "weight": 5, "tags": ["식량", "일회용"]},
 	],
 	&"windmill": [
 		{"id": "hand_pump", "weight": 10, "tags": ["도구"]},
@@ -2316,6 +2327,11 @@ static func get_card_effect(card: Dictionary) -> Dictionary:
 	return (embedded as Dictionary).duplicate(true) if embedded is Dictionary and (embedded as Dictionary).has("delta") else {}
 
 
+## 책, 카드, 음악 상자처럼 시간을 들여 즐기는 기호품. 싸우는 중에는 쓸 수 없다.
+static func is_pastime(card: Dictionary) -> bool:
+	return str(get_item_definition(str(card.get("id", ""))).get("kind", "")) == "luxury" and get_item_category(card) != ITEM_CATEGORY_FOOD
+
+
 ## 전투에서만 쓰는 효과 (예: {"flee_pct": 40}). 없으면 빈 Dictionary.
 static func get_combat_effect(card: Dictionary) -> Dictionary:
 	var combat_v: Variant = get_item_definition(str(card.get("id", ""))).get("combat", {})
@@ -2340,9 +2356,9 @@ static func get_adjusted_delta(card: Dictionary, effect: Dictionary, state: Node
 		delta = delta.duplicate()
 		delta["hunger"] = int(delta["hunger"]) + food_hunger
 	var luxury_sanity: int = int(state.call("get_relic_effect", "luxury_sanity"))
-	if luxury_sanity > 0 and str(effect.get("kind", "")) == "luxury" and int(delta.get("stress", 0)) < 0:
+	if luxury_sanity != 0 and str(effect.get("kind", "")) == "luxury" and int(delta.get("stress", 0)) < 0:
 		delta = delta.duplicate()
-		delta["stress"] = int(delta["stress"]) - luxury_sanity
+		delta["stress"] = mini(-1, int(delta["stress"]) - luxury_sanity) # 약탈자 가면이 있어도 조금은 회복한다
 	if _is_safe_water(card, state):
 		delta = delta.duplicate()
 		delta.merge({"hp": maxi(0, int(delta.get("hp", 0))), "stress": mini(0, int(delta.get("stress", 0))), "infection": 0}, true)
@@ -2460,8 +2476,9 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 	var field: Dictionary = get_field_effect(target_card)
 	var revealed: int = 0
 	if not field.is_empty() and _hex_grid != null:
-		revealed = _hex_grid.reveal_area(_hex_grid.player_coord, int(field.get("reveal_radius", 0)))
-		make_noise(int(field.get("noise", 0)), _hex_grid.player_coord, &"flare", true, state)
+		if field.has("reveal_radius"):
+			revealed = _hex_grid.reveal_area(_hex_grid.player_coord, int(field["reveal_radius"]))
+		make_noise(int(field.get("noise", 0)), _hex_grid.player_coord, &"flare" if field.has("reveal_radius") else &"item", true, state)
 	var evac_coord: Variant = null
 	if str(target_card.get("id", "")) == "signal_flare" and _hex_grid != null and state.get("ending_progress") != null:
 		evac_coord = EndingSystem.send_rescue_signal(state, _hex_grid)

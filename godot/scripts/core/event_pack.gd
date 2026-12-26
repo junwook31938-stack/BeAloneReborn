@@ -139,7 +139,7 @@ const EVENTS: Dictionary = {
 		"description": "무너진 사무실 벽에 금고가 박혀 있습니다. 다이얼은 아직 돌아갑니다.",
 		"scenes": [
 			{"text": "작은 가정용 금고가 잔해 위에 놓여 있습니다. 문짝이 조금 휘었습니다.", "pool": ["medkit", "ammo_box", "antibiotics"], "dc": -1},
-			{"text": "전당포의 낡은 금고입니다. 겉면에 앞서 시도한 사람들의 긁힌 자국이 가득합니다.", "pool": ["pistol", "shotgun", "ammo_box"], "dc": 1},
+			{"text": "전당포의 낡은 금고입니다. 겉면에 앞서 시도한 사람들의 긁힌 자국이 가득합니다.", "pool": ["pistol", "shotgun", "ammo_box", "music_box"], "dc": 1},
 		],
 		"check": {"stat": "finesse", "dc": 7, "items": {"lockpick": 3, "crowbar": 1}, "fail": {"keep": [], "stress": 5, "noise": 1}},
 		"choices": {
@@ -292,11 +292,11 @@ const BASE_EXTRAS: Dictionary = {
 	&"abandoned_car": {"kind": &"box", "swap": true, "scenes": [
 		{"text": "배달용 승합차가 도랑에 빠져 있습니다. 짐칸 문에 자물쇠가 걸려 있습니다.", "pool": ["canned_food", "water_bottle", "rope"], "dc": 0},
 		{"text": "경찰차가 가로등을 들이받고 멈춰 있습니다. 트렁크가 찌그러져 꽉 끼었습니다.", "pool": ["pistol", "ammo_box", "smoke_bomb"], "dc": 1},
-		{"text": "먼지 쌓인 소형차입니다. 뒷좌석에 이삿짐이 그대로 실려 있습니다.", "pool": ["matches", "chocolate", "knife"], "dc": -1},
+		{"text": "먼지 쌓인 소형차입니다. 뒷좌석에 이삿짐이 그대로 실려 있습니다.", "pool": ["matches", "chocolate", "knife", "book"], "dc": -1},
 	]},
 	&"checkpoint": {"kind": &"site", "swap": true, "cost_choices": [&"trade"], "scenes": [
 		{"text": "모래주머니를 쌓은 초소에 불빛이 하나 켜져 있습니다. 그림자가 천천히 오갑니다.", "pool": ["ammo_box", "smoke_bomb"], "dc": 1},
-		{"text": "버려진 검문소에서 코 고는 소리가 들립니다. 빈 술병이 굴러다닙니다.", "pool": ["matches", "chocolate"], "dc": -1},
+		{"text": "버려진 검문소에서 코 고는 소리가 들립니다. 빈 술병이 굴러다닙니다.", "pool": ["matches", "chocolate", "playing_cards"], "dc": -1},
 	]},
 	&"hunting_trail": {"kind": &"nature", "scenes": [
 		{"text": "눌린 풀 위에 털이 붙어 있습니다. 상처 입은 짐승이 지나간 듯합니다.", "dc": -1},
@@ -312,7 +312,7 @@ const BASE_EXTRAS: Dictionary = {
 		{"text": "울타리에 기대어 놓은 자전거입니다. 바람만 빠졌을 뿐 생각보다 멀쩡합니다.", "dc": -1},
 	]},
 	&"guard_post": {"kind": &"site", "swap": true, "scenes": [
-		{"text": "문짝이 기울어진 초소입니다. 벽에 근무표가 그대로 붙어 있고 선반은 천으로 덮여 있습니다.", "pool": ["matches", "canned_food", "energy_drink"], "dc": -1},
+		{"text": "문짝이 기울어진 초소입니다. 벽에 근무표가 그대로 붙어 있고 선반은 천으로 덮여 있습니다.", "pool": ["matches", "canned_food", "energy_drink", "coffee"], "dc": -1},
 		{"text": "창살을 덧댄 초소가 길목을 지키고 있습니다. 선반이 벽에 단단히 박혀 있습니다.", "pool": ["ammo_box", "flashlight", "hand_pump"], "dc": 1},
 	]},
 	&"well_spring": {"kind": &"nature", "scenes": [

@@ -144,6 +144,7 @@ const RELENTLESS_TYPES: Array[StringName] = [&"zombie", &"infected_brute"] # 방
 const PACK_TYPES: Array[StringName] = [&"feral_dog", &"pack_alpha"]
 # 이기면 보급품을 더 주고, 도망치면 아이템을 빼앗는 적
 const ROBBER_TYPES: Array[StringName] = [&"raider", &"scavenger"]
+const PERSON_TYPES: Array[StringName] = [&"raider", &"scavenger"] # 이기면 죄책감이 드는 적. 좀비, 짐승, 갑옷만 남은 듯한 추적자는 아니다
 const ROBBER_WEAPON_CHANCE: float = 0.15 # 난이도별 장비 비율(gear_drop_pct)을 곱한다
 const ROBBER_WEAPON_WEIGHTS: Dictionary = {"scrap_knife": 40, "knife": 25, "iron_pipe": 15, "axe": 12, "machete": 8}
 const ROBBER_LOOT_IDS: Array[String] = ["canned_food", "water_bottle", "bandage", "rope", "cloth"]
@@ -151,10 +152,10 @@ const ROBBER_LOOT_IDS: Array[String] = ["canned_food", "water_bottle", "bandage"
 # 도감에 적는 적의 특징 (지도와 전투에서 실제로 적용되는 규칙)
 const ENEMY_TRAITS: Dictionary = { # [겪은 일의 이름(GameState.discover_trait), 도감 문구]
 	&"zombie": [["marsh_stuck", "습지를 피하지 않고, 빠지면 2턴 뒤 가라앉음"], ["trap:zombie", "덫을 알아보지 못하고 밟음"], ["zombie_blind", "흔적을 따라오지 못하고, 숨은 사람을 찾지 못함"], ["horde", "떼로 몰려와도 숲처럼 숨을 수 있는 칸에 있으면 방향을 잃음"]],
-	&"raider": [["rob:raider", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["search:raider", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["track:raider", "흔적이 3 이상이면 숨어 있어도 흔적을 따라옴"], ["fast:raider", "도로에서는 한 턴에 2칸 이동"], ["trap_aware:raider", "덫을 알아보고 피해 감"]],
+	&"raider": [["rob:raider", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["guilt", "사람이라서, 이기면 죄책감으로 정신력이 떨어짐"], ["search:raider", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["track:raider", "흔적이 3 이상이면 숨어 있어도 흔적을 따라옴"], ["fast:raider", "도로에서는 한 턴에 2칸 이동"], ["trap_aware:raider", "덫을 알아보고 피해 감"]],
 	&"feral_dog": [["scent:feral_dog", "숨어 있어도 냄새로 찾아냄"], ["slow:feral_dog", "숲과 습지에서는 한 턴에 1칸만 이동"], ["pack", "둘 이상 모이면 공격 +1"], ["farmland_scent:feral_dog", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔"], ["trap:feral_dog", "덫을 알아보지 못하고 밟음"]],
 	&"infected_brute": [["trap:infected_brute", "밟은 덫을 부수지만 피해는 입음"]],
-	&"scavenger": [["rob:scavenger", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["search:scavenger", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["track:scavenger", "흔적이 3 이상이면 숨어 있어도 흔적을 따라옴"], ["fast", "도로와 평지에서는 한 턴에 2칸 이동"], ["trap_aware:scavenger", "덫을 알아보고 피해 감"]],
+	&"scavenger": [["rob:scavenger", "이기면 보급품 1개를 더 얻고 가끔 무기도 얻음. 도망치면 아이템 1개를 빼앗김"], ["guilt", "사람이라서, 이기면 죄책감으로 정신력이 떨어짐"], ["search:scavenger", "놓치면 마지막으로 본 곳까지 와서 찾음"], ["track:scavenger", "흔적이 3 이상이면 숨어 있어도 흔적을 따라옴"], ["fast", "도로와 평지에서는 한 턴에 2칸 이동"], ["trap_aware:scavenger", "덫을 알아보고 피해 감"]],
 	&"armored_stalker": [["hunt", "한 턴에 1칸으로 느리지만, 한 번 본 사람을 끝까지 쫓음"], ["trap_aware:armored_stalker", "덫을 알아보고 피해 감"]],
 	&"pack_alpha": [["scent:pack_alpha", "숨어 있어도 냄새로 찾아냄"], ["pack_alpha", "곁에 있는 들개의 공격 +1"], ["farmland_scent:pack_alpha", "농지에 있는 사람을 5칸 떨어진 곳에서도 알아챔"], ["trap:pack_alpha", "덫을 알아보지 못하고 밟음"]],
 }
@@ -170,6 +171,7 @@ var last_dice_snapshot: Dictionary = {}
 
 var _initial_player_hp: int = 100
 var _vital_deltas: Dictionary = {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0}
+var _guilt: Dictionary = {} # 이겼을 때 쓰러뜨린 사람 수와 그 죄책감 {"people", "sanity"}. 사람이 없었으면 빈 값
 var _reward_cards: Array[Dictionary] = []
 var _consumed_card_ids: Array[String] = []
 var gear_wear: Array[Dictionary] = [] # 이번 전투에서 닳은 무기와 방어구: [{"card", "used", "left", "max", "broken"}]
@@ -821,6 +823,8 @@ func _execute_use_item_action(options: Dictionary) -> Dictionary:
 	var cards: Array = _game_state.call("get_cards") as Array
 	if card_index >= 0 and card_index < cards.size():
 		var flee_pct: int = int((foraging_script.call("get_combat_effect", cards[card_index]) as Dictionary).get("flee_pct", 0))
+		if bool(foraging_script.call("is_pastime", cards[card_index])):
+			return {"ok": false, "reason": &"no_usable_item", "outcome": outcome, "turn": turn_count}
 		if flee_pct > 0:
 			return _use_flee_item(card_index, cards[card_index] as Dictionary, flee_pct, foraging_script)
 	var res_v: Variant = f_inst.call("use_card_at", card_index, _game_state) if card_index >= 0 else f_inst.call("use_first_usable_card", _game_state)
@@ -1281,6 +1285,7 @@ func _evaluate_end_state() -> void:
 	elif get_alive_enemy_count() <= 0:
 		outcome = OUTCOME_VICTORY
 		_reward_cards.clear()
+		_feel_guilt()
 		for e: Dictionary in enemies:
 			var raw_r: Variant = e.get("reward_cards", [])
 			if raw_r is Array:
@@ -1293,6 +1298,15 @@ func _evaluate_end_state() -> void:
 				var weapon_id: String = _roll_robber_weapon()
 				if not weapon_id.is_empty():
 					_reward_cards.append(loot_maker.build_reward_card(weapon_id))
+
+
+## 사람을 쓰러뜨리고 이기면 정신력이 떨어진다. 도망치면 죄책감은 없다.
+func _feel_guilt() -> void:
+	var people: int = enemies.filter(func(e: Dictionary) -> bool: return PERSON_TYPES.has(StringName(e.get("id", "")))).size()
+	if people <= 0 or _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method("get_guilt") or int(_game_state.call("get_balance", "guilt_sanity")) <= 0:
+		return
+	_guilt = {"people": people, "sanity": int(_game_state.call("get_guilt", people))}
+	_vital_deltas["stress"] = int(_vital_deltas["stress"]) + int(_guilt["sanity"])
 
 
 ## 약탈자가 떨어뜨리는 무기. 없으면 빈 문자열.
@@ -1322,6 +1336,7 @@ func get_result() -> Dictionary:
 		"enemy_threat_label": str(primary_enemy.get("threat_label", "낮음")),
 		"enemies": enemies.duplicate(true),
 		"player_hp": int(player["hp"]),
+		"guilt": _guilt.duplicate(),
 		"vital_deltas": _vital_deltas.duplicate(true),
 		"reward_cards": rewards_copy,
 		"consumed_card_ids": _consumed_card_ids.duplicate(),
@@ -1388,6 +1403,8 @@ func apply_to_game_state(
 	for e: Dictionary in enemies:
 		if ROBBER_TYPES.has(StringName(e.get("id", ""))) and (outcome == OUTCOME_VICTORY or is_robbed_on_flee()):
 			_discover("rob:%s" % e["id"])
+	if not _guilt.is_empty():
+		_discover("guilt")
 
 	_result_applied = true
 	var primary_enemy: Dictionary = enemies[0] if not enemies.is_empty() else {}
