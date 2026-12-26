@@ -3,7 +3,8 @@ extends RefCounted
 
 const PATH: String = "user://settings.cfg"
 const SECTION: String = "options"
-const DEFAULTS: Dictionary = {"reduce_motion": false, "bgm_volume": 0.7, "sfx_volume": 0.8, "muted": false, "ui_scale": 200, "dev_mode": false, "first_guide": true, "balance": {}}
+const DEFAULTS: Dictionary = {"reduce_motion": false, "bgm_volume": 0.5, "sfx_volume": 0.5, "muted": false, "ui_scale": 200, "dev_mode": false, "first_guide": true, "balance": {}}
+const VOLUME_VERSION: int = 1 # 음량의 크기 기준이 바뀌면 올린다. 그 전에 저장한 두 음량은 기본값으로 돌아간다
 
 
 static func load_all(path: String = PATH) -> Dictionary:
@@ -15,6 +16,9 @@ static func load_all(path: String = PATH) -> Dictionary:
 		var saved: Variant = config.get_value(SECTION, key, DEFAULTS[key])
 		if typeof(saved) == typeof(DEFAULTS[key]):
 			values[key] = saved.duplicate() if saved is Dictionary else saved
+	if int(config.get_value(SECTION, "volume_version", 0)) < VOLUME_VERSION:
+		for key: String in ["bgm_volume", "sfx_volume"]:
+			values[key] = DEFAULTS[key]
 	return values
 
 
@@ -22,4 +26,5 @@ static func save_all(values: Dictionary, path: String = PATH) -> void:
 	var config: ConfigFile = ConfigFile.new()
 	for key: String in DEFAULTS:
 		config.set_value(SECTION, key, values.get(key, DEFAULTS[key]))
+	config.set_value(SECTION, "volume_version", VOLUME_VERSION)
 	config.save(path)
