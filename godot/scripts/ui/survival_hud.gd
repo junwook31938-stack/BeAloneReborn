@@ -5297,7 +5297,7 @@ func _create_main_menu_button(id: String, title: String, sub: String, icon_name:
 	var text_box: VBoxContainer = VBoxContainer.new()
 	text_box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	text_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	text_box.add_theme_constant_override("separation", -8)
+	text_box.add_theme_constant_override("separation", -4)
 	text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(text_box)
 	var title_label: Label = Label.new()

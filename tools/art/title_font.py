@@ -34,6 +34,12 @@ def build(source: str, target: Path, characters: set[int]) -> None:
     cutter = subset.Subsetter(options)
     cutter.populate(unicodes=characters)
     cutter.subset(font)
+    # 원본은 줄 높이가 글자의 1.44배라 창의 글이 아래로 밀린다. 기본 글씨체와 비슷하게 줄인다
+    em = font["head"].unitsPerEm
+    ascent, descent = round(em * 0.98), round(em * 0.24)
+    font["hhea"].ascent, font["hhea"].descent, font["hhea"].lineGap = ascent, -descent, 0
+    font["OS/2"].sTypoAscender, font["OS/2"].sTypoDescender, font["OS/2"].sTypoLineGap = ascent, -descent, 0
+    font["OS/2"].usWinAscent, font["OS/2"].usWinDescent = ascent, descent
     font.save(target)
     print(target.name, len(font.getBestCmap()), target.stat().st_size)
 
