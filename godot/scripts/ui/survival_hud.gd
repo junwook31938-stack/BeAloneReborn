@@ -15335,10 +15335,10 @@ func _refresh_backpack_modal() -> void:
 	_update_locale_buttons()
 	var relic_count: int = (_game_state.call("get_relics") as Array).size() if (_game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_relics")) else 0
 	for spec: Array in [
-		[_backpack_tab_use_button, BACKPACK_TAB_USE, _tr("ui.backpack.tab.use", "사용"), &"bag"],
-		[_backpack_tab_craft_button, BACKPACK_TAB_CRAFT, _tr("ui.backpack.tab.craft", "조합"), &"craft"],
-		[_backpack_tab_dismantle_button, BACKPACK_TAB_DISMANTLE, _tr("ui.backpack.tab.dismantle", "분해"), &"split"],
-		[_backpack_tab_reliquary_button, BACKPACK_TAB_RELIQUARY, _tr("ui.backpack.tab.relic", "유물함 (%d)", [relic_count]), &"relic"],
+		[_backpack_tab_use_button, BACKPACK_TAB_USE, _tr("ui.backpack.tab.use", "사용"), &"tab_use"],
+		[_backpack_tab_craft_button, BACKPACK_TAB_CRAFT, _tr("ui.backpack.tab.craft", "조합"), &"tab_craft"],
+		[_backpack_tab_dismantle_button, BACKPACK_TAB_DISMANTLE, _tr("ui.backpack.tab.dismantle", "분해"), &"tab_dismantle"],
+		[_backpack_tab_reliquary_button, BACKPACK_TAB_RELIQUARY, _tr("ui.backpack.tab.relic", "유물함 (%d)", [relic_count]), &"tab_relic"],
 	]:
 		(spec[0] as Button).text = spec[2]
 		_apply_kit_button(spec[0], _backpack_active_tab == spec[1], 44.0 if _is_compact_layout() else 84.0, 18, spec[3])

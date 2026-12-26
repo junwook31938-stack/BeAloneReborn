@@ -7,7 +7,8 @@
 | `ink.py` | 바탕 도구(도형, 잉크 선, 종이 질감, 저장) | 직접 실행하지 않음 |
 | `watercolor.py` | 화풍 도구(가는 펜 선, 번지는 수채, 빗금, 나무·바위·텐트·불). 새 그림은 이 도구로 그린다 | 직접 실행하지 않음 |
 | `scenery.py` | 예전 메인 메뉴 배경 (`main_menu_bg_drawn.png`로 저장. 게임은 사용자가 만든 `main_menu_bg.png`를 쓴다) | `python scenery.py` |
-| `pieces_import.py` | 받은 말 그림 8종의 회색 배경과 표시를 지우고 크기와 발 위치를 맞춤 | `python pieces_import.py 원본폴더` |
+| `pieces_import.py` | 받은 말 그림 8종의 회색 배경과 표시를 지우고 크기와 발 위치를 맞춤. 동료 말 4종은 `companion_pieces.png` 한 장에서 잘라 쓴다 | `python pieces_import.py 원본폴더` |
+| `tab_icons_import.py` | 받은 단색 기호 한 장을 가방 탭 아이콘 4개로 나눔 | `python tab_icons_import.py bag_tab_icons.png` |
 | `people.py`, `beasts.py` | 말 받침. 말 이름을 적으면 예전 임시 말을 그려 지금 말을 덮어쓴다 | `python people.py` |
 | `merchant.py` | 떠돌이 상인의 임시 말 (`piece_merchant.png`). 사용자가 만든 그림을 받으면 쓰지 않는다 | `python merchant.py` |
 | `tiles.py` | 지형 타일, 강과 도로 조각 (지형 타일은 v2.38까지. 지금 다시 실행하면 받은 그림을 덮어쓴다) | `python tiles.py 10 forest` |

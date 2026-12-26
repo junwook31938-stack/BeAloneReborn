@@ -1,5 +1,7 @@
 """받은 말 그림(회색 배경)을 게임용 투명 PNG로 바꾼다. 실행: python pieces_import.py 원본폴더 [말 이름]
 
+동료 말은 companion_pieces.png 한 장에 네 명이 나란히 있어 SHEET의 가로 범위로 잘라 쓴다.
+
 배경은 가장자리에서 이어진 회색만 지우므로 갑옷이나 바지의 회색은 남는다.
 """
 import os
@@ -15,12 +17,28 @@ FOOT_Y = 912  # 발바닥이 놓이는 높이. 게임의 말 받침 가운데와
 INK = np.array([58.0, 42.0, 32.0])
 BACKGROUND_TOLERANCE = 20.0
 # 팔 안쪽처럼 선으로 막힌 배경. 바지나 갑옷과 색이 비슷해 자동으로 고르지 않고 원본 위치를 적는다
-POCKETS = {"horde": [(730, 600), (720, 722)]}
+POCKETS = {
+    "horde": [(730, 600), (720, 722)],
+    "companion_stranger": [(659, 705), (632, 821), (707, 819)],  # 등잔 손잡이와 틀 사이
+    "companion_pilot": [(439, 790), (421, 791)],  # 턱끈 고리
+}
 # 말마다 (최대 높이, 최대 폭)
 FIT = {
     "player": (850, 900), "zombie": (840, 900), "raider": (850, 900), "seeker": (885, 900),
     "horde": (830, 930), "hound": (720, 920), "deer": (850, 900), "merchant": (880, 920), "rabbit": (780, 900),
+    "companion_dog": (600, 900), "companion_stranger": (850, 940), "companion_pilot": (850, 900), "companion_family": (850, 900),
 }
+# 한 장에 모인 말: 이름마다 (파일, 왼쪽, 오른쪽)
+SHEET = {
+    "companion_dog": ("companion_pieces.png", 0, 720), "companion_stranger": ("companion_pieces.png", 720, 1461),
+    "companion_pilot": ("companion_pieces.png", 1461, 2010), "companion_family": ("companion_pieces.png", 2010, 2720),
+}
+
+
+def load_piece(folder: str, name: str) -> Image.Image:
+    file, left, right = SHEET.get(name, (f"piece_{name}.png", 0, None))
+    image = Image.open(os.path.join(folder, file))
+    return image.crop((left, 0, right or image.width, image.height))
 
 
 def cut_out(image: Image.Image, name: str) -> np.ndarray:
@@ -71,7 +89,7 @@ def place(cut: np.ndarray, name: str) -> Image.Image:
 
 if __name__ == "__main__":
     for piece in sys.argv[2:] or FIT:
-        cut = cut_out(Image.open(os.path.join(sys.argv[1], f"piece_{piece}.png")), piece)
+        cut = cut_out(load_piece(sys.argv[1], piece), piece)
         placed = place(cut, piece)
         placed.save(os.path.join(OUT, "enemies", f"piece_{piece}.png"))
         print(piece, placed.getchannel("A").getbbox())
