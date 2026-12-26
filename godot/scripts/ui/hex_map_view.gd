@@ -826,16 +826,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseMotion:
-		handle_pointer_move(get_local_mouse_position())
+		handle_pointer_move(to_local((event as InputEventMouseMotion).position))
 		return
 
 	if event is InputEventMouseButton:
 		var mouse_event: InputEventMouseButton = event as InputEventMouseButton
 		if mouse_event.button_index == MOUSE_BUTTON_LEFT:
 			if mouse_event.pressed:
-				handle_pointer_press(get_local_mouse_position())
+				handle_pointer_press(to_local(mouse_event.position))
 			else:
-				handle_pointer_release(get_local_mouse_position())
+				handle_pointer_release(to_local(mouse_event.position))
 
 
 func _draw_tabletop_board_backdrop() -> void:

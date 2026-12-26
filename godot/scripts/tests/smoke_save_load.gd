@@ -1363,7 +1363,7 @@ func _initialize() -> void:
 	var a_exp: float = float(alphas.get("expanded", -1.0))
 	assert(a_col >= 0.65 and a_col <= 0.78, "접힘 로그창 배경 알파가 0.65~0.78 범위여야 함: " + str(a_col))
 	assert(a_exp >= 0.65 and a_exp <= 0.78, "펼침 로그창 배경 알파가 0.65~0.78 범위여야 함: " + str(a_exp))
-	assert(hud_v35._top_bar_panel.mouse_filter == Control.MOUSE_FILTER_IGNORE and hud_v35._top_log_bar_box.mouse_filter == Control.MOUSE_FILTER_PASS and hud_v35._right_panel.mouse_filter == Control.MOUSE_FILTER_PASS, "로그창은 맵 클릭 방해를 최소화하는 mouse_filter를 유지해야 함")
+	assert(hud_v35._top_bar_panel.mouse_filter == Control.MOUSE_FILTER_IGNORE and hud_v35._top_log_bar_box.mouse_filter == Control.MOUSE_FILTER_STOP and hud_v35._right_panel.mouse_filter == Control.MOUSE_FILTER_PASS, "로그창을 끌 때 지도가 움직이면 안 됨")
 
 	# 3) 이벤트 기반 소음 HUD 표기 (수치와 단계)
 	assert(hud_v35._traces_label.text == "흔적 0/6 적음", "흔적은 수치와 단계를 함께 보여야 함: %s" % hud_v35._traces_label.text)
@@ -2167,6 +2167,8 @@ func _initialize() -> void:
 	await _test_smoke_escape(gs_script, hud_script)
 	await _test_sightings(gs_script, hud_script)
 	await _test_ui_scale_and_alarms(gs_script, hud_script)
+	await _test_list_drag(gs_script, hud_script)
+	_test_first_time_difficulty(gs_script, hud_script)
 	_test_threat_rules(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
@@ -6927,6 +6929,7 @@ func _test_first_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud._first_guide_step == &"forage", "행동한 뒤에는 다음 안내가 나와야 함: %s" % hud._first_guide_step)
 	# 새 게임 창에서 끄면 나오지 않고, 쉬움이 아니면 누를 수 없다
 	hud.request_new_game_from_menu()
+	hud.select_new_game_difficulty(&"normal")
 	assert(hud._new_game_guide_button.disabled, "보통에서는 안내를 켤 수 없어야 함")
 	hud.select_new_game_difficulty(&"easy")
 	assert(not hud._new_game_guide_button.disabled, "쉬움에서는 켜고 끌 수 있어야 함")
@@ -7995,6 +7998,124 @@ func _test_ui_scale_and_alarms(gs_script: GDScript, hud_script: GDScript) -> voi
 	_free_board(board)
 	root.size = old_size
 	print("[PASS] UI 크기, 가방 버튼, 위험 경고, 잠자리 판정 설명 확인")
+
+
+# 목록을 끌면 그 목록만 움직인다. 뒤의 지도도, 손가락 밑의 카드도 반응하지 않는다
+func _test_list_drag(gs_script: GDScript, hud_script: GDScript) -> void:
+	var old_size: Vector2i = root.size
+	root.size = Vector2i(1280, 720)
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var gs = board["gs"]
+	var map = board["map"]
+	for i: int in range(40):
+		hud._append_log("기록", "%d번째 줄" % i, Color.BLACK)
+	for id: String in ["branch", "matches", "duct_tape", "snare", "empty_bottle", "raw_meat", "canned_food", "crowbar", "bandage", "knife", "axe", "rope", "cloth", "stone", "scrap_metal", "medkit", "chocolate", "water_bottle", "ration_pack", "antibiotics", "hide", "lockpick", "pistol", "winter_coat"]:
+		gs.add_card({"id": id}, true)
+	hud.refresh_from_state()
+	# 마우스 클릭 한 번은 지도에서도 한 번만 눌린다 (터치를 흉내 내도 두 번이 되지 않는다)
+	for i: int in range(4):
+		await process_frame
+	var taps: Array = []
+	var count_tap: Callable = func(coord: Vector2i) -> void: taps.append(coord)
+	map.tile_clicked.connect(count_tap)
+	var open_spot: Vector2 = Vector2(root.size) * Vector2(0.5, 0.55)
+	_send_pointer(&"down", open_spot, false)
+	await process_frame
+	_send_pointer(&"up", open_spot, false)
+	await process_frame
+	assert(taps.size() == 1, "한 번 누르면 한 번만 눌려야 함: %s" % [taps])
+	map.tile_clicked.disconnect(count_tap)
+	hud.toggle_log_expanded()
+	var screens: Array = [
+		["로그", func() -> void: pass, func() -> ScrollContainer: return hud._log_scroll],
+		["가방", func() -> void: hud.open_backpack_modal(), func() -> ScrollContainer: return hud._backpack_scroll],
+		["조합", func() -> void: hud.set_backpack_tab(hud.BACKPACK_TAB_CRAFT), func() -> ScrollContainer: return hud._backpack_scroll],
+		["유물", func() -> void: gs.RELIC_POOL.map(func(relic: Dictionary) -> void: gs.grant_relic(relic["id"])); hud.set_backpack_tab(hud.BACKPACK_TAB_RELIQUARY), func() -> ScrollContainer: return hud._backpack_reliquary_list_vbox.get_parent()],
+		["적 도감", func() -> void: hud.open_enemy_intel_modal(), func() -> ScrollContainer: return hud._enemy_intel_list_vbox.get_parent()],
+		["타일 도감", func() -> void: hud.open_tile_guide(&"plain"), func() -> ScrollContainer: return hud._enemy_intel_list_vbox.get_parent()],
+	]
+	for screen: Array in screens:
+		(screen[1] as Callable).call()
+		for i: int in range(4):
+			await process_frame
+		var scroll: ScrollContainer = (screen[2] as Callable).call()
+		var pan: Vector2 = map.get_pan_offset()
+		var picked: Array = [hud._backpack_selected_card_index, hud._backpack_selected_recipe_id, hud._enemy_intel_selected_id, hud._guide_terrain]
+		for is_touch: bool in [false, true]:
+			for spot: Vector2 in [Vector2(0.2, 0.5), Vector2(0.5, 0.7), Vector2(0.7, 0.9)]:
+				scroll.scroll_vertical = 0
+				await process_frame
+				var at: Vector2 = scroll.get_viewport_transform() * (scroll.global_position + scroll.size * spot)
+				_send_pointer(&"down", at, is_touch)
+				await process_frame
+				for step: int in range(1, 60): # 끝까지 간 뒤에도 계속 끈다
+					_send_pointer(&"move", at - Vector2(0.0, 40.0 * step), is_touch)
+				await process_frame
+				assert(scroll.scroll_vertical > 0, "%s: 끌면 목록이 움직여야 함 (터치 %s, %s)" % [screen[0], is_touch, spot])
+				_send_pointer(&"up", at - Vector2(0.0, 2360.0), is_touch)
+				await process_frame
+				assert(map.get_pan_offset() == pan and not map._is_pointer_down, "%s: 끄는 동안 지도가 움직이면 안 됨 (터치 %s)" % [screen[0], is_touch])
+		assert(picked == [hud._backpack_selected_card_index, hud._backpack_selected_recipe_id, hud._enemy_intel_selected_id, hud._guide_terrain], "%s: 끈 것을 누른 것으로 보면 안 됨" % screen[0])
+
+	# 제자리에서 떼면 고른다
+	hud.set_backpack_tab(hud.BACKPACK_TAB_USE)
+	hud.close_enemy_intel_modal()
+	hud._backpack_scroll.scroll_vertical = 0
+	hud.select_backpack_card(0)
+	for i: int in range(4):
+		await process_frame
+	var card: Control = hud._backpack_grid.get_child(1)
+	var index: int = int(String(card.name).get_slice("_", 1))
+	var center: Vector2 = card.get_viewport_transform() * card.get_global_rect().get_center()
+	_send_pointer(&"down", center, true)
+	await process_frame
+	_send_pointer(&"up", center + Vector2(3.0, 3.0), true)
+	await process_frame
+	assert(index != 0 and hud._backpack_selected_card_index == index, "누르면 카드를 골라야 함: %d" % index)
+	_free_board(board)
+	root.size = old_size
+	print("[PASS] 스크롤 목록 끌기와 지도 잠금 확인")
+
+
+func _send_pointer(kind: StringName, at: Vector2, is_touch: bool) -> void:
+	var event: InputEvent
+	if kind == &"move":
+		event = InputEventScreenDrag.new() if is_touch else InputEventMouseMotion.new()
+		event.relative = Vector2(0.0, -40.0)
+		if not is_touch:
+			event.button_mask = MOUSE_BUTTON_MASK_LEFT
+	else:
+		event = InputEventScreenTouch.new() if is_touch else InputEventMouseButton.new()
+		event.pressed = kind == &"down"
+		if not is_touch:
+			event.button_index = MOUSE_BUTTON_LEFT
+	event.position = at
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+# 저장도 기록도 없으면 쉬움이, 하나라도 있으면 보통이 먼저 골라져 있다
+func _test_first_time_difficulty(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var save_path: String = "user://smoke_first_time.json"
+	hud._main_menu_save_path = save_path
+	hud._run_history_path = "user://smoke_first_time_history.json"
+	_cleanup_file(save_path)
+	_cleanup_file(hud._run_history_path)
+	for path: String in ["", save_path, hud._run_history_path]:
+		if not path.is_empty():
+			var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+			file.store_string('[{"day": 3, "state": "game_over"}]')
+			file.close()
+		hud.request_new_game_from_menu()
+		assert(hud._new_game_difficulty == (&"easy" if path.is_empty() else &"normal"), "처음 고른 난이도가 다름: '%s' %s" % [path, hud._new_game_difficulty])
+		hud.cancel_new_game_dialog()
+		if not path.is_empty():
+			_cleanup_file(path)
+	_free_board(board)
+	print("[PASS] 처음 하는 사람의 기본 난이도 확인")
 
 
 # 정신력은 사치품(kind가 luxury인 물건)으로만 오른다. 표에 새 항목을 더할 때 실수로 어기지 않게 모두 훑는다

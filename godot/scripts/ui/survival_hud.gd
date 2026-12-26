@@ -102,6 +102,7 @@ const MAINTENANCE_FIRST_AID: StringName = &"first_aid"
 const MAINTENANCE_SALVAGE: StringName = &"salvage"
 const MAINTENANCE_IDS: Array[StringName] = [MAINTENANCE_COVER_TRACKS, MAINTENANCE_FIRST_AID, MAINTENANCE_SALVAGE]
 const MAINTENANCE_TRACES: int = 2
+const LIST_DRAG_DEADZONE: int = 8 # 이보다 많이 움직이면 누른 것이 아니라 끈 것으로 본다
 const TRACES_POPOVER_WIDTH: float = 640.0
 const DAY_POPOVER_WIDE_WIDTH: float = 1040.0 # 동료가 있을 때 두 단으로 나눈 날짜 창
 const SLEEP_POPOVER_WIDTH: float = 470.0
@@ -985,6 +986,8 @@ var _tile_card_preview_row: HBoxContainer = null
 
 func _ready() -> void:
 	_apply_mobile_frame_limit(false)
+	if not DisplayServer.is_touchscreen_available(): # 마우스로 끌어도 터치처럼 목록이 움직이게 한다
+		Input.emulate_touch_from_mouse = true
 	_user_settings = UserSettings.load_all(_settings_path)
 	_setup_audio()
 	_ensure_item_translations_loaded()
@@ -5307,7 +5310,7 @@ func _build_top_dock_bar() -> void:
 	_top_log_bar_box.name = "TopActivityLogBar"
 	_top_log_bar_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_top_log_bar_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_top_log_bar_box.mouse_filter = Control.MOUSE_FILTER_PASS
+	_top_log_bar_box.mouse_filter = Control.MOUSE_FILTER_STOP # 로그를 끌 때 뒤의 지도가 움직이지 않게 한다
 	_top_log_bar_box.add_theme_stylebox_override("panel", _panel_style_log_collapsed)
 	top_hbox.add_child(_top_log_bar_box)
 
@@ -5378,7 +5381,7 @@ func _build_top_dock_bar() -> void:
 	_top_log_extra_notice_row.add_child(_save_meta_label)
 
 	# 인플레이스 스크롤 컨테이너 (스크롤바 기본 표시: SCROLL_MODE_SHOW_ALWAYS)
-	_log_scroll = ScrollContainer.new()
+	_log_scroll = _create_scroll()
 	_log_scroll.name = "LogScrollContainer"
 	_log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_log_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
@@ -6467,9 +6470,8 @@ func _build_info_popover() -> void:
 	var items_title: Label = _create_kit_label("", 14, UiThemeB.COLOR_WOOD_DARK)
 	items_title.name = "PopoverItemsTitle"
 	_popover_items_box.add_child(items_title)
-	_popover_items_scroll = ScrollContainer.new()
+	_popover_items_scroll = _create_scroll()
 	_popover_items_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_popover_items_scroll.scroll_deadzone = 8
 	_popover_items_box.add_child(_popover_items_scroll)
 	_popover_items_list = VBoxContainer.new()
 	_popover_items_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -6700,10 +6702,9 @@ func _build_left_status_panel() -> void:
 	_tile_poi_row = _add_tile_section(tile_vbox, "icon_shelter")
 	_tile_poi_label = _create_label("", 11, COLOR_OK)
 	# 시설 설명은 아이콘 아래까지 창 전체 폭을 쓴다. 그래도 하단 버튼에 닿을 만큼 길면 이 부분만 밀어서 읽는다
-	_tile_site_scroll = ScrollContainer.new()
+	_tile_site_scroll = _create_scroll()
 	_tile_site_scroll.name = "TileSiteScroll"
 	_tile_site_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_tile_site_scroll.scroll_deadzone = 8
 	tile_vbox.add_child(_tile_site_scroll)
 	_tile_site_label = _create_label("", 11, COLOR_TEXT)
 	_tile_site_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -12359,7 +12360,7 @@ func _ensure_main_menu_overlay() -> void:
 	_bind_tr(hist_title, "ui.title.records_title", "🏅 생존 기록")
 	hist_vbox.add_child(hist_title)
 
-	var hist_scroll: ScrollContainer = ScrollContainer.new()
+	var hist_scroll: ScrollContainer = _create_scroll()
 	hist_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hist_scroll.custom_minimum_size = Vector2(0.0, 200.0)
 	hist_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -12586,11 +12587,20 @@ func request_new_game_from_menu() -> bool:
 		if bool(meta.get("valid", false)):
 			save_line = _tr("ui.save.existing", "기존 저장: %s · %d일차 · 체력 %d · 배낭 %d장", [str(GameStateScript.get_difficulty_preset(StringName(meta.get("difficulty", &"normal")))["label"]), int(meta.get("day", 1)), int(meta.get("hp", 100)), int(meta.get("card_count", 0))]) + "\n"
 	_new_game_confirm_body_label.text = ("%s새 게임을 시작하면 다음 자동 저장 때 덮어씁니다.\n" % save_line if has_save else "") + "이 난이도로 새 게임을 시작할까요?"
-	select_new_game_difficulty(&"normal")
+	select_new_game_difficulty(&"easy" if _is_first_time_player(save_path) else &"normal")
 	_style_new_game_dialog()
 	_new_game_confirm_layer.move_to_front()
 	_new_game_confirm_layer.visible = true
 	return false
+
+
+## 저장도 기록도 없으면 처음 하는 사람으로 본다.
+func _is_first_time_player(save_path: String) -> bool:
+	var paths: Array = [save_path, GameStateScript.get_backup_path(save_path)]
+	paths.append_array(range(GameStateScript.MANUAL_SAVE_SLOT_COUNT).map(get_manual_save_slot_path))
+	if paths.any(func(path: String) -> bool: return FileAccess.file_exists(path)):
+		return false
+	return _game_state == null or not _game_state.has_method("load_run_history") or (_game_state.call("load_run_history", _run_history_path) as Array).is_empty()
 
 
 func is_new_game_confirm_visible() -> bool:
@@ -14953,7 +14963,7 @@ func _ensure_backpack_modal() -> void:
 	grid_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_split.add_child(grid_holder)
 
-	_backpack_scroll = ScrollContainer.new()
+	_backpack_scroll = _create_scroll()
 	_backpack_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_backpack_scroll.custom_minimum_size = Vector2(0.0, 200.0)
 	_backpack_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -14991,7 +15001,7 @@ func _ensure_backpack_modal() -> void:
 	_backpack_reliquary_list_vbox = VBoxContainer.new()
 	_backpack_reliquary_list_vbox.add_theme_constant_override("separation", 6)
 	_backpack_reliquary_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var relic_scroll: ScrollContainer = ScrollContainer.new()
+	var relic_scroll: ScrollContainer = _create_scroll()
 	relic_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_backpack_reliquary_box.add_child(relic_scroll)
 	relic_scroll.add_child(_backpack_reliquary_list_vbox)
@@ -15041,7 +15051,7 @@ func _ensure_backpack_modal() -> void:
 	_backpack_preview_title_label.visible = false
 	detail_vbox.add_child(_backpack_preview_title_label)
 
-	var preview_scroll: ScrollContainer = ScrollContainer.new()
+	var preview_scroll: ScrollContainer = _create_scroll()
 	preview_scroll.name = "BackpackPreviewScroll"
 	preview_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	preview_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -15442,7 +15452,7 @@ func _fill_inventory_cards(is_inventory_empty: bool, card_limit: int) -> void:
 			"name": "UnifiedCardSlot_%d" % index, "card": card, "badge": "x%d" % int(entry["count"]) if int(entry["count"]) > 1 else "",
 			"selected": _selected_equip_slot.is_empty() and (entry["indices"] as Array).has(_backpack_selected_card_index), "warn": index >= card_limit, "ap": 0 if is_dismantle else _get_card_use_ap(card),
 		})
-		tile.gui_input.connect(_on_backpack_tile_gui_input.bind(index))
+		_connect_list_tap(tile, _on_backpack_tile_tapped.bind(index))
 		_backpack_grid.add_child(tile)
 
 
@@ -15464,10 +15474,7 @@ func _fill_craft_cards() -> void:
 			"name": "RecipeCard_%s" % recipe_id, "card": preview["output_card"], "title": str(preview["label"]),
 			"selected": recipe_id == _backpack_selected_recipe_id, "dimmed": not can_craft, "ap": int(preview.get("ap_cost", 0)),
 		})
-		tile.gui_input.connect(func(event: InputEvent) -> void:
-			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-				select_backpack_recipe(recipe_id)
-		)
+		_connect_list_tap(tile, func(_is_double: bool) -> void: select_backpack_recipe(recipe_id))
 		_backpack_grid.add_child(tile)
 	_refresh_backpack_materials()
 
@@ -16483,6 +16490,7 @@ func _refresh_backpack_reliquary_panel() -> void:
 		if GameStateScript.get_relic_tier(rid) != &"common":
 			card_style.border_color = tier_color
 		r_card.add_theme_stylebox_override("panel", card_style)
+		r_card.mouse_filter = Control.MOUSE_FILTER_PASS # 카드 위에서 끌어도 목록이 움직인다
 		var r_vbox: VBoxContainer = VBoxContainer.new()
 		r_vbox.add_theme_constant_override("separation", 2)
 		r_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -16621,19 +16629,42 @@ func _on_backpack_filter_pressed(category: StringName) -> void:
 	set_backpack_category_filter(category)
 
 
-func _on_backpack_tile_gui_input(event: InputEvent, card_index: int) -> void:
-	if event is InputEventMouseButton:
-		var mb: InputEventMouseButton = event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			# 폰에서는 두 번 탭이 double_click으로 오지 않는 경우가 있어 같은 카드를 빠르게 다시 누른 것도 함께 본다
-			var now: int = Time.get_ticks_msec()
-			var is_double: bool = mb.double_click or (_last_tapped_card_index == card_index and now - _last_card_tap_msec <= DOUBLE_TAP_MSEC)
-			_last_tapped_card_index = -1 if is_double else card_index
-			_last_card_tap_msec = now
-			if is_double:
-				_run_action_once(activate_backpack_card.bind(card_index))
-			else:
-				select_backpack_card(card_index)
+func _on_backpack_tile_tapped(is_double: bool, card_index: int) -> void:
+	# 폰에서는 두 번 탭이 double_click으로 오지 않는 경우가 있어 같은 카드를 빠르게 다시 누른 것도 함께 본다
+	var now: int = Time.get_ticks_msec()
+	is_double = is_double or (_last_tapped_card_index == card_index and now - _last_card_tap_msec <= DOUBLE_TAP_MSEC)
+	_last_tapped_card_index = -1 if is_double else card_index
+	_last_card_tap_msec = now
+	if is_double:
+		_run_action_once(activate_backpack_card.bind(card_index))
+	else:
+		select_backpack_card(card_index)
+
+
+## 모든 스크롤 창은 이 함수로 만든다. 조금 떨린 손가락은 누른 것으로 본다.
+func _create_scroll() -> ScrollContainer:
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.scroll_deadzone = LIST_DRAG_DEADZONE
+	return scroll
+
+
+## 스크롤 목록 안의 카드를 누를 수 있게 한다. 끌면 목록이 움직이고, 제자리에서 떼었을 때만 on_tap(두 번 눌렀는지)을 부른다.
+func _connect_list_tap(card: Control, on_tap: Callable) -> void:
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
+	var press: Dictionary = {}
+	card.gui_input.connect(func(event: InputEvent) -> void:
+		if not (event is InputEventMouseButton) or event.button_index != MOUSE_BUTTON_LEFT:
+			return
+		var at: Vector2 = card.get_global_transform() * event.position # 목록이 움직이면 카드 안의 위치는 그대로라서 화면 위치로 견준다
+		if event.pressed:
+			press.assign({"at": at, "is_double": event.double_click})
+		elif press.has("at"):
+			var is_tap: bool = at.distance_to(press["at"]) <= LIST_DRAG_DEADZONE
+			var is_double: bool = press["is_double"]
+			press.clear()
+			if is_tap:
+				on_tap.call(is_double)
+	)
 
 
 func _on_backpack_tab_use_pressed() -> void:
@@ -17192,7 +17223,7 @@ func _ensure_loot_dialog() -> void:
 	_loot_items_row.add_theme_constant_override("h_separation", 8)
 	_loot_items_row.add_theme_constant_override("v_separation", 6)
 	_loot_items_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_loot_items_scroll = ScrollContainer.new()
+	_loot_items_scroll = _create_scroll()
 	_loot_items_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_loot_items_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	loot_card_vbox.add_child(_loot_items_scroll)
@@ -17305,10 +17336,7 @@ func _refresh_loot_dialog() -> void:
 				)
 			)
 			var captured_cid: String = cid
-			card_p.gui_input.connect(func(ev: InputEvent):
-				if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-					toggle_loot_item_selection(captured_cid)
-			)
+			_connect_list_tap(card_p, func(_is_double: bool) -> void: toggle_loot_item_selection(captured_cid))
 			_loot_items_row.add_child(card_p)
 
 			var ihb: HBoxContainer = HBoxContainer.new()
@@ -18905,7 +18933,7 @@ func _build_combat_log_panel(arena_row: HBoxContainer) -> void:
 	_combat_modifier_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	log_vbox.add_child(_combat_modifier_label)
 	log_vbox.add_child(_create_hairline())
-	_combat_log_scroll = ScrollContainer.new()
+	_combat_log_scroll = _create_scroll()
 	_combat_log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_combat_log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	log_vbox.add_child(_combat_log_scroll)
@@ -19690,7 +19718,7 @@ func _ensure_enemy_intel_modal() -> void:
 	_enemy_intel_search_input.text_changed.connect(func(new_text: String): set_enemy_intel_search_query(new_text))
 	list_col.add_child(_enemy_intel_search_input)
 
-	var list_scroll: ScrollContainer = ScrollContainer.new()
+	var list_scroll: ScrollContainer = _create_scroll()
 	list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	list_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -19818,7 +19846,7 @@ func _ensure_enemy_intel_modal() -> void:
 	pat_hdr.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	pat_col.add_child(pat_hdr)
 
-	var pat_scroll: ScrollContainer = ScrollContainer.new()
+	var pat_scroll: ScrollContainer = _create_scroll()
 	pat_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	pat_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	pat_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -19935,7 +19963,7 @@ func _build_tile_guide_panel(parent: Control) -> void:
 	_tile_guide_traits_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_tile_guide_traits_label.add_theme_color_override("font_color", COLOR_TEXT)
 	_tile_guide_traits_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var traits_scroll: ScrollContainer = ScrollContainer.new()
+	var traits_scroll: ScrollContainer = _create_scroll()
 	traits_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	traits_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(traits_scroll)
@@ -19996,6 +20024,7 @@ func _refresh_tile_guide(terrains: Array[StringName]) -> void:
 			_guide_subject = &"tile"
 			_refresh_enemy_intel_modal.call_deferred() # 목록을 다시 만들므로 입력 처리가 끝난 뒤 바꾼다
 		)
+		row.mouse_filter = Control.MOUSE_FILTER_PASS # 목록을 끌어 넘길 수 있게 한다
 		_enemy_intel_list_vbox.add_child(row)
 	if _guide_subject != &"tile":
 		return
@@ -20136,10 +20165,7 @@ func _refresh_enemy_intel_modal() -> void:
 				)
 			)
 			var captured_id: String = eid
-			row_card.gui_input.connect(func(ev: InputEvent):
-				if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-					select_enemy_intel(captured_id)
-			)
+			_connect_list_tap(row_card, func(_is_double: bool) -> void: select_enemy_intel(captured_id))
 			_enemy_intel_list_vbox.add_child(row_card)
 
 			var row_hbox: HBoxContainer = HBoxContainer.new()

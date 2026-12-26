@@ -66,6 +66,7 @@ func setup(hud: Node) -> void:
 		_tab_row.add_child(button)
 
 	_scroll = ScrollContainer.new()
+	_scroll.scroll_deadzone = 8
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(_scroll)
