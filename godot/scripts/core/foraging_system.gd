@@ -721,6 +721,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 # - GDD [T-02] 확정 규칙에 따라 정지 상태 채집 시 40장 초과 적재(allow_overflow = true)를 기본 허용한다.
 # - mountain(동굴/주택 POI: GDD [M-04]) 및 water(인접 강/호수 취수·낚시: GDD [M-05])는
 #   통행 불가 타일이므로 현재 채집 불가로 두고 추후 별도 상호작용 규칙에서 확장한다.
+const EXTRA_COUNTS: Array[int] = [2, 3] # 관리자 화면에서 확률을 줄 수 있는, 한 번에 나오는 개수
 const FORAGE_TABLE: Dictionary = {
 	&"plain": {
 		"forageable": true,
@@ -994,6 +995,36 @@ static func get_map_events() -> Dictionary:
 
 static func get_event_checks() -> Dictionary:
 	return Tuning.table("check", EVENT_CHECKS)
+
+
+## 이 물건이 한 번에 몇 개 나오는지 정한다. 기본은 늘 1개이고, 관리자 화면에서 2개와 3개의 확률을 준다. 둘의 합이 100을 넘으면 많은 쪽이 먼저다.
+## source = "표/장소". 확률을 바꾸지 않았으면 난수를 쓰지 않아 같은 시드의 결과가 그대로다.
+func roll_drop_count(source: String, item_id: String) -> int:
+	var chances: Array = EXTRA_COUNTS.map(func(count: int) -> int: return int(Tuning.get_value("count/%s/%s/%d" % [source, item_id, count], 0)))
+	if chances.max() <= 0:
+		return 1
+	var roll: int = _rng.randi_range(1, 100)
+	for i: int in range(EXTRA_COUNTS.size() - 1, -1, -1):
+		if roll <= chances[i]:
+			return EXTRA_COUNTS[i]
+		roll -= chances[i]
+	return 1
+
+
+## 뽑은 물건과 같은 물건을 개수 확률만큼 늘려 돌려준다. 첫 장은 뽑은 카드 그대로다.
+func _expand_drop(card: Dictionary, source: String) -> Array[Dictionary]:
+	var cards: Array[Dictionary] = []
+	if card.is_empty(): # 모든 비중이 0인 표
+		return cards
+	for i: int in range(roll_drop_count(source, str(card.get("id", "")))):
+		cards.append(card if i == 0 else card.duplicate(true))
+	return cards
+
+
+static func _get_loot_source(terrain: StringName, poi_type: StringName) -> String:
+	if SpecialTiles.DROPS.has(poi_type):
+		return "special/%s" % poi_type
+	return "poi/%s" % poi_type if POI_DROP_TABLES.has(poi_type) else "forage/%s" % terrain
 
 
 static func get_forage_table() -> Dictionary:
@@ -1298,10 +1329,15 @@ func forage_at(
 	# 특수 타일은 한 번 훑을 때 1~2장이 나온다. 고대 거목은 늘 2장이고 가끔 유물도 준다
 	var bonus_cards: Array[Dictionary] = []
 	var found_relic: Dictionary = {}
+	var loot_source: String = _get_loot_source(terrain, poi_type)
+	for copy: Dictionary in _expand_drop(rolled_card, loot_source).slice(1):
+		if defer_card_add or bool(state.call("add_card", copy, allow_overflow)):
+			bonus_cards.append(copy)
 	if is_quiet_search and (special == SpecialTiles.GROVE or _rng.randf() < SpecialTiles.SEARCH_EXTRA_CHANCE):
 		var second: Dictionary = _roll_drop_card(terrain, poi_type, luck_pct, site_table)
-		if defer_card_add or bool(state.call("add_card", second, allow_overflow)):
-			bonus_cards.append(second)
+		for copy: Dictionary in _expand_drop(second, loot_source):
+			if defer_card_add or bool(state.call("add_card", copy, allow_overflow)):
+				bonus_cards.append(copy)
 	if is_quiet_search and special == SpecialTiles.GROVE and _rng.randf() < SpecialTiles.GROVE_RELIC_CHANCE and state.has_method("grant_relic"):
 		found_relic = state.call("grant_relic", SpecialTiles.GROVE_RELIC)
 		if found_relic.is_empty():
@@ -1392,9 +1428,9 @@ func deep_search_tile(coord: Vector2i, game_state_override: Node = null, forced_
 	if is_success:
 		var table: Array[Dictionary] = SpecialTiles.build_drop_table(Tuning.table("deep", SpecialTiles.DEEP_DROPS)[type])
 		for i: int in range(_rng.randi_range(SpecialTiles.DEEP_CARDS.x, SpecialTiles.DEEP_CARDS.y)):
-			cards.append(_roll_drop_card(terrain, SpecialTiles.to_poi(type), luck_pct, table))
+			cards.append_array(_expand_drop(_roll_drop_card(terrain, SpecialTiles.to_poi(type), luck_pct, table), "deep/%s" % type))
 	else:
-		cards.append(_roll_drop_card(terrain, SpecialTiles.to_poi(type), luck_pct))
+		cards.append_array(_expand_drop(_roll_drop_card(terrain, SpecialTiles.to_poi(type), luck_pct), _get_loot_source(terrain, SpecialTiles.to_poi(type))))
 	if not defer_card_add:
 		for card: Dictionary in cards:
 			state.call("add_card", card, true)

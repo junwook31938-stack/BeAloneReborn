@@ -15,6 +15,7 @@ const GEAR_FIELDS: Array = [
 	["strength_bonus", "ui.stat.strength", "근력", -5, 5], ["agility_bonus", "ui.stat.agility", "민첩", -5, 5], ["investigation_bonus", "ui.stat.investigation", "조사", -5, 5], ["finesse_bonus", "ui.stat.finesse", "손재주", -5, 5],
 	["vision_bonus", "ui.dev.gear_vision", "시야(칸)", 0, 5], ["flee_bonus_pct", "ui.derived.flee", "도주 확률", 0, 50],
 ]
+const LOOT_TABLES: Dictionary = {"poi": ForagingSystem.POI_DROP_TABLES, "special": SpecialTiles.DROPS, "deep": SpecialTiles.DEEP_DROPS}
 const ITEM_KEYS: Dictionary = {"hp": [-100, 100], "stress": [-100, 100], "hunger": [-100, 100], "thirst": [-100, 100], "infection": [-100, 100], "ap": [0, 10]} # 물건을 쓸 때 행동력은 늘기만 한다
 
 
@@ -42,6 +43,9 @@ static func get_limits(path: String) -> Array:
 			return [0, 999] if SpecialTiles.DROPS.has(keys[0]) and _is_item(last) else []
 		["deep", 2]:
 			return [0, 999] if SpecialTiles.DEEP_DROPS.has(keys[0]) and _is_item(last) else []
+		["count", 4]: # count/표/장소/물건/개수 = 한 번에 그만큼 나올 확률(%)
+			var is_place: bool = _is_forageable(keys[1]) if keys[0] == "forage" else LOOT_TABLES.has(keys[0]) and (LOOT_TABLES[keys[0]] as Dictionary).has(keys[1])
+			return [0, 100] if is_place and _is_item(keys[2]) and ForagingSystem.EXTRA_COUNTS.has(int(last)) and last == str(int(last)) else []
 		["scaling", 2]:
 			return [1, 100] if keys[0] == "start_day" and last in ["alert", "crisis"] else []
 		["enemy", 2]:

@@ -1563,8 +1563,8 @@ func trigger_forage() -> Dictionary:
 	var bonus_cards: Array = res.get("bonus_cards", []) as Array
 	if bool(res.get("card_deferred", false)) and not card_dict.is_empty():
 		present_loot_offer([card_dict] + bonus_cards, "채집 전리품")
-	for bonus_card: Dictionary in bonus_cards:
-		card_display += ", " + _get_item_display_name(bonus_card, true)
+	if not bonus_cards.is_empty():
+		card_display = _format_found_cards([card_dict] + bonus_cards)
 	_append_relic_log(res.get("added_relic", {}))
 	_append_log(
 		"채집",
@@ -1581,6 +1581,15 @@ func trigger_forage() -> Dictionary:
 		_try_run_map_event(coord_val, &"forage")
 	_handle_ironman_autosave(&"forage")
 	return res
+
+
+## 찾은 물건의 이름을 나열한다. 같은 물건은 ×개수로 묶는다.
+func _format_found_cards(cards: Array) -> String:
+	var counts: Dictionary = {} # 이름 -> 개수
+	for card: Dictionary in cards:
+		var item_name: String = _get_item_display_name(card, true)
+		counts[item_name] = int(counts.get(item_name, 0)) + 1
+	return ", ".join(counts.keys().map(func(item_name: String) -> String: return item_name if counts[item_name] == 1 else "%s ×%d" % [item_name, counts[item_name]]))
 
 
 ## 대기 중인, 적이 다가오는 이벤트를 띄운다. 띄웠거나 아직 대기 중이면 true.
@@ -11855,7 +11864,7 @@ func _on_forage_pressed() -> void:
 	var res: Dictionary = trigger_forage()
 	if bool(res.get("ok", false)):
 		var card_d: Dictionary = res.get("card", {}) as Dictionary
-		_show_action_result_feedback(_get_action_name("forage"), true, _tr("ui.action.gained", "%s 획득 (AP-%d)", [_get_item_display_name(card_d, true), int(res.get("ap_cost", 1))]))
+		_show_action_result_feedback(_get_action_name("forage"), true, _tr("ui.action.gained", "%s 획득 (AP-%d)", [_format_found_cards([card_d] + (res.get("bonus_cards", []) as Array)), int(res.get("ap_cost", 1))]))
 	else:
 		_show_action_result_feedback(_get_action_name("forage"), false, _format_survival_block_reason(StringName(res.get("reason", &""))))
 

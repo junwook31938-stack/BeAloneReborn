@@ -8308,6 +8308,49 @@ func _test_sanity_luxury_only(gs_script: GDScript, hud_script: GDScript) -> void
 	print("[PASS] 정신력은 사치품으로만 오르는지 확인")
 
 
+# 한 번에 나오는 개수: 기본은 1개이고, 관리자 화면에서 준 확률대로 2개와 3개가 나온다
+func _check_drop_counts(hud: Node, map: Node, gs: Node) -> void:
+	var forage: ForagingSystem = hud._ensure_foraging_system()
+	forage._rng.seed = 7
+	var rng_state: int = forage._rng.state
+	assert(forage.roll_drop_count("forage/forest", "branch") == 1 and forage._rng.state == rng_state, "바꾸지 않으면 1개이고 난수도 쓰지 않아야 함")
+	hud.set_tuning_value("count/forage/forest/branch/2", 60.0, 0.0)
+	hud.set_tuning_value("count/forage/forest/branch/3", 10.0, 0.0)
+	var counts: Dictionary = {1: 0, 2: 0, 3: 0}
+	for i: int in range(2000):
+		counts[forage.roll_drop_count("forage/forest", "branch")] += 1
+	assert(absi(counts[2] - 1200) < 100 and absi(counts[3] - 200) < 60, "2개 60%%, 3개 10%%여야 함: %s" % [counts])
+	assert(forage.roll_drop_count("forage/plain", "branch") == 1, "다른 지형은 그대로여야 함")
+	hud.set_tuning_value("count/forage/forest/branch/2", 100.0, 0.0)
+	hud.set_tuning_value("count/forage/forest/branch/3", 100.0, 0.0)
+	assert(forage.roll_drop_count("forage/forest", "branch") == 3, "합이 100을 넘으면 많은 쪽이 먼저여야 함")
+
+	# 실제 채집: 가방에 바로 넣을 때와 전리품 창으로 고를 때 모두 3개
+	var grid: HexGrid = forage._hex_grid
+	var coord: Vector2i = grid.player_coord
+	grid._tiles[coord]["terrain"] = &"forest"
+	grid._tiles[coord]["poi_type"] = &""
+	for item_id: String in ["wild_berry", "rope"]:
+		hud.set_tuning_value("forage/forest/drops/%s" % item_id, 0.0, 10.0)
+	for defer: bool in [false, true]:
+		gs.restore_ap(4)
+		var held: int = gs.count_cards_by_id("branch")
+		var res: Dictionary = forage.forage_at(coord, true, true, gs, defer)
+		assert(bool(res["ok"]) and (res["bonus_cards"] as Array).size() == 2 and res["bonus_cards"].all(func(card: Dictionary) -> bool: return card["id"] == "branch"), "나뭇가지 3개가 나와야 함: %s" % [res])
+		assert(gs.count_cards_by_id("branch") - held == (0 if defer else 3), "가방에 들어간 수가 다름")
+		assert(hud._format_found_cards([res["card"]] + res["bonus_cards"]).ends_with("×3"), "같은 물건은 개수로 묶어야 함")
+	while gs.count_cards_by_id("branch") > 0:
+		gs.remove_card_by_id("branch")
+
+	# 표에 없던 물건은 개수만 바꿔 두어도 화면에 남아 되돌릴 수 있다
+	hud.replace_balance_values({"count/forage/forest/medkit/2": 50.0})
+	var panel: DevPanel = hud._dev_panel_layer
+	DevPanel._picked["loot"] = 1
+	panel.show_tab("loot")
+	assert(panel._body.find_child("Balance_count_forage_forest_medkit_2", true, false) != null and panel._body.find_child("Balance_forage_forest_drops_medkit", true, false) != null, "개수만 바꾼 물건도 화면에 보여야 함")
+	hud.replace_balance_values({})
+
+
 func _test_tuning_code(gs_script: GDScript, hud_script: GDScript) -> void:
 	var board: Dictionary = _make_board(gs_script, hud_script)
 	var hud = board["hud"]
@@ -8325,10 +8368,13 @@ func _test_tuning_code(gs_script: GDScript, hud_script: GDScript) -> void:
 	var used: Dictionary = hud._ensure_foraging_system().use_card_at(0, gs)
 	assert(bool(used["ok"]) and gs.hunger == 70 and gs.infection > 0, "바꾼 음식 수치가 적용되어야 함: %d" % gs.hunger)
 
+	_check_drop_counts(hud, board["map"], gs)
+
 	# 왕복: 숫자, 확률, 물건 목록이 그대로 돌아온다
 	var values: Dictionary = {
 		"item/chocolate/stress": -30.0, "sleep_hunger": 12.0, "cold_ap_drop": 0.7, "event/supply_cache/choices/risky/relic": 0.35, "event/supply_cache/choices/risky/reward/cards": ["axe", "axe"],
 		"event/supply_cache/choices/risky/items/rope": 2.0, "enemy/zombie/reward_cards": [], "enemy/zombie/max_hp": 33.0, "gear/axe/weapon_bonus": 9.0, "forage/plain/drops/axe": 30.0, "scaling/start_day/alert": 4.0,
+		"count/forage/forest/branch/2": 60.0, "count/poi/tent/rope/3": 5.0, "count/special/hospital/bandage/2": 10.0, "count/deep/hospital/medkit/3": 100.0,
 		"special/hospital/axe": 7.0, "poi/tent/knife": 0.0, "enemy_share/zombie": 5.0, "check/supply_cache/dc": 9.0, "event/supply_cache/choices/risky/trap/chance": 0.5, "forage/plain/ap_cost": 2.0,
 	}
 	var code: String = TuningCode.encode(values)
@@ -8358,6 +8404,7 @@ func _test_tuning_code(gs_script: GDScript, hud_script: GDScript) -> void:
 	# 형식은 맞지만 이 버전에 없는 항목, 틀린 형식, 범위를 벗어난 값
 	var odd: Dictionary = {
 		"event/removed/weight": 5, "event/supply_cache/choices/removed/relic": 0.5, "event/supply_cache": 3, "event/supply_cache/choices": 3, "event/supply_cache/choices/safe/trap/chance": 0.5, "removed_param": 3, "": 1, "/": 1, "//////": 1,
+		"count/forage/forest/branch/1": 50, "count/forage/forest/branch/4": 50, "count/forage/forest/branch/02": 50, "count/forage/river/branch/2": 50, "count/forage/forest/removed_item/2": 50, "count/removed/forest/branch/2": 50, "count/deep/tent/rope/2": 50,
 		"item/removed/hp": 5, "item/canned_food/label": 5, "item/canned_food/hp": "많이", "enemy/zombie/reward_cards": 3, "enemy/raider/reward_cards": ["removed_item"], "enemy/feral_dog/reward_cards": [1, null], "enemy/zombie/attack": [1], "sleep_thirst": true, "gear/axe/warmth": 5, "gear/removed/warmth": 5, "scaling/start_day/calm": 2,
 		"sleep_hunger": 9999, "enemy/zombie/max_hp": -5, "item/chocolate/ap": -4, "event/supply_cache/choices/risky/items/rope": 0.4,
 	}
@@ -8384,6 +8431,11 @@ func _test_tuning_code(gs_script: GDScript, hud_script: GDScript) -> void:
 			assert(not panel._note.text.is_empty() and hangul.search(panel._note.text) == null, "%s 문구에 한국어가 남음: %s" % [locale, panel._note.text])
 		for label: Node in panel.find_children("*", "Label", true, false) + panel.find_children("*", "Button", true, false):
 			assert(hangul.search(tr(label.text)) == null, "%s 화면에 한국어가 남음: %s" % [locale, label.text])
+		for picked: int in range(32):
+			DevPanel._picked["loot"] = picked
+			panel.show_tab("loot")
+			for label: Node in panel._body.find_children("*", "Label", true, false):
+				assert(hangul.search(tr(label.text)) == null, "%s 얻는 물건 화면에 한국어가 남음: %s" % [locale, label.text])
 	hud.set_locale_code("ko")
 	hud.reset_balance_values()
 	hud.set_dev_mode(false)

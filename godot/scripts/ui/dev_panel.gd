@@ -164,9 +164,11 @@ func _build_loot_tab() -> void:
 	var prefix: String = "%s/%s" % [place[1], "/".join(place[3])]
 	var source: Variant = Tuning.read(place[2], PackedStringArray(place[3]))
 	var ids: Array = (source as Array).map(func(entry: Dictionary) -> String: return entry["id"]) if source is Array else (source as Dictionary).keys()
-	for path: String in _hud.get_balance_overrides():
-		if path.begins_with(prefix + "/") and not ids.has(path.get_file()) and ForagingSystem.load_items_table().has(path.get_file()):
-			ids.append(path.get_file())
+	var count_prefix: String = "count/%s/%s/" % [place[1], place[3][0]]
+	for path: String in _hud.get_balance_overrides(): # 표에 없던 물건은 비중이나 개수를 바꿔 둔 것만 보인다
+		var added_id: String = path.get_base_dir().get_file() if path.begins_with(count_prefix) else (path.get_file() if path.begins_with(prefix + "/") else "")
+		if not ids.has(added_id) and ForagingSystem.load_items_table().has(added_id):
+			ids.append(added_id)
 	var shares: Array[Callable] = []
 	var refresh: Callable = func() -> void:
 		for share: Callable in shares:
@@ -185,6 +187,12 @@ func _build_loot_tab() -> void:
 			share_label.text = "%.0f%%" % (get_weight.call(item_id) * 100.0 / maxf(total, 1.0)))
 	refresh.call()
 	_add_item_adder(_body, ids, func(item_id: String) -> void: _store("%s/%s" % [prefix, item_id], 10, 0))
+
+	_add_heading(_t("ui.dev.loot_count", "한 번에 나오는 개수의 확률(%) · 나머지는 1개"))
+	var grid: GridContainer = _add_grid()
+	for item_id: String in ids:
+		for count: int in ForagingSystem.EXTRA_COUNTS:
+			_add_number(grid, _t("ui.dev.loot_count_item", "%s %d개") % [tr(ForagingSystem.get_item_label(item_id, false)), count], "%s%s/%d" % [count_prefix, item_id, count], 0.0, 10)
 
 
 func _build_enemy_tab() -> void:
