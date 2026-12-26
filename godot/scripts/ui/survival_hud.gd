@@ -5328,7 +5328,7 @@ func _build_active_effects_tab() -> void:
 	# [ACTIVE EFFECTS 제목 · 스탯 보정 배지] + [효과 칩 최대 2개]
 	_ribbon_effects_col = VBoxContainer.new()
 	_ribbon_effects_col.name = "RibbonEffectsColumn"
-	_ribbon_effects_col.custom_minimum_size = Vector2(150.0, 0.0)
+	_ribbon_effects_col.custom_minimum_size = Vector2(136.0, 0.0)
 	_ribbon_effects_col.alignment = BoxContainer.ALIGNMENT_CENTER
 	_ribbon_effects_col.add_theme_constant_override("separation", 4)
 	ribbon_hbox.add_child(_ribbon_effects_col)
