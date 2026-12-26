@@ -1,5 +1,5 @@
 extends SceneTree
-## V2-19: 큰 원본 PNG를 가져올 때의 크기 제한과 밉맵 설정을 .import에 적용한다. 원본 PNG는 바꾸지 않는다.
+## V2-19: 큰 원본 PNG를 가져올 때의 크기 제한과 밉맵, 압축 설정을 .import에 적용한다. 원본 PNG는 바꾸지 않는다.
 ## .import 파일은 .gitignore 대상이라 저장소를 새로 받거나 .import가 다시 만들어지면 이 도구를 다시 실행해야 한다.
 ##   godot --headless --path . --script res://scripts/tools/apply_image_import_limits.gd [-- --dry-run]
 ##   godot --headless --path . --import
@@ -33,6 +33,8 @@ const RULES: Array[Array] = [
 	["res://assets/ui/bg_main_menu_b.png", 0, "배경"],
 	["res://assets/events/*.png", 0, "이벤트 그림"],
 ]
+# 손실 압축으로 담는 분류와 화질. 화면을 채우는 그림이라 무손실이면 APK에서 가장 큰 자리를 차지한다. 0.75는 종이 질감이 뭉개진다
+const LOSSY_QUALITY: Dictionary = {"이벤트 그림": 0.92}
 
 
 static func find_rule(path: String) -> Array:
@@ -69,6 +71,8 @@ func _initialize() -> void:
 		row[2] += target.x * target.y * 4.0 * 4.0 / 3.0
 		var text: String = FileAccess.get_file_as_string(import_path)
 		var updated: String = _set_param(_set_param(text, "process/size_limit", str(rule[1])), "mipmaps/generate", "true")
+		if LOSSY_QUALITY.has(rule[2]):
+			updated = _set_param(_set_param(updated, "compress/mode", "1"), "compress/lossy_quality", str(LOSSY_QUALITY[rule[2]]))
 		if updated == text:
 			continue
 		changed += 1
