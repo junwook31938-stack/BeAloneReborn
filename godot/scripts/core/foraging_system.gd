@@ -1514,7 +1514,7 @@ func _roll_drop_card(terrain: StringName, poi_type: StringName = &"", luck_pct: 
 	var state: Node = _resolve_game_state(null)
 	var gear_pct: int = int(state.call("get_gear_drop_pct")) if state != null and state.has_method("get_gear_drop_pct") else 100
 	for entry: Dictionary in table:
-		var is_gear: bool = GameStateScript.infer_equipment_slot({"id": entry["id"]}) in ["weapon", "armor"] and not GameStateScript.is_makeshift(entry["id"])
+		var is_gear: bool = (GameStateScript.infer_equipment_slot({"id": entry["id"]}) == "weapon" or GameStateScript.is_protective({"id": entry["id"]})) and not GameStateScript.is_makeshift(entry["id"])
 		var scale: int = gear_pct if is_gear else 100
 		entry["base_weight"] = int(entry.get("base_weight", entry.get("weight", 0))) * scale
 		entry["weight"] = int(entry.get("weight", 0)) * scale

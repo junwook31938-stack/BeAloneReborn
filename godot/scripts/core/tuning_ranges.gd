@@ -77,7 +77,7 @@ static func is_item_list(path: String) -> bool:
 
 ## 이 장비에서 바꿀 수 있는 수치
 static func get_gear_fields(id: String) -> Array:
-	var kinds: Array = [GameStateScript.GEAR_STATS[id]["slot"]] + (["firearm"] if GameStateScript.is_firearm(id) else [])
+	var kinds: Array = [GameStateScript.GEAR_STATS[id]["slot"]] + (["firearm"] if GameStateScript.is_firearm(id) else []) + (["armor"] if GameStateScript.is_protective({"id": id}) else [])
 	return GEAR_FIELDS.filter(func(spec: Array) -> bool: return spec.size() <= 5 or kinds.has(spec[5]))
 
 
