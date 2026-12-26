@@ -1,10 +1,16 @@
 class_name UiGlyph
 extends Control
 
-## 코드로 그리는 작은 단색 기호. 전용 그림이 없는 버튼·경고 카드에서 이모지 글꼴에 기대지 않고 쓴다.
+## 작은 단색 기호. 대부분 코드로 그리고, 가방 탭은 받은 그림을 쓴다. 전용 그림이 없는 버튼·경고 카드에서 이모지 글꼴에 기대지 않고 쓴다.
 
 const BRASS: Color = Color(0.722, 0.565, 0.302, 1.0)
 const BRASS_LIGHT: Color = Color(0.94, 0.80, 0.47, 1.0)
+const ICON_TEXTURES: Dictionary = { # 받은 그림을 쓰는 기호. 흰색 그림에 ink 색을 입힌다
+	&"tab_use": preload("res://art/ui/icons/tab_use.png"),
+	&"tab_craft": preload("res://art/ui/icons/tab_craft.png"),
+	&"tab_dismantle": preload("res://art/ui/icons/tab_dismantle.png"),
+	&"tab_relic": preload("res://art/ui/icons/tab_relic.png"),
+}
 
 var kind: StringName = &"" : set = set_kind
 var ink: Color = Color(0.243, 0.180, 0.133, 1.0) : set = set_ink
@@ -37,8 +43,11 @@ func _draw() -> void:
 	if kind == &"switch_on" or kind == &"switch_off":
 		_draw_switch(kind == &"switch_on")
 		return
-	# 모든 기호는 24x24 격자에 그리고 실제 크기로 늘린다.
 	var side: float = minf(size.x, size.y)
+	if ICON_TEXTURES.has(kind):
+		draw_texture_rect(ICON_TEXTURES[kind], Rect2((size - Vector2(side, side)) * 0.5, Vector2(side, side)), false, ink)
+		return
+	# 모든 기호는 24x24 격자에 그리고 실제 크기로 늘린다.
 	draw_set_transform((size - Vector2(side, side)) * 0.5, 0.0, Vector2.ONE * side / 24.0)
 	match kind:
 		&"moon": _draw_moon()
@@ -164,20 +173,6 @@ func _draw() -> void:
 			_line([Vector2(8, 7), Vector2(8, 4), Vector2(16, 4), Vector2(16, 7)])
 			_box(Rect2(5, 7, 14, 14))
 			_box(Rect2(8, 13, 8, 5))
-		&"craft":
-			_line([Vector2(4, 20), Vector2(15, 9)], ink, 3.0)
-			_line([Vector2(11, 5), Vector2(19, 13)], ink, 5.0)
-			_line([Vector2(4, 4), Vector2(9, 9)], ink, 2.2)
-			_line([Vector2(15, 15), Vector2(20, 20)], ink, 3.0)
-		&"split":
-			_line([Vector2(12, 3), Vector2(12, 9), Vector2(5, 15), Vector2(5, 20)], ink, 2.4)
-			_line([Vector2(12, 9), Vector2(19, 15), Vector2(19, 20)], ink, 2.4)
-			for at: Vector2 in [Vector2(12, 4), Vector2(5, 19), Vector2(19, 19)]:
-				draw_circle(at, 3.0, ink, true, -1.0, true)
-		&"relic":
-			draw_colored_polygon(PackedVector2Array([Vector2(7, 4), Vector2(17, 4), Vector2(22, 10), Vector2(12, 21.5), Vector2(2, 10)]), ink)
-			_line([Vector2(4, 10), Vector2(20, 10)], Color(1, 0.98, 0.92), 1.2)
-			_line([Vector2(9, 10), Vector2(12, 19), Vector2(15, 10), Vector2(12, 4.5), Vector2(9, 10)], Color(1, 0.98, 0.92), 1.2)
 		&"food":
 			draw_colored_polygon(PackedVector2Array([Vector2(3, 11), Vector2(21, 11), Vector2(18.5, 18), Vector2(14, 20.5), Vector2(10, 20.5), Vector2(5.5, 18)]), ink)
 			for x: float in [8.0, 12.0, 16.0]:
