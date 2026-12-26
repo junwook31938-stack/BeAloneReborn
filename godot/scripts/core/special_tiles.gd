@@ -72,18 +72,18 @@ const DEEP_GUARDS: Dictionary = {
 
 # 조용히 훑을 때 나오는 카드와 가중치. 연구소의 것은 ForagingSystem.POI_DROP_TABLES에 있다.
 const DROPS: Dictionary = {
-	GROVE: {"wild_herb": 45, "wild_berry": 35, "branch": 20},
+	GROVE: {"wild_herb": 45, "wild_berry": 35, "branch": 20, "binoculars": 10},
 	&"hospital": {"bandage": 25, "antibiotics": 20, "painkiller": 20, "disinfectant": 20, "medkit": 15, "syringe": 10},
 	MILITARY: {"ration_pack": 30, "ammo_box": 22, "bandage": 15, "smoke_bomb": 12, "signal_flare": 10, "pistol": 8, "energy_drink": 8, "helmet": 6, "chocolate": 5, "playing_cards": 4},
 	&"junkyard": {"empty_bottle": 28, "scrap_metal": 28, "cloth": 22, "duct_tape": 22, "hand_pump": 6, "iron_pipe": 8},
-	RADIO: {"radio_clue": 20, "scrap_metal": 25, "duct_tape": 20, "canned_food": 20, "signal_flare": 15, "flashlight": 10},
+	RADIO: {"radio_clue": 20, "scrap_metal": 25, "duct_tape": 20, "canned_food": 20, "flashlight": 10, "binoculars": 10},
 	VILLAGE: {"canned_food": 22, "water_bottle": 18, "ammo_box": 18, "rope": 14, "knife": 10, "axe": 10, "machete": 8, "pistol": 8, "chocolate": 6, "book": 5},
-	CONTAMINATED: {"mutation_sample": 35, "scrap_metal": 25, "cloth": 20, "disinfectant": 20},
+	CONTAMINATED: {"mutation_sample": 20, "scrap_metal": 25, "cloth": 20, "disinfectant": 20, "polluted_water": 10},
 }
 const DEEP_DROPS: Dictionary = {
 	&"hospital": {"medkit": 24, "antibiotics": 24, "syringe": 18, "painkiller": 12, "disinfectant": 12, "mutation_sample": 12},
 	MILITARY: {"ammo_box": 28, "ration_pack": 22, "pistol": 14, "shotgun": 10, "hunting_rifle": 10, "medkit": 10, "signal_flare": 6, "culture_reagent": 18, "bulletproof_vest": 9, "helmet": 8, "binoculars": 8},
-	LAB: {"antibiotics": 28, "syringe": 26, "medkit": 20, "purification_tablet": 14, "disinfectant": 12},
+	LAB: {"antibiotics": 28, "syringe": 26, "medkit": 20, "purification_tablet": 14, "disinfectant": 12, "culture_reagent": 5},
 	&"junkyard": {"scrap_metal": 26, "duct_tape": 24, "cloth": 18, "empty_bottle": 14, "rope": 10, "crowbar": 8, "iron_pipe": 8, "multitool": 8},
 	RADIO: {"radio_clue": 14, "signal_flare": 20, "duct_tape": 20, "scrap_metal": 20, "ration_pack": 14, "compass": 12, "binoculars": 10},
 	VILLAGE: {"ammo_box": 24, "shotgun": 12, "pistol": 12, "hunting_rifle": 10, "axe": 12, "ration_pack": 16, "medkit": 14, "culture_reagent": 10, "machete": 8, "bulletproof_vest": 5, "music_box": 5},
@@ -97,7 +97,7 @@ const TRACE_LABELS: Dictionary = {&"footprints": "발자국", &"skull": "해골 
 # 도감 문구. 첫 줄은 발견하면, 나머지는 겪으면 열린다. [겪은 일의 이름(GameState.discover_trait), 도감 문구]
 const TRAITS: Dictionary = {
 	HOT_SPRING: [["special:hot_spring", "들어가거나 자면 하루 한 번 체온이 가득 찹니다"]],
-	GROVE: [["special:ancient_grove", "약초와 열매를 한 번에 2장씩 얻습니다. 가끔 유물이 나옵니다"]],
+	GROVE: [["special:ancient_grove", "약초와 열매가 많고 한 번에 2장 이상 얻습니다. 가끔 유물이 나옵니다"]],
 	LOOKOUT: [["special:cliff_lookout", "처음 오르면 5칸 안이 모두 보입니다"], ["trace", "높은 곳에서는 3칸 안에 숨은 위험의 흔적이 보입니다"]],
 	WATERFALL: [["special:pure_waterfall", "들어가면 갈증이 모두 풀립니다. 빈 물병을 모두 깨끗한 물로 채울 수 있습니다"]],
 	&"hospital": [["special:hospital", "의약품이 많습니다. 수색할 때마다 감염이 조금 오릅니다"], ["deep:hospital", "심층 수색을 하면 소리를 듣고 좀비가 모여듭니다"]],

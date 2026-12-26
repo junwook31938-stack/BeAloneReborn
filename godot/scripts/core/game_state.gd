@@ -92,16 +92,16 @@ const BALANCE_PARAMS: Dictionary = {
 	"sleep_hunger": {"default": TURN_END_HUNGER_DRAIN, "min": 0, "max": 40, "step": 1, "tab": "survival"},
 	"sleep_thirst": {"default": TURN_END_THIRST_DRAIN, "min": 0, "max": 40, "step": 1, "tab": "survival"},
 	"enemy_cap_min": {"default": 6, "min": 1, "max": 20, "step": 1, "tab": "enemy"}, # HexGrid.ENEMY_CAP_MIN
-	"enemy_cap_max": {"default": 11, "min": 1, "max": 30, "step": 1, "tab": "enemy"}, # HexGrid.ENEMY_CAP_MAX
-	"enemy_spawn_per_turn": {"default": 2, "min": 0, "max": 10, "step": 1, "tab": "enemy"},
-	"move_spawn_pct": {"default": 10, "min": 0, "max": 100, "step": 5, "tab": "enemy"}, # ForagingSystem.MOVE_SPAWN_BASE_CHANCE
-	"wander_spawn_pct": {"default": 4, "min": 0, "max": 50, "step": 1, "tab": "enemy"},
+	"enemy_cap_max": {"default": 15, "min": 1, "max": 30, "step": 1, "tab": "enemy"}, # HexGrid.ENEMY_CAP_MAX
+	"enemy_spawn_per_turn": {"default": 3, "min": 0, "max": 10, "step": 1, "tab": "enemy"},
+	"move_spawn_pct": {"default": 15, "min": 0, "max": 100, "step": 5, "tab": "enemy"}, # ForagingSystem.MOVE_SPAWN_BASE_CHANCE
+	"wander_spawn_pct": {"default": 5, "min": 0, "max": 50, "step": 1, "tab": "enemy"},
 	"track_pct": {"default": 50, "min": 0, "max": 100, "step": 5, "tab": "survival"}, # HuntingSystem.TRACK_CHANCE
 	"cold_ap_drop": {"default": COLD_AP_BODY_TEMP_DROP, "min": 0, "max": 2, "step": 0.1, "tab": "survival"},
 	"campfire_ap": {"default": 1, "min": 0, "max": 4, "step": 1, "tab": "survival"}, # 성냥 없이 나뭇가지로 불을 피울 때
 	"overtime_hp": {"default": COMBAT_ZERO_AP_HP_PENALTY, "min": 0, "max": 90, "step": 1, "tab": "survival"}, # 기본값은 난이도 표의 zero_ap_hp_penalty
 	"overtime_hp_step": {"default": 10, "min": 0, "max": 50, "step": 1, "tab": "survival"},
-	"overtime_per_turn": {"default": 1, "min": 0, "max": 5, "step": 1, "tab": "survival"},
+	"overtime_per_turn": {"default": 2, "min": 0, "max": 5, "step": 1, "tab": "survival"},
 	"golden_chest_pct": {"default": HexGrid.GOLDEN_CHEST_PCT, "min": 0, "max": 20, "step": 0.1, "tab": "event"},
 	"crisis_interval": {"default": CrisisSystem.INTERVAL_DAYS, "min": 7, "max": 30, "step": 1, "tab": "enemy"},
 	"nest_interval": {"default": NestSystem.INTERVAL_DAYS, "min": 2, "max": 30, "step": 1, "tab": "enemy"},
@@ -175,23 +175,23 @@ const CONDITION_STAT_MODIFIERS: Dictionary = {
 }
 # 장비의 칸과 수치. 관리자 화면에서 바꿀 수 있으므로 직접 읽지 말고 get_gear_stats()로 읽는다. 카드에 같은 이름의 필드가 있으면 그 값을 우선한다.
 # 도구 칸에는 여기 적힌 것만 낀다. 성냥이나 횃불처럼 들고만 있으면 되는 물건은 장비가 아니다.
-# hit_penalty: 명중 판정에서만 뺀다. 도끼는 공격 +5지만 명중에는 +1만 더해져 단검(+2)보다 잘 빗나간다.
+# hit_penalty: 명중 판정에서만 뺀다. 도끼는 공격 +5지만 명중에는 +1만 더해져 단검(+3)보다 잘 빗나간다.
 # splash_pct: 맞히면 나머지 적에게 주는 피해 비율. first_shot_bonus: 전투의 첫 공격에 더하는 값
 const DEFAULT_WEAPON_BONUS: int = 2
 const DEFAULT_ARMOR_BONUS: int = 2
 # makeshift: 장비로 만든 것이 아니라 손에 쥐면 무기가 되는 재료. 직접 장착해야만 쓰고, 수리하지 않으며, 난이도별 장비 발견 비율을 따르지 않는다
 const GEAR_STATS: Dictionary = {
 	"stone": {"slot": "weapon", "weapon_bonus": 1, "makeshift": true},
-	"scrap_knife": {"slot": "weapon", "weapon_bonus": 1},
-	"knife": {"slot": "weapon", "weapon_bonus": 2},
-	"crowbar": {"slot": "weapon", "weapon_bonus": 2, "strength_bonus": 1},
-	"spear": {"slot": "weapon", "weapon_bonus": 3, "strength_bonus": 1},
+	"scrap_knife": {"slot": "weapon", "weapon_bonus": 2},
+	"knife": {"slot": "weapon", "weapon_bonus": 3},
+	"crowbar": {"slot": "weapon", "weapon_bonus": 3, "strength_bonus": 1},
+	"spear": {"slot": "weapon", "weapon_bonus": 3, "strength_bonus": 1, "agility_bonus": -1},
 	"iron_pipe": {"slot": "weapon", "weapon_bonus": 3},
 	"machete": {"slot": "weapon", "weapon_bonus": 4, "hit_penalty": 2},
-	"axe": {"slot": "weapon", "weapon_bonus": 5, "hit_penalty": 4},
+	"axe": {"slot": "weapon", "weapon_bonus": 5, "hit_penalty": 4, "agility_bonus": -1},
 	"pistol": {"slot": "weapon", "weapon_bonus": 6},
 	"shotgun": {"slot": "weapon", "weapon_bonus": 10, "splash_pct": 50, "reload_amount": 2}, # reload_amount: 탄약 상자 1개로 채우는 발수. 없으면 가득
-	"hunting_rifle": {"slot": "weapon", "weapon_bonus": 8, "first_shot_bonus": 3},
+	"hunting_rifle": {"slot": "weapon", "weapon_bonus": 8, "first_shot_bonus": 3, "agility_bonus": -1},
 	"winter_coat": {"slot": "armor", "defense_bonus": 1, "warmth": 8},
 	"rag_clothes": {"slot": "armor", "defense_bonus": 1},
 	"leather_vest": {"slot": "armor", "defense_bonus": 2},
@@ -243,9 +243,9 @@ const RELIC_POOL: Array[Dictionary] = [
 	{"id": "tool_belt", "tier": &"legendary", "name": "덜컹거리는 공구 벨트", "desc": "하루 AP +1 · 턴이 끝날 때 흔적이 1 덜 지워짐", "max_ap_bonus": 1, "traces_decay": -1},
 	{"id": "wire_gloves", "tier": &"rare", "name": "철사 감은 장갑", "desc": "근접 공격 +2 · 무기가 두 배로 닳음", "melee_attack": 2, "extra_wear": 1},
 	{"id": "rot_vial", "tier": &"legendary", "name": "부패액 병", "desc": "좀비의 공격 -2 · 밤마다 감염 +2 (29까지)", "zombie_attack_cut": 2, "night_infection": 2},
-	# 사람을 이긴 죄책감을 줄이는 유물
-	{"id": "prayer_beads", "tier": &"common", "name": "닳은 묵주", "desc": "사람을 이긴 죄책감 -50%", "guilt_cut_pct": 50},
-	{"id": "raider_mask", "tier": &"rare", "name": "약탈자의 가면", "desc": "사람을 이겨도 죄책감 없음 · 기호품의 정신력 회복 -4", "guilt_cut_pct": 100, "luxury_sanity": -4},
+	# 사람을 이긴 뒤의 죄책감을 줄이는 유물
+	{"id": "prayer_beads", "tier": &"common", "name": "닳은 묵주", "desc": "죄책감 -50%", "guilt_cut_pct": 50},
+	{"id": "raider_mask", "tier": &"rare", "name": "약탈자의 가면", "desc": "죄책감 없음 · 기호품의 정신력 회복 -4", "guilt_cut_pct": 100, "luxury_sanity": -4},
 	{"id": "steel_plate", "tier": &"legendary", "name": "찌그러진 철판", "desc": "방어 +2 · 민첩 -1", "defense_bonus": 2, "agility_bonus": -1},
 ]
 ## 낮은 등급부터. weight는 아직 없는 유물 하나하나가 뽑힐 비중이다. 처음에는 일반 66%, 희귀 29%, 전설 5%쯤이다.
@@ -428,7 +428,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.code_broken": "코드가 잘렸거나 글자가 바뀌었습니다. 전체를 다시 복사해 주세요. 지금 값은 그대로입니다.",
 		"ui.dev.tab_item": "음식·약",
 		"ui.dev.sleep_sanity": "안전한 잠의 정신력 회복",
-		"ui.dev.guilt_sanity": "사람을 이긴 죄책감(정신력)",
+		"ui.dev.guilt_sanity": "죄책감",
 		"ui.combat.guilt": "죄책감: 정신력 -%d (쓰러뜨린 사람 %d명)",
 		"ui.combat.guilt_none": "유물 덕분에 죄책감을 느끼지 않습니다",
 		"ui.log.item_noise": "소음 %d",
@@ -984,9 +984,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.rot_vial.name": "부패액 병",
 		"ui.relic.rot_vial.desc": "좀비의 공격 -2 · 밤마다 감염 +2 (29까지)",
 		"ui.relic.prayer_beads.name": "닳은 묵주",
-		"ui.relic.prayer_beads.desc": "사람을 이긴 죄책감 -50%",
+		"ui.relic.prayer_beads.desc": "죄책감 -50%",
 		"ui.relic.raider_mask.name": "약탈자의 가면",
-		"ui.relic.raider_mask.desc": "사람을 이겨도 죄책감 없음 · 기호품의 정신력 회복 -4",
+		"ui.relic.raider_mask.desc": "죄책감 없음 · 기호품의 정신력 회복 -4",
 		"ui.relic.steel_plate.name": "찌그러진 철판",
 		"ui.relic.steel_plate.desc": "방어 +2 · 민첩 -1",
 		"ui.terrain.city": "도시",
@@ -1233,7 +1233,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.trap": "지금 있는 칸에 덫을 놓습니다. 밟은 적이 다칩니다. 덫을 알아보는 적은 피해 갑니다.",
 		"ui.action.desc.trap_pick": "놓아 둔 덫을 거두어 가방에 넣습니다.",
 		"ui.action.desc.burn_nest": "횃불로 좀비 둥지를 태워 없앱니다. 더는 좀비가 나오지 않고 주변도 덜 위험해집니다.",
-		"ui.action.desc.overtime": "체력을 내고 행동력 1을 더 얻습니다. 행동력이 남아 있어도 쓸 수 있습니다. 여러 날 이어서 쓰면 체력이 더 많이 듭니다.",
+		"ui.action.desc.overtime": "체력을 내고 행동력 1을 더 얻습니다. 행동력이 남아 있어도 쓸 수 있습니다. 이어서 쓸수록 체력이 더 많이 듭니다.",
 		"ui.action.desc.trade": "이 칸에 있는 사람과 물건을 바꿉니다.",
 		"ui.action.desc.deep_search": "건물 안을 샅샅이 뒤져 물건을 많이 얻습니다. 한 곳에서 한 번만 할 수 있고 소리가 납니다.",
 		"ui.action.desc.radio": "통신탑을 켜 멀리까지 지도를 밝힙니다. 한 번만 쓸 수 있고 소리가 납니다.",
@@ -1269,7 +1269,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.missing_polluted_water": "오염된 물 필요",
 		"ui.reason.missing_campfire": "나뭇가지 2개 또는 성냥+나뭇가지",
 		"ui.reason.ap_full": "행동력이 가득함",
-		"ui.reason.overtime_used": "이번 턴에 이미 무리함",
+		"ui.reason.overtime_used": "이번 턴에는 더 무리할 수 없음",
 		"ui.reason.overtime_low_hp": "체력 부족",
 		"ui.reason.insufficient_ap": "AP 부족",
 		"ui.reason.missing_hex_grid": "맵 미연결",
@@ -1436,7 +1436,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.code_broken": "The code is cut off or altered. Copy the whole code again. Your values are unchanged.",
 		"ui.dev.tab_item": "Food & meds",
 		"ui.dev.sleep_sanity": "Sanity from safe sleep",
-		"ui.dev.guilt_sanity": "Guilt for defeating a person (Sanity)",
+		"ui.dev.guilt_sanity": "Guilt",
 		"ui.combat.guilt": "Guilt: Sanity -%d (people defeated: %d)",
 		"ui.combat.guilt_none": "Your relic keeps the guilt away",
 		"ui.log.item_noise": "noise %d",
@@ -1992,9 +1992,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.rot_vial.name": "Vial of Rot",
 		"ui.relic.rot_vial.desc": "Zombie attack -2 · infection +2 each night (up to 29)",
 		"ui.relic.prayer_beads.name": "Worn Rosary",
-		"ui.relic.prayer_beads.desc": "Guilt for defeating people -50%",
+		"ui.relic.prayer_beads.desc": "Guilt -50%",
 		"ui.relic.raider_mask.name": "Raider's Mask",
-		"ui.relic.raider_mask.desc": "No guilt for defeating people · -4 Sanity from comforts",
+		"ui.relic.raider_mask.desc": "No guilt · -4 Sanity from comforts",
 		"ui.relic.steel_plate.name": "Dented Steel Plate",
 		"ui.relic.steel_plate.desc": "Defense +2 · Agility -1",
 		"ui.terrain.city": "City",
@@ -2241,7 +2241,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.trap": "Set a trap on this tile. An enemy that steps on it is hurt. Some enemies notice traps and go around.",
 		"ui.action.desc.trap_pick": "Pick up your trap and put it back in the bag.",
 		"ui.action.desc.burn_nest": "Burn the zombie nest with a torch. No more zombies come from it and the area gets safer.",
-		"ui.action.desc.overtime": "Spend HP to gain 1 extra AP, even if you still have AP left. Doing it on days in a row costs more HP.",
+		"ui.action.desc.overtime": "Spend HP to gain 1 extra AP, even if you still have AP left. Each use in a row costs more HP.",
 		"ui.action.desc.trade": "Swap items with the people on this tile.",
 		"ui.action.desc.deep_search": "Search the whole building for many items. It works once per place and makes noise.",
 		"ui.action.desc.radio": "Switch on the tower to reveal a wide area of the map. It works once and makes noise.",
@@ -2277,7 +2277,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.missing_polluted_water": "Need polluted water",
 		"ui.reason.missing_campfire": "2 branches, or matches + branch",
 		"ui.reason.ap_full": "AP is full",
-		"ui.reason.overtime_used": "Already pushed on this turn",
+		"ui.reason.overtime_used": "Can't push on more this turn",
 		"ui.reason.overtime_low_hp": "Not enough HP",
 		"ui.reason.insufficient_ap": "Not enough AP",
 		"ui.reason.missing_hex_grid": "No map",
@@ -2444,7 +2444,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.code_broken": "コードが途中で切れているか、文字が変わっています。全体をもう一度コピーしてください。今の値はそのままです。",
 		"ui.dev.tab_item": "食べ物・薬",
 		"ui.dev.sleep_sanity": "安全な睡眠の精神力回復",
-		"ui.dev.guilt_sanity": "人を倒した罪悪感(精神力)",
+		"ui.dev.guilt_sanity": "罪悪感",
 		"ui.combat.guilt": "罪悪感: 精神力 -%d（倒した人 %d人）",
 		"ui.combat.guilt_none": "遺物のおかげで罪悪感を感じません",
 		"ui.log.item_noise": "騒音 %d",
@@ -3000,9 +3000,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.rot_vial.name": "腐敗液の瓶",
 		"ui.relic.rot_vial.desc": "ゾンビの攻撃 -2 · 毎晩感染 +2（29まで）",
 		"ui.relic.prayer_beads.name": "すり減ったロザリオ",
-		"ui.relic.prayer_beads.desc": "人を倒した罪悪感 -50%",
+		"ui.relic.prayer_beads.desc": "罪悪感 -50%",
 		"ui.relic.raider_mask.name": "略奪者の仮面",
-		"ui.relic.raider_mask.desc": "人を倒しても罪悪感なし · 嗜好品の精神力回復 -4",
+		"ui.relic.raider_mask.desc": "罪悪感なし · 嗜好品の精神力回復 -4",
 		"ui.relic.steel_plate.name": "へこんだ鉄板",
 		"ui.relic.steel_plate.desc": "防御 +2 · 敏捷 -1",
 		"ui.terrain.city": "都市",
@@ -3249,7 +3249,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.trap": "今いるマスに罠を置きます。踏んだ敵が傷つきます。罠に気づく敵は避けて通ります。",
 		"ui.action.desc.trap_pick": "置いた罠を回収してバッグに戻します。",
 		"ui.action.desc.burn_nest": "たいまつでゾンビの巣を焼き払います。ゾンビが出なくなり、周囲の危険も下がります。",
-		"ui.action.desc.overtime": "体力を払って行動力を1増やします。行動力が残っていても使えます。何日も続けると消費体力が増えます。",
+		"ui.action.desc.overtime": "体力を払って行動力を1増やします。行動力が残っていても使えます。続けて使うほど消費体力が増えます。",
 		"ui.action.desc.trade": "このマスにいる人と物を交換します。",
 		"ui.action.desc.deep_search": "建物の中をくまなく探して多くの物資を得ます。一か所で一度だけでき、音が出ます。",
 		"ui.action.desc.radio": "通信塔を起動して地図を広く明かします。一度だけ使え、音が出ます。",
@@ -3285,7 +3285,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.missing_polluted_water": "汚染水が必要",
 		"ui.reason.missing_campfire": "小枝2本、またはマッチ+小枝",
 		"ui.reason.ap_full": "行動力が満タン",
-		"ui.reason.overtime_used": "このターンはもう無理をした",
+		"ui.reason.overtime_used": "このターンはもう無理できない",
 		"ui.reason.overtime_low_hp": "体力不足",
 		"ui.reason.insufficient_ap": "AP不足",
 		"ui.reason.missing_hex_grid": "マップ未接続",
@@ -3753,7 +3753,7 @@ func _apply_cold_wave_chill(ap_spent: int) -> void:
 
 
 # ==============================================================================
-# 무리하기: 체력을 내고 AP 1을 더 얻는다. 행동력이 남아 있어도 미리 쓸 수 있고, 이때만 최대치를 넘는다. 연달은 턴에 쓰면 비용이 오르고, 한 턴 쉬면 처음 값으로 돌아온다
+# 무리하기: 체력을 내고 AP 1을 더 얻는다. 행동력이 남아 있어도 미리 쓸 수 있고, 이때만 최대치를 넘는다. 이어서 쓸 때마다(같은 턴이든 다음 턴이든) 비용이 오르고, 한 턴 쉬면 처음 값으로 돌아온다
 # ==============================================================================
 func _get_overtime_streak() -> int:
 	return overtime_streak if overtime_day >= day - 1 else 0

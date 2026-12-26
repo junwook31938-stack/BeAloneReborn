@@ -126,7 +126,7 @@ func _initialize() -> void:
     var sc_safe: Dictionary = sys.resolve_map_event(&"supply_cache", &"safe", forage_coord, &"move", gs)
     assert(bool(sc_safe["ok"]) and gs.get_card_count() == 0 and (sc_safe["noise"] as Dictionary).is_empty() and [gs.hp, gs.stress, gs.hunger, gs.thirst] == full, "열어보지 않으면 비용도 보상도 없어야 함")
     var sc_risky: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs)
-    assert(bool(sc_risky["ok"]) and gs.get_card_count() == 3 and [gs.hp, gs.stress, gs.hunger] == [full[0] - 6, full[1] + 3, full[2] - 3], "상자를 열면 적힌 비용만 들고 카드 3장을 얻어야 함")
+    assert(bool(sc_risky["ok"]) and gs.get_card_count() == 3 and [gs.hp, gs.stress, gs.hunger] == [full[0] - 9, full[1] + 3, full[2]], "상자를 열면 적힌 비용만 들고 카드 3장을 얻어야 함")
     gs.reset_state(false)
     # 대성공: 물건 하나 더, 유물 확률 두 배. 성공이 아니거나 6이 아니면 대성공이 아니다
     var great_meta: Dictionary = {"check": true, "reward": {"cards": ["cloth"], "pool": ["knife", "rope"]}, "relic": 0.1}
@@ -144,7 +144,7 @@ func _initialize() -> void:
     print("대성공 유물 횟수 (보통/대성공, 600번씩): %s" % [relic_hits])
     assert(relic_hits[1] > relic_hits[0] * 1.4, "대성공이면 유물 확률이 두 배여야 함: %s" % [relic_hits])
     var sc_trap: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs, true, true, true)
-    assert(gs.get_card_count() == 0 and gs.hp == full[0] - 22 and int(sc_trap["noise"]["size"]) == 2 and not str(sc_trap["trap_text"]).is_empty() and (sc_trap["added_relic"] as Dictionary).is_empty(), "함정이면 비용에 피해가 더해지고 얻는 것이 없어야 함")
+    assert(gs.get_card_count() == 0 and gs.hp == full[0] - 25 and int(sc_trap["noise"]["size"]) == 2 and not str(sc_trap["trap_text"]).is_empty() and (sc_trap["added_relic"] as Dictionary).is_empty(), "함정이면 비용에 피해가 더해지고 얻는 것이 없어야 함")
 
     # 소음 함정은 피할 수 없어 선택지가 하나다. 없는 이름을 넘겨도 그 하나로 처리한다
     gs.reset_state(false)

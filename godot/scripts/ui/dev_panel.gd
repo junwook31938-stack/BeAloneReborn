@@ -192,7 +192,7 @@ func _build_loot_tab() -> void:
 	var grid: GridContainer = _add_grid()
 	for item_id: String in ids:
 		for count: int in ForagingSystem.EXTRA_COUNTS:
-			_add_number(grid, _t("ui.dev.loot_count_item", "%s %d개") % [tr(ForagingSystem.get_item_label(item_id, false)), count], "%s%s/%d" % [count_prefix, item_id, count], 0.0, 10)
+			_add_number(grid, _t("ui.dev.loot_count_item", "%s %d개") % [tr(ForagingSystem.get_item_label(item_id, false)), count], "%s%s/%d" % [count_prefix, item_id, count], ForagingSystem.get_default_count_chance("%s/%s" % [place[1], place[3][0]], item_id, count), 10)
 
 
 func _build_enemy_tab() -> void:

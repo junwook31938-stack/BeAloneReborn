@@ -97,7 +97,7 @@ const ENEMY_INTEL_META: Dictionary = {
 		"threat_type": "감염체",
 		"habitats": "폐가, 평지, 도로",
 		"weakness": "둔중한 이동 — 장병기(창)와 원거리 견제에 취약",
-		"relic_hint": "처치 시 비상 식량·붕대 등 기초 보급품 확보",
+		"relic_hint": "처치 시 천 조각·오염수 드롭",
 	},
 	&"raider": {
 		"threat_type": "무장 약탈자",
@@ -115,7 +115,7 @@ const ENEMY_INTEL_META: Dictionary = {
 		"threat_type": "중형 감염체",
 		"habitats": "폐가, 폐허 도시, 보급 초소",
 		"weakness": "민첩 1 — 도주 보정 +2로 이탈·재정비에 유리",
-		"relic_hint": "고급 의료품(구급상자) 및 희귀 재료 드롭",
+		"relic_hint": "희귀 재료(변이 샘플) 드롭",
 	},
 	&"scavenger": {
 		"threat_type": "숲 약탈꾼",

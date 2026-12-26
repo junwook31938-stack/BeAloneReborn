@@ -281,7 +281,7 @@ func _initialize() -> void:
 	var stalker_preset: Dictionary = combat_script.get_enemy_preset(&"armored_stalker")
 	var stalker_rewards: Array = stalker_preset.get("reward_cards", []) as Array
 	assert(not stalker_rewards.is_empty(), "armored_stalker 보상 카드가 존재해야 함")
-	gs_loaded.add_card(stalker_rewards[0] as Dictionary, true) # medkit (HP+45, STR-6)
+	gs_loaded.add_card(stalker_rewards[0] as Dictionary, true) # canned_food (HP+4)
 
 	hud.set_game_state(gs_loaded)
 	hud.set_foraging_system(forage_sys)
@@ -293,9 +293,9 @@ func _initialize() -> void:
 
 	var loaded_med: Dictionary = gs_loaded.get_cards()[0] as Dictionary
 	var med_effect: Dictionary = forage_script.get_card_effect(loaded_med)
-	assert(str(loaded_med.get("id", "")) == "medkit" and str(med_effect.get("kind", "")) == "medicine", "보상 카드 kind 메타 왕복 실패")
+	assert(str(loaded_med.get("id", "")) == "canned_food" and str(med_effect.get("kind", "")) == "consumable", "보상 카드 kind 메타 왕복 실패")
 	var med_use: Dictionary = hud.trigger_use_card(0)
-	assert(bool(med_use.get("ok", false)) and gs_loaded.hp == 85 and gs_loaded.stress == 20 and gs_loaded.get_card_count() == 0, "로드된 medkit 사용 시 HP 40->85, 정신력 그대로, 소모 반영되어야 함")
+	assert(bool(med_use.get("ok", false)) and gs_loaded.hp == 44 and gs_loaded.stress == 20 and gs_loaded.get_card_count() == 0, "로드된 통조림 사용 시 HP 40->44, 정신력 그대로, 소모 반영되어야 함")
 	print("[PASS] 8. 전투 보상 카드 메타 세이브·로드 왕복 및 사용 확인")
 
 	# 9) HUD 2지선다 맵 이벤트 분기 적용 -> 세이브·로드 왕복 및 종료 상태 잠금 확인
@@ -1684,7 +1684,7 @@ func _initialize() -> void:
 	assert(bool(hud_b3.trigger_equip_selected_card(3).get("ok", false)), "도구 장착 실패")
 	var eq_bonuses: Dictionary = gs_b3.get_equipment_bonuses()
 	assert(int(eq_bonuses.get("equipped_count", 0)) == 3, "장비 3칸이 모두 장착되어야 함")
-	assert(int(eq_bonuses.get("weapon_bonus", 0)) == 3 and int(eq_bonuses.get("defense_bonus", 0)) == 2 and int(eq_bonuses.get("agility_bonus", 0)) == 1, "장비 보너스 합산 불일치")
+	assert(int(eq_bonuses.get("weapon_bonus", 0)) == 3 and int(eq_bonuses.get("defense_bonus", 0)) == 2 and int(eq_bonuses.get("agility_bonus", 0)) == 0, "장비 보너스(창 -1, 나침반 +1) 합산 불일치")
 
 	# 전투 중 인벤토리 공유(장비 보너스 연동 + 전투 중 배낭 열어 회복 아이템 사용 시 전투 세션 HP 동기화)
 	gs_b3.set_hp(60)
@@ -2216,15 +2216,15 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	gs.add_card({"id": "compass", "category": "tool"}, true)
 	gs.equip_card_at(0)
 	gs.equip_card_at(0)
-	assert(gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 3, "장비 장착 시 근력(한도 42)·민첩(3)이 반영되어야 함")
+	assert(gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 2, "장비 장착 시 근력(한도 42)·민첩(창 -1, 나침반 +1로 2)이 반영되어야 함")
 	gs.set_infection(60)
 	gs.set_infection(70)
-	assert(gs.get_effective_stat("agility") == 2, "감염 악화 민첩 -1은 1회만 적용되어야 함")
+	assert(gs.get_effective_stat("agility") == 1, "감염 악화 민첩 -1은 1회만 적용되어야 함")
 	var eq_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict())) as Dictionary
-	assert(gs.from_save_dict(eq_save, false) and gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 2, "로드 후 보정이 중복되면 안 됨")
+	assert(gs.from_save_dict(eq_save, false) and gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 1, "로드 후 보정이 중복되면 안 됨")
 	eq_save.erase("stat_source_modifiers")
 	eq_save.erase("stat_modifiers")
-	assert(gs.from_save_dict(eq_save, false) and gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 2, "구버전 세이브의 장비 보정이 새로 반영되어야 함")
+	assert(gs.from_save_dict(eq_save, false) and gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 1, "구버전 세이브의 장비 보정이 새로 반영되어야 함")
 	gs.set_infection(20)
 	gs.unequip_slot("weapon")
 	gs.unequip_slot("accessory")
@@ -2945,23 +2945,23 @@ func _test_spawn_pressure(gs_script: GDScript, hud_script: GDScript, forage_scri
 	foraging.set_traces_limit(6)
 	var here: Vector2i = Vector2i.ZERO
 
-	# 확률: 기본 10%, 도로 +5%p, 흔적 절반 이상 +5%p, 난이도 배율
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.10), "기본 확률은 10%여야 함")
+	# 확률: 기본 15%, 도로 +5%p, 흔적 절반 이상 +5%p, 난이도 배율
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.15), "기본 확률은 15%여야 함")
 	grid.set_tile_road(here, true)
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.15), "도로는 +5%p여야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.20), "도로는 +5%p여야 함")
 	foraging.traces = 2
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.15), "흔적이 절반 미만이면 그대로여야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.20), "흔적이 절반 미만이면 그대로여야 함")
 	foraging.traces = 3
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.20), "흔적이 절반 이상이면 +5%p여야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.25), "흔적이 절반 이상이면 +5%p여야 함")
 	gs.set_difficulty(&"hardcore")
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.20 * 1.3), "난이도 위협 배율을 곱해야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.25 * 1.3), "난이도 위협 배율을 곱해야 함")
 	gs.set_difficulty(&"normal")
 
 	# 1일차 금지, 경계값, 하루 1체, 다음 날 다시 가능
 	assert(foraging.try_move_spawn(here, gs, 0.0).is_empty(), "1일차에는 나타나면 안 됨")
 	gs.day = 2
-	assert(foraging.try_move_spawn(here, gs, 0.20).is_empty(), "확률 경계값과 같으면 나타나면 안 됨")
-	var first: Dictionary = foraging.try_move_spawn(here, gs, 0.1999)
+	assert(foraging.try_move_spawn(here, gs, 0.25).is_empty(), "확률 경계값과 같으면 나타나면 안 됨")
+	var first: Dictionary = foraging.try_move_spawn(here, gs, 0.2499)
 	assert(not first.is_empty() and grid.get_hostile_entities().size() == 1, "경계값 바로 아래면 1체가 나타나야 함")
 	var first_dist: int = hex_script.hex_distance(here, first["coord"])
 	assert(first_dist >= 2 and first_dist <= 4 and grid.get_visibility(first["coord"]) != hex_script.VisibilityState.VISIBLE and grid.get_terrain(first["coord"]) == &"forest", "2~4칸 밖 보이지 않는 숲에 나타나야 함")
@@ -3709,7 +3709,7 @@ func _check_admin_panel(hud: Node, gs: Node) -> void:
 	assert(int(ForagingSystem.get_event_weights_for_day(1)[&"supply_cache"]) == 0 and not ForagingSystem.has_map_event(&"removed_event"), "이벤트 비중이 바뀌고, 없어진 이벤트는 생기지 않아야 함")
 	var offer: Dictionary = forage.roll_map_event_offer(Vector2i.ZERO, &"move", &"supply_cache")
 	var risky: Dictionary = offer["choices"][&"risky"]
-	assert(risky["effect"] == {"stress": 3, "hunger": -3, "thirst": -9} and risky["items"] == {"rope": 1} and bool(risky["disabled"]) and int(offer["check_options"]["dc"]) == 9, "화면의 비용과 판정 목표가 바뀌어야 함: %s" % [risky])
+	assert(risky["effect"] == {"stress": 3, "thirst": -9} and risky["items"] == {"rope": 1} and bool(risky["disabled"]) and int(offer["check_options"]["dc"]) == 9, "화면의 비용과 판정 목표가 바뀌어야 함: %s" % [risky])
 	assert(forage.get_trap_chance(&"supply_cache", &"risky", gs) == 0.5, "함정 확률이 바뀌어야 함")
 	gs.add_card({"id": "rope"})
 	var thirst: int = gs.thirst
@@ -3823,10 +3823,10 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	print("[PASS] 49. Batch B 개발자 모드·수면 소모·체온 연동·턴 종료 조작·가방 설명·적 아이콘 확인")
 
 
-# 50) Batch C: 적 상한 6~11체, 숲으로 숨는 모습을 본 적의 추적·포기, 도구로 강 건너기
+# 50) Batch C: 적 상한 6~15체, 숲으로 숨는 모습을 본 적의 추적·포기, 도구로 강 건너기
 func _test_batch_c(gs_script: GDScript, hud_script: GDScript) -> void:
 	var hex_script: GDScript = load("res://scripts/core/hex_grid.gd")
-	assert(hex_script.get_enemy_cap(1) == 6 and hex_script.get_enemy_cap(30, 9) == 11, "적 상한은 6체에서 시작해 11체까지여야 함")
+	assert(hex_script.get_enemy_cap(1) == 6 and hex_script.get_enemy_cap(30, 9) == 15, "적 상한은 6체에서 시작해 15체까지여야 함")
 	var b: Dictionary = _make_board(gs_script, hud_script, 6)
 	var gs = b["gs"]
 	var grid = b["grid"]
@@ -5241,10 +5241,10 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 		gs.day = row[1]
 		assert(is_equal_approx(gs.get_enemy_stat_multiplier("enemy_hp_pct"), row[2]) and is_equal_approx(gs.get_enemy_stat_multiplier("enemy_attack_pct"), row[2]), "%s %d일차 배율 불일치" % [row[0], row[1]])
 		var foe: Dictionary = session_script.new({}, [{"preset": &"raider"}], gs, 1).enemies[0]
-		assert(foe["max_hp"] == roundi(24.0 * row[2]) and foe["attack"] == roundi(5.0 * row[2]) and dice_script.get_enemy_max_hp(&"raider", row[1], gs) == foe["max_hp"], "%s %d일차 적 능력치 불일치" % [row[0], row[1]])
+		assert(foe["max_hp"] == roundi(30.0 * row[2]) and foe["attack"] == roundi(5.0 * row[2]) and dice_script.get_enemy_max_hp(&"raider", row[1], gs) == foe["max_hp"], "%s %d일차 적 능력치 불일치" % [row[0], row[1]])
 
 	# 난이도별로 텐트에서 단검이 나오는 비율과 무기·방어구 효과
-	for row: Array in [[&"easy", 0.355, 3, 2], [&"normal", 0.2155, 2, 1], [&"hardcore", 0.161, 2, 1]]:
+	for row: Array in [[&"easy", 0.355, 4, 2], [&"normal", 0.2155, 3, 1], [&"hardcore", 0.161, 3, 1]]:
 		gs.set_difficulty(row[0])
 		var knives: int = 0
 		for i: int in range(3000):
@@ -5253,7 +5253,7 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 		assert(gs.get_gear_bonus({"id": "knife"}, "weapon_bonus") == row[2] and gs.get_gear_bonus({"id": "winter_coat"}, "defense_bonus") == row[3], "%s 장비 효과 불일치" % row[0])
 	gs.set_difficulty(&"normal")
 	gs.day = 1
-	for place: Array in [[&"ruins", &"", "axe"], [&"plain", &"windmill", "axe"], [&"plain", &"house", "scrap_knife"]]:
+	for place: Array in [[&"ruins", &"", "axe"], [&"plain", &"windmill", "axe"], [&"plain", &"windmill", "rope"]]:
 		var found: Dictionary = {}
 		for i: int in range(400):
 			found[forage._roll_drop_card(place[0], place[1])["id"]] = true
@@ -5279,7 +5279,7 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 			gs._cards[0]["durability"] = 9
 			hits += int(fight._do_player_attack(fight.enemies[0], int(fight.player["weapon_bonus"]), [] as Array[Dictionary])["hit"])
 		assert(absf(hits / 20.0 - shown[id][0]) < 4.0, "%s 명중률 표시와 실제가 다름: %d / %.1f" % [id, shown[id][0], hits / 20.0])
-	assert(shown["axe"][0] < shown["knife"][0] and shown["axe"][1] == shown["knife"][1] + 3, "도끼는 더 아프고 덜 맞아야 함: %s" % shown)
+	assert(shown["axe"][0] < shown["knife"][0] and shown["axe"][1] == shown["knife"][1] + 2, "도끼는 더 아프고 덜 맞아야 함: %s" % shown)
 
 	# 맞힐 때만 1씩 닳고, 부러지면 장비 칸과 근력 보너스가 사라지며 가방의 다음 무기로 싸운다
 	for equip: bool in [true, false]:
@@ -5287,7 +5287,7 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 		gs.add_card({"id": "spear", "category": "equipment", "durability": 2})
 		if equip:
 			gs.equip_card_at(0)
-		gs.add_card({"id": "knife", "category": "equipment"})
+		gs.add_card({"id": "knife" if equip else "scrap_knife", "category": "equipment"})
 		if not equip:
 			gs._cards.reverse() # 순서와 상관없이 더 센 창부터 쓴다
 		var fight = session_script.new({"hp": 100}, [{"preset": &"zombie", "hp": 90, "max_hp": 90}], gs, 5)
@@ -5305,12 +5305,12 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 				fight.execute_action(&"attack")
 			assert(gs.get_equipped_item("weapon").is_empty() and gs.get_effective_stat("strength") == 2, "부러진 창은 보너스와 함께 사라져야 함")
 			assert(fight.gear_wear.size() == 2 and bool(fight.gear_wear[0]["broken"]) and int(fight.gear_wear[0]["used"]) == 2 and fight.gear_wear[1]["card"]["id"] == "knife" and int(fight.gear_wear[1]["left"]) == 19, "무기별로 닳은 양을 나눠 적어야 함: %s" % [fight.gear_wear])
-			assert(int(fight.player["weapon_bonus"]) == 2 and _count_id(gs, "knife") == 1, "다음 무기로 이어서 싸워야 함")
+			assert(int(fight.player["weapon_bonus"]) == 3 and _count_id(gs, "knife") == 1, "다음 무기로 이어서 싸워야 함")
 		else:
 			fight.enemies[0]["next_intent"] = &"guard"
 			fight.set_forced_rolls([6, 1, 1])
 			fight.execute_action(&"attack")
-			assert(_count_id(gs, "knife") == 1 and gs.get_combat_weapon()["id"] == "spear" and int(gs.get_combat_weapon()["durability"]) == 1, "가방에서 꺼내 쓴 무기도 닳아야 함")
+			assert(_count_id(gs, "scrap_knife") == 1 and gs.get_combat_weapon()["id"] == "spear" and int(gs.get_combat_weapon()["durability"]) == 1, "가방에서 꺼내 쓴 무기도 닳아야 함")
 
 	# 전투 창과 전리품 창에 닳은 양을 보여 주고 저장에도 남는다
 	_clear_cards(gs)
@@ -7263,7 +7263,7 @@ func _test_event_choices(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.clear_cards()
 	gs.set_hp(4)
 	hud.present_map_event(forage.roll_map_event_offer(here, &"move", &"supply_cache"))
-	assert(hud.get_event_choice_button(&"risky").disabled and not hud.get_event_choice_button(&"safe").disabled and _get_label_texts(hud._event_choice_views[&"risky"]["detail"]).contains("부족: 체력 4/7"), "모자란 비용 표시 불일치: %s" % _get_label_texts(hud._event_choice_views[&"risky"]["detail"]))
+	assert(hud.get_event_choice_button(&"risky").disabled and not hud.get_event_choice_button(&"safe").disabled and _get_label_texts(hud._event_choice_views[&"risky"]["detail"]).contains("부족: 체력 4/10"), "모자란 비용 표시 불일치: %s" % _get_label_texts(hud._event_choice_views[&"risky"]["detail"]))
 	assert(not hud.trigger_resolve_map_event(&"risky")["ok"] and hud.has_pending_map_event() and gs.hp == 4, "모자라면 고를 수 없어야 함")
 	hud._clear_pending_map_event()
 	hud.present_map_event(forage.roll_map_event_offer(here, &"move", &"radio_clue"))
@@ -7336,7 +7336,7 @@ func _test_event_choices(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.present_map_event(forage.roll_map_event_offer(trap_spot, &"move", &"supply_cache"))
 	assert(hud._event_trap_label.text.contains("함정") and not hud._event_trap_label.text.contains("%"), "함정 확률은 적지 않아야 함")
 	var sprung: Dictionary = hud.trigger_resolve_map_event(&"risky")
-	assert(gs.hp == full_hp - 22 and gs.is_alive() and gs.get_card_count() == 0 and not sprung.has("check_result") and hud._popup_source_label.text == "함정!" and not hud._popup_item_row.visible, "함정 결과 불일치")
+	assert(gs.hp == full_hp - 25 and gs.is_alive() and gs.get_card_count() == 0 and not sprung.has("check_result") and hud._popup_source_label.text == "함정!" and not hud._popup_item_row.visible, "함정 결과 불일치")
 	hud._hide_combat_popup()
 	if hud.has_pending_map_event():
 		hud._clear_pending_map_event()
@@ -7717,13 +7717,12 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(grid.try_move_to(Vector2i.ZERO, gs) == false or gs.by_fire, "불로 돌아오면 다시 따뜻해야 함")
 	assert(CrisisSystem.describe(gs, CrisisSystem.get_crisis(gs, 15)).contains("체온 -0.3℃"), "한파 설명에 새 규칙이 있어야 함")
 
-	# 무리하기: 행동력이 남아도 최대치를 넘겨 얻고, 턴당 한 번, 연달아 쓰면 비싸지고 한 턴 쉬면 되돌아온다
+	# 무리하기: 행동력이 남아도 최대치를 넘겨 얻고, 턴당 두 번, 이어서 쓰면 비싸지고 한 턴 쉬면 되돌아온다
 	gs.reset_state(false)
 	hud.refresh_from_state()
 	var full_ap: int = gs.max_ap
 	assert(hud._overtime_button.visible and not hud._overtime_button.disabled and hud._overtime_button.get_index() == hud._dock_end_turn_button.get_index() + 1 and not hud.get_action_order().has("overtime"), "무리하기는 행동 줄이 아니라 턴 종료 오른쪽에 늘 있어야 함")
 	assert(bool(hud.trigger_overtime()["ok"]) and gs.current_ap == full_ap + 1 and gs.hp == 80 and hud._dock_ap_label.text == "%d/%d AP" % [full_ap + 1, full_ap], "행동력이 가득해도 하나 더 얻어야 함")
-	assert(hud._overtime_button.visible and hud._overtime_button.disabled, "이번 턴에 썼으면 보이되 눌리지 않아야 함")
 	gs.restore_ap(1)
 	assert(gs.current_ap == full_ap + 1, "다른 회복이 넘긴 행동력을 깎거나 더 늘리면 안 됨")
 	gs.consume_ap(1)
@@ -7743,17 +7742,19 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.refresh_from_state()
 	assert(hud._overtime_button.visible and not hud._overtime_button.disabled and (hud._action_rows["overtime"]["ap"] as Label).text == "체력 -20", "행동력 0이면 비용과 함께 나와야 함")
 	assert(bool(hud.trigger_overtime()["ok"]) and gs.current_ap == 1 and gs.hp == 80, "체력 20을 내고 AP 1을 얻어야 함")
+	assert(gs.get_overtime_hp_cost() == 30 and bool(hud.trigger_overtime()["ok"]) and gs.current_ap == 2 and gs.hp == 50, "같은 턴의 두 번째는 더 비싸야 함")
+	assert(hud._overtime_button.visible and hud._overtime_button.disabled, "이번 턴에 두 번 썼으면 보이되 눌리지 않아야 함")
 	gs.current_ap = 0
-	assert(gs.use_overtime()["reason"] == &"overtime_used" and gs.hp == 80, "한 턴에 한 번만 써야 함")
+	assert(gs.use_overtime()["reason"] == &"overtime_used" and gs.hp == 50, "한 턴에 두 번까지만 써야 함")
 	var saved: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
 	var loaded = gs_script.new()
-	assert(loaded.from_save_dict(saved, false) and loaded.get_overtime_block_reason() == &"overtime_used" and loaded.overtime_streak == 1, "저장해도 이어져야 함")
+	assert(loaded.from_save_dict(saved, false) and loaded.get_overtime_block_reason() == &"overtime_used" and loaded.overtime_streak == 2, "저장해도 이어져야 함")
 	saved.erase("overtime")
 	assert(loaded.from_save_dict(saved, false) and loaded.get_overtime_block_reason() == &"", "구버전 저장은 처음 상태여야 함")
 	loaded.free()
 	gs.day += 1
-	assert(gs.get_overtime_hp_cost() == 30, "연달아 쓰면 더 비싸야 함")
-	gs.hp = 30
+	assert(gs.get_overtime_hp_cost() == 40, "이어서 쓰면 더 비싸야 함")
+	gs.hp = 40
 	assert(gs.get_overtime_block_reason() == &"overtime_low_hp", "쓰면 죽을 체력에서는 막아야 함")
 	gs.day += 1
 	assert(gs.get_overtime_hp_cost() == 20 and gs.get_overtime_block_reason() == &"", "한 턴 쉬면 처음 값으로 돌아와야 함")
@@ -8237,8 +8238,8 @@ func _test_sanity_luxury_only(gs_script: GDScript, hud_script: GDScript) -> void
 		gs.apply_sleep_rest_recovery(gs.evaluate_sleep_zone({"risk_level": row[0]}))
 		assert(gs.stress == row[2], "%s 잠자리의 정신력이 다름: %d" % [row, gs.stress])
 	gs.set_dev_options(false, {})
-	# 사치품마다 쓰는 횟수와 회복량이 다르고, 어느 것도 초콜릿보다 흔하지 않다
-	for row: Array in [["coffee", 1, 8], ["book", 3, 5], ["playing_cards", 5, 4], ["music_box", 4, 10]]:
+	# 사치품마다 쓰는 횟수와 회복량이 다르고, 책 말고는 초콜릿보다 흔하지 않다
+	for row: Array in [["coffee", 1, 10], ["book", 3, 5], ["playing_cards", 5, 10], ["music_box", 4, 10]]:
 		while gs.get_card_count() > 0:
 			gs.remove_card_at(0)
 		gs.add_card({"id": row[0]}, true)
@@ -8265,7 +8266,7 @@ func _test_sanity_luxury_only(gs_script: GDScript, hud_script: GDScript) -> void
 	gs.add_card({"id": "music_box"}, true)
 	forage_noise.use_card_at(gs.get_card_count() - 1, gs)
 	assert(noises == [[&"item", 2]], "음악 상자는 소음 2를 내야 함: %s" % [noises])
-	for id: String in ["coffee", "book", "playing_cards", "music_box"]:
+	for id: String in ["coffee", "playing_cards", "music_box"]: # 책은 연구소에서 많이 나오게 정했다
 		assert(share[id] < share["chocolate"], "%s가 초콜릿보다 흔함: %s" % [id, share])
 	while gs.get_card_count() > 0:
 		gs.remove_card_at(0)
@@ -8316,7 +8317,17 @@ func _check_drop_counts(hud: Node, map: Node, gs: Node) -> void:
 	var forage: ForagingSystem = hud._ensure_foraging_system()
 	forage._rng.seed = 7
 	var rng_state: int = forage._rng.state
-	assert(forage.roll_drop_count("forage/forest", "branch") == 1 and forage._rng.state == rng_state, "바꾸지 않으면 1개이고 난수도 쓰지 않아야 함")
+	assert(forage.roll_drop_count("forage/forest", "rope") == 1 and forage._rng.state == rng_state, "확률이 없으면 1개이고 난수도 쓰지 않아야 함")
+	for source: String in ForagingSystem.DROP_COUNTS: # 표에 있는 장소와 물건에만 확률이 있어야 한다
+		var place: PackedStringArray = source.split("/")
+		var table: Dictionary = {"forage": ForagingSystem.FORAGE_TABLE, "poi": ForagingSystem.POI_DROP_TABLES, "special": SpecialTiles.DROPS, "deep": SpecialTiles.DEEP_DROPS}[place[0]]
+		var keys: PackedStringArray = PackedStringArray([place[1], "drops"] if place[0] == "forage" else [place[1]])
+		for item_id: String in ForagingSystem.DROP_COUNTS[source]:
+			assert(int(Tuning.read(table, keys + PackedStringArray([item_id]))) > 0, "나오지 않는 물건의 개수 확률: %s/%s" % [source, item_id])
+	var twos: int = 0
+	for i: int in range(2000):
+		twos += int(forage.roll_drop_count("forage/forest", "branch") == 2)
+	assert(absi(twos - 400) < 80, "숲의 나뭇가지는 기본 20%%로 2개여야 함: %d" % twos)
 	hud.set_tuning_value("count/forage/forest/branch/2", 60.0, 0.0)
 	hud.set_tuning_value("count/forage/forest/branch/3", 10.0, 0.0)
 	var counts: Dictionary = {1: 0, 2: 0, 3: 0}

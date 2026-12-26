@@ -253,8 +253,8 @@ var dynamic_expansion_enabled: bool = true
 
 # 적 출현량. 개발자 모드 밸런스 패널에서 바꿀 수 있다 (GameState.BALANCE_PARAMS)
 const ENEMY_CAP_MIN: int = 6
-const ENEMY_CAP_MAX: int = 11
-const ENEMY_SPAWN_PER_TURN: int = 2
+const ENEMY_CAP_MAX: int = 15
+const ENEMY_SPAWN_PER_TURN: int = 3
 const ENEMY_SPAWN_INFO: Dictionary = { # [이름, 위협]
 	&"zombie": ["좀비", "낮음"], &"raider": ["약탈꾼", "보통"], &"feral_dog": ["야생 들개", "낮음"], &"scavenger": ["방랑 약탈꾼", "보통"],
 	&"infected_brute": ["감염된 거구", "높음"], &"armored_stalker": ["장갑 추적자", "높음"], &"pack_alpha": ["무리 우두머리", "높음"],
@@ -265,13 +265,13 @@ const ENEMY_POOL_WEIGHTS: Array = [ # [시작하는 날, 종류별 비중]
 	[4, {&"zombie": 7, &"raider": 2, &"feral_dog": 2, &"scavenger": 1, &"infected_brute": 1, &"armored_stalker": 1, &"pack_alpha": 1}],
 	[20, {&"zombie": 7, &"raider": 2, &"feral_dog": 2, &"scavenger": 1, &"infected_brute": 2, &"armored_stalker": 2, &"pack_alpha": 1}],
 ]
-const ENEMY_SHARES: Dictionary = {&"zombie": 100, &"raider": 100, &"feral_dog": 100, &"scavenger": 100, &"infected_brute": 100, &"armored_stalker": 100, &"pack_alpha": 100} # 위 비중에 곱하는 비율(%). 관리자 화면에서 바꾼다
+const ENEMY_SHARES: Dictionary = {&"zombie": 110, &"raider": 90, &"feral_dog": 100, &"scavenger": 80, &"infected_brute": 30, &"armored_stalker": 50, &"pack_alpha": 50} # 위 비중에 곱하는 비율(%). 관리자 화면에서 바꾼다
 const TRACKER_POOL: Array[Dictionary] = [ # 흔적을 따라오는 적
 	{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
 	{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
 	{"type": &"scavenger", "label": "방랑 약탈꾼", "threat": "보통"},
 ]
-const WANDER_SPAWN_CHANCE: float = 0.04 # 새로 밝혀지는 칸에 배회하는 적이 있을 확률
+const WANDER_SPAWN_CHANCE: float = 0.05 # 새로 밝혀지는 칸에 배회하는 적이 있을 확률
 const WANDER_SPAWN_FIRST_DAY: int = 2
 const ENEMY_DETECT_RANGE: int = 3
 const LAST_SEEN_SEARCH_STEPS: int = 12 # 목격한 숲까지 걸어갈 수 있는지 찾아보는 최대 걸음 수
@@ -1311,7 +1311,7 @@ func is_spawn_blocked(coord: Vector2i) -> bool:
 	return has_tile_campfire(coord) or traders.has(coord)
 
 
-## 맵 위 적 상한 (일차·흔적에 따라 6~11체 × 난이도). 모든 스폰이 함께 지킨다.
+## 맵 위 적 상한 (일차·흔적에 따라 6~15체 × 난이도). 모든 스폰이 함께 지킨다.
 static func get_enemy_cap(day: int, traces_level: int = 0, density_mult: float = 1.0, cap_min: int = ENEMY_CAP_MIN, cap_max: int = ENEMY_CAP_MAX) -> int:
 	var base_cap: int = clampi(cap_min + int((maxi(1, day) - 1) / 2) + (1 if traces_level >= 6 else 0), cap_min, maxi(cap_min, cap_max))
 	return maxi(1, roundi(float(base_cap) * density_mult))
@@ -1340,7 +1340,7 @@ static func _get_enemy_pool(cur_day: int) -> Array[Dictionary]:
 		if cur_day >= int(stage[0]):
 			weights = stage[1]
 	var shares: Dictionary = Tuning.table("enemy_share", ENEMY_SHARES)
-	if shares != ENEMY_SHARES: # 관리자 화면에서 종류별 비율(%)을 바꿨다
+	if shares.values().any(func(share: float) -> bool: return share != 100.0):
 		var scaled: Dictionary = {}
 		for type: StringName in weights:
 			scaled[type] = roundi(float(weights[type]) * float(shares[type]) / 10.0)
