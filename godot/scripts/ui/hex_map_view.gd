@@ -21,6 +21,15 @@ const PAN_SEC: float = 0.35
 const PLAYER_PIECE_PATH: String = "res://art/enemies/piece_player.png"
 const PLAYER_RING_PATH: String = "res://art/pieces/base_ring_player.png"
 const PLAYER_PIECE_SCALE: float = 1.49
+const COMPANION_PIECE_SCALE: float = 0.80
+const COMPANION_PIECES: Dictionary = { # [전용 그림, 그림이 올 때까지 빌려 쓰는 말]
+	"dog": ["res://art/enemies/piece_companion_dog.png", "res://art/enemies/piece_hound.png"],
+	"stranger": ["res://art/enemies/piece_companion_stranger.png", PLAYER_PIECE_PATH],
+	"family": ["res://art/enemies/piece_companion_family.png", PLAYER_PIECE_PATH],
+	"sender": ["res://art/enemies/piece_companion_stranger.png", PLAYER_PIECE_PATH],
+	"pilot": ["res://art/enemies/piece_companion_pilot.png", PLAYER_PIECE_PATH],
+}
+const COMPANION_SPOTS: Array[Vector2] = [Vector2(-0.50, 0.12), Vector2(0.50, 0.12), Vector2(-0.42, -0.30), Vector2(0.42, -0.30)] # 칸 크기에 대한 비율
 const GROUP_ICON_MAX: int = 4 # 한 칸에 모인 적의 얼굴은 여기까지 그리고 나머지는 +n으로 줄인다
 const ENEMY_PIECE_SCALE: float = 1.39
 const SIGHTING_ALPHA: float = 0.46 # 마지막으로 본 칸에 남는 적의 흔적. 날이 지날수록 옅어진다
@@ -1011,6 +1020,7 @@ func _draw() -> void:
 			draw_arc(player_pos, hex_size * 0.42, 0.0, TAU, 24, COLOR_COVER_RING, 2.4, true)
 		var p_piece_tex: Texture2D = _load_board_piece_texture(PLAYER_PIECE_PATH)
 		var p_ring_tex: Texture2D = _load_board_piece_texture(PLAYER_RING_PATH)
+		_draw_companions(player_pos)
 		if p_piece_tex != null:
 			_draw_board_miniature_piece(player_pos, p_piece_tex, p_ring_tex, hex_size * PLAYER_PIECE_SCALE, 1.0)
 		else:
@@ -1249,6 +1259,17 @@ func _resolve_enemy_board_ring_path(threat_label: String, ent_type: String) -> S
 	if t.contains("보통") or t == "medium" or k == "raider" or k == "scavenger":
 		return "res://art/pieces/base_ring_medium.png"
 	return "res://art/pieces/base_ring_low.png"
+
+
+## 함께 다니는 동료를 플레이어 말 옆에 작게 세운다. 전용 그림 파일이 없으면 다른 말을 빌려 쓴다.
+func _draw_companions(player_pos: Vector2) -> void:
+	var members: Array = CompanionSystem.get_members(_game_state)
+	for i: int in range(members.size()):
+		var paths: Array = COMPANION_PIECES[members[i]["id"]]
+		var tex: Texture2D = _load_board_piece_texture(paths[0])
+		if tex == null:
+			tex = _load_board_piece_texture(paths[1])
+		_draw_board_miniature_piece(player_pos + COMPANION_SPOTS[i] * hex_size, tex, null, hex_size * COMPANION_PIECE_SCALE)
 
 
 func _draw_board_miniature_piece(

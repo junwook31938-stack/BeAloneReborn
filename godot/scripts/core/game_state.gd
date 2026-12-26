@@ -843,6 +843,30 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.survival.title": "목표 기간 생존",
 		"ui.ending.rescue.title": "군인 구출",
 		"ui.ending.survivors.title": "생존자 팀 합류",
+		"ui.ending.settlement.title": "생존자 그룹 결성",
+		"ui.ending.settlement.body": "네 사람이 한 지붕 아래 불을 피웁니다. 떠돌던 날은 끝났고, 이곳이 새로운 마을의 첫 집입니다.",
+		"ui.ending.settlement.gather": "함께 다닐 사람 %d/%d · %d일부터 식량 %d개로 시작",
+		"ui.ending.settlement.hold": "세 사람과 %d일 더 버티면 됩니다",
+		"ui.companion.title": "함께 다니는 동료",
+		"ui.companion.dog": "개",
+		"ui.companion.stranger": "길잡이",
+		"ui.companion.family": "수레꾼",
+		"ui.companion.sender": "편지 주인",
+		"ui.companion.pilot": "조종사",
+		"ui.companion.line_fed": "%s: %d일 뒤 식량 1개",
+		"ui.companion.line_tonight": "%s: 오늘 밤 식량 1개",
+		"ui.companion.line_hungry": "%s: 굶고 있음. 오늘 밤도 못 먹으면 떠남",
+		"ui.companion.risk": "사람 %d명: 실수로 소리 낼 확률 +%d%%, 도주하면 %d%% 확률로 한 명을 잃음",
+		"ui.companion.ate": "%s: %s 1개를 먹음",
+		"ui.companion.hungry": "%s: 먹을 것이 없어 굶음. 하루 더 굶으면 떠남",
+		"ui.companion.left": "%s: 굶주려 떠남",
+		"ui.companion.broken": "사람이 모자라 함께 버티던 날이 끝났습니다",
+		"ui.companion.held": "함께 버티기: %d일 남음",
+		"ui.companion.lost": "%s: 도망치다 흩어짐",
+		"ui.combat.log_assist": "%s → %s: 피해 %d",
+		"ui.combat.log_assist_kill": "%s → %s: 피해 %d, 처치",
+		"ui.combat.assist_total": "동료 도움: 피해 %d",
+		"ui.noise.cause.companions": "동료들의 말소리",
 		"ui.ending.vaccine.title": "백신 개발",
 		"ui.ending.hulk.title": "헐크화",
 		"ui.ending.survival.body": "얼어붙었던 땅에 따뜻한 바람이 돌아왔습니다. 몰려들던 좀비들도 하나둘 멈춰 섰습니다. 세계는 안정을 되찾았고, 당신은 끝까지 살아남았습니다.",
@@ -1778,6 +1802,30 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.survival.title": "Survived to the Goal",
 		"ui.ending.rescue.title": "Military Rescue",
 		"ui.ending.survivors.title": "Joined the Survivors",
+		"ui.ending.settlement.title": "Founded a Survivor Group",
+		"ui.ending.settlement.body": "Four people light a fire under one roof. The wandering is over, and this is the first house of a new village.",
+		"ui.ending.settlement.gather": "People with you %d/%d · from day %d, costs %d food",
+		"ui.ending.settlement.hold": "Hold out %d more days with all three",
+		"ui.companion.title": "Companions",
+		"ui.companion.dog": "Dog",
+		"ui.companion.stranger": "Guide",
+		"ui.companion.family": "Cart hauler",
+		"ui.companion.sender": "Letter keeper",
+		"ui.companion.pilot": "Pilot",
+		"ui.companion.line_fed": "%s: eats 1 food in %d days",
+		"ui.companion.line_tonight": "%s: eats 1 food tonight",
+		"ui.companion.line_hungry": "%s: starving. Leaves if unfed tonight",
+		"ui.companion.risk": "%d people: accidental noise +%d%%, and fleeing has a %d%% chance to lose one",
+		"ui.companion.ate": "%s: ate 1 %s",
+		"ui.companion.hungry": "%s: nothing to eat. Leaves after one more night",
+		"ui.companion.left": "%s: left, starving",
+		"ui.companion.broken": "Too few people. Your stand together is over",
+		"ui.companion.held": "Holding out: %d days left",
+		"ui.companion.lost": "%s: lost while fleeing",
+		"ui.combat.log_assist": "%s → %s: %d damage",
+		"ui.combat.log_assist_kill": "%s → %s: %d damage, killed",
+		"ui.combat.assist_total": "Companions dealt %d",
+		"ui.noise.cause.companions": "Companions talking",
 		"ui.ending.vaccine.title": "Vaccine Developed",
 		"ui.ending.hulk.title": "Mutation",
 		"ui.ending.survival.body": "Warm winds have returned to the frozen land. One by one, the zombies have gone still. The world is stable again, and you survived to see it.",
@@ -2713,6 +2761,30 @@ const I18N_TABLE: Dictionary = {
 		"ui.ending.survival.title": "目標期間の生存",
 		"ui.ending.rescue.title": "軍の救出",
 		"ui.ending.survivors.title": "生存者チームに合流",
+		"ui.ending.settlement.title": "生存者グループ結成",
+		"ui.ending.settlement.body": "四人が一つ屋根の下で火を起こす。さまよう日々は終わり、ここが新しい村の最初の家になる。",
+		"ui.ending.settlement.gather": "同行する人 %d/%d · %d日目から食料%d個で開始",
+		"ui.ending.settlement.hold": "三人とあと%d日耐えればよい",
+		"ui.companion.title": "同行する仲間",
+		"ui.companion.dog": "犬",
+		"ui.companion.stranger": "案内人",
+		"ui.companion.family": "荷車引き",
+		"ui.companion.sender": "手紙の主",
+		"ui.companion.pilot": "操縦士",
+		"ui.companion.line_fed": "%s: %d日後に食料1個",
+		"ui.companion.line_tonight": "%s: 今夜食料1個",
+		"ui.companion.line_hungry": "%s: 空腹。今夜も食べられなければ去る",
+		"ui.companion.risk": "人 %d人: うっかり音を立てる確率 +%d%%、逃走時に%d%%で一人を失う",
+		"ui.companion.ate": "%s: %sを1個食べた",
+		"ui.companion.hungry": "%s: 食べ物がなく空腹。もう一晩続くと去る",
+		"ui.companion.left": "%s: 空腹で去った",
+		"ui.companion.broken": "人が足りず、共に耐える日々は終わった",
+		"ui.companion.held": "共に耐える: 残り%d日",
+		"ui.companion.lost": "%s: 逃走中にはぐれた",
+		"ui.combat.log_assist": "%s → %s: ダメージ%d",
+		"ui.combat.log_assist_kill": "%s → %s: ダメージ%d、撃破",
+		"ui.combat.assist_total": "仲間の助け: ダメージ%d",
+		"ui.noise.cause.companions": "仲間の話し声",
 		"ui.ending.vaccine.title": "ワクチン開発",
 		"ui.ending.hulk.title": "変異体化",
 		"ui.ending.survival.body": "凍りついた大地に暖かい風が戻ってきた。押し寄せていたゾンビも、次々と動きを止めた。世界は安定を取り戻し、あなたは最後まで生き延びた。",
@@ -3219,6 +3291,7 @@ var ending_reason: String = ""
 var ending_id: StringName = &"" # EndingSystem.ENDING_IDS 중 하나. 구버전 세이브는 비어 있다
 var ending_progress: Dictionary = EndingSystem.make_default_progress()
 var event_story: Dictionary = EventStory.make_default() # 며칠 뒤로 이어질 이벤트
+var companions: Dictionary = CompanionSystem.make_default() # 함께 다니는 개와 사람
 var max_ap: int = DEFAULT_MAX_AP
 var current_ap: int = DEFAULT_MAX_AP
 var ap_time_vital_drain_enabled: bool = true
@@ -3342,6 +3415,7 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	ending_id = &""
 	ending_progress = EndingSystem.make_default_progress()
 	event_story = EventStory.make_default()
+	companions = CompanionSystem.make_default()
 	_applying_ap_vital_drain = false
 	max_hp = DEFAULT_MAX_HP
 	hp = DEFAULT_START_HP
@@ -4953,6 +5027,7 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"ending_id": String(ending_id),
 		"ending_progress": ending_progress.duplicate(true),
 		"event_story": event_story.duplicate(true),
+		"companions": companions.duplicate(true),
 		"max_ap": max_ap,
 		"current_ap": current_ap,
 		"vitals": get_vitals(),
@@ -5184,6 +5259,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	ending_id = StringName(str(data.get("ending_id", "")))
 	ending_progress = EndingSystem.normalize_progress(data.get("ending_progress", null))
 	event_story = EventStory.normalize(data.get("event_story", null))
+	companions = CompanionSystem.normalize(data.get("companions", null))
 	max_ap = next_max_ap
 	current_ap = next_current_ap
 	max_hp = next_max_hp

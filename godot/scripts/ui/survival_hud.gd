@@ -74,6 +74,8 @@ const EVENT_VIGNETTES: Dictionary = {
 	&"survivor_group": "vignette_survivor_group.png",
 	&"lab_research": "vignette_lab_research.png",
 	&"mutation": "vignette_mutation.png",
+	&"companion_quarrel": "vignette_survivor_group.png",
+	&"companion_camp": "vignette_abandoned_campsite.png",
 	&"quarantine_crate": "vignette_airdrop_relief_crate.png",
 }
 const RELIC_TIER_COLORS: Dictionary = {&"common": UiThemeB.COLOR_GOLD_DARK, &"rare": Color("2f6690"), &"legendary": Color("b5480f")}
@@ -1291,6 +1293,7 @@ func _finish_turn() -> int:
 	_pass_nest_night(next_day)
 	_pass_trader_night(next_day)
 	_pass_campfire_night()
+	var companion_lines: PackedStringArray = _pass_companion_night()
 	if _foraging_system != null: # 잠자리의 위험은 옅어지기 전의 흔적으로 이미 정했다
 		_foraging_system.call("decay_traces", ForagingSystem.get_turn_traces_decay(_game_state))
 	var rest_res: Dictionary = {}
@@ -1324,6 +1327,7 @@ func _finish_turn() -> int:
 		"stress_delta": int(rest_res.get("stress_delta", int(after_vitals.get("stress", 0)) - int(before_vitals.get("stress", 0)))),
 		"requested_stress_relief": int(rest_res.get("requested_stress_relief", zone_info.get("stress_relief", 0))),
 		"applied_effect_label": str(rest_res.get("applied_effect_label", "")),
+		"companion_text": "\n".join(companion_lines),
 		"hp_delta": int(after_vitals.get("hp", 0)) - int(before_vitals.get("hp", 0)),
 		"rest_report": (_game_state.get("last_rest_report") as Dictionary).duplicate(true) if _game_state.get("last_rest_report") is Dictionary else {},
 		"hunger_delta": int(after_vitals.get("hunger", 0)) - int(before_vitals.get("hunger", 0)),
@@ -1401,7 +1405,7 @@ func _run_morning_event() -> void:
 	if _resume_event_after_sleep:
 		_resume_event_after_sleep = false
 		_resume_tile_event()
-	elif _mutation_due:
+	elif _mutation_due or CompanionSystem.is_camp_done(_game_state) or not CompanionSystem.get_due_event(_game_state).is_empty():
 		_try_story_event(_get_current_player_coord(), false)
 
 
@@ -2363,7 +2367,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	_clear_pending_map_event()
 	if StringName(pending.get("event_id", &"")) in [ForagingSystem.TRACKER_EVENT_ID, ForagingSystem.NOISE_EVENT_ID]:
 		return _resolve_pending_encounter(choice, pending, foraging)
-	if EndingSystem.is_story_event(StringName(pending.get("event_id", &""))) or StringName(pending.get("event_id", &"")) == HuntingSystem.EVENT_HUNT:
+	if EndingSystem.is_story_event(StringName(pending.get("event_id", &""))) or CompanionSystem.is_event(StringName(pending.get("event_id", &""))) or StringName(pending.get("event_id", &"")) == HuntingSystem.EVENT_HUNT:
 		return _resolve_pending_story_event(choice, pending, foraging)
 
 	var event_id: StringName = StringName(pending.get("event_id", &""))
@@ -2550,6 +2554,8 @@ func _try_story_event(coord: Vector2i, just_moved: bool) -> bool:
 		event_id = EndingSystem.EVENT_LAB
 	elif just_moved and EndingSystem.should_meet_survivors(_game_state, float(_foraging_system.call("roll_unit"))):
 		event_id = EndingSystem.EVENT_SURVIVORS
+	elif not CompanionSystem.get_due_event(_game_state).is_empty():
+		return present_map_event(CompanionSystem.build_offer(CompanionSystem.get_due_event(_game_state), _game_state, coord))
 	return not event_id.is_empty() and present_map_event(EndingSystem.build_offer(event_id, _game_state, coord))
 
 
@@ -2571,7 +2577,11 @@ func _resolve_pending_story_event(choice: StringName, pending: Dictionary, forag
 	var is_hunt: bool = event_id == HuntingSystem.EVENT_HUNT
 	var is_success: bool = bool(check_res.get("success", true))
 	var is_great: bool = bool(check_res.get("is_great", false))
-	var ev: Dictionary = HuntingSystem.resolve(choice, is_success, _game_state, foraging, coord, is_great) if is_hunt else EndingSystem.resolve(event_id, choice, is_success, _game_state, foraging, coord, is_great)
+	var ev: Dictionary = {}
+	if CompanionSystem.is_event(event_id):
+		ev = CompanionSystem.resolve(event_id, choice, is_success, _game_state, foraging, coord)
+	else:
+		ev = HuntingSystem.resolve(choice, is_success, _game_state, foraging, coord, is_great) if is_hunt else EndingSystem.resolve(event_id, choice, is_success, _game_state, foraging, coord, is_great)
 	_encounter_deferred = false
 	if not bool(ev.get("ok", false)):
 		return ev
@@ -2778,6 +2788,58 @@ func _pass_trader_night(day: int) -> void:
 		_pending_discoveries.append(found) # 아침 창이 닫힌 뒤에 뜬다
 	if _hex_map_view != null and is_instance_valid(_hex_map_view):
 		_hex_map_view.call("queue_redraw")
+
+
+## 동료가 밤사이 먹고, 떠나고, 함께 버틴 일을 기록한다. 아침 창에 적을 글을 돌려준다.
+func _pass_companion_night() -> PackedStringArray:
+	var lines: PackedStringArray = PackedStringArray()
+	if _foraging_system == null or not _is_player_alive() or _is_player_victory() or CompanionSystem.get_members(_game_state).is_empty():
+		return lines
+	for note: Dictionary in CompanionSystem.pass_night(_game_state, float(_foraging_system.call("roll_unit"))):
+		var args: Array = [_get_companion_name(note["id"])] if note.has("id") else []
+		if note.has("item"):
+			args.append(_get_item_display_name(note["item"], false))
+		elif note["type"] == &"held":
+			args.append(int(CompanionSystem.get_data(_game_state)["camp_left"]))
+		lines.append(_tr("ui.companion.%s" % note["type"], "", args))
+		_append_log("동료", lines[-1], COLOR_OK if note["type"] in [&"ate", &"held"] else COLOR_WARN)
+	if int(CompanionSystem.get_data(_game_state)["camp_left"]) > 0: # 여럿이 모여 지내는 밤에는 소리가 난다. 몰려온 적은 아침에 맞는다
+		_encounter_deferred = true
+		_foraging_system.call("make_noise", CompanionSystem.CAMP_NOISE, _get_current_player_coord(), &"companions", true, _game_state)
+		_encounter_deferred = false
+		_resume_event_after_sleep = _resume_event_after_sleep or _encounter_queued
+	return lines
+
+
+func _get_companion_name(id: String) -> String:
+	return _tr("ui.companion.%s" % id, id)
+
+
+## 날짜 창에 적는 동료의 끼니와 위험. 동료가 없으면 빈 글.
+func _format_companions() -> String:
+	var lines: PackedStringArray = PackedStringArray()
+	for member: Dictionary in CompanionSystem.get_members(_game_state):
+		var companion_name: String = _get_companion_name(member["id"])
+		if int(member["missed"]) > 0:
+			lines.append(_tr("ui.companion.line_hungry", "", [companion_name]))
+		else:
+			lines.append(_tr("ui.companion.line_fed", "", [companion_name, int(member["fed"])]) if int(member["fed"]) > 0 else _tr("ui.companion.line_tonight", "", [companion_name]))
+	var people: int = CompanionSystem.count_people(_game_state)
+	if people > 0:
+		lines.append(_tr("ui.companion.risk", "", [people, roundi(CompanionSystem.get_accident_bonus(_game_state) * 100.0), roundi(CompanionSystem.FLEE_LOSS_CHANCE * 100.0)]))
+	return "\n".join(lines)
+
+
+## 도망치다 동료를 잃는다.
+func _lose_companion_on_flee() -> void:
+	if _foraging_system == null or CompanionSystem.count_people(_game_state) == 0:
+		return
+	var lost: String = CompanionSystem.lose_on_flee(_game_state, float(_foraging_system.call("roll_unit")))
+	if lost.is_empty():
+		return
+	_append_log("동료", _tr("ui.companion.lost", "", [_get_companion_name(lost)]), COLOR_WARN)
+	if CompanionSystem.leave(_game_state, lost):
+		_append_log("동료", _tr("ui.companion.broken"), COLOR_WARN)
 
 
 func _pass_campfire_night() -> void:
@@ -3390,6 +3452,11 @@ func _format_ending_progress(id: StringName) -> String:
 			return _tr("ui.ending.rescue.hint", "비상 무전 신호를 찾아보세요")
 		EndingSystem.ENDING_SURVIVORS:
 			return _tr("ui.ending.survivors.progress", "생존자 무리와의 신뢰도 %d/%d", [int(progress["trust"]), EndingSystem.get_trust_goal(_game_state)])
+		EndingSystem.ENDING_SETTLEMENT:
+			var camp_left: int = int(CompanionSystem.get_data(_game_state)["camp_left"])
+			if camp_left > 0:
+				return _tr("ui.ending.settlement.hold", "", [camp_left])
+			return _tr("ui.ending.settlement.gather", "", [CompanionSystem.count_people(_game_state), CompanionSystem.CAMP_PEOPLE, CompanionSystem.get_camp_start_day(_game_state), CompanionSystem.get_camp_rule(_game_state, "food")])
 		EndingSystem.ENDING_VACCINE:
 			if bool(progress["lab_clue"]):
 				return _tr("ui.ending.vaccine.go", "연구소: %s · %s", [_format_target_direction("lab_coord"), tr(EndingSystem.format_research_needs(_game_state))])
@@ -3419,6 +3486,8 @@ func _build_day_popover() -> Dictionary:
 	var stories: PackedStringArray = _format_story_threads()
 	if not stories.is_empty():
 		sections.push_front([_tr("ui.story.title", "이어지는 이야기"), "\n".join(stories)])
+	if not CompanionSystem.get_members(_game_state).is_empty():
+		sections.push_front([_tr("ui.companion.title"), _format_companions()])
 	return {
 		"icon": _get_hud_icon("icon_menu"), "title": _tr("ui.day.survived", "지금까지 %d일 생존", [day]),
 		"value": "%s · %s · 난이도 %s" % [_tr("ui.day.no_target", "목표 일수 없음") if is_endless else _tr("ui.day.left", "목표 %d일까지 %d일 남음", [target, maxi(0, target - day)]), _day_phase_label.text, _get_difficulty_label()],
@@ -7831,6 +7900,8 @@ func _get_end_art(cause: StringName) -> Texture2D:
 	# 승리하면 엔딩별 그림(vignette_ending_{엔딩}.png)을 먼저 쓰고, 없으면 생존 성공 그림을 쓴다
 	if cause == &"victory":
 		var ending_art: Texture2D = _load_cached_item_texture("%svignette_ending_%s.png" % [EVENT_VIGNETTE_DIR, _game_state.call("get_ending_id")])
+		if ending_art == null and _game_state.call("get_ending_id") == EndingSystem.ENDING_SETTLEMENT:
+			ending_art = _load_cached_item_texture(EVENT_VIGNETTE_DIR + "vignette_ending_survivors.png") # 전용 그림이 올 때까지 빌려 쓴다
 		if ending_art != null:
 			return ending_art
 		return _load_cached_item_texture(EVENT_VIGNETTE_DIR + "vignette_gameover_victory.png")
@@ -10239,6 +10310,9 @@ func _format_combat_event_line(turn_num: int, ev: Dictionary) -> String:
 	var actor: StringName = StringName(ev.get("actor", &""))
 	var action: StringName = StringName(ev.get("action", &""))
 	var prefix: String = "T%d %s" % [turn_num, "아군" if actor == &"player" else "적"]
+
+	if action == &"assist":
+		return "T%d %s" % [turn_num, str(_format_combat_assist(ev)["text"])]
 
 	if action == &"flee":
 		var flee_die: int = int(ev.get("flee_die", 0))
@@ -12846,7 +12920,7 @@ func show_sleep_summary_modal(summary: Dictionary) -> bool:
 		_sleep_night_event_label.text = _tr("ui.sleep.night_safe", "야간 상태: 평온한 밤\n침입 없이 푹 쉬었습니다.")
 	else:
 		_sleep_night_event_label.text = _tr("ui.sleep.night_uneasy", "야간 상태: 불안정한 밤\n주위를 살피느라 깊이 쉬지 못했습니다.")
-	_sleep_effect_label.text = str(summary.get("applied_effect_label", ""))
+	_sleep_effect_label.text = "\n".join([str(summary.get("applied_effect_label", "")), str(summary.get("companion_text", ""))].filter(func(text: String) -> bool: return not text.is_empty()))
 	_sleep_effect_label.visible = not _sleep_effect_label.text.is_empty()
 	_sleep_effect_label.add_theme_color_override("font_color", zone_color)
 	var rest_report: Dictionary = summary.get("rest_report", {}) as Dictionary
@@ -13722,7 +13796,7 @@ func _play_combat_fx(report: Dictionary, target_index: int) -> void:
 		var event: Dictionary = events[i] as Dictionary
 		if result_rows.has(i): # 결과판의 줄은 그 공격이 닿을 때 나타난다
 			_combat_fx.call_after(result_rows[i], at_sec, (result_rows[i] as Control).set_modulate.bind(Color.WHITE))
-		if event["action"] == &"splash":
+		if event["action"] == &"splash" or event["action"] == &"assist":
 			_combat_fx.play_hit_reaction(_get_combat_enemy_mini(int(event["target_index"])), 1.0, int(event["damage"]), at_sec)
 			_combat_fx.call_after(_combat_session_panel, at_sec, _show_combat_hp.bind(int(event["target_index"]), int(event["target_hp"])))
 		if not event.has("hit_die"):
@@ -17401,6 +17475,8 @@ func _finalize_manual_combat_session() -> Dictionary:
 	_follow_gun_noise()
 	if bool(_active_combat_session.call("is_robbed_on_flee")):
 		_lose_item_to_robber()
+	if outcome_val == &"fled":
+		_lose_companion_on_flee()
 
 	for wear_line: String in _get_gear_wear_lines():
 		_append_log("장비", wear_line, COLOR_CAUTION)
@@ -18578,7 +18654,15 @@ func _format_roll_detail(event: Dictionary) -> String:
 	return text
 
 
+func _format_combat_assist(event: Dictionary) -> Dictionary:
+	var key: String = "ui.combat.log_assist_kill" if int(event["target_hp"]) <= 0 else "ui.combat.log_assist"
+	var foe_name: String = str(_active_combat_session.call("get_enemy_display_name", int(event["target_index"]))) if _active_combat_session != null else tr(str(event["target_name"]))
+	return {"text": _tr(key, "", [_get_companion_name(event["companion"]), foe_name, int(event["damage"])]), "color": COLOR_OK}
+
+
 func _format_combat_log_event(event: Dictionary) -> Dictionary:
+	if event["action"] == &"assist":
+		return _format_combat_assist(event)
 	var is_player: bool = event["actor"] == &"player"
 	var enemy_name: String = str(_active_combat_session.call("get_enemy_display_name", int(event.get("target_index" if is_player else "enemy_index", 0))))
 	if event["action"] == &"flee":
@@ -18609,9 +18693,14 @@ func _format_combat_result_line(report: Dictionary) -> String:
 	if StringName(report["action"]) == &"use_item":
 		return _tr("ui.combat.log_item", "%s 사용", [_get_item_display_name(report["item_card"], false)])
 	var mine: Array = (report["events"] as Array).filter(func(event: Dictionary) -> bool: return event["actor"] == &"player")
-	if mine.size() < 2:
-		return ""
-	return _tr("ui.combat.dealt", "준 피해 %d", [mine.reduce(func(sum: int, event: Dictionary) -> int: return sum + int(event.get("damage", 0)), 0)])
+	var add_damage: Callable = func(sum: int, event: Dictionary) -> int: return sum + int(event.get("damage", 0))
+	var parts: PackedStringArray = PackedStringArray()
+	if mine.size() >= 2:
+		parts.append(_tr("ui.combat.dealt", "준 피해 %d", [mine.reduce(add_damage, 0)]))
+	var assists: Array = (report["events"] as Array).filter(func(event: Dictionary) -> bool: return event["actor"] == &"companion")
+	if not assists.is_empty():
+		parts.append(_tr("ui.combat.assist_total", "", [assists.reduce(add_damage, 0)]))
+	return " · ".join(parts)
 
 
 ## 가운데에 보여 줄 마지막 행동. 집중은 굴림이 아니므로 그 전 결과를 그대로 둔다.

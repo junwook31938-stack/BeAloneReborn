@@ -7,11 +7,13 @@ const ENDING_RESCUE: StringName = &"rescue"
 const ENDING_SURVIVORS: StringName = &"survivors"
 const ENDING_VACCINE: StringName = &"vaccine"
 const ENDING_HULK: StringName = &"hulk"
-const ENDING_IDS: Array[StringName] = [ENDING_SURVIVAL, ENDING_RESCUE, ENDING_SURVIVORS, ENDING_VACCINE, ENDING_HULK]
+const ENDING_SETTLEMENT: StringName = &"settlement" # 동료 셋과 함께 버틴다 (CompanionSystem)
+const ENDING_IDS: Array[StringName] = [ENDING_SURVIVAL, ENDING_RESCUE, ENDING_SURVIVORS, ENDING_SETTLEMENT, ENDING_VACCINE, ENDING_HULK]
 const ENDING_TITLES: Dictionary = {
 	ENDING_SURVIVAL: "목표 기간 생존",
 	ENDING_RESCUE: "군인 구출",
 	ENDING_SURVIVORS: "생존자 팀 합류",
+	ENDING_SETTLEMENT: "생존자 그룹 결성",
 	ENDING_VACCINE: "백신 개발",
 	ENDING_HULK: "헐크화",
 }
@@ -123,6 +125,8 @@ static func evaluate(state: Node, player_coord: Vector2i) -> StringName:
 		return ENDING_RESCUE
 	if int(progress["trust"]) >= get_trust_goal(state):
 		return ENDING_SURVIVORS
+	if CompanionSystem.is_camp_done(state):
+		return ENDING_SETTLEMENT
 	if int(progress["mutations"]) >= MUTATION_GOAL and int(state.get("infection")) >= int(state.INFECTION_STAGE_SEVERE):
 		return ENDING_HULK
 	return &""
@@ -152,6 +156,8 @@ static func get_clue_progress(state: Node, id: StringName) -> Vector2i:
 		ENDING_SURVIVORS:
 			var goal: int = get_trust_goal(state)
 			return Vector2i(mini(int(progress["trust"]), goal), goal)
+		ENDING_SETTLEMENT:
+			return Vector2i(CompanionSystem.count_people(state), CompanionSystem.CAMP_PEOPLE)
 		ENDING_VACCINE:
 			var clues: Vector2i = Vector2i(int(bool(progress["lab_clue"])), 1)
 			for need: Dictionary in get_research_needs(state):

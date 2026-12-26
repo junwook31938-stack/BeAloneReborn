@@ -969,9 +969,23 @@ func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dict
 	player["focus_bonus"] = 0
 	var target_index: int = selected_target_index
 	var snap: Dictionary = _roll_player_attack(target, target_index, spec, events)
-	if not bool(snap["hit"]):
+	_resolve_companions(target_index, events)
+	if not bool(snap["hit"]) and int(target["hp"]) > 0: # 동료가 쓰러뜨렸으면 다시 굴릴 것이 없다
 		_failed_roll = {"action": ACTION_ATTACK, "target_index": target_index, "spec": spec}
 	return snap
+
+
+## 동료들이 내가 노린 적을 돕는다. 주사위 없이 정해진 피해를 주고, 그 적이 쓰러지면 다음 적을 노린다.
+func _resolve_companions(target_index: int, events: Array[Dictionary]) -> void:
+	for hit: Dictionary in CompanionSystem.get_combat_hits(_game_state):
+		var index: int = target_index if int(enemies[target_index]["hp"]) > 0 else _find_first_alive_enemy_index()
+		if index < 0:
+			return
+		var target: Dictionary = enemies[index]
+		target["hp"] = maxi(0, int(target["hp"]) - int(hit["damage"]))
+		if int(target["hp"]) <= 0:
+			target["alive"] = false
+		events.append({"actor": &"companion", "action": &"assist", "companion": hit["id"], "target_index": index, "target_name": str(target.get("name", "적")), "hit": true, "damage": int(hit["damage"]), "target_hp": int(target["hp"])})
 
 
 func _roll_player_attack(target: Dictionary, target_index: int, spec: Dictionary, events: Array[Dictionary], is_reroll: bool = false) -> Dictionary:
