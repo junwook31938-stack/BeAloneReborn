@@ -293,6 +293,7 @@ const COLOR_TEXT: Color = Color(0.172549, 0.141176, 0.117647, 1.0)       # #2C24
 const COLOR_OK: Color = Color(0.180392, 0.490196, 0.309804, 1.0)         # #2E7D4F
 const COLOR_CAUTION: Color = Color(0.721569, 0.45098, 0.078431, 1.0)     # #B87314
 const COLOR_WARN: Color = Color(0.721569, 0.196078, 0.164706, 1.0)       # #B8322A
+const COLOR_COLD_WAVE: Color = Color(0.13, 0.38, 0.66, 1.0) # 한파 동안의 외기
 const COLOR_MUTED: Color = Color(0.431373, 0.384314, 0.337255, 1.0)      # #6E6256
 const COLOR_PREVIEW_GAIN: Color = Color(0.18, 0.68, 0.62, 0.58)
 const COLOR_PREVIEW_LOSS: Color = Color(0.84, 0.24, 0.20, 0.64)
@@ -413,6 +414,7 @@ var _left_content_vbox: VBoxContainer = null
 var _day_label: Label = null
 var _ap_label: Label = null
 var _top_temp_label: Label = null
+var _top_snow_icon: TextureRect = null # 한파 동안 외기 앞에 붙는 눈송이
 var _hp_bar: ProgressBar = null
 var _hp_label: Label = null
 var _stress_bar: ProgressBar = null
@@ -6020,6 +6022,9 @@ func _compose_top_status_ribbon() -> void:
 	traces_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	traces_row.add_theme_constant_override("separation", 5)
 	status_vbox.add_child(traces_row)
+	_top_snow_icon = _create_icon_rect(_load_cached_item_texture("res://art/ui/icons/icon_debuff_hypothermia.png"), 30.0)
+	_top_snow_icon.visible = false
+	traces_row.add_child(_top_snow_icon)
 	_top_temp_label.reparent(traces_row, false)
 	var traces_icon: Texture2D = _get_hud_icon("icon_traces")
 	_traces_box = HBoxContainer.new() # 아이콘과 글자 어느 쪽을 눌러도 설명이 열린다
@@ -8986,7 +8991,8 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 	var stress_color: Color = get_vital_bar_color(float(sanity_val), float(max_stress_val), false)
 	var infection_color: Color = get_infection_color(infection_val)
 	var body_temp_color: Color = get_body_temp_color(body_temp_val)
-	var outdoor_color: Color = COLOR_WARN if outdoor_temp_val <= 0.0 else (COLOR_CAUTION if outdoor_temp_val <= 10.0 else COLOR_OK)
+	var is_cold_wave: bool = _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("is_cold_wave_active") and bool(_game_state.call("is_cold_wave_active"))
+	var outdoor_color: Color = COLOR_COLD_WAVE if is_cold_wave else (COLOR_WARN if outdoor_temp_val <= 0.0 else (COLOR_CAUTION if outdoor_temp_val <= 10.0 else COLOR_OK))
 
 	var hp_text: String = "체력 %d/%d" % [hp_val, max_hp_val]
 	var hunger_text: String = "허기 %d/%d" % [hunger_val, max_hunger_val]
@@ -9026,8 +9032,13 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 		_outdoor_temp_label.text = "외기 %.1f℃" % outdoor_temp_val
 		_outdoor_temp_label.add_theme_color_override("font_color", outdoor_color)
 	if _top_temp_label != null:
-		_top_temp_label.text = _tr("ui.top.outdoor", "외기 %.1f℃", [outdoor_temp_val])
+		# 한파 동안에는 "외기" 대신 눈송이를 붙인다. 폭이 늘지 않아 옆의 흔적 글자가 잘리지 않는다
+		_top_temp_label.text = "%.1f℃" % outdoor_temp_val if is_cold_wave else _tr("ui.top.outdoor", "외기 %.1f℃", [outdoor_temp_val])
 		_top_temp_label.add_theme_color_override("font_color", _navy_ink(outdoor_color))
+	if _top_snow_icon != null:
+		_top_snow_icon.visible = is_cold_wave
+	if _hex_map_view != null and is_instance_valid(_hex_map_view) and "is_freezing" in _hex_map_view:
+		_hex_map_view.set("is_freezing", body_temp_val <= CRITICAL_BODY_TEMP_LOW)
 
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	var alive: bool = _is_player_alive() if has_state else true

@@ -16,6 +16,7 @@ const RULES: Array[Array] = [
 	["res://art/tiles/*.png", 512, "타일"],
 	["res://assets/overlays/sheet.png", -1, "제외"],
 	["res://art/overlays/*.png", 512, "강·도로"],
+	["res://art/weather/*.png", 0, "날씨"],
 	["res://art/ui/dice/*.png", 512, "주사위"],
 	["res://art/miniatures/*.png", 512, "미니어처"],
 	["res://art/tokens/*.png", 512, "미니어처"],

@@ -1,0 +1,127 @@
+extends SceneTree
+# 한파 연출: 날짜로 정하는 네 단계, 불러온 직후의 모습, 눈발과 성에가 켜지고 꺼지는 때, 상단 온도 표시
+
+const SETTINGS_PATH: String = "user://smoke_cold_look.cfg"
+const HISTORY_PATH: String = "user://smoke_cold_look_history.json"
+const ColdLook := preload("res://scripts/ui/cold_look.gd")
+
+var _gs_script: GDScript = load("res://scripts/core/game_state.gd")
+
+
+func _initialize() -> void:
+	await process_frame
+	_test_phases()
+	await _test_map_and_hud()
+	for path: String in [SETTINGS_PATH, HISTORY_PATH]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	print("[PASS] 한파 연출 테스트 전체 통과")
+	quit(0)
+
+
+func _test_phases() -> void:
+	var gs: Node = _gs_script.new()
+	gs.reset_state(false)
+	for row: Array in [[&"easy", 2], [&"normal", 2], [&"hardcore", 3]]:
+		gs.set_difficulty(row[0])
+		var starts: Array[int] = []
+		for day: int in range(1, gs.target_survival_days + 3):
+			gs.day = day
+			var expected: ColdLook.Phase = ColdLook.Phase.NONE
+			for start: int in [15, 35, 55]:
+				if start >= gs.target_survival_days:
+					continue
+				if day == start:
+					starts.append(day)
+				if day == start - 1:
+					expected = ColdLook.Phase.EVE
+				elif day >= start and day < start + row[1]:
+					expected = ColdLook.Phase.ACTIVE
+				elif day == start + row[1]:
+					expected = ColdLook.Phase.THAW
+			assert(ColdLook.get_phase(gs) == expected, "%s %d일차 한파 모습 불일치: %d" % [row[0], day, ColdLook.get_phase(gs)])
+			assert((ColdLook.get_phase(gs) == ColdLook.Phase.ACTIVE) == gs.is_cold_wave_active(), "눈 덮임은 한파 규칙이 적용되는 날과 같아야 함")
+			var loaded: Node = _gs_script.new()
+			assert(loaded.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict())), false) and ColdLook.get_phase(loaded) == expected, "%d일차를 불러와도 같은 모습이어야 함" % day)
+			loaded.free()
+		assert(not starts.is_empty(), "한파가 한 번은 있어야 함")
+	gs.set_difficulty(&"normal")
+	gs.crisis_from_day = 20 # 위기가 없던 옛 저장에서 건너뛴 한파
+	for day: int in [14, 15, 17]:
+		gs.day = day
+		assert(ColdLook.get_phase(gs) == ColdLook.Phase.NONE, "건너뛴 한파에는 눈이 오지 않아야 함")
+	assert(ColdLook.get_phase(null) == ColdLook.Phase.NONE, "상태가 없으면 평소 모습이어야 함")
+	gs.free()
+	print("[PASS] 한파 단계 계산과 저장 왕복")
+
+
+func _test_map_and_hud() -> void:
+	var gs: Node = _gs_script.new()
+	gs.reset_state(false)
+	gs.set_difficulty(&"normal")
+	var map: Node2D = load("res://scripts/ui/hex_map_view.gd").new()
+	map.auto_generate_demo_map = false
+	var grid: HexGrid = HexGrid.new(gs)
+	for q: int in range(-4, 5):
+		for r: int in range(-4, 5):
+			grid.set_tile(Vector2i(q, r), &"plain", 1)
+	root.add_child(map)
+	map.set_game_state(gs)
+	map.set_grid(grid)
+	var hud: Node = load("res://scripts/ui/survival_hud.gd").new()
+	hud.auto_bind_sibling_map_view = false
+	hud.auto_open_main_menu_on_ready = false
+	hud._settings_path = SETTINGS_PATH
+	hud._run_history_path = HISTORY_PATH
+	hud.auto_save_enabled = false
+	hud.set_game_state(gs)
+	root.add_child(hud)
+	hud._bind_hex_map_view(map)
+	hud.motion_enabled = true
+	hud.set_reduce_motion(false)
+
+	await _show(gs, hud, map, 10)
+	assert(map._cold_look == null and map.modulate == Color.WHITE and not hud._top_snow_icon.visible and hud._top_temp_label.text.contains("외기"), "평소에는 연출 노드도 푸른빛도 없어야 함")
+	await _show(gs, hud, map, 14)
+	var eve_flakes: int = map._cold_look.get_flake_count()
+	assert(eve_flakes > 0 and map.modulate == Color.WHITE and not hud._top_snow_icon.visible, "전날에는 눈발만 날려야 함")
+	await _show(gs, hud, map, 15)
+	assert(map._cold_look.get_flake_count() > eve_flakes and map.modulate != Color.WHITE and not map._cold_look.has_frost(), "한파에는 눈이 늘고 푸르러지며, 체온이 안전하면 성에가 없어야 함")
+	assert(hud._top_snow_icon.visible and hud._top_temp_label.get_theme_color("font_color") == hud.COLOR_COLD_WAVE and hud._top_temp_label.text == "%.1f℃" % gs.get_outdoor_temp(), "상단 온도는 파란색과 눈송이여야 함")
+
+	gs.set_body_temp(hud.CRITICAL_BODY_TEMP_LOW + 0.1)
+	await process_frame
+	assert(not map._cold_look.has_frost(), "위험 체온보다 높으면 성에가 없어야 함")
+	gs.set_body_temp(hud.CRITICAL_BODY_TEMP_LOW)
+	hud.refresh_from_state()
+	await _wait_draw()
+	assert(hud.get_vital_danger("body_temp") == 2 and map._cold_look.has_frost(), "상단 체온이 위험으로 바뀔 때 성에가 껴야 함")
+	gs.set_body_temp(hud.CRITICAL_BODY_TEMP_HIGH)
+	hud.refresh_from_state()
+	await _wait_draw()
+	assert(not map._cold_look.has_frost(), "고열에는 성에가 없어야 함")
+	gs.set_body_temp(36.5)
+
+	hud.set_reduce_motion(true)
+	await _wait_draw()
+	assert(map._cold_look.get_flake_count() == 0 and map.modulate != Color.WHITE, "연출을 줄이면 눈발만 멈추고 색은 남아야 함")
+	hud.set_reduce_motion(false)
+	await _show(gs, hud, map, 17)
+	assert(map._cold_look.get_flake_count() == 0 and map.modulate == Color.WHITE and map._cold_phase == ColdLook.Phase.THAW and not hud._top_snow_icon.visible, "끝난 다음 날에는 녹는 눈만 남아야 함")
+	await _show(gs, hud, map, 18)
+	assert(map._cold_phase == ColdLook.Phase.NONE and map._cold_look.get_child_count() == 0, "그다음 날에는 모두 사라져야 함")
+	for node: Node in [hud, map, gs]:
+		node.free()
+	print("[PASS] 지도와 상단 표시의 한파 연출")
+
+
+func _show(gs: Node, hud: Node, map: Node2D, day: int) -> void:
+	gs.day = day
+	hud.refresh_from_state()
+	map.queue_redraw()
+	await _wait_draw()
+
+
+func _wait_draw() -> void:
+	await process_frame
+	await process_frame
