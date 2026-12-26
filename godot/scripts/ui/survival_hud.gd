@@ -20387,8 +20387,8 @@ func _fill_item_guide(id: String) -> void:
 	_add_item_guide_section("ui.guide.recipe", "조합 재료", recipes)
 	var sources: PackedStringArray = _get_item_guide_sources(id)
 	if sources.is_empty() and recipes.is_empty():
-		sources.append(_tr("ui.guide.no_source", "지금은 얻을 수 있는 곳이 없습니다"))
-	_add_item_guide_section("ui.guide.sources", "얻는 곳", sources)
+		sources.append(_tr("ui.guide.no_source", "지금은 얻을 수 없습니다"))
+	_add_item_guide_section("ui.guide.sources", "얻는 방법", sources)
 	var made: PackedStringArray = PackedStringArray(ItemGuide.get_uses(id).map(func(result: String) -> String: return tr(_get_item_display_name(result, false))))
 	_add_item_guide_section("ui.guide.used_for", "이 재료로 만드는 것", PackedStringArray(["◆ %s" % ", ".join(made)]) if not made.is_empty() else PackedStringArray())
 
