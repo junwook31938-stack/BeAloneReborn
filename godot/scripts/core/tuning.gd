@@ -29,6 +29,11 @@ static func table(root: String, base: Dictionary) -> Dictionary:
 	return _patched[root]
 
 
+## 기본 표가 없는 값(채집 개수 확률). 바꾸지 않았으면 default_value.
+static func get_value(path: String, default_value: Variant) -> Variant:
+	return _overrides.get(path, default_value)
+
+
 ## 표에 적힌 원래 값. 없으면 null.
 static func read(base: Dictionary, keys: PackedStringArray) -> Variant:
 	var node: Variant = base
