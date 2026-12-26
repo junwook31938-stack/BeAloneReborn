@@ -2281,7 +2281,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.missing_polluted_water": "Need polluted water",
 		"ui.reason.missing_campfire": "2 branches, or matches + branch",
 		"ui.reason.ap_full": "AP is full",
-		"ui.reason.overtime_used": "Can't push on more this turn",
+		"ui.reason.overtime_used": "Can't push on again this turn",
 		"ui.reason.overtime_low_hp": "Not enough HP",
 		"ui.reason.insufficient_ap": "Not enough AP",
 		"ui.reason.missing_hex_grid": "No map",

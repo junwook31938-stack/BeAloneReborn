@@ -199,7 +199,7 @@ const PHRASES: Dictionary = {
 	"쌍안경": ["Binoculars", "双眼鏡"],
 	"만능 공구": ["Multitool", "万能ツール"],
 	"가죽을 덧대어 만든 두꺼운 재킷. 가볍고 움직이기 편합니다.": ["A thick jacket made from layered hide. Light and easy to move in.", "毛皮を重ねて作った厚い上着。軽くて動きやすいです。"],
-	"머리를 지켜 주는 단단한 헬멧. 도구 칸에 끼워서 방어구와 함께 쓸 수 있습니다. 시야가 좁아져 조사가 조금 어려워집니다.": ["A hard helmet that protects your head. It goes in the tool slot, so you can wear it with armor. It narrows your view, so investigating is a little harder.", "頭を守る硬いヘルメット。道具スロットに装備するので、防具と一緒に使えます。視野が狭くなり、調査が少し難しくなります。"],
+	"머리를 지켜 주는 단단한 헬멧. 도구 칸에 끼워서 방어구와 함께 쓸 수 있습니다. 시야가 좁아져 조사가 조금 어려워집니다.": ["A hard helmet that protects your head. It goes in the tool slot, so you can wear it with armor. It narrows your view, so investigating is a little harder.", "頭を守る硬いヘルメット。道具枠に装備するので、防具と一緒に使えます。視野が狭くなり、調査が少し難しくなります。"],
 	"군부대에서 쓰던 튼튼한 조끼. 무거워서 몸놀림이 조금 둔해집니다.": ["A tough military vest. Its weight slows you down a little.", "軍で使われていた頑丈なベスト。重くて動きが少し鈍ります。"],
 	"고철을 이어 붙여 만든 묵직한 근접 무기입니다.": ["A solid melee weapon made from joined scrap metal.", "スクラップ鉄をつなげて作った重みのある近接武器です。"],
 	"날이 길고 매서운 근접 무기. 단검보다 다루기 어렵습니다.": ["A long, vicious blade. Harder to handle than a knife.", "刃が長く鋭い近接武器。ナイフより扱いにくいです。"],

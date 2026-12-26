@@ -89,7 +89,7 @@ ITEM_ENERGY_DRINK_DESC,"행동력 +1\n정신력 -3 · 갈증 +4","+1 AP\n-3 Sani
 ITEM_LEATHER_VEST_NAME,가죽 재킷,Leather Jacket,革の上着
 ITEM_LEATHER_VEST_DESC,"맞을 때마다 닳음\n가볍고 편한 옷","Wears down when hit\nLight and easy to move in","攻撃を受けると消耗\n軽くて動きやすい"
 ITEM_HELMET_NAME,헬멧,Helmet,ヘルメット
-ITEM_HELMET_DESC,"방어구와 함께 착용\n맞을 때마다 닳음","Worn with armor\nWears when hit","防具と一緒に装備可能\n攻撃を受けると消耗"
+ITEM_HELMET_DESC,"방어구와 함께 착용\n맞을 때마다 닳음","Worn with armor\nWears down on hit","防具と一緒に装備可能\n攻撃を受けると消耗"
 ITEM_BULLETPROOF_VEST_NAME,방탄조끼,Bulletproof Vest,防弾チョッキ
 ITEM_BULLETPROOF_VEST_DESC,"맞을 때마다 닳음\n무겁고 튼튼함","Wears down when hit\nHeavy but tough","攻撃を受けると消耗\n重くて頑丈"
 ITEM_IRON_PIPE_NAME,쇠파이프,Iron Pipe,鉄パイプ

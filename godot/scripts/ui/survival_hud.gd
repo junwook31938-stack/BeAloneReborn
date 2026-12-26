@@ -16909,7 +16909,8 @@ func check_and_show_death_warning(force: bool = false) -> bool:
 	if not force and (is_known or _is_notice_blocked()):
 		return false
 	for reason: Dictionary in eval_res["reasons"]:
-		_death_warning_acks[reason["key"]] = [today, reason["level"]]
+		if not _death_warning_acks.get(reason["key"], []) >= [today, reason["level"]]: # 회복해도 이미 알린 단계는 기억한다
+			_death_warning_acks[reason["key"]] = [today, reason["level"]]
 	_show_death_warning(eval_res["reasons"] as Array)
 	return true
 

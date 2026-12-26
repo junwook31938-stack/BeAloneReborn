@@ -589,7 +589,7 @@ func _initialize() -> void:
 	assert(not hud_ui.is_death_warning_visible(), "같은 위험은 같은 날 다시 알리지 않아야 함")
 	gs_ui.set_hp(80)
 	# 숫자가 붉어지는 지점(30%)에서 알리고, 15% 이하로 더 나빠지면 한 번 더 알린다
-	for step: Array in [["hunger", 31, false], ["hunger", 30, true], ["hunger", 29, false], ["thirst", 30, true], ["hunger", 16, false], ["hunger", 15, true], ["thirst", 28, false]]:
+	for step: Array in [["hunger", 31, false], ["hunger", 30, true], ["hunger", 29, false], ["thirst", 30, true], ["hunger", 16, false], ["hunger", 15, true], ["thirst", 28, false], ["hunger", 25, false], ["hp", 28, true], ["hunger", 14, false], ["hp", 80, false]]:
 		hud_ui.dismiss_death_warning()
 		gs_ui.set(step[0], step[1])
 		hud_ui.refresh_from_state()
