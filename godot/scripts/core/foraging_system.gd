@@ -2792,7 +2792,8 @@ func resolve_map_event(
 	game_state_override: Node = null,
 	allow_overflow: bool = true,
 	check_success: bool = true,
-	is_trapped: bool = false
+	is_trapped: bool = false,
+	is_great: bool = false
 ) -> Dictionary:
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
@@ -2820,6 +2821,8 @@ func resolve_map_event(
 		card_ids = (fail["keep"] as Array).filter(func(index: int) -> bool: return index < all_ids.size()).map(func(index: int) -> String: return all_ids[index])
 	elif not trap.is_empty():
 		card_ids = []
+	elif is_great and EventChoices.has_great_item(meta):
+		card_ids.append(EventChoices.pick_great_item(meta, _rng.randf()))
 
 	# 언제나 드는 비용을 먼저 치르고, 실패나 함정의 손해를 더한다
 	var effect: Dictionary = meta.get("effect", {}) as Dictionary
@@ -2836,7 +2839,7 @@ func resolve_map_event(
 		vital_deltas["ap"] = int(effect["ap"])
 
 	var added_relic: Dictionary = {}
-	var relic_chance: float = float(meta.get("relic", 0.0))
+	var relic_chance: float = minf(1.0, float(meta.get("relic", 0.0)) * (EventChoices.GREAT_RELIC_MULT if is_great else 1.0))
 	var survived: bool = not state.has_method("is_alive") or bool(state.call("is_alive"))
 	if relic_chance > 0.0 and survived and extra.is_empty() and state.has_method("try_grant_random_relic"):
 		added_relic = state.call("try_grant_random_relic", relic_chance, _rng, StringName(meta.get("relic_tier", &"common"))) as Dictionary

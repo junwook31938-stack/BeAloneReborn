@@ -299,7 +299,7 @@ static func _build_choices(event_id: StringName, state: Node) -> Dictionary:
 
 
 ## 선택 결과를 적용한다. 반환 형식은 맵 이벤트 결과창이 읽는 것과 같다.
-static func resolve(event_id: StringName, choice: StringName, is_success: bool, state: Node, foraging: ForagingSystem, coord: Vector2i) -> Dictionary:
+static func resolve(event_id: StringName, choice: StringName, is_success: bool, state: Node, foraging: ForagingSystem, coord: Vector2i, is_great: bool = false) -> Dictionary:
 	var progress: Dictionary = state.get("ending_progress")
 	var choices: Dictionary = EventChoices.prepare(_build_choices(event_id, state), state)
 	var choice_key: StringName = EventChoices.normalize(choices, choice)
@@ -320,7 +320,10 @@ static func resolve(event_id: StringName, choice: StringName, is_success: bool, 
 		deltas[key] = int(effect.get(key, 0)) + int(fail.get(key, 0))
 	var added: Array[Dictionary] = []
 	if not is_failed:
-		for card_id: String in (meta.get("reward", {}) as Dictionary).get("cards", []) as Array:
+		var card_ids: Array = ((meta.get("reward", {}) as Dictionary).get("cards", []) as Array).duplicate()
+		if is_great and EventChoices.has_great_item(meta):
+			card_ids.append(EventChoices.pick_great_item(meta, foraging.roll_unit()))
+		for card_id: String in card_ids:
 			var card: Dictionary = foraging.build_reward_card(card_id)
 			if bool(state.call("add_card", card, true)):
 				added.append(card)

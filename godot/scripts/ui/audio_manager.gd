@@ -9,6 +9,7 @@ const SFX_KEYS: Array[StringName] = [
 	&"sfx_card_draw", &"sfx_card_use", &"sfx_dice_roll", &"sfx_forage", &"sfx_craft_ok",
 	&"sfx_campfire_ignite", &"sfx_noise_alert", &"sfx_hit_light", &"sfx_ending_safe",
 ]
+const SFX_VARIANTS: Dictionary = {&"sfx_dice_roll": 29} # 이름 -> 녹음 수. <이름>_01.wav부터 있고, 낼 때마다 그중 하나를 고른다
 const BGM_BUS: StringName = &"BGM"
 const SFX_BUS: StringName = &"SFX"
 const BGM_FADE_SEC: float = 0.8
@@ -25,11 +26,14 @@ var _bgm_active: int = 0
 var _bgm_fade: Tween = null
 var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_last_msec: Dictionary = {}
+var _last_variant: Dictionary = {} # 이름 -> 방금 낸 녹음 번호
+var _variant_rng: RandomNumberGenerator = RandomNumberGenerator.new() # 게임 판정의 난수를 건드리지 않는다
 var _delayed: Array[Tween] = []
 
 
 func _init() -> void:
 	name = "AudioManager"
+	_variant_rng.randomize()
 	for bus: StringName in [BGM_BUS, SFX_BUS]:
 		if AudioServer.get_bus_index(bus) < 0:
 			AudioServer.add_bus()
@@ -52,6 +56,10 @@ func _ready() -> void:
 
 static func get_stream_path(key: StringName) -> String:
 	return "%s%s/%s.ogg" % [AUDIO_DIR, String(key).get_slice("_", 0), key]
+
+
+static func get_variant_path(key: StringName, index: int) -> String:
+	return "%s_%02d.wav" % [get_stream_path(key).get_basename(), index]
 
 
 static func get_missing_keys() -> Array[StringName]:
@@ -95,7 +103,7 @@ func get_bgm_key() -> StringName:
 
 ## 재생했으면 true. 너무 빨리 반복되거나 동시 재생 수가 찼으면 새 소리를 버린다.
 func play_sfx(key: StringName) -> bool:
-	var stream: AudioStream = _get_stream(key)
+	var stream: AudioStream = _pick_variant(key) if SFX_VARIANTS.has(key) else _get_stream(key)
 	var now: int = Time.get_ticks_msec()
 	if stream == null or now - int(_sfx_last_msec.get(key, -SFX_MIN_INTERVAL_MSEC)) < SFX_MIN_INTERVAL_MSEC:
 		return false
@@ -126,6 +134,18 @@ func cancel_delayed() -> void:
 func set_paused(is_paused: bool) -> void:
 	for player: AudioStreamPlayer in _bgm_players + _sfx_players:
 		player.stream_paused = is_paused
+
+
+## 여러 녹음 가운데 하나를 무작위로 고른다. 방금 낸 것은 바로 되풀이하지 않는다.
+func _pick_variant(key: StringName) -> AudioStream:
+	var count: int = int(SFX_VARIANTS[key])
+	var last: int = int(_last_variant.get(key, 0))
+	var index: int = _variant_rng.randi_range(1, count if last == 0 else count - 1)
+	if last > 0 and index >= last:
+		index += 1
+	_last_variant[key] = index
+	var path: String = get_variant_path(key, index)
+	return load(path) as AudioStream if ResourceLoader.exists(path) else _get_stream(key)
 
 
 func _get_stream(key: StringName) -> AudioStream:

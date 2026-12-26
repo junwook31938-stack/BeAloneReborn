@@ -1,6 +1,6 @@
 # 음원 출처
 
-모든 원본은 **CC0 1.0** (퍼블릭 도메인 헌정)입니다. 상업적 사용과 수정이 가능하고 출처 표기 의무는 없습니다.
+`sfx_dice_roll_01`~`29`를 뺀 모든 원본은 **CC0 1.0** (퍼블릭 도메인 헌정)입니다. 상업적 사용과 수정이 가능하고 출처 표기 의무는 없습니다.
 라이선스는 2026-12-23에 각 OpenGameArt 배포 페이지의 License(s) 표시로 확인했습니다. 앞에 `https://opengameart.org/content/`를 붙이면 페이지 주소입니다.
 
 공통 가공: 음량 맞춤, OGG 변환. 효과음은 모노로 바꾸고 길이를 다듬었습니다.
@@ -22,6 +22,7 @@
 | `sfx_card_use` | bookFlip3 | Kenney | `50-rpg-sound-effects` | 두 소리를 합침 |
 | | wood02 | TinyWorlds | `different-steps-on-wood-stone-leaves-gravel-and-mud` | |
 | `sfx_dice_roll` | Holzwürfel auf Holztisch 3 | Wuzzy | `wooden-dice-on-wodden-table-roll` | 1.55배 빠르게 |
+| `sfx_dice_roll_01`~`29` (`.wav`) | dice-1~29 | **출처와 라이선스 확인 필요** | 사용자가 넣은 `Dice sound` 폴더 | 앞 무음 제거, 0.85초로 맞춤 |
 | `sfx_forage` | leaves01, leaves02 | TinyWorlds | `different-steps-on-wood-stone-leaves-gravel-and-mud` | 세 소리를 합침 |
 | | cloth2 | Kenney | `50-rpg-sound-effects` | |
 | `sfx_craft_ok` | wood_misc_08 | rubberduck | `100-cc0-metal-and-wood-sfx` | 세 소리를 합침 |

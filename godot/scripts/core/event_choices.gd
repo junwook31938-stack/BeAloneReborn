@@ -18,6 +18,8 @@ const EFFECT_KEYS: Array[String] = ["hp", "stress", "hunger", "thirst", "infecti
 const EFFECT_LABELS: Dictionary = {"hp": "체력", "stress": "정신력", "hunger": "허기", "thirst": "갈증", "infection": "감염", "ap": "행동력", "traces": "흔적", "noise": "소음"}
 const BAD_WHEN_POSITIVE: Array[String] = ["infection", "traces", "noise"] # 나머지는 줄어들 때 손해다
 const ALIASES: Dictionary = {&"choice_a": &"safe", &"choice_b": &"risky"} # 예전 이름
+const GREAT_DIE: int = 6 # 이 눈으로 성공하면 대성공이다
+const GREAT_RELIC_MULT: float = 2.0
 const SENSE_STAT: String = "investigation"
 const SENSE_MIN: int = 3 # 조사가 이 값 이상이면 무엇이 들어 있을지 종류를 짐작한다
 
@@ -39,6 +41,31 @@ static func get_check_options(offer: Dictionary, choice: StringName) -> Dictiona
 	if choice == &"gamble":
 		options["relic_check"] = "gamble_check"
 	return options
+
+
+## 대성공이 있는 선택지인지. 주사위로 정하고, 더 얻을 물건이나 유물이 있어야 한다.
+static func has_great(meta: Dictionary) -> bool:
+	return bool(meta.get("check", false)) and (has_great_item(meta) or float(meta.get("relic", 0.0)) > 0.0)
+
+
+static func has_great_item(meta: Dictionary) -> bool:
+	return not _get_great_pool(meta).is_empty()
+
+
+static func is_great(meta: Dictionary, check: Dictionary) -> bool:
+	return has_great(meta) and bool(check.get("success", false)) and int(check.get("die", 0)) == GREAT_DIE
+
+
+## 대성공으로 하나 더 얻는 물건. 하나만 고르는 보상이 있으면 거기서, 없으면 언제나 주는 물건에서 고른다. 없으면 빈 글.
+static func pick_great_item(meta: Dictionary, roll: float) -> String:
+	var pool: Array = _get_great_pool(meta)
+	return "" if pool.is_empty() else str(pool[mini(int(roll * pool.size()), pool.size() - 1)])
+
+
+static func _get_great_pool(meta: Dictionary) -> Array:
+	var reward: Dictionary = meta.get("reward", {}) as Dictionary
+	var pool: Array = reward.get("pool", []) as Array
+	return pool if not pool.is_empty() else reward.get("cards", []) as Array
 
 
 ## 화면에 적는 부호로 바꾼 값. 정신력만 내부 값과 부호가 반대다.

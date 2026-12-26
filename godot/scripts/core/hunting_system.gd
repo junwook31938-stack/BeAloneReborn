@@ -226,7 +226,7 @@ static func _build_choices(spec: Dictionary, state: Node) -> Dictionary:
 
 
 ## 선택 결과를 적용한다. 반환 형식은 EndingSystem.resolve와 같다. 어떤 결과든 동물은 이 자리를 떠난다.
-static func resolve(choice: StringName, is_success: bool, state: Node, foraging: ForagingSystem, coord: Vector2i) -> Dictionary:
+static func resolve(choice: StringName, is_success: bool, state: Node, foraging: ForagingSystem, coord: Vector2i, is_great: bool = false) -> Dictionary:
 	var grid: HexGrid = foraging.get_hex_grid()
 	if grid == null or not can_hunt_at(grid, coord):
 		return {"ok": false, "reason": &"no_animal"}
@@ -249,7 +249,10 @@ static func resolve(choice: StringName, is_success: bool, state: Node, foraging:
 		note = "%s 보내 줌" % spec["label"]
 	elif is_success:
 		note = "%s 사냥 성공" % spec["label"]
-		for card_id: String in spec["cards"]:
+		var card_ids: Array = (spec["cards"] as Array).duplicate()
+		if is_great:
+			card_ids.append(EventChoices.pick_great_item({"reward": {"cards": spec["cards"]}}, foraging.roll_unit()))
+		for card_id: String in card_ids:
 			var card: Dictionary = foraging.build_reward_card(card_id)
 			if bool(state.call("add_card", card, true)):
 				added.append(card)

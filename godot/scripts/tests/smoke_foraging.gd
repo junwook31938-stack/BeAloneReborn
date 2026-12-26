@@ -128,6 +128,21 @@ func _initialize() -> void:
     var sc_risky: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs)
     assert(bool(sc_risky["ok"]) and gs.get_card_count() == 3 and [gs.hp, gs.stress, gs.hunger] == [full[0] - 6, full[1] + 3, full[2] - 3], "상자를 열면 적힌 비용만 들고 카드 3장을 얻어야 함")
     gs.reset_state(false)
+    # 대성공: 물건 하나 더, 유물 확률 두 배. 성공이 아니거나 6이 아니면 대성공이 아니다
+    var great_meta: Dictionary = {"check": true, "reward": {"cards": ["cloth"], "pool": ["knife", "rope"]}, "relic": 0.1}
+    assert(EventChoices.is_great(great_meta, {"success": true, "die": 6}) and not EventChoices.is_great(great_meta, {"success": true, "die": 5}) and not EventChoices.is_great(great_meta, {"success": false, "die": 6}), "대성공 조건 불일치")
+    assert(not EventChoices.has_great({"check": true}) and not EventChoices.has_great({"reward": {"cards": ["cloth"]}}), "더 얻을 것이 없거나 판정이 없으면 대성공도 없어야 함")
+    assert(EventChoices.pick_great_item(great_meta, 0.0) == "knife" and EventChoices.pick_great_item(great_meta, 1.0) == "rope" and EventChoices.pick_great_item({"reward": {"cards": ["cloth"]}}, 0.5) == "cloth", "대성공으로 더 얻는 물건 불일치")
+    var relic_hits: Array[int] = [0, 0]
+    var great_gs: Node = load("res://scripts/core/game_state.gd").new()
+    for i: int in range(1200):
+        great_gs.reset_state(false)
+        var great_res: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", great_gs, true, true, false, i % 2 == 1)
+        assert((great_res["added_cards"] as Array).size() == (sc_risky["added_cards"] as Array).size() + i % 2, "대성공은 물건을 하나 더 줘야 함")
+        relic_hits[i % 2] += 0 if (great_res["added_relic"] as Dictionary).is_empty() else 1
+    great_gs.free()
+    print("대성공 유물 횟수 (보통/대성공, 600번씩): %s" % [relic_hits])
+    assert(relic_hits[1] > relic_hits[0] * 1.4, "대성공이면 유물 확률이 두 배여야 함: %s" % [relic_hits])
     var sc_trap: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs, true, true, true)
     assert(gs.get_card_count() == 0 and gs.hp == full[0] - 22 and int(sc_trap["noise"]["size"]) == 2 and not str(sc_trap["trap_text"]).is_empty() and (sc_trap["added_relic"] as Dictionary).is_empty(), "함정이면 비용에 피해가 더해지고 얻는 것이 없어야 함")
 

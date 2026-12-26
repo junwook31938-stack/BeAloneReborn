@@ -200,6 +200,7 @@ const RIBBON_INLINE_CHIPS: int = 2
 const HUD_SLICE_DIR: String = "res://art/ui/hud/slices/" # tools/slice_hud_kit.gd 가 만든다
 const COLOR_NAVY: Color = Color(0.953, 0.906, 0.796, 1.0) # 예전 네이비 틀 자리. 지금은 양피지색이다
 const COLOR_BRASS: Color = Color(0.722, 0.565, 0.302, 1.0)
+const COLOR_LEATHER: Color = Color(0.58, 0.36, 0.21, 1.0) # 가방 버튼의 갈색 가죽
 const COLOR_NAVY_TEXT: Color = Color(0.22, 0.16, 0.12, 1.0)
 # 게이지 고유색 (위험 단계는 숫자 색으로 따로 알린다)
 const VITAL_TINTS: Dictionary = {
@@ -705,7 +706,9 @@ var _last_active_effects_overflow: int = 0
 # 하단 독: 가방 / 행동 카드 배열 / 더 보기 / 턴 종료
 var _dock_margin: MarginContainer = null
 var _dock_row: HBoxContainer = null
+var _dock_divider: Control = null
 var _bag_count_label: Label = null
+var _bag_name_label: Label = null
 var _action_bar: HBoxContainer = null
 var _action_page_button: Button = null
 var _action_page_label: Label = null
@@ -2377,6 +2380,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 		var chk_v: Variant = foraging.call("roll_check", pending_check_type, check_opts, _game_state)
 		if chk_v is Dictionary:
 			check_res = chk_v as Dictionary
+			check_res["is_great"] = EventChoices.is_great(pending["choices"][choice], check_res)
 			if check_opts.has("bonus_items"):
 				check_res["summary_line"] = _format_event_check_result(check_res)
 			log_check_result(check_res)
@@ -2386,7 +2390,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 
 	_action_spawned_enemy = false
 	_encounter_deferred = true
-	var res_variant: Variant = foraging.call("resolve_map_event", event_id, choice, coord, source, _game_state, true, not check_failed, is_trapped)
+	var res_variant: Variant = foraging.call("resolve_map_event", event_id, choice, coord, source, _game_state, true, not check_failed, is_trapped, bool(check_res.get("is_great", false)))
 	_encounter_deferred = false
 	if not (res_variant is Dictionary):
 		return {"ok": false, "reason": &"invalid_event_result"}
@@ -2555,6 +2559,7 @@ func _resolve_pending_story_event(choice: StringName, pending: Dictionary, forag
 	var check_res: Dictionary = {}
 	if bool((pending["choices"][choice] as Dictionary).get("check", false)):
 		check_res = foraging.call("roll_check", event_id, pending["check_options"], _game_state)
+		check_res["is_great"] = EventChoices.is_great(pending["choices"][choice], check_res)
 		check_res["summary_line"] = _format_event_check_result(check_res)
 		log_check_result(check_res)
 		_gain_check_exp(check_res)
@@ -2565,7 +2570,8 @@ func _resolve_pending_story_event(choice: StringName, pending: Dictionary, forag
 	_encounter_deferred = true
 	var is_hunt: bool = event_id == HuntingSystem.EVENT_HUNT
 	var is_success: bool = bool(check_res.get("success", true))
-	var ev: Dictionary = HuntingSystem.resolve(choice, is_success, _game_state, foraging, coord) if is_hunt else EndingSystem.resolve(event_id, choice, is_success, _game_state, foraging, coord)
+	var is_great: bool = bool(check_res.get("is_great", false))
+	var ev: Dictionary = HuntingSystem.resolve(choice, is_success, _game_state, foraging, coord, is_great) if is_hunt else EndingSystem.resolve(event_id, choice, is_success, _game_state, foraging, coord, is_great)
 	_encounter_deferred = false
 	if not bool(ev.get("ok", false)):
 		return ev
@@ -4265,7 +4271,7 @@ static func _create_dock_style() -> StyleBoxFlat:
 	return style
 
 
-## 나무판 위에 놓는 양피지 카드 (행동, 가방, 더 보기)
+## 나무판 위에 놓는 양피지 카드 (행동, 더 보기)
 func _apply_dock_card_theme(button: Button) -> void:
 	for state: Array in [
 		["normal", UiThemeB.COLOR_PARCHMENT_BRIGHT, COLOR_BRASS], ["hover", UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_HONEY_GOLD],
@@ -4762,11 +4768,13 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	_dock_margin.add_theme_constant_override("margin_top", roundi(ACTION_TOKEN_OVERHANG * dock_k))
 	_action_bar.add_theme_constant_override("separation", int(ACTION_CARD_GAP * dock_k))
 	_backpack_button.custom_minimum_size = Vector2(roundf(84.0 * dock_k), card_size.y)
+	_dock_divider.custom_minimum_size.x = roundf(16.0 * dock_k)
 	_action_page_button.custom_minimum_size = Vector2(roundf(50.0 * dock_k), card_size.y)
 	_dock_end_turn_button.custom_minimum_size.x = roundf(132.0 * dock_k)
 	_layout_dock_end_turn_button(card_size.y, roundi(btn_font * (1.2 if is_compact else 1.0)))
-	for dock_label: Label in [_bag_count_label, _action_page_label]:
-		dock_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(20.0 * dock_k)))
+	_action_page_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(20.0 * dock_k)))
+	for bag_label: Label in [_bag_count_label, _bag_name_label]:
+		bag_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(MIN_FONT_SIZE * dock_k)))
 
 	if style_b_clean_board_layout:
 		_threat_level_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
@@ -6783,7 +6791,7 @@ func _format_event_amount(key: String, amount: int) -> String:
 	return "%s%s" % [EventChoices.EFFECT_LABELS[key], text] if key in ["noise", "traces"] else text
 
 
-## 나올 수 있는 결과 [{"text", "deltas": [[이름, 값]], "pct", "color", "is_rolled"}]. pct의 합은 언제나 100이다.
+## 나올 수 있는 결과 [{"name", "text", "deltas": [[이름, 값]], "pct", "color", "is_rolled"}]. pct의 합은 언제나 100이다.
 ## 실제 규칙에 있는 결과만 적는다. 함정은 확률을 숨기고 위쪽 귀띔으로만 알린다.
 func _get_event_results(event_offer: Dictionary, choice: StringName) -> Array[Dictionary]:
 	var meta: Dictionary = (event_offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
@@ -6804,13 +6812,17 @@ func _get_event_results(event_offer: Dictionary, choice: StringName) -> Array[Di
 			texts.append(tr("당장 얻는 것 없음"))
 		var approach: int = roundi(float(meta.get("approach", 0.0)) * 100.0)
 		if approach < 100:
-			rows.append({"text": "%s: %s" % [_tr("ui.event.on_result", "결과") if is_empty else _tr("ui.event.on_success", "성공"), ", ".join(texts)], "deltas": gains, "pct": 100 - approach, "color": COLOR_MUTED if is_empty else COLOR_OK})
+			rows.append({"name": _tr("ui.event.on_result", "결과") if is_empty else _tr("ui.event.on_success", "성공"), "text": ", ".join(texts), "deltas": gains, "pct": 100 - approach, "color": COLOR_MUTED if is_empty else COLOR_OK})
 		if approach > 0:
-			rows.append({"text": "%s: %s" % [_tr("ui.event.on_approach", "적 접근"), ", ".join(texts)], "deltas": gains, "pct": approach, "color": COLOR_WARN})
+			rows.append({"name": _tr("ui.event.on_approach", "적 접근"), "text": ", ".join(texts), "deltas": gains, "pct": approach, "color": COLOR_WARN})
 		return rows
 	if gain.is_empty() and gains.is_empty():
 		gain = tr("추가 피해 없음")
-	rows.append({"text": "%s: %s" % [_tr("ui.event.on_success", "성공"), gain], "deltas": gains, "pct": pct, "color": COLOR_OK if pct > 0 else COLOR_MUTED, "is_rolled": true})
+	var great_pct: int = _get_event_great_pct(event_offer, choice)
+	if great_pct > 0:
+		rows.append({"name": _tr("ui.event.on_great", "대성공"), "text": _format_event_gain(meta, true), "deltas": gains, "pct": great_pct, "color": COLOR_OK, "is_rolled": true})
+	if pct > great_pct or pct == 0: # 6으로만 성공할 수 있으면 보통 성공은 나오지 않는다
+		rows.append({"name": _tr("ui.event.on_success", "성공"), "text": gain, "deltas": gains, "pct": pct - great_pct, "color": COLOR_OK if pct > 0 else COLOR_MUTED, "is_rolled": true})
 	if pct < 100:
 		var fail: Dictionary = meta.get("fail", {}) as Dictionary
 		var deltas: Array = []
@@ -6820,11 +6832,11 @@ func _get_event_results(event_offer: Dictionary, choice: StringName) -> Array[Di
 				amount += int(sure[1]) if sure[0] == key else 0
 			if amount != 0:
 				deltas.append([key, amount])
-		rows.append({"text": "%s: %s" % [_tr("ui.event.on_fail", "실패"), _join_translated(fail.get("texts", []) as Array)], "deltas": deltas, "pct": 100 - pct, "color": COLOR_WARN, "is_rolled": true})
+		rows.append({"name": _tr("ui.event.on_fail", "실패"), "text": _join_translated(fail.get("texts", []) as Array), "deltas": deltas, "pct": 100 - pct, "color": COLOR_WARN, "is_rolled": true})
 	return rows
 
 
-## 결과 한 줄: 점, 글, 괄호 안의 수치 변화, 맨 끝의 확률. 주사위나 확률로 갈리는 줄은 확률을 누르면 계산을 보여 준다.
+## 결과 한 줄: 점, 이름과 확률, 글, 괄호 안의 수치 변화. 주사위나 확률로 갈리는 줄은 끝의 기호를 누르면 계산을 보여 준다.
 func _add_event_result_row(parent: Control, row: Dictionary, choice: StringName = &"") -> void:
 	var color: Color = row["color"]
 	var line: HBoxContainer = HBoxContainer.new()
@@ -6838,8 +6850,13 @@ func _add_event_result_row(parent: Control, row: Dictionary, choice: StringName 
 	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_child(flow)
 	var deltas: Array = row.get("deltas", []) as Array
-	var has_text: bool = not str(row["text"]).ends_with(": ") # 수치만 바뀌는 결과는 괄호 없이 적는다
-	flow.add_child(_create_kit_label(str(row["text"]).strip_edges(), MIN_FONT_SIZE, color))
+	var has_text: bool = not str(row["text"]).is_empty() # 수치만 바뀌는 결과는 괄호 없이 적는다
+	var head: Label = null
+	if row.has("pct"):
+		head = _create_kit_label(_tr("ui.event.result_head", "%s(%d%%):", [str(row["name"]), int(row["pct"])]), MIN_FONT_SIZE, color)
+		flow.add_child(head)
+	if has_text:
+		flow.add_child(_create_kit_label(str(row["text"]), MIN_FONT_SIZE, color))
 	var group: HBoxContainer = HBoxContainer.new() # 괄호 안은 줄이 바뀌어도 함께 움직인다
 	group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	group.add_theme_constant_override("separation", 2)
@@ -6850,22 +6867,16 @@ func _add_event_result_row(parent: Control, row: Dictionary, choice: StringName 
 	for i: int in range(deltas.size()):
 		var key: String = deltas[i][0]
 		_add_event_chip(group, _get_event_effect_icon(key), tr(_format_event_amount(key, int(deltas[i][1]))) + ("," if i < deltas.size() - 1 else (")" if has_text else "")), COLOR_WARN if EventChoices.is_loss(key, int(deltas[i][1])) else COLOR_OK, MIN_FONT_SIZE)
-	if not row.has("pct"):
+	if not bool(row.get("is_rolled", false)):
 		return
 	var tail: HBoxContainer = HBoxContainer.new()
 	tail.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tail.add_theme_constant_override("separation", 4)
+	tail.custom_minimum_size.x = 44.0 # 손가락으로 누를 자리
 	flow.add_child(tail)
-	var chance: Label = _create_kit_label("(%d%%)" % int(row["pct"]), MIN_FONT_SIZE, color)
-	tail.add_child(chance)
-	if not bool(row.get("is_rolled", false)):
-		return
 	tail.add_child(UiGlyph.make(&"info", 20.0, color))
-	tail.custom_minimum_size.x = 84.0 # 손가락으로 누를 자리
-	var is_first: bool = not (_event_choice_views[choice] as Dictionary).has("chance")
-	if is_first:
-		_event_choice_views[choice]["chance"] = chance
-	_register_popover_target("event_chance:%s%s" % [choice, "" if is_first else ":fail"], tail, _build_event_chance_popover.bind(choice))
+	var heads: Array = (_event_choice_views[choice] as Dictionary).get_or_add("chances", [])
+	heads.append(head)
+	_register_popover_target("event_chance:%s%s" % [choice, "" if heads.size() == 1 else ":%d" % heads.size()], tail, _build_event_chance_popover.bind(choice))
 
 
 ## 확률 설명: 주사위에 더하는 값 하나하나와 목표, 그리고 성공하는 눈. 실제 굴림과 같은 계산(roll_check)을 쓴다.
@@ -6879,6 +6890,14 @@ func _build_event_chance_popover(choice: StringName) -> Dictionary:
 	data["value"] = _format_event_check_preview(_pending_map_event, choice)
 	data["desc"] = _tr("ui.event.chance_rule", "주사위(1~6)에 보정을 모두 더해 목표 이상이면 성공합니다.")
 	data["sections"] = [[_tr("ui.event.chance_wins", "성공하는 눈 (6개 중 %d개)", [wins.size()]), " · ".join(wins) if not wins.is_empty() else _tr("ui.event.chance_none", "없음")]]
+	if _get_event_great_pct(_pending_map_event, choice) > 0:
+		var meta: Dictionary = _pending_map_event["choices"][choice]
+		var extras: PackedStringArray = PackedStringArray()
+		if EventChoices.has_great_item(meta):
+			extras.append(_tr("ui.event.great_item", "물건 1개 더"))
+		if float(meta.get("relic", 0.0)) > 0.0:
+			extras.append(_tr("ui.event.great_relic", "유물 확률 2배"))
+		data["sections"].append([_tr("ui.event.on_great", "대성공"), _tr("ui.event.great_rule", "주사위 %d으로 성공하면 %s", [EventChoices.GREAT_DIE, ", ".join(extras)])])
 	return data
 
 
@@ -6939,18 +6958,18 @@ func _get_event_condition_texts(meta: Dictionary) -> Array[String]:
 
 
 ## 고르면(판정이 있으면 성공했을 때) 얻는 것. 물건은 개수와 종류만 적고 이름은 적지 않는다.
-func _format_event_gain(meta: Dictionary) -> String:
+func _format_event_gain(meta: Dictionary, is_great: bool = false) -> String:
 	var parts: Array = (meta.get("success", []) as Array).map(func(text: String) -> String: return tr(text))
 	var reward: Dictionary = meta.get("reward", {}) as Dictionary
 	var count: int = (reward.get("cards", []) as Array).size() + (reward.get("bonus", []) as Array).size() + (0 if (reward.get("pool", []) as Array).is_empty() else 1)
 	if count > 0:
-		var text: String = _tr("ui.event.gain_items", "물건 %d개", [count])
+		var text: String = _tr("ui.event.gain_items", "물건 %d개", [count + (1 if is_great and EventChoices.has_great_item(meta) else 0)])
 		text += " (%s)" % " · ".join(EventChoices.get_reward_types({&"this": meta}).map(func(type: StringName) -> String: return _tr("ui.event.type.%s" % type, String(type))))
 		parts.append(text)
 	if int(meta.get("trust", 0)) > 0:
 		parts.append(tr("신뢰도+%d" % int(meta["trust"])))
 	if float(meta.get("relic", 0.0)) > 0.0:
-		parts.append(_tr("ui.event.gain_relic", "드물게 유물"))
+		parts.append(_tr("ui.event.great_relic", "유물 확률 2배") if is_great else _tr("ui.event.gain_relic", "드물게 유물"))
 	return ", ".join(parts)
 
 
@@ -6984,6 +7003,14 @@ func _get_event_success_pct(event_offer: Dictionary, choice: StringName) -> int:
 	if not bool(meta.get("check", false)) or EventChoices.get_check_options(event_offer, choice).is_empty() or _foraging_system == null:
 		return -1
 	return roundi(_get_event_winning_dice(event_offer, choice).size() * 100.0 / 6.0)
+
+
+## 대성공 확률(%). 대성공이 없는 선택지이거나 가장 높은 눈으로도 성공할 수 없으면 0이다.
+func _get_event_great_pct(event_offer: Dictionary, choice: StringName) -> int:
+	var meta: Dictionary = (event_offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
+	if not EventChoices.has_great(meta) or _get_event_success_pct(event_offer, choice) <= 0:
+		return 0
+	return roundi(100.0 / 6.0)
 
 
 ## 판정에 성공하는 주사위 눈의 목록
@@ -7212,7 +7239,11 @@ func _build_bottom_action_panel() -> void:
 
 	_backpack_button = _create_button("", _on_backpack_button_pressed)
 	_backpack_button.name = "BagButton"
-	_bag_count_label = _add_dock_card_content(_backpack_button, _create_icon_rect(_get_hud_icon("icon_bag"), 46.0))
+	_bag_count_label = _add_bag_content(_backpack_button)
+	_dock_divider = Control.new() # 행동력을 쓰지 않는 가방과 행동 카드를 나누는 황동 막대
+	_dock_divider.name = "BagDivider"
+	_dock_divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dock_divider.draw.connect(_draw_dock_divider)
 	_action_bar = HBoxContainer.new()
 	_action_bar.name = "ActionCardBar"
 	_action_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -7238,7 +7269,7 @@ func _build_bottom_action_panel() -> void:
 		end_turn_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		end_turn_col.add_child(end_turn_line)
 	_dock_end_turn_button.draw.connect(func() -> void: end_turn_col.modulate.a = 0.55 if _dock_end_turn_button.disabled else 1.0)
-	for dock_part: Control in [_backpack_button, _action_bar, _action_page_button, _dock_end_turn_button]:
+	for dock_part: Control in [_backpack_button, _dock_divider, _action_bar, _action_page_button, _dock_end_turn_button]:
 		_dock_row.add_child(dock_part)
 
 	# 방금 한 행동의 결과. 독 바로 위에 잠깐 떴다가 사라진다 (기록은 활동 로그에 남는다)
@@ -7325,6 +7356,56 @@ func _apply_button_icon(btn: Button, icon_path: String, max_icon_px: int = int(K
 		btn.icon = tex
 		btn.expand_icon = true
 		btn.add_theme_constant_override("icon_max_width", max_icon_px)
+
+
+## 가방은 행동력을 쓰지 않으므로 행동 카드와 달리 둥근 갈색 가죽으로 만든다. 그림 아래에 걸친 캡슐 안의 숫자 칸을 돌려준다.
+func _add_bag_content(button: Button) -> Label:
+	for state: Array in [
+		["normal", COLOR_LEATHER, COLOR_BRASS], ["hover", COLOR_LEATHER.lightened(0.12), UiThemeB.COLOR_HONEY_GOLD],
+		["pressed", COLOR_LEATHER.darkened(0.2), UiThemeB.COLOR_HONEY_GOLD], ["disabled", COLOR_LEATHER.darkened(0.25), Color(0.47, 0.38, 0.28)],
+	]:
+		var leather: StyleBoxFlat = UiThemeB.create_panel_style(state[1], state[2], 2, 22, 4.0, 4.0)
+		leather.expand_margin_top = ACTION_TOKEN_OVERHANG # 토큰 자리까지 올라와 행동 카드보다 크다
+		button.add_theme_stylebox_override(state[0], leather)
+	var outer: VBoxContainer = VBoxContainer.new()
+	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	outer.offset_top = -ACTION_TOKEN_OVERHANG
+	outer.alignment = BoxContainer.ALIGNMENT_CENTER
+	outer.add_theme_constant_override("separation", -2)
+	outer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(outer)
+	var column: VBoxContainer = VBoxContainer.new() # 숫자 캡슐이 그림 아래에 걸친다
+	column.add_theme_constant_override("separation", -12)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	outer.add_child(column)
+	var icon: Control = _create_icon_rect(_get_hud_icon("icon_bag"), 50.0)
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	column.add_child(icon)
+	var pill: PanelContainer = PanelContainer.new()
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	pill.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, COLOR_BRASS, 1, 11, 7.0, 0.0))
+	column.add_child(pill)
+	var count: Label = _create_kit_label("", MIN_FONT_SIZE, UiThemeB.COLOR_INK)
+	count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.add_child(count)
+	_bag_name_label = _create_kit_label("", MIN_FONT_SIZE, UiThemeB.COLOR_CREAM)
+	_bag_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bag_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	outer.add_child(_bag_name_label)
+	button.draw.connect(func() -> void: outer.modulate.a = 0.55 if button.disabled else 1.0)
+	return count
+
+
+## 가방과 행동 카드 사이의 세로 막대. 위아래 끝과 가운데에 마름모 장식을 단다.
+func _draw_dock_divider() -> void:
+	var middle: Vector2 = _dock_divider.size * 0.5
+	var half: float = middle.y - 3.0
+	_dock_divider.draw_line(middle - Vector2(0.0, half), middle + Vector2(0.0, half), COLOR_BRASS, 3.0)
+	for y: float in [-half, 0.0, half]:
+		var r: float = 6.0 if y == 0.0 else 4.0
+		var center: Vector2 = middle + Vector2(0.0, y)
+		_dock_divider.draw_colored_polygon(PackedVector2Array([center + Vector2(0.0, -r), center + Vector2(r, 0.0), center + Vector2(0.0, r), center + Vector2(-r, 0.0)]), UiThemeB.COLOR_HONEY_GOLD)
 
 
 ## 독의 버튼 안에 그림과 글을 위아래로 쌓는다. 글자 칸을 돌려준다.
@@ -7420,7 +7501,7 @@ func _layout_action_bar() -> void:
 	var order: Array[String] = get_action_order()
 	var gap: float = float(_action_bar.get_theme_constant("separation"))
 	var room: float = _bottom_action_panel.custom_minimum_size.x - _bottom_action_panel.get_theme_stylebox("panel").get_minimum_size().x
-	room -= _backpack_button.custom_minimum_size.x + _dock_end_turn_button.get_combined_minimum_size().x + gap * 2.0
+	room -= _backpack_button.custom_minimum_size.x + _dock_divider.custom_minimum_size.x + _dock_end_turn_button.get_combined_minimum_size().x + gap * 3.0
 	var card_w: float = (_action_rows["forage"]["button"] as Button).custom_minimum_size.x
 	var per_page: int = maxi(1, floori((room + gap) / (card_w + gap)))
 	var has_pages: bool = order.size() > per_page
@@ -9814,9 +9895,14 @@ func _format_event_check_preview(event_offer: Dictionary, choice: StringName) ->
 	return _tr("ui.event.check_formula", "주사위 + %s(%s)%s / 목표 %d", [_get_stat_label(res["stat"]), _format_signed(int(res["stat_bonus"])), _format_check_bonus_parts(res), int(res["dc"])])
 
 
+func _get_check_outcome(res: Dictionary) -> String:
+	if bool(res.get("is_great", false)):
+		return _tr("ui.event.on_great", "대성공")
+	return _tr("ui.event.check_success", "판정 성공") if bool(res.get("success", false)) else _tr("ui.event.check_fail", "판정 실패")
+
+
 func _format_event_check_result(res: Dictionary) -> String:
-	var outcome: String = _tr("ui.event.check_success", "판정 성공") if bool(res["success"]) else _tr("ui.event.check_fail", "판정 실패")
-	return _tr("ui.event.check_result", "%s %d / 목표 %d (주사위 %d + %s(%s)%s)", [outcome, int(res["total"]), int(res["dc"]), int(res["die"]), _get_stat_label(res["stat"]), _format_signed(int(res["stat_bonus"])), _format_check_bonus_parts(res)])
+	return _tr("ui.event.check_result", "%s %d / 목표 %d (주사위 %d + %s(%s)%s)", [_get_check_outcome(res), int(res["total"]), int(res["dc"]), int(res["die"]), _get_stat_label(res["stat"]), _format_signed(int(res["stat_bonus"])), _format_check_bonus_parts(res)])
 
 
 ## 가로형 소음 그림(event_noise.png)에 투명 여백이 있으면 불투명한 안쪽만 16:9로 잘라 쓴다. 여백이 없으면 그대로 쓴다.
@@ -10196,7 +10282,8 @@ func _update_inventory_display(card_count: int, max_cards: int, is_over_limit: b
 	_cards_label.text = "배낭 %d / %d" % [card_count, max_cards]
 	if _backpack_button != null:
 		_bag_count_label.text = "%d/%d" % [card_count, max_cards]
-		_backpack_button.tooltip_text = _tr("ui.dock.bag", "가방")
+		_bag_name_label.text = _tr("ui.dock.bag", "가방")
+		_backpack_button.tooltip_text = _bag_name_label.text
 		# 한도에 닿으면 행동력을 다 썼을 때처럼 깜빡이고, 넘으면 글자를 빨갛게 한다
 		if (card_count >= max_cards) != is_bag_highlighted():
 			_bag_blink_tween = _set_button_blink(_backpack_button, card_count >= max_cards, _bag_blink_tween)
@@ -13540,7 +13627,7 @@ func _play_check_dice(check_res: Dictionary) -> void:
 		"dice": [{"face": check_res["die"], "caption": _tr("ui.dice.roll", "주사위 %d", [int(check_res["die"])])}],
 		"bonuses": bonuses,
 		"total": _tr("ui.dice.vs_target", "%d / 목표 %d", [int(check_res.get("total", 0)), int(check_res.get("dc", 0))]),
-		"result": _tr("ui.event.check_success", "판정 성공") if is_success else _tr("ui.event.check_fail", "판정 실패"),
+		"result": _get_check_outcome(check_res),
 		"color": COLOR_OK if is_success else COLOR_WARN,
 	}
 	var lock_sec: float = _show_dice_card(_last_check_spec)
