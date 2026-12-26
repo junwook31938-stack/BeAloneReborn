@@ -2164,6 +2164,8 @@ func _initialize() -> void:
 	await _test_swarm_ambush(gs_script, hud_script)
 	await _test_crisis_notice(gs_script, hud_script)
 	await _test_smoke_escape(gs_script, hud_script)
+	await _test_sightings(gs_script, hud_script)
+	await _test_ui_scale_and_alarms(gs_script, hud_script)
 	_test_threat_rules(gs_script, hud_script)
 
 	_cleanup_file(TEST_SAVE_PATH)
@@ -2522,8 +2524,6 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	_test_sanity_and_infection(gs_script, hud_script, forage_script)
 	_test_bag_limits_and_overflow(gs_script, hud_script, forage_script)
 	_test_bag_gear_and_relic_tab(gs_script, hud_script)
-	await _test_sightings(gs_script, hud_script)
-	await _test_ui_scale_and_alarms(gs_script, hud_script)
 
 
 # 39) V2-15: 모든 로드 경로에서 시점·선택·타일 정보가 저장된 칸으로 복원되고 방문 횟수는 늘지 않는다
@@ -2695,7 +2695,7 @@ func _test_fixed_ribbon_and_action_rows(gs_script: GDScript, hud_script: GDScrip
 			hud.refresh_from_state()
 			assert(_measure_ribbon(hud, vp_size) == base_layout, "효과 칩이 %d개여도 칸 위치가 같아야 함" % (i + 1))
 	hud._set_ribbon_value("hp", 9, 100)
-	assert(hud.get_ribbon_text("hp") == "9!", "위험 단계는 색 외에 ! 로도 표시해야 함")
+	assert(hud.get_ribbon_text("hp") == "9" and hud.get_vital_danger("hp") == 2, "위험해도 숫자 옆에 느낌표를 붙이지 않아야 함")
 	assert(hud.toggle_info_popover("vital:hp") and hud._popover_title_label.text == "체력" and hud._popover_value_label.text == "9 / 100", "설명창은 이름과 현재값/최대값을 유지해야 함")
 	hud.toggle_info_popover("vital:hp")
 	hud.apply_responsive_layout(Vector2(1152, 648))
@@ -2853,12 +2853,12 @@ func _test_sanity_and_infection(gs_script: GDScript, hud_script: GDScript, forag
 		var again: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict())) as Dictionary
 		assert(int(again["pollution"]) == 0 and gs.from_save_dict(again, false) and gs.infection == 31 and gs.get_sanity() == 63, "저장·로드를 반복해도 값이 같아야 함")
 
-	# 화면: stress 40 → 정신력 60, 변화량 부호 반전, 색 기준 60/30
+	# 화면: stress 40 → 정신력 60, 변화량 부호 반전, 색 기준 30/15
 	var hud = hud_script.new()
 	hud.auto_bind_sibling_map_view = false
 	hud._build_ui()
 	hud.set_game_state(gs)
-	for pair: Array in [[40, "60", hud_script.COLOR_NAVY_TEXT], [41, "59", hud_script._navy_ink(hud_script.COLOR_CAUTION)], [70, "30", hud_script._navy_ink(hud_script.COLOR_CAUTION)], [71, "29!", hud_script._navy_ink(hud_script.COLOR_WARN)]]:
+	for pair: Array in [[40, "60", hud_script.COLOR_NAVY_TEXT], [69, "31", hud_script.COLOR_NAVY_TEXT], [70, "30", hud_script.VITAL_LOW_COLOR], [84, "16", hud_script.VITAL_LOW_COLOR], [85, "15", hud_script.VITAL_DANGER_COLOR]]:
 		gs.set_stress(pair[0])
 		assert(hud.get_ribbon_text("stress") == pair[1] and (hud._ribbon_cells["stress"]["label"] as Label).get_theme_color("font_color") == pair[2], "stress %d 표시 불일치: %s" % [pair[0], hud.get_ribbon_text("stress")])
 	hud.set_vital_preview({"stress": -16})
@@ -3775,7 +3775,7 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(is_equal_approx(gs.body_temp, 35.3), "따뜻한 밤에는 체온이 돌아와야 함")
 	gs.set_body_temp(33.8)
 	hud.refresh_from_state()
-	assert(hud.get_ribbon_text("body_temp") == "33.8!" and not hud._top_temp_label.text.contains("체온") and hud._ribbon_gauge_row.get_child_count() == 6, "체온은 오른쪽 수치 칸에 있어야 함")
+	assert(hud.get_ribbon_text("body_temp") == "33.8" and hud.get_vital_danger("body_temp") == 2 and not hud._top_temp_label.text.contains("체온") and hud._ribbon_gauge_row.get_child_count() == 6, "체온은 오른쪽 수치 칸에 있어야 함")
 
 	# B-4: 행동력 표시와 턴 종료는 하단 버튼 하나에 있다
 	gs.reset_state(false)
@@ -7903,7 +7903,13 @@ func _test_ui_scale_and_alarms(gs_script: GDScript, hud_script: GDScript) -> voi
 	hud.toggle_backpack_modal()
 	await process_frame
 	await process_frame
-	assert(hud._bag_close_button.get_global_rect().is_equal_approx(hud._backpack_button.get_global_rect()), "닫는 버튼은 독의 가방 버튼 자리에 있어야 함")
+	for percent: int in [200, 150, 100, 50]:
+		hud.set_ui_scale(percent)
+		for i: int in 3:
+			await process_frame
+		var close_rect: Rect2 = hud._bag_close_button.get_global_rect()
+		assert(close_rect.has_point(hud._backpack_button.get_global_rect().get_center()) and hud._backpack_popup_panel.get_global_rect().encloses(close_rect), "닫는 버튼은 독의 가방 버튼 자리이면서 창 안이어야 함: %d %s %s" % [percent, close_rect, hud._backpack_popup_panel.get_global_rect()])
+	hud.set_ui_scale(200)
 	for index: int in range(gs.get_card_count()):
 		var is_trap: bool = gs.get_card_at(index)["id"] == "snare"
 		hud.select_backpack_card(index)
@@ -7916,10 +7922,40 @@ func _test_ui_scale_and_alarms(gs_script: GDScript, hud_script: GDScript) -> voi
 	for hp: int in expected:
 		gs.hp = hp
 		hud.refresh_from_state()
-		assert(hud.get_vital_danger("hp") == expected[hp] and int(hud._ribbon_cells["hp"]["danger"]) == expected[hp] and hud._danger_glow.visible == (expected[hp] == 2), "체력 %d의 경고 단계가 다름" % hp)
+		assert(hud.get_vital_danger("hp") == expected[hp] and int(hud._ribbon_cells["hp"]["danger"]) == expected[hp] and (hud._ribbon_cells["hp"]["label"] as Label).get_theme_color("font_color") == [hud_script.COLOR_NAVY_TEXT, hud_script.VITAL_LOW_COLOR, hud_script.VITAL_DANGER_COLOR][expected[hp]], "체력 %d의 경고 단계가 다름" % hp)
 	gs.hp = 80
 	hud.refresh_from_state()
-	assert(not hud._danger_glow.visible, "회복하면 붉은 빛이 사라져야 함")
+
+	# 고를 수 없는 이벤트 선택지는 결과까지 모두 연하고, 고를 수 있는 것은 테두리가 있다
+	var offer: Dictionary = hud._ensure_foraging_system().roll_map_event_offer(grid.player_coord, &"move", &"abandoned_car")
+	hud.present_map_event(offer)
+	var faded: int = 0
+	for choice: StringName in hud._event_choice_views:
+		var button: Button = hud.get_event_choice_button(choice)
+		var pad: Control = button.get_parent().get_child(1) as Control
+		faded += int(button.disabled)
+		assert((pad.modulate.a < 1.0) == button.disabled and (button.get_theme_stylebox("normal") as StyleBoxFlat).border_width_left == 2, "선택지 표시가 다름: %s" % choice)
+	assert(faded == 1, "지렛대가 없으면 한 선택지만 막혀야 함: %d" % faded)
+	hud._clear_pending_map_event()
+
+	# UI를 줄여도 전투 말은 화면에서 작아지지 않고, 적이 많아도 화면을 벗어나지 않는다
+	var foes: Array = [{"preset": &"zombie"}, {"preset": &"feral_dog"}, {"preset": &"zombie"}, {"preset": &"zombie"}]
+	for count: int in [1, 4]:
+		var before: float = 0.0
+		for percent: int in [200, 150, 100, 50]:
+			hud.set_ui_scale(percent)
+			assert(hud.start_manual_combat(foes.slice(0, count), false, "크기", 5), "전투가 시작되어야 함")
+			await process_frame
+			await process_frame
+			var k: float = percent / 200.0
+			var shown: float = hud._combat_player_mini.size.x * k
+			assert(shown >= before - 1.0, "UI를 줄였는데 말이 작아짐: %d%% %.0f < %.0f" % [percent, shown, before])
+			before = shown
+			assert(Rect2(Vector2.ZERO, screen / k).grow(1.0).encloses(hud._combat_session_panel.get_global_rect()), "전투 창이 화면을 벗어남: %d체 %d%% %s" % [count, percent, hud._combat_session_panel.get_global_rect()])
+			hud.close_manual_combat()
+	hud.set_ui_scale(200)
+	gs.hp = 100 # 전투를 여러 번 여는 동안 맞았다
+	gs.current_ap = gs.max_ap
 
 	# 잠자리 판정: 결과를 정한 줄에만 ▶가 있고, 못 본 적은 알려 주지 않는다
 	var deciding: Callable = func() -> String:

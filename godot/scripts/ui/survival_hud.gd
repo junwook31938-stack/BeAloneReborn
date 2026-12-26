@@ -29,6 +29,9 @@ const COMBAT_QUICK_ICONS: Dictionary = {
 }
 const COMBAT_CENTER_WIDTH: float = 360.0 # 전투 화면 가운데 판정판
 const COMBAT_SIDE_WIDTH: float = 280.0 # 생존자 칸과 창 테두리, 칸 사이 여백
+const COMBAT_PIECE_PX: float = 168.0 # 생존자 말의 기본 크기
+const COMBAT_FIXED_HEIGHT: float = 440.0 # 전투 화면에서 말을 뺀 나머지(머리줄, 이름과 막대, 행동 창)의 높이
+const COMBAT_UNIT_GROW: float = 1.35
 const COMBAT_SLOT_MIN_WIDTH: float = 138.0 # 한 줄로 세울 때 적 한 명에게 필요한 폭
 const COMBAT_CHIP_LIMIT: int = 3
 const COMBAT_ACTION_HEIGHT: float = 88.0 # 이름 아래에 내용 한 줄이 들어가는 행동 버튼
@@ -113,6 +116,7 @@ const EVENT_ART_HEIGHT_RATIO: float = 0.5
 const EVENT_ART_LONG_TEXT_CUT: float = 0.06 # 설명에 사정이 한 줄 더 붙으면 그림을 조금 줄여 자리를 낸다
 const EVENT_ART_MANY_RATIO: float = 0.33 # 선택지가 넷 이상이면 그림을 줄여 선택지 칸을 넓힌다
 const EVENT_CHOICE_MIN_HEIGHT: float = 50.0
+const EVENT_DISABLED_ALPHA: float = 0.45
 const EVENT_RESULT_ITEM_ICON: float = 56.0
 const BACKPACK_POPUP_WIDTH: float = 620.0
 const DEATH_WARNING_POPUP_WIDTH: float = 520.0
@@ -147,6 +151,7 @@ const CLEAN_RIBBON_HEIGHT: float = 90.0
 const COMPACT_RIBBON_HEIGHT: float = 186.0 # 세로 화면 2줄 리본 (폭 1152 기준, 폭에 비례)
 const RIBBON_MODAL_HEIGHT: float = 58.0
 const BACKPACK_RAIL_WIDTH: float = 112.0
+const BACKPACK_BODY_MAX_HEIGHT: float = 860.0
 const BACKPACK_LEFT_WIDTH: float = 296.0
 const BACKPACK_DETAIL_WIDTH: float = 262.0
 const BACKPACK_MATERIAL_WIDTH: float = 116.0
@@ -178,8 +183,12 @@ const ACTION_TOKEN_BLUE: Color = Color(0.18, 0.40, 0.60)
 const ACTION_TOKEN_RED: Color = Color(0.70, 0.20, 0.16)
 const ACTION_RESULT_SECONDS: float = 5.0
 const DOCK_PAD: Vector2 = Vector2(14.0, 9.0)
-const LOW_VITAL_BLINK_SECONDS: float = 0.9 # 낮은 수치의 붉은 바탕이 짙어지는 데 걸리는 시간
-const VITAL_ALARM_COLOR: Color = Color(0.72, 0.10, 0.08)
+const VITAL_PULSE_SECONDS: float = 0.7 # 위험한 수치의 아이콘이 커지는 데 걸리는 시간. 작아질 때도 같다
+const VITAL_PULSE_SCALE: float = 1.12
+const VITAL_LOW_COLOR: Color = Color(0.60, 0.20, 0.17) # 주의: 양피지에 어울리는 적갈색
+const VITAL_DANGER_COLOR: Color = Color(0.80, 0.10, 0.08)
+const VITAL_LOW_RATIO: float = 0.30
+const VITAL_DANGER_RATIO: float = 0.15
 const UI_SCALE_MIN: int = 50
 const UI_SCALE_MAX: int = 200 # 처음 크기. 설정의 UI 크기는 이 값에 대한 비율로 줄인다
 const SETTINGS_MIN_SCALE: float = 0.5 # 설정 창은 되돌릴 수 있도록 처음 크기의 절반보다 작아지지 않는다
@@ -584,6 +593,7 @@ var _combat_fx_timer: Tween = null
 var _motion_shield: Control = null
 var _veiled_layers: Array[CanvasItem] = []
 var _combat_player_mini: Control = null
+var _combat_action_deck: PanelContainer = null
 var _backpack_materials_box: VBoxContainer = null
 var _backpack_materials_label: Label = null
 var _backpack_materials_flow: HFlowContainer = null
@@ -717,7 +727,7 @@ var _bag_name_label: Label = null
 var _bag_close_button: Button = null # 가방 창에서 독의 가방 버튼 자리에 겹쳐 놓는 닫기 버튼
 var _bag_close_labels: Array[Label] = []
 var _backpack_action_token: PanelContainer = null
-var _danger_glow: TextureRect = null # 목숨이 위험할 때 화면 가장자리에 도는 붉은 빛
+var _vital_aura: GradientTexture2D = null # 위험한 수치의 아이콘 뒤에 까는 둥근 붉은 빛
 var _action_bar: HBoxContainer = null
 var _action_page_button: Button = null
 var _action_page_label: Label = null
@@ -4211,7 +4221,6 @@ func _build_ui() -> void:
 	_root_control.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root_control.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root_control)
-	_build_danger_glow()
 
 	_build_top_dock_bar()
 	_build_active_effects_tab()
@@ -4506,6 +4515,7 @@ func set_ui_scale(percent: int) -> void:
 	refresh_from_state()
 	if is_backpack_modal_open():
 		_refresh_backpack_modal()
+	_refresh_manual_combat_ui()
 	_refresh_sound_controls()
 
 
@@ -4770,7 +4780,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	if _combat_popup_panel != null and is_instance_valid(_combat_popup_panel):
 		_place_combat_popup(_popup_is_event)
 	if _backpack_popup_panel != null and is_instance_valid(_backpack_popup_panel):
-		var bp_wide_w: float = (vp_w - margin * 2.0) if is_compact else minf(vp_w - margin * 2.0, 1360.0) # 상단 바와 같은 폭
+		var bp_wide_w: float = (vp_w - margin * 2.0) if is_compact else clean_dock_w # 하단 독과 같은 폭이라 가방 버튼 자리까지 덮는다
 		_backpack_popup_panel.custom_minimum_size = Vector2(bp_wide_w, 0.0)
 	if _backpack_grid != null and is_instance_valid(_backpack_grid):
 		_layout_backpack()
@@ -5158,6 +5168,7 @@ func _create_main_menu_button(id: String, title: String, sub: String, icon_name:
 
 func _on_viewport_size_changed() -> void:
 	apply_responsive_layout()
+	_refresh_manual_combat_ui()
 
 
 func _build_top_dock_bar() -> void:
@@ -5505,64 +5516,62 @@ func _add_ribbon_cell(spec: Dictionary) -> void:
 	fill.offset_top = 1.0
 	fill.offset_bottom = -1.0
 	bar.add_child(fill)
-	holder.draw.connect(_draw_vital_alarm.bind(key))
+	holder.draw.connect(_draw_vital_aura.bind(key))
 	_ribbon_cells[key] = {
 		"holder": holder, "icon": icon, "label": labels[0], "delta": labels[1], "bar": bar, "fill": fill, "blink": null, "danger": 0, "pulse": 0.0,
 		"value": 0, "max": 100, "inverse": bool(spec["inverse"]), "show_change": bool(spec["show_change"]),
 	}
 
 
-## 체온은 소수 한 자리로 보여 준다. 색과 ! 기준은 저체온·고열 기준을 따른다.
+## 체온은 소수 한 자리로 보여 준다.
 func _set_ribbon_body_temp(value: float) -> void:
-	var state_color: Color = get_body_temp_color(value)
-	var label: Label = _ribbon_cells["body_temp"]["label"] as Label
-	label.text = "%.1f%s" % [value, "!" if state_color == COLOR_WARN else ""]
-	label.add_theme_color_override("font_color", COLOR_NAVY_TEXT if state_color == COLOR_OK else _navy_ink(state_color))
+	var cell: Dictionary = _ribbon_cells["body_temp"]
+	cell["value"] = value
+	(cell["label"] as Label).text = "%.1f" % value
 	_note_ribbon_change("body_temp", roundi(value * 10.0))
 	_refresh_ribbon_delta("body_temp")
-	_set_ribbon_gauge("body_temp", inverse_lerp(RIBBON_BODY_TEMP_RANGE.x, RIBBON_BODY_TEMP_RANGE.y, value), state_color == COLOR_WARN)
+	_set_ribbon_gauge("body_temp", inverse_lerp(RIBBON_BODY_TEMP_RANGE.x, RIBBON_BODY_TEMP_RANGE.y, value))
 
 
-func _set_ribbon_gauge(key: String, ratio: float, is_low: bool) -> void:
+func _set_ribbon_gauge(key: String, ratio: float) -> void:
 	var fill: Panel = _ribbon_cells[key]["fill"]
 	fill.anchor_right = clampf(ratio, 0.0, 1.0)
 	fill.visible = ratio > 0.0
-	_ribbon_cells[key]["is_low"] = is_low
-	_refresh_ribbon_blink(key)
+	_refresh_vital_alarm(key)
 
 
-## 0: 괜찮음 / 1: 낮음 / 2: 목숨이 위험함
+## 0 안전 / 1 주의 / 2 위험. 체력·허기·수분·정신력은 30%와 15%, 감염과 체온은 규칙이 바뀌는 값으로 나눈다.
 func get_vital_danger(key: String) -> int:
-	if not bool(_ribbon_cells[key].get("is_low", false)) or not _is_player_alive():
-		return 0
+	var value: float = float(_ribbon_cells[key]["value"])
 	if key == "infection":
-		return 2 if int(_ribbon_cells[key]["value"]) >= GameStateScript.INFECTION_STAGE_SEVERE else 1
-	return 2 if (evaluate_critical_danger()["reasons"] as Array).any(func(reason: Dictionary) -> bool: return reason["key"] == key) else 1
+		return 2 if value >= GameStateScript.INFECTION_STAGE_SEVERE else (1 if value >= GameStateScript.INFECTION_STAGE_INFECTED else 0)
+	if key == "body_temp":
+		return 2 if value <= CRITICAL_BODY_TEMP_LOW or value >= CRITICAL_BODY_TEMP_HIGH else (1 if get_body_temp_color(value) != COLOR_OK else 0)
+	var ratio: float = value / float(maxi(1, int(_ribbon_cells[key]["max"])))
+	return 2 if ratio <= VITAL_DANGER_RATIO else (1 if ratio <= VITAL_LOW_RATIO else 0)
 
 
-## 낮은 수치는 칸의 붉은 바탕이 천천히 짙어졌다 옅어진다. 목숨이 위험하면 칸이 새빨개지고 심장처럼 뛰며 화면 가장자리도 붉어진다.
-## 움직임을 꺼 두면 붉은 바탕과 가장자리 빛만 가만히 보인다.
-func _refresh_ribbon_blink(key: String) -> void:
+## 주의: 숫자와 막대만 적갈색. 위험: 숫자가 붉고, 아이콘 뒤에 둥근 빛이 깔리며 아이콘이 천천히 맥동한다.
+## 움직임을 꺼 두면 색과 빛만 가만히 보인다.
+func _refresh_vital_alarm(key: String) -> void:
 	var cell: Dictionary = _ribbon_cells[key]
 	var danger: int = get_vital_danger(key)
-	if danger == 2: # 새빨간 바탕 위에서도 숫자가 읽히게 한다
-		(cell["label"] as Label).add_theme_color_override("font_color", UiThemeB.COLOR_PARCHMENT_BRIGHT)
-	var should_blink: bool = danger > 0 and is_inside_tree() and _can_play_motion()
-	if danger == int(cell["danger"]) and should_blink == is_vital_blinking(key):
+	(cell["label"] as Label).add_theme_color_override("font_color", [COLOR_NAVY_TEXT, VITAL_LOW_COLOR, VITAL_DANGER_COLOR][danger])
+	var should_pulse: bool = danger == 2 and _is_player_alive() and is_inside_tree() and _can_play_motion()
+	if danger == int(cell["danger"]) and should_pulse == is_vital_blinking(key):
 		return
 	cell["danger"] = danger
+	var bar_color: Color = RIBBON_BAR_COLORS[key] if danger == 0 else VITAL_LOW_COLOR
+	(cell["fill"] as Panel).add_theme_stylebox_override("panel", UiThemeB.create_panel_style(bar_color, bar_color, 0, 3, 0.0, 0.0))
 	if cell["blink"] != null:
 		(cell["blink"] as Tween).kill()
 		cell["blink"] = null
-	_set_vital_pulse(0.5, key)
-	if not should_blink:
+	_set_vital_pulse(0.0, key)
+	if not should_pulse:
 		return
 	var tween: Tween = create_tween().set_loops().set_trans(Tween.TRANS_SINE)
-	var beats: Array = [[1.0, 0.16], [0.35, 0.16], [0.85, 0.16], [0.0, 0.60], [0.0, 0.25]] if danger == 2 else [[1.0, LOW_VITAL_BLINK_SECONDS], [0.0, LOW_VITAL_BLINK_SECONDS]]
-	var from: float = 0.0
-	for beat: Array in beats:
-		tween.tween_method(_set_vital_pulse.bind(key), from, float(beat[0]), float(beat[1]))
-		from = float(beat[0])
+	tween.tween_method(_set_vital_pulse.bind(key), 0.0, 1.0, VITAL_PULSE_SECONDS)
+	tween.tween_method(_set_vital_pulse.bind(key), 1.0, 0.0, VITAL_PULSE_SECONDS)
 	cell["blink"] = tween
 
 
@@ -5571,46 +5580,28 @@ func _set_vital_pulse(value: float, key: String) -> void:
 	cell["pulse"] = value
 	var icon: Control = cell["icon"]
 	icon.pivot_offset = icon.size * 0.5
-	icon.scale = Vector2.ONE * (1.0 + 0.2 * value if int(cell["danger"]) == 2 and cell["blink"] != null else 1.0)
+	icon.scale = Vector2.ONE * lerpf(1.0, VITAL_PULSE_SCALE, value)
 	(cell["holder"] as Control).queue_redraw()
-	var critical: Array = _ribbon_cells.keys().filter(func(other: String) -> bool: return int(_ribbon_cells[other]["danger"]) == 2)
-	_danger_glow.visible = not critical.is_empty()
-	if critical.has(key) and critical[0] == key: # 여럿이 위험해도 빛은 한 박자로만 뛴다
-		_danger_glow.modulate.a = 0.35 + 0.65 * value
 
 
-func _draw_vital_alarm(key: String) -> void:
+func _draw_vital_aura(key: String) -> void:
 	var cell: Dictionary = _ribbon_cells[key]
-	var danger: int = int(cell["danger"])
-	if danger == 0:
+	if int(cell["danger"]) < 2:
 		return
-	var holder: Control = cell["holder"]
-	var pulse: float = float(cell["pulse"])
-	var back: Color = Color(VITAL_ALARM_COLOR, lerpf(0.74, 1.0, pulse) if danger == 2 else lerpf(0.08, 0.34, pulse))
-	var style: StyleBoxFlat = UiThemeB.create_panel_style(back, Color(1.0, 0.80, 0.45, lerpf(0.35, 1.0, pulse)) if danger == 2 else Color(VITAL_ALARM_COLOR, 0.75), 2, 8, 0.0, 0.0)
-	style.shadow_size = 0
-	holder.draw_style_box(style, Rect2(Vector2(-1.0, -4.0), holder.size + Vector2(2.0, 8.0)))
-
-
-func _build_danger_glow() -> void:
-	var fade: Gradient = Gradient.new()
-	fade.offsets = PackedFloat32Array([0.0, 0.70, 1.0])
-	fade.colors = PackedColorArray([Color(VITAL_ALARM_COLOR, 0.0), Color(VITAL_ALARM_COLOR, 0.0), Color(VITAL_ALARM_COLOR, 0.42)])
-	var texture: GradientTexture2D = GradientTexture2D.new()
-	texture.gradient = fade
-	texture.width = 256
-	texture.height = 256
-	texture.fill = GradientTexture2D.FILL_RADIAL
-	texture.fill_from = Vector2(0.5, 0.5)
-	texture.fill_to = Vector2(1.0, 0.5)
-	_danger_glow = TextureRect.new()
-	_danger_glow.name = "DangerGlow"
-	_danger_glow.texture = texture
-	_danger_glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_danger_glow.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_danger_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_danger_glow.visible = false
-	_root_control.add_child(_danger_glow)
+	if _vital_aura == null:
+		var fade: Gradient = Gradient.new()
+		fade.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+		fade.colors = PackedColorArray([Color(VITAL_DANGER_COLOR, 0.75), Color(VITAL_DANGER_COLOR, 0.50), Color(VITAL_DANGER_COLOR, 0.0)])
+		_vital_aura = GradientTexture2D.new()
+		_vital_aura.gradient = fade
+		_vital_aura.width = 128
+		_vital_aura.height = 128
+		_vital_aura.fill = GradientTexture2D.FILL_RADIAL
+		_vital_aura.fill_from = Vector2(0.5, 0.5)
+		_vital_aura.fill_to = Vector2(1.0, 0.5)
+	var icon: Control = cell["icon"]
+	var px: Vector2 = Vector2.ONE * icon.size.x * 1.5
+	(cell["holder"] as Control).draw_texture_rect(_vital_aura, Rect2(icon.position + icon.size * 0.5 - px * 0.5, px), false, Color(1.0, 1.0, 1.0, lerpf(0.65, 1.0, float(cell["pulse"]))))
 
 
 func is_vital_blinking(key: String) -> bool:
@@ -5623,10 +5614,6 @@ func get_ribbon_text(key: String) -> String:
 
 func _get_vital_name(key: String) -> String:
 	return _tr("ui.vital.%s.name" % key, key)
-
-
-func _get_vital_state_color(key: String, value: float, max_value: float) -> Color:
-	return get_infection_color(int(value)) if key == "infection" else get_vital_bar_color(value, max_value, false)
 
 
 ## 감염은 60/30% 비율이 아니라 단계 시작값(30/70)으로 색을 정한다.
@@ -5668,14 +5655,11 @@ func _set_ribbon_value(key: String, value: int, max_value: int) -> void:
 	var cell: Dictionary = _ribbon_cells[key]
 	cell["value"] = value
 	cell["max"] = max_value
-	var state_color: Color = _get_vital_state_color(key, float(value), float(max_value))
-	var label: Label = cell["label"] as Label
-	label.text = "%d%s" % [value, "!" if state_color == COLOR_WARN else ""]
-	label.add_theme_color_override("font_color", COLOR_NAVY_TEXT if state_color == COLOR_OK else _navy_ink(state_color))
+	(cell["label"] as Label).text = str(value)
 	if bool(cell["show_change"]):
 		_note_ribbon_change(key, value)
 	_refresh_ribbon_delta(key)
-	_set_ribbon_gauge(key, float(value) / float(maxi(1, max_value)), state_color == COLOR_WARN)
+	_set_ribbon_gauge(key, float(value) / float(maxi(1, max_value)))
 
 
 func _note_ribbon_change(key: String, value: int) -> void:
@@ -6260,7 +6244,7 @@ func _build_vital_popover(key: String) -> Dictionary:
 	var data: Dictionary = {
 		"icon": (cell["icon"] as TextureRect).texture if cell["icon"] is TextureRect else null,
 		"title": _get_vital_name(key),
-		"value": (cell["label"] as Label).text.trim_suffix("!") + "℃" if key == "body_temp" else "%d / %d" % [int(cell["value"]), int(cell["max"])],
+		"value": (cell["label"] as Label).text + "℃" if key == "body_temp" else "%d / %d" % [int(cell["value"]), int(cell["max"])],
 		"desc": _tr("ui.vital.%s.desc" % key), "items": items, "note": note if not items.is_empty() else "",
 	}
 	if key == "stress":
@@ -6851,22 +6835,28 @@ func _create_event_art_frame(parent: Control) -> PanelContainer:
 func _add_event_choice(choice: StringName, meta: Dictionary) -> void:
 	var stack: PanelContainer = PanelContainer.new()
 	stack.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	_event_choice_list.add_child(HSeparator.new())
 	_event_choice_list.add_child(stack)
 	var button: Button = Button.new()
 	button.custom_minimum_size.y = EVENT_CHOICE_MIN_HEIGHT
 	UiThemeB.apply_button_theme(button, &"secondary")
-	for state: String in ["normal", "disabled"]: # 평소에는 선으로만 나누고, 가리키거나 누를 때 칸이 드러난다
-		button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	for state: String in ["hover", "pressed"]:
-		button.add_theme_stylebox_override(state, UiThemeB.create_panel_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 1 if state == "hover" else 2, 6, 0.0, 0.0))
+	for spec: Array in [["normal", UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 2], ["hover", UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 2], ["pressed", UiThemeB.COLOR_GOLD_SOFT.darkened(0.08), UiThemeB.COLOR_WOOD_DARK, 2], ["disabled", Color(UiThemeB.COLOR_CREAM, 0.25), Color(UiThemeB.COLOR_WOOD_LIGHT, 0.35), 1]]:
+		var style: StyleBoxFlat = UiThemeB.create_panel_style(spec[1], spec[2], spec[3], 8, 0.0, 0.0)
+		if spec[0] in ["normal", "hover"]: # 아래쪽 그림자로 누를 수 있는 판처럼 보이게 한다
+			style.shadow_color = Color(UiThemeB.COLOR_WOOD_DARK, 0.35)
+			style.shadow_size = 2
+			style.shadow_offset = Vector2(0.0, 2.0)
+		button.add_theme_stylebox_override(spec[0], style)
 	button.pressed.connect(_on_event_choice_pressed.bind(choice))
 	stack.add_child(button)
 	var pad: MarginContainer = MarginContainer.new()
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side: String in ["left", "right"]:
-		pad.add_theme_constant_override("margin_" + side, 8)
+		pad.add_theme_constant_override("margin_" + side, 10)
+	for side: String in ["top", "bottom"]:
+		pad.add_theme_constant_override("margin_" + side, 2)
 	stack.add_child(pad)
+	if bool(meta.get("disabled", false)): # 고를 수 없으면 제목, 비용, 결과가 모두 연해진다
+		pad.modulate.a = EVENT_DISABLED_ALPHA
 	var column: VBoxContainer = VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -10007,7 +9997,7 @@ func _refresh_event_choice_ui() -> void:
 		_event_choice_list.remove_child(old)
 		old.queue_free() # 방금 누른 버튼의 신호가 끝난 뒤에 지운다
 	_event_choice_views.clear()
-	_event_choice_list.add_theme_constant_override("separation", 6 if choices.size() < 4 else 2) # 선택지가 많으면 조금 붙여 화면 안에 담는다
+	_event_choice_list.add_theme_constant_override("separation", 9 if choices.size() < 4 else 5) # 선택지가 많으면 조금 붙여 화면 안에 담는다
 	for choice: StringName in choices:
 		_add_event_choice(choice, choices[choice])
 	_layout_event_choice_box()
@@ -13691,7 +13681,7 @@ func _apply_motion_setting() -> void:
 	if _hex_map_view != null and is_instance_valid(_hex_map_view) and "motion_enabled" in _hex_map_view:
 		_hex_map_view.set("motion_enabled", _can_play_motion())
 	for key: String in _ribbon_cells:
-		_refresh_ribbon_blink(key)
+		_refresh_vital_alarm(key)
 	for button: Button in _motion_buttons:
 		if is_instance_valid(button):
 			button.text = _tr("ui.settings.motion_reduced", "연출: 줄이기") if bool(_user_settings["reduce_motion"]) else _tr("ui.settings.motion_full", "연출: 보통")
@@ -15033,6 +15023,10 @@ func _ensure_backpack_modal() -> void:
 	_bag_close_labels = _add_bag_content(_bag_close_button)
 	bag_holder.add_child(_bag_close_button)
 	_backpack_popup_panel.item_rect_changed.connect(_place_bag_close_button, CONNECT_DEFERRED)
+	_backpack_modal_layer.sort_children.connect(func() -> void: # 화면이 높아 위가 남아도 독이 있던 아래쪽에 붙인다
+		if not _is_compact_layout():
+			_backpack_popup_panel.position.y = _backpack_modal_layer.size.y - _backpack_popup_panel.size.y
+	)
 	apply_responsive_layout()
 
 
@@ -15041,6 +15035,8 @@ func _place_bag_close_button() -> void:
 		return
 	_bag_close_button.size = _backpack_button.size
 	_bag_close_button.global_position = _backpack_button.global_position
+	if not _is_compact_layout(): # 왼쪽 탭 줄의 맨 아래 칸처럼 가운데를 맞춘다
+		_bag_close_button.global_position.x = _backpack_rail.get_global_rect().get_center().x - _bag_close_button.size.x * 0.5
 
 
 ## 가방·조합·분해가 함께 쓰는 카드 1장: 테두리 + 원본 그림 + 이름 + 보조 문구 + 수량 배지 + 선택 체크.
@@ -15208,9 +15204,11 @@ func _layout_backpack() -> void:
 	_backpack_grid.columns = BACKPACK_CARD_COLUMNS_COMPACT if is_compact else (BACKPACK_CARD_COLUMNS_WIDE if vp_size.x >= 1300.0 else BACKPACK_CARD_COLUMNS_WIDE - 1)
 	# 가로 화면은 탭·왼쪽 쪽·상세 카드를 뺀 폭을 카드가 나눠 쓴다.
 	var grid_w: float = _backpack_popup_panel.custom_minimum_size.x - BACKPACK_RAIL_WIDTH - BACKPACK_LEFT_WIDTH - BACKPACK_DETAIL_WIDTH - 26.0 - 16.0 - 20.0 - 8.0 - 14.0
+	if not is_compact:
+		_backpack_grid.columns = maxi(_backpack_grid.columns, floori(grid_w / 140.0))
 	_backpack_card_width = roundf(134.0 * k) if is_compact else clampf(floorf(grid_w / _backpack_grid.columns) - 7.0, 116.0, 150.0)
 	# 가로 화면은 본문 높이를 고정해 왼쪽과 오른쪽 카드 칸이 같은 높이로 맞는다.
-	_backpack_two_col.custom_minimum_size.y = 0.0 if is_compact else clampf(vp_size.y - _backpack_modal_layer.offset_top - 38.0, 440.0, 640.0)
+	_backpack_two_col.custom_minimum_size.y = 0.0 if is_compact else clampf(vp_size.y - _backpack_modal_layer.offset_top - 38.0, 440.0, BACKPACK_BODY_MAX_HEIGHT)
 	var area_h: float = maxf(300.0, vp_size.y * 0.40) if is_compact else 200.0
 	var materials_h: float = roundf(BACKPACK_MATERIAL_WIDTH * ITEM_CARD_ASPECT) + 34.0
 	_backpack_scroll.custom_minimum_size = Vector2(0.0, maxf(136.0, area_h - materials_h) if is_craft else area_h)
@@ -18460,7 +18458,7 @@ func _ensure_manual_combat_modal() -> void:
 	var p_mini: Control = _build_miniature_piece_widget(
 		_get_enemy_piece_texture("player"),
 		_get_base_ring_texture("player"),
-		Vector2(168.0, 168.0)
+		Vector2.ONE * COMBAT_PIECE_PX
 	)
 	# 컨테이너가 자리를 되돌리지 않도록 빈 칸 안에 넣어 움직인다
 	var p_stage: Control = Control.new()
@@ -18558,6 +18556,7 @@ func _ensure_manual_combat_modal() -> void:
 
 	# 하단 플레이어 턴 행동 카드 (PLAYER TURN — Select Target & Action)
 	var action_deck: PanelContainer = PanelContainer.new()
+	_combat_action_deck = action_deck
 	action_deck.name = "CombatActionDeckPanel"
 	action_deck.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(UiThemeB.COLOR_PARCHMENT_BRIGHT, 0.75), UiThemeB.COLOR_WOOD_FRAME, 2, 6, 12.0, 4.0))
 	vbox.add_child(action_deck)
@@ -18638,6 +18637,27 @@ func _ensure_manual_combat_modal() -> void:
 	apply_responsive_layout()
 
 
+## 전투 말의 배율. 말은 UI 크기를 따라 줄지 않고, 창이 작아져 생긴 자리만큼 조금 더 커진다.
+func _get_combat_unit_scale() -> float:
+	var room: float = float((_last_responsive_metrics["viewport_size"] as Vector2).y) - COMBAT_FIXED_HEIGHT
+	return clampf(room / COMBAT_PIECE_PX, 1.0, COMBAT_UNIT_GROW / get_ui_scale())
+
+
+## 생존자 말의 크기와 하단 행동 창의 폭
+func _layout_combat_stage() -> void:
+	if _combat_player_mini == null:
+		return
+	var unit_k: float = _get_combat_unit_scale()
+	var stage: Control = _combat_player_mini.get_parent() as Control
+	stage.custom_minimum_size = (Vector2.ONE * COMBAT_PIECE_PX * unit_k).round()
+	_combat_player_mini.custom_minimum_size = stage.custom_minimum_size
+	_combat_player_mini.size = stage.custom_minimum_size
+	_combat_fx.unit_scale = unit_k
+	var is_small: bool = get_ui_scale() < 1.0
+	_combat_action_deck.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if is_small else Control.SIZE_FILL
+	_combat_action_deck.custom_minimum_size.x = _get_window_basis().x if is_small else 0.0
+
+
 func _build_enemy_slot(index: int, e: Dictionary, is_target: bool, finished: bool, slot_width: float, is_compact: bool) -> Control:
 	var is_alive: bool = bool(e.get("alive", false)) and int(e.get("hp", 0)) > 0
 	var e_name: String = str(_active_combat_session.call("get_enemy_display_name", index))
@@ -18660,9 +18680,10 @@ func _build_enemy_slot(index: int, e: Dictionary, is_target: bool, finished: boo
 	else:
 		slot.add_child(tag)
 
-	var piece_px: float = minf(slot_width - 10.0, 82.0 if is_compact else (164.0 if is_target else 140.0))
+	var unit_k: float = _get_combat_unit_scale()
+	var piece_px: float = minf(slot_width - 10.0, 82.0 if is_compact else (164.0 if is_target else 140.0) * unit_k)
 	var stage: Control = Control.new()
-	stage.custom_minimum_size = Vector2(piece_px, 86.0 if is_compact else minf(slot_width, 168.0))
+	stage.custom_minimum_size = Vector2(piece_px, 86.0 if is_compact else minf(slot_width, COMBAT_PIECE_PX * unit_k))
 	stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	slot.add_child(stage)
 	if is_target:
@@ -18670,7 +18691,7 @@ func _build_enemy_slot(index: int, e: Dictionary, is_target: bool, finished: boo
 		reticle.anchor_left = -0.06
 		reticle.anchor_right = 1.06
 		reticle.anchor_top = 0.60
-		reticle.anchor_bottom = 1.04
+		reticle.anchor_bottom = 1.04 if unit_k <= 1.0 else 1.0 # 큰 말의 과녁이 아래 이름을 덮지 않게 한다
 		reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		stage.add_child(reticle)
 	var mini_widget: Control = _build_miniature_piece_widget(
@@ -19115,11 +19136,13 @@ func _refresh_manual_combat_ui() -> void:
 	var enemies_arr: Array = _active_combat_session.get("enemies") as Array
 	var sel_idx: int = int(_active_combat_session.get("selected_target_index"))
 	# 한 줄에 다 서지 못하면 두 줄로 나눠 세운다
-	var area_width: float = _root_control.size.x - COMBAT_CENTER_WIDTH - COMBAT_SIDE_WIDTH
+	_layout_combat_stage()
+	var unit_k: float = _get_combat_unit_scale()
+	var area_width: float = _root_control.size.x - COMBAT_CENTER_WIDTH - COMBAT_SIDE_WIDTH - maxf(0.0, COMBAT_PIECE_PX * unit_k - 190.0) - (0.0 if unit_k <= 1.0 else 8.0)
 	var foe_total: int = maxi(1, enemies_arr.size())
 	var is_two_rows: bool = foe_total > 1 and area_width / float(foe_total) < COMBAT_SLOT_MIN_WIDTH
 	_combat_targets_row.columns = ceili(foe_total / 2.0) if is_two_rows else foe_total
-	var slot_width: float = clampf(area_width / float(_combat_targets_row.columns) - 6.0, 72.0, 200.0)
+	var slot_width: float = clampf(area_width / float(_combat_targets_row.columns) - 6.0, 72.0, 200.0 * unit_k)
 	for i: int in range(enemies_arr.size()):
 		var is_target: bool = i == sel_idx and bool((enemies_arr[i] as Dictionary).get("alive", false)) and not finished
 		_combat_targets_row.add_child(_build_enemy_slot(i, enemies_arr[i] as Dictionary, is_target, finished, slot_width, is_two_rows))

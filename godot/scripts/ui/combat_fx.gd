@@ -24,6 +24,8 @@ const COUNTER_STAGGER_SEC: float = 0.12
 const SCREEN_HURT_SEC: float = 0.32
 const PUNCH_SCALE: float = 1.2
 
+var unit_scale: float = 1.0 # 말이 커진 만큼 움직이는 거리와 피해 숫자도 키운다
+
 var _tweens: Array[Tween] = []
 
 
@@ -124,7 +126,7 @@ func _float_text(target: Control, text: String, is_hit: bool, is_heavy: bool, de
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.anchor_left = 0.0
 	label.anchor_right = 1.0
-	label.add_theme_font_size_override("font_size", (48 if is_heavy else 40) if is_hit else 22)
+	label.add_theme_font_size_override("font_size", roundi(((48 if is_heavy else 40) if is_hit else 22) * unit_scale))
 	label.add_theme_color_override("font_color", Color(0.78, 0.16, 0.10) if is_hit else Color(0.36, 0.29, 0.20))
 	label.add_theme_color_override("font_outline_color", Color(1.0, 0.97, 0.88))
 	label.add_theme_constant_override("outline_size", 6)
@@ -132,7 +134,7 @@ func _float_text(target: Control, text: String, is_hit: bool, is_heavy: bool, de
 	target.get_parent().add_child(label) # 말과 함께 흔들리지 않도록 말이 놓인 칸에 붙인다
 	var tween: Tween = _create_tween(label, delay_sec)
 	tween.tween_method(func(t: float) -> void:
-		label.position.y = -DAMAGE_RISE_PX * t
+		label.position.y = -DAMAGE_RISE_PX * unit_scale * t
 		label.modulate.a = 1.0 - maxf(0.0, t - 0.5) * 2.0, 0.0, 1.0, DAMAGE_SEC)
 	tween.tween_callback(label.queue_free)
 
@@ -143,7 +145,7 @@ func _offset_mover(piece: Control) -> Callable:
 	return func(offset: Vector2) -> void:
 		if not state.has("base"):
 			state["base"] = piece.position
-		piece.position = (state["base"] as Vector2) + offset
+		piece.position = (state["base"] as Vector2) + offset * unit_scale
 
 
 func _create_tween(node: Control, delay_sec: float) -> Tween:
