@@ -600,7 +600,7 @@ var _combat_fx_timer: Tween = null
 var _motion_shield: Control = null
 var _veiled_layers: Array[CanvasItem] = []
 var _combat_player_mini: Control = null
-var _combat_companion_minis: Dictionary = {} # 동료 id -> 생존자 뒤에 선 말
+var _combat_companion_minis: Dictionary = {} # 동료 id -> 생존자 곁에 선 말
 var _combat_action_deck: PanelContainer = null
 var _backpack_materials_box: VBoxContainer = null
 var _backpack_materials_label: Label = null
@@ -832,11 +832,18 @@ var _last_enemy_turn_report: Dictionary = {}
 
 # 시안 B Phase 2 + 리디자인 3단계: 적 상세정보(도감) 창 (검색창, 위험도 별점, 약점·서식지·유물 힌트, 베이스 링 컬러, 행동 패턴, 드롭 보상 xN)
 var _enemy_intel_layer: ColorRect = null
-var _guide_mode: StringName = &"all" # 도감 왼쪽 탭: all / enemy / tile
-var _guide_subject: StringName = &"enemy" # 오른쪽에 설명을 펼친 쪽: enemy 또는 tile
+var _guide_mode: StringName = &"all" # 도감 왼쪽 탭: all / enemy / tile / item
+var _guide_subject: StringName = &"enemy" # 오른쪽에 설명을 펼친 쪽: enemy, tile, item
 var _guide_all_button: Button = null
 var _guide_enemy_button: Button = null
 var _guide_tile_button: Button = null
+var _guide_item_button: Button = null
+var _guide_item_id: String = "knife"
+var _item_guide_panel: PanelContainer = null
+var _item_guide_art: TextureRect = null
+var _item_guide_name_label: Label = null
+var _item_guide_facts_grid: GridContainer = null
+var _item_guide_text: VBoxContainer = null
 var _guide_terrain: StringName = HexGrid.TERRAIN_PLAIN
 var _enemy_intel_detail_panel: PanelContainer = null
 var _tile_guide_panel: PanelContainer = null
@@ -18937,7 +18944,7 @@ func _layout_combat_stage() -> void:
 	_combat_action_deck.custom_minimum_size.x = _get_window_basis().x if is_small else 0.0
 
 
-## 함께 다니는 동료를 생존자 뒤에 붙여 세운다. 고를 수 없는 그림이고, 생존자의 칸 안에만 둔다.
+## 함께 다니는 동료를 생존자 곁에 붙여 세운다. 사람은 뒤, 개는 앞이다. 고를 수 없는 그림이고, 생존자의 칸 안에만 둔다.
 func _layout_combat_companions(stage: Control) -> void:
 	var ids: Array = CompanionSystem.get_members(_game_state).map(func(member: Dictionary) -> String: return member["id"])
 	if _combat_companion_minis.keys() != ids:
@@ -18960,8 +18967,10 @@ func _layout_combat_companions(stage: Control) -> void:
 		people += 0 if is_dog else 1
 	var order: Array = _combat_companion_minis.values()
 	order.sort_custom(func(a: Control, b: Control) -> bool: return a.position.y < b.position.y)
-	for i: int in range(order.size()): # 멀리 선 말부터 그리고 생존자를 맨 앞에 둔다
+	for i: int in range(order.size()): # 멀리 선 말부터 그린다
 		stage.move_child(order[i], i)
+	if ids.has(CompanionSystem.DOG): # 개는 생존자 앞에 나선다
+		stage.move_child(_combat_companion_minis[CompanionSystem.DOG], _combat_player_mini.get_index())
 
 
 func _build_enemy_slot(index: int, e: Dictionary, is_target: bool, finished: bool, slot_width: float, is_compact: bool) -> Control:
@@ -19710,7 +19719,7 @@ func open_enemy_intel_modal(initial_enemy_id: String = "") -> bool:
 	return true
 
 
-## 도감 목록을 전체·적·타일로 바꿔 본다. 전체에서는 고른 쪽의 설명을 그대로 이어 보여 준다.
+## 도감 목록을 전체·적·타일·아이템으로 바꿔 본다. 전체에서는 고른 쪽의 설명을 그대로 이어 보여 준다.
 func set_guide_mode(mode: StringName) -> void:
 	_guide_mode = mode
 	_refresh_enemy_intel_modal()
@@ -19719,6 +19728,12 @@ func set_guide_mode(mode: StringName) -> void:
 func open_tile_guide(terrain: StringName) -> bool:
 	_guide_terrain = HexGrid.TERRAIN_RIVER if terrain == HexGrid.TERRAIN_WATER else terrain
 	_guide_mode = &"tile"
+	return open_enemy_intel_modal()
+
+
+func open_item_guide(item_id: String) -> bool:
+	_guide_item_id = item_id
+	_guide_mode = &"item"
 	return open_enemy_intel_modal()
 
 
@@ -19887,7 +19902,9 @@ func _ensure_enemy_intel_modal() -> void:
 	_bind_tr(_guide_enemy_button, "ui.guide.enemies", "적")
 	_guide_tile_button = _create_button("", set_guide_mode.bind(&"tile"))
 	_bind_tr(_guide_tile_button, "ui.guide.tiles", "타일")
-	for mode_button: Button in [_guide_all_button, _guide_enemy_button, _guide_tile_button]:
+	_guide_item_button = _create_button("", set_guide_mode.bind(&"item"))
+	_bind_tr(_guide_item_button, "ui.guide.items", "아이템")
+	for mode_button: Button in [_guide_all_button, _guide_enemy_button, _guide_tile_button, _guide_item_button]:
 		_responsive_buttons.erase(mode_button)
 		mode_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 		mode_button.custom_minimum_size = Vector2(1.0, 44.0)
@@ -19931,6 +19948,7 @@ func _ensure_enemy_intel_modal() -> void:
 	body_hbox.add_child(detail_panel)
 	_enemy_intel_detail_panel = detail_panel
 	_build_tile_guide_panel(body_hbox)
+	_build_item_guide_panel(body_hbox)
 
 	var detail_vbox: VBoxContainer = VBoxContainer.new()
 	detail_vbox.add_theme_constant_override("separation", 8)
@@ -20167,6 +20185,46 @@ func _build_tile_guide_panel(parent: Control) -> void:
 	column.add_child(_tile_guide_drops_row)
 
 
+## 도감의 아이템 쪽 오른쪽 페이지: 그림과 이름 · 기본 정보 · 효과 · 조합 재료 · 얻는 곳
+func _build_item_guide_panel(parent: Control) -> void:
+	_item_guide_panel = PanelContainer.new()
+	_item_guide_panel.name = "ItemGuidePanel"
+	_item_guide_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_item_guide_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiThemeB.COLOR_WOOD_FRAME, 2, 10, 14.0, 10.0))
+	parent.add_child(_item_guide_panel)
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	_item_guide_panel.add_child(column)
+
+	var upper: HBoxContainer = HBoxContainer.new()
+	upper.add_theme_constant_override("separation", 14)
+	column.add_child(upper)
+	var facts: VBoxContainer = VBoxContainer.new()
+	facts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	facts.add_theme_constant_override("separation", 8)
+	upper.add_child(facts)
+	_item_guide_name_label = Label.new()
+	_item_guide_name_label.add_theme_font_size_override("font_size", 22)
+	_item_guide_name_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+	facts.add_child(_item_guide_name_label)
+	_item_guide_facts_grid = GridContainer.new()
+	_item_guide_facts_grid.columns = 3
+	_item_guide_facts_grid.add_theme_constant_override("h_separation", 8)
+	facts.add_child(_item_guide_facts_grid)
+	_item_guide_art = _create_icon_rect(null, 120.0)
+	upper.add_child(_item_guide_art)
+	column.add_child(HSeparator.new())
+
+	var scroll: ScrollContainer = _create_scroll()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(scroll)
+	_item_guide_text = VBoxContainer.new()
+	_item_guide_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_item_guide_text.add_theme_constant_override("separation", 4)
+	scroll.add_child(_item_guide_text)
+
+
 func _create_guide_heading(key: String, fallback: String) -> Label:
 	var heading: Label = Label.new()
 	_bind_tr(heading, key, fallback)
@@ -20267,6 +20325,142 @@ func _refresh_special_guide() -> void:
 		_tile_guide_drops_row.add_child(_create_item_card({"name": "TileDrop_%s" % drop["id"], "card": {"id": drop["id"]}, "width": 106.0}))
 
 
+## 검색어가 이름, 설명, 분류에 들어 있는 아이템 목록 (분류 순서)
+func get_item_guide_entries(search_query: String = "") -> Array[String]:
+	var query: String = search_query.strip_edges().to_lower()
+	return ItemGuide.get_ids().filter(func(id: String) -> bool:
+		return query.is_empty() or " ".join([tr(_get_item_display_name(id, false)), tr(_get_item_display_description(id)), _get_category_display_label(ForagingSystem.get_item_category(id))]).to_lower().contains(query)
+	)
+
+
+## 목록에 아이템을 분류별로 덧붙이고, 아이템을 고른 상태면 오른쪽 설명도 채운다.
+func _refresh_item_guide(ids: Array[String]) -> void:
+	if ids.is_empty():
+		return
+	if not ids.has(_guide_item_id):
+		_guide_item_id = ids[0]
+	var last_category: StringName = &""
+	for id: String in ids:
+		var category: StringName = ForagingSystem.get_item_category(id)
+		if category != last_category:
+			last_category = category
+			var heading: Label = _create_combat_strip_label(_get_category_display_label(category), 13, COLOR_MUTED)
+			heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			_enemy_intel_list_vbox.add_child(heading)
+		var row: Button = Button.new()
+		row.name = "ItemGuide_%s" % id
+		row.text = tr(_get_item_display_name(id, false))
+		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		row.custom_minimum_size = Vector2(0.0, 44.0)
+		UiThemeB.apply_button_theme(row, &"gold" if id == _guide_item_id and _guide_subject == &"item" else &"secondary")
+		row.icon = _get_item_art_texture({"id": id})
+		row.add_theme_constant_override("icon_max_width", 40)
+		row.pressed.connect(func() -> void:
+			_guide_item_id = id
+			_guide_subject = &"item"
+			_refresh_enemy_intel_modal.call_deferred() # 목록을 다시 만들므로 입력 처리가 끝난 뒤 바꾼다
+		)
+		row.mouse_filter = Control.MOUSE_FILTER_PASS # 목록을 끌어 넘길 수 있게 한다
+		_enemy_intel_list_vbox.add_child(row)
+	if _guide_subject == &"item":
+		_fill_item_guide(_guide_item_id)
+
+
+func _fill_item_guide(id: String) -> void:
+	var definition: Dictionary = ForagingSystem.get_item_definition(id)
+	_item_guide_name_label.text = tr(_get_item_display_name(id, false))
+	_item_guide_art.texture = _get_item_art_texture({"id": id})
+	_clear_container_children(_item_guide_facts_grid)
+	_add_guide_fact(_tr("ui.guide.category", "분류"), _get_category_display_label(ForagingSystem.get_item_category(id)), _item_guide_facts_grid)
+	_add_guide_fact(_tr("ui.guide.stack", "한 카드에"), _tr("ui.guide.stack_value", "최대 %d개", [StackLimits.get_limit(id)]), _item_guide_facts_grid)
+	var uses: int = maxi(int(definition.get("max_charges", 0)), GameStateScript.get_max_durability(id))
+	if uses > 0:
+		var title: String = _tr("ui.guide.ammo", "탄약") if GameStateScript.is_firearm(id) else (_tr("ui.guide.charges", "쓰는 횟수") if definition.has("max_charges") else _tr("ui.guide.durability", "내구도"))
+		_add_guide_fact(title, str(uses), _item_guide_facts_grid)
+
+	_clear_container_children(_item_guide_text)
+	_add_item_guide_section("ui.guide.effect", "효과", _get_item_guide_effects(id))
+	var recipes: PackedStringArray = PackedStringArray()
+	for recipe: Dictionary in ItemGuide.get_recipes(id):
+		recipes.append("◆ %s%s" % [_format_item_guide_ingredients(recipe["ingredients"]), " · %s" % _tr("ui.guide.needs_fire", "모닥불 필요") if recipe.get("needs_campfire", false) else ""])
+	_add_item_guide_section("ui.guide.recipe", "조합 재료", recipes)
+	var sources: PackedStringArray = _get_item_guide_sources(id)
+	if sources.is_empty() and recipes.is_empty():
+		sources.append(_tr("ui.guide.no_source", "지금은 얻을 수 있는 곳이 없습니다"))
+	_add_item_guide_section("ui.guide.sources", "얻는 곳", sources)
+	var made: PackedStringArray = PackedStringArray(ItemGuide.get_uses(id).map(func(result: String) -> String: return tr(_get_item_display_name(result, false))))
+	_add_item_guide_section("ui.guide.used_for", "이 재료로 만드는 것", PackedStringArray(["◆ %s" % ", ".join(made)]) if not made.is_empty() else PackedStringArray())
+
+
+func _add_item_guide_section(key: String, fallback: String, lines: PackedStringArray) -> void:
+	if lines.is_empty():
+		return
+	var heading: Label = _create_combat_strip_label(_tr(key, fallback), 13, UiThemeB.COLOR_WOOD_DARK)
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_item_guide_text.add_child(heading)
+	var body: Label = Label.new()
+	body.text = "\n".join(lines)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
+	body.add_theme_color_override("font_color", COLOR_TEXT)
+	_item_guide_text.add_child(body)
+
+
+## 설명 글 다음에, 쓰면 바뀌는 수치나 장비의 수치를 한 줄로 붙인다.
+func _get_item_guide_effects(id: String) -> PackedStringArray:
+	var lines: PackedStringArray = PackedStringArray([tr(_get_item_display_description(id)).strip_edges().replace("\n", " · ")])
+	var delta: Dictionary = ForagingSystem.get_card_effect({"id": id}).get("delta", {}) as Dictionary
+	if delta.values().any(func(amount: Variant) -> bool: return int(amount) != 0):
+		lines.append("◆ %s" % tr(_format_effect_deltas(delta)))
+	var gear: String = _format_gear_stats({"id": id})
+	if not gear.is_empty():
+		lines.append("◆ %s" % gear.replace("\n", " · "))
+	return lines
+
+
+func _format_item_guide_ingredients(ingredients: Array) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	for i: int in range(ingredients.size()):
+		if ingredients.find(ingredients[i]) == i:
+			var count: int = ingredients.count(ingredients[i])
+			parts.append(tr(_get_item_display_name(ingredients[i], false)) + (" x%d" % count if count > 1 else ""))
+	return " + ".join(parts)
+
+
+## 얻는 곳을 방법마다 한 줄로. 아직 찾지 못한 특수 타일은 이름을 가린다.
+func _get_item_guide_sources(id: String) -> PackedStringArray:
+	var lines: PackedStringArray = PackedStringArray()
+	var sources: Dictionary = ItemGuide.get_sources(id)
+	for way: StringName in sources:
+		var names: PackedStringArray = PackedStringArray()
+		for place: StringName in sources[way]:
+			var place_name: String = _get_item_source_name(way, place)
+			if not names.has(place_name):
+				names.append(place_name)
+		var label: String = _tr("ui.guide.way.%s" % way, String(way))
+		lines.append("◆ %s" % (label if names.is_empty() else "%s: %s" % [label, ", ".join(names)]))
+	return lines
+
+
+func _get_item_source_name(way: StringName, place: StringName) -> String:
+	match way:
+		&"forage":
+			return tr(_get_terrain_name(place))
+		&"site", &"special", &"deep":
+			var special: StringName = SpecialTiles.LAB if place == SpecialTiles.to_poi(SpecialTiles.LAB) else place
+			if SpecialTiles.TYPES.has(special):
+				return tr(_get_terrain_name(special)) if _is_trait_known("special:%s" % special) else _tr("ui.guide.unknown_place", "아직 찾지 못한 곳")
+			return _tr("ui.poi.%s" % place, String(place))
+		&"hunt":
+			return _tr("ui.animal.%s" % place, String(place))
+		&"enemy":
+			return tr(str(DiceCombat.get_enemy_preset(place)["name"]))
+		&"trade":
+			return tr(str(TradeSystem.LABELS[place]))
+	return tr(_get_item_display_name(String(place), false)) # 분해하면 이 물건이 나오는 장비
+
+
 func _get_special_art_path(type: StringName) -> String:
 	if TradeSystem.ART_PATHS.has(type):
 		return TradeSystem.ART_PATHS[type]
@@ -20279,11 +20473,11 @@ func _get_terrain_art(terrain: StringName) -> Texture2D:
 	return _hex_map_view.call("get_tile_texture", terrain) as Texture2D if _hex_map_view != null and is_instance_valid(_hex_map_view) else null
 
 
-func _add_guide_fact(title: String, value: String) -> void:
+func _add_guide_fact(title: String, value: String, grid: GridContainer = _tile_guide_facts_grid) -> void:
 	var cell: PanelContainer = PanelContainer.new()
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cell.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_SAND_DEEP, 1, 6, 8.0, 4.0))
-	_tile_guide_facts_grid.add_child(cell)
+	grid.add_child(cell)
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override("separation", 1)
 	cell.add_child(box)
@@ -20294,28 +20488,39 @@ func _add_guide_fact(title: String, value: String) -> void:
 func _refresh_enemy_intel_modal() -> void:
 	if not _ui_built or _enemy_intel_list_vbox == null:
 		return
-	for tab: Array in [[_guide_all_button, &"all"], [_guide_enemy_button, &"enemy"], [_guide_tile_button, &"tile"]]:
+	for tab: Array in [[_guide_all_button, &"all"], [_guide_enemy_button, &"enemy"], [_guide_tile_button, &"tile"], [_guide_item_button, &"item"]]:
 		UiThemeB.apply_button_theme(tab[0], &"gold" if _guide_mode == tab[1] else &"secondary")
 	var entries: Array[Dictionary] = []
 	var terrains: Array[StringName] = []
-	if _guide_mode != &"tile":
+	var items: Array[String] = []
+	if _guide_mode == &"all" or _guide_mode == &"enemy":
 		entries = get_enemy_intel_entries(_enemy_intel_filter_encountered_only, _enemy_intel_search_query)
-	if _guide_mode != &"enemy":
+	if _guide_mode == &"all" or _guide_mode == &"tile":
 		terrains = get_tile_guide_entries(_enemy_intel_search_query)
+	if _guide_mode == &"all" or _guide_mode == &"item":
+		items = get_item_guide_entries(_enemy_intel_search_query)
+	var found: Dictionary = {&"enemy": entries, &"tile": terrains, &"item": items}
 	if _guide_mode != &"all":
 		_guide_subject = _guide_mode
-	elif (entries if _guide_subject == &"enemy" else terrains).is_empty() and not (entries.is_empty() and terrains.is_empty()):
-		_guide_subject = &"tile" if entries.is_empty() else &"enemy" # 검색에 걸린 쪽을 보여 준다
+	elif (found[_guide_subject] as Array).is_empty():
+		for subject: StringName in found: # 검색에 걸린 쪽을 보여 준다
+			if not (found[subject] as Array).is_empty():
+				_guide_subject = subject
+				break
 	_enemy_intel_detail_panel.visible = _guide_subject == &"enemy"
 	_tile_guide_panel.visible = _guide_subject == &"tile" and not terrains.is_empty()
+	_item_guide_panel.visible = _guide_subject == &"item" and not items.is_empty()
 
 	var tile_count: String = _tr("ui.guide.tile_count", "지형 %d종", [HexGrid.TERRAIN_GUIDE_ORDER.size() + SpecialTiles.ORDER.size()])
 	_enemy_intel_list_header_label.visible = _guide_mode != &"all" # 전체에서는 목록을 한 줄 더 보여 준다
-	_enemy_intel_list_header_label.text = tile_count if _guide_mode == &"tile" else _tr("ui.intel.met", "변이체와 괴물 (%d종 조우)", [get_enemy_intel_entries(true, "").size()])
+	if _guide_mode == &"item":
+		_enemy_intel_list_header_label.text = _tr("ui.guide.item_count", "아이템 %d종", [ItemGuide.get_ids().size()])
+	else:
+		_enemy_intel_list_header_label.text = tile_count if _guide_mode == &"tile" else _tr("ui.intel.met", "변이체와 괴물 (%d종 조우)", [get_enemy_intel_entries(true, "").size()])
 	_clear_container_children(_enemy_intel_list_vbox)
 
 	var selected_entry: Dictionary = {}
-	if entries.is_empty() and terrains.is_empty():
+	if entries.is_empty() and terrains.is_empty() and items.is_empty():
 		var empty_msg: String = "검색 결과가 없습니다." if not _enemy_intel_search_query.is_empty() else "조우한 적이 아직 없습니다."
 		var empty_lbl: Label = Label.new()
 		empty_lbl.text = empty_msg
@@ -20404,7 +20609,8 @@ func _refresh_enemy_intel_modal() -> void:
 			txt_col.add_child(sub_l)
 
 	_refresh_tile_guide(terrains)
-	if _guide_subject == &"tile":
+	_refresh_item_guide(items)
+	if _guide_subject != &"enemy":
 		return
 	if selected_entry.is_empty():
 		_enemy_intel_name_label.text = "선택된 적 없음"

@@ -2540,6 +2540,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	_test_bag_gear_and_relic_tab(gs_script, hud_script)
 	_test_sanity_luxury_only(gs_script, hud_script)
 	_test_tuning_code(gs_script, hud_script)
+	_test_item_guide(gs_script, hud_script)
 
 
 # 39) V2-15: 모든 로드 경로에서 시점·선택·타일 정보가 저장된 칸으로 복원되고 방문 횟수는 늘지 않는다
@@ -8547,3 +8548,45 @@ func _test_tuning_code(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.set_dev_mode(false)
 	_free_board(board)
 	print("[PASS] 음식 수치 조절과 값 코드의 복사·붙여넣기·검사 확인")
+
+
+# 도감의 아이템 쪽: 모든 아이템이 분류별로 나오고, 그림·효과·얻는 곳이 채워지고, 세 언어 모두 화면 안에 들어간다
+func _test_item_guide(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var hud = board["hud"]
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	var ids: Array[String] = ItemGuide.get_ids()
+	assert(ids.size() == ForagingSystem.load_items_table().size(), "도감에 빠진 아이템이 있음")
+	assert(hud.open_item_guide("bandage") and hud._item_guide_panel.visible and not hud._enemy_intel_detail_panel.visible, "아이템 도감 열기 실패")
+	for locale_code: String in ["en", "ja", "ko"]:
+		hud.set_locale_code(locale_code)
+		hud.apply_responsive_layout(Vector2(1152.0, 648.0))
+		for id: String in ids:
+			hud.open_item_guide(id)
+			assert(hud._item_guide_art.texture != null, "아이템 그림이 없음: %s" % id)
+			assert(hud._enemy_intel_panel.get_combined_minimum_size().x <= 1152.0, "아이템 도감이 화면보다 넓음: %s %s" % [locale_code, id])
+			var words: PackedStringArray = PackedStringArray([hud.tr(hud._item_guide_name_label.text)])
+			for label: Label in hud._item_guide_text.find_children("*", "Label", true, false) + hud._item_guide_facts_grid.find_children("*", "Label", true, false):
+				words.append(hud.tr(label.text))
+			assert(words.size() >= 5 and (locale_code == "ko" or hangul.search(" ".join(words)) == null), "아이템 도감 문구가 비었거나 번역되지 않음: %s %s %s" % [locale_code, id, " ".join(words)])
+	hud.apply_responsive_layout()
+
+	# 얻는 곳은 실제 표에서 온다
+	assert(ItemGuide.get_sources("raw_meat").has(&"hunt") and ItemGuide.get_sources("medkit")[&"special"] == [&"hospital"] and ItemGuide.get_sources("medkit").has(&"nest"), "얻는 곳이 표와 다름")
+	assert(ItemGuide.get_recipes("water_bottle").size() == 2 and "bandage" in ItemGuide.get_uses("cloth"), "조합 정보가 표와 다름")
+	var hidden: String = "\n".join(hud._get_item_guide_sources("medkit"))
+	assert(hidden.contains("아직 찾지 못한 곳") and not hidden.contains("종합병원"), "찾지 못한 특수 타일의 이름은 가려야 함")
+	gs.discover_trait("special:hospital")
+	assert("\n".join(hud._get_item_guide_sources("medkit")).contains("종합병원"), "찾은 특수 타일의 이름이 나와야 함")
+
+	# 검색과 전체 목록
+	hud.set_enemy_intel_search_query("붕대")
+	assert(hud.get_item_guide_entries("붕대").has("bandage") and hud._enemy_intel_list_vbox.find_child("ItemGuide_knife", true, false) == null, "아이템 검색이 되지 않음")
+	hud.set_guide_mode(&"all")
+	assert(hud._guide_subject == &"item" and hud._item_guide_panel.visible, "전체에서도 검색에 걸린 아이템을 보여 줘야 함")
+	hud.set_enemy_intel_search_query("")
+	hud.set_guide_mode(&"tile")
+	assert(hud._tile_guide_panel.visible and not hud._item_guide_panel.visible, "타일로 바꾸면 아이템 설명은 닫혀야 함")
+	_free_board(board)
+	print("[PASS] 도감의 아이템 쪽")

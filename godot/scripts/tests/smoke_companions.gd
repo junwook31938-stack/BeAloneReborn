@@ -301,7 +301,7 @@ func _test_camp_ending() -> void:
 	print("[PASS] 7. 생존자 그룹 엔딩·번역")
 
 
-# 전투 화면: 동료는 생존자 뒤에 서고, 누를 수 없고, 무대 밖이나 다른 칸을 덮지 않는다
+# 전투 화면: 사람은 생존자 뒤에, 개는 앞에 서고, 누를 수 없고, 무대 밖이나 다른 칸을 덮지 않는다
 func _test_combat_stage() -> void:
 	var board: Dictionary = _make_board()
 	var gs = board["gs"]
@@ -328,8 +328,8 @@ func _test_combat_stage() -> void:
 				assert(arena.encloses(seen), "동료가 무대 밖으로 나감: %s" % where)
 				for other: Control in [hud._combat_dice_panel, hud._combat_targets_row, hud._combat_action_deck, hud._combat_hp_value_label]:
 					assert(not seen.intersects(other.get_global_rect()), "동료가 다른 칸을 덮음: %s %s" % [where, other.name])
-				assert(mini.mouse_filter == Control.MOUSE_FILTER_IGNORE and mini.get_index() < hud._combat_player_mini.get_index(), "동료는 누를 수 없고 생존자 뒤에 있어야 함: %s" % where)
-			assert(stage.get_child(-1) == hud._combat_player_mini, "생존자가 맨 앞이어야 함")
+				assert(mini.mouse_filter == Control.MOUSE_FILTER_IGNORE and (mini.get_index() > hud._combat_player_mini.get_index()) == (id == "dog"), "동료는 누를 수 없고, 개만 생존자 앞에 있어야 함: %s" % where)
+			assert(stage.get_child(-1) == hud._combat_companion_minis["dog"], "개가 맨 앞이어야 함")
 		hud.set_ui_scale(200)
 		await process_frame
 
@@ -350,7 +350,7 @@ func _test_combat_stage() -> void:
 	# 떠난 동료는 다음 전투에 서지 않는다
 	CompanionSystem.leave(gs, "dog")
 	hud.start_manual_combat([{"id": "zombie", "hp": 9, "max_hp": 9}])
-	assert(hud._combat_companion_minis.keys() == PEOPLE, "떠난 동료는 없어야 함")
+	assert(hud._combat_companion_minis.keys() == PEOPLE and hud._combat_player_mini.get_parent().get_child(-1) == hud._combat_player_mini, "떠난 동료는 없고 생존자가 맨 앞이어야 함")
 	hud._active_combat_session = null
 	_free_board(board)
 	print("[PASS] 8. 전투 화면의 동료")
