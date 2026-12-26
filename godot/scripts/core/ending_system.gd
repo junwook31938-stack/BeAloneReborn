@@ -284,7 +284,7 @@ static func _build_choices(event_id: StringName, state: Node) -> Dictionary:
 			for need: Dictionary in get_research_needs(state):
 				costs.append({"id": need["id"], "icon": "medkit", "label": need["label"], "have": need["have"], "need": need["need"], "consumed": true})
 			return {
-				&"risky": {"label": "백신 만들기", "effect": {"ap": -LAB_AP}, "item_costs": costs},
+				&"risky": {"label": "백신 만들기", "success": ["백신 완성"], "effect": {"ap": -LAB_AP}, "item_costs": costs},
 				&"safe": {"label": "물러나기", "notes": ["재료를 모아 다시 올 수 있음"]},
 			}
 	# 변이: 몸 안에서 일어나는 일이라 물러날 수 없다. 숨은 엔딩의 진행도는 화면에 적지 않는다

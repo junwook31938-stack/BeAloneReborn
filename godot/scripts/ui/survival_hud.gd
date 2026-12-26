@@ -112,7 +112,6 @@ const EVENT_ART_HEIGHT_RATIO: float = 0.5
 const EVENT_ART_LONG_TEXT_CUT: float = 0.06 # 설명에 사정이 한 줄 더 붙으면 그림을 조금 줄여 자리를 낸다
 const EVENT_ART_MANY_RATIO: float = 0.33 # 선택지가 넷 이상이면 그림을 줄여 선택지 칸을 넓힌다
 const EVENT_CHOICE_MIN_HEIGHT: float = 50.0
-const EVENT_CHANCE_HEIGHT: float = 36.0
 const EVENT_RESULT_ITEM_ICON: float = 56.0
 const BACKPACK_POPUP_WIDTH: float = 620.0
 const DEATH_WARNING_POPUP_WIDTH: float = 520.0
@@ -457,6 +456,8 @@ var _event_modal_layer: ColorRect = null
 var _event_choice_box: PanelContainer = null
 var _event_title_label: Label = null
 var _event_desc_label: Label = null
+var _event_desc_text: String = "" # 줄을 나누기 전의 설명과 힌트
+var _event_hint_text: String = ""
 var _event_art_frame: PanelContainer = null
 var _event_body: BoxContainer = null
 var _event_text_column: VBoxContainer = null
@@ -469,7 +470,7 @@ var _event_hint_icon: TextureRect = null
 var _event_hint_label: Label = null
 var _event_trap_label: Label = null # 함정이 있을 수 있다는 귀띔
 var _event_choice_list: VBoxContainer = null
-var _event_choice_views: Dictionary = {} # 선택지 이름 -> {root, button, costs, chance, detail}
+var _event_choice_views: Dictionary = {} # 선택지 이름 -> {root, button, costs, detail, chance(확률로 갈릴 때만)}
 
 # GDD v0.3: 전리품 [획득] / [취소] 다이얼로그 (40장 + 근력 보정 한도 제어) + 시안 B 루팅/보상 드래프트
 var _pending_loot_offer: Dictionary = {}
@@ -5919,6 +5920,8 @@ func _create_effect_chip(eff: Dictionary, cat: StringName, font_size: int, place
 		row.add_child(_create_icon_rect(icon_tex, 34.0))
 	var label: Label = Label.new()
 	label.text = _format_active_effect_chip_text(eff)
+	if place == "ribbon": # 옆의 그림이 이미 오르내림을 보여 주므로, 좁은 상단 바에서는 이름에 자리를 준다
+		label.text = label.text.substr(2)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if place == "ribbon":
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -6671,20 +6674,22 @@ func _build_right_control_panel() -> void:
 	event_left.add_child(_event_hint_row)
 	_event_hint_icon = _create_icon_rect(_load_cached_item_texture("res://art/ui/icons/icon_search.png"), KIT_ICON_SIZE)
 	_event_hint_row.add_child(_event_hint_icon)
-	_event_hint_label = _create_kit_label("", MIN_FONT_SIZE, COLOR_MUTED)
+	_event_hint_label = _create_kit_label("", MIN_FONT_SIZE, COLOR_OK)
 	_event_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_event_hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_event_hint_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_event_hint_row.add_child(_event_hint_label)
 	_event_desc_label = _create_label("", 12, COLOR_TEXT)
 	_event_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for label: Label in [_event_desc_label, _event_hint_label]: # 번역한 글을 어절에 맞춰 나눠 넣는다 (_wrap_event_text)
+		label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	event_left.add_child(_event_desc_label)
 
 	# 오른쪽: 위쪽 빈자리에 귀띔, 맨 아래에 선택지 버튼
 	_event_trap_label = _create_kit_label("", MIN_FONT_SIZE, COLOR_MUTED)
 	_event_trap_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_event_trap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_event_trap_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_event_trap_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_event_trap_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	event_vbox.add_child(_event_trap_label)
 	_event_choice_list = VBoxContainer.new()
@@ -6705,81 +6710,165 @@ func _create_event_art_frame(parent: Control) -> PanelContainer:
 	return frame
 
 
-## 선택지 1개 = 버튼 한 장. 이름과 성공률, 드는 비용, 얻는 것과 실패했을 때의 손해가 모두 버튼 안에 있다.
+## 선택지 1개. 윗줄은 제목과 오른쪽 비용, 아랫줄은 나올 수 있는 결과와 확률이다. 칸 어디를 눌러도 고르게 된다.
 ## 글과 아이콘은 버튼 위에 겹쳐 놓은 칸이라, 길어서 줄이 바뀌면 버튼도 함께 높아진다.
-func _add_event_choice(choice: StringName, meta: Dictionary, is_main: bool) -> void:
+func _add_event_choice(choice: StringName, meta: Dictionary) -> void:
 	var stack: PanelContainer = PanelContainer.new()
 	stack.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	_event_choice_list.add_child(HSeparator.new())
 	_event_choice_list.add_child(stack)
 	var button: Button = Button.new()
 	button.custom_minimum_size.y = EVENT_CHOICE_MIN_HEIGHT
 	UiThemeB.apply_button_theme(button, &"secondary")
-	if is_main: # 초록·빨강 글이 읽히도록 금색으로 채우지 않고 밝은 금색과 굵은 테두리로 구분한다
-		button.add_theme_stylebox_override("normal", UiThemeB.create_panel_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 2, 6, 0.0, 0.0))
+	for state: String in ["normal", "disabled"]: # 평소에는 선으로만 나누고, 가리키거나 누를 때 칸이 드러난다
+		button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	for state: String in ["hover", "pressed"]:
+		button.add_theme_stylebox_override(state, UiThemeB.create_panel_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 1 if state == "hover" else 2, 6, 0.0, 0.0))
 	button.pressed.connect(_on_event_choice_pressed.bind(choice))
 	stack.add_child(button)
 	var pad: MarginContainer = MarginContainer.new()
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side: String in ["left", "right"]:
-		pad.add_theme_constant_override("margin_" + side, 12)
-	for side: String in ["top", "bottom"]:
-		pad.add_theme_constant_override("margin_" + side, 3)
+		pad.add_theme_constant_override("margin_" + side, 8)
 	stack.add_child(pad)
 	var column: VBoxContainer = VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 2)
+	column.add_theme_constant_override("separation", 0)
 	pad.add_child(column)
-	var head: HBoxContainer = HBoxContainer.new()
-	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	head.add_theme_constant_override("separation", 10)
-	column.add_child(head)
-	var flow: HFlowContainer = _create_event_flow(8)
-	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	flow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var flow: HFlowContainer = _create_event_flow(14)
 	flow.alignment = FlowContainer.ALIGNMENT_END # 비용이 많아 넘친 조각도 오른쪽에 모은다
-	head.add_child(flow)
+	column.add_child(flow)
 	var is_disabled: bool = bool(meta.get("disabled", false))
 	var name_label: Label = _create_kit_label(str(meta.get("label", choice)), 21, COLOR_MUTED if is_disabled else COLOR_TEXT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	flow.add_child(name_label)
-	_add_event_effect_chips(flow, meta.get("effect", {}) as Dictionary, false)
-	for cost: Dictionary in meta.get("item_costs", []) as Array:
-		_add_event_item_chip(flow, cost)
+	_add_event_costs(flow, meta)
 	if flow.get_child_count() == 1:
 		flow.add_child(_create_kit_label("비용 없음", MIN_FONT_SIZE, COLOR_MUTED))
 
-	var chance: Label = _add_event_chance_badge(head, choice)
-	var detail: HFlowContainer = _create_event_flow(12)
+	var detail: VBoxContainer = VBoxContainer.new()
+	detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	detail.add_theme_constant_override("separation", 0)
 	column.add_child(detail)
-	_fill_event_choice_detail(detail, meta, chance.visible)
-	detail.visible = detail.get_child_count() > 0
-	_event_choice_views[choice] = {"root": stack, "button": button, "costs": flow, "chance": chance, "detail": detail}
+	_event_choice_views[choice] = {"root": stack, "button": button, "costs": flow, "detail": detail}
+	for text: String in _get_event_condition_texts(meta):
+		_add_event_result_row(detail, {"text": text, "color": COLOR_WARN if is_disabled else COLOR_MUTED})
+	for row: Dictionary in _get_event_results(_pending_map_event, choice):
+		_add_event_result_row(detail, row, choice)
 
 
-## 버튼 오른쪽 위의 성공률. 누르면 선택하지 않고, 어떻게 계산했는지만 보여 준다. 확률이 없는 선택지에서는 숨긴다.
-func _add_event_chance_badge(parent: Control, choice: StringName) -> Label:
-	var pct: int = _get_event_success_pct(_pending_map_event, choice)
-	var badge: PanelContainer = PanelContainer.new()
-	badge.name = "EventChanceBadge"
-	badge.custom_minimum_size.y = EVENT_CHANCE_HEIGHT
-	badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	badge.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, get_event_chance_color(pct), 2, 8, 9.0, 1.0))
-	badge.visible = pct >= 0
-	parent.add_child(badge)
+## 제목 오른쪽: 고르면 언제나 나가는 것만 적는다. 언제나 얻는 것은 아래 결과 줄에 있다.
+func _add_event_costs(flow: Control, meta: Dictionary) -> void:
+	var effect: Dictionary = meta.get("effect", {}) as Dictionary
+	for key: String in EventChoices.EFFECT_KEYS:
+		var amount: int = _get_event_amount(key, effect)
+		if amount == 0 or not EventChoices.is_loss(key, amount):
+			continue
+		# 소음은 쌓이는 값이 아니라 소리의 크기다
+		_add_event_chip(flow, _get_event_effect_icon(key), "소음 %d" % amount if key == "noise" else _format_event_amount(key, amount), COLOR_WARN, 20)
+	for cost: Dictionary in meta.get("item_costs", []) as Array:
+		_add_event_item_chip(flow, cost)
+
+
+## 이 선택지의 수치 하나. 감염은 몸 상태에 따라 실제로 오르는 양이 달라 그 값을 쓴다.
+func _get_event_amount(key: String, effect: Dictionary) -> int:
+	var amount: int = int(effect.get(key, 0))
+	return int(_game_state.call("get_infection_gain", amount)) if key == "infection" and _game_state != null else amount
+
+
+## 흔적과 소음은 상단 바에서도 아이콘이 같아 이름을 함께 적는다.
+func _format_event_amount(key: String, amount: int) -> String:
+	var text: String = _format_signed(EventChoices.get_shown_amount(key, amount))
+	return "%s%s" % [EventChoices.EFFECT_LABELS[key], text] if key in ["noise", "traces"] else text
+
+
+## 나올 수 있는 결과 [{"text", "deltas": [[이름, 값]], "pct", "color", "is_rolled"}]. pct의 합은 언제나 100이다.
+## 실제 규칙에 있는 결과만 적는다. 함정은 확률을 숨기고 위쪽 귀띔으로만 알린다.
+func _get_event_results(event_offer: Dictionary, choice: StringName) -> Array[Dictionary]:
+	var meta: Dictionary = (event_offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
+	var effect: Dictionary = meta.get("effect", {}) as Dictionary
+	var gains: Array = []
+	for key: String in EventChoices.EFFECT_KEYS:
+		var amount: int = _get_event_amount(key, effect)
+		if amount != 0 and not EventChoices.is_loss(key, amount):
+			gains.append([key, amount])
+	var gain: String = _format_event_gain(meta)
+	var rows: Array[Dictionary] = []
+	var pct: int = _get_event_success_pct(event_offer, choice)
+	if pct < 0: # 판정이 없으면 언제나 얻는다. 다만 적이 다가올 수 있는 선택지는 둘로 나눈다
+		var texts: Array = [gain] if not gain.is_empty() else []
+		texts.append_array((meta.get("notes", []) as Array).map(func(note: String) -> String: return tr(note)))
+		var is_empty: bool = texts.is_empty() and gains.is_empty()
+		if is_empty:
+			texts.append(tr("당장 얻는 것 없음"))
+		var approach: int = roundi(float(meta.get("approach", 0.0)) * 100.0)
+		if approach < 100:
+			rows.append({"text": "%s: %s" % [_tr("ui.event.on_result", "결과") if is_empty else _tr("ui.event.on_success", "성공"), ", ".join(texts)], "deltas": gains, "pct": 100 - approach, "color": COLOR_MUTED if is_empty else COLOR_OK})
+		if approach > 0:
+			rows.append({"text": "%s: %s" % [_tr("ui.event.on_approach", "적 접근"), ", ".join(texts)], "deltas": gains, "pct": approach, "color": COLOR_WARN})
+		return rows
+	if gain.is_empty() and gains.is_empty():
+		gain = tr("추가 피해 없음")
+	rows.append({"text": "%s: %s" % [_tr("ui.event.on_success", "성공"), gain], "deltas": gains, "pct": pct, "color": COLOR_OK if pct > 0 else COLOR_MUTED, "is_rolled": true})
+	if pct < 100:
+		var fail: Dictionary = meta.get("fail", {}) as Dictionary
+		var deltas: Array = []
+		for key: String in EventChoices.EFFECT_KEYS: # 비용은 다시 적지 않는다. 언제나 얻는 것은 손해와 합친 값이다
+			var amount: int = _get_event_amount(key, fail)
+			for sure: Array in gains:
+				amount += int(sure[1]) if sure[0] == key else 0
+			if amount != 0:
+				deltas.append([key, amount])
+		rows.append({"text": "%s: %s" % [_tr("ui.event.on_fail", "실패"), _join_translated(fail.get("texts", []) as Array)], "deltas": deltas, "pct": 100 - pct, "color": COLOR_WARN, "is_rolled": true})
+	return rows
+
+
+## 결과 한 줄: 점, 글, 괄호 안의 수치 변화, 맨 끝의 확률. 주사위나 확률로 갈리는 줄은 확률을 누르면 계산을 보여 준다.
+func _add_event_result_row(parent: Control, row: Dictionary, choice: StringName = &"") -> void:
+	var color: Color = row["color"]
 	var line: HBoxContainer = HBoxContainer.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.add_theme_constant_override("separation", 6)
-	badge.add_child(line)
-	var chance: Label = _create_kit_label("", 20, COLOR_TEXT)
-	line.add_child(chance)
-	_refresh_event_chance(chance, pct)
-	line.add_child(UiGlyph.make(&"info", 22.0, get_event_chance_color(pct)))
-	_register_popover_target("event_chance:%s" % choice, badge, _build_event_chance_popover.bind(choice))
-	return chance
+	parent.add_child(line)
+	var dot: Label = _create_kit_label("●", MIN_FONT_SIZE, color)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	line.add_child(dot)
+	var flow: HFlowContainer = _create_event_flow(5)
+	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(flow)
+	var deltas: Array = row.get("deltas", []) as Array
+	var has_text: bool = not str(row["text"]).ends_with(": ") # 수치만 바뀌는 결과는 괄호 없이 적는다
+	flow.add_child(_create_kit_label(str(row["text"]).strip_edges(), MIN_FONT_SIZE, color))
+	var group: HBoxContainer = HBoxContainer.new() # 괄호 안은 줄이 바뀌어도 함께 움직인다
+	group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	group.add_theme_constant_override("separation", 2)
+	group.visible = not deltas.is_empty()
+	flow.add_child(group)
+	if has_text:
+		group.add_child(_create_kit_label("(", MIN_FONT_SIZE, color))
+	for i: int in range(deltas.size()):
+		var key: String = deltas[i][0]
+		_add_event_chip(group, _get_event_effect_icon(key), tr(_format_event_amount(key, int(deltas[i][1]))) + ("," if i < deltas.size() - 1 else (")" if has_text else "")), COLOR_WARN if EventChoices.is_loss(key, int(deltas[i][1])) else COLOR_OK, MIN_FONT_SIZE)
+	if not row.has("pct"):
+		return
+	var tail: HBoxContainer = HBoxContainer.new()
+	tail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tail.add_theme_constant_override("separation", 4)
+	flow.add_child(tail)
+	var chance: Label = _create_kit_label("(%d%%)" % int(row["pct"]), MIN_FONT_SIZE, color)
+	tail.add_child(chance)
+	if not bool(row.get("is_rolled", false)):
+		return
+	tail.add_child(UiGlyph.make(&"info", 20.0, color))
+	tail.custom_minimum_size.x = 84.0 # 손가락으로 누를 자리
+	var is_first: bool = not (_event_choice_views[choice] as Dictionary).has("chance")
+	if is_first:
+		_event_choice_views[choice]["chance"] = chance
+	_register_popover_target("event_chance:%s%s" % [choice, "" if is_first else ":fail"], tail, _build_event_chance_popover.bind(choice))
 
 
-## 성공률 설명: 주사위에 더하는 값 하나하나와 목표, 그리고 성공하는 눈. 실제 굴림과 같은 계산(roll_check)을 쓴다.
+## 확률 설명: 주사위에 더하는 값 하나하나와 목표, 그리고 성공하는 눈. 실제 굴림과 같은 계산(roll_check)을 쓴다.
 func _build_event_chance_popover(choice: StringName) -> Dictionary:
 	var pct: int = _get_event_success_pct(_pending_map_event, choice)
 	var data: Dictionary = {"icon": _load_cached_item_texture(DiceRollCard.FACE_PATH % 5), "title": _tr("ui.event.check_chance", "성공 %d%%", [pct]), "width": 330.0}
@@ -6801,35 +6890,15 @@ func _create_event_flow(separation: int) -> HFlowContainer:
 	return flow
 
 
-## [그림 + 글] 한 조각. 비용은 금색 버튼 위에서도 읽히게 밝은 바탕을 깐다.
-func _add_event_chip(parent: Control, icon: Texture2D, text: String, color: Color, has_back: bool = true, icon_px: float = KIT_ICON_SIZE) -> void:
-	var chip: PanelContainer = PanelContainer.new()
-	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	chip.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, Color(color, 0.45), 1, 8, 6.0, 1.0) if has_back else StyleBoxEmpty.new())
-	parent.add_child(chip)
+## [그림 + 글] 한 조각. 테두리 없이 글처럼 이어진다.
+func _add_event_chip(parent: Control, icon: Texture2D, text: String, color: Color, font_size: int, icon_px: float = KIT_ICON_SIZE) -> void:
 	var line: HBoxContainer = HBoxContainer.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	line.add_theme_constant_override("separation", 4)
-	chip.add_child(line)
+	line.add_theme_constant_override("separation", 2)
+	parent.add_child(line)
 	if icon != null:
 		line.add_child(_create_icon_rect(icon, icon_px))
-	line.add_child(_create_kit_label(text, 20 if has_back else MIN_FONT_SIZE, color))
-
-
-## 바뀌는 수치를 상단 바와 같은 아이콘과 부호로 늘어놓는다. 흔적과 소음은 상단 바에서도 아이콘이 같아 이름을 함께 적는다.
-func _add_event_effect_chips(parent: Control, effect: Dictionary, is_extra: bool) -> void:
-	for key: String in EventChoices.EFFECT_KEYS:
-		var amount: int = int(effect.get(key, 0))
-		if amount == 0:
-			continue
-		if key == "infection" and _game_state != null:
-			amount = int(_game_state.call("get_infection_gain", amount))
-		var text: String = _format_signed(EventChoices.get_shown_amount(key, amount))
-		if key == "noise" and not is_extra: # 쌓이는 값이 아니라 소리의 크기다
-			text = "소음 %d" % amount
-		elif key in ["noise", "traces"]:
-			text = "%s%s" % [EventChoices.EFFECT_LABELS[key], text]
-		_add_event_chip(parent, _get_event_effect_icon(key), text, COLOR_WARN if EventChoices.is_loss(key, amount) else COLOR_OK, not is_extra)
+	line.add_child(_create_kit_label(text, font_size, color))
 
 
 func _get_event_effect_icon(key: String) -> Texture2D:
@@ -6849,42 +6918,37 @@ func _add_event_item_chip(parent: Control, cost: Dictionary) -> void:
 	var fallback: String = str(cost.get("icon", ""))
 	var icon: Texture2D = _get_item_art_texture({"id": item_id}) if not item_id.is_empty() else (_get_hud_icon(fallback) if fallback.begins_with("icon_") else _get_item_art_texture({"id": fallback}))
 	var pattern: String = "%s -%d (보유 %d)" if bool(cost["consumed"]) else "%s 필요 %d (보유 %d)"
-	_add_event_chip(parent, icon, pattern % [_get_event_item_name(cost), int(cost["need"]), int(cost["have"])], COLOR_WARN if int(cost["have"]) < int(cost["need"]) else COLOR_TEXT, true, 38.0)
+	_add_event_chip(parent, icon, pattern % [_get_event_item_name(cost), int(cost["need"]), int(cost["have"])], COLOR_WARN if int(cost["have"]) < int(cost["need"]) else COLOR_TEXT, 20, 38.0)
 
 
-## 버튼 아래쪽 줄: 모자란 것, 얻는 것, 실패했을 때 더해지는 손해. 판정 구성은 성공률을 누르면 나온다.
-func _fill_event_choice_detail(detail: Control, meta: Dictionary, has_chance: bool) -> void:
-	var lack_format: String = "부족: %s"
-	var shown_costs: Array = (meta.get("item_costs", []) as Array).map(func(cost: Dictionary) -> String: return str(cost["id"]))
-	for lack: Dictionary in meta.get("lacks", []) as Array: # 하나씩 나눠 놓아야 좁을 때 다음 줄로 넘어간다
-		if not str(lack.get("id", "")).is_empty() and shown_costs.has(str(lack["id"])):
+## 결과 앞에 적는 조건: 모자란 수치와, 판정이 있는 선택지의 참고 글(지금 신뢰도 등)
+func _get_event_condition_texts(meta: Dictionary) -> Array[String]:
+	var texts: Array[String] = []
+	var shown_costs: Array = (meta.get("item_costs", []) as Array).map(func(cost: Dictionary) -> String: return _get_event_item_name(cost))
+	var lacks: PackedStringArray = PackedStringArray()
+	for lack: Dictionary in meta.get("lacks", []) as Array:
+		if shown_costs.has(_get_event_item_name(lack)):
 			continue # 위쪽 비용 칸이 이미 빨갛게 보유 수를 보여 준다
-		var lack_text: String = "%s %d/%d" % [_get_event_item_name(lack), int(lack["have"]), int(lack["need"])]
-		_add_event_chip(detail, null, lack_format % lack_text, COLOR_WARN, false)
-		lack_format = "%s"
-	for note: String in meta.get("notes", []) as Array:
-		_add_event_chip(detail, null, note, COLOR_MUTED, false)
-	var gain: String = _format_event_gain(meta)
-	if not gain.is_empty():
-		_add_event_chip(detail, _load_cached_item_texture("res://art/ui/icons/icon_buff_stat_up.png"), "%s: %s" % [_tr("ui.event.on_success", "성공") if has_chance else _tr("ui.event.on_gain", "얻는 것"), gain], COLOR_OK, false)
-	if meta.has("fail"):
-		var fail: Dictionary = meta["fail"]
-		_add_event_chip(detail, _load_cached_item_texture("res://art/ui/icons/icon_debuff_stat_down.png"), "%s: %s" % [_tr("ui.event.on_fail", "실패"), _join_translated(fail.get("texts", []) as Array)], COLOR_WARN, false)
-		_add_event_effect_chips(detail, fail, true)
-	elif float(meta.get("approach", 0.0)) > 0.0: # 판정이 없어도 적이 다가올 수 있으면 미리 알린다
-		_add_event_chip(detail, _load_cached_item_texture("res://art/ui/icons/icon_debuff_stat_down.png"), tr("적 접근 가능"), COLOR_WARN, false)
+		lacks.append(tr("%s %d/%d" % [_get_event_item_name(lack), int(lack["have"]), int(lack["need"])]))
+	if not lacks.is_empty():
+		texts.append("부족: %s" % ", ".join(lacks))
+	if bool(meta.get("check", false)):
+		for note: String in meta.get("notes", []) as Array:
+			texts.append(note)
+	return texts
 
 
-## 고르면(판정이 있으면 성공했을 때) 얻는 것. 물건은 개수만 적고, 종류는 조사가 높아 짐작할 수 있을 때만 붙인다.
+## 고르면(판정이 있으면 성공했을 때) 얻는 것. 물건은 개수와 종류만 적고 이름은 적지 않는다.
 func _format_event_gain(meta: Dictionary) -> String:
 	var parts: Array = (meta.get("success", []) as Array).map(func(text: String) -> String: return tr(text))
 	var reward: Dictionary = meta.get("reward", {}) as Dictionary
 	var count: int = (reward.get("cards", []) as Array).size() + (reward.get("bonus", []) as Array).size() + (0 if (reward.get("pool", []) as Array).is_empty() else 1)
 	if count > 0:
 		var text: String = _tr("ui.event.gain_items", "물건 %d개", [count])
-		if EventChoices.can_sense(_game_state):
-			text += " (%s)" % " · ".join(EventChoices.get_reward_types({&"this": meta}).map(func(type: StringName) -> String: return _tr("ui.event.type.%s" % type, String(type))))
+		text += " (%s)" % " · ".join(EventChoices.get_reward_types({&"this": meta}).map(func(type: StringName) -> String: return _tr("ui.event.type.%s" % type, String(type))))
 		parts.append(text)
+	if int(meta.get("trust", 0)) > 0:
+		parts.append(tr("신뢰도+%d" % int(meta["trust"])))
 	if float(meta.get("relic", 0.0)) > 0.0:
 		parts.append(_tr("ui.event.gain_relic", "드물게 유물"))
 	return ", ".join(parts)
@@ -6904,30 +6968,12 @@ func _refresh_event_choice_buttons(can_choose: bool) -> void:
 		get_event_choice_button(choice).disabled = not can_choose or bool(meta.get("disabled", false))
 
 
-## 제목 밑 힌트: 조사가 높으면 들어 있을 물건의 종류만 알려 준다. 물건이 나오지 않는 이벤트에서는 숨긴다.
+## 제목 밑 힌트: 조사가 높으면 이 이벤트에 들어 있을 물건의 종류를 모아 알려 준다.
 func _refresh_event_sense_hint(choices: Dictionary) -> void:
 	var types: Array[StringName] = EventChoices.get_reward_types(choices)
-	_event_hint_row.visible = not types.is_empty()
-	var is_sensed: bool = EventChoices.can_sense(_game_state)
-	_event_hint_icon.modulate.a = 1.0 if is_sensed else 0.45
-	_event_hint_label.add_theme_color_override("font_color", COLOR_OK if is_sensed else COLOR_MUTED)
-	if not is_sensed:
-		_event_hint_label.text = _tr("ui.event.sense_none", "무엇이 있는지 짐작할 수 없음 (조사 %d 필요)", [EventChoices.SENSE_MIN])
-		return
+	_event_hint_row.visible = not types.is_empty() and EventChoices.can_sense(_game_state)
 	var names: Array = types.map(func(type: StringName) -> String: return _tr("ui.event.type.%s" % type, String(type)))
-	_event_hint_label.text = _tr("ui.event.sense", "조사(%s) 감지: %s 종류가 있을 것 같다", [_format_signed(int(_game_state.call("get_effective_stat", EventChoices.SENSE_STAT))), " · ".join(names)])
-
-
-func _refresh_event_chance(label: Label, pct: int) -> void:
-	label.visible = pct >= 0
-	label.text = _tr("ui.event.check_chance", "성공 %d%%", [pct])
-	label.add_theme_color_override("font_color", get_event_chance_color(pct))
-
-
-static func get_event_chance_color(pct: int) -> Color:
-	if pct < 30:
-		return COLOR_WARN
-	return COLOR_OK if pct >= 70 else COLOR_TEXT
+	_event_hint_text = _tr("ui.event.sense", "조사(%s) 감지: %s 종류가 있을 것 같다", [_format_signed(int(_game_state.call("get_effective_stat", EventChoices.SENSE_STAT))), " · ".join(names)])
 
 
 ## 선택지의 성공 확률(%). 주사위 판정은 여섯 눈을 실제 판정(roll_check)에 하나씩 넣어 센다. 확률이 없으면 -1.
@@ -9718,16 +9764,16 @@ func _refresh_event_choice_ui() -> void:
 				ev_art = _crop_transparent_margin(ev_art_tex) if ev_id == ForagingSystem.TRACKER_EVENT_ID and ev_art_tex.get_width() > ev_art_tex.get_height() else _create_event_card_atlas(ev_art_tex)
 		_event_art_rect.texture = ev_art
 		_event_art_rect.visible = ev_art != null
-	_event_desc_label.text = desc
+	_event_desc_text = desc
 	_refresh_event_sense_hint(choices)
 	_event_trap_label.text = "드물게 함정이 있을 수 있습니다." if EventChoices.has_trap(choices) else ""
 	for old: Node in _event_choice_list.get_children():
 		_event_choice_list.remove_child(old)
 		old.queue_free() # 방금 누른 버튼의 신호가 끝난 뒤에 지운다
 	_event_choice_views.clear()
-	_event_choice_list.add_theme_constant_override("separation", 10 if choices.size() < 4 else 4) # 선택지가 많으면 조금 붙여 화면 안에 담는다
+	_event_choice_list.add_theme_constant_override("separation", 6 if choices.size() < 4 else 2) # 선택지가 많으면 조금 붙여 화면 안에 담는다
 	for choice: StringName in choices:
-		_add_event_choice(choice, choices[choice], _event_choice_views.is_empty())
+		_add_event_choice(choice, choices[choice])
 	_layout_event_choice_box()
 	_event_choice_box.visible = true
 	if _event_modal_layer != null:
@@ -9818,33 +9864,77 @@ func _get_event_vignette(event_id: StringName) -> Texture2D:
 	return _get_event_vignette(source) if art == null and not source.is_empty() else art
 
 
+## 한국어는 엔진의 자동 줄바꿈이 어절 중간을 끊으므로, 띄어쓰기에서만 줄이 바뀌게 미리 나눈다. 다른 언어는 그대로 둔다.
+func _wrap_event_text(label: Label, text: String, width: float, font_size: int) -> String:
+	if get_locale_code() != "ko":
+		return text
+	var font: Font = label.get_theme_font("font")
+	var lines: PackedStringArray = PackedStringArray()
+	for paragraph: String in text.split("\n"):
+		var line: String = ""
+		for word: String in paragraph.split(" "):
+			var joined: String = word if line.is_empty() else line + " " + word
+			if not line.is_empty() and font.get_string_size(joined, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x > width - 2.0:
+				lines.append(line)
+				joined = word
+			line = joined
+		lines.append(line)
+	return "\n".join(lines)
+
+
+## 모든 선택지의 비용과 결과가 줄바꿈 없이 들어가는 데 필요한 폭
+func _get_event_one_line_width() -> float:
+	var widest: float = 0.0
+	for flow: Node in _event_choice_list.find_children("*", "HFlowContainer", true, false):
+		var width: float = 40.0 # 칸의 좌우 여백과 앞의 점
+		for part: Control in flow.get_children():
+			if part.visible:
+				width += part.get_combined_minimum_size().x + float((flow as Control).get_theme_constant("h_separation"))
+		widest = maxf(widest, width)
+	return widest
+
+
+## 그림 폭에 맞춰 설명과 힌트의 줄을 나눈다.
+func _refresh_event_text_wrap() -> void:
+	var width: float = _event_art_frame.custom_minimum_size.x
+	_event_desc_label.text = _wrap_event_text(_event_desc_label, tr(_event_desc_text), width, _event_desc_label.get_theme_font_size("font_size"))
+	_event_hint_label.text = _wrap_event_text(_event_hint_label, _event_hint_text, width - _event_hint_icon.custom_minimum_size.x - 8.0, _event_hint_label.get_theme_font_size("font_size"))
+
+
 func _layout_event_choice_box() -> void:
 	if _last_responsive_metrics.is_empty():
 		return
 	var body_size: int = clampi(roundi(float(MIN_FONT_SIZE) * float(_last_responsive_metrics["scale_factor"]) * 1.4), 15, 24)
 	_event_desc_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size))
+
 	_event_hint_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size - 3))
 	var art_ratio: float = EVENT_ART_HEIGHT_RATIO if _event_choice_views.size() < 4 else EVENT_ART_MANY_RATIO
-	if _event_desc_label.text.contains("\n"):
+	if _event_desc_text.contains("\n"):
 		art_ratio -= EVENT_ART_LONG_TEXT_CUT
 	_layout_event_window(_event_choice_box, _event_body, _event_art_frame, _event_text_column, art_ratio)
+	_refresh_event_text_wrap()
 	if _event_body.vertical:
 		return
-	# 선택지 글과 비용 아이콘이 길어 옆으로 넘치면 넘친 만큼 그림을 줄인다
-	var over: float = _event_choice_list.get_combined_minimum_size().x - _event_text_column.custom_minimum_size.x
+	# 선택지 글과 비용 아이콘이 길어 옆으로 넘치면 넘친 만큼 그림을 줄인다. 결과가 한 줄에 들어오도록 그림을 조금 더 줄이기도 한다
+	var column_w: float = _event_text_column.custom_minimum_size.x
+	var spare: float = maxf(0.0, _event_art_frame.custom_minimum_size.x - _last_responsive_metrics["viewport_size"].y * EVENT_ART_MANY_RATIO * 16.0 / 9.0)
+	var over: float = maxf(_event_choice_list.get_combined_minimum_size().x - column_w, minf(_get_event_one_line_width() - column_w, spare))
 	if over > 0.0:
+		_event_text_column.custom_minimum_size.x = column_w + ceilf(over)
 		var art_w: float = _event_art_frame.custom_minimum_size.x - ceilf(over)
 		_event_art_frame.custom_minimum_size = Vector2(art_w, roundf(art_w * 9.0 / 16.0))
+		_refresh_event_text_wrap()
 	# 그림 밑 설명이 길면 창이 화면 밖으로 밀려나지 않을 때까지 글자를 줄인다
 	var room: float = _event_choice_box.custom_minimum_size.y - _event_choice_box.get_theme_stylebox("panel").get_minimum_size().y - _event_art_frame.custom_minimum_size.y
 	for label: Control in [_event_title_label, _event_hint_row]:
 		room -= label.get_combined_minimum_size().y + 8.0 if label.visible else 0.0
 	room -= 24.0 # 구분선과 칸 사이
 	var font: Font = _event_desc_label.get_theme_font("font")
-	var desc: String = tr(_event_desc_label.text)
-	while body_size > MIN_FONT_SIZE and font.get_multiline_string_size(desc, HORIZONTAL_ALIGNMENT_LEFT, _event_art_frame.custom_minimum_size.x, body_size).y > room:
+	var width: float = _event_art_frame.custom_minimum_size.x
+	while body_size > MIN_FONT_SIZE and font.get_multiline_string_size(_wrap_event_text(_event_desc_label, tr(_event_desc_text), width, body_size), HORIZONTAL_ALIGNMENT_LEFT, width, body_size).y > room:
 		body_size -= 1
 	_event_desc_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size))
+	_refresh_event_text_wrap()
 
 
 ## 이벤트 결과창 전용 한글 표기
@@ -9961,10 +10051,10 @@ func _fill_event_result_items(ev: Dictionary) -> void:
 		counts[str(card["id"])] = int(counts.get(str(card["id"]), 0)) + 1
 	for item_id: String in counts:
 		var item_name: String = _get_item_display_name(item_id, false)
-		_add_event_chip(_popup_item_row, _get_item_art_texture({"id": item_id}), item_name if int(counts[item_id]) == 1 else "%s x%d" % [item_name, int(counts[item_id])], COLOR_TEXT, true, EVENT_RESULT_ITEM_ICON)
+		_add_event_chip(_popup_item_row, _get_item_art_texture({"id": item_id}), item_name if int(counts[item_id]) == 1 else "%s x%d" % [item_name, int(counts[item_id])], COLOR_TEXT, 20, EVENT_RESULT_ITEM_ICON)
 	var relic: Dictionary = ev.get("added_relic", {}) as Dictionary
 	if not relic.is_empty():
-		_add_event_chip(_popup_item_row, _load_cached_item_texture("%s%s.png" % [RELIC_ICON_DIR, relic["id"]]), str(relic.get("name", relic["id"])), _get_relic_tier_color(str(relic["id"])), true, EVENT_RESULT_ITEM_ICON)
+		_add_event_chip(_popup_item_row, _load_cached_item_texture("%s%s.png" % [RELIC_ICON_DIR, relic["id"]]), str(relic.get("name", relic["id"])), _get_relic_tier_color(str(relic["id"])), 20, EVENT_RESULT_ITEM_ICON)
 
 
 func _show_victory_popup(current_day: int, target_days: int) -> void:

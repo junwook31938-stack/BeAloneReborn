@@ -6937,8 +6937,11 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 		var failed: Dictionary = forage.resolve_map_event(event_id, &"risky", here, &"move", gs, true, false)
 		for key: String in ["hp", "stress", "hunger", "thirst", "infection"]:
 			assert(int(failed["vital_deltas"][key]) == int(cost.get(key, 0)) + int(fail.get(key, 0)), "%s 실패 수치가 실제와 다름: %s" % [event_id, key])
-			for shown: Array in [[cost, cost_text], [fail, detail_text]]:
-				var amount: int = EventChoices.get_shown_amount(key, int(shown[0].get(key, 0)))
+			# 나가는 값은 제목 옆에, 언제나 얻는 값은 성공과 실패 줄에(실패는 손해와 합쳐) 적힌다
+			var base: int = int(cost.get(key, 0))
+			var is_cost: bool = base != 0 and EventChoices.is_loss(key, base)
+			for shown: Array in [[base if is_cost else 0, cost_text], [0 if is_cost else base, detail_text], [int(fail.get(key, 0)) + (0 if is_cost else base), detail_text]]:
+				var amount: int = EventChoices.get_shown_amount(key, shown[0])
 				assert(amount == 0 or shown[1].contains("%+d" % amount), "%s 수치가 보이지 않음: %s %d\n%s" % [event_id, key, amount, shown[1]])
 		assert(int((failed["noise"] as Dictionary).get("size", 0)) == int(cost.get("noise", 0)) + int(fail.get("noise", 0)), "%s 소음 안내 불일치" % event_id)
 		hud._clear_pending_map_event()
@@ -6951,11 +6954,20 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 		var expected: int = roundi(clampi(bonus + 7 - EndingSystem.SURVIVOR_DC, 0, 6) * 100.0 / 6.0)
 		hud.present_map_event(offer)
 		var chance: Label = hud._event_choice_views[&"risky"]["chance"]
-		assert(chance.visible and chance.text == "성공 %d%%" % expected and not hud._event_choice_views[&"safe"]["chance"].visible, "성공 확률 표시 불일치: %s" % chance.text)
+		assert(chance.text == "(%d%%)" % expected and not hud._event_choice_views[&"safe"].has("chance"), "성공 확률 표시 불일치: %s" % chance.text)
+		assert(not _get_label_texts(hud._event_choice_views[&"risky"]["costs"]).contains("%"), "제목 옆에는 확률을 적지 않아야 함")
 		assert(hud._event_choice_views[&"risky"]["root"].is_ancestor_of(chance) and hud.get_event_choice_button(&"risky").get_parent() == hud._event_choice_views[&"risky"]["root"], "확률은 버튼 안에 있어야 함")
 		hud._clear_pending_map_event()
-	for spec: Array in [[29, hud_script.COLOR_WARN], [30, hud_script.COLOR_TEXT], [69, hud_script.COLOR_TEXT], [70, hud_script.COLOR_OK]]:
-		assert(hud_script.get_event_chance_color(spec[0]) == spec[1], "확률 색 경계 불일치: %s" % [spec])
+	# 결과 줄: 확률의 합은 100이고, 이득은 초록, 손해는 빨강이다. 적이 다가올 수 있는 선택지는 판정이 없어도 둘로 나뉜다
+	for event_id: StringName in forage.get_map_event_ids():
+		var offer: Dictionary = forage.roll_map_event_offer(here, &"move", event_id)
+		for key: StringName in offer["choices"]:
+			var meta: Dictionary = offer["choices"][key]
+			var rows: Array[Dictionary] = hud._get_event_results(offer, key)
+			assert(rows.reduce(func(sum: int, row: Dictionary) -> int: return sum + int(row["pct"]), 0) == 100, "%s %s 확률의 합이 100이 아님" % [event_id, key])
+			assert(rows.all(func(row: Dictionary) -> bool: return (row["color"] == hud_script.COLOR_WARN) == (str(row["text"]).begins_with("실패") or str(row["text"]).begins_with("적 접근"))), "%s %s 결과 색 불일치" % [event_id, key])
+			if not bool(meta.get("check", false)):
+				assert(rows.size() == (2 if float(meta.get("approach", 0.0)) > 0.0 else 1), "%s %s 결과 수 불일치" % [event_id, key])
 
 	# 모든 이벤트와 결과 창이 세 언어, 두 화면 크기에서 화면 안에 들어온다
 	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
@@ -7008,6 +7020,9 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 					assert(icon.custom_minimum_size.x >= 34.0, "아이콘이 너무 작음: %s" % where)
 				for label: Node in [hud._event_desc_label, hud._event_hint_label]:
 					assert(not label.is_visible_in_tree() or box.encloses(label.get_global_rect()), "설명이 창을 벗어남: %s" % where)
+				if locale == "ko": # 띄어쓰기에서만 줄이 바뀌고, 나눈 줄이 다시 접히지 않는다
+					assert(hud._event_desc_label.text.replace("\n", " ") == tr(hud._event_desc_text).replace("\n", " ") and hud._event_desc_label.get_line_count() == hud._event_desc_label.text.count("\n") + 1, "설명이 어절 중간에서 끊김: %s" % where)
+					assert(not hud._event_hint_row.visible or hud._event_hint_label.get_line_count() == hud._event_hint_label.text.count("\n") + 1, "힌트가 어절 중간에서 끊김: %s" % where)
 				if locale != "ko":
 					assert(hangul.search(tr(_get_label_texts(hud._event_choice_box))) == null, "이벤트 창에 한국어가 남음: %s\n%s" % [where, tr(_get_label_texts(hud._event_choice_box))])
 				hud._clear_pending_map_event()
@@ -7100,7 +7115,7 @@ func _test_event_choices(gs_script: GDScript, hud_script: GDScript) -> void:
 				assert(float(meta["trap"]["chance"]) >= 0.03 and float(meta["trap"]["chance"]) <= 0.08 and int(meta["trap"]["hp"]) >= -20, "함정 범위 오류: %s" % offer["event_id"])
 	assert(sizes.has(1) and sizes.has(2) and sizes.has(3) and sizes.has(4), "선택지는 1개부터 4개까지 있어야 함: %s" % [sizes.keys()])
 
-	# 고르기 전 화면과 로그에는 보상 이름이 없고, 조사가 높으면 종류만 보인다
+	# 고르기 전 화면과 로그에는 보상 이름이 없고, 결과 줄에 종류만 보인다. 왼쪽 힌트는 조사가 높을 때만 나온다
 	for investigation: int in [EventChoices.SENSE_MIN - 1, EventChoices.SENSE_MIN]:
 		gs.reset_state(false)
 		gs.clear_cards()
@@ -7117,9 +7132,11 @@ func _test_event_choices(gs_script: GDScript, hud_script: GDScript) -> void:
 					var is_cost: bool = (offer["choices"] as Dictionary).values().any(func(other: Dictionary) -> bool: return (other.get("item_costs", []) as Array).any(func(cost: Dictionary) -> bool: return cost["id"] == item_id))
 					# 보정 도구나 비용으로 이미 적힌 이름은 보상 이름이 아니다
 					assert(is_cost or costs.has(item_id) or not shown.contains(forage.get_item_label(item_id, false)), "%s 보상 이름이 미리 보임: %s\n%s" % [offer["event_id"], item_id, shown])
-			assert(hud._event_hint_row.visible == not types.is_empty(), "힌트 줄 표시 불일치: %s" % offer["event_id"])
+			assert(hud._event_hint_row.visible == (not types.is_empty() and investigation == EventChoices.SENSE_MIN), "힌트 줄 표시 불일치: %s" % offer["event_id"])
+			for type: StringName in types:
+				assert(_get_label_texts(hud._event_choice_list).contains(hud._tr("ui.event.type.%s" % type)), "%s 결과 줄에 종류가 없음: %s" % [offer["event_id"], type])
 			for type: StringName in [&"food", &"medicine", &"tool", &"equipment", &"material", &"clue"]:
-				var names: PackedStringArray = hud._event_hint_label.text.get_slice(": ", 1).split(" · ") if hud._event_hint_label.text.contains("감지") and hud._event_hint_row.visible else PackedStringArray()
+				var names: PackedStringArray = hud._event_hint_text.get_slice(": ", 1).split(" · ") if hud._event_hint_text.contains("감지") and hud._event_hint_row.visible else PackedStringArray()
 				var is_named: bool = " ".join(names).contains(hud._tr("ui.event.type.%s" % type))
 				assert(is_named == (investigation == EventChoices.SENSE_MIN and types.has(type)), "%s 힌트가 실제 보상과 다름: %s" % [offer["event_id"], hud._event_hint_label.text])
 			hud._clear_pending_map_event()
@@ -7174,7 +7191,7 @@ func _test_event_choices(gs_script: GDScript, hud_script: GDScript) -> void:
 			var gamble: Dictionary = choices[&"gamble"]
 			assert((gamble["reward"]["cards"] as Array).size() > (choices[&"risky"]["reward"]["cards"] as Array).size() and float(gamble["relic"]) > float(choices[&"risky"].get("relic", 0.0)), "%s 도박 보상이 더 커야 함" % event_id)
 			var view: Dictionary = hud._event_choice_views[&"gamble"]
-			assert(view["chance"].text == "성공 %d%%" % roundi((11 - int(gamble["dc"])) * 100.0 / 6.0) and str(hud._build_event_chance_popover(&"gamble")["value"]).contains("목표 %d" % int(gamble["dc"])) and _get_label_texts(view["detail"]).contains(str(gamble["fail"]["hp"])), "%s 도박 표시 불일치: %s %s" % [event_id, view["chance"].text, _get_label_texts(view["detail"])])
+			assert(view["chance"].text == "(%d%%)" % roundi((11 - int(gamble["dc"])) * 100.0 / 6.0) and str(hud._build_event_chance_popover(&"gamble")["value"]).contains("목표 %d" % int(gamble["dc"])) and _get_label_texts(view["detail"]).contains(str(gamble["fail"]["hp"])), "%s 도박 표시 불일치: %s %s" % [event_id, view["chance"].text, _get_label_texts(view["detail"])])
 			var spot: Vector2i = here
 			while forage.is_event_trapped(event_id, &"gamble", spot):
 				spot.x += 1
