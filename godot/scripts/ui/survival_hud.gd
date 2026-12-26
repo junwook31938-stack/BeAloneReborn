@@ -103,6 +103,7 @@ const MAINTENANCE_SALVAGE: StringName = &"salvage"
 const MAINTENANCE_IDS: Array[StringName] = [MAINTENANCE_COVER_TRACKS, MAINTENANCE_FIRST_AID, MAINTENANCE_SALVAGE]
 const MAINTENANCE_TRACES: int = 2
 const TRACES_POPOVER_WIDTH: float = 640.0
+const DAY_POPOVER_WIDE_WIDTH: float = 1040.0 # 동료가 있을 때 두 단으로 나눈 날짜 창
 const SLEEP_POPOVER_WIDTH: float = 470.0
 const SITE_POPOVER_WIDTH: float = 420.0
 const TILE_SITE_MIN_HEIGHT: float = 52.0 # 설명 두 줄
@@ -3507,13 +3508,15 @@ func _build_day_popover() -> Dictionary:
 	var stories: PackedStringArray = _format_story_threads()
 	if not stories.is_empty():
 		sections.push_front([_tr("ui.story.title", "이어지는 이야기"), "\n".join(stories)])
+	var split: int = 0 # 동료까지 있으면 한 줄로는 화면을 넘으므로 동료와 이야기를 왼쪽, 엔딩을 오른쪽에 둔다
 	if not CompanionSystem.get_members(_game_state).is_empty():
 		sections.push_front([_tr("ui.companion.title"), _format_companions()])
+		split = 1 if stories.is_empty() else 2
 	return {
 		"icon": _get_hud_icon("icon_menu"), "title": _tr("ui.day.survived", "지금까지 %d일 생존", [day]),
 		"value": "%s · %s · 난이도 %s" % [_tr("ui.day.no_target", "목표 일수 없음") if is_endless else _tr("ui.day.left", "목표 %d일까지 %d일 남음", [target, maxi(0, target - day)]), _day_phase_label.text, _get_difficulty_label()],
 		"desc": _tr("ui.day.endless", "%d일째부터는 거점에서 밤을 보내면 엔딩을 봅니다.", [target]) if is_endless else "목표 일수까지 살아남으면 엔딩을 봅니다. 시간대는 남은 행동력에 따라 바뀝니다.",
-		"width": TRACES_POPOVER_WIDTH, "sections": sections,
+		"width": TRACES_POPOVER_WIDTH if split == 0 else DAY_POPOVER_WIDE_WIDTH, "sections": sections, "split": split,
 	}
 
 
@@ -6182,24 +6185,37 @@ func _refresh_info_popover() -> void:
 	_popover_desc_label.text = str(data.get("desc", ""))
 	_popover_desc_label.custom_minimum_size.x = float(data.get("width", 210.0))
 	_popover_desc_label.visible = not _popover_desc_label.text.is_empty()
-	_fill_popover_sections(data.get("sections", []) as Array, float(data.get("width", 210.0)))
+	_fill_popover_sections(data.get("sections", []) as Array, float(data.get("width", 210.0)), int(data.get("split", 0)))
 	_fill_popover_items(data.get("items", []) as Array, str(data.get("note", "")), float(data.get("item_rows", POPOVER_ITEM_ROWS)))
 	_place_info_popover((entry["control"] as Control).get_global_rect())
 	_place_info_popover.call_deferred((entry["control"] as Control).get_global_rect()) # 줄바꿈 높이가 정해진 뒤 한 번 더 맞춘다
 
 
 ## sections: 소제목과 본문 쌍의 목록 [[제목, 본문], ...]
-func _fill_popover_sections(sections: Array, width: float) -> void:
+## split이 0보다 크면 앞의 split개를 왼쪽 단, 나머지를 오른쪽 단에 놓는다.
+func _fill_popover_sections(sections: Array, width: float, split: int = 0) -> void:
 	_clear_container_children(_popover_sections_box)
 	_popover_sections_box.visible = not sections.is_empty()
-	for section: Array in sections:
+	var boxes: Array[Container] = [_popover_sections_box, _popover_sections_box]
+	if split > 0:
+		var row: HBoxContainer = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 24)
+		_popover_sections_box.add_child(row)
+		width = (width - 24.0) * 0.5
+		for i: int in range(2):
+			boxes[i] = VBoxContainer.new()
+			boxes[i].add_theme_constant_override("separation", _popover_sections_box.get_theme_constant("separation"))
+			row.add_child(boxes[i])
+	for index: int in range(sections.size()):
+		var section: Array = sections[index]
+		var box: Container = boxes[0 if index < split else 1]
 		for part: int in range(2):
 			if str(section[part]).is_empty():
 				continue
 			var label: Label = _create_kit_label(str(section[part]), MIN_FONT_SIZE, COLOR_CAUTION if part == 0 else COLOR_TEXT)
 			label.custom_minimum_size.x = width
 			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			_popover_sections_box.add_child(label)
+			box.add_child(label)
 
 
 ## 흔적 설명창: 지금 쌓인 양, 흔적이 남는 행동, 쌓였을 때 생기는 일, 줄이는 방법, 그리고 소음과의 차이. 수치는 모두 규칙의 상수에서 읽는다.

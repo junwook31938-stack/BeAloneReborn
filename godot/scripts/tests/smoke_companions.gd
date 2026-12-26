@@ -283,6 +283,18 @@ func _test_camp_ending() -> void:
 			hud._clear_pending_map_event()
 		for text: String in texts:
 			assert(hangul.search(tr(text)) == null, "한국어가 남음(%s): %s" % [locale, tr(text)])
+	# 동료 넷과 이야기 넷이 함께 있어도 날짜 창이 화면을 넘지 않는다
+	gs.day = 36
+	for next: String in ["dog_home", "backpack_owner", "letter_house", "pilot_signal"]:
+		gs.event_story["threads"].append({"next": next, "coord": [9, 9], "day": 40})
+	for locale: String in ["ko", "en", "ja"]:
+		hud.set_locale_code(locale)
+		hud.close_info_popover()
+		assert(hud._format_story_threads().size() == 4 and hud.toggle_info_popover("status:day"), "날짜 창이 열려야 함")
+		for i: int in range(4):
+			await process_frame
+		assert(Rect2(Vector2.ZERO, hud._root_control.size).encloses(hud._popover_panel.get_global_rect()), "날짜 창이 화면을 벗어남(%s): %s" % [locale, hud._popover_panel.get_global_rect()])
+	hud.close_info_popover()
 	hud.set_locale_code("ko")
 	_free_board(board)
 	print("[PASS] 7. 생존자 그룹 엔딩·번역")
