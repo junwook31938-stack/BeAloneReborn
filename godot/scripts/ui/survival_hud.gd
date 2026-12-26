@@ -6368,6 +6368,14 @@ func _get_terrain_popover() -> Dictionary:
 	}
 
 
+## 능력치 배지가 옆에 붙으면 칸이 좁아 짧은 이름만 쓴다.
+func _refresh_effects_title() -> void:
+	if _day_badge_stats_row != null and _day_badge_stats_row.visible:
+		_active_effects_toggle_button.text = _tr("ui.top.effects_short", "효과")
+		return
+	_active_effects_toggle_button.text = "%s %s (%d)" % [_tr("ui.top.effects", "상태 효과"), "▲" if _active_effects_expanded else "▼", _last_active_effects.size()]
+
+
 func _refresh_active_effects_ui() -> void:
 	if not _ui_built or _active_effects_toggle_button == null:
 		return
@@ -6381,8 +6389,7 @@ func _refresh_active_effects_ui() -> void:
 	_last_active_effects = effects
 
 	var total_count: int = effects.size()
-	var arrow: String = "▲" if _active_effects_expanded else "▼"
-	_active_effects_toggle_button.text = "%s %s (%d)" % [_tr("ui.top.effects", "상태 효과"), arrow, total_count]
+	_refresh_effects_title()
 	if _active_effects_tray_panel != null:
 		_active_effects_tray_panel.visible = _active_effects_expanded
 	_update_board_side_panels_visibility()
@@ -6730,7 +6737,7 @@ func _add_event_choice(choice: StringName, meta: Dictionary, is_main: bool) -> v
 	var flow: HFlowContainer = _create_event_flow(8)
 	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	flow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	flow.last_wrap_alignment = FlowContainer.LAST_WRAP_ALIGNMENT_END # 비용이 많아 넘친 조각도 오른쪽에 모은다
+	flow.alignment = FlowContainer.ALIGNMENT_END # 비용이 많아 넘친 조각도 오른쪽에 모은다
 	head.add_child(flow)
 	var is_disabled: bool = bool(meta.get("disabled", false))
 	var name_label: Label = _create_kit_label(str(meta.get("label", choice)), 21, COLOR_MUTED if is_disabled else COLOR_TEXT)
@@ -8777,6 +8784,8 @@ func _refresh_day_badge_stats() -> void:
 	if not changed.is_empty():
 		_day_badge_stats_row.add_child(_create_stat_delta_badge(changed))
 	_day_badge_stats_row.visible = _day_badge_stats_row.get_child_count() > 0
+	if _active_effects_toggle_button != null:
+		_refresh_effects_title()
 	# 배지가 사라지면 패널이 다시 줄어들도록 크기를 재계산한다.
 	if _day_phase_badge_panel != null and not style_b_clean_board_layout:
 		_day_phase_badge_panel.reset_size()

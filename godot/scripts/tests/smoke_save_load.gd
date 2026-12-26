@@ -1511,8 +1511,8 @@ func _initialize() -> void:
 	gs_b1.set_infection(60)
 	gs_b1.set_body_temp(34.5)
 	hud_b1.refresh_from_state()
-	assert(not hud_b1.is_active_effects_expanded() and hud_b1._active_effects_toggle_button.text.contains("상태 효과 ▼"), "ACTIVE EFFECTS 탭은 기본 접힘(▼)이어야 함")
-	assert(hud_b1.toggle_active_effects() and hud_b1.is_active_effects_expanded() and hud_b1._active_effects_toggle_button.text.contains("상태 효과 ▲"), "ACTIVE EFFECTS 클릭 시 펼침(▲)으로 전환되어야 함")
+	assert(not hud_b1.is_active_effects_expanded() and hud_b1._active_effects_toggle_button.text == "효과", "ACTIVE EFFECTS 탭은 기본 접힘이고, 능력치 배지가 있으면 짧은 이름이어야 함")
+	assert(hud_b1.toggle_active_effects() and hud_b1.is_active_effects_expanded() and hud_b1._active_effects_tray_panel.visible, "ACTIVE EFFECTS 클릭 시 펼침으로 전환되어야 함")
 	hud_b1.apply_responsive_layout(Vector2(390.0, 844.0))
 	assert(hud_b1.get_active_effects_snapshot().size() >= 5 and hud_b1.get_active_effects_overflow_count() >= 2 and hud_b1._active_effects_overflow_button.visible and hud_b1._active_effects_overflow_button.text.contains("+"), "모바일 화면에서 4개 이상 효과 시 +N 더보기 버튼이 표시되어야 함")
 	assert(hud_b1.toggle_active_effects_show_all() and hud_b1.get_active_effects_overflow_count() == 0, "+N 더보기 클릭 시 전체 효과가 펼쳐져야 함")
@@ -2106,6 +2106,7 @@ func _initialize() -> void:
 	gs_loop.free()
 	print("[PASS] 29. 캠프파이어 보드 설치 · 턴 종료 동적 적 스폰 · 배낭 조합 레시피 칩 바 확인")
 
+	await process_frame # 이때부터 화면에 붙인 노드가 트리 안에 있다
 	_run_core_defect_regressions(gs_script, forage_script, hud_script, hex_grid_script)
 	await _test_motion(gs_script, hud_script)
 	await _test_audio(gs_script, hud_script)
@@ -2699,6 +2700,7 @@ func _test_fixed_ribbon_and_action_rows(gs_script: GDScript, hud_script: GDScrip
 	assert(is_equal_approx(hud._ribbon_cells["hp"]["fill"].anchor_right, 0.09), "막대는 체력 비율과 같아야 함")
 	root.add_child(hud)
 	hud.set_process(false)
+	hud.motion_enabled = true # 화면 없는 검사에서는 연출이 꺼져 있다
 	hud._user_settings["reduce_motion"] = false
 	hud._set_ribbon_value("hp", 9, 100)
 	hud._set_ribbon_value("hunger", 45, 100)
@@ -2711,15 +2713,19 @@ func _test_fixed_ribbon_and_action_rows(gs_script: GDScript, hud_script: GDScrip
 	hud._set_ribbon_value("hp", 80, 100)
 	assert(not hud.is_vital_blinking("hp"), "회복하면 깜빡임이 멈춰야 함")
 	root.remove_child(hud)
+	hud.motion_enabled = false
+	hud.set_game_state(gs) # 트리에서 빠지면 연결이 끊긴다
+	hud.bind_hex_map_view(map_view)
+	hud.set_foraging_system(forage_script.new(grid, gs, 7))
 	hud.apply_responsive_layout(Vector2(1152, 648))
 	hud.refresh_from_state()
 
 	# 행동 카드: 할 수 있는 것이 앞에 오고, 다 들어가지 않으면 화살표로 다음 쪽을 본다
-	assert(not hud.is_action_shown("wash") and hud.get_action_order() == (["forage", "collect_water", "campfire"] as Array[String]), "씻기는 나오지 않고, 할 수 있는 채집이 맨 앞이어야 함: %s" % [hud.get_action_order()])
+	assert(not hud.is_action_shown("wash") and hud.get_action_order() == (["forage", "collect_water", "campfire", "cross"] as Array[String]), "씻기는 나오지 않고, 할 수 있는 채집이 맨 앞이어야 함: %s" % [hud.get_action_order()])
 	gs.add_card({"id": "branch"}, true)
 	gs.add_card({"id": "branch"}, true)
 	hud.refresh_from_state()
-	assert(hud.get_action_order() == (["forage", "campfire", "collect_water"] as Array[String]) and not hud._action_page_button.visible, "할 수 있게 된 행동이 앞으로 와야 함: %s" % [hud.get_action_order()])
+	assert(hud.get_action_order() == (["forage", "campfire", "collect_water", "cross"] as Array[String]) and not hud._action_page_button.visible, "할 수 있게 된 행동이 앞으로 와야 함: %s %s" % [hud.get_action_order(), hud._action_rows["campfire"]["reason"]])
 	for action_id: String in hud._action_rows:
 		hud._set_action_shown(action_id, true)
 	hud._layout_action_bar()
