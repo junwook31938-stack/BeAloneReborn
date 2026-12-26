@@ -2523,6 +2523,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	_test_bag_limits_and_overflow(gs_script, hud_script, forage_script)
 	_test_bag_gear_and_relic_tab(gs_script, hud_script)
 	await _test_sightings(gs_script, hud_script)
+	await _test_ui_scale_and_alarms(gs_script, hud_script)
 
 
 # 39) V2-15: 모든 로드 경로에서 시점·선택·타일 정보가 저장된 칸으로 복원되고 방문 횟수는 늘지 않는다
@@ -7663,7 +7664,7 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.current_ap = 0
 	hud.refresh_from_state()
 	assert(not hud._campfire_button.disabled and hud._get_action_name("campfire") == "모닥불 설치 (성냥)" and hud._get_action_ap_cost("campfire") == 0, "행동력이 없어도 성냥으로 피울 수 있어야 함")
-	assert(hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud.select_backpack_card(1) and hud._backpack_action_button.text == "모닥불 설치 (AP 0)" and not hud._backpack_action_button.disabled, "가방의 성냥으로도 피울 수 있어야 함: %s" % hud._backpack_action_button.text)
+	assert(hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud.select_backpack_card(1) and hud._backpack_action_button.text == "모닥불 설치" and hud._backpack_action_token == null and not hud._backpack_action_button.disabled, "가방의 성냥으로도 피울 수 있어야 함: %s" % hud._backpack_action_button.text)
 	assert(bool(hud.trigger_backpack_primary_action()["ok"]) and grid.has_tile_campfire(grid.player_coord) and gs.get_card_count() == 0, "성냥과 나뭇가지를 쓰고 불을 피워야 함")
 
 	# 에너지 음료: AP가 가득이면 막고, 아니면 1 회복. 펌프: AP 없이 물을 뜨고 세 번 쓰면 없어진다
@@ -7863,3 +7864,90 @@ func _test_sightings(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(grid.sightings.is_empty(), "합쳐진 적의 표시는 지워져야 함")
 	_free_board(board)
 	print("[PASS] 마지막으로 본 적의 표시 확인")
+
+
+# UI 크기는 지도를 건드리지 않고 되돌릴 수 있어야 한다. 가방 버튼, 행동력 토큰, 위험 경고 단계, 잠자리 판정 설명
+func _test_ui_scale_and_alarms(gs_script: GDScript, hud_script: GDScript) -> void:
+	var old_size: Vector2i = root.size
+	root.size = Vector2i(1920, 1080)
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var map = board["map"]
+	await process_frame
+	var screen: Vector2 = root.get_visible_rect().size
+	var map_place: Transform2D = map.get_global_transform_with_canvas()
+	assert(hud.get_ui_scale() == 1.0 and hud._root_control.size.is_equal_approx(screen), "처음 크기는 200%여야 함")
+	hud.open_console_menu_modal()
+	for percent: int in [50, 100, 150]:
+		hud.set_ui_scale(percent)
+		await process_frame
+		await process_frame
+		var k: float = percent / 200.0
+		assert(hud.scale == Vector2(k, k) and (hud._root_control.size * k).is_equal_approx(screen), "줄인 UI도 화면을 다 덮어야 함: %d" % percent)
+		assert(map.get_global_transform_with_canvas() == map_place, "지도 크기는 그대로여야 함: %d" % percent)
+		var dock: Rect2 = hud._dock_end_turn_button.get_global_rect()
+		assert(Rect2(Vector2.ZERO, screen / k).encloses(dock) and Rect2(Vector2.ZERO, screen / k).encloses(hud._top_vitals_ribbon_panel.get_global_rect()), "UI가 화면을 벗어나면 안 됨: %d" % percent)
+		assert(hud._console_menu_modal_layer.scale.x * k >= 0.5 and (hud._console_menu_modal_layer.size * hud._console_menu_modal_layer.scale * k).is_equal_approx(screen), "설정 창은 되돌릴 수 있는 크기여야 함: %d" % percent)
+		assert(int(load("res://scripts/ui/user_settings.gd").load_all(TEST_SETTINGS_PATH)["ui_scale"]) == percent, "UI 크기는 저장되어야 함")
+	hud.set_ui_scale(10)
+	assert(hud.get_ui_scale() == 0.25, "50%보다 작아지면 안 됨")
+	hud.reset_sound_and_motion_settings()
+	assert(hud.get_ui_scale() == 1.0 and hud.scale == Vector2.ONE, "기본값으로 되돌아와야 함")
+	hud.close_console_menu_modal()
+
+	# 가방: 같은 자리의 버튼으로 닫고, 행동력이 드는 카드와 버튼에만 토큰이 붙는다
+	gs.add_card({"id": "bandage"}, true)
+	gs.add_card({"id": "snare"}, true)
+	hud.toggle_backpack_modal()
+	await process_frame
+	await process_frame
+	assert(hud._bag_close_button.get_global_rect().is_equal_approx(hud._backpack_button.get_global_rect()), "닫는 버튼은 독의 가방 버튼 자리에 있어야 함")
+	for index: int in range(gs.get_card_count()):
+		var is_trap: bool = gs.get_card_at(index)["id"] == "snare"
+		hud.select_backpack_card(index)
+		assert((hud._backpack_action_token != null) == is_trap and hud._get_card_use_ap(gs.get_card_at(index)) == (1 if is_trap else 0), "행동력이 드는 행동에만 토큰이 있어야 함")
+	hud._bag_close_button.pressed.emit()
+	assert(not hud.is_backpack_modal_open(), "가방 버튼으로 닫혀야 함")
+
+	# 경고 단계: 괜찮음, 낮음, 목숨이 위험함
+	var expected: Dictionary = {80: 0, 28: 1, 12: 2}
+	for hp: int in expected:
+		gs.hp = hp
+		hud.refresh_from_state()
+		assert(hud.get_vital_danger("hp") == expected[hp] and int(hud._ribbon_cells["hp"]["danger"]) == expected[hp] and hud._danger_glow.visible == (expected[hp] == 2), "체력 %d의 경고 단계가 다름" % hp)
+	gs.hp = 80
+	hud.refresh_from_state()
+	assert(not hud._danger_glow.visible, "회복하면 붉은 빛이 사라져야 함")
+
+	# 잠자리 판정: 결과를 정한 줄에만 ▶가 있고, 못 본 적은 알려 주지 않는다
+	var deciding: Callable = func() -> String:
+		for section: Array in hud._build_sleep_popover()["sections"]:
+			for line: String in str(section[1]).split("\n"):
+				if line.begins_with("▶"):
+					return line
+		return ""
+	var here: Vector2i = grid.player_coord
+	assert(deciding.call().contains("타일: 평지"), "야외에서는 타일이 정해야 함: %s" % deciding.call())
+	grid._tiles[here]["poi_type"] = &"house"
+	gs.set_has_shelter(true)
+	assert(deciding.call().contains("폐가 → 안전"), "폐가에서는 건물이 정해야 함: %s" % deciding.call())
+	var beside: Vector2i = HexGrid.get_neighbors(here)[0]
+	grid.set_tile_entity(beside, &"zombie", "좀비", "낮음")
+	grid._tiles[beside]["visibility"] = HexGrid.VisibilityState.EXPLORED
+	assert(deciding.call().contains("폐가"), "못 본 적을 알려 주면 안 됨: %s" % deciding.call())
+	grid._tiles[beside]["visibility"] = HexGrid.VisibilityState.VISIBLE
+	assert(deciding.call().contains("적:"), "보이는 적이 옆에 있으면 적이 정해야 함: %s" % deciding.call())
+	assert(str(hud._build_sleep_popover()["sections"]).contains("폐가, 적과"), "건물이 소용없는 까닭이 나와야 함")
+	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
+	for locale: String in ["en", "ja"]:
+		hud.set_locale_code(locale)
+		assert(hangul.search(str(hud._build_sleep_popover()["sections"])) == null, "판정 설명에 한국어가 남음: %s" % locale)
+	hud.set_locale_code("ko")
+	assert(hud.toggle_info_popover("sleep:dock") and hud.toggle_info_popover("sleep:dock") == false, "독의 느낌표로 여닫아야 함")
+	hud.request_next_day_with_confirmation()
+	assert(hud.toggle_info_popover("sleep:popup"), "턴 종료 창의 느낌표로 열려야 함")
+	_free_board(board)
+	root.size = old_size
+	print("[PASS] UI 크기, 가방 버튼, 위험 경고, 잠자리 판정 설명 확인")

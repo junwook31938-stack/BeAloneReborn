@@ -3,7 +3,7 @@ extends RefCounted
 
 const PATH: String = "user://settings.cfg"
 const SECTION: String = "options"
-const DEFAULTS: Dictionary = {"reduce_motion": false, "bgm_volume": 0.7, "sfx_volume": 0.8, "muted": false, "dev_mode": false, "first_guide": true, "balance": {}}
+const DEFAULTS: Dictionary = {"reduce_motion": false, "bgm_volume": 0.7, "sfx_volume": 0.8, "muted": false, "ui_scale": 200, "dev_mode": false, "first_guide": true, "balance": {}}
 
 
 static func load_all(path: String = PATH) -> Dictionary:

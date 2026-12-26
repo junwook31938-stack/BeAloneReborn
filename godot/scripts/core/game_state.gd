@@ -371,7 +371,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.derived.defense_note": "적에게 받는 피해를 이만큼 줄입니다.",
 		"ui.derived.luck_note": "채집할 때 좋은 물건이 나올 확률에 더해집니다.",
 		"ui.derived.flee_note": "실제 도주는 적의 민첩에 따라 달라집니다.",
-		"ui.backpack.execute.trap": "덫 설치 (AP 1)",
+		"ui.backpack.execute.trap": "덫 설치",
 		"ui.action.trap": "덫 설치",
 		"ui.action.trap_pick": "덫 거두기",
 		"ui.action.trap_done": "남은 횟수 %d",
@@ -1023,6 +1023,31 @@ const I18N_TABLE: Dictionary = {
 		"ui.settings.sound_on": "소리: 켬",
 		"ui.settings.sound_off": "소리: 끔",
 		"ui.settings.motion_full": "연출: 보통",
+		"ui.settings.ui_scale": "UI 크기",
+		"ui.backpack.bag_close": "닫기",
+		"ui.night.title": "잠자리 판정",
+		"ui.night.zone.safe": "안전 구역",
+		"ui.night.zone.normal": "보통 구역",
+		"ui.night.zone.danger": "위험 구역",
+		"ui.night.order": "위에서부터 보고, 처음 걸린 ▶ 줄로 정합니다",
+		"ui.night.enemy.near": "적: 바로 옆에 있음 → 위험",
+		"ui.night.enemy.none": "적: 옆 칸에 보이는 적 없음",
+		"ui.night.traces.full": "흔적: %d/%d, 가득 참 → 위험",
+		"ui.night.traces.ok": "흔적: %d/%d, 가득 차면 위험",
+		"ui.night.building.safe": "건물: %s → 안전",
+		"ui.night.building.useless": "건물: %s, 적과 가득 찬 흔적은 막지 못함",
+		"ui.night.building.none": "건물: 잠자리로 쓸 곳 없음",
+		"ui.night.cold.yes": "추위: 외기 %s℃ → 위험",
+		"ui.night.cold.no": "추위: 외기 %s℃, 4℃ 이하면 위험",
+		"ui.night.cold.blocked": "추위: 외기 %s℃, 건물이 막아 줌",
+		"ui.night.terrain.open": "타일: %s",
+		"ui.night.terrain.blocked": "타일: %s, 건물이 막아 줌",
+		"ui.night.result": "결과: %s",
+		"ui.night.effect.safe": "정신력 +%d · 숙면 2턴 (민첩 +1, 채집 행운 +5%%)",
+		"ui.night.effect.normal": "정신력 +%d · 다음 날 효과 없음",
+		"ui.night.effect.danger": "정신력 +%d · 불안한 밤 1턴 (민첩 -1, 채집 행운 -10%%)",
+		"ui.night.notes": "알아 두기",
+		"ui.night.notes.desc": "· 턴을 끝내면 적이 먼저 움직여 결과가 바뀔 수 있습니다.\n· 폐가, 텐트, 동굴에서도 적은 들어옵니다. 안에서 싸우면 방어 +%d.\n· 체력 회복은 이 판정과 상관없습니다.",
 		"ui.first_guide.on": "첫 플레이 안내: 켬",
 		"ui.first_guide.off": "첫 플레이 안내: 끔",
 		"ui.first_guide.easy_only": "첫 플레이 안내: 쉬움에서만",
@@ -1174,7 +1199,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.cook_meat": "고기 굽기",
 		"ui.action.boil_water": "물 끓이기",
 		"ui.action.made": "%s 완성",
-		"ui.backpack.execute.campfire": "모닥불 설치 (AP %d)",
+		"ui.backpack.execute.campfire": "모닥불 설치",
 		"ui.action.ap_cost": "%d AP",
 		"ui.action.gained": "%s 획득 (AP-%d)",
 		"ui.action.wash_done": "감염 %d→%d (AP-%d)",
@@ -1306,7 +1331,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.derived.defense_note": "Reduces the damage you take by this much.",
 		"ui.derived.luck_note": "Added to the chance of good finds when foraging.",
 		"ui.derived.flee_note": "The actual chance depends on the enemy's agility.",
-		"ui.backpack.execute.trap": "Set Trap (AP 1)",
+		"ui.backpack.execute.trap": "Set Trap",
 		"ui.action.trap": "Set Trap",
 		"ui.action.trap_pick": "Pick Up Trap",
 		"ui.action.trap_done": "%d uses left",
@@ -1958,6 +1983,31 @@ const I18N_TABLE: Dictionary = {
 		"ui.settings.sound_on": "Sound: On",
 		"ui.settings.sound_off": "Sound: Off",
 		"ui.settings.motion_full": "Motion: Full",
+		"ui.settings.ui_scale": "UI Size",
+		"ui.backpack.bag_close": "Close",
+		"ui.night.title": "Sleep Safety",
+		"ui.night.zone.safe": "Safe zone",
+		"ui.night.zone.normal": "Normal zone",
+		"ui.night.zone.danger": "Danger zone",
+		"ui.night.order": "Checked from the top; the first match (▶) decides",
+		"ui.night.enemy.near": "Enemies: right next to you → Danger",
+		"ui.night.enemy.none": "Enemies: none seen on adjacent tiles",
+		"ui.night.traces.full": "Traces: %d/%d, full → Danger",
+		"ui.night.traces.ok": "Traces: %d/%d, danger when full",
+		"ui.night.building.safe": "Shelter: %s → Safe",
+		"ui.night.building.useless": "Shelter: %s, no help against enemies or full traces",
+		"ui.night.building.none": "Shelter: nowhere to sleep here",
+		"ui.night.cold.yes": "Cold: %s℃ outside → Danger",
+		"ui.night.cold.no": "Cold: %s℃ outside, danger at 4℃ or below",
+		"ui.night.cold.blocked": "Cold: %s℃ outside, blocked by shelter",
+		"ui.night.terrain.open": "Tile: %s",
+		"ui.night.terrain.blocked": "Tile: %s, blocked by shelter",
+		"ui.night.result": "Result: %s",
+		"ui.night.effect.safe": "Sanity +%d · Well rested for 2 turns (Agility +1, foraging luck +5%%)",
+		"ui.night.effect.normal": "Sanity +%d · No effect the next day",
+		"ui.night.effect.danger": "Sanity +%d · Restless night for 1 turn (Agility -1, foraging luck -10%%)",
+		"ui.night.notes": "Good to know",
+		"ui.night.notes.desc": "· Enemies move first when you end the turn, so the result can change.\n· Enemies can still enter abandoned houses, tents, and caves. Fighting inside gives Defense +%d.\n· HP recovery does not depend on this check.",
 		"ui.first_guide.on": "First steps tips: On",
 		"ui.first_guide.off": "First steps tips: Off",
 		"ui.first_guide.easy_only": "First steps tips: Easy only",
@@ -2109,7 +2159,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.cook_meat": "Cook Meat",
 		"ui.action.boil_water": "Boil Water",
 		"ui.action.made": "Made %s",
-		"ui.backpack.execute.campfire": "Set Campfire (AP %d)",
+		"ui.backpack.execute.campfire": "Set Campfire",
 		"ui.action.ap_cost": "%d AP",
 		"ui.action.gained": "Got %s (AP-%d)",
 		"ui.action.wash_done": "Infection %d→%d (AP-%d)",
@@ -2241,7 +2291,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.derived.defense_note": "敵から受けるダメージをこの分減らします。",
 		"ui.derived.luck_note": "採集で良い物が出る確率に加わります。",
 		"ui.derived.flee_note": "実際の逃走は敵の敏捷によって変わります。",
-		"ui.backpack.execute.trap": "罠を設置 (AP 1)",
+		"ui.backpack.execute.trap": "罠を設置",
 		"ui.action.trap": "罠を設置",
 		"ui.action.trap_pick": "罠を回収",
 		"ui.action.trap_done": "残り%d回",
@@ -2893,6 +2943,31 @@ const I18N_TABLE: Dictionary = {
 		"ui.settings.sound_on": "音: オン",
 		"ui.settings.sound_off": "音: オフ",
 		"ui.settings.motion_full": "演出: 標準",
+		"ui.settings.ui_scale": "UIサイズ",
+		"ui.backpack.bag_close": "閉じる",
+		"ui.night.title": "寝床の判定",
+		"ui.night.zone.safe": "安全区域",
+		"ui.night.zone.normal": "普通区域",
+		"ui.night.zone.danger": "危険区域",
+		"ui.night.order": "上から順に見て、最初に当てはまる▶の行で決まります",
+		"ui.night.enemy.near": "敵: すぐ隣にいる → 危険",
+		"ui.night.enemy.none": "敵: 隣のマスに見える敵なし",
+		"ui.night.traces.full": "痕跡: %d/%d、上限 → 危険",
+		"ui.night.traces.ok": "痕跡: %d/%d、上限になると危険",
+		"ui.night.building.safe": "建物: %s → 安全",
+		"ui.night.building.useless": "建物: %s、敵と上限に達した痕跡は防げない",
+		"ui.night.building.none": "建物: 寝床になる場所なし",
+		"ui.night.cold.yes": "寒さ: 外気 %s℃ → 危険",
+		"ui.night.cold.no": "寒さ: 外気 %s℃、4℃以下で危険",
+		"ui.night.cold.blocked": "寒さ: 外気 %s℃、建物が防ぐ",
+		"ui.night.terrain.open": "マス: %s",
+		"ui.night.terrain.blocked": "マス: %s、建物が防ぐ",
+		"ui.night.result": "結果: %s",
+		"ui.night.effect.safe": "精神力 +%d ・ 熟睡 2ターン（敏捷 +1、採集の運 +5%%）",
+		"ui.night.effect.normal": "精神力 +%d ・ 翌日の効果なし",
+		"ui.night.effect.danger": "精神力 +%d ・ 不安な夜 1ターン（敏捷 -1、採集の運 -10%%）",
+		"ui.night.notes": "覚えておくこと",
+		"ui.night.notes.desc": "・ターンを終えると敵が先に動くため、結果が変わることがあります。\n・廃屋、テント、洞窟にも敵は入ってきます。中で戦うと防御 +%d。\n・体力の回復はこの判定と関係ありません。",
 		"ui.first_guide.on": "はじめの案内: オン",
 		"ui.first_guide.off": "はじめの案内: オフ",
 		"ui.first_guide.easy_only": "はじめの案内: やさしいのみ",
@@ -3044,7 +3119,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.cook_meat": "肉を焼く",
 		"ui.action.boil_water": "水を沸かす",
 		"ui.action.made": "%s 完成",
-		"ui.backpack.execute.campfire": "焚き火を設置 (AP %d)",
+		"ui.backpack.execute.campfire": "焚き火を設置",
 		"ui.action.ap_cost": "%d AP",
 		"ui.action.gained": "%s を入手 (AP-%d)",
 		"ui.action.wash_done": "感染 %d→%d (AP-%d)",
@@ -5851,11 +5926,14 @@ func evaluate_sleep_zone(tile_summary: Dictionary = {}, traces_summary: Dictiona
 	var is_safe: bool = false
 	var is_normal: bool = false
 	var reason: String = ""
+	var rule: StringName = &"building" # 결과를 정한 항목. 턴 종료 창의 판정 설명에 쓴다
 
 	if has_hostile_here or nearby_hostile:
+		rule = &"enemy"
 		is_safe = false
 		reason = "인근 적대 위협 감지"
 	elif traces_level == &"high":
+		rule = &"traces"
 		is_safe = false
 		reason = "흔적이 너무 많음"
 	elif has_shelter:
@@ -5871,22 +5949,27 @@ func evaluate_sleep_zone(tile_summary: Dictionary = {}, traces_summary: Dictiona
 		is_safe = true
 		reason = "%s 은신처" % (poi_label if not poi_label.is_empty() else "시설")
 	elif get_outdoor_temp() <= 4.0:
+		rule = &"cold"
 		is_safe = false
 		reason = "한파 야외 노숙"
 	elif risk_level == &"safe" or risk_level == &"low":
 		# HexGrid.RISK_SAFE("safe")가 정본이며 "low"는 구버전 호출 호환용이다.
+		rule = &"terrain"
 		is_safe = true
 		reason = "평온한 지형"
 	elif risk_level == &"medium":
+		rule = &"terrain"
 		is_normal = true
 		reason = "은엄폐 지형 야영" if provides_cover else "보통 위험 지형 야영"
 	else:
+		rule = &"terrain"
 		is_safe = false
 		reason = "위험 지형 야외 노숙" if risk_level == &"high" else "노출된 야외 구역"
 
 	if is_normal:
 		return {
 			"zone": SLEEP_ZONE_NORMAL,
+			"rule": rule,
 			"is_safe": false,
 			"zone_label": "보통 구역",
 			"zone_badge": "NORMAL ZONE",
@@ -5897,6 +5980,7 @@ func evaluate_sleep_zone(tile_summary: Dictionary = {}, traces_summary: Dictiona
 	var stress_relief: int = SLEEP_SAFE_STRESS_RELIEF if is_safe else SLEEP_DANGER_STRESS_RELIEF
 	return {
 		"zone": zone_id,
+		"rule": rule,
 		"is_safe": is_safe,
 		"zone_label": "안전 구역" if is_safe else "위험 구역",
 		"zone_badge": "SAFE ZONE" if is_safe else "DANGER ZONE",
