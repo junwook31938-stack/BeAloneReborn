@@ -7,6 +7,8 @@ const LUNGE_DASH_SEC: float = 0.09
 const LUNGE_RETURN_SEC: float = 0.14
 const LUNGE_PULL_PX: float = 6.0
 const LUNGE_PX: float = 26.0
+const NUDGE_SEC: float = 0.1 # 돕는 동료가 앞으로 나갔다 돌아오는 시간의 절반
+const NUDGE_PX: float = 9.0
 const HIT_SEC: float = 0.26
 const HIT_KNOCKBACK_MIN_PX: float = 12.0
 const HIT_KNOCKBACK_MAX_PX: float = 18.0
@@ -63,6 +65,16 @@ func play_attack_lunge(piece: Control, direction: float, delay_sec: float = 0.0,
 	if hold_sec > 0.0:
 		tween.tween_interval(hold_sec)
 	tween.tween_method(move, Vector2(direction * LUNGE_PX, 0.0), Vector2.ZERO, LUNGE_RETURN_SEC).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+
+
+## 동료가 도울 때의 작은 움직임. 주인공의 공격보다 작게, 오른쪽으로 살짝 나갔다 돌아온다.
+func play_nudge(piece: Control, delay_sec: float) -> void:
+	var tween: Tween = _create_tween(piece, delay_sec)
+	if tween == null:
+		return
+	var move: Callable = _offset_mover(piece)
+	tween.tween_method(move, Vector2.ZERO, Vector2(NUDGE_PX, 0.0), NUDGE_SEC).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tween.tween_method(move, Vector2(NUDGE_PX, 0.0), Vector2.ZERO, NUDGE_SEC).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 
 
 func play_hit_reaction(piece: Control, direction: float, damage: int, delay_sec: float = 0.0) -> void:

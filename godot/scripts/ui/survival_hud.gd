@@ -32,6 +32,8 @@ const COMBAT_SIDE_WIDTH: float = 280.0 # 생존자 칸과 창 테두리, 칸 사
 const COMBAT_PIECE_PX: float = 168.0 # 생존자 말의 기본 크기
 const COMBAT_FIXED_HEIGHT: float = 440.0 # 전투 화면에서 말을 뺀 나머지(머리줄, 이름과 막대, 행동 창)의 높이
 const COMBAT_UNIT_GROW: float = 1.35
+const COMBAT_COMPANION_SCALE: float = 0.54 # 생존자 말에 대한 동료 말의 크기
+const COMBAT_COMPANION_SPOTS: Dictionary = {"dog": [Vector2(-0.27, 0.20)], "person": [Vector2(-0.34, -0.12), Vector2(0.36, -0.04), Vector2(0.22, -0.24)]} # 생존자 말의 가운데에서 떨어진 거리(말 크기에 대한 비율)
 const COMBAT_SLOT_MIN_WIDTH: float = 138.0 # 한 줄로 세울 때 적 한 명에게 필요한 폭
 const COMBAT_CHIP_LIMIT: int = 3
 const COMBAT_ACTION_HEIGHT: float = 88.0 # 이름 아래에 내용 한 줄이 들어가는 행동 버튼
@@ -596,6 +598,7 @@ var _combat_fx_timer: Tween = null
 var _motion_shield: Control = null
 var _veiled_layers: Array[CanvasItem] = []
 var _combat_player_mini: Control = null
+var _combat_companion_minis: Dictionary = {} # 동료 id -> 생존자 뒤에 선 말
 var _combat_action_deck: PanelContainer = null
 var _backpack_materials_box: VBoxContainer = null
 var _backpack_materials_label: Label = null
@@ -14062,7 +14065,9 @@ func _play_combat_fx(report: Dictionary, target_index: int) -> void:
 		var event: Dictionary = events[i] as Dictionary
 		if result_rows.has(i): # 결과판의 줄은 그 공격이 닿을 때 나타난다
 			_combat_fx.call_after(result_rows[i], at_sec, (result_rows[i] as Control).set_modulate.bind(Color.WHITE))
-		if event["action"] == &"splash" or event["action"] == &"assist":
+		if event["action"] == &"assist":
+			at_sec = _play_companion_assist(events, i, at_sec)
+		if event["action"] == &"splash":
 			_combat_fx.play_hit_reaction(_get_combat_enemy_mini(int(event["target_index"])), 1.0, int(event["damage"]), at_sec)
 			_combat_fx.call_after(_combat_session_panel, at_sec, _show_combat_hp.bind(int(event["target_index"]), int(event["target_hp"])))
 		if not event.has("hit_die"):
@@ -14089,6 +14094,20 @@ func _play_combat_fx(report: Dictionary, target_index: int) -> void:
 		at_sec += COMBAT_END_HOLD_SEC
 	if at_sec > 0.0:
 		_hold_motion_lock(at_sec)
+
+
+## 동료들이 함께 살짝 나서고, 같은 적은 한 번만 흔들린다. 돌려주는 값은 다음 움직임을 시작할 시각이다.
+func _play_companion_assist(events: Array, index: int, start_sec: float) -> float:
+	var event: Dictionary = events[index]
+	if _combat_companion_minis.has(event["companion"]):
+		_combat_fx.play_nudge(_combat_companion_minis[event["companion"]], start_sec)
+	var next: Dictionary = events[index + 1] if index + 1 < events.size() else {}
+	if next.get("action", &"") == &"assist" and int(next["target_index"]) == int(event["target_index"]):
+		return start_sec
+	var contact_sec: float = start_sec + CombatFx.NUDGE_SEC
+	_combat_fx.play_hit_reaction(_get_combat_enemy_mini(int(event["target_index"])), 1.0, int(event["damage"]), contact_sec)
+	_combat_fx.call_after(_combat_session_panel, contact_sec, _show_combat_hp.bind(int(event["target_index"]), int(event["target_hp"])))
+	return contact_sec + CombatFx.HIT_SEC
 
 
 ## 맞는 순간 말 아래의 체력만 먼저 바꾼다. index가 -1이면 생존자다.
@@ -18777,10 +18796,38 @@ func _layout_combat_stage() -> void:
 	stage.custom_minimum_size = (Vector2.ONE * COMBAT_PIECE_PX * unit_k).round()
 	_combat_player_mini.custom_minimum_size = stage.custom_minimum_size
 	_combat_player_mini.size = stage.custom_minimum_size
+	_layout_combat_companions(stage)
 	_combat_fx.unit_scale = unit_k
 	var is_small: bool = get_ui_scale() < 1.0
 	_combat_action_deck.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if is_small else Control.SIZE_FILL
 	_combat_action_deck.custom_minimum_size.x = _get_window_basis().x if is_small else 0.0
+
+
+## 함께 다니는 동료를 생존자 뒤에 붙여 세운다. 고를 수 없는 그림이고, 생존자의 칸 안에만 둔다.
+func _layout_combat_companions(stage: Control) -> void:
+	var ids: Array = CompanionSystem.get_members(_game_state).map(func(member: Dictionary) -> String: return member["id"])
+	if _combat_companion_minis.keys() != ids:
+		for old: Control in _combat_companion_minis.values():
+			stage.remove_child(old)
+			old.queue_free()
+		_combat_companion_minis.clear()
+		for id: String in ids:
+			var paths: Array = HexMapView.COMPANION_PIECES[id]
+			var tex: Texture2D = _load_cached_item_texture(paths[0])
+			_combat_companion_minis[id] = _build_miniature_piece_widget(tex if tex != null else _load_cached_item_texture(paths[1]), null, Vector2.ZERO)
+			stage.add_child(_combat_companion_minis[id])
+	var piece_size: Vector2 = stage.custom_minimum_size * COMBAT_COMPANION_SCALE
+	var people: int = 0
+	for id: String in ids:
+		var is_dog: bool = id == CompanionSystem.DOG
+		var mini: Control = _combat_companion_minis[id]
+		mini.size = piece_size
+		mini.position = stage.custom_minimum_size * (Vector2(0.5, 0.5) + (COMBAT_COMPANION_SPOTS["dog" if is_dog else "person"][0 if is_dog else people] as Vector2)) - piece_size * 0.5
+		people += 0 if is_dog else 1
+	var order: Array = _combat_companion_minis.values()
+	order.sort_custom(func(a: Control, b: Control) -> bool: return a.position.y < b.position.y)
+	for i: int in range(order.size()): # 멀리 선 말부터 그리고 생존자를 맨 앞에 둔다
+		stage.move_child(order[i], i)
 
 
 func _build_enemy_slot(index: int, e: Dictionary, is_target: bool, finished: bool, slot_width: float, is_compact: bool) -> Control:
