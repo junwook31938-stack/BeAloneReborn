@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_test_risks()
 	_test_quarrel()
 	await _test_camp_ending()
+	await _test_combat_stage()
 	for path: String in [SAVE_PATH, SETTINGS_PATH]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
@@ -298,3 +299,68 @@ func _test_camp_ending() -> void:
 	hud.set_locale_code("ko")
 	_free_board(board)
 	print("[PASS] 7. 생존자 그룹 엔딩·번역")
+
+
+# 전투 화면: 동료는 생존자 뒤에 서고, 누를 수 없고, 무대 밖이나 다른 칸을 덮지 않는다
+func _test_combat_stage() -> void:
+	var board: Dictionary = _make_board()
+	var gs = board["gs"]
+	var hud = board["hud"]
+	for id: String in ["dog"] + PEOPLE:
+		CompanionSystem.join(gs, id)
+	for foe_count: int in [1, 8]:
+		var foes: Array = []
+		for i: int in range(foe_count):
+			foes.append({"id": "zombie", "name": "좀비", "hp": 60, "max_hp": 60, "attack": 0, "defense": 1, "agility": 1})
+		gs.refill_ap()
+		hud.start_manual_combat(foes)
+		for percent: int in [200, 150, 100, 50]:
+			hud.set_ui_scale(percent)
+			for frame: int in range(4):
+				await process_frame
+			var stage: Control = hud._combat_player_mini.get_parent()
+			var arena: Rect2 = hud._combat_session_panel.find_child("CombatArenaPanel", true, false).get_global_rect()
+			assert(hud._combat_companion_minis.keys() == ["dog"] + PEOPLE, "동료가 모두 서야 함")
+			for id: String in hud._combat_companion_minis:
+				var mini: Control = hud._combat_companion_minis[id]
+				var where: String = "%s %d명 %d%%" % [id, foe_count, percent]
+				var seen: Rect2 = _get_seen_rect(mini)
+				assert(arena.encloses(seen), "동료가 무대 밖으로 나감: %s" % where)
+				for other: Control in [hud._combat_dice_panel, hud._combat_targets_row, hud._combat_action_deck, hud._combat_hp_value_label]:
+					assert(not seen.intersects(other.get_global_rect()), "동료가 다른 칸을 덮음: %s %s" % [where, other.name])
+				assert(mini.mouse_filter == Control.MOUSE_FILTER_IGNORE and mini.get_index() < hud._combat_player_mini.get_index(), "동료는 누를 수 없고 생존자 뒤에 있어야 함: %s" % where)
+			assert(stage.get_child(-1) == hud._combat_player_mini, "생존자가 맨 앞이어야 함")
+		hud.set_ui_scale(200)
+		await process_frame
+
+		# 도울 때 살짝 나섰다가 제자리로 돌아온다
+		hud.motion_enabled = true
+		var spots: Array = hud._combat_companion_minis.values().map(func(mini: Control) -> Vector2: return mini.position)
+		hud.execute_manual_combat_action(&"attack")
+		var is_moved: bool = false
+		for frame: int in range(400):
+			await create_timer(0.01).timeout
+			is_moved = is_moved or hud._combat_companion_minis["dog"].position.x > spots[0].x + 1.0
+			if is_moved and not hud._combat_fx.has_running():
+				break
+		assert(is_moved and hud._combat_companion_minis.values().map(func(mini: Control) -> Vector2: return mini.position) == spots, "도운 동료는 움직였다가 제자리로 돌아와야 함")
+		hud.motion_enabled = false
+		hud._active_combat_session = null
+
+	# 떠난 동료는 다음 전투에 서지 않는다
+	CompanionSystem.leave(gs, "dog")
+	hud.start_manual_combat([{"id": "zombie", "hp": 9, "max_hp": 9}])
+	assert(hud._combat_companion_minis.keys() == PEOPLE, "떠난 동료는 없어야 함")
+	hud._active_combat_session = null
+	_free_board(board)
+	print("[PASS] 8. 전투 화면의 동료")
+
+
+## 그림의 투명한 가장자리를 뺀 자리
+func _get_seen_rect(mini: Control) -> Rect2:
+	var piece: TextureRect = mini.get_child(0)
+	var area: Rect2 = piece.get_global_rect()
+	var tex_size: Vector2 = piece.texture.get_size()
+	var ratio: float = minf(area.size.x / tex_size.x, area.size.y / tex_size.y)
+	var used: Rect2 = piece.texture.get_image().get_used_rect()
+	return Rect2(area.position + (area.size - tex_size * ratio) * 0.5 + used.position * ratio, used.size * ratio)
