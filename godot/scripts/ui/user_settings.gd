@@ -4,7 +4,7 @@ extends RefCounted
 const PATH: String = "user://settings.cfg"
 const SECTION: String = "options"
 const DEFAULTS: Dictionary = {"reduce_motion": false, "bgm_volume": 0.5, "sfx_volume": 0.5, "muted": false, "ui_scale": 200, "dev_mode": false, "first_guide": true, "balance": {}}
-const VOLUME_VERSION: int = 1 # 음량의 크기 기준이 바뀌면 올린다. 그 전에 저장한 두 음량은 기본값으로 돌아간다
+const VOLUME_VERSION: int = 2 # 음량의 크기 기준이 바뀌면 올린다. 그 전에 저장한 두 음량은 기본값으로 돌아간다
 
 
 static func load_all(path: String = PATH) -> Dictionary:

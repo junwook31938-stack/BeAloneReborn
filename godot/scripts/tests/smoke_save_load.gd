@@ -3350,19 +3350,23 @@ func _test_audio(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(is_equal_approx((hud._sound_controls[1]["bgm_volume"]["slider"] as HSlider).value, 0.5) and AudioServer.is_bus_mute(AudioServer.get_bus_index(&"BGM")), "음량·음소거가 바로 적용되어야 함")
 	var saved: Dictionary = load("res://scripts/ui/user_settings.gd").load_all(TEST_SETTINGS_PATH)
 	assert(is_equal_approx(float(saved["bgm_volume"]), 0.5) and bool(saved["muted"]), "소리 설정이 저장되어야 함")
-	# 크기: 기본 50%는 원본 진폭의 20%, 100%는 40%다. 기준이 바뀌기 전 파일은 두 음량만 기본값으로 돌아간다
+	# 크기: 기본 50%는 원본 진폭의 10%, 100%는 20%다. 기준이 바뀌기 전 파일은 두 음량만 기본값으로 돌아간다
 	var settings_script: GDScript = load("res://scripts/ui/user_settings.gd")
-	for row: Array in [[settings_script.DEFAULTS, 0.2], [settings_script.DEFAULTS.merged({"bgm_volume": 1.0, "sfx_volume": 1.0}, true), 0.4]]:
+	for row: Array in [[settings_script.DEFAULTS, 0.1], [settings_script.DEFAULTS.merged({"bgm_volume": 1.0, "sfx_volume": 1.0}, true), 0.2]]:
 		audio.apply_settings(row[0])
 		for bus: StringName in [&"BGM", &"SFX"]:
 			var bus_index: int = AudioServer.get_bus_index(bus)
 			assert(absf(db_to_linear(AudioServer.get_bus_volume_db(bus_index)) - float(row[1])) < 0.001 and not AudioServer.is_bus_mute(bus_index), "실제 음량이 어긋남: %s %s" % [bus, row[1]])
-	var old_config: ConfigFile = ConfigFile.new()
-	for pair: Array in [["bgm_volume", 0.7], ["sfx_volume", 0.8], ["reduce_motion", true]]:
-		old_config.set_value("options", pair[0], pair[1])
-	old_config.save(TEST_SETTINGS_PATH)
-	var migrated: Dictionary = settings_script.load_all(TEST_SETTINGS_PATH)
-	assert(is_equal_approx(float(migrated["bgm_volume"]), 0.5) and is_equal_approx(float(migrated["sfx_volume"]), 0.5) and bool(migrated["reduce_motion"]), "예전 설정은 두 음량만 기본값으로 돌아가야 함: %s" % migrated)
+	var migrated: Dictionary = {}
+	for old_version: int in [0, 1]: # 0은 버전을 적지 않던 때의 파일
+		var old_config: ConfigFile = ConfigFile.new()
+		for pair: Array in [["bgm_volume", 0.7], ["sfx_volume", 0.3], ["reduce_motion", true], ["ui_scale", 150]]:
+			old_config.set_value("options", pair[0], pair[1])
+		if old_version > 0:
+			old_config.set_value("options", "volume_version", old_version)
+		old_config.save(TEST_SETTINGS_PATH)
+		migrated = settings_script.load_all(TEST_SETTINGS_PATH)
+		assert(is_equal_approx(float(migrated["bgm_volume"]), 0.5) and is_equal_approx(float(migrated["sfx_volume"]), 0.5) and bool(migrated["reduce_motion"]) and int(migrated["ui_scale"]) == 150, "예전 설정은 두 음량만 기본값으로 돌아가야 함: 버전 %d %s" % [old_version, migrated])
 	migrated["bgm_volume"] = 0.3
 	migrated["sfx_volume"] = 0.9
 	settings_script.save_all(migrated, TEST_SETTINGS_PATH)
