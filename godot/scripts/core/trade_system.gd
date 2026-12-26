@@ -29,12 +29,12 @@ const MIN_CONDITION: float = 0.5 # 내구도나 탄약이 절반도 안 남은 �
 
 # 물건의 값어치. 여기 없는 물건(백신 재료, 무전 단서 등)은 주고받지 않는다
 const VALUES: Dictionary = {
-	"branch": 1, "stone": 1, "cloth": 1, "empty_bottle": 1, "wild_berry": 1, "wood_log": 1,
+	"branch": 1, "stone": 1, "cloth": 1, "empty_bottle": 1, "wild_berry": 1,
 	"scrap_metal": 2, "rope": 2, "duct_tape": 2, "hide": 2, "wild_herb": 2, "raw_meat": 2, "matches": 2, "flint": 2,
-	"canned_food": 3, "dried_meat": 3, "water_bottle": 3, "chocolate": 3, "purification_tablet": 4, "painkiller": 3,
+	"canned_food": 3, "dried_meat": 3, "cooked_meat": 3, "water_bottle": 3, "chocolate": 3, "purification_tablet": 4, "painkiller": 3,
 	"bandage": 3, "disinfectant": 3, "torch": 3, "lockpick": 3, "snare": 3, "scrap_knife": 3, "smoke_bomb": 4, "signal_flare": 4,
 	"energy_drink": 5, "hand_pump": 5, "ration_pack": 5, "antibiotics": 5, "syringe": 6, "ammo_box": 6, "knife": 5, "crowbar": 5, "spear": 6, "iron_pipe": 6,
-	"compass": 6, "flashlight": 6, "multitool": 6, "leather_vest": 6, "binoculars": 7, "machete": 7, "helmet": 8, "bulletproof_vest": 11,
+	"compass": 6, "flashlight": 6, "multitool": 6, "rag_clothes": 3, "leather_vest": 6, "binoculars": 7, "machete": 7, "helmet": 8, "bulletproof_vest": 11,
 	"winter_coat": 6, "tent": 6, "medkit": 7, "axe": 7, "grappling_hook": 7, "pistol": 9, "shotgun": 12, "hunting_rifle": 12,
 }
 # 내놓는 물건과 개수
@@ -44,8 +44,8 @@ const GIVES: Dictionary = {
 }
 # 받고 싶어 하는 물건. 상인은 어디서나 팔리는 것, 캠프는 살림에 쓸 재료와 연장을 찾는다
 const WANTS: Dictionary = {
-	MERCHANT: ["canned_food", "dried_meat", "chocolate", "bandage", "painkiller", "disinfectant", "purification_tablet", "ration_pack", "antibiotics", "ammo_box", "medkit", "torch", "lockpick", "hide", "scrap_metal", "duct_tape", "knife", "crowbar", "spear", "axe", "pistol", "winter_coat", "leather_vest", "compass", "binoculars", "multitool"],
-	CAMP: ["branch", "wood_log", "stone", "cloth", "scrap_metal", "rope", "hide", "raw_meat", "wild_herb", "wild_berry", "empty_bottle", "duct_tape", "matches", "flint", "scrap_knife", "knife", "spear", "crowbar", "iron_pipe", "flashlight"],
+	MERCHANT: ["canned_food", "dried_meat", "cooked_meat", "chocolate", "bandage", "painkiller", "disinfectant", "purification_tablet", "ration_pack", "antibiotics", "ammo_box", "medkit", "torch", "lockpick", "hide", "scrap_metal", "duct_tape", "knife", "crowbar", "spear", "axe", "pistol", "winter_coat", "leather_vest", "compass", "binoculars", "multitool"],
+	CAMP: ["branch", "stone", "cloth", "scrap_metal", "rope", "hide", "raw_meat", "wild_herb", "wild_berry", "empty_bottle", "duct_tape", "matches", "flint", "scrap_knife", "knife", "spear", "crowbar", "iron_pipe", "flashlight"],
 }
 
 
@@ -284,7 +284,8 @@ static func import_traders(grid: HexGrid, raw: Variant) -> void:
 				var wants: Array[Dictionary] = []
 				for want: Variant in offer["wants"]:
 					if want is Dictionary and want.has("id"):
-						wants.append({"id": str(want["id"]), "count": maxi(1, int(want.get("count", 1)))})
+						var want_id: String = str(want["id"])
+						wants.append({"id": "branch" if want_id == "wood_log" else want_id, "count": maxi(1, int(want.get("count", 1)))})
 				offers.append({"give": str(offer["give"]), "count": maxi(1, int(offer.get("count", 1))), "relic": bool(offer.get("relic", false)), "done": bool(offer.get("done", false)), "wants": wants})
 		grid.traders[coord] = {
 			"kind": StringName(str(entry["kind"])), "born": int(entry.get("born", 1)), "stock_day": int(entry.get("stock_day", -1)),

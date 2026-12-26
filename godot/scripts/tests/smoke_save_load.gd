@@ -2078,19 +2078,19 @@ func _initialize() -> void:
 	gs_loop.set_body_temp(35.0)
 	var cf_use_res: Dictionary = hud_loop.trigger_use_campfire()
 	assert(bool(cf_use_res.get("ok", false)) and grid_loop.has_tile_campfire(Vector2i.ZERO), "모닥불 사용 시 현재 타일에 has_campfire=true가 설치되어야 함")
-	assert(gs_loop.count_cards_by_id("campfire") == 0 and grid_loop.get_campfire_nights(Vector2i.ZERO) == 3, "설치하면 카드가 없어지고 3밤 동안 타야 함")
+	assert(gs_loop.count_cards_by_id("campfire") == 0 , "설치하면 카드가 없어져야 함")
 	assert(hud_loop._get_action_name("campfire") == "몸 데우기" and hud_loop._cook_meat_button.visible and hud_loop._cook_meat_button.disabled, "불이 있는 칸에서는 몸 데우기와 요리 행동이 나와야 함")
 	gs_loop.add_card({"id": "raw_meat"})
 	gs_loop.set_body_temp(37.0)
 	hud_loop.refresh_from_state()
 	assert(not hud_loop._cook_meat_button.disabled and hud_loop._campfire_button.disabled, "고기가 있으면 구울 수 있고, 몸이 따뜻하면 데우기는 잠겨야 함")
 	var ap_cook: int = gs_loop.current_ap
-	assert(bool(hud_loop.trigger_campfire_recipe(&"cook_meat")["ok"]) and gs_loop.current_ap == ap_cook and gs_loop.count_cards_by_id("dried_meat") == 1, "불이 있는 칸에서 행동 없이 고기를 구워야 함")
+	assert(bool(hud_loop.trigger_campfire_recipe(&"cook_meat")["ok"]) and gs_loop.current_ap == ap_cook and gs_loop.count_cards_by_id("cooked_meat") == 1, "불이 있는 칸에서 행동 없이 고기를 구워야 함")
 
 	# 29-b. 적 0체 상태에서 END TURN(trigger_next_day) 시 동적 적 스폰 발생
 	assert(grid_loop.get_hostile_entities().is_empty(), "턴 종료 전 적은 0체여야 함")
 	assert(hud_loop.trigger_next_day() == 2, "동적 스폰 턴 종료 실패")
-	assert(grid_loop.get_campfire_nights(Vector2i.ZERO) == 2, "하룻밤이 지나면 불이 한 단계 줄어야 함")
+	assert(grid_loop.has_tile_campfire(Vector2i.ZERO), "머무는 동안은 밤이 지나도 불이 타야 함")
 	assert(grid_loop.get_hostile_entities().size() >= 1, "적 0체 상태에서 턴 종료 시 새 적이 동적 스폰되어야 함")
 	var sleep_dyn_sum: Dictionary = hud_loop.get_last_sleep_summary()
 	assert(int(sleep_dyn_sum.get("enemies_spawned_count", 0)) >= 1, "수면 결과 요약에 신규 스폰 적 수가 기록되어야 함")
@@ -2098,7 +2098,7 @@ func _initialize() -> void:
 
 	# 29-c. 배낭 조합 탭 빠른 레시피 선택 칩 바 노출 확인
 	assert(hud_loop.open_backpack_modal(hud_script.BACKPACK_TAB_CRAFT), "배낭 조합 탭 열기 실패")
-	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 21 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 21장과 재료 카드가 표시되어야 함")
+	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 22 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 22장과 재료 카드가 표시되어야 함")
 	assert(hud_loop.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and not hud_loop._backpack_materials_box.visible, "사용 탭 전환 시 조합 재료 줄은 숨겨져야 함")
 	hud_loop.close_backpack_modal()
 
@@ -2292,7 +2292,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert((hud2._ribbon_cells["infection"]["delta"] as Label).text != "+10" and hud2._left_panel.visible and hud2._top_bar_panel.visible, "배낭을 닫으면 미리보기가 지워지고 보드 패널이 복원되어야 함")
 	# 32) 배치 3: 하단 버튼 순서, X 닫기 버튼(잠금 모달 제외), 60/30% 색 임계치, 시작 시 패널 노출 기본값
 	assert(hud2.show_log_bar_on_start and hud2.show_tile_inspector_on_start, "로그 바·타일 정보창 시작 노출 기본값은 true여야 함")
-	assert(hud2._dock_row.get_children() == [hud2._backpack_button, hud2._dock_divider, hud2._action_bar, hud2._action_page_button, hud2._dock_end_turn_button], "하단은 가방/구분선/행동/더 보기/턴 종료 순서여야 함")
+	assert(hud2._dock_row.get_children() == [hud2._backpack_button, hud2._dock_divider, hud2._action_bar, hud2._action_page_button, hud2._dock_tent_button, hud2._dock_end_turn_button], "하단은 가방/구분선/행동/더 보기/텐트/턴 종료 순서여야 함")
 	var bag_style: StyleBoxFlat = hud2._backpack_button.get_theme_stylebox("normal")
 	var card_style: StyleBoxFlat = hud2._forage_button.get_theme_stylebox("normal")
 	assert(bag_style.bg_color.get_luminance() < card_style.bg_color.get_luminance() - 0.3 and bag_style.corner_radius_top_left > card_style.corner_radius_top_left, "가방은 행동 카드와 색과 모양이 달라야 함")
@@ -3055,7 +3055,7 @@ func _test_card_screens(gs_script: GDScript, hud_script: GDScript) -> void:
 	var gs = gs_script.new()
 	gs.reset_state(false)
 	var foraging = forage_script.new(null, gs, 3)
-	for spec: Array in [["campfire", ["branch"]], ["torch", ["branch"]], ["winter_coat", ["hide", "hide"]], ["leather_vest", ["hide"]], ["iron_pipe", ["scrap_metal"]], ["snare", ["rope"]]]:
+	for spec: Array in [["campfire", ["branch"]], ["torch", ["branch"]], ["winter_coat", ["hide", "hide"]], ["leather_vest", ["hide"]], ["rag_clothes", ["cloth"]], ["scrap_knife", ["scrap_metal"]], ["iron_pipe", ["scrap_metal"]], ["snare", ["rope"]]]:
 		gs.clear_cards()
 		gs.add_card({"id": spec[0], "durability": 3}, true)
 		assert(bool(foraging.dismantle_deterministic_at(0, gs).get("ok", false)), "%s 분해 실패" % spec[0])
@@ -3862,7 +3862,7 @@ func _test_batch_c(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(reached and not grid.get_tile_entity(at).has("last_seen_coord"), "그 숲에 도착해 못 찾으면 추적을 멈춰야 함")
 	grid.clear_tile_entity(at)
 
-	# 강 건너기: 도구 없음, 갈고리(AP 2), 뗏목(AP 1, 내구도), 상륙지 없음
+	# 강 건너기: 도구 없음, 갈고리(AP 2), 뗏목(AP 1), 고른 칸에 내리기, 쓰면 없어짐, 상륙지 없음
 	var river: Vector2i = Vector2i(1, 0)
 	grid.set_player_coord(Vector2i.ZERO, true)
 	assert(hud._get_cross_target()["crossing"].is_empty(), "강 옆이 아니면 도하 대상이 없어야 함")
@@ -3873,11 +3873,35 @@ func _test_batch_c(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud._cross_button.visible and hud.trigger_cross_river()["reason"] == &"no_river_tool", "강 옆 ACTION에 도하 행과 필요한 도구가 나와야 함")
 	gs.add_card({"id": "grappling_hook", "category": "tool"})
 	assert(grid.get_river_crossing(river, gs)["cost"] == 2 and hud._get_action_ap_cost("cross") == 2, "갈고리 밧줄 도하는 AP 2여야 함")
-	assert(bool(hud.trigger_cross_river()["ok"]) and grid.player_coord == Vector2i(2, 0) and gs.current_ap == 2 and _count_id(gs, "grappling_hook") == 1, "갈고리로 맞은편에 내리고 도구는 남아야 함")
-	gs.remove_card_at(gs.get_cards().find_custom(func(c: Dictionary) -> bool: return c["id"] == "grappling_hook"))
+	assert(bool(hud.trigger_cross_river()["ok"]) and grid.player_coord == Vector2i(2, 0) and gs.current_ap == 2 and _count_id(gs, "grappling_hook") == 0, "갈고리로 맞은편에 내리고 갈고리는 없어져야 함")
 	gs.add_card({"id": "raft", "category": "general", "durability": 2})
 	assert(grid.try_move_to(river, gs) and grid.player_coord == Vector2i.ZERO and gs.current_ap == 1, "뗏목이 있으면 AP 1로 건너야 함")
-	assert(grid.try_move_to(river, gs) and _count_id(gs, "raft") == 0 and bool(grid.last_river_crossing.get("broke", false)), "뗏목은 두 번 쓰면 부서져야 함")
+	assert(_count_id(gs, "raft") == 0 and grid.last_river_crossing["item_id"] == "raft", "내구도가 남은 예전 뗏목도 한 번 쓰면 없어져야 함")
+	# 건너편 칸을 고르면 그 칸에 내린다. 둘 다 있으면 뗏목부터 쓰고, 도구 칸에 낀 갈고리도 없어진다
+	var far_side: Vector2i = Vector2i(1, 1)
+	for c: Vector2i in [far_side, Vector2i(2, 0), Vector2i(2, -1)]:
+		grid.clear_tile_entity(c)
+		grid.set_tile(c, &"plain", 2)
+	for c: Vector2i in [Vector2i(0, 1), Vector2i(1, -1)]: # 걸어서 돌아가는 길을 막는다
+		grid.set_tile(c, &"river", 2)
+	assert(grid.find_crossing_to(Vector2i(-2, 0), gs).is_empty(), "강 건너가 아닌 칸은 도하 대상이 아니어야 함")
+	gs.current_ap = 3 # 4면 강을 빙 돌아 걸어갈 수 있다
+	assert(not bool(grid.get_tile_summary(far_side, gs)["can_move"]), "도구가 없으면 건너편 칸으로 못 가야 함")
+	gs.add_card({"id": "raft"})
+	gs.add_card({"id": "grappling_hook", "category": "tool"})
+	gs.equip_card_at(gs.get_cards().find_custom(func(c: Dictionary) -> bool: return c["id"] == "grappling_hook"), "accessory")
+	var far_summary: Dictionary = grid.get_tile_summary(far_side, gs)
+	assert(bool(far_summary["can_move"]) and int(far_summary["river_crossing"]["cost"]) == 1 and far_summary["river_crossing"].has("via"), "건너편 칸 정보에 도하 비용이 나와야 함: %s" % [far_summary])
+	hud._focused_tile_summary = far_summary
+	assert(bool(hud.trigger_cross_river()["ok"]) and grid.player_coord == far_side and gs.current_ap == 2 and _count_id(gs, "raft") == 0, "고른 건너편 칸에 내려야 함")
+	grid.set_player_coord(Vector2i.ZERO, true)
+	assert(hud._hex_map_view._start_walk(Vector2i(2, -1)) and grid.player_coord == Vector2i(2, -1) and gs.get_equipped_item("accessory").is_empty() and _count_id(gs, "grappling_hook") == 0, "지도에서 고른 칸으로 건너고 낀 갈고리는 없어져야 함")
+	grid.set_player_coord(Vector2i.ZERO, true)
+	gs.add_card({"id": "raft"})
+	gs.current_ap = 4
+	hud._focused_tile_summary = grid.get_tile_summary(Vector2i(-1, 0), gs)
+	assert(bool(hud.trigger_cross_river()["ok"]) and grid.player_coord != Vector2i.ZERO and _count_id(gs, "raft") == 0, "상관없는 칸을 골랐으면 건너편 아무 칸으로 가야 함")
+	grid.set_player_coord(Vector2i(2, 0), true)
 	gs.add_card({"id": "grappling_hook", "category": "tool"})
 	gs.current_ap = 1
 	assert(grid.get_move_block_reason(river, gs) == &"insufficient_ap" and not grid.try_move_to(river, gs), "AP가 모자라면 건널 수 없어야 함")
@@ -3885,7 +3909,37 @@ func _test_batch_c(gs_script: GDScript, hud_script: GDScript) -> void:
 	for c: Vector2i in [Vector2i.ZERO, Vector2i(0, 1), Vector2i(1, -1)]:
 		grid.set_tile(c, &"river", 1)
 	assert(not bool(grid.get_river_crossing(river, gs)["has_landing"]) and not grid.try_move_to(river, gs) and gs.current_ap == 4, "내릴 땅이 없으면 AP를 쓰지 않고 막아야 함")
-	for recipe: String in ["raft", "raft_branch", "grappling_hook"]:
+	# 텐트: 치면 더 안전한 칸에서만 버튼이 나오고, 켠 밤에만 닳고, 밤이 지나면 꺼진다
+	grid.set_player_coord(Vector2i(-2, 0), true)
+	for c: Vector2i in [grid.player_coord] + hex_script.get_neighbors(grid.player_coord):
+		grid.clear_tile_entity(c)
+	grid.set_tile_poi(grid.player_coord, hex_script.POI_NONE)
+	grid.set_tile(grid.player_coord, &"forest", 2)
+	hud.refresh_from_state()
+	assert(not hud._dock_tent_button.visible, "텐트가 없으면 버튼이 없어야 함")
+	gs.add_card({"id": "tent"}) # 횟수가 없던 때의 텐트
+	hud.refresh_from_state()
+	assert(hud._dock_tent_button.visible and not hud.is_tent_on(), "숲에서는 텐트 버튼이 꺼진 채 나와야 함: %s" % [hud._get_known_sleep_summary()])
+	var bare: Dictionary = hud._get_current_tile_summary_for_sleep()
+	assert(not hud._spend_tent(bare), "끈 밤에는 닳지 않아야 함")
+	hud.toggle_tent()
+	assert(hud.is_tent_on() and bool(gs.evaluate_sleep_zone(hud._get_known_sleep_summary(), {})["is_safe"]) and "야영 텐트" in str(hud._build_sleep_popover()), "켜면 안전 구역이 되어야 함")
+	assert(not hud._spend_tent(bare.merged({"nearby_hostile": true}, true)), "적이 옆에 오면 텐트를 아껴야 함")
+	for left: int in [4, 3, 2, 1, 0]:
+		assert(hud._spend_tent(bare), "켠 밤에는 텐트를 써야 함")
+		var tent_at: int = hud._find_tent()
+		assert((left == 0 and tent_at < 0) or int(gs.get_card_at(tent_at)["durability"]) == left, "텐트는 5번 쓰면 없어져야 함")
+	gs.add_card({"id": "tent"})
+	gs.day += 1
+	assert(not hud.is_tent_on(), "다음 날에는 꺼져 있어야 함")
+	grid.set_tile_poi(grid.player_coord, hex_script.POI_HOUSE, 1)
+	hud.refresh_from_state()
+	assert(not hud._dock_tent_button.visible, "이미 안전한 곳에서는 버튼이 없어야 함")
+	# 통나무가 든 예전 저장은 나뭇가지로 바뀐다
+	var log_save: Dictionary = gs.to_save_dict()
+	log_save["cards"] = [{"id": "wood_log", "label": "통나무"}, {"id": "dried_meat"}]
+	assert(gs.from_save_dict(JSON.parse_string(JSON.stringify(log_save))) and _count_id(gs, "branch") == 1 and _count_id(gs, "dried_meat") == 1 and hud._get_item_display_name(gs.get_card_at(0)) == "나뭇가지", "예전 통나무는 나뭇가지로 열려야 함")
+	for recipe: String in ["raft", "grappling_hook"]:
 		assert(load("res://scripts/core/foraging_system.gd").DETERMINISTIC_CRAFT_RECIPES.has(recipe), "%s 조합식이 있어야 함" % recipe)
 	_free_board(b)
 	print("[PASS] 50. 적 상한·숲 추적·강 건너기 확인")
@@ -4061,7 +4115,7 @@ func _test_new_tools(gs_script: GDScript, hud_script: GDScript) -> void:
 	# 갈고리로 산 넘기 (직접 고른 칸만)
 	grid.set_tile(Vector2i(1, 0), &"mountain", 2)
 	gs.current_ap = 4
-	assert(grid.get_river_crossing(Vector2i(1, 0), gs)["is_climb"] and grid.try_move_to(Vector2i(1, 0), gs) and grid.player_coord == Vector2i(2, 0) and gs.current_ap == 2, "갈고리로 산을 넘어야 함")
+	assert(grid.get_river_crossing(Vector2i(1, 0), gs)["is_climb"] and grid.try_move_to(Vector2i(1, 0), gs) and grid.player_coord == Vector2i(2, 0) and gs.current_ap == 2 and _count_id(gs, "grappling_hook") == 0, "갈고리로 산을 넘고 갈고리는 없어져야 함")
 	# 드롭·조합·분해
 	for id: String in ["signal_flare", "syringe", "grappling_hook"]:
 		var in_drops: bool = false
@@ -5107,15 +5161,15 @@ func _test_hunting(gs_script: GDScript, hud_script: GDScript) -> void:
 	grid.animal_trail["caught"] = grid.animal_trail["path"][1]
 	assert(HuntingSystem.pass_night(grid, 4)["event"] == &"stolen", "거두지 않은 사냥감은 사라져야 함")
 
-	# 만들기: 불이 있는 칸에서만 고기가 육포가 된다. 가죽 3장과 밧줄은 방한 외투가 된다
+	# 만들기: 불이 있는 칸에서만 고기를 굽는다. 가죽 3장과 밧줄은 방한 외투가 된다
 	gs.reset_state(false)
 	for id: String in ["raw_meat", "hide", "hide", "hide", "rope"]:
 		gs.add_card({"id": id})
-	var had_meat: int = _count_id(gs, "dried_meat")
+	var had_meat: int = _count_id(gs, "cooked_meat")
 	grid.set_tile_campfire(grid.player_coord, false)
 	assert(foraging.craft_deterministic(&"cook_meat", gs)["reason"] == &"needs_campfire", "불이 없으면 고기를 구울 수 없어야 함")
 	grid.set_tile_campfire(grid.player_coord, true)
-	assert(bool(foraging.craft_deterministic(&"cook_meat", gs)["ok"]) and _count_id(gs, "dried_meat") == had_meat + 1 and _count_id(gs, "raw_meat") == 0, "고기를 구워야 함")
+	assert(bool(foraging.craft_deterministic(&"cook_meat", gs)["ok"]) and _count_id(gs, "cooked_meat") == had_meat + 1 and _count_id(gs, "raw_meat") == 0, "고기를 구워야 함")
 	assert(bool(foraging.craft_deterministic(&"winter_coat", gs)["ok"]) and _count_id(gs, "winter_coat") == 1 and _count_id(gs, "hide") == 0, "방한 외투를 만들어야 함")
 
 	# 화면 문구: 세 언어 모두, 한국어가 남지 않는다
@@ -5381,6 +5435,23 @@ func _test_new_gear(gs_script: GDScript, hud_script: GDScript) -> void:
 		var made: Dictionary = forage.craft_deterministic(StringName(id), gs)
 		assert(bool(made["ok"]) and _count_id(gs, id) == 1 and gs.get_card_count() == 1, "%s 조합 실패: %s" % [id, made])
 		assert(int(gs.get_card_at(0).get("durability", 0)) == gs_script.get_max_durability(id), "%s 내구도 불일치" % id)
+
+	# 기본 장비: 재료만으로 만들고, 주운 장비보다 약하다
+	for id: String in ["scrap_knife", "rag_clothes"]:
+		_clear_cards(gs)
+		for ingredient: String in forage.DETERMINISTIC_CRAFT_RECIPES[StringName(id)]["ingredients"]:
+			gs.add_card({"id": ingredient})
+		assert(bool(forage.craft_deterministic(StringName(id), gs)["ok"]) and int(gs.get_card_at(0)["durability"]) == 8 and gs.get_card_count() == 1, "%s 조합 실패" % id)
+	assert(int(gs_script.GEAR_STATS["rag_clothes"]["defense_bonus"]) < int(gs_script.GEAR_STATS["leather_vest"]["defense_bonus"]), "누더기 옷은 가죽 재킷보다 약해야 함")
+
+	# 돌멩이: 직접 쥐어야만 무기가 되고, 닳지 않은 채 빼면 다시 재료로 겹친다
+	_clear_cards(gs)
+	gs.add_card(forage.build_reward_card("stone"))
+	assert(not gs.get_card_at(0).has("durability") and gs._find_bag_weapon() < 0, "가방의 돌은 무기로 쓰지 않아야 함")
+	assert(bool(gs.equip_card_at(0)["ok"]) and int(gs.get_equipped_item("weapon")["durability"]) == 4 and int(gs_script.get_gear_stats("stone")["weapon_bonus"]) == 1, "돌을 쥐면 공격 +1, 내구도 4여야 함")
+	gs.unequip_slot("weapon")
+	assert(gs.get_card_count() == 1 and not gs.get_card_at(0).has("durability"), "안 닳은 돌은 다시 재료가 되어야 함")
+	_clear_cards(gs)
 
 	# 자물쇠 따개는 심층 수색에 쓸 때마다 닳고, 쇠지렛대가 있으면 아낀다
 	for row: Array in [[["lockpick"], true], [["lockpick", "crowbar"], false]]:

@@ -96,7 +96,7 @@ const EVENTS: Dictionary = {
 		"art_path": "res://assets/events/vignette_animal_hunting_trail.png",
 		"memo": "그 개가 멀찍이서 이쪽을 따라오고 있습니다.",
 		"description": "며칠 전 그 개가 꼬리를 흔들며 다가옵니다. 옷자락을 물고 어딘가로 끌고 가려 합니다.",
-		"check": {"stat": "agility", "dc": 5, "items": {"dried_meat": 1, "rope": 1}, "fail": {"keep": [0], "hp": -3, "stress": 2}},
+		"check": {"stat": "agility", "dc": 5, "items": {"dried_meat": 1, "cooked_meat": 1, "rope": 1}, "fail": {"keep": [0], "hp": -3, "stress": 2}},
 		"choices": {
 			&"risky": {"label": "개가 이끄는 대로 뛰어간다", "check": true, "effect": {"hunger": -3}, "reward": {"cards": ["dried_meat"], "pool": ["hide", "rope", "cloth"]}, "relic": 0.08},
 			&"feed": {"label": "먹을 것을 나누고 함께 걷는다", "items": {"canned_food": 1}, "swap_cost": true},

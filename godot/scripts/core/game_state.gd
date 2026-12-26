@@ -30,7 +30,7 @@ signal relic_added(relic: Dictionary)
 # 상수
 # ==============================================================================
 ## 옛 세이브에 남아 있는 아이템 id와 지금 쓰는 id
-const LEGACY_ITEM_IDS: Dictionary = {"scrap_cloth": "cloth", "med_kit": "medkit"}
+const LEGACY_ITEM_IDS: Dictionary = {"scrap_cloth": "cloth", "med_kit": "medkit", "wood_log": "branch"}
 const DEFAULT_START_DAY: int = 1
 const DEFAULT_TARGET_SURVIVAL_DAYS: int = 50 # 보통 난이도의 목표 일수. 한 판 30분 정도를 겨냥한다
 const GAME_MODE_SURVIVAL_DAYS: StringName = &"survival_days"
@@ -96,7 +96,6 @@ const BALANCE_PARAMS: Dictionary = {
 	"move_spawn_pct": {"default": 10, "min": 0, "max": 100, "step": 5, "tab": "enemy"}, # ForagingSystem.MOVE_SPAWN_BASE_CHANCE
 	"wander_spawn_pct": {"default": 4, "min": 0, "max": 50, "step": 1, "tab": "enemy"},
 	"track_pct": {"default": 50, "min": 0, "max": 100, "step": 5, "tab": "survival"}, # HuntingSystem.TRACK_CHANCE
-	"campfire_nights": {"default": 3, "min": 1, "max": 30, "step": 1, "tab": "survival"}, # HexGrid.CAMPFIRE_NIGHTS
 	"cold_ap_drop": {"default": COLD_AP_BODY_TEMP_DROP, "min": 0, "max": 2, "step": 0.1, "tab": "survival"},
 	"campfire_ap": {"default": 1, "min": 0, "max": 4, "step": 1, "tab": "survival"}, # 성냥 없이 나뭇가지로 불을 피울 때
 	"overtime_hp": {"default": COMBAT_ZERO_AP_HP_PENALTY, "min": 0, "max": 90, "step": 1, "tab": "survival"}, # 기본값은 난이도 표의 zero_ap_hp_penalty
@@ -180,7 +179,9 @@ const CONDITION_STAT_MODIFIERS: Dictionary = {
 # splash_pct: 맞히면 나머지 적에게 주는 피해 비율. first_shot_bonus: 전투의 첫 공격에 더하는 값
 const DEFAULT_WEAPON_BONUS: int = 2
 const DEFAULT_ARMOR_BONUS: int = 2
+# makeshift: 장비로 만든 것이 아니라 손에 쥐면 무기가 되는 재료. 직접 장착해야만 쓰고, 수리하지 않으며, 난이도별 장비 발견 비율을 따르지 않는다
 const GEAR_STATS: Dictionary = {
+	"stone": {"slot": "weapon", "weapon_bonus": 1, "makeshift": true},
 	"scrap_knife": {"slot": "weapon", "weapon_bonus": 1},
 	"knife": {"slot": "weapon", "weapon_bonus": 2},
 	"crowbar": {"slot": "weapon", "weapon_bonus": 2, "strength_bonus": 1},
@@ -192,6 +193,7 @@ const GEAR_STATS: Dictionary = {
 	"shotgun": {"slot": "weapon", "weapon_bonus": 10, "splash_pct": 50, "reload_amount": 2}, # reload_amount: 탄약 상자 1개로 채우는 발수. 없으면 가득
 	"hunting_rifle": {"slot": "weapon", "weapon_bonus": 8, "first_shot_bonus": 3},
 	"winter_coat": {"slot": "armor", "defense_bonus": 1, "warmth": 8},
+	"rag_clothes": {"slot": "armor", "defense_bonus": 1},
 	"leather_vest": {"slot": "armor", "defense_bonus": 2},
 	"helmet": {"slot": "armor", "defense_bonus": 3, "investigation_bonus": -1},
 	"bulletproof_vest": {"slot": "armor", "defense_bonus": 4, "agility_bonus": -1},
@@ -403,7 +405,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.track_pct": "발자국 발견 확률(%)",
 		"ui.dev.add_item": "+ 물건 추가",
 		"ui.dev.approach": "적이 다가올 확률(%)",
-		"ui.dev.campfire_nights": "모닥불이 타는 밤 수",
 		"ui.dev.campfire_ap": "성냥 없이 불 피우는 AP",
 		"ui.dev.cold_ap_drop": "한파 때 AP 1당 체온 감소(℃)",
 		"ui.dev.overtime_hp": "무리하기 체력 비용",
@@ -1036,7 +1037,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.tile.last_seen": "%s을(를) 마지막으로 본 곳. 지금은 다른 곳에 있을 수 있음",
 		"ui.tile.enemy_searching": "나를 놓친 곳이나 소리 난 곳을 찾아가는 중",
 		"ui.log.witness": "숨는 모습을 적 %d체가 봤습니다. 그곳까지 쫓아옵니다",
-		"ui.log.raft_broke": "%s이(가) 부서졌습니다",
+		"ui.log.raft_broke": "%s을(를) 써서 건넜습니다",
 		"ui.dev.enemy_cap_min": "적 상한 시작값(1일차)",
 		"ui.dev.enemy_cap_max": "적 상한 최대값",
 		"ui.dev.enemy_spawn_per_turn": "하룻밤 최대 등장 수",
@@ -1047,6 +1048,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.body_temp.name": "체온",
 		"ui.vital.body_temp.desc": "밤마다 외기 온도에 따라 오르내립니다. 방한 외투·모닥불·거점·동굴이 추위를 막아 줍니다. 35℃ 이하에서는 턴마다 체력이 줄어듭니다.",
 		"ui.end_turn.badge": "턴 종료",
+		"ui.tent.on": "텐트에서 자기\n켜짐 · %d/%d",
+		"ui.tent.off": "텐트에서 자기\n꺼짐 · %d/%d",
 		"ui.end_turn.float": "다음 날로",
 		"ui.dev.toggle_on": "개발자 모드: 켬",
 		"ui.dev.toggle_off": "개발자 모드: 끔",
@@ -1221,7 +1224,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.deep_search": "건물 안을 샅샅이 뒤져 물건을 많이 얻습니다. 한 곳에서 한 번만 할 수 있고 소리가 납니다.",
 		"ui.action.desc.radio": "통신탑을 켜 멀리까지 지도를 밝힙니다. 한 번만 쓸 수 있고 소리가 납니다.",
 		"ui.action.desc.research": "연구소에서 백신을 만듭니다. 재료가 모자라도 눌러서 무엇이 필요한지 볼 수 있습니다.",
-		"ui.action.desc.cross": "도구를 써서 옆의 강을 건넙니다. 지도에서 건널 강 칸을 먼저 고를 수 있습니다.",
+		"ui.action.desc.cross": "도구를 써서 옆의 강을 건넙니다. 도구는 없어집니다. 건너편 칸을 먼저 고르면 그 칸에 내립니다.",
 		"ui.action_info.title": "행동 설명",
 		"ui.action_info.back": "타일 정보로",
 		"ui.action_info.cost": "비용: %s",
@@ -1400,7 +1403,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.track_pct": "Animal track chance (%)",
 		"ui.dev.add_item": "+ Add item",
 		"ui.dev.approach": "Enemy approach (%)",
-		"ui.dev.campfire_nights": "Nights a campfire burns",
 		"ui.dev.campfire_ap": "AP to light a fire without matches",
 		"ui.dev.cold_ap_drop": "Body temp lost per AP in a cold wave (℃)",
 		"ui.dev.overtime_hp": "HP cost to push on",
@@ -2033,7 +2035,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.tile.last_seen": "%s last seen here. May have moved",
 		"ui.tile.enemy_searching": "Searching where it lost you or heard a noise",
 		"ui.log.witness": "%d enemies saw you hide and will come to that spot",
-		"ui.log.raft_broke": "%s broke apart",
+		"ui.log.raft_broke": "Used up %s to cross",
 		"ui.dev.enemy_cap_min": "Enemy cap, day 1",
 		"ui.dev.enemy_cap_max": "Enemy cap, maximum",
 		"ui.dev.enemy_spawn_per_turn": "Max spawns per night",
@@ -2044,6 +2046,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.body_temp.name": "Body Temp",
 		"ui.vital.body_temp.desc": "Shifts every night with the outside temperature. A winter coat, campfire, shelter or cave keeps you warm. At 35℃ or less you lose HP every turn.",
 		"ui.end_turn.badge": "END TURN",
+		"ui.tent.on": "Sleep in tent\nON · %d/%d",
+		"ui.tent.off": "Sleep in tent\nOFF · %d/%d",
 		"ui.end_turn.float": "Next Day",
 		"ui.dev.toggle_on": "Developer mode: On",
 		"ui.dev.toggle_off": "Developer mode: Off",
@@ -2218,7 +2222,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.deep_search": "Search the whole building for many items. It works once per place and makes noise.",
 		"ui.action.desc.radio": "Switch on the tower to reveal a wide area of the map. It works once and makes noise.",
 		"ui.action.desc.research": "Work on a vaccine in the lab. You can open it to see what is missing even without the materials.",
-		"ui.action.desc.cross": "Use a tool to cross the river beside you. You can pick the river tile on the map first.",
+		"ui.action.desc.cross": "Use up a tool to cross the river beside you. Pick a tile on the far bank first to land there.",
 		"ui.action_info.title": "About This Action",
 		"ui.action_info.back": "Back to Tile",
 		"ui.action_info.cost": "Cost: %s",
@@ -2397,7 +2401,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.track_pct": "足跡の発見率(%)",
 		"ui.dev.add_item": "+ 物を追加",
 		"ui.dev.approach": "敵が近づく確率(%)",
-		"ui.dev.campfire_nights": "焚き火が燃える夜の数",
 		"ui.dev.campfire_ap": "マッチなしで火をおこすAP",
 		"ui.dev.cold_ap_drop": "寒波中のAP1ごとの体温低下(℃)",
 		"ui.dev.overtime_hp": "無理をする体力コスト",
@@ -3030,7 +3033,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.tile.last_seen": "最後に%sを見た場所。もう移動したかもしれない",
 		"ui.tile.enemy_searching": "見失った場所か音のした場所を探しに行く途中",
 		"ui.log.witness": "隠れるところを敵 %d体に見られました。そこまで追ってきます",
-		"ui.log.raft_broke": "%sが壊れました",
+		"ui.log.raft_broke": "%sを使って渡りました",
 		"ui.dev.enemy_cap_min": "敵の上限(1日目)",
 		"ui.dev.enemy_cap_max": "敵の上限(最大)",
 		"ui.dev.enemy_spawn_per_turn": "一晩の最大出現数",
@@ -3041,6 +3044,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.body_temp.name": "体温",
 		"ui.vital.body_temp.desc": "毎晩、外気温によって変化します。防寒コート・焚き火・拠点・洞窟が寒さを防ぎます。35℃以下では毎ターン体力が減ります。",
 		"ui.end_turn.badge": "ターン終了",
+		"ui.tent.on": "テントで寝る\nオン · %d/%d",
+		"ui.tent.off": "テントで寝る\nオフ · %d/%d",
 		"ui.end_turn.float": "翌日へ",
 		"ui.dev.toggle_on": "開発者モード: オン",
 		"ui.dev.toggle_off": "開発者モード: オフ",
@@ -3215,7 +3220,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.deep_search": "建物の中をくまなく探して多くの物資を得ます。一か所で一度だけでき、音が出ます。",
 		"ui.action.desc.radio": "通信塔を起動して地図を広く明かします。一度だけ使え、音が出ます。",
 		"ui.action.desc.research": "研究所でワクチンを作ります。材料が足りなくても、開いて何が必要か確かめられます。",
-		"ui.action.desc.cross": "道具を使って隣の川を渡ります。渡る川のマスを先に地図で選べます。",
+		"ui.action.desc.cross": "道具を使い切って隣の川を渡ります。先に対岸のマスを選ぶと、そこに着きます。",
 		"ui.action_info.title": "行動の説明",
 		"ui.action_info.back": "マス情報へ",
 		"ui.action_info.cost": "コスト: %s",
@@ -3430,7 +3435,7 @@ var by_fire: bool = false # 지금 불이 타는 칸(온천 포함)에 있는지
 var overtime_day: int = 0 # 마지막으로 무리한 날
 var overtime_used: int = 0 # 그날 무리한 횟수
 var overtime_streak: int = 0 # 이어서 무리한 횟수
-var camp_context: Dictionary = {} # 이번 밤 잠자리: {"campfire": bool, "cave": bool}
+var camp_context: Dictionary = {} # 이번 밤 잠자리: {"campfire": bool, "cave": bool, "tent": bool}
 var dev_mode: bool = false # 세이브가 아니라 기기 설정(settings.cfg)에서 온다
 var balance_overrides: Dictionary = {}
 var light_move_day: int = 0 # 등산 스틱으로 행동력을 돌려받은 마지막 날 (하루 한 번)
@@ -3998,7 +4003,7 @@ func get_felt_temp(at_day: int = day) -> float:
 	var warmth: float = float(get_relic_effect("warmth")) + float(get_equipment_effect("warmth"))
 	if bool(camp_context.get("cave", false)):
 		warmth += WARMTH_CAVE
-	elif has_shelter:
+	elif has_shelter or bool(camp_context.get("tent", false)):
 		warmth += WARMTH_SHELTER
 	if bool(camp_context.get("campfire", false)):
 		warmth += WARMTH_CAMPFIRE + float(get_relic_effect("campfire_warmth"))
@@ -5191,6 +5196,8 @@ static func _migrate_legacy_card(card: Dictionary) -> Dictionary:
 	var id: String = str(card.get("id", "")).strip_edges()
 	if LEGACY_ITEM_IDS.has(id):
 		card["id"] = LEGACY_ITEM_IDS[id]
+		for key: String in ["name_key", "korean_name", "label"]: # 옛 이름이 화면에 남지 않게 한다
+			card.erase(key)
 	return card
 
 
@@ -6027,6 +6034,9 @@ func _describe_infection_effects() -> String:
 	return " · ".join(parts)
 
 
+const TENT_SLEEP_REASON: String = "텐트에서 휴식"
+
+
 func evaluate_sleep_zone(tile_summary: Dictionary = {}, traces_summary: Dictionary = {}) -> Dictionary:
 	var traces_level: StringName = StringName(traces_summary.get("level", &"low"))
 	var ent_v: Variant = tile_summary.get("entity", null)
@@ -6065,6 +6075,9 @@ func evaluate_sleep_zone(tile_summary: Dictionary = {}, traces_summary: Dictiona
 	elif poi_type == &"house" or poi_type == &"tent" or poi_type == &"supply_post":
 		is_safe = true
 		reason = "%s 은신처" % (poi_label if not poi_label.is_empty() else "시설")
+	elif bool(tile_summary.get("tent", false)): # 오늘 밤 텐트를 치기로 했다
+		is_safe = true
+		reason = TENT_SLEEP_REASON
 	elif get_outdoor_temp() <= 4.0:
 		rule = &"cold"
 		is_safe = false
@@ -6280,6 +6293,10 @@ static func infer_equipment_slot(card: Dictionary) -> String:
 	return ""
 
 
+static func is_makeshift(card_id: String) -> bool:
+	return bool((GEAR_STATS.get(card_id, {}) as Dictionary).get("makeshift", false))
+
+
 static func get_gear_stats(card_id: String) -> Dictionary:
 	return Tuning.table("gear", GEAR_STATS).get(card_id.strip_edges().to_lower(), {})
 
@@ -6423,7 +6440,7 @@ func is_using_bag_weapon() -> bool:
 func _find_bag_weapon() -> int:
 	var best: int = -1
 	for i: int in range(_cards.size()):
-		if infer_equipment_slot(_cards[i]) != "weapon" or is_firearm(str(_cards[i].get("id", ""))): # 총은 장착해야만 쏜다
+		if infer_equipment_slot(_cards[i]) != "weapon" or is_firearm(str(_cards[i].get("id", ""))) or is_makeshift(str(_cards[i].get("id", ""))): # 총은 장착해야만 쏜다. 돌은 재료라 멋대로 쓰지 않는다
 			continue
 		if best < 0 or get_gear_bonus(_cards[i], "weapon_bonus") > get_gear_bonus(_cards[best], "weapon_bonus"):
 			best = i
@@ -6511,7 +6528,7 @@ func _find_most_worn(cards: Array[Dictionary]) -> Dictionary:
 	for i: int in range(cards.size()):
 		var card: Dictionary = cards[i]
 		var slot: String = infer_equipment_slot(card)
-		if slot not in ["weapon", "armor"] or is_firearm(str(card.get("id", ""))): # 총은 재장전한다
+		if slot not in ["weapon", "armor"] or is_firearm(str(card.get("id", ""))) or is_makeshift(str(card.get("id", ""))): # 총은 재장전한다
 			continue
 		var limit: int = get_max_durability(str(card.get("id", "")))
 		var left: int = int(card.get("durability", limit))
@@ -6612,7 +6629,9 @@ func equip_card_at(card_index: int, slot_override: String = "") -> Dictionary:
 	_cards.remove_at(card_index)
 	var prev_item: Dictionary = get_equipped_item(slot_key)
 	if not prev_item.is_empty():
-		_cards.append(prev_item)
+		_cards.append(_pack_gear(prev_item))
+	if is_makeshift(str(target_card.get("id", ""))) and not target_card.has("durability"):
+		target_card["durability"] = get_max_durability(str(target_card["id"]))
 	_equipped_items[slot_key] = target_card
 	_sync_source_stat_modifiers()
 
@@ -6627,6 +6646,14 @@ func equip_card_at(card_index: int, slot_override: String = "") -> Dictionary:
 	}
 
 
+## 닳지 않은 돌은 다시 평범한 재료가 되어 다른 돌과 겹친다.
+static func _pack_gear(item: Dictionary) -> Dictionary:
+	var card_id: String = str(item.get("id", ""))
+	if is_makeshift(card_id) and int(item.get("durability", 0)) >= get_max_durability(card_id):
+		item.erase("durability")
+	return item
+
+
 func unequip_slot(slot_key: String) -> Dictionary:
 	var sk: String = slot_key.strip_edges().to_lower()
 	if not EQUIPMENT_SLOT_KEYS.has(sk):
@@ -6635,7 +6662,7 @@ func unequip_slot(slot_key: String) -> Dictionary:
 	if cur_item.is_empty():
 		return {"ok": false, "reason": &"slot_empty", "slot": sk}
 	_equipped_items[sk] = {}
-	_cards.append(cur_item)
+	_cards.append(_pack_gear(cur_item))
 	_sync_source_stat_modifiers()
 	equipment_changed.emit(get_equipped_items())
 	_emit_inventory_changed()

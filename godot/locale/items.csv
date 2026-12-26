@@ -42,15 +42,15 @@ ITEM_RATION_PACK_DESC,"허기 +40·갈증 +6\n비상 식량","+40 Hunger · +6 T
 ITEM_SMOKE_BOMB_NAME,연막탄,Smoke Bomb,煙幕弾
 ITEM_SMOKE_BOMB_DESC,"전투 중 도주 성공률 +40%p\n이번 전투 동안 유지","+40% escape chance\nLasts this battle","逃走成功率 +40%\nこの戦闘中のみ"
 ITEM_RAFT_NAME,임시 뗏목,Makeshift Raft,簡易いかだ
-ITEM_RAFT_DESC,"강 건너기 AP 1\n쓸 때마다 내구도 -1","Cross a river for 1 AP\n-1 durability per use","川を渡る AP 1\n使うたび耐久度-1"
+ITEM_RAFT_DESC,"강 건너기 AP 1\n한 번 쓰면 없어짐","Cross a river for 1 AP\nUsed up when you cross","川を渡る AP 1\n一度使うとなくなる"
 ITEM_GRAPPLING_HOOK_NAME,갈고리 밧줄,Grappling Hook,鉤縄
-ITEM_GRAPPLING_HOOK_DESC,"강이나 산 넘기 AP 2\n전투 도주율 +20%p","Cross rivers & mountains: 2 AP\n+20% escape chance","川や山を越える AP 2\n逃走成功率 +20%"
+ITEM_GRAPPLING_HOOK_DESC,"강·산 넘기 AP 2 (1회용)\n전투 도주율 +20%p","Cross river/mountain: 2 AP, once\n+20% escape chance","川・山越え AP 2（1回）\n逃走成功率 +20%"
 ITEM_SIGNAL_FLARE_NAME,조명탄,Signal Flare,信号弾
 ITEM_SIGNAL_FLARE_DESC,"전투 도주율 +60%p\n야외: 4칸 정찰·소음 3","+60% escape chance\nOutdoors: scout 4 tiles, noise 3","逃走成功率 +60%\n野外: 4マス偵察・騒音 3"
 ITEM_SYRINGE_NAME,주사기,Syringe,注射器
 ITEM_SYRINGE_DESC,"체력 +30·감염 -25\n응급 주사","+30 HP, -25 Infection\nEmergency shot","体力 +30・感染 -25\n応急注射"
 ITEM_RAW_MEAT_NAME,생고기,Raw Meat,生肉
-ITEM_RAW_MEAT_DESC,"허기 +12 · 감염 +8\n식중독 위험 · 구우면 육포","+12 Hunger · +8 Infection\nMay cause food poisoning · Cook into dried meat","空腹 +12 · 感染 +8\n食中毒の危険 · 焼くと干し肉"
+ITEM_RAW_MEAT_DESC,"허기 +12 · 감염 +8\n식중독 위험 · 구우면 안전","+12 Hunger · +8 Infection\nMay cause food poisoning · Safe when cooked","空腹 +12 · 感染 +8\n食中毒の危険 · 焼けば安全"
 ITEM_HIDE_NAME,가죽,Animal Hide,毛皮
 ITEM_HIDE_DESC,"외투와 재킷 재료\n외투 3장, 재킷 2장","Coat and jacket material\nCoat 3, jacket 2","コートと上着の素材\nコート3枚・上着2枚"
 ITEM_AXE_NAME,도끼,Axe,斧
@@ -104,3 +104,7 @@ ITEM_BINOCULARS_NAME,쌍안경,Binoculars,双眼鏡
 ITEM_BINOCULARS_DESC,"도구 칸에 장착\n먼 곳 살피기","Equip as a tool\nSpotting from afar","道具枠に装備\n遠くを見る"
 ITEM_MULTITOOL_NAME,만능 공구,Multitool,万能ツール
 ITEM_MULTITOOL_DESC,"도구 칸에 장착\n섬세한 작업","Equip as a tool\nDelicate work","道具枠に装備\n細かい作業"
+ITEM_COOKED_MEAT_NAME,조리된 고기,Cooked Meat,焼いた肉
+ITEM_COOKED_MEAT_DESC,"허기 +24 · 체력 +4\n모닥불에 구운 고기","+24 Hunger · +4 HP\nCooked over a campfire","空腹 +24 · HP +4\n焚き火で焼いた肉"
+ITEM_RAG_CLOTHES_NAME,누더기 옷,Rag Clothes,ぼろ着
+ITEM_RAG_CLOTHES_DESC,"맞을 때마다 닳음\n천과 테이프로 제작","Wears down when hit\nMade from cloth and tape","攻撃を受けると消耗\n布とテープで製作"
