@@ -1314,7 +1314,7 @@ func forage_at(
 	if not defer_card_add:
 		if not bool(state.call("add_card", rolled_card, allow_overflow)):
 			if ap_cost > 0 and state.has_method("restore_ap"):
-				state.call("restore_ap", ap_cost)
+				state.call("restore_ap", ap_cost, true)
 			forage_rejected.emit(coord, &"add_card_failed")
 			return _make_result(false, &"add_card_failed", coord, terrain, ap_cost, {}, 0)
 
@@ -2685,7 +2685,7 @@ func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, a
 						break
 	if not used_empty_bottle:
 		if cost > 0 and state.has_method("restore_ap"):
-			state.call("restore_ap", cost)
+			state.call("restore_ap", cost, true)
 		return {"ok": false, "reason": &"missing_empty_bottle", "message": "채수하려면 빈 물병이 필요합니다.", "coord": coord}
 	if uses_pump:
 		wear_card(state, PUMP_ITEM)
@@ -3526,7 +3526,7 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 	elif not bool(state.call("add_card", output_card, true)):
 		state.call("restore_cards", backup)
 		if cost > 0:
-			state.call("restore_ap", cost)
+			state.call("restore_ap", cost, true)
 		return {"ok": false, "reason": &"add_card_failed", "recipe_id": recipe_id}
 	_gain_stat_exp(state, "finesse", StatGrowth.EXP_CRAFT)
 	return {

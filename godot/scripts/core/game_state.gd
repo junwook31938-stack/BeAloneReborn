@@ -3249,7 +3249,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.trap": "今いるマスに罠を置きます。踏んだ敵が傷つきます。罠に気づく敵は避けて通ります。",
 		"ui.action.desc.trap_pick": "置いた罠を回収してバッグに戻します。",
 		"ui.action.desc.burn_nest": "たいまつでゾンビの巣を焼き払います。ゾンビが出なくなり、周囲の危険も下がります。",
-		"ui.action.desc.overtime": "体力を払って行動力を1多く得ます。行動力が残っていても使えます。何日も続けると体力が多くかかります。",
+		"ui.action.desc.overtime": "体力を払って行動力を1増やします。行動力が残っていても使えます。何日も続けると消費体力が増えます。",
 		"ui.action.desc.trade": "このマスにいる人と物を交換します。",
 		"ui.action.desc.deep_search": "建物の中をくまなく探して多くの物資を得ます。一か所で一度だけでき、音が出ます。",
 		"ui.action.desc.radio": "通信塔を起動して地図を広く明かします。一度だけ使え、音が出ます。",
@@ -3810,13 +3810,14 @@ func apply_ap_time_passage_drain(ap_spent: int) -> Dictionary:
 		"thirst_delta": thirst - prev_thirst,
 	}
 
-func restore_ap(amount: int) -> void:
+## 회복은 최대치까지다. 방금 쓴 행동력을 돌려줄 때(is_refund)는 무리해서 넘긴 만큼도 그대로 돌려준다.
+func restore_ap(amount: int, is_refund: bool = false) -> void:
 	if amount < 0:
 		push_warning("GameState.restore_ap: 음수 회복량(%d)은 허용되지 않습니다." % amount)
 		return
 	if amount == 0:
 		return
-	var next_ap: int = maxi(current_ap, mini(current_ap + amount, max_ap)) # 무리해서 넘긴 행동력을 깎지 않는다
+	var next_ap: int = current_ap + amount if is_refund else maxi(current_ap, mini(current_ap + amount, max_ap)) # 무리해서 넘긴 행동력을 깎지 않는다
 	if next_ap != current_ap:
 		current_ap = next_ap
 		ap_changed.emit(current_ap, max_ap)
@@ -6724,7 +6725,7 @@ func add_relic(relic: Dictionary) -> bool:
 	var ap_bonus: int = int(copy.get("max_ap_bonus", 0))
 	if ap_bonus > 0: # 최대 행동력은 저장되므로 얻을 때 한 번만 더한다
 		max_ap += ap_bonus
-		restore_ap(ap_bonus)
+		restore_ap(ap_bonus, true)
 	stats_changed.emit(get_core_stat_details())
 	relic_added.emit(copy.duplicate(true))
 	return true
@@ -6838,7 +6839,7 @@ func refund_light_move() -> int:
 	if refund <= 0 or light_move_day == day or get_card_count() > LIGHT_MOVE_MAX_CARDS:
 		return 0
 	light_move_day = day
-	restore_ap(refund)
+	restore_ap(refund, true)
 	return refund
 
 
