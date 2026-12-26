@@ -263,7 +263,7 @@ const PHRASES: Dictionary = {
 	"함정!": ["Trap!", "罠だ！"],
 	"비용 없음": ["No cost", "コストなし"],
 	"%s -%d (보유 %d)": ["%s -%d (have %d)", "%s -%d（所持 %d）"],
-	"%s 필요 %d (보유 %d)": ["%s: need %d (have %d)", "%s 必要 %d（所持 %d）"],
+	"%s 필요 %d (보유 %d)": ["%s x%d (have %d)", "%s 必要 %d（所持 %d）"],
 	"부족: %s": ["Missing: %s", "不足: %s"],
 	"사용한 물건: %s": ["Used: %s", "使った物: %s"],
 	"보상 없음": ["no reward", "報酬なし"],

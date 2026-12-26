@@ -1227,7 +1227,7 @@ func _initialize() -> void:
 	assert(
 		hud_v33._top_bar_panel.is_ancestor_of(hud_v33._top_log_bar_box)
 		and hud_v33._top_vitals_ribbon_panel.is_ancestor_of(hud_v33._top_unified_status_box)
-		and hud_v33._top_unified_status_box.get_index() == 0,
+		and hud_v33._top_unified_status_box.get_index() == 1, # 맨 앞은 톱니바퀴 메뉴
 		"일차/체온/흔적은 상단 바 맨 왼쪽에, 활동 로그는 별도 로그 바에 위치해야 함"
 	)
 	assert(
@@ -1273,14 +1273,14 @@ func _initialize() -> void:
 
 	# AP 0 도달 시 AP 소모 행동 버튼 전부 비활성화, 턴종료·배낭·저장/로드는 활성 유지
 	map_v33.handle_tile_tap(Vector2i(1, 0)) # 인접 이동 가능 타일 선택
-	assert(not hud_v33._forage_button.disabled and hud_v33._collect_water_button.disabled and (hud_v33._action_rows["collect_water"]["reason"] as Label).text == "빈 물병 필요" and not hud_v33._bottom_move_button.disabled, "AP > 0 상태에서 조사/이동은 활성화되고, 빈 물병이 없는 채수는 이유와 함께 잠겨야 함")
+	assert(not hud_v33._forage_button.disabled and hud_v33._collect_water_button.disabled and hud_v33._action_rows["collect_water"]["reason"] == "빈 물병 필요" and not hud_v33._tile_move_button.disabled, "AP > 0 상태에서 조사/이동은 활성화되고, 빈 물병이 없는 채수는 이유와 함께 잠겨야 함")
 	assert(gs_v33.consume_ap(4), "AP 4 전량 소모 실패")
 	assert(
 		hud_v33._forage_button.disabled
 		and hud_v33._wash_button.disabled
 		and hud_v33._collect_water_button.disabled
 		and hud_v33._campfire_button.disabled
-		and hud_v33._bottom_move_button.disabled
+
 		and hud_v33._tile_move_button.disabled
 		and not hud_v33._dock_end_turn_button.disabled
 		and not hud_v33._backpack_button.disabled
@@ -1450,20 +1450,19 @@ func _initialize() -> void:
 	assert(hud_b1.toggle_menu_history() and hud_b1._menu_history_box.visible and not hud_b1._menu_settings_box.visible, "메인 메뉴 RECORDS 토글 시 SETTINGS는 닫히고 RECORDS가 열려야 함")
 	hud_b1.close_main_menu()
 
-	# 2) 하단 3버튼(MENU/BAG/ACTION)과 [다음 날로] 및 ACTION 2x2 콤팩트 토스트(설명 생략, 1회 실행 -> 결과 -> 재클릭)
+	# 2) 왼쪽 위 톱니바퀴 메뉴, 하단 독(가방 / 행동 카드 / 턴 종료)과 행동 결과 배너
 	assert(
-		hud_b1._console_menu_button.text == "메뉴"
-		and hud_b1._action_toast_button.text == "행동"
-		and hud_b1._backpack_button.text.begins_with("가방")
+		hud_b1._console_menu_button.tooltip_text == "메뉴"
+		and hud_b1._console_menu_button.get_parent() == hud_b1._ribbon_top_row and hud_b1._console_menu_button.get_index() == 0
+		and hud_b1._bag_count_label.text.contains("/")
 		and hud_b1._dock_end_turn_label.text == "턴 종료",
-		"하단 버튼과 [다음 날로] 라벨 불일치"
+		"톱니바퀴 메뉴와 하단 버튼 불일치"
 	)
-	assert(hud_b1._action_toast_list is VBoxContainer and hud_b1._action_toast_list.get_child_count() == 14 and hud_b1._action_toast_list.get_child(0) == hud_b1._forage_button and hud_b1._action_toast_list.get_child(7) == hud_b1._trap_button and hud_b1._action_toast_list.get_child(8) == hud_b1._burn_nest_button and hud_b1._action_toast_list.get_child(9) == hud_b1._trade_button and hud_b1._action_toast_list.get_child(13) == hud_b1._cross_button and not hud_b1._overtime_button.visible and not hud_b1._trade_button.visible and not hud_b1._deep_search_button.visible and not hud_b1._radio_button.visible and not hud_b1._research_button.visible and not hud_b1._trap_button.visible and not hud_b1._cook_meat_button.visible and not hud_b1._burn_nest_button.visible, "ACTION 패널은 행 전체가 버튼인 목록이고, 덫은 가졌을 때, 둥지 태우기는 둥지 위에서만 나오며 도하는 마지막 행이어야 함")
-	assert(not hud_b1.is_action_toast_open(), "초기 상태에서 ACTION 토스트는 닫혀 있어야 함")
-	assert(hud_b1.toggle_action_toast() and hud_b1.is_action_toast_open(), "ACTION 클릭 시 2x2 토스트가 열려야 함")
+	assert(hud_b1._action_rows.size() == 14 and hud_b1.get_action_order() == (["forage", "collect_water", "campfire", "cross"] as Array[String]) and hud_b1._forage_button.visible and hud_b1._collect_water_button.visible and hud_b1._campfire_button.visible, "강 옆에서는 채집·채수·모닥불·강 건너기만 나오고, 나머지는 상황이 될 때만 나와야 함: %s" % [hud_b1.get_action_order()])
 	hud_b1._on_forage_pressed()
-	assert(hud_b1.is_action_toast_open() and hud_b1._action_result_banner.visible, "V2-06: 액션 실행 후에도 패널이 유지되고 결과 배너가 표시되어야 함")
-	assert(not hud_b1.toggle_action_toast() and not hud_b1.is_action_toast_open(), "ACTION 재클릭 시 패널이 닫혀야 함")
+	assert(hud_b1._action_result_banner.visible, "행동 뒤에는 결과 배너가 표시되어야 함")
+	hud_b1._action_result_timer.timeout.emit()
+	assert(not hud_b1._action_result_banner.visible, "결과 배너는 잠시 뒤 사라져야 함")
 
 	# 3) 수면/휴식 결과 모달: 안전 구역(스트레스 -16, 숙면 2T, GAME AUTO-SAVED) vs 위험 구역(스트레스 -5, 불안한 밤 1T)
 	gs_b1.set_stress(40)
@@ -1580,7 +1579,7 @@ func _initialize() -> void:
 	assert(
 		hud_b2._forage_button.disabled
 		and hud_b2._backpack_button.disabled
-		and hud_b2._action_toast_button.disabled
+		and hud_b2._console_menu_button.disabled
 		and map_b2.is_interaction_locked(),
 		"이벤트 선택 전 이동·채집·배낭·액션 입력이 모두 잠겨야 함"
 	)
@@ -1814,9 +1813,7 @@ func _initialize() -> void:
 	assert(hud_b3._top_vitals_ribbon_panel != null and hud_b3.get_ribbon_text("hp") == "100", "상단 5대 수치 바이탈 리본 바 표시 누락")
 	assert(hud_b3._ribbon_ap_label.text.contains("4/4 AP") and hud_b3._dock_ap_label.text == "4/4 AP", "상단 바이탈 리본 바 AP 표시 누락")
 	assert(hud_b3._day_phase_label != null and hud_b3._day_phase_label.text == "아침" and hud_b3._day_label.text.begins_with("1 / "), "좌하단 DAY-PHASE 배지 표시 누락")
-	assert(hud_b3._backpack_button.text.contains("가방 (") and hud_b3._backpack_button.text.contains("/"), "하단 BAG 버튼 실시간 카드 수 표시 누락")
-	assert(hud_b3.open_action_toast() and hud_b3._action_toast_header_label != null and not hud_b3._action_toast_header_label.text.is_empty(), "말풍선형 2x2 액션 토스트 타일 헤더 누락")
-	hud_b3.close_action_toast()
+	assert(hud_b3._bag_count_label.text == "%d/%d" % [gs_b3.get_card_count(), gs_b3.get_card_limit()] and hud_b3._backpack_button.text.is_empty(), "가방은 아이콘과 숫자만 보여야 함: %s" % hud_b3._bag_count_label.text)
 	assert(hud_b3.open_main_menu() and hud_b3._menu_latest_record_body_label.text.contains("최고 생존") and hud_b3._menu_latest_record_body_label.text.contains("사냥꾼의 나침반"), "메인 메뉴 LATEST RECORD 유물/최고 생존일 표시 누락")
 	hud_b3.close_main_menu()
 
@@ -2291,8 +2288,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert((hud2._ribbon_cells["infection"]["delta"] as Label).text != "+10" and hud2._left_panel.visible and hud2._top_bar_panel.visible, "배낭을 닫으면 미리보기가 지워지고 보드 패널이 복원되어야 함")
 	# 32) 배치 3: 하단 버튼 순서, X 닫기 버튼(잠금 모달 제외), 60/30% 색 임계치, 시작 시 패널 노출 기본값
 	assert(hud2.show_log_bar_on_start and hud2.show_tile_inspector_on_start, "로그 바·타일 정보창 시작 노출 기본값은 true여야 함")
-	var dock_order: Array = hud2._console_menu_button.get_parent().get_children()
-	assert(dock_order == [hud2._console_menu_button, hud2._backpack_button, hud2._action_toast_button, hud2._dock_end_turn_button], "하단 버튼은 MENU/BAG/ACTION/턴 종료 순서여야 함")
+	assert(hud2._dock_row.get_children() == [hud2._backpack_button, hud2._action_bar, hud2._action_page_button, hud2._dock_end_turn_button], "하단은 가방/행동/더 보기/턴 종료 순서여야 함")
 	var ok_c: Color = hud_script.COLOR_OK
 	var cau_c: Color = hud_script.COLOR_CAUTION
 	var warn_c: Color = hud_script.COLOR_WARN
@@ -2315,22 +2311,26 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(hud2._combat_corner_close_button.visible, "전투 종료 후 X 버튼이 표시되어야 함")
 	hud2._combat_corner_close_button.pressed.emit()
 	assert(not hud2.is_manual_combat_active(), "전투 종료 후 X 버튼으로 닫혀야 함")
-	# 33) 배치 4: 우측 액션 패널 유지/닫기, 이벤트 우측 전환·강제 잠금, 로그 바 복원
+	# 33) 행동 설명: 타일 정보창 자리를 함께 쓰고, 다시 누르거나 칸을 누르면 돌아간다. 이벤트 중에는 닫히고 행동이 잠긴다
 	hud2.cancel_loot_offer() # 32번 전투의 전리품 창 정리
-	assert(hud2.open_action_toast() and is_equal_approx(hud2._action_toast_panel.anchor_left, 1.0), "액션 패널은 우측에 고정되어야 함")
-	assert(hud2._top_bar_panel.visible and hud2._top_bar_panel.offset_right <= hud2._last_responsive_metrics["viewport_size"].x + hud2._action_toast_panel.offset_left, "우측 패널이 열려도 로그 바는 겹치지 않는 폭으로 남아야 함")
-	assert(hud2.open_backpack_modal() and not hud2._action_toast_panel.visible, "배낭이 열리면 액션 패널은 잠시 숨겨져야 함")
-	hud2.close_backpack_modal()
-	assert(hud2.is_action_toast_open(), "배낭을 닫으면 액션 패널이 다시 보여야 함")
+	hud2.toggle_action_info("collect_water")
+	assert(hud2.is_action_info_open() and hud2._left_panel.visible and hud2._action_info_box.visible and not hud2._tile_info_box.visible and hud2._action_info_labels["name"].text == "채수" and hud2._action_info_labels["state"].text.contains(hud2._action_rows["collect_water"]["reason"]), "느낌표를 누르면 정보창에 행동 설명이 나와야 함")
+	hud2.toggle_action_info("collect_water")
+	assert(not hud2.is_action_info_open() and hud2._tile_info_box.visible and not hud2._action_info_box.visible, "다시 누르면 타일 정보로 돌아가야 함")
+	hud2.set_legacy_inspector_visible(false)
+	hud2.toggle_action_info("forage")
+	assert(hud2._left_panel.visible, "타일 정보창을 꺼 두어도 행동 설명은 보여야 함")
+	hud2._on_map_tile_clicked(Vector2i.ZERO)
+	assert(not hud2.is_action_info_open() and not hud2._left_panel.visible, "칸을 누르면 설명이 닫혀야 함")
+	hud2.set_legacy_inspector_visible(true)
+	hud2.toggle_action_info("forage")
 	assert(hud2.present_map_event(forage.roll_map_event_offer(Vector2i.ZERO, &"move", &"radio_clue", 1.0)), "이벤트 제시 실패")
-	assert(hud2._event_choice_box.visible and not hud2._action_toast_panel.visible and hud2._action_toast_button.disabled and hud2._dock_end_turn_button.disabled and hud2._backpack_button.disabled, "이벤트 중에는 액션 패널이 비켜나고 행동이 잠겨야 함")
-	assert(hud2._event_choice_box.find_child("CornerCloseButton", true, false) == null and not hud2.toggle_action_toast() and hud2.has_pending_map_event(), "강제 이벤트는 선택 전까지 닫거나 액션 패널로 바꿀 수 없어야 함")
+	assert(hud2._event_choice_box.visible and not hud2.is_action_info_open() and hud2._forage_button.disabled and hud2._console_menu_button.disabled and hud2._dock_end_turn_button.disabled and hud2._backpack_button.disabled, "이벤트 중에는 행동 설명이 닫히고 행동이 잠겨야 함")
+	assert(hud2._event_choice_box.find_child("CornerCloseButton", true, false) == null and hud2.has_pending_map_event(), "강제 이벤트는 선택 전까지 닫을 수 없어야 함")
 	hud2.trigger_resolve_map_event(&"safe")
-	assert(not hud2.has_pending_map_event() and hud2._is_event_result_visible() and not hud2._action_toast_panel.visible, "이벤트 결과가 표시되어야 함")
-	hud2._on_action_toast_button_pressed()
-	assert(not hud2._is_event_result_visible() and hud2.is_action_toast_open(), "결과를 닫으면 열어 둔 액션 패널이 복원되어야 함")
-	(hud2._action_toast_panel.find_child("CornerCloseButton", true, false) as Button).pressed.emit()
-	assert(not hud2.is_action_toast_open() and hud2._top_bar_panel.visible, "X로 닫으면 로그 바가 복원되어야 함")
+	assert(not hud2.has_pending_map_event() and hud2._is_event_result_visible(), "이벤트 결과가 표시되어야 함")
+	hud2._on_combat_popup_close_pressed()
+	assert(not hud2._is_event_result_visible() and hud2._top_bar_panel.visible and not hud2._console_menu_button.disabled, "결과를 닫으면 로그 바와 메뉴가 돌아와야 함")
 	# 34) V2-14: 마커 = 실제 이벤트, 안개 비공개, 소진 표시, 선택지별 효과 분리, 세이브 왕복·구버전 폴백
 	gs.reset_state(false)
 	forage.reset_traces()
@@ -2440,8 +2440,8 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud2.close_main_menu()
 	for combat_card: String in ["bandage", "bandage", "smoke_bomb"]:
 		gs.add_card(forage._build_item_card(combat_card, []))
-	assert(hud2.open_action_toast(), "액션 패널 열기 실패")
-	assert(hud2.start_manual_combat([{"preset": &"zombie"}, {"preset": &"zombie"}, {"preset": &"feral_dog"}], false, "전투 UI 검사", 5) and not hud2.is_action_toast_open() and not hud2.open_action_toast(), "전투 중에는 우측 액션 패널이 닫혀 있어야 함")
+	hud2.toggle_action_info("forage")
+	assert(hud2.start_manual_combat([{"preset": &"zombie"}, {"preset": &"zombie"}, {"preset": &"feral_dog"}], false, "전투 UI 검사", 5) and not hud2.is_action_info_open(), "전투가 시작되면 행동 설명이 닫혀야 함")
 	var ui_sess = hud2.get_active_combat_session()
 	hud2.select_combat_target(0)
 	var dog_dmg: String = hud2._combat_hit_chance_label.text
@@ -2462,8 +2462,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	hud2._refresh_manual_combat_ui()
 	assert(not hud2._combat_turn_order_label.text.contains("좀비 1"), "처치된 적은 턴 순서에서 빠져야 함")
 	hud2.close_manual_combat(true)
-	assert(hud2.is_action_toast_open(), "전투가 끝나면 접어 둔 액션 패널이 돌아와야 함")
-	hud2.close_action_toast()
+
 	gs.set_difficulty(&"hardcore")
 	# 38) HUD 개편: 클릭 팝오버 토글/전환/ESC·바깥 클릭 닫기, 툴팁 제거, 조각 유무별 스타일
 	gs.add_active_effect("hud_test", "푹 쉼", &"buff", 3, "휴식 보너스")
@@ -2696,23 +2695,77 @@ func _test_fixed_ribbon_and_action_rows(gs_script: GDScript, hud_script: GDScrip
 	hud.toggle_info_popover("vital:hp")
 	hud.apply_responsive_layout(Vector2(1152, 648))
 
-	assert(hud.open_action_toast(), "액션 패널 열기 실패")
-	assert(not hud._wash_button.visible and hud._collect_water_button.visible, "씻기는 행동 목록에 나오지 않아야 함")
-	var expected: Dictionary = {"ko": ["채집", "채수", "모닥불 설치"], "en": ["Forage", "Collect Water", "Set Campfire"], "ja": ["採集", "水くみ", "焚き火を設置"]}
+	# 에너지 바: 숫자와 같은 비율로 차고, 위험한 칸만 느리게 깜빡인다. 연출을 줄이면 깜빡이지 않는다
+	assert(is_equal_approx(hud._ribbon_cells["hp"]["fill"].anchor_right, 0.09), "막대는 체력 비율과 같아야 함")
+	root.add_child(hud)
+	hud.set_process(false)
+	hud._user_settings["reduce_motion"] = false
+	hud._set_ribbon_value("hp", 9, 100)
+	hud._set_ribbon_value("hunger", 45, 100)
+	assert(hud.is_vital_blinking("hp") and not hud.is_vital_blinking("hunger"), "위험한 수치만 깜빡여야 함")
+	hud._user_settings["reduce_motion"] = true
+	hud._apply_motion_setting()
+	assert(not hud.is_vital_blinking("hp") and hud._ribbon_cells["hp"]["holder"].modulate.a == 1.0, "연출을 줄이면 깜빡이지 않아야 함")
+	hud._user_settings["reduce_motion"] = false
+	hud._apply_motion_setting()
+	hud._set_ribbon_value("hp", 80, 100)
+	assert(not hud.is_vital_blinking("hp"), "회복하면 깜빡임이 멈춰야 함")
+	root.remove_child(hud)
+	hud.apply_responsive_layout(Vector2(1152, 648))
+	hud.refresh_from_state()
+
+	# 행동 카드: 할 수 있는 것이 앞에 오고, 다 들어가지 않으면 화살표로 다음 쪽을 본다
+	assert(not hud.is_action_shown("wash") and hud.get_action_order() == (["forage", "collect_water", "campfire"] as Array[String]), "씻기는 나오지 않고, 할 수 있는 채집이 맨 앞이어야 함: %s" % [hud.get_action_order()])
+	gs.add_card({"id": "branch"}, true)
+	gs.add_card({"id": "branch"}, true)
+	hud.refresh_from_state()
+	assert(hud.get_action_order() == (["forage", "campfire", "collect_water"] as Array[String]) and not hud._action_page_button.visible, "할 수 있게 된 행동이 앞으로 와야 함: %s" % [hud.get_action_order()])
+	for action_id: String in hud._action_rows:
+		hud._set_action_shown(action_id, true)
+	hud._layout_action_bar()
+	var seen: Dictionary = {}
+	var pages: int = int(hud._action_page_label.text.get_slice("/", 1))
+	assert(hud._action_page_button.visible and pages >= 2, "많으면 화살표가 나와야 함")
+	for page: int in range(pages):
+		assert(hud._action_page_label.text == "%d/%d" % [page + 1, pages], "쪽 번호 불일치")
+		assert(hud._bottom_action_panel.get_combined_minimum_size().x <= 1152.0 - 16.0, "행동 카드가 화면을 넘으면 안 됨: %s" % hud._bottom_action_panel.get_combined_minimum_size())
+		for action_id: String in hud._action_rows:
+			if hud._action_rows[action_id]["button"].visible:
+				seen[action_id] = true
+		hud._action_page_button.pressed.emit()
+	assert(seen.size() == hud._action_rows.size() and hud._action_page_label.text.begins_with("1/"), "넘기면 모든 행동이 나오고 처음으로 돌아와야 함")
+	gs.clear_cards()
+	hud.refresh_from_state()
+	var red: Color = hud_script.ACTION_TOKEN_RED
+	var get_token_color: Callable = func(action_id: String) -> Color: return (hud._action_rows[action_id]["token"].get_theme_stylebox("panel") as StyleBoxFlat).bg_color
+	assert(get_token_color.call("forage") == hud_script.ACTION_TOKEN_BLUE and (hud._action_rows["forage"]["ap"] as Label).text == "1 AP", "낼 수 있는 행동력은 파란 토큰이어야 함")
+	gs.consume_ap(gs.current_ap)
+	hud.refresh_from_state()
+	assert(get_token_color.call("forage") == red and get_token_color.call("overtime") == red, "모자란 행동력과 체력 비용은 빨간 토큰이어야 함")
+
+	var expected: Dictionary = {"ko": ["채집", "채수", "모닥불"], "en": ["Forage", "Get water", "Campfire"], "ja": ["採集", "水くみ", "焚き火"]}
 	for code: String in expected:
 		hud.set_locale_code(code)
 		var names: Array = []
 		for action_id: String in ["forage", "collect_water", "campfire"]:
 			names.append((hud._action_rows[action_id]["name"] as Label).text)
-			assert((hud._action_rows[action_id]["button"] as Button).custom_minimum_size.y >= 48.0, "행동 행은 48px 이상이어야 함")
-		assert(names == expected[code] and hud.is_action_toast_open(), "%s: 열린 패널의 행동 이름이 바로 바뀌어야 함 %s" % [code, names])
+			assert((hud._action_rows[action_id]["button"] as Button).custom_minimum_size.y >= 48.0, "행동 카드는 48px 이상이어야 함")
+		assert(names == expected[code], "%s: 행동 이름이 바로 바뀌어야 함 %s" % [code, names])
+		var name_font: Font = (hud._action_rows["forage"]["name"] as Label).get_theme_font("font")
+		for action_id: String in hud._action_rows:
+			if action_id == "wash":
+				continue
+			for variant: String in [action_id] + ({"trap": ["trap_pick"], "campfire": ["warm_up"]}.get(action_id, []) as Array):
+				assert(gs_script.I18N_TABLE[code].has("ui.action.desc.%s" % variant), "%s 설명 누락: %s" % [code, variant])
+				var short_name: String = gs_script.I18N_TABLE[code]["ui.action.short.%s" % variant]
+				assert(name_font.get_string_size(short_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 18).x <= 100.0, "%s 카드 이름이 잘림: %s" % [code, short_name])
 	hud.set_locale_code("ko")
 	for code: String in ["ko", "en", "ja"]:
 		var table: Dictionary = gs_script.I18N_TABLE[code]
 		for key: String in gs_script.I18N_TABLE["ko"]:
 			assert(table.has(key), "%s 번역 누락: %s" % [code, key])
 
-	assert(hud._campfire_button.disabled and (hud._action_rows["campfire"]["reason"] as Label).text == "나뭇가지 2개 또는 성냥+나뭇가지", "실행할 수 없는 행은 잠기고 이유를 보여야 함")
+	assert(hud._campfire_button.disabled and hud._action_rows["campfire"]["reason"] == "나뭇가지 2개 또는 성냥+나뭇가지", "실행할 수 없는 행은 잠기고 이유를 보여야 함")
 	gs.current_ap = gs.max_ap
 	hud.refresh_from_state()
 	var ap_before: int = gs.current_ap
@@ -3319,13 +3372,13 @@ func _test_bag_limits_and_overflow(gs_script: GDScript, hud_script: GDScript, fo
 		gs.add_card({"id": "stone"})
 	assert(not hud.is_bag_highlighted(), "한 칸이 남으면 깜빡이지 않아야 함")
 	gs.add_card({"id": "spear", "durability": 9})
-	assert(hud.is_bag_highlighted() and gs.can_move_with_inventory() and hud._backpack_button.get_theme_color("font_color") != hud_script.COLOR_WARN, "가득 차면 깜빡이되 숫자는 아직 빨갛지 않아야 함")
+	assert(hud.is_bag_highlighted() and gs.can_move_with_inventory() and hud._bag_count_label.get_theme_color("font_color") != hud_script.COLOR_WARN, "가득 차면 깜빡이되 숫자는 아직 빨갛지 않아야 함")
 	var limit: int = gs.get_card_limit()
 	assert(hud.present_loot_offer([{"id": "canned_food"}, {"id": "bandage"}], "전투"), "전리품 창이 떠야 함")
 	assert(hud._loot_capacity_label.text.contains("이동 불가"), "넘친다는 이유를 미리 보여야 함")
 	hud._on_loot_accept_pressed()
 	assert(gs.get_card_count() == limit + 2 and not hud.is_loot_dialog_visible(), "가득 차도 전리품을 모두 담아야 함")
-	assert(hud.is_bag_highlighted() and hud._backpack_button.get_theme_color("font_color") == hud_script.COLOR_WARN, "넘치면 숫자가 빨개야 함")
+	assert(hud.is_bag_highlighted() and hud._bag_count_label.get_theme_color("font_color") == hud_script.COLOR_WARN, "넘치면 숫자가 빨개야 함")
 	assert(hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud._backpack_weight_label.get_theme_color("font_color") == hud_script.COLOR_WARN, "가방 창의 숫자도 빨개야 함")
 	hud.close_backpack_modal()
 	var forage = forage_script.new(grid, gs, 3)
@@ -3359,7 +3412,7 @@ func _test_bag_limits_and_overflow(gs_script: GDScript, hud_script: GDScript, fo
 	while gs.get_card_count() > limit:
 		assert(hud.trigger_discard_selected_card(0)["ok"], "넘친 가방에서 버릴 수 있어야 함")
 	hud.close_backpack_modal()
-	assert(hud._backpack_button.get_theme_color("font_color") != hud_script.COLOR_WARN and grid.try_move_to(Vector2i(1, 0), gs), "한도까지 줄이면 다시 움직일 수 있어야 함")
+	assert(hud._bag_count_label.get_theme_color("font_color") != hud_script.COLOR_WARN and grid.try_move_to(Vector2i(1, 0), gs), "한도까지 줄이면 다시 움직일 수 있어야 함")
 	gs.remove_card_at(0)
 	assert(not hud.is_bag_highlighted(), "한도 아래로 내려가면 깜빡임이 멈춰야 함")
 	_free_board(board)
@@ -3703,18 +3756,16 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.refresh_from_state()
 	assert(hud.get_ribbon_text("body_temp") == "33.8!" and not hud._top_temp_label.text.contains("체온") and hud._ribbon_gauge_row.get_child_count() == 6, "체온은 오른쪽 수치 칸에 있어야 함")
 
-	# B-4: 행동력 표시와 턴 종료는 하단 버튼 하나에 있고, 액션 창이 열려 있어도 쓸 수 있다
+	# B-4: 행동력 표시와 턴 종료는 하단 버튼 하나에 있다
 	gs.reset_state(false)
 	hud.refresh_from_state()
-	hud.toggle_action_toast()
-	assert(hud.is_action_toast_open() and hud._dock_end_turn_button.is_visible_in_tree() and not hud._dock_end_turn_button.disabled, "액션 창이 열려도 턴 종료 버튼이 보여야 함")
+	assert(hud._dock_end_turn_button.is_visible_in_tree() and not hud._dock_end_turn_button.disabled, "턴 종료 버튼이 보여야 함")
 	assert(not hud._ribbon_ap_box.visible and hud._dock_ap_label.text == "4/4 AP" and hud._dock_end_turn_label.text == "턴 종료" and not hud.is_end_turn_highlighted(), "지도에서는 하단 버튼에만 행동력이 나와야 함")
 	hud._dock_end_turn_button.pressed.emit()
 	assert(hud.is_end_turn_confirm_visible() and gs.day == 1, "행동력이 남으면 확인 창이 떠야 함")
 	hud.cancel_end_turn_dialog()
-	hud.open_action_toast()
 	gs.consume_ap(gs.current_ap)
-	assert(hud.is_action_toast_open() and hud.is_end_turn_highlighted() and hud._dock_ap_label.text == "0/4 AP" and hud._dock_end_turn_label.text == "다음 날로", "행동력 0이면 하단 버튼이 강조되어야 함")
+	assert(hud.is_end_turn_highlighted() and hud._dock_ap_label.text == "0/4 AP" and hud._dock_end_turn_label.text == "다음 날로", "행동력 0이면 하단 버튼이 강조되어야 함")
 	hud.open_backpack_modal()
 	assert(hud._ribbon_ap_box.visible and hud._ribbon_ap_label.text == "0/4 AP", "가방에서는 왼쪽 탭 아래에 행동력이 나와야 함")
 	assert(hud._ribbon_ap_box.get_parent() == hud._backpack_rail and hud._top_unified_status_box.visible and hud._ribbon_effects_col.visible and hud._top_vitals_ribbon_panel.custom_minimum_size.y == hud._get_ribbon_height(), "가방을 열어도 상단 바는 게임 화면과 같아야 함")
@@ -3723,7 +3774,6 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud._dock_end_turn_button.pressed.emit()
 	assert(gs.day == 2 and not hud.is_end_turn_highlighted(), "행동력이 0이면 확인 없이 다음 날로 가고 강조가 꺼져야 함")
 	hud.close_sleep_summary_modal()
-	hud.close_action_toast()
 
 	# B-5: 가방 설명에 중복 수치가 없다
 	gs.add_card({"id": "bandage"}, true)
@@ -3854,7 +3904,7 @@ func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
 			var offer: Dictionary = forage.roll_map_event_offer(Vector2i.ZERO, &"move", event_id)
 			offer["check_options"]["forced_die"] = die
 			hud.present_map_event(offer)
-			assert(hud._event_choice_views.keys().all(func(key: StringName) -> bool: return _get_label_texts(hud._event_choice_views[key]["detail"]).contains("목표 %d" % int(offer["check_options"]["dc"])) == (key == &"risky")), "%s 선택지에 판정 구성이 보여야 함" % event_id)
+			assert(hud._event_choice_views.keys().all(func(key: StringName) -> bool: return str(hud._build_event_chance_popover(key).get("value", "")).contains("목표 %d" % int(offer["check_options"]["dc"])) == (key == &"risky")), "%s 성공률을 누르면 판정 구성이 보여야 함" % event_id)
 			var res: Dictionary = hud.trigger_resolve_map_event(&"risky")
 			assert(bool(res["check_failed"]) == (die == 1), "%s 주사위 %d 판정 결과 불일치" % [event_id, die])
 			assert(bool(res["combat_triggered"]) == (die == 1 and [&"checkpoint", &"hunting_trail", &"raider_stash", &"stray_dog", &"cry_for_help", &"stranger_revenge", &"backpack_owner", &"raider_meeting", &"raider_hunt"].has(event_id)), "%s 전투 전환 조건 불일치" % event_id)
@@ -3874,7 +3924,9 @@ func _test_event_checks(gs_script: GDScript, hud_script: GDScript) -> void:
 	var pried: Dictionary = forage.roll_check(&"abandoned_car", car, gs)
 	assert(int(pried["tool_bonus"]) == 3 and pried["breakdown"]["tool_source"] == "crowbar" and bool(pried["success"]), "지렛대 +3 하나만 더해져야 함")
 	hud.present_map_event(forage.roll_map_event_offer(Vector2i.ZERO, &"move", &"abandoned_car"))
-	assert(_get_label_texts(hud._event_choice_views[&"risky"]["root"]).contains("주사위 + 근력(+2) + 지렛대(+3) / 목표 7"), "판정 문구 불일치: %s" % _get_label_texts(hud._event_choice_views[&"risky"]["root"]))
+	assert(hud.toggle_info_popover("event_chance:risky") and hud._popover_value_label.text == "주사위 + 근력(+2) + 지렛대(+3) / 목표 7" and hud.has_pending_map_event(), "성공률을 누르면 선택하지 않고 계산만 보여야 함: %s" % hud._popover_value_label.text)
+	assert(hud._get_event_winning_dice(hud._pending_map_event, &"risky") == PackedStringArray(["2", "3", "4", "5", "6"]), "성공하는 눈이 실제 판정과 같아야 함: %s" % [hud._get_event_winning_dice(hud._pending_map_event, &"risky")])
+	hud.close_info_popover()
 	assert(forage_script.get_event_check_options(&"well_spring")["bonus_items"]["grappling_hook"] == 2 and not forage_script.get_event_check_options(&"abandoned_car")["bonus_items"].has("grappling_hook"), "갈고리 보정은 민첩·손재주 판정에만 있어야 함")
 	hud.free()
 	gs.free()
@@ -4288,9 +4340,10 @@ func _test_mockup_windows(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud._dock_end_turn_button.pressed.emit()
 	assert(not hud.is_end_turn_confirm_visible() and gs.current_ap == 4, "턴 종료 버튼을 다시 누르면 팝업이 닫혀야 함")
 	hud._dock_end_turn_button.pressed.emit()
-	assert(hud.is_end_turn_confirm_visible() and hud.open_action_toast() and not hud.is_end_turn_confirm_visible(), "행동 팝업을 열면 턴 종료 팝업은 닫혀야 함")
+	hud._show_action_result_feedback("채집", true, "시험")
+	assert(hud._action_result_banner.visible and not hud.is_end_turn_confirm_visible(), "결과 배너가 뜨면 턴 종료 팝업은 닫혀야 함")
 	hud._dock_end_turn_button.pressed.emit()
-	assert(hud.is_end_turn_confirm_visible() and not hud.is_action_toast_open(), "두 팝업은 하나만 열려야 함")
+	assert(hud.is_end_turn_confirm_visible() and not hud._action_result_banner.visible, "둘은 하나만 떠야 함")
 	hud.open_backpack_modal()
 	assert(not hud.is_end_turn_confirm_visible(), "다른 창이 열리면 턴 종료 팝업은 닫혀야 함")
 	hud.close_backpack_modal()
@@ -4304,7 +4357,10 @@ func _test_mockup_windows(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.set_locale_code("en")
 	assert(hud._console_menu_title_label.text == "Menu · Settings", "언어를 바꾸면 열린 메뉴도 바뀌어야 함")
 	hud.set_locale_code("ko")
-	hud.close_console_menu_modal()
+	assert(not hud._console_menu_save_load_button.visible and hud.open_save_load_modal(), "저장 칸 버튼만 숨기고 기능은 남아야 함")
+	hud.close_save_load_modal()
+	hud._console_menu_close_button.pressed.emit()
+	assert(not hud.is_console_menu_open(), "계속하기를 누르면 메뉴가 닫혀야 함")
 
 	# 가방: 왼쪽은 스탯 6개·파생 4개·장비 3줄, 모든 글자 18 이상, 내용이 화면 안에 들어간다
 	gs.apply_stat_modifier("agility", 1)
@@ -4416,7 +4472,7 @@ func _test_screen_language(gs_script: GDScript, hud_script: GDScript) -> void:
 			leftovers.append("%s: %s" % [node.name, text.left(60)])
 	assert(leftovers.is_empty(), "한국어 화면에 영어가 남음: %s" % ["\n".join(leftovers)])
 	hud.set_locale_code("en")
-	assert([hud._console_menu_button.text, hud._combat_attack_button.text, hud._combat_flee_button.text, hud._loot_accept_button.text] == ["Menu", "Attack (dice)", "Flee (dice)", "🎒  Take all"] and hud._combat_turn_prompt_label.text.begins_with("Your turn"), "언어를 바꾸면 이미 만든 버튼도 바뀌어야 함")
+	assert([hud._console_menu_button.tooltip_text, hud._combat_attack_button.text, hud._combat_flee_button.text, hud._loot_accept_button.text] == ["Menu", "Attack (dice)", "Flee (dice)", "🎒  Take all"] and hud._combat_turn_prompt_label.text.begins_with("Your turn"), "언어를 바꾸면 이미 만든 버튼도 바뀌어야 함")
 	hud.set_locale_code("ko")
 	assert(hud._combat_attack_button.text == "공격 (주사위)", "한국어로 되돌아와야 함")
 	for button: Button in [hud._combat_attack_button, hud._combat_use_item_button, hud._combat_flee_button, hud._world_seed_random_button]:
@@ -4967,7 +5023,7 @@ func _test_hunting(gs_script: GDScript, hud_script: GDScript) -> void:
 			assert(not hud.has_pending_map_event() and grid.try_move_to(path[i], gs), "추적 이동 실패")
 			if i == path.size() - 2:
 				assert(grid.last_track_step == &"near" and grid.get_tile_summary(path[-1])["animal"]["state"] == &"animal", "바로 앞에서는 동물이 보여야 함")
-		assert(hud.has_pending_map_event() and _get_label_texts(hud._event_choice_views[&"risky"]["root"]).contains("목표 %d" % spec["dc"]), "동물이 있는 칸에서 사냥 창이 열려야 함")
+		assert(hud.has_pending_map_event() and str(hud._build_event_chance_popover(&"risky").get("value", "")).contains("목표 %d" % spec["dc"]), "동물이 있는 칸에서 사냥 창이 열려야 함")
 		var before: int = gs.stress
 		hud._pending_map_event["check_options"]["forced_die"] = row[2]
 		var res: Dictionary = hud.trigger_resolve_map_event(row[1])
@@ -6429,7 +6485,7 @@ func _test_traces_and_noise(gs_script: GDScript, hud_script: GDScript) -> void:
 	grid.set_tile_poi(here, &"hospital")
 	gs.refill_ap()
 	hud.refresh_from_state()
-	assert((hud._action_rows["deep_search"]["reason"] as Label).text == "흔적 +1 · 소음 6", "누르기 전에 흔적과 소음이 보여야 함: %s" % (hud._action_rows["deep_search"]["reason"] as Label).text)
+	assert(hud._action_rows["deep_search"]["reason"] == "흔적 +1 · 소음 6", "누르기 전에 흔적과 소음이 보여야 함: %s" % hud._action_rows["deep_search"]["reason"])
 	var deep: Dictionary = foraging.deep_search_tile(here, gs, 6)
 	assert(foraging.traces == 1 and deep["noise"]["size"] == 6 and (deep["noise"]["enemy"] as Dictionary).is_empty() and grid.get_hostile_count() == (deep["spawned"] as Array).size(), "심층 수색은 두 벌을 함께 크게 주면 안 됨")
 
@@ -6890,7 +6946,7 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 		hud.present_map_event(offer)
 		var chance: Label = hud._event_choice_views[&"risky"]["chance"]
 		assert(chance.visible and chance.text == "성공 %d%%" % expected and not hud._event_choice_views[&"safe"]["chance"].visible, "성공 확률 표시 불일치: %s" % chance.text)
-		assert(chance.get_parent() == hud.get_event_choice_button(&"risky").get_parent().get_parent(), "확률은 버튼 바로 옆에 있어야 함")
+		assert(hud._event_choice_views[&"risky"]["root"].is_ancestor_of(chance) and hud.get_event_choice_button(&"risky").get_parent() == hud._event_choice_views[&"risky"]["root"], "확률은 버튼 안에 있어야 함")
 		hud._clear_pending_map_event()
 	for spec: Array in [[29, hud_script.COLOR_WARN], [30, hud_script.COLOR_TEXT], [69, hud_script.COLOR_TEXT], [70, hud_script.COLOR_OK]]:
 		assert(hud_script.get_event_chance_color(spec[0]) == spec[1], "확률 색 경계 불일치: %s" % [spec])
@@ -7072,7 +7128,7 @@ func _test_event_choices(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud._clear_pending_map_event()
 	hud.present_map_event(forage.roll_map_event_offer(here, &"move", &"radio_clue"))
 	var repair_text: String = _get_label_texts(hud._event_choice_views[&"repair"]["root"])
-	assert(repair_text.contains("덕트 테이프 -1 (보유 0)") and repair_text.contains("부족: 덕트 테이프 0/1") and hud._event_choice_views.size() == 3, "물건 비용 표시 불일치: %s" % repair_text)
+	assert(repair_text.contains("덕트 테이프 -1 (보유 0)") and not repair_text.contains("부족: 덕트 테이프") and hud._event_choice_views.size() == 3, "물건 비용 표시 불일치: %s" % repair_text)
 	hud._clear_pending_map_event()
 
 	# 함정: 지도와 칸으로 정해져 다시 물어도 같고, 전체로 보면 적힌 확률에 가깝다
@@ -7112,7 +7168,7 @@ func _test_event_choices(gs_script: GDScript, hud_script: GDScript) -> void:
 			var gamble: Dictionary = choices[&"gamble"]
 			assert((gamble["reward"]["cards"] as Array).size() > (choices[&"risky"]["reward"]["cards"] as Array).size() and float(gamble["relic"]) > float(choices[&"risky"].get("relic", 0.0)), "%s 도박 보상이 더 커야 함" % event_id)
 			var view: Dictionary = hud._event_choice_views[&"gamble"]
-			assert(view["chance"].text == "성공 %d%%" % roundi((11 - int(gamble["dc"])) * 100.0 / 6.0) and _get_label_texts(view["detail"]).contains("목표 %d" % int(gamble["dc"])) and _get_label_texts(view["detail"]).contains(str(gamble["fail"]["hp"])), "%s 도박 표시 불일치: %s %s" % [event_id, view["chance"].text, _get_label_texts(view["detail"])])
+			assert(view["chance"].text == "성공 %d%%" % roundi((11 - int(gamble["dc"])) * 100.0 / 6.0) and str(hud._build_event_chance_popover(&"gamble")["value"]).contains("목표 %d" % int(gamble["dc"])) and _get_label_texts(view["detail"]).contains(str(gamble["fail"]["hp"])), "%s 도박 표시 불일치: %s %s" % [event_id, view["chance"].text, _get_label_texts(view["detail"])])
 			var spot: Vector2i = here
 			while forage.is_event_trapped(event_id, &"gamble", spot):
 				spot.x += 1

@@ -51,6 +51,21 @@ func _draw() -> void:
 			draw_colored_polygon(PackedVector2Array([Vector2(12, 2.5), Vector2(22.5, 21), Vector2(1.5, 21)]), ink)
 			_line([Vector2(12, 9), Vector2(12, 15)], Color(1, 0.98, 0.92))
 			draw_circle(Vector2(12, 18), 1.3, Color(1, 0.98, 0.92))
+		&"info":
+			draw_arc(Vector2(12, 12), 9.5, 0, TAU, 32, ink, 2.2, true)
+			_line([Vector2(12, 11), Vector2(12, 17.5)], ink, 2.8)
+			draw_circle(Vector2(12, 7.2), 1.8, ink, true, -1.0, true)
+		&"alert":
+			draw_circle(Vector2(12, 12), 11, BRASS_LIGHT, true, -1.0, true)
+			draw_arc(Vector2(12, 12), 10.2, 0, TAU, 32, ink, 1.8, true)
+			_line([Vector2(12, 6), Vector2(12, 13.5)], ink, 3.2)
+			draw_circle(Vector2(12, 17.4), 1.9, ink, true, -1.0, true)
+		&"gear":
+			for i: int in range(8):
+				var tooth: Vector2 = Vector2.from_angle(TAU * i / 8.0)
+				_line([Vector2(12, 12) + tooth * 7.0, Vector2(12, 12) + tooth * 11.0], ink, 4.2)
+			draw_arc(Vector2(12, 12), 6.2, 0, TAU, 32, ink, 4.4, true)
+		&"down": _line([Vector2(4, 8), Vector2(12, 16.5), Vector2(20, 8)], ink, 3.4)
 		&"steps":
 			for foot: Array in [[Vector2(7, 14), -0.15], [Vector2(16.5, 9), 0.15]]:
 				_ellipse(foot[0] + Vector2(0, -3), Vector2(3.2, 4.6), foot[1])
@@ -77,6 +92,9 @@ func _draw() -> void:
 			_box(Rect2(3, 4, 18, 16))
 			_box(Rect2(7, 8, 10, 7))
 			_line([Vector2(10, 11.5), Vector2(14, 11.5)])
+		&"folder":
+			_line([Vector2(3, 19), Vector2(3, 6), Vector2(9, 6), Vector2(11, 9), Vector2(20, 9), Vector2(20, 12)], ink, 2.0)
+			draw_colored_polygon(PackedVector2Array([Vector2(6, 12), Vector2(23, 12), Vector2(19.5, 20), Vector2(3, 20)]), ink)
 		&"globe":
 			draw_arc(Vector2(12, 12), 9, 0, TAU, 32, ink, 1.8, true)
 			_line([Vector2(3, 12), Vector2(21, 12)], ink, 1.5)
