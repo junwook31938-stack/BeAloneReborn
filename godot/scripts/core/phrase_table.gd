@@ -1033,7 +1033,7 @@ const PHRASES: Dictionary = {
 	"탄약 상자": ["Ammo Box", "弾薬箱"],
 	"변이 샘플": ["Mutation Sample", "変異サンプル"],
 	"배양 시약": ["Culture Reagent", "培養試薬"],
-	"향이 남은 인스턴트 커피. 정신력을 회복하고 목을 축입니다.": ["Instant coffee that still smells good. Restores Sanity and eases thirst.", "香りの残るインスタントコーヒー。精神力を少し回復し、のどを潤します。"],
+	"향이 남은 인스턴트 커피. 정신력을 회복하고 목을 축입니다.": ["Instant coffee that still smells good. Restores Sanity and eases thirst.", "香りの残るインスタントコーヒー。精神力を回復し、のどを潤します。"],
 	"낡은 소설책. 세 번에 나누어 읽으며 정신력을 회복합니다.": ["A worn novel. Read it in three sittings to restore Sanity.", "古びた小説。三回に分けて読み、精神力を回復します。"],
 	"혼자서도 즐길 수 있는 놀이 카드. 다섯 번 즐기면 너덜너덜해집니다.": ["Playing cards you can enjoy alone. They fall apart after five games.", "一人でも遊べるトランプ。五回遊ぶとぼろぼろになります。"],
 	"태엽을 감으면 노래가 흐릅니다. 정신력을 많이 회복하지만 소리가 나고, 네 번 쓰면 태엽이 끊어집니다.": ["Wind it up and it plays a tune. Restores plenty of Sanity but makes noise, and the spring snaps after four uses.", "ぜんまいを巻くと曲が流れます。精神力をかなり回復しますが音が出て、四回使うとぜんまいが壊れます。"],
