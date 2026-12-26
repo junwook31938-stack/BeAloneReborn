@@ -33,8 +33,8 @@ const RULES: Array[Array] = [
 	["res://assets/ui/bg_main_menu_b.png", 0, "배경"],
 	["res://assets/events/*.png", 0, "이벤트 그림"],
 ]
-# 손실 압축으로 담는 분류와 화질. 화면을 채우는 그림이라 무손실이면 APK에서 가장 큰 자리를 차지한다. 0.75는 종이 질감이 뭉개진다
-const LOSSY_QUALITY: Dictionary = {"이벤트 그림": 0.92}
+# 손실 압축으로 담는 분류와 화질. 무손실이면 APK에서 가장 큰 자리를 차지하는 두 묶음이다. 0.75는 종이와 풀밭의 질감이 뭉개진다
+const LOSSY_QUALITY: Dictionary = {"이벤트 그림": 0.92, "타일": 0.92}
 
 
 static func find_rule(path: String) -> Array:
