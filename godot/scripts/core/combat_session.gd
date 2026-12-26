@@ -1542,9 +1542,10 @@ func _setup_enemies(enemy_configs: Array) -> void:
 		enemies.append(e)
 
 
-## 좀비와 거구는 몸을 사리지 않는다. 나머지는 네 번에 한 번꼴로 방어 태세를 잡는다.
+## 좀비와 거구는 몸을 사리지 않는다. 나머지는 네 번에 한 번꼴로 방어 태세를 잡는다. 물지 않는 적은 물어뜯기 대신 보통 공격을 한다.
 func _pick_enemy_intent(enemy_id: StringName) -> StringName:
-	var intents: Array[StringName] = [DiceCombat.INTENT_STRIKE, DiceCombat.INTENT_HEAVY_STRIKE, DiceCombat.INTENT_BITE]
+	var third: StringName = DiceCombat.INTENT_BITE if DiceCombat.BITER_TYPES.has(enemy_id) else DiceCombat.INTENT_STRIKE
+	var intents: Array[StringName] = [DiceCombat.INTENT_STRIKE, DiceCombat.INTENT_HEAVY_STRIKE, third]
 	if not RELENTLESS_TYPES.has(enemy_id):
 		intents.append(DiceCombat.INTENT_GUARD)
 	return intents[_rng.randi_range(0, intents.size() - 1)]

@@ -1231,7 +1231,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.trap": "지금 있는 칸에 덫을 놓습니다. 밟은 적이 다칩니다. 덫을 알아보는 적은 피해 갑니다.",
 		"ui.action.desc.trap_pick": "놓아 둔 덫을 거두어 가방에 넣습니다.",
 		"ui.action.desc.burn_nest": "횃불로 좀비 둥지를 태워 없앱니다. 더는 좀비가 나오지 않고 주변도 덜 위험해집니다.",
-		"ui.action.desc.overtime": "행동력을 다 썼을 때 체력을 내고 행동력 1을 얻습니다. 여러 날 이어서 쓰면 체력이 더 많이 듭니다.",
+		"ui.action.desc.overtime": "체력을 내고 행동력 1을 더 얻습니다. 행동력이 남아 있어도 쓸 수 있습니다. 여러 날 이어서 쓰면 체력이 더 많이 듭니다.",
 		"ui.action.desc.trade": "이 칸에 있는 사람과 물건을 바꿉니다.",
 		"ui.action.desc.deep_search": "건물 안을 샅샅이 뒤져 물건을 많이 얻습니다. 한 곳에서 한 번만 할 수 있고 소리가 납니다.",
 		"ui.action.desc.radio": "통신탑을 켜 멀리까지 지도를 밝힙니다. 한 번만 쓸 수 있고 소리가 납니다.",
@@ -1266,7 +1266,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.missing_raw_meat": "생고기 필요",
 		"ui.reason.missing_polluted_water": "오염된 물 필요",
 		"ui.reason.missing_campfire": "나뭇가지 2개 또는 성냥+나뭇가지",
-		"ui.reason.overtime_has_ap": "행동력이 남아 있음",
 		"ui.reason.ap_full": "행동력이 가득함",
 		"ui.reason.overtime_used": "이번 턴에 이미 무리함",
 		"ui.reason.overtime_low_hp": "체력 부족",
@@ -2238,7 +2237,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.trap": "Set a trap on this tile. An enemy that steps on it is hurt. Some enemies notice traps and go around.",
 		"ui.action.desc.trap_pick": "Pick up your trap and put it back in the bag.",
 		"ui.action.desc.burn_nest": "Burn the zombie nest with a torch. No more zombies come from it and the area gets safer.",
-		"ui.action.desc.overtime": "When you are out of AP, spend HP to gain 1 AP. Doing it on days in a row costs more HP.",
+		"ui.action.desc.overtime": "Spend HP to gain 1 extra AP, even if you still have AP left. Doing it on days in a row costs more HP.",
 		"ui.action.desc.trade": "Swap items with the people on this tile.",
 		"ui.action.desc.deep_search": "Search the whole building for many items. It works once per place and makes noise.",
 		"ui.action.desc.radio": "Switch on the tower to reveal a wide area of the map. It works once and makes noise.",
@@ -2273,7 +2272,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.missing_raw_meat": "Need raw meat",
 		"ui.reason.missing_polluted_water": "Need polluted water",
 		"ui.reason.missing_campfire": "2 branches, or matches + branch",
-		"ui.reason.overtime_has_ap": "You still have AP",
 		"ui.reason.ap_full": "AP is full",
 		"ui.reason.overtime_used": "Already pushed on this turn",
 		"ui.reason.overtime_low_hp": "Not enough HP",
@@ -3245,7 +3243,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.trap": "今いるマスに罠を置きます。踏んだ敵が傷つきます。罠に気づく敵は避けて通ります。",
 		"ui.action.desc.trap_pick": "置いた罠を回収してバッグに戻します。",
 		"ui.action.desc.burn_nest": "たいまつでゾンビの巣を焼き払います。ゾンビが出なくなり、周囲の危険も下がります。",
-		"ui.action.desc.overtime": "行動力を使い切ったとき、体力を払って行動力を1得ます。何日も続けると体力が多くかかります。",
+		"ui.action.desc.overtime": "体力を払って行動力を1多く得ます。行動力が残っていても使えます。何日も続けると体力が多くかかります。",
 		"ui.action.desc.trade": "このマスにいる人と物を交換します。",
 		"ui.action.desc.deep_search": "建物の中をくまなく探して多くの物資を得ます。一か所で一度だけでき、音が出ます。",
 		"ui.action.desc.radio": "通信塔を起動して地図を広く明かします。一度だけ使え、音が出ます。",
@@ -3280,7 +3278,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.missing_raw_meat": "生肉が必要",
 		"ui.reason.missing_polluted_water": "汚染水が必要",
 		"ui.reason.missing_campfire": "小枝2本、またはマッチ+小枝",
-		"ui.reason.overtime_has_ap": "行動力が残っている",
 		"ui.reason.ap_full": "行動力が満タン",
 		"ui.reason.overtime_used": "このターンはもう無理をした",
 		"ui.reason.overtime_low_hp": "体力不足",
@@ -3750,7 +3747,7 @@ func _apply_cold_wave_chill(ap_spent: int) -> void:
 
 
 # ==============================================================================
-# 무리하기: 행동력이 0일 때 체력을 내고 AP 1을 더 얻는다. 연달은 턴에 쓰면 비용이 오르고, 한 턴 쉬면 처음 값으로 돌아온다
+# 무리하기: 체력을 내고 AP 1을 더 얻는다. 행동력이 남아 있어도 미리 쓸 수 있고, 이때만 최대치를 넘는다. 연달은 턴에 쓰면 비용이 오르고, 한 턴 쉬면 처음 값으로 돌아온다
 # ==============================================================================
 func _get_overtime_streak() -> int:
 	return overtime_streak if overtime_day >= day - 1 else 0
@@ -3769,8 +3766,6 @@ func get_overtime_block_reason() -> StringName:
 		return &"player_dead"
 	if is_victory():
 		return &"already_victory"
-	if current_ap > 0:
-		return &"overtime_has_ap"
 	if get_overtime_used_today() >= int(get_balance("overtime_per_turn")):
 		return &"overtime_used"
 	return &"" if hp > get_overtime_hp_cost() else &"overtime_low_hp"
@@ -3785,7 +3780,8 @@ func use_overtime() -> Dictionary:
 	overtime_used = get_overtime_used_today() + 1
 	overtime_day = day
 	apply_vital_deltas(-cost)
-	restore_ap(1)
+	current_ap += 1
+	ap_changed.emit(current_ap, max_ap)
 	return {"ok": true, "reason": &"", "hp_cost": cost, "next_hp_cost": get_overtime_hp_cost()}
 
 
@@ -3814,7 +3810,7 @@ func restore_ap(amount: int) -> void:
 		return
 	if amount == 0:
 		return
-	var next_ap: int = clampi(current_ap + amount, 0, max_ap)
+	var next_ap: int = maxi(current_ap, mini(current_ap + amount, max_ap)) # 무리해서 넘긴 행동력을 깎지 않는다
 	if next_ap != current_ap:
 		current_ap = next_ap
 		ap_changed.emit(current_ap, max_ap)
@@ -5260,7 +5256,9 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	var next_ending_achieved: bool = bool(data.get("ending_achieved", false))
 	var next_ending_reason: String = str(data.get("ending_reason", "")).strip_edges()
 	var next_max_ap: int = maxi(1, int(data.get("max_ap", next_preset["max_ap"])))
-	var next_current_ap: int = clampi(int(data.get("current_ap", next_max_ap)), 0, next_max_ap)
+	var saved_overtime: Array = data["overtime"] if data.get("overtime") is Array and (data["overtime"] as Array).size() == 3 else [0, 0, 0] # 구버전 세이브에는 없다
+	var ap_over: int = maxi(0, int(saved_overtime[1])) if int(saved_overtime[0]) == int(data.get("day", 1)) else 0 # 오늘 무리한 만큼은 최대치를 넘을 수 있다
+	var next_current_ap: int = clampi(int(data.get("current_ap", next_max_ap)), 0, next_max_ap + ap_over)
 
 	var vitals_src: Dictionary = data
 	if data.has("vitals"):
@@ -5432,7 +5430,6 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	light_move_day = maxi(0, int(data.get("light_move_day", 0)))
 	has_shelter = next_has_shelter
 	by_fire = false
-	var saved_overtime: Array = data["overtime"] if data.get("overtime") is Array and (data["overtime"] as Array).size() == 3 else [0, 0, 0] # 구버전 세이브에는 없다
 	overtime_day = maxi(0, int(saved_overtime[0]))
 	overtime_used = maxi(0, int(saved_overtime[1]))
 	overtime_streak = maxi(0, int(saved_overtime[2]))

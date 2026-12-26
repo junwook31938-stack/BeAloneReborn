@@ -2146,7 +2146,7 @@ func _get_campfire_plan() -> Dictionary:
 	return foraging.call("get_campfire_plan", _game_state) if foraging != null and _game_state != null and is_instance_valid(_game_state) else {"source": "", "recipe": &"", "ap_cost": 1}
 
 
-## 무리하기: 행동력이 0일 때 체력을 내고 행동력 1을 더 얻는다 (GameState.use_overtime)
+## 무리하기: 체력을 내고 행동력 1을 더 얻는다. 행동력이 남아 있어도 된다 (GameState.use_overtime)
 func trigger_overtime() -> Dictionary:
 	if _game_state == null or not is_instance_valid(_game_state) or has_pending_map_event() or is_manual_combat_active():
 		return {"ok": false, "reason": &"action_blocked"}
@@ -7589,6 +7589,8 @@ func _build_bottom_action_panel() -> void:
 
 	_collect_water_button = _add_action_row("collect_water", _on_collect_water_pressed, "res://art/items/water_bottle.png")
 	_overtime_button = _add_action_row("overtime", _on_overtime_pressed, "res://art/ui/icons/icon_hp.png")
+	_overtime_button.reparent(_dock_row, false) # 채집을 이어 누르다 잘못 누르지 않게 행동 줄에서 빼 턴 종료 오른쪽에 늘 둔다
+	_overtime_button.visible = true
 
 	_campfire_button = _add_action_row("campfire", _on_campfire_pressed, "res://art/items/campfire.png")
 	_cook_meat_button = _add_action_row("cook_meat", _on_campfire_recipe_pressed.bind("cook_meat"), "res://art/items/raw_meat.png")
@@ -7804,7 +7806,7 @@ func get_action_order() -> Array[String]:
 	var ready: Array[String] = []
 	var blocked: Array[String] = []
 	for action_id: String in _action_rows:
-		if is_action_shown(action_id):
+		if is_action_shown(action_id) and action_id != "overtime":
 			(blocked if (_action_rows[action_id]["button"] as Button).disabled else ready).append(action_id)
 	return ready + blocked
 
@@ -7820,7 +7822,7 @@ func _layout_action_bar() -> void:
 	var order: Array[String] = get_action_order()
 	var gap: float = float(_action_bar.get_theme_constant("separation"))
 	var room: float = _bottom_action_panel.custom_minimum_size.x - _bottom_action_panel.get_theme_stylebox("panel").get_minimum_size().x
-	room -= _backpack_button.custom_minimum_size.x + _dock_divider.custom_minimum_size.x + _dock_end_turn_button.get_combined_minimum_size().x + gap * 3.0
+	room -= _backpack_button.custom_minimum_size.x + _dock_divider.custom_minimum_size.x + _dock_end_turn_button.get_combined_minimum_size().x + _overtime_button.custom_minimum_size.x + gap * 4.0
 	if _dock_tent_button.visible:
 		room -= _dock_tent_button.get_combined_minimum_size().x + gap
 	var card_w: float = (_action_rows["forage"]["button"] as Button).custom_minimum_size.x
@@ -7833,6 +7835,8 @@ func _layout_action_bar() -> void:
 	_action_page_button.visible = has_pages
 	_action_page_label.text = "%d/%d" % [_action_page + 1, pages]
 	for action_id: String in _action_rows:
+		if action_id == "overtime":
+			continue # 턴 종료 오른쪽에 고정된 버튼
 		var index: int = order.find(action_id)
 		var button: Button = _action_rows[action_id]["button"]
 		button.visible = index >= 0 and index / per_page == _action_page
@@ -8641,7 +8645,7 @@ func _refresh_action_states(action_interactive: bool) -> void:
 	for action_id: String in CAMPFIRE_ACTIONS:
 		_set_action_shown(action_id, on_campfire)
 	_set_action_shown("burn_nest", _is_on_nest())
-	_set_action_shown("overtime", _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("use_overtime") and _get_current_ap() <= 0 and _is_player_alive())
+	_set_action_shown("overtime", _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("use_overtime"))
 	_set_action_shown("trade", not _get_current_trader().is_empty())
 	_set_action_shown("deep_search", SpecialTiles.can_deep_search(special))
 	_set_action_shown("radio", special == SpecialTiles.RADIO)
@@ -19411,8 +19415,8 @@ func _refresh_manual_combat_ui() -> void:
 	var p_max_hp: int = maxi(1, int(p_dict.get("max_hp", 100)))
 	_combat_player_piece_label.text = _tr("ui.combat.survivor", "생존자")
 	_set_combat_player_hp(p_hp, p_max_hp)
-	_combat_ap_gauge.segments = max_ap_val
-	_combat_ap_gauge.set_value(cur_ap, max_ap_val)
+	_combat_ap_gauge.segments = maxi(max_ap_val, cur_ap) # 무리해서 최대치를 넘었으면 칸도 늘린다
+	_combat_ap_gauge.set_value(cur_ap, maxi(max_ap_val, cur_ap))
 	_combat_ap_value_label.text = "%d/%d" % [cur_ap, max_ap_val]
 
 	# 적 1~N명 슬롯 재구성 (인원이 많으면 폭을 나눠 줄인다)

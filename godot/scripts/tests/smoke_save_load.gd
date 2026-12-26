@@ -2293,7 +2293,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert((hud2._ribbon_cells["infection"]["delta"] as Label).text != "+10" and hud2._left_panel.visible and hud2._top_bar_panel.visible, "배낭을 닫으면 미리보기가 지워지고 보드 패널이 복원되어야 함")
 	# 32) 배치 3: 하단 버튼 순서, X 닫기 버튼(잠금 모달 제외), 60/30% 색 임계치, 시작 시 패널 노출 기본값
 	assert(hud2.show_log_bar_on_start and hud2.show_tile_inspector_on_start, "로그 바·타일 정보창 시작 노출 기본값은 true여야 함")
-	assert(hud2._dock_row.get_children() == [hud2._backpack_button, hud2._dock_divider, hud2._action_bar, hud2._action_page_button, hud2._dock_tent_button, hud2._dock_end_turn_button], "하단은 가방/구분선/행동/더 보기/텐트/턴 종료 순서여야 함")
+	assert(hud2._dock_row.get_children() == [hud2._backpack_button, hud2._dock_divider, hud2._action_bar, hud2._action_page_button, hud2._dock_tent_button, hud2._dock_end_turn_button, hud2._overtime_button], "하단은 가방/구분선/행동/더 보기/텐트/턴 종료/무리하기 순서여야 함")
 	var bag_style: StyleBoxFlat = hud2._backpack_button.get_theme_stylebox("normal")
 	var card_style: StyleBoxFlat = hud2._forage_button.get_theme_stylebox("normal")
 	assert(bag_style.bg_color.get_luminance() < card_style.bg_color.get_luminance() - 0.3 and bag_style.corner_radius_top_left > card_style.corner_radius_top_left, "가방은 행동 카드와 색과 모양이 달라야 함")
@@ -6656,6 +6656,11 @@ func _test_threat_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 			var fight = session_script.new({}, foes, gs, count)
 			bonuses.append(fight.get_surround_bonus())
 			assert(fight.enemies.all(func(e: Dictionary) -> bool: return e["next_intent"] != DiceCombat.INTENT_GUARD), "좀비는 방어 태세를 잡지 않아야 함")
+			for kind: StringName in DiceCombat.ENEMY_PRESETS:
+				var intents: Dictionary = {}
+				for _i: int in 200:
+					intents[fight._pick_enemy_intent(kind)] = true
+				assert(intents.has(DiceCombat.INTENT_BITE) == (kind not in [&"raider", &"scavenger", &"armored_stalker"]), "사람은 물어뜯지 않고 좀비와 짐승은 물어뜯어야 함: %s" % kind)
 			if count == 2:
 				fight.enemies[0]["hp"] = 0
 				assert(fight.get_surround_bonus() == 0, "하나만 남으면 포위가 풀려야 함")
@@ -7712,10 +7717,24 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(grid.try_move_to(Vector2i.ZERO, gs) == false or gs.by_fire, "불로 돌아오면 다시 따뜻해야 함")
 	assert(CrisisSystem.describe(gs, CrisisSystem.get_crisis(gs, 15)).contains("체온 -0.3℃"), "한파 설명에 새 규칙이 있어야 함")
 
-	# 무리하기: 행동력 0, 턴당 한 번, 연달아 쓰면 비싸지고 한 턴 쉬면 되돌아온다
+	# 무리하기: 행동력이 남아도 최대치를 넘겨 얻고, 턴당 한 번, 연달아 쓰면 비싸지고 한 턴 쉬면 되돌아온다
 	gs.reset_state(false)
 	hud.refresh_from_state()
-	assert(gs.use_overtime()["reason"] == &"overtime_has_ap" and not hud._overtime_button.visible, "행동력이 남으면 쓸 수 없어야 함")
+	var full_ap: int = gs.max_ap
+	assert(hud._overtime_button.visible and not hud._overtime_button.disabled and hud._overtime_button.get_index() == hud._dock_end_turn_button.get_index() + 1 and not hud.get_action_order().has("overtime"), "무리하기는 행동 줄이 아니라 턴 종료 오른쪽에 늘 있어야 함")
+	assert(bool(hud.trigger_overtime()["ok"]) and gs.current_ap == full_ap + 1 and gs.hp == 80 and hud._dock_ap_label.text == "%d/%d AP" % [full_ap + 1, full_ap], "행동력이 가득해도 하나 더 얻어야 함")
+	assert(hud._overtime_button.visible and hud._overtime_button.disabled, "이번 턴에 썼으면 보이되 눌리지 않아야 함")
+	gs.restore_ap(1)
+	assert(gs.current_ap == full_ap + 1, "다른 회복이 넘긴 행동력을 깎거나 더 늘리면 안 됨")
+	var over_state = gs_script.new()
+	var over_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
+	assert(over_state.from_save_dict(over_save, false) and over_state.current_ap == full_ap + 1, "저장해도 넘긴 행동력이 남아야 함")
+	over_save.erase("overtime")
+	assert(over_state.from_save_dict(over_save, false) and over_state.current_ap == full_ap, "무리한 기록이 없으면 최대치까지여야 함")
+	over_state.free()
+	gs.advance_day()
+	assert(gs.current_ap == gs.max_ap and gs.get_overtime_block_reason() == &"", "다음 날에는 최대치로 돌아와야 함")
+	gs.reset_state(false)
 	gs.current_ap = 0
 	gs.hp = 100
 	hud.refresh_from_state()

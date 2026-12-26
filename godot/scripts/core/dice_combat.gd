@@ -27,6 +27,7 @@ const INTENT_STRIKE: StringName = &"strike"
 const INTENT_HEAVY_STRIKE: StringName = &"heavy_strike"
 const INTENT_BITE: StringName = &"bite"
 const INTENT_GUARD: StringName = &"guard"
+const BITER_TYPES: Array[StringName] = [&"zombie", &"infected_brute", &"feral_dog", &"pack_alpha"] # 물어뜯는 적. 사람과 갑옷을 입은 추적자는 물지 않는다
 
 const OUTCOME_ONGOING: StringName = &"ongoing"
 const OUTCOME_VICTORY: StringName = &"victory"
@@ -742,7 +743,8 @@ func _sync_hp_delta() -> void:
 
 func _pick_next_enemy_intent() -> StringName:
 	# NOTE(placeholder): 단순 패턴/확률 예고. 추후 적 AI 테이블로 확장.
-	var intents: Array[StringName] = [INTENT_STRIKE, INTENT_HEAVY_STRIKE, INTENT_BITE, INTENT_GUARD]
+	var third: StringName = INTENT_BITE if BITER_TYPES.has(StringName(enemy.get("id", ""))) else INTENT_STRIKE
+	var intents: Array[StringName] = [INTENT_STRIKE, INTENT_HEAVY_STRIKE, third, INTENT_GUARD]
 	var index: int = _rng.randi_range(0, intents.size() - 1)
 	return intents[index]
 
