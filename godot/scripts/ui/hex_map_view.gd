@@ -16,6 +16,8 @@ signal walk_stopped(reason: StringName) # 여러 칸을 걷다가 목적지 전�
 
 const BoardMotion := preload("res://scripts/ui/board_motion.gd")
 const GoldenGlint := preload("res://scripts/ui/golden_glint.gd")
+const ColdLook := preload("res://scripts/ui/cold_look.gd")
+const SNOW_ON_WATER: float = 0.45 # 호수는 살얼음처럼 옅게 덮는다
 const PAN_SEC: float = 0.35
 const PLAYER_PIECE_PATH: String = "res://art/enemies/piece_player.png"
 const PLAYER_RING_PATH: String = "res://art/pieces/base_ring_player.png"
@@ -210,10 +212,21 @@ var _overlay_texture_cache: Dictionary = {}
 var _overlay_texture_path_cache: Dictionary = {}
 var _board_piece_texture_cache: Dictionary = {}
 # 화면이 없는 테스트에서는 연출 없이 바로 도착한다. '연출 줄이기'를 켜도 끈다.
-var motion_enabled: bool = DisplayServer.get_name() != "headless"
+var motion_enabled: bool = DisplayServer.get_name() != "headless":
+	set(value):
+		if value != motion_enabled:
+			motion_enabled = value
+			queue_redraw()
 var _motion: BoardMotion = null
 var _golden_glint: GoldenGlint = null # 황금 상자의 빛기둥과 반짝임
 var _golden_spots: Array[Vector3] = []
+var _cold_look: ColdLook = null # 내리는 눈과 성에
+var _cold_phase: ColdLook.Phase = ColdLook.Phase.NONE
+var is_freezing: bool = false: # 체온이 위험하게 낮음. HUD가 정한다
+	set(value):
+		if value != is_freezing:
+			is_freezing = value
+			queue_redraw()
 var walk_guard: Callable = Callable() # 한 칸 걸을 때마다 불러 멈출 이유를 묻는다. 빈 값이면 계속 걷는다
 var _is_walking: bool = false # 여러 칸을 한 번에 옮기는 중. 이때의 이동 그림은 한 길로 잇는다
 var _move_range: Dictionary = {} # 그리기용. 지도를 끄는 동안에는 다시 계산하지 않는다
@@ -521,6 +534,50 @@ func _update_golden_glint() -> void:
 		add_child(_golden_glint)
 		move_child(_golden_glint, 0) # 움직이는 말보다 아래에 둔다
 	_golden_glint.set_spots(_golden_spots if motion_enabled else [] as Array[Vector3], hex_size)
+
+
+## 한파의 푸른빛, 눈발, 성에를 지금 날짜와 체온에 맞춘다. 쓸 일이 생길 때까지 노드를 만들지 않는다.
+func _update_cold_look() -> void:
+	_cold_phase = ColdLook.get_phase(_game_state)
+	modulate = ColdLook.get_map_tint(_cold_phase)
+	if not is_inside_tree() or (_cold_look == null and _cold_phase == ColdLook.Phase.NONE and not is_freezing):
+		return
+	if _cold_look == null:
+		_cold_look = ColdLook.new()
+		add_child(_cold_look)
+	_cold_look.show_look(_cold_phase, is_freezing, motion_enabled, get_viewport_rect().size)
+
+
+## 지형 위, 강과 길 아래에 얇은 눈을 덮는다. 모든 칸을 한 번의 그리기로 묶는다.
+func _draw_snow_cover(tiles: Array[Dictionary]) -> void:
+	var texture: Texture2D = ColdLook.SNOW_TEXTURES.get(_cold_phase)
+	if texture == null:
+		return
+	var turns: Array[PackedVector2Array] = [] # 칸마다 그림을 60도씩 돌려 같은 무늬가 되풀이되지 않게 한다
+	var unit: PackedVector2Array = HexGrid.get_hex_corners(Vector2.ZERO, TILE_UV_SCALE)
+	for turn: int in range(6):
+		var uvs: PackedVector2Array = PackedVector2Array()
+		for i: int in range(6):
+			uvs.append(unit[(i + turn) % 6] + Vector2(0.5, 0.5))
+		turns.append(uvs)
+	var points: PackedVector2Array = PackedVector2Array()
+	var all_uvs: PackedVector2Array = PackedVector2Array()
+	var colors: PackedColorArray = PackedColorArray()
+	var indices: PackedInt32Array = PackedInt32Array()
+	for tile: Dictionary in tiles:
+		if tile["visibility"] == HexGrid.VisibilityState.UNEXPLORED:
+			continue
+		var coord: Vector2i = tile["coord"]
+		var first: int = points.size()
+		points.append_array(tile["fill_corners"])
+		all_uvs.append_array(turns[posmod(coord.x * 7 + coord.y * 11 + coord.x * coord.y, 6)])
+		var tint: Color = Color(1, 1, 1, SNOW_ON_WATER if grid.get_terrain(coord) in [HexGrid.TERRAIN_LAKE, HexGrid.TERRAIN_WATER] else 1.0)
+		for i: int in range(6):
+			colors.append(tint)
+		for i: int in range(1, 5):
+			indices.append_array([first, first + i, first + i + 1])
+	if not indices.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, points, colors, all_uvs, PackedInt32Array(), PackedFloat32Array(), texture.get_rid())
 
 
 func _get_motion() -> BoardMotion:
@@ -840,6 +897,7 @@ func _draw_tabletop_board_backdrop() -> void:
 
 func _draw() -> void:
 	_golden_spots = []
+	_update_cold_look()
 	_draw_tabletop_board_backdrop()
 	if grid == null:
 		return
@@ -884,6 +942,8 @@ func _draw() -> void:
 			"grid_corners": grid_corners,
 			"visibility": visibility,
 		})
+
+	_draw_snow_cover(tile_cache)
 
 	# Pass 2: 연속 강물 및 평지 도로 오버레이 (변마다 이음새 1회 → 타일마다 조각 합성 → 미발견 구간 표시)
 	for item: Dictionary in tile_cache:
