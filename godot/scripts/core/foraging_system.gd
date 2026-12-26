@@ -290,49 +290,49 @@ const ITEM_EFFECTS: Dictionary = {
 		"category": &"food",
 		"kind": &"consumable",
 		"label": "통조림",
-		"delta": {"hp": 4, "stress": -2, "hunger": 22, "thirst": 4},
+		"delta": {"hp": 4, "stress": 0, "hunger": 22, "thirst": 4},
 	},
 	"wild_berry": {
 		"category": &"food",
 		"kind": &"consumable",
 		"label": "산딸기",
-		"delta": {"hp": 0, "stress": -1, "hunger": 12, "thirst": 8},
+		"delta": {"hp": 0, "stress": 0, "hunger": 12, "thirst": 8},
 	},
 	"wild_herb": {
 		"category": &"medicine",
 		"kind": &"medicine",
 		"label": "야생 약초",
-		"delta": {"hp": 10, "stress": -4, "hunger": 2, "thirst": 0},
+		"delta": {"hp": 10, "stress": 0, "hunger": 2, "thirst": 0},
 	},
 	"bandage": {
 		"category": &"medicine",
 		"kind": &"medicine",
 		"label": "붕대",
-		"delta": {"hp": 20, "stress": -3, "hunger": 0, "thirst": 0},
+		"delta": {"hp": 20, "stress": 0, "hunger": 0, "thirst": 0},
 	},
 	"medkit": {
 		"category": &"medicine",
 		"kind": &"medicine",
 		"label": "구급상자",
-		"delta": {"hp": 45, "stress": -6, "hunger": 0, "thirst": 0},
+		"delta": {"hp": 45, "stress": 0, "hunger": 0, "thirst": 0},
 	},
 	"antibiotics": {
 		"category": &"medicine",
 		"kind": &"medicine",
 		"label": "항생제",
-		"delta": {"hp": 15, "stress": -4, "hunger": 0, "thirst": 0, "infection": -35},
+		"delta": {"hp": 15, "stress": 0, "hunger": 0, "thirst": 0, "infection": -35},
 	},
 	"dried_meat": {
 		"category": &"food",
 		"kind": &"consumable",
 		"label": "육포",
-		"delta": {"hp": 2, "stress": -1, "hunger": 22, "thirst": -4},
+		"delta": {"hp": 2, "stress": 0, "hunger": 22, "thirst": -4},
 	},
 	"ration_pack": {
 		"category": &"food",
 		"kind": &"consumable",
 		"label": "전투식량",
-		"delta": {"hp": 6, "stress": -6, "hunger": 40, "thirst": 6},
+		"delta": {"hp": 6, "stress": 0, "hunger": 40, "thirst": 6},
 	},
 	"water_bottle": {
 		"category": &"food",
@@ -341,7 +341,7 @@ const ITEM_EFFECTS: Dictionary = {
 		"description": "깨끗한 식수(최대 3회). 다 마시거나 비우면 빈 물병이 남습니다.",
 		"max_charges": 3,
 		"empty_id": "empty_bottle",
-		"delta": {"hp": 0, "stress": -2, "hunger": 0, "thirst": 30},
+		"delta": {"hp": 0, "stress": 0, "hunger": 0, "thirst": 30},
 	},
 	"polluted_water": {
 		"category": &"food",
@@ -368,7 +368,7 @@ const ITEM_EFFECTS: Dictionary = {
 		"category": &"general",
 		"kind": &"clue",
 		"label": "무전 단서",
-		"delta": {"hp": 0, "stress": -8, "hunger": 0, "thirst": 0},
+		"delta": {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0},
 	},
 	"raw_meat": {
 		"category": &"food",
@@ -505,7 +505,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"threat": &"low",
 		"art_path": "res://art/pois/card_checkpoint.png",
 		"choices": {
-			&"nap": {"label": "문을 걸고 잠깐 눈을 붙인다", "effect": {"ap": 1, "stress": -6, "hunger": -5, "thirst": -5}, "approach": 0.20},
+			&"nap": {"label": "문을 걸고 잠깐 눈을 붙인다", "effect": {"ap": 1, "hunger": -5, "thirst": -5}, "approach": 0.20},
 			&"risky": {"label": "선반을 샅샅이 뒤진다", "check": true, "effect": {"hunger": -2, "noise": 1}, "reward": {"cards": ["matches"], "pool": ["energy_drink", "hand_pump", "torch"]}, "relic": 0.10},
 			&"safe": {"label": "그냥 지나간다"},
 		},
@@ -546,14 +546,14 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"threat": &"low",
 		"choices": {
 			&"risky": {
-				"label": "응답을 보낸다", "check": true, "effect": {"stress": -12, "thirst": -2, "noise": 2},
+				"label": "응답을 보낸다", "check": true, "effect": {"thirst": -2, "noise": 2},
 				"reward": {"cards": ["radio_clue", "chocolate"], "pool": ["signal_flare", "smoke_bomb", "ammo_box"]}, "relic": 0.20,
 			},
 			&"repair": {
-				"label": "안테나를 고쳐 조용히 교신한다", "items": {"duct_tape": 1}, "effect": {"stress": -12, "thirst": -2},
+				"label": "안테나를 고쳐 조용히 교신한다", "items": {"duct_tape": 1}, "effect": {"thirst": -2},
 				"reward": {"cards": ["radio_clue", "chocolate"]}, "relic": 0.15,
 			},
-			&"safe": {"label": "듣기만 하고 받아 적는다", "effect": {"stress": -6}, "reward": {"cards": ["radio_clue"]}},
+			&"safe": {"label": "듣기만 하고 받아 적는다", "reward": {"cards": ["radio_clue"]}},
 		},
 	},
 	&"abandoned_car": {
@@ -616,7 +616,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 				"fail": {"keep": [], "hp": -12, "enemy": &"feral_dog", "enemy_label": "야생 들개"},
 			},
 			&"ambush": {"label": "덫을 놓고 기다린다", "needs": {"snare": 1}, "effect": {"ap": -1, "traces": 1}, "reward": {"cards": ["dried_meat", "dried_meat"]}},
-			&"safe": {"label": "주변만 가볍게 둘러본다", "effect": {"stress": -2}, "reward": {"cards": ["wild_berry"]}},
+			&"safe": {"label": "주변만 가볍게 둘러본다", "reward": {"cards": ["wild_berry"]}},
 		},
 	},
 	&"shrine_camp": {
@@ -628,8 +628,8 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"art_path": "res://art/pois/card_camp_ruin.png",
 		"choices": {
 			&"risky": {"label": "남은 짐을 뒤진다", "check": true, "effect": {"stress": 5, "infection": 3}, "reward": {"cards": ["matches", "cloth"], "pool": ["torch", "canned_food", "tent"]}, "relic": 0.15},
-			&"fire": {"label": "모닥불을 되살려 쉰다", "items": {"branch": 1}, "effect": {"stress": -20, "traces": 1}},
-			&"safe": {"label": "잠시 숨을 고른다", "effect": {"stress": -7}},
+			&"fire": {"label": "모닥불을 되살려 쉰다", "items": {"branch": 1}, "effect": {"hp": 10, "traces": 1}},
+			&"safe": {"label": "잠시 숨을 고른다"},
 		},
 	},
 	&"well_spring": {
@@ -658,7 +658,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 				"trap": {"chance": 0.03, "hp": -10, "stress": 4, "text": "상자 안의 화약이 손 앞에서 터졌습니다."},
 			},
 			&"risky": {
-				"label": "발사기로 신호를 쏜다", "check": true, "effect": {"stress": -10, "noise": 4},
+				"label": "발사기로 신호를 쏜다", "check": true, "effect": {"noise": 4},
 				"reward": {"cards": ["radio_clue", "ration_pack"]}, "relic": 0.15, "approach": 0.50,
 			},
 			&"gamble": {
@@ -2281,10 +2281,22 @@ static func get_item_icon_path(card_or_id: Variant, require_exists: bool = false
 	return get_item_card_path(card_or_id, require_exists)
 
 
+## 쓰면 수치가 바뀌는 물건 {id: {"hp", "stress", ...}}. 관리자 화면과 규칙이 같은 표를 읽는다.
+static func get_item_deltas() -> Dictionary:
+	var deltas: Dictionary = {}
+	var items: Dictionary = load_items_table()
+	for id: String in items:
+		if items[id].get("delta") is Dictionary:
+			deltas[id] = items[id]["delta"]
+	return deltas
+
+
 static func get_item_effect_by_id(card_id: String) -> Dictionary:
 	var def: Dictionary = get_item_definition(card_id)
 	if def.is_empty() or not (def.get("delta", null) is Dictionary):
 		return {}
+	var tuned: Dictionary = Tuning.table("item", get_item_deltas())
+	def["delta"] = tuned.get(str(def.get("id", card_id)), def["delta"])
 	return {
 		"category": _normalize_item_category(def.get("category", ITEM_CATEGORY_GENERAL)),
 		"kind": StringName(str(def.get("kind", &"consumable"))),
@@ -2293,13 +2305,15 @@ static func get_item_effect_by_id(card_id: String) -> Dictionary:
 	}
 
 
+## 카드에 함께 저장된 효과는 얻은 때의 값이라, 물건 표에 있으면 언제나 표의 값을 쓴다. 그래야 옛 저장의 물건에도 바뀐 수치가 적용된다.
 static func get_card_effect(card: Dictionary) -> Dictionary:
 	if card.is_empty():
 		return {}
+	var effect: Dictionary = get_item_effect_by_id(str(card.get("id", "")))
+	if not effect.is_empty():
+		return effect
 	var embedded: Variant = card.get("effect", null)
-	if embedded is Dictionary and (embedded as Dictionary).has("delta"):
-		return (embedded as Dictionary).duplicate(true)
-	return get_item_effect_by_id(str(card.get("id", "")))
+	return (embedded as Dictionary).duplicate(true) if embedded is Dictionary and (embedded as Dictionary).has("delta") else {}
 
 
 ## 전투에서만 쓰는 효과 (예: {"flee_pct": 40}). 없으면 빈 Dictionary.
@@ -2325,6 +2339,10 @@ static func get_adjusted_delta(card: Dictionary, effect: Dictionary, state: Node
 	if is_food and food_hunger > 0 and int(delta.get("hunger", 0)) > 0:
 		delta = delta.duplicate()
 		delta["hunger"] = int(delta["hunger"]) + food_hunger
+	var luxury_sanity: int = int(state.call("get_relic_effect", "luxury_sanity"))
+	if luxury_sanity > 0 and str(effect.get("kind", "")) == "luxury" and int(delta.get("stress", 0)) < 0:
+		delta = delta.duplicate()
+		delta["stress"] = int(delta["stress"]) - luxury_sanity
 	if _is_safe_water(card, state):
 		delta = delta.duplicate()
 		delta.merge({"hp": maxi(0, int(delta.get("hp", 0))), "stress": mini(0, int(delta.get("stress", 0))), "infection": 0}, true)

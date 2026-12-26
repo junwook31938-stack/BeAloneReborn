@@ -107,7 +107,7 @@ func _initialize() -> void:
 
     var stress_before_clue: int = gs.stress
     var ev_clue: Dictionary = sys.resolve_map_event(&"radio_clue", &"safe", forage_coord, &"move", gs)
-    assert(bool(ev_clue.get("triggered", false)) and gs.stress < stress_before_clue and gs.get_card_count() == 4, "무전 단서 이벤트는 스트레스 완화 및 단서 카드를 추가해야 함")
+    assert(bool(ev_clue.get("triggered", false)) and gs.stress == stress_before_clue and gs.get_card_count() == 4, "무전 단서 이벤트는 정신력은 그대로 두고 단서 카드를 추가해야 함")
 
     # 비사용 재료 카드는 not_usable 거절(카드·바이탈 불변), 메타 보유 단서 카드는 사용 가능 확인
     gs.reset_state(false)
@@ -157,7 +157,7 @@ func _initialize() -> void:
     gs.reset_state(false)
     gs.set_stress(30)
     var clue_b: Dictionary = sys.resolve_map_event(&"radio_clue", &"choice_b", forage_coord, &"forage", gs)
-    assert(bool(clue_b.get("ok", false)) and gs.stress == 18 and gs.get_card_count() == 3 and sys.traces == 0 and int(clue_b["noise"]["size"]) == 2, "예전 이름 choice_b는 risky로 처리해야 함")
+    assert(bool(clue_b.get("ok", false)) and gs.stress == 30 and gs.get_card_count() == 3 and sys.traces == 0 and int(clue_b["noise"]["size"]) == 2, "예전 이름 choice_b는 risky로 처리해야 함")
     assert(sys.resolve_map_event(&"radio_clue", &"repair", forage_coord, &"move", gs)["reason"] == &"missing_materials" and gs.get_card_count() == 3, "물건이 없으면 그 선택지는 막혀야 함")
     gs.add_card({"id": "duct_tape"}, true)
     var fixed: Dictionary = sys.resolve_map_event(&"radio_clue", &"repair", forage_coord, &"move", gs)

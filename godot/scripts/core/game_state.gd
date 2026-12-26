@@ -87,6 +87,7 @@ const BALANCE_PARAMS: Dictionary = {
 	"survivor_cooldown": {"default": EndingSystem.SURVIVOR_COOLDOWN_DAYS, "min": 1, "max": 20, "step": 1, "tab": "ending"},
 	"survivor_pct": {"default": EndingSystem.SURVIVOR_PCT, "min": 0, "max": 100, "step": 1, "tab": "ending"},
 	"survivor_dc": {"default": EndingSystem.SURVIVOR_DC, "min": 1, "max": 15, "step": 1, "tab": "ending"},
+	"sleep_sanity_pct": {"default": SLEEP_SANITY_PCT, "min": 0, "max": 200, "step": 10, "tab": "survival"},
 	"sleep_hunger": {"default": TURN_END_HUNGER_DRAIN, "min": 0, "max": 40, "step": 1, "tab": "survival"},
 	"sleep_thirst": {"default": TURN_END_THIRST_DRAIN, "min": 0, "max": 40, "step": 1, "tab": "survival"},
 	"enemy_cap_min": {"default": 6, "min": 1, "max": 20, "step": 1, "tab": "enemy"}, # HexGrid.ENEMY_CAP_MIN
@@ -144,6 +145,7 @@ const EFFECT_CATEGORY_DEBUFF: StringName = &"debuff"
 const SLEEP_ZONE_SAFE: StringName = &"safe"
 const SLEEP_ZONE_DANGER: StringName = &"danger"
 const SLEEP_ZONE_NORMAL: StringName = &"normal"
+const SLEEP_SANITY_PCT: int = 0 # 정신력은 사치품만 올린다. 잠으로도 올리려면 이 값만 바꾼다 (100이면 아래 세 값을 그대로 회복한다)
 const SLEEP_SAFE_STRESS_RELIEF: int = 16
 const SLEEP_NORMAL_STRESS_RELIEF: int = 10
 const SLEEP_DANGER_STRESS_RELIEF: int = 5
@@ -217,7 +219,7 @@ const RELIC_POOL: Array[Dictionary] = [
 	{"id": "skeleton_keys", "tier": &"rare", "name": "다용도 열쇠뭉치", "desc": "손재주 +1 · 조사 +1", "finesse_bonus": 1, "investigation_bonus": 1},
 	{"id": "dog_tag", "tier": &"rare", "name": "군용 인식표", "desc": "전투 방어 +1", "defense_bonus": 1},
 	{"id": "wool_scarf", "tier": &"common", "name": "두꺼운 양모 목도리", "desc": "체감 온도 항상 +3℃", "warmth": 3},
-	{"id": "pocket_watch", "tier": &"rare", "name": "낡은 회중시계", "desc": "정신력 +1 · 잠잘 때 정신력 회복 +4", "willpower_bonus": 1, "sleep_sanity": 4},
+	{"id": "pocket_watch", "tier": &"rare", "name": "낡은 회중시계", "desc": "정신력 +1 · 기호품의 정신력 회복 +4", "willpower_bonus": 1, "luxury_sanity": 4},
 	{"id": "medic_badge", "tier": &"rare", "name": "구급대원 배지", "desc": "의술 +1 · 의약품 체력 회복 +5", "medicine_bonus": 1, "medicine_heal": 5},
 	# 새 유물 20종: 값은 get_relic_effect()로 각 규칙에서 읽고, 뒤의 네 개는 이득과 손해가 함께 있다
 	{"id": "oiled_whetstone", "tier": &"rare", "name": "기름 먹인 숫돌", "desc": "근접 공격이 맞아도 35% 확률로 무기가 닳지 않음", "wear_save_pct": 35},
@@ -266,7 +268,7 @@ const DEFAULT_STARTING_ITEMS: Array[Dictionary] = [
 		"card_path": "res://art/items/card_canned_food.png",
 		"icon_path": "res://art/items/item_canned_food.png",
 		"tags": ["식량", "일회용"],
-		"effect": {"category": &"food", "kind": &"consumable", "label": "통조림", "delta": {"hp": 4, "stress": -2, "hunger": 22, "thirst": 4}},
+		"effect": {"category": &"food", "kind": &"consumable", "label": "통조림", "delta": {"hp": 4, "stress": 0, "hunger": 22, "thirst": 4}},
 	},
 	{
 		"id": "branch",
@@ -293,7 +295,7 @@ const DEFAULT_STARTING_ITEMS: Array[Dictionary] = [
 		"charges": 3,
 		"max_charges": 3,
 		"tags": ["수분", "용기"],
-		"effect": {"category": &"food", "kind": &"consumable", "label": "생수병", "delta": {"hp": 0, "stress": -2, "hunger": 0, "thirst": 30}},
+		"effect": {"category": &"food", "kind": &"consumable", "label": "생수병", "delta": {"hp": 0, "stress": 0, "hunger": 0, "thirst": 30}},
 	},
 ]
 
@@ -410,7 +412,18 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.golden_chest_pct": "황금 상자가 놓일 확률(%)",
 		"ui.dev.cards": "모두 얻는 물건",
 		"ui.dev.choice_dc": "이 선택지의 판정 목표",
-		"ui.dev.copy": "바꾼 값 복사",
+		"ui.dev.copy": "코드 복사",
+		"ui.dev.paste": "코드 붙여넣기",
+		"ui.dev.paste_confirm": "한 번 더 누르면 적용",
+		"ui.dev.code_copied": "바꾼 값 %d개를 코드로 복사했습니다. 메신저나 메모에 붙여 넣어 보관하세요.",
+		"ui.dev.code_ready": "코드에 값 %d개가 있습니다. 적용하면 지금 바꿔 둔 값은 사라집니다.",
+		"ui.dev.code_applied": "코드의 값 %d개를 적용했습니다.",
+		"ui.dev.code_skipped": "이 버전에 없는 값 %d개는 건너뜁니다.",
+		"ui.dev.code_not_found": "복사해 둔 코드가 없습니다. WC1-로 시작하는 코드를 복사한 뒤 다시 눌러 주세요.",
+		"ui.dev.code_version": "다른 버전의 게임에서 만든 코드라서 쓸 수 없습니다. 지금 값은 그대로입니다.",
+		"ui.dev.code_broken": "코드가 잘렸거나 글자가 바뀌었습니다. 전체를 다시 복사해 주세요. 지금 값은 그대로입니다.",
+		"ui.dev.tab_item": "음식·약",
+		"ui.dev.sleep_sanity_pct": "잠잘 때 정신력 회복(%)",
 		"ui.dev.deep": "심층 수색",
 		"ui.dev.enemy_agility": "민첩",
 		"ui.dev.enemy_attack": "공격력",
@@ -646,7 +659,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.maintenance.first_aid": "현장 응급처치",
 		"ui.maintenance.salvage": "장비 수습·해체",
 		"ui.maintenance.cover_tracks.desc": "흔적 -%d · 추적 따돌림 · 밤 기습 -%d%%",
-		"ui.maintenance.first_aid.desc": "체력 +%d · 정신력 +%d",
+		"ui.maintenance.first_aid.desc": "체력 +%d",
 		"ui.maintenance.salvage.repair": "%s 내구도 +%d (%d/%d)",
 		"ui.maintenance.salvage.material": "%s +1",
 		"ui.maintenance.magnet": "장비 내구도 +%d",
@@ -893,7 +906,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.wool_scarf.name": "두꺼운 양모 목도리",
 		"ui.relic.wool_scarf.desc": "체감 온도 항상 +3℃",
 		"ui.relic.pocket_watch.name": "낡은 회중시계",
-		"ui.relic.pocket_watch.desc": "정신력 +1 · 잠잘 때 정신력 회복 +4",
+		"ui.relic.pocket_watch.desc": "정신력 +1 · 기호품의 정신력 회복 +4",
 		"ui.relic.medic_badge.name": "구급대원 배지",
 		"ui.relic.medic_badge.desc": "의술 +1 · 의약품 체력 회복 +5",
 		"ui.relic.oiled_whetstone.name": "기름 먹인 숫돌",
@@ -1056,7 +1069,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.thirst.name": "갈증",
 		"ui.vital.thirst.desc": "행동과 턴 종료 때 줄어듭니다. 20 이하면 턴마다 체력이 줄어듭니다.",
 		"ui.vital.stress.name": "정신력",
-		"ui.vital.stress.desc": "전투와 이벤트로 줄고, 휴식과 일부 아이템으로 회복합니다.",
+		"ui.vital.stress.desc": "전투와 이벤트로 줄고, 초콜릿 같은 기호품으로만 회복합니다.",
 		"ui.sanity.tier.clear": "맑은 정신",
 		"ui.sanity.tier.calm": "안정",
 		"ui.sanity.tier.normal": "보통",
@@ -1345,7 +1358,18 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.golden_chest_pct": "Golden chest chance (%)",
 		"ui.dev.cards": "All gained",
 		"ui.dev.choice_dc": "Check target for this choice",
-		"ui.dev.copy": "Copy changes",
+		"ui.dev.copy": "Copy code",
+		"ui.dev.paste": "Paste code",
+		"ui.dev.paste_confirm": "Tap again to apply",
+		"ui.dev.code_copied": "Copied as a code (changed values: %d). Paste it into a chat or a note to keep it.",
+		"ui.dev.code_ready": "Values in the code: %d. Applying it replaces your current changes.",
+		"ui.dev.code_applied": "Code applied (values: %d).",
+		"ui.dev.code_skipped": "Skipped, not in this version: %d.",
+		"ui.dev.code_not_found": "No code on the clipboard. Copy a code that starts with WC1- and tap again.",
+		"ui.dev.code_version": "This code was made in a different version of the game. Your values are unchanged.",
+		"ui.dev.code_broken": "The code is cut off or altered. Copy the whole code again. Your values are unchanged.",
+		"ui.dev.tab_item": "Food & meds",
+		"ui.dev.sleep_sanity_pct": "Sanity from sleeping (%)",
 		"ui.dev.deep": "Deep search",
 		"ui.dev.enemy_agility": "Agility",
 		"ui.dev.enemy_attack": "Attack",
@@ -1581,7 +1605,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.maintenance.first_aid": "Field first aid",
 		"ui.maintenance.salvage": "Salvage gear",
 		"ui.maintenance.cover_tracks.desc": "Traces -%d · Lose pursuers · Night raid -%d%%",
-		"ui.maintenance.first_aid.desc": "HP +%d · Sanity +%d",
+		"ui.maintenance.first_aid.desc": "HP +%d",
 		"ui.maintenance.salvage.repair": "%s durability +%d (%d/%d)",
 		"ui.maintenance.salvage.material": "%s +1",
 		"ui.maintenance.magnet": "gear durability +%d",
@@ -1828,7 +1852,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.wool_scarf.name": "Thick Wool Scarf",
 		"ui.relic.wool_scarf.desc": "Felt temp always +3℃",
 		"ui.relic.pocket_watch.name": "Old Pocket Watch",
-		"ui.relic.pocket_watch.desc": "Willpower +1 · +4 sanity when sleeping",
+		"ui.relic.pocket_watch.desc": "Willpower +1 · Treats restore +4 Sanity",
 		"ui.relic.medic_badge.name": "Medic Badge",
 		"ui.relic.medic_badge.desc": "Medicine +1 · medicine heals +5 HP",
 		"ui.relic.oiled_whetstone.name": "Oiled Whetstone",
@@ -1991,7 +2015,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.thirst.name": "Thirst",
 		"ui.vital.thirst.desc": "Drops with actions and at end of turn. At 20 or less you lose HP every turn.",
 		"ui.vital.stress.name": "Sanity",
-		"ui.vital.stress.desc": "Falls in combat and events. Rest and some items restore it.",
+		"ui.vital.stress.desc": "Falls in combat and events. Only treats like chocolate restore it.",
 		"ui.sanity.tier.clear": "Clear mind",
 		"ui.sanity.tier.calm": "Calm",
 		"ui.sanity.tier.normal": "Neutral",
@@ -2280,7 +2304,18 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.golden_chest_pct": "黄金の箱が置かれる確率(%)",
 		"ui.dev.cards": "すべて入手",
 		"ui.dev.choice_dc": "この選択肢の判定目標",
-		"ui.dev.copy": "変更をコピー",
+		"ui.dev.copy": "コードをコピー",
+		"ui.dev.paste": "コードを貼り付け",
+		"ui.dev.paste_confirm": "もう一度押すと適用",
+		"ui.dev.code_copied": "変更した値%d個をコードにしてコピーしました。チャットやメモに貼り付けて保管してください。",
+		"ui.dev.code_ready": "コードに値が%d個あります。適用すると、今の変更は消えます。",
+		"ui.dev.code_applied": "コードの値%d個を適用しました。",
+		"ui.dev.code_skipped": "このバージョンにない値%d個はスキップされます。",
+		"ui.dev.code_not_found": "コピーしたコードがありません。WC1-で始まるコードをコピーしてから、もう一度押してください。",
+		"ui.dev.code_version": "別のバージョンのゲームで作られたコードなので使えません。今の値はそのままです。",
+		"ui.dev.code_broken": "コードが途中で切れているか、文字が変わっています。全体をもう一度コピーしてください。今の値はそのままです。",
+		"ui.dev.tab_item": "食べ物・薬",
+		"ui.dev.sleep_sanity_pct": "睡眠時の精神力回復(%)",
 		"ui.dev.deep": "深層捜索",
 		"ui.dev.enemy_agility": "敏捷",
 		"ui.dev.enemy_attack": "攻撃力",
@@ -2516,7 +2551,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.maintenance.first_aid": "応急手当",
 		"ui.maintenance.salvage": "装備の回収・分解",
 		"ui.maintenance.cover_tracks.desc": "痕跡 -%d・追跡をまく・夜襲 -%d%%",
-		"ui.maintenance.first_aid.desc": "体力 +%d・精神力 +%d",
+		"ui.maintenance.first_aid.desc": "体力 +%d",
 		"ui.maintenance.salvage.repair": "%sの耐久度 +%d (%d/%d)",
 		"ui.maintenance.salvage.material": "%s +1",
 		"ui.maintenance.magnet": "装備の耐久 +%d",
@@ -2763,7 +2798,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.wool_scarf.name": "厚手のウールマフラー",
 		"ui.relic.wool_scarf.desc": "体感温度 常に +3℃",
 		"ui.relic.pocket_watch.name": "古い懐中時計",
-		"ui.relic.pocket_watch.desc": "精神力 +1 · 睡眠時の精神力回復 +4",
+		"ui.relic.pocket_watch.desc": "精神力 +1 · 嗜好品の精神力回復 +4",
 		"ui.relic.medic_badge.name": "救急隊員バッジ",
 		"ui.relic.medic_badge.desc": "医術 +1 · 医薬品の体力回復 +5",
 		"ui.relic.oiled_whetstone.name": "油を含んだ砥石",
@@ -2926,7 +2961,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.thirst.name": "渇き",
 		"ui.vital.thirst.desc": "行動とターン終了で減ります。20以下になるとターンごとに体力が減ります。",
 		"ui.vital.stress.name": "精神力",
-		"ui.vital.stress.desc": "戦闘やイベントで減り、休息や一部のアイテムで回復します。",
+		"ui.vital.stress.desc": "戦闘やイベントで減り、チョコレートなどの嗜好品でだけ回復します。",
 		"ui.sanity.tier.clear": "澄んだ心",
 		"ui.sanity.tier.calm": "安定",
 		"ui.sanity.tier.normal": "普通",
@@ -5909,7 +5944,7 @@ func apply_sleep_rest_recovery(zone_info: Dictionary) -> Dictionary:
 	var is_safe: bool = bool(zone_info.get("is_safe", false))
 	var is_normal: bool = StringName(str(zone_info.get("zone", ""))) == SLEEP_ZONE_NORMAL
 	var requested_relief: int = maxi(0, int(zone_info.get("stress_relief", SLEEP_SAFE_STRESS_RELIEF if is_safe else SLEEP_DANGER_STRESS_RELIEF)))
-	requested_relief += get_relic_effect("sleep_sanity")
+	requested_relief = roundi(requested_relief * get_balance("sleep_sanity_pct") / 100.0)
 	var before_stress: int = stress
 	if stress >= StatGrowth.ROUGH_NIGHT_STRESS or not (is_safe or is_normal):
 		gain_stat_exp("willpower", StatGrowth.EXP_ROUGH_NIGHT)

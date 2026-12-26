@@ -103,7 +103,6 @@ const TILE_SITE_MIN_HEIGHT: float = 52.0 # 설명 두 줄
 const SANITY_POPOVER_WIDTH: float = 520.0
 const MAINTENANCE_TRAIL_RADIUS: int = 3
 const MAINTENANCE_HP: int = 6
-const MAINTENANCE_SANITY: int = 4
 const MAINTENANCE_DURABILITY: int = 1
 const MAINTENANCE_MATERIAL_ID: String = "scrap_metal"
 const STORY_LINES: int = 4 # 날짜 창에 적는 이야기 수. 더 많으면 창이 화면을 넘는다
@@ -2701,15 +2700,14 @@ func _lead_trackers() -> void:
 
 
 func _finish_crisis(crisis: Dictionary, grid: HexGrid) -> void:
-	_game_state.call("apply_vital_deltas", 0, CrisisSystem.SURVIVED_STRESS, 0, 0)
 	if crisis["kind"] == CrisisSystem.COLD_WAVE:
-		_append_log("위기", "한파가 물러갔습니다. 정신력 +%d" % -CrisisSystem.SURVIVED_STRESS, COLOR_OK)
+		_append_log("위기", "한파가 물러갔습니다", COLOR_OK)
 		return
 	var gone: int = CrisisSystem.disperse_horde(grid) if grid != null else 0
 	if gone > 0:
-		_append_log("위기", "남은 적 %d체가 흩어졌습니다. 정신력 +%d" % [gone, -CrisisSystem.SURVIVED_STRESS], COLOR_OK)
+		_append_log("위기", "남은 적 %d체가 흩어졌습니다" % gone, COLOR_OK)
 	else:
-		_append_log("위기", "좀비 떼를 모두 물리쳤습니다. 정신력 +%d" % -CrisisSystem.SURVIVED_STRESS, COLOR_OK)
+		_append_log("위기", "좀비 떼를 모두 물리쳤습니다", COLOR_OK)
 	if _hex_map_view != null and is_instance_valid(_hex_map_view):
 		_hex_map_view.call("queue_redraw")
 
@@ -2809,7 +2807,7 @@ func open_trade() -> bool:
 		return false
 	if bool(met["first"]):
 		if met["kind"] == TradeSystem.CAMP:
-			_append_log("캠프", "생존자들이 불가에 자리를 내주었습니다. 정신력 +%d" % int(met["sanity"]), COLOR_OK)
+			_append_log("캠프", "생존자들이 불가에 자리를 내주었습니다", COLOR_OK)
 		else:
 			_append_log("상인", "떠돌이 상인을 만났습니다", COLOR_OK)
 		refresh_from_state()
@@ -3135,9 +3133,9 @@ func _format_discovery(found: Dictionary) -> String:
 	var label: String = str(SpecialTiles.TYPES[found["type"]]["label"])
 	match str(found["category"]):
 		SpecialTiles.WONDER:
-			return "새로운 자연경관 발견: %s! (정신력 +%d)" % [label, int(found["sanity"])]
+			return "새로운 자연경관 발견: %s!" % label
 		SpecialTiles.BUILDING:
-			return "새로운 건물 발견: %s! (정신력 +%d)" % [label, int(found["sanity"])]
+			return "새로운 건물 발견: %s!" % label
 	return "위험 지역 발견: %s" % label
 
 
@@ -3164,8 +3162,8 @@ func _place_due_stories() -> void:
 
 
 func _log_special_effect(effect: Dictionary) -> void:
-	if int(effect.get("sanity", 0)) > 0:
-		_append_log("온천", "따뜻한 물에 몸을 녹였습니다. 체온 회복, 정신력 +%d" % int(effect["sanity"]), COLOR_OK)
+	if bool(effect.get("warmed", false)):
+		_append_log("온천", "따뜻한 물에 몸을 녹였습니다. 체온 회복", COLOR_OK)
 	if int(effect.get("thirst", 0)) > 0:
 		_append_log("폭포", "맑은 물을 마음껏 마셨습니다. 갈증 +%d" % int(effect["thirst"]), COLOR_OK)
 	if int(effect.get("hp", 0)) < 0:
@@ -9614,14 +9612,9 @@ func _display_combat_summary(
 
 func _format_card_reward_label(card: Dictionary, include_kind: bool) -> String:
 	var display_name: String = _get_item_display_name(card, true)
-	var effect_variant: Variant = card.get("effect", null)
-	if not (effect_variant is Dictionary):
-		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
-		if foraging_script != null and foraging_script.has_method("get_card_effect"):
-			effect_variant = foraging_script.call("get_card_effect", card)
-	if not (effect_variant is Dictionary) or (effect_variant as Dictionary).is_empty():
+	var effect: Dictionary = ForagingSystem.get_card_effect(card)
+	if effect.is_empty():
 		return display_name
-	var effect: Dictionary = effect_variant as Dictionary
 	var kind_str: String = str(effect.get("kind", ""))
 	var delta_str: String = _format_effect_deltas(effect.get("delta", {}) as Dictionary)
 	if include_kind and not kind_str.is_empty():
@@ -10035,7 +10028,7 @@ func _format_event_deltas(delta_dict: Dictionary) -> String:
 
 func _format_event_card_label(card: Dictionary) -> String:
 	var display_name: String = _get_item_display_name(card, true)
-	var effect: Dictionary = card.get("effect", {}) as Dictionary
+	var effect: Dictionary = ForagingSystem.get_card_effect(card)
 	var delta_text: String = _format_event_deltas(effect.get("delta", {}) as Dictionary)
 	return display_name if delta_text == "효과 없음" else "%s(%s)" % [display_name, delta_text]
 
@@ -13365,10 +13358,15 @@ func set_balance_value(key: String, value: float) -> void:
 	UserSettings.save_all(_user_settings, _settings_path)
 
 
-func reset_balance_values() -> void:
-	_user_settings["balance"] = {}
+## 바꾼 값을 통째로 갈아 끼운다. 관리자 화면에서 코드를 붙여 넣을 때 쓴다.
+func replace_balance_values(values: Dictionary) -> void:
+	_user_settings["balance"] = values.duplicate(true)
 	_apply_dev_options()
 	UserSettings.save_all(_user_settings, _settings_path)
+
+
+func reset_balance_values() -> void:
+	replace_balance_values({})
 	if is_dev_panel_open():
 		open_dev_panel()
 
@@ -16533,7 +16531,7 @@ func _get_maintenance_effect_text(id: StringName) -> String:
 		MAINTENANCE_COVER_TRACKS:
 			return _tr("ui.maintenance.cover_tracks.desc", "흔적 -%d · 추적 따돌림 · 밤 기습 -%d%%", [MAINTENANCE_TRACES, int(GameStateScript.EFFECT_NIGHT_AMBUSH_AVOID_PCT[String(id)])])
 		MAINTENANCE_FIRST_AID:
-			return _tr("ui.maintenance.first_aid.desc", "체력 +%d · 정신력 +%d", [MAINTENANCE_HP, MAINTENANCE_SANITY])
+			return _tr("ui.maintenance.first_aid.desc", "체력 +%d", [MAINTENANCE_HP])
 	var target: Dictionary = _game_state.call("get_repair_target") as Dictionary if _game_state != null else {}
 	if target.is_empty():
 		return _tr("ui.maintenance.salvage.material", "%s +1", [_get_item_display_name({"id": MAINTENANCE_MATERIAL_ID}, false)])
@@ -16557,7 +16555,7 @@ func _apply_selected_maintenance() -> StringName:
 				grid.call("clear_player_trail", MAINTENANCE_TRAIL_RADIUS)
 			_game_state.call("add_active_effect", String(id), "흔적 지움", &"buff", 1, "오늘 밤 적의 기습 위험 -20%")
 		MAINTENANCE_FIRST_AID:
-			_game_state.call("apply_vital_deltas", MAINTENANCE_HP, -MAINTENANCE_SANITY)
+			_game_state.call("apply_vital_deltas", MAINTENANCE_HP)
 		MAINTENANCE_SALVAGE:
 			if (_game_state.call("repair_gear", MAINTENANCE_DURABILITY) as Dictionary).is_empty() and not bool(_game_state.call("add_card", {"id": MAINTENANCE_MATERIAL_ID})):
 				detail = _tr("ui.maintenance.bag_full", "가방이 가득 차 재료를 담지 못했습니다")

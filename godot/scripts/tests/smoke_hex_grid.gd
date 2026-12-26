@@ -710,18 +710,18 @@ func _initialize() -> void:
         same.expand_around(Vector2i.ZERO, 16)
         assert(same.get_special_coords() == sg.get_special_coords(), "같은 시드는 특수 타일도 같아야 함")
     assert(seen_types.size() == SpecialTiles.ORDER.size(), "특수 타일 11종이 모두 나와야 함: %s" % [seen_types.keys()])
-    # 발견 정신력은 한 번만, 자연경관 +12, 건물 +6, 위험 지역 없음
+    # 발견은 한 번만 알리고 정신력은 바꾸지 않는다
     var find_gs = gs_script.new()
-    for find: Array in [[&"hot_spring", 12], [&"hospital", 6], [&"contaminated_zone", 0]]:
+    for find: StringName in [&"hot_spring", &"hospital", &"contaminated_zone"]:
         find_gs.reset_state(false)
         find_gs.stress = 50
         var fg = hex_script.new(find_gs)
         for fc: Vector2i in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(2, 0)]:
             fg.set_tile(fc, &"plain", hex_script.VisibilityState.UNEXPLORED)
-        fg.set_tile_poi(Vector2i(1, 0), find[0])
+        fg.set_tile_poi(Vector2i(1, 0), find)
         fg.reveal_area(Vector2i.ZERO, 1)
         fg.reveal_area(Vector2i.ZERO, 1)
-        assert(find_gs.stress == 50 - int(find[1]) and fg.take_discoveries().size() == 1, "%s 발견 정신력은 한 번만 +%d여야 함" % find)
+        assert(find_gs.stress == 50 and fg.take_discoveries().size() == 1, "%s 발견은 한 번만 알리고 정신력은 그대로여야 함" % find)
     find_gs.free()
     # 방향 힌트
     var hint_grid = hex_script.new()

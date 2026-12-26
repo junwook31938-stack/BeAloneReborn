@@ -14,7 +14,7 @@
       "card_path": "res://art/items/card_canned_food.png",
       "icon_path": "res://art/items/canned_food.png",
       "tags": ["식량", "일회용"],
-      "delta": { "hp": 4, "stress": -2, "hunger": 22, "thirst": 4 }
+      "delta": { "hp": 4, "stress": 0, "hunger": 22, "thirst": 4 }
     },
     "dried_meat": {
       "id": "dried_meat",
@@ -28,7 +28,7 @@
       "card_path": "res://art/items/card_dried_meat.png",
       "icon_path": "res://art/items/dried_meat.png",
       "tags": ["식량", "일회용"],
-      "delta": { "hp": 2, "stress": -1, "hunger": 22, "thirst": -4 }
+      "delta": { "hp": 2, "stress": 0, "hunger": 22, "thirst": -4 }
     },
     "ration_pack": {
       "id": "ration_pack",
@@ -36,13 +36,13 @@
       "desc_key": "ITEM_RATION_PACK_DESC",
       "korean_name": "전투식량",
       "label": "전투식량",
-      "description": "허기를 크게 채우고 사기를 유지해 주는 고열량 비상 식량입니다.",
+      "description": "허기를 크게 채우는 고열량 비상 식량입니다.",
       "category": "food",
       "kind": "consumable",
       "card_path": "res://art/items/card_ration_pack.png",
       "icon_path": "res://art/items/ration_pack.png",
       "tags": ["식량", "일회용"],
-      "delta": { "hp": 6, "stress": -6, "hunger": 40, "thirst": 6 }
+      "delta": { "hp": 6, "stress": 0, "hunger": 40, "thirst": 6 }
     },
     "wild_berry": {
       "id": "wild_berry",
@@ -56,7 +56,7 @@
       "card_path": "res://art/items/card_wild_berries.png",
       "icon_path": "res://art/items/wild_berry.png",
       "tags": ["식량", "일회용"],
-      "delta": { "hp": 0, "stress": -1, "hunger": 12, "thirst": 8 }
+      "delta": { "hp": 0, "stress": 0, "hunger": 12, "thirst": 8 }
     },
     "water_bottle": {
       "id": "water_bottle",
@@ -72,7 +72,7 @@
       "max_charges": 3,
       "empty_id": "empty_bottle",
       "tags": ["수분", "용기"],
-      "delta": { "hp": 0, "stress": -2, "hunger": 0, "thirst": 30 }
+      "delta": { "hp": 0, "stress": 0, "hunger": 0, "thirst": 30 }
     },
     "polluted_water": {
       "id": "polluted_water",
@@ -136,13 +136,13 @@
       "desc_key": "ITEM_WILD_HERB_DESC",
       "korean_name": "야생 약초",
       "label": "야생 약초",
-      "description": "상처를 진정시키는 자연 약초. 체력과 정신력을 회복합니다.",
+      "description": "상처를 진정시키는 자연 약초. 체력을 회복합니다.",
       "category": "medicine",
       "kind": "medicine",
       "card_path": "res://art/items/card_wild_herbs.png",
       "icon_path": "res://art/items/wild_herb.png",
       "tags": ["의약품", "식량"],
-      "delta": { "hp": 10, "stress": -4, "hunger": 2, "thirst": 0 }
+      "delta": { "hp": 10, "stress": 0, "hunger": 2, "thirst": 0 }
     },
     "bandage": {
       "id": "bandage",
@@ -156,7 +156,7 @@
       "card_path": "res://art/items/card_bandage.png",
       "icon_path": "res://art/items/bandage.png",
       "tags": ["의약품", "일회용"],
-      "delta": { "hp": 20, "stress": -3, "hunger": 0, "thirst": 0 }
+      "delta": { "hp": 20, "stress": 0, "hunger": 0, "thirst": 0 }
     },
     "smoke_bomb": {
       "id": "smoke_bomb",
@@ -208,13 +208,13 @@
       "desc_key": "ITEM_MEDKIT_DESC",
       "korean_name": "구급상자",
       "label": "구급상자",
-      "description": "전문 응급처치 키트. 체력을 크게 회복하고 출혈을 멎게 하고 정신력을 높입니다.",
+      "description": "전문 응급처치 키트. 체력을 크게 회복하고 출혈을 멎게 합니다.",
       "category": "medicine",
       "kind": "medicine",
       "card_path": "res://art/items/card_medkit.png",
       "icon_path": "res://art/items/medkit.png",
       "tags": ["의약품", "일회용"],
-      "delta": { "hp": 45, "stress": -6, "hunger": 0, "thirst": 0 }
+      "delta": { "hp": 45, "stress": 0, "hunger": 0, "thirst": 0 }
     },
     "antibiotics": {
       "id": "antibiotics",
@@ -228,7 +228,7 @@
       "card_path": "res://art/items/card_antibiotics.png",
       "icon_path": "res://art/items/antibiotics.png",
       "tags": ["의약품", "일회용"],
-      "delta": { "hp": 15, "stress": -4, "hunger": 0, "thirst": 0, "infection": -35 }
+      "delta": { "hp": 15, "stress": 0, "hunger": 0, "thirst": 0, "infection": -35 }
     },
     "disinfectant": {
       "id": "disinfectant",
@@ -242,7 +242,7 @@
       "card_path": "res://art/items/card_disinfectant.png",
       "icon_path": "res://art/items/disinfectant.png",
       "tags": ["의약품", "일회용"],
-      "delta": { "hp": 12, "stress": -2, "hunger": 0, "thirst": 0, "infection": -20 }
+      "delta": { "hp": 12, "stress": 0, "hunger": 0, "thirst": 0, "infection": -20 }
     },
     "painkiller": {
       "id": "painkiller",
@@ -250,13 +250,13 @@
       "desc_key": "ITEM_PAINKILLER_DESC",
       "korean_name": "진통제",
       "label": "진통제",
-      "description": "고통과 불안감을 빠르게 진정시키는 진통 의약품입니다.",
+      "description": "고통을 빠르게 가라앉히는 진통 의약품입니다.",
       "category": "medicine",
       "kind": "medicine",
       "card_path": "res://art/items/card_painkiller.png",
       "icon_path": "res://art/items/painkiller.png",
       "tags": ["의약품", "일회용"],
-      "delta": { "hp": 8, "stress": -12, "hunger": 0, "thirst": -2 }
+      "delta": { "hp": 8, "stress": 0, "hunger": 0, "thirst": -2 }
     },
     "radio_clue": {
       "id": "radio_clue",
@@ -264,13 +264,13 @@
       "desc_key": "ITEM_RADIO_CLUE_DESC",
       "korean_name": "무전 단서",
       "label": "무전 단서",
-      "description": "구조 신호의 흔적이 담긴 기록. 확인 시 정신력을 회복합니다.",
+      "description": "구조 신호의 흔적이 담긴 기록. 확인하면 근처 시설의 방향을 알 수 있습니다.",
       "category": "general",
       "kind": "clue",
       "card_path": "res://art/items/card_radio_clue.png",
       "icon_path": "res://art/items/radio_clue.png",
       "tags": ["단서", "일회용"],
-      "delta": { "hp": 0, "stress": -8, "hunger": 0, "thirst": 0 }
+      "delta": { "hp": 0, "stress": 0, "hunger": 0, "thirst": 0 }
     },
     "branch": {
       "id": "branch",
