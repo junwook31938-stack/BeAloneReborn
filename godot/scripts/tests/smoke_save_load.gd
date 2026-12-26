@@ -3892,14 +3892,15 @@ func _test_batch_c(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.equip_card_at(gs.get_cards().find_custom(func(c: Dictionary) -> bool: return c["id"] == "grappling_hook"), "accessory")
 	var far_summary: Dictionary = grid.get_tile_summary(far_side, gs)
 	assert(bool(far_summary["can_move"]) and int(far_summary["river_crossing"]["cost"]) == 1 and far_summary["river_crossing"].has("via"), "건너편 칸 정보에 도하 비용이 나와야 함: %s" % [far_summary])
-	hud._focused_tile_summary = far_summary
+	hud._hex_map_view.focus_coord(far_side)
+	hud._focused_tile_summary = grid.get_tile_summary(Vector2i(2, -1), gs) # 버튼으로 가는 길에 다른 칸을 스쳐도 누른 칸에 내린다
 	assert(bool(hud.trigger_cross_river()["ok"]) and grid.player_coord == far_side and gs.current_ap == 2 and _count_id(gs, "raft") == 0, "고른 건너편 칸에 내려야 함")
 	grid.set_player_coord(Vector2i.ZERO, true)
 	assert(hud._hex_map_view._start_walk(Vector2i(2, -1)) and grid.player_coord == Vector2i(2, -1) and gs.get_equipped_item("accessory").is_empty() and _count_id(gs, "grappling_hook") == 0, "지도에서 고른 칸으로 건너고 낀 갈고리는 없어져야 함")
 	grid.set_player_coord(Vector2i.ZERO, true)
 	gs.add_card({"id": "raft"})
 	gs.current_ap = 4
-	hud._focused_tile_summary = grid.get_tile_summary(Vector2i(-1, 0), gs)
+	hud._hex_map_view.focus_coord(Vector2i(-1, 0))
 	assert(bool(hud.trigger_cross_river()["ok"]) and grid.player_coord != Vector2i.ZERO and _count_id(gs, "raft") == 0, "상관없는 칸을 골랐으면 건너편 아무 칸으로 가야 함")
 	grid.set_player_coord(Vector2i(2, 0), true)
 	gs.add_card({"id": "grappling_hook", "category": "tool"})
@@ -3937,8 +3938,9 @@ func _test_batch_c(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(not hud._dock_tent_button.visible, "이미 안전한 곳에서는 버튼이 없어야 함")
 	# 통나무가 든 예전 저장은 나뭇가지로 바뀐다
 	var log_save: Dictionary = gs.to_save_dict()
-	log_save["cards"] = [{"id": "wood_log", "label": "통나무"}, {"id": "dried_meat"}]
+	log_save["cards"] = [{"id": "wood_log", "label": "통나무", "description": "옛 설명", "card_path": "res://art/items/card_wood_log.png"}, {"id": "dried_meat"}]
 	assert(gs.from_save_dict(JSON.parse_string(JSON.stringify(log_save))) and _count_id(gs, "branch") == 1 and _count_id(gs, "dried_meat") == 1 and hud._get_item_display_name(gs.get_card_at(0)) == "나뭇가지", "예전 통나무는 나뭇가지로 열려야 함")
+	assert(not gs.get_card_at(0).has("description") and not gs.get_card_at(0).has("card_path"), "통나무의 설명과 그림이 남지 않아야 함")
 	for recipe: String in ["raft", "grappling_hook"]:
 		assert(load("res://scripts/core/foraging_system.gd").DETERMINISTIC_CRAFT_RECIPES.has(recipe), "%s 조합식이 있어야 함" % recipe)
 	_free_board(b)

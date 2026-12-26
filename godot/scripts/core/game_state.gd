@@ -3033,7 +3033,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.tile.last_seen": "最後に%sを見た場所。もう移動したかもしれない",
 		"ui.tile.enemy_searching": "見失った場所か音のした場所を探しに行く途中",
 		"ui.log.witness": "隠れるところを敵 %d体に見られました。そこまで追ってきます",
-		"ui.log.raft_broke": "%sを使って渡りました",
+		"ui.log.raft_broke": "%sを使い切って渡りました",
 		"ui.dev.enemy_cap_min": "敵の上限(1日目)",
 		"ui.dev.enemy_cap_max": "敵の上限(最大)",
 		"ui.dev.enemy_spawn_per_turn": "一晩の最大出現数",
@@ -5196,7 +5196,7 @@ static func _migrate_legacy_card(card: Dictionary) -> Dictionary:
 	var id: String = str(card.get("id", "")).strip_edges()
 	if LEGACY_ITEM_IDS.has(id):
 		card["id"] = LEGACY_ITEM_IDS[id]
-		for key: String in ["name_key", "korean_name", "label"]: # 옛 이름이 화면에 남지 않게 한다
+		for key: String in ["name_key", "desc_key", "korean_name", "label", "description", "card_path", "icon_path"]: # 옛 이름과 그림이 화면에 남지 않게 한다
 			card.erase(key)
 	return card
 

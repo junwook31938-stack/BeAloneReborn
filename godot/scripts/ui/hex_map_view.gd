@@ -572,7 +572,7 @@ func _start_walk(target: Vector2i) -> bool:
 	var entry: Dictionary = grid.get_move_range(_game_state).get(target, {}) as Dictionary
 	if entry.is_empty():
 		var route: Dictionary = grid.find_crossing_to(target, _game_state)
-		if not route.is_empty():
+		if not route.is_empty() and bool(route["crossing"]["has_route"]):
 			return _try_player_move(route["river"], target)
 		return _try_player_move(target) # 갈 수 없는 이유를 알린다
 	finish_motion()

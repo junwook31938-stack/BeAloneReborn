@@ -285,7 +285,11 @@ static func import_traders(grid: HexGrid, raw: Variant) -> void:
 				for want: Variant in offer["wants"]:
 					if want is Dictionary and want.has("id"):
 						var want_id: String = str(want["id"])
-						wants.append({"id": "branch" if want_id == "wood_log" else want_id, "count": maxi(1, int(want.get("count", 1)))})
+						if want_id == "wood_log": # 없어진 통나무 대신 나뭇가지를 받는다
+							want_id = "branch"
+						if wants.any(func(w: Dictionary) -> bool: return w["id"] == want_id):
+							continue
+						wants.append({"id": want_id, "count": maxi(1, int(want.get("count", 1)))})
 				offers.append({"give": str(offer["give"]), "count": maxi(1, int(offer.get("count", 1))), "relic": bool(offer.get("relic", false)), "done": bool(offer.get("done", false)), "wants": wants})
 		grid.traders[coord] = {
 			"kind": StringName(str(entry["kind"])), "born": int(entry.get("born", 1)), "stock_day": int(entry.get("stock_day", -1)),

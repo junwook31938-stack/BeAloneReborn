@@ -3755,6 +3755,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 			_foraging_system.call("sync_traces_limit_to_difficulty", _game_state)
 
 	if did_reset:
+		_tent_night = []
 		_sync_shelter_from_player_tile()
 		_next_test_card_seq = 1
 		_next_encounter_seq = 0
@@ -4020,6 +4021,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	_food_poisoning_state = -1
 	_last_sanity_tier = -1
 	_pending_growth.clear()
+	_tent_night = []
 	_ribbon_last_shown.clear() # 로드로 바뀐 감염은 '최근 변화량'으로 표시하지 않는다
 	var res_variant: Variant = _game_state.call("load_from_file", target_path, true)
 	if not (res_variant is Dictionary):
@@ -4964,7 +4966,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	_backpack_button.custom_minimum_size = Vector2(roundf(84.0 * dock_k), card_size.y)
 	_dock_divider.custom_minimum_size.x = roundf(16.0 * dock_k)
 	_action_page_button.custom_minimum_size = Vector2(roundf(50.0 * dock_k), card_size.y)
-	_dock_tent_button.custom_minimum_size = Vector2(roundf(112.0 * dock_k), card_size.y)
+	_dock_tent_button.custom_minimum_size = Vector2(roundf(124.0 * dock_k), card_size.y)
 	_dock_tent_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(MIN_FONT_SIZE * dock_k)))
 	_dock_end_turn_button.custom_minimum_size.x = roundf(132.0 * dock_k)
 	_layout_dock_end_turn_button(card_size.y, roundi(btn_font * (1.2 if is_compact else 1.0)))
@@ -7521,12 +7523,13 @@ func _build_bottom_action_panel() -> void:
 	_dock_tent_button.name = "DockTentButton"
 	_dock_tent_button.visible = false
 	var tent_icon: TextureRect = TextureRect.new()
-	tent_icon.texture = load("res://art/miniatures/poi_tent.png")
-	tent_icon.custom_minimum_size = Vector2(46.0, 40.0)
+	tent_icon.texture = _get_hud_icon("icon_shelter")
+	tent_icon.custom_minimum_size = Vector2(44.0, 32.0)
 	tent_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tent_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tent_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dock_tent_label = _add_dock_card_content(_dock_tent_button, tent_icon)
+	_dock_tent_label.add_theme_constant_override("line_spacing", -5)
 	# 행동력과 턴 종료를 한 버튼에 둔다.
 	_dock_end_turn_button = _create_button("", _on_next_day_pressed)
 	_dock_end_turn_button.name = "DockEndTurnButton"
@@ -7950,7 +7953,10 @@ func _get_cross_target() -> Dictionary:
 	var target: Dictionary = {"coord": Vector2i.ZERO, "crossing": {}}
 	if grid == null or not grid.has_method("get_river_crossing"):
 		return target
-	var coords: Array = [_focused_tile_summary.get("coord", grid.player_coord)]
+	var picked: Vector2i = _focused_tile_summary.get("coord", grid.player_coord)
+	if _hex_map_view != null and bool(_hex_map_view.call("has_selected_coord")): # 버튼으로 오는 길에 스친 칸보다 누른 칸이 먼저다
+		picked = _hex_map_view.call("get_selected_coord")
+	var coords: Array = [picked]
 	var route: Dictionary = grid.find_crossing_to(coords[0], _game_state)
 	if not route.is_empty():
 		return {"coord": route["river"], "crossing": route["crossing"]}
@@ -8567,8 +8573,6 @@ func _set_controls_enabled(has_state: bool, card_count: int, is_alive: bool = tr
 		_save_mode_button.disabled = not action_interactive
 	if _game_mode_button != null:
 		_game_mode_button.disabled = not action_interactive
-	if _dock_tent_button != null and _game_state != null:
-		_refresh_tent_button(action_interactive)
 	_refresh_survival_action_buttons(action_interactive)
 	_update_board_side_panels_visibility()
 	_refresh_tile_action_buttons()
@@ -8604,6 +8608,8 @@ func _format_survival_block_reason(reason: StringName) -> String:
 func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 	if not _ui_built or _wash_button == null or _campfire_button == null:
 		return
+	if _game_state != null:
+		_refresh_tent_button(action_interactive)
 	_refresh_action_states(action_interactive)
 	_layout_action_bar()
 	_refresh_action_info()
@@ -11718,6 +11724,9 @@ func _unbind_foraging_system() -> void:
 
 func _on_traces_changed(_traces: int, _limit: int) -> void:
 	_update_traces_display()
+	if _ui_built and _game_state != null: # 흔적이 가득 차면 텐트가 소용없다
+		_refresh_tent_button(not _dock_end_turn_button.disabled)
+		_layout_action_bar()
 
 
 func _on_noise_made(report: Dictionary) -> void:
@@ -12097,7 +12106,9 @@ func _refresh_end_turn_confirm(remaining_ap: int) -> void:
 	_end_turn_confirm_title_label.text = _tr("ui.turn_end.title", "오늘은 여기까지?")
 	_end_turn_confirm_body_label.text = _tr("ui.turn_end.warning", "행동력(AP) %d이 남았습니다.\n남긴 만큼 푹 쉬어 체력을 더 회복합니다.", [remaining_ap])
 	if _game_state.has_method("preview_rest"):
-		_end_turn_confirm_body_label.text += "\n" + tr(_format_rest_report(_game_state.call("preview_rest", _get_camp_context(_get_current_tile_summary_for_sleep()))))
+		var bed: Dictionary = _get_known_sleep_summary()
+		bed["tent"] = bool(bed.get("tent", false)) and _can_tent_help(bed)
+		_end_turn_confirm_body_label.text += "\n" + tr(_format_rest_report(_game_state.call("preview_rest", _get_camp_context(bed))))
 	_end_turn_yes_button.text = _tr("ui.end_turn.badge", "턴 종료")
 	for old: Node in _end_turn_token_row.get_children():
 		old.free()
@@ -12868,7 +12879,7 @@ func _get_current_tile_summary_for_sleep() -> Dictionary:
 		var s_v: Variant = grid_obj.call("get_tile_summary", coord, _game_state)
 		if s_v is Dictionary:
 			summary = (s_v as Dictionary).duplicate(true)
-		summary["tent"] = is_tent_on()
+		summary["tent"] = is_tent_on() and _find_tent() >= 0
 		# 인접 6칸 적대 엔티티 존재 여부 체크
 		var nearby_hostile: bool = false
 		if grid_obj.has_method("get_neighbors") and grid_obj.has_method("get_tile_entity"):

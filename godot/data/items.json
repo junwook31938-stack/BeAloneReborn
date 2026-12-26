@@ -568,7 +568,7 @@
       "kind": "weapon",
       "card_path": "res://art/items/scrap_knife.png",
       "icon_path": "res://art/items/scrap_knife.png",
-      "durability": 12,
+      "durability": 8,
       "tags": ["무기", "장비"]
     },
     "axe": {

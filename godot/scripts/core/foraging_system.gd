@@ -411,7 +411,7 @@ const ITEM_EFFECTS: Dictionary = {
 	"lockpick": {"category": &"tool", "kind": &"tool", "label": "자물쇠따개", "durability": 5},
 	"torch": {"category": &"tool", "kind": &"tool", "label": "횃불", "durability": 4},
 	"knife": {"category": &"equipment", "kind": &"weapon", "label": "단검", "durability": 20},
-	"scrap_knife": {"category": &"equipment", "kind": &"weapon", "label": "조잡한 고철 칼", "durability": 12},
+	"scrap_knife": {"category": &"equipment", "kind": &"weapon", "label": "조잡한 고철 칼", "durability": 8},
 	"axe": {"category": &"equipment", "kind": &"weapon", "label": "도끼", "durability": 24},
 	"spear": {"category": &"equipment", "kind": &"weapon", "label": "창", "durability": 20},
 	"winter_coat": {"category": &"equipment", "kind": &"armor", "label": "방한 외투", "durability": 25},
