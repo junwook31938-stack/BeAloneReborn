@@ -2790,7 +2790,7 @@ func _pass_trader_night(day: int) -> void:
 		_hex_map_view.call("queue_redraw")
 
 
-## 동료가 밤사이 먹고, 떠나고, 함께 버틴 일을 기록한다. 아침 창에 적을 글을 돌려준다.
+## 동료가 밤사이 먹고, 떠나고, 함께 버틴 일을 기록한다. 아침 창에 적을 글을 돌려준다(먹은 일은 기록에만 남긴다).
 func _pass_companion_night() -> PackedStringArray:
 	var lines: PackedStringArray = PackedStringArray()
 	if _foraging_system == null or not _is_player_alive() or _is_player_victory() or CompanionSystem.get_members(_game_state).is_empty():
@@ -2803,8 +2803,10 @@ func _pass_companion_night() -> PackedStringArray:
 			args.append_array([int(note["missed"]), CompanionSystem.MISSED_LIMIT])
 		elif note["type"] == &"held":
 			args.append(int(CompanionSystem.get_data(_game_state)["camp_left"]))
-		lines.append(_tr("ui.companion.%s" % note["type"], "", args))
-		_append_log("동료", lines[-1], COLOR_OK if note["type"] in [&"ate", &"held"] else COLOR_WARN)
+		var line: String = _tr("ui.companion.%s" % note["type"], "", args)
+		_append_log("동료", line, COLOR_OK if note["type"] in [&"ate", &"held"] else COLOR_WARN)
+		if note["type"] != &"ate":
+			lines.append(line)
 	if int(CompanionSystem.get_data(_game_state)["camp_left"]) > 0: # 여럿이 모여 지내는 밤에는 소리가 난다. 몰려온 적은 아침에 맞는다
 		_encounter_deferred = true
 		_foraging_system.call("make_noise", CompanionSystem.CAMP_NOISE, _get_current_player_coord(), &"companions", true, _game_state)
@@ -12924,7 +12926,7 @@ func show_sleep_summary_modal(summary: Dictionary) -> bool:
 		_sleep_night_event_label.text = _tr("ui.sleep.night_uneasy", "야간 상태: 불안정한 밤\n주위를 살피느라 깊이 쉬지 못했습니다.")
 	_sleep_effect_label.text = "\n".join([str(summary.get("applied_effect_label", "")), str(summary.get("companion_text", ""))].filter(func(text: String) -> bool: return not text.is_empty()))
 	_sleep_effect_label.visible = not _sleep_effect_label.text.is_empty()
-	_sleep_effect_label.add_theme_color_override("font_color", zone_color)
+	_sleep_effect_label.add_theme_color_override("font_color", zone_color if str(summary.get("companion_text", "")).is_empty() else COLOR_CAUTION)
 	var rest_report: Dictionary = summary.get("rest_report", {}) as Dictionary
 	_sleep_rest_label.visible = not rest_report.is_empty()
 	if not rest_report.is_empty():
