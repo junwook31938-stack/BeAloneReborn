@@ -4265,6 +4265,9 @@ func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
 	for ending_name: StringName in EndingSystem.ENDING_IDS:
 		gs.ending_id = ending_name
 		var art_name: String = "vignette_gameover_victory" if ending_name == EndingSystem.ENDING_SURVIVAL else "vignette_ending_%s" % ending_name
+		if not ResourceLoader.exists("res://assets/events/%s.png" % art_name): # 전용 그림이 오기 전에는 생존자 엔딩의 그림을 빌려 쓴다
+			assert(ending_name == EndingSystem.ENDING_SETTLEMENT, "엔딩 그림이 없음: %s" % ending_name)
+			art_name = "vignette_ending_survivors"
 		assert(hud._get_end_art(&"victory").resource_path.get_file() == art_name + ".png", "엔딩 그림 불일치: %s" % ending_name)
 	for cause: StringName in [&"combat", &"hunger", &"infection", &"sanity"]:
 		assert(hud._get_end_art(cause).resource_path.get_file() == "vignette_gameover_combat.png", "사망 그림 불일치: %s" % cause)
@@ -4277,7 +4280,7 @@ func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(entries.size() == 4 and entries.map(func(e: Dictionary) -> String: return e["ending_id"]) == ["hulk", "vaccine", "survivors", "rescue"], "엔딩마다 기록이 한 번씩 남아야 함")
 	hud._ensure_main_menu_overlay()
 	hud.toggle_menu_history()
-	assert(hud._menu_history_label.text.contains("4/5") and hud._menu_history_label.text.contains("승리 · 백신 개발"), "RECORDS에 엔딩 이름이 나와야 함: %s" % hud._menu_history_label.text)
+	assert(hud._menu_history_label.text.contains("4/6") and hud._menu_history_label.text.contains("승리 · 백신 개발"), "RECORDS에 엔딩 이름이 나와야 함: %s" % hud._menu_history_label.text)
 	assert(hud.open_ending_panel() and hud.is_any_dialog_open(), "엔딩 단서 창이 열려야 함")
 	hud.close_ending_panel()
 	_free_board(b)
@@ -7526,7 +7529,7 @@ func _test_day_popover(gs_script: GDScript, hud_script: GDScript) -> void:
 	for secret: String in ["헐크", "변이를", "숨은"]:
 		assert(not shown.contains(secret), "헐크화 엔딩이 드러나면 안 됨: %s" % secret)
 	hud._ensure_main_menu_overlay()
-	for row: Array in [["rescue", "1/4"], ["hulk", "2/5"]]: # 기록 화면의 전체 수는 헐크화를 본 뒤에만 하나 늘어난다
+	for row: Array in [["rescue", "1/5"], ["hulk", "2/6"]]: # 기록 화면의 전체 수는 헐크화를 본 뒤에만 하나 늘어난다
 		gs.ending_id = StringName(row[0])
 		gs.ending_achieved = true
 		hud._run_end_recorded = false

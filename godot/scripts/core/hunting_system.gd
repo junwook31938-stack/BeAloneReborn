@@ -206,7 +206,7 @@ static func build_offer(grid: HexGrid, coord: Vector2i, state: Node = null) -> D
 		"art_path": "res://art/items/card_snare.png",
 		"choices": EventChoices.prepare(_build_choices(spec, state), state),
 		"check_type": EVENT_HUNT,
-		"check_options": {"label": title, "stat": HUNT_STAT, "stat_label": ForagingSystem.EVENT_STAT_LABELS[HUNT_STAT], "dc": int(spec["dc"]), "bonus_items": bonus_items},
+		"check_options": {"label": title, "stat": HUNT_STAT, "stat_label": ForagingSystem.EVENT_STAT_LABELS[HUNT_STAT], "dc": int(spec["dc"]) + CompanionSystem.get_hunt_dc(state), "bonus_items": bonus_items},
 		"combat_on_fail": false,
 	}
 
@@ -218,7 +218,7 @@ static func _build_choices(spec: Dictionary, state: Node) -> Dictionary:
 		&"risky": {
 			"label": "사냥하기", "check": true,
 			"effect": {"noise": int(state.call("get_shot_noise", HUNT_RIFLE))} if has_rifle else {"traces": HUNT_TRACES},
-			"reward": {"cards": spec["cards"]}, "notes": ["탄약 1발"] if has_rifle else [], "fail": {"texts": ["동물이 달아남"]},
+			"reward": {"cards": spec["cards"]}, "notes": (["탄약 1발"] if has_rifle else []) + (["개가 냄새를 쫓음"] if CompanionSystem.has_dog(state) else []), "fail": {"texts": ["동물이 달아남"]},
 		},
 		&"safe": {"label": "그냥 보내 주기"},
 	}

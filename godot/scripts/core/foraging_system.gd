@@ -1672,7 +1672,7 @@ func get_accident_chance(action: StringName, terrain: StringName = &"", day_over
 	var tier_steps: int = 2 if tier == SCALING_TIER_CRISIS else (1 if tier == SCALING_TIER_ALERT else 0)
 	var chance: float = float(ACCIDENT_CHANCE[action]) + float(ACCIDENT_TERRAIN_BONUS.get(terrain, 0.0)) + float(tier_steps) * ACCIDENT_DAY_BONUS_PER_TIER
 	chance -= float(_get_agility_trace_bonus(game_state_override)) * ACCIDENT_AGILITY_SUPPRESS_PER_POINT
-	return clampf(chance * _get_threat_multiplier(game_state_override), ACCIDENT_CHANCE_MIN, ACCIDENT_CHANCE_MAX)
+	return clampf(clampf(chance * _get_threat_multiplier(game_state_override), ACCIDENT_CHANCE_MIN, ACCIDENT_CHANCE_MAX) + CompanionSystem.get_accident_bonus(_resolve_game_state(game_state_override)), 0.0, ACCIDENT_CHANCE_MAX)
 
 
 ## 실수로 소리를 냈으면 소음 결과를, 아니면 빈 Dictionary를 돌려준다.
@@ -2751,6 +2751,9 @@ func roll_map_event_offer(
 
 	var def: Dictionary = get_event_at(chosen_id, coord)
 	var offer_choices: Dictionary = (def["choices"] as Dictionary).duplicate(true)
+	for choice: StringName in offer_choices.keys(): # 함께 갈 수 없는 동료는 권하지 않는다
+		if (offer_choices[choice] as Dictionary).has("companion") and not CompanionSystem.can_join(_resolve_game_state(null), str(offer_choices[choice]["companion"])):
+			offer_choices.erase(choice)
 	for choice: StringName in offer_choices:
 		if bool((offer_choices[choice] as Dictionary).get("check", false)):
 			offer_choices[choice]["fail"] = _build_event_fail(chosen_id, choice, offer_choices[choice])
@@ -2907,6 +2910,8 @@ func resolve_map_event(
 		event_result["story_next"] = next_id
 		if int(meta.get("trust", 0)) > 0 and not is_failed and not is_trapped:
 			event_result["story_note"] = EndingSystem.add_trust(state, int(meta["trust"]))
+		if meta.has("companion") and not is_failed and not is_trapped and CompanionSystem.join(state, str(meta["companion"])):
+			event_result["story_note"] = "이제 함께 다닙니다"
 	map_event_triggered.emit(event_result.duplicate(true))
 	return event_result
 
