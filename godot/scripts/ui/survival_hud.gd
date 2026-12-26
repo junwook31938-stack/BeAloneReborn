@@ -2799,6 +2799,8 @@ func _pass_companion_night() -> PackedStringArray:
 		var args: Array = [_get_companion_name(note["id"])] if note.has("id") else []
 		if note.has("item"):
 			args.append(_get_item_display_name(note["item"], false))
+		elif note.has("missed"):
+			args.append_array([int(note["missed"]), CompanionSystem.MISSED_LIMIT])
 		elif note["type"] == &"held":
 			args.append(int(CompanionSystem.get_data(_game_state)["camp_left"]))
 		lines.append(_tr("ui.companion.%s" % note["type"], "", args))
@@ -2821,7 +2823,7 @@ func _format_companions() -> String:
 	for member: Dictionary in CompanionSystem.get_members(_game_state):
 		var companion_name: String = _get_companion_name(member["id"])
 		if int(member["missed"]) > 0:
-			lines.append(_tr("ui.companion.line_hungry", "", [companion_name]))
+			lines.append(_tr("ui.companion.line_hungry", "", [companion_name, int(member["missed"]), CompanionSystem.MISSED_LIMIT]))
 		else:
 			lines.append(_tr("ui.companion.line_fed", "", [companion_name, int(member["fed"])]) if int(member["fed"]) > 0 else _tr("ui.companion.line_tonight", "", [companion_name]))
 	var people: int = CompanionSystem.count_people(_game_state)

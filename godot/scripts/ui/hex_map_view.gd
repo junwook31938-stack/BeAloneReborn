@@ -28,8 +28,10 @@ const COMPANION_PIECES: Dictionary = { # [전용 그림, 그림이 올 때까지
 	"family": ["res://art/enemies/piece_companion_family.png", PLAYER_PIECE_PATH],
 	"sender": ["res://art/enemies/piece_companion_stranger.png", PLAYER_PIECE_PATH],
 	"pilot": ["res://art/enemies/piece_companion_pilot.png", PLAYER_PIECE_PATH],
+	"scout": ["res://art/enemies/piece_companion_stranger.png", PLAYER_PIECE_PATH],
+	"cook": ["res://art/enemies/piece_companion_family.png", PLAYER_PIECE_PATH],
 }
-const COMPANION_SPOTS: Array[Vector2] = [Vector2(-0.50, 0.12), Vector2(0.50, 0.12), Vector2(-0.42, -0.30), Vector2(0.42, -0.30)] # 칸 크기에 대한 비율
+const COMPANION_SPOTS: Array[Vector2] = [Vector2(-0.58, 0.16), Vector2(0.58, 0.16), Vector2(-0.46, -0.28), Vector2(0.46, -0.28)] # 칸 크기에 대한 비율
 const GROUP_ICON_MAX: int = 4 # 한 칸에 모인 적의 얼굴은 여기까지 그리고 나머지는 +n으로 줄인다
 const ENEMY_PIECE_SCALE: float = 1.39
 const SIGHTING_ALPHA: float = 0.46 # 마지막으로 본 칸에 남는 적의 흔적. 날이 지날수록 옅어진다

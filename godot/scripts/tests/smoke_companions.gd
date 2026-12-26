@@ -93,13 +93,25 @@ func _test_join() -> void:
 	assert(CompanionSystem.count_people(gs) == 3 and CompanionSystem.has_dog(gs), "사람 셋과 개가 모여야 함")
 	assert(gs.count_cards_by_id("canned_food") == 0, "합류할 때 식량을 내야 함")
 	assert(str(hud._build_day_popover()["sections"]).contains("수레꾼"), "날짜 창에 동료가 나와야 함")
+
+	# 생존자 무리에서 데려오기: 신뢰도와 식량을 쓰고, 두 명까지만
+	gs.companions = CompanionSystem.make_default()
+	assert(not EndingSystem.build_offer(&"survivor_group", gs, Vector2i.ZERO)["choices"].has(&"recruit"), "신뢰도가 모자라면 권하지 않아야 함")
+	gs.ending_progress["trust"] = 7
+	for count: int in range(1, 3):
+		gs.refill_ap()
+		assert(bool(EndingSystem.build_offer(&"survivor_group", gs, Vector2i.ZERO)["choices"][&"recruit"]["disabled"]), "식량이 없으면 고를 수 없어야 함")
+		gs.add_card({"id": "canned_food"}, true)
+		assert(bool(EndingSystem.resolve(&"survivor_group", &"recruit", true, gs, forage, Vector2i.ZERO)["ok"]), "데려와야 함")
+		assert(CompanionSystem.count_people(gs) == count and gs.ending_progress["trust"] == 7 - 2 * count and gs.count_cards_by_id("canned_food") == 0, "신뢰도와 식량을 내고 합류해야 함")
+	assert(not EndingSystem.build_offer(&"survivor_group", gs, Vector2i.ZERO)["choices"].has(&"recruit"), "두 명을 데려온 뒤에는 권하지 않아야 함")
 	_free_board(board)
 	print("[PASS] 1. 이벤트로 합류·자리 제한·날짜 창")
 
 
-# 개는 사흘, 사람은 이틀에 식량 하나. 이틀 이어서 거르면 떠난다
+# 개는 나흘, 사람은 사흘에 식량 하나. 사흘 이어서 거르면 떠난다
 func _test_feeding() -> void:
-	for row: Array in [["dog", 4], ["pilot", 6]]: # 합류한 날부터 12밤 동안 먹는 양
+	for row: Array in [["dog", 3], ["pilot", 4]]: # 합류한 날부터 12밤 동안 먹는 양
 		var fed: Node = _make_state([row[0]], 10)
 		for night: int in range(12):
 			CompanionSystem.pass_night(fed, 1.0)
@@ -108,11 +120,12 @@ func _test_feeding() -> void:
 	var gs: Node = _make_state(["dog", "stranger"])
 	gs.add_card({"id": "raw_meat"}, true)
 	gs.add_card({"id": "water_bottle"}, true)
+	gs.add_card({"id": "polluted_water"}, true)
 	var types: Array = []
-	for night: int in range(4):
+	for night: int in range(5):
 		types.append(CompanionSystem.pass_night(gs, 1.0).map(func(note: Dictionary) -> String: return "%s %s" % [note["type"], note.get("id", "")]))
-	assert(types == [[], ["hungry stranger"], ["ate dog", "left stranger"], []], "사람은 날고기를 먹지 않고, 개는 먹어야 함: %s" % [types])
-	assert(gs.count_cards_by_id("water_bottle") == 1 and gs.count_cards_by_id("raw_meat") == 0, "물은 먹이로 쓰지 않아야 함")
+	assert(types == [[], [], ["hungry stranger"], ["ate dog", "hungry stranger"], ["left stranger"]], "사람은 날고기를 먹지 않고, 개는 먹어야 함: %s" % [types])
+	assert(gs.count_cards_by_id("water_bottle") == 1 and gs.count_cards_by_id("polluted_water") == 1 and gs.count_cards_by_id("raw_meat") == 0, "물은 먹이로 쓰지 않아야 함")
 	gs.free()
 	print("[PASS] 2. 먹이 주기·굶으면 이탈")
 
@@ -136,6 +149,8 @@ func _test_save() -> void:
 	for broken: Variant in [null, 3, {"members": 1}, {"members": [{"id": "ghost"}, 5, {"id": "dog"}, {"id": "dog", "fed": "x"}], "due": "none", "camp_left": -2}]:
 		var fixed: Dictionary = CompanionSystem.normalize(broken)
 		assert(fixed["members"].size() == (1 if broken is Dictionary and broken["members"] is Array else 0) and fixed["camp_left"] == 0 and fixed["due"] == "", "망가진 값은 버려야 함: %s" % [broken])
+	var crowd: Array = CompanionSystem.KINDS.keys().map(func(id: String) -> Dictionary: return {"id": id})
+	assert(CompanionSystem.normalize({"members": crowd})["members"].size() == 4, "불러올 때도 사람은 셋까지여야 함")
 	gs.free()
 	print("[PASS] 3. 저장·옛 세이브")
 

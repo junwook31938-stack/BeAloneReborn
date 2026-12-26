@@ -277,7 +277,7 @@ static func _build_choices(event_id: StringName, state: Node) -> Dictionary:
 				share["items"] = {str((state.call("get_cards") as Array)[food_index]["id"]): 1}
 			else:
 				share["item_costs"] = [{"id": "", "icon": "icon_food", "label": "아무 식량", "have": 0, "need": 1, "consumed": true}]
-			return {
+			var choices: Dictionary = {
 				&"risky": {
 					"label": "함께 수색하기", "check": true, "effect": {"hunger": -2, "thirst": -2}, "reward": {"cards": ["bandage"]},
 					"notes": [trust_note], "success": ["신뢰도+2"], "fail": {"stress": 6, "noise": SURVIVOR_FAIL_NOISE, "texts": ["신뢰도 그대로"]},
@@ -285,6 +285,12 @@ static func _build_choices(event_id: StringName, state: Node) -> Dictionary:
 				&"share": share,
 				&"safe": {"label": "인사만 나누기", "effect": {"stress": -2}},
 			}
+			if not CompanionSystem.get_recruit(state).is_empty():
+				var recruit: Dictionary = {"label": "한 사람에게 함께 가자고 하기", "effect": {"ap": -1}, "notes": ["동료 합류", "사흘마다 식량 1개", "신뢰도-%d" % CompanionSystem.RECRUIT_TRUST]}
+				recruit.merge({"items": share["items"]} if share.has("items") else {"item_costs": share["item_costs"]})
+				choices.erase(&"safe") # 물러나는 선택지는 언제나 맨 아래에 둔다
+				choices.merge({&"recruit": recruit, &"safe": {"label": "인사만 나누기", "effect": {"stress": -2}}})
+			return choices
 		EVENT_LAB:
 			var costs: Array = []
 			for need: Dictionary in get_research_needs(state):
@@ -344,6 +350,8 @@ static func resolve(event_id: StringName, choice: StringName, is_success: bool, 
 				progress["trust"] = int(progress["trust"]) + 1
 			elif choice_key == &"risky" and is_success:
 				progress["trust"] = int(progress["trust"]) + 2
+			elif choice_key == &"recruit" and CompanionSystem.join(state, CompanionSystem.get_recruit(state)):
+				progress["trust"] = int(progress["trust"]) - CompanionSystem.RECRUIT_TRUST
 			note = "신뢰도 %d/%d" % [int(progress["trust"]), get_trust_goal(state)]
 		EVENT_LAB:
 			if choice_key == &"risky":

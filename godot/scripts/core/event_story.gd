@@ -75,7 +75,7 @@ const EVENTS: Dictionary = {
 		"choices": {
 			&"risky": {"label": "잠긴 궤짝까지 연다", "check": true, "effect": {"hunger": -2}, "reward": {"cards": ["ration_pack", "bandage"], "pool": ["pistol", "medkit", "ammo_box"]}, "relic": 0.30},
 			&"rest": {"label": "문을 닫고 푹 쉰다", "effect": {"ap": -1, "hp": 12, "stress": -16}},
-			&"travel": {"label": "돌아온 그 사람과 함께 떠난다", "items": {"canned_food": 1}, "swap_cost": true, "companion": "stranger", "notes": ["동료 합류", "이틀마다 식량 1개"]},
+			&"travel": {"label": "돌아온 그 사람과 함께 떠난다", "items": {"canned_food": 1}, "swap_cost": true, "companion": "stranger", "notes": ["동료 합류", "사흘마다 식량 1개"]},
 			&"safe": {"label": "꼭 필요한 것만 가져간다", "reward": {"cards": ["canned_food", "water_bottle"]}},
 		},
 	},
@@ -100,7 +100,7 @@ const EVENTS: Dictionary = {
 		"choices": {
 			&"risky": {"label": "개가 이끄는 대로 뛰어간다", "check": true, "effect": {"stress": -10, "hunger": -3}, "reward": {"cards": ["dried_meat"], "pool": ["hide", "rope", "cloth"]}, "relic": 0.08},
 			&"feed": {"label": "먹을 것을 나누고 함께 걷는다", "items": {"canned_food": 1}, "swap_cost": true, "effect": {"stress": -26}},
-			&"adopt": {"label": "곁에 두고 함께 다닌다", "items": {"canned_food": 1}, "swap_cost": true, "companion": "dog", "notes": ["개가 합류", "사흘마다 식량 1개"]},
+			&"adopt": {"label": "곁에 두고 함께 다닌다", "items": {"canned_food": 1}, "swap_cost": true, "companion": "dog", "notes": ["개가 합류", "나흘마다 식량 1개"]},
 			&"safe": {"label": "머리를 쓰다듬고 보내 준다", "effect": {"stress": -10}},
 		},
 	},
@@ -149,7 +149,7 @@ const EVENTS: Dictionary = {
 		"choices": {
 			&"risky": {"label": "긴 이야기를 끝까지 들어 준다", "check": true, "effect": {"stress": -10, "thirst": -3}, "reward": {"cards": ["ration_pack"], "pool": ["medkit", "winter_coat", "antibiotics"]}, "relic": 0.40},
 			&"guide": {"label": "생존자 무리가 있는 곳을 알려 준다", "effect": {"ap": -1, "stress": -10}, "trust": 1},
-			&"travel": {"label": "함께 떠나자고 한다", "effect": {"ap": -1, "thirst": -3}, "companion": "sender", "notes": ["동료 합류", "이틀마다 식량 1개"]},
+			&"travel": {"label": "함께 떠나자고 한다", "effect": {"ap": -1, "thirst": -3}, "companion": "sender", "notes": ["동료 합류", "사흘마다 식량 1개"]},
 			&"safe": {"label": "고개를 숙여 인사한다", "effect": {"stress": -10}, "reward": {"cards": ["water_bottle"]}},
 		},
 	},
@@ -186,7 +186,7 @@ const EVENTS: Dictionary = {
 		"choices": {
 			&"risky": {"label": "나무에 올라 끌어내린다", "check": true, "effect": {"hp": -4, "stress": -8}, "reward": {"cards": ["cloth"], "pool": ["signal_flare", "ammo_box", "flashlight"]}, "relic": 0.12},
 			&"treat": {"label": "줄을 끊고 상처를 치료한다", "items": {"bandage": 1}, "needs": {"knife": 1}, "effect": {"stress": -14}, "reward": {"cards": ["signal_flare"]}},
-			&"travel": {"label": "상처를 감아 주고 함께 간다", "items": {"bandage": 1}, "companion": "pilot", "notes": ["동료 합류", "이틀마다 식량 1개"]},
+			&"travel": {"label": "상처를 감아 주고 함께 간다", "items": {"bandage": 1}, "companion": "pilot", "notes": ["동료 합류", "사흘마다 식량 1개"]},
 			&"safe": {"label": "늘어진 천만 걷어 간다", "reward": {"cards": ["cloth", "rope"]}},
 		},
 	},
@@ -210,7 +210,7 @@ const EVENTS: Dictionary = {
 		"choices": {
 			&"risky": {"label": "망가진 수레를 고쳐 준다", "check": true, "effect": {"hunger": -3, "stress": -8}, "reward": {"cards": ["canned_food", "water_bottle"], "pool": ["medkit", "winter_coat", "ammo_box"]}, "relic": 0.25},
 			&"escort": {"label": "무리가 있는 곳까지 바래다준다", "effect": {"ap": -1, "thirst": -4, "stress": -10}, "trust": 1},
-			&"travel": {"label": "한 사람과 함께 길을 나선다", "effect": {"ap": -1, "thirst": -4}, "companion": "family", "notes": ["동료 합류", "이틀마다 식량 1개"]},
+			&"travel": {"label": "한 사람과 함께 길을 나선다", "effect": {"ap": -1, "thirst": -4}, "companion": "family", "notes": ["동료 합류", "사흘마다 식량 1개"]},
 			&"safe": {"label": "아이의 선물만 고맙게 받는다", "effect": {"stress": -12}, "reward": {"cards": ["chocolate"]}},
 		},
 	},

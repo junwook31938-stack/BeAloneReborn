@@ -9,15 +9,19 @@ extends RefCounted
 
 const DOG: String = "dog"
 const KINDS: Dictionary = { # damage: 내 공격 턴마다 주는 피해, meal_nights: 식량 1개로 지내는 밤의 수
-	DOG: {"damage": 2, "meal_nights": 3, "is_person": false},
-	"stranger": {"damage": 2, "meal_nights": 2, "is_person": true},
-	"family": {"damage": 2, "meal_nights": 2, "is_person": true},
-	"sender": {"damage": 2, "meal_nights": 2, "is_person": true},
-	"pilot": {"damage": 2, "meal_nights": 2, "is_person": true},
+	DOG: {"damage": 2, "meal_nights": 4, "is_person": false},
+	"stranger": {"damage": 2, "meal_nights": 3, "is_person": true},
+	"family": {"damage": 2, "meal_nights": 3, "is_person": true},
+	"sender": {"damage": 2, "meal_nights": 3, "is_person": true},
+	"pilot": {"damage": 2, "meal_nights": 3, "is_person": true},
+	"scout": {"damage": 2, "meal_nights": 3, "is_person": true},
+	"cook": {"damage": 2, "meal_nights": 3, "is_person": true},
 }
 const MAX_PEOPLE: int = 3
+const GROUP_MEMBERS: Array[String] = ["scout", "cook"] # 생존자 무리에서 데려올 수 있는 사람
+const RECRUIT_TRUST: int = 2 # 데려올 때 쓰는 신뢰도. 생존자 팀 합류 엔딩에서 그만큼 멀어진다
 const COMBAT_DAMAGE_MAX: int = 4 # 한 턴에 동료들이 주는 피해의 합
-const MISSED_LIMIT: int = 2      # 이어서 이만큼 거르면 떠난다
+const MISSED_LIMIT: int = 3      # 이어서 이만큼 거르면 떠난다
 const ACCIDENT_PER_PERSON: float = 0.01 # 실수로 소리 낼 확률에 더하는 값
 const FLEE_LOSS_CHANCE: float = 0.25    # 도주할 때 사람 한 명을 잃을 확률
 const HUNT_DOG_DC: int = -1      # 개와 함께 사냥할 때의 판정 목표 변화
@@ -60,12 +64,14 @@ static func normalize(raw: Variant) -> Dictionary:
 	if not (raw is Dictionary):
 		return data
 	var members: Variant = (raw as Dictionary).get("members", [])
+	var people: int = 0
 	if members is Array:
 		for member: Variant in members as Array:
 			if not (member is Dictionary):
 				continue
 			var id: String = str((member as Dictionary).get("id", ""))
-			if KINDS.has(id) and not _has_id(data["members"], id):
+			if KINDS.has(id) and not _has_id(data["members"], id) and (id == DOG or people < MAX_PEOPLE):
+				people += 0 if id == DOG else 1
 				data["members"].append({"id": id, "fed": _read_int(member, "fed"), "missed": _read_int(member, "missed")})
 	for key: String in ["quarrel_day", "offer_day", "camp_left"]:
 		data[key] = _read_int(raw, key)
@@ -104,6 +110,16 @@ static func has_dog(state: Node) -> bool:
 
 static func can_join(state: Node, id: String) -> bool:
 	return KINDS.has(id) and not _has_id(get_members(state), id) and (not bool(KINDS[id]["is_person"]) or count_people(state) < MAX_PEOPLE)
+
+
+## 생존자 무리에서 지금 데려올 수 있는 사람의 id. 신뢰도가 모자라거나 자리가 없으면 빈 글.
+static func get_recruit(state: Node) -> String:
+	if int((state.get("ending_progress") as Dictionary)["trust"]) < RECRUIT_TRUST:
+		return ""
+	for id: String in GROUP_MEMBERS:
+		if can_join(state, id):
+			return id
+	return ""
 
 
 ## 합류한 날은 이미 먹은 것으로 친다.
@@ -162,7 +178,7 @@ static func find_foods(state: Node, for_dog: bool = false) -> Array[int]:
 			continue
 		var delta: Dictionary = ForagingSystem.get_card_effect(cards[i]).get("delta", {}) as Dictionary
 		var is_dirty: bool = int(delta.get("infection", 0)) > 0 or str(cards[i].get("id", "")) == "raw_meat"
-		if int(delta.get("hunger", 0)) <= 0 and not is_dirty or is_dirty and not for_dog:
+		if int(delta.get("hunger", 0)) <= 0 or (is_dirty and not for_dog): # 물은 먹이가 아니다
 			continue
 		foods.append({"index": i, "rank": int(delta.get("hunger", 0)) - (1000 if is_dirty else 0)})
 	foods.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["index"] < b["index"] if a["rank"] == b["rank"] else a["rank"] < b["rank"])
@@ -191,8 +207,8 @@ static func pass_night(state: Node, quarrel_roll: float) -> Array[Dictionary]:
 			continue
 		member["missed"] = int(member["missed"]) + 1
 		if int(member["missed"]) < MISSED_LIMIT:
-			is_hungry = true
-			notes.append({"type": &"hungry", "id": id})
+			is_hungry = is_hungry or bool(KINDS[id]["is_person"])
+			notes.append({"type": &"hungry", "id": id, "missed": int(member["missed"])})
 			continue
 		notes.append({"type": &"left", "id": id})
 		if leave(state, id):
