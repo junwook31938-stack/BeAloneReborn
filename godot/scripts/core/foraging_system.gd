@@ -194,13 +194,6 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"needs_campfire": true,
 		"tags": ["식량", "일회용"],
 	},
-	&"winter_coat": {
-		"id": "winter_coat",
-		"label": "방한 외투",
-		"ingredients": ["hide", "hide", "hide", "rope"],
-		"default_durability": 25,
-		"tags": ["장비", "방한"],
-	},
 	&"leather_vest": {
 		"id": "leather_vest",
 		"label": "가죽 재킷",
