@@ -5447,8 +5447,35 @@ func _test_new_gear(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.add_card({"id": "helmet", "durability": 5})
 	gs.equip_card_at(0)
 	gs.add_card({"id": "duct_tape"})
-	assert(bool(forage.craft_deterministic(&"repair_tape", gs)["ok"]) and int(gs.get_equipped_item("armor")["durability"]) > 5, "입은 방어구도 고칠 수 있어야 함")
+	assert(bool(forage.craft_deterministic(&"repair_tape", gs)["ok"]) and int(gs.get_equipped_item("accessory")["durability"]) > 5, "쓰고 있는 헬멧도 고칠 수 있어야 함")
+
+	# 헬멧은 도구 칸이라 방어구와 함께 쓰고, 맞으면 둘 다 닳는다
+	gs.add_card({"id": "bulletproof_vest", "durability": 10})
+	gs.equip_card_at(0)
+	assert(int(gs.get_equipment_bonuses()["defense_bonus"]) == 7 and int(gs.get_equipment_bonuses()["investigation_bonus"]) == -1, "방탄조끼와 헬멧의 방어가 합쳐져야 함: %s" % [gs.get_equipment_bonuses()])
+	gs._equipped_items["accessory"]["durability"] = 1
+	fight = session_script.new({"hp": 100}, [{"preset": &"zombie", "hp": 90, "max_hp": 90}], gs, 5)
+	worn_defense = int(fight.player["defense"])
+	fight.enemies[0]["next_intent"] = &"strike"
+	fight.set_forced_rolls([1, 6, 6, 1, 1])
+	fight.execute_action(&"attack")
+	assert(int(gs.get_equipped_item("armor")["durability"]) == 9 and gs.get_equipped_item("accessory").is_empty(), "맞으면 방어구와 헬멧이 함께 닳아야 함: %s" % [gs.get_equipped_items()])
+	assert(int(fight.player["defense"]) == worn_defense - 3 and fight.gear_wear.size() == 2, "헬멧이 부서지면 방어가 줄고 결과에 둘 다 나와야 함: %s" % [fight.gear_wear])
+	gs.add_card({"id": "compass"})
+	gs.equip_card_at(0)
+	assert(gs.wear_helmet().is_empty() and not gs.is_protective({"id": "compass"}), "다른 도구는 맞아도 닳지 않아야 함")
+	gs.unequip_slot("accessory")
 	gs.unequip_slot("armor")
+
+	# 헬멧을 방어구로 입던 저장은 도구 칸으로 옮기고, 밀려난 도구는 가방으로 간다
+	var helmet_save: Dictionary = gs.to_save_dict()
+	helmet_save["cards"] = [{"id": "cloth"}]
+	helmet_save["equipped_items"] = {"weapon": {}, "armor": {"id": "helmet", "durability": 9}, "accessory": {"id": "compass"}}
+	var helmet_state = gs_script.new()
+	assert(helmet_state.from_save_dict(JSON.parse_string(JSON.stringify(helmet_save)), false), "예전 헬멧 저장 로드 실패")
+	assert(helmet_state.get_equipped_item("armor").is_empty() and str(helmet_state.get_equipped_item("accessory")["id"]) == "helmet" and int(helmet_state.get_equipped_item("accessory")["durability"]) == 9, "예전 헬멧은 도구 칸으로 가야 함: %s" % [helmet_state.get_equipped_items()])
+	assert(helmet_state.get_cards().map(func(c: Dictionary) -> String: return str(c["id"])) == ["cloth", "compass"], "밀려난 도구는 가방에 있어야 함: %s" % [helmet_state.get_cards()])
+	helmet_state.free()
 
 	# 새 조합법은 재료로 만들 수 있고 내구도가 가득하다
 	for id: String in ["iron_pipe", "leather_vest", "bandage", "snare"]:

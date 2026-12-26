@@ -195,7 +195,7 @@ const GEAR_STATS: Dictionary = {
 	"winter_coat": {"slot": "armor", "defense_bonus": 1, "warmth": 8},
 	"rag_clothes": {"slot": "armor", "defense_bonus": 1},
 	"leather_vest": {"slot": "armor", "defense_bonus": 2},
-	"helmet": {"slot": "armor", "defense_bonus": 3, "investigation_bonus": -1},
+	"helmet": {"slot": "accessory", "defense_bonus": 3, "investigation_bonus": -1},
 	"bulletproof_vest": {"slot": "armor", "defense_bonus": 4, "agility_bonus": -1},
 	"compass": {"slot": "accessory", "agility_bonus": 1, "flee_bonus_pct": 5},
 	"flashlight": {"slot": "accessory", "investigation_bonus": 1},
@@ -5378,6 +5378,13 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 				if not str(item_d.get("id", "")).strip_edges().is_empty():
 					next_equipped_items[sk] = item_d
 
+	# 헬멧이 방어구 칸에 있던 저장: 쓰고 있던 헬멧을 도구 칸으로 옮기고, 거기 있던 도구는 아래에서 가방에 넣는다
+	var displaced_tool: Dictionary = {}
+	if infer_equipment_slot(next_equipped_items["armor"]) == "accessory":
+		displaced_tool = next_equipped_items["accessory"]
+		next_equipped_items["accessory"] = next_equipped_items["armor"]
+		next_equipped_items["armor"] = {}
+
 	var next_relics: Array[Dictionary] = []
 	if data.has("relics") and data["relics"] is Array:
 		for rv: Variant in (data["relics"] as Array):
@@ -5405,6 +5412,8 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 			if normalized.has("durability"):
 				normalized["durability"] = int(normalized["durability"])
 			next_cards.append(normalized)
+	if not displaced_tool.is_empty():
+		next_cards.append(displaced_tool)
 
 	day = next_day
 	difficulty = next_difficulty
@@ -6318,7 +6327,7 @@ static func infer_equipment_slot(card: Dictionary) -> String:
 	):
 		return "weapon"
 	if (
-		cid.contains("armor") or cid.contains("vest") or cid.contains("helmet")
+		cid.contains("armor") or cid.contains("vest")
 		or cid.contains("coat") or cid.contains("jacket") or cid.contains("shield")
 		or cid.contains("pad") or cid.contains("glove") or cid.contains("boot")
 	):
@@ -6337,6 +6346,16 @@ static func get_gear_stats(card_id: String) -> Dictionary:
 ## 장비 하나의 수치. 카드에 적힌 값이 있으면 그 값, 없으면 표의 값.
 static func get_gear_value(item: Dictionary, field: String) -> int:
 	return int(item.get(field, get_gear_stats(str(item.get("id", ""))).get(field, 0)))
+
+
+## 맞을 때 몸을 지켜 주는 장비. 방어구 칸의 옷과 도구 칸의 헬멧이 있다. 맞으면 닳고, 수리할 수 있고, 난이도 보너스를 받는다.
+static func is_protective(card: Dictionary) -> bool:
+	return infer_equipment_slot(card) == "armor" or get_gear_value(card, "defense_bonus") > 0
+
+
+## 도구 칸 장비 하나의 수치. 헬멧의 방어에는 방어구처럼 난이도 보너스가 붙는다.
+func get_tool_bonus(item: Dictionary, field: String) -> int:
+	return get_gear_bonus(item, field) if field == "defense_bonus" and is_protective(item) else get_gear_value(item, field)
 
 
 ## 낀 장비 세 칸이 주는 효과의 합 (warmth, vision_bonus, flee_bonus_pct처럼 스탯이 아닌 것)
@@ -6415,7 +6434,7 @@ func get_equipment_bonuses() -> Dictionary:
 	var tool: Dictionary = get_equipped_item("accessory")
 	var bonuses: Dictionary = {
 		"weapon_bonus": get_gear_value(tool, "weapon_bonus") + (get_gear_bonus(weapon, "weapon_bonus") if not weapon.is_empty() else 0),
-		"defense_bonus": get_gear_value(tool, "defense_bonus") + (get_gear_bonus(armor, "defense_bonus") if not armor.is_empty() else 0),
+		"defense_bonus": get_tool_bonus(tool, "defense_bonus") + (get_gear_bonus(armor, "defense_bonus") if not armor.is_empty() else 0),
 		"equipped_count": [weapon, armor, tool].filter(func(item: Dictionary) -> bool: return not item.is_empty()).size(),
 	}
 	for key: String in CORE_STAT_KEYS:
@@ -6532,7 +6551,16 @@ func wear_tool(card_id: String) -> Dictionary:
 
 ## 맞을 때마다 입은 방어구의 내구도를 깎고 0이 되면 없앤다. 돌려주는 값은 wear_combat_weapon()과 같다.
 func wear_armor(amount: int = 1) -> Dictionary:
-	var armor: Dictionary = _equipped_items["armor"]
+	return _wear_protection("armor", amount)
+
+
+## 도구 칸의 헬멧도 맞을 때마다 닳는다. 다른 도구는 닳지 않는다.
+func wear_helmet(amount: int = 1) -> Dictionary:
+	return _wear_protection("accessory", amount) if is_protective(_equipped_items["accessory"]) else {}
+
+
+func _wear_protection(slot_key: String, amount: int) -> Dictionary:
+	var armor: Dictionary = _equipped_items[slot_key]
 	var max_durability: int = get_max_durability(str(armor.get("id", "")))
 	if max_durability <= 0:
 		return {}
@@ -6540,15 +6568,15 @@ func wear_armor(amount: int = 1) -> Dictionary:
 	armor["durability"] = left
 	var report: Dictionary = {"card": armor.duplicate(true), "left": left, "max": maxi(max_durability, left), "broken": left <= 0, "is_firearm": false}
 	if left <= 0:
-		_equipped_items["armor"] = {}
+		_equipped_items[slot_key] = {}
 		_sync_source_stat_modifiers(false)
 	return report
 
 
-## 수리할 장비. 장착한 무기와 방어구 가운데 더 닳은 것, 둘 다 멀쩡하면 가방에서 가장 많이 닳은 것.
+## 수리할 장비. 장착한 무기, 방어구, 헬멧 가운데 가장 닳은 것, 모두 멀쩡하면 가방에서 가장 많이 닳은 것.
 ## {"index": 가방 순번(장착 중이면 -1), "slot": 장비 칸, "card", "left", "max"}
 func get_repair_target() -> Dictionary:
-	var worn: Array[Dictionary] = [get_equipped_item("weapon"), get_equipped_item("armor")]
+	var worn: Array[Dictionary] = [get_equipped_item("weapon"), get_equipped_item("armor"), get_equipped_item("accessory")]
 	var target: Dictionary = _find_most_worn(worn)
 	if not target.is_empty():
 		target["index"] = -1
@@ -6561,7 +6589,7 @@ func _find_most_worn(cards: Array[Dictionary]) -> Dictionary:
 	for i: int in range(cards.size()):
 		var card: Dictionary = cards[i]
 		var slot: String = infer_equipment_slot(card)
-		if slot not in ["weapon", "armor"] or is_firearm(str(card.get("id", ""))) or is_makeshift(str(card.get("id", ""))): # 총은 재장전한다
+		if not (slot == "weapon" or is_protective(card)) or is_firearm(str(card.get("id", ""))) or is_makeshift(str(card.get("id", ""))): # 총은 재장전한다
 			continue
 		var limit: int = get_max_durability(str(card.get("id", "")))
 		var left: int = int(card.get("durability", limit))

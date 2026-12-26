@@ -14823,7 +14823,7 @@ func _build_derived_popover(key: String) -> Dictionary:
 			var item: Dictionary = equipped.get(slot[0], {}) as Dictionary
 			if item.is_empty() or (slot[0] != "accessory" and slot[1] != field):
 				continue
-			add_line.call("%s · %s" % [slot[2], _get_item_display_name(item, false)], GameStateScript.get_gear_value(item, field) if slot[0] == "accessory" else int(_game_state.call("get_gear_bonus", item, field)))
+			add_line.call("%s · %s" % [slot[2], _get_item_display_name(item, false)], int(_game_state.call("get_tool_bonus", item, field)) if slot[0] == "accessory" else int(_game_state.call("get_gear_bonus", item, field)))
 	var relic_name: String = _tr("ui.stat_source.relic", "유물")
 	var base_name: String = _tr("ui.derived.base", "기본")
 	var title: String = ""

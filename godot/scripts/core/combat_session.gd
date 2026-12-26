@@ -1094,7 +1094,7 @@ func _splash_damage(target: Dictionary, damage: int, splash_pct: int, events: Ar
 		events.append({"actor": &"player", "action": &"splash", "target_index": i, "target_name": str(enemy.get("name", "적")), "hit": true, "damage": splash, "target_hp": int(enemy["hp"])})
 
 
-## 무기는 맞힐 때마다("wear_combat_weapon"), 방어구는 맞을 때마다("wear_armor") amount만큼 닳는다. 무기가 부러지면 가방의 다음 무기나 맨손으로 이어서 싸운다.
+## 무기는 맞힐 때마다("wear_combat_weapon"), 방어구와 헬멧은 맞을 때마다("wear_armor", "wear_helmet") amount만큼 닳는다. 무기가 부러지면 가방의 다음 무기나 맨손으로 이어서 싸운다.
 func _wear_gear(method: StringName, amount: int = 1) -> void:
 	if _game_state == null or not is_instance_valid(_game_state) or not _game_state.has_method(method):
 		return
@@ -1195,6 +1195,7 @@ func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int 
 			player["hp"] = maxi(0, int(player["hp"]) - dmg)
 			_vital_deltas["stress"] = int(_vital_deltas["stress"]) + int(e.get("stress_on_hit", 5)) + str_bonus
 			_wear_gear(&"wear_armor")
+			_wear_gear(&"wear_helmet")
 		else:
 			_growth_exp["agility"] += StatGrowth.EXP_DODGE
 		events.append({
