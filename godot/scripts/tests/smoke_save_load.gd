@@ -8176,7 +8176,8 @@ func _test_first_time_difficulty(gs_script: GDScript, hud_script: GDScript) -> v
 	hud._run_history_path = "user://smoke_first_time_history.json"
 	_cleanup_file(save_path)
 	_cleanup_file(hud._run_history_path)
-	for path: String in ["", save_path, hud._run_history_path]:
+	hud._save_load_manual_paths.assign(["user://smoke_first_slot1.json", "user://smoke_first_slot2.json", "user://smoke_first_slot3.json"])
+	for path: String in ["", save_path, hud._run_history_path] + hud._save_load_manual_paths:
 		if not path.is_empty():
 			var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 			file.store_string('[{"day": 3, "state": "game_over"}]')
@@ -8259,6 +8260,10 @@ func _test_sanity_luxury_only(gs_script: GDScript, hud_script: GDScript) -> void
 		gs.add_card({"id": "chocolate"}, true)
 		var ids: Array = hud.get_combat_item_entries().map(func(e: Dictionary) -> String: return str(e["card"]["id"]))
 		assert(ids.has("chocolate") and not ids.has("music_box"), "싸우는 중에는 음악 상자를 쓸 수 없어야 함: %s" % [ids])
+		var box_index: int = gs.get_cards().find_custom(func(c: Dictionary) -> bool: return c["id"] == "music_box")
+		hud._clear_pending_map_event()
+		assert(not hud.get_usable_card_entries().any(func(e: Dictionary) -> bool: return e["index"] == box_index) and hud.trigger_use_card(box_index)["reason"] == &"in_combat", "싸우는 중에는 가방에서도 음악 상자를 쓸 수 없어야 함")
+		assert(not hud.get_vital_item_entries("stress").any(func(e: Dictionary) -> bool: return e["index"] == box_index), "싸우는 중에는 정신력 창에도 음악 상자가 없어야 함")
 		assert(not bool(hud._active_combat_session.execute_action(&"use_item", {"card_index": gs.get_card_count() - 2})["ok"]) and gs.stress == 20, "가방으로 열어도 싸우는 중에는 쓸 수 없어야 함")
 		hud._active_combat_session.set_forced_rolls([6, 1, 6])
 		hud.execute_manual_combat_action(&"attack")

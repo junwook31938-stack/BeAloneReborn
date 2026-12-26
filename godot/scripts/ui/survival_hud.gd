@@ -2301,6 +2301,8 @@ func get_usable_card_entries() -> Array[Dictionary]:
 		if not (cards[i] is Dictionary):
 			continue
 		var card_dict: Dictionary = cards[i] as Dictionary
+		if is_manual_combat_active() and ForagingSystem.is_pastime(card_dict): # 싸우는 중에는 읽거나 놀 수 없다
+			continue
 		var effect_variant: Variant = foraging_script.get_card_effect(card_dict)
 		if effect_variant is Dictionary and not (effect_variant as Dictionary).is_empty():
 			effect_variant["delta"] = ForagingSystem.get_adjusted_delta(card_dict, effect_variant, _game_state)
@@ -2356,6 +2358,8 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 		elif _selected_usable_inventory_index >= 0:
 			target_index = _selected_usable_inventory_index
 
+	if target_index >= 0 and is_manual_combat_active() and ForagingSystem.is_pastime(_game_state.call("get_card_at", target_index)):
+		return {"ok": false, "reason": &"in_combat"}
 	var hp_before_use: int = int(_game_state.get("hp")) if _game_state.get("hp") != null else 0
 	var res_variant: Variant = null
 	_action_spawned_enemy = false
@@ -6354,6 +6358,8 @@ func get_vital_item_entries(key: String) -> Array[Dictionary]:
 		return entries
 	for stack: Dictionary in get_stacked_backpack_cards(BACKPACK_FILTER_ALL, false):
 		var card: Dictionary = stack["card"] as Dictionary
+		if is_manual_combat_active() and ForagingSystem.is_pastime(card):
+			continue
 		var delta: Dictionary = ForagingSystem.get_adjusted_delta(card, ForagingSystem.get_card_effect(card), _game_state).duplicate()
 		if int(delta.get("hp", 0)) > 0 and ForagingSystem.get_item_category(card) == ForagingSystem.ITEM_CATEGORY_MEDICINE:
 			delta["hp"] = int(delta["hp"]) + int(_game_state.call("get_relic_effect", "medicine_heal"))
@@ -12695,7 +12701,7 @@ func request_new_game_from_menu() -> bool:
 ## 저장도 기록도 없으면 처음 하는 사람으로 본다.
 func _is_first_time_player(save_path: String) -> bool:
 	var paths: Array = [save_path, GameStateScript.get_backup_path(save_path)]
-	paths.append_array(range(GameStateScript.MANUAL_SAVE_SLOT_COUNT).map(get_manual_save_slot_path))
+	paths.append_array(range(1, GameStateScript.MANUAL_SAVE_SLOT_COUNT + 1).map(get_manual_save_slot_path))
 	if paths.any(func(path: String) -> bool: return FileAccess.file_exists(path)):
 		return false
 	return _game_state == null or not _game_state.has_method("load_run_history") or (_game_state.call("load_run_history", _run_history_path) as Array).is_empty()

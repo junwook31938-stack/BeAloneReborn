@@ -821,13 +821,17 @@ func _execute_use_item_action(options: Dictionary) -> Dictionary:
 
 	var card_index: int = int(options.get("card_index", -1))
 	var cards: Array = _game_state.call("get_cards") as Array
-	if card_index >= 0 and card_index < cards.size():
+	if card_index < 0: # 고르지 않았으면 싸우면서 쓸 수 있는 첫 물건
+		card_index = cards.find_custom(func(c: Dictionary) -> bool: return foraging_script.is_card_usable(c) and foraging_script.get_field_effect(c).is_empty() and not foraging_script.is_pastime(c))
+		if card_index < 0:
+			return {"ok": false, "reason": &"no_usable_item", "outcome": outcome, "turn": turn_count}
+	if card_index < cards.size():
 		var flee_pct: int = int((foraging_script.call("get_combat_effect", cards[card_index]) as Dictionary).get("flee_pct", 0))
 		if bool(foraging_script.call("is_pastime", cards[card_index])):
 			return {"ok": false, "reason": &"no_usable_item", "outcome": outcome, "turn": turn_count}
 		if flee_pct > 0:
 			return _use_flee_item(card_index, cards[card_index] as Dictionary, flee_pct, foraging_script)
-	var res_v: Variant = f_inst.call("use_card_at", card_index, _game_state) if card_index >= 0 else f_inst.call("use_first_usable_card", _game_state)
+	var res_v: Variant = f_inst.call("use_card_at", card_index, _game_state)
 	if not (res_v is Dictionary) or not bool((res_v as Dictionary).get("ok", false)):
 		return {"ok": false, "reason": &"no_usable_item", "outcome": outcome, "turn": turn_count}
 
