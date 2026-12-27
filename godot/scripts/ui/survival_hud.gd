@@ -1005,6 +1005,8 @@ var _tile_card_preview_row: HBoxContainer = null
 
 func _ready() -> void:
 	_apply_mobile_frame_limit(false)
+	if auto_open_main_menu_on_ready: # 테스트가 아니라 게임을 켠 때
+		DeviceKind.fit_first_window(get_window())
 	if not DisplayServer.is_touchscreen_available(): # 마우스로 끌어도 터치처럼 목록이 움직이게 한다
 		Input.emulate_touch_from_mouse = true
 	_user_settings = UserSettings.load_all(_settings_path)
@@ -6662,7 +6664,10 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 		if is_first_guide_visible() and _first_guide_panel.modulate.a >= 1.0: # 막 나타나는 중에 누른 것은 안내를 보고 누른 것이 아니다
 			close_first_guide() # 누른 곳의 동작은 그대로 이어진다
-	if is_motion_locked() and event is InputEventKey and event.is_pressed() and not PcShortcuts.is_shortcut(event): # 단축키를 누르고 있어도 연출이 건너뛰어지지 않는다
+	if is_motion_locked() and PcShortcuts.is_shortcut(event): # 말이 움직이는 동안 단축키는 연출을 건너뛰지도, 버튼을 누르지도 않는다
+		get_viewport().set_input_as_handled()
+		return
+	if is_motion_locked() and event is InputEventKey and event.is_pressed():
 		skip_motion()
 		get_viewport().set_input_as_handled()
 		return

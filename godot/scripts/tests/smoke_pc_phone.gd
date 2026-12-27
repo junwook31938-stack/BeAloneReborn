@@ -35,6 +35,8 @@ func _initialize() -> void:
 	await _test_shortcuts()
 	await _test_badges()
 	await _test_effects()
+	_test_first_window()
+	await _test_windows_fit()
 	DeviceKind.force(DeviceKind.Kind.AUTO)
 	_remove_settings()
 	print("[PASS] PC와 휴대폰 구분 테스트 전체 통과")
@@ -269,6 +271,9 @@ func _test_shortcuts() -> void:
 	hud.refresh_from_state()
 	hud._begin_motion_lock()
 	blocked.call("말이 움직이는 중")
+	for key: Key in [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_KP_1, KEY_I]:
+		_press(key)
+		assert(pressed.is_empty() and not hud.is_backpack_modal_open() and not hud.is_action_info_open(), "말이 움직이는 동안 단축키는 아무 일도 하지 않아야 함: %s" % OS.get_keycode_string(key))
 	assert(hud.is_motion_locked(), "단축키로 연출이 건너뛰어지면 안 됨")
 	_press(KEY_SPACE)
 	assert(not hud.is_motion_locked(), "다른 키는 전처럼 연출을 건너뛰어야 함")
@@ -383,3 +388,121 @@ func _test_effects() -> void:
 		glint.free()
 	assert(draws[0] == 60 and draws[1] >= 11 and draws[1] <= 15, "황금 상자의 빛은 휴대폰에서 덜 그려야 함: %s" % [draws])
 	print("[PASS] 휴대폰에서 줄인 장식 효과")
+
+
+## 첫 창: 넉넉하면 1600x900, 모자라면 비율을 지켜 줄이고, 테두리까지 쓸 수 있는 자리 안의 가운데에 놓는다
+func _test_first_window() -> void:
+	var frame: Vector2i = Vector2i(16, 39)
+	for row: Array in [
+		[Rect2i(0, 0, 1920, 1040), Vector2i.ZERO, Rect2i(160, 70, 1600, 900)],
+		[Rect2i(0, 0, 1920, 1040), frame, Rect2i(160, 81, 1600, 900)],
+		[Rect2i(1920, 40, 2560, 1400), Vector2i.ZERO, Rect2i(2400, 290, 1600, 900)], # 두 번째 화면
+		[Rect2i(0, 0, 1280, 720), Vector2i.ZERO, Rect2i(0, 0, 1280, 720)],
+	]:
+		assert(DeviceKind.get_first_window_rect(row[0], row[1]) == row[2], "첫 창이 다름: %s %s" % [row, DeviceKind.get_first_window_rect(row[0], row[1])])
+	for screen: Vector2i in [Vector2i(1366, 728), Vector2i(1280, 984), Vector2i(1024, 728), Vector2i(1536, 824), Vector2i(3440, 1400)]:
+		var usable: Rect2i = Rect2i(Vector2i(0, 40), screen)
+		var inner: Rect2i = DeviceKind.get_first_window_rect(usable, frame)
+		var outer: Rect2i = Rect2i(inner.position - Vector2i(8, 31), inner.size + frame)
+		assert(usable.encloses(outer) and absf(float(inner.size.x) / inner.size.y - 16.0 / 9.0) < 0.01, "작은 화면에서도 비율을 지키며 들어가야 함: %s %s" % [screen, inner])
+		assert(((outer.get_center() - usable.get_center()) as Vector2i).abs() <= Vector2i(1, 1), "가운데에 있어야 함: %s %s" % [screen, inner])
+	var size_before: Vector2i = root.size
+	DeviceKind.fit_first_window(root)
+	assert(root.size == size_before, "화면이 없는 실행에서는 창을 건드리면 안 됨")
+	print("[PASS] PC에서 처음 켤 때의 창 크기")
+
+
+## 지금 보이는 버튼. 스크롤 안에서 가려진 버튼은 뺀다.
+func _get_shown_buttons(top: Node) -> Dictionary:
+	var shown: Dictionary = {}
+	for button: BaseButton in top.find_children("*", "BaseButton", true, false):
+		if not button.is_visible_in_tree():
+			continue
+		var rect: Rect2 = button.get_global_rect()
+		var parent: Node = button.get_parent()
+		while parent is Control:
+			if parent is ScrollContainer or (parent as Control).clip_contents:
+				rect = rect.intersection((parent as Control).get_global_rect())
+			parent = parent.get_parent()
+		if rect.has_area():
+			shown[button] = rect
+	return shown
+
+
+## 버튼이 화면 안에 있고, 서로 겹치지 않고, 글자가 잘리지 않는지 본다. 문제를 모아 돌려준다.
+func _find_button_problems(hud: SurvivalHud, top: Node) -> PackedStringArray:
+	var problems: PackedStringArray = PackedStringArray()
+	var screen: Rect2 = Rect2(Vector2.ZERO, hud._root_control.size).grow(0.5)
+	var shown: Dictionary = _get_shown_buttons(top)
+	if shown.is_empty():
+		problems.append("버튼이 없음")
+	var buttons: Array = shown.keys()
+	for i: int in range(buttons.size()):
+		var button: BaseButton = buttons[i]
+		var rect: Rect2 = shown[button]
+		var who: String = "%s '%s' %s" % [button.name, button.get("text"), rect]
+		if not screen.encloses(rect):
+			problems.append("화면 밖: " + who)
+		if button is Button and not (button as Button).text.is_empty() and (button as Button).autowrap_mode == TextServer.AUTOWRAP_OFF:
+			var text_w: float = button.get_theme_font("font").get_multiline_string_size((button as Button).text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, button.get_theme_font_size("font_size")).x
+			if text_w > button.size.x + 0.5:
+				problems.append("글자 잘림 %.0f: %s" % [text_w, who])
+		for k: int in range(i):
+			var other: BaseButton = buttons[k]
+			if not other.is_ancestor_of(button) and not button.is_ancestor_of(other) and rect.grow(-1.0).intersects(shown[other]):
+				problems.append("겹침: %s / %s %s" % [who, other.name, shown[other]])
+	return problems
+
+
+## PC의 처음 크기(150%)로 창을 하나씩 열어 본다. 1152x648은 1600x900과 비율이 같아 배치도 같다. 1280x800은 창을 늘린 때다.
+func _test_windows_fit() -> void:
+	var old_size: Vector2i = root.size
+	var problems: PackedStringArray = PackedStringArray()
+	var count: int = 0
+	for size: Vector2i in [Vector2i(1600, 900), Vector2i(1152, 648), Vector2i(1280, 800)]:
+		root.size = size
+		for locale: String in ["ko", "en", "ja"]:
+			var board: Dictionary = _make_board(PC)
+			var hud: SurvivalHud = board["hud"]
+			var gs: Node = board["gs"]
+			hud.set_locale_code(locale)
+			for id: String in ["snare", "bandage", "wood", "canned_food"]:
+				gs.add_card({"id": id}, true)
+			var forage: ForagingSystem = hud._ensure_foraging_system()
+			var here: Vector2i = board["grid"].player_coord
+			var windows: Array[Array] = [ # 이름, 여는 법, 닫는 법
+				["지도", func() -> void: pass, func() -> void: pass],
+				["가방", hud.open_backpack_modal.bind(&"use"), hud.close_backpack_modal],
+				["제작", hud.open_backpack_modal.bind(&"craft"), hud.close_backpack_modal],
+				["메뉴와 설정", hud.open_console_menu_modal, hud.close_console_menu_modal],
+				["적 도감", hud.open_enemy_intel_modal, hud.close_enemy_intel_modal],
+				["타일 도감", hud.open_tile_guide.bind(&"forest"), hud.close_enemy_intel_modal],
+				["아이템 도감", hud.open_item_guide.bind("bandage"), hud.close_enemy_intel_modal],
+			]
+			for foes: int in [1, 5, 8]:
+				windows.append(["전투 %d" % foes, func() -> void:
+					var list: Array = []
+					for i: int in range(foes):
+						list.append({"preset": &"zombie"})
+					hud.start_manual_combat(list, false, "화면 검사", 5), hud.close_manual_combat.bind(true)])
+			for event_id: StringName in ForagingSystem.MAP_EVENTS:
+				windows.append(["이벤트 %s" % event_id, func() -> void: hud.present_map_event(forage.roll_map_event_offer(here, &"move", event_id)), hud._clear_pending_map_event])
+			windows.append(["사망", func() -> void: gs.set_hp(0), func() -> void: pass])
+			for window: Array in windows:
+				(window[1] as Callable).call()
+				for i: int in 4:
+					await process_frame
+				var top: Node = hud._root_control
+				for child: Node in hud._root_control.get_children():
+					if hud._is_modal_layer(child) and (child as Control).visible:
+						top = child
+				assert((top == hud._root_control) == (window[0] == "지도"), "창이 열려야 함: %s" % window[0])
+				for problem: String in _find_button_problems(hud, top):
+					problems.append("%s %s %s(%s): %s" % [size, locale, window[0], top.name, problem])
+				count += 1
+				(window[2] as Callable).call()
+				hud.refresh_from_state()
+			_free_board(board)
+	root.size = old_size
+	assert(problems.is_empty(), "버튼 문제 %d개:\n%s" % [problems.size(), "\n".join(problems)])
+	print("[PASS] PC 처음 크기에서 창 %d개의 버튼이 화면 안에 있음" % count)
