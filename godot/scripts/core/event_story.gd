@@ -147,7 +147,7 @@ const EVENTS: Dictionary = {
 		"description": "낯선 사람이 접힌 편지를 들고 서 있습니다. 읽게 해 줘서 고맙다며 눈가를 닦습니다.",
 		"check": {"stat": "willpower", "dc": 5, "items": {"chocolate": 2}, "fail": {"keep": [0], "stress": 6}},
 		"choices": {
-			&"risky": {"label": "긴 이야기를 끝까지 들어 준다", "check": true, "effect": {"noise": 1}, "reward": {"cards": ["ration_pack"], "pool": ["medkit", "winter_coat", "antibiotics"]}, "relic": 0.40},
+			&"risky": {"label": "긴 이야기를 끝까지 들어 준다", "check": true, "effect": {"noise": 1}, "reward": {"cards": ["ration_pack"], "pool": ["medkit", "winter_coat", "antibiotics"]}, "relic": 0.25},
 			&"guide": {"label": "생존자 무리가 있는 곳을 알려 준다", "effect": {"ap": -1, "stress": -5}, "trust": 1},
 			&"travel": {"label": "함께 떠나자고 한다", "effect": {"ap": -1, "thirst": -3}, "companion": "sender", "notes": ["동료 합류", "사흘마다 식량 1개"]},
 			&"safe": {"label": "고개를 숙여 인사한다", "reward": {"cards": ["water_bottle"]}},
@@ -158,7 +158,7 @@ const EVENTS: Dictionary = {
 		"art_path": "res://assets/events/vignette_roadblock_barricade.png",
 		"memo": "엿들은 대로라면 약탈자들이 곧 물건을 주고받습니다.",
 		"description": "엿들은 그 자리입니다. 짐을 내려놓은 두 무리가 서로를 노려보고 있습니다.",
-		"check": {"stat": "agility", "dc": 9, "items": {"smoke_bomb": 3, "knife": 1}, "fail": RAIDER_FAIL},
+		"check": {"stat": "agility", "dc": 8, "items": {"smoke_bomb": 3, "knife": 1}, "fail": RAIDER_FAIL},
 		"choices": {
 			&"risky": {"label": "다투는 틈에 짐을 빼낸다", "check": true, "effect": {"stress": 6, "noise": 1}, "reward": {"cards": ["ammo_box", "medkit"], "pool": ["pistol", "shotgun", "ration_pack"]}, "relic": 0.30, "approach": 0.10},
 			&"stone": {"label": "돌을 던져 싸움을 붙인다", "items": {"stone": 1}, "effect": {"noise": 2}, "reward": {"cards": ["ammo_box"], "pool": ["knife", "bandage", "canned_food"]}, "relic": 0.12, "approach": 0.10},
@@ -195,7 +195,7 @@ const EVENTS: Dictionary = {
 		"art_path": "res://assets/events/vignette_airdrop_relief_crate.png",
 		"memo": "구해 준 조종사가 꼭 갚겠다며 하늘을 가리켰습니다.",
 		"description": "멀리서 엔진 소리가 멎고, 낙하산 하나가 내려와 있습니다. 상자에 손으로 쓴 감사 인사가 붙어 있습니다.",
-		"check": {"stat": "strength", "dc": 6, "items": {"crowbar": 3, "axe": 2}, "fail": {"keep": [0, 1], "hp": -4, "noise": 1}},
+		"check": {"stat": "strength", "dc": 7, "items": {"crowbar": 3, "axe": 2}, "fail": {"keep": [0, 1], "hp": -4, "noise": 1}},
 		"choices": {
 			&"risky": {"label": "그 자리에서 모두 뜯어낸다", "check": true, "effect": {"hp": -3, "noise": 2}, "reward": {"cards": ["medkit", "ration_pack", "ammo_box"], "pool": ["hunting_rifle", "winter_coat", "bulletproof_vest"]}, "relic": 0.45},
 			&"safe": {"label": "겉에 묶인 것만 조용히 챙긴다", "reward": {"cards": ["ration_pack", "medkit"]}},

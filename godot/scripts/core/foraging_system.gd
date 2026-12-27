@@ -455,14 +455,14 @@ static var EVENT_CHECKS: Dictionary = EventPack.merge_field(BASE_EVENT_CHECKS, "
 const BASE_EVENT_CHECKS: Dictionary = {
 	&"supply_cache": {"stat": "investigation", "dc": 7, "items": {"crowbar": 2, "lockpick": 2, "multitool": 2}, "fail": {"keep": [0], "noise": 1}},
 	&"noise_trap": {"stat": "finesse", "dc": 6, "items": {"lockpick": 3, "knife": 2, "scrap_knife": 1}, "fail": {"keep": [], "hp": -4, "noise": 2}},
-	&"radio_clue": {"stat": "investigation", "dc": 9, "items": {"scrap_metal": 1, "duct_tape": 2}, "fail": {"keep": [0], "stress": 8, "noise": 2}},
-	&"abandoned_car": {"stat": "strength", "dc": 9, "items": {"crowbar": 3, "axe": 2, "iron_pipe": 2, "rope": 1}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
+	&"radio_clue": {"stat": "investigation", "dc": 8, "items": {"scrap_metal": 1, "duct_tape": 2}, "fail": {"keep": [0], "stress": 8, "noise": 2}},
+	&"abandoned_car": {"stat": "strength", "dc": 8, "items": {"crowbar": 3, "axe": 2, "iron_pipe": 2, "rope": 1}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
 	&"checkpoint": {"stat": "agility", "dc": 8, "items": {"smoke_bomb": 2, "knife": 1}, "fail": {"keep": [1], "enemy": &"raider", "enemy_label": "약탈자"}},
 	&"hunting_trail": {"stat": "agility", "dc": 7, "items": {"snare": 3, "spear": 1}, "fail": {"keep": [0], "enemy": &"feral_dog", "enemy_label": "야생 들개"}},
 	&"shrine_camp": {"stat": "willpower", "dc": 6, "items": {"torch": 2, "chocolate": 1, "flashlight": 1}, "fail": {"keep": [1], "stress": 6, "infection": 2}},
 	&"well_spring": {"stat": "agility", "dc": 7, "items": {"rope": 3}, "fail": {"keep": [0], "hp": -6}},
 	&"signal_flare": {"stat": "finesse", "dc": 6, "items": {"flint": 1, "matches": 2}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
-	&"abandoned_bike": {"stat": "agility", "dc": 8, "items": {}, "fail": {"keep": [], "hp": -8, "noise": 2}},
+	&"abandoned_bike": {"stat": "agility", "dc": 7, "items": {}, "fail": {"keep": [], "hp": -8, "noise": 2}},
 	&"guard_post": {"stat": "investigation", "dc": 6, "items": {"torch": 2, "crowbar": 2}, "fail": {"keep": [0], "hp": -2, "noise": 1}},
 	&"quarantine_crate": {"stat": "medicine", "dc": 7, "items": {"medkit": 3, "antibiotics": 2, "bandage": 1}, "fail": {"keep": [1], "hp": -2, "infection": 6}},
 }
@@ -504,7 +504,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"threat": &"low",
 		"art_path": "res://art/items/card_scrap_metal.png",
 		"choices": {
-			&"repair": {"label": "바퀴를 고쳐 타고 간다", "items": {"duct_tape": 1}, "effect": {"ap": 2}},
+			&"repair": {"label": "바퀴를 고쳐 타고 간다", "items": {"duct_tape": 1, "scrap_metal": 1}, "items_any": 1, "effect": {"ap": 2}},
 			&"risky": {"label": "휜 채로 타고 달린다", "check": true, "effect": {"ap": 1, "noise": 1}, "reward": {"cards": ["water_bottle"]}},
 			&"strip": {"label": "쓸 만한 부품을 떼어 낸다", "effect": {"hp": -2}, "reward": {"cards": ["scrap_metal"], "pool": ["rope", "duct_tape"]}},
 			&"safe": {"label": "그냥 지나간다"},
@@ -564,7 +564,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 			},
 			&"repair": {
 				"label": "안테나를 고쳐 조용히 교신한다", "items": {"duct_tape": 1}, "effect": {"noise": 1},
-				"reward": {"cards": ["radio_clue", "chocolate"], "pool": ["scrap_metal"]}, "relic": 0.15,
+				"reward": {"cards": ["radio_clue", "chocolate"], "pool": ["signal_flare"]}, "relic": 0.25,
 			},
 			&"safe": {"label": "듣기만 하고 받아 적는다", "reward": {"cards": ["radio_clue"]}},
 		},
@@ -603,7 +603,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 				"label": "안쪽 막사로 숨어든다", "check": true, "effect": {"hp": -5, "stress": 6, "noise": 1},
 				"reward": {"cards": ["medkit", "ration_pack"]}, "relic": 0.20,
 			},
-			&"trade": {"label": "먹을 것을 건네고 바꾼다", "items": {"dried_meat": 1, "cooked_meat": 1, "canned_food": 1, "ration_pack": 1}, "items_any": 1, "effect": {"stress": 2}, "reward": {"cards": ["medkit"]}},
+			&"trade": {"label": "먹을 것을 건네고 바꾼다", "items": {"dried_meat": 1, "cooked_meat": 1, "canned_food": 1, "ration_pack": 1}, "items_any": 1, "reward": {"cards": ["medkit"]}},
 			&"gamble": {
 				"label": "잠긴 무기고를 턴다", "check": true, "dc": 8, "effect": {"hp": -4, "stress": 12, "ap": -1, "noise": 1},
 				"reward": {"cards": ["ammo_box", "medkit", "ration_pack"], "pool": ["pistol", "shotgun", "hunting_rifle"]}, "relic": 0.30,

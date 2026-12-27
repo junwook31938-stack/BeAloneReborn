@@ -174,7 +174,7 @@ const EVENTS: Dictionary = {
 		"check": {"stat": "willpower", "dc": 6, "items": {"torch": 3, "chocolate": 1}, "fail": {"keep": [0], "stress": 10}},
 		"choices": {
 			&"risky": {"label": "어두운 지하로 내려간다", "check": true, "effect": {"hp": -5, "stress": 8}, "reward": {"cards": ["cloth"], "pool": ["matches", "canned_food", "water_bottle", "bandage"]}, "relic": 0.35, "approach": 0.10},
-			&"pray": {"label": "긴 의자에 앉아 마음을 다잡는다", "effect": {"ap": -1, "hp": 8, "stress": -10}},
+			&"pray": {"label": "긴 의자에 앉아 마음을 다잡는다", "effect": {"ap": -1, "hp": 4, "stress": -12}},
 			&"safe": {"label": "문 앞에서 잠시 숨을 돌린다", "effect": {"stress": -5}},
 		},
 	},
@@ -191,7 +191,7 @@ const EVENTS: Dictionary = {
 			&"risky": {"label": "화물칸 문을 비틀어 연다", "check": true, "effect": {"hp": -7, "noise": 2}, "reward": {"cards": ["medkit", "scrap_metal"], "pool": ["ration_pack", "signal_flare", "ammo_box"]}, "relic": 0.20},
 			&"radio": {"label": "끊어진 무전선을 잇는다", "items": {"duct_tape": 1}, "effect": {"ap": -1}, "reward": {"cards": ["radio_clue"], "pool": ["signal_flare", "ration_pack"]}},
 			&"gamble": {
-				"label": "매달린 조종석까지 기어오른다", "check": true, "dc": 9, "stat": "agility", "effect": {"hp": -10, "ap": -1, "noise": 2},
+				"label": "매달린 조종석까지 기어오른다", "check": true, "dc": 8, "stat": "agility", "effect": {"hp": -10, "ap": -1, "noise": 2},
 				"reward": {"cards": ["medkit", "radio_clue"], "pool": ["pistol", "smoke_bomb", "binoculars"]}, "relic": 0.35,
 				"fail": {"keep": [0], "hp": -14},
 			},
@@ -206,7 +206,7 @@ const EVENTS: Dictionary = {
 			{"text": "목줄을 한 개가 무너진 집 앞을 지키고 있습니다. 낮게 으르렁거립니다.", "pool": ["canned_food", "matches", "duct_tape"], "dc": 1},
 			{"text": "어린 개 한 마리가 멀찍이서 따라옵니다. 가까이 오지는 않습니다.", "pool": ["cloth", "wild_berry", "rope"], "dc": -1},
 		],
-		"check": {"stat": "willpower", "dc": 9, "items": {"dried_meat": 1, "raw_meat": 1}, "fail": {"keep": [], "hp": -4, "enemy": &"feral_dog", "enemy_label": "야생 들개"}},
+		"check": {"stat": "willpower", "dc": 8, "items": {"dried_meat": 1, "raw_meat": 1}, "fail": {"keep": [], "hp": -4, "enemy": &"feral_dog", "enemy_label": "야생 들개"}},
 		"choices": {
 			&"risky": {"label": "천천히 손을 내민다", "check": true, "reward": {"cards": [], "pool": ["rope", "canned_food", "cloth"]}, "relic": 0.10},
 			&"feed": {"label": "먹을 것을 나눠 준다", "items": {"raw_meat": 1, "@food": 1}, "items_any": 1, "reward": {"cards": [], "pool": ["knife", "rope", "bandage"]}, "relic": 0.15},
@@ -236,10 +236,10 @@ const EVENTS: Dictionary = {
 			{"text": "뚜껑이 덮인 빗물통입니다. 물이 맑아 바닥까지 들여다보입니다.", "pool": ["water_bottle", "purification_tablet", "water_bottle"], "dc": -1},
 			{"text": "녹슨 드럼통에 물이 고였습니다. 기름띠가 떠 있어 바닥이 보이지 않습니다.", "pool": ["lockpick", "knife", "crowbar"], "dc": 1},
 		],
-		"check": {"stat": "investigation", "dc": 9, "items": {"purification_tablet": 2, "rope": 2}, "fail": {"keep": [], "infection": 6, "thirst": -3}},
+		"check": {"stat": "investigation", "dc": 6, "items": {"purification_tablet": 2, "rope": 2}, "fail": {"keep": [], "infection": 6, "thirst": -3}},
 		"choices": {
 			&"risky": {"label": "물을 거르며 바닥을 더듬는다", "check": true, "effect": {"hp": -1, "infection": 2}, "reward": {"cards": ["water_bottle"], "pool": ["purification_tablet", "knife", "water_bottle"]}, "relic": 0.06},
-			&"wash": {"label": "얼굴과 손을 씻는다", "effect": {"infection": -5, "traces": -1}},
+			&"wash": {"label": "얼굴과 손을 씻는다", "effect": {"traces": -1, "stress": -3}},
 			&"safe": {"label": "그 자리에서 떠 마신다", "effect": {"thirst": 18}},
 		},
 	},
