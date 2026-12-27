@@ -553,14 +553,40 @@ func _add_item_list(text: String, path: String, default_ids: Array) -> void:
 
 
 ## 물건과 개수. 0개로 줄이면 빠진다.
+## 물건이나 종류(ItemKinds)마다 수를 정하는 목록. 쓰는 물건과 필요한 물건이 둘 이상이면 모두 필요한지(AND) 하나면 되는지(OR)도 고른다.
 func _add_item_counts(text: String, prefix: String, defaults: Dictionary) -> void:
 	var ids: Array = defaults.keys()
 	for path: String in _hud.get_balance_overrides():
-		if path.begins_with(prefix + "/") and not ids.has(path.get_file()) and ForagingSystem.load_items_table().has(path.get_file()):
+		if path.begins_with(prefix + "/") and not ids.has(path.get_file()) and not TuningRanges.get_limits(path).is_empty():
 			ids.append(path.get_file())
-	_add_item_adder(_add_flow(text, false), ids, func(item_id: String) -> void: _store("%s/%s" % [prefix, item_id], 1, 0))
+	_add_item_adder(_add_flow(text, false), ids, func(item_id: String) -> void: _store("%s/%s" % [prefix, item_id], 1, defaults.get(item_id, 0)), true)
+	var rows: Array[Control] = [] # AND와 OR을 고르는 줄. 쓰는 물건이 둘 이상일 때만 보인다
+	var refresh: Callable = func() -> void:
+		var used: Array = ids.filter(func(item_id: String) -> bool: return float(_get_value("%s/%s" % [prefix, item_id], defaults.get(item_id, 0))) > 0.0)
+		for row: Control in rows:
+			row.visible = used.size() > 1
 	for item_id: String in ids:
-		_add_number(_body, "    " + ForagingSystem.get_item_label(item_id, false), "%s/%s" % [prefix, item_id], float(defaults.get(item_id, 0)), 1)
+		_add_number(_body, "    " + _get_item_name(item_id), "%s/%s" % [prefix, item_id], float(defaults.get(item_id, 0)), 1, 1.0, refresh)
+	if not prefix.begins_with("event/"): # 판정 보정은 언제나 가장 큰 하나만 더한다
+		if not ids.is_empty():
+			_add_info(_t("ui.dev.roll_items_info", "가진 것 가운데 보정이 가장 큰 하나만 더해집니다."))
+		return
+	if ids.size() < 2:
+		return
+	var path: String = prefix + "_any"
+	var default_any: int = int(_get_default(path))
+	var is_any: bool = int(_get_value(path, default_any)) == 1
+	var mode: Button = _create_button(_t("ui.dev.items_any", "하나만 있으면 됨 (OR)") if is_any else _t("ui.dev.items_all", "모두 필요 (AND)"), func() -> void: _store(path, 0 if is_any else 1, default_any))
+	mode.name = "Any_%s" % path.replace("/", "_")
+	mode.custom_minimum_size.x = 170.0
+	var mode_row: HBoxContainer = _add_labeled_row("    " + _t("ui.dev.items_mode", "여러 개일 때"), int(is_any) != default_any)
+	mode_row.add_child(mode)
+	rows.append(mode_row)
+	refresh.call()
+
+
+func _get_item_name(id: String) -> String:
+	return _t("ui.dev.kind", "%s 종류") % _hud.get_item_or_kind_name(id) if ItemKinds.is_kind(id) else tr(ForagingSystem.get_item_label(id, false))
 
 
 func _add_flow(text: String, is_changed: bool) -> HFlowContainer:
@@ -577,13 +603,13 @@ func _add_flow(text: String, is_changed: bool) -> HFlowContainer:
 	return flow
 
 
-func _add_item_adder(parent: Container, excluded: Array, on_picked: Callable) -> void:
+func _add_item_adder(parent: Container, excluded: Array, on_picked: Callable, has_kinds: bool = false) -> void:
 	var option: OptionButton = _create_option()
 	option.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	option.add_item(_t("ui.dev.add_item", "+ 물건 추가"))
-	var ids: Array = ForagingSystem.load_items_table().keys().filter(func(id: String) -> bool: return not excluded.has(id))
+	option.add_item(_t("ui.dev.add_item_kind", "+ 물건이나 종류 추가") if has_kinds else _t("ui.dev.add_item", "+ 물건 추가"))
+	var ids: Array = ((ItemKinds.KINDS.keys() if has_kinds else []) + ForagingSystem.load_items_table().keys()).filter(func(id: String) -> bool: return not excluded.has(id))
 	for id: String in ids:
-		option.add_item(ForagingSystem.get_item_label(id, false))
+		option.add_item(_get_item_name(id))
 	option.item_selected.connect(func(index: int) -> void:
 		if index > 0:
 			on_picked.call(ids[index - 1]))
@@ -686,7 +712,9 @@ func save_file(path: String) -> void:
 	for stat: String in [EventRolls.STAT_AUTO] + ForagingSystem.EVENT_STAT_LABELS.keys():
 		names.append("- %s: %s" % [stat, _get_stat_name(stat)])
 	for item_id: String in ForagingSystem.load_items_table():
-		names.append("- %s: %s" % [item_id, tr(ForagingSystem.get_item_label(item_id, false))])
+		names.append("- %s: %s" % [item_id, _get_item_name(item_id)])
+	for kind: String in ItemKinds.KINDS:
+		names.append("- %s: %s (%s)" % [kind, _get_item_name(kind), ", ".join(ItemKinds.KINDS[kind])])
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		_note.text = _t("ui.dev.file_error", "파일을 열 수 없습니다. 다른 곳을 골라 주세요.")
@@ -703,7 +731,7 @@ func load_file(path: String) -> void:
 		_note.text = _t("ui.dev.file_error", "파일을 열 수 없습니다. 다른 곳을 골라 주세요.")
 		return
 	var result: Dictionary = TuningDoc.parse(file.get_buffer(file.get_length()).get_string_from_utf8(), _get_default)
-	if not str(result["error"]).is_empty():
+	if not str(result["error"]).is_empty() and result["error"] != TuningCode.ERROR_VERSION:
 		_note.text = _t("ui.dev.file_broken", "설정 파일이 아니거나 중간에 잘렸습니다. 지금 값은 그대로입니다.")
 		return
 	_offer_values(result, _open_button)
@@ -716,12 +744,14 @@ func describe(path: String) -> String:
 	var names: Dictionary = {"weight": ["ui.dev.event_weight", "나오는 비중"], "dc": ["ui.dev.event_dc", "판정 목표"], "stat": ["ui.dev.roll_stat", "판정에 쓰는 스탯"], "success_pct": ["ui.dev.success_pct", "성공 확률(%)"], "ap_cost": ["ui.dev.forage_ap", "채집에 드는 행동"], "traces": ["ui.dev.forage_traces", "남는 흔적"], "relic": ["ui.dev.relic", "유물 확률(%)"], "approach": ["ui.dev.approach", "적이 다가올 확률(%)"], "chance": ["ui.dev.trap", "함정 확률(%)"], "cards": ["ui.dev.cards", "모두 얻는 물건"], "pool": ["ui.dev.pool", "이 중 하나"], "reward_cards": ["ui.dev.enemy_reward", "전리품"], "alert": ["ui.dev.alert_day", "경계가 시작되는 날"], "crisis": ["ui.dev.crisis_day", "위기가 시작되는 날"]}
 	for spec: Array in TuningRanges.ENEMY_STATS + TuningRanges.GEAR_FIELDS:
 		names[spec[0]] = [spec[1], spec[2]]
-	var field: String = _t(names[last][0], names[last][1]) if names.has(last) else (tr(EventChoices.EFFECT_LABELS[last]) if EventChoices.EFFECT_LABELS.has(last) else tr(ForagingSystem.get_item_label(last, false)))
+	var field: String = _t(names[last][0], names[last][1]) if names.has(last) else (tr(EventChoices.EFFECT_LABELS[last]) if EventChoices.EFFECT_LABELS.has(last) else _get_item_name(last))
 	match keys[0]:
 		"event", "check", "roll":
 			var parts: PackedStringArray = PackedStringArray([_get_roll_title(keys[1]) if keys[0] == "roll" else tr(str(ForagingSystem.MAP_EVENTS[StringName(keys[1])]["title"]))])
 			if keys.size() > 4:
 				parts.append(tr(str(ForagingSystem.MAP_EVENTS[StringName(keys[1])]["choices"][StringName(keys[3])]["label"])))
+			if last in ["items_any", "needs_any"]:
+				return " · ".join(parts + PackedStringArray([_t("ui.dev.%s" % last.trim_suffix("_any"), last), _t("ui.dev.items_any_file", "하나만 있으면 됨 (1 = 예, 0 = 모두 필요)")]))
 			if keys[-2] in ["items", "needs"]:
 				parts.append(_t("ui.dev.%s" % keys[-2], keys[-2]) if keys[0] == "event" else _t("ui.dev.roll_items", "판정에 더하는 물건"))
 			return " · ".join(parts + PackedStringArray([field]))

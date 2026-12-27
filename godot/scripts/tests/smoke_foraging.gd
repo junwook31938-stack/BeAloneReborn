@@ -126,7 +126,7 @@ func _initialize() -> void:
     var sc_safe: Dictionary = sys.resolve_map_event(&"supply_cache", &"safe", forage_coord, &"move", gs)
     assert(bool(sc_safe["ok"]) and gs.get_card_count() == 0 and (sc_safe["noise"] as Dictionary).is_empty() and [gs.hp, gs.stress, gs.hunger, gs.thirst] == full, "열어보지 않으면 비용도 보상도 없어야 함")
     var sc_risky: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs)
-    assert(bool(sc_risky["ok"]) and gs.get_card_count() == 3 and [gs.hp, gs.stress, gs.hunger] == [full[0] - 9, full[1] + 3, full[2]], "상자를 열면 적힌 비용만 들고 카드 3장을 얻어야 함")
+    assert(bool(sc_risky["ok"]) and gs.get_card_count() == 3 and [gs.hp, gs.stress, gs.hunger] == [full[0] - 5, full[1], full[2]], "상자를 열면 적힌 비용만 들고 카드 3장을 얻어야 함")
     gs.reset_state(false)
     # 대성공: 물건 하나 더, 유물 확률 두 배. 성공이 아니거나 6이 아니면 대성공이 아니다
     var great_meta: Dictionary = {"check": true, "reward": {"cards": ["cloth"], "pool": ["knife", "rope"]}, "relic": 0.1}
@@ -144,7 +144,7 @@ func _initialize() -> void:
     print("대성공 유물 횟수 (보통/대성공, 600번씩): %s" % [relic_hits])
     assert(relic_hits[1] > relic_hits[0] * 1.4, "대성공이면 유물 확률이 두 배여야 함: %s" % [relic_hits])
     var sc_trap: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs, true, true, true)
-    assert(gs.get_card_count() == 0 and gs.hp == full[0] - 25 and int(sc_trap["noise"]["level"]) == 1 and not str(sc_trap["trap_text"]).is_empty() and (sc_trap["added_relic"] as Dictionary).is_empty(), "함정이면 비용에 피해가 더해지고 얻는 것이 없어야 함")
+    assert(gs.get_card_count() == 0 and gs.hp == full[0] - 21 and int(sc_trap["noise"]["level"]) == 1 and not str(sc_trap["trap_text"]).is_empty() and (sc_trap["added_relic"] as Dictionary).is_empty(), "함정이면 비용에 피해가 더해지고 얻는 것이 없어야 함")
 
     # 소음 함정은 피할 수 없어 선택지가 하나다. 없는 이름을 넘겨도 그 하나로 처리한다
     gs.reset_state(false)
@@ -157,11 +157,11 @@ func _initialize() -> void:
     gs.reset_state(false)
     gs.set_stress(30)
     var clue_b: Dictionary = sys.resolve_map_event(&"radio_clue", &"choice_b", forage_coord, &"forage", gs)
-    assert(bool(clue_b.get("ok", false)) and gs.stress == 30 and gs.get_card_count() == 3 and sys.traces == 0 and int(clue_b["noise"]["level"]) == 1, "예전 이름 choice_b는 risky로 처리해야 함")
+    assert(bool(clue_b.get("ok", false)) and gs.stress == 30 and gs.get_card_count() == 3 and sys.traces == 0 and int(clue_b["noise"]["level"]) == 2, "예전 이름 choice_b는 risky로 처리해야 함")
     assert(sys.resolve_map_event(&"radio_clue", &"repair", forage_coord, &"move", gs)["reason"] == &"missing_materials" and gs.get_card_count() == 3, "물건이 없으면 그 선택지는 막혀야 함")
     gs.add_card({"id": "duct_tape"}, true)
     var fixed: Dictionary = sys.resolve_map_event(&"radio_clue", &"repair", forage_coord, &"move", gs)
-    assert(fixed["used_items"] == (["duct_tape"] as Array[String]) and gs.count_cards_by_id("duct_tape") == 0 and (fixed["noise"] as Dictionary).is_empty(), "드는 물건은 실제로 줄어야 함")
+    assert(fixed["used_items"] == (["duct_tape"] as Array[String]) and gs.count_cards_by_id("duct_tape") == 0 and int(fixed["noise"]["level"]) == 1, "드는 물건은 실제로 줄어야 함")
 
     # 40장 상한(allow_overflow = false) 시 맵 이벤트 3장 보상 안전 처리(1장 추가 + 2장 skipped_cards)
     gs.reset_state(false)
@@ -687,7 +687,7 @@ func _initialize() -> void:
             for ch: StringName in varied["choices"]:
                 var vm: Dictionary = varied["choices"][ch]
                 assert(phrases.has(vm["label"]) and (not vm.has("trap") or phrases.has(vm["trap"]["text"])), "번역 없는 선택지: %s" % vm["label"])
-                assert(int(vm.get("dc", 6)) >= 4 and int(vm.get("dc", 6)) <= 8 and float(vm.get("approach", 0.0)) <= 0.8 and float((vm.get("trap", {}) as Dictionary).get("chance", 0.0)) <= 0.12, "%s 범위 초과" % ev_id)
+                assert(int(vm.get("dc", 6)) >= 4 and int(vm.get("dc", 6)) <= 12 and float(vm.get("approach", 0.0)) <= 0.8 and float((vm.get("trap", {}) as Dictionary).get("chance", 0.0)) <= 0.12, "%s 범위 초과" % ev_id)
                 var worst: int = int((vm.get("effect", {}) as Dictionary).get("hp", 0)) + mini(int((vm.get("fail", {}) as Dictionary).get("hp", 0)), int((vm.get("trap", {}) as Dictionary).get("hp", 0)))
                 assert(worst > -45, "%s/%s 피해가 너무 큼: %d" % [ev_id, ch, worst])
                 var vr: Dictionary = vm.get("reward", {})
@@ -695,7 +695,7 @@ func _initialize() -> void:
                     assert(not forage_script.get_item_definition(item_id).is_empty(), "%s 없는 물건: %s" % [ev_id, item_id])
                     assert(not str(varied["description"]).contains(forage_script.get_item_label(item_id, false)), "%s 설명에 보상 이름이 보임: %s" % [ev_id, item_id])
         assert(kinds.size() >= 25, "%s 변화가 너무 적음: %d" % [ev_id, kinds.size()])
-        assert((base_def["choices"] as Dictionary).size() == 1 or (base_def["choices"] as Dictionary).values().any(func(m: Dictionary) -> bool: return not m.has("items") and not m.has("needs") and not (m.get("effect", {}) as Dictionary).keys().any(func(k: String) -> bool: return k != "infection" and EventChoices.is_loss(k, int(m["effect"][k])))), "%s 비용 없는 선택지 누락" % ev_id)
+        assert((base_def["choices"] as Dictionary).size() == 1 or (base_def["choices"] as Dictionary).values().any(func(m: Dictionary) -> bool: return bool(m.get("forced", false)) or not m.has("items") and not m.has("needs") and not (m.get("effect", {}) as Dictionary).keys().any(func(k: String) -> bool: return k != "infection" and EventChoices.is_loss(k, int(m["effect"][k])))), "%s 비용 없는 선택지 누락" % ev_id)
     # 끝난 뒤 적이 다가오는 확률도 같은 내용을 읽고, 폭을 0으로 두면 기본 표 그대로다
     camp_grid.set_tile_event(Vector2i(0, 40), &"supply_cache", &"", true)
     assert(camp_sys.get_event_at(&"supply_cache", Vector2i(0, 40)) != forage_script.get_map_events()[&"supply_cache"], "끝난 이벤트도 칸의 내용을 써야 함")

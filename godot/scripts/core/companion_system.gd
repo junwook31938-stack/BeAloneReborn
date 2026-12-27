@@ -45,7 +45,7 @@ const EVENTS: Dictionary = {
 	EVENT_QUARREL: {
 		"title": "동료들의 다툼", "threat": &"medium",
 		"description": "식량을 나누는 일로 목소리가 높아집니다. 한 사람은 벌써 짐을 싸고 있습니다.",
-		"check": {"stat": "willpower", "dc": QUARREL_DC, "items": {"chocolate": 2, "ration_pack": 1}},
+		"check": {"stat": "willpower", "dc": QUARREL_DC, "items": {"chocolate": 2}},
 	},
 	EVENT_CAMP: {
 		"title": "함께 살 자리", "threat": &"medium",

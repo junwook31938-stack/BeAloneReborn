@@ -5,6 +5,7 @@ extends RefCounted
 ## 값은 화면에 보이는 대로 적는다(확률은 %, 정신력은 회복이 +). 파일은 믿지 않고 TuningCode.clean()으로 다시 검사한다.
 
 const MARK: String = "WILDCAMP-SETTINGS-1"
+const VALUE_MARK: String = "WILDCAMP-VALUES-" # 뒤에 TuningCode.VERSION. 없으면 이 표시가 생기기 전(2)의 파일이다
 const END_MARK: String = "WILDCAMP-SETTINGS-END" # 중간에 잘린 파일을 가려낸다
 const FILE_NAME: String = "wildcamp-settings.txt"
 const MAX_BYTES: int = 2000000
@@ -66,6 +67,8 @@ static func _list_events(out: Array) -> void:
 			for group: String in ["items", "needs"]:
 				for item_id: String in meta.get(group, {}):
 					out.append("%s/%s/%s" % [base, group, item_id])
+				if (meta.get(group, {}) as Dictionary).size() > 1:
+					out.append("%s/%s_any" % [base, group])
 			for list: String in meta.get("reward", {}):
 				out.append("%s/reward/%s" % [base, list])
 	for id: StringName in EventRolls.get_base():
@@ -108,7 +111,7 @@ static func _is_known(path: String) -> bool:
 
 ## describe(경로) = 사람이 읽을 이름, get_default(경로) = 기본값, titles = {묶음: 제목}, names = 물건 목록과 스탯 칸에 적는 이름표
 static func build(overrides: Dictionary, titles: Dictionary, intro: String, header: Array, names: String, describe: Callable, get_default: Callable) -> String:
-	var lines: PackedStringArray = PackedStringArray(["# WildCamp", "", "<!-- %s -->" % MARK, intro, ""])
+	var lines: PackedStringArray = PackedStringArray(["# WildCamp", "", "<!-- %s -->" % MARK, "<!-- %s%d -->" % [VALUE_MARK, TuningCode.VERSION], intro, ""])
 	var groups: Dictionary = list_paths(overrides)
 	for group: String in groups:
 		lines.append_array(["## %s" % titles[group], "", "| %s |" % " | ".join(header), "|---|---|---|---|"])
@@ -128,6 +131,10 @@ static func parse(text: String, get_default: Callable) -> Dictionary:
 		return {"error": TuningCode.ERROR_BROKEN, "values": {}, "skipped": 0}
 	var values: Dictionary = {}
 	var skipped: int = 0
+	var mark: RegExMatch = RegEx.create_from_string(VALUE_MARK + "(\\d{1,4})").search(text)
+	var version: int = int(mark.get_string(1)) if mark != null else 2
+	if version > TuningCode.VERSION:
+		return {"error": TuningCode.ERROR_VERSION, "values": {}, "skipped": 0}
 	var lines: PackedStringArray = text.split("\n")
 	for i: int in range(lines.size()):
 		var line: String = lines[i]
@@ -146,7 +153,7 @@ static func parse(text: String, get_default: Callable) -> Dictionary:
 			skipped += 1
 		elif not _is_same(value, get_default.call(path)):
 			values[path] = value
-	return {"error": TuningCode.ERROR_NONE, "values": values, "skipped": skipped}
+	return {"error": TuningCode.ERROR_NONE, "values": TuningCode.upgrade(values, version), "skipped": skipped}
 
 
 static func _is_same(value: Variant, default_value: Variant) -> bool:

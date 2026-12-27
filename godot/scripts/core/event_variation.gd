@@ -48,11 +48,6 @@ static func vary(def: Dictionary, check: Dictionary, seed_value: int, pct: int =
 			for list: String in ["cards", "pool"]:
 				if (meta["reward"] as Dictionary).has(list):
 					meta["reward"][list] = (meta["reward"][list] as Array).map(func(id: String) -> String: return _swap(id, rng))
-		if meta.has("items") and (bool(meta.get("swap_cost", false)) or (def.get("cost_choices", []) as Array).has(choice)):
-			var items: Dictionary = {}
-			for id: String in meta["items"]:
-				items[_swap(id, rng)] = meta["items"][id]
-			meta["items"] = items
 		if is_check and not fact.is_empty():
 			_apply_trait(meta, fact, rng)
 		if meta.has("approach"):

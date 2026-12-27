@@ -7285,15 +7285,39 @@ func _get_event_effect_icon(key: String) -> Texture2D:
 	return icon if icon != null else _get_hud_icon("icon_noise")
 
 
+## 모자란 OR 조건은 고를 수 있는 것을 모두 적는다.
 func _get_event_item_name(entry: Dictionary) -> String:
 	var item_id: String = str(entry.get("id", ""))
-	return tr(str(entry["label"])) if item_id.is_empty() else _get_item_display_name(item_id, false)
+	if item_id.is_empty():
+		return tr(str(entry["label"]))
+	var options: Array = entry.get("options", []) as Array
+	if options.size() > 1 and int(entry["have"]) < int(entry["need"]):
+		return " / ".join(options.map(func(option: Array) -> String: return get_item_or_kind_name(option[0])))
+	return get_item_or_kind_name(item_id)
+
+
+func get_item_or_kind_name(id: String) -> String:
+	return _tr("ui.kind.%s" % id.trim_prefix(ItemKinds.PREFIX), ItemKinds.LABELS[id]) if ItemKinds.is_kind(id) else _get_item_display_name(id, false)
+
+
+## 종류나 OR 조건이 붙은 비용의 설명: 무엇무엇 가운데 하나면 되는지. 조건이 없으면 빈 글.
+func _get_event_options_text(cost: Dictionary) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	for option: Array in cost.get("options", []) as Array:
+		var text: String = get_item_or_kind_name(option[0])
+		if ItemKinds.is_kind(option[0]):
+			text += " (%s)" % ", ".join(ItemKinds.get_ids(option[0]).map(func(id: String) -> String: return _get_item_display_name(id, false)))
+		parts.append(text + (" ×%d" % int(option[1]) if int(option[1]) > 1 else ""))
+	if parts.is_empty():
+		return ""
+	var list: String = " / ".join(parts)
+	return _tr("ui.event.any_use", "이 중에서 씀: %s", [list]) if bool(cost["consumed"]) else _tr("ui.event.any_need", "이 중에서 있으면 됨: %s", [list])
 
 
 func _add_event_item_chip(parent: Control, cost: Dictionary) -> void:
 	var item_id: String = str(cost["id"])
 	var fallback: String = str(cost.get("icon", ""))
-	var icon: Texture2D = _get_item_art_texture({"id": item_id}) if not item_id.is_empty() else (_get_hud_icon(fallback) if fallback.begins_with("icon_") else _get_item_art_texture({"id": fallback}))
+	var icon: Texture2D = _get_item_art_texture({"id": ItemKinds.get_ids(item_id)[0]}) if not item_id.is_empty() else (_get_hud_icon(fallback) if fallback.begins_with("icon_") else _get_item_art_texture({"id": fallback}))
 	var pattern: String = "%s -%d (보유 %d)" if bool(cost["consumed"]) else "%s 필요 %d (보유 %d)"
 	_add_event_chip(parent, icon, pattern % [_get_event_item_name(cost), int(cost["need"]), int(cost["have"])], COLOR_WARN if int(cost["have"]) < int(cost["need"]) else COLOR_TEXT, 20, 38.0)
 
@@ -7309,6 +7333,10 @@ func _get_event_condition_texts(meta: Dictionary) -> Array[String]:
 		lacks.append(tr("%s %d/%d" % [_get_event_item_name(lack), int(lack["have"]), int(lack["need"])]))
 	if not lacks.is_empty():
 		texts.append("부족: %s" % ", ".join(lacks))
+	for cost: Dictionary in meta.get("item_costs", []) as Array:
+		var options_text: String = _get_event_options_text(cost)
+		if not options_text.is_empty():
+			texts.append(options_text)
 	if bool(meta.get("check", false)):
 		for note: String in meta.get("notes", []) as Array:
 			texts.append(note)

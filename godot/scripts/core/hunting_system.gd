@@ -11,12 +11,10 @@ const DEER_SHARE: Dictionary = {HexGrid.TERRAIN_FOREST: 0.45, HexGrid.TERRAIN_FA
 const TRAIL_DAYS: int = 3 # 찾은 날을 포함해 발자국이 남아 있는 날 수. 덫에 걸린 동물도 같은 기간 남는다
 const HUNT_TRACES: int = 1
 const HUNT_STAT: String = "agility"
-const HUNT_ITEMS: Dictionary = {"spear": 2, "knife": 1, "scrap_knife": 1, "machete": 1}
-const HUNT_RIFLE: String = "hunting_rifle" # 장착하고 탄약이 있을 때만 쏜다. 탄약 1발과 총소리가 든다
-const HUNT_RIFLE_BONUS: int = 4
+## items: 판정에 더하는 물건. 총은 장착하고 탄약이 있을 때만 돕고, 쏘면 탄약 1발과 총소리가 든다.
 const SPECIES: Dictionary = {
-	&"rabbit": {"label": "토끼", "steps": Vector2i(2, 3), "dc": 6, "trap_chance": 0.40, "cards": ["raw_meat", "hide"]},
-	&"deer": {"label": "사슴", "steps": Vector2i(3, 4), "dc": 7, "trap_chance": 0.20, "cards": ["raw_meat", "raw_meat", "raw_meat", "hide", "hide"]},
+	&"rabbit": {"label": "토끼", "steps": Vector2i(2, 3), "dc": 7, "items": {"spear": 2, "knife": 1, "scrap_knife": 1, "machete": 1, "pistol": 3, "hunting_rifle": 5, "shotgun": 6}, "trap_chance": 0.40, "cards": ["raw_meat", "hide"]},
+	&"deer": {"label": "사슴", "steps": Vector2i(3, 4), "dc": 10, "items": {"spear": 2, "knife": 1, "scrap_knife": 1, "machete": 1, "pistol": 3, "shotgun": 5, "hunting_rifle": 6}, "trap_chance": 0.20, "cards": ["raw_meat", "raw_meat", "raw_meat", "hide", "hide"]},
 }
 
 
@@ -179,19 +177,40 @@ static func describe_cards(card_ids: Array) -> String:
 	return " · ".join(parts)
 
 
-## 탄약이 남은 사냥용 소총을 장착했는지
-static func _has_loaded_rifle(state: Node) -> bool:
+## 장착하고 탄약이 남은 총의 id. 없으면 빈 글.
+static func _get_loaded_gun(state: Node) -> String:
 	if state == null or not state.has_method("get_equipped_item"):
-		return false
+		return ""
 	var weapon: Dictionary = state.call("get_equipped_item", "weapon") as Dictionary
-	return str(weapon.get("id", "")) == HUNT_RIFLE and not bool(state.call("is_empty_firearm", weapon))
+	var id: String = str(weapon.get("id", ""))
+	return id if ItemKinds.KINDS["@firearm"].has(id) and not bool(state.call("is_empty_firearm", weapon)) else ""
 
 
-## 개는 목표를 낮추고, 장전한 소총은 판정을 돕는다.
+## 이번 사냥에서 쏠 총. 가진 물건 가운데 총의 보정이 가장 클 때만 쏜다. 아니면 빈 글.
+static func _get_hunt_gun(species: StringName, state: Node) -> String:
+	var bonuses: Dictionary = _filter_guns(EventRolls.get_roll(StringName(EventRolls.HUNT_PREFIX + species))["items"], state)
+	var gun: String = _get_loaded_gun(state)
+	return gun if bonuses.has(gun) else ""
+
+
+## 가방에 있거나 탄약이 없는 총은 사냥을 돕지 못한다. 다른 물건이 총만큼 도우면 탄약을 아낀다.
+static func _filter_guns(bonus_items: Dictionary, state: Node) -> Dictionary:
+	var bonuses: Dictionary = ItemKinds.expand_bonus(bonus_items)
+	var gun: String = _get_loaded_gun(state)
+	for id: String in ItemKinds.KINDS["@firearm"]:
+		if id != gun:
+			bonuses.erase(id)
+	var others: Dictionary = bonuses.duplicate()
+	others.erase(gun)
+	if int(DiceCombat.find_best_bonus_item(state, others).get("bonus", 0)) >= int(bonuses.get(gun, 0)):
+		return others
+	return bonuses
+
+
+## 개는 목표를 낮추고, 장전한 총은 판정을 돕는다.
 static func apply_hunt_bonus(options: Dictionary, state: Node) -> void:
 	options["dc"] = int(options["dc"]) + CompanionSystem.get_hunt_dc(state)
-	if _has_loaded_rifle(state):
-		options["bonus_items"][HUNT_RIFLE] = HUNT_RIFLE_BONUS
+	options["bonus_items"] = _filter_guns(options["bonus_items"], state)
 
 
 static func build_offer(grid: HexGrid, coord: Vector2i, state: Node = null) -> Dictionary:
@@ -208,7 +227,7 @@ static func build_offer(grid: HexGrid, coord: Vector2i, state: Node = null) -> D
 		"description": "발자국 끝에서 토끼가 풀을 뜯고 있습니다. 아직 이쪽을 보지 못했습니다." if species == &"rabbit" else "발자국 끝에 사슴이 서 있습니다. 귀를 세우고 주위를 살핍니다.",
 		"threat": &"low",
 		"art_path": "res://art/items/card_snare.png",
-		"choices": EventChoices.prepare(_build_choices(spec, state), state),
+		"choices": EventChoices.prepare(_build_choices(species, state), state),
 		"check_type": EVENT_HUNT,
 		"check_options": EventRolls.build(StringName(EventRolls.HUNT_PREFIX + species), state, title),
 		"combat_on_fail": false,
@@ -216,13 +235,14 @@ static func build_offer(grid: HexGrid, coord: Vector2i, state: Node = null) -> D
 
 
 ## 총을 들고 있으면 흔적 대신 총소리가 나고 탄약을 한 발 쓴다.
-static func _build_choices(spec: Dictionary, state: Node) -> Dictionary:
-	var has_rifle: bool = _has_loaded_rifle(state)
+static func _build_choices(species: StringName, state: Node) -> Dictionary:
+	var spec: Dictionary = SPECIES[species]
+	var gun: String = _get_hunt_gun(species, state)
 	return {
 		&"risky": {
 			"label": "사냥하기", "check": true,
-			"effect": {"noise": int(state.call("get_shot_noise", HUNT_RIFLE))} if has_rifle else {"traces": HUNT_TRACES},
-			"reward": {"cards": spec["cards"]}, "notes": (["탄약 1발"] if has_rifle else []) + (["개가 냄새를 쫓음"] if CompanionSystem.has_dog(state) else []), "fail": {"texts": ["동물이 달아남"]},
+			"effect": {"noise": int(state.call("get_shot_noise", gun))} if not gun.is_empty() else {"traces": HUNT_TRACES},
+			"reward": {"cards": spec["cards"]}, "notes": (["탄약 1발"] if not gun.is_empty() else []) + (["개가 냄새를 쫓음"] if CompanionSystem.has_dog(state) else []), "fail": {"texts": ["동물이 달아남"]},
 		},
 		&"safe": {"label": "그냥 보내 주기"},
 	}
@@ -240,8 +260,9 @@ static func resolve(choice: StringName, is_success: bool, state: Node, foraging:
 	var note: String = "%s 놓침" % spec["label"]
 	var noise: Dictionary = {}
 	var traces_delta: int = 0
-	if is_hunt and _has_loaded_rifle(state):
-		noise = foraging.make_noise(int(state.call("get_shot_noise", HUNT_RIFLE)), coord, &"hunt", true, state)
+	var gun: String = _get_hunt_gun(grid.animal_trail["species"], state) if is_hunt else ""
+	if not gun.is_empty():
+		noise = foraging.make_noise(int(state.call("get_shot_noise", gun)), coord, &"hunt", true, state)
 		state.call("wear_combat_weapon", 1)
 	elif is_hunt:
 		traces_delta = HUNT_TRACES

@@ -85,7 +85,7 @@ static func get_limits(path: String) -> Array:
 			return ROLL_KEYS.get(last, []) if EventRolls.get_base().has(keys[0]) and not is_missing_dc else []
 		["check", 3], ["roll", 3]:
 			var rolls: Dictionary = ForagingSystem.EVENT_CHECKS if parts[0] == "check" else EventRolls.get_base()
-			return [0, 10] if rolls.has(keys[0]) and keys[1] == "items" and _is_item(last) else []
+			return [0, 10] if rolls.has(keys[0]) and keys[1] == "items" and (_is_item(last) or ItemKinds.is_kind(last)) else []
 		["forage", 2]:
 			return [0, 10] if _is_forageable(keys[0]) and last in ["ap_cost", "traces"] else []
 		["forage", 3]:
@@ -146,6 +146,8 @@ static func _get_choice_limits(keys: PackedStringArray) -> Array:
 	if choice.is_empty():
 		return []
 	if keys.size() == 4:
+		if keys[3] in ["items_any", "needs_any"]: # 1이면 목록 가운데 하나만 있으면 된다
+			return [0, 1]
 		if ROLL_KEYS.has(keys[3]): # 목표를 따로 갖지 않는 선택지는 "check/이벤트"의 값을 쓴다
 			return ROLL_KEYS[keys[3]] if choice.has("dc") else []
 		return [0.0, 1.0] if keys[3] in ["relic", "approach"] else []
@@ -157,7 +159,7 @@ static func _get_choice_limits(keys: PackedStringArray) -> Array:
 		"trap":
 			return [0.0, 1.0] if choice.has("trap") and keys[4] == "chance" else []
 		"items", "needs":
-			return [0, 20] if _is_item(keys[4]) else []
+			return [0, 20] if _is_item(keys[4]) or ItemKinds.is_kind(keys[4]) else []
 	return []
 
 
