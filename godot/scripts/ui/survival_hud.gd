@@ -12,6 +12,7 @@ const GameStateScript := preload("res://scripts/core/game_state.gd")
 const PhraseTranslation = preload("res://scripts/core/phrase_translation.gd")
 const CombatFx := preload("res://scripts/ui/combat_fx.gd")
 const UserSettings := preload("res://scripts/ui/user_settings.gd")
+const PcShortcuts := preload("res://scripts/ui/pc_shortcuts.gd")
 const AudioManager := preload("res://scripts/ui/audio_manager.gd")
 const StackLimits := preload("res://scripts/core/stack_limits.gd")
 const RelicFanfare := preload("res://scripts/ui/relic_fanfare.gd")
@@ -581,7 +582,8 @@ var _backpack_filter_row: HBoxContainer = null
 var _backpack_recipe_row: HBoxContainer = null
 var _backpack_recipe_selector: OptionButton = null
 var _settings_path: String = UserSettings.PATH
-var _user_settings: Dictionary = UserSettings.DEFAULTS.duplicate()
+var _user_settings: Dictionary = UserSettings.get_defaults()
+var _pc_shortcuts: PcShortcuts = null # PC에서만 만든다
 var _motion_buttons: Array[Button] = []
 var _audio: AudioManager = null # 화면 트리 안에서만 만든다
 var _sound_controls: Array[Dictionary] = []
@@ -1024,7 +1026,7 @@ func _ready() -> void:
 	if auto_bind_sibling_map_view and _hex_map_view == null:
 		_bind_hex_map_view(_find_sibling_hex_map_view())
 	call_deferred("_ensure_foraging_system")
-	_append_log("안내", "주황 테두리 안의 칸을 두 번 눌러 이동", COLOR_MUTED)
+	_append_log("안내", DeviceKind.phrase("주황 테두리 안의 칸을 두 번 눌러 이동"), COLOR_MUTED)
 	refresh_from_state()
 	if auto_open_main_menu_on_ready and is_inside_tree():
 		auto_save_enabled = true
@@ -4425,6 +4427,9 @@ func _build_ui() -> void:
 	_build_info_popover()
 	_register_status_popovers()
 	_build_end_modal()
+	if DeviceKind.is_pc():
+		_pc_shortcuts = PcShortcuts.new(self)
+		add_child(_pc_shortcuts)
 
 	_ui_built = true
 	_apply_style_b_board_visibility()
@@ -5529,7 +5534,7 @@ func _build_top_dock_bar() -> void:
 	_top_log_preview_labels.clear()
 	for line_idx: int in range(MAX_COLLAPSED_LOG_LINES):
 		var preview_lbl: Label = _create_label(
-			"[안내] 주황 테두리 안의 칸을 두 번 눌러 이동" if line_idx == 0 else "",
+			"[안내] %s" % DeviceKind.phrase("주황 테두리 안의 칸을 두 번 눌러 이동") if line_idx == 0 else "",
 			11,
 			COLOR_TEXT if line_idx == 0 else COLOR_MUTED
 		)
@@ -6657,7 +6662,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 		if is_first_guide_visible() and _first_guide_panel.modulate.a >= 1.0: # 막 나타나는 중에 누른 것은 안내를 보고 누른 것이 아니다
 			close_first_guide() # 누른 곳의 동작은 그대로 이어진다
-	if is_motion_locked() and event is InputEventKey and event.is_pressed():
+	if is_motion_locked() and event is InputEventKey and event.is_pressed() and not PcShortcuts.is_shortcut(event): # 단축키를 누르고 있어도 연출이 건너뛰어지지 않는다
 		skip_motion()
 		get_viewport().set_input_as_handled()
 		return
@@ -7925,6 +7930,8 @@ func _layout_action_bar() -> void:
 			_action_bar.move_child(button, index)
 	for index: int in range(order.size()): # 앞에서 옮기며 밀린 카드를 바로잡는다
 		_action_bar.move_child(_action_rows[order[index]]["button"], index)
+	if _pc_shortcuts != null:
+		_pc_shortcuts.refresh_badges()
 
 
 func show_next_action_page() -> void:
@@ -9550,7 +9557,7 @@ func update_tile_info(summary: Dictionary) -> void:
 			_set_tile_box_style(_create_inset_style())
 		_tile_title_label.text = "타일: -"
 		_tile_title_label.add_theme_color_override("font_color", COLOR_MUTED)
-		_tile_status_label.text = "맵 타일을 누르세요."
+		_tile_status_label.text = DeviceKind.phrase("맵 타일을 누르세요.")
 		_tile_status_label.add_theme_color_override("font_color", COLOR_MUTED)
 		if _tile_poi_label != null:
 			_tile_poi_label.visible = false
@@ -12129,7 +12136,7 @@ func reset_sound_and_motion_settings() -> void:
 	for key: String in ["bgm_volume", "sfx_volume", "muted"]:
 		_set_sound_setting(key, UserSettings.DEFAULTS[key], false)
 	set_reduce_motion(UserSettings.DEFAULTS["reduce_motion"])
-	set_ui_scale(UserSettings.DEFAULTS["ui_scale"])
+	set_ui_scale(UserSettings.get_defaults()["ui_scale"])
 
 
 func _refresh_console_menu_texts() -> void:

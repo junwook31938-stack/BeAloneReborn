@@ -13,6 +13,7 @@ func _cleanup_file(user_path: String) -> void:
 
 
 func _initialize() -> void:
+	DeviceKind.force(DeviceKind.Kind.PHONE) # 배치 검사는 처음 크기 200%를 기준으로 한다. PC 화면과 단축키는 smoke_pc_phone.gd가 본다
 	var gs_script := load("res://scripts/core/game_state.gd")
 	var forage_script := load("res://scripts/core/foraging_system.gd")
 	var hud_script := load("res://scripts/ui/survival_hud.gd")

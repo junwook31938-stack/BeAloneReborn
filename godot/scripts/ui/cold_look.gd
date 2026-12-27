@@ -26,6 +26,8 @@ const FIELD_SNOW_CELLS: Array[int] = [0, 4, 6, 7, 9] # 농지: 덤불과 꽃이 
 const SHORE_SNOW_CELLS: Array[int] = [28, 29] # 호숫가: 뭍에만 눈이 있다
 const MAP_TINTS: Dictionary = {Phase.ACTIVE: Color(0.87, 0.95, 1.14)} # 없으면 흰색(그대로)
 const FLAKE_COUNTS: Dictionary = {Phase.EVE: 30, Phase.ACTIVE: 80} # 없으면 눈이 내리지 않는다
+const PHONE_FLAKE_COUNTS: Dictionary = {Phase.EVE: 14, Phase.ACTIVE: 36} # 휴대폰은 끊김과 배터리 소모를 줄이려고 절반 이하로 둔다
+const PHONE_FLAKE_FPS: int = 20 # 휴대폰에서 눈송이 자리를 1초에 다시 계산하는 횟수. PC는 매 프레임
 const FLAKE_SECONDS: float = 10.0 # 화면 위에서 아래까지 내려오는 시간
 const FROST_FADE_SEC: float = 0.8
 
@@ -75,7 +77,7 @@ func _init() -> void:
 func show_look(phase: Phase, has_frost: bool, is_animated: bool, view_size: Vector2) -> void:
 	var is_resized: bool = view_size != _view_size
 	_view_size = view_size
-	var flake_count: int = int(FLAKE_COUNTS.get(phase, 0)) if is_animated else 0
+	var flake_count: int = int((PHONE_FLAKE_COUNTS if DeviceKind.is_phone() else FLAKE_COUNTS).get(phase, 0)) if is_animated else 0
 	if is_resized or flake_count != get_flake_count():
 		_reset_flakes(flake_count)
 	_phase = phase
@@ -113,6 +115,7 @@ func _reset_flakes(count: int) -> void:
 	_flakes = CPUParticles2D.new()
 	_flakes.amount = count
 	_flakes.lifetime = FLAKE_SECONDS
+	_flakes.fixed_fps = PHONE_FLAKE_FPS if DeviceKind.is_phone() else 0
 	_flakes.preprocess = FLAKE_SECONDS # 켜자마자 화면 전체에 흩어져 있게 한다
 	_flakes.texture = _make_flake_texture()
 	_flakes.position = Vector2(_view_size.x * 0.46, -16.0)
