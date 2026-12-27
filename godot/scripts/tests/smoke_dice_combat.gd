@@ -459,7 +459,7 @@ func _initialize() -> void:
 		gun_fight.set_forced_rolls([shot[0], 6 if shot[0] == 1 else 1, 3])
 		gun_fight.execute_action(&"attack")
 		assert(int(gs.get_equipped_item("weapon").get("durability", -1)) == shot[1], "한 번 쏠 때마다 탄약이 1씩 줄어야 함")
-	assert(gun_fight.gun_shots == [4, 4] and int(gun_fight.player["weapon_bonus"]) == 0, "총소리는 발마다 4, 빈 총은 보너스가 없어야 함")
+	assert(gun_fight.gun_shots == [2, 2] and int(gun_fight.player["weapon_bonus"]) == 0, "총소리는 발마다 2단계, 빈 총은 보너스가 없어야 함")
 	assert(gs.get_equipped_item("weapon").get("id", "") == "pistol" and gs.get_gear_bonus(gs.get_equipped_item("weapon"), "weapon_bonus") == 0, "빈 총은 부서지지 않아야 함")
 	assert(int(gs.stat_exp.get("strength", 0)) == 0 and gun_fight._growth_exp["strength"] == 0, "총은 근력 경험을 주지 않아야 함")
 	gun_fight.player["hp"] = 100

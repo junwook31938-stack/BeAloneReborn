@@ -98,6 +98,8 @@ static func _get_choice_limits(keys: PackedStringArray) -> Array:
 		return [0.0, 1.0] if keys[3] in ["relic", "approach"] else []
 	match keys[3]:
 		"effect":
+			if keys[4] == "noise":
+				return [0, EventChoices.NOISE_LEVEL_MAX]
 			return [-100, 100] if EventChoices.EFFECT_KEYS.has(keys[4]) else []
 		"trap":
 			return [0.0, 1.0] if choice.has("trap") and keys[4] == "chance" else []

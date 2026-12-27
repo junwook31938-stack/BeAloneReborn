@@ -19,7 +19,7 @@ extends RefCounted
 const CITY_SIDE: Array = [&"city", &"ruins"]
 const OPEN_LAND: Array = [&"plain", &"farmland", &"forest", &"hill", &"ruins", &"city"]
 const NEEDLE_TRAP: Dictionary = {"chance": 0.04, "hp": -10, "infection": 4, "text": "안쪽에 숨겨 둔 유리 조각이 손을 깊이 베었습니다."}
-const BLAST_TRAP: Dictionary = {"chance": 0.06, "hp": -16, "noise": 3, "text": "약탈자들이 묶어 둔 폭약이 터졌습니다."}
+const BLAST_TRAP: Dictionary = {"chance": 0.06, "hp": -16, "noise": 2, "text": "약탈자들이 묶어 둔 폭약이 터졌습니다."}
 
 const EVENTS: Dictionary = {
 	&"vending_machine": {
@@ -32,7 +32,7 @@ const EVENTS: Dictionary = {
 		],
 		"check": {"stat": "strength", "dc": 6, "items": {"crowbar": 3, "axe": 2}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
 		"choices": {
-			&"risky": {"label": "흔들어 넘어뜨린다", "check": true, "effect": {"hp": -5, "noise": 3}, "reward": {"cards": ["water_bottle", "chocolate"], "pool": ["canned_food", "water_bottle", "chocolate"]}, "relic": 0.08, "approach": 0.35},
+			&"risky": {"label": "흔들어 넘어뜨린다", "check": true, "effect": {"hp": -5, "noise": 2}, "reward": {"cards": ["water_bottle", "chocolate"], "pool": ["canned_food", "water_bottle", "chocolate"]}, "relic": 0.08},
 			&"coin": {"label": "쇠붙이를 동전처럼 밀어 넣는다", "items": {"scrap_metal": 1}, "reward": {"cards": ["water_bottle"]}},
 			&"safe": {"label": "그냥 지나간다"},
 		},
@@ -49,7 +49,7 @@ const EVENTS: Dictionary = {
 		"choices": {
 			&"risky": {"label": "쏟아진 약을 골라낸다", "check": true, "effect": {"hp": -2, "infection": 4}, "reward": {"cards": ["painkiller", "disinfectant"], "pool": ["antibiotics", "syringe", "bandage"]}, "relic": 0.10},
 			&"gamble": {
-				"label": "무너진 조제실로 기어든다", "check": true, "dc": 8, "effect": {"hp": -7, "infection": 6, "ap": -1, "noise": 2},
+				"label": "무너진 조제실로 기어든다", "check": true, "dc": 8, "effect": {"hp": -7, "infection": 6, "ap": -1, "noise": 1},
 				"reward": {"cards": ["antibiotics", "medkit", "syringe"], "pool": ["medkit", "antibiotics", "purification_tablet"]}, "relic": 0.25,
 				"fail": {"keep": [], "hp": -12, "infection": 6, "noise": 2},
 			},
@@ -144,7 +144,7 @@ const EVENTS: Dictionary = {
 		"check": {"stat": "finesse", "dc": 7, "items": {"lockpick": 3, "crowbar": 1}, "fail": {"keep": [], "stress": 5, "noise": 1}},
 		"choices": {
 			&"risky": {"label": "다이얼 소리를 듣고 연다", "check": true, "effect": {"ap": -1, "stress": 4}, "reward": {"cards": ["ammo_box"], "pool": ["pistol", "medkit", "syringe"]}, "relic": 0.35},
-			&"smash": {"label": "도끼로 경첩을 부순다", "needs": {"axe": 1}, "effect": {"hp": -9, "noise": 6}, "reward": {"cards": ["scrap_metal"], "pool": ["pistol", "medkit", "ammo_box"]}, "relic": 0.20, "approach": 0.60},
+			&"smash": {"label": "도끼로 경첩을 부순다", "needs": {"axe": 1}, "effect": {"hp": -9, "noise": 3}, "reward": {"cards": ["scrap_metal"], "pool": ["pistol", "medkit", "ammo_box"]}, "relic": 0.20},
 			&"safe": {"label": "금고는 두고 간다"},
 		},
 	},
@@ -188,11 +188,11 @@ const EVENTS: Dictionary = {
 		],
 		"check": {"stat": "strength", "dc": 7, "items": {"crowbar": 3, "axe": 2}, "fail": {"keep": [1], "hp": -5, "noise": 1}},
 		"choices": {
-			&"risky": {"label": "화물칸 문을 비틀어 연다", "check": true, "effect": {"hp": -7, "noise": 4}, "reward": {"cards": ["medkit", "scrap_metal"], "pool": ["ration_pack", "signal_flare", "ammo_box"]}, "relic": 0.20, "approach": 0.50},
+			&"risky": {"label": "화물칸 문을 비틀어 연다", "check": true, "effect": {"hp": -7, "noise": 2}, "reward": {"cards": ["medkit", "scrap_metal"], "pool": ["ration_pack", "signal_flare", "ammo_box"]}, "relic": 0.20},
 			&"radio": {"label": "끊어진 무전선을 잇는다", "items": {"duct_tape": 1}, "effect": {"ap": -1}, "reward": {"cards": ["radio_clue"], "pool": ["signal_flare", "ration_pack"]}},
 			&"gamble": {
-				"label": "매달린 조종석까지 기어오른다", "check": true, "dc": 8, "effect": {"hp": -10, "ap": -1, "noise": 5},
-				"reward": {"cards": ["ammo_box", "medkit", "radio_clue"], "pool": ["pistol", "hunting_rifle", "winter_coat"]}, "relic": 0.35, "approach": 0.60,
+				"label": "매달린 조종석까지 기어오른다", "check": true, "dc": 8, "effect": {"hp": -10, "ap": -1, "noise": 2},
+				"reward": {"cards": ["ammo_box", "medkit", "radio_clue"], "pool": ["pistol", "hunting_rifle", "winter_coat"]}, "relic": 0.35,
 				"fail": {"keep": [0], "hp": -14},
 			},
 			&"safe": {"label": "흩어진 조각만 줍는다", "reward": {"cards": ["scrap_metal"]}},
@@ -221,10 +221,10 @@ const EVENTS: Dictionary = {
 			{"text": "흙이 여기저기 파헤쳐져 있습니다. 구덩이 너머에 뒤집힌 수레가 보입니다.", "pool": ["ration_pack", "canned_food", "medkit"], "dc": 0},
 			{"text": "모래에 반쯤 묻힌 쇠 원판이 보입니다. 누군가 안전한 길을 돌로 표시해 두었습니다.", "pool": ["scrap_metal", "smoke_bomb", "duct_tape"], "dc": -1},
 		],
-		"check": {"stat": "finesse", "dc": 7, "items": {"knife": 2, "branch": 1}, "fail": {"keep": [], "hp": -16, "noise": 4}},
+		"check": {"stat": "finesse", "dc": 7, "items": {"knife": 2, "branch": 1}, "fail": {"keep": [], "hp": -16, "noise": 2}},
 		"choices": {
 			&"risky": {"label": "땅을 짚어 가며 건너간다", "check": true, "effect": {"hp": -3, "stress": 8}, "reward": {"cards": ["ammo_box", "ration_pack"], "pool": ["smoke_bomb", "signal_flare", "medkit"]}, "relic": 0.20},
-			&"stone": {"label": "돌을 던져 먼저 터뜨린다", "items": {"stone": 1}, "effect": {"noise": 6}, "reward": {"cards": ["scrap_metal"], "pool": ["ammo_box", "ration_pack", "smoke_bomb"]}},
+			&"stone": {"label": "돌을 던져 먼저 터뜨린다", "items": {"stone": 1}, "effect": {"noise": 3}, "reward": {"cards": ["scrap_metal"], "pool": ["ammo_box", "ration_pack", "smoke_bomb"]}},
 			&"safe": {"label": "왔던 길로 물러선다"},
 		},
 	},
@@ -251,7 +251,7 @@ const EVENTS: Dictionary = {
 			{"text": "갱도 앞에 안전모가 줄지어 놓여 있습니다. 급히 떠난 사람들의 것 같습니다.", "pool": ["ration_pack", "bandage", "matches"], "dc": -1},
 			{"text": "입구가 거의 무너져 기어서만 들어갈 수 있습니다. 안쪽 벽이 희미하게 반짝입니다.", "pool": ["ammo_box", "scrap_metal", "flint"], "dc": 1},
 		],
-		"check": {"stat": "strength", "dc": 7, "items": {"torch": 2, "crowbar": 2, "rope": 1}, "fail": {"keep": [0], "hp": -8, "noise": 2}},
+		"check": {"stat": "strength", "dc": 7, "items": {"torch": 2, "crowbar": 2, "rope": 1}, "fail": {"keep": [0], "hp": -8, "noise": 1}},
 		"choices": {
 			&"risky": {"label": "버팀목을 밀고 들어간다", "check": true, "effect": {"hp": -9, "stress": 5}, "reward": {"cards": ["scrap_metal", "flint"], "pool": ["crowbar", "torch", "ammo_box"]}, "relic": 0.30},
 			&"torch": {"label": "횃불을 던져 안을 밝힌다", "items": {"torch": 1}, "effect": {"hp": -2}, "reward": {"cards": ["scrap_metal"], "pool": ["crowbar", "ammo_box", "rope"]}, "relic": 0.25},
@@ -330,13 +330,13 @@ const BASE_EXTRAS: Dictionary = {
 }
 
 ## 이벤트마다 하나까지 붙는 사정. 설명 밑에 한 줄로 적혀서, 읽으면 무엇이 달라지는지 짐작할 수 있다.
-## dc: 목표값, cost: 체력·허기·갈증·정신력 비용의 배수, relic/approach/trap: 확률의 배수, noise: 소리 크기,
+## dc: 목표값, cost: 체력·허기·갈증·정신력 비용의 배수, relic/approach/trap: 확률의 배수, noise: 소음 단계에 더하는 값(1~3을 벗어나지 않는다),
 ## infection: 더해지는 감염, bonus: 물건 후보에서 하나 더, thin: 물건 후보가 이미 없음. 판정이 있는 선택지에만 적용한다.
 const TRAITS: Dictionary = {
 	&"loose": {"weight": 10, "kinds": [&"box", &"site"], "text": "오래 비바람을 맞아 여기저기 헐거워졌습니다.", "dc": -1, "relic": 0.6},
 	&"sturdy": {"weight": 10, "kinds": [&"box", &"site"], "text": "유난히 단단히 막아 두었습니다. 중요한 것이 있는 모양입니다.", "dc": 1, "relic": 1.5, "bonus": true},
 	&"watched": {"weight": 9, "kinds": [&"box", &"site", &"people"], "text": "멀지 않은 곳에서 발소리가 들렸다 멈춥니다. 서두른 흔적 덕에 남은 것은 많아 보입니다.", "approach": 1.5, "noise": 1, "bonus": true},
-	&"hushed": {"weight": 9, "kinds": [&"box", &"site", &"nature", &"people"], "text": "바람이 세게 불어 작은 소리는 묻힐 것 같습니다.", "approach": 0.5, "noise": -2},
+	&"hushed": {"weight": 9, "kinds": [&"box", &"site", &"nature", &"people"], "text": "바람이 세게 불어 작은 소리는 묻힐 것 같습니다.", "approach": 0.5, "noise": -1},
 	&"picked": {"weight": 9, "kinds": [&"box", &"site"], "text": "누군가 먼저 다녀간 흔적이 있습니다. 남은 것은 적지만 길은 나 있습니다.", "cost": 0.5, "trap": 0.0, "thin": true},
 	&"foul": {"weight": 8, "kinds": [&"box", &"site", &"nature"], "text": "썩은 냄새가 코를 찌릅니다. 그래서 아무도 손대지 못한 것 같습니다.", "infection": 4, "bonus": true},
 	&"steep": {"weight": 8, "kinds": [&"nature", &"site"], "text": "땅이 질고 미끄러워 힘이 더 듭니다. 대신 다른 사람의 흔적은 없습니다.", "cost": 1.5, "bonus": true},

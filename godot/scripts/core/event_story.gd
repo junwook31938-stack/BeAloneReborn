@@ -161,7 +161,7 @@ const EVENTS: Dictionary = {
 		"check": {"stat": "agility", "dc": 7, "items": {"smoke_bomb": 3, "knife": 1}, "fail": RAIDER_FAIL},
 		"choices": {
 			&"risky": {"label": "다투는 틈에 짐을 빼낸다", "check": true, "effect": {"stress": 6, "noise": 1}, "reward": {"cards": ["ammo_box", "medkit"], "pool": ["pistol", "shotgun", "ration_pack"]}, "relic": 0.30},
-			&"stone": {"label": "돌을 던져 싸움을 붙인다", "items": {"stone": 1}, "effect": {"noise": 4}, "reward": {"cards": ["ammo_box"], "pool": ["knife", "bandage", "canned_food"]}, "relic": 0.12, "approach": 0.40},
+			&"stone": {"label": "돌을 던져 싸움을 붙인다", "items": {"stone": 1}, "effect": {"noise": 2}, "reward": {"cards": ["ammo_box"], "pool": ["knife", "bandage", "canned_food"]}, "relic": 0.12},
 			&"safe": {"label": "들키기 전에 돌아간다"},
 		},
 	},
@@ -182,7 +182,7 @@ const EVENTS: Dictionary = {
 		"art_path": "res://assets/events/vignette_airdrop_relief_crate.png",
 		"memo": "무전으로 들은 조종사가 며칠 안에 이 근처로 날아온다고 했습니다.",
 		"description": "낙하산 줄에 감긴 조종사가 나무에 매달려 있습니다. 무전에서 듣던 바로 그 목소리입니다.",
-		"check": {"stat": "strength", "dc": 6, "items": {"rope": 3, "knife": 2, "axe": 1}, "fail": {"keep": [0], "hp": -7, "noise": 2}},
+		"check": {"stat": "strength", "dc": 6, "items": {"rope": 3, "knife": 2, "axe": 1}, "fail": {"keep": [0], "hp": -7, "noise": 1}},
 		"choices": {
 			&"risky": {"label": "나무에 올라 끌어내린다", "check": true, "effect": {"hp": -4}, "reward": {"cards": ["cloth"], "pool": ["signal_flare", "ammo_box", "flashlight"]}, "relic": 0.12},
 			&"treat": {"label": "줄을 끊고 상처를 치료한다", "items": {"bandage": 1}, "needs": {"knife": 1}, "reward": {"cards": ["signal_flare"]}},
@@ -195,9 +195,9 @@ const EVENTS: Dictionary = {
 		"art_path": "res://assets/events/vignette_airdrop_relief_crate.png",
 		"memo": "구해 준 조종사가 꼭 갚겠다며 하늘을 가리켰습니다.",
 		"description": "멀리서 엔진 소리가 멎고, 낙하산 하나가 내려와 있습니다. 상자에 손으로 쓴 감사 인사가 붙어 있습니다.",
-		"check": {"stat": "strength", "dc": 6, "items": {"crowbar": 3, "axe": 2}, "fail": {"keep": [0, 1], "hp": -4, "noise": 2}},
+		"check": {"stat": "strength", "dc": 6, "items": {"crowbar": 3, "axe": 2}, "fail": {"keep": [0, 1], "hp": -4, "noise": 1}},
 		"choices": {
-			&"risky": {"label": "그 자리에서 모두 뜯어낸다", "check": true, "effect": {"hp": -3, "noise": 3}, "reward": {"cards": ["medkit", "ration_pack", "ammo_box"], "pool": ["hunting_rifle", "winter_coat", "bulletproof_vest"]}, "relic": 0.45, "approach": 0.40},
+			&"risky": {"label": "그 자리에서 모두 뜯어낸다", "check": true, "effect": {"hp": -3, "noise": 2}, "reward": {"cards": ["medkit", "ration_pack", "ammo_box"], "pool": ["hunting_rifle", "winter_coat", "bulletproof_vest"]}, "relic": 0.45},
 			&"safe": {"label": "겉에 묶인 것만 조용히 챙긴다", "reward": {"cards": ["ration_pack", "medkit"]}},
 		},
 	},
