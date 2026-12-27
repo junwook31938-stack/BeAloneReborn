@@ -2109,7 +2109,7 @@ func _initialize() -> void:
 
 	# 29-c. 배낭 조합 탭 빠른 레시피 선택 칩 바 노출 확인
 	assert(hud_loop.open_backpack_modal(hud_script.BACKPACK_TAB_CRAFT), "배낭 조합 탭 열기 실패")
-	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 22 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 22장과 재료 카드가 표시되어야 함")
+	assert(hud_loop._backpack_materials_box.visible and hud_loop._backpack_grid.get_child_count() == 21 and hud_loop._backpack_materials_flow.get_child_count() >= 1, "조합 탭에 결과물 카드 21장과 재료 카드가 표시되어야 함")
 	assert(hud_loop.set_backpack_tab(hud_script.BACKPACK_TAB_USE) and not hud_loop._backpack_materials_box.visible, "사용 탭 전환 시 조합 재료 줄은 숨겨져야 함")
 	hud_loop.close_backpack_modal()
 
@@ -5294,16 +5294,20 @@ func _test_hunting(gs_script: GDScript, hud_script: GDScript) -> void:
 	grid.animal_trail["caught"] = grid.animal_trail["path"][1]
 	assert(HuntingSystem.pass_night(grid, 4)["event"] == &"stolen", "거두지 않은 사냥감은 사라져야 함")
 
-	# 만들기: 불이 있는 칸에서만 고기를 굽는다. 가죽 3장과 밧줄은 방한 외투가 된다
+	# 만들기: 불이 있는 칸에서만 고기를 굽는다. 방한 외투는 찾아서 얻는 물건이라 만들 수 없고, 가죽은 재킷이 된다
 	gs.reset_state(false)
-	for id: String in ["raw_meat", "hide", "hide", "hide", "rope"]:
+	for id: String in ["raw_meat", "hide", "hide", "hide", "cloth", "rope"]:
 		gs.add_card({"id": id})
 	var had_meat: int = _count_id(gs, "cooked_meat")
 	grid.set_tile_campfire(grid.player_coord, false)
 	assert(foraging.craft_deterministic(&"cook_meat", gs)["reason"] == &"needs_campfire", "불이 없으면 고기를 구울 수 없어야 함")
 	grid.set_tile_campfire(grid.player_coord, true)
 	assert(bool(foraging.craft_deterministic(&"cook_meat", gs)["ok"]) and _count_id(gs, "cooked_meat") == had_meat + 1 and _count_id(gs, "raw_meat") == 0, "고기를 구워야 함")
-	assert(bool(foraging.craft_deterministic(&"winter_coat", gs)["ok"]) and _count_id(gs, "winter_coat") == 1 and _count_id(gs, "hide") == 0, "방한 외투를 만들어야 함")
+	assert(not bool(foraging.craft_deterministic(&"winter_coat", gs)["ok"]) and _count_id(gs, "winter_coat") == 0 and _count_id(gs, "hide") == 3, "방한 외투는 만들 수 없고 재료도 줄지 않아야 함")
+	assert(ForagingSystem.POI_DROP_TABLES[&"lab"].any(func(drop: Dictionary) -> bool: return drop["id"] == "winter_coat") and TradeSystem.GIVES[TradeSystem.MERCHANT].any(func(give: Array) -> bool: return give[0] == "winter_coat"), "방한 외투는 연구소와 상인에게서 구할 수 있어야 함")
+	var rare_pool: Array = ["medkit", "winter_coat", "ammo_box"]
+	assert(EventChoices.pick_index(rare_pool, 0.44) == 0 and EventChoices.pick_index(rare_pool, 0.5) == 1 and EventChoices.pick_index(rare_pool, 0.56) == 2 and EventChoices.pick_index(rare_pool, 0.999) == 2, "방한 외투는 다른 보상의 4분의 1만큼만 나와야 함")
+	assert(bool(foraging.craft_deterministic(&"leather_vest", gs)["ok"]) and _count_id(gs, "leather_vest") == 1 and _count_id(gs, "hide") == 1, "가죽 재킷을 만들어야 함")
 
 	# 화면 문구: 세 언어 모두, 한국어가 남지 않는다
 	var hangul: RegEx = RegEx.create_from_string("[가-힣]")
@@ -7887,6 +7891,13 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud._log_entries.any(func(entry: Dictionary) -> bool: return str(entry["text"]).contains("추위 속에서 움직여")), "기록에 알려야 함")
 	gs._equipped_items["armor"] = {"id": "winter_coat"}
 	assert(is_equal_approx(gs.get_cold_ap_drop(), 0.15), "외투는 절반으로 줄여야 함")
+	for row: Array in [["leather_vest", 4.0, 0.225], ["rag_clothes", 2.0, 0.2625]]:
+		gs._equipped_items["armor"] = {}
+		var bare: float = gs.get_felt_temp()
+		gs._equipped_items["armor"] = {"id": row[0]}
+		assert(is_equal_approx(gs.get_felt_temp() - bare, row[1]) and is_equal_approx(gs.get_cold_ap_drop(), row[2]), "%s의 보온이 맞아야 함" % row[0])
+		assert(hud._get_item_short_description(row[0]).contains("체감 온도 +%d℃" % int(row[1])), "%s 설명에 보온이 보여야 함" % row[0])
+	gs._equipped_items["armor"] = {"id": "winter_coat"}
 	gs.has_shelter = true
 	assert(is_equal_approx(gs.get_cold_ap_drop(), 0.075), "거점도 절반으로 줄여야 함")
 	gs._equipped_items["armor"] = {}

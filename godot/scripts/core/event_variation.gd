@@ -121,7 +121,7 @@ static func _apply_trait(meta: Dictionary, fact: Dictionary, rng: RandomNumberGe
 	if pool.is_empty():
 		return
 	if fact.has("bonus"):
-		reward["bonus"] = [pool[rng.randi_range(0, pool.size() - 1)]] # 실패해도 남는 보상의 순번이 밀리지 않게 따로 둔다
+		reward["bonus"] = [pool[EventChoices.pick_index(pool, rng.randf())]] # 실패해도 남는 보상의 순번이 밀리지 않게 따로 둔다
 	elif fact.has("thin"):
 		reward.erase("pool")
 

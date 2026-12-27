@@ -431,7 +431,7 @@
       "desc_key": "ITEM_HIDE_DESC",
       "korean_name": "가죽",
       "label": "가죽",
-      "description": "사냥으로 얻은 가죽. 3장과 밧줄로 방한 외투를 만듭니다.",
+      "description": "사냥으로 얻은 가죽. 2장과 천, 밧줄로 가죽 재킷을 만듭니다.",
       "category": "general",
       "kind": "material",
       "card_path": "res://art/items/hide.png",

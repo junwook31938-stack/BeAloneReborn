@@ -59,10 +59,27 @@ static func is_great(meta: Dictionary, check: Dictionary) -> bool:
 	return has_great(meta) and bool(check.get("success", false)) and int(check.get("die", 0)) == GREAT_DIE
 
 
+## 여러 물건 중 하나를 고를 때의 비중. 여기 없는 물건은 1이다. 이벤트 보상과 떠돌이 상인의 물건에 함께 쓴다.
+const RARE_WEIGHTS: Dictionary = {"winter_coat": 0.25}
+
+
+## 비중에 따라 고른 순번. roll은 0 이상 1 미만
+static func pick_index(ids: Array, roll: float) -> int:
+	var total: float = 0.0
+	for id: String in ids:
+		total += float(RARE_WEIGHTS.get(id, 1.0))
+	var left: float = roll * total
+	for i: int in range(ids.size()):
+		left -= float(RARE_WEIGHTS.get(ids[i], 1.0))
+		if left < 0.0:
+			return i
+	return ids.size() - 1
+
+
 ## 대성공으로 하나 더 얻는 물건. 하나만 고르는 보상이 있으면 거기서, 없으면 언제나 주는 물건에서 고른다. 없으면 빈 글.
 static func pick_great_item(meta: Dictionary, roll: float) -> String:
 	var pool: Array = _get_great_pool(meta)
-	return "" if pool.is_empty() else str(pool[mini(int(roll * pool.size()), pool.size() - 1)])
+	return "" if pool.is_empty() else str(pool[pick_index(pool, roll)])
 
 
 static func _get_great_pool(meta: Dictionary) -> Array:
