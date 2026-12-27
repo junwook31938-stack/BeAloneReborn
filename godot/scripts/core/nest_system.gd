@@ -13,7 +13,7 @@ const FORGET_DISTANCE: int = 12 # 이보다 멀면 좀비를 내보내지 않고
 const EXTRA_CAP: int = 2 # 맵의 적이 상한보다 이만큼 많아질 때까지 좀비를 내보낸다
 const BURN_AP: int = 2
 const BURN_ITEM: String = "torch"
-const RELIC_PCT: int = 10 # 태운 둥지에서 유물이 함께 나올 확률(%)
+const RELIC_PCT: int = 30 # 태운 둥지에서 유물이 함께 나올 확률(%)
 const REWARDS: Array[String] = ["medkit", "antibiotics", "signal_flare", "ration_pack"]
 
 

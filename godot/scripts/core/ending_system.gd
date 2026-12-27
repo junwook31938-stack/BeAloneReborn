@@ -247,8 +247,7 @@ static func build_offer(event_id: StringName, state: Node, coord: Vector2i) -> D
 	var def: Dictionary = STORY_EVENTS[event_id]
 	var check_options: Dictionary = {}
 	if def.has("check"): # 연구소는 조건만 갖추면 주사위 없이 성공한다
-		var check: Dictionary = def["check"]
-		check_options = {"label": def["title"], "stat": check["stat"], "stat_label": ForagingSystem.EVENT_STAT_LABELS[check["stat"]], "dc": int(state.call("get_balance", "survivor_dc")) if event_id == EVENT_SURVIVORS else int(check["dc"]), "bonus_items": check["items"]}
+		check_options = EventRolls.build(event_id, state, def["title"])
 	return {
 		"triggered": true,
 		"reason": &"",

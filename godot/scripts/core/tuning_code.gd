@@ -40,7 +40,7 @@ static func decode(text: String) -> Dictionary:
 		return _fail(ERROR_BROKEN)
 	var values: Dictionary = {}
 	for path: String in parser.data:
-		var value: Variant = _clean(path, parser.data[path])
+		var value: Variant = clean(path, parser.data[path])
 		if value != null:
 			values[path] = value
 	return {"error": ERROR_NONE, "values": values, "skipped": (parser.data as Dictionary).size() - values.size()}
@@ -58,7 +58,9 @@ static func _get_check(packed: PackedByteArray) -> PackedByteArray:
 
 
 ## 이 버전에서 쓸 수 있는 값으로 고친다. 쓸 수 없으면 null.
-static func _clean(path: String, value: Variant) -> Variant:
+static func clean(path: String, value: Variant) -> Variant:
+	if not TuningRanges.get_stat_options(path).is_empty():
+		return value if value is String and TuningRanges.get_stat_options(path).has(value) else null
 	if TuningRanges.is_item_list(path):
 		var items: Dictionary = ForagingSystem.load_items_table()
 		var is_valid: bool = value is Array and (value as Array).size() <= TuningRanges.MAX_LIST_ITEMS and (value as Array).all(func(id: Variant) -> bool: return id is String and items.has(id))

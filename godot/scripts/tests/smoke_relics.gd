@@ -213,10 +213,10 @@ func _test_guilt() -> void:
 	assert(_win([&"raider"])["guilt"] == {"people": 1, "sanity": 0}, "가면은 죄책감을 없앰")
 	_give("prayer_beads")
 	assert(_gs.get_guilt(2) == 0, "겹쳐도 0 아래로 가면 안 됨")
-	for row: Array in [["chocolate", -12], ["playing_cards", -6]]: # 가면의 대가
+	for row: Array in [["chocolate", -10], ["playing_cards", -6]]: # 가면의 대가
 		assert(int(ForagingSystem.get_adjusted_delta({"id": row[0]}, ForagingSystem.get_card_effect({"id": row[0]}), _gs)["stress"]) == row[1], "가면은 기호품의 회복을 4 줄임: %s" % row[0])
 	_give("pocket_watch")
-	assert(int(ForagingSystem.get_adjusted_delta({"id": "chocolate"}, ForagingSystem.get_card_effect({"id": "chocolate"}), _gs)["stress"]) == -16, "회중시계와 가면은 서로 지워야 함")
+	assert(int(ForagingSystem.get_adjusted_delta({"id": "chocolate"}, ForagingSystem.get_card_effect({"id": "chocolate"}), _gs)["stress"]) == -14, "회중시계와 가면은 서로 지워야 함")
 	print("[PASS] 5-1. 죄책감과 유물")
 
 

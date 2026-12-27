@@ -191,9 +191,10 @@ static func build_offer(grid: HexGrid, coord: Vector2i, state: Node = null) -> D
 	var species: StringName = grid.animal_trail["species"]
 	var spec: Dictionary = SPECIES[species]
 	var title: String = "%s 발견" % spec["label"]
-	var bonus_items: Dictionary = HUNT_ITEMS.duplicate()
+	var check_options: Dictionary = EventRolls.build(StringName(EventRolls.HUNT_PREFIX + species), state, title)
+	check_options["dc"] = int(check_options["dc"]) + CompanionSystem.get_hunt_dc(state)
 	if _has_loaded_rifle(state):
-		bonus_items[HUNT_RIFLE] = HUNT_RIFLE_BONUS
+		check_options["bonus_items"][HUNT_RIFLE] = HUNT_RIFLE_BONUS
 	return {
 		"triggered": true,
 		"reason": &"",
@@ -206,7 +207,7 @@ static func build_offer(grid: HexGrid, coord: Vector2i, state: Node = null) -> D
 		"art_path": "res://art/items/card_snare.png",
 		"choices": EventChoices.prepare(_build_choices(spec, state), state),
 		"check_type": EVENT_HUNT,
-		"check_options": {"label": title, "stat": HUNT_STAT, "stat_label": ForagingSystem.EVENT_STAT_LABELS[HUNT_STAT], "dc": int(spec["dc"]) + CompanionSystem.get_hunt_dc(state), "bonus_items": bonus_items},
+		"check_options": check_options,
 		"combat_on_fail": false,
 	}
 

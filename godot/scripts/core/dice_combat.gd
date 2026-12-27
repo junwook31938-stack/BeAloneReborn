@@ -45,6 +45,7 @@ const THREAT_LABELS: Dictionary = {
 }
 
 const DEFAULT_DIE_SIDES: int = 6
+const GREAT_PCT: int = 17 # 확률을 고정한 판정의 대성공 확률(%). 주사위의 6 하나와 같다
 
 # GDD [STAT-03]: 독립 판정 프리셋 (문 강제 개방 / 장치 해제 / 정밀 조사 / 응급 처치 / 공황 저항)
 const CHECK_PRESETS: Dictionary = {
@@ -107,7 +108,7 @@ const ENEMY_PRESETS: Dictionary = {
 		"threat_level": THREAT_LOW,
 		"hp": 18,
 		"max_hp": 18,
-		"attack": 3,
+		"attack": 4,
 		"defense": 1,
 		"agility": 1,
 		"flee_modifier": 0,
@@ -123,7 +124,7 @@ const ENEMY_PRESETS: Dictionary = {
 		"threat_level": THREAT_MEDIUM,
 		"hp": 24,
 		"max_hp": 24,
-		"attack": 4,
+		"attack": 5,
 		"defense": 2,
 		"agility": 3,
 		"flee_modifier": 0,
@@ -138,9 +139,9 @@ const ENEMY_PRESETS: Dictionary = {
 		"id": "feral_dog",
 		"name": "야생 들개",
 		"threat_level": THREAT_LOW,
-		"hp": 16,
-		"max_hp": 16,
-		"attack": 3,
+		"hp": 17,
+		"max_hp": 17,
+		"attack": 4,
 		"defense": 0,
 		"agility": 4,
 		"flee_modifier": -1,
@@ -154,10 +155,10 @@ const ENEMY_PRESETS: Dictionary = {
 		"id": "infected_brute",
 		"name": "감염된 거구",
 		"threat_level": THREAT_HIGH,
-		"hp": 30,
-		"max_hp": 30,
-		"attack": 5,
-		"defense": 2,
+		"hp": 40,
+		"max_hp": 40,
+		"attack": 7,
+		"defense": 3,
 		"agility": 1,
 		"flee_modifier": 2,
 		"stress_on_hit": 10,
@@ -170,9 +171,9 @@ const ENEMY_PRESETS: Dictionary = {
 		"id": "scavenger",
 		"name": "방랑 약탈꾼",
 		"threat_level": THREAT_MEDIUM,
-		"hp": 20,
-		"max_hp": 20,
-		"attack": 3,
+		"hp": 22,
+		"max_hp": 22,
+		"attack": 4,
 		"defense": 1,
 		"agility": 2,
 		"flee_modifier": 0,
@@ -187,9 +188,9 @@ const ENEMY_PRESETS: Dictionary = {
 		"id": "armored_stalker",
 		"name": "장갑 추적자",
 		"threat_level": THREAT_HIGH,
-		"hp": 27,
-		"max_hp": 27,
-		"attack": 4,
+		"hp": 33,
+		"max_hp": 33,
+		"attack": 5,
 		"defense": 3,
 		"agility": 3,
 		"flee_modifier": -1,
@@ -205,9 +206,9 @@ const ENEMY_PRESETS: Dictionary = {
 		"id": "pack_alpha",
 		"name": "무리 우두머리",
 		"threat_level": THREAT_HIGH,
-		"hp": 25,
-		"max_hp": 25,
-		"attack": 5,
+		"hp": 30,
+		"max_hp": 30,
+		"attack": 6,
 		"defense": 1,
 		"agility": 4,
 		"flee_modifier": -2,
@@ -832,6 +833,12 @@ func roll_check(
 
 	var total: int = die_val + stat_bonus + tool_bonus + item_bonus + infection_penalty + relic_bonus
 	var success: bool = total >= dc
+	var fixed_pct: int = int(options.get("success_pct", -1))
+	if fixed_pct >= 0: # 관리자 화면에서 정한 확률. 눈은 대성공(6)을 가리는 데만 쓰고 화면에 내지 않는다
+		var roll: int = int(options.get("forced_pct", _rng.randi_range(1, 100)))
+		success = roll <= fixed_pct
+		die_val = 6 if roll <= mini(fixed_pct, GREAT_PCT) else 1
+		total = die_val + stat_bonus + tool_bonus + item_bonus + infection_penalty + relic_bonus
 	var summary_line: String = "%s [%s] %d/%d (주사위 %d + %s %d + 도구 %d + 아이템 %d%s%s)" % [
 		label,
 		"성공" if success else "실패",
@@ -861,6 +868,7 @@ func roll_check(
 		"relic_bonus": relic_bonus,
 		"total": total,
 		"success": success,
+		"success_pct": fixed_pct,
 		"breakdown": {
 			"die": die_val,
 			"stat_name": stat_name,

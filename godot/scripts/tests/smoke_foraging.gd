@@ -397,7 +397,7 @@ func _initialize() -> void:
     gs.advance_day() # Day 4
     var s4: Dictionary = sys.get_current_day_scaling(gs)
     assert(s4.get("tier", &"") == forage_script.SCALING_TIER_ALERT, "Day 4는 alert여야 함")
-    assert(forage_script.get_day_scaling(15)["tier"] == forage_script.SCALING_TIER_ALERT and forage_script.get_day_scaling(16)["tier"] == forage_script.SCALING_TIER_CRISIS, "crisis는 16일차부터여야 함")
+    assert(forage_script.get_day_scaling(13)["tier"] == forage_script.SCALING_TIER_ALERT and forage_script.get_day_scaling(14)["tier"] == forage_script.SCALING_TIER_CRISIS, "crisis는 14일차부터여야 함")
 
     sys.set_traces_limit(6)
     sys.reset_traces()

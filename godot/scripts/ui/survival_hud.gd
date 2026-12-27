@@ -2582,7 +2582,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 			var single_preset: StringName = StringName(pending.get("fail_enemy_preset", &""))
 			if not single_preset.is_empty():
 				enemy_list = [{"preset": single_preset}]
-		var show_dice: bool = motion_enabled and is_inside_tree() and _ui_built and int(check_res.get("die", 0)) > 0
+		var show_dice: bool = motion_enabled and is_inside_tree() and _ui_built and int(check_res.get("die", 0)) > 0 and not EventRolls.is_fixed(check_res)
 		if show_dice:
 			_hold_motion_lock(DiceRollCard.ROLL_SEC) # '연출 줄이기'에서도 전투 창을 먼저 가린다
 		var started: bool = start_manual_combat(enemy_list, false, "이벤트 실패 조우: %s" % title)
@@ -7190,7 +7190,7 @@ func _build_event_chance_popover(choice: StringName) -> Dictionary:
 	var pct: int = _get_event_success_pct(_pending_map_event, choice)
 	var data: Dictionary = {"icon": _load_cached_item_texture(DiceRollCard.FACE_PATH % 5), "title": _tr("ui.event.check_chance", "성공 %d%%", [pct]), "width": 330.0}
 	var wins: PackedStringArray = _get_event_winning_dice(_pending_map_event, choice)
-	if not bool(((_pending_map_event.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary).get("check", false)):
+	if not bool(((_pending_map_event.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary).get("check", false)) or EventRolls.is_fixed(EventChoices.get_check_options(_pending_map_event, choice)):
 		data["desc"] = _tr("ui.event.chance_fixed", "주사위를 굴리지 않고 정해진 확률로 정합니다.")
 		return data
 	data["value"] = _format_event_check_preview(_pending_map_event, choice)
@@ -7306,24 +7306,26 @@ func _get_event_success_pct(event_offer: Dictionary, choice: StringName) -> int:
 	var meta: Dictionary = (event_offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
 	if meta.has("chance"):
 		return roundi(float(meta["chance"]) * 100.0)
-	if not bool(meta.get("check", false)) or EventChoices.get_check_options(event_offer, choice).is_empty() or _foraging_system == null:
+	var options: Dictionary = EventChoices.get_check_options(event_offer, choice)
+	if not bool(meta.get("check", false)) or options.is_empty() or _foraging_system == null:
 		return -1
+	if EventRolls.is_fixed(options):
+		return int(options["success_pct"])
 	return roundi(_get_event_winning_dice(event_offer, choice).size() * 100.0 / 6.0)
 
 
 ## 대성공 확률(%). 대성공이 없는 선택지이거나 가장 높은 눈으로도 성공할 수 없으면 0이다.
 func _get_event_great_pct(event_offer: Dictionary, choice: StringName) -> int:
 	var meta: Dictionary = (event_offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
-	if not EventChoices.has_great(meta) or _get_event_success_pct(event_offer, choice) <= 0:
-		return 0
-	return roundi(100.0 / 6.0)
+	var success_pct: int = _get_event_success_pct(event_offer, choice)
+	return mini(DiceCombat.GREAT_PCT, success_pct) if EventChoices.has_great(meta) and success_pct > 0 else 0
 
 
 ## 판정에 성공하는 주사위 눈의 목록
 func _get_event_winning_dice(event_offer: Dictionary, choice: StringName) -> PackedStringArray:
 	var wins: PackedStringArray = PackedStringArray()
 	var options: Dictionary = EventChoices.get_check_options(event_offer, choice)
-	if not event_offer.has("check_type") or _foraging_system == null:
+	if not event_offer.has("check_type") or _foraging_system == null or EventRolls.is_fixed(options):
 		return wins
 	for die: int in range(1, 7):
 		options["forced_die"] = die
@@ -10251,7 +10253,7 @@ func _get_stat_label(stat: String) -> String:
 ## 선택지에 적는 판정 구성. 실제 굴림과 같은 계산(roll_check)을 쓴다.
 func _format_event_check_preview(event_offer: Dictionary, choice: StringName) -> String:
 	var options: Dictionary = EventChoices.get_check_options(event_offer, choice)
-	if not options.has("bonus_items") or _foraging_system == null:
+	if not options.has("bonus_items") or EventRolls.is_fixed(options) or _foraging_system == null:
 		return ""
 	options["forced_die"] = 1
 	var res: Dictionary = _foraging_system.call("roll_check", event_offer["check_type"], options, _game_state)
@@ -10267,6 +10269,8 @@ func _get_check_outcome(res: Dictionary) -> String:
 
 
 func _format_event_check_result(res: Dictionary) -> String:
+	if EventRolls.is_fixed(res):
+		return "%s (%s)" % [_get_check_outcome(res), _tr("ui.event.check_chance", "성공 %d%%", [int(res["success_pct"])])]
 	return _tr("ui.event.check_result", "%s %d / 목표 %d (주사위 %d + %s(%s)%s)", [_get_check_outcome(res), int(res["total"]), int(res["dc"]), int(res["die"]), _get_stat_label(res["stat"]), _format_signed(int(res["stat_bonus"])), _format_check_bonus_parts(res)])
 
 
@@ -13885,7 +13889,7 @@ func get_balance_overrides() -> Dictionary:
 ## 기본값과 같아지면 지워서, 나중에 기본값이 바뀌면 따라가게 한다.
 func set_tuning_value(path: String, value: Variant, default_value: Variant) -> void:
 	var overrides: Dictionary = _user_settings["balance"]
-	var is_default: bool = value == default_value if value is Array else is_equal_approx(float(value), float(default_value))
+	var is_default: bool = value == default_value if value is Array or value is String else is_equal_approx(float(value), float(default_value))
 	if is_default:
 		overrides.erase(path)
 	else:
@@ -14104,7 +14108,8 @@ func _sync_combat_center_with_dice() -> void:
 
 ## 맵 이벤트 판정: 주사위 1개 + 능력치·아이템 보정. 굴리는 동안 뒤이어 열리는 창은 가려 둔다.
 func _play_check_dice(check_res: Dictionary) -> void:
-	if int(check_res.get("die", 0)) <= 0:
+	if int(check_res.get("die", 0)) <= 0 or EventRolls.is_fixed(check_res): # 정해진 확률로 정한 결과에는 굴린 눈이 없다
+		_last_check_spec = {}
 		return
 	var is_success: bool = bool(check_res.get("success", false))
 	var bonuses: Array[String] = ["%s %s" % [_get_stat_label(str(check_res.get("stat", ""))), _format_signed(int(check_res.get("stat_bonus", 0)))]]
