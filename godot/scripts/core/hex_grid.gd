@@ -69,6 +69,9 @@ const TRACES_FOLLOW_MIN: int = 3 # 흔적이 이만큼 쌓이면 가까운 약�
 const TRACES_FOLLOW_RANGE: int = 6
 const DESPAWN_DISTANCE: int = 10 # 이보다 멀어진 적은 턴이 끝날 때 지운다. 상한이 멀리 두고 온 적으로 차지 않게 한다
 const SWARM_DISTANCE: Vector2i = Vector2i(3, 4) # 소음에 몰려드는 좀비가 나타나는 거리(칸): 최소, 최대
+const SWARM_WAKE_DISTANCE_MIN: int = 2 # 숨어 있던 좀비는 더 가까운 곳에서도 깨어난다
+const SWARM_WAKE_TERRAINS: Array[StringName] = [TERRAIN_FOREST, TERRAIN_RUINS] # 좀비가 잠들어 있는 곳. 플레이어가 보고 있는 칸에서도 나타날 수 있다
+const SWARM_WAKE_CHANCE: float = 0.5 # 근처에 숨은 곳이 있을 때 몰려오는 좀비 하나하나가 그곳에서 깨어날 확률
 const FARMLAND_SCENT_BONUS: int = 2
 const RUINS_AMBUSH_CHANCE: float = 0.15 # 처음 들어간 폐허에서 숨어 있던 좀비가 나올 확률
 const RUINS_AMBUSH_FIRST_DAY: int = 2
@@ -1371,20 +1374,33 @@ func attract_enemies(source: Vector2i, radius: int) -> int:
 	return listeners
 
 
-## 소리가 난 칸으로 몰려오는 좀비를 사방에 놓고, 놓은 칸을 가까운 순서로 돌려준다. 드물고 큰 사건이라 적의 상한을 따지지 않는다.
+## 소리가 난 칸으로 몰려오는 좀비를 사방에 놓고, 놓은 칸을 가까운 순서로 돌려준다. 적의 상한은 따지지 않는다.
+## 시야 밖에서 걸어오거나 숲과 폐허에서 깨어난다. 둘 다 없을 때만 탁 트인 시야 안에 놓는다. 깨어난 수는 noise_alert의 woken에 적는다.
 func spawn_noise_swarm(source: Vector2i, day: int, size: int, spawn_seq: int = 0) -> Array[Vector2i]:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = hash([map_seed, source.x, source.y, day, size, spawn_seq, "noise_swarm"])
-	var candidates: Array[Vector2i] = []
+	var lairs: Array[Vector2i] = []
+	var hidden: Array[Vector2i] = []
+	var open: Array[Vector2i] = []
 	for c: Vector2i in _get_walk_distances(source, SWARM_DISTANCE.y + 3):
 		var dist: int = hex_distance(source, c)
-		if dist < SWARM_DISTANCE.x or dist > SWARM_DISTANCE.y or hex_distance(player_coord, c) < 2 or get_terrain(c) == TERRAIN_MARSH:
+		if dist > SWARM_DISTANCE.y or hex_distance(player_coord, c) < 2 or get_terrain(c) == TERRAIN_MARSH or not get_tile_entity(c).is_empty() or is_spawn_blocked(c):
 			continue
-		if get_tile_entity(c).is_empty() and not is_spawn_blocked(c):
-			candidates.append(c)
-	candidates.sort()
+		if SWARM_WAKE_TERRAINS.has(get_terrain(c)):
+			if dist >= SWARM_WAKE_DISTANCE_MIN:
+				lairs.append(c)
+		elif dist >= SWARM_DISTANCE.x:
+			(open if get_visibility(c) == VisibilityState.VISIBLE else hidden).append(c)
+	for pool: Array[Vector2i] in [lairs, hidden, open]:
+		pool.sort()
 	var placed: Array[Vector2i] = []
-	while placed.size() < size and not candidates.is_empty():
+	var woken: int = 0
+	while placed.size() < size:
+		var pools: Array = [lairs, hidden, open] if rng.randf() < SWARM_WAKE_CHANCE else [hidden, lairs, open]
+		pools = pools.filter(func(pool: Array[Vector2i]) -> bool: return not pool.is_empty())
+		if pools.is_empty():
+			break
+		var candidates: Array[Vector2i] = pools[0]
 		# 이미 놓은 좀비에게서 먼 칸을 골라 한쪽이 아니라 사방에서 오게 한다
 		var best: Vector2i = candidates[rng.randi_range(0, candidates.size() - 1)]
 		if not placed.is_empty():
@@ -1398,10 +1414,12 @@ func spawn_noise_swarm(source: Vector2i, day: int, size: int, spawn_seq: int = 0
 		place_fresh_enemy(best, {"type": &"zombie", "label": "좀비", "threat": "낮음"})
 		_lead_enemy_to(best, source)
 		placed.append(best)
+		woken += 1 if SWARM_WAKE_TERRAINS.has(get_terrain(best)) else 0
 	placed.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return hex_distance(player_coord, a) < hex_distance(player_coord, b))
 	if not placed.is_empty():
 		noise_alert["enemy"] = placed[0]
 		noise_alert["swarm"] = placed.duplicate()
+		noise_alert["woken"] = woken
 		grid_changed.emit()
 	return placed
 

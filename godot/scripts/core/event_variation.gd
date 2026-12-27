@@ -4,7 +4,7 @@ extends RefCounted
 ## 지도와 칸으로 정한 시드만 쓰므로 저장할 것이 없고, 저장을 다시 불러와도 같은 이벤트가 나온다.
 ## 바뀐 값은 화면과 규칙이 함께 읽는 이벤트 데이터에 들어간다. 그래서 보이는 값과 적용되는 값이 갈라지지 않는다.
 
-const AMOUNT_KEYS: Array[String] = ["hp", "stress", "hunger", "thirst", "infection", "noise"] # 행동력과 흔적은 그대로 둔다
+const AMOUNT_KEYS: Array[String] = ["hp", "stress", "hunger", "thirst", "infection"] # 행동력, 흔적, 소음 단계는 그대로 둔다
 const COST_KEYS: Array[String] = ["hp", "stress", "hunger", "thirst"]
 const DEFAULT_PCT: int = 30 # 수치가 위아래로 달라지는 폭(%). 0이면 변화를 모두 끈다
 const TRAIT_CHANCE: float = 0.6
@@ -93,7 +93,7 @@ static func is_trait_fit(def: Dictionary, fact: Dictionary) -> bool:
 		return false
 	if fact.has("thin") and (risky["reward"]["cards"] as Array).is_empty():
 		return false
-	if fact.has("approach") and not risky.has("approach"):
+	if fact.has("approach") and not risky.has("approach") and int((risky.get("effect", {}) as Dictionary).get("noise", 0)) < 2:
 		return false
 	return not fact.has("cost") or COST_KEYS.any(func(key: String) -> bool: return EventChoices.is_loss(key, int((risky.get("effect", {}) as Dictionary).get(key, 0))))
 
@@ -107,7 +107,7 @@ static func _apply_trait(meta: Dictionary, fact: Dictionary, rng: RandomNumberGe
 	if fact.has("infection"):
 		effect["infection"] = int(effect.get("infection", 0)) + int(fact["infection"])
 	if fact.has("noise") and int(effect.get("noise", 0)) > 0:
-		effect["noise"] = maxi(1, int(effect["noise"]) + int(fact["noise"]))
+		effect["noise"] = clampi(int(effect["noise"]) + int(fact["noise"]), 1, EventChoices.NOISE_LEVEL_MAX)
 	if meta.has("relic"):
 		meta["relic"] = float(meta["relic"]) * float(fact.get("relic", 1.0))
 	if meta.has("approach"):

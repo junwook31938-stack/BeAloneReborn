@@ -1,10 +1,11 @@
 class_name TuningCode
 extends RefCounted
-## 관리자 화면에서 바꾼 값을 글자 코드 하나로 주고받는다. 코드 = "WC1-" + 검사값 4바이트와 압축한 JSON을 글자로 바꾼 것.
+## 관리자 화면에서 바꾼 값을 글자 코드 하나로 주고받는다. 코드 = "WC2-" + 검사값 4바이트와 압축한 JSON을 글자로 바꾼 것.
 ## 받은 코드는 믿지 않는다. 글자가 빠졌거나 버전이 다르면 통째로 거절하고, 이 버전에 없는 항목과 형식이 틀린 값은 건너뛰고, 범위를 벗어난 값은 범위 안으로 옮긴다.
 
 const PREFIX: String = "WC"
-const VERSION: int = 1 # 코드의 형식을 바꾸면 올린다. 표에 항목이 늘거나 줄 때는 올리지 않는다
+const VERSION: int = 2 # 코드의 형식이나 값의 뜻이 바뀌면 올린다. 표에 항목이 늘거나 줄 때는 올리지 않는다. 예전 버전의 코드도 upgrade()로 읽는다
+const NOISE_LEVEL_VERSION: int = 2 # 여기서부터 이벤트의 소음이 1~3단계다. 그 전에는 1~10쯤의 크기였다
 const CHECK_BYTES: int = 4
 const MAX_CODE_LENGTH: int = 100000
 const MAX_JSON_BYTES: int = 1000000
@@ -26,7 +27,8 @@ static func decode(text: String) -> Dictionary:
 	var found: RegExMatch = RegEx.create_from_string("\\b%s(\\d{1,4})-([A-Za-z0-9_-]*)" % PREFIX).search(text)
 	if found == null:
 		return _fail(ERROR_NOT_FOUND)
-	if int(found.get_string(1)) != VERSION:
+	var version: int = int(found.get_string(1))
+	if version < 1 or version > VERSION:
 		return _fail(ERROR_VERSION)
 	var body: String = found.get_string(2).replace("-", "+").replace("_", "/")
 	if body.length() % 4 == 1:
@@ -39,11 +41,24 @@ static func decode(text: String) -> Dictionary:
 	if parser.parse(packed.decompress_dynamic(MAX_JSON_BYTES, FileAccess.COMPRESSION_DEFLATE).get_string_from_utf8()) != OK or not (parser.data is Dictionary):
 		return _fail(ERROR_BROKEN)
 	var values: Dictionary = {}
-	for path: String in parser.data:
-		var value: Variant = clean(path, parser.data[path])
+	var source: Dictionary = upgrade(parser.data, version)
+	for path: String in source:
+		var value: Variant = clean(path, source[path])
 		if value != null:
 			values[path] = value
 	return {"error": ERROR_NONE, "values": values, "skipped": (parser.data as Dictionary).size() - values.size()}
+
+
+## 예전 버전의 값을 지금 뜻으로 바꾼다. 소음의 크기 1~2는 1단계, 3~5는 2단계, 6부터는 3단계다.
+static func upgrade(values: Dictionary, version: int) -> Dictionary:
+	var result: Dictionary = values.duplicate(true)
+	if version >= NOISE_LEVEL_VERSION:
+		return result
+	for path: String in result:
+		if path.begins_with("event/") and path.ends_with("/effect/noise") and (result[path] is float or result[path] is int):
+			var size: float = result[path]
+			result[path] = 0.0 if size < 1.0 else (1.0 if size < 3.0 else (2.0 if size < 6.0 else 3.0))
+	return result
 
 
 static func _fail(error: StringName) -> Dictionary:

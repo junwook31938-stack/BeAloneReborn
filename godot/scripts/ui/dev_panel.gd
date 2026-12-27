@@ -6,7 +6,7 @@ extends ColorRect
 const TABS: Array = [["event", "이벤트"], ["loot", "얻는 물건"], ["enemy", "적"], ["gear", "장비"], ["item", "음식·약"], ["survival", "생존"], ["ending", "엔딩"]]
 const CHOICE_CHANCES: Array = [[["relic"], "ui.dev.relic", "유물 확률(%)"], [["approach"], "ui.dev.approach", "적이 다가올 확률(%)"], [["trap", "chance"], "ui.dev.trap", "함정 확률(%)"]]
 const CODE_ERRORS: Dictionary = {
-	TuningCode.ERROR_NOT_FOUND: ["ui.dev.code_not_found", "복사해 둔 코드가 없습니다. WC1-로 시작하는 코드를 복사한 뒤 다시 눌러 주세요."],
+	TuningCode.ERROR_NOT_FOUND: ["ui.dev.code_not_found", "복사해 둔 코드가 없습니다. WC로 시작하는 코드를 복사한 뒤 다시 눌러 주세요."],
 	TuningCode.ERROR_VERSION: ["ui.dev.code_version", "다른 버전의 게임에서 만든 코드라서 쓸 수 없습니다. 지금 값은 그대로입니다."],
 	TuningCode.ERROR_BROKEN: ["ui.dev.code_broken", "코드가 잘렸거나 글자가 바뀌었습니다. 전체를 다시 복사해 주세요. 지금 값은 그대로입니다."],
 }
@@ -263,7 +263,7 @@ func _format_choice_features(id: StringName, choice: StringName, meta: Dictionar
 		var losses: PackedStringArray = PackedStringArray([tr("얻는 것 없음") if (fail["keep"] as Array).is_empty() else tr("일부만 얻음")])
 		for key: String in EventChoices.EFFECT_KEYS:
 			if int(fail.get(key, 0)) != 0:
-				losses.append("%s %+d" % [tr(EventChoices.EFFECT_LABELS[key]), EventChoices.get_shown_amount(key, int(fail[key]))])
+				losses.append(tr("소음 %d단계" % int(fail[key])) if key == "noise" else "%s %+d" % [tr(EventChoices.EFFECT_LABELS[key]), EventChoices.get_shown_amount(key, int(fail[key]))])
 		if fail.has("enemy"):
 			losses.append(tr("%s 전투" % fail["enemy_label"]))
 		parts.append(_t("ui.dev.info_fail", "실패하면 %s") % ", ".join(losses))
@@ -533,8 +533,14 @@ func _add_number(parent: Container, text: String, path: String, default_value: f
 func _add_item_list(text: String, path: String, default_ids: Array) -> void:
 	var ids: Array = (_get_value(path, default_ids) as Array).duplicate()
 	var flow: HFlowContainer = _add_flow(text, ids != default_ids)
+	var weights: Array = ids.map(func(item_id: String) -> float: return float(EventChoices.RARE_WEIGHTS.get(item_id, 1.0)))
+	var total: float = weights.reduce(func(sum: float, weight: float) -> float: return sum + weight, 0.0)
+	var is_uneven: bool = path.ends_with("/pool") and weights.any(func(weight: float) -> bool: return weight != 1.0) # 드문 물건이 섞이면 하나씩의 확률을 적는다
 	for index: int in range(ids.size()):
-		flow.add_child(_create_button("%s  ×" % ForagingSystem.get_item_label(ids[index], false), func() -> void:
+		var title: String = tr(ForagingSystem.get_item_label(ids[index], false))
+		if is_uneven:
+			title += " %d%%" % roundi(weights[index] * 100.0 / total)
+		flow.add_child(_create_button("%s  ×" % title, func() -> void:
 			var next: Array = ids.duplicate()
 			next.remove_at(index)
 			_store(path, next, default_ids)))

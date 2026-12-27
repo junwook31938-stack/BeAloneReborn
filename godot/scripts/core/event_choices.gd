@@ -5,23 +5,29 @@ extends RefCounted
 ##
 ## 선택지 = {
 ##   "label": 버튼 글,
-##   "effect": 고르면 언제나 바뀌는 값 {EFFECT_KEYS}. stress는 내부 값이라 +가 정신력 감소다. noise는 크기,
+##   "effect": 고르면 언제나 바뀌는 값 {EFFECT_KEYS}. stress는 내부 값이라 +가 정신력 감소다. noise는 소음 단계(1~3),
 ##   "items": 써 버리는 물건 {id: 수}, "needs": 가지고만 있으면 되는 물건 {id: 수},
 ##   "forced": true면 비용이 모자라도 고를 수 있다 (피할 수 없는 상황),
 ##   "check": true면 offer의 check_options로 주사위를 굴린다. "dc"나 "stat"이 있으면 그것만 바꾼다. "success_pct"가 0 이상이면 주사위 대신 그 확률(%)로 정한다. "chance"는 주사위가 없는 확률(0~1),
 ##   "reward": {"cards", "pool"(하나만)} 고르기 전에는 화면에 내지 않는다, "relic": 유물 확률,
-##   "trap": {"chance", "text", 손해...}, "approach": 적이 다가올 확률,
+##   "trap": {"chance", "text", 손해...}, "approach": 적이 다가올 확률(소리로 이미 몰려왔으면 굴리지 않는다),
 ##   "notes" / "success" / "fail": 화면에 적는 글. fail은 {손해..., "texts"}
 ## }
 
 const EFFECT_KEYS: Array[String] = ["hp", "stress", "hunger", "thirst", "infection", "ap", "traces", "noise"]
 const EFFECT_LABELS: Dictionary = {"hp": "체력", "stress": "정신력", "hunger": "허기", "thirst": "갈증", "infection": "감염", "ap": "행동력", "traces": "흔적", "noise": "소음"}
 const BAD_WHEN_POSITIVE: Array[String] = ["infection", "traces", "noise"] # 나머지는 줄어들 때 손해다
+const NOISE_LEVEL_MAX: int = 3 # 소음은 1단계(작은 소리)부터 3단계(아주 큰 소리)까지다
 const ALIASES: Dictionary = {&"choice_a": &"safe", &"choice_b": &"risky"} # 예전 이름
 const GREAT_DIE: int = 6 # 이 눈으로 성공하면 대성공이다
 const GREAT_RELIC_MULT: float = 2.0
 const SENSE_STAT: String = "investigation"
 const SENSE_MIN: int = 3 # 조사가 이 값 이상이면 무엇이 들어 있을지 종류를 짐작한다
+
+
+## 고를 때의 소음과 실패나 함정의 소음 가운데 큰 쪽. 소리는 한 번만 나므로 더하지 않는다. 예전 관리자 설정에 남은 큰 값도 3단계로 읽는다.
+static func get_noise_level(effect: Dictionary, extra: Dictionary = {}) -> int:
+	return clampi(maxi(int(effect.get("noise", 0)), int(extra.get("noise", 0))), 0, NOISE_LEVEL_MAX)
 
 
 ## 선택지 목록에 있는 이름으로 바꾼다. 없는 이름이면 가장 덜 위험한 쪽(safe, 없으면 마지막)을 고른다.

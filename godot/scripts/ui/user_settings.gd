@@ -19,6 +19,7 @@ static func load_all(path: String = PATH) -> Dictionary:
 	if int(config.get_value(SECTION, "volume_version", 0)) < VOLUME_VERSION:
 		for key: String in ["bgm_volume", "sfx_volume"]:
 			values[key] = DEFAULTS[key]
+	values["balance"] = TuningCode.upgrade(values["balance"], int(config.get_value(SECTION, "balance_version", 1)))
 	return values
 
 
@@ -27,4 +28,5 @@ static func save_all(values: Dictionary, path: String = PATH) -> void:
 	for key: String in DEFAULTS:
 		config.set_value(SECTION, key, values.get(key, DEFAULTS[key]))
 	config.set_value(SECTION, "volume_version", VOLUME_VERSION)
+	config.set_value(SECTION, "balance_version", TuningCode.VERSION) # 관리자 화면에서 바꾼 값의 뜻이 달라지면 읽을 때 고친다
 	config.save(path)

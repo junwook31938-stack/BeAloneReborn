@@ -36,7 +36,7 @@ const QUARREL_DC: int = 7
 const CAMP_PEOPLE: int = 3
 const CAMP_START_PCT: int = 70
 const CAMP_OFFER_COOLDOWN: int = 2
-const CAMP_NOISE: int = 2 # 버티는 동안 밤마다 나는 소리
+const CAMP_NOISE: int = 1 # 소음 단계. 버티는 동안 밤마다 나는 소리
 const CAMP_RULES: Dictionary = {&"easy": {"food": 4, "nights": 5}, &"normal": {"food": 6, "nights": 8}, &"hardcore": {"food": 8, "nights": 12}}
 
 const EVENT_QUARREL: StringName = &"companion_quarrel"
@@ -286,14 +286,14 @@ static func _build_choices(event_id: StringName, state: Node) -> Dictionary:
 			&"found": {
 				"label": "식량을 모아 함께 버틴다", "effect": {"ap": -1}, "food": get_camp_rule(state, "food"),
 				"item_costs": [_make_food_cost(have, get_camp_rule(state, "food"))],
-				"notes": ["세 사람과 %d일을 버티면 엔딩" % get_camp_rule(state, "nights"), "밤마다 소음 %d" % CAMP_NOISE],
+				"notes": ["세 사람과 %d일을 버티면 엔딩" % get_camp_rule(state, "nights"), "밤마다 소음 %d단계" % CAMP_NOISE],
 			},
 			&"safe": {"label": "아직은 떠돌아다닌다"},
 		}
 	return {
-		&"risky": {"label": "사이에 서서 말린다", "check": true, "success": ["다툼이 가라앉음"], "fail": {"stress": 8, "noise": 2, "texts": ["한 사람이 떠남"]}},
+		&"risky": {"label": "사이에 서서 말린다", "check": true, "success": ["다툼이 가라앉음"], "fail": {"stress": 8, "noise": 1, "texts": ["한 사람이 떠남"]}},
 		&"share": {"label": "먹을 것을 더 나눠 준다", "food": 1, "item_costs": [_make_food_cost(have, 1)], "notes": ["다툼이 가라앉음"]},
-		&"safe": {"label": "지칠 때까지 내버려 둔다", "effect": {"stress": 10, "noise": 3}},
+		&"safe": {"label": "지칠 때까지 내버려 둔다", "effect": {"stress": 10, "noise": 2}},
 	}
 
 
@@ -337,7 +337,7 @@ static func resolve(event_id: StringName, choice: StringName, is_success: bool, 
 		if is_failed:
 			left_id = str(get_members(state).filter(func(member: Dictionary) -> bool: return bool(KINDS[member["id"]]["is_person"])).back()["id"])
 			note = "한 사람이 떠났습니다. 함께 버티던 날도 끝났습니다" if leave(state, left_id) else "한 사람이 떠났습니다"
-	var noise: Dictionary = foraging.make_noise(int(effect.get("noise", 0)) + int(fail.get("noise", 0)), coord, &"event", true, state)
+	var noise: Dictionary = foraging.make_noise(EventChoices.get_noise_level(effect, fail), coord, &"event", true, state)
 	return {
 		"triggered": true, "ok": true, "reason": &"", "coord": coord, "event_id": event_id, "choice": choice_key, "title": EVENTS[event_id]["title"],
 		"added_cards": [], "skipped_cards": [], "used_items": used_items, "noise": noise, "vital_deltas": deltas, "story_note": note, "left_companion": left_id,

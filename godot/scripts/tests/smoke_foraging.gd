@@ -103,7 +103,7 @@ func _initialize() -> void:
 
     var stress_before_trap: int = gs.stress
     var ev_trap: Dictionary = sys.resolve_map_event(&"noise_trap", &"risky", forage_coord, &"forage", gs, true, false)
-    assert(bool(ev_trap.get("triggered", false)) and int(ev_trap["noise"]["size"]) == 2 and sys.traces == 0 and gs.stress > stress_before_trap, "소음 함정 이벤트는 소리를 한 번 내고 스트레스를 증가시켜야 함")
+    assert(bool(ev_trap.get("triggered", false)) and int(ev_trap["noise"]["level"]) == 2 and sys.traces == 0 and gs.stress > stress_before_trap, "소음 함정 이벤트는 소리를 한 번 내고 스트레스를 증가시켜야 함")
 
     var stress_before_clue: int = gs.stress
     var ev_clue: Dictionary = sys.resolve_map_event(&"radio_clue", &"safe", forage_coord, &"move", gs)
@@ -144,7 +144,7 @@ func _initialize() -> void:
     print("대성공 유물 횟수 (보통/대성공, 600번씩): %s" % [relic_hits])
     assert(relic_hits[1] > relic_hits[0] * 1.4, "대성공이면 유물 확률이 두 배여야 함: %s" % [relic_hits])
     var sc_trap: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs, true, true, true)
-    assert(gs.get_card_count() == 0 and gs.hp == full[0] - 25 and int(sc_trap["noise"]["size"]) == 2 and not str(sc_trap["trap_text"]).is_empty() and (sc_trap["added_relic"] as Dictionary).is_empty(), "함정이면 비용에 피해가 더해지고 얻는 것이 없어야 함")
+    assert(gs.get_card_count() == 0 and gs.hp == full[0] - 25 and int(sc_trap["noise"]["level"]) == 1 and not str(sc_trap["trap_text"]).is_empty() and (sc_trap["added_relic"] as Dictionary).is_empty(), "함정이면 비용에 피해가 더해지고 얻는 것이 없어야 함")
 
     # 소음 함정은 피할 수 없어 선택지가 하나다. 없는 이름을 넘겨도 그 하나로 처리한다
     gs.reset_state(false)
@@ -157,7 +157,7 @@ func _initialize() -> void:
     gs.reset_state(false)
     gs.set_stress(30)
     var clue_b: Dictionary = sys.resolve_map_event(&"radio_clue", &"choice_b", forage_coord, &"forage", gs)
-    assert(bool(clue_b.get("ok", false)) and gs.stress == 30 and gs.get_card_count() == 3 and sys.traces == 0 and int(clue_b["noise"]["size"]) == 2, "예전 이름 choice_b는 risky로 처리해야 함")
+    assert(bool(clue_b.get("ok", false)) and gs.stress == 30 and gs.get_card_count() == 3 and sys.traces == 0 and int(clue_b["noise"]["level"]) == 1, "예전 이름 choice_b는 risky로 처리해야 함")
     assert(sys.resolve_map_event(&"radio_clue", &"repair", forage_coord, &"move", gs)["reason"] == &"missing_materials" and gs.get_card_count() == 3, "물건이 없으면 그 선택지는 막혀야 함")
     gs.add_card({"id": "duct_tape"}, true)
     var fixed: Dictionary = sys.resolve_map_event(&"radio_clue", &"repair", forage_coord, &"move", gs)
@@ -553,7 +553,7 @@ func _initialize() -> void:
     var ch_move: float = sys.get_accident_chance(&"move", &"plain", 1, gs)
     var ch_ruins: float = sys.get_accident_chance(&"forage", &"ruins", 1, gs)
     var ch_ruins_d4: float = sys.get_accident_chance(&"forage", &"ruins", 4, gs)
-    assert(is_equal_approx(ch_move, 0.01) and is_equal_approx(ch_ruins, 0.04) and ch_ruins_d4 > ch_ruins, "실수로 소리를 낼 확률은 행동·지형·일차에 따라 올라야 함")
+    assert(is_equal_approx(ch_move, 0.02) and is_equal_approx(ch_ruins, 0.04) and ch_ruins_d4 > ch_ruins, "실수로 소리를 낼 확률은 행동·지형·일차에 따라 올라야 함")
     gs.apply_stat_modifier("agility", 2)
     assert(sys.get_accident_chance(&"forage", &"ruins", 4, gs) < ch_ruins_d4, "민첩이 높으면 실수가 줄어야 함")
     gs.clear_stat_modifiers()
@@ -562,9 +562,9 @@ func _initialize() -> void:
     sys.noise_made.connect(func(report: Dictionary): noises.append(report))
     assert(sys.roll_accident(forage_coord, &"forage", gs, 0.99).is_empty() and noises.is_empty(), "확률에 들지 않으면 소리가 나면 안 됨")
     var slip: Dictionary = sys.roll_accident(forage_coord, &"forage", gs, 0.0)
-    assert(int(slip["size"]) == 8 and slip["coord"] == forage_coord and noises.size() == 1 and sys.traces == 0, "실수로 난 소리는 그 칸에서 한 번 나고 흔적에 더해지지 않아야 함")
+    assert(int(slip["level"]) in [1, 2, 3] and slip["coord"] == forage_coord and noises.size() == 1 and sys.traces == 0, "실수로 난 소리는 그 칸에서 한 번 나고 흔적에 더해지지 않아야 함")
     sys.set_traces_limit(0)
-    assert(is_equal_approx(sys.get_accident_chance(&"forage", &"ruins", 4, gs), 0.0) and (sys.make_noise(8, forage_coord, &"event", true, gs, 0.0)["enemy"] as Dictionary).is_empty(), "한도 0이면 소리가 적을 부르지 않아야 함")
+    assert(is_equal_approx(sys.get_accident_chance(&"forage", &"ruins", 4, gs), 0.0) and (sys.make_noise(3, forage_coord, &"event", true, gs, 0.0)["enemy"] as Dictionary).is_empty(), "한도 0이면 소리가 적을 부르지 않아야 함")
 
     sys.set_traces_limit(forage_script.TRACES_LIMIT)
     for row: Array in [[0, &"low"], [1, &"caution"], [5, &"caution"], [6, &"high"]]:
@@ -694,7 +694,7 @@ func _initialize() -> void:
                 for item_id: String in (vr.get("cards", []) as Array) + (vr.get("pool", []) as Array) + (vr.get("bonus", []) as Array):
                     assert(not forage_script.get_item_definition(item_id).is_empty(), "%s 없는 물건: %s" % [ev_id, item_id])
                     assert(not str(varied["description"]).contains(forage_script.get_item_label(item_id, false)), "%s 설명에 보상 이름이 보임: %s" % [ev_id, item_id])
-        assert(kinds.size() >= 40, "%s 변화가 너무 적음: %d" % [ev_id, kinds.size()])
+        assert(kinds.size() >= 25, "%s 변화가 너무 적음: %d" % [ev_id, kinds.size()])
         assert((base_def["choices"] as Dictionary).size() == 1 or (base_def["choices"] as Dictionary).values().any(func(m: Dictionary) -> bool: return not m.has("items") and not m.has("needs") and not (m.get("effect", {}) as Dictionary).keys().any(func(k: String) -> bool: return k != "infection" and EventChoices.is_loss(k, int(m["effect"][k])))), "%s 비용 없는 선택지 누락" % ev_id)
     # 끝난 뒤 적이 다가오는 확률도 같은 내용을 읽고, 폭을 0으로 두면 기본 표 그대로다
     camp_grid.set_tile_event(Vector2i(0, 40), &"supply_cache", &"", true)
@@ -746,6 +746,12 @@ func _initialize() -> void:
     gs.reset_state(false)
     story_grid.set_tile_event(Vector2i(4, 0), &"raider_stash")
     assert(story_sys.resolve_map_event(&"raider_stash", &"risky", Vector2i(4, 0), &"move", gs, true, false)["story_next"] == &"", "실패하면 이어지면 안 됨")
+    for i: int in range(20): # 실패해서 약탈자와 바로 싸우면 소리에 좀비까지 몰려오지는 않는다
+        gs.reset_state(false)
+        story_grid.set_tile_event(Vector2i(4, 0), &"checkpoint")
+        var raid: Dictionary = story_sys.resolve_map_event(&"checkpoint", &"gamble", Vector2i(4, 0), &"move", gs, true, false)
+        assert(int(raid["noise"]["level"]) > 0 and (raid["noise"]["swarm"] as Array).is_empty(), "실패로 싸우게 되면 소음이 새 적을 더 부르면 안 됨: %s" % [raid])
+    gs.reset_state(false)
     story_grid.set_tile_event(Vector2i(5, 0), &"raider_stash")
     assert(story_sys.resolve_map_event(&"raider_stash", &"risky", Vector2i(5, 0), &"move", gs, true, true, true)["story_next"] == &"", "함정이면 이어지면 안 됨")
     story_sys.resolve_map_event(&"rescued_family", &"escort", Vector2i(6, 0), &"move", gs)
@@ -777,7 +783,7 @@ func _initialize() -> void:
             var got: int = gs.get_card_count() - kit_count
             assert(got >= 4 and got <= 6 if deep_die == 6 else got == 1, "성공은 4~6장, 실패는 1장이어야 함")
             var is_guarded: bool = deep_type != &"junkyard"
-            assert(ds.traces == 1 and int(deep["noise"]["size"]) == (6 if is_guarded else 3) and (deep["spawned"] as Array).is_empty() != is_guarded, "%s 흔적·소음과 적 출현이 어긋남" % deep_type)
+            assert(ds.traces == 1 and int(deep["noise"]["level"]) == (3 if is_guarded else 2) and (deep["spawned"] as Array).is_empty() != is_guarded, "%s 흔적·소음과 적 출현이 어긋남" % deep_type)
             for enemy_coord: Vector2i in deep["spawned"]:
                 assert(grid_script.hex_distance(Vector2i.ZERO, enemy_coord) in [2, 3] and not dg.get_tile_entity(enemy_coord).is_empty(), "적은 2~3칸 밖에 나와야 함")
             gs.refill_ap()
