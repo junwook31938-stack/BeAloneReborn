@@ -101,7 +101,7 @@ ITEM_COMPASS_DESC,"도구 칸에 장착\n길 찾기와 도주","Equip as a tool\
 ITEM_FLASHLIGHT_NAME,손전등,Flashlight,懐中電灯
 ITEM_FLASHLIGHT_DESC,"도구 칸에 장착\n어두운 곳 조사","Equip as a tool\nSearching dark places","道具枠に装備\n暗い場所の調査"
 ITEM_BINOCULARS_NAME,쌍안경,Binoculars,双眼鏡
-ITEM_BINOCULARS_DESC,"도구 칸에 장착\n주변을 자세히 살피기","Equip as a tool\nStudying the surroundings","道具枠に装備\n周りを詳しく見る"
+ITEM_BINOCULARS_DESC,"도구 칸에 장착\n주변을 자세히 살피기","Equip as a tool\nScanning the surroundings","道具枠に装備\n周りを詳しく見る"
 ITEM_MULTITOOL_NAME,만능 공구,Multitool,万能ツール
 ITEM_MULTITOOL_DESC,"도구 칸에 장착\n섬세한 작업","Equip as a tool\nDelicate work","道具枠に装備\n細かい作業"
 ITEM_COFFEE_NAME,커피,Coffee,コーヒー

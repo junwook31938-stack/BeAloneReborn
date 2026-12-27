@@ -40,7 +40,7 @@ static func normalize(choices: Dictionary, choice: StringName) -> StringName:
 
 ## 이 선택지에서 굴릴 판정 설정. 선택지에 목표값이 따로 있으면 그것을 쓴다.
 static func get_check_options(offer: Dictionary, choice: StringName) -> Dictionary:
-	var options: Dictionary = (offer.get("check_options", {}) as Dictionary).duplicate()
+	var options: Dictionary = (offer.get("check_options", {}) as Dictionary).duplicate(true) # 선택지마다 스탯과 물건 보정이 다를 수 있다
 	var meta: Dictionary = (offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
 	if meta.has("dc"):
 		options["dc"] = int(meta["dc"])

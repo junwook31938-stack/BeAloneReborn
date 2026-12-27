@@ -3758,6 +3758,11 @@ func _check_roll_tuning(hud: Node, gs: Node) -> void:
 		options.erase("forced_pct")
 		for i: int in range(30):
 			assert(bool(forage.roll_check(&"abandoned_car", options, gs)["success"]) == (pct == 100), "%d%%가 지켜져야 함" % pct)
+	# 한 선택지의 스탯이 다른 선택지의 물건 보정을 바꾸지 않고, 직접 정한 보정은 남는다
+	hud.set_tuning_value("event/abandoned_car/choices/gamble/stat", "agility", "")
+	hud.set_tuning_value("check/abandoned_car/items/grappling_hook", 1.0, 0)
+	offer = get_offer.call()
+	assert(int(EventChoices.get_check_options(offer, &"gamble")["bonus_items"]["grappling_hook"]) == 2 and int(EventChoices.get_check_options(offer, &"risky")["bonus_items"]["grappling_hook"]) == 1, "선택지끼리 물건 보정이 섞이면 안 됨")
 	# 맵 이벤트가 아닌 판정
 	hud.set_tuning_value("roll/deep_hospital/stat", "strength", "auto")
 	hud.set_tuning_value("roll/hunt_deer/success_pct", 100.0, -1)
@@ -3786,6 +3791,7 @@ func _check_roll_tuning(hud: Node, gs: Node) -> void:
 	panel.save_file(path)
 	var text: String = FileAccess.get_file_as_string(path)
 	assert(text.contains("| 30 | 14 | item/chocolate/stress |") and text.contains("| 50 |"), "파일에는 화면에 보이는 값으로 적어야 함")
+	assert(int(TuningDoc.parse(text.replace("|---|---|---|---|", "| --- | --- | --- | --- |"), panel._get_default)["skipped"]) == 0, "편집기가 표를 다듬어도 읽어야 함")
 	assert(TuningDoc.parse(text.replace("\n", "\r\n"), panel._get_default)["values"] == values, "메모장이 줄바꿈을 바꿔도 읽어야 함: %s / %s" % [TuningDoc.parse(text, panel._get_default)["values"], values])
 	hud.reset_balance_values()
 	panel = hud._dev_panel_layer

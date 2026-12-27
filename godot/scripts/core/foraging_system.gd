@@ -1408,9 +1408,7 @@ func get_deep_search_block_reason(coord: Vector2i, game_state_override: Node = n
 
 ## 심층 수색 판정: 손재주와 조사 가운데 높은 쪽 + 지렛대나 자물쇠따개
 func get_deep_search_check_options(coord: Vector2i, game_state_override: Node = null) -> Dictionary:
-	var options: Dictionary = EventRolls.build(StringName(EventRolls.DEEP_PREFIX + _hex_grid.get_special_type(coord)), _resolve_game_state(game_state_override), "심층 수색")
-	options["relic_check"] = "deep_search_check"
-	return options
+	return EventRolls.build(StringName(EventRolls.DEEP_PREFIX + _hex_grid.get_special_type(coord)), _resolve_game_state(game_state_override), "심층 수색")
 
 
 ## 성공하면 희귀 표에서 4~6장과 유물 기회, 실패하면 평소 표에서 1장. 성공이든 실패든 소리가 나고, 병원·군부대·마을에서는 적이 나타난다.

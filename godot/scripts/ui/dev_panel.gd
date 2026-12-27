@@ -165,6 +165,7 @@ func _get_roll_title(id: StringName) -> String:
 
 ## 맵 이벤트 표에 없는 판정: 엔딩 이야기, 동료의 다툼, 사냥, 심층 수색
 func _build_roll(id: StringName) -> void:
+	_hud._ensure_foraging_system()
 	var info: String = _t("ui.dev.info_deep", "특수 건물을 샅샅이 뒤질 때의 판정입니다. 성공하면 희귀한 물건을 4~6개 얻습니다.")
 	if String(id).begins_with(EventRolls.HUNT_PREFIX):
 		info = _t("ui.dev.info_hunt", "발자국 끝에서 동물을 만났을 때의 판정입니다. 개와 함께 있거나 총을 들면 더 쉬워집니다.")
@@ -186,6 +187,9 @@ func _add_roll_editor(base: String, get_offer: Callable, choice: StringName) -> 
 	odds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	odds.name = "Odds_%s" % choice
 	var refresh: Callable = func() -> void:
+		if is_fixed and int(_get_value(pct_path, EventRolls.NO_FIXED_PCT)) < 0: # 0보다 내리면 주사위로 돌아가지 않고 0%에 머문다
+			_store(pct_path, 0.0, EventRolls.NO_FIXED_PCT)
+			return
 		var offer: Dictionary = get_offer.call()
 		odds.text = _t("ui.dev.odds", "지금 능력치로 성공 %d%%") % _hud._get_event_success_pct(offer, choice)
 		if not EventRolls.is_fixed(EventChoices.get_check_options(offer, choice)):
@@ -677,12 +681,17 @@ func save_file(path: String) -> void:
 	for tab: Array in TABS:
 		titles[tab[0]] = _t("ui.dev.tab_%s" % tab[0], tab[1])
 	var header: Array = [_t("ui.dev.file_name", "항목"), _t("ui.dev.file_value", "지금 값"), _t("ui.dev.file_default", "기본값"), _t("ui.dev.file_path", "경로")]
-	var intro: String = _t("ui.dev.file_intro", "\"지금 값\" 칸만 고쳐서 관리자 화면의 '파일 열기'로 불러오세요. 기본값과 경로 칸은 그대로 두세요.")
+	var intro: String = _t("ui.dev.file_intro", "\"지금 값\" 칸만 고쳐서 관리자 화면의 '파일 열기'로 불러오세요. 기본값과 경로 칸은 그대로 두세요. 성공 확률의 -1은 주사위로 정한다는 뜻입니다.")
+	var names: PackedStringArray = PackedStringArray(["## %s" % _t("ui.dev.file_names", "물건과 스탯의 이름표"), ""])
+	for stat: String in [EventRolls.STAT_AUTO] + ForagingSystem.EVENT_STAT_LABELS.keys():
+		names.append("- %s: %s" % [stat, _get_stat_name(stat)])
+	for item_id: String in ForagingSystem.load_items_table():
+		names.append("- %s: %s" % [item_id, tr(ForagingSystem.get_item_label(item_id, false))])
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		_note.text = _t("ui.dev.file_error", "파일을 열 수 없습니다. 다른 곳을 골라 주세요.")
 		return
-	var is_saved: bool = file.store_string(TuningDoc.build(_hud.get_balance_overrides(), titles, intro, header, describe, _get_default))
+	var is_saved: bool = file.store_string(TuningDoc.build(_hud.get_balance_overrides(), titles, intro, header, "\n".join(names), describe, _get_default))
 	file.close()
 	_note.text = _t("ui.dev.file_saved", "관리자 화면의 값을 파일로 저장했습니다. 바꾼 값은 %d개입니다.") % _hud.get_balance_overrides().size() if is_saved else _t("ui.dev.file_error", "파일을 열 수 없습니다. 다른 곳을 골라 주세요.")
 

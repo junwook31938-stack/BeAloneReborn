@@ -104,8 +104,8 @@ static func _is_known(path: String) -> bool:
 	return TuningRanges.is_item_list(path) or not TuningRanges.get_stat_options(path).is_empty() or not TuningRanges.get_limits(path).is_empty()
 
 
-## describe(경로) = 사람이 읽을 이름, get_default(경로) = 기본값, titles = {묶음: 제목}
-static func build(overrides: Dictionary, titles: Dictionary, intro: String, header: Array, describe: Callable, get_default: Callable) -> String:
+## describe(경로) = 사람이 읽을 이름, get_default(경로) = 기본값, titles = {묶음: 제목}, names = 물건 목록과 스탯 칸에 적는 이름표
+static func build(overrides: Dictionary, titles: Dictionary, intro: String, header: Array, names: String, describe: Callable, get_default: Callable) -> String:
 	var lines: PackedStringArray = PackedStringArray(["# WildCamp", "", "<!-- %s -->" % MARK, intro, ""])
 	var groups: Dictionary = list_paths(overrides)
 	for group: String in groups:
@@ -114,7 +114,7 @@ static func build(overrides: Dictionary, titles: Dictionary, intro: String, head
 			var default_value: Variant = get_default.call(path)
 			lines.append("| %s | %s | %s | %s |" % [str(describe.call(path)).replace("|", "/").replace("\n", " "), _format(path, overrides.get(path, default_value)), _format(path, default_value), path])
 		lines.append("")
-	lines.append("<!-- %s -->" % END_MARK)
+	lines.append_array([names, "", "<!-- %s -->" % END_MARK])
 	return "\n".join(lines) + "\n"
 
 
@@ -129,7 +129,7 @@ static func parse(text: String, get_default: Callable) -> Dictionary:
 	var lines: PackedStringArray = text.split("\n")
 	for i: int in range(lines.size()):
 		var line: String = lines[i]
-		if i + 1 < lines.size() and lines[i + 1].begins_with("|---"): # 표의 머리글
+		if i + 1 < lines.size() and lines[i + 1].replace(" ", "").begins_with("|--"): # 표의 머리글. 편집기가 칸을 맞추며 빈칸을 넣기도 한다
 			continue
 		var cells: PackedStringArray = line.strip_edges().trim_prefix("|").trim_suffix("|").split("|")
 		if not line.strip_edges().begins_with("|") or cells.size() != COLUMNS or cells[0].strip_edges().begins_with("---"):

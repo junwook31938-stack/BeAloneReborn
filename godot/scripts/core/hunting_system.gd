@@ -187,14 +187,17 @@ static func _has_loaded_rifle(state: Node) -> bool:
 	return str(weapon.get("id", "")) == HUNT_RIFLE and not bool(state.call("is_empty_firearm", weapon))
 
 
+## 개는 목표를 낮추고, 장전한 소총은 판정을 돕는다.
+static func apply_hunt_bonus(options: Dictionary, state: Node) -> void:
+	options["dc"] = int(options["dc"]) + CompanionSystem.get_hunt_dc(state)
+	if _has_loaded_rifle(state):
+		options["bonus_items"][HUNT_RIFLE] = HUNT_RIFLE_BONUS
+
+
 static func build_offer(grid: HexGrid, coord: Vector2i, state: Node = null) -> Dictionary:
 	var species: StringName = grid.animal_trail["species"]
 	var spec: Dictionary = SPECIES[species]
 	var title: String = "%s 발견" % spec["label"]
-	var check_options: Dictionary = EventRolls.build(StringName(EventRolls.HUNT_PREFIX + species), state, title)
-	check_options["dc"] = int(check_options["dc"]) + CompanionSystem.get_hunt_dc(state)
-	if _has_loaded_rifle(state):
-		check_options["bonus_items"][HUNT_RIFLE] = HUNT_RIFLE_BONUS
 	return {
 		"triggered": true,
 		"reason": &"",
@@ -207,7 +210,7 @@ static func build_offer(grid: HexGrid, coord: Vector2i, state: Node = null) -> D
 		"art_path": "res://art/items/card_snare.png",
 		"choices": EventChoices.prepare(_build_choices(spec, state), state),
 		"check_type": EVENT_HUNT,
-		"check_options": check_options,
+		"check_options": EventRolls.build(StringName(EventRolls.HUNT_PREFIX + species), state, title),
 		"combat_on_fail": false,
 	}
 

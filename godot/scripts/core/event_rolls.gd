@@ -40,11 +40,16 @@ static func build(id: StringName, state: Node, label: String) -> Dictionary:
 	var stat: String = str(roll["stat"])
 	if stat == STAT_AUTO:
 		stat = "finesse" if int(state.call("get_effective_stat", "finesse")) > int(state.call("get_effective_stat", "investigation")) else "investigation"
-	return {
+	var options: Dictionary = {
 		"label": label, "stat": stat, "stat_label": ForagingSystem.EVENT_STAT_LABELS[stat],
 		"dc": int(roll["dc"]) if roll.has("dc") else int(state.call("get_balance", "survivor_dc")),
 		"bonus_items": (roll["items"] as Dictionary).duplicate(), "success_pct": int(roll.get("success_pct", NO_FIXED_PCT)),
 	}
+	if String(id).begins_with(DEEP_PREFIX):
+		options["relic_check"] = "deep_search_check"
+	elif String(id).begins_with(HUNT_PREFIX):
+		HuntingSystem.apply_hunt_bonus(options, state)
+	return options
 
 
 ## 맵 이벤트의 판정 스탯을 정한다. 갈고리 밧줄은 민첩과 손재주 판정 어디에나 도움이 된다.
@@ -52,8 +57,11 @@ static func apply_stat(options: Dictionary, stat: String) -> void:
 	options["stat"] = stat
 	options["stat_label"] = ForagingSystem.EVENT_STAT_LABELS[stat]
 	var items: Dictionary = options["bonus_items"]
-	if HOOK_STATS.has(stat):
-		items["grappling_hook"] = maxi(int(items.get("grappling_hook", 0)), ForagingSystem.EVENT_HOOK_BONUS)
+	var own_bonus: int = int(options.get("hook_bonus", items.get("grappling_hook", 0))) # 표나 관리자 화면에서 따로 정한 값
+	options["hook_bonus"] = own_bonus
+	var bonus: int = maxi(own_bonus, ForagingSystem.EVENT_HOOK_BONUS) if HOOK_STATS.has(stat) else own_bonus
+	if bonus > 0:
+		items["grappling_hook"] = bonus
 	else:
 		items.erase("grappling_hook")
 
