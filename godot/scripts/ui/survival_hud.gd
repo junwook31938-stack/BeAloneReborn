@@ -91,7 +91,7 @@ const RELIC_TIER_COLORS: Dictionary = {&"common": UiThemeB.COLOR_GOLD_DARK, &"ra
 const RELIC_ICON_DIR: String = "res://art/relics/" # 그림이 없으면 별표로 보여 준다
 const AMMO_ITEM_ID: String = "ammo_box"
 const TRAP_ITEM_ID: String = "snare"
-const TRAP_DEFAULT_USES: int = 4
+const TRAP_DEFAULT_USES: int = 1
 const NO_COORD: Vector2i = Vector2i(999999, 999999)
 const NO_TRADE: Vector2i = Vector2i(-1, -1)
 const LEFT_PANEL_WIDTH: float = 392.0
@@ -218,6 +218,7 @@ const CAMPFIRE_ACTIONS: Dictionary = {"cook_meat": &"cook_meat", "boil_water": &
 const BAG_OVER_NOTICE_SECONDS: float = 2.4
 const DOUBLE_TAP_MSEC: int = 400
 const ACTION_REPEAT_LOCK_MSEC: int = 350 # 연속 터치 한 번으로 행동이 두 번 실행되지 않게 막는 시간
+const FORAGE_END_LOCK_MSEC: int = 500 # 채집이 다 떨어진 직후 다른 행동을 막는 시간
 const CLEAN_LOG_BAR_WIDTH: float = 600.0
 const CLEAN_LOG_BAR_HEIGHT: float = 38.0
 const RIBBON_INLINE_CHIPS: int = 2
@@ -585,6 +586,7 @@ var _backpack_recipe_row: HBoxContainer = null
 var _backpack_recipe_selector: OptionButton = null
 var _settings_path: String = UserSettings.PATH
 var _user_settings: Dictionary = UserSettings.get_defaults()
+var _trade_greeted: Vector2i = ForagingSystem.NO_COORD # 교환 창을 이미 띄운 칸
 var _pc_shortcuts: PcShortcuts = null # PC에서만 만든다
 var _motion_buttons: Array[Button] = []
 var _audio: AudioManager = null # 화면 트리 안에서만 만든다
@@ -1550,6 +1552,9 @@ func trigger_forage() -> Dictionary:
 		_run_forage_count += 1
 		_play_sfx(&"sfx_forage")
 	refresh_from_state()
+	if bool(res.get("ok", false)) and StringName(foraging.call("get_forage_block_reason", _get_current_player_coord(), true, true, _game_state)) == &"tile_depleted":
+		# 채집을 연달아 누르던 손이 옆 행동을 누르지 않게 잠깐 막는다
+		_action_repeat_locked_until = maxi(_action_repeat_locked_until, Time.get_ticks_msec() + FORAGE_END_LOCK_MSEC)
 
 	if not bool(res.get("ok", false)):
 		var reason: StringName = StringName(res.get("reason", &""))
@@ -1558,6 +1563,8 @@ func trigger_forage() -> Dictionary:
 				_append_log("채집", "실패: AP 부족 (턴 종료 필요)", COLOR_WARN)
 			&"not_forageable":
 				_append_log("채집", "실패: 채집 불가 지형", COLOR_WARN)
+			&"camp_tile":
+				_append_log("채집", _tr("ui.reason.camp_tile"), COLOR_WARN)
 			&"tile_depleted":
 				_append_log("채집", "고갈된 시설 — 추가 파밍 불가", COLOR_WARN)
 			&"nothing_found":
@@ -1725,7 +1732,15 @@ func _resolve_pending_encounter(choice: StringName, pending: Dictionary, foragin
 			_active_combat_session.set_meta("keep_traces", true) # 흔적은 이미 정리했으므로 전투 후 0으로 지우지 않는다
 			for enemy: Dictionary in _active_combat_session.get("enemies") as Array:
 				enemy["hp"] = maxi(1, ceili(float(enemy["hp"]) * float(ev["enemy_hp_ratio"])))
-			_refresh_manual_combat_ui()
+			_active_combat_session.set("first_strike", bool(ev["first_strike"]))
+			_active_combat_session.set("loot_extra", int(ev["loot_extra"]))
+			if bool(ev["ambush"]):
+				_active_combat_session.call("resolve_ambush")
+				_append_log("전투", "기습당했습니다. 적이 먼저 공격합니다", COLOR_WARN)
+			if bool(_active_combat_session.call("is_finished")):
+				_finalize_manual_combat_session() # 기습 한 번에 쓰러지면 여기서 정산한다
+			else:
+				_refresh_manual_combat_ui()
 		if map_grid != null:
 			map_grid.get("noise_alert").clear()
 	else:
@@ -3002,7 +3017,13 @@ func _get_current_trader() -> StringName:
 
 ## 상인이나 캠프가 있는 칸에 들어서면 교환 창을 연다.
 func _try_meet_trader() -> bool:
-	return not _get_current_trader().is_empty() and open_trade()
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid == null or _get_current_trader().is_empty() or grid.player_coord == _trade_greeted:
+		return false
+	if not open_trade():
+		return false
+	_trade_greeted = grid.player_coord # 쉬거나 턴을 끝낸 뒤에는 다시 열지 않는다. 교환 버튼으로는 언제든 연다
+	return true
 
 
 func is_trade_open() -> bool:
@@ -7715,7 +7736,8 @@ func _build_bottom_action_panel() -> void:
 
 	_collect_water_button = _add_action_row("collect_water", _on_collect_water_pressed, "res://art/items/water_bottle.png")
 	_overtime_button = _add_action_row("overtime", _on_overtime_pressed, "res://art/ui/icons/icon_hp.png")
-	_overtime_button.reparent(_dock_row, false) # 채집을 이어 누르다 잘못 누르지 않게 행동 줄에서 빼 턴 종료 오른쪽에 늘 둔다
+	_overtime_button.reparent(_dock_row, false) # 채집을 이어 누르다 잘못 누르지 않게 행동 줄에서 빼 늘 같은 자리에 둔다
+	_dock_row.move_child(_overtime_button, _dock_end_turn_button.get_index()) # 무리하기 다음, 맨 오른쪽이 턴 종료
 	_overtime_button.visible = true
 
 	_campfire_button = _add_action_row("campfire", _on_campfire_pressed, "res://art/items/campfire.png")
@@ -7927,14 +7949,17 @@ func is_action_shown(action_id: String) -> bool:
 	return bool(_action_rows[action_id]["shown"])
 
 
-## 지금 칸의 행동을 할 수 있는 것부터 늘어놓은 순서
+## 행동 카드의 자리는 고정이다. 할 수 없는 행동도 제자리에서 회색으로만 바뀐다.
+## 늘 나오는 채집·채수·모닥불이 앞의 세 자리라 1~3번 키는 바뀌지 않고, 재료를 쓰는 모닥불 요리는 뒤에 둔다.
+const ACTION_ORDER: Array[String] = ["forage", "collect_water", "campfire", "cross", "trade", "deep_search", "radio", "research", "burn_nest", "trap", "cook_meat", "boil_water", "wash"]
+
+
 func get_action_order() -> Array[String]:
-	var ready: Array[String] = []
-	var blocked: Array[String] = []
-	for action_id: String in _action_rows:
-		if is_action_shown(action_id) and action_id != "overtime":
-			(blocked if (_action_rows[action_id]["button"] as Button).disabled else ready).append(action_id)
-	return ready + blocked
+	var order: Array[String] = []
+	for action_id: String in ACTION_ORDER:
+		if is_action_shown(action_id):
+			order.append(action_id)
+	return order
 
 
 ## 한 줄에 다 들어가지 않으면 쪽으로 나누고, 화살표로 다음 쪽을 연다.
@@ -7962,7 +7987,7 @@ func _layout_action_bar() -> void:
 	_action_page_label.text = "%d/%d" % [_action_page + 1, pages]
 	for action_id: String in _action_rows:
 		if action_id == "overtime":
-			continue # 턴 종료 오른쪽에 고정된 버튼
+			continue # 턴 종료 왼쪽에 고정된 버튼
 		var index: int = order.find(action_id)
 		var button: Button = _action_rows[action_id]["button"]
 		button.visible = index >= 0 and index / per_page == _action_page
@@ -11103,6 +11128,8 @@ func _bind_hex_map_view(map_view: Node) -> void:
 		_hex_map_view.connect("move_rejected", _on_map_move_rejected)
 	if _hex_map_view.has_signal("tile_selected") and not _hex_map_view.is_connected("tile_selected", _on_map_tile_focused):
 		_hex_map_view.connect("tile_selected", _on_map_tile_focused)
+	if _hex_map_view.has_signal("status_mark_tapped") and not _hex_map_view.is_connected("status_mark_tapped", _on_map_status_mark_tapped):
+		_hex_map_view.connect("status_mark_tapped", _on_map_status_mark_tapped)
 	if _hex_map_view.has_signal("tile_clicked") and not _hex_map_view.is_connected("tile_clicked", _on_map_tile_clicked):
 		_hex_map_view.connect("tile_clicked", _on_map_tile_clicked)
 	if _hex_map_view.has_signal("motion_started"):
@@ -11127,6 +11154,8 @@ func _unbind_hex_map_view() -> void:
 		_hex_map_view.disconnect("move_rejected", _on_map_move_rejected)
 	if _hex_map_view.has_signal("tile_selected") and _hex_map_view.is_connected("tile_selected", _on_map_tile_focused):
 		_hex_map_view.disconnect("tile_selected", _on_map_tile_focused)
+	if _hex_map_view.has_signal("status_mark_tapped") and _hex_map_view.is_connected("status_mark_tapped", _on_map_status_mark_tapped):
+		_hex_map_view.disconnect("status_mark_tapped", _on_map_status_mark_tapped)
 	if _hex_map_view.has_signal("tile_clicked") and _hex_map_view.is_connected("tile_clicked", _on_map_tile_clicked):
 		_hex_map_view.disconnect("tile_clicked", _on_map_tile_clicked)
 	if _hex_map_view.has_signal("motion_started"):
@@ -11599,14 +11628,14 @@ func _get_growth_lines(stat_key: String) -> PackedStringArray:
 	var growth: Dictionary = _game_state.call("get_stat_growth", stat_key) as Dictionary
 	if int(growth["needed"]) <= 0:
 		return PackedStringArray([_tr("ui.growth.max", "성장 +%d · 이 난이도의 최대치", [int(growth["level"])])])
-	var ways: Dictionary = {
-		"strength": [StatGrowth.EXP_MELEE_HIT], "agility": [StatGrowth.EXP_DODGE, StatGrowth.EXP_FLEE],
-		"investigation": [StatGrowth.EXP_FORAGE], "medicine": [StatGrowth.EXP_MEDICINE],
-		"finesse": [StatGrowth.EXP_CRAFT, StatGrowth.EXP_DISMANTLE], "willpower": [StatGrowth.EXP_ROUGH_NIGHT],
-	}
+	var ways: PackedStringArray = PackedStringArray()
+	for action: StringName in StatGrowth.ACTIONS:
+		var spec: Dictionary = StatGrowth.get_action(action)
+		if str(spec["stat"]) == stat_key and int(spec["exp"]) > 0:
+			ways.append("%s +%d" % [tr(str(spec["label"])), int(spec["exp"])])
 	return PackedStringArray([
-		_tr("ui.growth.progress", "성장 +%d (최대 +%d) · 경험 %d/%d · 오늘 %d/%d", [int(growth["level"]), int(growth["max"]), int(growth["exp"]), int(growth["needed"]), int(growth["today"]), StatGrowth.DAILY_EXP_CAP]),
-		_tr("ui.growth.way.%s" % stat_key, "", ways[stat_key]),
+		_tr("ui.growth.progress", "성장 +%d (최대 +%d) · 경험 %d/%d · 오늘 %d/%d", [int(growth["level"]), int(growth["max"]), int(growth["exp"]), int(growth["needed"]), int(growth["today"]), int(_game_state.call("get_balance", "growth_daily_cap"))]),
+		" · ".join(ways),
 		_tr("ui.growth.check", "%s 판정: 성공 +%d · 실패 +%d", [_get_growth_stat_name(stat_key), StatGrowth.EXP_CHECK_SUCCESS, StatGrowth.EXP_CHECK_FAIL]),
 	])
 
@@ -11685,6 +11714,7 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 		return # 다가오는 적을 먼저 처리하고, 결과창을 닫으면 _resume_tile_event()가 타일 이벤트를 잇는다
 	if _try_finish_special_ending(coord):
 		return
+	_trade_greeted = ForagingSystem.NO_COORD # 새로 들어선 칸에서는 다시 인사한다
 	_place_due_stories()
 	if not _last_move_was_loud and move_grid is HexGrid and EventStory.meet_due(_game_state, move_grid as HexGrid, coord):
 		_try_run_map_event(coord, &"move")
@@ -11778,6 +11808,11 @@ func _get_bag_over_text() -> String:
 
 func _is_bag_over_limit() -> bool:
 	return _game_state != null and is_instance_valid(_game_state) and not bool(_game_state.call("can_move_with_inventory"))
+
+
+## 상태 아이콘을 누르면 왜 그런 상태인지 알려 준다.
+func _on_map_status_mark_tapped(mark: StringName) -> void:
+	_show_action_result_feedback(_tr("ui.status.%s" % mark), mark != &"noticed", _tr("ui.status.%s.desc" % mark))
 
 
 func _on_map_move_rejected(_coord: Vector2i, reason: StringName) -> void:
@@ -19093,6 +19128,8 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_session_close_button.visible = false
 	UiThemeB.apply_button_theme(_combat_session_close_button, &"menu_gold")
 	deck_vbox.add_child(_combat_session_close_button)
+	if _pc_shortcuts != null and DeviceKind.is_pc():
+		_pc_shortcuts.refresh_combat_badges()
 	_combat_hurt_flash = _create_hurt_flash()
 	_combat_session_layer.add_child(_combat_hurt_flash)
 	apply_responsive_layout()

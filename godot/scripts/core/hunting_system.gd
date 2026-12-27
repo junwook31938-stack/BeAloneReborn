@@ -139,7 +139,7 @@ static func pass_night(grid: HexGrid, day: int) -> Dictionary:
 			if _make_rng(grid, coord, day, "snare").randf() < float(spec["trap_chance"]): # 덫을 여러 개 놓으면 칸마다 따로 굴린다
 				trail["caught"] = coord
 				trail["last_day"] = day + TRAIL_DAYS - 1
-				grid.set_tile_trap(coord, grid.get_tile_trap(coord) - 1)
+				grid.set_tile_trap(coord, 0) # 덫은 한 번 쓰이면 사라진다
 				result["event"] = &"caught"
 				result["coord"] = coord
 				return result

@@ -173,6 +173,8 @@ var _initial_player_hp: int = 100
 var _vital_deltas: Dictionary = {"hp": 0, "stress": 0, "hunger": 0, "thirst": 0}
 var _guilt: Dictionary = {} # 이겼을 때 쓰러뜨린 사람 수와 그 죄책감 {"people", "sanity"}. 사람이 없었으면 빈 값
 var _reward_cards: Array[Dictionary] = []
+var first_strike: bool = false # 첫 반격을 받지 않는다
+var loot_extra: int = 0        # 이기면 더 얻는 전리품 수
 var _consumed_card_ids: Array[String] = []
 var gear_wear: Array[Dictionary] = [] # 이번 전투에서 닳은 무기와 방어구: [{"card", "used", "left", "max", "broken"}]
 var gun_shots: Array[int] = [] # 이번 전투에서 쏜 총소리의 소음 단계 (한 발에 하나)
@@ -1053,7 +1055,7 @@ func _roll_player_attack(target: Dictionary, target_index: int, spec: Dictionary
 			gun_shots.append(int(_game_state.call("get_shot_noise", str(gun["id"]))))
 			_wear_gear(&"wear_combat_weapon", 1) # 총은 빗나가도 탄약을 쓴다. 근력 경험은 주지 않는다
 	elif hit:
-		_growth_exp["strength"] += StatGrowth.EXP_MELEE_HIT
+		_add_growth(&"melee_hit")
 		var save_pct: int = _get_relic_effect("wear_save_pct")
 		if save_pct <= 0 or _rng.randi_range(1, 100) > save_pct:
 			_wear_gear(&"wear_combat_weapon", 1 + _get_relic_effect("extra_wear"))
@@ -1163,6 +1165,9 @@ func has_robber() -> bool:
 
 
 func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int = 0) -> void:
+	if first_strike: # 방어 태세로 기다렸다가 먼저 친다. 첫 반격이 없다
+		first_strike = false
+		return
 	var enemy_index: int = -1
 	for e: Dictionary in enemies:
 		enemy_index += 1
@@ -1197,7 +1202,7 @@ func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int 
 			_wear_gear(&"wear_armor")
 			_wear_gear(&"wear_helmet")
 		else:
-			_growth_exp["agility"] += StatGrowth.EXP_DODGE
+			_add_growth(&"dodge")
 		events.append({
 			"actor": &"enemy",
 			"enemy_index": enemy_index,
@@ -1259,7 +1264,7 @@ func _roll_flee(target_index: int, spec: Dictionary, events: Array[Dictionary]) 
 	})
 	if escaped:
 		outcome = OUTCOME_FLED
-		_growth_exp["agility"] += StatGrowth.EXP_FLEE
+		_add_growth(&"flee")
 		_vital_deltas["stress"] = int(_vital_deltas["stress"]) + DiceCombat.FLEE_SUCCESS_STRESS_DELTA
 
 	return {
@@ -1303,6 +1308,9 @@ func _evaluate_end_state() -> void:
 				var weapon_id: String = _roll_robber_weapon()
 				if not weapon_id.is_empty():
 					_reward_cards.append(loot_maker.build_reward_card(weapon_id))
+		for _i: int in range(loot_extra):
+			var extra_maker: RefCounted = load(FORAGING_SYSTEM_SCRIPT_PATH).new(null, _game_state, -1)
+			_reward_cards.append(extra_maker.build_reward_card(ROBBER_LOOT_IDS[_rng.randi_range(0, ROBBER_LOOT_IDS.size() - 1)]))
 
 
 ## 사람을 쓰러뜨리고 이기면 정신력이 떨어진다. 도망치면 죄책감은 없다.
@@ -1445,7 +1453,7 @@ func _setup_player(player_config: Dictionary) -> void:
 		if _game_state.has_method("get_effective_stat"):
 			player["agility"] = maxi(0, int(_game_state.call("get_effective_stat", "agility")))
 			var str_eff: int = int(_game_state.call("get_effective_stat", "strength"))
-			player["attack"] = maxi(1, 1 + str_eff)
+			player["attack"] = maxi(1, 1 + str_eff + _get_camp_attack())
 		if _game_state.has_method("get_equipment_bonuses"):
 			var eq_b: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
 			_sync_weapon()
@@ -1462,6 +1470,26 @@ func _setup_player(player_config: Dictionary) -> void:
 	_initial_player_hp = int(player["hp"])
 	if _initial_player_hp <= 0:
 		outcome = OUTCOME_DEFEAT
+
+
+## 숨다가 들키면 적이 먼저 친다
+func resolve_ambush() -> void:
+	if outcome != OUTCOME_ONGOING:
+		return
+	var events: Array[Dictionary] = []
+	_resolve_alive_enemies_counter(events)
+	_sync_hp_delta()
+	_evaluate_end_state()
+
+
+func _add_growth(action: StringName) -> void:
+	var spec: Dictionary = StatGrowth.get_action(action)
+	var stat_name: String = spec["stat"]
+	_growth_exp[stat_name] = int(_growth_exp.get(stat_name, 0)) + int(spec["exp"])
+
+
+func _get_camp_attack() -> int:
+	return int(_game_state.call("get_camp_attack")) if _game_state.has_method("get_camp_attack") else 0
 
 
 func _get_relic_defense() -> int:
@@ -1486,7 +1514,7 @@ func sync_from_game_state(hp_delta_applied: int = 0) -> void:
 	if _game_state.has_method("get_effective_stat"):
 		base_agi = maxi(0, int(_game_state.call("get_effective_stat", "agility")))
 		var str_eff: int = int(_game_state.call("get_effective_stat", "strength"))
-		player["attack"] = maxi(1, 1 + str_eff)
+		player["attack"] = maxi(1, 1 + str_eff + _get_camp_attack())
 	if _game_state.has_method("get_equipment_bonuses"):
 		var eq_b: Dictionary = _game_state.call("get_equipment_bonuses") as Dictionary
 		_sync_weapon()

@@ -19,6 +19,8 @@ static func list_paths(overrides: Dictionary) -> Dictionary:
 	for key: String in TuningRanges.GameStateScript.BALANCE_PARAMS:
 		(groups[TuningRanges.GameStateScript.BALANCE_PARAMS[key]["tab"]] as Array).append(key)
 	_list_events(groups["event"])
+	for action: StringName in StatGrowth.ACTIONS:
+		groups["survival"].append_array(["growth/%s/stat" % action, "growth/%s/exp" % action])
 	for table: String in ["forage", "poi", "special", "deep"]:
 		var places: Dictionary = ForagingSystem.FORAGE_TABLE if table == "forage" else TuningRanges.LOOT_TABLES[table]
 		for place: StringName in places:
@@ -35,7 +37,7 @@ static func list_paths(overrides: Dictionary) -> Dictionary:
 	for id: String in ForagingSystem.get_item_deltas():
 		for key: String in TuningRanges.ITEM_KEYS:
 			groups["item"].append("item/%s/%s" % [id, key])
-	var roots: Dictionary = {"event": "event", "check": "event", "roll": "event", "enemy": "enemy", "enemy_share": "enemy", "scaling": "enemy", "gear": "gear", "item": "item"}
+	var roots: Dictionary = {"growth": "survival", "event": "event", "check": "event", "roll": "event", "enemy": "enemy", "enemy_share": "enemy", "scaling": "enemy", "gear": "gear", "item": "item"}
 	for path: String in overrides:
 		if not path.contains("/"): # 단일 수치는 위에서 모두 적었다
 			continue

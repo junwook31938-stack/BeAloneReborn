@@ -152,7 +152,7 @@ func _initialize() -> void:
     var trap_res: Dictionary = sys.resolve_map_event(&"noise_trap", &"safe", forage_coord, &"move", gs)
     assert(trap_res["choice"] == &"risky" and (trap_res["noise"] as Dictionary).is_empty() and gs.get_card_count() == 1, "철사를 조용히 풀면 소리 없이 덫을 얻어야 함")
     var trap_card: Dictionary = trap_res.get("added_card", {}) as Dictionary
-    assert(str(trap_card.get("id", "")) == "snare" and int(trap_card.get("durability", 0)) == 4, "소음 함정을 걷으면 다시 설치할 수 있는 덫을 얻어야 함")
+    assert(str(trap_card.get("id", "")) == "snare" and int(trap_card.get("durability", 0)) == 1, "소음 함정을 걷으면 다시 설치할 수 있는 덫을 얻어야 함")
 
     gs.reset_state(false)
     gs.set_stress(30)

@@ -4,8 +4,8 @@ extends RefCounted
 
 ## 회복량에 곱하는 비율(%). 겹치면 모두 곱한다. 0이면 그날 밤은 회복하지 않는다.
 const FACTOR_PCT: Dictionary = {
-	&"hunger": 0,         # 허기 20 이하
-	&"thirst": 0,         # 갈증 20 이하
+	&"hunger": 0,         # 허기 0
+	&"thirst": 0,         # 갈증 0
 	&"hypothermia": 0,    # 체온 35.0℃ 이하
 	&"hyperthermia": 0,   # 체온 38.5℃ 이상
 	&"frostbite": 0,      # 한파에 언 밤

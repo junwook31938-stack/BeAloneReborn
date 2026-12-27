@@ -1,6 +1,6 @@
 class_name CrisisSystem
 extends RefCounted
-## 10일마다 몰려오는 적(좀비 떼)과 그 사이에 드문드문 오는 한파. 언제 무엇이 오는지는 날짜로, 방향은 월드 시드로 정해지므로 따로 저장하지 않는다.
+## 10일마다 몰려오는 적(좀비 떼)과 15일마다 오는 한파. 언제 무엇이 오는지는 날짜로, 방향은 월드 시드로 정해지므로 따로 저장하지 않는다. 떼가 한파와 겹치면 한파가 끝난 뒤로 미룬다.
 ## 떼는 HexGrid의 적 가운데 member의 horde가 true인 적이다. 규칙에 쓰는 난이도별 수치는 모두 여기에 둔다.
 
 const COLD_WAVE: StringName = &"cold_wave"
@@ -10,14 +10,19 @@ const HINTS: Dictionary = {COLD_WAVE: "불을 피우고 자리를 지키면 따�
 const INTERVAL_DAYS: int = 10 # 떼가 오는 간격. GameState.BALANCE_PARAMS의 crisis_interval로 바꿀 수 있다
 const WARNING_DAYS: int = 3
 const HORDE_DAYS: int = 4 # 한 턴에 1칸씩 걸어와 닿을 시간
-const COLD_WAVE_OFFSET: int = 5 # 한파는 홀수 번째 떼가 오고 이만큼 뒤에 시작한다 (15일, 35일, 55일). HORDE_DAYS보다 커야 겹치지 않는다
+# 한파 일정. GameState.BALANCE_PARAMS의 coldwave_*로 바꿀 수 있다. 목표일 전의 것만 오므로 쉬움 2번, 보통 3번, 하드코어 4번이다
+const COLD_FIRST_DAY: int = 15
+const COLD_GAP_DAYS: int = 15
+const COLD_NIGHTS: int = 4
+const COLD_POWER_PCT: int = 100 # 추위와 동상 피해의 세기
+const COLD_LAST_PCT: int = 130  # 목표일 전 마지막 한파는 여기에 이만큼 더 곱한다
 
 # 한파: 외기가 drop만큼 더 내려가되 floor 밑으로는 가지 않는다. 체감 온도가 FROSTBITE_FELT_TEMP보다 낮은 밤마다 체력을 잃는다
 const FROSTBITE_FELT_TEMP: float = 4.0
 const COLD_WAVE_RULES: Dictionary = {
-	&"easy": {"nights": 2, "drop": 9.0, "floor": -20.0, "hp_loss": 5},
-	&"normal": {"nights": 2, "drop": 9.0, "floor": -22.0, "hp_loss": 8},
-	&"hardcore": {"nights": 3, "drop": 8.0, "floor": -22.0, "hp_loss": 12},
+	&"easy": {"drop": 9.0, "floor": -20.0, "hp_loss": 5},
+	&"normal": {"drop": 9.0, "floor": -22.0, "hp_loss": 8},
+	&"hardcore": {"drop": 8.0, "floor": -22.0, "hp_loss": 12},
 }
 
 # 좀비 떼: 몇 번째 떼인지에 따라 [좀비, 약탈자] 수가 늘고, 마지막 값이 계속 쓰인다. 적 한 체의 세기는 난이도 배율이 따로 올린다.
@@ -45,23 +50,70 @@ static func get_forecast(state: Node, day: int) -> Dictionary:
 static func _find_crisis(state: Node, day: int, include_active: bool) -> Dictionary:
 	var interval: int = maxi(WARNING_DAYS + HORDE_DAYS, int(state.call("get_balance", "crisis_interval")))
 	var upcoming: Dictionary = {}
-	for index: int in range(maxi(1, day / interval), day / interval + 2):
-		for kind: StringName in [HORDE, COLD_WAVE]:
-			if kind == COLD_WAVE and index % 2 == 0:
-				continue
-			var start: int = index * interval + (COLD_WAVE_OFFSET if kind == COLD_WAVE else 0)
-			var end: int = start + (HORDE_DAYS if kind == HORDE else int(COLD_WAVE_RULES[state.get("difficulty")]["nights"]))
-			if day < start - WARNING_DAYS or day >= end or not _is_scheduled(state, start):
-				continue
-			var is_active: bool = day >= start
-			if is_active and not include_active:
-				continue
-			var crisis: Dictionary = {"kind": kind, "label": LABELS[kind], "index": index, "start": start, "end": end, "active": is_active, "days": end - day if is_active else start - day}
-			if is_active:
-				return crisis
-			if upcoming.is_empty() or start < int(upcoming["start"]):
-				upcoming = crisis
+	var cold: Dictionary = get_cold_schedule(state)
+	var first: int = cold["first"]
+	var gap: int = cold["gap"]
+	var nights: int = cold["nights"]
+	var spans: Array[Array] = [] # [종류, 순번, 시작, 끝난 다음 날]
+	var nearest_wave: int = maxi(0, floori(float(day - first) / float(gap)))
+	for k: int in range(nearest_wave, nearest_wave + 2):
+		spans.append([COLD_WAVE, k + 1, first + k * gap, first + k * gap + nights])
+	for index: int in range(maxi(1, day / interval - 2), day / interval + 2):
+		var start: int = get_horde_start(state, index, interval)
+		spans.append([HORDE, index, start, start + HORDE_DAYS])
+	for span: Array in spans:
+		var start: int = span[2]
+		var end: int = span[3]
+		if day < start - WARNING_DAYS or day >= end or not _is_scheduled(state, start):
+			continue
+		var is_active: bool = day >= start
+		if is_active and not include_active:
+			continue
+		var crisis: Dictionary = {"kind": span[0], "label": LABELS[span[0]], "index": span[1], "start": start, "end": end, "active": is_active, "days": end - day if is_active else start - day}
+		if is_active:
+			return crisis # 한파가 먼저 담겨 있어 떼에 가려지지 않는다
+		if upcoming.is_empty() or start < int(upcoming["start"]):
+			upcoming = crisis
 	return upcoming
+
+
+## 한파의 {"first": 첫날, "gap": 간격, "nights": 길이}. 간격은 떼 하나가 사이에 들어갈 만큼은 벌어진다.
+static func get_cold_schedule(state: Node) -> Dictionary:
+	var nights: int = maxi(1, int(state.call("get_balance", "coldwave_nights")))
+	return {
+		"first": maxi(1, int(state.call("get_balance", "coldwave_first"))),
+		"gap": maxi(nights + HORDE_DAYS + 1, int(state.call("get_balance", "coldwave_gap"))),
+		"nights": nights,
+	}
+
+
+## index번째 떼가 오는 날. 한파와 겹치면 한파가 끝난 다음 날로 미룬다. 그 하루가 있어야 떼를 예고할 수 있다.
+static func get_horde_start(state: Node, index: int, interval: int) -> int:
+	var cold: Dictionary = get_cold_schedule(state)
+	var start: int = index * interval
+	var k: int = floori(float(start + HORDE_DAYS - 1 - int(cold["first"])) / float(cold["gap"]))
+	if k >= 0:
+		var wave: int = int(cold["first"]) + k * int(cold["gap"])
+		if start <= wave + int(cold["nights"]) and start + HORDE_DAYS > wave and _is_scheduled(state, wave):
+			return wave + int(cold["nights"]) + 1
+	return start
+
+
+## day에 진행 중인 한파의 {"drop", "floor", "hp_loss"}. 한파가 아니면 빈 Dictionary. 세기와 마지막 한파의 가중치를 곱한 값이다.
+static func get_cold_rules(state: Node, day: int) -> Dictionary:
+	var crisis: Dictionary = get_crisis(state, day)
+	if crisis.is_empty() or not bool(crisis["active"]) or crisis["kind"] != COLD_WAVE:
+		return {}
+	return _scale_cold_rules(state, int(crisis["start"]))
+
+
+static func _scale_cold_rules(state: Node, start: int) -> Dictionary:
+	var rules: Dictionary = COLD_WAVE_RULES[state.get("difficulty")]
+	var scale: float = float(state.call("get_balance", "coldwave_power_pct")) / 100.0
+	var next_start: int = start + int(get_cold_schedule(state)["gap"])
+	if not bool(state.call("is_endless_mode")) and next_start >= int(state.get("target_survival_days")):
+		scale *= float(state.call("get_balance", "coldwave_last_pct")) / 100.0
+	return {"drop": float(rules["drop"]) * scale, "floor": float(rules["floor"]), "hp_loss": roundi(float(rules["hp_loss"]) * scale)}
 
 
 ## 목표일과 그 뒤에는 오지 않는다. 위기가 없던 세이브는 crisis_from_day 전의 위기를 건너뛴다.
@@ -73,19 +125,18 @@ static func _is_scheduled(state: Node, start: int) -> bool:
 # 한파
 # ==============================================================================
 static func get_outdoor_temp(state: Node, base_temp: float, day: int) -> float:
-	var crisis: Dictionary = get_crisis(state, day)
-	if crisis.is_empty() or not bool(crisis["active"]) or crisis["kind"] != COLD_WAVE:
+	var rules: Dictionary = get_cold_rules(state, day)
+	if rules.is_empty():
 		return base_temp
-	var rules: Dictionary = COLD_WAVE_RULES[state.get("difficulty")]
 	return minf(base_temp, maxf(base_temp - float(rules["drop"]), float(rules["floor"])))
 
 
 ## day의 밤을 felt_temp로 보냈을 때 동상으로 잃는 체력
 static func get_frostbite_loss(state: Node, felt_temp: float, day: int) -> int:
-	var crisis: Dictionary = get_crisis(state, day)
-	if crisis.is_empty() or not bool(crisis["active"]) or crisis["kind"] != COLD_WAVE or felt_temp >= FROSTBITE_FELT_TEMP:
+	var rules: Dictionary = get_cold_rules(state, day)
+	if rules.is_empty() or felt_temp >= FROSTBITE_FELT_TEMP:
 		return 0
-	return int(COLD_WAVE_RULES[state.get("difficulty")]["hp_loss"])
+	return int(rules["hp_loss"])
 
 
 # ==============================================================================
@@ -180,7 +231,7 @@ static func disperse_horde(grid: HexGrid) -> int:
 ## 효과 칩에서 보여 줄 규칙과 대비 방법
 static func describe(state: Node, crisis: Dictionary) -> String:
 	if crisis["kind"] == COLD_WAVE:
-		var rules: Dictionary = COLD_WAVE_RULES[state.get("difficulty")]
+		var rules: Dictionary = _scale_cold_rules(state, int(crisis["start"]))
 		return "한파 동안 외기가 최대 %d℃ 더 내려가고, 체감 온도 %d℃ 미만으로 자면 체력 -%d. 모닥불, 따뜻한 옷, 거점이 추위를 막아 줍니다." % [int(rules["drop"]), int(FROSTBITE_FELT_TEMP), int(rules["hp_loss"])] + "\n" + "밖에서 행동력 1을 쓸 때마다 체온 -%.1f℃. 불 곁에서는 떨어지지 않고, 거점은 절반으로, 옷은 따뜻할수록 더 줄여 줍니다." % float(state.call("get_balance", "cold_ap_drop"))
 	var wave: Array = get_horde_wave(state.get("difficulty"), int(crisis["index"]))
 	var text: String = "좀비 %d체가 %d일 동안 몰려옵니다. 길목에 덫을 놓거나 숲, 폐허, 도시처럼 숨을 수 있는 칸에 있으면 피할 수 있습니다." % [int(wave[0]), HORDE_DAYS]

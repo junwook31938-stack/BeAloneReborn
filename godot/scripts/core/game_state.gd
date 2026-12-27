@@ -59,7 +59,7 @@ const DIFFICULTY_PRESETS: Dictionary = {
 		"vital_drain_pct": 100, "outdoor_drop_pct": 100, "traces_limit_pct": 100, "zero_ap_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY,
 		"enemy_hp_pct": 100, "enemy_attack_pct": 100, "enemy_count_pct": 100, "enemy_growth": [], "surround_max": 1,
 		"gear_drop_pct": 100, "gear_bonus": 0, "trade_rate_pct": 100,
-		"growth_max": 2, "combat_growth_max": 2, "vaccine_medicine": 4, "trust_goal": 10,
+		"growth_max": 3, "combat_growth_max": 3, "vaccine_medicine": 4, "trust_goal": 10,
 		"sleep_hp": 3, "sleep_hp_per_ap": 2, "sleep_bleed": 6,
 	},
 	&"hardcore": {
@@ -104,14 +104,36 @@ const BALANCE_PARAMS: Dictionary = {
 	"overtime_per_turn": {"default": 2, "min": 0, "max": 5, "step": 1, "tab": "survival"},
 	"golden_chest_pct": {"default": HexGrid.GOLDEN_CHEST_PCT, "min": 0, "max": 20, "step": 0.1, "tab": "event"},
 	"crisis_interval": {"default": CrisisSystem.INTERVAL_DAYS, "min": 7, "max": 30, "step": 1, "tab": "enemy"},
+	"coldwave_first": {"default": CrisisSystem.COLD_FIRST_DAY, "min": 3, "max": 40, "step": 1, "tab": "survival"},
+	"coldwave_gap": {"default": CrisisSystem.COLD_GAP_DAYS, "min": 9, "max": 40, "step": 1, "tab": "survival"},
+	"coldwave_nights": {"default": CrisisSystem.COLD_NIGHTS, "min": 1, "max": 7, "step": 1, "tab": "survival"},
+	"coldwave_power_pct": {"default": CrisisSystem.COLD_POWER_PCT, "min": 0, "max": 200, "step": 5, "tab": "survival"},
+	"coldwave_last_pct": {"default": CrisisSystem.COLD_LAST_PCT, "min": 100, "max": 200, "step": 5, "tab": "survival"},
+	"daily_temp_drop": {"default": 0.5, "min": 0, "max": 2, "step": 0.1, "tab": "survival"},
+	"sleep_fire_temp": {"default": 0.5, "min": 0, "max": 2, "step": 0.1, "tab": "survival"},
+	"starve_hp": {"default": 8, "min": 0, "max": 50, "step": 1, "tab": "survival"}, # 허기나 갈증이 0인 밤에 각각 잃는 체력
+	"growth_step1": {"default": StatGrowth.EXP_STEPS[0], "min": 1, "max": 500, "step": 1, "tab": "survival"},
+	"growth_step2": {"default": StatGrowth.EXP_STEPS[1], "min": 1, "max": 500, "step": 1, "tab": "survival"},
+	"growth_step3": {"default": StatGrowth.EXP_STEPS[2], "min": 1, "max": 500, "step": 1, "tab": "survival"},
+	"growth_daily_cap": {"default": StatGrowth.DAILY_EXP_CAP, "min": 0, "max": 100, "step": 1, "tab": "survival"},
+	"growth_cap": {"default": 3, "min": 0, "max": 3, "step": 1, "tab": "survival"}, # 기본값은 난이도 표의 growth_max
+	"growth_cap_combat": {"default": 3, "min": 0, "max": 3, "step": 1, "tab": "survival"}, # 근력과 민첩. 난이도 표의 combat_growth_max
+	"horde_hide_pct": {"default": 70, "min": 5, "max": 95, "step": 5, "tab": "event"}, # 좀비가 몰려올 때 숨기 성공(%)
+	"horde_trace_pct": {"default": 5, "min": 0, "max": 20, "step": 1, "tab": "event"}, # 흔적 1마다 숨기에서 빼는 값(%)
+	"horde_defend_combat_pct": {"default": 50, "min": 0, "max": 100, "step": 5, "tab": "event"},
+	"horde_defend_hp_pct": {"default": 75, "min": 10, "max": 100, "step": 5, "tab": "event"}, # 방어 태세로 싸울 때 적 체력(%)
+	"horde_loot_extra": {"default": 1, "min": 0, "max": 5, "step": 1, "tab": "event"},
+	"trap_damage": {"default": HexGrid.TRAP_DAMAGE, "min": 0, "max": 100, "step": 1, "tab": "enemy"},
+	"camp_attack": {"default": 1, "min": 0, "max": 10, "step": 1, "tab": "survival"}, # 생존자 캠프 칸에서 싸울 때
+	"camp_defense": {"default": 1, "min": 0, "max": 10, "step": 1, "tab": "survival"},
 	"nest_interval": {"default": NestSystem.INTERVAL_DAYS, "min": 2, "max": 30, "step": 1, "tab": "enemy"},
 	"nest_relic_pct": {"default": NestSystem.RELIC_PCT, "min": 0, "max": 100, "step": 5, "tab": "enemy"},
 }
 const COLD_AP_BODY_TEMP_DROP: float = 0.3    # 한파 때 불에서 떨어져 AP 1을 쓸 때마다 내려가는 체온
 const COLD_AP_SHELTERED_RATIO: float = 0.5   # 거점 안이거나 FULL_GEAR_WARMTH만큼 따뜻한 옷을 입었으면 이만큼만 내려간다 (둘 다면 곱한다)
 const FULL_GEAR_WARMTH: float = 8.0          # 방한 외투의 보온. 이보다 얇은 옷은 보온에 비례해 덜 줄인다
-const HUNGER_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 허기 20 이하 시 체력 감소 연동
-const THIRST_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 갈증 20 이하 시 체력 감소 연동
+const HUNGER_HP_LOSS_THRESHOLD: int = 0      # v2.50: 허기가 0일 때만 체력 감소 (양은 starve_hp)
+const THIRST_HP_LOSS_THRESHOLD: int = 0      # v2.50: 갈증이 0일 때만 체력 감소 (양은 starve_hp)
 const BODY_TEMP_HP_LOSS_LOW: float = 35.0    # v0.3.6: 저체온(35.0℃ 이하) 시 체력 감소 연동
 const BODY_TEMP_HP_LOSS_HIGH: float = 38.5   # v0.3.6: 고열(38.5℃ 이상) 시 체력 감소 연동
 const VITAL_THRESHOLD_HP_PENALTY: int = 4    # v0.3.6: 임계치 위반 항목당 턴 종료 HP 감소량
@@ -383,12 +405,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.growth.up": "%s %d → %d",
 		"ui.growth.check": "%s 판정: 성공 +%d · 실패 +%d",
 		"ui.growth.title": "행동으로 스탯이 올랐습니다",
-		"ui.growth.way.strength": "근접 공격 명중 +%d",
-		"ui.growth.way.agility": "공격 회피 +%d · 도주 성공 +%d",
-		"ui.growth.way.investigation": "채집 +%d",
-		"ui.growth.way.medicine": "의약품 사용 +%d",
-		"ui.growth.way.finesse": "제작·수리 +%d · 분해 +%d",
-		"ui.growth.way.willpower": "위험한 잠자리·정신력 50 이하의 밤 +%d",
 		"ui.stat_source.base": "기본 %d · 보정 %s",
 		"ui.stat_use.strength": "근력은 공격력과 카드 한도를 올립니다.",
 		"ui.stat_use.agility": "민첩은 선공, 회피, 도주에 쓰입니다.",
@@ -437,6 +453,34 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.approach": "적이 다가올 확률(%)",
 		"ui.dev.campfire_ap": "성냥 없이 불 피우는 AP",
 		"ui.dev.cold_ap_drop": "한파 때 AP 1당 체온 감소(℃)",
+		"ui.dev.coldwave_first": "첫 한파가 오는 날",
+		"ui.dev.coldwave_gap": "한파 간격(일)",
+		"ui.dev.coldwave_nights": "한파 길이(일)",
+		"ui.dev.coldwave_power_pct": "한파 세기(%)",
+		"ui.dev.coldwave_last_pct": "마지막 한파 세기(%)",
+		"ui.dev.daily_temp_drop": "하루 기온 하강(℃)",
+		"ui.dev.sleep_fire_temp": "모닥불 옆 잠의 체온 회복(℃)",
+		"ui.dev.starve_hp": "허기·갈증 0일 때 체력 감소",
+		"ui.dev.growth_step1": "성장 +1에 필요한 경험",
+		"ui.dev.growth_step2": "성장 +2에 필요한 경험",
+		"ui.dev.growth_step3": "성장 +3에 필요한 경험",
+		"ui.dev.growth_daily_cap": "스탯 하나의 하루 경험 한도",
+		"ui.dev.growth_cap": "스탯 성장 최대치",
+		"ui.dev.growth_cap_combat": "근력·민첩 성장 최대치",
+		"ui.dev.trap_damage": "덫 피해",
+		"ui.dev.horde_hide_pct": "몰려올 때 숨기 성공(%)",
+		"ui.dev.horde_trace_pct": "흔적 1당 숨기 감소(%)",
+		"ui.dev.horde_defend_combat_pct": "방어 태세에서 전투가 날 확률(%)",
+		"ui.dev.horde_defend_hp_pct": "방어 태세 전투의 적 체력(%)",
+		"ui.dev.horde_loot_extra": "방어 태세 승리의 추가 전리품",
+		"ui.dev.camp_attack": "캠프 칸 전투 공격 보너스",
+		"ui.dev.camp_defense": "캠프 칸 전투 방어 보너스",
+		"ui.dev.growth_actions": "행동별 성장",
+		"ui.dev.growth_stat": "오르는 스탯",
+		"ui.dev.growth_exp": "경험",
+		"ui.dev.growth_none": "없음",
+		"ui.dev.choice_grow_stat": "고르면 오르는 스탯",
+		"ui.dev.choice_grow_exp": "고르면 얻는 경험",
 		"ui.dev.overtime_hp": "무리하기 체력 비용",
 		"ui.dev.overtime_hp_step": "연달아 무리할 때 더 드는 체력",
 		"ui.dev.overtime_per_turn": "한 턴에 무리할 수 있는 횟수",
@@ -1163,6 +1207,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.body_temp.name": "체온",
 		"ui.vital.body_temp.desc": "밤마다 외기 온도에 따라 오르내립니다. 따뜻한 옷·모닥불·거점·동굴이 추위를 막아 줍니다. 35℃ 이하에서는 턴마다 체력이 줄어듭니다.",
 		"ui.end_turn.badge": "턴 종료",
+		"ui.status.noticed": "들킴",
+		"ui.status.noticed.desc": "적이 당신을 알아챘거나 쫓고 있습니다",
+		"ui.status.hidden": "은신",
+		"ui.status.hidden.desc": "몸을 숨길 수 있어 좀비 눈에 띄지 않습니다 (냄새를 맡는 적은 예외)",
+		"ui.status.smoke": "은신",
+		"ui.status.smoke.desc": "연막 속이라 이번 턴에는 적이 찾지 못합니다",
+		"ui.status.camp": "안전",
+		"ui.status.camp.desc": "생존자 캠프라 약탈자가 건드리지 않고, 싸울 때 유리합니다",
+		"ui.status.shelter": "안전",
+		"ui.status.shelter.desc": "지붕이 있는 곳이라 편히 쉬고 방어가 유리합니다",
+		"ui.end_turn.key_again": "E 한 번 더: 턴 종료",
 		"ui.tent.on": "텐트에서 자기\n켜짐 · %d/%d",
 		"ui.tent.off": "텐트에서 자기\n꺼짐 · %d/%d",
 		"ui.end_turn.float": "다음 날로",
@@ -1235,9 +1290,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.hp.name": "체력",
 		"ui.vital.hp.desc": "0이 되면 사망합니다. 자고 나면 조금 회복하며, 행동력을 남길수록 많이 회복합니다. 급할 때는 붕대·구급상자를 쓰세요.",
 		"ui.vital.hunger.name": "허기",
-		"ui.vital.hunger.desc": "행동과 턴 종료 때 줄어듭니다. 20 이하면 턴마다 체력이 줄어듭니다.",
+		"ui.vital.hunger.desc": "행동과 턴 종료 때 줄어듭니다. 0이 되면 턴마다 체력이 크게 줄어듭니다.",
 		"ui.vital.thirst.name": "갈증",
-		"ui.vital.thirst.desc": "행동과 턴 종료 때 줄어듭니다. 20 이하면 턴마다 체력이 줄어듭니다.",
+		"ui.vital.thirst.desc": "행동과 턴 종료 때 줄어듭니다. 0이 되면 턴마다 체력이 크게 줄어듭니다.",
 		"ui.vital.stress.name": "정신력",
 		"ui.vital.stress.desc": "전투와 이벤트로 줄고, 사람을 이겨도 죄책감으로 줄어듭니다. 초콜릿 같은 기호품과 안전한 잠으로 회복합니다. 0이 되어도 쓰러지지는 않지만 능력치가 크게 떨어집니다.",
 		"ui.sanity.tier.clear": "맑은 정신",
@@ -1387,6 +1442,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.in_combat": "전투 중",
 		"ui.reason.not_forageable": "채집할 것 없음",
 		"ui.reason.tile_depleted": "고갈된 타일",
+		"ui.reason.camp_tile": "캠프에서는 채집 불가",
 		"ui.reason.nothing_found": "아무것도 못 찾음",
 		"ui.reason.not_on_tile": "현재 칸 아님",
 		"ui.reason.out_of_bounds": "맵 밖",
@@ -1504,12 +1560,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.growth.up": "%s %d → %d",
 		"ui.growth.check": "%s check: pass +%d · fail +%d",
 		"ui.growth.title": "Your actions made you better",
-		"ui.growth.way.strength": "Melee hit +%d",
-		"ui.growth.way.agility": "Dodge an attack +%d · escape a fight +%d",
-		"ui.growth.way.investigation": "Forage +%d",
-		"ui.growth.way.medicine": "Use medicine +%d",
-		"ui.growth.way.finesse": "Craft or repair +%d · dismantle +%d",
-		"ui.growth.way.willpower": "Night in danger or at 50 Sanity or less +%d",
 		"ui.stat_source.base": "Base %d · Modifier %s",
 		"ui.stat_use.strength": "Strength raises attack and card limit.",
 		"ui.stat_use.agility": "Agility affects initiative, dodging and fleeing.",
@@ -1558,6 +1608,34 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.approach": "Enemy approach (%)",
 		"ui.dev.campfire_ap": "AP to light a fire without matches",
 		"ui.dev.cold_ap_drop": "Body temp lost per AP in a cold wave (℃)",
+		"ui.dev.coldwave_first": "Day of the first cold wave",
+		"ui.dev.coldwave_gap": "Days between cold waves",
+		"ui.dev.coldwave_nights": "Cold wave length (days)",
+		"ui.dev.coldwave_power_pct": "Cold wave strength (%)",
+		"ui.dev.coldwave_last_pct": "Last cold wave strength (%)",
+		"ui.dev.daily_temp_drop": "Daily temperature drop (℃)",
+		"ui.dev.sleep_fire_temp": "Body temp gained sleeping by a fire (℃)",
+		"ui.dev.starve_hp": "HP lost at 0 hunger or thirst",
+		"ui.dev.growth_step1": "XP for growth +1",
+		"ui.dev.growth_step2": "XP for growth +2",
+		"ui.dev.growth_step3": "XP for growth +3",
+		"ui.dev.growth_daily_cap": "Daily XP limit per stat",
+		"ui.dev.growth_cap": "Max stat growth",
+		"ui.dev.growth_cap_combat": "Max strength/agility growth",
+		"ui.dev.trap_damage": "Snare damage",
+		"ui.dev.horde_hide_pct": "Horde: hide success (%)",
+		"ui.dev.horde_trace_pct": "Hide penalty per trace (%)",
+		"ui.dev.horde_defend_combat_pct": "Brace: chance of a fight (%)",
+		"ui.dev.horde_defend_hp_pct": "Brace fight: enemy HP (%)",
+		"ui.dev.horde_loot_extra": "Brace win: extra loot",
+		"ui.dev.camp_attack": "Attack bonus in a camp",
+		"ui.dev.camp_defense": "Defense bonus in a camp",
+		"ui.dev.growth_actions": "Growth by action",
+		"ui.dev.growth_stat": "Stat raised",
+		"ui.dev.growth_exp": "XP",
+		"ui.dev.growth_none": "None",
+		"ui.dev.choice_grow_stat": "Choosing raises",
+		"ui.dev.choice_grow_exp": "XP for choosing",
 		"ui.dev.overtime_hp": "HP cost to push on",
 		"ui.dev.overtime_hp_step": "Extra HP when pushing on in a row",
 		"ui.dev.overtime_per_turn": "Times you can push on per turn",
@@ -2284,6 +2362,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.body_temp.name": "Body Temp",
 		"ui.vital.body_temp.desc": "Shifts every night with the outside temperature. Warm clothes, a campfire, shelter or cave keep you warm. At 35℃ or less you lose HP every turn.",
 		"ui.end_turn.badge": "END TURN",
+		"ui.status.noticed": "Spotted",
+		"ui.status.noticed.desc": "An enemy has noticed you or is chasing you",
+		"ui.status.hidden": "Hidden",
+		"ui.status.hidden.desc": "Cover here keeps zombies from spotting you (enemies that track by scent still can)",
+		"ui.status.smoke": "Hidden",
+		"ui.status.smoke.desc": "The smoke keeps enemies from finding you this turn",
+		"ui.status.camp": "Safe",
+		"ui.status.camp.desc": "Raiders leave you alone in the survivor camp, and you fight with an edge",
+		"ui.status.shelter": "Safe",
+		"ui.status.shelter.desc": "Under a roof you rest well and defend better",
+		"ui.end_turn.key_again": "E once more to end the turn",
 		"ui.tent.on": "Sleep in tent\nON · %d/%d",
 		"ui.tent.off": "Sleep in tent\nOFF · %d/%d",
 		"ui.end_turn.float": "Next Day",
@@ -2356,9 +2445,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.hp.name": "HP",
 		"ui.vital.hp.desc": "You die at 0. Sleep restores a little, and more for each AP you leave unused. In an emergency, use bandages or a medkit.",
 		"ui.vital.hunger.name": "Hunger",
-		"ui.vital.hunger.desc": "Drops with actions and at end of turn. At 20 or less you lose HP every turn.",
+		"ui.vital.hunger.desc": "Drops with actions and at end of turn. At 0 you lose a lot of HP every turn.",
 		"ui.vital.thirst.name": "Thirst",
-		"ui.vital.thirst.desc": "Drops with actions and at end of turn. At 20 or less you lose HP every turn.",
+		"ui.vital.thirst.desc": "Drops with actions and at end of turn. At 0 you lose a lot of HP every turn.",
 		"ui.vital.stress.name": "Sanity",
 		"ui.vital.stress.desc": "Falls in combat and events, and from guilt when you defeat people. Safe sleep and comforts like chocolate restore it. Hitting 0 does not kill you, but your stats drop sharply.",
 		"ui.sanity.tier.clear": "Clear mind",
@@ -2508,6 +2597,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.in_combat": "In combat",
 		"ui.reason.not_forageable": "Nothing to forage",
 		"ui.reason.tile_depleted": "Depleted tile",
+		"ui.reason.camp_tile": "No foraging in camp",
 		"ui.reason.nothing_found": "Found nothing",
 		"ui.reason.not_on_tile": "Not on this tile",
 		"ui.reason.out_of_bounds": "Out of bounds",
@@ -2625,12 +2715,6 @@ const I18N_TABLE: Dictionary = {
 		"ui.growth.up": "%s %d → %d",
 		"ui.growth.check": "%s判定: 成功 +%d · 失敗 +%d",
 		"ui.growth.title": "行動で能力が上がりました",
-		"ui.growth.way.strength": "近接攻撃の命中 +%d",
-		"ui.growth.way.agility": "攻撃を回避 +%d · 逃走成功 +%d",
-		"ui.growth.way.investigation": "採集 +%d",
-		"ui.growth.way.medicine": "医薬品の使用 +%d",
-		"ui.growth.way.finesse": "製作・修理 +%d · 分解 +%d",
-		"ui.growth.way.willpower": "危険な寝床・精神力50以下の夜 +%d",
 		"ui.stat_source.base": "基本%d · 補正%s",
 		"ui.stat_use.strength": "筋力は攻撃力とカード上限を上げます。",
 		"ui.stat_use.agility": "敏捷は先攻・回避・逃走に使います。",
@@ -2679,6 +2763,34 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.approach": "敵が近づく確率(%)",
 		"ui.dev.campfire_ap": "マッチなしで火をおこすAP",
 		"ui.dev.cold_ap_drop": "寒波中のAP1ごとの体温低下(℃)",
+		"ui.dev.coldwave_first": "最初の寒波が来る日",
+		"ui.dev.coldwave_gap": "寒波の間隔(日)",
+		"ui.dev.coldwave_nights": "寒波の長さ(日)",
+		"ui.dev.coldwave_power_pct": "寒波の強さ(%)",
+		"ui.dev.coldwave_last_pct": "最後の寒波の強さ(%)",
+		"ui.dev.daily_temp_drop": "1日の気温低下(℃)",
+		"ui.dev.sleep_fire_temp": "焚き火横の睡眠の体温回復(℃)",
+		"ui.dev.starve_hp": "空腹・渇き0の時の体力減少",
+		"ui.dev.growth_step1": "成長+1に必要な経験",
+		"ui.dev.growth_step2": "成長+2に必要な経験",
+		"ui.dev.growth_step3": "成長+3に必要な経験",
+		"ui.dev.growth_daily_cap": "能力値ごとの1日の経験上限",
+		"ui.dev.growth_cap": "能力値の成長上限",
+		"ui.dev.growth_cap_combat": "筋力・敏捷の成長上限",
+		"ui.dev.trap_damage": "罠のダメージ",
+		"ui.dev.horde_hide_pct": "襲来時の隠密成功(%)",
+		"ui.dev.horde_trace_pct": "痕跡1ごとの隠密低下(%)",
+		"ui.dev.horde_defend_combat_pct": "身構えで戦闘になる確率(%)",
+		"ui.dev.horde_defend_hp_pct": "身構え戦闘の敵体力(%)",
+		"ui.dev.horde_loot_extra": "身構え勝利の追加戦利品",
+		"ui.dev.camp_attack": "キャンプでの攻撃ボーナス",
+		"ui.dev.camp_defense": "キャンプでの防御ボーナス",
+		"ui.dev.growth_actions": "行動ごとの成長",
+		"ui.dev.growth_stat": "上がる能力値",
+		"ui.dev.growth_exp": "経験",
+		"ui.dev.growth_none": "なし",
+		"ui.dev.choice_grow_stat": "選ぶと上がる能力値",
+		"ui.dev.choice_grow_exp": "選ぶと得る経験",
 		"ui.dev.overtime_hp": "無理をする体力コスト",
 		"ui.dev.overtime_hp_step": "続けて無理をした時の追加体力",
 		"ui.dev.overtime_per_turn": "1ターンに無理できる回数",
@@ -3405,6 +3517,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.body_temp.name": "体温",
 		"ui.vital.body_temp.desc": "毎晩、外気温によって変化します。暖かい服・焚き火・拠点・洞窟が寒さを防ぎます。35℃以下では毎ターン体力が減ります。",
 		"ui.end_turn.badge": "ターン終了",
+		"ui.status.noticed": "発見された",
+		"ui.status.noticed.desc": "敵に気づかれたか、追われています",
+		"ui.status.hidden": "潜伏",
+		"ui.status.hidden.desc": "身を隠せるのでゾンビに見つかりません（匂いで追う敵は別です）",
+		"ui.status.smoke": "潜伏",
+		"ui.status.smoke.desc": "煙の中なので、このターンは敵に見つかりません",
+		"ui.status.camp": "安全",
+		"ui.status.camp.desc": "生存者キャンプでは略奪者に狙われず、戦闘でも有利です",
+		"ui.status.shelter": "安全",
+		"ui.status.shelter.desc": "屋根のある場所なので、よく休めて守りも有利です",
+		"ui.end_turn.key_again": "もう一度Eでターン終了",
 		"ui.tent.on": "テントで寝る\nオン · %d/%d",
 		"ui.tent.off": "テントで寝る\nオフ · %d/%d",
 		"ui.end_turn.float": "翌日へ",
@@ -3477,9 +3600,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.vital.hp.name": "体力",
 		"ui.vital.hp.desc": "0になると死亡します。眠ると少し回復し、行動力を残すほど多く回復します。緊急時は包帯や救急箱を使いましょう。",
 		"ui.vital.hunger.name": "空腹",
-		"ui.vital.hunger.desc": "行動とターン終了で減ります。20以下になるとターンごとに体力が減ります。",
+		"ui.vital.hunger.desc": "行動とターン終了で減ります。0になるとターンごとに体力が大きく減ります。",
 		"ui.vital.thirst.name": "渇き",
-		"ui.vital.thirst.desc": "行動とターン終了で減ります。20以下になるとターンごとに体力が減ります。",
+		"ui.vital.thirst.desc": "行動とターン終了で減ります。0になるとターンごとに体力が大きく減ります。",
 		"ui.vital.stress.name": "精神力",
 		"ui.vital.stress.desc": "戦闘やイベントで減り、人を倒しても罪悪感で減ります。チョコレートなどの嗜好品と安全な睡眠で回復します。0になっても倒れませんが、能力値が大きく下がります。",
 		"ui.sanity.tier.clear": "澄んだ心",
@@ -3629,6 +3752,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.in_combat": "戦闘中",
 		"ui.reason.not_forageable": "採集できない地形",
 		"ui.reason.tile_depleted": "枯渇したタイル",
+		"ui.reason.camp_tile": "キャンプでは採集不可",
 		"ui.reason.nothing_found": "何も見つからない",
 		"ui.reason.not_on_tile": "現在のマスではない",
 		"ui.reason.out_of_bounds": "マップ外",
@@ -3815,6 +3939,7 @@ var light_move_day: int = 0 # 등산 스틱으로 행동력을 돌려받은 마�
 var move_spawn_day: int = 0 # 이동 중 적이 마지막으로 나타난 날 (하루 1체 제한)
 # 거점(주택/텐트) 보유 여부: 거점이 없을 때만 모닥불(AP 1) 체온 회복 사용 가능
 var has_shelter: bool = false
+var at_camp: bool = false # 생존자 캠프 칸에 서 있는지. HexGrid.sync_shelter_state가 맞춘다
 var crisis_from_day: int = 0 # 이 날보다 먼저 시작하는 위기는 오지 않는다. 위기가 없던 세이브를 이어 할 때 예고 기간을 준다
 var last_frostbite_loss: int = 0 # 지난밤 한파로 잃은 체력 (표시용)
 var last_rest_report: Dictionary = {} # 지난밤 체력 변화 내역 (RestRecovery.build_report)
@@ -3927,6 +4052,7 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	move_spawn_day = 0
 	light_move_day = 0
 	has_shelter = false
+	at_camp = false
 	by_fire = false
 	overtime_day = 0
 	overtime_used = 0
@@ -4190,10 +4316,10 @@ func compute_vital_threshold_hp_loss(at_hunger: int = hunger, at_thirst: int = t
 	var reasons: Array[StringName] = []
 	var total_loss: int = TURN_END_HP_DRAIN
 	if at_hunger <= HUNGER_HP_LOSS_THRESHOLD:
-		total_loss += VITAL_THRESHOLD_HP_PENALTY
+		total_loss += get_vital_penalty(&"hunger")
 		reasons.append(&"hunger")
 	if at_thirst <= THIRST_HP_LOSS_THRESHOLD:
-		total_loss += VITAL_THRESHOLD_HP_PENALTY
+		total_loss += get_vital_penalty(&"thirst")
 		reasons.append(&"thirst")
 	if at_temp <= BODY_TEMP_HP_LOSS_LOW:
 		total_loss += VITAL_THRESHOLD_HP_PENALTY
@@ -4208,13 +4334,18 @@ func compute_vital_threshold_hp_loss(at_hunger: int = hunger, at_thirst: int = t
 	}
 
 
+## 턴 종료 때 그 이유 하나로 잃는 체력
+func get_vital_penalty(reason: StringName) -> int:
+	return int(get_balance("starve_hp")) if reason == &"hunger" or reason == &"thirst" else VITAL_THRESHOLD_HP_PENALTY
+
+
 ## 하룻밤의 체력 변화 내역. 값은 밤사이 변화가 끝난 뒤의 상태이고, 출혈만 잠들 때의 체력으로 정한다.
 func _build_rest_report(ap: int, start_hp: int, at_hunger: int, at_thirst: int, at_temp: float, at_infection: int, frostbite: int) -> Dictionary:
 	var factors: Array[StringName] = []
 	var losses: Array[Dictionary] = []
 	for id: StringName in compute_vital_threshold_hp_loss(at_hunger, at_thirst, at_temp)["reasons"]:
 		factors.append(id)
-		losses.append({"id": id, "amount": VITAL_THRESHOLD_HP_PENALTY})
+		losses.append({"id": id, "amount": get_vital_penalty(id)})
 	if frostbite > 0:
 		factors.append(&"frostbite")
 		losses.append({"id": &"frostbite", "amount": frostbite})
@@ -4289,7 +4420,7 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	var body_shift: float = get_overnight_body_temp_shift(day - 1)
 	last_frostbite_loss = CrisisSystem.get_frostbite_loss(self, get_felt_temp(day - 1), day - 1)
 	camp_context = {} # 잠자리 정보는 그 밤에만 쓴다
-	var next_outdoor: float = clampf(outdoor_temp - DAILY_OUTDOOR_TEMP_DROP * float(_get_difficulty_int("outdoor_drop_pct")) / 100.0, MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
+	var next_outdoor: float = clampf(outdoor_temp - get_balance("daily_temp_drop") * float(_get_difficulty_int("outdoor_drop_pct")) / 100.0, MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
 	next_outdoor = maxf(next_outdoor, _get_thaw_temp())
 	if not is_equal_approx(next_outdoor, outdoor_temp):
 		outdoor_temp = next_outdoor
@@ -4383,6 +4514,9 @@ func get_felt_temp(at_day: int = day) -> float:
 
 
 func get_overnight_body_temp_shift(at_day: int = day) -> float:
+	# 모닥불 옆에서 자면 추위와 상관없이 체온이 오른다. 적어도 한파에 행동력 1로 잃는 만큼은 채운다
+	if bool(camp_context.get("campfire", false)) and body_temp <= DEFAULT_BODY_TEMP:
+		return minf(maxf(get_balance("sleep_fire_temp"), get_balance("cold_ap_drop")), DEFAULT_BODY_TEMP - body_temp)
 	var felt: float = get_felt_temp(at_day)
 	for row: Array in BODY_TEMP_DROP_TABLE:
 		if felt < float(row[0]):
@@ -4394,6 +4528,10 @@ func get_balance_default(key: String) -> float:
 	match key:
 		"trust_goal":
 			return float(_get_difficulty_int("trust_goal"))
+		"growth_cap":
+			return float(_get_difficulty_int("growth_max"))
+		"growth_cap_combat":
+			return float(_get_difficulty_int("combat_growth_max"))
 		"overtime_hp": # 행동력 없이 싸울 때 잃는 체력과 같아야, 싸우기 전에 무리하는 것이 공짜 이득이 되지 않는다
 			return float(get_zero_ap_hp_penalty())
 	return float(BALANCE_PARAMS[key]["default"])
@@ -4638,7 +4776,7 @@ func get_stat_growth_level(stat_name: String) -> int:
 
 
 func get_stat_growth_max(stat_name: String) -> int:
-	return _get_difficulty_int("combat_growth_max" if StatGrowth.COMBAT_STATS.has(stat_name) else "growth_max")
+	return int(get_balance("growth_cap_combat" if StatGrowth.COMBAT_STATS.has(stat_name) else "growth_cap"))
 
 
 ## 화면에 보일 성장 상태: {"level", "max", "exp", "needed"(더 오를 수 없으면 0), "today"}
@@ -4649,7 +4787,7 @@ func get_stat_growth(stat_name: String) -> Dictionary:
 		"level": level,
 		"max": limit,
 		"exp": int(stat_exp.get(stat_name, 0)),
-		"needed": StatGrowth.get_needed_exp(level) if level < limit else 0,
+		"needed": StatGrowth.get_needed_exp(level, self) if level < limit else 0,
 		"today": int(stat_exp_today.get(stat_name, 0)),
 	}
 
@@ -4660,16 +4798,22 @@ func gain_stat_exp(stat_name: String, amount: int) -> int:
 		return 0
 	var growth: Dictionary = get_stat_growth(stat_name)
 	var needed: int = int(growth["needed"])
-	var gained: int = mini(amount, StatGrowth.DAILY_EXP_CAP - int(growth["today"]))
+	var gained: int = mini(amount, int(get_balance("growth_daily_cap")) - int(growth["today"]))
 	if needed <= 0 or gained <= 0:
 		return 0
 	stat_exp_today[stat_name] = int(growth["today"]) + gained
 	stat_exp[stat_name] = int(growth["exp"]) + gained
 	if int(stat_exp[stat_name]) >= needed: # 하루 한도가 한 단계 몫보다 작아 한 번에 두 단계는 오르지 않는다
-		stat_exp[stat_name] = int(stat_exp[stat_name]) - needed if int(growth["level"]) + 1 < int(growth["max"]) else 0
+		stat_exp[stat_name] = maxi(0, int(stat_exp[stat_name]) - needed) if int(growth["level"]) + 1 < int(growth["max"]) else 0
 		set_base_stat(stat_name, get_base_stat(stat_name) + 1)
 		stat_grown.emit(stat_name, get_base_stat(stat_name))
 	return gained
+
+
+## 행동 하나(StatGrowth.ACTIONS)의 경험을 얻는다
+func gain_action_exp(action: StringName) -> int:
+	var spec: Dictionary = StatGrowth.get_action(action)
+	return gain_stat_exp(str(spec["stat"]), int(spec["exp"]))
 
 
 func _read_saved_exp(raw: Variant) -> Dictionary:
@@ -5114,7 +5258,12 @@ func can_wash_infection() -> bool:
 
 
 func get_shelter_defense() -> int:
-	return SHELTER_DEFENSE if has_shelter else 0
+	return (SHELTER_DEFENSE if has_shelter else 0) + (int(get_balance("camp_defense")) if at_camp else 0)
+
+
+## 생존자 캠프 칸에서는 사람들이 거들어 공격이 오른다
+func get_camp_attack() -> int:
+	return int(get_balance("camp_attack")) if at_camp else 0
 
 
 func set_has_shelter(enabled: bool) -> void:
@@ -5789,6 +5938,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	light_move_day = maxi(0, int(data.get("light_move_day", 0)))
 	has_shelter = next_has_shelter
 	by_fire = false
+	at_camp = false
 	overtime_day = maxi(0, int(saved_overtime[0]))
 	overtime_used = maxi(0, int(saved_overtime[1]))
 	overtime_streak = maxi(0, int(saved_overtime[2]))
@@ -6511,7 +6661,7 @@ func apply_sleep_rest_recovery(zone_info: Dictionary) -> Dictionary:
 	var requested_relief: int = maxi(0, int(zone_info.get("stress_relief", 0)))
 	var before_stress: int = stress
 	if stress >= StatGrowth.ROUGH_NIGHT_STRESS or not (is_safe or is_normal):
-		gain_stat_exp("willpower", StatGrowth.EXP_ROUGH_NIGHT)
+		gain_action_exp(&"rough_night")
 	if requested_relief > 0:
 		modify_stress(-requested_relief)
 	var actual_delta: int = stress - before_stress

@@ -229,7 +229,7 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"id": "snare",
 		"label": "덫",
 		"ingredients": ["rope", "scrap_metal"],
-		"default_durability": 4,
+		"default_durability": 1,
 		"tags": ["도구"],
 	},
 	&"bandage": {
@@ -406,7 +406,7 @@ const ITEM_EFFECTS: Dictionary = {
 	"syringe": {"category": &"medicine", "kind": &"medicine", "label": "주사기", "delta": {"hp": 30, "stress": 0, "hunger": 0, "thirst": 0, "infection": -25}},
 	"tent": {"category": &"general", "kind": &"facility", "label": "야영 텐트", "durability": 5},
 	"crowbar": {"category": &"tool", "kind": &"tool", "label": "지렛대", "durability": 30},
-	"snare": {"category": &"tool", "kind": &"tool", "label": "덫", "durability": 4},
+	"snare": {"category": &"tool", "kind": &"tool", "label": "덫", "durability": 1},
 	"lockpick": {"category": &"tool", "kind": &"tool", "label": "자물쇠따개", "durability": 5},
 	"torch": {"category": &"tool", "kind": &"tool", "label": "횃불", "durability": 4},
 	"knife": {"category": &"equipment", "kind": &"weapon", "label": "단검", "durability": 20},
@@ -1188,6 +1188,8 @@ func get_forage_block_reason(
 	if require_player_on_tile and coord != _hex_grid.player_coord:
 		return &"not_on_tile"
 
+	if TradeSystem.get_kind(_hex_grid, coord) == TradeSystem.CAMP:
+		return &"camp_tile" # 생존자 캠프 칸에서는 물물교환만 한다
 	var terrain: StringName = _hex_grid.get_terrain(coord)
 	if not is_terrain_forageable(terrain) and (_hex_grid.get_special_type(coord).is_empty() or _hex_grid.get_remaining_drop_count(coord) < 0):
 		return &"not_forageable"
@@ -1315,7 +1317,7 @@ func forage_at(
 
 	# 재방문 타일 채집 확률 판정 실패 시 AP와 흔적은 그대로 들지만 드롭 없음
 	if success_chance < 1.0 and _rng.randf() > success_chance:
-		_gain_stat_exp(state, "investigation", StatGrowth.EXP_FORAGE)
+		_gain_action_exp(state, &"forage")
 		infection_gain = _add_infection(state, infection_gain)
 		var miss_marks: Dictionary = _leave_search_marks(coord, traces_gain, state)
 		var miss_result: Dictionary = _make_result(false, &"nothing_found", coord, terrain, ap_cost, {}, traces_gain)
@@ -1362,7 +1364,7 @@ func forage_at(
 		if found_relic.is_empty():
 			found_relic = state.call("try_grant_random_relic", 1.0, _rng)
 
-	_gain_stat_exp(state, "investigation", StatGrowth.EXP_FORAGE)
+	_gain_action_exp(state, &"forage")
 	infection_gain = _add_infection(state, infection_gain)
 	var remaining_drops: int = -1
 	var tile_depleted: bool = false
@@ -1474,6 +1476,11 @@ func _add_infection(state: Node, amount: int) -> int:
 		return amount
 	state.call("modify_infection", amount)
 	return int(state.call("get_infection_gain", amount)) if state.has_method("get_infection_gain") else amount
+
+
+func _gain_action_exp(state: Node, action: StringName) -> void:
+	var spec: Dictionary = StatGrowth.get_action(action)
+	_gain_stat_exp(state, str(spec["stat"]), int(spec["exp"]))
 
 
 func _gain_stat_exp(state: Node, stat_name: String, amount: int) -> void:
@@ -1774,7 +1781,8 @@ func roll_accident(coord: Vector2i, action: StringName, game_state_override: Nod
 # ==============================================================================
 ## 숨기에 성공할 확률. 소리를 듣고 온 적이면 소리가 클수록 숨기 어렵다.
 func get_hide_chance(coord: Vector2i, noise_level: int = 0) -> float:
-	var chance: float = TRACKER_EVENT_HIDE_CHANCE + (float(NOISE_LEVELS[noise_level]["hide"]) if noise_level > 0 else 0.0)
+	var chance: float = _get_horde_value("horde_hide_pct", TRACKER_EVENT_HIDE_CHANCE * 100.0) / 100.0 + (float(NOISE_LEVELS[noise_level]["hide"]) if noise_level > 0 else 0.0)
+	chance -= float(traces) * _get_horde_value("horde_trace_pct", 0.0) / 100.0 # 흔적이 많을수록 숨기 어렵다
 	if _hex_grid != null and _hex_grid.has_tile(coord):
 		if _hex_grid.is_cover_tile(coord):
 			chance += TRACKER_EVENT_HIDE_COVER_BONUS
@@ -1783,11 +1791,16 @@ func get_hide_chance(coord: Vector2i, noise_level: int = 0) -> float:
 	return clampf(chance, 0.05, 0.95)
 
 
+func _get_horde_value(key: String, fallback: float) -> float:
+	var state: Node = _resolve_game_state(null)
+	return float(state.call("get_balance", key)) if state != null and state.has_method("get_balance") else fallback
+
+
 ## 맵 이벤트와 같은 형식의 선택지를 만든다 (safe = 숨기, risky = 방어 태세, smoke = 연막탄). event_id로 흔적을 따라온 적과 소리를 듣고 온 적을 나눈다.
 ## 적이 이미 다가오고 있으므로 숨기와 방어는 정신력이 모자라도 고를 수 있다.
 func build_tracker_event_offer(coord: Vector2i, event_id: StringName = TRACKER_EVENT_ID, game_state_override: Node = null, noise_level: int = 0) -> Dictionary:
 	var is_noise: bool = event_id == NOISE_EVENT_ID
-	var weakened_pct: int = roundi((1.0 - TRACKER_EVENT_DEFEND_ENEMY_HP_RATIO) * 100.0)
+	var weakened_pct: int = 100 - int(_get_horde_value("horde_defend_hp_pct", TRACKER_EVENT_DEFEND_ENEMY_HP_RATIO * 100.0))
 	return {
 		"triggered": true,
 		"reason": &"",
@@ -1804,9 +1817,9 @@ func build_tracker_event_offer(coord: Vector2i, event_id: StringName = TRACKER_E
 				"label": "방어 태세·대기",
 				"forced": true,
 				"effect": {"stress": TRACKER_EVENT_DEFEND_STRESS},
-				"chance": 1.0 - TRACKER_EVENT_DEFEND_COMBAT_CHANCE,
+				"chance": 1.0 - _get_horde_value("horde_defend_combat_pct", TRACKER_EVENT_DEFEND_COMBAT_CHANCE * 100.0) / 100.0,
 				"success": ["적이 1칸 접근"],
-				"fail": {"texts": ["전투(적 체력 -%d%%)" % weakened_pct]},
+				"fail": {"texts": ["전투(적 체력 -%d%%)" % weakened_pct, "선제 공격과 추가 전리품"]},
 			},
 			TRACKER_CHOICE_SMOKE: {
 				"label": "연막을 치고 빠져나간다",
@@ -1820,7 +1833,7 @@ func build_tracker_event_offer(coord: Vector2i, event_id: StringName = TRACKER_E
 				"effect": {"stress": TRACKER_EVENT_HIDE_STRESS},
 				"chance": get_hide_chance(coord, noise_level),
 				"success": ["지금은 들키지 않음"] if is_noise else ["적을 따돌림"],
-				"fail": {"texts": ["적과 전투"]},
+				"fail": {"texts": ["기습당해 전투"]},
 			},
 		}, _resolve_game_state(game_state_override)),
 	}
@@ -1907,7 +1920,7 @@ func resolve_tracker_event(choice: StringName, coord: Vector2i, game_state_overr
 		return {"ok": false, "reason": &"missing_materials", "event_id": event_id}
 	var is_defend: bool = choice_key == EVENT_CHOICE_RISKY
 	var roll: float = forced_roll if forced_roll >= 0.0 else _rng.randf()
-	var combat: bool = roll < TRACKER_EVENT_DEFEND_COMBAT_CHANCE if is_defend else roll >= get_hide_chance(coord, noise_level)
+	var combat: bool = roll < _get_horde_value("horde_defend_combat_pct", TRACKER_EVENT_DEFEND_COMBAT_CHANCE * 100.0) / 100.0 if is_defend else roll >= get_hide_chance(coord, noise_level)
 	if choice_key == TRACKER_CHOICE_SMOKE:
 		combat = false
 	var used_items: Array[String] = EventChoices.pay(meta, state)
@@ -1931,7 +1944,10 @@ func resolve_tracker_event(choice: StringName, coord: Vector2i, game_state_overr
 		"vital_deltas": {"hp": 0, "stress": int(meta["effect"]["stress"]), "hunger": 0, "thirst": 0, "infection": 0},
 		"combat_triggered": combat,
 		"approach_steps": 1 if is_defend and not combat else 0, # 전투면 같은 칸까지 들어오고, 숨기에 성공하면 제자리에 머문다
-		"enemy_hp_ratio": TRACKER_EVENT_DEFEND_ENEMY_HP_RATIO if is_defend else 1.0,
+		"enemy_hp_ratio": _get_horde_value("horde_defend_hp_pct", TRACKER_EVENT_DEFEND_ENEMY_HP_RATIO * 100.0) / 100.0 if is_defend else 1.0,
+		"first_strike": combat and is_defend,
+		"ambush": combat and not is_defend,
+		"loot_extra": int(_get_horde_value("horde_loot_extra", 1.0)) if combat and is_defend else 0,
 	}
 
 
@@ -2581,7 +2597,7 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 	if str(target_card.get("id", "")) == "radio_clue" and _hex_grid != null:
 		hints = SpecialTiles.get_facility_hints(_hex_grid)
 	if get_item_category(target_card) == ITEM_CATEGORY_MEDICINE:
-		_gain_stat_exp(state, "medicine", StatGrowth.EXP_MEDICINE)
+		_gain_action_exp(state, &"medicine")
 	card_used.emit(target_card.duplicate(true), effect.duplicate(true))
 	return {
 		"ok": true,
@@ -2993,6 +3009,8 @@ func resolve_map_event(
 	var traces_before: int = traces
 	add_traces(int(effect.get("traces", 0)), coord)
 
+	if not str(meta.get("grow_stat", "")).is_empty():
+		_gain_stat_exp(state, str(meta["grow_stat"]), int(meta.get("grow_exp", StatGrowth.EXP_CHECK_FAIL)))
 	var event_result: Dictionary = {
 		"triggered": true,
 		"ok": true,
@@ -3574,7 +3592,7 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		if cost > 0:
 			state.call("restore_ap", cost, true)
 		return {"ok": false, "reason": &"add_card_failed", "recipe_id": recipe_id}
-	_gain_stat_exp(state, "finesse", StatGrowth.EXP_CRAFT)
+	_gain_action_exp(state, &"craft")
 	return {
 		"ok": true,
 		"reason": &"",
@@ -3617,7 +3635,7 @@ func dismantle_deterministic_at(card_index: int, game_state_override: Node = nul
 				return {"ok": false, "reason": &"add_card_failed", "deterministic": true, "card_index": card_index}
 			added_outputs.append(out_copy)
 
-	_gain_stat_exp(state, "finesse", StatGrowth.EXP_DISMANTLE)
+	_gain_action_exp(state, &"dismantle")
 	return {
 		"ok": true,
 		"reason": &"",

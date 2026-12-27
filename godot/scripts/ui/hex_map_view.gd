@@ -13,6 +13,7 @@ signal move_rejected(coord: Vector2i, reason: StringName)
 signal motion_started
 signal motion_finished
 signal walk_stopped(reason: StringName) # 여러 칸을 걷다가 목적지 전에 멈춤
+signal status_mark_tapped(mark: StringName) # 상태 아이콘을 눌렀다. 이유는 HUD가 알려 준다
 
 const BoardMotion := preload("res://scripts/ui/board_motion.gd")
 const GoldenGlint := preload("res://scripts/ui/golden_glint.gd")
@@ -117,7 +118,13 @@ const COLOR_RISK_SAFE: Color = Color(0.45, 0.88, 0.55, 0.95)
 const COLOR_RISK_MEDIUM: Color = Color(0.96, 0.76, 0.32, 0.95)
 const COLOR_RISK_HIGH: Color = Color(0.96, 0.38, 0.34, 0.95)
 const COLOR_EVENT_HINT: Color = Color(1.0, 0.82, 0.32, 0.98)
-const COLOR_COVER_RING: Color = Color(0.36, 0.90, 0.56, 0.92)
+const HIDDEN_PIECE_ALPHA: float = 0.72 # 은신 중인 말은 살짝 비친다
+const STATUS_MARK_RADIUS: float = 0.17 # 상태 아이콘의 반지름 (hex_size에 대한 비율)
+const COLOR_STATUS_BACK: Color = Color(0.16, 0.12, 0.08, 0.88)
+const COLOR_STATUS_LEAF: Color = Color(0.55, 0.80, 0.42)
+const COLOR_STATUS_SHIELD: Color = Color(0.72, 0.82, 0.92)
+const COLOR_STATUS_EYE: Color = Color(0.95, 0.36, 0.28)
+const COLOR_GRASS: Color = Color(0.30, 0.52, 0.22, 0.95)
 const COLOR_ENEMY_TOKEN_BG: Color = Color(0.14, 0.06, 0.08, 0.92)
 const COLOR_ENEMY_PATH_CHASE: Color = Color(0.96, 0.30, 0.28, 0.92)
 const COLOR_ENEMY_PATH_PATROL: Color = Color(0.95, 0.72, 0.28, 0.86)
@@ -189,6 +196,7 @@ var grid: HexGrid = null
 var _game_state: Node = null
 var _has_selected_coord: bool = false
 var _selected_coord: Vector2i = Vector2i.ZERO
+var _status_hits: Array = [] # 지금 그린 상태 아이콘의 [가운데, 반지름, 상태]
 # GDD [UI-01]: 플레이어가 한 번 이상 밟았던 타일 기록 (현재 위치 제외 시 "이미 지나간 타일")
 var _visited_coords: Dictionary = {}
 var show_risk_markers: bool = false
@@ -845,6 +853,10 @@ func handle_pointer_release(local_pos: Vector2) -> Dictionary:
 		return {"action": &"drag", "dragged": true, "moved": false, "pan_offset": _pan_offset}
 	if grid == null:
 		return {"action": &"none", "dragged": false, "moved": false}
+	for hit: Array in _status_hits: # [가운데, 반지름, 상태]
+		if local_pos.distance_to(hit[0]) <= float(hit[1]) * 1.4:
+			status_mark_tapped.emit(hit[2])
+			return {"action": &"status", "dragged": false, "moved": false, "mark": hit[2]}
 	return handle_tile_tap(pixel_to_coord(local_pos))
 
 
@@ -1093,24 +1105,64 @@ func _draw() -> void:
 	_draw_noise_alert(origin)
 
 	# 시안 B 플레이어 미니어처 말 (황금 베이스 링 + 생존자 피규어)
+	_status_hits.clear()
 	if grid.has_tile(grid.player_coord) and not (is_motion_playing() and _motion.hides_player()):
 		var player_pos: Vector2 = origin + HexGrid.axial_to_pixel(grid.player_coord, hex_size)
-		if grid.has_method("is_player_in_cover") and bool(grid.call("is_player_in_cover")):
-			draw_arc(player_pos, hex_size * 0.42, 0.0, TAU, 24, COLOR_COVER_RING, 2.4, true)
+		var marks: Array[StringName] = grid.get_status_marks(grid.player_coord)
+		var is_hidden: bool = marks.has(&"hidden") or marks.has(&"smoke")
 		var p_piece_tex: Texture2D = _load_board_piece_texture(PLAYER_PIECE_PATH)
 		var p_ring_tex: Texture2D = _load_board_piece_texture(PLAYER_RING_PATH)
 		_draw_companions(player_pos)
 		if p_piece_tex != null:
-			_draw_board_miniature_piece(player_pos, p_piece_tex, p_ring_tex, hex_size * PLAYER_PIECE_SCALE, 1.0)
+			_draw_board_miniature_piece(player_pos, p_piece_tex, p_ring_tex, hex_size * PLAYER_PIECE_SCALE, HIDDEN_PIECE_ALPHA if is_hidden else 1.0)
 		else:
 			draw_circle(player_pos + Vector2(2.0, 4.0), hex_size * 0.28, COLOR_PLAYER_HALO)
 			draw_circle(player_pos, hex_size * 0.27, COLOR_PLAYER_OUTER)
 			draw_arc(player_pos, hex_size * 0.27, 0.0, TAU, 24, Color(0.42, 0.28, 0.12, 0.92), 1.8, true)
 			draw_circle(player_pos + Vector2(0.0, -hex_size * 0.04), hex_size * 0.15, COLOR_PLAYER_INNER)
 			draw_arc(player_pos + Vector2(0.0, -hex_size * 0.04), hex_size * 0.15, 0.0, TAU, 20, Color(0.38, 0.26, 0.14, 0.85), 1.4, true)
+		if is_hidden:
+			_draw_foot_grass(player_pos)
+		_draw_status_marks(player_pos, marks)
+	# 이동하려고 고른 칸에도 같은 아이콘을 보여 준다
+	if _has_selected_coord and _selected_coord != grid.player_coord and grid.has_tile(_selected_coord):
+		_draw_status_marks(origin + HexGrid.axial_to_pixel(_selected_coord, hex_size), grid.get_status_marks(_selected_coord))
 
 	if show_legend and font != null and is_inside_tree():
 		_draw_compact_legend(font)
+
+
+## 발치를 가리는 풀잎 몇 가닥
+func _draw_foot_grass(center: Vector2) -> void:
+	for i: int in range(7):
+		var x: float = (float(i) - 3.0) * hex_size * 0.09
+		var base: Vector2 = center + Vector2(x, hex_size * (0.34 - 0.012 * absf(float(i) - 3.0)))
+		var lean: float = hex_size * (0.05 if i % 2 == 0 else -0.04)
+		draw_line(base, base + Vector2(lean, -hex_size * (0.20 if i % 3 == 0 else 0.14)), COLOR_GRASS, maxf(1.5, hex_size * 0.035), true)
+
+
+## 칸의 오른쪽 위에 작은 동그라미 아이콘을 왼쪽으로 늘어놓는다.
+func _draw_status_marks(center: Vector2, marks: Array[StringName]) -> void:
+	var r: float = hex_size * STATUS_MARK_RADIUS
+	for i: int in range(marks.size()):
+		var at: Vector2 = center + Vector2(hex_size * 0.46 - float(i) * r * 2.1, -hex_size * 0.52)
+		_status_hits.append([at, r, marks[i]])
+		draw_circle(at, r, COLOR_STATUS_BACK)
+		match marks[i]:
+			&"noticed": # 눈
+				var lid: PackedVector2Array = PackedVector2Array()
+				for step: int in range(17):
+					var t: float = TAU * float(step) / 16.0
+					lid.append(at + Vector2(cos(t) * r * 0.72, sin(t) * r * 0.42))
+				draw_polyline(lid, COLOR_STATUS_EYE, maxf(1.2, r * 0.16), true)
+				draw_circle(at, r * 0.22, COLOR_STATUS_EYE)
+			&"hidden", &"smoke": # 나뭇잎
+				var tip: Vector2 = at + Vector2(r * 0.55, -r * 0.55)
+				var stem: Vector2 = at + Vector2(-r * 0.55, r * 0.55)
+				draw_colored_polygon(PackedVector2Array([stem, at + Vector2(-r * 0.38, -r * 0.22), at + Vector2(-r * 0.02, -r * 0.52), tip, at + Vector2(r * 0.52, r * 0.02), at + Vector2(r * 0.22, r * 0.38)]), COLOR_STATUS_LEAF)
+				draw_line(stem, tip, COLOR_STATUS_BACK, maxf(1.0, r * 0.12), true)
+			_: # 방패
+				draw_colored_polygon(PackedVector2Array([at + Vector2(-r * 0.55, -r * 0.55), at + Vector2(r * 0.55, -r * 0.55), at + Vector2(r * 0.5, r * 0.1), at + Vector2(0.0, r * 0.66), at + Vector2(-r * 0.5, r * 0.1)]), COLOR_STATUS_SHIELD)
 
 
 ## GDD v0.3.6: 맵에 표시될 가시 적(좀비·약탈꾼) 예상 이동경로 스펙을 반환한다.

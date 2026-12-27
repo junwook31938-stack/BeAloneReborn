@@ -24,8 +24,12 @@ const ROLL_KEYS: Dictionary = {"dc": [1, 15], "success_pct": [-1, 100]} # 판정
 ## 판정에 쓰는 스탯을 고르는 경로에서 쓸 수 있는 이름. 스탯 경로가 아니면 빈 배열. 빈 글은 "이벤트의 스탯을 그대로"라는 뜻이다.
 static func get_stat_options(path: String) -> Array:
 	var keys: PackedStringArray = path.split("/")
+	if keys.size() == 5 and keys[0] == "event" and keys[4] == "grow_stat" and not _get_choice(keys.slice(1)).is_empty():
+		return [""] + StatGrowth.STATS
 	if keys[-1] != "stat":
 		return []
+	if keys.size() == 3 and keys[0] == "growth" and StatGrowth.ACTIONS.has(StringName(keys[1])):
+		return StatGrowth.STATS
 	if keys.size() == 3 and keys[0] == "check" and ForagingSystem.EVENT_CHECKS.has(keys[1]):
 		return ForagingSystem.EVENT_STAT_LABELS.keys()
 	if keys.size() == 3 and keys[0] == "roll" and EventRolls.get_base().has(keys[1]):
@@ -50,7 +54,7 @@ static func get_default(path: String) -> Variant:
 	if parts[0] == "count":
 		return ForagingSystem.get_default_count_chance("%s/%s" % [keys[0], keys[1]], keys[2], int(keys[3]))
 	var tables: Dictionary = {
-		"event": ForagingSystem.MAP_EVENTS, "check": ForagingSystem.EVENT_CHECKS, "roll": EventRolls.get_base(), "forage": ForagingSystem.FORAGE_TABLE, "scaling": ForagingSystem.DAY_SCALING,
+		"growth": StatGrowth.ACTIONS, "event": ForagingSystem.MAP_EVENTS, "check": ForagingSystem.EVENT_CHECKS, "roll": EventRolls.get_base(), "forage": ForagingSystem.FORAGE_TABLE, "scaling": ForagingSystem.DAY_SCALING,
 		"enemy": DiceCombat.ENEMY_PRESETS, "enemy_share": HexGrid.ENEMY_SHARES, "gear": GameStateScript.GEAR_STATS, "item": ForagingSystem.get_item_deltas(),
 	}
 	tables.merge(LOOT_TABLES)
@@ -59,6 +63,8 @@ static func get_default(path: String) -> Variant:
 		return [] if value == null else (value as Array).map(func(entry: Variant) -> String: return entry["id"] if entry is Dictionary else entry)
 	if not get_stat_options(path).is_empty():
 		return "" if value == null else value
+	if value == null and keys[-1] == "grow_exp":
+		return StatGrowth.EXP_CHECK_FAIL
 	if value == null and keys[-1] == "success_pct":
 		return EventRolls.NO_FIXED_PCT
 	if value == null and keys[-1] == "reload_amount":
@@ -74,6 +80,8 @@ static func get_limits(path: String) -> Array:
 	var keys: PackedStringArray = parts.slice(1)
 	var last: String = parts[-1]
 	match [parts[0], keys.size()]:
+		["growth", 2]:
+			return [0, 50] if StatGrowth.ACTIONS.has(StringName(keys[0])) and last == "exp" else []
 		["event", 2]:
 			return [0, 200] if ForagingSystem.MAP_EVENTS.has(keys[0]) and last == "weight" else []
 		["event", 4], ["event", 5]:
@@ -146,6 +154,8 @@ static func _get_choice_limits(keys: PackedStringArray) -> Array:
 	if choice.is_empty():
 		return []
 	if keys.size() == 4:
+		if keys[3] == "grow_exp":
+			return [0, 50]
 		if keys[3] in ["items_any", "needs_any"]: # 1이면 목록 가운데 하나만 있으면 된다
 			return [0, 1]
 		if ROLL_KEYS.has(keys[3]): # 목표를 따로 갖지 않는 선택지는 "check/이벤트"의 값을 쓴다

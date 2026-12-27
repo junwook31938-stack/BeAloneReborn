@@ -2307,7 +2307,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert((hud2._ribbon_cells["infection"]["delta"] as Label).text != "+10" and hud2._left_panel.visible and hud2._top_bar_panel.visible, "배낭을 닫으면 미리보기가 지워지고 보드 패널이 복원되어야 함")
 	# 32) 배치 3: 하단 버튼 순서, X 닫기 버튼(잠금 모달 제외), 60/30% 색 임계치, 시작 시 패널 노출 기본값
 	assert(hud2.show_log_bar_on_start and hud2.show_tile_inspector_on_start, "로그 바·타일 정보창 시작 노출 기본값은 true여야 함")
-	assert(hud2._dock_row.get_children() == [hud2._backpack_button, hud2._dock_divider, hud2._action_bar, hud2._action_page_button, hud2._dock_tent_button, hud2._dock_end_turn_button, hud2._overtime_button], "하단은 가방/구분선/행동/더 보기/텐트/턴 종료/무리하기 순서여야 함")
+	assert(hud2._dock_row.get_children() == [hud2._backpack_button, hud2._dock_divider, hud2._action_bar, hud2._action_page_button, hud2._dock_tent_button, hud2._overtime_button, hud2._dock_end_turn_button], "하단은 가방/구분선/행동/더 보기/텐트/무리하기/턴 종료 순서여야 함")
 	var bag_style: StyleBoxFlat = hud2._backpack_button.get_theme_stylebox("normal")
 	var card_style: StyleBoxFlat = hud2._forage_button.get_theme_stylebox("normal")
 	assert(bag_style.bg_color.get_luminance() < card_style.bg_color.get_luminance() - 0.3 and bag_style.corner_radius_top_left > card_style.corner_radius_top_left, "가방은 행동 카드와 색과 모양이 달라야 함")
@@ -2427,7 +2427,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	# 36) V2-11: 난이도 프리셋 수치·팝업 연동·세이브 왕복·구버전 폴백
 	assert(gs.get_difficulty() == &"normal" and gs.max_ap == 4 and gs.target_survival_days == 50 and forage.traces_limit == 6, "기본 난이도는 보통이어야 함")
 	# [난이도, AP, 목표, 임계치, AP 0 패널티, AP 10 소모 시 허기·갈증, 외기 하강, 5일차 적 상한, 기준 적(체력 20·공격 5)]
-	for row: Array in [[&"easy", 5, 35, 7, 10, 12, 18, 0.7, 7, 14, 4], [&"normal", 4, 50, 6, 20, 20, 30, 1.0, 10, 20, 5], [&"hardcore", 4, 70, 5, 30, 28, 42, 1.5, 13, 26, 7]]: # 하드코어의 후반 배율은 69번에서 본다
+	for row: Array in [[&"easy", 5, 35, 7, 10, 12, 18, 0.35, 7, 14, 4], [&"normal", 4, 50, 6, 20, 20, 30, 0.5, 10, 20, 5], [&"hardcore", 4, 70, 5, 30, 28, 42, 0.75, 13, 26, 7]]: # 하드코어의 후반 배율은 69번에서 본다
 		hud2.open_main_menu(TEST_SAVE_PATH)
 		hud2.request_new_game_from_menu()
 		assert(hud2._new_game_difficulty == &"normal", "팝업 기본 선택은 보통이어야 함")
@@ -2751,7 +2751,7 @@ func _test_fixed_ribbon_and_action_rows(gs_script: GDScript, hud_script: GDScrip
 	gs.add_card({"id": "branch"}, true)
 	gs.add_card({"id": "branch"}, true)
 	hud.refresh_from_state()
-	assert(hud.get_action_order() == (["forage", "campfire", "collect_water", "cross"] as Array[String]) and not hud._action_page_button.visible, "할 수 있게 된 행동이 앞으로 와야 함: %s %s" % [hud.get_action_order(), hud._action_rows["campfire"]["reason"]])
+	assert(hud.get_action_order() == (["forage", "collect_water", "campfire", "cross"] as Array[String]) and not hud._action_page_button.visible, "할 수 있게 돼도 자리는 그대로여야 함: %s %s" % [hud.get_action_order(), hud._action_rows["campfire"]["reason"]])
 	for action_id: String in hud._action_rows:
 		hud._set_action_shown(action_id, true)
 	hud._layout_action_bar()
@@ -3916,6 +3916,7 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 		shifts.append(snappedf(gs.get_overnight_body_temp_shift(), 0.01))
 	assert(str(shifts) == "[0.0, -0.1, -0.2, -0.45, -0.7, -0.2, -0.2, 0.0]", "체온 변화 불일치: %s" % [shifts])
 	gs.reset_state(false)
+	gs.camp_context = {}
 	gs.set_body_temp(35.0)
 	gs.advance_day(false)
 	assert(is_equal_approx(gs.body_temp, 35.3), "따뜻한 밤에는 체온이 돌아와야 함")
@@ -4917,7 +4918,7 @@ func _test_trap_and_swamp(gs_script: GDScript, hud_script: GDScript) -> void:
 	map.motion_enabled = true
 	var report: Dictionary = hud._advance_map_enemies_on_turn_end()
 	var hit: Dictionary = report["moved"][0]["trap"]
-	assert(report["moved"][0]["to"] == Vector2i(1, 0) and int(hit["damage"]) == HexGrid.TRAP_DAMAGE and grid.get_tile_trap(Vector2i(1, 0)) == 3, "들개는 덫을 밟고 멈춰야 함")
+	assert(report["moved"][0]["to"] == Vector2i(1, 0) and int(hit["damage"]) == HexGrid.TRAP_DAMAGE and grid.get_tile_trap(Vector2i(1, 0)) == 0, "들개는 덫을 밟고 멈춰야 함")
 	assert(map.is_motion_playing(), "시야 안에서 밟으면 움직임을 보여 줘야 함")
 	var motion = map._motion
 	var swings: Array[float] = []
@@ -5297,7 +5298,7 @@ func _test_hunting(gs_script: GDScript, hud_script: GDScript) -> void:
 	while HuntingSystem.pass_night(grid, night).get("event", &"") != &"caught":
 		grid.animal_trail["last_day"] = night + 5
 		night += 1
-	assert(grid.get_tile_trap(snare) == 1 and grid.get_tile_summary(snare)["animal"]["state"] == &"caught", "덫이 한 번 쓰이고 동물이 보여야 함")
+	assert(grid.get_tile_trap(snare) == 0 and grid.get_tile_summary(snare)["animal"]["state"] == &"caught", "덫이 한 번 쓰이고 동물이 보여야 함")
 	var saved: Dictionary = JSON.parse_string(JSON.stringify(grid.export_tile_progress()))
 	var loaded = HexGrid.new(gs)
 	assert(loaded.import_tile_progress(saved) and loaded.animal_trail == grid.animal_trail and loaded.next_trail_day == grid.next_trail_day, "발자국은 저장되어야 함")
@@ -5717,7 +5718,7 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 	var hud = board["hud"]
 	grid.dynamic_expansion_enabled = false
 
-	# 일정: 10일마다 떼가 오고, 홀수 번째 떼가 물러간 뒤 15일, 35일, 55일에 한파가 온다. 모두 3일 전부터 예고하고 목표 날짜와 그 뒤에는 오지 않는다
+	# 일정: 10일마다 떼가 오고, 15일마다 4일짜리 한파가 온다. 모두 3일 전부터 예고하고 목표 날짜와 그 뒤에는 오지 않는다
 	for difficulty: StringName in gs_script.DIFFICULTY_IDS:
 		gs.set_difficulty(difficulty)
 		var starts: Dictionary = {}
@@ -5731,15 +5732,14 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 					starts[day] = crisis["kind"]
 			before_crisis = crisis
 		var expected: Dictionary = {}
-		for day: int in range(10, gs.target_survival_days, 5):
-			if day % 10 == 0:
-				expected[day] = CrisisSystem.HORDE
-			elif day % 20 == 15:
-				expected[day] = CrisisSystem.COLD_WAVE
+		# 한파와 겹치는 30일, 60일의 떼는 한파가 끝난 다음 날로 밀린다
+		for row: Array in [[10, "H"], [15, "C"], [20, "H"], [30, "C"], [35, "H"], [40, "H"], [45, "C"], [50, "H"], [60, "C"], [65, "H"]]:
+			if row[0] < gs.target_survival_days:
+				expected[row[0]] = CrisisSystem.HORDE if row[1] == "H" else CrisisSystem.COLD_WAVE
 		assert(starts == expected, "%s 위기 일정 불일치: %s" % [difficulty, starts])
 
 	# 한파: 낮에 보이는 외기와 밤의 체온이 함께 내려가고, 대비하지 않은 밤에만 체력을 잃는다. 끝나면 원래 외기로 돌아온다
-	for row: Array in [[&"easy", 2, 5], [&"normal", 2, 8], [&"hardcore", 3, 12]]:
+	for row: Array in [[&"easy", 4, 5], [&"normal", 4, 8], [&"hardcore", 4, 12]]:
 		for prepared: bool in [false, true]:
 			_start_crisis_run(board, row[0], CrisisSystem.COLD_WAVE, 14)
 			assert(is_equal_approx(gs.get_vitals()["outdoor_temp"], gs.outdoor_temp), "예고 중에는 외기가 그대로여야 함")
@@ -6137,10 +6137,10 @@ func _test_art_paths(gs_script: GDScript) -> void:
 func _test_stat_growth(gs_script: GDScript, hud_script: GDScript) -> void:
 	var gs: Node = gs_script.new()
 	gs.reset_state(false)
-	assert(gs.gain_stat_exp("strength", 100) == StatGrowth.DAILY_EXP_CAP and gs.gain_stat_exp("strength", 1) == 0, "하루에 얻는 경험에는 한도가 있어야 함")
+	assert(gs.gain_stat_exp("strength", 100) == int(gs.get_balance("growth_daily_cap")) and gs.gain_stat_exp("strength", 1) == 0, "하루에 얻는 경험에는 한도가 있어야 함")
 	gs.advance_day()
 	assert(gs.gain_stat_exp("strength", 1) == 1, "날이 바뀌면 다시 쌓여야 함")
-	var limits: Dictionary = {&"easy": [3, 3], &"normal": [2, 2], &"hardcore": [1, 2]}
+	var limits: Dictionary = {&"easy": [3, 3], &"normal": [3, 3], &"hardcore": [1, 2]}
 	for difficulty: StringName in limits:
 		gs.set_difficulty(difficulty)
 		gs.reset_state(false)
@@ -6158,7 +6158,7 @@ func _test_stat_growth(gs_script: GDScript, hud_script: GDScript) -> void:
 			assert(days[i] - days[i - 1] > days[i - 1] - days[i - 2], "오를수록 더 많은 행동이 필요해야 함")
 	gs.set_difficulty(&"normal")
 	gs.reset_state(false)
-	gs.stat_exp = {"medicine": 14}
+	gs.stat_exp = {"medicine": 29}
 	assert(gs.gain_stat_exp("medicine", 3) == 3 and gs.get_base_stat("medicine") == 3 and gs.stat_exp["medicine"] == 2, "남은 경험은 다음 단계로 넘어가야 함")
 	var restored: Node = gs_script.new()
 	assert(restored.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict()))), "성장 저장 불러오기 실패")
@@ -6197,7 +6197,7 @@ func _test_stat_growth(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(gs.stat_exp.get("agility", 0) == StatGrowth.EXP_CHECK_FAIL, "실패한 판정도 경험을 줘야 함")
 
 	# 전투에서 얻은 경험은 전투가 끝날 때 반영되고, 알림은 전투 창을 닫은 뒤에 뜬다
-	gs.stat_exp["strength"] = 14
+	gs.stat_exp["strength"] = 29
 	gs.stat_exp_today.clear()
 	hud.start_manual_combat([{"preset": &"zombie", "hp": 1, "max_hp": 1}], false, "성장 검사", 5)
 	hud._active_combat_session.set_forced_rolls([6, 1, 6])
@@ -6374,7 +6374,7 @@ func _test_rest_recovery(gs_script: GDScript, hud_script: GDScript) -> void:
 	for row: Array in [
 		[&"easy", 0, {}, 5], [&"easy", 5, {}, 20], [&"normal", 0, {}, 3], [&"normal", 4, {}, 11], [&"hardcore", 0, {}, 1], [&"hardcore", 4, {}, 5],
 		[&"normal", 0, {"hp": 25}, -3], [&"normal", 4, {"hp": 25}, 5], [&"hardcore", 4, {"hp": 25}, -1], [&"normal", 0, {"hp": 2}, -1],
-		[&"normal", 4, {"hunger": 10}, -4], [&"normal", 4, {"hunger": 10, "thirst": 10}, -8], [&"normal", 4, {"body_temp": 34.0}, -4],
+		[&"normal", 4, {"hunger": 0}, -8], [&"normal", 4, {"hunger": 0, "thirst": 0}, -16], [&"normal", 4, {"body_temp": 34.0}, -4],
 		[&"normal", 4, {"infection": 30}, 8], [&"normal", 4, {"infection": 50}, 6], [&"normal", 4, {"infection": 70}, -5], [&"normal", 4, {"stress": 70}, 8],
 		[&"normal", 4, {"hp": 95}, 5],
 	]:
@@ -7978,7 +7978,7 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.reset_state(false)
 	hud.refresh_from_state()
 	var full_ap: int = gs.max_ap
-	assert(hud._overtime_button.visible and not hud._overtime_button.disabled and hud._overtime_button.get_index() == hud._dock_end_turn_button.get_index() + 1 and not hud.get_action_order().has("overtime"), "무리하기는 행동 줄이 아니라 턴 종료 오른쪽에 늘 있어야 함")
+	assert(hud._overtime_button.visible and not hud._overtime_button.disabled and hud._overtime_button.get_index() == hud._dock_end_turn_button.get_index() - 1 and not hud.get_action_order().has("overtime"), "무리하기는 행동 줄이 아니라 턴 종료 왼쪽에 늘 있어야 함")
 	assert(bool(hud.trigger_overtime()["ok"]) and gs.current_ap == full_ap + 1 and gs.hp == 80 and hud._dock_ap_label.text == "%d/%d AP" % [full_ap + 1, full_ap], "행동력이 가득해도 하나 더 얻어야 함")
 	gs.restore_ap(1)
 	assert(gs.current_ap == full_ap + 1, "다른 회복이 넘긴 행동력을 깎거나 더 늘리면 안 됨")

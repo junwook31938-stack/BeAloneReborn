@@ -100,6 +100,8 @@ func show_tab(tab: String) -> void:
 		if spec["tab"] == tab:
 			_add_number(_body, _t("ui.dev.%s" % key, key), key, _hud.get_balance_default(key), float(spec["step"]))
 	match tab:
+		"survival":
+			_build_growth_rows()
 		"event":
 			_build_event_tab()
 		"loot":
@@ -153,6 +155,9 @@ func _build_event_tab() -> void:
 				_add_table_number(_t(spec[1], spec[2]), "event", events, base + spec[0], 100.0, grid)
 		_add_item_counts(_t("ui.dev.items", "쓰는 물건"), "event/%s/choices/%s/items" % [id, choice], meta.get("items", {}))
 		_add_item_counts(_t("ui.dev.needs", "필요한 물건"), "event/%s/choices/%s/needs" % [id, choice], meta.get("needs", {}))
+		var grow: String = "event/%s/choices/%s/grow_" % [id, choice]
+		_add_stat_picker(grow + "stat", _t("ui.dev.choice_grow_stat", "고르면 오르는 스탯"))
+		_add_number(_body, _t("ui.dev.choice_grow_exp", "고르면 얻는 경험"), grow + "exp", StatGrowth.EXP_CHECK_FAIL, 1.0)
 		var reward: Dictionary = meta.get("reward", {})
 		_add_item_list(_t("ui.dev.cards", "모두 얻는 물건"), "event/%s/choices/%s/reward/cards" % [id, choice], reward.get("cards", []))
 		_add_item_list(_t("ui.dev.pool", "이 중 하나"), "event/%s/choices/%s/reward/pool" % [id, choice], reward.get("pool", []))
@@ -210,7 +215,18 @@ func _add_roll_editor(base: String, get_offer: Callable, choice: StringName) -> 
 	refresh.call()
 
 
-func _add_stat_picker(path: String) -> void:
+## 행동마다 오르는 스탯과 경험
+func _build_growth_rows() -> void:
+	_add_heading(_t("ui.dev.growth_actions", "행동별 성장"))
+	for action: StringName in StatGrowth.ACTIONS:
+		var spec: Dictionary = StatGrowth.ACTIONS[action]
+		_add_info(tr(str(spec["label"])))
+		_add_stat_picker("growth/%s/stat" % action, _t("ui.dev.growth_stat", "오르는 스탯"))
+		var path: String = "growth/%s/exp" % action
+		_add_number(_body, _t("ui.dev.growth_exp", "경험"), path, int(spec["exp"]), 1.0)
+
+
+func _add_stat_picker(path: String, label: String = "") -> void:
 	var stats: Array = TuningRanges.get_stat_options(path)
 	var default_value: String = TuningRanges.get_default(path)
 	var current: String = _get_value(path, default_value)
@@ -218,10 +234,10 @@ func _add_stat_picker(path: String) -> void:
 	option.name = "Stat_%s" % path.replace("/", "_")
 	option.size_flags_horizontal = Control.SIZE_SHRINK_END
 	for stat: String in stats:
-		option.add_item(_get_stat_name(stat))
+		option.add_item(_t("ui.dev.growth_none", "없음") if stat.is_empty() and path.ends_with("/grow_stat") else _get_stat_name(stat))
 	option.select(stats.find(current))
 	option.item_selected.connect(func(index: int) -> void: _store(path, stats[index], default_value))
-	_add_labeled_row(_t("ui.dev.roll_stat", "판정에 쓰는 스탯"), current != default_value).add_child(option)
+	_add_labeled_row(label if not label.is_empty() else _t("ui.dev.roll_stat", "판정에 쓰는 스탯"), current != default_value).add_child(option)
 
 
 func _get_stat_name(stat: String) -> String:

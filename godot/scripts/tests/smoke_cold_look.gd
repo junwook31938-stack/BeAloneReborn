@@ -23,13 +23,13 @@ func _initialize() -> void:
 func _test_phases() -> void:
 	var gs: Node = _gs_script.new()
 	gs.reset_state(false)
-	for row: Array in [[&"easy", 2], [&"normal", 2], [&"hardcore", 3]]:
+	for row: Array in [[&"easy", 4], [&"normal", 4], [&"hardcore", 4]]:
 		gs.set_difficulty(row[0])
 		var starts: Array[int] = []
 		for day: int in range(1, gs.target_survival_days + 3):
 			gs.day = day
 			var expected: ColdLook.Phase = ColdLook.Phase.NONE
-			for start: int in [15, 35, 55]:
+			for start: int in [15, 30, 45, 60]:
 				if start >= gs.target_survival_days:
 					continue
 				if day == start:
@@ -131,9 +131,9 @@ func _test_map_and_hud() -> void:
 	await _wait_draw()
 	assert(map._cold_look.get_flake_count() == 0 and map.modulate != Color.WHITE, "연출을 줄이면 눈발만 멈추고 색은 남아야 함")
 	hud.set_reduce_motion(false)
-	await _show(gs, hud, map, 17)
+	await _show(gs, hud, map, 19)
 	assert(map._cold_look.get_flake_count() == 0 and map.modulate == Color.WHITE and map._cold_phase == ColdLook.Phase.THAW and map._snow_atlas != null and not hud._top_snow_icon.visible, "끝난 다음 날에는 녹는 눈만 남아야 함")
-	await _show(gs, hud, map, 18)
+	await _show(gs, hud, map, 20)
 	assert(map._cold_phase == ColdLook.Phase.NONE and map._snow_atlas == null and map._cold_look.get_child_count() == 0, "그다음 날에는 모두 사라져야 함")
 	for node: Node in [hud, map, gs]:
 		node.free()

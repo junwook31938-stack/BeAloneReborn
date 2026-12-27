@@ -55,6 +55,7 @@ const MARSH_STUCK_TYPES: Array[StringName] = [&"zombie"]
 const MARSH_SINK_TURNS: int = 2 # 습지에 빠진 뒤 이만큼 턴이 끝나면 가라앉아 사라진다
 const TRAP_DAMAGE: int = 8
 const TRAP_BREAKER_TYPE: StringName = &"infected_brute" # 밟은 덫을 부순다
+const CAMP_SHY_TYPES: Array[StringName] = [&"raider", &"scavenger"] # 생존자 캠프 사람들과는 싸우려 하지 않는다
 # 플레이어를 한 번 보면 시야를 벗어나도 끝까지 쫓는 적 (member의 hunting이 true)
 const HUNTER_TYPE: StringName = &"armored_stalker"
 const HUNT_SEARCH_STEPS: int = 24
@@ -520,6 +521,28 @@ func is_cover_tile(coord: Vector2i) -> bool:
 
 func is_player_in_cover() -> bool:
 	return is_cover_tile(player_coord)
+
+
+## 칸 위에 작은 아이콘으로 알리는 상태. 들킴(noticed), 은신(hidden·smoke), 안전(camp·shelter). 평소에는 비어 있다.
+## 들킴은 플레이어 칸에만 있고, 눈에 보이는 적만 센다.
+func get_status_marks(coord: Vector2i) -> Array[StringName]:
+	var marks: Array[StringName] = []
+	if not has_tile(coord) or get_visibility(coord) == VisibilityState.UNEXPLORED:
+		return marks
+	var is_noticed: bool = coord == player_coord and get_hostile_entities().any(func(entry: Dictionary) -> bool:
+		return get_visibility(entry["coord"]) == VisibilityState.VISIBLE and not is_ignored_at_camp(entry["entity"]) \
+			and (is_hunting(entry["entity"]) or is_player_noticed_by(entry["entity"], entry["coord"])))
+	if is_noticed:
+		marks.append(&"noticed")
+	elif is_in_smoke(coord):
+		marks.append(&"smoke")
+	elif is_cover_tile(coord):
+		marks.append(&"hidden")
+	if TradeSystem.get_kind(self, coord) == TradeSystem.CAMP:
+		marks.append(&"camp")
+	elif is_shelter_tile(coord):
+		marks.append(&"shelter")
+	return marks
 
 
 ## 플레이어 칸에 연막을 친다. 이번 턴에 이 칸에 있으면 찾지 못하고, 쫓아오던 적은 갈 곳을 잊는다.
@@ -1220,11 +1243,12 @@ func _spring_trap(coord: Vector2i, ent: Dictionary) -> Dictionary:
 		return {}
 	var members: Array[Dictionary] = get_entity_members(ent)
 	var is_broken: bool = members.any(func(member: Dictionary) -> bool: return StringName(str(member["type"])) == TRAP_BREAKER_TYPE)
-	var uses_left: int = 0 if is_broken else uses - 1
+	var uses_left: int = 0 # 덫은 한 번 쓰이면 사라진다
+	var damage: int = get_trap_damage()
 	(_tiles[coord] as Dictionary)["trap"] = uses_left
 	var victim: Dictionary = members[0]
 	var max_hp: int = DiceCombat.get_enemy_max_hp(StringName(str(victim["type"])), _get_current_day(), _resolve_game_state(null))
-	victim["hp_damage"] = int(victim.get("hp_damage", 0)) + TRAP_DAMAGE
+	victim["hp_damage"] = int(victim.get("hp_damage", 0)) + damage
 	if get_visibility(coord) == VisibilityState.VISIBLE:
 		_discover("trap:%s" % (TRAP_BREAKER_TYPE if is_broken else victim["type"]))
 	var hp_left: int = maxi(0, max_hp - int(victim["hp_damage"]))
@@ -1233,7 +1257,7 @@ func _spring_trap(coord: Vector2i, ent: Dictionary) -> Dictionary:
 		if members.is_empty() and get_visibility(coord) == VisibilityState.VISIBLE:
 			SightingSystem.forget(self, ent)
 	return {
-		"coord": coord, "damage": TRAP_DAMAGE, "hp_left": hp_left, "max_hp": max_hp, "killed": hp_left <= 0,
+		"coord": coord, "damage": damage, "hp_left": hp_left, "max_hp": max_hp, "killed": hp_left <= 0,
 		"uses_left": uses_left, "broken": is_broken, "victim": victim, "entity": build_entity_group(members, ent),
 	}
 
@@ -1563,6 +1587,8 @@ func approach_player(enemy_coord: Vector2i, steps: int) -> Vector2i:
 	last_approach_trap = {}
 	var ent: Dictionary = get_hostile_entity_at(enemy_coord)
 	var mobile: Array[Dictionary] = _get_mobile_members(enemy_coord, ent)
+	if is_ignored_at_camp(build_entity_group(mobile)):
+		return enemy_coord
 	if mobile.is_empty():
 		return enemy_coord
 	var stuck: Array[Dictionary] = _get_stuck_members(enemy_coord, ent)
@@ -1715,6 +1741,8 @@ func _plan_enemy_turn_path(coord: Vector2i, ent: Dictionary, occupied: Dictionar
 	var mobile: Array[Dictionary] = _get_mobile_members(coord, ent)
 	if mobile.is_empty():
 		return path # 습지에 빠져 움직이지 못한다
+	if is_ignored_at_camp(build_entity_group(mobile)):
+		return path
 	var avoid_trap: bool = avoids_trap(build_entity_group(mobile))
 	var can_get_stuck: bool = mobile.any(func(member: Dictionary) -> bool: return MARSH_STUCK_TYPES.has(StringName(str(member["type"]))))
 	var group: Dictionary = build_entity_group(mobile)
@@ -1747,10 +1775,20 @@ func _plan_enemy_turn_path(coord: Vector2i, ent: Dictionary, occupied: Dictionar
 	return path
 
 
+func get_trap_damage() -> int:
+	var state: Node = _resolve_game_state(null)
+	return int(state.call("get_balance", "trap_damage")) if state != null and state.has_method("get_balance") else TRAP_DAMAGE
+
+
+## 생존자 캠프에 있으면 사람 적은 건드리지 않는다. 장갑 추적자와 사람이 아닌 적이 섞인 무리는 다가온다.
+func is_ignored_at_camp(ent: Dictionary) -> bool:
+	return not ent.is_empty() and TradeSystem.get_kind(self, player_coord) == TradeSystem.CAMP and get_entity_members(ent).all(func(member: Dictionary) -> bool: return CAMP_SHY_TYPES.has(StringName(str(member["type"]))))
+
+
 func _would_trap_kill(coord: Vector2i, ent: Dictionary) -> bool:
 	if avoids_trap(ent) or int(ent.get("count", 1)) > 1:
 		return false
-	return int(ent.get("hp_damage", 0)) + TRAP_DAMAGE >= DiceCombat.get_enemy_max_hp(StringName(str(ent.get("type", ""))), _get_current_day(), _resolve_game_state(null))
+	return int(ent.get("hp_damage", 0)) + get_trap_damage() >= DiceCombat.get_enemy_max_hp(StringName(str(ent.get("type", ""))), _get_current_day(), _resolve_game_state(null))
 
 
 ## 덫을 알아보는 적은 그 칸을 막힌 칸으로 본다. 플레이어가 서 있는 칸은 덫을 피해 돌아 들어와 공격한다.
@@ -1978,6 +2016,8 @@ func sync_shelter_state(game_state_override: Node = null) -> bool:
 	var sheltered: bool = is_shelter_tile(player_coord)
 	var state: Node = _resolve_game_state(game_state_override)
 	_sync_fire_state(state)
+	if state != null:
+		state.set("at_camp", TradeSystem.get_kind(self, player_coord) == TradeSystem.CAMP)
 	if state != null and state.has_method("set_has_shelter"):
 		state.call("set_has_shelter", sheltered)
 	return sheltered
