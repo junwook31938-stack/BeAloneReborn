@@ -805,7 +805,7 @@ func roll_check(
 		tool_bonus = int(options["tool_bonus"])
 		tool_source = str(options.get("tool_source", "도구"))
 	elif options.has("bonus_items"):
-		var best: Dictionary = _find_best_bonus_item(state, options["bonus_items"] as Dictionary)
+		var best: Dictionary = find_best_bonus_item(state, options["bonus_items"] as Dictionary)
 		tool_bonus = int(best.get("bonus", 0))
 		tool_source = str(best.get("id", ""))
 	elif state != null and state.has_method("get_cards"):
@@ -886,16 +886,17 @@ func roll_check(
 
 
 ## 배낭과 장착 칸에서 보정이 가장 큰 아이템 하나를 고른다 (여러 개를 가져도 겹치지 않는다).
-static func _find_best_bonus_item(state: Node, bonus_items: Dictionary) -> Dictionary:
+static func find_best_bonus_item(state: Node, bonus_items: Dictionary) -> Dictionary:
 	if state == null or not state.has_method("get_cards"):
 		return {}
 	var owned: Array = (state.call("get_cards") as Array).duplicate()
 	if state.has_method("get_equipped_items"):
 		owned.append_array((state.call("get_equipped_items") as Dictionary).values())
 	var best: Dictionary = {}
-	for item_id: String in bonus_items:
-		if int(bonus_items[item_id]) > int(best.get("bonus", 0)) and not _detect_matching_card(owned, [item_id]).is_empty():
-			best = {"id": item_id, "bonus": int(bonus_items[item_id])}
+	var bonuses: Dictionary = ItemKinds.expand_bonus(bonus_items)
+	for item_id: String in bonuses:
+		if int(bonuses[item_id]) > int(best.get("bonus", 0)) and not _detect_matching_card(owned, [item_id]).is_empty():
+			best = {"id": item_id, "bonus": int(bonuses[item_id])}
 	return best
 
 

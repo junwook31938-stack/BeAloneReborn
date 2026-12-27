@@ -22,10 +22,15 @@ static func get_base() -> Dictionary:
 		(_base[EndingSystem.EVENT_SURVIVORS] as Dictionary).erase("dc")
 		for species: StringName in HuntingSystem.SPECIES:
 			var spec: Dictionary = HuntingSystem.SPECIES[species]
-			_base[StringName(HUNT_PREFIX + species)] = {"title": "%s 발견" % spec["label"], "stat": HuntingSystem.HUNT_STAT, "dc": spec["dc"], "items": HuntingSystem.HUNT_ITEMS}
+			_base[StringName(HUNT_PREFIX + species)] = {"title": "%s 발견" % spec["label"], "stat": HuntingSystem.HUNT_STAT, "dc": spec["dc"], "items": spec["items"]}
 		for type: StringName in SpecialTiles.DEEP_DROPS:
 			_base[StringName(DEEP_PREFIX + type)] = {"title": SpecialTiles.TYPES[type]["label"], "stat": STAT_AUTO, "dc": SpecialTiles.TYPES[type]["dc"], "items": SpecialTiles.DEEP_BONUS_ITEMS}
 	return _base
+
+
+## 표에 없는 판정 하나의 지금 값
+static func get_roll(id: StringName) -> Dictionary:
+	return Tuning.table("roll", get_base())[id]
 
 
 ## 고를 수 있는 스탯. auto는 심층 수색에만 있다.
@@ -36,7 +41,7 @@ static func get_stats(id: StringName) -> Array:
 
 ## 표에 없는 판정의 roll_check() 설정
 static func build(id: StringName, state: Node, label: String) -> Dictionary:
-	var roll: Dictionary = Tuning.table("roll", get_base())[id]
+	var roll: Dictionary = get_roll(id)
 	var stat: String = str(roll["stat"])
 	if stat == STAT_AUTO:
 		stat = "finesse" if int(state.call("get_effective_stat", "finesse")) > int(state.call("get_effective_stat", "investigation")) else "investigation"

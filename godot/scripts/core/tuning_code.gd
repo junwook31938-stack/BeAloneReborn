@@ -4,8 +4,14 @@ extends RefCounted
 ## 받은 코드는 믿지 않는다. 글자가 빠졌거나 버전이 다르면 통째로 거절하고, 이 버전에 없는 항목과 형식이 틀린 값은 건너뛰고, 범위를 벗어난 값은 범위 안으로 옮긴다.
 
 const PREFIX: String = "WC"
-const VERSION: int = 2 # 코드의 형식이나 값의 뜻이 바뀌면 올린다. 표에 항목이 늘거나 줄 때는 올리지 않는다. 예전 버전의 코드도 upgrade()로 읽는다
+const VERSION: int = 3 # 코드의 형식이나 값의 뜻이 바뀌면 올린다. 표에 항목이 늘거나 줄 때는 올리지 않는다. 예전 버전의 코드도 upgrade()로 읽는다
 const NOISE_LEVEL_VERSION: int = 2 # 여기서부터 이벤트의 소음이 1~3단계다. 그 전에는 1~10쯤의 크기였다
+const KIND_VERSION: int = 3 # 여기서부터 아래 선택지의 물건을 종류나 "하나만 있으면 됨"으로 적는다. 그 전의 물건 값을 그대로 더하면 물건이 두 번 필요해진다
+const KIND_CHOICES: Array[String] = [
+	"checkpoint/choices/trade/items", "shrine_camp/choices/fire/items", "wounded_stranger/choices/bandage/items", "stray_dog/choices/feed/items",
+	"stranger_return/choices/join/items", "stranger_hideout/choices/travel/items", "stranger_revenge/choices/return/items", "dog_friend/choices/feed/items", "dog_friend/choices/adopt/items",
+	"pilot_signal/choices/treat/needs", "pilot_signal/choices/travel/items", "silent_voice/choices/mourn/items", "stranger_trace/choices/leave/items", "dog_gift/choices/feed/items",
+]
 const CHECK_BYTES: int = 4
 const MAX_CODE_LENGTH: int = 100000
 const MAX_JSON_BYTES: int = 1000000
@@ -46,12 +52,16 @@ static func decode(text: String) -> Dictionary:
 		var value: Variant = clean(path, source[path])
 		if value != null:
 			values[path] = value
-	return {"error": ERROR_NONE, "values": values, "skipped": (parser.data as Dictionary).size() - values.size()}
+	return {"error": ERROR_NONE, "values": values, "skipped": source.size() - values.size()}
 
 
-## 예전 버전의 값을 지금 뜻으로 바꾼다. 소음의 크기 1~2는 1단계, 3~5는 2단계, 6부터는 3단계다.
+## 예전 버전의 값을 지금 뜻으로 바꾼다. 소음의 크기 1~2는 1단계, 3~5는 2단계, 6부터는 3단계다. 종류로 바뀐 선택지의 예전 물건 값은 버린다.
 static func upgrade(values: Dictionary, version: int) -> Dictionary:
 	var result: Dictionary = values.duplicate(true)
+	if version < KIND_VERSION:
+		for path: String in values:
+			if KIND_CHOICES.any(func(list: String) -> bool: return path.begins_with("event/%s/" % list)):
+				result.erase(path)
 	if version >= NOISE_LEVEL_VERSION:
 		return result
 	for path: String in result:

@@ -453,13 +453,13 @@ const EVENT_APPROACH_FAIL_MULT: float = 2.0 # 판정에 성공하면 적이 오�
 # fail: keep = 실패해도 남는 보상 순번(cards 다음에 pool), hp/stress/infection = 추가로 더해지는 손해, noise = 실패했을 때의 소음 단계(고를 때의 단계보다 클 때만 바뀐다), enemy = 바로 전투하는 적
 static var EVENT_CHECKS: Dictionary = EventPack.merge_field(BASE_EVENT_CHECKS, "check")
 const BASE_EVENT_CHECKS: Dictionary = {
-	&"supply_cache": {"stat": "investigation", "dc": 7, "items": {"torch": 2, "crowbar": 2}, "fail": {"keep": [0], "noise": 1}},
+	&"supply_cache": {"stat": "investigation", "dc": 7, "items": {"crowbar": 2, "lockpick": 2, "multitool": 2}, "fail": {"keep": [0], "noise": 1}},
 	&"noise_trap": {"stat": "finesse", "dc": 6, "items": {"lockpick": 3, "knife": 2, "scrap_knife": 1}, "fail": {"keep": [], "hp": -4, "noise": 2}},
-	&"radio_clue": {"stat": "investigation", "dc": 6, "items": {"scrap_metal": 1, "duct_tape": 2}, "fail": {"keep": [0], "stress": 8, "noise": 2}},
-	&"abandoned_car": {"stat": "strength", "dc": 7, "items": {"crowbar": 3, "axe": 2, "spear": 1, "knife": 1}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
-	&"checkpoint": {"stat": "agility", "dc": 6, "items": {"smoke_bomb": 2, "knife": 1}, "fail": {"keep": [1], "enemy": &"raider", "enemy_label": "약탈자"}},
-	&"hunting_trail": {"stat": "agility", "dc": 6, "items": {"snare": 3, "spear": 1}, "fail": {"keep": [0], "enemy": &"feral_dog", "enemy_label": "야생 들개"}},
-	&"shrine_camp": {"stat": "willpower", "dc": 6, "items": {"torch": 2, "chocolate": 1}, "fail": {"keep": [1], "stress": 6, "infection": 2}},
+	&"radio_clue": {"stat": "investigation", "dc": 9, "items": {"scrap_metal": 1, "duct_tape": 2}, "fail": {"keep": [0], "stress": 8, "noise": 2}},
+	&"abandoned_car": {"stat": "strength", "dc": 9, "items": {"crowbar": 3, "axe": 2, "iron_pipe": 2, "rope": 1}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
+	&"checkpoint": {"stat": "agility", "dc": 8, "items": {"smoke_bomb": 2, "knife": 1}, "fail": {"keep": [1], "enemy": &"raider", "enemy_label": "약탈자"}},
+	&"hunting_trail": {"stat": "agility", "dc": 7, "items": {"snare": 3, "spear": 1}, "fail": {"keep": [0], "enemy": &"feral_dog", "enemy_label": "야생 들개"}},
+	&"shrine_camp": {"stat": "willpower", "dc": 6, "items": {"torch": 2, "chocolate": 1, "flashlight": 1}, "fail": {"keep": [1], "stress": 6, "infection": 2}},
 	&"well_spring": {"stat": "agility", "dc": 7, "items": {"rope": 3}, "fail": {"keep": [0], "hp": -6}},
 	&"signal_flare": {"stat": "finesse", "dc": 6, "items": {"flint": 1, "matches": 2}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
 	&"abandoned_bike": {"stat": "agility", "dc": 8, "items": {}, "fail": {"keep": [], "hp": -8, "noise": 2}},
@@ -514,11 +514,11 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"id": &"guard_post",
 		"title": "빈 초소",
 		"description": "바람이 들지 않는 작은 초소에 담요와 낡은 선반이 남아 있습니다.",
-		"weight": 14,
+		"weight": 12,
 		"threat": &"low",
 		"art_path": "res://art/pois/card_checkpoint.png",
 		"choices": {
-			&"nap": {"label": "문을 걸고 잠깐 눈을 붙인다", "effect": {"ap": 1, "hunger": -5, "thirst": -5}, "approach": 0.20},
+			&"nap": {"label": "문을 걸고 잠깐 눈을 붙인다", "effect": {"ap": 1, "stress": -10}, "approach": 0.20},
 			&"risky": {"label": "선반을 샅샅이 뒤진다", "check": true, "effect": {"hp": -2, "noise": 1}, "reward": {"cards": ["matches"], "pool": ["energy_drink", "hand_pump", "torch"]}, "relic": 0.10},
 			&"safe": {"label": "그냥 지나간다"},
 		},
@@ -527,11 +527,11 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"id": &"supply_cache",
 		"title": "보급품 캐시",
 		"description": "무너진 창고 틈에 보급 상자가 보입니다. 잔해를 치워야 열 수 있고, 누가 손댄 흔적도 있습니다.",
-		"weight": 34,
+		"weight": 30,
 		"threat": &"medium",
 		"choices": {
 			&"risky": {
-				"label": "열어본다", "check": true, "effect": {"hp": -9, "stress": 3},
+				"label": "열어본다", "check": true, "effect": {"hp": -5, "noise": 1},
 				"reward": {"cards": ["bandage", "canned_food"], "pool": ["water_bottle", "ration_pack", "medkit", "knife"]}, "relic": 0.20, "approach": 0.45,
 				"trap": {"chance": 0.05, "hp": -16, "noise": 1, "text": "뚜껑에 걸린 철사가 끊어지며 못이 튀었습니다."},
 			},
@@ -559,12 +559,12 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"threat": &"low",
 		"choices": {
 			&"risky": {
-				"label": "응답을 보낸다", "check": true, "effect": {"thirst": -2, "noise": 1},
+				"label": "응답을 보낸다", "check": true, "effect": {"noise": 2},
 				"reward": {"cards": ["radio_clue", "chocolate"], "pool": ["signal_flare", "smoke_bomb", "ammo_box"]}, "relic": 0.20,
 			},
 			&"repair": {
-				"label": "안테나를 고쳐 조용히 교신한다", "items": {"duct_tape": 1}, "effect": {"hp": -2},
-				"reward": {"cards": ["radio_clue", "chocolate"]}, "relic": 0.15,
+				"label": "안테나를 고쳐 조용히 교신한다", "items": {"duct_tape": 1}, "effect": {"noise": 1},
+				"reward": {"cards": ["radio_clue", "chocolate"], "pool": ["scrap_metal"]}, "relic": 0.15,
 			},
 			&"safe": {"label": "듣기만 하고 받아 적는다", "reward": {"cards": ["radio_clue"]}},
 		},
@@ -579,17 +579,15 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"choices": {
 			&"risky": {
 				"label": "트렁크를 힘으로 연다", "check": true, "effect": {"hp": -5, "noise": 2},
-				"reward": {"cards": ["duct_tape", "scrap_metal"], "pool": ["crowbar", "axe", "torch"]}, "relic": 0.10, "trap": EVENT_TRUNK_TRAP,
-			},
+				"reward": {"cards": ["duct_tape", "scrap_metal"], "pool": ["crowbar", "axe", "torch"]}, "relic": 0.10, "trap": EVENT_TRUNK_TRAP, "approach": 0.15},
 			&"pry": {
-				"label": "지렛대로 조용히 연다", "needs": {"crowbar": 1}, "effect": {"hp": -2, "noise": 1},
-				"reward": {"cards": ["duct_tape"], "pool": ["crowbar", "rope", "matches"]}, "trap": EVENT_TRUNK_TRAP,
+				"label": "지렛대로 조용히 연다", "needs": {"crowbar": 1}, "effect": {"noise": 1, "ap": 1},
+				"reward": {"cards": ["duct_tape", "scrap_metal", "flashlight"], "pool": ["rope", "matches", "scrap_metal"]}, "trap": EVENT_TRUNK_TRAP,
 			},
 			&"gamble": {
-				"label": "차를 통째로 뜯어낸다", "check": true, "dc": 8, "effect": {"hp": -14, "ap": -1, "noise": 2},
+				"label": "차를 통째로 뜯어낸다", "check": true, "dc": 11, "effect": {"hp": -20, "ap": -1, "noise": 3},
 				"reward": {"cards": ["ammo_box", "duct_tape", "scrap_metal"], "pool": ["pistol", "shotgun", "hunting_rifle", "medkit"]}, "relic": 0.25,
-				"fail": {"keep": [2], "hp": -10, "noise": 3},
-			},
+				"fail": {"keep": [2], "hp": -10, "noise": 3}, "approach": 0.30},
 			&"safe": {"label": "열지 않고 겉만 살핀다", "reward": {"cards": ["scrap_metal"]}},
 		},
 	},
@@ -602,10 +600,10 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"art_path": "res://art/pois/card_checkpoint.png",
 		"choices": {
 			&"risky": {
-				"label": "안쪽 막사로 숨어든다", "check": true, "effect": {"hp": -2, "stress": 6, "noise": 1},
+				"label": "안쪽 막사로 숨어든다", "check": true, "effect": {"hp": -5, "stress": 6, "noise": 1},
 				"reward": {"cards": ["medkit", "ration_pack"]}, "relic": 0.20,
 			},
-			&"trade": {"label": "먹을 것을 건네고 바꾼다", "items": {"canned_food": 1}, "effect": {"stress": 2}, "reward": {"cards": ["medkit"]}},
+			&"trade": {"label": "먹을 것을 건네고 바꾼다", "items": {"dried_meat": 1, "cooked_meat": 1, "canned_food": 1, "ration_pack": 1}, "items_any": 1, "effect": {"stress": 2}, "reward": {"cards": ["medkit"]}},
 			&"gamble": {
 				"label": "잠긴 무기고를 턴다", "check": true, "dc": 8, "effect": {"hp": -4, "stress": 12, "ap": -1, "noise": 1},
 				"reward": {"cards": ["ammo_box", "medkit", "ration_pack"], "pool": ["pistol", "shotgun", "hunting_rifle"]}, "relic": 0.30,
@@ -622,9 +620,9 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"threat": &"medium",
 		"art_path": "res://art/items/card_snare.png",
 		"choices": {
-			&"risky": {"label": "끝까지 쫓는다", "check": true, "effect": {"hunger": -3, "thirst": -3}, "reward": {"cards": ["dried_meat", "dried_meat"]}},
+			&"risky": {"label": "끝까지 쫓는다", "check": true, "effect": {"hp": -5}, "reward": {"cards": ["dried_meat", "dried_meat"]}},
 			&"gamble": {
-				"label": "굴속까지 쫓아 들어간다", "check": true, "dc": 8, "effect": {"hp": -5, "stress": 6, "hunger": -6, "thirst": -6},
+				"label": "굴속까지 쫓아 들어간다", "check": true, "dc": 10, "effect": {"ap": -1},
 				"reward": {"cards": ["dried_meat", "dried_meat", "dried_meat", "hide", "hide"], "pool": ["winter_coat", "hunting_rifle", "axe"]}, "relic": 0.20,
 				"fail": {"keep": [], "hp": -12, "enemy": &"feral_dog", "enemy_label": "야생 들개"},
 			},
@@ -640,8 +638,8 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"threat": &"low",
 		"art_path": "res://art/pois/card_camp_ruin.png",
 		"choices": {
-			&"risky": {"label": "남은 짐을 뒤진다", "check": true, "effect": {"stress": 5, "infection": 3}, "reward": {"cards": ["matches", "cloth"], "pool": ["torch", "canned_food", "tent"]}, "relic": 0.15},
-			&"fire": {"label": "모닥불을 되살려 쉰다", "items": {"branch": 1}, "effect": {"hp": 10, "traces": 1}},
+			&"risky": {"label": "남은 짐을 뒤진다", "check": true, "effect": {"stress": 5, "infection": 3}, "reward": {"cards": ["matches", "cloth"], "pool": ["torch", "canned_food", "tent"]}, "relic": 0.15, "approach": 0.10},
+			&"fire": {"label": "모닥불을 되살려 쉰다", "items": {"branch": 1, "@fire": 1}, "effect": {"hp": 10, "traces": 1}},
 			&"safe": {"label": "잠시 숨을 고른다"},
 		},
 	},

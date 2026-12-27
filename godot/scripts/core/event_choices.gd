@@ -6,7 +6,8 @@ extends RefCounted
 ## 선택지 = {
 ##   "label": 버튼 글,
 ##   "effect": 고르면 언제나 바뀌는 값 {EFFECT_KEYS}. stress는 내부 값이라 +가 정신력 감소다. noise는 소음 단계(1~3),
-##   "items": 써 버리는 물건 {id: 수}, "needs": 가지고만 있으면 되는 물건 {id: 수},
+##   "items": 써 버리는 물건 {id: 수}, "needs": 가지고만 있으면 되는 물건 {id: 수}. id 대신 "@종류"(ItemKinds)를 적으면 그 종류 아무거나,
+##   "items_any" / "needs_any": 1이면 위 목록에서 하나만 있으면 된다(OR). 없거나 0이면 모두 있어야 한다(AND),
 ##   "forced": true면 비용이 모자라도 고를 수 있다 (피할 수 없는 상황),
 ##   "check": true면 offer의 check_options로 주사위를 굴린다. "dc"나 "stat"이 있으면 그것만 바꾼다. "success_pct"가 0 이상이면 주사위 대신 그 확률(%)로 정한다. "chance"는 주사위가 없는 확률(0~1),
 ##   "reward": {"cards", "pool"(하나만)} 고르기 전에는 화면에 내지 않는다, "relic": 유물 확률,
@@ -112,16 +113,69 @@ static func count_item(state: Node, item_id: String, include_equipped: bool) -> 
 	return count
 
 
-## 화면용 물건 비용 [{"id", "have", "need", "consumed"}]. 이미 채워져 있으면(연구소) 그대로 쓴다.
+## 화면용 물건 비용 [{"id", "have", "need", "consumed", "options"}]. 이미 채워져 있으면(연구소) 그대로 쓴다.
+## 종류나 OR 조건이면 id는 실제로 쓰거나 보여 줄 물건이고, options는 고를 수 있는 것 전부 [[id 또는 "@종류", 수]]다. 하나도 없으면 id가 조건에 적힌 이름 그대로다.
 static func get_item_costs(meta: Dictionary, state: Node) -> Array:
 	if meta.has("item_costs"):
 		return meta["item_costs"]
 	var costs: Array = []
 	for group: String in ["items", "needs"]:
-		var is_consumed: bool = group == "items"
-		for item_id: String in meta.get(group, {}) as Dictionary:
-			costs.append({"id": item_id, "have": count_item(state, item_id, not is_consumed), "need": int(meta[group][item_id]), "consumed": is_consumed})
+		costs.append_array(_plan_group(meta, group, state))
 	return costs
+
+
+## 물건 목록 하나에서 무엇을 몇 개 쓸지 정한다. 화면의 비용과 실제로 치르는 물건이 같은 계획을 읽는다.
+static func _plan_group(meta: Dictionary, group: String, state: Node) -> Array:
+	var wanted: Dictionary = meta.get(group, {}) as Dictionary
+	var is_consumed: bool = group == "items"
+	if wanted.size() > 1 and bool(meta.get(group + "_any", 0)): # OR: 앞에 적힌 것부터 보고, 하나도 없으면 가장 덜 모자란 것을 알린다
+		var options: Array = wanted.keys().map(func(key: String) -> Array: return [key, int(wanted[key])])
+		var closest: Array = []
+		for key: String in wanted:
+			var costs: Array = _plan_entry(key, int(wanted[key]), is_consumed, {}, state)
+			if closest.is_empty() or _get_gap(costs) < _get_gap(closest):
+				closest = costs
+		closest[0]["options"] = options
+		return closest
+	var keys: Array = wanted.keys().filter(func(key: String) -> bool: return not ItemKinds.is_kind(key)) + wanted.keys().filter(ItemKinds.is_kind)
+	var left: Dictionary = {} # 콕 집어 적은 물건을 먼저 빼 두어 종류 조건이 같은 물건을 두 번 세지 않는다
+	var plan: Array = []
+	for i: int in range(keys.size()):
+		var shared: Array = [] # 뒤의 종류도 쓸 수 있는 물건은 남겨 두었다가 마지막에 쓴다
+		for key: String in keys.slice(i + 1):
+			shared.append_array(ItemKinds.get_ids(key))
+		plan.append_array(_plan_entry(keys[i], int(wanted[keys[i]]), is_consumed, left, state, shared))
+	return plan
+
+
+## 조건 한 줄. left = {id: 아직 배정하지 않은 수}
+static func _plan_entry(key: String, need: int, is_consumed: bool, left: Dictionary, state: Node, shared: Array = []) -> Array:
+	var ids: Array = ItemKinds.get_ids(key).filter(func(id: String) -> bool: return not shared.has(id)) + ItemKinds.get_ids(key).filter(func(id: String) -> bool: return shared.has(id))
+	var have: int = 0
+	for id: String in ids:
+		if not left.has(id):
+			left[id] = count_item(state, id, not is_consumed)
+		have += int(left[id])
+	var plan: Array = []
+	if have >= need:
+		var rest: int = need
+		for id: String in ids:
+			var taken: int = mini(rest, int(left[id]))
+			if taken > 0:
+				plan.append({"id": id, "have": int(left[id]), "need": taken, "consumed": is_consumed})
+				left[id] = int(left[id]) - taken
+				rest -= taken
+	if plan.is_empty():
+		plan.append({"id": key, "have": have, "need": need, "consumed": is_consumed})
+		for id: String in ids: # 모자라도 센 물건은 다른 조건에 다시 세지 않는다
+			left[id] = 0
+	if ItemKinds.is_kind(key):
+		plan[0]["options"] = [[key, need]]
+	return plan
+
+
+static func _get_gap(costs: Array) -> int:
+	return maxi(0, int(costs[0]["need"]) - int(costs[0]["have"]))
 
 
 ## 모자란 것 [{"key" 또는 "id", "label", "have", "need"}]. 비어 있으면 고를 수 있다.
@@ -142,7 +196,7 @@ static func find_lacks(meta: Dictionary, state: Node) -> Array[Dictionary]:
 			lacks.append({"key": key, "label": EFFECT_LABELS[key], "have": int(pools[key]) + margin, "need": need + margin})
 	for cost: Dictionary in get_item_costs(meta, state):
 		if int(cost["have"]) < int(cost["need"]):
-			lacks.append({"id": cost["id"], "label": str(cost.get("label", "")), "have": cost["have"], "need": cost["need"]})
+			lacks.append({"id": cost["id"], "label": str(cost.get("label", "")), "have": cost["have"], "need": cost["need"], "options": cost.get("options", [])})
 	return lacks
 
 
@@ -160,10 +214,12 @@ static func prepare(choices: Dictionary, state: Node) -> Dictionary:
 ## 물건, 행동력, 생존 수치, 감염을 한 번에 치른다. 흔적과 소음은 부르는 쪽이 자기 규칙으로 처리한다. 써 버린 물건의 id를 돌려준다.
 static func pay(meta: Dictionary, state: Node) -> Array[String]:
 	var used: Array[String] = []
-	for item_id: String in meta.get("items", {}) as Dictionary:
-		for i: int in range(int(meta["items"][item_id])):
-			if bool(state.call("remove_card_by_id", item_id)):
+	for cost: Dictionary in _plan_group(meta, "items", state):
+		var rest: int = int(cost["need"])
+		for item_id: String in ItemKinds.get_ids(cost["id"]): # 피할 수 없는 선택지는 모자라도 있는 만큼 쓴다
+			while rest > 0 and bool(state.call("remove_card_by_id", item_id)):
 				used.append(item_id)
+				rest -= 1
 	var effect: Dictionary = meta.get("effect", {}) as Dictionary
 	if int(effect.get("ap", 0)) < 0:
 		state.call("consume_ap", -int(effect["ap"]), false) # 화면에 적은 값만 든다. 허기와 갈증은 따로 줄지 않는다
