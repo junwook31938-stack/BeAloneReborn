@@ -13,6 +13,7 @@ func _cleanup_file(user_path: String) -> void:
 
 
 func _initialize() -> void:
+	DeviceKind.force(DeviceKind.Kind.PC if "pc" in OS.get_cmdline_user_args() else DeviceKind.Kind.PHONE) # 뒤에 "-- pc"를 붙이면 PC 모드(처음 크기 150%)로 돈다
 	var gs_script := load("res://scripts/core/game_state.gd")
 	var forage_script := load("res://scripts/core/foraging_system.gd")
 	var hud_script := load("res://scripts/ui/survival_hud.gd")
@@ -2759,7 +2760,7 @@ func _test_fixed_ribbon_and_action_rows(gs_script: GDScript, hud_script: GDScrip
 	assert(hud._action_page_button.visible and pages >= 2, "많으면 화살표가 나와야 함")
 	for page: int in range(pages):
 		assert(hud._action_page_label.text == "%d/%d" % [page + 1, pages], "쪽 번호 불일치")
-		assert(hud._bottom_action_panel.get_combined_minimum_size().x <= 1152.0 - 16.0, "행동 카드가 화면을 넘으면 안 됨: %s" % hud._bottom_action_panel.get_combined_minimum_size())
+		assert(hud._bottom_action_panel.get_combined_minimum_size().x <= 1152.0 / hud.get_ui_scale() - 16.0, "행동 카드가 화면을 넘으면 안 됨: %s" % hud._bottom_action_panel.get_combined_minimum_size())
 		for action_id: String in hud._action_rows:
 			if hud._action_rows[action_id]["button"].visible:
 				seen[action_id] = true
@@ -6027,9 +6028,9 @@ func _test_turn_order_and_combat_view(gs_script: GDScript, hud_script: GDScript)
 		var screen: Vector2 = view_hud._root_control.size
 		assert(view_hud._combat_session_panel.size.x <= screen.x + 1.0 and view_hud._combat_session_panel.size.y <= screen.y + 1.0, "적 %d체일 때 전투 창이 화면을 넘침: %s / %s" % [count, view_hud._combat_session_panel.size, screen])
 		assert(view_hud._combat_target_buttons.size() == count, "모든 적을 고를 수 있어야 함")
-		assert((view_hud._combat_targets_row.columns < count) == (count > 3), "한 줄에 못 서는 적은 두 줄로 서야 함: %d체 %d칸" % [count, view_hud._combat_targets_row.columns])
+		assert(view_hud.get_ui_scale() < 1.0 or (view_hud._combat_targets_row.columns < count) == (count > 3), "한 줄에 못 서는 적은 두 줄로 서야 함: %d체 %d칸" % [count, view_hud._combat_targets_row.columns])
 		if count == 3:
-			assert(view_hud._combat_targets_row.get_child(1).get_child(0).text == "눌러서 지정", "고르지 않은 적에는 지정 안내가 보여야 함")
+			assert(view_hud._combat_targets_row.get_child(1).get_child(0).text == view_hud._tr("ui.combat.click_target"), "고르지 않은 적에는 지정 안내가 보여야 함")
 		view_hud.close_manual_combat(true)
 		assert(view_hud._top_vitals_ribbon_panel.visible, "전투가 끝나면 상단 바가 돌아와야 함")
 
@@ -7368,10 +7369,10 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 				hud.apply_responsive_layout()
 				await process_frame
 				await process_frame
-				var view: Rect2 = Rect2(Vector2.ZERO, root.get_visible_rect().size)
+				var view: Rect2 = Rect2(Vector2.ZERO, hud._root_control.size) # UI를 줄이면 그만큼 넓은 자리에 놓인다
 				var where: String = "%s %s %s" % [offer["event_id"], locale, screen]
 				var box: Rect2 = hud._event_choice_box.get_global_rect()
-				assert(view.encloses(box) and box.end.y > view.end.y - 30.0, "이벤트 창은 화면 안에서 맨 아래까지 닿아야 함: %s %s" % [where, box])
+				assert(view.encloses(box) and (hud.get_ui_scale() < 1.0 or box.end.y > view.end.y - 30.0), "이벤트 창은 화면 안에서 (줄이지 않았으면) 맨 아래까지 닿아야 함: %s %s" % [where, box])
 				assert(not hud._bottom_action_panel.visible, "이벤트 중에는 행동칸이 가려져야 함: %s" % where)
 				var last_end: float = 0.0
 				for key: StringName in hud._event_choice_views:
@@ -7400,7 +7401,7 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 			await process_frame
 			await process_frame
 			var popup_rect: Rect2 = hud._combat_popup_panel.get_global_rect()
-			assert(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(popup_rect) and popup_rect.encloses(hud._popup_close_button.get_global_rect()), "결과 창이 화면을 벗어남: %s %s" % [locale, popup_rect])
+			assert(Rect2(Vector2.ZERO, hud._root_control.size).encloses(popup_rect) and popup_rect.encloses(hud._popup_close_button.get_global_rect()), "결과 창이 화면을 벗어남: %s %s" % [locale, popup_rect])
 			hud._hide_combat_popup()
 			assert(hud._bottom_action_panel.visible, "결과를 닫으면 행동칸이 돌아와야 함")
 			gs.reset_state(false)
@@ -7694,7 +7695,7 @@ func _test_pre_combat_dice(gs_script: GDScript, hud_script: GDScript) -> void:
 				await process_frame
 				await process_frame
 				var rect: Rect2 = hud._combat_popup_panel.get_global_rect()
-				assert(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(rect) and rect.encloses(hud._popup_gameover_hint_label.get_global_rect()), "주사위 화면이 벗어남: %s %s %s" % [event_id, locale, rect])
+				assert(Rect2(Vector2.ZERO, hud._root_control.size).encloses(rect) and rect.encloses(hud._popup_gameover_hint_label.get_global_rect()), "주사위 화면이 벗어남: %s %s %s" % [event_id, locale, rect])
 				if locale != "ko":
 					assert(hangul.search(hud._popup_gameover_hint_label.text) == null, "안내에 한국어가 남음: %s" % locale)
 				hud.close_manual_combat()
@@ -7768,7 +7769,7 @@ func _test_site_info(gs_script: GDScript, hud_script: GDScript) -> void:
 				await process_frame
 				var rect: Rect2 = hud._left_panel.get_global_rect()
 				assert(rect.end.y <= hud._bottom_action_panel.get_global_rect().position.y or rect.end.x <= hud._bottom_action_panel.get_global_rect().position.x, "%s 설명이 아래 버튼과 겹침: %s %s %s" % [kind, screen, locale, rect])
-				assert(root.get_visible_rect().encloses(rect), "%s 설명이 화면을 벗어남: %s %s %s" % [kind, screen, locale, rect])
+				assert(Rect2(Vector2.ZERO, hud._root_control.size).encloses(rect), "%s 설명이 화면을 벗어남: %s %s %s" % [kind, screen, locale, rect])
 				if locale != "ko":
 					assert(not _has_hangul(tr(text)) and not _has_hangul(tr(hud._focused_site["title"])) and not text.contains("ui."), "%s 시설 설명에 한국어가 남음: %s" % [locale, tr(text)])
 
@@ -8240,7 +8241,8 @@ func _test_ui_scale_and_alarms(gs_script: GDScript, hud_script: GDScript) -> voi
 	await process_frame
 	var screen: Vector2 = root.get_visible_rect().size
 	var map_place: Transform2D = map.get_global_transform_with_canvas()
-	assert(hud.get_ui_scale() == 1.0 and hud._root_control.size.is_equal_approx(screen), "처음 크기는 200%여야 함")
+	var first_k: float = int(load("res://scripts/ui/user_settings.gd").get_defaults()["ui_scale"]) / 200.0 # 휴대폰 1.0, PC 0.75
+	assert(hud.get_ui_scale() == first_k and (hud._root_control.size * first_k).is_equal_approx(screen), "처음 크기는 기기의 기본값이어야 함")
 	hud.open_console_menu_modal()
 	for percent: int in [50, 100, 150]:
 		hud.set_ui_scale(percent)
@@ -8256,7 +8258,7 @@ func _test_ui_scale_and_alarms(gs_script: GDScript, hud_script: GDScript) -> voi
 	hud.set_ui_scale(10)
 	assert(hud.get_ui_scale() == 0.25, "50%보다 작아지면 안 됨")
 	hud.reset_sound_and_motion_settings()
-	assert(hud.get_ui_scale() == 1.0 and hud.scale == Vector2.ONE, "기본값으로 되돌아와야 함")
+	assert(hud.get_ui_scale() == first_k and hud.scale == Vector2.ONE * first_k, "기본값으로 되돌아와야 함")
 	hud.close_console_menu_modal()
 
 	# 가방: 같은 자리의 버튼으로 닫고, 행동력이 드는 카드와 버튼에만 토큰이 붙는다
@@ -8266,7 +8268,11 @@ func _test_ui_scale_and_alarms(gs_script: GDScript, hud_script: GDScript) -> voi
 	await process_frame
 	await process_frame
 	for percent: int in [200, 150, 100, 50]:
+		hud.toggle_backpack_modal() # 숨은 독은 자리를 다시 잡지 않는다. 플레이어처럼 닫고 바꾼 뒤 연다
 		hud.set_ui_scale(percent)
+		await process_frame
+		await process_frame
+		hud.toggle_backpack_modal()
 		for i: int in 3:
 			await process_frame
 		var close_rect: Rect2 = hud._bag_close_button.get_global_rect()

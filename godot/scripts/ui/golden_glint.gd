@@ -5,12 +5,14 @@ extends Node2D
 const STRENGTH: float = 0.3 # 처음 만든 세기에 대한 비율. 게임 분위기에 맞게 은은하게 둔다
 const RAY_COUNT: int = 10
 const STAR_COUNT: int = 3
+const PHONE_FRAME_SEC: float = 1.0 / 15.0 # 휴대폰에서 다시 그리는 간격. PC는 매 프레임
 const GOLD: Color = Color(1.0, 0.74, 0.20)
 const LIGHT: Color = Color(1.0, 0.94, 0.66)
 
 var _spots: Array[Vector3] = [] # x, y, 밝기
 var _hex_size: float = 54.0
 var _time: float = 0.0
+var _drawn_time: float = 0.0 # 마지막으로 그린 때
 
 
 func _init() -> void:
@@ -32,6 +34,9 @@ func set_spots(spots: Array[Vector3], hex_size: float) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if DeviceKind.is_phone() and _time - _drawn_time < PHONE_FRAME_SEC:
+		return
+	_drawn_time = _time
 	queue_redraw()
 
 
