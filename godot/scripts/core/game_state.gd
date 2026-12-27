@@ -56,19 +56,19 @@ const DIFFICULTY_PRESETS: Dictionary = {
 	},
 	&"normal": {
 		"label": "보통", "max_ap": DEFAULT_MAX_AP, "target_days": DEFAULT_TARGET_SURVIVAL_DAYS,
-		"vital_drain_pct": 100, "outdoor_drop_pct": 100, "traces_limit_pct": 100, "zero_ap_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY,
-		"enemy_hp_pct": 100, "enemy_attack_pct": 100, "enemy_count_pct": 100, "enemy_growth": [], "surround_max": 1,
+		"vital_drain_pct": 106, "outdoor_drop_pct": 105, "traces_limit_pct": 100, "zero_ap_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY,
+		"enemy_hp_pct": 106, "enemy_attack_pct": 105, "enemy_count_pct": 100, "enemy_growth": [], "surround_max": 1,
 		"gear_drop_pct": 100, "gear_bonus": 0, "trade_rate_pct": 100,
 		"growth_max": 3, "combat_growth_max": 3, "vaccine_medicine": 4, "trust_goal": 10,
 		"sleep_hp": 3, "sleep_hp_per_ap": 2, "sleep_bleed": 6,
 	},
 	&"hardcore": {
 		"label": "하드코어", "max_ap": 4, "target_days": 70,
-		"vital_drain_pct": 140, "outdoor_drop_pct": 150, "traces_limit_pct": 75, "zero_ap_hp_penalty": 30,
-		"enemy_hp_pct": 130, "enemy_attack_pct": 130, "enemy_count_pct": 130, "enemy_growth": [[15, 145], [30, 160]], "surround_max": 2,
-		"gear_drop_pct": 70, "gear_bonus": 0, "trade_rate_pct": 125,
-		"growth_max": 2, "combat_growth_max": 1, "vaccine_medicine": 5, "trust_goal": 14,
-		"sleep_hp": 1, "sleep_hp_per_ap": 1, "sleep_bleed": 6,
+		"vital_drain_pct": 107, "outdoor_drop_pct": 110, "traces_limit_pct": 95, "zero_ap_hp_penalty": 22,
+		"enemy_hp_pct": 108, "enemy_attack_pct": 108, "enemy_count_pct": 105, "enemy_growth": [[30,118],[55,130]], "surround_max": 2,
+		"gear_drop_pct": 95, "gear_bonus": 0, "trade_rate_pct": 105,
+		"growth_max": 2, "combat_growth_max": 2, "vaccine_medicine": 5, "trust_goal": 14,
+		"sleep_hp": 2, "sleep_hp_per_ap": 2, "sleep_bleed": 6,
 	},
 }
 const AP_HUNGER_DRAIN_PER_AP: int = 2        # AP 1 소모당 시간 경과 허기 소폭 감소

@@ -2427,7 +2427,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	# 36) V2-11: 난이도 프리셋 수치·팝업 연동·세이브 왕복·구버전 폴백
 	assert(gs.get_difficulty() == &"normal" and gs.max_ap == 4 and gs.target_survival_days == 50 and forage.traces_limit == 6, "기본 난이도는 보통이어야 함")
 	# [난이도, AP, 목표, 임계치, AP 0 패널티, AP 10 소모 시 허기·갈증, 외기 하강, 5일차 적 상한, 기준 적(체력 20·공격 5)]
-	for row: Array in [[&"easy", 5, 35, 7, 10, 12, 18, 0.35, 7, 14, 4], [&"normal", 4, 50, 6, 20, 20, 30, 0.5, 10, 20, 5], [&"hardcore", 4, 70, 5, 30, 28, 42, 0.75, 13, 26, 7]]: # 하드코어의 후반 배율은 69번에서 본다
+	for row: Array in [[&"easy", 5, 35, 7, 10, 12, 18, 0.35, 7, 14, 4], [&"normal", 4, 50, 6, 20, 21, 31, 0.525, 10, 21, 5], [&"hardcore", 4, 70, 6, 22, 21, 32, 0.55, 11, 22, 5]]: # 하드코어의 후반 배율은 69번에서 본다
 		hud2.open_main_menu(TEST_SAVE_PATH)
 		hud2.request_new_game_from_menu()
 		assert(hud2._new_game_difficulty == &"normal", "팝업 기본 선택은 보통이어야 함")
@@ -2972,7 +2972,7 @@ func _test_spawn_pressure(gs_script: GDScript, hud_script: GDScript, forage_scri
 	foraging.traces = 3
 	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.40), "흔적이 절반 이상이면 +5%p여야 함")
 	gs.set_difficulty(&"hardcore")
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.40 * 1.3), "난이도 위협 배율을 곱해야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.40 * 1.05), "난이도 위협 배율을 곱해야 함")
 	gs.set_difficulty(&"normal")
 
 	# 1일차 금지, 경계값, 하루 1체, 다음 날 다시 가능
@@ -3893,7 +3893,7 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(bool(saved["dev_mode"]) and float(saved["balance"]["sleep_hunger"]) == 25.0 and not gs.to_save_dict().has("dev_mode"), "기기 설정에만 저장해야 함")
 	gs.set_hunger(80)
 	gs.advance_day(false)
-	assert(gs.hunger == 55, "조절한 허기 소모가 수면에 반영되어야 함: %d" % gs.hunger)
+	assert(gs.hunger == 54, "조절한 허기 소모가 수면에 반영되어야 함: %d" % gs.hunger)
 	_check_admin_panel(hud, gs)
 	hud.set_dev_mode(false)
 	assert(ForagingSystem.get_map_events() == ForagingSystem.MAP_EVENTS and DiceCombat.get_enemy_preset(&"zombie")["attack"] == DiceCombat.ENEMY_PRESETS[&"zombie"]["attack"], "끄면 표 값도 기본으로 돌아가야 함")
@@ -5390,15 +5390,15 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 	var dice_script: GDScript = load("res://scripts/core/dice_combat.gd")
 
 	# 적의 체력·공격은 난이도와 날짜를 따르고, 지도에서 세는 최대 체력도 같다
-	for row: Array in [[&"easy", 5, 0.7], [&"normal", 99, 1.0], [&"hardcore", 14, 1.3], [&"hardcore", 15, 1.45], [&"hardcore", 30, 1.6]]:
+	for row: Array in [[&"easy", 5, 0.7, 0.7], [&"normal", 99, 1.06, 1.05], [&"hardcore", 29, 1.08, 1.08], [&"hardcore", 30, 1.18, 1.18], [&"hardcore", 55, 1.3, 1.3]]: # [난이도, 일차, 체력 배율, 공격 배율]
 		gs.set_difficulty(row[0])
 		gs.day = row[1]
-		assert(is_equal_approx(gs.get_enemy_stat_multiplier("enemy_hp_pct"), row[2]) and is_equal_approx(gs.get_enemy_stat_multiplier("enemy_attack_pct"), row[2]), "%s %d일차 배율 불일치" % [row[0], row[1]])
+		assert(is_equal_approx(gs.get_enemy_stat_multiplier("enemy_hp_pct"), row[2]) and is_equal_approx(gs.get_enemy_stat_multiplier("enemy_attack_pct"), row[3]), "%s %d일차 배율 불일치" % [row[0], row[1]])
 		var foe: Dictionary = session_script.new({}, [{"preset": &"raider"}], gs, 1).enemies[0]
-		assert(foe["max_hp"] == roundi(30.0 * row[2]) and foe["attack"] == roundi(6.0 * row[2]) and dice_script.get_enemy_max_hp(&"raider", row[1], gs) == foe["max_hp"], "%s %d일차 적 능력치 불일치" % [row[0], row[1]])
+		assert(foe["max_hp"] == roundi(30.0 * row[2]) and foe["attack"] == roundi(6.0 * row[3]) and dice_script.get_enemy_max_hp(&"raider", row[1], gs) == foe["max_hp"], "%s %d일차 적 능력치 불일치" % [row[0], row[1]])
 
 	# 난이도별로 텐트에서 단검이 나오는 비율과 무기·방어구 효과
-	for row: Array in [[&"easy", 0.355, 3, 2], [&"normal", 0.2155, 2, 1], [&"hardcore", 0.161, 2, 1]]:
+	for row: Array in [[&"easy", 0.355, 3, 2], [&"normal", 0.2155, 2, 1], [&"hardcore", 0.210, 2, 1]]:
 		gs.set_difficulty(row[0])
 		var knives: int = 0
 		for i: int in range(3000):
@@ -6140,7 +6140,7 @@ func _test_stat_growth(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(gs.gain_stat_exp("strength", 100) == int(gs.get_balance("growth_daily_cap")) and gs.gain_stat_exp("strength", 1) == 0, "하루에 얻는 경험에는 한도가 있어야 함")
 	gs.advance_day()
 	assert(gs.gain_stat_exp("strength", 1) == 1, "날이 바뀌면 다시 쌓여야 함")
-	var limits: Dictionary = {&"easy": [3, 3], &"normal": [3, 3], &"hardcore": [1, 2]}
+	var limits: Dictionary = {&"easy": [3, 3], &"normal": [3, 3], &"hardcore": [2, 2]}
 	for difficulty: StringName in limits:
 		gs.set_difficulty(difficulty)
 		gs.reset_state(false)
@@ -6372,8 +6372,8 @@ func _test_rest_recovery(gs_script: GDScript, hud_script: GDScript) -> void:
 	var gs = gs_script.new()
 	# [난이도, 남은 행동력, 바꿀 상태, 기대하는 체력 변화]
 	for row: Array in [
-		[&"easy", 0, {}, 5], [&"easy", 5, {}, 20], [&"normal", 0, {}, 3], [&"normal", 4, {}, 11], [&"hardcore", 0, {}, 1], [&"hardcore", 4, {}, 5],
-		[&"normal", 0, {"hp": 25}, -3], [&"normal", 4, {"hp": 25}, 5], [&"hardcore", 4, {"hp": 25}, -1], [&"normal", 0, {"hp": 2}, -1],
+		[&"easy", 0, {}, 5], [&"easy", 5, {}, 20], [&"normal", 0, {}, 3], [&"normal", 4, {}, 11], [&"hardcore", 0, {}, 2], [&"hardcore", 4, {}, 10],
+		[&"normal", 0, {"hp": 25}, -3], [&"normal", 4, {"hp": 25}, 5], [&"hardcore", 4, {"hp": 25}, 4], [&"normal", 0, {"hp": 2}, -1],
 		[&"normal", 4, {"hunger": 0}, -8], [&"normal", 4, {"hunger": 0, "thirst": 0}, -16], [&"normal", 4, {"body_temp": 34.0}, -4],
 		[&"normal", 4, {"infection": 30}, 8], [&"normal", 4, {"infection": 50}, 6], [&"normal", 4, {"infection": 70}, -5], [&"normal", 4, {"stress": 70}, 8],
 		[&"normal", 4, {"hp": 95}, 5],

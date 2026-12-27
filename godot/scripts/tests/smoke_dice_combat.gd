@@ -162,14 +162,14 @@ func _initialize() -> void:
 	# scavenger(방랑 약탈꾼): water_bottle 보상 카드 + 중복 반영 차단 확인
 	gs.reset_state(false)
 	var scav_combat = combat_script.new(
-		{"attack": 17, "defense": 0, "agility": 5},
+		{"attack": 18, "defense": 0, "agility": 5},
 		{"preset": &"scavenger"},
 		gs,
 		505
 	)
 	assert(str(scav_combat.enemy.get("name", "")) == "방랑 약탈꾼", "방랑 약탈꾼 프리셋 이름 불일치")
 	scav_combat.enemy_next_intent = &"strike"
-	scav_combat.set_forced_rolls([6, 1, 6]) # 명중(22>=3), 피해(6+17-1=22>=22) 1턴 승리
+	scav_combat.set_forced_rolls([6, 1, 6]) # 명중(23>=3), 피해(6+18-1=23>=23) 1턴 승리
 	var scav_turn: Dictionary = scav_combat.execute_turn(&"unarmed_attack")
 	assert(bool(scav_turn.get("ok", false)) and scav_combat.outcome == &"victory", "방랑 약탈꾼 전투 승리해야 함")
 	var scav_apply: Dictionary = scav_combat.apply_to_game_state(gs)
