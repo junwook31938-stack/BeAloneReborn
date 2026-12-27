@@ -7798,6 +7798,13 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud._log_entries.any(func(entry: Dictionary) -> bool: return str(entry["text"]).contains("추위 속에서 움직여")), "기록에 알려야 함")
 	gs._equipped_items["armor"] = {"id": "winter_coat"}
 	assert(is_equal_approx(gs.get_cold_ap_drop(), 0.15), "외투는 절반으로 줄여야 함")
+	for row: Array in [["leather_vest", 4.0, 0.225], ["rag_clothes", 2.0, 0.2625]]:
+		gs._equipped_items["armor"] = {}
+		var bare: float = gs.get_felt_temp()
+		gs._equipped_items["armor"] = {"id": row[0]}
+		assert(is_equal_approx(gs.get_felt_temp() - bare, row[1]) and is_equal_approx(gs.get_cold_ap_drop(), row[2]), "%s의 보온이 맞아야 함" % row[0])
+		assert(hud._get_item_short_description(row[0]).contains("체감 온도 +%d℃" % int(row[1])), "%s 설명에 보온이 보여야 함" % row[0])
+	gs._equipped_items["armor"] = {"id": "winter_coat"}
 	gs.has_shelter = true
 	assert(is_equal_approx(gs.get_cold_ap_drop(), 0.075), "거점도 절반으로 줄여야 함")
 	gs._equipped_items["armor"] = {}

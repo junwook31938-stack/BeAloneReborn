@@ -6638,7 +6638,7 @@ func _register_status_popovers() -> void:
 	_register_popover_target("status:day", _day_phase_badge_panel, _build_day_popover)
 	_register_popover_target("status:temp", _top_temp_label, func() -> Dictionary: return {
 		"icon": _load_cached_item_texture("res://art/ui/icons/icon_debuff_hypothermia.png"), "title": "외기", "value": _top_temp_label.text,
-		"desc": "외기는 날마다 내려갑니다. 밤마다 외기에 따라 체온이 오르내리며, 방한 외투·모닥불·거점·동굴이 추위를 막아 줍니다.",
+		"desc": "외기는 날마다 내려갑니다. 밤마다 외기에 따라 체온이 오르내리며, 따뜻한 옷·모닥불·거점·동굴이 추위를 막아 줍니다.",
 	})
 	_register_popover_target("status:traces", _traces_box, _build_traces_popover)
 	_register_popover_target("status:threat", _threat_box, func() -> Dictionary:
@@ -16201,12 +16201,17 @@ func _refresh_backpack_preview_and_action() -> void:
 		_backpack_action_button.text = _tr("ui.backpack.execute.craft", "확정 조합 실행")
 		var ing_arr: Array = preview.get("ingredients", []) as Array
 		var ing_strs: PackedStringArray = PackedStringArray()
-		for item: Variant in ing_arr:
-			ing_strs.append(_get_item_display_name(str(item), false))
+		for i: int in range(ing_arr.size()):
+			if ing_arr.find(ing_arr[i]) == i: # 같은 재료는 ×2처럼 묶는다
+				var amount: int = ing_arr.count(ing_arr[i])
+				ing_strs.append(_get_item_display_name(str(ing_arr[i]), false) + (" ×%d" % amount if amount > 1 else ""))
 		var out_card: Dictionary = preview.get("output_card", {}) as Dictionary
 		var out_dur: String = " (%s)" % _format_durability(out_card) if out_card.has("durability") else ""
 		lines.append("소모: %s" % ", ".join(ing_strs))
 		lines.append("결과: %s%s" % [_get_item_display_name(out_card, true), out_dur])
+		var gear_stats: String = _format_gear_stats(out_card)
+		if not gear_stats.is_empty():
+			lines.append(gear_stats.replace("\n", " · "))
 		if bool(preview.get("inherits_durability", false)):
 			lines.append(_tr("ui.backpack.preview.durability_inherit", "핵심 재료 내구도 상속: %d", [int(preview.get("inherited_durability", 0))]))
 		var reason: StringName = StringName(preview.get("reason", &""))
@@ -16559,13 +16564,18 @@ func _format_gear_stats(item: Dictionary) -> String:
 	return "\n".join(lines)
 
 
-## 전리품·거래처럼 한 줄로 보여 주는 설명. 장비는 수치를 앞에 둔다.
+## 전리품·거래처럼 한 줄로 보여 주는 설명. 장비는 가장 큰 수치와 보온을 앞에 둔다.
 func _get_item_short_description(item_id: String) -> String:
 	var card: Dictionary = {"id": item_id}
 	var desc: String = _get_item_display_description(card).replace("\n", " ").strip_edges()
 	if GameStateScript.infer_equipment_slot(card).is_empty():
 		return desc
-	return "%s · %s" % [_format_gear_stats(card).get_slice("\n", 0), desc]
+	var parts: PackedStringArray = [_format_gear_stats(card).get_slice("\n", 0)]
+	var warmth: int = int(GameStateScript.get_gear_stats(item_id).get("warmth", 0))
+	if warmth != 0:
+		parts.append(_tr("ui.gear.warmth", "체감 온도 +%d℃", [warmth]))
+	parts.append(desc)
+	return " · ".join(parts)
 
 
 ## 새 유물이 있으면 유물 탭 버튼이 하얗게 빛난다. 탭을 열어 보면 꺼진다.
