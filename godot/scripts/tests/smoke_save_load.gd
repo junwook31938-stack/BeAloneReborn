@@ -2122,6 +2122,7 @@ func _initialize() -> void:
 	_run_core_defect_regressions(gs_script, forage_script, hud_script, hex_grid_script)
 	await _test_motion(gs_script, hud_script)
 	await _test_audio(gs_script, hud_script)
+	await _test_arrival_delay(gs_script, hud_script)
 	await _test_dialog_touch_lock(gs_script, hud_script)
 	_test_turn_end_traces_decay(gs_script, hud_script)
 	_test_sanity_stat_effects(gs_script, hud_script) # 번역이 설치된 뒤에 돌린다
@@ -8767,6 +8768,63 @@ func _test_menu_button_after_event(gs_script: GDScript, hud_script: GDScript) ->
 	hud.motion_enabled = false
 	_free_board(board)
 	print("[PASS] 이벤트가 끝난 뒤의 설정 버튼")
+
+
+# 이동 뒤의 이벤트 창은 말이 내려앉고 잠깐 뒤에 열리고, 그 전에 누른 것은 선택지에 닿지 않는다
+func _test_arrival_delay(gs_script: GDScript, hud_script: GDScript) -> void:
+	for is_reduced: bool in [false, true]:
+		var board: Dictionary = _make_board(gs_script, hud_script)
+		var hud = board["hud"]
+		var map = board["map"]
+		var grid = board["grid"]
+		hud.motion_enabled = true
+		hud.set_reduce_motion(is_reduced)
+		var tap: InputEventMouseButton = InputEventMouseButton.new()
+		tap.button_index = MOUSE_BUTTON_LEFT
+		tap.pressed = true
+		for target: Vector2i in [Vector2i(1, 0), Vector2i(3, 0)]: # 한 칸, 그리고 두 칸
+			board["gs"].reset_state(false)
+			var spot: Vector2i = target
+			assert(grid.set_tile_event(spot, &"supply_cache"), "이벤트 배정 실패")
+			assert(map._start_walk(spot) and grid.player_coord == spot and hud.has_pending_map_event(), "이동해서 이벤트를 만나야 함")
+			await process_frame
+			assert(hud.is_motion_locked() and hud._event_modal_layer.modulate.a == 0.0, "말이 움직이는 동안 창을 가려야 함")
+			if not is_reduced:
+				assert(map.is_motion_playing(), "말이 움직이는 모습을 보여야 함")
+				map._motion.advance(10.0)
+			while hud._arrival_timer == null:
+				await process_frame
+			assert(not map.is_motion_playing() and hud.is_motion_locked() and hud._event_modal_layer.modulate.a == 0.0, "내려앉은 뒤에도 잠깐은 창이 보이면 안 됨")
+			hud._arrival_timer.custom_step(hud.ARRIVAL_SEC - 0.05)
+			assert(hud.is_motion_locked(), "기다리는 시간이 너무 짧음")
+			hud._motion_shield.gui_input.emit(tap) # 두 번 누르기의 두 번째
+			hud._arrival_timer.custom_step(hud.ARRIVAL_PRESS_SEC - 0.05)
+			assert(hud.is_motion_locked() and hud.has_pending_map_event(), "기다리는 동안 누르면 창이 바로 열리면 안 됨")
+			hud._arrival_timer.custom_step(0.06)
+			assert(not hud.is_motion_locked() and hud._event_modal_layer.visible and hud._event_modal_layer.modulate.a == 1.0, "기다린 뒤에는 창이 열려야 함")
+			hud.get_event_choice_button(&"safe").pressed.emit()
+			assert(hud.has_pending_map_event(), "창이 열리자마자 누른 것은 받지 않아야 함")
+			hud._event_opened_msec -= 1000
+			hud.get_event_choice_button(&"safe").pressed.emit()
+			assert(not hud.has_pending_map_event(), "창을 본 뒤에는 고를 수 있어야 함")
+			_finish_windows(hud)
+		# 창이 열리지 않는 이동은 기다리지 않는다
+		hud._is_arriving = true
+		hud._begin_motion_lock()
+		hud._on_board_motion_finished()
+		assert(not hud.is_motion_locked(), "창이 없으면 바로 움직일 수 있어야 함")
+		# 움직이는 중에 누르면 말만 바로 내려놓는다
+		if not is_reduced:
+			board["gs"].reset_state(false)
+			grid.set_tile_event(Vector2i(2, 0), &"supply_cache")
+			map._start_walk(Vector2i(2, 0))
+			await process_frame
+			hud._motion_shield.gui_input.emit(tap)
+			assert(not map.is_motion_playing() and hud.is_motion_locked() and hud._event_modal_layer.modulate.a == 0.0, "건너뛰어도 창은 잠깐 뒤에 열려야 함")
+			hud.skip_motion()
+			assert(not hud.is_motion_locked() and hud._event_modal_layer.modulate.a == 1.0, "코드에서 끝낼 때는 바로 풀려야 함")
+		_free_board(board)
+	print("[PASS] 이동 뒤 이벤트 창의 지연")
 
 
 # 이벤트 뒤에 이어지는 창을 사람이 닫듯이 모두 닫는다

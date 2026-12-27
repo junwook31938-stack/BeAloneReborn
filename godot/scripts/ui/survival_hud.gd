@@ -245,6 +245,8 @@ const CORNER_CLOSE_BUTTON_SIZE: Vector2 = Vector2(32.0, 30.0)
 const RIGHT_PARCHMENT_PANEL_WIDTH: float = 436.0
 const MAX_POPUP_ROLL_LINES: int = 4
 const POPUP_FADE_DURATION: float = 0.16
+const ARRIVAL_SEC: float = 0.3 # 말이 칸에 내려앉은 뒤 창이 열리기까지. 급하게 누르다 선택지를 잘못 고르지 않게 한다
+const ARRIVAL_PRESS_SEC: float = 0.5 # 그사이 누르면 이만큼 더 기다린다. 두 번 누르기의 두 번째가 창에 닿지 않는 시간이다
 const BACKPACK_TAB_USE: StringName = &"use"
 const BACKPACK_TAB_CRAFT: StringName = &"craft"
 const BACKPACK_TAB_DISMANTLE: StringName = &"dismantle"
@@ -600,6 +602,9 @@ var _bound_texts: Array[Dictionary] = []
 var _trimmed_icons: Dictionary = {} # 경로 -> 투명 여백을 잘라 낸 아이콘
 var _combat_fx_timer: Tween = null
 var _motion_shield: Control = null
+var _is_arriving: bool = false # 플레이어 말이 막 움직였다. 창이 열렸으면 말이 내려앉고 잠깐 뒤에 보여 준다
+var _arrival_timer: Tween = null
+var _event_opened_msec: int = 0
 var _veiled_layers: Array[CanvasItem] = []
 var _combat_player_mini: Control = null
 var _combat_companion_minis: Dictionary = {} # 동료 id -> 생존자 곁에 선 말
@@ -6659,7 +6664,8 @@ func _input(event: InputEvent) -> void:
 		if is_first_guide_visible() and _first_guide_panel.modulate.a >= 1.0: # 막 나타나는 중에 누른 것은 안내를 보고 누른 것이 아니다
 			close_first_guide() # 누른 곳의 동작은 그대로 이어진다
 	if is_motion_locked() and event is InputEventKey and event.is_pressed():
-		skip_motion()
+		if not event.is_echo():
+			_press_through_motion()
 		get_viewport().set_input_as_handled()
 		return
 	if is_combat_guide_open() and event.is_action_pressed(&"ui_cancel"):
@@ -10278,6 +10284,8 @@ func _refresh_event_choice_ui() -> void:
 	_layout_event_choice_box()
 	_event_choice_box.visible = true
 	if _event_modal_layer != null:
+		if not _event_modal_layer.visible:
+			_event_opened_msec = Time.get_ticks_msec()
 		_event_modal_layer.visible = true
 	_hide_combat_popup() # 같은 자리를 쓰는 이전 결과 팝업을 정리한다 (패널 표시 상태도 함께 갱신)
 	_sync_map_interaction_lock()
@@ -11059,7 +11067,7 @@ func _bind_hex_map_view(map_view: Node) -> void:
 		_hex_map_view.connect("tile_clicked", _on_map_tile_clicked)
 	if _hex_map_view.has_signal("motion_started"):
 		_hex_map_view.connect("motion_started", _begin_motion_lock)
-		_hex_map_view.connect("motion_finished", _end_motion_lock)
+		_hex_map_view.connect("motion_finished", _on_board_motion_finished)
 	if _hex_map_view.has_signal("walk_stopped"):
 		_hex_map_view.connect("walk_stopped", _on_map_walk_stopped)
 		_hex_map_view.set("walk_guard", _get_walk_stop_reason)
@@ -11083,7 +11091,7 @@ func _unbind_hex_map_view() -> void:
 		_hex_map_view.disconnect("tile_clicked", _on_map_tile_clicked)
 	if _hex_map_view.has_signal("motion_started"):
 		_hex_map_view.disconnect("motion_started", _begin_motion_lock)
-		_hex_map_view.disconnect("motion_finished", _end_motion_lock)
+		_hex_map_view.disconnect("motion_finished", _on_board_motion_finished)
 	if _hex_map_view.has_signal("walk_stopped"):
 		_hex_map_view.disconnect("walk_stopped", _on_map_walk_stopped)
 		_hex_map_view.set("walk_guard", Callable())
@@ -11586,6 +11594,8 @@ func _on_day_advanced(new_day: int) -> void:
 
 
 func _on_map_player_moved(coord: Vector2i) -> void:
+	_is_arriving = true
+	_check_instant_arrival.call_deferred()
 	_finish_first_guide(FirstGuide.MOVE)
 	_append_log("이동", "(%d, %d) 도착" % [coord.x, coord.y], COLOR_OK)
 	_lab_visit_done = false
@@ -13584,6 +13594,8 @@ func _on_combat_popup_close_pressed() -> void:
 
 
 func _on_event_choice_pressed(choice: StringName) -> void:
+	if motion_enabled and Time.get_ticks_msec() - _event_opened_msec < int(ARRIVAL_SEC * 1000.0): # 앞 창을 닫으려고 두 번 누른 것이다. 글을 읽고 고를 수 있는 시간이 아니다
+		return
 	trigger_resolve_map_event(choice)
 
 
@@ -14029,12 +14041,60 @@ func _begin_motion_lock() -> void:
 		_motion_shield.mouse_filter = Control.MOUSE_FILTER_STOP
 		_motion_shield.gui_input.connect(func(event: InputEvent) -> void:
 			if event is InputEventMouseButton and event.pressed:
-				skip_motion()
+				_press_through_motion()
 		)
 		_root_control.add_child(_motion_shield)
 	_motion_shield.visible = true
 	_motion_shield.move_to_front()
 	_veil_new_modals.call_deferred() # 같은 프레임에서 열리는 전투·이벤트·결과 창을 그리기 전에 가린다
+
+
+## 연출 중에 누르면 건너뛴다. 이동 뒤에 열릴 창이 있으면 말만 바로 내려놓고, 창은 잠깐 뒤에 보여 준다.
+func _press_through_motion() -> void:
+	if not _has_arrival_window():
+		skip_motion()
+		return
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		_hex_map_view.call("finish_motion")
+	_hold_arrival(ARRIVAL_PRESS_SEC)
+
+
+## 이번 이동으로 열린 창이 있는지. 잠자리 정산처럼 이동과 상관없는 창은 기다리지 않는다.
+func _has_arrival_window() -> bool:
+	return _is_arriving and [_event_modal_layer, _trade_layer, _loot_modal_layer, _combat_session_layer].any(func(layer: Control) -> bool: return layer != null and layer.is_visible_in_tree())
+
+
+func _on_board_motion_finished() -> void:
+	if _has_arrival_window():
+		_hold_arrival(ARRIVAL_SEC)
+	else:
+		_end_motion_lock()
+
+
+## 말이 내려앉은 모습을 sec 동안 보여 준다. 그동안 창은 가려지고 지도와 버튼은 눌리지 않는다.
+func _hold_arrival(sec: float) -> void:
+	_begin_motion_lock()
+	_veil_new_modals()
+	if _arrival_timer != null:
+		_arrival_timer.kill()
+	_arrival_timer = create_tween()
+	_arrival_timer.tween_interval(sec)
+	_arrival_timer.tween_callback(_end_motion_lock)
+
+
+## 연출을 줄여 말이 바로 옮겨진 때에도 창은 잠깐 뒤에 연다.
+func _check_instant_arrival() -> void:
+	if is_motion_locked():
+		return
+	if not motion_enabled or not _has_arrival_window():
+		_is_arriving = false
+		return
+	_begin_motion_lock()
+	_veil_new_modals()
+	for frame: int in range(2): # 창을 만드느라 길어진 프레임이 기다리는 시간을 잡아먹지 않게 한다
+		await get_tree().process_frame
+	if is_motion_locked() and _arrival_timer == null:
+		_hold_arrival(ARRIVAL_SEC)
 
 
 func _veil_new_modals() -> void:
@@ -14057,6 +14117,11 @@ func _end_motion_lock() -> void:
 	if not is_motion_locked():
 		return
 	_motion_shield.visible = false
+	_is_arriving = false
+	_event_opened_msec = Time.get_ticks_msec()
+	if _arrival_timer != null:
+		_arrival_timer.kill()
+		_arrival_timer = null
 	_refresh_first_guide.call_deferred()
 	if _combat_fx_timer != null:
 		_combat_fx_timer.kill()
