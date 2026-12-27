@@ -20359,8 +20359,9 @@ func _refresh_tile_guide(terrains: Array[StringName]) -> void:
 		return
 	var info: Dictionary = HexGrid.TERRAIN_TABLE[_guide_terrain] as Dictionary
 	var sight: int = int(info.get("vision_bonus", 0)) - int(info["vision_penalty"])
-	var forage: Dictionary = ForagingSystem.FORAGE_TABLE.get(_guide_terrain, {}) as Dictionary
-	var can_forage: bool = bool(info["forageable"]) and not (forage.get("drops", []) as Array).is_empty()
+	var forage: Dictionary = ForagingSystem.get_forage_table().get(_guide_terrain, {}) as Dictionary
+	var forage_drops: Array = (forage.get("drops", []) as Array).filter(func(drop: Dictionary) -> bool: return int(drop.get("weight", 1)) > 0) # 관리자 화면에서 뺀 물건은 0이다
+	var can_forage: bool = bool(info["forageable"]) and not forage_drops.is_empty()
 	_add_guide_fact(_tr("ui.guide.move", "이동"), "AP %d" % int(info["move_cost"]) if bool(info["passable"]) else _tr("ui.guide.blocked", "지나갈 수 없음"))
 	_add_guide_fact(_tr("ui.guide.cover", "숨기"), _tr("ui.guide.yes", "가능") if bool(info["provides_cover"]) else _tr("ui.guide.no", "불가"))
 	_add_guide_fact(_tr("ui.guide.sight", "이 칸에서 시야"), _format_signed(sight) if sight != 0 else _tr("ui.guide.normal", "보통"))
@@ -20372,7 +20373,7 @@ func _refresh_tile_guide(terrains: Array[StringName]) -> void:
 		none_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_tile_guide_drops_row.add_child(none_label)
 		return
-	for drop: Dictionary in forage["drops"]:
+	for drop: Dictionary in forage_drops:
 		_tile_guide_drops_row.add_child(_create_item_card({"name": "TileDrop_%s" % drop["id"], "card": {"id": drop["id"]}, "width": 106.0}))
 
 
@@ -20386,6 +20387,7 @@ func _refresh_special_guide() -> void:
 	_add_guide_fact(_tr("ui.action.deep_search", "심층 수색"), _tr("ui.guide.deep_search_cost", "AP %d · 소음 %d단계", [SpecialTiles.DEEP_AP, SpecialTiles.get_deep_noise(_guide_terrain)]) if SpecialTiles.can_deep_search(_guide_terrain) else _tr("ui.guide.no", "불가"))
 	_clear_container_children(_tile_guide_drops_row)
 	var drops: Array[Dictionary] = _foraging_system.call("get_poi_drop_table", SpecialTiles.to_poi(_guide_terrain)) if _foraging_system != null else ([] as Array[Dictionary])
+	drops = drops.filter(func(drop: Dictionary) -> bool: return int(drop.get("weight", 1)) > 0)
 	if not is_known or drops.is_empty():
 		var none_label: Label = _create_combat_strip_label(_tr("ui.guide.no_drops", "없음") if is_known else "???", 13, COLOR_MUTED)
 		none_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT

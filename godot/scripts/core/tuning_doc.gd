@@ -36,7 +36,9 @@ static func list_paths(overrides: Dictionary) -> Dictionary:
 			groups["item"].append("item/%s/%s" % [id, key])
 	var roots: Dictionary = {"event": "event", "check": "event", "roll": "event", "enemy": "enemy", "enemy_share": "enemy", "scaling": "enemy", "gear": "gear", "item": "item"}
 	for path: String in overrides:
-		var group: Array = groups[roots.get(path.get_slice("/", 0), "loot" if path.contains("/") else "survival")]
+		if not path.contains("/"): # 단일 수치는 위에서 모두 적었다
+			continue
+		var group: Array = groups[roots.get(path.get_slice("/", 0), "loot")]
 		if not group.has(path) and _is_known(path):
 			group.append(path)
 	return groups

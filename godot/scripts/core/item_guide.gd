@@ -36,7 +36,7 @@ static func get_sources(item_id: String) -> Dictionary:
 		sources[&"water"] = []
 	_add(sources, &"hunt", HuntingSystem.SPECIES.keys().filter(func(species: StringName) -> bool: return item_id in HuntingSystem.SPECIES[species]["cards"]))
 	_add(sources, &"enemy", CombatSession.get_enemy_intel_catalog({}).filter(func(entry: Dictionary) -> bool: return _has_id(entry["drops"], item_id)).map(func(entry: Dictionary) -> StringName: return StringName(entry["id"])))
-	if _has_reward(ForagingSystem.get_map_events(), item_id):
+	if _has_event_reward(item_id):
 		sources[&"event"] = []
 	_add(sources, &"trade", TradeSystem.GIVES.keys().filter(func(kind: StringName) -> bool: return TradeSystem.GIVES[kind].any(func(give: Array) -> bool: return give[0] == item_id)))
 	if item_id in NestSystem.REWARDS:
@@ -74,6 +74,17 @@ static func _has_drop(drops: Array, item_id: String) -> bool:
 
 static func _has_id(cards: Array, item_id: String) -> bool:
 	return cards.any(func(card: Dictionary) -> bool: return card["id"] == item_id)
+
+
+## 관리자 화면에서 비중을 0으로 바꾼 이벤트는 나오지 않는다. 황금 상자처럼 원래 0인 이벤트는 다른 규칙으로 나온다.
+static func _has_event_reward(item_id: String) -> bool:
+	var events: Dictionary = ForagingSystem.get_map_events()
+	return events.keys().any(func(id: StringName) -> bool:
+		var def: Dictionary = events[id]
+		if int(def.get("weight", 0)) <= 0 and int(ForagingSystem.MAP_EVENTS[id].get("weight", 0)) > 0:
+			return false
+		return _has_reward(def["choices"], item_id) or (ForagingSystem.uses_scene_pools(id) and _has_reward(def.get("scenes", []), item_id))
+	)
 
 
 ## 이벤트 자료 안의 보상 목록(cards, pool)에 이 물건이 있는지. 비용(items)은 세지 않는다.

@@ -1005,6 +1005,11 @@ static func get_map_events() -> Dictionary:
 	return Tuning.table("event", MAP_EVENTS)
 
 
+## 장면마다 정해진 물건 후보를 쓰는지. 관리자 화면에서 이 이벤트의 후보를 바꿨으면 바꾼 후보만 나온다.
+static func uses_scene_pools(event_id: StringName) -> bool:
+	return Tuning.get_value("event/%s/choices/risky/reward/pool" % event_id, null) == null
+
+
 static func get_event_checks() -> Dictionary:
 	return Tuning.table("check", EVENT_CHECKS)
 
@@ -2807,6 +2812,10 @@ func get_event_at(event_id: StringName, coord: Vector2i) -> Dictionary:
 	var def: Dictionary = get_map_events()[event_id]
 	if _hex_grid == null or _hex_grid.get_tile_event_id(coord) != event_id: # 끝난 이벤트도 적이 다가오는지 볼 때 같은 내용을 읽는다
 		return def
+	if not uses_scene_pools(event_id):
+		def = def.duplicate(true)
+		for scene: Dictionary in def.get("scenes", []):
+			scene.erase("pool")
 	var state: Node = _resolve_game_state(null)
 	var pct: int = int(state.call("get_balance", "event_vary_pct")) if state != null and state.has_method("get_balance") else EventVariation.DEFAULT_PCT
 	return EventVariation.vary(def, get_event_checks().get(event_id, {}), hash([_hex_grid.map_seed, coord.x, coord.y, String(event_id), "event_variation"]), pct)

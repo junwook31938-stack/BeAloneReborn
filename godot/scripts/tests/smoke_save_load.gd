@@ -3806,6 +3806,10 @@ func _check_roll_tuning(hud: Node, gs: Node) -> void:
 	assert(hud.get_balance_overrides() == values, "저장한 파일을 열면 같은 값이어야 함: %s" % [hud.get_balance_overrides()])
 	assert(TuningCode.decode(TuningCode.encode(values))["values"] == values, "새 항목도 코드로 오가야 함")
 	# 모든 기본값이 범위 안에 있어 저장과 읽기를 견딘다
+	var listed: Array = []
+	for group: Array in TuningDoc.list_paths({"tile_event_pct": 20.0, "trust_goal": 5.0}).values():
+		listed.append_array(group)
+	assert(listed.count("tile_event_pct") == 1 and listed.count("trust_goal") == 1, "같은 값이 파일에 두 번 적히면 안 됨")
 	for group: Array in TuningDoc.list_paths({}).values():
 		for item: String in group:
 			var default_value: Variant = panel._get_default(item)
@@ -8759,6 +8763,27 @@ func _test_item_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hidden.contains("아직 찾지 못한 곳") and not hidden.contains("종합병원"), "찾지 못한 특수 타일의 이름은 가려야 함")
 	gs.discover_trait("special:hospital")
 	assert("\n".join(hud._get_item_guide_sources("medkit")).contains("종합병원"), "찾은 특수 타일의 이름이 나와야 함")
+
+	# 관리자 화면에서 뺀 물건은 아이템 쪽과 타일 쪽 모두에서 사라진다
+	assert(ItemGuide.get_sources("wild_berry")[&"forage"].has(&"plain"), "평지에서 산딸기가 나와야 함")
+	var no_loot: Dictionary = {"forage/plain/drops/wild_berry": 0}
+	for event_id: StringName in ForagingSystem.MAP_EVENTS:
+		no_loot["event/%s/weight" % event_id] = 0
+	Tuning.set_overrides(no_loot)
+	assert(not ItemGuide.get_sources("wild_berry").get(&"forage", []).has(&"plain") and not ItemGuide.get_sources("radio_clue").has(&"event"), "뺀 물건이 아이템 도감에 남음")
+	hud._refresh_tile_guide([&"plain"] as Array[StringName])
+	assert(hud._tile_guide_drops_row.find_child("TileDrop_wild_berry*", false, false) == null, "뺀 물건이 타일 도감에 남음")
+	for event_id: StringName in ForagingSystem.MAP_EVENTS: # 바꾼 물건 후보를 장면의 후보가 되돌리지 않는다
+		var event_def: Dictionary = ForagingSystem.MAP_EVENTS[event_id]
+		if event_def.has("scenes") and (event_def["choices"].get(&"risky", {}).get("reward", {}) as Dictionary).has("pool"):
+			Tuning.set_overrides({"event/%s/choices/risky/reward/pool" % event_id: []})
+			var forage: ForagingSystem = hud._ensure_foraging_system()
+			for q: int in range(-3, 4):
+				var spot: Vector2i = Vector2i(q, 0)
+				board["grid"].set_tile_event(spot, event_id)
+				assert(forage.get_event_at(event_id, spot)["choices"][&"risky"]["reward"]["pool"].is_empty(), "비운 물건 후보가 다시 채워짐: %s" % event_id)
+			break
+	Tuning.set_overrides({})
 
 	# 검색과 전체 목록
 	hud.set_enemy_intel_search_query("붕대")
