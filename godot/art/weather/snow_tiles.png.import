@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://5ofb1evwr65n"
-path="res://.godot/imported/snow_cover.png-d7758eae16d2c673a37d0c240d7d9328.ctex"
+uid="uid://38wf73l2xmvm"
+path="res://.godot/imported/snow_tiles.png-88bd47455bddc2b2811f760a1f192a98.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/weather/snow_cover.png"
-dest_files=["res://.godot/imported/snow_cover.png-d7758eae16d2c673a37d0c240d7d9328.ctex"]
+source_file="res://art/weather/snow_tiles.png"
+dest_files=["res://.godot/imported/snow_tiles.png-88bd47455bddc2b2811f760a1f192a98.ctex"]
 
 [params]
 

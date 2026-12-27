@@ -11,6 +11,7 @@ var _gs_script: GDScript = load("res://scripts/core/game_state.gd")
 func _initialize() -> void:
 	await process_frame
 	_test_phases()
+	_test_snow_cells()
 	await _test_map_and_hud()
 	for path: String in [SETTINGS_PATH, HISTORY_PATH]:
 		if FileAccess.file_exists(path):
@@ -55,6 +56,29 @@ func _test_phases() -> void:
 	print("[PASS] 한파 단계 계산과 저장 왕복")
 
 
+## 눈은 타일 그림 속 나무와 바위에 맞춰져 있다. 타일 그림이 늘거나 줄면 눈 그림도 다시 받아야 한다.
+func _test_snow_cells() -> void:
+	var map: Node2D = load("res://scripts/ui/hex_map_view.gd").new()
+	var used: Dictionary = {}
+	for terrain: StringName in ColdLook.SNOW_CELLS:
+		var count: int = map.get_tile_variant_count(terrain)
+		assert(count == ColdLook.SNOW_CELLS[terrain].size(), "%s 타일 그림 %d장과 눈 그림의 수가 다름" % [terrain, count])
+		for number: int in range(1, count + 1):
+			used[ColdLook.get_snow_cell(StringName("%s_v4_%02d" % [terrain, number]))] = true
+	map.free()
+	assert(ColdLook.get_snow_cell(&"plain_v4_11") == -1 and ColdLook.get_snow_cell(&"plain") == -1 and ColdLook.get_snow_cell(&"lake_open_v4_01") == -1 and ColdLook.get_snow_cell(&"") == -1, "짝이 없는 그림에는 눈을 얹지 않아야 함")
+	for cell: int in ColdLook.FIELD_SNOW_CELLS + ColdLook.SHORE_SNOW_CELLS:
+		used[cell] = true
+	var atlas: Image = (load(ColdLook.SNOW_ATLAS_PATH) as Texture2D).get_image()
+	if atlas.is_compressed():
+		atlas.decompress()
+	var cell_size: Vector2i = atlas.get_size() / ColdLook.SNOW_ATLAS_GRID
+	for cell: int in used:
+		var origin: Vector2i = Vector2i(cell % ColdLook.SNOW_ATLAS_GRID.x, cell / ColdLook.SNOW_ATLAS_GRID.x) * cell_size
+		assert(cell >= 0 and not atlas.get_region(Rect2i(origin, cell_size)).is_invisible(), "눈 칸 %d이 비어 있음" % cell)
+	print("[PASS] 타일 그림과 눈 그림의 짝")
+
+
 func _test_map_and_hud() -> void:
 	var gs: Node = _gs_script.new()
 	gs.reset_state(false)
@@ -84,9 +108,10 @@ func _test_map_and_hud() -> void:
 	assert(map._cold_look == null and map.modulate == Color.WHITE and not hud._top_snow_icon.visible and hud._top_temp_label.text.contains("외기"), "평소에는 연출 노드도 푸른빛도 없어야 함")
 	await _show(gs, hud, map, 14)
 	var eve_flakes: int = map._cold_look.get_flake_count()
-	assert(eve_flakes > 0 and map.modulate == Color.WHITE and not hud._top_snow_icon.visible, "전날에는 눈발만 날려야 함")
+	assert(eve_flakes > 0 and map.modulate == Color.WHITE and map._snow_atlas == null and not hud._top_snow_icon.visible, "전날에는 눈발만 날려야 함")
 	await _show(gs, hud, map, 15)
 	assert(map._cold_look.get_flake_count() > eve_flakes and map.modulate != Color.WHITE and not map._cold_look.has_frost(), "한파에는 눈이 늘고 푸르러지며, 체온이 안전하면 성에가 없어야 함")
+	assert(map._snow_atlas != null, "한파에는 눈이 쌓여야 함")
 	assert(hud._top_snow_icon.visible and hud._top_temp_label.get_theme_color("font_color") == hud.COLOR_COLD_WAVE and hud._top_temp_label.text == "%.1f℃" % gs.get_outdoor_temp(), "상단 온도는 파란색과 눈송이여야 함")
 
 	gs.set_body_temp(hud.CRITICAL_BODY_TEMP_LOW + 0.1)
@@ -107,9 +132,9 @@ func _test_map_and_hud() -> void:
 	assert(map._cold_look.get_flake_count() == 0 and map.modulate != Color.WHITE, "연출을 줄이면 눈발만 멈추고 색은 남아야 함")
 	hud.set_reduce_motion(false)
 	await _show(gs, hud, map, 17)
-	assert(map._cold_look.get_flake_count() == 0 and map.modulate == Color.WHITE and map._cold_phase == ColdLook.Phase.THAW and not hud._top_snow_icon.visible, "끝난 다음 날에는 녹는 눈만 남아야 함")
+	assert(map._cold_look.get_flake_count() == 0 and map.modulate == Color.WHITE and map._cold_phase == ColdLook.Phase.THAW and map._snow_atlas != null and not hud._top_snow_icon.visible, "끝난 다음 날에는 녹는 눈만 남아야 함")
 	await _show(gs, hud, map, 18)
-	assert(map._cold_phase == ColdLook.Phase.NONE and map._cold_look.get_child_count() == 0, "그다음 날에는 모두 사라져야 함")
+	assert(map._cold_phase == ColdLook.Phase.NONE and map._snow_atlas == null and map._cold_look.get_child_count() == 0, "그다음 날에는 모두 사라져야 함")
 	for node: Node in [hud, map, gs]:
 		node.free()
 	print("[PASS] 지도와 상단 표시의 한파 연출")

@@ -18,6 +18,7 @@
 | `places.py` | 시설, 이벤트 토큰, 말 받침, 얼굴, 카드 | `python places.py` |
 | `maintenance.py` | 전투 후 정비 그림 3장 | `python maintenance.py salvage` |
 | `sheets_import.py` | 받은 시트를 특수 타일 10종, 지형 타일, 폐가 그림, 시설 8종(`sites`), 이벤트 미니어처 30종(`tokens`)으로 자름. 폐가는 색 힌트 지붕(붉은색, 초록색, 파란색)도 함께 만든다. 이벤트 시트 `event_tokens_1.png`, `event_tokens_2.png`, `mini_rest_sheet.png`와 도시 시트 `tile_city_sheet.png`도 원본 폴더에 있어야 한다(뒤의 두 장은 ✦ 표시를 지운 것). 호수는 시트의 물결로 물과 물가를 새로 맞추고, 산은 눈을 바위색으로 바꾼다 | `python sheets_import.py 원본폴더 tiles hill` |
+| `snow_import.py` | 눈이 얹힌 타일 시트 8장에서 눈만 떼어 한파용 눈 그림 한 장(`art/weather/snow_tiles.png`)으로 모음. 타일 그림을 바꾸면 눈 시트도 다시 받아야 한다 | `python snow_import.py 받은시트폴더 보낸시트폴더` |
 | `menu_kit.py` | 메인 메뉴 배경·로고·버튼 틀·기록판·단색 아이콘 (원본은 사용자의 Gemini 그림) | `python menu_kit.py 원본폴더 star_alpha_80.png ../../godot` |
 | `app_icon.py` | 로고에서 글자를 빼고 텐트와 모닥불만 크게 쓴 앱 실행 아이콘 | `python app_icon.py logo.png ../../godot` |
 | `title_font.py` | 메뉴 제목 글씨체(Noto Serif KR/JP, OFL)를 쓰는 글자만 남겨 저장 | `python title_font.py "NotoSerifKR[wght].ttf" "NotoSerifJP[wght].ttf" ../../godot/art/ui/fonts` |
