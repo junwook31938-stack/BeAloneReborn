@@ -108,7 +108,8 @@ const BALANCE_PARAMS: Dictionary = {
 	"nest_relic_pct": {"default": NestSystem.RELIC_PCT, "min": 0, "max": 100, "step": 5, "tab": "enemy"},
 }
 const COLD_AP_BODY_TEMP_DROP: float = 0.3    # 한파 때 불에서 떨어져 AP 1을 쓸 때마다 내려가는 체온
-const COLD_AP_SHELTERED_RATIO: float = 0.5   # 방한 외투를 입었거나 거점 안이면 덜 내려간다 (둘 다면 곱한다)
+const COLD_AP_SHELTERED_RATIO: float = 0.5   # 거점 안이거나 FULL_GEAR_WARMTH만큼 따뜻한 옷을 입었으면 이만큼만 내려간다 (둘 다면 곱한다)
+const FULL_GEAR_WARMTH: float = 8.0          # 방한 외투의 보온. 이보다 얇은 옷은 보온에 비례해 덜 줄인다
 const HUNGER_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 허기 20 이하 시 체력 감소 연동
 const THIRST_HP_LOSS_THRESHOLD: int = 20     # v0.3.6: 갈증 20 이하 시 체력 감소 연동
 const BODY_TEMP_HP_LOSS_LOW: float = 35.0    # v0.3.6: 저체온(35.0℃ 이하) 시 체력 감소 연동
@@ -193,8 +194,8 @@ const GEAR_STATS: Dictionary = {
 	"shotgun": {"slot": "weapon", "weapon_bonus": 10, "splash_pct": 50, "reload_amount": 2}, # reload_amount: 탄약 상자 1개로 채우는 발수. 없으면 가득
 	"hunting_rifle": {"slot": "weapon", "weapon_bonus": 8, "first_shot_bonus": 3, "agility_bonus": -1},
 	"winter_coat": {"slot": "armor", "defense_bonus": 1, "warmth": 8},
-	"rag_clothes": {"slot": "armor", "defense_bonus": 1},
-	"leather_vest": {"slot": "armor", "defense_bonus": 2},
+	"rag_clothes": {"slot": "armor", "defense_bonus": 1, "warmth": 2},
+	"leather_vest": {"slot": "armor", "defense_bonus": 2, "warmth": 4},
 	"helmet": {"slot": "accessory", "defense_bonus": 3, "investigation_bonus": -1},
 	"bulletproof_vest": {"slot": "armor", "defense_bonus": 4, "agility_bonus": -1},
 	"compass": {"slot": "accessory", "agility_bonus": 1, "flee_bonus_pct": 5},
@@ -1087,7 +1088,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.common.close": "닫기",
 		"ui.top.outdoor": "외기 %.1f℃",
 		"ui.vital.body_temp.name": "체온",
-		"ui.vital.body_temp.desc": "밤마다 외기 온도에 따라 오르내립니다. 방한 외투·모닥불·거점·동굴이 추위를 막아 줍니다. 35℃ 이하에서는 턴마다 체력이 줄어듭니다.",
+		"ui.vital.body_temp.desc": "밤마다 외기 온도에 따라 오르내립니다. 따뜻한 옷·모닥불·거점·동굴이 추위를 막아 줍니다. 35℃ 이하에서는 턴마다 체력이 줄어듭니다.",
 		"ui.end_turn.badge": "턴 종료",
 		"ui.tent.on": "텐트에서 자기\n켜짐 · %d/%d",
 		"ui.tent.off": "텐트에서 자기\n꺼짐 · %d/%d",
@@ -1887,7 +1888,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.gear.defense": "Defense +%d",
 		"ui.gear.vision": "Sight +%d",
 		"ui.gear.flee": "Flee chance +%d%%",
-		"ui.gear.warmth": "Feels +%d℃ warmer",
+		"ui.gear.warmth": "Warmth +%d℃",
 		"ui.gear.stat": "%s %+d",
 		"ui.backpack.info.stack": "Up to %d per card",
 		"ui.backpack.execute.purify": "Purify water",
@@ -2133,7 +2134,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.common.close": "Close",
 		"ui.top.outdoor": "Air %.1f℃",
 		"ui.vital.body_temp.name": "Body Temp",
-		"ui.vital.body_temp.desc": "Shifts every night with the outside temperature. A winter coat, campfire, shelter or cave keeps you warm. At 35℃ or less you lose HP every turn.",
+		"ui.vital.body_temp.desc": "Shifts every night with the outside temperature. Warm clothes, a campfire, shelter or cave keep you warm. At 35℃ or less you lose HP every turn.",
 		"ui.end_turn.badge": "END TURN",
 		"ui.tent.on": "Sleep in tent\nON · %d/%d",
 		"ui.tent.off": "Sleep in tent\nOFF · %d/%d",
@@ -3179,7 +3180,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.common.close": "閉じる",
 		"ui.top.outdoor": "外気 %.1f℃",
 		"ui.vital.body_temp.name": "体温",
-		"ui.vital.body_temp.desc": "毎晩、外気温によって変化します。防寒コート・焚き火・拠点・洞窟が寒さを防ぎます。35℃以下では毎ターン体力が減ります。",
+		"ui.vital.body_temp.desc": "毎晩、外気温によって変化します。暖かい服・焚き火・拠点・洞窟が寒さを防ぎます。35℃以下では毎ターン体力が減ります。",
 		"ui.end_turn.badge": "ターン終了",
 		"ui.tent.on": "テントで寝る\nオン · %d/%d",
 		"ui.tent.off": "テントで寝る\nオフ · %d/%d",
@@ -3854,8 +3855,7 @@ func get_cold_ap_drop() -> float:
 	if by_fire or not is_cold_wave_active():
 		return 0.0
 	var drop: float = get_balance("cold_ap_drop")
-	if get_equipment_effect("warmth") > 0:
-		drop *= COLD_AP_SHELTERED_RATIO
+	drop *= lerpf(1.0, COLD_AP_SHELTERED_RATIO, clampf(float(get_equipment_effect("warmth")) / FULL_GEAR_WARMTH, 0.0, 1.0))
 	return drop * COLD_AP_SHELTERED_RATIO if has_shelter else drop
 
 

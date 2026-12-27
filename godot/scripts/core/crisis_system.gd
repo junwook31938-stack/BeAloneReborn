@@ -181,7 +181,7 @@ static func disperse_horde(grid: HexGrid) -> int:
 static func describe(state: Node, crisis: Dictionary) -> String:
 	if crisis["kind"] == COLD_WAVE:
 		var rules: Dictionary = COLD_WAVE_RULES[state.get("difficulty")]
-		return "한파 동안 외기가 최대 %d℃ 더 내려가고, 체감 온도 %d℃ 미만으로 자면 체력 -%d. 모닥불, 방한 외투, 거점이 추위를 막아 줍니다." % [int(rules["drop"]), int(FROSTBITE_FELT_TEMP), int(rules["hp_loss"])] + "\n" + "밖에서 행동력 1을 쓸 때마다 체온 -%.1f℃. 불 곁에서는 떨어지지 않고, 방한 외투와 거점은 절반으로 줄여 줍니다." % float(state.call("get_balance", "cold_ap_drop"))
+		return "한파 동안 외기가 최대 %d℃ 더 내려가고, 체감 온도 %d℃ 미만으로 자면 체력 -%d. 모닥불, 따뜻한 옷, 거점이 추위를 막아 줍니다." % [int(rules["drop"]), int(FROSTBITE_FELT_TEMP), int(rules["hp_loss"])] + "\n" + "밖에서 행동력 1을 쓸 때마다 체온 -%.1f℃. 불 곁에서는 떨어지지 않고, 거점은 절반으로, 옷은 따뜻할수록 더 줄여 줍니다." % float(state.call("get_balance", "cold_ap_drop"))
 	var wave: Array = get_horde_wave(state.get("difficulty"), int(crisis["index"]))
 	var text: String = "좀비 %d체가 %d일 동안 몰려옵니다. 길목에 덫을 놓거나 숲, 폐허, 도시처럼 숨을 수 있는 칸에 있으면 피할 수 있습니다." % [int(wave[0]), HORDE_DAYS]
 	if int(wave[1]) > 0:

@@ -914,7 +914,7 @@ const POI_DROP_TABLES: Dictionary = {
 		{"id": "book", "weight": 30, "tags": ["기호품"]},
 		{"id": "culture_reagent", "weight": 5, "tags": ["의약품", "재료"]},
 		{"id": "energy_drink", "weight": 20, "tags": ["식량", "일회용"]},
-		{"id": "winter_coat", "weight": 10, "tags": ["장비"]},
+		{"id": "winter_coat", "weight": 2, "tags": ["장비"]},
 	],
 	&"cave": [
 		{"id": "flint", "weight": 30, "tags": ["도구", "재료"]},
@@ -2947,7 +2947,7 @@ func resolve_map_event(
 	var card_ids: Array = (reward.get("cards", []) as Array).duplicate()
 	var pool: Array = reward.get("pool", []) as Array
 	if not pool.is_empty():
-		card_ids.append(pool[_rng.randi_range(0, pool.size() - 1)])
+		card_ids.append(pool[EventChoices.pick_index(pool, _rng.randf())])
 	card_ids.append_array(reward.get("bonus", [])) # 사정에 따라 더 얻는 것
 	if is_failed:
 		var all_ids: Array = card_ids

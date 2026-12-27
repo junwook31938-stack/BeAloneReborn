@@ -195,7 +195,7 @@ static func _build_offers(grid: HexGrid, state: Node, coord: Vector2i, kind: Str
 		if not relic.is_empty():
 			offers.append({"give": str(relic["id"]), "count": 1, "relic": true, "done": false, "wants": _pick_wants(state, kind, "", int(RELIC_VALUES[relic["tier"]]) * rate, rng)})
 	while offers.size() < OFFER_COUNT:
-		var give: Array = pool.pop_at(rng.randi_range(0, pool.size() - 1))
+		var give: Array = pool.pop_at(EventChoices.pick_index(pool.map(func(entry: Array) -> String: return entry[0]), rng.randf()))
 		var price: float = int(VALUES[give[0]]) * int(give[1]) * rate
 		offers.append({"give": give[0], "count": give[1], "relic": false, "done": false, "wants": _pick_wants(state, kind, give[0], price, rng)})
 	return offers
