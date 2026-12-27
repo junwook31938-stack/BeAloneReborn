@@ -5213,6 +5213,8 @@ func _test_hunting(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(bool(foraging.craft_deterministic(&"cook_meat", gs)["ok"]) and _count_id(gs, "cooked_meat") == had_meat + 1 and _count_id(gs, "raw_meat") == 0, "고기를 구워야 함")
 	assert(not bool(foraging.craft_deterministic(&"winter_coat", gs)["ok"]) and _count_id(gs, "winter_coat") == 0 and _count_id(gs, "hide") == 3, "방한 외투는 만들 수 없고 재료도 줄지 않아야 함")
 	assert(ForagingSystem.POI_DROP_TABLES[&"lab"].any(func(drop: Dictionary) -> bool: return drop["id"] == "winter_coat") and TradeSystem.GIVES[TradeSystem.MERCHANT].any(func(give: Array) -> bool: return give[0] == "winter_coat"), "방한 외투는 연구소와 상인에게서 구할 수 있어야 함")
+	var rare_pool: Array = ["medkit", "winter_coat", "ammo_box"]
+	assert(EventChoices.pick_index(rare_pool, 0.44) == 0 and EventChoices.pick_index(rare_pool, 0.5) == 1 and EventChoices.pick_index(rare_pool, 0.56) == 2 and EventChoices.pick_index(rare_pool, 0.999) == 2, "방한 외투는 다른 보상의 4분의 1만큼만 나와야 함")
 	assert(bool(foraging.craft_deterministic(&"leather_vest", gs)["ok"]) and _count_id(gs, "leather_vest") == 1 and _count_id(gs, "hide") == 1, "가죽 재킷을 만들어야 함")
 
 	# 화면 문구: 세 언어 모두, 한국어가 남지 않는다
