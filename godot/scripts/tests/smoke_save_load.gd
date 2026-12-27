@@ -2541,6 +2541,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	_test_sanity_luxury_only(gs_script, hud_script)
 	_test_tuning_code(gs_script, hud_script)
 	_test_item_guide(gs_script, hud_script)
+	_test_menu_button_after_event(gs_script, hud_script)
 
 
 # 39) V2-15: 모든 로드 경로에서 시점·선택·타일 정보가 저장된 칸으로 복원되고 방문 횟수는 늘지 않는다
@@ -8735,6 +8736,56 @@ func _test_tuning_code(gs_script: GDScript, hud_script: GDScript) -> void:
 
 
 # 도감의 아이템 쪽: 모든 아이템이 분류별로 나오고, 그림·효과·얻는 곳이 채워지고, 세 언어 모두 화면 안에 들어간다
+# 이벤트가 어떻게 끝나든, 창이 모두 닫히면 설정(톱니) 버튼을 다시 누를 수 있다
+func _test_menu_button_after_event(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var hud = board["hud"]
+	var gs = board["gs"]
+	var forage: ForagingSystem = hud._ensure_foraging_system()
+	var here: Vector2i = board["grid"].player_coord
+	var stuck: PackedStringArray = PackedStringArray()
+	for has_motion: bool in [false, true]:
+		hud.motion_enabled = has_motion
+		for event_id: StringName in ForagingSystem.MAP_EVENTS:
+			for choice: StringName in ForagingSystem.MAP_EVENTS[event_id]["choices"]:
+				gs.reset_state(false)
+				hud.present_map_event(forage.roll_map_event_offer(here, &"move", event_id, 1.0))
+				assert(hud._console_menu_button.disabled, "이벤트를 고르는 동안에는 메뉴가 잠겨야 함")
+				hud.trigger_resolve_map_event(choice)
+				_finish_windows(hud)
+				if hud._console_menu_button.disabled and not hud._is_event_window_open() and not hud._is_any_book_modal_open():
+					stuck.append("%s/%s 연출 %s" % [event_id, choice, has_motion])
+		hud.present_map_event(forage.build_move_noise_offer({"level": 1, "coord": here}, gs)) # 결과 창이 없는 알림
+		hud.trigger_resolve_map_event(&"safe")
+		_finish_windows(hud)
+		if hud._console_menu_button.disabled:
+			stuck.append("이동 중 소음 연출 %s" % has_motion)
+	assert(stuck.is_empty(), "이벤트가 끝난 뒤에도 설정 버튼이 잠김 (%d): %s" % [stuck.size(), ", ".join(stuck)])
+	hud._console_menu_button.pressed.emit()
+	assert(hud.is_console_menu_open(), "이벤트 뒤에 설정 버튼을 누르면 메뉴가 열려야 함")
+	hud.close_console_menu_modal()
+	hud.motion_enabled = false
+	_free_board(board)
+	print("[PASS] 이벤트가 끝난 뒤의 설정 버튼")
+
+
+# 이벤트 뒤에 이어지는 창을 사람이 닫듯이 모두 닫는다
+func _finish_windows(hud) -> void:
+	for step: int in range(12):
+		if hud.is_motion_locked():
+			hud.skip_motion()
+		if hud.is_manual_combat_active():
+			hud.close_manual_combat(true)
+		elif hud.has_pending_loot_offer():
+			hud.cancel_loot_offer()
+		elif hud.has_pending_map_event():
+			hud.trigger_resolve_map_event(hud._pending_map_event["choices"].keys()[-1])
+		elif hud._combat_popup_layer != null and hud._combat_popup_layer.visible:
+			hud._on_combat_popup_close_pressed()
+		else:
+			return
+
+
 func _test_item_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	var board: Dictionary = _make_board(gs_script, hud_script)
 	var gs = board["gs"]

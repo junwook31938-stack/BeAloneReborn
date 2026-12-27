@@ -4470,6 +4470,7 @@ func _update_board_side_panels_visibility() -> void:
 		_bottom_action_panel.visible = not _is_event_window_open() # 이벤트 창이 행동 버튼 자리까지 쓴다
 	_layout_clean_log_bar()
 	_refresh_end_turn_prompt()
+	_refresh_menu_button() # 주사위가 구른 결과 창을 닫아도 버튼이 잠긴 채 남지 않게 한다
 
 
 func _is_event_window_open() -> bool:
