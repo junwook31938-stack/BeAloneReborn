@@ -321,6 +321,8 @@ var _next_test_card_seq: int = 1
 var _next_encounter_seq: int = 0
 var _encounter_queued: bool = false # 발동했지만 전리품·전투 처리 뒤로 미뤄진, 적이 다가오는 이벤트
 var _encounter_source: Vector2i = NO_COORD
+var _encounter_noise: Dictionary = {} # 적을 부른 소음의 결과(make_noise). 흔적을 따라온 적이면 비어 있다
+var _move_noise: Dictionary = {} # 이동 중 소리를 냈지만 새 적은 오지 않은 결과. 창으로 알리고 비운다
 var _encounter_enemy: Vector2i = NO_COORD # 소리를 듣고 나타난 적. NO_COORD면 흔적을 따라온 적이라 띄울 때 정한다
 var _last_move_was_loud: bool = false
 var _encounter_deferred: bool = false # 채집·이동·이벤트 처리 중에는 끝난 뒤 한 번에 띄운다
@@ -934,7 +936,7 @@ var _first_guide_step: StringName = &""
 var _first_guide_tween: Tween = null
 var _first_guide_hold: Array = [] # 안내를 눌러 닫은 순간의 상황. 이 상황이 바뀔 때까지 다음 안내를 미룬다
 var _pending_discoveries: Array[Dictionary] = [] # 아직 알리지 못한 특수 타일 발견
-var _gun_shots: Array[Dictionary] = [] # 이번 전투에서 쏜 총소리 {"size", "coord"}. 적은 전투가 끝난 뒤에 듣는다
+var _gun_shots: Array[Dictionary] = [] # 이번 전투에서 쏜 총소리 {"level", "coord"}. 적은 전투가 끝난 뒤에 듣는다
 var _pending_growth: Dictionary = {} # 아직 알리지 못한 성장 {스탯: 오르기 전 기본값}
 var _death_warning_acks: Dictionary = {} # 수치마다 마지막으로 알린 [날, 단계]
 
@@ -1600,30 +1602,35 @@ func _format_found_cards(cards: Array) -> String:
 	return ", ".join(counts.keys().map(func(item_name: String) -> String: return item_name if counts[item_name] == 1 else "%s ×%d" % [item_name, counts[item_name]]))
 
 
-## 대기 중인, 적이 다가오는 이벤트를 띄운다. 띄웠거나 아직 대기 중이면 true.
+## 대기 중인, 적이 다가오는 이벤트나 이동 중 소음을 알리는 창을 띄운다. 띄웠거나 아직 대기 중이면 true.
 func _flush_encounter() -> bool:
 	if not _encounter_queued:
-		return false
+		return _present_move_noise()
 	var is_noise: bool = _encounter_enemy != NO_COORD
 	var map_grid: HexGrid = _resolve_active_hex_grid() as HexGrid
 	var is_gone: bool = map_grid == null or map_grid.get_hostile_entity_at(_encounter_enemy).is_empty() if is_noise else _foraging_system == null or int(_foraging_system.get("traces")) <= 0
 	if not _is_player_alive() or _is_player_victory() or is_gone:
 		_clear_encounter() # 그사이 싸워 물리쳤거나 흔적이 사라졌다
-		return false
+		return _is_player_alive() and not _is_player_victory() and _present_move_noise()
 	if has_pending_map_event() or is_manual_combat_active() or has_pending_loot_offer():
 		return true
 	var here: Vector2i = _get_current_player_coord()
 	var source: Vector2i = _encounter_source if _encounter_source != NO_COORD else here
 	var enemy_coord: Vector2i = _encounter_enemy
+	var noise: Dictionary = _encounter_noise
 	_clear_encounter()
 	var event_key: String = "ui.noise_event" if is_noise else "ui.traces_event"
-	var offer: Dictionary = _foraging_system.call("build_tracker_event_offer", here, ForagingSystem.NOISE_EVENT_ID if is_noise else ForagingSystem.TRACKER_EVENT_ID) as Dictionary
+	var offer: Dictionary = _foraging_system.call("build_tracker_event_offer", here, ForagingSystem.NOISE_EVENT_ID if is_noise else ForagingSystem.TRACKER_EVENT_ID, _game_state, int(noise.get("level", 0))) as Dictionary
 	offer["title"] = _tr(event_key + ".title", str(offer["title"]))
 	offer["description"] = _tr(event_key + ".desc", str(offer["description"]))
 	for key: StringName in [&"safe", &"risky"]:
 		offer["choices"][key]["label"] = _tr("ui.noise_event.%s" % key, str(offer["choices"][key]["label"]))
 	if is_noise:
 		offer["approacher"] = enemy_coord # 나타난 것은 소리가 났을 때 이미 알렸다
+		if noise.get("cause", &"") == &"move":
+			offer["description"] = "%s\n%s" % [_tr("ui.move_noise.%d" % int(noise["level"])), offer["description"]]
+		if int(noise.get("woken", 0)) > 0:
+			offer["description"] += "\n" + _tr("ui.noise.woken", "", [int(noise["woken"])])
 	else:
 		var approacher: Dictionary = _foraging_system.call("spawn_approacher", source, _next_encounter_seq, _game_state, not _action_spawned_enemy, true) as Dictionary
 		if not approacher.is_empty():
@@ -1633,7 +1640,25 @@ func _flush_encounter() -> bool:
 	return present_map_event(offer)
 
 
+## 이동 중 소리를 냈지만 새 적은 오지 않았을 때, 무슨 소리였고 누가 들었는지 창으로 알린다.
+func _present_move_noise() -> bool:
+	if _move_noise.is_empty():
+		return false
+	if has_pending_map_event() or is_manual_combat_active() or has_pending_loot_offer():
+		return true
+	var report: Dictionary = _move_noise
+	_move_noise = {}
+	var level: int = int(report["level"])
+	var offer: Dictionary = _foraging_system.call("build_move_noise_offer", report, _game_state) as Dictionary
+	var heard: String = _tr("ui.move_noise.heard", "", [int(report["radius"]), int(report["listeners"])]) if int(report["listeners"]) > 0 else _tr("ui.move_noise.quiet")
+	offer["title"] = _tr("ui.move_noise.title", "", [level])
+	offer["description"] = "%s\n%s" % [_tr("ui.move_noise.%d" % level), heard]
+	offer["choices"][&"safe"]["label"] = _tr("ui.move_noise.go")
+	return present_map_event(offer)
+
+
 func _clear_encounter() -> void:
+	_encounter_noise = {}
 	_encounter_queued = false
 	_encounter_source = NO_COORD
 	_encounter_enemy = NO_COORD
@@ -1645,7 +1670,7 @@ func _get_direction_label(from_coord: Vector2i, to_coord: Vector2i) -> String:
 
 
 func _resolve_pending_encounter(choice: StringName, pending: Dictionary, foraging: RefCounted) -> Dictionary:
-	var ev: Dictionary = foraging.call("resolve_tracker_event", choice, pending.get("coord", Vector2i.ZERO), _game_state, -1.0, pending["event_id"]) as Dictionary
+	var ev: Dictionary = foraging.call("resolve_tracker_event", choice, pending.get("coord", Vector2i.ZERO), _game_state, -1.0, pending["event_id"], int(pending.get("noise_level", 0))) as Dictionary
 	if not bool(ev.get("ok", false)):
 		return ev
 	ev["title"] = pending["title"]
@@ -2416,9 +2441,9 @@ func trigger_use_card(card_index: int = -1) -> Dictionary:
 		charge_note = " · 잔여 %d회" % int(res.get("remaining_charges", 0))
 	var field: Dictionary = res.get("field", {}) as Dictionary
 	if field.has("noise") and not field.has("reveal_radius"):
-		delta_summary += " · " + _tr("ui.log.item_noise", "소음 %d", [int(field["noise"])])
+		delta_summary += " · " + _tr("ui.log.item_noise", "소음 %d단계", [int(field["noise"])])
 	elif not field.is_empty():
-		delta_summary = _tr("ui.log.flare", "주변 %d칸 정찰 · 새로 드러난 칸 %d · 소음 %d", [int(field["reveal_radius"]), int(res["revealed_tiles"]), int(field["noise"])])
+		delta_summary = _tr("ui.log.flare", "주변 %d칸 정찰 · 새로 드러난 칸 %d · 소음 %d단계", [int(field["reveal_radius"]), int(res["revealed_tiles"]), int(field["noise"])])
 	_append_log("사용", "%s (%s%s)" % [item_label, delta_summary, charge_note], COLOR_OK)
 	if res.get("evac_coord", null) is Vector2i:
 		_append_log("구조", _tr("ui.log.evac", "구조대가 응답했습니다. 대피 지점: %s", [_format_target_direction("evac_coord")]), COLOR_OK)
@@ -2479,6 +2504,10 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	_clear_pending_map_event()
 	if StringName(pending.get("event_id", &"")) in [ForagingSystem.TRACKER_EVENT_ID, ForagingSystem.NOISE_EVENT_ID]:
 		return _resolve_pending_encounter(choice, pending, foraging)
+	if StringName(pending.get("event_id", &"")) == ForagingSystem.MOVE_NOISE_EVENT_ID: # 알리기만 하는 창이라 결과 창 없이 하던 일을 잇는다
+		refresh_from_state()
+		_resume_tile_event()
+		return {"ok": true, "event_id": ForagingSystem.MOVE_NOISE_EVENT_ID, "choice": choice, "combat_triggered": false}
 	if EndingSystem.is_story_event(StringName(pending.get("event_id", &""))) or CompanionSystem.is_event(StringName(pending.get("event_id", &""))) or StringName(pending.get("event_id", &"")) == HuntingSystem.EVENT_HUNT:
 		return _resolve_pending_story_event(choice, pending, foraging)
 
@@ -2550,7 +2579,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	if is_trapped:
 		parts.append("함정!")
 	if not noise.is_empty():
-		parts.append("소음 %d" % int(noise["size"]))
+		parts.append("소음 %d단계" % int(noise["level"]))
 	if int(ev["traces_delta"]) != 0:
 		parts.append("흔적%s" % _format_signed(int(ev["traces_delta"])))
 
@@ -2558,8 +2587,8 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	if delta_summary != "효과 없음":
 		parts.append(delta_summary)
 
-	# 위험 선택지: 바로 전투하지 않고 2~3칸 밖에서 적이 다가온다
-	if _is_player_alive() and not is_trapped and (check_res.is_empty() or check_failed) and foraging.has_method("roll_event_approach"):
+	# 위험 선택지: 바로 전투하지 않고 2~3칸 밖에서 적이 다가온다. 방금 난 소리에 이미 몰려왔으면 더 부르지 않는다
+	if (noise.get("swarm", []) as Array).is_empty() and _is_player_alive() and not is_trapped and (check_res.is_empty() or check_failed) and foraging.has_method("roll_event_approach"):
 		var approacher: Dictionary = foraging.call("roll_event_approach", event_id, choice, coord, _next_encounter_seq, _game_state, -1.0, ForagingSystem.EVENT_APPROACH_FAIL_MULT if check_failed else 1.0) as Dictionary
 		if not approacher.is_empty():
 			_next_encounter_seq += 1
@@ -3737,6 +3766,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 	_clear_relic_fanfare()
 	_dismiss_growth_notice()
 	_clear_encounter()
+	_move_noise = {}
 	if grant_starter_kit and _game_state.has_method("start_new_run"):
 		_game_state.call("start_new_run", true, true)
 		did_reset = true
@@ -4090,6 +4120,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	# 이미 끝난 런의 세이브면 재기록을 막고, 진행 중인 세이브면 이어 하는 런의 종료를 다시 기록할 수 있게 한다.
 	_run_end_recorded = not _is_player_alive() or _is_player_victory()
 	_clear_encounter()
+	_move_noise = {}
 	_is_turn_ending = false
 	_turn_encounter = {}
 	_resume_event_after_sleep = false
@@ -6343,7 +6374,9 @@ func _build_traces_popover() -> Dictionary:
 		[_tr("ui.traces.effects"), _tr("ui.traces.effects.follow", "", [HexGrid.TRACES_FOLLOW_MIN, HexGrid.TRACES_FOLLOW_RANGE]) + "\n" + _tr("ui.traces.effects.half", "", [ceili(limit * 0.5)])],
 		[_tr("ui.traces.lower"), _tr("ui.traces.lower.desc", "", [ForagingSystem.get_turn_traces_decay(_game_state), MAINTENANCE_TRACES])],
 		[_tr("ui.noise.title"), "\n".join([
-			_tr("ui.noise.rule", "", [roundi(ForagingSystem.NOISE_CHANCE_PER_SIZE * 100.0)]),
+			_tr("ui.noise.rule"),
+			_tr("ui.noise.levels", "", [roundi(foraging.get_noise_enemy_chance(1) * 100.0), roundi(foraging.get_noise_enemy_chance(2) * 100.0)]),
+			_tr("ui.noise.wake"),
 			_tr("ui.noise.sizes.gun", "", ["pistol", "hunting_rifle", "shotgun"].map(func(id: String) -> int: return int(_game_state.call("get_shot_noise", id)))),
 			_tr("ui.noise.sizes.other", "", [SpecialTiles.DEEP_NOISE, SpecialTiles.DEEP_LOUD_NOISE, SpecialTiles.RADIO_NOISE]),
 			_tr("ui.noise.sizes.accident", "", [roundi(foraging.get_accident_chance(&"move", _get_player_terrain(), -1, _game_state) * 100.0)]),
@@ -7086,28 +7119,31 @@ func _add_event_costs(flow: Control, meta: Dictionary) -> void:
 		var amount: int = _get_event_amount(key, effect)
 		if amount == 0 or not EventChoices.is_loss(key, amount):
 			continue
-		# 소음은 쌓이는 값이 아니라 소리의 크기다
-		_add_event_chip(flow, _get_event_effect_icon(key), "소음 %d" % amount if key == "noise" else _format_event_amount(key, amount), COLOR_WARN, 20)
+		_add_event_chip(flow, _get_event_effect_icon(key), _format_event_amount(key, amount), COLOR_WARN, 20)
 	for cost: Dictionary in meta.get("item_costs", []) as Array:
 		_add_event_item_chip(flow, cost)
 
 
 ## 이 선택지의 수치 하나. 감염은 몸 상태에 따라 실제로 오르는 양이 달라 그 값을 쓴다.
 func _get_event_amount(key: String, effect: Dictionary) -> int:
-	var amount: int = int(effect.get(key, 0))
+	var amount: int = int(effect.get(key, 0)) if key != "noise" else EventChoices.get_noise_level(effect)
 	return int(_game_state.call("get_infection_gain", amount)) if key == "infection" and _game_state != null else amount
 
 
-## 흔적과 소음은 상단 바에서도 아이콘이 같아 이름을 함께 적는다.
+## 흔적은 이름과 쌓이는 양을, 소음은 쌓이지 않으므로 단계를 적는다.
 func _format_event_amount(key: String, amount: int) -> String:
+	if key == "noise":
+		return "소음 %d단계" % amount
 	var text: String = _format_signed(EventChoices.get_shown_amount(key, amount))
-	return "%s%s" % [EventChoices.EFFECT_LABELS[key], text] if key in ["noise", "traces"] else text
+	return "%s%s" % [EventChoices.EFFECT_LABELS[key], text] if key == "traces" else text
 
 
 ## 나올 수 있는 결과 [{"name", "text", "deltas": [[이름, 값]], "pct", "color", "is_rolled"}]. pct의 합은 언제나 100이다.
 ## 실제 규칙에 있는 결과만 적는다. 함정은 확률을 숨기고 위쪽 귀띔으로만 알린다.
 func _get_event_results(event_offer: Dictionary, choice: StringName) -> Array[Dictionary]:
 	var meta: Dictionary = (event_offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
+	if bool(meta.get("is_notice", false)): # 알리기만 하는 창에는 갈리는 결과가 없다
+		return []
 	var effect: Dictionary = meta.get("effect", {}) as Dictionary
 	var gains: Array = []
 	for key: String in EventChoices.EFFECT_KEYS:
@@ -7123,7 +7159,7 @@ func _get_event_results(event_offer: Dictionary, choice: StringName) -> Array[Di
 		var is_empty: bool = texts.is_empty() and gains.is_empty()
 		if is_empty:
 			texts.append(tr("당장 얻는 것 없음"))
-		var approach: int = roundi(float(meta.get("approach", 0.0)) * 100.0)
+		var approach: int = _get_event_enemy_pct(meta)
 		if approach < 100:
 			rows.append({"name": _tr("ui.event.on_result", "결과") if is_empty else _tr("ui.event.on_success", "성공"), "text": ", ".join(texts), "deltas": gains, "pct": 100 - approach, "color": COLOR_MUTED if is_empty else COLOR_OK})
 		if approach > 0:
@@ -7141,12 +7177,21 @@ func _get_event_results(event_offer: Dictionary, choice: StringName) -> Array[Di
 		var deltas: Array = []
 		for key: String in EventChoices.EFFECT_KEYS: # 비용은 다시 적지 않는다. 언제나 얻는 것은 손해와 합친 값이다
 			var amount: int = _get_event_amount(key, fail)
+			if key == "noise" and amount <= _get_event_amount(key, effect): # 고를 때 난 소리보다 커질 때만 적는다
+				continue
 			for sure: Array in gains:
 				amount += int(sure[1]) if sure[0] == key else 0
 			if amount != 0:
 				deltas.append([key, amount])
 		rows.append({"name": _tr("ui.event.on_fail", "실패"), "text": _join_translated(fail.get("texts", []) as Array), "deltas": deltas, "pct": 100 - pct, "color": COLOR_WARN, "is_rolled": true})
 	return rows
+
+
+## 판정이 없는 선택지를 골랐을 때 적이 올 확률(%). 소리에 몰려오거나, 소리가 부르지 않았으면 따로 다가온다.
+func _get_event_enemy_pct(meta: Dictionary) -> int:
+	var level: int = EventChoices.get_noise_level(meta.get("effect", {}) as Dictionary)
+	var noise_chance: float = float(ForagingSystem.NOISE_LEVELS[level]["chance"]) if level > 0 else 0.0
+	return roundi((1.0 - (1.0 - noise_chance) * (1.0 - float(meta.get("approach", 0.0)))) * 100.0)
 
 
 ## 결과 한 줄: 점, 이름과 확률, 글, 괄호 안의 수치 변화. 주사위나 확률로 갈리는 줄은 끝의 기호를 누르면 계산을 보여 준다.
@@ -8055,7 +8100,7 @@ func _set_action_row_state(action_id: String, reason: StringName) -> void:
 	(row["token"] as PanelContainer).add_theme_stylebox_override("panel", _create_ap_token_style(action_id == "overtime" or _get_action_ap_cost(action_id) > _get_current_ap()))
 
 
-## 그 행동을 하면 남는 흔적과 나는 소리의 크기. 없으면 빈 글
+## 그 행동을 하면 남는 흔적과 나는 소리의 단계. 없으면 빈 글
 func _get_action_mark_note(action_id: String) -> String:
 	var foraging: ForagingSystem = _foraging_system as ForagingSystem
 	match action_id:
@@ -8063,9 +8108,9 @@ func _get_action_mark_note(action_id: String) -> String:
 			var traces: int = foraging.get_tile_forage_traces(_get_current_player_coord()) if foraging != null else 0
 			return _tr("ui.traces.gain", "흔적 +%d", [traces]) if traces > 0 else ""
 		"deep_search":
-			return "%s · %s" % [_tr("ui.traces.gain", "흔적 +%d", [SpecialTiles.SEARCH_TRACES]), _tr("ui.noise.size", "소음 %d", [SpecialTiles.get_deep_noise(_get_current_special())])]
+			return "%s · %s" % [_tr("ui.traces.gain", "흔적 +%d", [SpecialTiles.SEARCH_TRACES]), _tr("ui.noise.size", "소음 %d단계", [SpecialTiles.get_deep_noise(_get_current_special())])]
 		"radio":
-			return _tr("ui.noise.size", "소음 %d", [SpecialTiles.RADIO_NOISE])
+			return _tr("ui.noise.size", "소음 %d단계", [SpecialTiles.RADIO_NOISE])
 	return ""
 
 
@@ -11564,6 +11609,7 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 			return
 	_action_spawned_enemy = false
 	_last_move_was_loud = false
+	_move_noise = {}
 	var foraging: RefCounted = _foraging_system if _foraging_system != null else _ensure_foraging_system()
 	if foraging != null and foraging.has_method("apply_road_move_traces"):
 		_encounter_deferred = true
@@ -11578,6 +11624,7 @@ func _on_map_player_moved(coord: Vector2i) -> void:
 	_refresh_survival_action_buttons(has_state and _is_player_alive() and not _is_player_victory() and not has_pending_map_event())
 	_handle_ironman_autosave(&"move")
 	if _trigger_map_enemy_overlap_combat(coord, &"player_move"):
+		_move_noise = {} # 바로 싸우게 되었으니 소리를 알릴 까닭이 없다
 		return
 	if _flush_encounter():
 		return # 다가오는 적을 먼저 처리하고, 결과창을 닫으면 _resume_tile_event()가 타일 이벤트를 잇는다
@@ -11797,16 +11844,20 @@ func _on_noise_made(report: Dictionary) -> void:
 		_report_noise(report)
 
 
-## 소리가 난 칸에 링과 크기를 띄우고, 누가 들었는지 기록한다. 새 적이 나타났으면 숨을지 맞설지 고르게 한다.
+## 소리가 난 칸에 링과 단계를 띄우고, 누가 들었는지 기록한다. 새 적이 나타났으면 숨을지 맞설지 고르게 한다.
 func _report_noise(report: Dictionary) -> void:
 	var enemy: Dictionary = report["enemy"]
 	var coord: Vector2i = report["coord"]
 	var is_heard: bool = int(report["listeners"]) > 0 or not enemy.is_empty()
 	_append_log("소음", "%s: %s" % [_tr("ui.noise.cause.%s" % report["cause"]), _describe_noise(report)], COLOR_WARN if is_heard else COLOR_CAUTION)
 	if _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("pulse_noise"):
-		_hex_map_view.call("pulse_noise", coord, _tr("ui.noise.size", "소음 %d", [int(report["size"])]))
+		_hex_map_view.call("pulse_noise", coord, _tr("ui.noise.size", "소음 %d단계", [int(report["level"])]))
 		_play_sfx(&"sfx_noise_alert")
 	if enemy.is_empty():
+		if report["cause"] == &"move":
+			_move_noise = report
+			if not _encounter_deferred:
+				_flush_encounter()
 		return
 	_next_encounter_seq += 1
 	_action_spawned_enemy = true
@@ -11815,6 +11866,7 @@ func _report_noise(report: Dictionary) -> void:
 		return
 	_encounter_queued = true
 	_encounter_source = coord
+	_encounter_noise = report
 	_encounter_enemy = enemy["coord"]
 	if not _encounter_deferred:
 		_flush_encounter()
@@ -11847,11 +11899,13 @@ func _show_swarm_alert(count: int) -> void:
 
 
 func _describe_noise(report: Dictionary) -> String:
-	var parts: PackedStringArray = PackedStringArray([_tr("ui.noise.size", "소음 %d", [int(report["size"])])])
+	var parts: PackedStringArray = PackedStringArray([_tr("ui.noise.size", "소음 %d단계", [int(report["level"])])])
 	if int(report["listeners"]) > 0:
 		parts.append(_tr("ui.noise.heard", "%d칸 안의 적 %d무리가 그 칸으로 옵니다", [int(report["radius"]), int(report["listeners"])]))
 	if not (report["enemy"] as Dictionary).is_empty():
 		parts.append(_tr("ui.noise.swarm_count", "소리를 들은 좀비 %d체가 사방에서 다가옵니다", [(report["swarm"] as Array).size()]))
+		if int(report["woken"]) > 0:
+			parts.append(_tr("ui.noise.woken", "", [int(report["woken"])]))
 	if parts.size() == 1:
 		parts.append(_tr("ui.noise.unheard", "들은 적이 없습니다"))
 	return " · ".join(parts)
@@ -17874,8 +17928,8 @@ func execute_manual_combat_action(action: StringName, options: Dictionary = {}) 
 	var target_index: int = int(_active_combat_session.get("selected_target_index"))
 	var shots_before: int = (_active_combat_session.get("gun_shots") as Array).size()
 	var report_v: Variant = _active_combat_session.call("execute_action", action, options)
-	for size: int in (_active_combat_session.get("gun_shots") as Array).slice(shots_before):
-		_note_gun_noise(size)
+	for level: int in (_active_combat_session.get("gun_shots") as Array).slice(shots_before):
+		_note_gun_noise(level)
 	if not (report_v is Dictionary):
 		return {"ok": false, "reason": &"invalid_combat_report"}
 	var report: Dictionary = report_v as Dictionary
@@ -17916,10 +17970,10 @@ func execute_manual_combat_action(action: StringName, options: Dictionary = {}) 
 	return report
 
 
-## 총을 쏜 칸과 소리의 크기를 적어 둔다. 적은 전투가 끝난 뒤에 듣는다.
-func _note_gun_noise(size: int) -> void:
-	_gun_shots.append({"size": size, "coord": _get_current_player_coord()})
-	_append_log("소음", _tr("ui.noise.log.gun", "총소리가 멀리 퍼졌습니다 (소음 %d)", [size]), COLOR_CAUTION)
+## 총을 쏜 칸과 소음 단계를 적어 둔다. 적은 전투가 끝난 뒤에 듣는다.
+func _note_gun_noise(level: int) -> void:
+	_gun_shots.append({"level": level, "coord": _get_current_player_coord()})
+	_append_log("소음", _tr("ui.noise.log.gun", "총소리가 멀리 퍼졌습니다 (소음 %d단계)", [level]), COLOR_CAUTION)
 
 
 ## 총소리는 한 발마다 따로 판정한다. 들은 적은 총을 쏜 칸으로 오고, 새 적은 전투 한 번에 1체까지만 나타난다.
@@ -17930,8 +17984,9 @@ func _follow_gun_noise() -> void:
 		return
 	var heard: Dictionary = {}
 	for shot: Dictionary in shots:
-		var report: Dictionary = _foraging_system.call("make_noise", shot["size"], shot["coord"], &"gun", heard.is_empty() or (heard["enemy"] as Dictionary).is_empty(), _game_state)
-		if heard.is_empty() or not (report["enemy"] as Dictionary).is_empty():
+		var report: Dictionary = _foraging_system.call("make_noise", shot["level"], shot["coord"], &"gun", heard.is_empty() or (heard["enemy"] as Dictionary).is_empty(), _game_state)
+		var is_new: bool = not (report["enemy"] as Dictionary).is_empty()
+		if heard.is_empty() or is_new or ((heard["enemy"] as Dictionary).is_empty() and int(report["level"]) > int(heard["level"])): # 새 적을 부른 소리, 없으면 가장 큰 소리를 알린다
 			heard = report
 	_report_noise(heard)
 
@@ -20313,7 +20368,7 @@ func _refresh_special_guide() -> void:
 	_add_guide_fact(_tr("ui.guide.category", "분류"), str(SpecialTiles.CATEGORY_LABELS[spec["category"]]))
 	_add_guide_fact(_tr("ui.guide.risk", "위험"), str(HexGrid.RISK_LABELS[spec["risk"]]))
 	_add_guide_fact(_tr("ui.guide.forage", "채집"), _tr("ui.guide.special_forage", "%d회 · AP %d · 흔적 %d", [int(spec["default_drops"]), SpecialTiles.SEARCH_AP, SpecialTiles.SEARCH_TRACES]) if int(spec["default_drops"]) > 0 else _tr("ui.guide.normal", "보통"))
-	_add_guide_fact(_tr("ui.action.deep_search", "심층 수색"), _tr("ui.guide.deep_search_cost", "AP %d · 소음 %d", [SpecialTiles.DEEP_AP, SpecialTiles.get_deep_noise(_guide_terrain)]) if SpecialTiles.can_deep_search(_guide_terrain) else _tr("ui.guide.no", "불가"))
+	_add_guide_fact(_tr("ui.action.deep_search", "심층 수색"), _tr("ui.guide.deep_search_cost", "AP %d · 소음 %d단계", [SpecialTiles.DEEP_AP, SpecialTiles.get_deep_noise(_guide_terrain)]) if SpecialTiles.can_deep_search(_guide_terrain) else _tr("ui.guide.no", "불가"))
 	_clear_container_children(_tile_guide_drops_row)
 	var drops: Array[Dictionary] = _foraging_system.call("get_poi_drop_table", SpecialTiles.to_poi(_guide_terrain)) if _foraging_system != null else ([] as Array[Dictionary])
 	if not is_known or drops.is_empty():

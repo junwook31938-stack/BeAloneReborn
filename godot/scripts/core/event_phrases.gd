@@ -280,7 +280,7 @@ const PHRASES: Dictionary = {
 	"식량을 모아 함께 버틴다": ["Pool food and hold out together", "食料を集めて共に耐える"],
 	"아직은 떠돌아다닌다": ["Keep wandering for now", "まだ旅を続ける"],
 	"세 사람과 %d일을 버티면 엔딩": ["Ending after %d days with all three", "三人と%d日耐えるとエンディング"],
-	"밤마다 소음 %d": ["Noise %d every night", "毎晩騒音%d"],
+	"밤마다 소음 %d단계": ["Noise level %d every night", "毎晩騒音レベル%d"],
 	"사이에 서서 말린다": ["Step between them", "間に入って止める"],
 	"다툼이 가라앉음": ["The quarrel settles", "争いが収まる"],
 	"한 사람이 떠남": ["One person leaves", "一人が去る"],

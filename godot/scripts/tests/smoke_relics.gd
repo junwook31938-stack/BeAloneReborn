@@ -170,8 +170,14 @@ func _test_weapon_wear() -> void:
 	_give("can_silencer")
 	session = _fight()
 	session.execute_action(&"attack")
-	assert(session.gun_shots == [noise - 3] or noise <= 3, "소음기는 실제 총소리를 3 줄임: %s" % [session.gun_shots])
+	assert(noise == 2 and session.gun_shots == [1], "소음기는 총소리를 1단계 줄임: %s" % [session.gun_shots])
 	assert(_gs.get_shot_noise("crowbar") == 0 and _gs.get_shot_noise("pistol") >= 1, "소리는 총에만, 최소 1")
+	var old_save: Dictionary = JSON.parse_string(JSON.stringify(_gs.to_save_dict()))
+	for relic: Dictionary in old_save["relics"]:
+		if relic["id"] == "can_silencer":
+			relic["gun_noise_cut"] = 3
+	_gs.from_save_dict(old_save, false)
+	assert(_gs.get_shot_noise("shotgun") == 2, "예전 저장의 소음기도 1단계만 줄여야 함")
 	print("[PASS] 4. 무기 닳음과 총소리")
 
 

@@ -188,7 +188,7 @@
       "tags": ["기호품"],
       "max_charges": 4,
       "delta": { "hp": 0, "stress": -10, "hunger": 0, "thirst": 0 },
-      "field": { "noise": 2 }
+      "field": { "noise": 1 }
     },
     "wild_herb": {
       "id": "wild_herb",
@@ -238,7 +238,7 @@
       "desc_key": "ITEM_SIGNAL_FLARE_DESC",
       "korean_name": "조명탄",
       "label": "조명탄",
-      "description": "전투에서는 도주율을 60%p 올리고, 밖에서는 주변 4칸을 밝히는 대신 소음을 3 냅니다.",
+      "description": "전투에서는 도주율을 60%p 올리고, 밖에서는 주변 4칸을 밝히는 대신 2단계 소음을 냅니다.",
       "category": "tool",
       "kind": "combat",
       "card_path": "res://art/items/signal_flare.png",
@@ -246,7 +246,7 @@
       "tags": ["전투", "신호", "일회용"],
       "delta": { "hp": 0, "stress": 0, "hunger": 0, "thirst": 0 },
       "combat": { "flee_pct": 60 },
-      "field": { "reveal_radius": 4, "noise": 3 }
+      "field": { "reveal_radius": 4, "noise": 2 }
     },
     "syringe": {
       "id": "syringe",
@@ -659,7 +659,7 @@
       "is_firearm": true,
       "durability": 6,
       "max_durability": 6,
-      "fire_noise": 4,
+      "fire_noise": 2,
       "tags": ["무기", "장비", "총"]
     },
     "shotgun": {
@@ -676,7 +676,7 @@
       "is_firearm": true,
       "durability": 3,
       "max_durability": 3,
-      "fire_noise": 8,
+      "fire_noise": 3,
       "tags": ["무기", "장비", "총"]
     },
     "hunting_rifle": {
@@ -693,7 +693,7 @@
       "is_firearm": true,
       "durability": 4,
       "max_durability": 4,
-      "fire_noise": 6,
+      "fire_noise": 3,
       "tags": ["무기", "장비", "총"]
     },
     "ammo_box": {

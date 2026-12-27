@@ -57,15 +57,17 @@ const TRACES_LOW: StringName = &"low"
 const TRACES_CAUTION: StringName = &"caution"
 const TRACES_HIGH: StringName = &"high"
 
-# 소음은 쌓이지 않는다. 드물지만 큰 사건이라, 크기 1마다 10%의 확률로 좀비가 한꺼번에 몰려온다. 들리는 거리와 몰려오는 수도 크기를 따른다.
-const NOISE_CHANCE_PER_SIZE: float = 0.10
-const NOISE_CHANCE_MAX: float = 0.90
-const NOISE_SWARM_BASE: int = 2 # 몰려오는 좀비 수: 이 값 + 크기 3마다 1, 난이도의 적 배율을 곱한다
-const NOISE_RADIUS_MIN: int = 3
-const NOISE_RADIUS_MAX: int = 6
+# 소음은 쌓이지 않고 1~3단계로만 나뉜다. 소리가 난 순간에 한 번만 판정한다. 1단계는 대개 무시해도 되고 3단계는 반드시 좀비를 부른다.
+# chance: 좀비가 나타날 확률, radius: 들리는 거리(도시는 +1), swarm: 나타나는 수(난이도의 적 배율을 곱한다), hide: 숨기 확률에 더하는 값
+const NOISE_LEVELS: Dictionary = {
+	1: {"chance": 0.10, "radius": 3, "swarm": 2, "hide": 0.10},
+	2: {"chance": 0.50, "radius": 4, "swarm": 3, "hide": 0.0},
+	3: {"chance": 1.0, "radius": 5, "swarm": 4, "hide": -0.10},
+}
+const MOVE_NOISE_EVENT_ID: StringName = &"move_noise" # 이동 중 소리를 냈지만 새 적은 오지 않았을 때의 알림 창
 # 실수로 내는 소리: 이동 중이거나 폐허·도시·특수 장소를 뒤질 때
-const ACCIDENT_CHANCE: Dictionary = {&"forage": 0.03, &"move": 0.01}
-const ACCIDENT_NOISE: Dictionary = {&"forage": 8, &"move": 6}
+const ACCIDENT_CHANCE: Dictionary = {&"forage": 0.03, &"move": 0.02}
+const ACCIDENT_LEVEL_WEIGHTS: Dictionary = {1: 0.50, 2: 0.35, 3: 0.15} # 실수로 낸 소리가 몇 단계인지. 합은 1이다
 const ACCIDENT_TERRAIN_BONUS: Dictionary = {
 	&"forest": 0.0, &"hill": 0.01, &"mountain": 0.01, &"marsh": -0.02, &"ruins": 0.01, &"city": 0.03,
 }
@@ -422,9 +424,9 @@ const ITEM_EFFECTS: Dictionary = {
 	"flashlight": {"category": &"tool", "kind": &"tool", "label": "손전등"},
 	"binoculars": {"category": &"tool", "kind": &"tool", "label": "쌍안경"},
 	"multitool": {"category": &"tool", "kind": &"tool", "label": "만능 공구"},
-	"pistol": {"category": &"equipment", "kind": &"weapon", "label": "권총", "is_firearm": true, "durability": 6, "max_durability": 6, "fire_noise": 4},
-	"shotgun": {"category": &"equipment", "kind": &"weapon", "label": "산탄총", "is_firearm": true, "durability": 3, "max_durability": 3, "fire_noise": 8},
-	"hunting_rifle": {"category": &"equipment", "kind": &"weapon", "label": "사냥용 소총", "is_firearm": true, "durability": 4, "max_durability": 4, "fire_noise": 6},
+	"pistol": {"category": &"equipment", "kind": &"weapon", "label": "권총", "is_firearm": true, "durability": 6, "max_durability": 6, "fire_noise": 2},
+	"shotgun": {"category": &"equipment", "kind": &"weapon", "label": "산탄총", "is_firearm": true, "durability": 3, "max_durability": 3, "fire_noise": 3},
+	"hunting_rifle": {"category": &"equipment", "kind": &"weapon", "label": "사냥용 소총", "is_firearm": true, "durability": 4, "max_durability": 4, "fire_noise": 3},
 	"ammo_box": {"category": &"tool", "kind": &"ammo", "label": "탄약 상자"},
 	"mutation_sample": {"category": &"general", "kind": &"clue", "label": "변이 샘플"},
 	"culture_reagent": {"category": &"general", "kind": &"clue", "label": "배양 시약"},
@@ -448,19 +450,19 @@ const TRAP_CHANCE_MAX: float = 0.15
 const EVENT_APPROACH_FAIL_MULT: float = 2.0 # 판정에 성공하면 적이 오지 않고, 실패하면 확률이 두 배가 된다
 
 # STAT-03 판정: 주사위(1~6) + 스탯 + 가진 아이템 중 가장 큰 보정 1개 >= dc 이면 풀 보상. check가 true인 선택지에서 굴린다.
-# fail: keep = 실패해도 남는 보상 순번(cards 다음에 pool), hp/stress/infection = 추가로 더해지는 손해, noise = 더 커지는 소리의 크기, enemy = 바로 전투하는 적
+# fail: keep = 실패해도 남는 보상 순번(cards 다음에 pool), hp/stress/infection = 추가로 더해지는 손해, noise = 실패했을 때의 소음 단계(고를 때의 단계보다 클 때만 바뀐다), enemy = 바로 전투하는 적
 static var EVENT_CHECKS: Dictionary = EventPack.merge_field(BASE_EVENT_CHECKS, "check")
 const BASE_EVENT_CHECKS: Dictionary = {
 	&"supply_cache": {"stat": "investigation", "dc": 6, "items": {"torch": 2, "crowbar": 2}, "fail": {"keep": [0], "noise": 1}},
 	&"noise_trap": {"stat": "finesse", "dc": 6, "items": {"lockpick": 3, "knife": 2, "scrap_knife": 1}, "fail": {"keep": [], "hp": -4, "noise": 2}},
-	&"radio_clue": {"stat": "investigation", "dc": 6, "items": {"scrap_metal": 1, "duct_tape": 2}, "fail": {"keep": [0], "stress": 8, "noise": 1}},
+	&"radio_clue": {"stat": "investigation", "dc": 6, "items": {"scrap_metal": 1, "duct_tape": 2}, "fail": {"keep": [0], "stress": 8, "noise": 2}},
 	&"abandoned_car": {"stat": "strength", "dc": 7, "items": {"crowbar": 3, "axe": 2, "spear": 1, "knife": 1}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
 	&"checkpoint": {"stat": "agility", "dc": 6, "items": {"smoke_bomb": 2, "knife": 1}, "fail": {"keep": [1], "enemy": &"raider", "enemy_label": "약탈자"}},
 	&"hunting_trail": {"stat": "agility", "dc": 6, "items": {"snare": 3, "spear": 1}, "fail": {"keep": [0], "enemy": &"feral_dog", "enemy_label": "야생 들개"}},
 	&"shrine_camp": {"stat": "willpower", "dc": 6, "items": {"torch": 2, "chocolate": 1}, "fail": {"keep": [1], "stress": 6, "infection": 2}},
 	&"well_spring": {"stat": "agility", "dc": 7, "items": {"rope": 3}, "fail": {"keep": [0], "hp": -6}},
 	&"signal_flare": {"stat": "finesse", "dc": 6, "items": {"flint": 1, "matches": 2}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
-	&"abandoned_bike": {"stat": "agility", "dc": 6, "items": {}, "fail": {"keep": [], "hp": -8, "noise": 1}},
+	&"abandoned_bike": {"stat": "agility", "dc": 6, "items": {}, "fail": {"keep": [], "hp": -8, "noise": 2}},
 	&"guard_post": {"stat": "investigation", "dc": 6, "items": {"torch": 2, "crowbar": 2}, "fail": {"keep": [0], "hp": -2, "noise": 1}},
 	&"quarantine_crate": {"stat": "medicine", "dc": 7, "items": {"medkit": 3, "antibiotics": 2, "bandage": 1}, "fail": {"keep": [1], "hp": -2, "infection": 6}},
 }
@@ -478,7 +480,7 @@ const BASE_EVENT_TERRAINS: Dictionary = {
 	&"well_spring": [&"plain", &"farmland", &"forest", &"hill", &"ruins"],
 }
 
-const EVENT_TRUNK_TRAP: Dictionary = {"chance": 0.06, "hp": -14, "noise": 2, "text": "트렁크 안쪽에 묶어 둔 쇠 덫이 튀어 올랐습니다."}
+const EVENT_TRUNK_TRAP: Dictionary = {"chance": 0.06, "hp": -14, "noise": 1, "text": "트렁크 안쪽에 묶어 둔 쇠 덫이 튀어 올랐습니다."}
 const EVENT_GAS_TRAP: Dictionary = {"chance": 0.08, "hp": -10, "infection": 8, "text": "터진 약병에서 독한 증기가 뿜어져 나왔습니다."}
 
 static var MAP_EVENTS: Dictionary = EventPack.merge_events(BASE_MAP_EVENTS)
@@ -503,7 +505,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"art_path": "res://art/items/card_scrap_metal.png",
 		"choices": {
 			&"repair": {"label": "바퀴를 고쳐 타고 간다", "items": {"duct_tape": 1}, "effect": {"ap": 2}},
-			&"risky": {"label": "휜 채로 타고 달린다", "check": true, "effect": {"ap": 1, "noise": 2}, "reward": {"cards": ["water_bottle"]}},
+			&"risky": {"label": "휜 채로 타고 달린다", "check": true, "effect": {"ap": 1, "noise": 1}, "reward": {"cards": ["water_bottle"]}},
 			&"strip": {"label": "쓸 만한 부품을 떼어 낸다", "effect": {"hp": -2}, "reward": {"cards": ["scrap_metal"], "pool": ["rope", "duct_tape", "hand_pump"]}},
 			&"safe": {"label": "그냥 지나간다"},
 		},
@@ -531,7 +533,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 			&"risky": {
 				"label": "열어본다", "check": true, "effect": {"hp": -9, "stress": 3},
 				"reward": {"cards": ["bandage", "canned_food"], "pool": ["water_bottle", "ration_pack", "medkit", "knife"]}, "relic": 0.20, "approach": 0.45,
-				"trap": {"chance": 0.05, "hp": -16, "noise": 2, "text": "뚜껑에 걸린 철사가 끊어지며 못이 튀었습니다."},
+				"trap": {"chance": 0.05, "hp": -16, "noise": 1, "text": "뚜껑에 걸린 철사가 끊어지며 못이 튀었습니다."},
 			},
 			&"safe": {"label": "열어보지 않는다"},
 		},
@@ -557,7 +559,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"threat": &"low",
 		"choices": {
 			&"risky": {
-				"label": "응답을 보낸다", "check": true, "effect": {"thirst": -2, "noise": 2},
+				"label": "응답을 보낸다", "check": true, "effect": {"thirst": -2, "noise": 1},
 				"reward": {"cards": ["radio_clue", "chocolate"], "pool": ["signal_flare", "smoke_bomb", "ammo_box"]}, "relic": 0.20,
 			},
 			&"repair": {
@@ -576,17 +578,17 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"art_path": "res://art/items/card_crowbar.png",
 		"choices": {
 			&"risky": {
-				"label": "트렁크를 힘으로 연다", "check": true, "effect": {"hp": -5, "noise": 3},
-				"reward": {"cards": ["duct_tape", "scrap_metal"], "pool": ["crowbar", "axe", "torch"]}, "relic": 0.10, "approach": 0.40, "trap": EVENT_TRUNK_TRAP,
+				"label": "트렁크를 힘으로 연다", "check": true, "effect": {"hp": -5, "noise": 2},
+				"reward": {"cards": ["duct_tape", "scrap_metal"], "pool": ["crowbar", "axe", "torch"]}, "relic": 0.10, "trap": EVENT_TRUNK_TRAP,
 			},
 			&"pry": {
 				"label": "지렛대로 조용히 연다", "needs": {"crowbar": 1}, "effect": {"hp": -2, "noise": 1},
 				"reward": {"cards": ["duct_tape"], "pool": ["crowbar", "rope", "matches"]}, "trap": EVENT_TRUNK_TRAP,
 			},
 			&"gamble": {
-				"label": "차를 통째로 뜯어낸다", "check": true, "dc": 8, "effect": {"hp": -14, "ap": -1, "noise": 5},
-				"reward": {"cards": ["ammo_box", "duct_tape", "scrap_metal"], "pool": ["pistol", "shotgun", "hunting_rifle", "medkit"]}, "relic": 0.25, "approach": 0.60,
-				"fail": {"keep": [2], "hp": -10, "noise": 2},
+				"label": "차를 통째로 뜯어낸다", "check": true, "dc": 8, "effect": {"hp": -14, "ap": -1, "noise": 2},
+				"reward": {"cards": ["ammo_box", "duct_tape", "scrap_metal"], "pool": ["pistol", "shotgun", "hunting_rifle", "medkit"]}, "relic": 0.25,
+				"fail": {"keep": [2], "hp": -10, "noise": 3},
 			},
 			&"safe": {"label": "열지 않고 겉만 살핀다", "reward": {"cards": ["scrap_metal"]}},
 		},
@@ -605,7 +607,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 			},
 			&"trade": {"label": "먹을 것을 건네고 바꾼다", "items": {"canned_food": 1}, "effect": {"stress": 2}, "reward": {"cards": ["medkit"]}},
 			&"gamble": {
-				"label": "잠긴 무기고를 턴다", "check": true, "dc": 8, "effect": {"hp": -4, "stress": 12, "ap": -1, "noise": 2},
+				"label": "잠긴 무기고를 턴다", "check": true, "dc": 8, "effect": {"hp": -4, "stress": 12, "ap": -1, "noise": 1},
 				"reward": {"cards": ["ammo_box", "medkit", "ration_pack"], "pool": ["pistol", "shotgun", "hunting_rifle"]}, "relic": 0.30,
 				"fail": {"keep": [], "hp": -12, "noise": 2, "enemy": &"raider", "enemy_label": "약탈자"},
 			},
@@ -669,12 +671,12 @@ const BASE_MAP_EVENTS: Dictionary = {
 				"trap": {"chance": 0.03, "hp": -10, "stress": 4, "text": "상자 안의 화약이 손 앞에서 터졌습니다."},
 			},
 			&"risky": {
-				"label": "발사기로 신호를 쏜다", "check": true, "effect": {"noise": 4},
-				"reward": {"cards": ["radio_clue", "ration_pack"]}, "relic": 0.15, "approach": 0.50,
+				"label": "발사기로 신호를 쏜다", "check": true, "effect": {"noise": 2},
+				"reward": {"cards": ["radio_clue", "ration_pack"]}, "relic": 0.15,
 			},
 			&"gamble": {
-				"label": "신호탄을 모두 쏘아 보급을 부른다", "check": true, "dc": 8, "effect": {"hp": -4, "stress": 6, "noise": 7},
-				"reward": {"cards": ["ration_pack", "medkit", "ammo_box", "antibiotics"], "pool": ["ration_pack", "syringe", "pistol"]}, "relic": 0.25, "approach": 0.75,
+				"label": "신호탄을 모두 쏘아 보급을 부른다", "check": true, "dc": 8, "effect": {"hp": -4, "stress": 6, "noise": 3},
+				"reward": {"cards": ["ration_pack", "medkit", "ammo_box", "antibiotics"], "pool": ["ration_pack", "syringe", "pistol"]}, "relic": 0.25,
 				"fail": {"keep": [0], "hp": -8, "noise": 1},
 			},
 			&"safe": {"label": "열어보지 않는다"},
@@ -689,12 +691,12 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"art_path": "res://assets/events/event_cache.png",
 		"choices": {
 			&"risky": {
-				"label": "봉인을 뜯고 열어본다", "check": true, "effect": {"hp": -5, "infection": 8, "noise": 2},
-				"reward": {"cards": ["antibiotics", "medkit"]}, "relic": 0.20, "approach": 0.50, "trap": EVENT_GAS_TRAP,
+				"label": "봉인을 뜯고 열어본다", "check": true, "effect": {"hp": -5, "infection": 8, "noise": 1},
+				"reward": {"cards": ["antibiotics", "medkit"]}, "relic": 0.20, "trap": EVENT_GAS_TRAP,
 			},
 			&"gamble": {
-				"label": "맨손으로 냉장함까지 부순다", "check": true, "dc": 8, "effect": {"hp": -8, "infection": 14, "noise": 4},
-				"reward": {"cards": ["medkit", "antibiotics", "syringe", "antibiotics"], "pool": ["medkit", "syringe", "ration_pack"]}, "relic": 0.30, "approach": 0.60, "trap": EVENT_GAS_TRAP,
+				"label": "맨손으로 냉장함까지 부순다", "check": true, "dc": 8, "effect": {"hp": -8, "infection": 14, "noise": 2},
+				"reward": {"cards": ["medkit", "antibiotics", "syringe", "antibiotics"], "pool": ["medkit", "syringe", "ration_pack"]}, "relic": 0.30, "trap": EVENT_GAS_TRAP,
 				"fail": {"keep": [1], "hp": -8, "infection": 10},
 			},
 			&"clean": {
@@ -1457,7 +1459,7 @@ func deep_search_tile(coord: Vector2i, game_state_override: Node = null, forced_
 	add_traces(SpecialTiles.SEARCH_TRACES, coord)
 	var spawned: Array[Vector2i] = SpecialTiles.spawn_guards(_hex_grid, coord, _resolve_current_day(state))
 	# 지키던 적이 나타나는 곳에서는 소리로 적을 더 부르지 않는다
-	var noise: Dictionary = make_noise(SpecialTiles.get_deep_noise(type), coord, &"deep_search", not SpecialTiles.DEEP_GUARDS.has(type), state)
+	var noise: Dictionary = make_noise(SpecialTiles.get_deep_noise(type), coord, &"deep_search", spawned.is_empty(), state)
 	if state.has_method("discover_trait"):
 		state.call("discover_trait", "deep:%s" % type)
 	_hex_grid.grid_changed.emit()
@@ -1700,37 +1702,39 @@ func roll_tracker_event(game_state_override: Node = null, forced_roll: float = -
 
 
 # ==============================================================================
-# 소음: 소리가 난 그 칸에서 한 번 일어나고 끝난다. 크기를 저장하거나 더하지 않는다.
+# 소음: 소리가 난 그 칸에서 한 번 일어나고 끝난다. 단계를 저장하거나 더하지 않는다.
 # ==============================================================================
-## 소리가 들리는 거리. 크기 3 이하는 3칸, 권총(4)은 4칸, 소총(6)은 5칸, 산탄총(8)은 6칸이고 도시에서는 한 칸 더 멀리 퍼진다.
-func get_noise_radius(size: int, coord: Vector2i) -> int:
+## 소리가 들리는 거리. 도시에서는 한 칸 더 멀리 퍼진다.
+func get_noise_radius(level: int, coord: Vector2i) -> int:
 	var is_city: bool = _hex_grid != null and _hex_grid.has_tile(coord) and _hex_grid.get_terrain(coord) == HexGrid.TERRAIN_CITY
-	return clampi(2 + floori(size / 2.0), NOISE_RADIUS_MIN, NOISE_RADIUS_MAX) + (1 if is_city else 0)
+	return int(NOISE_LEVELS[level]["radius"]) + (1 if is_city else 0)
 
 
-## 그 크기의 소리에 몰려오는 좀비 수
-func get_noise_swarm_size(size: int, game_state_override: Node = null) -> int:
-	return maxi(2, roundi((NOISE_SWARM_BASE + floori(size / 3.0)) * _get_threat_multiplier(game_state_override)))
+## 그 단계의 소리에 몰려오는 좀비 수
+func get_noise_swarm_size(level: int, game_state_override: Node = null) -> int:
+	return maxi(2, roundi(float(NOISE_LEVELS[level]["swarm"]) * _get_threat_multiplier(game_state_override)))
 
 
 ## 소리를 듣고 좀비가 몰려올 확률
-func get_noise_enemy_chance(size: int) -> float:
-	return minf(NOISE_CHANCE_PER_SIZE * float(size), NOISE_CHANCE_MAX)
+func get_noise_enemy_chance(level: int) -> float:
+	return float(NOISE_LEVELS[level]["chance"])
 
 
-## coord에서 size만큼 큰 소리를 낸다. 들리는 거리 안의 적은 그 칸으로 오고, 크기에 따른 확률로 좀비가 사방에서 몰려온다.
-## 결과의 swarm은 몰려온 좀비의 칸(가까운 순서), enemy는 그중 가장 가까운 좀비다.
+## coord에서 level단계(1~3)의 소리를 낸다. 들리는 거리 안의 적은 그 칸으로 오고, 단계에 따른 확률로 좀비가 사방에서 몰려온다.
+## 결과의 swarm은 몰려온 좀비의 칸(가까운 순서), enemy는 그중 가장 가까운 좀비, woken은 숲이나 폐허에서 깨어난 수다.
 ## allow_new가 false면 이미 있는 적만 듣는다 (같은 행동에서 적이 이미 나타나는 경우).
-func make_noise(size: int, coord: Vector2i, cause: StringName, allow_new: bool = true, game_state_override: Node = null, forced_roll: float = -1.0) -> Dictionary:
-	if size <= 0:
+func make_noise(level: int, coord: Vector2i, cause: StringName, allow_new: bool = true, game_state_override: Node = null, forced_roll: float = -1.0) -> Dictionary:
+	if level <= 0:
 		return {}
-	var report: Dictionary = {"size": size, "coord": coord, "cause": cause, "radius": get_noise_radius(size, coord), "listeners": 0, "enemy": {}, "swarm": []}
+	level = mini(level, EventChoices.NOISE_LEVEL_MAX)
+	var report: Dictionary = {"level": level, "coord": coord, "cause": cause, "radius": get_noise_radius(level, coord), "listeners": 0, "enemy": {}, "swarm": [], "woken": 0}
 	if traces_limit > 0 and _hex_grid != null and _hex_grid.has_tile(coord):
 		report["listeners"] = _hex_grid.attract_enemies(coord, int(report["radius"]))
 		var roll: float = forced_roll if forced_roll >= 0.0 else _rng.randf()
-		if allow_new and roll < get_noise_enemy_chance(size):
-			var swarm: Array[Vector2i] = _hex_grid.spawn_noise_swarm(coord, _resolve_current_day(game_state_override), get_noise_swarm_size(size, game_state_override), _rng.randi())
+		if allow_new and roll < get_noise_enemy_chance(level):
+			var swarm: Array[Vector2i] = _hex_grid.spawn_noise_swarm(coord, _resolve_current_day(game_state_override), get_noise_swarm_size(level, game_state_override), _rng.randi())
 			report["swarm"] = swarm
+			report["woken"] = int(_hex_grid.noise_alert.get("woken", 0))
 			if not swarm.is_empty():
 				report["enemy"] = {"coord": swarm[0], "entity": _hex_grid.get_tile_entity(swarm[0]), "is_new": true}
 	noise_made.emit(report)
@@ -1749,20 +1753,30 @@ func get_accident_chance(action: StringName, terrain: StringName = &"", day_over
 	return clampf(clampf(chance * _get_threat_multiplier(game_state_override), ACCIDENT_CHANCE_MIN, ACCIDENT_CHANCE_MAX) + CompanionSystem.get_accident_bonus(_resolve_game_state(game_state_override)), 0.0, ACCIDENT_CHANCE_MAX)
 
 
+## 실수로 낸 소리의 단계. roll은 0 이상 1 미만이다.
+static func pick_accident_level(roll: float) -> int:
+	for level: int in ACCIDENT_LEVEL_WEIGHTS:
+		roll -= float(ACCIDENT_LEVEL_WEIGHTS[level])
+		if roll < 0.0:
+			return level
+	return 1
+
+
 ## 실수로 소리를 냈으면 소음 결과를, 아니면 빈 Dictionary를 돌려준다.
 func roll_accident(coord: Vector2i, action: StringName, game_state_override: Node = null, forced_roll: float = -1.0) -> Dictionary:
 	var terrain: StringName = _hex_grid.get_terrain(coord) if _hex_grid != null and _hex_grid.has_tile(coord) else &""
 	var roll: float = forced_roll if forced_roll >= 0.0 else _rng.randf()
 	if roll >= get_accident_chance(action, terrain, -1, game_state_override):
 		return {}
-	return make_noise(int(ACCIDENT_NOISE[action]), coord, action, true, game_state_override)
+	return make_noise(pick_accident_level(_rng.randf()), coord, action, true, game_state_override)
 
 
 # ==============================================================================
 # 적이 다가오는 이벤트 (흔적을 따라왔거나 소리를 듣고 왔을 때)
 # ==============================================================================
-func get_hide_chance(coord: Vector2i) -> float:
-	var chance: float = TRACKER_EVENT_HIDE_CHANCE
+## 숨기에 성공할 확률. 소리를 듣고 온 적이면 소리가 클수록 숨기 어렵다.
+func get_hide_chance(coord: Vector2i, noise_level: int = 0) -> float:
+	var chance: float = TRACKER_EVENT_HIDE_CHANCE + (float(NOISE_LEVELS[noise_level]["hide"]) if noise_level > 0 else 0.0)
 	if _hex_grid != null and _hex_grid.has_tile(coord):
 		if _hex_grid.is_cover_tile(coord):
 			chance += TRACKER_EVENT_HIDE_COVER_BONUS
@@ -1773,13 +1787,14 @@ func get_hide_chance(coord: Vector2i) -> float:
 
 ## 맵 이벤트와 같은 형식의 선택지를 만든다 (safe = 숨기, risky = 방어 태세, smoke = 연막탄). event_id로 흔적을 따라온 적과 소리를 듣고 온 적을 나눈다.
 ## 적이 이미 다가오고 있으므로 숨기와 방어는 정신력이 모자라도 고를 수 있다.
-func build_tracker_event_offer(coord: Vector2i, event_id: StringName = TRACKER_EVENT_ID, game_state_override: Node = null) -> Dictionary:
+func build_tracker_event_offer(coord: Vector2i, event_id: StringName = TRACKER_EVENT_ID, game_state_override: Node = null, noise_level: int = 0) -> Dictionary:
 	var is_noise: bool = event_id == NOISE_EVENT_ID
 	var weakened_pct: int = roundi((1.0 - TRACKER_EVENT_DEFEND_ENEMY_HP_RATIO) * 100.0)
 	return {
 		"triggered": true,
 		"reason": &"",
 		"source": &"noise" if is_noise else &"traces",
+		"noise_level": noise_level,
 		"coord": coord,
 		"event_id": event_id,
 		"title": "좀비들이 몰려온다" if is_noise else "흔적을 따라온 약탈자",
@@ -1805,11 +1820,28 @@ func build_tracker_event_offer(coord: Vector2i, event_id: StringName = TRACKER_E
 				"label": "불 끄고 숨기",
 				"forced": true,
 				"effect": {"stress": TRACKER_EVENT_HIDE_STRESS},
-				"chance": get_hide_chance(coord),
+				"chance": get_hide_chance(coord, noise_level),
 				"success": ["지금은 들키지 않음"] if is_noise else ["적을 따돌림"],
 				"fail": {"texts": ["적과 전투"]},
 			},
 		}, _resolve_game_state(game_state_override)),
+	}
+
+
+## 이동 중 소리를 냈지만 새 적은 오지 않았을 때의 창. 소리는 이미 판정했으므로 고를 것은 하나뿐이다. 글은 화면 쪽에서 번역해 채운다.
+func build_move_noise_offer(report: Dictionary, game_state_override: Node = null) -> Dictionary:
+	return {
+		"triggered": true,
+		"reason": &"",
+		"source": &"noise",
+		"noise_level": int(report["level"]),
+		"coord": report["coord"],
+		"event_id": MOVE_NOISE_EVENT_ID,
+		"title": "이동 중 소음",
+		"description": "",
+		"threat": &"low",
+		"art_path": "res://assets/events/event_noise.png",
+		"choices": EventChoices.prepare({EVENT_CHOICE_SAFE: {"label": "주위를 살피고 다시 움직인다", "forced": true, "is_notice": true}}, _resolve_game_state(game_state_override)),
 	}
 
 
@@ -1866,18 +1898,18 @@ func roll_event_approach(event_id: StringName, choice: StringName, coord: Vector
 
 
 ## 숨기·방어·연막 선택 결과. 흔적을 따라온 적일 때만 흔적이 35~50% 줄어든다.
-func resolve_tracker_event(choice: StringName, coord: Vector2i, game_state_override: Node = null, forced_roll: float = -1.0, event_id: StringName = TRACKER_EVENT_ID) -> Dictionary:
+func resolve_tracker_event(choice: StringName, coord: Vector2i, game_state_override: Node = null, forced_roll: float = -1.0, event_id: StringName = TRACKER_EVENT_ID, noise_level: int = 0) -> Dictionary:
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
 		return {"ok": false, "reason": &"missing_game_state", "event_id": event_id}
-	var offer: Dictionary = build_tracker_event_offer(coord, event_id, state)
+	var offer: Dictionary = build_tracker_event_offer(coord, event_id, state, noise_level)
 	var choice_key: StringName = EventChoices.normalize(offer["choices"], choice)
 	var meta: Dictionary = offer["choices"][choice_key]
 	if bool(meta["disabled"]):
 		return {"ok": false, "reason": &"missing_materials", "event_id": event_id}
 	var is_defend: bool = choice_key == EVENT_CHOICE_RISKY
 	var roll: float = forced_roll if forced_roll >= 0.0 else _rng.randf()
-	var combat: bool = roll < TRACKER_EVENT_DEFEND_COMBAT_CHANCE if is_defend else roll >= get_hide_chance(coord)
+	var combat: bool = roll < TRACKER_EVENT_DEFEND_COMBAT_CHANCE if is_defend else roll >= get_hide_chance(coord, noise_level)
 	if choice_key == TRACKER_CHOICE_SMOKE:
 		combat = false
 	var used_items: Array[String] = EventChoices.pay(meta, state)
@@ -2401,7 +2433,7 @@ static func get_combat_effect(card: Dictionary) -> Dictionary:
 	return (combat_v as Dictionary).duplicate() if combat_v is Dictionary else {}
 
 
-## 지도에서 쓸 때의 효과 (예: {"reveal_radius": 4, "noise": 3}). 없으면 빈 Dictionary.
+## 지도에서 쓸 때의 효과 (예: {"reveal_radius": 4, "noise": 2}). 없으면 빈 Dictionary.
 static func get_field_effect(card: Dictionary) -> Dictionary:
 	var field_v: Variant = get_item_definition(str(card.get("id", ""))).get("field", {})
 	return (field_v as Dictionary).duplicate() if field_v is Dictionary else {}
@@ -2955,9 +2987,7 @@ func resolve_map_event(
 			else:
 				skipped_cards.append(card_item.duplicate(true))
 
-	# 적이 다가올 확률이 따로 있는 선택지에서는 소리가 이미 있는 적만 부른다
-	var noise_size: int = int(effect.get("noise", 0)) + int(extra.get("noise", 0))
-	var noise: Dictionary = make_noise(noise_size, coord, &"event", float(meta.get("approach", 0.0)) <= 0.0, state)
+	var noise: Dictionary = make_noise(EventChoices.get_noise_level(effect, extra), coord, &"event", not extra.has("enemy"), state) # 실패해서 바로 싸우게 되면 좀비까지 부르지는 않는다
 	var traces_before: int = traces
 	add_traces(int(effect.get("traces", 0)), coord)
 
