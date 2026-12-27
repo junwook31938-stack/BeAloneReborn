@@ -17,7 +17,6 @@ signal walk_stopped(reason: StringName) # 여러 칸을 걷다가 목적지 전�
 const BoardMotion := preload("res://scripts/ui/board_motion.gd")
 const GoldenGlint := preload("res://scripts/ui/golden_glint.gd")
 const ColdLook := preload("res://scripts/ui/cold_look.gd")
-const SNOW_ON_WATER: float = 0.45 # 호수는 살얼음처럼 옅게 덮는다
 const PAN_SEC: float = 0.35
 const PLAYER_PIECE_PATH: String = "res://art/enemies/piece_player.png"
 const PLAYER_RING_PATH: String = "res://art/pieces/base_ring_player.png"
@@ -222,6 +221,8 @@ var _golden_glint: GoldenGlint = null # 황금 상자의 빛기둥과 반짝임
 var _golden_spots: Array[Vector3] = []
 var _cold_look: ColdLook = null # 내리는 눈과 성에
 var _cold_phase: ColdLook.Phase = ColdLook.Phase.NONE
+var _snow_atlas: Texture2D = null # 눈이 쌓이는 날에만 불러 둔다
+var _snow_uvs: PackedVector2Array = PackedVector2Array() # 눈 칸 하나에서 여섯 꼭짓점의 자리(0~1)
 var is_freezing: bool = false: # 체온이 위험하게 낮음. HUD가 정한다
 	set(value):
 		if value != is_freezing:
@@ -540,6 +541,11 @@ func _update_golden_glint() -> void:
 func _update_cold_look() -> void:
 	_cold_phase = ColdLook.get_phase(_game_state)
 	modulate = ColdLook.get_map_tint(_cold_phase)
+	if not ColdLook.SNOW_ALPHAS.has(_cold_phase):
+		_snow_atlas = null
+	elif _snow_atlas == null:
+		_snow_atlas = load(ColdLook.SNOW_ATLAS_PATH)
+		_snow_uvs = _build_hex_uvs(HexGrid.get_hex_corners(Vector2.ZERO, 1.0), Vector2.ZERO, 1.0)
 	if not is_inside_tree() or (_cold_look == null and _cold_phase == ColdLook.Phase.NONE and not is_freezing):
 		return
 	if _cold_look == null:
@@ -548,18 +554,13 @@ func _update_cold_look() -> void:
 	_cold_look.show_look(_cold_phase, is_freezing, motion_enabled, get_viewport_rect().size)
 
 
-## 지형 위, 강과 길 아래에 얇은 눈을 덮는다. 모든 칸을 한 번의 그리기로 묶는다.
+## 지형 위, 강과 길 아래에 쌓인 눈을 얹는다. 눈 그림이 한 장이라 모든 칸을 한 번의 그리기로 묶는다.
 func _draw_snow_cover(tiles: Array[Dictionary]) -> void:
-	var texture: Texture2D = ColdLook.SNOW_TEXTURES.get(_cold_phase)
-	if texture == null:
+	if _snow_atlas == null:
 		return
-	var turns: Array[PackedVector2Array] = [] # 칸마다 그림을 60도씩 돌려 같은 무늬가 되풀이되지 않게 한다
-	var unit: PackedVector2Array = HexGrid.get_hex_corners(Vector2.ZERO, TILE_UV_SCALE)
-	for turn: int in range(6):
-		var uvs: PackedVector2Array = PackedVector2Array()
-		for i: int in range(6):
-			uvs.append(unit[(i + turn) % 6] + Vector2(0.5, 0.5))
-		turns.append(uvs)
+	var color: Color = Color(1, 1, 1, float(ColdLook.SNOW_ALPHAS[_cold_phase]))
+	var clear: Color = Color(color, 0.0)
+	var cell_size: Vector2 = Vector2.ONE / Vector2(ColdLook.SNOW_ATLAS_GRID)
 	var points: PackedVector2Array = PackedVector2Array()
 	var all_uvs: PackedVector2Array = PackedVector2Array()
 	var colors: PackedColorArray = PackedColorArray()
@@ -568,16 +569,52 @@ func _draw_snow_cover(tiles: Array[Dictionary]) -> void:
 		if tile["visibility"] == HexGrid.VisibilityState.UNEXPLORED:
 			continue
 		var coord: Vector2i = tile["coord"]
+		var is_lake: bool = grid.get_terrain(coord) == HexGrid.TERRAIN_LAKE
+		var cell: int = _get_snow_cell(coord, tile["texture_key"])
+		if cell < 0:
+			continue
+		var center: Vector2 = tile["center"]
+		var corners: PackedVector2Array = tile["fill_corners"]
+		var cell_origin: Vector2 = Vector2(cell % ColdLook.SNOW_ATLAS_GRID.x, cell / ColdLook.SNOW_ATLAS_GRID.x)
 		var first: int = points.size()
-		points.append_array(tile["fill_corners"])
-		all_uvs.append_array(turns[posmod(coord.x * 7 + coord.y * 11 + coord.x * coord.y, 6)])
-		var tint: Color = Color(1, 1, 1, SNOW_ON_WATER if grid.get_terrain(coord) in [HexGrid.TERRAIN_LAKE, HexGrid.TERRAIN_WATER] else 1.0)
+		if not is_lake:
+			points.append_array(corners)
+			for i: int in range(6):
+				all_uvs.append((cell_origin + _snow_uvs[i]) * cell_size)
+				colors.append(color)
+			for i: int in range(1, 5):
+				indices.append_array([first, first + i, first + i + 1])
+			continue
+		# 물이 이어지는 변에는 물가가 없다. 그 옆 변의 눈은 물가 그림처럼 끝을 옅게 풀어 준다
+		var lake_mask: int = _get_lake_neighbor_mask(coord)
+		var is_open: Array[bool] = []
 		for i: int in range(6):
-			colors.append(tint)
-		for i: int in range(1, 5):
-			indices.append_array([first, first + i, first + i + 1])
+			is_open.append(lake_mask & (1 << _get_edge_direction(corners, center, i)) != 0)
+		for i: int in range(6):
+			if is_open[i]:
+				continue
+			var next: int = (i + 1) % 6
+			first = points.size()
+			points.append(center)
+			all_uvs.append((cell_origin + Vector2(0.5, 0.5)) * cell_size)
+			colors.append(clear) # 눈은 변 가까이에만 있어 가운데는 비어 있다
+			for stop: float in [0.0, 0.3, 0.7, 1.0]:
+				points.append(corners[i].lerp(corners[next], stop))
+				all_uvs.append((cell_origin + _snow_uvs[i].lerp(_snow_uvs[next], stop)) * cell_size)
+				colors.append(clear if (stop == 0.0 and is_open[(i + 5) % 6]) or (stop == 1.0 and is_open[next]) else color)
+			indices.append_array([first, first + 1, first + 2, first, first + 2, first + 3, first, first + 3, first + 4])
 	if not indices.is_empty():
-		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, points, colors, all_uvs, PackedInt32Array(), PackedFloat32Array(), texture.get_rid())
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, points, colors, all_uvs, PackedInt32Array(), PackedFloat32Array(), _snow_atlas.get_rid())
+
+
+## 농지는 한 밭이 같은 그림을 쓰므로 평지 눈 다섯 가지를 돌려 쓴다. 맞닿은 칸끼리는 겹치지 않는다.
+func _get_snow_cell(coord: Vector2i, texture_key: StringName) -> int:
+	match grid.get_terrain(coord):
+		HexGrid.TERRAIN_FARMLAND:
+			return ColdLook.FIELD_SNOW_CELLS[posmod(coord.x + 2 * coord.y, 5)]
+		HexGrid.TERRAIN_LAKE:
+			return ColdLook.SHORE_SNOW_CELLS[posmod(coord.x + coord.y, 2)]
+	return ColdLook.get_snow_cell(texture_key)
 
 
 func _get_motion() -> BoardMotion:
@@ -919,12 +956,14 @@ func _draw() -> void:
 		var visibility: HexGrid.VisibilityState = int(spec.get("visibility", HexGrid.VisibilityState.UNEXPLORED)) as HexGrid.VisibilityState
 		var fill_color: Color = Color(spec.get("fill_color", COLOR_UNEXPLORED))
 
+		var texture_key: StringName = &""
 		draw_colored_polygon(fill_corners, fill_color)
 		if visibility != HexGrid.VisibilityState.UNEXPLORED:
 			var tile_terrain: StringName = grid.get_terrain(coord)
 			# 연결된 강 타일(river_mask != 0)은 기존 S자 그림이 그려진 tile_river.png와 겹치지 않도록 평지 바탕 위에 연결 물줄기를 합성한다.
 			var base_tex_terrain: StringName = HexGrid.TERRAIN_PLAIN if (tile_terrain == HexGrid.TERRAIN_RIVER and int(spec.get("river_mask", 0)) != 0) else tile_terrain
-			var tile_tex: Texture2D = get_tile_texture(get_tile_variant_key(base_tex_terrain, coord))
+			texture_key = get_tile_variant_key(base_tex_terrain, coord)
+			var tile_tex: Texture2D = get_tile_texture(texture_key)
 			var lake_mask: int = _get_lake_neighbor_mask(coord) if tile_terrain == HexGrid.TERRAIN_LAKE else 0
 			if lake_mask != 0 and tile_tex != null and get_tile_texture(LAKE_OPEN_KEY) != null:
 				_draw_connected_lake(coord, center, fill_radius, lake_mask, visibility == HexGrid.VisibilityState.VISIBLE)
@@ -941,6 +980,7 @@ func _draw() -> void:
 			"fill_corners": fill_corners,
 			"grid_corners": grid_corners,
 			"visibility": visibility,
+			"texture_key": texture_key,
 		})
 
 	_draw_snow_cover(tile_cache)

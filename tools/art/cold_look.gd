@@ -1,11 +1,8 @@
 extends SceneTree
-## 한파 연출 그림(눈 덮임, 녹는 눈, 화면 가장자리의 성에)을 그려 godot/art/weather/에 PNG로 저장한다.
+## 한파에 화면 가장자리에 끼는 성에를 그려 godot/art/weather/에 PNG로 저장한다. 타일에 쌓인 눈은 snow_import.py가 만든다.
 ##   godot --headless --path godot --script ../tools/art/cold_look.gd
 
 const OUT_DIR: String = "res://art/weather/"
-const TILE_PX: int = 256
-const HEX_RADIUS: float = 0.416 # HexMapView.TILE_UV_SCALE. 칸의 꼭짓점이 그림에서 닿는 거리
-const RIM_ALPHA: float = 0.42 # 칸의 가장자리는 모두 같은 두께라 어떻게 돌려도 이웃 칸과 이어진다
 const FROST_SIZE: Vector2i = Vector2i(1024, 576)
 
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -15,36 +12,8 @@ var _frost: PackedFloat32Array = PackedFloat32Array()
 func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
 	_rng.seed = 20261226
-	_draw_snow("snow_cover.png", false)
-	_draw_snow("snow_melt.png", true)
 	_draw_frost()
 	quit()
-
-
-func _draw_snow(file_name: String, is_melting: bool) -> void:
-	var drift: FastNoiseLite = _make_noise(0.014, 2)
-	var grain: FastNoiseLite = _make_noise(0.11, 2)
-	var image: Image = Image.create_empty(TILE_PX, TILE_PX, false, Image.FORMAT_RGBA8)
-	for y: int in range(TILE_PX):
-		for x: int in range(TILE_PX):
-			var local: Vector2 = (Vector2(x, y) + Vector2(0.5, 0.5)) / TILE_PX - Vector2(0.5, 0.5)
-			var rim: float = _hex_distance(local) / HEX_RADIUS
-			var height: float = drift.get_noise_2d(x, y) + grain.get_noise_2d(x, y) * 0.10
-			var alpha: float = 0.0
-			if is_melting: # 군데군데 남은 눈 더미
-				alpha = smoothstep(0.06, 0.40, height) * 0.56 * (1.0 - smoothstep(0.80, 0.98, rim))
-			else:
-				alpha = lerpf(clampf(0.43 + height * 0.70, 0.16, 0.76), RIM_ALPHA, smoothstep(0.70, 0.98, rim))
-			# 오른쪽 아래로 기운 면은 푸른 그늘이 져 쌓인 눈처럼 보인다
-			var slope: float = drift.get_noise_2d(x + 5, y + 5) - drift.get_noise_2d(x - 5, y - 5)
-			image.set_pixel(x, y, Color(0.97, 0.985, 1.0).lerp(Color(0.82, 0.89, 0.96), clampf(-slope * 2.6, 0.0, 0.75)) * Color(1, 1, 1, alpha))
-	image.save_png(OUT_DIR + file_name)
-
-
-## 뾰족한 꼭짓점이 위아래인 육각형에서 가운데부터 꼭짓점 쪽으로 잰 거리
-func _hex_distance(p: Vector2) -> float:
-	var q: Vector2 = p.abs()
-	return maxf(q.x, q.x * 0.5 + q.y * 0.8660254) / 0.8660254
 
 
 func _make_noise(frequency: float, octaves: int) -> FastNoiseLite:

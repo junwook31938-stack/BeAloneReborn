@@ -1,11 +1,29 @@
 extends Node2D
 ## 지도 위의 한파 연출: 내리는 눈과 화면 가장자리의 성에. HexMapView가 지도를 그릴 때마다 상태를 넘겨받는다.
-## 눈 덮임과 푸른빛은 지도 쪽(HexMapView)이 이 파일의 값으로 직접 그린다. HUD보다 아래라 글자색과 터치에 영향이 없다.
+## 쌓인 눈과 푸른빛은 지도 쪽(HexMapView)이 이 파일의 값으로 직접 그린다. HUD보다 아래라 글자색과 터치에 영향이 없다.
 
 enum Phase { NONE, EVE, ACTIVE, THAW } ## 평소 / 한파 전날 / 한파 중 / 끝난 다음 날
 
 const FROST_TEXTURE: Texture2D = preload("res://art/weather/frost_edge.png")
-const SNOW_TEXTURES: Dictionary = {Phase.ACTIVE: preload("res://art/weather/snow_cover.png"), Phase.THAW: preload("res://art/weather/snow_melt.png")}
+## 타일마다 쌓인 눈을 한 장에 모은 그림. 한파에만 필요하고 커서 preload하지 않는다. tools/art/snow_import.py가 만든다.
+const SNOW_ATLAS_PATH: String = "res://art/weather/snow_tiles.png"
+const SNOW_ATLAS_GRID: Vector2i = Vector2i(10, 8) # 가로, 세로 칸 수
+const SNOW_ALPHAS: Dictionary = {Phase.ACTIVE: 1.0, Phase.THAW: 0.6} # 없으면 눈이 쌓이지 않는다
+## 지형 그림 이름: tile_{이름}_v4_01.png부터 차례로 짝이 되는 눈 칸 번호. 눈은 그림 속 나무와 바위에 맞춰져 있어 다른 그림과 섞으면 안 된다.
+const SNOW_CELLS: Dictionary = {
+	&"plain": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+	&"forest": [10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+	&"mountain": [20, 21, 22, 23, 24, 25, 26, 27],
+	&"mountain_dry": [20, 21, 22, 23, 24, 25, 26, 27], # 풀빛 산과 색만 다르다
+	&"marsh": [30, 31, 32, 33, 34, 35, 36, 37],
+	&"hill": [40, 41, 42, 43, 44, 45, 46, 47, 48, 49],
+	&"ruins": [50, 51, 52, 53, 54, 55, 56, 57, 58, 59],
+	&"city": [60, 61, 62, 63, 64, 65, 66, 67, 68, 69],
+	&"wasteland": [70, 71, 72, 73, 74, 75, 76],
+	&"hill_dry": [77, 78, 79],
+}
+const FIELD_SNOW_CELLS: Array[int] = [0, 4, 6, 7, 9] # 농지: 덤불과 꽃이 없는 평지의 눈
+const SHORE_SNOW_CELLS: Array[int] = [28, 29] # 호숫가: 뭍에만 눈이 있다
 const MAP_TINTS: Dictionary = {Phase.ACTIVE: Color(0.87, 0.95, 1.14)} # 없으면 흰색(그대로)
 const FLAKE_COUNTS: Dictionary = {Phase.EVE: 30, Phase.ACTIVE: 80} # 없으면 눈이 내리지 않는다
 const FLAKE_SECONDS: float = 10.0 # 화면 위에서 아래까지 내려오는 시간
@@ -33,6 +51,14 @@ static func get_phase(state: Node) -> Phase:
 static func _is_cold_day(state: Node, day: int) -> bool:
 	var crisis: Dictionary = CrisisSystem.get_crisis(state, day)
 	return not crisis.is_empty() and bool(crisis["active"]) and crisis["kind"] == CrisisSystem.COLD_WAVE
+
+
+## 지형 그림(tile_{이름}_v4_{번호})에 얹을 눈 칸. 짝이 없으면 -1.
+static func get_snow_cell(texture_key: StringName) -> int:
+	var parts: PackedStringArray = String(texture_key).split("_v4_")
+	var cells: Array = SNOW_CELLS.get(StringName(parts[0]), [])
+	var index: int = parts[1].to_int() - 1 if parts.size() == 2 else -1
+	return int(cells[index]) if index >= 0 and index < cells.size() else -1
 
 
 static func get_map_tint(phase: Phase) -> Color:
