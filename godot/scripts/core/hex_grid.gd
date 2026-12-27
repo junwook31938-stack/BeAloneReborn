@@ -99,7 +99,7 @@ const RISK_HIGH: StringName = &"high"
 # 새로 생기는 칸에는 일차별 event_chance_bonus의 일부만 더한다.
 const TILE_EVENT_PCT: int = 12
 const TILE_EVENT_BONUS_SHARE: float = 0.15
-const GOLDEN_CHEST_PCT: float = 0.2 # 새 칸에 황금 상자가 놓일 확률(%). 한 판에 한 번 볼까 말까 한 정도
+const GOLDEN_CHEST_PCT: float = 0.3 # 새 칸에 황금 상자가 놓일 확률(%). 한 판에 한 번 볼까 말까 한 정도
 const GOLDEN_CHEST: StringName = &"golden_chest"
 const HIDDEN_EVENT_PCT: int = 10 # 지도에 표시가 없는 칸에 처음 들어섰을 때 이벤트를 만날 확률(%). 미니어처를 늘리지 않고 만남을 늘린다
 const TERRAIN_PATCH_SPACING: int = 2 # 지형 덩어리 중심 사이 간격(칸). 덩어리 평균 크기는 이 값의 제곱이다
@@ -255,9 +255,9 @@ var map_seed: int = 2026
 var dynamic_expansion_enabled: bool = true
 
 # 적 출현량. 개발자 모드 밸런스 패널에서 바꿀 수 있다 (GameState.BALANCE_PARAMS)
-const ENEMY_CAP_MIN: int = 6
-const ENEMY_CAP_MAX: int = 15
-const ENEMY_SPAWN_PER_TURN: int = 3
+const ENEMY_CAP_MIN: int = 8
+const ENEMY_CAP_MAX: int = 20
+const ENEMY_SPAWN_PER_TURN: int = 6
 const ENEMY_SPAWN_INFO: Dictionary = { # [이름, 위협]
 	&"zombie": ["좀비", "낮음"], &"raider": ["약탈꾼", "보통"], &"feral_dog": ["야생 들개", "낮음"], &"scavenger": ["방랑 약탈꾼", "보통"],
 	&"infected_brute": ["감염된 거구", "높음"], &"armored_stalker": ["장갑 추적자", "높음"], &"pack_alpha": ["무리 우두머리", "높음"],
@@ -274,7 +274,7 @@ const TRACKER_POOL: Array[Dictionary] = [ # 흔적을 따라오는 적
 	{"type": &"raider", "label": "약탈꾼", "threat": "보통"},
 	{"type": &"scavenger", "label": "방랑 약탈꾼", "threat": "보통"},
 ]
-const WANDER_SPAWN_CHANCE: float = 0.05 # 새로 밝혀지는 칸에 배회하는 적이 있을 확률
+const WANDER_SPAWN_CHANCE: float = 0.15 # 새로 밝혀지는 칸에 배회하는 적이 있을 확률
 const WANDER_SPAWN_FIRST_DAY: int = 2
 const ENEMY_DETECT_RANGE: int = 3
 const LAST_SEEN_SEARCH_STEPS: int = 12 # 목격한 숲까지 걸어갈 수 있는지 찾아보는 최대 걸음 수
@@ -1314,7 +1314,7 @@ func is_spawn_blocked(coord: Vector2i) -> bool:
 	return has_tile_campfire(coord) or traders.has(coord)
 
 
-## 맵 위 적 상한 (일차·흔적에 따라 6~15체 × 난이도). 모든 스폰이 함께 지킨다.
+## 맵 위 적 상한 (일차·흔적에 따라 8~20체 × 난이도). 모든 스폰이 함께 지킨다.
 static func get_enemy_cap(day: int, traces_level: int = 0, density_mult: float = 1.0, cap_min: int = ENEMY_CAP_MIN, cap_max: int = ENEMY_CAP_MAX) -> int:
 	var base_cap: int = clampi(cap_min + int((maxi(1, day) - 1) / 2) + (1 if traces_level >= 6 else 0), cap_min, maxi(cap_min, cap_max))
 	return maxi(1, roundi(float(base_cap) * density_mult))

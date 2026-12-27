@@ -72,7 +72,7 @@ const ACCIDENT_TERRAIN_BONUS: Dictionary = {
 	&"forest": 0.0, &"hill": 0.01, &"mountain": 0.01, &"marsh": -0.02, &"ruins": 0.01, &"city": 0.03,
 }
 # 위협 단계가 시작되는 날. 목표가 50일이라 초반에 끝까지 오르지 않게 나눴다
-const DAY_SCALING: Dictionary = {"start_day": {"alert": 4, "crisis": 16}}
+const DAY_SCALING: Dictionary = {"start_day": {"alert": 4, "crisis": 14}}
 const ACCIDENT_DAY_BONUS_PER_TIER: float = 0.005
 const ACCIDENT_AGILITY_SUPPRESS_PER_POINT: float = 0.01
 const ACCIDENT_CHANCE_MIN: float = 0.01
@@ -439,7 +439,7 @@ const ITEM_EFFECTS: Dictionary = {
 # - gamble은 큰 도박이다. 판정 목표(dc)와 실패 손해(fail)를 따로 갖고, 비용과 보상이 모두 크다. 실패하면 싸우는 적은 그 이벤트의 EVENT_CHECKS와 같아야 한다.
 # - 상자를 여는 선택지에는 아주 드물게 함정(trap)이 있다. 확률은 화면에 적지 않는다.
 # V2-20 이동 중 스폰
-const MOVE_SPAWN_BASE_CHANCE: float = 0.15
+const MOVE_SPAWN_BASE_CHANCE: float = 0.30
 const MOVE_SPAWN_ROAD_BONUS: float = 0.05
 const MOVE_SPAWN_TRACES_BONUS: float = 0.05 # 흔적이 한도의 절반 이상일 때
 const MOVE_SPAWN_FIRST_DAY: int = 2
@@ -453,7 +453,7 @@ const EVENT_APPROACH_FAIL_MULT: float = 2.0 # 판정에 성공하면 적이 오�
 # fail: keep = 실패해도 남는 보상 순번(cards 다음에 pool), hp/stress/infection = 추가로 더해지는 손해, noise = 실패했을 때의 소음 단계(고를 때의 단계보다 클 때만 바뀐다), enemy = 바로 전투하는 적
 static var EVENT_CHECKS: Dictionary = EventPack.merge_field(BASE_EVENT_CHECKS, "check")
 const BASE_EVENT_CHECKS: Dictionary = {
-	&"supply_cache": {"stat": "investigation", "dc": 6, "items": {"torch": 2, "crowbar": 2}, "fail": {"keep": [0], "noise": 1}},
+	&"supply_cache": {"stat": "investigation", "dc": 7, "items": {"torch": 2, "crowbar": 2}, "fail": {"keep": [0], "noise": 1}},
 	&"noise_trap": {"stat": "finesse", "dc": 6, "items": {"lockpick": 3, "knife": 2, "scrap_knife": 1}, "fail": {"keep": [], "hp": -4, "noise": 2}},
 	&"radio_clue": {"stat": "investigation", "dc": 6, "items": {"scrap_metal": 1, "duct_tape": 2}, "fail": {"keep": [0], "stress": 8, "noise": 2}},
 	&"abandoned_car": {"stat": "strength", "dc": 7, "items": {"crowbar": 3, "axe": 2, "spear": 1, "knife": 1}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
@@ -462,7 +462,7 @@ const BASE_EVENT_CHECKS: Dictionary = {
 	&"shrine_camp": {"stat": "willpower", "dc": 6, "items": {"torch": 2, "chocolate": 1}, "fail": {"keep": [1], "stress": 6, "infection": 2}},
 	&"well_spring": {"stat": "agility", "dc": 7, "items": {"rope": 3}, "fail": {"keep": [0], "hp": -6}},
 	&"signal_flare": {"stat": "finesse", "dc": 6, "items": {"flint": 1, "matches": 2}, "fail": {"keep": [0], "hp": -3, "noise": 1}},
-	&"abandoned_bike": {"stat": "agility", "dc": 6, "items": {}, "fail": {"keep": [], "hp": -8, "noise": 2}},
+	&"abandoned_bike": {"stat": "agility", "dc": 8, "items": {}, "fail": {"keep": [], "hp": -8, "noise": 2}},
 	&"guard_post": {"stat": "investigation", "dc": 6, "items": {"torch": 2, "crowbar": 2}, "fail": {"keep": [0], "hp": -2, "noise": 1}},
 	&"quarantine_crate": {"stat": "medicine", "dc": 7, "items": {"medkit": 3, "antibiotics": 2, "bandage": 1}, "fail": {"keep": [1], "hp": -2, "infection": 6}},
 }
@@ -493,7 +493,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"weight": 0,
 		"threat": &"low",
 		"choices": {
-			&"safe": {"label": "황금 상자를 연다", "reward": {"cards": ["medkit", "ammo_box", "energy_drink"], "pool": ["shotgun", "hunting_rifle"]}, "relic": 1.0, "relic_tier": &"rare"},
+			&"safe": {"label": "황금 상자를 연다", "reward": {"cards": ["medkit", "ammo_box", "energy_drink"], "pool": ["shotgun", "hunting_rifle", "mutation_sample"]}, "relic": 1.0, "relic_tier": &"rare"},
 		},
 	},
 	&"abandoned_bike": {
@@ -506,7 +506,7 @@ const BASE_MAP_EVENTS: Dictionary = {
 		"choices": {
 			&"repair": {"label": "바퀴를 고쳐 타고 간다", "items": {"duct_tape": 1}, "effect": {"ap": 2}},
 			&"risky": {"label": "휜 채로 타고 달린다", "check": true, "effect": {"ap": 1, "noise": 1}, "reward": {"cards": ["water_bottle"]}},
-			&"strip": {"label": "쓸 만한 부품을 떼어 낸다", "effect": {"hp": -2}, "reward": {"cards": ["scrap_metal"], "pool": ["rope", "duct_tape", "hand_pump"]}},
+			&"strip": {"label": "쓸 만한 부품을 떼어 낸다", "effect": {"hp": -2}, "reward": {"cards": ["scrap_metal"], "pool": ["rope", "duct_tape"]}},
 			&"safe": {"label": "그냥 지나간다"},
 		},
 	},
@@ -1408,12 +1408,7 @@ func get_deep_search_block_reason(coord: Vector2i, game_state_override: Node = n
 
 ## 심층 수색 판정: 손재주와 조사 가운데 높은 쪽 + 지렛대나 자물쇠따개
 func get_deep_search_check_options(coord: Vector2i, game_state_override: Node = null) -> Dictionary:
-	var state: Node = _resolve_game_state(game_state_override)
-	var stat: String = "finesse" if int(state.call("get_effective_stat", "finesse")) > int(state.call("get_effective_stat", "investigation")) else "investigation"
-	return {
-		"label": "심층 수색", "stat": stat, "stat_label": EVENT_STAT_LABELS[stat],
-		"dc": int(SpecialTiles.TYPES[_hex_grid.get_special_type(coord)]["dc"]), "bonus_items": SpecialTiles.DEEP_BONUS_ITEMS, "relic_check": "deep_search_check",
-	}
+	return EventRolls.build(StringName(EventRolls.DEEP_PREFIX + _hex_grid.get_special_type(coord)), _resolve_game_state(game_state_override), "심층 수색")
 
 
 ## 성공하면 희귀 표에서 4~6장과 유물 기회, 실패하면 평소 표에서 1장. 성공이든 실패든 소리가 나고, 병원·군부대·마을에서는 적이 나타난다.
@@ -1992,6 +1987,8 @@ func roll_check(
 			var opts: Dictionary = options.duplicate(true)
 			if not opts.has("forced_die"):
 				opts["forced_die"] = _rng.randi_range(1, 6)
+			if EventRolls.is_fixed(opts) and not opts.has("forced_pct"):
+				opts["forced_pct"] = _rng.randi_range(1, 100)
 			return temp_combat.call("roll_check", check_type, opts, state) as Dictionary
 	return {"ok": false, "reason": &"missing_dice_combat", "check_type": check_type}
 
@@ -2800,11 +2797,9 @@ static func get_event_check_options(event_id: StringName) -> Dictionary:
 	var check: Dictionary = get_event_checks().get(event_id, {}) as Dictionary
 	if check.is_empty():
 		return {}
-	var stat: String = str(check["stat"])
-	var items: Dictionary = (check["items"] as Dictionary).duplicate()
-	if stat == "agility" or stat == "finesse":
-		items["grappling_hook"] = EVENT_HOOK_BONUS
-	return {"label": get_map_event_title(event_id), "stat": stat, "stat_label": EVENT_STAT_LABELS[stat], "dc": int(check["dc"]), "bonus_items": items}
+	var options: Dictionary = {"label": get_map_event_title(event_id), "dc": int(check["dc"]), "bonus_items": (check["items"] as Dictionary).duplicate(), "success_pct": int(check.get("success_pct", EventRolls.NO_FIXED_PCT))}
+	EventRolls.apply_stat(options, str(check["stat"]))
+	return options
 
 
 ## 이 칸에 놓인 이벤트의 실제 내용. 칸마다 장면, 비용, 위험, 보상이 조금씩 다르다. 칸에 놓이지 않은 이벤트는 기본 표 그대로다.

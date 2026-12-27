@@ -128,7 +128,7 @@
       "card_path": "res://art/items/card_chocolate.png",
       "icon_path": "res://art/items/chocolate.png",
       "tags": ["식량", "기호품", "일회용"],
-      "delta": { "hp": 0, "stress": -16, "hunger": 10, "thirst": -2 }
+      "delta": { "hp": 0, "stress": -14, "hunger": 5, "thirst": -2 }
     },
     "coffee": {
       "id": "coffee",

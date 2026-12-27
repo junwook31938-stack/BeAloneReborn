@@ -270,8 +270,7 @@ static func build_offer(event_id: StringName, state: Node, coord: Vector2i) -> D
 	var def: Dictionary = EVENTS[event_id]
 	var check_options: Dictionary = {}
 	if def.has("check"):
-		var check: Dictionary = def["check"]
-		check_options = {"label": def["title"], "stat": check["stat"], "stat_label": ForagingSystem.EVENT_STAT_LABELS[check["stat"]], "dc": check["dc"], "bonus_items": check["items"]}
+		check_options = EventRolls.build(event_id, state, def["title"])
 	return {
 		"triggered": true, "reason": &"", "source": &"companion", "coord": coord, "event_id": event_id,
 		"title": def["title"], "description": def["description"], "threat": def["threat"], "art_path": "res://art/pois/card_camp_tent.png",

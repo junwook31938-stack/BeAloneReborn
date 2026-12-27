@@ -2425,7 +2425,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	# 36) V2-11: 난이도 프리셋 수치·팝업 연동·세이브 왕복·구버전 폴백
 	assert(gs.get_difficulty() == &"normal" and gs.max_ap == 4 and gs.target_survival_days == 50 and forage.traces_limit == 6, "기본 난이도는 보통이어야 함")
 	# [난이도, AP, 목표, 임계치, AP 0 패널티, AP 10 소모 시 허기·갈증, 외기 하강, 5일차 적 상한, 기준 적(체력 20·공격 5)]
-	for row: Array in [[&"easy", 5, 35, 7, 10, 12, 18, 0.7, 6, 14, 4], [&"normal", 4, 50, 6, 20, 20, 30, 1.0, 8, 20, 5], [&"hardcore", 4, 70, 5, 30, 28, 42, 1.5, 10, 26, 7]]: # 하드코어의 후반 배율은 69번에서 본다
+	for row: Array in [[&"easy", 5, 35, 7, 10, 12, 18, 0.7, 7, 14, 4], [&"normal", 4, 50, 6, 20, 20, 30, 1.0, 10, 20, 5], [&"hardcore", 4, 70, 5, 30, 28, 42, 1.5, 13, 26, 7]]: # 하드코어의 후반 배율은 69번에서 본다
 		hud2.open_main_menu(TEST_SAVE_PATH)
 		hud2.request_new_game_from_menu()
 		assert(hud2._new_game_difficulty == &"normal", "팝업 기본 선택은 보통이어야 함")
@@ -2959,23 +2959,23 @@ func _test_spawn_pressure(gs_script: GDScript, hud_script: GDScript, forage_scri
 	foraging.set_traces_limit(6)
 	var here: Vector2i = Vector2i.ZERO
 
-	# 확률: 기본 15%, 도로 +5%p, 흔적 절반 이상 +5%p, 난이도 배율
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.15), "기본 확률은 15%여야 함")
+	# 확률: 기본 30%, 도로 +5%p, 흔적 절반 이상 +5%p, 난이도 배율
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.30), "기본 확률은 30%여야 함")
 	grid.set_tile_road(here, true)
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.20), "도로는 +5%p여야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.35), "도로는 +5%p여야 함")
 	foraging.traces = 2
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.20), "흔적이 절반 미만이면 그대로여야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.35), "흔적이 절반 미만이면 그대로여야 함")
 	foraging.traces = 3
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.25), "흔적이 절반 이상이면 +5%p여야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.40), "흔적이 절반 이상이면 +5%p여야 함")
 	gs.set_difficulty(&"hardcore")
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.25 * 1.3), "난이도 위협 배율을 곱해야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.40 * 1.3), "난이도 위협 배율을 곱해야 함")
 	gs.set_difficulty(&"normal")
 
 	# 1일차 금지, 경계값, 하루 1체, 다음 날 다시 가능
 	assert(foraging.try_move_spawn(here, gs, 0.0).is_empty(), "1일차에는 나타나면 안 됨")
 	gs.day = 2
-	assert(foraging.try_move_spawn(here, gs, 0.25).is_empty(), "확률 경계값과 같으면 나타나면 안 됨")
-	var first: Dictionary = foraging.try_move_spawn(here, gs, 0.2499)
+	assert(foraging.try_move_spawn(here, gs, 0.40).is_empty(), "확률 경계값과 같으면 나타나면 안 됨")
+	var first: Dictionary = foraging.try_move_spawn(here, gs, 0.3999)
 	assert(not first.is_empty() and grid.get_hostile_entities().size() == 1, "경계값 바로 아래면 1체가 나타나야 함")
 	var first_dist: int = hex_script.hex_distance(here, first["coord"])
 	assert(first_dist >= 2 and first_dist <= 4 and grid.get_visibility(first["coord"]) != hex_script.VisibilityState.VISIBLE and grid.get_terrain(first["coord"]) == &"forest", "2~4칸 밖 보이지 않는 숲에 나타나야 함")
@@ -2997,7 +2997,7 @@ func _test_spawn_pressure(gs_script: GDScript, hud_script: GDScript, forage_scri
 	# 상한
 	gs.move_spawn_day = 0
 	var cap: int = hex_script.get_enemy_cap(2, 3, 1.0)
-	for c: Vector2i in [Vector2i(5, 0), Vector2i(-5, 0), Vector2i(0, 5), Vector2i(0, -5), Vector2i(5, -5)]:
+	for c: Vector2i in [Vector2i(5, 0), Vector2i(-5, 0), Vector2i(0, 5), Vector2i(0, -5), Vector2i(5, -5), Vector2i(-5, 5), Vector2i(4, 1), Vector2i(-4, -1), Vector2i(1, 4)]:
 		if grid.get_hostile_entities().size() < cap:
 			grid.set_tile_entity(c, &"zombie")
 	assert(foraging.try_move_spawn(here, gs, 0.0).is_empty() and gs.move_spawn_day == 0, "상한에 닿으면 나타나지 않고 하루 기회도 쓰지 않아야 함")
@@ -3727,10 +3727,107 @@ func _test_legacy_item_ids(gs_script: GDScript) -> void:
 
 
 # 관리자 화면: 모든 탭을 그리고, 바꾼 표 값이 규칙에 그대로 쓰이는지 확인한다
+# 이벤트 판정: 스탯, 목표, 고정 확률을 바꾸면 화면의 확률과 실제 굴림이 함께 바뀐다
+func _check_roll_tuning(hud: Node, gs: Node) -> void:
+	var forage: ForagingSystem = hud._ensure_foraging_system()
+	var get_offer: Callable = func() -> Dictionary: return forage.roll_map_event_offer(ForagingSystem.NO_COORD, &"dev", &"abandoned_car")
+	hud.reset_balance_values()
+	gs.reset_state(false)
+	assert(hud.open_dev_panel(), "관리자 화면이 열려야 함")
+	var panel: DevPanel = hud._dev_panel_layer
+	var base_pct: int = hud._get_event_success_pct(get_offer.call(), &"risky")
+	hud.set_tuning_value("check/abandoned_car/stat", "investigation", "strength")
+	hud.set_tuning_value("check/abandoned_car/dc", 3, 7)
+	hud.set_tuning_value("event/abandoned_car/choices/gamble/stat", "willpower", "")
+	var offer: Dictionary = get_offer.call()
+	assert(EventChoices.get_check_options(offer, &"risky")["stat"] == "investigation" and EventChoices.get_check_options(offer, &"gamble")["stat"] == "willpower", "이벤트와 선택지의 스탯을 따로 바꿀 수 있어야 함")
+	assert(hud._get_event_success_pct(offer, &"risky") > base_pct and hud._format_event_check_preview(offer, &"risky").contains("조사"), "창의 확률과 설명이 바꾼 판정을 따라야 함")
+	hud.set_tuning_value("check/abandoned_car/dc", 15.0, 7)
+	assert(int(EventChoices.get_check_options(get_offer.call(), &"risky")["dc"]) == 15 and hud._get_event_success_pct(get_offer.call(), &"risky") == 0, "범위 밖 목표도 그대로 써야 함")
+	# 고정 확률: 보이는 확률이 그대로 실제 확률이고, 선택지마다 따로다
+	hud.set_tuning_value("event/abandoned_car/choices/gamble/success_pct", 35.0, -1)
+	offer = get_offer.call()
+	assert(hud._get_event_success_pct(offer, &"gamble") == 35 and hud._get_event_success_pct(offer, &"risky") == 0 and hud._get_event_great_pct(offer, &"gamble") == 17, "고정 확률은 그 선택지에만 적용되어야 함")
+	assert(hud._get_event_winning_dice(offer, &"gamble").is_empty(), "고정 확률에는 이기는 눈이 없어야 함")
+	var options: Dictionary = EventChoices.get_check_options(offer, &"gamble")
+	var wins: int = 0
+	var greats: int = 0
+	for roll: int in range(1, 101):
+		options["forced_pct"] = roll
+		var check: Dictionary = forage.roll_check(&"abandoned_car", options, gs)
+		wins += int(check["success"])
+		greats += int(EventChoices.is_great(offer["choices"][&"gamble"], check))
+	assert(wins == 35 and greats == 17, "실제 굴림이 화면의 확률과 달라짐: %d, %d" % [wins, greats])
+	for pct: int in [0, 100]:
+		options["success_pct"] = pct
+		options.erase("forced_pct")
+		for i: int in range(30):
+			assert(bool(forage.roll_check(&"abandoned_car", options, gs)["success"]) == (pct == 100), "%d%%가 지켜져야 함" % pct)
+	# 한 선택지의 스탯이 다른 선택지의 물건 보정을 바꾸지 않고, 직접 정한 보정은 남는다
+	hud.set_tuning_value("event/abandoned_car/choices/gamble/stat", "agility", "")
+	hud.set_tuning_value("check/abandoned_car/items/grappling_hook", 1.0, 0)
+	offer = get_offer.call()
+	assert(int(EventChoices.get_check_options(offer, &"gamble")["bonus_items"]["grappling_hook"]) == 2 and int(EventChoices.get_check_options(offer, &"risky")["bonus_items"]["grappling_hook"]) == 1, "선택지끼리 물건 보정이 섞이면 안 됨")
+	# 맵 이벤트가 아닌 판정
+	hud.set_tuning_value("roll/deep_hospital/stat", "strength", "auto")
+	hud.set_tuning_value("roll/hunt_deer/success_pct", 100.0, -1)
+	assert(EventRolls.build(&"deep_hospital", gs, "")["stat"] == "strength" and EventRolls.is_fixed(EventRolls.build(&"hunt_deer", gs, "")) and int(EventRolls.build(EndingSystem.EVENT_SURVIVORS, gs, "")["dc"]) == int(gs.get_balance("survivor_dc")), "심층 수색, 사냥, 생존자 판정도 바뀌어야 함")
+
+	# 물건 빼기와 되돌리기
+	DevPanel._picked["loot"] = ForagingSystem.FORAGE_TABLE.keys().filter(func(id: StringName) -> bool: return bool(ForagingSystem.FORAGE_TABLE[id]["forageable"])).find(&"plain")
+	hud.set_tuning_value("count/forage/plain/branch/2", 77.0, 0)
+	panel.show_tab("loot")
+	var get_ids: Callable = func() -> Array: return forage.get_drop_table(&"plain").filter(func(entry: Dictionary) -> bool: return int(entry["weight"]) > 0).map(func(entry: Dictionary) -> String: return entry["id"])
+	assert(get_ids.call().has("branch"), "평지에는 나뭇가지가 있어야 함")
+	(panel._body.find_child("Remove_branch", true, false) as Button).pressed.emit()
+	assert(not get_ids.call().has("branch") and not hud.get_balance_overrides().has("count/forage/plain/branch/2"), "뺀 물건은 나오지 않고 개수 확률도 되돌아가야 함")
+	panel.show_tab("loot") # 누른 버튼을 지울 수 없어 화면은 한 박자 뒤에 다시 그린다
+	var shown_ids: Array = panel._body.find_children("Remove_*", "Button", true, false).map(func(button: Node) -> String: return button.name.trim_prefix("Remove_"))
+	assert(not shown_ids.has("branch") and shown_ids.size() == get_ids.call().size(), "뺀 물건은 목록에서 사라져야 함: %s %s" % [shown_ids, get_ids.call()])
+
+	# 파일: 저장한 것을 다시 열면 같은 값이고, 두 번 눌러야 적용된다
+	var path: String = "user://test_settings_doc.txt"
+	hud.set_tuning_value("event/supply_cache/choices/risky/reward/cards", ["axe", "rope"], [])
+	hud.set_tuning_value("item/chocolate/stress", -30.0, -14)
+	hud.set_tuning_value("event/supply_cache/choices/risky/trap/chance", 0.5, 0.0)
+	hud.set_tuning_value("event/supply_cache/choices/risky/items/rope", 2.0, 0)
+	hud.set_tuning_value("sleep_hunger", 12.0, 8)
+	var values: Dictionary = hud.get_balance_overrides().duplicate(true)
+	panel.save_file(path)
+	var text: String = FileAccess.get_file_as_string(path)
+	assert(text.contains("| 30 | 14 | item/chocolate/stress |") and text.contains("| 50 |"), "파일에는 화면에 보이는 값으로 적어야 함")
+	assert(int(TuningDoc.parse(text.replace("|---|---|---|---|", "| --- | --- | --- | --- |"), panel._get_default)["skipped"]) == 0, "편집기가 표를 다듬어도 읽어야 함")
+	assert(TuningDoc.parse(text.replace("\n", "\r\n"), panel._get_default)["values"] == values, "메모장이 줄바꿈을 바꿔도 읽어야 함: %s / %s" % [TuningDoc.parse(text, panel._get_default)["values"], values])
+	hud.reset_balance_values()
+	panel = hud._dev_panel_layer
+	panel.load_file(path)
+	assert(hud.get_balance_overrides().is_empty(), "파일을 골랐다고 바로 바뀌면 안 됨")
+	panel._on_open_pressed()
+	assert(hud.get_balance_overrides() == values, "저장한 파일을 열면 같은 값이어야 함: %s" % [hud.get_balance_overrides()])
+	assert(TuningCode.decode(TuningCode.encode(values))["values"] == values, "새 항목도 코드로 오가야 함")
+	# 모든 기본값이 범위 안에 있어 저장과 읽기를 견딘다
+	for group: Array in TuningDoc.list_paths({}).values():
+		for item: String in group:
+			var default_value: Variant = panel._get_default(item)
+			var read: Variant = TuningDoc._read(item, TuningDoc._format(item, default_value))
+			assert(read != null and TuningDoc._is_same(read, default_value), "기본값이 파일을 거치며 달라짐: %s %s %s" % [item, default_value, read])
+			assert(not panel.describe(item).is_empty(), "이름 없는 항목: %s" % item)
+	for bad: String in [text.left(text.length() / 2), "아무 글", ""]:
+		var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+		file.store_string(bad)
+		file.close()
+		panel.load_file(path)
+		assert(hud.get_balance_overrides() == values and panel._pasted.is_empty(), "잘린 파일이나 다른 글은 거절해야 함")
+	var edited: Dictionary = TuningDoc.parse(text.replace("| 30 | 14 | item/chocolate/stress |", "| 9999 | 14 | item/chocolate/stress |").replace("| check/abandoned_car/stat |", "| check/removed/stat |").replace("| axe, rope |", "| axe, removed_item |"), panel._get_default)
+	assert(edited["error"] == &"" and float(edited["values"]["item/chocolate/stress"]) == float(TuningRanges.get_limits("item/chocolate/stress")[0]) and int(edited["skipped"]) == 2, "범위를 넘으면 맞추고 없는 항목은 건너뛰어야 함: %s" % [edited["skipped"]])
+	DirAccess.remove_absolute(path)
+	hud.reset_balance_values()
+
+
 func _check_admin_panel(hud: Node, gs: Node) -> void:
 	var panel: DevPanel = hud._dev_panel_layer
 	for tab: Array in DevPanel.TABS:
-		for picked: int in range(30):
+		for picked: int in range(60):
 			DevPanel._picked[tab[0]] = picked
 			panel.show_tab(tab[0])
 			assert(panel._body.get_child_count() > 0, "빈 탭: %s" % tab[0])
@@ -3768,6 +3865,7 @@ func _check_admin_panel(hud: Node, gs: Node) -> void:
 	hud.reset_balance_values()
 	assert(hud.get_balance_overrides().is_empty() and ForagingSystem.get_map_events() == ForagingSystem.MAP_EVENTS, "초기화하면 기본 표로 돌아가야 함")
 	gs.remove_card_by_id("axe")
+	_check_roll_tuning(hud, gs)
 
 
 # 49) Batch B: 개발자 모드, 수면 소모, 체온, 턴 종료, 가방 설명, 적 아이콘
@@ -3859,10 +3957,10 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	print("[PASS] 49. Batch B 개발자 모드·수면 소모·체온 연동·턴 종료 조작·가방 설명·적 아이콘 확인")
 
 
-# 50) Batch C: 적 상한 6~15체, 숲으로 숨는 모습을 본 적의 추적·포기, 도구로 강 건너기
+# 50) Batch C: 적 상한 8~20체, 숲으로 숨는 모습을 본 적의 추적·포기, 도구로 강 건너기
 func _test_batch_c(gs_script: GDScript, hud_script: GDScript) -> void:
 	var hex_script: GDScript = load("res://scripts/core/hex_grid.gd")
-	assert(hex_script.get_enemy_cap(1) == 6 and hex_script.get_enemy_cap(30, 9) == 15, "적 상한은 6체에서 시작해 15체까지여야 함")
+	assert(hex_script.get_enemy_cap(1) == 8 and hex_script.get_enemy_cap(30, 9) == 20, "적 상한은 8체에서 시작해 20체까지여야 함")
 	var b: Dictionary = _make_board(gs_script, hud_script, 6)
 	var gs = b["gs"]
 	var grid = b["grid"]
@@ -3870,7 +3968,7 @@ func _test_batch_c(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.set_dev_options(true, {"enemy_cap_min": 1, "enemy_cap_max": 2})
 	assert(grid.get_current_enemy_cap(30, 9) == 2, "개발자 모드의 상한 조절값이 적용되어야 함")
 	gs.set_dev_options(false, {})
-	assert(grid.get_current_enemy_cap(1) == 6, "개발자 모드를 끄면 기본 상한으로 돌아와야 함")
+	assert(grid.get_current_enemy_cap(1) == 8, "개발자 모드를 끄면 기본 상한으로 돌아와야 함")
 
 	# 숲 추적: 들어가는 모습을 본 적은 그 숲까지 온다
 	grid.dynamic_expansion_enabled = false
@@ -4202,7 +4300,7 @@ func _test_relics(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.add_relic(pool["pocket_watch"])
 	gs.apply_sleep_rest_recovery(gs.evaluate_sleep_zone({"risk_level": "medium"}))
 	assert(gs.stress == 36 and gs.get_effective_stat("willpower") == 3, "회중시계는 정신력 +1이고, 보통 잠으로는 회복하지 않아야 함")
-	assert(int(ForagingSystem.get_adjusted_delta({"id": "chocolate"}, ForagingSystem.get_card_effect({"id": "chocolate"}), gs)["stress"]) == -20, "회중시계는 기호품의 회복을 +4 해야 함")
+	assert(int(ForagingSystem.get_adjusted_delta({"id": "chocolate"}, ForagingSystem.get_card_effect({"id": "chocolate"}), gs)["stress"]) == -18, "회중시계는 기호품의 회복을 +4 해야 함")
 	assert(int(ForagingSystem.get_adjusted_delta({"id": "canned_food"}, ForagingSystem.get_card_effect({"id": "canned_food"}), gs)["stress"]) == 0, "회중시계가 다른 음식까지 바꾸면 안 됨")
 	# 스탯·전투·의약품
 	gs.add_relic(pool["skeleton_keys"])
@@ -5288,10 +5386,10 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 		gs.day = row[1]
 		assert(is_equal_approx(gs.get_enemy_stat_multiplier("enemy_hp_pct"), row[2]) and is_equal_approx(gs.get_enemy_stat_multiplier("enemy_attack_pct"), row[2]), "%s %d일차 배율 불일치" % [row[0], row[1]])
 		var foe: Dictionary = session_script.new({}, [{"preset": &"raider"}], gs, 1).enemies[0]
-		assert(foe["max_hp"] == roundi(30.0 * row[2]) and foe["attack"] == roundi(5.0 * row[2]) and dice_script.get_enemy_max_hp(&"raider", row[1], gs) == foe["max_hp"], "%s %d일차 적 능력치 불일치" % [row[0], row[1]])
+		assert(foe["max_hp"] == roundi(30.0 * row[2]) and foe["attack"] == roundi(6.0 * row[2]) and dice_script.get_enemy_max_hp(&"raider", row[1], gs) == foe["max_hp"], "%s %d일차 적 능력치 불일치" % [row[0], row[1]])
 
 	# 난이도별로 텐트에서 단검이 나오는 비율과 무기·방어구 효과
-	for row: Array in [[&"easy", 0.355, 4, 2], [&"normal", 0.2155, 3, 1], [&"hardcore", 0.161, 3, 1]]:
+	for row: Array in [[&"easy", 0.355, 3, 2], [&"normal", 0.2155, 2, 1], [&"hardcore", 0.161, 2, 1]]:
 		gs.set_difficulty(row[0])
 		var knives: int = 0
 		for i: int in range(3000):
@@ -5326,7 +5424,7 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 			gs._cards[0]["durability"] = 9
 			hits += int(fight._do_player_attack(fight.enemies[0], int(fight.player["weapon_bonus"]), [] as Array[Dictionary])["hit"])
 		assert(absf(hits / 20.0 - shown[id][0]) < 4.0, "%s 명중률 표시와 실제가 다름: %d / %.1f" % [id, shown[id][0], hits / 20.0])
-	assert(shown["axe"][0] < shown["knife"][0] and shown["axe"][1] == shown["knife"][1] + 2, "도끼는 더 아프고 덜 맞아야 함: %s" % shown)
+	assert(shown["axe"][0] < shown["knife"][0] and shown["axe"][1] == shown["knife"][1] + 3, "도끼는 더 아프고 덜 맞아야 함: %s" % shown)
 
 	# 맞힐 때만 1씩 닳고, 부러지면 장비 칸과 근력 보너스가 사라지며 가방의 다음 무기로 싸운다
 	for equip: bool in [true, false]:
@@ -5352,7 +5450,7 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 				fight.execute_action(&"attack")
 			assert(gs.get_equipped_item("weapon").is_empty() and gs.get_effective_stat("strength") == 2, "부러진 창은 보너스와 함께 사라져야 함")
 			assert(fight.gear_wear.size() == 2 and bool(fight.gear_wear[0]["broken"]) and int(fight.gear_wear[0]["used"]) == 2 and fight.gear_wear[1]["card"]["id"] == "knife" and int(fight.gear_wear[1]["left"]) == 19, "무기별로 닳은 양을 나눠 적어야 함: %s" % [fight.gear_wear])
-			assert(int(fight.player["weapon_bonus"]) == 3 and _count_id(gs, "knife") == 1, "다음 무기로 이어서 싸워야 함")
+			assert(int(fight.player["weapon_bonus"]) == 2 and _count_id(gs, "knife") == 1, "다음 무기로 이어서 싸워야 함")
 		else:
 			fight.enemies[0]["next_intent"] = &"guard"
 			fight.set_forced_rolls([6, 1, 1])
@@ -5427,12 +5525,12 @@ func _test_new_gear(gs_script: GDScript, hud_script: GDScript) -> void:
 		assert(gs_script.infer_equipment_slot(forage.build_reward_card(id)) != "accessory", "%s는 도구 칸에 끼울 수 없어야 함" % id)
 
 	# 도구 칸: 끼운 동안만 능력이 오른다
-	for row: Array in [["compass", "agility"], ["flashlight", "investigation"], ["multitool", "finesse"], ["grappling_hook", "agility"]]:
+	for row: Array in [["compass", "agility", 1], ["flashlight", "investigation", 1], ["multitool", "finesse", 2], ["grappling_hook", "agility", 1]]:
 		_clear_cards(gs)
 		var before: int = gs.get_effective_stat(row[1])
 		gs.add_card(forage.build_reward_card(row[0]))
 		gs.equip_card_at(0)
-		assert(gs.get_effective_stat(row[1]) == before + 1, "%s 효과 불일치" % row[0])
+		assert(gs.get_effective_stat(row[1]) == before + row[2], "%s 효과 불일치" % row[0])
 		gs.unequip_slot("accessory")
 		assert(gs.get_effective_stat(row[1]) == before, "%s를 빼면 원래대로여야 함" % row[0])
 	_clear_cards(gs)
@@ -5443,9 +5541,10 @@ func _test_new_gear(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.unequip_slot("accessory")
 	_clear_cards(gs)
 	var sight: int = grid.get_effective_vision_radius(Vector2i.ZERO)
+	var insight: int = gs.get_effective_stat("investigation")
 	gs.add_card(forage.build_reward_card("binoculars"))
 	gs.equip_card_at(0)
-	assert(grid.get_effective_vision_radius(Vector2i.ZERO) == sight + 1, "쌍안경은 시야 +1이어야 함")
+	assert(grid.get_effective_vision_radius(Vector2i.ZERO) == sight and gs.get_effective_stat("investigation") == insight + 2, "쌍안경은 시야 대신 조사 +2여야 함")
 
 	# 관리자 화면에서 바꾼 수치가 낀 장비에 바로 반영된다
 	var agility: int = gs.get_effective_stat("agility")
@@ -7954,7 +8053,7 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	for i: int in range(20):
 		gs.reset_state(false)
 		var chest: Dictionary = forage.resolve_map_event(HexGrid.GOLDEN_CHEST, &"safe", Vector2i.ZERO, &"move", gs)
-		assert((chest["added_cards"] as Array).size() == 4 and ["shotgun", "hunting_rifle"].has(chest["added_cards"][3]["id"]) and (chest["added_relic"] as Dictionary).get("tier", &"common") != &"common" and not forage.is_event_trapped(HexGrid.GOLDEN_CHEST, &"safe", Vector2i.ZERO), "늘 좋은 물건을 줘야 함")
+		assert((chest["added_cards"] as Array).size() == 4 and ["shotgun", "hunting_rifle", "mutation_sample"].has(chest["added_cards"][3]["id"]) and (chest["added_relic"] as Dictionary).get("tier", &"common") != &"common" and not forage.is_event_trapped(HexGrid.GOLDEN_CHEST, &"safe", Vector2i.ZERO), "늘 좋은 물건을 줘야 함")
 	var wide: HexGrid = HexGrid.new(gs)
 	wide.map_seed = 77
 	for q: int in range(-40, 41):
@@ -8457,7 +8556,7 @@ func _test_sanity_luxury_only(gs_script: GDScript, hud_script: GDScript) -> void
 	forage.use_card_at(0, gs)
 	assert(gs.stress == 50, "통조림은 정신력을 올리지 않아야 함")
 	forage.use_card_at(0, gs)
-	assert(gs.stress == 34, "초콜릿은 정신력을 16 올려야 함")
+	assert(gs.stress == 36, "초콜릿은 정신력을 14 올려야 함")
 	_free_board(board)
 	print("[PASS] 정신력은 사치품으로만 오르는지 확인")
 
@@ -8545,6 +8644,22 @@ func _test_tuning_code(gs_script: GDScript, hud_script: GDScript) -> void:
 	var back: Dictionary = TuningCode.decode("이 코드 써 봐\n%s 어때?" % code)
 	assert(back["error"] == &"" and back["values"] == values and back["skipped"] == 0, "왕복한 값이 달라짐: %s" % [back])
 
+	# 예전 버전(WC1)의 코드와 기기에 남은 값은 소음의 크기를 단계로 바꿔 읽는다
+	var noise_path: String = "event/supply_cache/choices/risky/effect/noise"
+	for row: Array in [[0.0, 0.0], [1.0, 1.0], [2.0, 1.0], [3.0, 2.0], [5.0, 2.0], [6.0, 3.0], [10.0, 3.0]]:
+		var old_values: Dictionary = {noise_path: row[0], "sleep_hunger": 12.0}
+		var new_values: Dictionary = {noise_path: row[1], "sleep_hunger": 12.0}
+		assert(TuningCode.decode(TuningCode.encode(old_values).replace("WC2-", "WC1-"))["values"] == new_values, "예전 코드의 소음 %d은 %d단계여야 함" % row)
+		var config: ConfigFile = ConfigFile.new()
+		config.set_value("options", "balance", old_values)
+		config.save("user://test_old_settings.cfg")
+		var settings_script: GDScript = load("res://scripts/ui/user_settings.gd")
+		var loaded: Dictionary = settings_script.load_all("user://test_old_settings.cfg")
+		assert(loaded["balance"] == new_values, "기기에 남은 예전 소음도 바꿔 읽어야 함")
+		settings_script.save_all(loaded, "user://test_old_settings.cfg")
+		assert(settings_script.load_all("user://test_old_settings.cfg")["balance"] == new_values, "한 번만 바꿔야 함")
+	DirAccess.remove_absolute("user://test_old_settings.cfg")
+
 	# 두 번 눌러야 적용되고, 다시 열어도 남는다
 	var before: Dictionary = hud.get_balance_overrides().duplicate()
 	panel.paste_code(code)
@@ -8560,7 +8675,7 @@ func _test_tuning_code(gs_script: GDScript, hud_script: GDScript) -> void:
 		var changed: String = code.left(i) + ("A" if code[i] != "A" else "B") + code.substr(i + 1)
 		var result: Dictionary = TuningCode.decode(changed)
 		assert(result["error"] != &"" or result["values"] == values, "바뀐 코드가 다른 값을 냄: %d" % i) # 마지막 글자의 남는 비트는 뜻이 없다
-	for bad: Array in [["", &"not_found"], ["안녕하세요", &"not_found"], ["WC1-", &"broken"], ["WC1-A", &"broken"], ["WC1-AAAAAAAAAAAA", &"broken"], [code.replace("WC1-", "WC2-"), &"version"], ["WC1-" + "A".repeat(200000), &"broken"]]:
+	for bad: Array in [["", &"not_found"], ["안녕하세요", &"not_found"], ["WC1-", &"broken"], ["WC1-A", &"broken"], ["WC1-AAAAAAAAAAAA", &"broken"], [code.replace("WC2-", "WC3-"), &"version"], [code.replace("WC2-", "WC0-"), &"version"], ["WC1-" + "A".repeat(200000), &"broken"]]:
 		assert(TuningCode.decode(bad[0])["error"] == bad[1], "거절 이유가 다름: %s" % str(bad[0]).left(20))
 		panel.paste_code(bad[0])
 		assert(hud.get_balance_overrides() == values, "틀린 코드가 지금 값을 바꾸면 안 됨")
@@ -8590,7 +8705,7 @@ func _test_tuning_code(gs_script: GDScript, hud_script: GDScript) -> void:
 		hud.open_dev_panel()
 		panel = hud._dev_panel_layer
 		panel.show_tab("item")
-		for bad: String in ["", "WC2-AAAA", "WC1-AAAA", TuningCode.encode(odd), TuningCode.encode(odd)]:
+		for bad: String in ["", "WC3-AAAA", "WC1-AAAA", TuningCode.encode(odd), TuningCode.encode(odd)]:
 			panel.paste_code(bad)
 			assert(not panel._note.text.is_empty() and hangul.search(panel._note.text) == null, "%s 문구에 한국어가 남음: %s" % [locale, panel._note.text])
 		for label: Node in panel.find_children("*", "Label", true, false) + panel.find_children("*", "Button", true, false):
@@ -8600,6 +8715,14 @@ func _test_tuning_code(gs_script: GDScript, hud_script: GDScript) -> void:
 			panel.show_tab("loot")
 			for label: Node in panel._body.find_children("*", "Label", true, false):
 				assert(hangul.search(tr(label.text)) == null, "%s 얻는 물건 화면에 한국어가 남음: %s" % [locale, label.text])
+		for picked: int in range(60):
+			DevPanel._picked["event"] = picked
+			panel.show_tab("event")
+			for label: Node in panel._body.find_children("*", "Label", true, false) + panel._body.find_children("*", "Button", true, false):
+				assert(hangul.search(tr(label.text)) == null, "%s 이벤트 화면에 한국어가 남음: %s" % [locale, label.text])
+		panel.save_file("user://test_settings_doc.txt")
+		assert(hangul.search(FileAccess.get_file_as_string("user://test_settings_doc.txt")) == null, "%s 파일에 한국어가 남음" % locale)
+		DirAccess.remove_absolute("user://test_settings_doc.txt")
 	hud.set_locale_code("ko")
 	hud.reset_balance_values()
 	hud.set_dev_mode(false)

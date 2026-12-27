@@ -147,29 +147,29 @@ func _initialize() -> void:
 	)
 	assert(str(dog_combat.enemy.get("name", "")) == "야생 들개", "야생 들개 프리셋 이름 불일치")
 	dog_combat.enemy_next_intent = &"strike"
-	# 적 선공 명중(6+3>=1+1), 피해(4+3=7) -> 아군 반격 명중(6+12>=1+4), 피해(6+12=18>=16) 승리
+	# 적 선공 명중(6+3>=1+1), 피해(4+4=8) -> 아군 반격 명중(6+12>=1+4), 피해(6+12=18>=17) 승리
 	dog_combat.set_forced_rolls([6, 1, 4, 6, 1, 6])
 	var dog_turn: Dictionary = dog_combat.execute_turn(&"unarmed_attack")
 	assert(bool(dog_turn.get("ok", false)) and dog_combat.outcome == &"victory", "야생 들개 전투 승리해야 함")
 	var dog_apply: Dictionary = dog_combat.apply_to_game_state(gs)
 	assert(bool(dog_apply.get("ok", false)), "야생 들개 결과 반영 실패")
-	assert(gs.hp == hp_before_dog - 7, "야생 들개 피해(-7)가 GameState에 정확히 반영되어야 함")
+	assert(gs.hp == hp_before_dog - 8, "야생 들개 피해(-8)가 GameState에 정확히 반영되어야 함")
 	assert(gs.get_card_count() == 2 and str((gs.get_cards()[0] as Dictionary).get("id", "")) == "wild_herb" and gs.count_cards_by_id("raw_meat") == 1, "야생 들개 보상(wild_herb, raw_meat)이 지급되어야 함")
 	var dog_dup: Dictionary = dog_combat.apply_to_game_state(gs)
 	assert(not bool(dog_dup.get("ok", false)) and dog_dup.get("reason", &"") == &"already_applied", "야생 들개 중복 반영은 차단되어야 함")
-	assert(gs.hp == hp_before_dog - 7 and gs.get_card_count() == 2, "중복 반영 차단 후 HP·카드 수가 유지되어야 함")
+	assert(gs.hp == hp_before_dog - 8 and gs.get_card_count() == 2, "중복 반영 차단 후 HP·카드 수가 유지되어야 함")
 
 	# scavenger(방랑 약탈꾼): water_bottle 보상 카드 + 중복 반영 차단 확인
 	gs.reset_state(false)
 	var scav_combat = combat_script.new(
-		{"attack": 16, "defense": 0, "agility": 5},
+		{"attack": 17, "defense": 0, "agility": 5},
 		{"preset": &"scavenger"},
 		gs,
 		505
 	)
 	assert(str(scav_combat.enemy.get("name", "")) == "방랑 약탈꾼", "방랑 약탈꾼 프리셋 이름 불일치")
 	scav_combat.enemy_next_intent = &"strike"
-	scav_combat.set_forced_rolls([6, 1, 6]) # 명중(22>=3), 피해(6+16-1=21>=20) 1턴 승리
+	scav_combat.set_forced_rolls([6, 1, 6]) # 명중(22>=3), 피해(6+17-1=22>=22) 1턴 승리
 	var scav_turn: Dictionary = scav_combat.execute_turn(&"unarmed_attack")
 	assert(bool(scav_turn.get("ok", false)) and scav_combat.outcome == &"victory", "방랑 약탈꾼 전투 승리해야 함")
 	var scav_apply: Dictionary = scav_combat.apply_to_game_state(gs)
@@ -188,7 +188,7 @@ func _initialize() -> void:
 	assert(gs.get_card_count() == 39, "39장 세팅 확인")
 
 	var stalker_combat = combat_script.new(
-		{"attack": 27, "defense": 2, "agility": 6},
+		{"attack": 33, "defense": 2, "agility": 6},
 		{"preset": &"armored_stalker"},
 		gs,
 		606
@@ -196,7 +196,7 @@ func _initialize() -> void:
 	assert(str(stalker_combat.enemy.get("name", "")) == "장갑 추적자", "장갑 추적자 이름 불일치")
 	assert(stalker_combat.enemy.get("threat_level", &"") == &"high", "장갑 추적자는 high 위협도여야 함")
 	stalker_combat.enemy_next_intent = &"strike"
-	stalker_combat.set_forced_rolls([6, 1, 6]) # 명중(33>=4), 피해(6+27-3=30>=27) 1턴 승리
+	stalker_combat.set_forced_rolls([6, 1, 6]) # 명중(39>=4), 피해(6+33-3=36>=33) 1턴 승리
 	var stalker_turn: Dictionary = stalker_combat.execute_turn(&"unarmed_attack")
 	assert(bool(stalker_turn.get("ok", false)) and stalker_combat.outcome == &"victory", "장갑 추적자 승리해야 함")
 
@@ -311,9 +311,9 @@ func _initialize() -> void:
 	var z_d1 = combat_script.new({}, {"preset": &"zombie", "day": 1}, gs, 901)
 	var z_d4 = combat_script.new({}, {"preset": &"zombie", "day": 4}, gs, 902)
 	var z_d4_optout = combat_script.new({}, {"preset": &"zombie", "day": 4, "apply_day_scaling": false}, gs, 903)
-	assert(int(z_d1.enemy["max_hp"]) == 18 and int(z_d1.enemy["attack"]) == 3 and z_d1.enemy["threat_level"] == combat_script.THREAT_LOW, "Day 1 좀비 기본 스탯 불일치")
-	assert(int(z_d4.enemy["max_hp"]) == 24 and int(z_d4.enemy["attack"]) == 4 and z_d4.enemy["threat_level"] == combat_script.THREAT_MEDIUM, "Day 4 좀비 HP+6·ATK+1·위협 승급 불일치")
-	assert(int(z_d4_optout.enemy["max_hp"]) == 18 and int(z_d4_optout.enemy["attack"]) == 3, "apply_day_scaling=false 옵션이 존중되어야 함")
+	assert(int(z_d1.enemy["max_hp"]) == 18 and int(z_d1.enemy["attack"]) == 4 and z_d1.enemy["threat_level"] == combat_script.THREAT_LOW, "Day 1 좀비 기본 스탯 불일치")
+	assert(int(z_d4.enemy["max_hp"]) == 24 and int(z_d4.enemy["attack"]) == 5 and z_d4.enemy["threat_level"] == combat_script.THREAT_MEDIUM, "Day 4 좀비 HP+6·ATK+1·위협 승급 불일치")
+	assert(int(z_d4_optout.enemy["max_hp"]) == 18 and int(z_d4_optout.enemy["attack"]) == 4, "apply_day_scaling=false 옵션이 존중되어야 함")
 
 	# Day 4 감염 상태에서도 roll_check 감염 페널티 비회귀 확인
 	gs.set_infection(50)

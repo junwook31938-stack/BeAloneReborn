@@ -32,7 +32,8 @@ static func vary(def: Dictionary, check: Dictionary, seed_value: int, pct: int =
 		var meta: Dictionary = out["choices"][choice]
 		var is_check: bool = bool(meta.get("check", false))
 		if is_check:
-			meta["dc"] = clampi(int(meta.get("dc", check["dc"])) + int(scene.get("dc", 0)) + int(fact.get("dc", 0)), DC_MIN, DC_MAX)
+			var base_dc: int = int(meta.get("dc", check["dc"])) # 관리자 화면에서 범위 밖으로 정한 값은 깎지 않는다
+			meta["dc"] = clampi(base_dc + int(scene.get("dc", 0)) + int(fact.get("dc", 0)), mini(DC_MIN, base_dc), maxi(DC_MAX, base_dc))
 			if not meta.has("fail"):
 				meta["fail"] = (check["fail"] as Dictionary).duplicate(true)
 		for group: String in ["effect", "fail", "trap"]:
@@ -55,9 +56,9 @@ static func vary(def: Dictionary, check: Dictionary, seed_value: int, pct: int =
 		if is_check and not fact.is_empty():
 			_apply_trait(meta, fact, rng)
 		if meta.has("approach"):
-			meta["approach"] = minf(float(meta["approach"]), APPROACH_MAX)
+			meta["approach"] = minf(float(meta["approach"]), maxf(APPROACH_MAX, float((def["choices"][choice] as Dictionary).get("approach", 0.0))))
 		if meta.has("trap"):
-			meta["trap"]["chance"] = minf(float(meta["trap"]["chance"]), TRAP_MAX)
+			meta["trap"]["chance"] = minf(float(meta["trap"]["chance"]), maxf(TRAP_MAX, float(def["choices"][choice]["trap"]["chance"])))
 	return out
 
 

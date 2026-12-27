@@ -8,7 +8,7 @@ extends RefCounted
 ##   "effect": 고르면 언제나 바뀌는 값 {EFFECT_KEYS}. stress는 내부 값이라 +가 정신력 감소다. noise는 소음 단계(1~3),
 ##   "items": 써 버리는 물건 {id: 수}, "needs": 가지고만 있으면 되는 물건 {id: 수},
 ##   "forced": true면 비용이 모자라도 고를 수 있다 (피할 수 없는 상황),
-##   "check": true면 offer의 check_options로 주사위를 굴린다. "dc"가 있으면 목표값만 바꾼다. "chance"는 주사위가 없는 확률(0~1),
+##   "check": true면 offer의 check_options로 주사위를 굴린다. "dc"나 "stat"이 있으면 그것만 바꾼다. "success_pct"가 0 이상이면 주사위 대신 그 확률(%)로 정한다. "chance"는 주사위가 없는 확률(0~1),
 ##   "reward": {"cards", "pool"(하나만)} 고르기 전에는 화면에 내지 않는다, "relic": 유물 확률,
 ##   "trap": {"chance", "text", 손해...}, "approach": 적이 다가올 확률(소리로 이미 몰려왔으면 굴리지 않는다),
 ##   "notes" / "success" / "fail": 화면에 적는 글. fail은 {손해..., "texts"}
@@ -40,12 +40,15 @@ static func normalize(choices: Dictionary, choice: StringName) -> StringName:
 
 ## 이 선택지에서 굴릴 판정 설정. 선택지에 목표값이 따로 있으면 그것을 쓴다.
 static func get_check_options(offer: Dictionary, choice: StringName) -> Dictionary:
-	var options: Dictionary = (offer.get("check_options", {}) as Dictionary).duplicate()
+	var options: Dictionary = (offer.get("check_options", {}) as Dictionary).duplicate(true) # 선택지마다 스탯과 물건 보정이 다를 수 있다
 	var meta: Dictionary = (offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
 	if meta.has("dc"):
 		options["dc"] = int(meta["dc"])
-	if choice == &"gamble":
+	if not str(meta.get("stat", "")).is_empty():
+		EventRolls.apply_stat(options, str(meta["stat"]))
+	if choice == &"gamble": # 판정 목표를 따로 갖는 선택지라 고정 확률도 따로 갖는다
 		options["relic_check"] = "gamble_check"
+		options["success_pct"] = int(meta.get("success_pct", EventRolls.NO_FIXED_PCT))
 	return options
 
 
