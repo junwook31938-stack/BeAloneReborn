@@ -21,8 +21,8 @@ const ColdLook := preload("res://scripts/ui/cold_look.gd")
 const PAN_SEC: float = 0.35
 const PLAYER_PIECE_PATH: String = "res://art/enemies/piece_player.png"
 const PLAYER_RING_PATH: String = "res://art/pieces/base_ring_player.png"
-const PLAYER_PIECE_SCALE: float = 1.49
-const COMPANION_PIECE_SCALE: float = 0.80
+const PLAYER_PIECE_SCALE: float = 1.76
+const COMPANION_PIECE_SCALE: float = 0.95
 const COMPANION_PIECES: Dictionary = { # [전용 그림, 그림이 올 때까지 빌려 쓰는 말]
 	"dog": ["res://art/enemies/piece_companion_dog.png", "res://art/enemies/piece_hound.png"],
 	"stranger": ["res://art/enemies/piece_companion_stranger.png", PLAYER_PIECE_PATH],
@@ -34,7 +34,7 @@ const COMPANION_PIECES: Dictionary = { # [전용 그림, 그림이 올 때까지
 }
 const COMPANION_SPOTS: Array[Vector2] = [Vector2(-0.58, 0.16), Vector2(0.58, 0.16), Vector2(-0.46, -0.28), Vector2(0.46, -0.28)] # 칸 크기에 대한 비율
 const GROUP_ICON_MAX: int = 4 # 한 칸에 모인 적의 얼굴은 여기까지 그리고 나머지는 +n으로 줄인다
-const ENEMY_PIECE_SCALE: float = 1.39
+const ENEMY_PIECE_SCALE: float = 1.64
 const SIGHTING_ALPHA: float = 0.46 # 마지막으로 본 칸에 남는 적의 흔적. 날이 지날수록 옅어진다
 const SWARM_HIDDEN_ALPHA: float = 0.62 # 소음에 몰려오는, 아직 시야 밖인 좀비
 
@@ -147,7 +147,7 @@ const COLOR_ENEMY_PATH_PATROL: Color = Color(0.95, 0.72, 0.28, 0.86)
 const COLOR_FOOTPRINT: Color = Color(0.30, 0.19, 0.10, 0.95)
 const COLOR_FOOTPRINT_EDGE: Color = Color(1.0, 0.97, 0.88, 0.95)
 const FOOTPRINT_COUNT: int = 3
-const ANIMAL_PIECE_SCALE: Dictionary = {&"rabbit": 1.44, &"deer": 1.86} # 그림 한 변의 크기 (hex_size 배수)
+const ANIMAL_PIECE_SCALE: Dictionary = {&"rabbit": 1.70, &"deer": 2.19} # 그림 한 변의 크기 (hex_size 배수)
 const TRADER_PIECE_SCALE: Dictionary = {&"merchant": 1.40, &"camp": 2.05}
 const POI_PIECE_SCALE: float = 1.62 # 집·텐트·풍차·보급소·동굴. 그림 둘레에 여백이 있어 보이는 폭은 이것의 약 2/3
 const POI_TENT_PIECE_SCALE: float = 1.86 # 텐트 그림은 납작해서 같은 배율이면 작아 보인다
@@ -533,7 +533,7 @@ func animate_enemy_moves(moved: Array) -> void:
 			from = to # 시야 밖에서 들어와 덫을 밟은 적은 그 칸에서 흔들리는 모습만 보인다
 		var entity: Dictionary = entry["entity"]
 		var enemy_type: String = str(entity.get("type", "zombie"))
-		_get_motion().add_piece(from, to, _load_board_piece_texture(_resolve_enemy_board_piece_path(enemy_type)), _get_pedestal_texture(false), hex_size * ENEMY_PIECE_SCALE, false, trap)
+		_get_motion().add_piece(from, to, _load_board_piece_texture(_resolve_enemy_board_piece_path(enemy_type)), null, hex_size * ENEMY_PIECE_SCALE, false, trap)
 	_announce_motion()
 
 
@@ -660,7 +660,7 @@ func _animate_player_move(from: Vector2i, to: Vector2i) -> void:
 	if _is_walking and _motion != null and _motion.extend_player_move(to):
 		return
 	finish_motion()
-	_get_motion().add_piece(from, to, _load_board_piece_texture(PLAYER_PIECE_PATH), _get_pedestal_texture(true), hex_size * PLAYER_PIECE_SCALE, true)
+	_get_motion().add_piece(from, to, _load_board_piece_texture(PLAYER_PIECE_PATH), null, hex_size * PLAYER_PIECE_SCALE, true)
 	_announce_motion()
 
 
@@ -1741,7 +1741,8 @@ func _draw_board_miniature_piece(
 	# 1) 바닥 그림자 분리 렌더링
 	_draw_piece_ground_shadow(pos, ped_r, alpha)
 	# 2) 플레이어 금색 / 적·동물 붉은 원형 받침대 (ring_tex가 명시 지정되면 폴백 보조)
-	if use_pedestal:
+	# 말 그림에 받침대가 그려져 있으므로, 그림이 없을 때만 받침대를 그린다
+	if use_pedestal and piece_tex == null:
 		_draw_piece_pedestal(pos, ped_r, is_player_piece, alpha)
 	elif ring_tex != null:
 		var ring_w: float = piece_size * 0.72
@@ -2515,7 +2516,6 @@ func _collect_animal_trail(origin: Vector2, y_sort_items: Array[Dictionary]) -> 
 				var side: float = hex_size * float(ANIMAL_PIECE_SCALE[species])
 				var ped_r: float = hex_size * 0.36
 				_draw_piece_ground_shadow(center, ped_r, 1.0)
-				_draw_piece_pedestal(center, ped_r, false, 1.0)
 				var feet: Vector2 = center + Vector2(0.0, hex_size * 0.14)
 				draw_texture_rect(piece, Rect2(feet - Vector2(side * 0.5, side * ANIMAL_PIECE_FEET), Vector2(side, side)), false)
 				return
