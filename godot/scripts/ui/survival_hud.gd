@@ -223,10 +223,23 @@ const CLEAN_LOG_BAR_WIDTH: float = 600.0
 const CLEAN_LOG_BAR_HEIGHT: float = 38.0
 const RIBBON_INLINE_CHIPS: int = 2
 const HUD_SLICE_DIR: String = "res://art/ui/hud/slices/" # tools/slice_hud_kit.gd 가 만든다
-const COLOR_NAVY: Color = Color(0.953, 0.906, 0.796, 1.0) # 예전 네이비 틀 자리. 지금은 양피지색이다
-const COLOR_BRASS: Color = Color(0.722, 0.565, 0.302, 1.0)
-const COLOR_LEATHER: Color = Color(0.58, 0.36, 0.21, 1.0) # 가방 버튼의 갈색 가죽
-const COLOR_NAVY_TEXT: Color = Color(0.22, 0.16, 0.12, 1.0)
+# v8 보드게임 양피지/우드/황동/잉크 테마 토큰 (StyleBoxFlat 통일)
+const V8_PARCHMENT: Color = Color("#FAF5E8")
+const V8_PARCHMENT_WARM: Color = Color("#F2E8D2")
+const V8_PARCHMENT_SHADOW: Color = Color("#E7D9BC")
+const V8_WOOD_FRAME: Color = Color("#8C6239")
+const V8_WOOD_DARK: Color = Color("#5C3E22")
+const V8_BRASS: Color = Color("#B8904D")
+const V8_BRASS_GOLD: Color = Color("#D4AF37")
+const V8_INK: Color = Color("#3E2E22")
+const V8_INK_MUTED: Color = Color("#6E5A47")
+const V8_OVERTIME_RED: Color = Color("#C95C4C")
+const V8_OVERTIME_DARK: Color = Color("#8B372B")
+const ACTION_CARDS_PER_PAGE_MAX: int = 5
+const COLOR_NAVY: Color = V8_PARCHMENT # 양피지 바탕
+const COLOR_BRASS: Color = V8_BRASS
+const COLOR_LEATHER: Color = Color("#7E4F2A") # 가방 버튼의 따뜻한 갈색 가죽
+const COLOR_NAVY_TEXT: Color = V8_INK
 # 게이지 고유색 (위험 단계는 숫자 색으로 따로 알린다)
 const VITAL_TINTS: Dictionary = {
 	"hp": Color(0.93, 0.36, 0.34), "hunger": Color(0.96, 0.68, 0.28), "thirst": Color(0.36, 0.70, 0.95),
@@ -289,15 +302,15 @@ const TEST_CARD_POOL: Array[String] = [
 	"scrap_knife",
 ]
 
-const COLOR_CREAM: Color = UiThemeB.COLOR_CREAM
-const COLOR_SAND: Color = UiThemeB.COLOR_SAND
-const COLOR_GOLD: Color = UiThemeB.COLOR_GOLD
-const COLOR_TEXT: Color = Color(0.172549, 0.141176, 0.117647, 1.0)       # #2C241E
+const COLOR_CREAM: Color = V8_PARCHMENT
+const COLOR_SAND: Color = V8_PARCHMENT_WARM
+const COLOR_GOLD: Color = V8_BRASS
+const COLOR_TEXT: Color = V8_INK                                         # #3E2E22
 const COLOR_OK: Color = Color(0.180392, 0.490196, 0.309804, 1.0)         # #2E7D4F
 const COLOR_CAUTION: Color = Color(0.721569, 0.45098, 0.078431, 1.0)     # #B87314
 const COLOR_WARN: Color = Color(0.721569, 0.196078, 0.164706, 1.0)       # #B8322A
 const COLOR_COLD_WAVE: Color = Color(0.13, 0.38, 0.66, 1.0) # 한파 동안의 외기
-const COLOR_MUTED: Color = Color(0.431373, 0.384314, 0.337255, 1.0)      # #6E6256
+const COLOR_MUTED: Color = V8_INK_MUTED                                  # #6E5A47
 const COLOR_PREVIEW_GAIN: Color = Color(0.18, 0.68, 0.62, 0.58)
 const COLOR_PREVIEW_LOSS: Color = Color(0.84, 0.24, 0.20, 0.64)
 const MOBILE_MAX_VISIBLE_EFFECTS: int = 3
@@ -350,9 +363,13 @@ var _top_log_bar_box: PanelContainer = null
 var _top_log_title_label: Label = null
 var _top_log_line_label: Label = null
 var _ribbon_effects_col: VBoxContainer = null
+var _effects_badge_panel: PanelContainer = null # 상단 좌측 카드 아래 접이식 효과[스탯] 배지 카드
+var _ribbon_spacer: Control = null # 좌측 상태 카드와 우측 바이탈 카드 사이의 중앙 여백
 var _ribbon_chip_row: HBoxContainer = null
+var _v8_wood_card_style: StyleBoxFlat = null
 
 var _tile_terrain_icon: Control = null
+var _tile_thumb_preview: Control = null # 좌측 선택 타일 확대 육각 썸네일
 var _tile_poi_row: Control = null
 var _tile_threat_row: Control = null
 var _traces_detail_text: String = "주변이 조용합니다."
@@ -446,6 +463,9 @@ var _tile_status_label: Label = null
 var _tile_poi_label: Label = null
 var _tile_site_label: Label = null
 var _tile_site_scroll: ScrollContainer = null
+var _tile_body_scroll: ScrollContainer = null
+var _tile_body_vbox: VBoxContainer = null
+var _fitting_tile_panel: bool = false
 var _focused_site: Dictionary = {} # 고른 칸의 시설 설명 (SiteInfo.describe)
 var _site_icon_cache: Dictionary = {} # {그림 경로: 빈 곳을 잘라 낸 AtlasTexture 또는 null}
 var _tile_entity_label: Label = null
@@ -716,7 +736,7 @@ var _ribbon_change_text: Dictionary = {} # 항목 key -> [문구, 색]
 var _ribbon_vbox: VBoxContainer = null
 var _ribbon_top_row: HBoxContainer = null
 var _ribbon_second_row: HBoxContainer = null
-var _ribbon_gauge_row: HBoxContainer = null
+var _ribbon_gauge_row: GridContainer = null
 var _ribbon_ap_box: PanelContainer = null
 var _top_ribbon_divider: VSeparator = null
 var _ribbon_change_tween: Tween = null
@@ -4424,9 +4444,10 @@ func _build_ui() -> void:
 	if _ui_built:
 		return
 
-	_panel_style_normal = UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD, 1, 8, 12.0, 10.0)
-	_panel_style_gameover = UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM.lerp(UiThemeB.COLOR_WARN, 0.09), UiThemeB.COLOR_WARN, 2, 8, 12.0, 10.0)
-	_panel_style_victory = UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM.lerp(UiThemeB.COLOR_OK, 0.09), UiThemeB.COLOR_OK, 2, 8, 12.0, 10.0)
+	_panel_style_normal = _create_v8_parchment_card_style(12.0, 10.0, 8)
+	_panel_style_gameover = UiThemeB.create_panel_style(V8_PARCHMENT.lerp(UiThemeB.COLOR_WARN, 0.09), UiThemeB.COLOR_WARN, 2, 8, 12.0, 10.0)
+	_panel_style_victory = UiThemeB.create_panel_style(V8_PARCHMENT.lerp(UiThemeB.COLOR_OK, 0.09), UiThemeB.COLOR_OK, 2, 8, 12.0, 10.0)
+	_v8_wood_card_style = _create_v8_wood_card_style(12.0, 6.0, 8)
 	_panel_style_log_collapsed = _create_navy_log_style(LOG_COLLAPSED_BG_ALPHA)
 	_panel_style_log_expanded = _create_navy_log_style(LOG_EXPANDED_BG_ALPHA)
 	_panel_style_top_transparent = StyleBoxFlat.new()
@@ -4510,24 +4531,75 @@ func _is_event_window_open() -> bool:
 	return has_pending_map_event() or _is_event_result_visible()
 
 
-## 하단 독은 짙은 나무판이다. 상태를 보여 주는 위쪽 양피지 띠와 달리 누르는 곳임을 색으로 구분한다.
-static func _create_dock_style() -> StyleBoxFlat:
-	var style: StyleBoxFlat = UiThemeB.create_panel_style(Color(0.27, 0.19, 0.13, 0.97), COLOR_BRASS, 3, 12, DOCK_PAD.x, DOCK_PAD.y)
-	style.shadow_color = Color(0.12, 0.08, 0.04, 0.45)
+## v8 공용 우드 액자 + 양피지 카드 StyleBoxFlat (#FAF5E8 바탕, #8C6239 우드 프레임)
+static func _create_v8_wood_card_style(pad_x: float = 12.0, pad_y: float = 8.0, radius: int = 8) -> StyleBoxFlat:
+	var style: StyleBoxFlat = UiThemeB.create_panel_style(V8_PARCHMENT, V8_WOOD_FRAME, 3, radius, pad_x, pad_y)
+	style.shadow_color = Color(0.18, 0.11, 0.05, 0.28)
 	style.shadow_size = 6
+	style.shadow_offset = Vector2(0.0, 3.0)
 	return style
 
 
-## 나무판 위에 놓는 양피지 카드 (행동, 더 보기)
+## v8 공용 양피지 카드 StyleBoxFlat (#FAF5E8 바탕, #8C6239/#B8904D 테두리)
+static func _create_v8_parchment_card_style(pad_x: float = 14.0, pad_y: float = 12.0, radius: int = 10) -> StyleBoxFlat:
+	var style: StyleBoxFlat = UiThemeB.create_panel_style(V8_PARCHMENT, V8_WOOD_FRAME, 2, radius, pad_x, pad_y)
+	style.shadow_color = Color(0.18, 0.11, 0.05, 0.24)
+	style.shadow_size = 7
+	style.shadow_offset = Vector2(0.0, 3.0)
+	return style
+
+
+## 우드 카드 네 모서리에 작은 황동 리벳 장식을 그린다.
+static func _draw_v8_wood_rivets(canvas: Control, rect: Rect2) -> void:
+	var inset: float = 6.5
+	var corners: Array[Vector2] = [
+		rect.position + Vector2(inset, inset),
+		Vector2(rect.end.x - inset, rect.position.y + inset),
+		Vector2(rect.position.x + inset, rect.end.y - inset),
+		rect.end - Vector2(inset, inset),
+	]
+	for pt: Vector2 in corners:
+		canvas.draw_circle(pt, 3.2, V8_WOOD_DARK)
+		canvas.draw_circle(pt, 2.2, V8_BRASS_GOLD)
+
+
+## 하단 독은 배경 보드와 테두리 없이 투명하게 두고, 각 버튼이 맵 위에 깔끔히 떠 보이도록 한다.
+static func _create_dock_style() -> StyleBoxFlat:
+	var style: StyleBoxFlat = UiThemeB.create_panel_style(Color(0.0, 0.0, 0.0, 0.0), Color(0.0, 0.0, 0.0, 0.0), 0, 0, 4.0, 0.0)
+	style.content_margin_bottom = 6.0
+	return style
+
+
+## 맵 위에 뜨는 양피지 액션 카드 (#FAF5E8 바탕, 굵은 우드/황동 테두리, #3E2E22 잉크 글씨)
 func _apply_dock_card_theme(button: Button) -> void:
 	for state: Array in [
-		["normal", UiThemeB.COLOR_PARCHMENT_BRIGHT, COLOR_BRASS], ["hover", UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_HONEY_GOLD],
-		["pressed", UiThemeB.COLOR_SAND_DEEP, UiThemeB.COLOR_GOLD_DARK], ["disabled", Color(0.70, 0.63, 0.53), Color(0.47, 0.38, 0.28)],
+		["normal", V8_PARCHMENT, V8_WOOD_FRAME], ["hover", Color("#FFF8E0"), V8_BRASS_GOLD],
+		["pressed", V8_PARCHMENT_SHADOW, V8_WOOD_DARK], ["disabled", Color("#C9BEAB"), Color("#7D6E5B")],
 	]:
-		button.add_theme_stylebox_override(state[0], UiThemeB.create_panel_style(state[1], state[2], 2, 9, 4.0, 4.0))
+		var sb: StyleBoxFlat = UiThemeB.create_panel_style(state[1], state[2], 3, 9, 4.0, 4.0)
+		sb.shadow_color = Color(0.14, 0.08, 0.04, 0.30)
+		sb.shadow_size = 5
+		sb.shadow_offset = Vector2(0.0, 3.0)
+		button.add_theme_stylebox_override(state[0], sb)
 	for color_key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		button.add_theme_color_override(color_key, UiThemeB.COLOR_INK)
-	button.add_theme_color_override("font_disabled_color", Color(UiThemeB.COLOR_INK, 0.6))
+		button.add_theme_color_override(color_key, V8_INK)
+	button.add_theme_color_override("font_disabled_color", Color(V8_INK, 0.58))
+
+
+## 무리하기 전용 붉은 코랄 카드 스타일 (시안 우측 하단 붉은 버튼 톤, 굵은 외곽선)
+func _apply_overtime_card_theme(button: Button) -> void:
+	for state: Array in [
+		["normal", V8_OVERTIME_RED, Color("#6B241A")], ["hover", V8_OVERTIME_RED.lightened(0.10), Color("#7D2C20")],
+		["pressed", V8_OVERTIME_DARK, V8_WOOD_DARK], ["disabled", Color("#9B7A73"), Color("#6E5650")],
+	]:
+		var sb: StyleBoxFlat = UiThemeB.create_panel_style(state[1], state[2], 3, 9, 4.0, 4.0)
+		sb.shadow_color = Color(0.16, 0.06, 0.04, 0.32)
+		sb.shadow_size = 5
+		sb.shadow_offset = Vector2(0.0, 3.0)
+		button.add_theme_stylebox_override(state[0], sb)
+	for color_key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(color_key, V8_PARCHMENT)
+	button.add_theme_color_override("font_disabled_color", Color(V8_PARCHMENT, 0.65))
 
 
 ## 세로 화면은 화면 전체가 축소되어 보이므로 카드를 그만큼 키운다.
@@ -4536,10 +4608,12 @@ func _get_dock_scale() -> float:
 
 
 func _get_dock_height() -> float:
-	return (ACTION_CARD_SIZE.y + ACTION_TOKEN_OVERHANG) * _get_dock_scale() + DOCK_PAD.y * 2.0
+	return (ACTION_CARD_SIZE.y + ACTION_TOKEN_OVERHANG) * _get_dock_scale() + 6.0
 
 
-## 리본 바로 아래 한 줄 로그 바. 가로 화면은 좌측 정보창과 우측 패널 사이의 빈 폭 안에서 가운데에 둔다.
+## 상단 중앙 위협/상태 리본 배너 (드롭다운 로그 포함).
+## 와이드 화면에서는 항상 상단 줄 정중앙(좌측 상태 카드와 우측 3x2 바이탈 카드 사이)에 두고,
+## 가로 공간이 좁아지면 아래 줄로 내리지 않고 배너 폭을 줄여 말줄임 처리한다.
 func _layout_clean_log_bar() -> void:
 	if not style_b_clean_board_layout or _top_bar_panel == null or _top_dock_box == null or _last_responsive_metrics.is_empty():
 		return
@@ -4549,11 +4623,21 @@ func _layout_clean_log_bar() -> void:
 	var top: float = _get_clean_side_panel_top()
 	var left_edge: float = margin
 	var right_edge: float = vp_size.x - margin
+	var width: float = right_edge - left_edge
 	if not is_compact:
-		if _left_panel != null and _left_panel.visible:
-			left_edge += float(_last_responsive_metrics["left_panel_width"]) + 8.0
-
-	var width: float = minf(right_edge - left_edge, vp_size.x if is_compact else CLEAN_LOG_BAR_WIDTH * float(_last_responsive_metrics["scale_factor"]))
+		var menu_w: float = _console_menu_button.get_combined_minimum_size().x if _console_menu_button != null else 48.0
+		var status_w: float = _top_unified_status_box.get_combined_minimum_size().x if _top_unified_status_box != null else 310.0
+		var vitals_w: float = (_ribbon_gauge_row.get_combined_minimum_size().x + 20.0) if _ribbon_gauge_row != null else 330.0
+		var tail_clearance: float = 24.0
+		left_edge = margin + 4.0 + menu_w + 6.0 + status_w + tail_clearance
+		right_edge = vp_size.x - margin - 10.0 - vitals_w - tail_clearance
+		if right_edge - left_edge < 160.0:
+			tail_clearance = 8.0
+			left_edge = margin + 4.0 + menu_w + 6.0 + status_w + tail_clearance
+			right_edge = vp_size.x - margin - 10.0 - vitals_w - tail_clearance
+		top = margin + 4.0
+		var avail_w: float = maxf(120.0, right_edge - left_edge)
+		width = minf(avail_w, 560.0 if _log_expanded else 480.0)
 	var center: float = clampf(vp_size.x * 0.5, left_edge + width * 0.5, right_edge - width * 0.5)
 	_top_bar_panel.anchor_left = 0.0
 	_top_bar_panel.anchor_right = 0.0
@@ -4663,6 +4747,20 @@ func _is_event_result_visible() -> bool:
 func _get_clean_side_panel_top() -> float:
 	var margin: float = float(_last_responsive_metrics.get("margin", PANEL_MARGIN))
 	return margin + _get_ribbon_height() + 6.0
+
+
+## 좌측 선택 타일 카드의 상단 Y 위치.
+## 효과[스탯] 배지가 우측으로 이동했으므로, 와이드 화면에서는 좌측 상태 카드 바로 아래로 올려 세로 높이를 최대로 확보한다.
+func _get_left_inspector_top() -> float:
+	var margin: float = float(_last_responsive_metrics.get("margin", PANEL_MARGIN))
+	if _is_compact_layout():
+		return _get_clean_side_panel_top() + (CLEAN_LOG_BAR_HEIGHT + 8.0 if _legacy_log_bar_user_visible else 0.0)
+	var left_top_h: float = 68.0
+	if _top_unified_status_box != null and is_instance_valid(_top_unified_status_box):
+		left_top_h = maxf(left_top_h, _top_unified_status_box.get_combined_minimum_size().y)
+	if _console_menu_button != null and is_instance_valid(_console_menu_button):
+		left_top_h = maxf(left_top_h, _console_menu_button.get_combined_minimum_size().y)
+	return margin + 4.0 + left_top_h + 8.0
 
 
 func set_legacy_log_bar_visible(visible_flag: bool) -> void:
@@ -4836,9 +4934,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 
 	var inspector_top: float = (effects_top + min_btn_h + 6.0) if is_compact else side_top
 	if style_b_clean_board_layout:
-		inspector_top = _get_clean_side_panel_top()
-		if is_compact and _legacy_log_bar_user_visible:
-			inspector_top += CLEAN_LOG_BAR_HEIGHT + 8.0
+		inspector_top = _get_left_inspector_top()
 	# 좌상단: 선택 타일 컨텍스트 인스펙터
 	if _left_panel != null and is_instance_valid(_left_panel):
 		if is_compact:
@@ -5051,6 +5147,10 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	# 정보창 버튼: [이동][내 위치] 한 줄
 	for tile_btn: Button in [_tile_move_button, _center_player_button]:
 		tile_btn.custom_minimum_size.x = 0.0 if is_compact else roundf(120.0 * scale_factor)
+	if _tile_thumb_preview != null and is_instance_valid(_tile_thumb_preview):
+		_tile_thumb_preview.custom_minimum_size = Vector2(96.0, 58.0) if is_compact else Vector2(128.0, 76.0)
+		_tile_thumb_preview.queue_redraw()
+	_fit_tile_site_scroll.call_deferred()
 
 	var dock_k: float = _get_dock_scale()
 	var card_size: Vector2 = (ACTION_CARD_SIZE * dock_k).round()
@@ -5058,7 +5158,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	_dock_margin.add_theme_constant_override("margin_top", roundi(ACTION_TOKEN_OVERHANG * dock_k))
 	_action_bar.add_theme_constant_override("separation", int(ACTION_CARD_GAP * dock_k))
 	_backpack_button.custom_minimum_size = Vector2(roundf(84.0 * dock_k), card_size.y)
-	_dock_divider.custom_minimum_size.x = roundf(16.0 * dock_k)
+	_dock_divider.custom_minimum_size.x = roundf((10.0 if style_b_clean_board_layout else 16.0) * dock_k)
 	_action_page_button.custom_minimum_size = Vector2(roundf(50.0 * dock_k), card_size.y)
 	_dock_tent_button.custom_minimum_size = Vector2(roundf(124.0 * dock_k), card_size.y)
 	_dock_tent_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(MIN_FONT_SIZE * dock_k)))
@@ -5077,10 +5177,10 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_active_effects_overflow_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 
 	if _active_effects_tray_panel != null and is_instance_valid(_active_effects_tray_panel):
-		# 와이드 클린 보드에서는 좌우 정보창과 겹치지 않도록 트레이를 중앙 폭으로 제한한다.
+		# 와이드 클린 보드에서는 우측 효과[스탯] 배지 바로 아래에 우측 정렬해 좌측 정보창과 겹치지 않도록 한다.
 		var limit_tray: bool = style_b_clean_board_layout and not is_compact
-		_active_effects_tray_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if limit_tray else Control.SIZE_FILL
-		_active_effects_tray_panel.custom_minimum_size = Vector2(maxf(320.0, vp_w - (left_w + margin * 2.0) * 2.0) if limit_tray else 0.0, 0.0)
+		_active_effects_tray_panel.size_flags_horizontal = Control.SIZE_SHRINK_END if limit_tray else Control.SIZE_FILL
+		_active_effects_tray_panel.custom_minimum_size = Vector2(clampf(vp_w - left_w - margin * 3.0, 280.0, 440.0) if limit_tray else 0.0, 0.0)
 
 	for row: Dictionary in _action_rows.values():
 		(row["button"] as Button).custom_minimum_size = card_size
@@ -5463,8 +5563,8 @@ func _build_top_dock_bar() -> void:
 
 	_traces_label = _create_label(_format_traces_value(0, ForagingSystem.TRACES_LIMIT, ForagingSystem.TRACES_LOW), 12, COLOR_MUTED)
 	_traces_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_traces_label.clip_text = true
-	_traces_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_traces_label.clip_text = false
+	_traces_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	status_vbox.add_child(_traces_label)
 
 	# 2) 반투명 인플레이스 확장 알림 로그창 (기본 4줄 + 스크롤바 항상 표시, [펼치기] 시 세로 인플레이스 확장)
@@ -5474,6 +5574,7 @@ func _build_top_dock_bar() -> void:
 	_top_log_bar_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_top_log_bar_box.mouse_filter = Control.MOUSE_FILTER_STOP # 로그를 끌 때 뒤의 지도가 움직이지 않게 한다
 	_top_log_bar_box.add_theme_stylebox_override("panel", _panel_style_log_collapsed)
+	_top_log_bar_box.draw.connect(_draw_top_ribbon_banner_tails)
 	top_hbox.add_child(_top_log_bar_box)
 
 	var log_bar_vbox: VBoxContainer = VBoxContainer.new()
@@ -5602,10 +5703,10 @@ func _build_active_effects_tab() -> void:
 
 	_top_vitals_ribbon_panel = PanelContainer.new()
 	_top_vitals_ribbon_panel.name = "TopVitalsRibbonPanel"
-	_top_vitals_ribbon_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_top_vitals_ribbon_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_vitals_ribbon_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_top_vitals_ribbon_panel.custom_minimum_size = Vector2(0.0, CLEAN_RIBBON_HEIGHT)
-	_top_vitals_ribbon_panel.add_theme_stylebox_override("panel", _create_navy_frame_style(Vector4(18.0, 6.0, 14.0, 6.0)))
+	_top_vitals_ribbon_panel.add_theme_stylebox_override("panel", _create_navy_frame_style(Vector4(4.0, 4.0, 10.0, 4.0)))
 	ribbon_center_row.add_child(_top_vitals_ribbon_panel)
 
 	# V2-08: [DAY·온도·흔적] | [가로 게이지 5종 + 아래 콤팩트 버프 배지] | [AP]
@@ -5633,6 +5734,7 @@ func _build_active_effects_tab() -> void:
 	_ribbon_second_row = HBoxContainer.new() # 세로 화면에서만 수치와 AP가 옮겨 오는 둘째 줄
 	_ribbon_second_row.name = "TopRibbonSecondRow"
 	_ribbon_second_row.visible = false
+	_ribbon_second_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_ribbon_second_row.add_theme_constant_override("separation", 10)
 	_ribbon_vbox.add_child(_ribbon_second_row)
 
@@ -5665,9 +5767,13 @@ func _build_active_effects_tab() -> void:
 	_active_effects_toggle_button.clip_text = true
 	_active_effects_toggle_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_active_effects_toggle_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_ribbon_gauge_row = HBoxContainer.new()
+	_ribbon_gauge_row = GridContainer.new()
 	_ribbon_gauge_row.name = "RibbonGaugeRow"
-	_ribbon_gauge_row.add_theme_constant_override("separation", 4)
+	_ribbon_gauge_row.columns = 3
+	_ribbon_gauge_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_ribbon_gauge_row.add_theme_constant_override("h_separation", 8)
+	_ribbon_gauge_row.add_theme_constant_override("v_separation", 2)
+	_ribbon_gauge_row.draw.connect(_draw_vitals_wood_card_backdrop)
 	ribbon_hbox.add_child(_ribbon_gauge_row)
 	for spec: Dictionary in RIBBON_VITALS:
 		_add_ribbon_cell(spec)
@@ -5969,11 +6075,15 @@ func _layout_status_ribbon() -> void:
 		if node.get_parent() != parent:
 			node.reparent(parent, false)
 	_ribbon_top_row.visible = not (is_compact and modal_open)
+	_ribbon_top_row.alignment = BoxContainer.ALIGNMENT_CENTER if (modal_open and not is_compact) else BoxContainer.ALIGNMENT_BEGIN
 	_ribbon_second_row.visible = is_compact
+	var use_grid_3x2: bool = not is_compact and not modal_open
+	_ribbon_gauge_row.columns = 3 if use_grid_3x2 else 6
 	# 상태·효과 칸이 숨는 동안(책 모달)이나 둘째 줄에서는 수치 묶음을 가운데에 둔다
-	_ribbon_gauge_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL if (is_compact or modal_open) else Control.SIZE_SHRINK_END
-	_ribbon_gauge_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_ribbon_gauge_row.add_theme_constant_override("separation", int(5.0 * k) if is_compact else 2)
+	_ribbon_gauge_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if (is_compact or modal_open) else Control.SIZE_SHRINK_END
+	_ribbon_gauge_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if use_grid_3x2 else Control.SIZE_SHRINK_CENTER
+	_ribbon_gauge_row.add_theme_constant_override("h_separation", int(5.0 * k) if is_compact else (2 if modal_open else 8))
+	_ribbon_gauge_row.add_theme_constant_override("v_separation", 2 if use_grid_3x2 else 0)
 	_top_vitals_ribbon_panel.custom_minimum_size.y = (72.0 * k if is_compact else RIBBON_MODAL_HEIGHT) if modal_open else _get_ribbon_height()
 
 	var number_size: int = maxi(12, int(31.0 * k)) if is_compact else 26
@@ -5992,11 +6102,11 @@ func _layout_status_ribbon() -> void:
 		delta_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, delta_size))
 		var number_box: float = (cell["label"] as Label).custom_minimum_size.x
 		var bar: Control = cell["bar"]
-		var bar_h: float = RIBBON_BAR_HEIGHT * k
+		var bar_h: float = 5.0 if use_grid_3x2 else (RIBBON_BAR_HEIGHT * k)
 		bar.offset_right = number_box
 		bar.offset_top = -4.0 * k
 		bar.offset_bottom = bar.offset_top + bar_h
-		(cell["holder"] as Control).custom_minimum_size.y = roundf(48.0 * k)
+		(cell["holder"] as Control).custom_minimum_size.y = 40.0 if use_grid_3x2 else roundf(48.0 * k)
 		if modal_open and not is_compact: # 낮은 띠에서는 숫자 옆에, 지도에서는 숫자 아래에 둔다
 			(cell["label"] as Label).custom_minimum_size.x = number_box + delta_w
 			delta_label.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -6018,7 +6128,13 @@ func _layout_status_ribbon() -> void:
 	for status_label: Label in [_day_phase_label, _day_label, _top_temp_label, _traces_label]:
 		status_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, status_size + (1 if status_label == _day_phase_label else 0)))
 	_active_effects_toggle_button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, status_size))
-	_top_unified_status_box.custom_minimum_size.x = roundf(420.0 * k) if is_compact else (290.0 if float((_last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE) as Vector2).x) >= 1300.0 else 262.0)
+	_top_unified_status_box.custom_minimum_size.x = roundf(420.0 * k) if is_compact else 0.0
+	if _left_panel != null and is_instance_valid(_left_panel):
+		var inspector_top: float = _get_left_inspector_top()
+		_left_panel.offset_top = inspector_top
+		_left_panel.offset_bottom = inspector_top
+		_fit_tile_site_scroll.call_deferred()
+	_layout_clean_log_bar()
 
 
 func _create_icon_rect(tex: Texture2D, px: float) -> TextureRect:
@@ -6047,79 +6163,204 @@ static func _navy_ink(color: Color) -> Color:
 	return color if color.get_luminance() < 0.5 else color.darkened(0.5)
 
 
-## 양피지 + 나무 틀 (상단 리본 · 하단 독)
+## 상단 우측 바이탈 3x2 카드 배경 (우드 액자 + 양피지 #FAF5E8 + 황동 리벳)
+func _draw_vitals_wood_card_backdrop() -> void:
+	if _ribbon_gauge_row == null or _v8_wood_card_style == null:
+		return
+	var rect: Rect2 = Rect2(Vector2(-10.0, -4.0), _ribbon_gauge_row.size + Vector2(20.0, 8.0))
+	_v8_wood_card_style.draw(_ribbon_gauge_row.get_canvas_item(), rect)
+	_draw_v8_wood_rivets(_ribbon_gauge_row, rect)
+
+
+## 상단 중앙 위협 리본 배너의 좌우 두루마리 꼬리 장식을 그린다.
+func _draw_top_ribbon_banner_tails() -> void:
+	if _top_log_bar_box == null or _log_expanded:
+		return
+	var sz: Vector2 = _top_log_bar_box.size
+	if sz.x < 80.0 or sz.y < 24.0:
+		return
+	var tail_w: float = 20.0
+	var tail_h: float = minf(sz.y * 0.78, 34.0)
+	var y_top: float = sz.y - tail_h + 4.0
+	var y_bot: float = y_top + tail_h
+	var y_mid: float = (y_top + y_bot) * 0.5
+	var tail_fill: Color = V8_PARCHMENT_WARM
+	var tail_fold: Color = V8_PARCHMENT_SHADOW.darkened(0.14)
+	var border_col: Color = V8_WOOD_FRAME
+	# 왼쪽 꼬리
+	var left_poly: PackedVector2Array = PackedVector2Array([
+		Vector2(2.0, y_top),
+		Vector2(-tail_w, y_top + 2.0),
+		Vector2(-tail_w + 8.0, y_mid),
+		Vector2(-tail_w, y_bot - 2.0),
+		Vector2(2.0, y_bot),
+	])
+	_top_log_bar_box.draw_colored_polygon(left_poly, tail_fill)
+	_top_log_bar_box.draw_colored_polygon(PackedVector2Array([Vector2(2.0, y_top), Vector2(-4.0, y_top + 4.0), Vector2(2.0, y_top + 8.0)]), tail_fold)
+	_top_log_bar_box.draw_polyline(PackedVector2Array([left_poly[0], left_poly[1], left_poly[2], left_poly[3], left_poly[4]]), border_col, 1.8, true)
+	# 오른쪽 꼬리
+	var right_poly: PackedVector2Array = PackedVector2Array([
+		Vector2(sz.x - 2.0, y_top),
+		Vector2(sz.x + tail_w, y_top + 2.0),
+		Vector2(sz.x + tail_w - 8.0, y_mid),
+		Vector2(sz.x + tail_w, y_bot - 2.0),
+		Vector2(sz.x - 2.0, y_bot),
+	])
+	_top_log_bar_box.draw_colored_polygon(right_poly, tail_fill)
+	_top_log_bar_box.draw_colored_polygon(PackedVector2Array([Vector2(sz.x - 2.0, y_top), Vector2(sz.x + 4.0, y_top + 4.0), Vector2(sz.x - 2.0, y_top + 8.0)]), tail_fold)
+	_top_log_bar_box.draw_polyline(PackedVector2Array([right_poly[0], right_poly[1], right_poly[2], right_poly[3], right_poly[4]]), border_col, 1.8, true)
+
+
+## 상단 리본 외부 틀: 기존 StyleBoxTexture 계약(ribbon_navy.png)을 유지하되 배경은 투명 처리해
+## 좌측 일차/흔적 카드 · 중앙 리본 배너 · 우측 바이탈 카드 3분할 배치를 구현한다.
 func _create_navy_frame_style(content: Vector4) -> StyleBox:
-	var style: StyleBox = _create_menu_slice_style("hud/ribbon_navy", 0.28, 90.0, 90.0, content)
+	var style: StyleBoxTexture = _create_menu_slice_style("hud/ribbon_navy", 0.28, 90.0, 90.0, content)
 	if style != null:
+		style.modulate_color = Color(1.0, 1.0, 1.0, 0.0)
 		return style
-	var flat: StyleBoxFlat = UiThemeB.create_panel_style(COLOR_NAVY, COLOR_BRASS, 3, 8, content.x, content.y)
+	var flat: StyleBoxFlat = UiThemeB.create_panel_style(Color(V8_PARCHMENT, 0.0), Color(V8_BRASS, 0.0), 0, 8, content.x, content.y)
 	flat.content_margin_right = content.z
 	flat.content_margin_bottom = content.w
 	return flat
 
 
 func _create_navy_log_style(alpha: float) -> StyleBoxFlat:
-	return UiThemeB.create_panel_style(Color(COLOR_NAVY, alpha), COLOR_BRASS, 2, 7, 10.0, 4.0)
+	var sb: StyleBoxFlat = UiThemeB.create_panel_style(Color(V8_PARCHMENT, alpha), V8_WOOD_FRAME, 2, 6, 14.0, 5.0)
+	sb.shadow_color = Color(0.18, 0.11, 0.05, 0.20)
+	sb.shadow_size = 5
+	sb.shadow_offset = Vector2(0.0, 2.0)
+	return sb
 
 
-## 양피지 패널 (타일 정보 · 액션 · 이벤트)
+## 양피지 패널 (선택 타일 미리보기 · 액션 · 이벤트): v8 StyleBoxFlat 팔레트 통일
 func _create_parchment_style(content: Vector4) -> StyleBox:
-	var style: StyleBox = _create_menu_slice_style("hud/panel_parchment", 0.34, 90.0, 90.0, content)
-	return style if style != null else UiThemeB.create_board_book_frame_style(12.0, 10.0)
+	var flat: StyleBoxFlat = _create_v8_parchment_card_style(content.x, content.y, 10)
+	flat.content_margin_right = content.z
+	flat.content_margin_bottom = content.w
+	return flat
 
 
 func _apply_navy_text_button(button: Button) -> void:
 	for state: String in ["normal", "disabled", "focus"]:
 		button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 	for state: String in ["hover", "pressed"]:
-		button.add_theme_stylebox_override(state, UiThemeB.create_panel_style(Color(COLOR_BRASS, 0.25), Color(COLOR_BRASS, 0.0), 0, 5, 0.0, 0.0))
+		button.add_theme_stylebox_override(state, UiThemeB.create_panel_style(Color(V8_BRASS, 0.22), Color(V8_BRASS, 0.0), 0, 5, 0.0, 0.0))
 	for color_key: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		button.add_theme_color_override(color_key, Color(0.45, 0.28, 0.10))
+		button.add_theme_color_override(color_key, V8_INK)
 
 
-## 일자·온도·흔적 상태창을 상단 바 왼쪽으로 옮겨, 우측 패널이 열려 로그가 숨어도 항상 보이게 한다.
+## 상단 3분할 레이아웃 구성:
+## 좌측 우드/양피지 카드(메뉴·일차·외기·흔적), 중앙 리본 배너, 우측 바이탈 3x2 카드 + 바로 아래 접이식 효과[스탯] 배지.
 func _compose_top_status_ribbon() -> void:
 	if not style_b_clean_board_layout:
 		return
-	var ribbon_row: Node = _active_effects_toggle_button.get_parent().get_parent().get_parent()
+	var ribbon_row: Node = _ribbon_top_row
+	_console_menu_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_top_unified_status_box.reparent(ribbon_row, false)
-	ribbon_row.move_child(_top_unified_status_box, 1) # 맨 앞은 톱니바퀴
-	_top_unified_status_box.add_theme_stylebox_override("panel", _panel_style_top_transparent)
+	ribbon_row.move_child(_top_unified_status_box, 1) # 맨 앞(0)은 톱니바퀴 메뉴
+	_top_unified_status_box.mouse_filter = Control.MOUSE_FILTER_STOP
+	_top_unified_status_box.add_theme_stylebox_override("panel", _create_v8_wood_card_style(12.0, 5.0, 8))
+	_top_unified_status_box.draw.connect(func() -> void:
+		_draw_v8_wood_rivets(_top_unified_status_box, Rect2(Vector2.ZERO, _top_unified_status_box.size))
+	)
 	_top_ribbon_divider = VSeparator.new()
+	_top_ribbon_divider.visible = false
 	ribbon_row.add_child(_top_ribbon_divider)
 	ribbon_row.move_child(_top_ribbon_divider, 2)
-	var effects_divider: VSeparator = VSeparator.new()
-	_ribbon_effects_col.add_sibling(effects_divider)
-	_top_unified_status_box.custom_minimum_size = Vector2(290.0, 0.0)
-	_top_unified_status_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	# 좌측 카드와 우측 바이탈 카드 사이에 중앙 리본 배너용 유연 여백을 둔다
+	_ribbon_spacer = Control.new()
+	_ribbon_spacer.name = "TopRibbonCenterSpacer"
+	_ribbon_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ribbon_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ribbon_row.add_child(_ribbon_spacer)
+	ribbon_row.move_child(_ribbon_spacer, 3)
+
+	# 접이식 효과[스탯] 배지를 상단 우측 3x2 바이탈 패널 바로 아래에 우측 정렬 배치한다
+	_effects_badge_panel = PanelContainer.new()
+	_effects_badge_panel.name = "TopRightEffectsBadgePanel"
+	_effects_badge_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_effects_badge_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_effects_badge_panel.add_theme_stylebox_override("panel", _create_v8_parchment_card_style(10.0, 2.0, 9))
+	_active_effects_container.add_child(_effects_badge_panel)
+	_active_effects_container.move_child(_effects_badge_panel, 1)
+	_ribbon_effects_col.reparent(_effects_badge_panel, false)
+	_ribbon_effects_col.custom_minimum_size = Vector2(0.0, 0.0)
+	_ribbon_effects_col.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_ribbon_effects_col.clip_contents = false
+	var toggle_row: HBoxContainer = _active_effects_toggle_button.get_parent() as HBoxContainer
+	_active_effects_toggle_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_active_effects_toggle_button.clip_text = false
+	_ribbon_chip_row.reparent(toggle_row, false)
+	_ribbon_chip_row.custom_minimum_size = Vector2(0.0, 24.0)
+	_top_vitals_ribbon_panel.visibility_changed.connect(func() -> void:
+		if _effects_badge_panel != null and is_instance_valid(_effects_badge_panel):
+			_effects_badge_panel.visible = _top_vitals_ribbon_panel.visible and not _is_any_book_modal_open()
+	)
+
+	_top_unified_status_box.custom_minimum_size = Vector2.ZERO
+	_top_unified_status_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var status_vbox: VBoxContainer = _top_unified_status_box.get_child(0) as VBoxContainer
 	status_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	status_vbox.add_theme_constant_override("separation", 0)
-	# 1행 DAY N — 시간대 + 목표 일수 / 2행 외기 온도 + 흔적
+	status_vbox.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	status_vbox.add_theme_constant_override("separation", 1)
+	# 시간대 태양 아이콘 + 1행 [아침 1/50] / 2행 [외기 20.0℃  흔적 0/6 적음]
+	var status_wrap: HBoxContainer = HBoxContainer.new()
+	status_wrap.name = "TopLeftStatusWrap"
+	status_wrap.add_theme_constant_override("separation", 6)
+	status_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_unified_status_box.remove_child(status_vbox)
+	_top_unified_status_box.add_child(status_wrap)
+	var sun_badge: PanelContainer = PanelContainer.new()
+	sun_badge.name = "DayPhaseSunBadge"
+	sun_badge.custom_minimum_size = Vector2(38.0, 38.0)
+	sun_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sun_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sun_badge.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(V8_PARCHMENT_WARM, V8_BRASS, 1, 6, 2.0, 2.0))
+	var sun_icon: Control = Control.new()
+	sun_icon.custom_minimum_size = Vector2(30.0, 30.0)
+	sun_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sun_icon.draw.connect(func() -> void:
+		var c: Vector2 = sun_icon.size * 0.5
+		sun_icon.draw_circle(c, 7.0, V8_BRASS_GOLD)
+		sun_icon.draw_arc(c, 7.0, 0.0, TAU, 20, V8_WOOD_DARK, 1.4, true)
+		for i: int in range(8):
+			var dir: Vector2 = Vector2.from_angle(TAU * float(i) / 8.0)
+			sun_icon.draw_line(c + dir * 9.0, c + dir * 13.0, V8_WOOD_FRAME, 1.8, true)
+	)
+	sun_badge.add_child(sun_icon)
+	status_wrap.add_child(sun_badge)
+	status_wrap.add_child(status_vbox)
 	_day_phase_badge_panel.add_theme_stylebox_override("panel", _panel_style_top_transparent)
 	_day_phase_badge_panel.reparent(_top_status_row, false)
 	_top_status_row.move_child(_day_phase_badge_panel, 0)
 	_day_badge_stats_row.reparent(_active_effects_toggle_button.get_parent(), false)
-	_day_phase_label.add_theme_color_override("font_color", COLOR_NAVY_TEXT)
+	_day_badge_stats_row.get_parent().move_child(_day_badge_stats_row, _active_effects_toggle_button.get_index() + 1)
+	_day_phase_label.add_theme_color_override("font_color", V8_INK)
 	var traces_row: HBoxContainer = HBoxContainer.new()
 	traces_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	traces_row.add_theme_constant_override("separation", 5)
+	traces_row.add_theme_constant_override("separation", 6)
 	status_vbox.add_child(traces_row)
-	_top_snow_icon = _create_icon_rect(_load_cached_item_texture("res://art/ui/icons/icon_debuff_hypothermia.png"), 30.0)
+	_top_snow_icon = _create_icon_rect(_load_cached_item_texture("res://art/ui/icons/icon_debuff_hypothermia.png"), 28.0)
 	_top_snow_icon.visible = false
 	traces_row.add_child(_top_snow_icon)
 	_top_temp_label.reparent(traces_row, false)
 	var traces_icon: Texture2D = _get_hud_icon("icon_traces")
 	_traces_box = HBoxContainer.new() # 아이콘과 글자 어느 쪽을 눌러도 설명이 열린다
-	_traces_box.add_theme_constant_override("separation", 5)
-	_traces_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_traces_box.add_theme_constant_override("separation", 4)
+	_traces_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	traces_row.add_child(_traces_box)
 	if traces_icon != null:
-		_traces_box.add_child(_create_icon_rect(traces_icon, 34.0))
+		_traces_box.add_child(_create_icon_rect(traces_icon, 24.0))
 	_traces_label.reparent(_traces_box, false)
-	_traces_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_traces_label.clip_text = true
-	_traces_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_traces_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_traces_label.clip_text = false
+	_traces_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	# 상단 중앙 리본 배너가 항상 투명 상단 컨테이너 위에서 클릭 가능하도록 올린다
+	if _top_bar_panel != null and _active_effects_container != null:
+		_root_control.move_child(_top_bar_panel, _active_effects_container.get_index() + 1)
+	_top_unified_status_box.minimum_size_changed.connect(_layout_clean_log_bar, CONNECT_DEFERRED)
+	_ribbon_gauge_row.minimum_size_changed.connect(_layout_clean_log_bar, CONNECT_DEFERRED)
 
 
 func _create_preview_overlay(bar: ProgressBar) -> ColorRect:
@@ -6607,8 +6848,7 @@ func _build_info_popover() -> void:
 	_popover_panel = PanelContainer.new()
 	_popover_panel.name = "InfoPopoverPanel"
 	_popover_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var frame: StyleBox = _create_menu_slice_style("hud/popover_body", 0.30, 70.0, 70.0, Vector4(18.0, 15.0, 18.0, 15.0))
-	_popover_panel.add_theme_stylebox_override("panel", frame if frame != null else UiThemeB.create_popup_style(COLOR_BRASS))
+	_popover_panel.add_theme_stylebox_override("panel", _create_v8_parchment_card_style(16.0, 14.0, 10))
 	_popover_layer.add_child(_popover_panel)
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -6725,7 +6965,15 @@ func _register_status_popovers() -> void:
 	)
 	for key: String in _ribbon_cells:
 		_register_popover_target("vital:%s" % key, _ribbon_cells[key]["holder"] as Control, _build_vital_popover.bind(key))
-	_register_popover_target("tile:terrain", _tile_terrain_icon, _get_terrain_popover)
+	_register_popover_target("tile:terrain", _tile_title_label if _tile_title_label != null else _tile_terrain_icon, _get_terrain_popover)
+	if _tile_thumb_preview != null:
+		_tile_thumb_preview.mouse_filter = Control.MOUSE_FILTER_STOP
+		_tile_thumb_preview.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		_tile_thumb_preview.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+				_tile_thumb_preview.accept_event()
+				toggle_info_popover("tile:terrain")
+		)
 	_register_popover_target("tile:facility", _tile_poi_row.get_child(0) as Control, func() -> Dictionary: return {
 		"icon": (_tile_poi_row.get_child(0) as TextureRect).texture, "title": str(_focused_site.get("title", "시설")), "value": _tile_poi_label.text,
 		"desc": _tile_site_label.text, "width": SITE_POPOVER_WIDTH,
@@ -6838,8 +7086,13 @@ func _build_left_status_panel() -> void:
 	_left_panel.offset_right = PANEL_MARGIN + LEFT_PANEL_WIDTH
 	_left_panel.custom_minimum_size = Vector2(LEFT_PANEL_WIDTH, 0.0)
 	_left_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel_style_tile_info = _create_parchment_style(Vector4(20.0, 13.0, 20.0, 17.0)) if style_b_clean_board_layout else UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_GOLD, 1, 8, 6.0, 6.0)
+	_panel_style_tile_info = _create_v8_parchment_card_style(14.0, 12.0, 10) if style_b_clean_board_layout else UiThemeB.create_panel_style(V8_PARCHMENT, V8_BRASS, 1, 8, 6.0, 6.0)
 	_left_panel.add_theme_stylebox_override("panel", _panel_style_tile_info)
+	_left_panel.draw.connect(func() -> void:
+		if style_b_clean_board_layout:
+			var r: Rect2 = Rect2(Vector2.ZERO, _left_panel.size).grow(-5.0)
+			_left_panel.draw_rect(r, Color(V8_BRASS, 0.45), false, 1.2)
+	)
 	_root_control.add_child(_left_panel)
 
 	var content: VBoxContainer = VBoxContainer.new()
@@ -6854,44 +7107,75 @@ func _build_left_status_panel() -> void:
 	content.add_child(_tile_info_box)
 
 	var tile_vbox: VBoxContainer = VBoxContainer.new()
-	tile_vbox.add_theme_constant_override("separation", 6)
+	tile_vbox.add_theme_constant_override("separation", 5)
 	_tile_info_box.add_child(tile_vbox)
 	var caption: Label = Label.new()
 	_bind_tr(caption, "ui.tile_info.title", "선택한 타일")
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.add_theme_font_override("font", _get_menu_title_font())
 	caption.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
-	caption.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
+	caption.add_theme_color_override("font_color", V8_INK)
 	tile_vbox.add_child(caption)
+	var caption_sep: HSeparator = HSeparator.new()
+	tile_vbox.add_child(caption_sep)
 
-	# 1단: [지형 아이콘] 제목 · 이동/채집 요약 · 도로
-	var terrain_row: HBoxContainer = _add_tile_section(tile_vbox, "icon_terrain")
+	# 본문(썸네일·지형·시설·위협)을 통합 스크롤 컨테이너에 담아 어떤 화면 크기·언어·타일에서도
+	# 설명 글이 하단 [이동]/[내 위치] 버튼이나 하단 독과 절대 겹치지 않도록 한다.
+	_tile_body_scroll = _create_scroll()
+	_tile_body_scroll.name = "TileBodyScroll"
+	_tile_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_tile_body_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_tile_body_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tile_vbox.add_child(_tile_body_scroll)
+
+	_tile_body_vbox = VBoxContainer.new()
+	_tile_body_vbox.name = "TileBodyVBox"
+	_tile_body_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tile_body_vbox.add_theme_constant_override("separation", 5)
+	_tile_body_vbox.minimum_size_changed.connect(_fit_tile_site_scroll, CONNECT_DEFERRED)
+	_tile_body_scroll.add_child(_tile_body_vbox)
+
+	# 선택 타일 확대 썸네일 (시안 좌측 카드 중앙 30도 입체 육각 타일 미리보기; 높이가 모자라면 축소/숨김)
+	_tile_thumb_preview = Control.new()
+	_tile_thumb_preview.name = "TileThumbPreview"
+	_tile_thumb_preview.custom_minimum_size = Vector2(128.0, 76.0)
+	_tile_thumb_preview.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_tile_thumb_preview.draw.connect(_draw_tile_thumb_preview)
+	_tile_body_vbox.add_child(_tile_thumb_preview)
+
+	# 1단: 제목 · 이동/채집 요약 · 도로 (확대 육각 썸네일이 지형 아이콘을 대신한다)
+	var terrain_row: HBoxContainer = _add_tile_section(_tile_body_vbox, "icon_terrain")
 	_tile_terrain_icon = terrain_row.get_child(0) as Control
+	_tile_terrain_icon.visible = not style_b_clean_board_layout
 	var terrain_col: Node = terrain_row.get_child(1)
 	_tile_title_label = _create_label("타일: -", 12, COLOR_MUTED)
+	_tile_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tile_title_label.clip_text = true
 	_tile_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	terrain_col.add_child(_tile_title_label)
 	_tile_status_label = _create_label("이동/조사 정보 대기", 11, COLOR_MUTED)
+	_tile_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tile_road_label = _create_label("", 11, COLOR_TEXT)
+	_tile_road_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	# 2단: [시설 아이콘] 주택·텐트·초소가 있을 때만 / 3단: [위협 아이콘] 적·이벤트가 있을 때만
-	_tile_poi_separator = _add_tile_section_separator(tile_vbox)
-	_tile_poi_row = _add_tile_section(tile_vbox, "icon_shelter")
+	_tile_poi_separator = _add_tile_section_separator(_tile_body_vbox)
+	_tile_poi_row = _add_tile_section(_tile_body_vbox, "icon_shelter")
 	_tile_poi_label = _create_label("", 11, COLOR_OK)
-	# 시설 설명은 아이콘 아래까지 창 전체 폭을 쓴다. 그래도 하단 버튼에 닿을 만큼 길면 이 부분만 밀어서 읽는다
+	# 시설 설명 영역 (통합 본문 스크롤 _tile_body_scroll 안에서 자연스럽게 펼쳐지며, 기존 노드 참조 호환 유지)
 	_tile_site_scroll = _create_scroll()
 	_tile_site_scroll.name = "TileSiteScroll"
 	_tile_site_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	tile_vbox.add_child(_tile_site_scroll)
+	_tile_site_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_tile_body_vbox.add_child(_tile_site_scroll)
 	_tile_site_label = _create_label("", 11, COLOR_TEXT)
 	_tile_site_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tile_site_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tile_site_label.add_theme_constant_override("line_spacing", 0)
 	_tile_site_scroll.add_child(_tile_site_label)
 	_left_panel.minimum_size_changed.connect(_fit_tile_site_scroll, CONNECT_DEFERRED)
-	_tile_entity_separator = _add_tile_section_separator(tile_vbox)
-	_tile_threat_row = _add_tile_section(tile_vbox, "icon_defense")
+	_tile_entity_separator = _add_tile_section_separator(_tile_body_vbox)
+	_tile_threat_row = _add_tile_section(_tile_body_vbox, "icon_defense")
 	_tile_entity_label = _create_label("", 11, COLOR_WARN)
 	_tile_event_label = _create_label("", 11, COLOR_CAUTION)
 	for spec: Array in [[terrain_col, _tile_status_label], [terrain_col, _tile_road_label], [_tile_poi_row.get_child(1), _tile_poi_label], [_tile_threat_row.get_child(1), _tile_entity_label], [_tile_threat_row.get_child(1), _tile_event_label]]:
@@ -6913,7 +7197,7 @@ func _build_left_status_panel() -> void:
 	_tile_card_preview_row.add_theme_constant_override("separation", 6)
 	_tile_card_preview_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_tile_card_preview_row.visible = false
-	tile_vbox.add_child(_tile_card_preview_row)
+	_tile_body_vbox.add_child(_tile_card_preview_row)
 
 	var actions_margin: MarginContainer = MarginContainer.new()
 	actions_margin.add_theme_constant_override("margin_top", 6)
@@ -6927,8 +7211,101 @@ func _build_left_status_panel() -> void:
 	_tile_move_button.disabled = true
 	_center_player_button = _create_button("내 위치", _on_center_player_pressed)
 	_center_player_button.disabled = true
+	for t_btn: Button in [_tile_move_button, _center_player_button]:
+		t_btn.add_theme_stylebox_override("normal", UiThemeB.create_panel_style(V8_PARCHMENT_WARM, V8_WOOD_FRAME, 2, 6, 10.0, 5.0))
+		t_btn.add_theme_stylebox_override("hover", UiThemeB.create_panel_style(Color("#FFF5DA"), V8_WOOD_DARK, 2, 6, 10.0, 5.0))
+		t_btn.add_theme_stylebox_override("pressed", UiThemeB.create_panel_style(V8_PARCHMENT_SHADOW, V8_WOOD_DARK, 2, 6, 10.0, 5.0))
+		t_btn.add_theme_stylebox_override("disabled", UiThemeB.create_panel_style(Color("#EAE2D1"), Color("#B0A18E"), 1, 6, 10.0, 5.0))
+		t_btn.add_theme_color_override("font_color", V8_INK)
+		t_btn.add_theme_color_override("font_hover_color", V8_INK)
+		t_btn.add_theme_color_override("font_pressed_color", V8_INK)
+		t_btn.add_theme_color_override("font_disabled_color", V8_INK_MUTED)
 	tile_actions_row.add_child(_tile_move_button)
 	tile_actions_row.add_child(_center_player_button)
+
+
+## 좌측 선택 타일 카드의 확대 육각 썸네일을 30도 입체 단면 형태로 그린다.
+func _draw_tile_thumb_preview() -> void:
+	if _tile_thumb_preview == null:
+		return
+	var sz: Vector2 = _tile_thumb_preview.size
+	if sz.x < 20.0 or sz.y < 20.0:
+		return
+	var y_scale: float = 0.64
+	var depth: float = minf(14.0, sz.y * 0.18)
+	var radius: float = minf(sz.x * 0.44, (sz.y - depth - 6.0) / (2.0 * y_scale))
+	var center: Vector2 = Vector2(sz.x * 0.5, (sz.y - depth) * 0.5 + 1.0)
+	var raw_corners: PackedVector2Array = HexGrid.get_hex_corners(Vector2.ZERO, radius)
+	var top_corners: PackedVector2Array = PackedVector2Array()
+	for pt: Vector2 in raw_corners:
+		top_corners.append(center + Vector2(pt.x, pt.y * y_scale))
+	var bot_corners: PackedVector2Array = PackedVector2Array()
+	for pt: Vector2 in top_corners:
+		bot_corners.append(pt + Vector2(0.0, depth))
+
+	# 바닥 타원 그림자
+	_tile_thumb_preview.draw_set_transform(Vector2(center.x, center.y + radius * y_scale + depth * 0.7), 0.0, Vector2(1.0, 0.34))
+	_tile_thumb_preview.draw_circle(Vector2.ZERO, radius * 0.88, Color(0.18, 0.12, 0.06, 0.16))
+	_tile_thumb_preview.draw_set_transform(Vector2.ZERO)
+
+	var valid: bool = bool(_focused_tile_summary.get("valid", false))
+	var vis_name: StringName = StringName(_focused_tile_summary.get("visibility_name", &"unexplored"))
+	var terrain: StringName = StringName(_focused_tile_summary.get("terrain", &"plain"))
+	var coord: Vector2i = _focused_tile_summary.get("coord", Vector2i.ZERO) as Vector2i
+	var is_unexplored: bool = (not valid) or vis_name == &"unexplored"
+
+	# 육각 타일 아래쪽 3면 입체 흙 단면 (pointy-top 꼭짓점 0:330°, 1:30°, 2:90°, 3:150°)
+	var dirt_left: Color = Color("#7A5838") if not is_unexplored else Color("#C4B69D")
+	var dirt_right: Color = Color("#614328") if not is_unexplored else Color("#AE9F86")
+	var side_faces: Array[Array] = [
+		[2, 3, dirt_left],
+		[1, 2, dirt_right],
+		[0, 1, dirt_right.darkened(0.12)],
+	]
+	for face: Array in side_faces:
+		var a: int = int(face[0])
+		var b: int = int(face[1])
+		var quad: PackedVector2Array = PackedVector2Array([top_corners[a], top_corners[b], bot_corners[b], bot_corners[a]])
+		_tile_thumb_preview.draw_colored_polygon(quad, face[2] as Color)
+		_tile_thumb_preview.draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), V8_WOOD_DARK, 1.3, true)
+
+	# 윗면 기본색 + 실제 타일 텍스처(있으면 UV 매핑)
+	var fallback_col: Color = V8_PARCHMENT_WARM if is_unexplored else Color(HexMapView.TERRAIN_COLORS.get(terrain, Color(0.56, 0.67, 0.43)))
+	_tile_thumb_preview.draw_colored_polygon(top_corners, fallback_col)
+	if not is_unexplored and _hex_map_view != null and is_instance_valid(_hex_map_view) and _hex_map_view.has_method("get_tile_texture"):
+		var variant_key: StringName = terrain
+		if _hex_map_view.has_method("get_tile_variant_key"):
+			variant_key = StringName(_hex_map_view.call("get_tile_variant_key", terrain, coord))
+		var tile_tex: Texture2D = _hex_map_view.call("get_tile_texture", variant_key) as Texture2D
+		if tile_tex != null:
+			var uvs: PackedVector2Array = PackedVector2Array()
+			for pt: Vector2 in raw_corners:
+				var n: Vector2 = pt / maxf(1.0, radius)
+				uvs.append(Vector2(clampf(0.5 + n.x * HexMapView.TILE_UV_SCALE, 0.0, 1.0), clampf(0.5 + n.y * HexMapView.TILE_UV_SCALE, 0.0, 1.0)))
+			var tint: Color = Color.WHITE if vis_name == &"visible" else Color(0.82, 0.78, 0.72, 1.0)
+			_tile_thumb_preview.draw_polygon(top_corners, PackedColorArray([tint]), uvs, tile_tex)
+
+	# 도로/강이 연결된 타일이면 썸네일 위에도 은은히 표시
+	if not is_unexplored:
+		var road_info: Dictionary = _focused_tile_summary.get("road", {}) as Dictionary
+		if not road_info.is_empty():
+			_tile_thumb_preview.draw_line(center + Vector2(-radius * 0.55, radius * 0.25 * y_scale), center + Vector2(radius * 0.55, -radius * 0.25 * y_scale), Color("#C9A875"), 5.0, true)
+		if HexGrid.is_river_terrain(terrain) or bool(_focused_tile_summary.get("near_river", false)) and terrain == HexGrid.TERRAIN_RIVER:
+			_tile_thumb_preview.draw_line(center + Vector2(-radius * 0.55, radius * 0.22 * y_scale), center + Vector2(radius * 0.55, -radius * 0.22 * y_scale), Color("#5D9BB8"), 7.0, true)
+		var poi_type: StringName = StringName(_focused_tile_summary.get("poi_type", &""))
+		if poi_type != HexGrid.POI_NONE and _resolve_active_hex_grid() != null:
+			var site_tex: Texture2D = _get_site_icon(coord)
+			if site_tex != null:
+				var ps: float = radius * 0.95
+				_tile_thumb_preview.draw_texture_rect(site_tex, Rect2(center - Vector2(ps * 0.5, ps * 0.62), Vector2(ps, ps)), false)
+	else:
+		var f: Font = ThemeDB.fallback_font
+		if f != null:
+			_tile_thumb_preview.draw_string(f, center + Vector2(-radius * 0.5, 7.0), "?", HORIZONTAL_ALIGNMENT_CENTER, radius, 20, V8_INK_MUTED)
+
+	var closed: PackedVector2Array = top_corners.duplicate()
+	closed.append(top_corners[0])
+	_tile_thumb_preview.draw_polyline(closed, V8_WOOD_DARK, 1.6, true)
 
 
 ## 세로 화면은 정보창이 넓은 대신 지도 위쪽을 덮으므로 한 줄로 이어 높이를 줄인다.
@@ -6977,22 +7354,67 @@ func _sync_tile_section_separators() -> void:
 	_tile_poi_separator.visible = _tile_poi_label.visible
 	_tile_poi_row.visible = _tile_poi_label.visible
 	_tile_site_scroll.visible = _tile_poi_label.visible and not _tile_site_label.text.is_empty()
-	_fit_tile_site_scroll.call_deferred()
 	_tile_threat_row.visible = _tile_entity_label.visible or _tile_event_label.visible
 	_tile_entity_separator.visible = _tile_threat_row.visible
+	_fit_tile_site_scroll()
+	_fit_tile_site_scroll.call_deferred()
 
 
-## 시설 설명 칸의 높이를 글에 맞추되, 정보창이 하단 버튼을 덮지 않는 데까지만 늘린다.
+## 좌측 선택 타일 카드의 본문·썸네일 높이를 가용 공간에 맞춰 어떤 창 크기·타일·언어에서도
+## 설명 글과 [이동]/[내 위치] 버튼 및 하단 독이 겹치지 않도록 한다 (글씨 크기는 줄이지 않는다).
 func _fit_tile_site_scroll() -> void:
-	if not _tile_site_scroll.visible:
+	if _fitting_tile_panel or _left_panel == null or _tile_info_box == null or _tile_body_scroll == null or _tile_body_vbox == null:
 		return
-	var others: float = _left_panel.get_combined_minimum_size().y - _tile_site_scroll.custom_minimum_size.y
-	var room: float = _bottom_action_panel.position.y - _left_panel.position.y - others - 4.0
-	var height: float = _tile_site_label.get_combined_minimum_size().y
-	if height > room: # 넘치면 스크롤한다. 마지막 줄이 반만 보이지 않게 줄 단위로 끊는다
-		height = maxf(floorf(room / _tile_site_label.get_line_height()) * _tile_site_label.get_line_height(), TILE_SITE_MIN_HEIGHT)
-	if not is_equal_approx(_tile_site_scroll.custom_minimum_size.y, height):
-		_tile_site_scroll.custom_minimum_size.y = height
+	if not _tile_info_box.visible:
+		return
+	_fitting_tile_panel = true
+	var is_compact: bool = bool(_last_responsive_metrics.get("is_compact", false))
+	var vp_h: float = _root_control.size.y if (_root_control != null and _root_control.size.y > 0.0) else float((_last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE) as Vector2).y)
+	var margin: float = float(_last_responsive_metrics.get("margin", PANEL_MARGIN))
+	var est_dock_top: float = vp_h - margin - _get_dock_height() - 8.0
+	var dock_top: float = est_dock_top
+	if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel) and _bottom_action_panel.position.y > 0.0:
+		dock_top = minf(_bottom_action_panel.position.y, est_dock_top)
+	var panel_top: float = _left_panel.offset_top
+	var available_h: float = maxf(120.0, dock_top - panel_top - 6.0)
+
+	# 시설 설명 컨테이너 높이를 실제 텍스트 높이에 동기화 (스크롤은 바깥 _tile_body_scroll 하나로 통합)
+	var site_h: float = _tile_site_label.get_combined_minimum_size().y if _tile_site_scroll.visible else 0.0
+	if not is_equal_approx(_tile_site_scroll.custom_minimum_size.y, site_h):
+		_tile_site_scroll.custom_minimum_size.y = site_h
+
+	# 고정 크롬 높이(패널 여백 + 제목 + 구분선 + 하단 [이동]/[내 위치] 버튼) 제외 가용 본문 높이
+	var chrome_h: float = _left_panel.get_combined_minimum_size().y - _tile_body_scroll.custom_minimum_size.y
+	var max_body_h: float = maxf(36.0, available_h - chrome_h)
+
+	# 1단계: 높이가 모자라면 확대 썸네일을 비율에 맞춰 줄이거나 숨겨 글과 버튼 공간을 확보한다
+	if _tile_thumb_preview != null and is_instance_valid(_tile_thumb_preview):
+		var was_visible: bool = _tile_thumb_preview.visible
+		var was_size: Vector2 = _tile_thumb_preview.custom_minimum_size
+		_tile_thumb_preview.visible = false
+		var text_only_h: float = _tile_body_vbox.get_combined_minimum_size().y
+		var default_thumb_h: float = 58.0 if is_compact else 76.0
+		var sep: float = float(_tile_body_vbox.get_theme_constant("separation"))
+		var thumb_room: float = max_body_h - text_only_h - sep
+		if thumb_room >= 44.0:
+			var target_thumb_h: float = minf(default_thumb_h, floorf(thumb_room))
+			var target_size: Vector2 = Vector2(roundf(target_thumb_h * 1.65), target_thumb_h)
+			_tile_thumb_preview.visible = true
+			if not was_size.is_equal_approx(target_size):
+				_tile_thumb_preview.custom_minimum_size = target_size
+				_tile_thumb_preview.queue_redraw()
+			elif not was_visible:
+				_tile_thumb_preview.queue_redraw()
+		else:
+			_tile_thumb_preview.visible = false
+
+	# 2단계: 썸네일 반영 후 본문 전체가 가용 높이를 넘으면 통합 본문 스크롤 높이를 max_body_h로 정확히 제한한다
+	var total_body_h: float = _tile_body_vbox.get_combined_minimum_size().y
+	var target_scroll_h: float = minf(total_body_h, max_body_h)
+	if not is_equal_approx(_tile_body_scroll.custom_minimum_size.y, target_scroll_h):
+		_tile_body_scroll.custom_minimum_size.y = target_scroll_h
+	_left_panel.reset_size()
+	_fitting_tile_panel = false
 
 
 func _build_right_control_panel() -> void:
@@ -7611,22 +8033,25 @@ func _build_bottom_action_panel() -> void:
 	_bottom_action_panel.offset_right = -PANEL_MARGIN
 	_bottom_action_panel.offset_top = -PANEL_MARGIN
 	_bottom_action_panel.offset_bottom = -PANEL_MARGIN
-	_bottom_action_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_bottom_action_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bottom_action_panel.add_theme_stylebox_override("panel", _create_dock_style())
 	_root_control.add_child(_bottom_action_panel)
 
 	var console_hbox: HBoxContainer = HBoxContainer.new()
 	console_hbox.name = "ConsoleDockHBox"
+	console_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	console_hbox.add_theme_constant_override("separation", 6)
 	_bottom_action_panel.add_child(console_hbox)
 
 	_bottom_actions_panel = PanelContainer.new()
 	_bottom_actions_panel.name = "BottomActionsPanel"
+	_bottom_actions_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bottom_actions_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bottom_actions_panel.add_theme_stylebox_override("panel", _create_inset_style())
 	console_hbox.add_child(_bottom_actions_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_theme_constant_override("separation", 5)
 	_bottom_actions_panel.add_child(vbox)
 
@@ -7658,9 +8083,11 @@ func _build_bottom_action_panel() -> void:
 
 	# 하단 독: 가방 / 행동 카드 배열 / 더 보기 화살표 / 턴 종료
 	_dock_margin = MarginContainer.new() # 카드 위로 올라온 행동력 토큰의 자리
+	_dock_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(_dock_margin)
 	_dock_row = HBoxContainer.new()
 	_dock_row.name = "BottomButtonBar"
+	_dock_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dock_margin.add_child(_dock_row)
 
 	_backpack_button = _create_button("", _on_backpack_button_pressed)
@@ -7674,6 +8101,7 @@ func _build_bottom_action_panel() -> void:
 	_dock_divider.draw.connect(_draw_dock_divider)
 	_action_bar = HBoxContainer.new()
 	_action_bar.name = "ActionCardBar"
+	_action_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_action_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_action_page_button = _create_button("", show_next_action_page)
 	_action_page_button.name = "ActionPageButton"
@@ -7689,7 +8117,7 @@ func _build_bottom_action_panel() -> void:
 	tent_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dock_tent_label = _add_dock_card_content(_dock_tent_button, tent_icon)
 	_dock_tent_label.add_theme_constant_override("line_spacing", -5)
-	# 행동력과 턴 종료를 한 버튼에 둔다.
+	# 행동력 다이아몬드 배지와 황동 턴 종료를 한 버튼에 둔다.
 	_dock_end_turn_button = _create_button("", _on_next_day_pressed)
 	_dock_end_turn_button.name = "DockEndTurnButton"
 	for dock_button: Button in [_backpack_button, _action_page_button, _dock_tent_button, _dock_end_turn_button]:
@@ -7698,16 +8126,51 @@ func _build_bottom_action_panel() -> void:
 	var end_turn_col: VBoxContainer = VBoxContainer.new()
 	end_turn_col.set_anchors_preset(Control.PRESET_FULL_RECT)
 	end_turn_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	end_turn_col.add_theme_constant_override("separation", -4)
+	end_turn_col.add_theme_constant_override("separation", 2)
 	end_turn_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dock_end_turn_button.add_child(end_turn_col)
-	_dock_ap_label = _create_label("4/4 AP", 20, COLOR_TEXT)
-	_dock_end_turn_label = _create_label("턴 종료", 14, COLOR_TEXT)
-	for end_turn_line: Label in [_dock_ap_label, _dock_end_turn_label]:
-		end_turn_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		end_turn_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		end_turn_col.add_child(end_turn_line)
-	_dock_end_turn_button.draw.connect(func() -> void: end_turn_col.modulate.a = 0.55 if _dock_end_turn_button.disabled else 1.0)
+
+	var ap_diamond_pill: PanelContainer = PanelContainer.new()
+	ap_diamond_pill.name = "ApDiamondBadge"
+	ap_diamond_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ap_diamond_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ap_diamond_pill.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(V8_WOOD_DARK, V8_BRASS_GOLD, 2, 10, 8.0, 1.0))
+	end_turn_col.add_child(ap_diamond_pill)
+	var ap_pill_row: HBoxContainer = HBoxContainer.new()
+	ap_pill_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	ap_pill_row.add_theme_constant_override("separation", 5)
+	ap_pill_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ap_diamond_pill.add_child(ap_pill_row)
+	var ap_diamond_glyph: Control = Control.new()
+	ap_diamond_glyph.name = "ApDiamondGlyph"
+	ap_diamond_glyph.custom_minimum_size = Vector2(14.0, 14.0)
+	ap_diamond_glyph.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ap_diamond_glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ap_diamond_glyph.draw.connect(func() -> void:
+		var c: Vector2 = ap_diamond_glyph.size * 0.5
+		var r: float = minf(c.x, c.y) - 0.5
+		var pts: PackedVector2Array = PackedVector2Array([
+			c + Vector2(0.0, -r), c + Vector2(r, 0.0), c + Vector2(0.0, r), c + Vector2(-r, 0.0),
+		])
+		ap_diamond_glyph.draw_colored_polygon(pts, V8_BRASS_GOLD)
+		ap_diamond_glyph.draw_colored_polygon(PackedVector2Array([c + Vector2(0.0, -r * 0.55), c + Vector2(r * 0.55, 0.0), c, c + Vector2(-r * 0.55, 0.0)]), Color("#FFF3B8"))
+		ap_diamond_glyph.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), V8_WOOD_DARK, 1.2, true)
+	)
+	ap_pill_row.add_child(ap_diamond_glyph)
+	_dock_ap_label = _create_label("4/4 AP", 18, V8_PARCHMENT)
+	_dock_ap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dock_ap_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ap_pill_row.add_child(_dock_ap_label)
+
+	_dock_end_turn_label = _create_label("턴 종료", 18, V8_INK)
+	_dock_end_turn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dock_end_turn_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	end_turn_col.add_child(_dock_end_turn_label)
+	_dock_end_turn_button.draw.connect(func() -> void:
+		end_turn_col.modulate.a = 0.55 if _dock_end_turn_button.disabled else 1.0
+		var inner_r: Rect2 = Rect2(Vector2.ZERO, _dock_end_turn_button.size).grow(-5.0)
+		_dock_end_turn_button.draw_rect(inner_r, Color("#FFF4C2", 0.55), false, 1.4)
+	)
 	var sleep_info: Button = _create_alert_mark_button()
 	sleep_info.name = "SleepInfoButton"
 	_dock_end_turn_button.add_child(sleep_info)
@@ -7736,6 +8199,8 @@ func _build_bottom_action_panel() -> void:
 
 	_collect_water_button = _add_action_row("collect_water", _on_collect_water_pressed, "res://art/items/water_bottle.png")
 	_overtime_button = _add_action_row("overtime", _on_overtime_pressed, "res://art/ui/icons/icon_hp.png")
+	_apply_overtime_card_theme(_overtime_button)
+	(_action_rows["overtime"]["name"] as Label).add_theme_color_override("font_color", V8_PARCHMENT)
 	_overtime_button.reparent(_dock_row, false) # 채집을 이어 누르다 잘못 누르지 않게 행동 줄에서 빼 늘 같은 자리에 둔다
 	_dock_row.move_child(_overtime_button, _dock_end_turn_button.get_index()) # 무리하기 다음, 맨 오른쪽이 턴 종료
 	_overtime_button.visible = true
@@ -7810,8 +8275,11 @@ func _add_bag_content(button: Button) -> Array[Label]:
 		["normal", COLOR_LEATHER, COLOR_BRASS], ["hover", COLOR_LEATHER.lightened(0.12), UiThemeB.COLOR_HONEY_GOLD],
 		["pressed", COLOR_LEATHER.darkened(0.2), UiThemeB.COLOR_HONEY_GOLD], ["disabled", COLOR_LEATHER.darkened(0.25), Color(0.47, 0.38, 0.28)],
 	]:
-		var leather: StyleBoxFlat = UiThemeB.create_panel_style(state[1], state[2], 2, 22, 4.0, 4.0)
+		var leather: StyleBoxFlat = UiThemeB.create_panel_style(state[1], state[2], 4, 22, 4.0, 4.0)
 		leather.expand_margin_top = ACTION_TOKEN_OVERHANG # 토큰 자리까지 올라와 행동 카드보다 크다
+		leather.shadow_color = Color(0.14, 0.08, 0.04, 0.34)
+		leather.shadow_size = 5
+		leather.shadow_offset = Vector2(0.0, 3.0)
 		button.add_theme_stylebox_override(state[0], leather)
 	var outer: VBoxContainer = VBoxContainer.new()
 	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -7843,8 +8311,10 @@ func _add_bag_content(button: Button) -> Array[Label]:
 	return [count, name_label]
 
 
-## 가방과 행동 카드 사이의 세로 막대. 위아래 끝과 가운데에 마름모 장식을 단다.
+## 가방과 행동 카드 사이의 세로 막대. 클린 보드 플로팅 독에서는 구분선 장식을 그리지 않는다.
 func _draw_dock_divider() -> void:
+	if style_b_clean_board_layout:
+		return
 	var middle: Vector2 = _dock_divider.size * 0.5
 	var half: float = middle.y - 3.0
 	_dock_divider.draw_line(middle - Vector2(0.0, half), middle + Vector2(0.0, half), COLOR_BRASS, 3.0)
@@ -7977,10 +8447,10 @@ func _layout_action_bar() -> void:
 	if _dock_tent_button.visible:
 		room -= _dock_tent_button.get_combined_minimum_size().x + gap
 	var card_w: float = (_action_rows["forage"]["button"] as Button).custom_minimum_size.x
-	var per_page: int = maxi(1, floori((room + gap) / (card_w + gap)))
+	var per_page: int = mini(ACTION_CARDS_PER_PAGE_MAX, maxi(1, floori((room + gap) / (card_w + gap))))
 	var has_pages: bool = order.size() > per_page
 	if has_pages:
-		per_page = maxi(1, floori((room - _action_page_button.custom_minimum_size.x) / (card_w + gap)))
+		per_page = mini(ACTION_CARDS_PER_PAGE_MAX, maxi(1, floori((room - _action_page_button.custom_minimum_size.x) / (card_w + gap))))
 	var pages: int = maxi(1, ceili(float(order.size()) / float(per_page)))
 	_action_page = _action_page % pages
 	_action_page_button.visible = has_pages
@@ -9096,18 +9566,26 @@ func is_end_turn_highlighted() -> bool:
 	return _dock_ap_tween != null or _dock_end_turn_button.self_modulate == AP_SPENT_TINT
 
 
-## 옆의 세 버튼과 구분되도록 황금 명패를 쓴다.
+## 황동 [턴 종료] 버튼 스타일 (v8 StyleBoxFlat 팔레트: #D4AF37 / #B8904D, 우드 테두리 #5C3E22).
 func _layout_dock_end_turn_button(height: float, font_size: int) -> void:
 	_dock_end_turn_button.custom_minimum_size.y = height
-	_dock_ap_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_size + 4))
-	_dock_end_turn_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(font_size * 0.8)))
-	for state: Array in [["normal", "button_hover", 1.0], ["hover", "button_hover", 1.08], ["pressed", "button_pressed", 1.0], ["disabled", "button_hover", 0.75]]:
-		var style: StyleBoxTexture = _create_menu_slice_style("hud/" + str(state[1]), 0.22, 72.0, 72.0, Vector4(12.0, 4.0, 12.0, 4.0))
-		if style == null:
-			UiThemeB.apply_button_theme(_dock_end_turn_button, &"gold")
-			return
-		style.modulate_color = Color(state[2], state[2], state[2])
-		_dock_end_turn_button.add_theme_stylebox_override(state[0], style)
+	_dock_ap_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_size))
+	_dock_end_turn_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_size + 2))
+	for state: Array in [
+		["normal", V8_BRASS_GOLD, V8_WOOD_DARK],
+		["hover", Color("#E4C452"), V8_WOOD_DARK],
+		["pressed", V8_BRASS, V8_WOOD_DARK],
+		["disabled", Color("#BDAE8E"), Color("#6E5F48")],
+	]:
+		var sb: StyleBoxFlat = UiThemeB.create_panel_style(state[1], state[2], 4, 10, 10.0, 4.0)
+		sb.shadow_color = Color(0.16, 0.09, 0.04, 0.34)
+		sb.shadow_size = 6
+		sb.shadow_offset = Vector2(0.0, 3.0)
+		_dock_end_turn_button.add_theme_stylebox_override(state[0], sb)
+	_dock_end_turn_button.add_theme_color_override("font_color", V8_INK)
+	_dock_end_turn_button.add_theme_color_override("font_hover_color", V8_INK)
+	_dock_end_turn_button.add_theme_color_override("font_pressed_color", V8_INK)
+	_dock_end_turn_button.add_theme_color_override("font_disabled_color", V8_INK_MUTED)
 
 
 func _update_vitals_display(vitals: Dictionary) -> void:
@@ -9609,6 +10087,8 @@ func _set_tile_box_style(legacy_style: StyleBox) -> void:
 
 func update_tile_info(summary: Dictionary) -> void:
 	_focused_tile_summary = summary.duplicate(true)
+	if _tile_thumb_preview != null and is_instance_valid(_tile_thumb_preview):
+		_tile_thumb_preview.queue_redraw()
 	if is_info_popover_open() and _popover_key.begins_with("tile:"):
 		close_info_popover()
 	if not _ui_built or _tile_title_label == null or _tile_status_label == null:
@@ -9778,6 +10258,8 @@ func update_tile_info(summary: Dictionary) -> void:
 		if not _focused_site.is_empty():
 			(_tile_poi_row.get_child(0) as TextureRect).texture = _get_site_icon(coord)
 		_tile_site_scroll.scroll_vertical = 0
+		if _tile_body_scroll != null:
+			_tile_body_scroll.scroll_vertical = 0
 
 	# 3단: 적·좀비·생존자 슬롯 (존재 시에만 노출)
 	if _tile_entity_label != null:
@@ -14515,11 +14997,14 @@ func _sync_board_chrome_for_modals() -> void:
 	var show_full_ribbon: bool = show_board_chrome or not _is_ribbon_reduced()
 	if style_b_clean_board_layout and _top_vitals_ribbon_panel != null:
 		_top_unified_status_box.visible = show_full_ribbon
-		_top_ribbon_divider.visible = show_full_ribbon
+		_top_ribbon_divider.visible = false
 		_console_menu_button.visible = show_full_ribbon
 		_refresh_menu_button()
 		_ribbon_effects_col.visible = show_full_ribbon
-		(_top_ribbon_divider.get_parent().get_child(_ribbon_effects_col.get_index() + 1) as Control).visible = show_full_ribbon
+		if _ribbon_spacer != null and is_instance_valid(_ribbon_spacer):
+			_ribbon_spacer.visible = show_full_ribbon
+		if _effects_badge_panel != null and is_instance_valid(_effects_badge_panel):
+			_effects_badge_panel.visible = _top_vitals_ribbon_panel.visible and show_board_chrome
 		_layout_status_ribbon()
 	if _active_effects_toggle_button != null and is_instance_valid(_active_effects_toggle_button):
 		_active_effects_toggle_button.visible = show_full_ribbon

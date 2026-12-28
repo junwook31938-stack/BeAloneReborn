@@ -86,7 +86,23 @@ const COLOR_PLAYER_OUTER: Color = Color(0.83, 0.68, 0.22, 1.0)
 const COLOR_PLAYER_INNER: Color = Color(0.98, 0.96, 0.91, 1.0)
 
 const BACKDROP_TEXTURE_PATH: String = "res://art/combat/combat_hex_bg.png"
-const COLOR_BOARD_PARCHMENT: Color = Color(0.96, 0.92, 0.84, 1.0)
+const COLOR_BOARD_PARCHMENT: Color = Color("#FAF5E8")
+const COLOR_TABLE_WOOD_BASE: Color = Color("#8C6239")
+const COLOR_TABLE_WOOD_GRAIN: Color = Color("#7C542F")
+const COLOR_TABLE_WOOD_DARK: Color = Color("#5C3E22")
+const COLOR_PARCHMENT_SHADE: Color = Color("#EFE5CD")
+const COLOR_PARCHMENT_BORDER_BRASS: Color = Color("#B8904D")
+const COLOR_PARCHMENT_BORDER_GOLD: Color = Color("#D4AF37")
+# 30도 내려다보는 쿼터뷰 보드판 Y축 압축 비율 (하나의 상수로 관리, 클릭 판정·컬링·연출 공용)
+const VIEW_Y_SCALE: float = 0.78
+const PEDESTAL_GOLD_TOP: Color = Color("#E4C062")
+const PEDESTAL_GOLD_HIGHLIGHT: Color = Color("#F7E29C")
+const PEDESTAL_GOLD_SIDE: Color = Color("#9E7728")
+const PEDESTAL_GOLD_INK: Color = Color("#4B341C")
+const PEDESTAL_RED_TOP: Color = Color("#D4554A")
+const PEDESTAL_RED_HIGHLIGHT: Color = Color("#EC8479")
+const PEDESTAL_RED_SIDE: Color = Color("#8F322B")
+const PEDESTAL_RED_INK: Color = Color("#4A211C")
 const COLOR_RIVER_SEAM_WATER: Color = Color(0.55, 0.71, 0.78, 0.92)
 const COLOR_RIVER_SEAM_BANK: Color = Color(0.85, 0.74, 0.56, 0.85)
 const BRIDGE_PLANKS: int = 9
@@ -147,8 +163,9 @@ const COLOR_ROAD_SURFACE: Color = Color(0.60, 0.54, 0.44, 0.88)
 const COLOR_FOG_RIVER_DOT: Color = Color(0.30, 0.55, 0.68, 0.85)
 const COLOR_FOG_ROAD_DOT: Color = Color(0.62, 0.45, 0.25, 0.85)
 const DEFAULT_DRAG_THRESHOLD_PX: float = 12.0
-# 화면 밖 타일은 그리지 않되, 가장자리에서 이음새·안개 점·말이 잘리지 않게 타일 1칸(세로 지름 = hex_size * 2)만큼 더 그린다
-const VIEW_CULL_MARGIN_IN_HEX_SIZE: float = 2.0
+# 화면 밖 타일은 그리지 않되, 가장자리에서 이음새·안개 점·말이 잘리지 않게 여유를 두고 컬링한다
+const VIEW_CULL_MARGIN_IN_HEX_SIZE: float = 1.02
+const VIEW_CULL_MARGIN_Y_IN_HEX_SIZE: float = 1.01
 const TILE_TEXTURE_DIR: String = "res://art/tiles/"
 const OVERLAY_TEXTURE_DIR: String = "res://art/overlays/"
 const OVERLAY_SHAPES: Array[StringName] = [
@@ -218,6 +235,7 @@ var _tile_variant_count_cache: Dictionary = {}
 var _overlay_texture_cache: Dictionary = {}
 var _overlay_texture_path_cache: Dictionary = {}
 var _board_piece_texture_cache: Dictionary = {}
+var _pedestal_texture_cache: Dictionary = {}
 # 화면이 없는 테스트에서는 연출 없이 바로 도착한다. '연출 줄이기'를 켜도 끈다.
 var motion_enabled: bool = DisplayServer.get_name() != "headless":
 	set(value):
@@ -492,7 +510,7 @@ func center_on_player() -> Vector2:
 	elif follow_player:
 		_pan_offset = Vector2.ZERO
 	else:
-		_pan_offset = -HexGrid.axial_to_pixel(grid.player_coord, hex_size)
+		_pan_offset = -axial_to_view_pixel(grid.player_coord, hex_size)
 	queue_redraw()
 	return _pan_offset
 
@@ -515,7 +533,7 @@ func animate_enemy_moves(moved: Array) -> void:
 			from = to # 시야 밖에서 들어와 덫을 밟은 적은 그 칸에서 흔들리는 모습만 보인다
 		var entity: Dictionary = entry["entity"]
 		var enemy_type: String = str(entity.get("type", "zombie"))
-		_get_motion().add_piece(from, to, _load_board_piece_texture(_resolve_enemy_board_piece_path(enemy_type)), _load_board_piece_texture(_resolve_enemy_board_ring_path(str(entity.get("threat", "")), enemy_type)), hex_size * ENEMY_PIECE_SCALE, false, trap)
+		_get_motion().add_piece(from, to, _load_board_piece_texture(_resolve_enemy_board_piece_path(enemy_type)), _get_pedestal_texture(false), hex_size * ENEMY_PIECE_SCALE, false, trap)
 	_announce_motion()
 
 
@@ -553,7 +571,7 @@ func _update_cold_look() -> void:
 		_snow_atlas = null
 	elif _snow_atlas == null:
 		_snow_atlas = load(ColdLook.SNOW_ATLAS_PATH)
-		_snow_uvs = _build_hex_uvs(HexGrid.get_hex_corners(Vector2.ZERO, 1.0), Vector2.ZERO, 1.0)
+		_snow_uvs = _build_hex_uvs(get_view_hex_corners(Vector2.ZERO, 1.0), Vector2.ZERO, 1.0)
 	if not is_inside_tree() or (_cold_look == null and _cold_phase == ColdLook.Phase.NONE and not is_freezing):
 		return
 	if _cold_look == null:
@@ -642,7 +660,7 @@ func _animate_player_move(from: Vector2i, to: Vector2i) -> void:
 	if _is_walking and _motion != null and _motion.extend_player_move(to):
 		return
 	finish_motion()
-	_get_motion().add_piece(from, to, _load_board_piece_texture(PLAYER_PIECE_PATH), _load_board_piece_texture(PLAYER_RING_PATH), hex_size * PLAYER_PIECE_SCALE, true)
+	_get_motion().add_piece(from, to, _load_board_piece_texture(PLAYER_PIECE_PATH), _get_pedestal_texture(true), hex_size * PLAYER_PIECE_SCALE, true)
 	_announce_motion()
 
 
@@ -687,7 +705,7 @@ func _start_walk(target: Vector2i) -> bool:
 	_is_walking = false
 	if steps > 1 and not follow_player:
 		_stop_focus_tween()
-		_pan_smoothly_to(-HexGrid.axial_to_pixel(grid.player_coord, hex_size), maxf(PAN_SEC, _motion.get_player_move_sec() if _motion != null else 0.0))
+		_pan_smoothly_to(-axial_to_view_pixel(grid.player_coord, hex_size), maxf(PAN_SEC, _motion.get_player_move_sec() if _motion != null else 0.0))
 	if not reason.is_empty():
 		walk_stopped.emit(reason)
 	return steps > 0
@@ -740,7 +758,7 @@ func focus_coord(coord: Vector2i) -> bool:
 	_has_selected_coord = true
 	_selected_coord = coord
 	tile_selected.emit(get_tile_summary(coord))
-	var target: Vector2 = -HexGrid.axial_to_pixel(coord - (grid.player_coord if follow_player else Vector2i.ZERO), hex_size)
+	var target: Vector2 = -axial_to_view_pixel(coord - (grid.player_coord if follow_player else Vector2i.ZERO), hex_size)
 	_pan_smoothly_to(target)
 	return true
 
@@ -775,8 +793,25 @@ func get_map_origin() -> Vector2:
 	if center_on_viewport and is_inside_tree():
 		base_origin = get_viewport_rect().size * 0.5
 	if follow_player and grid != null:
-		return base_origin - HexGrid.axial_to_pixel(grid.player_coord, hex_size) + _pan_offset
+		return base_origin - axial_to_view_pixel(grid.player_coord, hex_size) + _pan_offset
 	return base_origin + _pan_offset
+
+
+## 30도 쿼터뷰 보드판 투영: pointy-top 축 좌표 논리는 유지하고 화면 Y축만 VIEW_Y_SCALE로 압축한다.
+func axial_to_view_pixel(coord: Vector2i, radius: float = hex_size) -> Vector2:
+	var p: Vector2 = HexGrid.axial_to_pixel(coord, radius)
+	return Vector2(p.x, p.y * VIEW_Y_SCALE)
+
+
+func view_pixel_to_axial(pixel: Vector2, radius: float = hex_size) -> Vector2i:
+	return HexGrid.pixel_to_axial(Vector2(pixel.x, pixel.y / VIEW_Y_SCALE), radius)
+
+
+func get_view_hex_corners(center: Vector2, radius: float) -> PackedVector2Array:
+	var corners: PackedVector2Array = HexGrid.get_hex_corners(Vector2.ZERO, radius)
+	for i: int in range(corners.size()):
+		corners[i] = center + Vector2(corners[i].x, corners[i].y * VIEW_Y_SCALE)
+	return corners
 
 
 ## 화면(여유 1칸 포함)에 걸치는 타일만 원래 그리기 순서대로 반환한다. 씬 트리 밖에서는 화면 크기를 알 수 없어 전체를 반환한다.
@@ -791,21 +826,23 @@ func get_visible_tile_coords() -> Array[Vector2i]:
 
 
 func _filter_coords_in_view(coords: Array[Vector2i], view_rect: Rect2) -> Array[Vector2i]:
-	var draw_rect_px: Rect2 = view_rect.grow(hex_size * VIEW_CULL_MARGIN_IN_HEX_SIZE)
+	var margin_x: float = hex_size * VIEW_CULL_MARGIN_IN_HEX_SIZE
+	var margin_y: float = hex_size * VIEW_CULL_MARGIN_Y_IN_HEX_SIZE
+	var draw_rect_px: Rect2 = view_rect.grow_individual(margin_x, margin_y, margin_x, margin_y)
 	draw_rect_px.position -= get_map_origin()
 	var visible_coords: Array[Vector2i] = []
 	for coord: Vector2i in coords:
-		if draw_rect_px.has_point(HexGrid.axial_to_pixel(coord, hex_size)):
+		if draw_rect_px.has_point(axial_to_view_pixel(coord, hex_size)):
 			visible_coords.append(coord)
 	return visible_coords
 
 
 func pixel_to_coord(local_position: Vector2) -> Vector2i:
-	return HexGrid.pixel_to_axial(local_position - get_map_origin(), hex_size)
+	return view_pixel_to_axial(local_position - get_map_origin(), hex_size)
 
 
 func coord_to_pixel(coord: Vector2i) -> Vector2:
-	return get_map_origin() + HexGrid.axial_to_pixel(coord, hex_size)
+	return get_map_origin() + axial_to_view_pixel(coord, hex_size)
 
 
 func handle_pointer_press(local_pos: Vector2) -> void:
@@ -934,14 +971,68 @@ func _draw_tabletop_board_backdrop() -> void:
 	if vp.x <= 10.0 or vp.y <= 10.0:
 		return
 
-	# 전투 화면과 같은 헥스 양피지를 비율을 지켜 화면 전체에 채운다. 그림이 없으면 양피지 단색으로 둔다.
-	draw_rect(Rect2(Vector2.ZERO, vp), COLOR_BOARD_PARCHMENT, true)
+	# 1) 따뜻한 나무 테이블 바탕 + 은은한 가로 나뭇결
+	draw_rect(Rect2(Vector2.ZERO, vp), COLOR_TABLE_WOOD_BASE, true)
+	var plank_step: float = maxf(36.0, vp.y / 14.0)
+	var y_line: float = plank_step
+	var plank_idx: int = 0
+	while y_line < vp.y:
+		var band_col: Color = Color(COLOR_TABLE_WOOD_GRAIN, 0.22 if plank_idx % 2 == 0 else 0.12)
+		draw_rect(Rect2(0.0, y_line - plank_step, vp.x, plank_step * 0.48), band_col, true)
+		draw_line(Vector2(0.0, y_line), Vector2(vp.x, y_line), Color(COLOR_TABLE_WOOD_DARK, 0.22), 1.2)
+		y_line += plank_step
+		plank_idx += 1
+
+	# 2) 나무 테이블 위 크림색 양피지 맵 보드 + 이중 황동/우드 테두리
+	var wood_margin: float = clampf(minf(vp.x, vp.y) * 0.022, 12.0, 22.0)
+	var paper_rect: Rect2 = Rect2(Vector2(wood_margin, wood_margin), vp - Vector2(wood_margin * 2.0, wood_margin * 2.0))
+	draw_rect(Rect2(paper_rect.position + Vector2(3.0, 5.0), paper_rect.size), Color(0.14, 0.08, 0.04, 0.34), true)
+	draw_rect(paper_rect, COLOR_BOARD_PARCHMENT, true)
+
+	# 양피지 가장자리 따뜻한 음영 띠
+	var shade_w: float = clampf(minf(vp.x, vp.y) * 0.028, 12.0, 26.0)
+	var shade_col: Color = Color(COLOR_PARCHMENT_SHADE, 0.62)
+	draw_rect(Rect2(paper_rect.position, Vector2(paper_rect.size.x, shade_w)), shade_col, true)
+	draw_rect(Rect2(Vector2(paper_rect.position.x, paper_rect.end.y - shade_w), Vector2(paper_rect.size.x, shade_w)), shade_col, true)
+	draw_rect(Rect2(paper_rect.position, Vector2(shade_w, paper_rect.size.y)), shade_col, true)
+	draw_rect(Rect2(Vector2(paper_rect.end.x - shade_w, paper_rect.position.y), Vector2(shade_w, paper_rect.size.y)), shade_col, true)
+
+	# 기존 종이 질감 텍스처가 있으면 은은하게 얹어 크림 양피지 색감을 살린다
 	if _backdrop_texture == null and ResourceLoader.exists(BACKDROP_TEXTURE_PATH):
 		_backdrop_texture = load(BACKDROP_TEXTURE_PATH) as Texture2D
 	if _backdrop_texture != null:
 		var tex_size: Vector2 = _backdrop_texture.get_size()
-		var source_size: Vector2 = vp / maxf(vp.x / tex_size.x, vp.y / tex_size.y)
-		draw_texture_rect_region(_backdrop_texture, Rect2(Vector2.ZERO, vp), Rect2((tex_size - source_size) * 0.5, source_size))
+		var source_size: Vector2 = paper_rect.size / maxf(paper_rect.size.x / tex_size.x, paper_rect.size.y / tex_size.y)
+		draw_texture_rect_region(_backdrop_texture, paper_rect, Rect2((tex_size - source_size) * 0.5, source_size), Color(1.0, 1.0, 1.0, 0.14))
+
+	# 외곽 우드 테두리 + 안쪽 얇은 황동 테두리 + 네 모서리 장식
+	draw_rect(paper_rect, COLOR_TABLE_WOOD_DARK, false, 3.0)
+	var inner_rect: Rect2 = paper_rect.grow(-8.0)
+	draw_rect(inner_rect, Color(COLOR_PARCHMENT_BORDER_BRASS, 0.68), false, 1.5)
+	_draw_parchment_corner_ornaments(inner_rect)
+
+
+func _draw_parchment_corner_ornaments(rect: Rect2) -> void:
+	var arm: float = 28.0
+	var line_col: Color = Color(COLOR_PARCHMENT_BORDER_BRASS, 0.58)
+	var leaf_col: Color = Color(COLOR_PARCHMENT_BORDER_BRASS, 0.44)
+	var corners: Array[Array] = [
+		[rect.position, Vector2(1.0, 0.0), Vector2(0.0, 1.0)],
+		[Vector2(rect.end.x, rect.position.y), Vector2(-1.0, 0.0), Vector2(0.0, 1.0)],
+		[Vector2(rect.position.x, rect.end.y), Vector2(1.0, 0.0), Vector2(0.0, -1.0)],
+		[rect.end, Vector2(-1.0, 0.0), Vector2(0.0, -1.0)],
+	]
+	for c: Array in corners:
+		var pt: Vector2 = c[0] as Vector2
+		var dx: Vector2 = c[1] as Vector2
+		var dy: Vector2 = c[2] as Vector2
+		var inset_pt: Vector2 = pt + (dx + dy) * 5.0
+		draw_line(inset_pt, inset_pt + dx * arm, line_col, 1.4, true)
+		draw_line(inset_pt, inset_pt + dy * arm, line_col, 1.4, true)
+		var diag: Vector2 = (dx + dy).normalized()
+		draw_circle(inset_pt + diag * 6.0, 2.5, leaf_col)
+		draw_circle(inset_pt + dx * (arm * 0.65) + dy * 4.5, 2.2, leaf_col)
+		draw_circle(inset_pt + dy * (arm * 0.65) + dx * 4.5, 2.2, leaf_col)
 
 
 func _draw() -> void:
@@ -952,19 +1043,27 @@ func _draw() -> void:
 		return
 
 	var origin: Vector2 = get_map_origin()
-	var coords: Array[Vector2i] = get_visible_tile_coords()
+	var coords: Array[Vector2i] = get_visible_tile_coords().duplicate()
+	# 화면 Y 오름차순(동률 시 X 오름차순)으로 타일을 정렬해 30도 쿼터뷰 겹침을 자연스럽게 유지한다.
+	coords.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var pa: Vector2 = axial_to_view_pixel(a, hex_size)
+		var pb: Vector2 = axial_to_view_pixel(b, hex_size)
+		if not is_equal_approx(pa.y, pb.y):
+			return pa.y < pb.y
+		return pa.x < pb.x
+	)
 
 	var font: Font = ThemeDB.fallback_font
 	var font_size: int = maxi(10, int(roundf(hex_size * 0.24)))
 	var tile_cache: Array[Dictionary] = []
 
-	# Pass 1: 빈틈없이 맞닿는 지형 베이스 타일 + 은은한 공용 헥스 경계선
+	# Pass 1: 빈틈없이 맞닿는 지형 베이스 타일 + 은은한 공용 헥스 경계선 (Y-Sort 오름차순)
 	var fill_radius: float = hex_size + 0.75
 	for coord: Vector2i in coords:
 		var spec: Dictionary = _get_tile_draw_spec(coord)
-		var center: Vector2 = origin + HexGrid.axial_to_pixel(coord, hex_size)
-		var fill_corners: PackedVector2Array = HexGrid.get_hex_corners(center, fill_radius)
-		var grid_corners: PackedVector2Array = HexGrid.get_hex_corners(center, hex_size)
+		var center: Vector2 = origin + axial_to_view_pixel(coord, hex_size)
+		var fill_corners: PackedVector2Array = get_view_hex_corners(center, fill_radius)
+		var grid_corners: PackedVector2Array = get_view_hex_corners(center, hex_size)
 		var visibility: HexGrid.VisibilityState = int(spec.get("visibility", HexGrid.VisibilityState.UNEXPLORED)) as HexGrid.VisibilityState
 		var fill_color: Color = Color(spec.get("fill_color", COLOR_UNEXPLORED))
 
@@ -997,7 +1096,7 @@ func _draw() -> void:
 
 	_draw_snow_cover(tile_cache)
 
-	# Pass 2: 연속 강물 및 평지 도로 오버레이 (변마다 이음새 1회 → 타일마다 조각 합성 → 미발견 구간 표시)
+	# Pass 2: 연속 강물 및 평지 도로·다리 오버레이 (이미 Y 오름차순)
 	for item: Dictionary in tile_cache:
 		var seam_spec: Dictionary = item["spec"] as Dictionary
 		var seam_visible: bool = int(item["visibility"]) == HexGrid.VisibilityState.VISIBLE
@@ -1027,7 +1126,8 @@ func _draw() -> void:
 	if not _is_dragging and (_focus_tween == null or not _focus_tween.is_running()):
 		_move_range = {} if is_motion_playing() else grid.get_move_range(_game_state)
 
-	# Pass 3: Fog of War · 특수 테두리(이동 가능/차단) · 마커 · 라벨
+	# Pass 3: Fog of War · 통행 불가 해치 · 특수 테두리 · 지면 경로/흔적/화살표
+	var y_sort_items: Array[Dictionary] = []
 	for item: Dictionary in tile_cache:
 		var coord: Vector2i = item["coord"] as Vector2i
 		var spec: Dictionary = item["spec"] as Dictionary
@@ -1060,10 +1160,14 @@ func _draw() -> void:
 			var border_width: float = float(spec.get("border_width", 1.5))
 			draw_polyline(_close_polygon(grid_corners), border_color, border_width, true)
 
-		# 위험도·이벤트 징후 마커 (가시/탐사 구분, Fog 시 은은하게 감쇠)
+		# POI 미니어처·이벤트 토큰·마커는 Pass 4 Y-Sort 큐에 등록한다
 		if visibility != HexGrid.VisibilityState.UNEXPLORED:
 			var marker_alpha: float = 1.0 if visibility == HexGrid.VisibilityState.VISIBLE else 0.52
-			_draw_tile_markers(coord, center, visibility, marker_alpha, font, font_size)
+			y_sort_items.append({
+				"y": center.y,
+				"order": 10,
+				"draw": _draw_tile_markers.bind(coord, center, visibility, marker_alpha, font, font_size),
+			})
 
 		if show_tile_labels and font != null and visibility != HexGrid.VisibilityState.UNEXPLORED:
 			var label: String = _get_tile_label_text(coord)
@@ -1073,7 +1177,7 @@ func _draw() -> void:
 				else Color(0.36, 0.29, 0.20, 0.65)
 			)
 			var is_player_tile: bool = bool(spec.get("is_player_tile", false))
-			var label_y_offset: float = hex_size * 0.58 if is_player_tile else font_size * 0.35
+			var label_y_offset: float = hex_size * 0.48 if is_player_tile else font_size * 0.35
 			draw_string(
 				font,
 				center + Vector2(-hex_size * 0.45, label_y_offset),
@@ -1088,45 +1192,60 @@ func _draw() -> void:
 
 	# 선택한 칸은 주황 테두리 안쪽에 흰 링으로 표시한다. 캐릭터가 선 칸은 말이 있어 따로 두르지 않는다
 	if _has_selected_coord and _selected_coord != grid.player_coord and grid.has_tile(_selected_coord):
-		var sel_center: Vector2 = origin + HexGrid.axial_to_pixel(_selected_coord, hex_size)
-		var sel_corners: PackedVector2Array = HexGrid.get_hex_corners(sel_center, hex_size * 0.86)
+		var sel_center: Vector2 = origin + axial_to_view_pixel(_selected_coord, hex_size)
+		var sel_corners: PackedVector2Array = get_view_hex_corners(sel_center, hex_size * 0.86)
 		draw_polyline(_close_polygon(sel_corners), COLOR_BORDER_SELECTED_EDGE, 5.0, true)
 		draw_polyline(_close_polygon(sel_corners), COLOR_BORDER_SELECTED, 3.0, true)
 
-	_update_golden_glint()
-
 	_draw_move_path(origin)
-	_draw_animal_trail(origin)
 	_draw_danger_traces(origin)
-	_draw_sightings(origin)
+	_collect_animal_trail(origin, y_sort_items)
+	_collect_sightings(origin, y_sort_items)
 
-	# GDD v0.3.6: 좀비·약탈꾼 예상 이동경로 화살표 및 적 미니어처 말 렌더링 (가시 타일만)
-	_draw_enemy_expected_paths(origin, font, font_size)
-	_draw_noise_alert(origin)
+	# GDD v0.3.6: 좀비·약탈꾼 예상 이동경로 화살표는 바닥 레이어에, 적 미니어처 말은 Y-Sort 큐에 등록한다
+	_draw_enemy_expected_paths(origin, font, font_size, y_sort_items)
+	_draw_noise_alert(origin, y_sort_items)
 
-	# 시안 B 플레이어 미니어처 말 (황금 베이스 링 + 생존자 피규어)
+	# 플레이어 미니어처 말 및 동료 말도 Y-Sort 큐에 등록한다
 	_status_hits.clear()
 	if grid.has_tile(grid.player_coord) and not (is_motion_playing() and _motion.hides_player()):
-		var player_pos: Vector2 = origin + HexGrid.axial_to_pixel(grid.player_coord, hex_size)
+		var player_pos: Vector2 = origin + axial_to_view_pixel(grid.player_coord, hex_size)
 		var marks: Array[StringName] = grid.get_status_marks(grid.player_coord)
 		var is_hidden: bool = marks.has(&"hidden") or marks.has(&"smoke")
-		var p_piece_tex: Texture2D = _load_board_piece_texture(PLAYER_PIECE_PATH)
-		var p_ring_tex: Texture2D = _load_board_piece_texture(PLAYER_RING_PATH)
-		_draw_companions(player_pos)
-		if p_piece_tex != null:
-			_draw_board_miniature_piece(player_pos, p_piece_tex, p_ring_tex, hex_size * PLAYER_PIECE_SCALE, HIDDEN_PIECE_ALPHA if is_hidden else 1.0)
-		else:
-			draw_circle(player_pos + Vector2(2.0, 4.0), hex_size * 0.28, COLOR_PLAYER_HALO)
-			draw_circle(player_pos, hex_size * 0.27, COLOR_PLAYER_OUTER)
-			draw_arc(player_pos, hex_size * 0.27, 0.0, TAU, 24, Color(0.42, 0.28, 0.12, 0.92), 1.8, true)
-			draw_circle(player_pos + Vector2(0.0, -hex_size * 0.04), hex_size * 0.15, COLOR_PLAYER_INNER)
-			draw_arc(player_pos + Vector2(0.0, -hex_size * 0.04), hex_size * 0.15, 0.0, TAU, 20, Color(0.38, 0.26, 0.14, 0.85), 1.4, true)
-		if is_hidden:
-			_draw_foot_grass(player_pos)
-		_draw_status_marks(player_pos, marks)
+		_collect_companions(player_pos, y_sort_items)
+		y_sort_items.append({
+			"y": player_pos.y,
+			"order": 35,
+			"draw": func() -> void:
+				var p_piece_tex: Texture2D = _load_board_piece_texture(PLAYER_PIECE_PATH)
+				if p_piece_tex != null:
+					_draw_board_miniature_piece(player_pos, p_piece_tex, null, hex_size * PLAYER_PIECE_SCALE, HIDDEN_PIECE_ALPHA if is_hidden else 1.0, true, true)
+				else:
+					_draw_piece_ground_shadow(player_pos, hex_size * 0.34, HIDDEN_PIECE_ALPHA if is_hidden else 1.0)
+					_draw_piece_pedestal(player_pos, hex_size * 0.32, true, HIDDEN_PIECE_ALPHA if is_hidden else 1.0)
+					draw_circle(player_pos + Vector2(0.0, -hex_size * 0.08), hex_size * 0.15, COLOR_PLAYER_INNER)
+					draw_arc(player_pos + Vector2(0.0, -hex_size * 0.08), hex_size * 0.15, 0.0, TAU, 20, Color(0.38, 0.26, 0.14, 0.85), 1.4, true)
+				if is_hidden:
+					_draw_foot_grass(player_pos)
+				_draw_status_marks(player_pos, marks)
+		})
+
+	# Pass 4: POI 미니어처·이벤트 토큰·유닛 말을 화면 Y 오름차순(Y-Sort)으로 그린다
+	y_sort_items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ay: float = float(a["y"])
+		var by: float = float(b["y"])
+		if not is_equal_approx(ay, by):
+			return ay < by
+		return int(a["order"]) < int(b["order"])
+	)
+	for sort_item: Dictionary in y_sort_items:
+		(sort_item["draw"] as Callable).call()
+
+	_update_golden_glint()
+
 	# 이동하려고 고른 칸에도 같은 아이콘을 보여 준다
 	if _has_selected_coord and _selected_coord != grid.player_coord and grid.has_tile(_selected_coord):
-		_draw_status_marks(origin + HexGrid.axial_to_pixel(_selected_coord, hex_size), grid.get_status_marks(_selected_coord))
+		_draw_status_marks(origin + axial_to_view_pixel(_selected_coord, hex_size), grid.get_status_marks(_selected_coord))
 
 	if show_legend and font != null and is_inside_tree():
 		_draw_compact_legend(font)
@@ -1182,7 +1301,7 @@ func get_rendered_enemy_path_specs() -> Array[Dictionary]:
 		var points: PackedVector2Array = PackedVector2Array()
 		for c_v: Variant in path_coords:
 			if c_v is Vector2i:
-				points.append(origin + HexGrid.axial_to_pixel(c_v as Vector2i, hex_size))
+				points.append(origin + axial_to_view_pixel(c_v as Vector2i, hex_size))
 		if points.size() < 2:
 			continue
 		specs.append({
@@ -1197,26 +1316,33 @@ func get_rendered_enemy_path_specs() -> Array[Dictionary]:
 
 
 ## 소리가 난 칸의 물결 링(흔적을 따라온 적이면 없음) + 적이 있는 방향 화살표. 흔적을 따라온 적의 정확한 위치는 드러내지 않지만, 몰려오는 좀비는 시야 밖이어도 옅게 보여 준다.
-func _draw_noise_alert(origin: Vector2) -> void:
+func _draw_noise_alert(origin: Vector2, y_sort_items: Array[Dictionary]) -> void:
 	if grid == null or not grid.noise_alert.has("source"):
 		return
-	var center: Vector2 = origin + HexGrid.axial_to_pixel(grid.noise_alert["source"] as Vector2i, hex_size)
+	var center: Vector2 = origin + axial_to_view_pixel(grid.noise_alert["source"] as Vector2i, hex_size)
 	for ring_i: int in range(3 if bool(grid.noise_alert.get("is_noise", false)) else 0):
 		var radius: float = hex_size * (0.72 + 0.26 * float(ring_i))
 		var fade: float = 0.85 - 0.24 * float(ring_i)
-		draw_arc(center, radius, 0.0, TAU, 48, Color(1.0, 0.97, 0.86, fade * 0.8), 4.5, true)
-		draw_arc(center, radius, 0.0, TAU, 48, Color(COLOR_NOISE_ALERT, fade), 2.2, true)
+		draw_set_transform(center, 0.0, Vector2(1.0, VIEW_Y_SCALE))
+		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 48, Color(1.0, 0.97, 0.86, fade * 0.8), 4.5, true)
+		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 48, Color(COLOR_NOISE_ALERT, fade), 2.2, true)
+		draw_set_transform(Vector2.ZERO)
 	if grid.noise_alert.has("swarm"):
 		for coord: Vector2i in grid.noise_alert["swarm"]:
 			var ent: Dictionary = grid.get_hostile_entity_at(coord)
 			if ent.is_empty():
 				continue
+			var enemy_pos: Vector2 = origin + axial_to_view_pixel(coord, hex_size)
 			if grid.get_visibility(coord) != HexGrid.VisibilityState.VISIBLE and not (is_motion_playing() and _motion.hides_enemy(coord)):
 				var type: String = str(ent.get("type", "zombie"))
-				_draw_board_miniature_piece(origin + HexGrid.axial_to_pixel(coord, hex_size), _load_board_piece_texture(_resolve_enemy_board_piece_path(type)), _load_board_piece_texture(_resolve_enemy_board_ring_path(str(ent.get("threat", "")), type)), hex_size * ENEMY_PIECE_SCALE, SWARM_HIDDEN_ALPHA)
-			_draw_approach_arrow(center, origin + HexGrid.axial_to_pixel(coord, hex_size) - center)
+				y_sort_items.append({
+					"y": enemy_pos.y,
+					"order": 24,
+					"draw": _draw_board_miniature_piece.bind(enemy_pos, _load_board_piece_texture(_resolve_enemy_board_piece_path(type)), null, hex_size * ENEMY_PIECE_SCALE, SWARM_HIDDEN_ALPHA, false, true),
+				})
+			_draw_approach_arrow(center, enemy_pos - center)
 	elif grid.noise_alert.has("enemy") and not grid.get_hostile_entity_at(grid.noise_alert["enemy"] as Vector2i).is_empty():
-		_draw_approach_arrow(center, origin + HexGrid.axial_to_pixel(grid.noise_alert["enemy"] as Vector2i, hex_size) - center)
+		_draw_approach_arrow(center, origin + axial_to_view_pixel(grid.noise_alert["enemy"] as Vector2i, hex_size) - center)
 
 
 ## 화살표 2개를 겹쳐 toward 쪽의 적이 center로 다가오는 방향을 나타낸다.
@@ -1233,7 +1359,144 @@ func _draw_approach_arrow(center: Vector2, toward: Vector2) -> void:
 		draw_polyline(PackedVector2Array([arrow[0], arrow[1], arrow[2], arrow[3], arrow[0]]), Color(1.0, 0.97, 0.86, 0.9), 1.4, true)
 
 
-func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> void:
+## 유닛의 2칸 이동 경로를 붉은 점선 곡선 화살표로 그리는 헬퍼 (축 좌표 버전).
+func draw_two_step_curved_arrow(
+	from_coord: Vector2i,
+	mid_coord: Vector2i,
+	to_coord: Vector2i,
+	color: Color = COLOR_ENEMY_PATH_CHASE
+) -> void:
+	var origin: Vector2 = get_map_origin()
+	var pts: PackedVector2Array = PackedVector2Array([
+		origin + axial_to_view_pixel(from_coord, hex_size),
+		origin + axial_to_view_pixel(mid_coord, hex_size),
+		origin + axial_to_view_pixel(to_coord, hex_size),
+	])
+	draw_unit_curved_dashed_path(pts, color)
+
+
+## 유닛의 이동 경로(1칸·2칸 이상)를 아치형 점선 곡선 화살표로 그린다.
+func draw_unit_curved_dashed_path(
+	points: PackedVector2Array,
+	color: Color = COLOR_ENEMY_PATH_CHASE,
+	width: float = -1.0
+) -> void:
+	if points.size() < 2:
+		return
+	var shaft_w: float = width if width > 0.0 else maxf(2.6, hex_size * 0.068)
+	var head_len: float = maxf(9.5, hex_size * 0.23)
+	var head_half_w: float = maxf(5.2, hex_size * 0.135)
+	var shadow_col: Color = Color(0.16, 0.08, 0.05, 0.55)
+	var p_start: Vector2 = points[0]
+	var p_end: Vector2 = points[points.size() - 1]
+	var chord: Vector2 = p_end - p_start
+	var chord_len: float = chord.length()
+	if chord_len < 6.0:
+		return
+
+	# 제어점: 2칸 경로면 중간 칸을 자연스럽게 경유하며 살짝 아치형으로 띄우고, 1칸이면 위로 아치를 만든다.
+	var ctrl: Vector2
+	if points.size() >= 3:
+		var mid: Vector2 = points[points.size() / 2]
+		ctrl = mid * 1.4 - (p_start + p_end) * 0.2 + Vector2(0.0, -hex_size * 0.28)
+	else:
+		ctrl = (p_start + p_end) * 0.5 + Vector2(0.0, -maxf(hex_size * 0.26, chord_len * 0.18))
+
+	var curve: PackedVector2Array = _sample_quad_bezier(p_start, ctrl, p_end, 28)
+	# 출발·도착 말과 겹치지 않도록 양 끝을 소폭 트림한다.
+	var trimmed: PackedVector2Array = _trim_polyline(curve, hex_size * 0.24, hex_size * 0.22)
+	if trimmed.size() < 2:
+		return
+
+	var tip_pt: Vector2 = trimmed[trimmed.size() - 1]
+	var prev_pt: Vector2 = trimmed[trimmed.size() - 2]
+	var tip_dir: Vector2 = (tip_pt - prev_pt).normalized()
+	if tip_dir.length_squared() < 0.001:
+		tip_dir = chord / chord_len
+	var dash_curve: PackedVector2Array = _trim_polyline(trimmed, 0.0, head_len * 0.60)
+	if dash_curve.size() >= 2:
+		_draw_dashed_polyline(dash_curve, shadow_col, shaft_w + 1.6, hex_size * 0.18, hex_size * 0.12, Vector2(1.0, 1.5))
+		_draw_dashed_polyline(dash_curve, color, shaft_w, hex_size * 0.18, hex_size * 0.12, Vector2.ZERO)
+
+	# 끝점 화살촉
+	var perp: Vector2 = Vector2(-tip_dir.y, tip_dir.x)
+	var base_center: Vector2 = tip_pt - tip_dir * head_len
+	var tri_shadow: PackedVector2Array = PackedVector2Array([
+		tip_pt + Vector2(1.0, 1.5),
+		base_center + perp * head_half_w + Vector2(1.0, 1.5),
+		base_center - perp * head_half_w + Vector2(1.0, 1.5),
+	])
+	var tri: PackedVector2Array = PackedVector2Array([
+		tip_pt,
+		base_center + perp * head_half_w,
+		base_center - perp * head_half_w,
+	])
+	draw_colored_polygon(tri_shadow, shadow_col)
+	draw_colored_polygon(tri, color)
+
+
+func _trim_polyline(pts: PackedVector2Array, trim_start: float, trim_end: float) -> PackedVector2Array:
+	if pts.size() < 2:
+		return PackedVector2Array()
+	var cum: PackedFloat32Array = PackedFloat32Array([0.0])
+	var total: float = 0.0
+	for i: int in range(1, pts.size()):
+		total += pts[i - 1].distance_to(pts[i])
+		cum.append(total)
+	var d_from: float = trim_start
+	var d_to: float = total - trim_end
+	if d_to <= d_from + 2.0:
+		return PackedVector2Array()
+	var out: PackedVector2Array = PackedVector2Array()
+	out.append(_sample_polyline_at_distance(pts, cum, d_from))
+	for i: int in range(1, pts.size() - 1):
+		if cum[i] > d_from and cum[i] < d_to:
+			out.append(pts[i])
+	out.append(_sample_polyline_at_distance(pts, cum, d_to))
+	return out
+
+
+func _sample_polyline_at_distance(pts: PackedVector2Array, cum: PackedFloat32Array, dist: float) -> Vector2:
+	if dist <= 0.0:
+		return pts[0]
+	for i: int in range(1, pts.size()):
+		if cum[i] >= dist:
+			var seg: float = maxf(0.0001, cum[i] - cum[i - 1])
+			return pts[i - 1].lerp(pts[i], (dist - cum[i - 1]) / seg)
+	return pts[pts.size() - 1]
+
+
+func _draw_dashed_polyline(
+	pts: PackedVector2Array,
+	color: Color,
+	width: float,
+	dash_len: float,
+	gap_len: float,
+	offset: Vector2 = Vector2.ZERO
+) -> void:
+	if pts.size() < 2:
+		return
+	var cum: PackedFloat32Array = PackedFloat32Array([0.0])
+	var total: float = 0.0
+	for i: int in range(1, pts.size()):
+		total += pts[i - 1].distance_to(pts[i])
+		cum.append(total)
+	var period: float = maxf(4.0, dash_len + gap_len)
+	var d: float = 0.0
+	while d < total:
+		var seg_end: float = minf(total, d + dash_len)
+		if seg_end - d > 1.5:
+			var seg_pts: PackedVector2Array = PackedVector2Array()
+			seg_pts.append(_sample_polyline_at_distance(pts, cum, d) + offset)
+			for i: int in range(1, pts.size() - 1):
+				if cum[i] > d and cum[i] < seg_end:
+					seg_pts.append(pts[i] + offset)
+			seg_pts.append(_sample_polyline_at_distance(pts, cum, seg_end) + offset)
+			draw_polyline(seg_pts, color, width, true)
+		d += period
+
+
+func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int, y_sort_items: Array[Dictionary]) -> void:
 	if grid == null:
 		return
 	var specs: Array[Dictionary] = get_rendered_enemy_path_specs()
@@ -1244,54 +1507,26 @@ func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> 
 		var detects: bool = bool(spec.get("detects_player", false))
 		var arrow_col: Color = COLOR_ENEMY_PATH_CHASE if detects else COLOR_ENEMY_PATH_PATROL
 		var shadow_col: Color = Color(0.04, 0.05, 0.07, 0.80)
-		var shaft_w: float = maxf(2.4, hex_size * 0.068)
-		var head_len: float = maxf(9.0, hex_size * 0.24)
-		var head_half_w: float = maxf(5.0, hex_size * 0.135)
 
-		for seg_i: int in range(points.size() - 1):
-			var p_from: Vector2 = points[seg_i]
-			var p_to: Vector2 = points[seg_i + 1]
-			var dir_vec: Vector2 = p_to - p_from
-			var seg_len: float = dir_vec.length()
-			if seg_len < 4.0:
-				continue
-			var unit_dir: Vector2 = dir_vec / seg_len
-			var start_trim: float = hex_size * 0.24 if seg_i == 0 else 2.0
-			var end_trim: float = hex_size * 0.24 if seg_i == points.size() - 2 else 2.0
-			if start_trim + end_trim >= seg_len:
-				continue
-			var a_pt: Vector2 = p_from + unit_dir * start_trim
-			var b_pt: Vector2 = p_to - unit_dir * end_trim
-			var tip_pt: Vector2 = b_pt
-			# 중간 칸(1/2)까지는 점선 + 작은 원, 이번 턴 최종 도착 칸은 실선 화살표 + 육각 테두리
-			if seg_i < points.size() - 2:
-				draw_dashed_line(a_pt + Vector2(1.0, 1.0), b_pt + Vector2(1.0, 1.0), shadow_col, shaft_w + 1.4, head_len * 0.7)
-				draw_dashed_line(a_pt, b_pt, arrow_col, shaft_w, head_len * 0.7)
-				continue
-			_draw_enemy_destination_marker(p_to, arrow_col)
-			var shaft_end: Vector2 = tip_pt - unit_dir * (head_len * 0.65)
-			draw_line(a_pt + Vector2(1.0, 1.0), shaft_end + Vector2(1.0, 1.0), shadow_col, shaft_w + 1.4, true)
-			draw_line(a_pt, shaft_end, arrow_col, shaft_w, true)
-
-			var perp: Vector2 = Vector2(-unit_dir.y, unit_dir.x)
-			var base_center: Vector2 = tip_pt - unit_dir * head_len
-			var tri: PackedVector2Array = PackedVector2Array([
-				tip_pt,
-				base_center + perp * head_half_w,
-				base_center - perp * head_half_w,
-			])
-			draw_colored_polygon(tri, arrow_col)
+		_draw_enemy_destination_marker(points[points.size() - 1], arrow_col)
+		# 2칸 이상(및 1칸) 이동 경로를 부드러운 점선 곡선 화살표로 그린다
+		draw_unit_curved_dashed_path(points, arrow_col)
 		for mid_i: int in range(1, points.size() - 1):
-			draw_circle(points[mid_i], hex_size * 0.13, shadow_col)
-			draw_circle(points[mid_i], hex_size * 0.095, arrow_col)
+			draw_circle(points[mid_i], hex_size * 0.11, shadow_col)
+			draw_circle(points[mid_i], hex_size * 0.08, arrow_col)
 
-		# 출발 타일 적대 개체 미니어처 + 베이스 링 렌더링
+		# 출발 타일 적대 개체 미니어처 + 붉은 원형 받침대를 Y-Sort 큐에 등록한다
 		var ent: Dictionary = spec.get("entity", {}) as Dictionary
 		var start_coord: Vector2i = spec.get("coord", Vector2i.ZERO) as Vector2i
-		var start_pos: Vector2 = origin + HexGrid.axial_to_pixel(start_coord, hex_size)
-		_draw_board_enemy_token(start_pos, ent, arrow_col, font, font_size, grid.is_stuck_in_marsh(start_coord, ent))
+		var start_pos: Vector2 = origin + axial_to_view_pixel(start_coord, hex_size)
+		var is_stuck: bool = grid.is_stuck_in_marsh(start_coord, ent)
+		y_sort_items.append({
+			"y": start_pos.y,
+			"order": 30,
+			"draw": _draw_board_enemy_token.bind(start_pos, ent, arrow_col, font, font_size, is_stuck),
+		})
 
-	# 경로가 막혀 예상 경로 화살표가 없는 가시 적대 개체도 누락 없이 렌더링
+	# 경로가 막혀 예상 경로 화살표가 없는 가시 적대 개체도 누락 없이 Y-Sort 큐에 등록한다
 	if grid.has_method("get_hostile_entities"):
 		var drawn_coords: Dictionary = {}
 		for spec_d: Dictionary in specs:
@@ -1301,13 +1536,18 @@ func _draw_enemy_expected_paths(origin: Vector2, font: Font, font_size: int) -> 
 			if drawn_coords.has(hc) or (is_motion_playing() and _motion.hides_enemy(hc)) or grid.get_visibility(hc) != HexGrid.VisibilityState.VISIBLE:
 				continue
 			var h_ent: Dictionary = h_entry.get("entity", {}) as Dictionary
-			var h_pos: Vector2 = origin + HexGrid.axial_to_pixel(hc, hex_size)
-			_draw_board_enemy_token(h_pos, h_ent, COLOR_ENEMY_PATH_PATROL, font, font_size, grid.is_stuck_in_marsh(hc, h_ent))
+			var h_pos: Vector2 = origin + axial_to_view_pixel(hc, hex_size)
+			var h_stuck: bool = grid.is_stuck_in_marsh(hc, h_ent)
+			y_sort_items.append({
+				"y": h_pos.y,
+				"order": 30,
+				"draw": _draw_board_enemy_token.bind(h_pos, h_ent, COLOR_ENEMY_PATH_PATROL, font, font_size, h_stuck),
+			})
 
 
 ## 이번 턴에 적이 멈추는 칸을 옅은 육각형과 테두리로 강조한다.
 func _draw_enemy_destination_marker(center: Vector2, color: Color) -> void:
-	var corners: PackedVector2Array = HexGrid.get_hex_corners(center, hex_size * 0.86)
+	var corners: PackedVector2Array = get_view_hex_corners(center, hex_size * 0.86)
 	draw_colored_polygon(corners, Color(color, 0.16))
 	draw_polyline(_close_polygon(corners), Color(color, 0.85), maxf(1.6, hex_size * 0.04), true)
 
@@ -1393,14 +1633,98 @@ func _resolve_enemy_board_ring_path(threat_label: String, ent_type: String) -> S
 
 
 ## 함께 다니는 동료를 플레이어 말 옆에 작게 세운다. 전용 그림 파일이 없으면 다른 말을 빌려 쓴다.
-func _draw_companions(player_pos: Vector2) -> void:
+func _collect_companions(player_pos: Vector2, y_sort_items: Array[Dictionary]) -> void:
 	var members: Array = CompanionSystem.get_members(_game_state)
 	for i: int in range(members.size()):
 		var paths: Array = COMPANION_PIECES[members[i]["id"]]
 		var tex: Texture2D = _load_board_piece_texture(paths[0])
 		if tex == null:
 			tex = _load_board_piece_texture(paths[1])
-		_draw_board_miniature_piece(player_pos + COMPANION_SPOTS[i] * hex_size, tex, null, hex_size * COMPANION_PIECE_SCALE)
+		var spot: Vector2 = COMPANION_SPOTS[i]
+		var comp_pos: Vector2 = player_pos + Vector2(spot.x, spot.y * VIEW_Y_SCALE) * hex_size
+		y_sort_items.append({
+			"y": comp_pos.y,
+			"order": 28,
+			"draw": _draw_board_miniature_piece.bind(comp_pos, tex, null, hex_size * COMPANION_PIECE_SCALE, 1.0, true, true),
+		})
+
+
+## 말 바닥 그림자만 별도로 그린다 (받침대·말 본체와 분리).
+func _draw_piece_ground_shadow(pos: Vector2, radius_x: float, alpha: float = 1.0) -> void:
+	var shadow_center: Vector2 = pos + Vector2(0.0, radius_x * 0.44)
+	draw_set_transform(shadow_center, 0.0, Vector2(1.0, 0.44))
+	draw_circle(Vector2.ZERO, radius_x * 1.18, Color(0.10, 0.06, 0.03, 0.16 * alpha))
+	draw_circle(Vector2.ZERO, radius_x * 0.96, Color(0.10, 0.06, 0.03, 0.24 * alpha))
+	draw_set_transform(Vector2.ZERO)
+
+
+## 시안 스타일 30도 쿼터뷰 입체 원형 받침대 (플레이어: 금색, 적·동물: 붉은색).
+func _draw_piece_pedestal(pos: Vector2, radius_x: float, is_player: bool, alpha: float = 1.0) -> void:
+	var top_col: Color = Color(PEDESTAL_GOLD_TOP if is_player else PEDESTAL_RED_TOP, alpha)
+	var hi_col: Color = Color(PEDESTAL_GOLD_HIGHLIGHT if is_player else PEDESTAL_RED_HIGHLIGHT, 0.85 * alpha)
+	var side_col: Color = Color(PEDESTAL_GOLD_SIDE if is_player else PEDESTAL_RED_SIDE, alpha)
+	var ink_col: Color = Color(PEDESTAL_GOLD_INK if is_player else PEDESTAL_RED_INK, 0.92 * alpha)
+	var thickness: float = maxf(3.0, radius_x * 0.22)
+	var y_ratio: float = 0.44
+	var top_center: Vector2 = pos + Vector2(0.0, radius_x * 0.16)
+	var base_center: Vector2 = top_center + Vector2(0.0, thickness)
+
+	# 원판 측면(두께)
+	draw_set_transform(base_center, 0.0, Vector2(1.0, y_ratio))
+	draw_circle(Vector2.ZERO, radius_x, side_col)
+	draw_arc(Vector2.ZERO, radius_x, 0.0, PI, 24, ink_col, maxf(1.4, radius_x * 0.08), true)
+	draw_set_transform(Vector2.ZERO)
+	draw_rect(Rect2(top_center.x - radius_x, top_center.y, radius_x * 2.0, thickness), side_col, true)
+	draw_line(top_center + Vector2(-radius_x, 0.0), base_center + Vector2(-radius_x, 0.0), ink_col, 1.3, true)
+	draw_line(top_center + Vector2(radius_x, 0.0), base_center + Vector2(radius_x, 0.0), ink_col, 1.3, true)
+
+	# 원판 윗면 + 내측 하이라이트 + 외곽 잉크선
+	draw_set_transform(top_center, 0.0, Vector2(1.0, y_ratio))
+	draw_circle(Vector2.ZERO, radius_x, top_col)
+	draw_arc(Vector2.ZERO, radius_x * 0.84, 0.0, TAU, 28, hi_col, maxf(1.2, radius_x * 0.06), true)
+	draw_arc(Vector2.ZERO, radius_x, 0.0, TAU, 32, ink_col, maxf(1.4, radius_x * 0.07), true)
+	draw_set_transform(Vector2.ZERO)
+
+
+## BoardMotion 점프 연출에서 말과 함께 들려 올라갈 금색/붉은 원형 받침대 텍스처를 생성·캐시한다.
+func _get_pedestal_texture(is_player: bool) -> Texture2D:
+	var key: StringName = &"player" if is_player else &"enemy"
+	if _pedestal_texture_cache.has(key):
+		return _pedestal_texture_cache[key] as Texture2D
+	var size_px: int = 128
+	var img: Image = Image.create_empty(size_px, size_px, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var top_col: Color = PEDESTAL_GOLD_TOP if is_player else PEDESTAL_RED_TOP
+	var hi_col: Color = PEDESTAL_GOLD_HIGHLIGHT if is_player else PEDESTAL_RED_HIGHLIGHT
+	var side_col: Color = PEDESTAL_GOLD_SIDE if is_player else PEDESTAL_RED_SIDE
+	var ink_col: Color = PEDESTAL_GOLD_INK if is_player else PEDESTAL_RED_INK
+	var cx: float = 64.0
+	var cy_top: float = 52.0
+	var rx: float = 48.0
+	var ry: float = 21.0
+	var thick: float = 10.0
+	var cy_bot: float = cy_top + thick
+	for y: int in range(size_px):
+		for x: int in range(size_px):
+			var dx: float = (float(x) - cx) / rx
+			var dy_top: float = (float(y) - cy_top) / ry
+			var dy_bot: float = (float(y) - cy_bot) / ry
+			var d_top: float = dx * dx + dy_top * dy_top
+			var d_bot: float = dx * dx + dy_bot * dy_bot
+			var in_side_band: bool = absf(dx) <= 1.0 and float(y) >= cy_top and float(y) <= cy_bot
+			if d_top <= 1.0:
+				var col: Color = top_col
+				if d_top >= 0.85:
+					col = ink_col
+				elif d_top >= 0.68 and d_top <= 0.78:
+					col = top_col.lerp(hi_col, 0.75)
+				img.set_pixel(x, y, col)
+			elif d_bot <= 1.0 or in_side_band:
+				var is_edge: bool = (absf(dx) >= 0.93 and in_side_band) or (d_bot >= 0.86 and float(y) >= cy_bot)
+				img.set_pixel(x, y, ink_col if is_edge else side_col)
+	var tex: ImageTexture = ImageTexture.create_from_image(img)
+	_pedestal_texture_cache[key] = tex
+	return tex
 
 
 func _draw_board_miniature_piece(
@@ -1408,18 +1732,23 @@ func _draw_board_miniature_piece(
 	piece_tex: Texture2D,
 	ring_tex: Texture2D,
 	piece_size: float,
-	alpha: float = 1.0
+	alpha: float = 1.0,
+	is_player_piece: bool = false,
+	use_pedestal: bool = true
 ) -> void:
 	var tint: Color = Color(1.0, 1.0, 1.0, alpha)
-	# 부드러운 타원 그림자
-	draw_set_transform(pos + Vector2(0.0, piece_size * 0.08), 0.0, Vector2(1.0, 0.45))
-	draw_circle(Vector2.ZERO, piece_size * 0.31, Color(0.10, 0.07, 0.04, 0.24 * alpha))
-	draw_set_transform(Vector2.ZERO)
-	if ring_tex != null:
+	var ped_r: float = piece_size * 0.27
+	# 1) 바닥 그림자 분리 렌더링
+	_draw_piece_ground_shadow(pos, ped_r, alpha)
+	# 2) 플레이어 금색 / 적·동물 붉은 원형 받침대 (ring_tex가 명시 지정되면 폴백 보조)
+	if use_pedestal:
+		_draw_piece_pedestal(pos, ped_r, is_player_piece, alpha)
+	elif ring_tex != null:
 		var ring_w: float = piece_size * 0.72
 		var ring_h: float = piece_size * 0.72
 		var ring_rect: Rect2 = Rect2(pos.x - ring_w * 0.5, pos.y - ring_h * 0.34, ring_w, ring_h)
 		draw_texture_rect(ring_tex, ring_rect, false, tint)
+	# 3) 말 본체 피규어
 	if piece_tex != null:
 		var pw: float = piece_size * 0.88
 		var ph: float = piece_size * 0.88
@@ -1436,15 +1765,15 @@ func _draw_board_enemy_token(
 	is_stuck: bool = false
 ) -> void:
 	var ent_type: String = str(ent.get("type", "zombie"))
-	var threat_txt: String = str(ent.get("threat", ""))
 	var e_piece_tex: Texture2D = _load_board_piece_texture(_resolve_enemy_board_piece_path(ent_type))
-	var e_ring_tex: Texture2D = _load_board_piece_texture(_resolve_enemy_board_ring_path(threat_txt, ent_type))
 	if e_piece_tex != null and is_stuck:
 		_draw_sinking_piece(pos, e_piece_tex)
 	elif e_piece_tex != null:
-		_draw_board_miniature_piece(pos, e_piece_tex, e_ring_tex, hex_size * ENEMY_PIECE_SCALE, 1.0)
+		_draw_board_miniature_piece(pos, e_piece_tex, null, hex_size * ENEMY_PIECE_SCALE, 1.0, false, true)
 	else:
-		var badge_pos: Vector2 = pos + Vector2(0.0, -hex_size * 0.28)
+		_draw_piece_ground_shadow(pos, hex_size * 0.30, 1.0)
+		_draw_piece_pedestal(pos, hex_size * 0.28, false, 1.0)
+		var badge_pos: Vector2 = pos + Vector2(0.0, -hex_size * 0.24)
 		draw_circle(badge_pos, maxf(7.5, hex_size * 0.17), COLOR_ENEMY_TOKEN_BG)
 		draw_arc(badge_pos, maxf(7.5, hex_size * 0.17), 0.0, TAU, 16, accent_col, 1.6, true)
 		if font != null:
@@ -1694,7 +2023,7 @@ func _build_rotated_overlay_uvs(
 	var u_scale: float = sample_r_px / tex_w
 	var v_scale: float = sample_r_px / tex_h
 	for pt: Vector2 in corners:
-		var local_norm: Vector2 = (pt - center) / safe_radius
+		var local_norm: Vector2 = Vector2(pt.x - center.x, (pt.y - center.y) / VIEW_Y_SCALE) / safe_radius
 		var rotated: Vector2 = local_norm.rotated(-rotation_rad)
 		uvs.append(Vector2(
 			clampf(uv_center.x + rotated.x * u_scale, 0.0, 1.0),
@@ -1745,8 +2074,10 @@ func _draw_bridge(center: Vector2, corners: PackedVector2Array, dir_index: int, 
 	if tex != null:
 		_draw_overlay_polygon(corners, center, tex, deg_to_rad(60.0 * float(_dir_to_rotation_step(dir_index)) + OVERLAY_BASE_ROTATION_DEG), tint, &"bridge")
 		return
-	var along: Vector2 = Vector2.from_angle(deg_to_rad(_dir_to_angle_deg(dir_index))) * hex_size
-	var side: Vector2 = along.orthogonal() * 0.21
+	var along_raw: Vector2 = Vector2.from_angle(deg_to_rad(_dir_to_angle_deg(dir_index))) * hex_size
+	var side_raw: Vector2 = along_raw.orthogonal() * 0.21
+	var along: Vector2 = Vector2(along_raw.x, along_raw.y * VIEW_Y_SCALE)
+	var side: Vector2 = Vector2(side_raw.x, side_raw.y * VIEW_Y_SCALE)
 	var ink: Color = COLOR_BRIDGE_INK * tint
 	var line: float = maxf(1.0, hex_size * 0.018)
 	draw_colored_polygon(PackedVector2Array([center - along * 0.52 - side, center + along * 0.52 - side, center + along * 0.52 + side, center - along * 0.52 + side]), Color(ink, 0.85))
@@ -1783,7 +2114,7 @@ func _draw_edge_seams(center: Vector2, mask: int, kind: StringName, is_visible_t
 	for i: int in range(3):
 		if (mask & (1 << i)) == 0:
 			continue
-		var step: Vector2 = HexGrid.axial_to_pixel(HexGrid.AXIAL_DIRECTIONS[i], hex_size)
+		var step: Vector2 = axial_to_view_pixel(HexGrid.AXIAL_DIRECTIONS[i], hex_size)
 		draw_line(center + step * 0.46, center + step * 0.54, c_out, hex_size * (0.36 if is_river else 0.24), true)
 		draw_line(center + step * 0.46, center + step * 0.54, c_in, hex_size * (0.24 if is_river else 0.16), true)
 
@@ -1793,7 +2124,7 @@ func _draw_fog_continuation(center: Vector2, fog_mask: int, kind: StringName) ->
 	for i: int in range(6):
 		if (fog_mask & (1 << i)) == 0:
 			continue
-		var step: Vector2 = HexGrid.axial_to_pixel(HexGrid.AXIAL_DIRECTIONS[i], hex_size)
+		var step: Vector2 = axial_to_view_pixel(HexGrid.AXIAL_DIRECTIONS[i], hex_size)
 		for k: int in range(3):
 			var col: Color = COLOR_FOG_RIVER_DOT if kind == &"river" else COLOR_FOG_ROAD_DOT
 			col.a *= 1.0 - 0.28 * float(k)
@@ -1812,7 +2143,7 @@ func _get_lake_neighbor_mask(coord: Vector2i) -> int:
 func _draw_connected_lake(coord: Vector2i, center: Vector2, radius: float, lake_mask: int, is_visible_tile: bool) -> void:
 	var tint: Color = Color.WHITE if is_visible_tile else Color(0.84, 0.80, 0.73, 1.0)
 	var clear: Color = Color(tint, 0.0)
-	var corners: PackedVector2Array = HexGrid.get_hex_corners(center, radius)
+	var corners: PackedVector2Array = get_view_hex_corners(center, radius)
 	draw_polygon(corners, PackedColorArray([tint]), _build_hex_uvs(corners, center, radius), get_tile_texture(get_tile_variant_key(LAKE_OPEN_KEY, coord)))
 	var shore_tex: Texture2D = get_tile_texture(get_tile_variant_key(HexGrid.TERRAIN_LAKE, coord))
 	for i: int in range(corners.size()):
@@ -1837,7 +2168,8 @@ func _draw_connected_lake(coord: Vector2i, center: Vector2, radius: float, lake_
 
 ## 꼭짓점 i와 i+1 사이 변이 맞닿은 이웃의 AXIAL_DIRECTIONS 번호
 func _get_edge_direction(corners: PackedVector2Array, center: Vector2, i: int) -> int:
-	var outward: Vector2 = (corners[i] + corners[(i + 1) % 6]) * 0.5 - center
+	var mid: Vector2 = (corners[i] + corners[(i + 1) % 6]) * 0.5 - center
+	var outward: Vector2 = Vector2(mid.x, mid.y / VIEW_Y_SCALE)
 	var best: int = 0
 	for d: int in range(1, 6):
 		if outward.dot(HexGrid.axial_to_pixel(HexGrid.AXIAL_DIRECTIONS[d], 1.0)) > outward.dot(HexGrid.axial_to_pixel(HexGrid.AXIAL_DIRECTIONS[best], 1.0)):
@@ -1870,7 +2202,7 @@ func _draw_connected_river(
 	for i: int in range(HexGrid.AXIAL_DIRECTIONS.size()):
 		if (river_mask & (1 << i)) == 0:
 			continue
-		var nb_center: Vector2 = origin + HexGrid.axial_to_pixel(coord + HexGrid.AXIAL_DIRECTIONS[i], hex_size)
+		var nb_center: Vector2 = origin + axial_to_view_pixel(coord + HexGrid.AXIAL_DIRECTIONS[i], hex_size)
 		mids.append(center.lerp(nb_center, 0.50))
 
 	if mids.size() == 2:
@@ -1920,7 +2252,7 @@ func _draw_connected_road(
 	for i: int in range(HexGrid.AXIAL_DIRECTIONS.size()):
 		if (road_mask & (1 << i)) == 0:
 			continue
-		var nb_center: Vector2 = origin + HexGrid.axial_to_pixel(coord + HexGrid.AXIAL_DIRECTIONS[i], hex_size)
+		var nb_center: Vector2 = origin + axial_to_view_pixel(coord + HexGrid.AXIAL_DIRECTIONS[i], hex_size)
 		mids.append(center.lerp(nb_center, 0.50))
 
 	if mids.size() == 2:
@@ -1965,12 +2297,13 @@ func get_move_range_edges(move_range: Dictionary = {}) -> Array[PackedVector2Arr
 		return edges
 	region[grid.player_coord] = true
 	for coord: Vector2i in region:
-		var center: Vector2 = HexGrid.axial_to_pixel(coord, hex_size)
-		var corners: PackedVector2Array = HexGrid.get_hex_corners(center, hex_size)
+		var center: Vector2 = axial_to_view_pixel(coord, hex_size)
+		var corners: PackedVector2Array = get_view_hex_corners(center, hex_size)
+		var flat_center: Vector2 = HexGrid.axial_to_pixel(coord, hex_size)
 		for dir: Vector2i in HexGrid.AXIAL_DIRECTIONS:
 			if region.has(coord + dir):
 				continue
-			var toward: Vector2 = HexGrid.axial_to_pixel(coord + dir, hex_size) - center
+			var toward: Vector2 = HexGrid.axial_to_pixel(coord + dir, hex_size) - flat_center
 			var side: int = posmod(roundi(rad_to_deg(toward.angle()) / 60.0), 6) # i번 변은 i번과 i+1번 꼭짓점 사이, 방향은 60도 * i
 			edges.append(PackedVector2Array([corners[side], corners[(side + 1) % 6]]))
 	return edges
@@ -1996,10 +2329,10 @@ func _draw_move_range(origin: Vector2) -> void:
 func _draw_move_path(origin: Vector2) -> void:
 	if not _has_selected_coord or not _move_range.has(_selected_coord):
 		return
-	var foot: Vector2 = origin + Vector2(0.0, hex_size * 0.26)
-	var points: PackedVector2Array = PackedVector2Array([foot + HexGrid.axial_to_pixel(grid.player_coord, hex_size)])
+	var foot: Vector2 = origin + Vector2(0.0, hex_size * 0.22 * VIEW_Y_SCALE)
+	var points: PackedVector2Array = PackedVector2Array([foot + axial_to_view_pixel(grid.player_coord, hex_size)])
 	for coord: Vector2i in _move_range[_selected_coord]["path"]:
-		points.append(foot + HexGrid.axial_to_pixel(coord, hex_size))
+		points.append(foot + axial_to_view_pixel(coord, hex_size))
 	draw_polyline(points, Color.WHITE, maxf(6.0, hex_size * 0.13), true)
 	draw_polyline(points, COLOR_BORDER_MOVABLE, maxf(3.5, hex_size * 0.07), true)
 	draw_circle(points[-1], hex_size * 0.14, Color.WHITE)
@@ -2138,47 +2471,59 @@ func _draw_danger_traces(origin: Vector2) -> void:
 		var texture: Texture2D = _load_board_piece_texture("res://art/miniatures/trace_%s.png" % traces[coord])
 		if texture == null:
 			continue
-		var center: Vector2 = origin + HexGrid.axial_to_pixel(coord, hex_size)
+		var center: Vector2 = origin + axial_to_view_pixel(coord, hex_size)
 		var side: float = hex_size * 0.92
 		draw_texture_rect(texture, Rect2(center - Vector2(side, side) * 0.5, Vector2(side, side)), false)
 
 
 ## 시야에서 벗어난 적을 마지막으로 본 칸에 흐린 말로 남긴다. 지금 그 칸에 있다는 뜻이 아니므로 위협 고리와 이동 화살표는 그리지 않는다.
-func _draw_sightings(origin: Vector2) -> void:
+func _collect_sightings(origin: Vector2, y_sort_items: Array[Dictionary]) -> void:
 	for coord: Vector2i in grid.sightings:
 		var seen: Dictionary = SightingSystem.get_at(grid, coord)
 		if seen.is_empty() or coord in (grid.noise_alert.get("swarm", []) as Array):
 			continue
 		var alpha: float = SIGHTING_ALPHA * (1.0 - 0.28 * float(seen["age"]))
-		_draw_board_miniature_piece(origin + HexGrid.axial_to_pixel(coord, hex_size), _load_board_piece_texture(_resolve_enemy_board_piece_path(str(seen["type"]))), null, hex_size * ENEMY_PIECE_SCALE, alpha)
+		var pos: Vector2 = origin + axial_to_view_pixel(coord, hex_size)
+		var tex: Texture2D = _load_board_piece_texture(_resolve_enemy_board_piece_path(str(seen["type"])))
+		y_sort_items.append({
+			"y": pos.y,
+			"order": 22,
+			"draw": _draw_board_miniature_piece.bind(pos, tex, null, hex_size * ENEMY_PIECE_SCALE, alpha, false, false),
+		})
 
 
-func _draw_animal_trail(origin: Vector2) -> void:
+func _collect_animal_trail(origin: Vector2, y_sort_items: Array[Dictionary]) -> void:
 	var trail: Dictionary = grid.animal_trail
 	if trail.is_empty():
 		return
 	var path: Array[Vector2i] = trail["path"]
 	var animal_coord: Vector2i = trail["caught"] if trail["caught"] != null else path[-1]
 	if trail["caught"] == null and int(trail["found"]) < path.size() - 1:
-		var from: Vector2 = origin + HexGrid.axial_to_pixel(path[int(trail["found"])], hex_size)
-		var to: Vector2 = origin + HexGrid.axial_to_pixel(path[int(trail["found"]) + 1], hex_size)
+		var from: Vector2 = origin + axial_to_view_pixel(path[int(trail["found"])], hex_size)
+		var to: Vector2 = origin + axial_to_view_pixel(path[int(trail["found"]) + 1], hex_size)
 		_draw_footprints(from, to, trail["species"])
 	if trail["caught"] == null and int(trail["found"]) < path.size() - 2 or grid.get_visibility(animal_coord) == HexGrid.VisibilityState.UNEXPLORED:
 		return
-	var center: Vector2 = origin + HexGrid.axial_to_pixel(animal_coord, hex_size)
-	var piece: Texture2D = _load_board_piece_texture("res://art/enemies/piece_%s.png" % trail["species"])
-	if piece != null:
-		var side: float = hex_size * float(ANIMAL_PIECE_SCALE[trail["species"]])
-		var feet: Vector2 = center + Vector2(0.0, hex_size * 0.38)
-		draw_set_transform(feet, 0.0, Vector2(1.0, 0.36)) # 발밑의 납작한 그림자
-		draw_circle(Vector2.ZERO, side * 0.24, Color(0.10, 0.07, 0.04, 0.26))
-		draw_set_transform(Vector2.ZERO)
-		draw_texture_rect(piece, Rect2(feet - Vector2(side * 0.5, side * ANIMAL_PIECE_FEET), Vector2(side, side)), false)
-		return
-	var token: Texture2D = get_event_token_texture(&"hunting_trail") # 동물 그림이 없을 때의 대체
-	if token != null:
-		var size: Vector2 = Vector2.ONE * hex_size * EVENT_TOKEN_SCALE
-		draw_texture_rect_region(token, Rect2(center - size * 0.5, size), get_event_token_region(token))
+	var center: Vector2 = origin + axial_to_view_pixel(animal_coord, hex_size)
+	var species: StringName = trail["species"]
+	y_sort_items.append({
+		"y": center.y,
+		"order": 20,
+		"draw": func() -> void:
+			var piece: Texture2D = _load_board_piece_texture("res://art/enemies/piece_%s.png" % species)
+			if piece != null:
+				var side: float = hex_size * float(ANIMAL_PIECE_SCALE[species])
+				var ped_r: float = hex_size * 0.36
+				_draw_piece_ground_shadow(center, ped_r, 1.0)
+				_draw_piece_pedestal(center, ped_r, false, 1.0)
+				var feet: Vector2 = center + Vector2(0.0, hex_size * 0.14)
+				draw_texture_rect(piece, Rect2(feet - Vector2(side * 0.5, side * ANIMAL_PIECE_FEET), Vector2(side, side)), false)
+				return
+			var token: Texture2D = get_event_token_texture(&"hunting_trail") # 동물 그림이 없을 때의 대체
+			if token != null:
+				var size: Vector2 = Vector2.ONE * hex_size * EVENT_TOKEN_SCALE
+				draw_texture_rect_region(token, Rect2(center - size * 0.5, size), get_event_token_region(token))
+	})
 
 
 func _draw_footprints(from: Vector2, to: Vector2, species: StringName) -> void:
@@ -2468,7 +2813,7 @@ func _build_hex_uvs(corners: PackedVector2Array, center: Vector2, radius: float,
 	var uvs: PackedVector2Array = PackedVector2Array()
 	var safe_radius: float = maxf(1.0, radius)
 	for pt: Vector2 in corners:
-		var local: Vector2 = (pt - center) / safe_radius
+		var local: Vector2 = Vector2(pt.x - center.x, (pt.y - center.y) / VIEW_Y_SCALE) / safe_radius
 		uvs.append(Vector2(
 			clampf(0.5 + local.x * uv_scale, 0.0, 1.0),
 			clampf(0.5 + local.y * uv_scale, 0.0, 1.0)
