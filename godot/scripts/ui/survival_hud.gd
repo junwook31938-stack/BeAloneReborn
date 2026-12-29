@@ -47,6 +47,29 @@ const MOBILE_LOW_PROCESSOR_MODE: bool = false
 const MENU_SLICE_DIR: String = "res://art/ui/slices/" # 버튼, 기록판, 아이콘, 로고는 tools/art/menu_kit.py 가 만든다
 const MENU_SUB_MIN_FONT_SIZE: int = 14 # 메뉴 버튼의 긴 설명이 아이콘과 겹칠 때만 여기까지 줄인다
 const MENU_ICON_COLOR: Color = Color(0.25, 0.15, 0.08) # 흰 모양 아이콘에 입히는 색
+const MENU_V8_I18N: Dictionary = {
+	"ko": {
+		"continue_stats": "%d일차 · 체력 %d · 카드 %d장",
+		"best_label": "최고 생존",
+		"days_value": "%d일",
+		"relics_header": "유물",
+		"no_record_short": "아직 기록 없음",
+	},
+	"en": {
+		"continue_stats": "Day %d · HP %d · %d cards",
+		"best_label": "Best survival",
+		"days_value": "%d days",
+		"relics_header": "Relics",
+		"no_record_short": "No records yet",
+	},
+	"ja": {
+		"continue_stats": "%d日目・体力 %d・カード %d枚",
+		"best_label": "最長生存",
+		"days_value": "%d日",
+		"relics_header": "遺物",
+		"no_record_short": "まだ記録なし",
+	},
+}
 const TITLE_FONT_DIR: String = "res://art/ui/fonts/" # tools/art/title_font.py 가 만든다
 const TITLE_BADGE_PATH: String = MENU_SLICE_DIR + "logo_badge.png"
 const TITLE_LOGO_PATH: String = "res://assets/ui/WildCamp_Title_Logo_Silhouette.png"
@@ -695,6 +718,14 @@ var _menu_latest_record_card: PanelContainer = null
 var _menu_latest_record_title_label: Label = null
 var _menu_latest_record_body_label: RichTextLabel = null
 var _menu_latest_record_version_label: Label = null
+var _menu_latest_best_key_label: Label = null
+var _menu_latest_best_val_label: Label = null
+var _menu_latest_relics_title_label: Label = null
+var _menu_latest_relics_row: HBoxContainer = null
+var _menu_latest_relic_slots: Array[Dictionary] = [] # [{panel, icon, fallback, filled}]
+var _menu_latest_empty_note_label: Label = null
+var _main_menu_btn_col: VBoxContainer = null
+var _main_menu_bottom_row: HBoxContainer = null
 var _main_menu_status_badge: PanelContainer = null
 var _main_menu_status_icon: TextureRect = null
 var _main_menu_copy_strip: PanelContainer = null
@@ -5279,26 +5310,90 @@ func _get_main_menu_scale(vp_size: Vector2) -> float:
 	return clampf(minf(vp_size.x / 1152.0, vp_size.y / 648.0), 0.60, maxf(1.60, 0.80 / get_ui_scale()))
 
 
+## v8 메인 메뉴 전용 다국어 문구 (ko / en / ja)
+func _tr_menu_v8(key: String, args: Array = []) -> String:
+	var loc: String = get_locale_code()
+	var table: Dictionary = MENU_V8_I18N.get(loc, MENU_V8_I18N["ko"]) as Dictionary
+	var tmpl: String = str(table.get(key, (MENU_V8_I18N["ko"] as Dictionary).get(key, key)))
+	return tmpl if args.is_empty() else (tmpl % args)
+
+
+## 빈 유물 칸의 점선 테두리(채워진 칸은 황동 실선)를 그린다.
+static func _draw_v8_dashed_box(canvas: Control, rect: Rect2, color: Color, solid: bool = false) -> void:
+	var r: Rect2 = rect.grow(-2.0)
+	if r.size.x <= 4.0 or r.size.y <= 4.0:
+		return
+	if solid:
+		canvas.draw_rect(r, color, false, 1.8)
+		return
+	var corners: Array[Vector2] = [
+		r.position,
+		Vector2(r.end.x, r.position.y),
+		r.end,
+		Vector2(r.position.x, r.end.y),
+	]
+	var dash: float = 4.5
+	var gap: float = 3.5
+	for edge_i: int in range(4):
+		var a: Vector2 = corners[edge_i]
+		var b: Vector2 = corners[(edge_i + 1) % 4]
+		var total: float = a.distance_to(b)
+		if total <= 0.1:
+			continue
+		var dir: Vector2 = (b - a) / total
+		var d: float = 2.5
+		while d < total - 2.5:
+			var seg_end: float = minf(d + dash, total - 2.5)
+			canvas.draw_line(a + dir * d, a + dir * seg_end, color, 1.4, true)
+			d += dash + gap
+
+
+## 세이브 JSON에서 주요 유물(최대 3개)의 id·이름을 읽기 전용으로 꺼낸다.
+func _read_save_relics_for_menu(path: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return out
+	var f: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return out
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (parsed is Dictionary):
+		return out
+	var raw_relics: Variant = (parsed as Dictionary).get("relics", [])
+	if raw_relics is Array:
+		for rv: Variant in (raw_relics as Array):
+			if rv is Dictionary and out.size() < 3:
+				out.append(rv as Dictionary)
+	return out
+
+
 func _layout_main_menu(vp_size: Vector2, is_compact: bool) -> void:
 	if _main_menu_panel == null or not is_instance_valid(_main_menu_panel):
 		return
 	var k: float = _get_main_menu_scale(vp_size)
 	var top: float = maxf(0.0, (vp_size.y - 648.0 * k) * 0.5)
-	var buttons_top: float = top + (314.0 if _main_menu_has_badge_logo else 286.0) * k
-	_main_menu_title_anchor.offset_top = top + (22.0 if _main_menu_has_badge_logo else 8.0) * k
+	var buttons_top: float = top + (306.0 if _main_menu_has_badge_logo else 292.0) * k
+	_main_menu_title_anchor.offset_top = top + (18.0 if _main_menu_has_badge_logo else 8.0) * k
 	if _main_menu_logo_rect != null:
-		_main_menu_logo_rect.custom_minimum_size = (Vector2(270.0, 288.0) if _main_menu_has_badge_logo else Vector2(498.0, 275.0)) * k
+		_main_menu_logo_rect.custom_minimum_size = (Vector2(264.0, 276.0) if _main_menu_has_badge_logo else Vector2(498.0, 275.0)) * k
 	_main_menu_panel.anchor_top = 0.0
 	_main_menu_panel.anchor_bottom = 0.0
 	_main_menu_panel.grow_vertical = Control.GROW_DIRECTION_END
 	_main_menu_panel.offset_top = buttons_top
 	_main_menu_panel.offset_bottom = buttons_top
-	_main_menu_panel.custom_minimum_size = Vector2(minf(296.0 * k, vp_size.x - 24.0), 0.0)
+	_main_menu_panel.custom_minimum_size = Vector2(minf(336.0 * k, vp_size.x - 24.0), 0.0)
+	if _main_menu_btn_col != null and is_instance_valid(_main_menu_btn_col):
+		_main_menu_btn_col.add_theme_constant_override("separation", maxi(6, roundi(8.0 * k)))
+	if _main_menu_bottom_row != null and is_instance_valid(_main_menu_bottom_row):
+		_main_menu_bottom_row.add_theme_constant_override("separation", maxi(8, roundi(10.0 * k)))
 	# 넓은 화면에서는 배경 그림의 양피지 테두리 안쪽에, 좁은 화면에서는 모서리에 붙인다
 	var inset: Vector2 = Vector2(18.0, 14.0) if is_compact else Vector2(54.0, 46.0) * k
 	var side: float = inset.x if is_compact else 82.0 * k
+	# v8 시안에는 상단 우측 저장 안내 리본이 없으므로 노드는 유지하되 숨긴다
+	_main_menu_status_badge.visible = false
 	_main_menu_status_badge.offset_top = inset.y
-	var badge_side: float = inset.x if is_compact else 60.0 * k # 글이 길어도 로고에 닿지 않게 테두리 가까이 붙인다
+	var badge_side: float = inset.x if is_compact else 60.0 * k
 	_main_menu_status_badge.offset_left = -badge_side
 	_main_menu_status_badge.offset_right = -badge_side
 	_main_menu_copy_strip.offset_left = side
@@ -5308,45 +5403,92 @@ func _layout_main_menu(vp_size: Vector2, is_compact: bool) -> void:
 	_main_menu_copy_strip.offset_bottom = -copy_bottom
 	if _menu_latest_record_card != null and is_instance_valid(_menu_latest_record_card):
 		_menu_latest_record_card.visible = not is_compact
-		_menu_latest_record_card.custom_minimum_size = Vector2(268.0, 324.0) * k
-		_menu_latest_record_card.offset_right = -46.0 * k
-		_menu_latest_record_card.offset_left = -46.0 * k
+		_menu_latest_record_card.custom_minimum_size = Vector2(254.0 * k, 0.0)
+		_menu_latest_record_card.offset_right = -44.0 * k
+		_menu_latest_record_card.offset_left = -44.0 * k
 		_menu_latest_record_card.offset_bottom = -38.0 * k
 		_menu_latest_record_card.offset_top = -38.0 * k
 
 
-## 화면 배율에 맞춰 메뉴 키트 그림·글자 크기를 다시 입힌다 (공용 버튼 크기 조정 뒤에 적용).
+## 화면 배율에 맞춰 메뉴 키트 그림·v8 양피지/우드/황동 스타일·글자 크기를 다시 입힌다 (공용 버튼 크기 조정 뒤에 적용).
 func _style_main_menu_buttons(vp_size: Vector2) -> void:
 	if _menu_new_game_button == null or not is_instance_valid(_menu_new_game_button):
 		return
 	var k: float = _get_main_menu_scale(vp_size)
 	for mm_btn: Button in _menu_button_parts:
-		mm_btn.custom_minimum_size = Vector2(0.0, 53.0 * k)
 		var parts: Dictionary = _menu_button_parts[mm_btn] as Dictionary
+		var is_primary: bool = bool(parts.get("is_primary", false))
+		var is_half: bool = bool(parts.get("is_half", false))
+		var btn_h: float = maxf(68.0, 76.0 * k) if is_primary else (maxf(44.0, 48.0 * k) if is_half else maxf(60.0, 64.0 * k))
+		mm_btn.custom_minimum_size = Vector2(0.0, btn_h)
 		var icon: TextureRect = parts["icon"] as TextureRect
-		icon.offset_left = -45.0 * k
-		icon.offset_right = -17.0 * k
-		icon.offset_top = -14.0 * k
-		icon.offset_bottom = 14.0 * k
-		for state: Array in [["normal", "button_normal"], ["hover", "button_hover"], ["pressed", "button_pressed"], ["disabled", "button_normal"]]:
-			var style: StyleBoxTexture = _create_menu_slice_style(String(state[1]), 0.235 * k, 66.0, 66.0, Vector4(12.0, 2.0, 12.0, 2.0) * k)
+		var icon_px: float = maxf(18.0, (22.0 if is_primary else (19.0 if is_half else 20.0)) * k)
+		icon.custom_minimum_size = Vector2(icon_px, icon_px)
+		var title_row: HBoxContainer = parts.get("title_row", null) as HBoxContainer
+		if title_row != null:
+			title_row.add_theme_constant_override("separation", maxi(5, roundi((8.0 if not is_half else 6.0) * k)))
+		var slice_scale: float = (0.25 if is_primary else (0.19 if is_half else 0.235)) * k
+		var content_pad: Vector4 = (Vector4(16.0, 4.0, 16.0, 4.0) if is_primary else (Vector4(10.0, 3.0, 10.0, 3.0) if is_half else Vector4(14.0, 3.0, 14.0, 3.0))) * k
+		var states: Array = (
+			[["normal", "button_hover"], ["hover", "button_hover"], ["pressed", "button_pressed"], ["disabled", "button_normal"]]
+			if is_primary else
+			[["normal", "button_normal"], ["hover", "button_hover"], ["pressed", "button_pressed"], ["disabled", "button_normal"]]
+		)
+		for state: Array in states:
+			var st_name: String = String(state[0])
+			var style: StyleBoxTexture = _create_menu_slice_style(String(state[1]), slice_scale, 66.0, 66.0, content_pad)
 			if style != null:
-				if state[0] == "disabled":
-					style.modulate_color = Color(0.80, 0.78, 0.74, 0.96)
-				mm_btn.add_theme_stylebox_override(String(state[0]), style)
+				if st_name == "disabled":
+					style.modulate_color = Color(0.80, 0.78, 0.74, 0.92)
+				elif is_primary and st_name == "normal":
+					style.modulate_color = Color(1.0, 0.96, 0.86, 1.0)
+				elif is_primary and st_name == "hover":
+					style.modulate_color = Color(1.06, 1.02, 0.92, 1.0)
+				mm_btn.add_theme_stylebox_override(st_name, style)
 			else:
-				var box: StyleBox = mm_btn.get_theme_stylebox(String(state[0]))
-				box.content_margin_top = 3.0
-				box.content_margin_bottom = 3.0
+				var fb_bg: Color = V8_PARCHMENT
+				var fb_bd: Color = V8_WOOD_FRAME
+				if st_name == "disabled":
+					fb_bg = V8_PARCHMENT_SHADOW
+					fb_bd = Color(V8_INK_MUTED, 0.65)
+				elif st_name == "pressed":
+					fb_bg = V8_WOOD_FRAME
+					fb_bd = V8_WOOD_DARK
+				elif is_primary:
+					fb_bg = V8_BRASS_GOLD.lightened(0.14 if st_name == "hover" else 0.06)
+					fb_bd = V8_WOOD_DARK
+				elif st_name == "hover":
+					fb_bg = V8_PARCHMENT_WARM
+					fb_bd = V8_BRASS_GOLD
+				var fb_style: StyleBoxFlat = UiThemeB.create_panel_style(fb_bg, fb_bd, 3, 10, content_pad.x, content_pad.y)
+				fb_style.shadow_color = Color(0.18, 0.11, 0.05, 0.28)
+				fb_style.shadow_size = 6
+				fb_style.shadow_offset = Vector2(0.0, 3.0)
+				mm_btn.add_theme_stylebox_override(st_name, fb_style)
 	_fit_main_menu_text(k)
-	var body_size: int = maxi(MIN_FONT_SIZE, roundi(16.0 * k))
-	_menu_latest_record_title_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(17.0 * k)))
+	var card_title_sz: int = maxi(MIN_FONT_SIZE, roundi(19.0 * k))
+	var card_body_sz: int = maxi(MIN_FONT_SIZE, roundi(16.0 * k))
+	_menu_latest_record_title_label.add_theme_font_size_override("font_size", card_title_sz)
 	for size_key: String in ["normal_font_size", "bold_font_size"]:
-		_menu_latest_record_body_label.add_theme_font_size_override(size_key, body_size)
-	_menu_latest_record_version_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(10.0 * k)))
-	var card_style: StyleBoxTexture = _create_menu_slice_style("panel_record", 0.38 * k, 90.0, 90.0, Vector4(35.0, 28.0, 32.0, 34.0) * k)
-	if card_style != null:
-		_menu_latest_record_card.add_theme_stylebox_override("panel", card_style)
+		_menu_latest_record_body_label.add_theme_font_size_override(size_key, card_body_sz)
+	_menu_latest_record_version_label.add_theme_font_size_override("font_size", card_body_sz)
+	for card_lbl: Label in [_menu_latest_best_key_label, _menu_latest_best_val_label, _menu_latest_relics_title_label, _menu_latest_empty_note_label]:
+		if card_lbl != null and is_instance_valid(card_lbl):
+			card_lbl.add_theme_font_size_override("font_size", card_body_sz)
+	if _menu_latest_relics_row != null and is_instance_valid(_menu_latest_relics_row):
+		_menu_latest_relics_row.add_theme_constant_override("separation", maxi(6, roundi(8.0 * k)))
+	var slot_px: float = maxf(48.0, 56.0 * k)
+	for slot_entry: Dictionary in _menu_latest_relic_slots:
+		var slot_panel: PanelContainer = slot_entry["panel"] as PanelContainer
+		if slot_panel != null and is_instance_valid(slot_panel):
+			slot_panel.custom_minimum_size = Vector2(slot_px, slot_px)
+			slot_panel.queue_redraw()
+		var slot_fb: Label = slot_entry["fallback"] as Label
+		if slot_fb != null and is_instance_valid(slot_fb):
+			slot_fb.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(20.0 * k)))
+	if _menu_latest_record_card != null and is_instance_valid(_menu_latest_record_card):
+		_menu_latest_record_card.add_theme_stylebox_override("panel", _create_v8_wood_card_style(16.0 * k, 12.0 * k, maxi(8, roundi(10.0 * k))))
+		_menu_latest_record_card.queue_redraw()
 	for drawer: PanelContainer in [_menu_history_box, _menu_settings_box]:
 		var drawer_style: StyleBoxTexture = _create_menu_slice_style("panel_record", 0.38 * k, 90.0, 90.0, Vector4(28.0, 26.0, 28.0, 24.0) * k)
 		if drawer_style != null:
@@ -5360,17 +5502,34 @@ func _style_main_menu_buttons(vp_size: Vector2) -> void:
 		_main_menu_status_badge.custom_minimum_size = Vector2(320.0, 78.0) * k
 
 
-## 제목과 설명이 오른쪽 아이콘과 겹치지 않을 때까지 글자를 줄인다. 언어나 저장 기록이 바뀌면 다시 부른다.
+## 제목과 설명이 버튼 폭을 넘지 않게 맞춘다(기본 크기는 MIN_FONT_SIZE 이상 유지). 언어나 저장 기록이 바뀌면 다시 부른다.
 func _fit_main_menu_text(k: float) -> void:
-	var room: float = _main_menu_panel.custom_minimum_size.x - 92.0 * k
-	for parts: Dictionary in _menu_button_parts.values():
-		for part: Array in [["title", roundi(21.0 * k), MIN_FONT_SIZE], ["sub", roundi(11.5 * k), MENU_SUB_MIN_FONT_SIZE]]:
-			var label: Label = parts[part[0]] as Label
-			var text: String = label.text.to_upper() if label.uppercase else label.text
-			var font_size: int = maxi(MIN_FONT_SIZE, int(part[1]))
-			while font_size > int(part[2]) and label.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > room:
-				font_size -= 1
-			label.add_theme_font_size_override("font_size", font_size)
+	var panel_w: float = _main_menu_panel.custom_minimum_size.x
+	for mm_btn: Button in _menu_button_parts:
+		var parts: Dictionary = _menu_button_parts[mm_btn] as Dictionary
+		var is_primary: bool = bool(parts.get("is_primary", false))
+		var is_half: bool = bool(parts.get("is_half", false))
+		var btn_w: float = ((panel_w - maxf(8.0, 10.0 * k)) * 0.5) if is_half else panel_w
+		var icon: TextureRect = parts["icon"] as TextureRect
+		var icon_w: float = icon.custom_minimum_size.x + maxf(5.0, (8.0 if not is_half else 6.0) * k)
+		var title_room: float = maxf(60.0, btn_w - (24.0 if is_half else 34.0) * k - icon_w)
+		var sub_room: float = maxf(80.0, btn_w - 30.0 * k)
+		var title_lbl: Label = parts["title"] as Label
+		var title_target: int = maxi(22, roundi(24.0 * k)) if is_primary else (maxi(MIN_FONT_SIZE, roundi(19.0 * k)) if is_half else maxi(20, roundi(21.0 * k)))
+		var title_text: String = title_lbl.text.to_upper() if title_lbl.uppercase else title_lbl.text
+		var title_font: Font = title_lbl.get_theme_font("font")
+		var title_sz: int = title_target
+		while title_sz > MIN_FONT_SIZE and title_font.get_string_size(title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_sz).x > title_room:
+			title_sz -= 1
+		title_lbl.add_theme_font_size_override("font_size", title_sz)
+		var sub_lbl: Label = parts["sub"] as Label
+		if sub_lbl != null and sub_lbl.visible:
+			var sub_text: String = sub_lbl.text.to_upper() if sub_lbl.uppercase else sub_lbl.text
+			var sub_font: Font = sub_lbl.get_theme_font("font")
+			var sub_sz: int = maxi(MIN_FONT_SIZE, roundi((16.0 if is_primary else 15.5) * k))
+			while sub_sz > MENU_SUB_MIN_FONT_SIZE and sub_font.get_string_size(sub_text, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_sz).x > sub_room:
+				sub_sz -= 1
+			sub_lbl.add_theme_font_size_override("font_size", sub_sz)
 
 
 ## 키트 조각을 화면 크기에 맞게 줄인 텍스처. 조각 파일이 없으면 null (호출부는 기존 StyleBox를 그대로 쓴다).
@@ -5459,48 +5618,65 @@ func _get_menu_title_font() -> Font:
 	return _menu_title_font
 
 
-## 메인 메뉴 버튼: 가운데 제목·설명 2줄 + 오른쪽 아이콘. 상태별 글자색은 버튼을 그릴 때 함께 바꾼다.
-func _create_main_menu_button(id: String, title: String, sub: String, icon_name: String, fallback_theme: StringName, handler: Callable) -> Button:
+## 메인 메뉴 버튼: 아이콘과 제목을 한 줄 가운데로 모으고, 일반/주 버튼은 아래 설명 줄을 붙인다.
+func _create_main_menu_button(id: String, title: String, sub: String, icon_name: String, fallback_theme: StringName, handler: Callable, is_primary: bool = false, is_half: bool = false) -> Button:
 	var button: Button = _create_button("", handler)
 	button.accessibility_name = title
 	UiThemeB.apply_button_theme(button, fallback_theme)
 	var text_box: VBoxContainer = VBoxContainer.new()
 	text_box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	text_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	text_box.add_theme_constant_override("separation", -4)
+	text_box.add_theme_constant_override("separation", -3)
 	text_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(text_box)
-	var title_label: Label = Label.new()
-	_bind_tr(title_label, "ui.title.%s" % id, title)
-	title_label.add_theme_font_override("font", _get_menu_title_font())
-	title_label.uppercase = true
-	var sub_label: Label = Label.new()
-	_bind_tr(sub_label, "ui.title.%s_sub" % id, sub)
-	for label: Label in [title_label, sub_label]:
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		text_box.add_child(label)
+	var title_row: HBoxContainer = HBoxContainer.new()
+	title_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_row.add_theme_constant_override("separation", 6 if is_half else 8)
+	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text_box.add_child(title_row)
 	var icon: TextureRect = TextureRect.new()
 	icon.texture = _get_menu_slice_texture(icon_name, 0.4)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.custom_minimum_size = Vector2(20.0, 20.0)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon.anchor_left = 1.0
-	icon.anchor_right = 1.0
-	icon.anchor_top = 0.5
-	icon.anchor_bottom = 0.5
-	button.add_child(icon)
-	_menu_button_parts[button] = {"title": title_label, "sub": sub_label, "icon": icon}
+	title_row.add_child(icon)
+	var title_label: Label = Label.new()
+	_bind_tr(title_label, "ui.title.%s" % id, title)
+	title_label.add_theme_font_override("font", _get_menu_title_font())
+	title_label.uppercase = true
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_row.add_child(title_label)
+	var sub_label: Label = Label.new()
+	sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if is_half:
+		sub_label.text = ""
+		sub_label.visible = false
+	else:
+		_bind_tr(sub_label, "ui.title.%s_sub" % id, sub)
+	text_box.add_child(sub_label)
+	_menu_button_parts[button] = {"title": title_label, "sub": sub_label, "icon": icon, "title_row": title_row, "is_primary": is_primary, "is_half": is_half}
 	button.draw.connect(func() -> void:
 		var mode: BaseButton.DrawMode = button.get_draw_mode()
-		var ink: Color = UiThemeB.COLOR_INK
+		var ink: Color = V8_INK
+		var sub_ink: Color = Color(V8_WOOD_DARK, 0.90) if is_primary else V8_INK_MUTED
 		if mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED:
-			ink = UiThemeB.COLOR_CREAM
+			ink = V8_PARCHMENT
+			sub_ink = Color(V8_PARCHMENT, 0.90)
 		elif mode == BaseButton.DRAW_DISABLED:
-			ink = Color(UiThemeB.COLOR_INK_MUTED, 0.80)
+			ink = Color(V8_INK_MUTED, 0.78)
+			sub_ink = Color(V8_INK_MUTED, 0.70)
 		title_label.add_theme_color_override("font_color", ink)
-		sub_label.add_theme_color_override("font_color", ink)
-		icon.modulate = Color(MENU_ICON_COLOR, 0.45) if mode == BaseButton.DRAW_DISABLED else (UiThemeB.COLOR_CREAM if ink == UiThemeB.COLOR_CREAM else MENU_ICON_COLOR)
+		sub_label.add_theme_color_override("font_color", sub_ink)
+		icon.modulate = Color(V8_INK, 0.42) if mode == BaseButton.DRAW_DISABLED else (V8_PARCHMENT if ink == V8_PARCHMENT else V8_INK)
+		if is_primary and mode != BaseButton.DRAW_DISABLED:
+			var inner_rect: Rect2 = Rect2(Vector2.ZERO, button.size).grow(-7.0)
+			if inner_rect.size.x > 8.0 and inner_rect.size.y > 8.0:
+				button.draw_rect(inner_rect, Color(V8_PARCHMENT, 0.34 if mode != BaseButton.DRAW_PRESSED else 0.22), false, 1.4)
 	)
 	return button
 
@@ -12927,9 +13103,10 @@ func _ensure_main_menu_overlay() -> void:
 		bg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_main_menu_layer.add_child(bg_rect)
 
-	# 1) 우상단 동기화/세이브 상태 리본 배지
+	# 1) 우상단 동기화/세이브 상태 리본 배지 (v8 시안에는 없으므로 노드는 유지하되 화면에서 숨김)
 	var status_badge: PanelContainer = PanelContainer.new()
 	status_badge.name = "MainMenuStatusBadge"
+	status_badge.visible = false
 	status_badge.anchor_left = 1.0
 	status_badge.anchor_top = 0.0
 	status_badge.anchor_right = 1.0
@@ -12938,7 +13115,7 @@ func _ensure_main_menu_overlay() -> void:
 	status_badge.offset_top = 14.0
 	status_badge.offset_right = -18.0
 	status_badge.offset_left = -18.0
-	status_badge.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, UiThemeB.COLOR_WOOD_FRAME, 2, 8, 16.0, 8.0))
+	status_badge.add_theme_stylebox_override("panel", _create_v8_parchment_card_style(16.0, 8.0, 8))
 	_main_menu_layer.add_child(status_badge)
 	_main_menu_status_badge = status_badge
 
@@ -13034,7 +13211,7 @@ func _ensure_main_menu_overlay() -> void:
 		sub_ribbon.add_child(sub_lbl)
 		title_anchor.add_child(sub_ribbon)
 
-	# 3) 정중앙 5버튼 스택 (외곽 흰 팝업 없이 지도 위에 직접 배치)
+	# 3) 정중앙 버튼 묶음: 이어하기(황금 주 버튼) → 새 게임 → 생존 기록 → 설정 | 종료(반씩 한 줄)
 	_main_menu_panel = PanelContainer.new()
 	_main_menu_panel.name = "MainMenuPanel"
 	_main_menu_panel.anchor_left = 0.5
@@ -13045,7 +13222,7 @@ func _ensure_main_menu_overlay() -> void:
 	_main_menu_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_main_menu_panel.offset_top = -125.0
 	_main_menu_panel.offset_bottom = 265.0
-	_main_menu_panel.custom_minimum_size = Vector2(440.0, 0.0)
+	_main_menu_panel.custom_minimum_size = Vector2(336.0, 0.0)
 	_main_menu_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_main_menu_panel.add_theme_stylebox_override("panel", _panel_style_top_transparent)
 	_main_menu_layer.add_child(_main_menu_panel)
@@ -13053,27 +13230,37 @@ func _ensure_main_menu_overlay() -> void:
 	var btn_col: VBoxContainer = VBoxContainer.new()
 	btn_col.alignment = BoxContainer.ALIGNMENT_CENTER
 	btn_col.name = "MainMenuButtonColumn"
-	btn_col.add_theme_constant_override("separation", 5)
+	btn_col.add_theme_constant_override("separation", 8)
 	btn_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_main_menu_panel.add_child(btn_col)
+	_main_menu_btn_col = btn_col
 
-	_menu_new_game_button = _create_main_menu_button("new", "새 게임", "1일차부터 시작", "icon_new_game", &"menu_card", request_new_game_from_menu)
-	_menu_new_game_button.name = "MainMenuNewGameButton"
-	_menu_continue_button = _create_main_menu_button("continue", "이어하기", "자동 저장 불러오기", "icon_continue", &"menu_gold", func(): trigger_continue_from_menu())
+	_menu_continue_button = _create_main_menu_button("continue", "이어하기", "자동 저장 불러오기", "icon_continue", &"menu_gold", func(): trigger_continue_from_menu(), true, false)
 	_menu_continue_button.name = "MainMenuContinueButton"
-	_menu_history_button = _create_main_menu_button("records", "생존 기록", "지난 회차와 엔딩", "icon_records", &"menu_card", func(): toggle_menu_history())
+	_menu_new_game_button = _create_main_menu_button("new", "새 게임", "1일차부터 시작", "icon_new_game", &"menu_card", request_new_game_from_menu, false, false)
+	_menu_new_game_button.name = "MainMenuNewGameButton"
+	_menu_history_button = _create_main_menu_button("records", "생존 기록", "지난 회차와 엔딩", "icon_records", &"menu_card", func(): toggle_menu_history(), false, false)
 	_menu_history_button.name = "MainMenuRecordsButton"
-	_menu_settings_button = _create_main_menu_button("settings", "설정", "소리 · 언어 · 게임 규칙", "icon_settings", &"menu_card", func(): toggle_menu_settings())
+	_menu_settings_button = _create_main_menu_button("settings", "설정", "", "icon_settings", &"menu_card", func(): toggle_menu_settings(), false, true)
 	_menu_settings_button.name = "MainMenuSettingsButton"
-	_menu_quit_button = _create_main_menu_button("quit", "종료", "게임 끝내기", "icon_quit", &"menu_card", _on_main_menu_quit_pressed)
+	_menu_settings_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_menu_quit_button = _create_main_menu_button("quit", "종료", "", "icon_quit", &"menu_card", _on_main_menu_quit_pressed, false, true)
 	_menu_quit_button.name = "MainMenuQuitButton"
-	btn_col.add_child(_menu_new_game_button)
-	btn_col.add_child(_menu_continue_button)
-	btn_col.add_child(_menu_history_button)
-	btn_col.add_child(_menu_settings_button)
-	btn_col.add_child(_menu_quit_button)
+	_menu_quit_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	# 4) 우하단 독립 핀 꽂힌 LATEST RECORD 메모 카드 (지도 우하단 모서리에 고정)
+	_main_menu_bottom_row = HBoxContainer.new()
+	_main_menu_bottom_row.name = "MainMenuBottomRow"
+	_main_menu_bottom_row.add_theme_constant_override("separation", 10)
+	_main_menu_bottom_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_main_menu_bottom_row.add_child(_menu_settings_button)
+	_main_menu_bottom_row.add_child(_menu_quit_button)
+
+	btn_col.add_child(_menu_continue_button)
+	btn_col.add_child(_menu_new_game_button)
+	btn_col.add_child(_menu_history_button)
+	btn_col.add_child(_main_menu_bottom_row)
+
+	# 4) 우하단 작은 최근 기록 카드 (v8 우드 액자 + 황동 리벳 + 최고 생존 1줄 + 유물 3칸 + 버전)
 	_menu_latest_record_card = PanelContainer.new()
 	_menu_latest_record_card.name = "MainMenuLatestRecordCard"
 	_menu_latest_record_card.anchor_left = 1.0
@@ -13084,27 +13271,110 @@ func _ensure_main_menu_overlay() -> void:
 	_menu_latest_record_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_menu_latest_record_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_menu_latest_record_card.offset_right = -44.0
-	_menu_latest_record_card.offset_bottom = -34.0
-	_menu_latest_record_card.offset_left = -340.0
-	_menu_latest_record_card.offset_top = -344.0
-	_menu_latest_record_card.custom_minimum_size = Vector2(296.0, 300.0)
-	_menu_latest_record_card.add_theme_stylebox_override("panel", UiThemeB.create_pinned_note_style())
+	_menu_latest_record_card.offset_bottom = -38.0
+	_menu_latest_record_card.offset_left = -44.0
+	_menu_latest_record_card.offset_top = -38.0
+	_menu_latest_record_card.custom_minimum_size = Vector2(254.0, 0.0)
+	_menu_latest_record_card.add_theme_stylebox_override("panel", _create_v8_wood_card_style(16.0, 12.0, 10))
+	_menu_latest_record_card.draw.connect(func() -> void:
+		var card_rect: Rect2 = Rect2(Vector2.ZERO, _menu_latest_record_card.size)
+		var inner_rect: Rect2 = card_rect.grow(-7.0)
+		if inner_rect.size.x > 8.0 and inner_rect.size.y > 8.0:
+			_menu_latest_record_card.draw_rect(inner_rect, Color(V8_BRASS, 0.72), false, 1.4)
+		_draw_v8_wood_rivets(_menu_latest_record_card, card_rect)
+	)
 
 	var card_vbox: VBoxContainer = VBoxContainer.new()
-	card_vbox.add_theme_constant_override("separation", 4)
+	card_vbox.add_theme_constant_override("separation", 6)
 	_menu_latest_record_card.add_child(card_vbox)
 
-	_menu_latest_record_title_label = _create_label("", 14, UiThemeB.COLOR_INK)
+	_menu_latest_record_title_label = _create_label("", 19, V8_INK)
 	_bind_tr(_menu_latest_record_title_label, "ui.title.latest", "최근 기록")
 	_menu_latest_record_title_label.add_theme_font_override("font", _get_menu_title_font())
 	_menu_latest_record_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	card_vbox.add_child(_menu_latest_record_title_label)
 
+	var best_row: HBoxContainer = HBoxContainer.new()
+	best_row.name = "LatestRecordBestRow"
+	best_row.add_theme_constant_override("separation", 8)
+	card_vbox.add_child(best_row)
+	_menu_latest_best_key_label = _create_label(_tr_menu_v8("best_label"), 18, V8_INK)
+	_menu_latest_best_key_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_menu_latest_best_key_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	best_row.add_child(_menu_latest_best_key_label)
+	_menu_latest_best_val_label = _create_label(_tr_menu_v8("days_value", [1]), 18, V8_INK)
+	_menu_latest_best_val_label.add_theme_font_override("font", _get_menu_title_font())
+	_menu_latest_best_val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	best_row.add_child(_menu_latest_best_val_label)
+
+	var relic_div_row: HBoxContainer = HBoxContainer.new()
+	relic_div_row.name = "LatestRecordRelicsHeaderRow"
+	relic_div_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	relic_div_row.add_theme_constant_override("separation", 8)
+	card_vbox.add_child(relic_div_row)
+	var div_left: ColorRect = ColorRect.new()
+	div_left.custom_minimum_size = Vector2(18.0, 1.5)
+	div_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	div_left.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	div_left.color = Color(V8_BRASS, 0.72)
+	relic_div_row.add_child(div_left)
+	_menu_latest_relics_title_label = _create_label(_tr_menu_v8("relics_header"), 18, V8_INK_MUTED)
+	_menu_latest_relics_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	relic_div_row.add_child(_menu_latest_relics_title_label)
+	var div_right: ColorRect = ColorRect.new()
+	div_right.custom_minimum_size = Vector2(18.0, 1.5)
+	div_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	div_right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	div_right.color = Color(V8_BRASS, 0.72)
+	relic_div_row.add_child(div_right)
+
+	_menu_latest_relics_row = HBoxContainer.new()
+	_menu_latest_relics_row.name = "LatestRecordRelicSlotsRow"
+	_menu_latest_relics_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_menu_latest_relics_row.add_theme_constant_override("separation", 8)
+	card_vbox.add_child(_menu_latest_relics_row)
+	_menu_latest_relic_slots.clear()
+	for slot_idx: int in range(3):
+		var slot_panel: PanelContainer = PanelContainer.new()
+		slot_panel.name = "LatestRecordRelicSlot%d" % slot_idx
+		slot_panel.custom_minimum_size = Vector2(56.0, 56.0)
+		var slot_bg: StyleBoxFlat = UiThemeB.create_panel_style(Color(V8_PARCHMENT_WARM, 0.92), Color(0.0, 0.0, 0.0, 0.0), 0, 7, 5.0, 5.0)
+		slot_panel.add_theme_stylebox_override("panel", slot_bg)
+		var idx_cap: int = slot_idx
+		slot_panel.draw.connect(func() -> void:
+			var is_filled: bool = idx_cap < _menu_latest_relic_slots.size() and bool(_menu_latest_relic_slots[idx_cap].get("filled", false))
+			_draw_v8_dashed_box(slot_panel, Rect2(Vector2.ZERO, slot_panel.size), V8_BRASS if is_filled else Color(V8_BRASS, 0.78), is_filled)
+		)
+		var slot_icon: TextureRect = TextureRect.new()
+		slot_icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		slot_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		slot_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		slot_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot_icon.visible = false
+		slot_panel.add_child(slot_icon)
+		var slot_fb: Label = Label.new()
+		slot_fb.text = "★"
+		slot_fb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		slot_fb.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		slot_fb.add_theme_color_override("font_color", V8_BRASS)
+		slot_fb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot_fb.visible = false
+		slot_panel.add_child(slot_fb)
+		_menu_latest_relics_row.add_child(slot_panel)
+		_menu_latest_relic_slots.append({"panel": slot_panel, "icon": slot_icon, "fallback": slot_fb, "filled": false})
+
+	_menu_latest_empty_note_label = _create_label(_tr_menu_v8("no_record_short"), 18, V8_INK_MUTED)
+	_menu_latest_empty_note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_menu_latest_empty_note_label.visible = true
+	card_vbox.add_child(_menu_latest_empty_note_label)
+
+	# 기존 요약 텍스트 계약 유지용 RichTextLabel (화면에는 간결한 v8 카드만 표시)
 	_menu_latest_record_body_label = RichTextLabel.new()
 	_menu_latest_record_body_label.bbcode_enabled = true
 	_menu_latest_record_body_label.text = "아직 기록된 생존 여정이 없습니다."
-	_menu_latest_record_body_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_menu_latest_record_body_label.add_theme_color_override("default_color", UiThemeB.COLOR_INK)
+	_menu_latest_record_body_label.visible = false
+	_menu_latest_record_body_label.custom_minimum_size = Vector2.ZERO
+	_menu_latest_record_body_label.add_theme_color_override("default_color", V8_INK)
 	_menu_latest_record_body_label.add_theme_constant_override("line_separation", -2)
 	var bold_font: FontVariation = FontVariation.new()
 	bold_font.base_font = ThemeDB.fallback_font
@@ -13114,8 +13384,8 @@ func _ensure_main_menu_overlay() -> void:
 
 	_menu_latest_record_version_label = Label.new()
 	_menu_latest_record_version_label.text = "v0.4.0"
-	_menu_latest_record_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_menu_latest_record_version_label.add_theme_color_override("font_color", COLOR_MUTED)
+	_menu_latest_record_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_menu_latest_record_version_label.add_theme_color_override("font_color", V8_INK_MUTED)
 	card_vbox.add_child(_menu_latest_record_version_label)
 
 	# 5) 좌측 플로팅 RECORDS / SETTINGS 드로어 (버튼 클릭 시에만 좌측 빈 지도 위에 깔끔히 표시)
@@ -13256,12 +13526,14 @@ func open_main_menu(save_path: String = "") -> bool:
 		_main_menu_save_path = DEFAULT_SAVE_PATH
 
 	var has_save: bool = false
+	var save_meta: Dictionary = {}
 	var save_summary: String = _tr("ui.title.no_save", "저장된 게임이 없습니다\n새 게임으로 시작하세요")
 	var card_lines: PackedStringArray = PackedStringArray()
 	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
 		var meta_v: Variant = _game_state.call("get_save_metadata", _main_menu_save_path)
 		if meta_v is Dictionary and bool((meta_v as Dictionary).get("valid", false)):
 			var dm: Dictionary = meta_v as Dictionary
+			save_meta = dm
 			has_save = true
 			var saved_at: String = str(dm.get("saved_at", "")).strip_edges()
 			var time_part: String = saved_at.substr(0, 16).replace("T", " ") if saved_at.length() >= 16 else (saved_at if not saved_at.is_empty() else "방금 전")
@@ -13292,6 +13564,7 @@ func open_main_menu(save_path: String = "") -> bool:
 			str(latest_hist.get("end_reason", "기록 완료")),
 		]))
 
+	var has_any_record: bool = has_save or not latest_hist.is_empty()
 	if card_lines.is_empty():
 		card_lines.append(_tr("ui.title.no_history", "아직 생존 기록이 없습니다.\n새 게임을 눌러 시작하세요."))
 
@@ -13299,17 +13572,26 @@ func open_main_menu(save_path: String = "") -> bool:
 	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_best_survival_days"):
 		best_days = int(_game_state.call("get_best_survival_days", _run_history_path))
 	var continue_sub: String = _tr("ui.title.continue_none", "자동 저장 없음")
-	if has_save and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
-		var dm2: Dictionary = _game_state.call("get_save_metadata", _main_menu_save_path) as Dictionary
-		var d_num: int = int(dm2.get("day", 1))
+	if has_save:
+		var d_num: int = int(save_meta.get("day", 1))
+		var hp_num: int = int(save_meta.get("hp", 100))
+		var cards_num: int = int(save_meta.get("card_count", 0))
 		best_days = maxi(best_days, d_num)
-		continue_sub = _tr("ui.title.continue_day", "%d일차 · 자동 저장", [d_num])
+		continue_sub = _tr_menu_v8("continue_stats", [d_num, hp_num, cards_num])
 
+	var relic_entries: Array[Dictionary] = []
 	var relic_names: PackedStringArray = PackedStringArray()
 	if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_relics"):
 		for rv: Variant in (_game_state.call("get_relics") as Array):
-			if rv is Dictionary and relic_names.size() < 3:
-				relic_names.append(str((rv as Dictionary).get("name", (rv as Dictionary).get("id", "유물"))))
+			if rv is Dictionary and relic_entries.size() < 3:
+				relic_entries.append(rv as Dictionary)
+	if relic_entries.is_empty() and has_save:
+		var active_save_path: String = str(save_meta.get("path", _main_menu_save_path))
+		relic_entries = _read_save_relics_for_menu(active_save_path)
+	for rd: Dictionary in relic_entries:
+		var rid: String = str(rd.get("id", ""))
+		var rname: String = _tr("ui.relic.%s.name" % rid, str(rd.get("name", rid))) if not rid.is_empty() else str(rd.get("name", _tr_menu_v8("relics_header")))
+		relic_names.append(rname)
 	if relic_names.is_empty() and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_equipped_items"):
 		var eq_m: Dictionary = _game_state.call("get_equipped_items") as Dictionary
 		for sk: String in ["weapon", "armor", "accessory"]:
@@ -13323,15 +13605,56 @@ func open_main_menu(save_path: String = "") -> bool:
 	])
 	final_lines.append_array(card_lines)
 
+	if _main_menu_status_badge != null:
+		_main_menu_status_badge.visible = false
 	if _main_menu_status_label != null:
 		_main_menu_status_label.text = save_summary
 	if _menu_latest_record_body_label != null:
 		_menu_latest_record_body_label.text = "\n".join(final_lines)
+	if _menu_latest_best_key_label != null:
+		_menu_latest_best_key_label.text = _tr_menu_v8("best_label")
+	if _menu_latest_best_val_label != null:
+		_menu_latest_best_val_label.text = _tr_menu_v8("days_value", [best_days])
+	if _menu_latest_relics_title_label != null:
+		_menu_latest_relics_title_label.text = _tr_menu_v8("relics_header")
+	for slot_idx: int in range(_menu_latest_relic_slots.size()):
+		var slot: Dictionary = _menu_latest_relic_slots[slot_idx]
+		var slot_panel: PanelContainer = slot["panel"] as PanelContainer
+		var slot_icon: TextureRect = slot["icon"] as TextureRect
+		var slot_fb: Label = slot["fallback"] as Label
+		if slot_idx < relic_entries.size():
+			var rd: Dictionary = relic_entries[slot_idx]
+			var rid: String = str(rd.get("id", ""))
+			var rname: String = _tr("ui.relic.%s.name" % rid, str(rd.get("name", rid))) if not rid.is_empty() else str(rd.get("name", _tr_menu_v8("relics_header")))
+			var rtex: Texture2D = _load_cached_item_texture(RELIC_ICON_DIR + rid + ".png") if not rid.is_empty() else null
+			slot["filled"] = true
+			slot_panel.tooltip_text = rname
+			if rtex != null:
+				slot_icon.texture = rtex
+				slot_icon.visible = true
+				slot_fb.visible = false
+			else:
+				slot_icon.texture = null
+				slot_icon.visible = false
+				slot_fb.add_theme_color_override("font_color", _get_relic_tier_color(rid) if not rid.is_empty() else V8_BRASS)
+				slot_fb.visible = true
+		else:
+			slot["filled"] = false
+			slot_panel.tooltip_text = ""
+			slot_icon.texture = null
+			slot_icon.visible = false
+			slot_fb.visible = false
+		slot_panel.queue_redraw()
+	if _menu_latest_empty_note_label != null:
+		_menu_latest_empty_note_label.text = _tr_menu_v8("no_record_short")
+		_menu_latest_empty_note_label.visible = not has_any_record and relic_entries.is_empty()
 	if _menu_continue_button != null:
 		_menu_continue_button.disabled = not has_save
 		((_menu_button_parts[_menu_continue_button] as Dictionary)["sub"] as Label).text = continue_sub
+		_menu_continue_button.queue_redraw()
 	if _menu_new_game_button != null:
-		_fit_main_menu_text(_get_main_menu_scale(_last_responsive_metrics["viewport_size"] as Vector2))
+		var vp_ref: Vector2 = _last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE) as Vector2
+		_fit_main_menu_text(_get_main_menu_scale(vp_ref))
 	_refresh_menu_history_display()
 	_refresh_menu_settings_display()
 	_main_menu_layer.visible = true

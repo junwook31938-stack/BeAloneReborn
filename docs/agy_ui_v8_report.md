@@ -198,3 +198,101 @@ Aspect ratio 1:1, high resolution.
 ### 정적 검증 및 비고
 - 사용자 지시에 따라 터미널 명령 실행(스모크 테스트 4종 실행 및 스크린샷 촬영)은 수행하지 않았습니다.
 - 4개 해상도(1280×720, 1344×756, 1404×648, 1152×648, HUD 200% 기준)의 좌·중·우 폭 합산 및 세로 높이(배낭 모달 `648p` 수납 포함)와 `smoke_save_load.gd` 주요 계약(`_dock_row` 자식 순서, 가방 닫기 버튼 위치, `StyleBoxTexture` 계약, `_measure_ribbon` 고정 폭, 최소 폰트 `18px`)을 코드 수준에서 정적 점검했습니다.
+
+
+---
+
+## 3차 수정 (메인 메뉴 개편 — 시안 v8 01)
+
+- 작업 지시서: `docs/agy_ui_v8_brief3.md`
+- 기준 시안: `docs/mockups/wildcamp_v8_01_main_menu.png` (이전 화면: `docs/mockups/menu_before.png`)
+- 수정 파일: `godot/scripts/ui/survival_hud.gd` (메인 메뉴 구간 단독 수정, 코어 로직·`.tscn`·`project.godot`·`export_presets.cfg`·테스트·그림 비수정)
+
+### 반영 항목 (1~7)
+1. **버튼 순서·모양 및 중앙 정렬**
+   - 버튼 배치를 **이어하기**(크고 황금색, `▶`, 아래 `"%d일차 · 체력 %d · 카드 %d장"`) → **새 게임**(주사위) → **생존 기록**(트로피) → **설정 | 종료**(한 줄 50:50 2열, 아이콘+이름만) 순으로 재구성했습니다.
+   - `_create_main_menu_button`의 아이콘과 제목을 `HBoxContainer` 한 줄 가운데로 모았고, 저장이 없을 때는 기존과 동일하게 **이어하기**를 비활성화(`자동 저장 없음`)합니다.
+   - 신규 메인 메뉴 문구(`continue_stats`, `best_label`, `days_value`, `relics_header`, `no_record_short`)는 `MENU_V8_I18N`에 `ko`/`en`/`ja` 3개 언어를 모두 수록했습니다.
+2. **v8 양피지·우드·황동 토큰(`V8_*`) 적용 및 9-slice 계약 유지**
+   - 버튼 글자·아이콘·강조선·최근 기록 카드 바탕/테두리/리벳/점선 유물 칸 전체에 `V8_PARCHMENT`, `V8_PARCHMENT_WARM`, `V8_WOOD_FRAME`, `V8_WOOD_DARK`, `V8_BRASS`, `V8_BRASS_GOLD`, `V8_INK`, `V8_INK_MUTED` 토큰을 적용했습니다.
+   - `smoke_save_load.gd`의 9-slice 검증(`button_normal.png` → `StyleBoxTexture`, `panel_record.png` → `StyleBoxTexture`, 누락 조각 `null` 폴백)을 그대로 유지하며, 주 버튼(**이어하기**)은 황금 조각(`button_hover`)과 내부 황동 하이라이트로 강조했습니다.
+3. **로고·버튼 묶음 중앙 수직 구도**
+   - 기존 로고(`logo_badge.png` 우선, `WildCamp_Title_Logo_Silhouette.png` 폴백)를 상단 중앙(`18*k`, `264×276*k`)에 두고, 버튼 묶음(`336*k` 폭)을 그 바로 아래 중앙(`306*k` 시작, `576*k` 종료)에 배치했습니다.
+4. **우하단 작은 최근 기록 카드**
+   - `_menu_latest_record_card`를 v8 우드 액자 + 내부 황동 테두리선 + 네 모서리 황동 리벳 카드로 전환했습니다.
+   - 상단 `"최근 기록"` 제목 → `"최고 생존"` · `"N일"` 1줄 → `"─── 유물 ───"` 구분선 → 유물 아이콘 3칸(라이브 상태 또는 세이브 JSON의 주요 유물 그림 표시, 없으면 점선 빈 칸) → 기록 없을 때의 짧은 안내(`"아직 기록 없음"`) → 우측 정렬 버전(`v0.4.0`) 구조로 정리했습니다.
+   - 기존 테스트(`Test 24`, `Test 26-e`, `Test 58`)가 검사하는 `_menu_latest_record_body_label` 노드는 숨김 상태로 동기화해 호환성을 유지했습니다.
+5. **상단 우측 저장 안내 리본 숨김**
+   - `_main_menu_status_badge` 노드는 트리 및 텍스트 갱신을 유지한 채 `visible = false`로 숨겼습니다.
+6. **해상도·계약 정적 점검 (HUD 200%)**
+   - 1280×720 (`k=1.111`), 1344×756 (`k=1.167`), 1404×648 (`k=1.0`), 1152×648 (`k=1.0`) 기준, 모든 버튼·카드 글자 크기 `>= MIN_FONT_SIZE(18)` 유지, 중앙 버튼 묶음(`y: 306..576*k`, `w: 336*k`)과 우하단 최근 기록 카드(`w: 254*k`, `h: ~206..234*k`) 간 가로 최소 여유 `110px`(1152×648) 이상, 하단 여유 `72px` 이상으로 겹침 및 잘림 없음을 정적 점검했습니다.
+
+---
+
+### 메인 메뉴 시안 v8 01용 새 그림 요청 (`ART_SPEC.md` 형식)
+
+현재 배경(`main_menu_bg.png`)과 로고(`logo_badge.png`)는 기존 그림을 그대로 유지했습니다. 시안 `docs/mockups/wildcamp_v8_01_main_menu.png`의 아늑한 톤과 프레임 구성으로 마감하려면 아래 그림을 생성해 교체하면 됩니다.
+
+### 이미지 요청: 메인 메뉴 양피지·오두막·시냇물 전체 배경 (v8)
+- 용도: 메인 메뉴 전체 화면 배경 (`SurvivalHud._ensure_main_menu_overlay`, `res://art/ui/main_menu_bg.png` 및 `godot/assets/ui/main_menu_bg.png`)
+- 저장 경로: C:\Dev\BeAloneReborn\godot\assets\ui\
+- 파일명: main_menu_bg.png
+- 첨부할 레퍼런스: C:\Dev\BeAloneReborn\godot\assets\ui\main_menu_bg.png, C:\Dev\BeAloneReborn\docs\mockups\wildcamp_v8_01_main_menu.png
+- 제미나이 프롬프트:
+```
+Use the attached images only as style references. Match their line work, watercolor texture, palette and lighting. Do not copy their subjects.
+Subject: wide 16:9 tabletop board game main menu illustration framed by a warm weathered wooden table border with small antique brass corner plates and rivets, surrounding a bright cream parchment map sheet (#FAF5E8) with a delicate double brown-brass inner border and subtle botanical corner flourishes. On the left third sits a cozy mossy log cabin with a stone chimney, wooden split-rail fence, dirt path, pine trees, and a friendly stylized young wilderness explorer with a wide-brimmed hat, backpack, and walking stick standing cheerfully by the fence. On the right third flows a peaceful winding blue-teal forest stream lined with smooth rocks, pine trees, grassy banks, and distant soft blue-green mountain ridges under faint topographic contour lines on the parchment.
+Composition: wide 16:9 scenic framing, keeping the entire central vertical column (center 36% width from top to bottom) completely clean, bright, open cream parchment with no buildings, characters, trees, or dark details so the title emblem and menu buttons sit clearly on top; also keep the bottom-right corner calm and unobstructed for a small record card and keep the bottom-right 12% edge free of key focal subjects.
+Style: hand-painted watercolor with dark brown ink outlines, vintage tabletop board game illustration, warm cozy sunlit camping palette, no zombies, no fire or smoke, no horror elements.
+Background: full wooden border framing the illustrated cream parchment sheet.
+No text, letters, numbers, logo, signature.
+Aspect ratio 16:9, high resolution.
+```
+
+### 이미지 요청: 메인 메뉴 육각 목재 캠프사이트 엠블럼 (v8)
+- 용도: 메인 메뉴 상단 중앙 타이틀 로고 엠블럼 (`res://art/ui/slices/logo_badge.png` 및 `godot/assets/ui/wildcamp_logo_badge.png` 제작용 원화)
+- 저장 경로: C:\Dev\BeAloneReborn\godot\assets\ui\
+- 파일명: wildcamp_logo_badge.png
+- 첨부할 레퍼런스: C:\Dev\BeAloneReborn\godot\assets\ui\wildcamp_logo_badge.png, C:\Dev\BeAloneReborn\docs\mockups\wildcamp_v8_01_main_menu.png
+- 제미나이 프롬프트:
+```
+Use the attached images only as style references. Match their line work, watercolor texture, palette and lighting. Do not copy their subjects.
+Subject: a neat pointy-top hexagonal wooden-framed tabletop game emblem containing an idyllic watercolor miniature campsite scene with a pitched olive-khaki canvas A-frame tent, a cozy glowing orange-gold campfire with wooden logs on the right, lush evergreen pine trees behind the tent, and warm sunlit cream sky; flanked symmetrically on the lower left and lower right outer edges of the wooden hexagon by small fresh green leafy botanical sprigs, with a curved blank cream parchment banner ribbon tucked neatly below the hexagon.
+Composition: single centered emblem subject filling about 75% of the canvas, crisp silhouette, nothing touching the edges. Keep the bottom-right corner empty.
+Style: hand-painted watercolor with dark brown ink outlines, vintage tabletop board game illustration, warm muted earthy colors.
+Background: one flat solid gray (#808080), no gradient, no checkerboard, no scenery.
+No text, letters, numbers, logo, signature.
+Aspect ratio 1:1, high resolution.
+```
+
+### 이미지 요청: 메인 메뉴 황금 이어하기 버튼 9-slice 프레임 (v8)
+- 용도: 메인 메뉴 최상단 주 버튼(**이어하기**) 황동·황금 9-slice 버튼 조각 (`res://art/ui/slices/button_hover.png` 또는 전용 황금 버튼 조각 제작용)
+- 저장 경로: C:\Dev\BeAloneReborn\godot\assets\ui\
+- 파일명: button_continue_gold_v8.png
+- 첨부할 레퍼런스: C:\Dev\BeAloneReborn\godot\art\ui\slices\button_hover.png, C:\Dev\BeAloneReborn\docs\mockups\wildcamp_v8_01_main_menu.png
+- 제미나이 프롬프트:
+```
+Use the attached images only as style references. Match their line work, watercolor texture, palette and lighting. Do not copy their subjects.
+Subject: a blank ornate horizontal tabletop game UI button plaque with rich warm brushed antique brass-gold watercolor surface (#E6C46A to #C89B42), beveled dark oak-bronze outer frame (#5C3E22), subtle pointed decorative side tabs centered on the left and right edges, and a thin recessed inner brass hairline border; completely empty center surface ready for overlaid text.
+Composition: flat front-facing UI button plaque, single subject, centered horizontally, filling about 80% of the canvas width, symmetrical left-to-right and top-to-bottom for clean 9-slice scaling, nothing touching the edges. Keep the bottom-right corner empty.
+Style: hand-painted watercolor with dark brown ink outlines, vintage tabletop board game illustration, warm antique gold and wood tones.
+Background: one flat solid gray (#808080), no gradient, no checkerboard, no scenery.
+No text, letters, numbers, icons, logo, signature.
+Aspect ratio 16:9, high resolution.
+```
+
+### 이미지 요청: 메인 메뉴 최근 기록 카드 우드·황동 리벳 프레임 (v8)
+- 용도: 메인 메뉴 우하단 최근 기록 카드(`_menu_latest_record_card`) 및 보조 드로어용 우드·황동 리벳 9-slice 프레임
+- 저장 경로: C:\Dev\BeAloneReborn\godot\assets\ui\
+- 파일명: panel_record_v8.png
+- 첨부할 레퍼런스: C:\Dev\BeAloneReborn\godot\art\ui\slices\panel_record.png, C:\Dev\BeAloneReborn\docs\mockups\wildcamp_v8_01_main_menu.png
+- 제미나이 프롬프트:
+```
+Use the attached images only as style references. Match their line work, watercolor texture, palette and lighting. Do not copy their subjects.
+Subject: a blank square-ish vintage tabletop game UI card frame with a sturdy beveled warm medium-brown wooden border (#8C6239) outlined in dark brown ink (#5C3E22), one small round antique brass corner rivet set neatly into each of the four wooden corners, a thin warm brass inner trim line (#B8904D), and a completely clean, uncluttered bright cream parchment interior (#FAF5E8) with faint paper grain.
+Composition: flat front-facing symmetrical UI card frame, single subject, centered, filling about 80% of the canvas, nothing touching the edges, completely blank interior for UI text and slots. Keep the bottom-right corner empty.
+Style: hand-painted watercolor with dark brown ink outlines, vintage tabletop board game illustration, warm muted earthy colors.
+Background: one flat solid gray (#808080), no gradient, no checkerboard, no scenery.
+No text, letters, numbers, icons, logo, signature.
+Aspect ratio 1:1, high resolution.
+```
