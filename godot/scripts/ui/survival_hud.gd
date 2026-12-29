@@ -6279,7 +6279,7 @@ func _layout_status_ribbon() -> void:
 	_ribbon_top_row.visible = not (is_compact and modal_open)
 	# 와이드 화면에서는 가방을 열거나 닫아도 설정·아침/외기·1x6 상태바 위치와 크기가 1픽셀도 흔들리지 않게 고정한다
 	_ribbon_top_row.alignment = BoxContainer.ALIGNMENT_BEGIN
-	_ribbon_top_row.add_theme_constant_override("separation", 16 if not is_compact else 6)
+	_ribbon_top_row.add_theme_constant_override("separation", 10 if not is_compact else 6)
 	_ribbon_second_row.visible = is_compact
 	_ribbon_gauge_row.columns = 6
 	if _ribbon_spacer != null and is_instance_valid(_ribbon_spacer):
@@ -6298,39 +6298,44 @@ func _layout_status_ribbon() -> void:
 		_top_unified_status_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_ribbon_gauge_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if is_compact else Control.SIZE_SHRINK_BEGIN
 	_ribbon_gauge_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER if is_compact else Control.SIZE_SHRINK_BEGIN
-	_ribbon_gauge_row.add_theme_constant_override("h_separation", int(5.0 * k) if is_compact else 10)
+	_ribbon_gauge_row.add_theme_constant_override("h_separation", int(5.0 * k) if is_compact else 6)
 	_ribbon_gauge_row.add_theme_constant_override("v_separation", 0)
 	_top_vitals_ribbon_panel.custom_minimum_size.y = (72.0 * k if is_compact else RIBBON_MODAL_HEIGHT) if modal_open else _get_ribbon_height()
 
 	var number_size: int = maxi(12, int(31.0 * k)) if is_compact else 26
-	var delta_size: int = maxi(9, int(17.0 * k)) if is_compact else 15
-	var icon_px: float = 40.0 * k if is_compact else 38.0
+	# 가방/모달에서 아이템 선택 시 변화 수치를 원래 숫자와 동일한 크기(26px)로 표시한다
+	var delta_size: int = maxi(9, int(17.0 * k)) if is_compact else number_size
+	var icon_px: float = 40.0 * k if is_compact else 36.0
 	var font: Font = _ribbon_ap_label.get_theme_font("font")
-	var number_w: float = ceilf(font.get_string_size(RIBBON_NUMBER_SAMPLE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
-	var temp_w: float = ceilf(font.get_string_size("36.5!", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
-	var delta_w: float = ceilf(font.get_string_size(RIBBON_DELTA_SAMPLE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, delta_size).x) + 2.0
+	var number_w: float = ceilf(font.get_string_size("100", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
+	var temp_w: float = ceilf(font.get_string_size("36.5", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
+	var delta_w: float = ceilf(font.get_string_size("+30", HORIZONTAL_ALIGNMENT_LEFT, -1.0, delta_size).x) + 4.0
 	for key: String in _ribbon_cells:
 		var cell: Dictionary = _ribbon_cells[key]
 		(cell["icon"] as Control).custom_minimum_size = Vector2(icon_px, icon_px)
 		var base_num_w: float = temp_w if key == "body_temp" else number_w
-		# 와이드 화면: 변화량(+4, +22 등)이 숫자 우측에 나오도록 우측 여유 폭을 함께 확보해 맵/가방 위치 흔들림을 없앤다
-		(cell["label"] as Label).custom_minimum_size.x = base_num_w if is_compact else (base_num_w + delta_w * 0.72)
-		(cell["label"] as Label).add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, number_size))
+		var lbl: Label = cell["label"] as Label
+		# 맵 화면에서는 효과 배지까지 화면에 안 잘리게 컴팩트하게 두고, 가방(효과 숨김)에서는 우측 변화량(+30 등) 공간을 확보한다
+		lbl.custom_minimum_size.x = (base_num_w + delta_w) if (modal_open and not is_compact) else base_num_w
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, number_size))
 		var delta_label: Label = cell["delta"] as Label
-		delta_label.add_theme_font_size_override("font_size", maxi(14, delta_size))
+		delta_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, delta_size))
 		var bar: Control = cell["bar"]
-		var bar_h: float = 6.0 if not is_compact else (RIBBON_BAR_HEIGHT * k)
-		bar.offset_right = base_num_w
-		bar.offset_top = -6.0 * k
-		bar.offset_bottom = bar.offset_top + bar_h
+		# 와이드 상단 HUD에서는 막대를 숨겨 숫자와 아이콘이 시원하고 깔끔하게 보이도록 한다
+		bar.visible = is_compact
+		if is_compact:
+			bar.offset_right = base_num_w
+			bar.offset_top = -4.0 * k
+			bar.offset_bottom = bar.offset_top + RIBBON_BAR_HEIGHT * k
 		(cell["holder"] as Control).custom_minimum_size.y = roundf(48.0 * k) if is_compact else 52.0
 		if not is_compact:
 			delta_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 			delta_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			delta_label.offset_left = base_num_w + (3.0 if key == "body_temp" else -2.0)
-			delta_label.offset_top = -2.0
+			delta_label.offset_left = base_num_w + 2.0
+			delta_label.offset_top = 0.0
 			delta_label.offset_right = 0.0
-			delta_label.offset_bottom = -6.0
+			delta_label.offset_bottom = 0.0
 		else:
 			delta_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 			delta_label.offset_left = 0.0
