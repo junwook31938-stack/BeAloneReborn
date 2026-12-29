@@ -183,6 +183,7 @@ const CLEAN_RIBBON_HEIGHT: float = 90.0
 const COMPACT_RIBBON_HEIGHT: float = 186.0 # 세로 화면 2줄 리본 (폭 1152 기준, 폭에 비례)
 const RIBBON_MODAL_HEIGHT: float = 58.0
 const BACKPACK_RAIL_WIDTH: float = 112.0
+const BACKPACK_FRAME_PAD_LEFT: float = 13.0 # 가방 창 바깥 틀의 왼쪽 여백 (독 가방 버튼 위치 정렬 공용)
 const BACKPACK_BODY_MAX_HEIGHT: float = 860.0
 const BACKPACK_LEFT_WIDTH: float = 296.0
 const BACKPACK_DETAIL_WIDTH: float = 262.0
@@ -209,7 +210,7 @@ const TENT_ON_TINT: Color = Color(1.0, 0.84, 0.42)
 const AP_SPENT_TINT: Color = Color(1.0, 0.62, 0.45)
 const TILE_ENEMY_ICON_MAX: int = 4
 const TILE_ENEMY_ICON_SIZE: Vector2 = Vector2(42.0, 42.0)
-const ACTION_CARD_SIZE: Vector2 = Vector2(112.0, 82.0) # 하단 행동 카드 (가로 화면)
+const ACTION_CARD_SIZE: Vector2 = Vector2(94.0, 98.0) # 하단 행동 카드 (가로 화면)
 const ACTION_CARD_GAP: int = 8
 const ACTION_TOKEN_OVERHANG: float = 13.0 # 행동력 토큰이 카드 위로 올라오는 높이
 const ACTION_TOKEN_BLUE: Color = Color(0.18, 0.40, 0.60)
@@ -258,7 +259,6 @@ const V8_INK: Color = Color("#3E2E22")
 const V8_INK_MUTED: Color = Color("#6E5A47")
 const V8_OVERTIME_RED: Color = Color("#C95C4C")
 const V8_OVERTIME_DARK: Color = Color("#8B372B")
-const ACTION_CARDS_PER_PAGE_MAX: int = 5
 const COLOR_NAVY: Color = V8_PARCHMENT # 양피지 바탕
 const COLOR_BRASS: Color = V8_BRASS
 const COLOR_LEATHER: Color = Color("#7E4F2A") # 가방 버튼의 따뜻한 갈색 가죽
@@ -755,6 +755,7 @@ var _run_end_recorded: bool = false
 @export var show_tile_inspector_on_start: bool = true
 var _legacy_log_bar_user_visible: bool = false
 var _legacy_inspector_user_visible: bool = false
+var _inspector_dismissed: bool = false # X 버튼으로 설명 창을 닫아 둔 상태 (저장하지 않는다)
 var _bottom_legacy_info_row: HBoxContainer = null
 var _console_menu_toggle_log_button: Button = null
 var _console_menu_toggle_inspector_button: Button = null
@@ -3921,6 +3922,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 		_hide_combat_popup()
 		close_backpack_modal()
 		close_action_info()
+		_inspector_dismissed = false
 		_clear_action_result_feedback()
 		close_sleep_summary_modal()
 		close_manual_combat(true)
@@ -4211,6 +4213,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	_hide_combat_popup()
 	close_backpack_modal()
 	close_action_info()
+	_inspector_dismissed = false
 	_clear_action_result_feedback()
 	close_sleep_summary_modal()
 	close_manual_combat(false)
@@ -4550,7 +4553,7 @@ func _update_board_side_panels_visibility() -> void:
 		var has_tile: bool = bool(_focused_tile_summary.get("valid", false))
 		# 세로 화면에서 로그를 펼치면 같은 자리를 쓰므로 정보창을 잠시 접는다.
 		var log_covers: bool = _log_expanded and _legacy_log_bar_user_visible and bool(_last_responsive_metrics.get("is_compact", false))
-		_left_panel.visible = (not clean) or (chrome_visible and not log_covers and (is_action_info_open() or (_legacy_inspector_user_visible and has_tile)))
+		_left_panel.visible = (not _inspector_dismissed) and ((not clean) or (chrome_visible and not log_covers and (is_action_info_open() or (_legacy_inspector_user_visible and has_tile))))
 	if _bottom_action_panel != null and is_instance_valid(_bottom_action_panel) and chrome_visible:
 		_bottom_action_panel.visible = not _is_event_window_open() # 이벤트 창이 행동 버튼 자리까지 쓴다
 	_layout_clean_log_bar()
@@ -4802,6 +4805,8 @@ func set_legacy_log_bar_visible(visible_flag: bool) -> void:
 
 func set_legacy_inspector_visible(visible_flag: bool) -> void:
 	_legacy_inspector_user_visible = visible_flag
+	if visible_flag:
+		_inspector_dismissed = false
 	_apply_style_b_board_visibility()
 	apply_responsive_layout()
 
@@ -5065,7 +5070,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			_bottom_action_panel.offset_bottom = -margin
 			_bottom_action_panel.custom_minimum_size = Vector2(right_action_w, 0.0)
 		elif style_b_clean_board_layout:
-			var side_pad: float = maxf(margin, (vp_w - clean_dock_w) * 0.5)
+			var side_pad: float = floorf(maxf(margin, (vp_w - clean_dock_w) * 0.5))
 			_bottom_action_panel.anchor_left = 1.0
 			_bottom_action_panel.anchor_top = 1.0
 			_bottom_action_panel.anchor_right = 1.0
@@ -5073,7 +5078,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 			_bottom_action_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 			_bottom_action_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 			_bottom_action_panel.offset_left = -(vp_w - side_pad)
-			_bottom_action_panel.offset_right = -side_pad
+			_bottom_action_panel.offset_right = -(vp_w - side_pad - clean_dock_w)
 			_bottom_action_panel.offset_top = -margin
 			_bottom_action_panel.offset_bottom = -margin
 			_bottom_action_panel.custom_minimum_size = Vector2(clean_dock_w, 0.0)
@@ -5189,6 +5194,12 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	_dock_margin.add_theme_constant_override("margin_top", roundi(ACTION_TOKEN_OVERHANG * dock_k))
 	_action_bar.add_theme_constant_override("separation", int(ACTION_CARD_GAP * dock_k))
 	_backpack_button.custom_minimum_size = Vector2(roundf(84.0 * dock_k), card_size.y)
+	var bag_rail_offset: float = 0.0
+	if not is_compact and style_b_clean_board_layout:
+		# 가방 창 왼쪽 탭 줄(_backpack_rail) 가운데와 같은 X에 둔다 (가방을 열기 전에도 일치).
+		var dock_pad_left: float = _bottom_action_panel.get_theme_stylebox("panel").content_margin_left
+		bag_rail_offset = maxf(0.0, BACKPACK_FRAME_PAD_LEFT + BACKPACK_RAIL_WIDTH * 0.5 - _backpack_button.custom_minimum_size.x * 0.5 - dock_pad_left)
+	_dock_margin.add_theme_constant_override("margin_left", roundi(bag_rail_offset))
 	_dock_divider.custom_minimum_size.x = roundf((10.0 if style_b_clean_board_layout else 16.0) * dock_k)
 	_action_page_button.custom_minimum_size = Vector2(roundf(50.0 * dock_k), card_size.y)
 	_dock_tent_button.custom_minimum_size = Vector2(roundf(124.0 * dock_k), card_size.y)
@@ -5215,12 +5226,15 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 
 	for row: Dictionary in _action_rows.values():
 		(row["button"] as Button).custom_minimum_size = card_size
-		(row["icon"] as Control).custom_minimum_size = Vector2(44.0, 44.0) * dock_k
+		(row["icon"] as Control).custom_minimum_size = Vector2(40.0, 40.0) * dock_k
 		for card_label: Label in [row["name"], row["ap"]]:
 			card_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, int(MIN_FONT_SIZE * dock_k)))
 		(row["token"] as Control).position = Vector2(-3.0, -ACTION_TOKEN_OVERHANG * dock_k)
+	_overtime_button.custom_minimum_size.x = roundf(112.0 * dock_k) # "체력 -20" 토큰이 느낌표에 가리지 않는 폭
 	_layout_action_bar()
 	_layout_action_bar.call_deferred() # 독의 폭이 정해진 뒤 한 번 더 나눈다
+	if is_backpack_modal_open():
+		_place_bag_close_button.call_deferred()
 
 	if _day_phase_label != null and is_instance_valid(_day_phase_label):
 		_day_phase_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, 15 if style_b_clean_board_layout else maxi(17, min_font + 1)))
@@ -7399,6 +7413,13 @@ func _build_left_status_panel() -> void:
 	tile_actions_row.add_child(_tile_move_button)
 	tile_actions_row.add_child(_center_player_button)
 
+	# 창 안쪽 우상단에 둥근 X 닫기 버튼을 둔다 (타일 정보·행동 설명 공용).
+	var close_btn: Button = _add_round_close_button(_left_panel, close_tile_inspector)
+	close_btn.offset_left = -28.0
+	close_btn.offset_right = 6.0
+	close_btn.offset_top = -6.0
+	close_btn.offset_bottom = 28.0
+
 
 ## 좌측 선택 타일 카드의 확대 육각 썸네일을 30도 입체 단면 형태로 그린다.
 func _draw_tile_thumb_preview() -> void:
@@ -8505,8 +8526,12 @@ func _add_dock_card_content(button: Button, icon: Control) -> Label:
 	_apply_dock_card_theme(button)
 	var column: VBoxContainer = VBoxContainer.new()
 	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	column.offset_left = 4.0
+	column.offset_right = -4.0
+	column.offset_top = 4.0
+	column.offset_bottom = -4.0
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 0)
+	column.add_theme_constant_override("separation", 2)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(column)
 	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -8528,8 +8553,9 @@ func _add_action_row(action_id: String, callback: Callable, icon_path: String) -
 	button.size_flags_horizontal = Control.SIZE_FILL
 	button.visible = false # 어느 쪽에 나올지는 _layout_action_bar()가 정한다
 	_action_bar.add_child(button)
-	var icon: TextureRect = _create_icon_rect(_get_trimmed_icon(icon_path), 44.0)
+	var icon: TextureRect = _create_icon_rect(_get_trimmed_icon(icon_path), 40.0)
 	var name_label: Label = _add_dock_card_content(button, icon)
+	(name_label.get_parent() as Control).offset_top = 22.0 # 상단 토큰·느낌표·단축키 배지 아래에 배치
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	button.gui_input.connect(func(event: InputEvent) -> void: # 지금 할 수 없는 행동을 누르면 이유를 보여 준다
@@ -8571,7 +8597,7 @@ func _create_alert_mark_button() -> Button:
 
 ## 행동력 토큰의 바탕. 파랑: 지금 행동력으로 낼 수 있음 / 빨강: 모자라거나 체력이 든다
 func _create_ap_token_style(is_red: bool) -> StyleBoxFlat:
-	return UiThemeB.create_panel_style(ACTION_TOKEN_RED if is_red else ACTION_TOKEN_BLUE, UiThemeB.COLOR_HONEY_GOLD, 2, 12, 8.0, 0.0)
+	return UiThemeB.create_panel_style(ACTION_TOKEN_RED if is_red else ACTION_TOKEN_BLUE, UiThemeB.COLOR_HONEY_GOLD, 2, 12, 6.0, 0.0)
 
 
 ## 행동 카드의 것과 같은 행동력 토큰
@@ -8619,14 +8645,15 @@ func _layout_action_bar() -> void:
 	var order: Array[String] = get_action_order()
 	var gap: float = float(_action_bar.get_theme_constant("separation"))
 	var room: float = _bottom_action_panel.custom_minimum_size.x - _bottom_action_panel.get_theme_stylebox("panel").get_minimum_size().x
-	room -= _backpack_button.custom_minimum_size.x + _dock_divider.custom_minimum_size.x + _dock_end_turn_button.get_combined_minimum_size().x + _overtime_button.custom_minimum_size.x + gap * 4.0
+	room -= float(_dock_margin.get_theme_constant("margin_left"))
+	room -= _backpack_button.custom_minimum_size.x + _dock_divider.custom_minimum_size.x + _dock_end_turn_button.get_combined_minimum_size().x + _overtime_button.get_combined_minimum_size().x + gap * 4.0
 	if _dock_tent_button.visible:
 		room -= _dock_tent_button.get_combined_minimum_size().x + gap
 	var card_w: float = (_action_rows["forage"]["button"] as Button).custom_minimum_size.x
-	var per_page: int = mini(ACTION_CARDS_PER_PAGE_MAX, maxi(1, floori((room + gap) / (card_w + gap))))
+	var per_page: int = maxi(1, floori((room + gap) / (card_w + gap)))
 	var has_pages: bool = order.size() > per_page
 	if has_pages:
-		per_page = mini(ACTION_CARDS_PER_PAGE_MAX, maxi(1, floori((room - _action_page_button.custom_minimum_size.x) / (card_w + gap))))
+		per_page = maxi(1, floori((room - _action_page_button.custom_minimum_size.x) / (card_w + gap)))
 	var pages: int = maxi(1, ceili(float(order.size()) / float(per_page)))
 	_action_page = _action_page % pages
 	_action_page_button.visible = has_pages
@@ -8663,6 +8690,8 @@ func is_action_info_open() -> bool:
 ## 느낌표를 누르면 타일 정보창 자리에 그 행동의 설명을 보여 준다. 다시 누르거나 지도의 칸을 누르면 타일 정보로 돌아간다.
 func toggle_action_info(action_id: String) -> void:
 	_action_info_id = "" if _action_info_id == action_id else action_id
+	if not _action_info_id.is_empty():
+		_inspector_dismissed = false
 	_refresh_action_info()
 	_update_board_side_panels_visibility()
 
@@ -8670,6 +8699,15 @@ func toggle_action_info(action_id: String) -> void:
 func close_action_info() -> void:
 	if is_action_info_open():
 		toggle_action_info(_action_info_id)
+
+
+## 왼쪽 타일 정보·행동 설명 창을 닫는다. 지도의 칸을 직접 누르거나 행동 설명을 열기 전까지 닫힌 채로 둔다.
+func close_tile_inspector() -> void:
+	_inspector_dismissed = true
+	if is_action_info_open():
+		_action_info_id = ""
+		_refresh_action_info()
+	_update_board_side_panels_visibility()
 
 
 func _build_action_info_box(parent: Control) -> void:
@@ -12425,7 +12463,9 @@ func _on_map_tile_focused(summary: Dictionary) -> void:
 
 
 func _on_map_tile_clicked(_coord: Vector2i) -> void:
+	_inspector_dismissed = false
 	close_action_info()
+	_update_board_side_panels_visibility()
 
 
 ## 가방이 넘쳐 움직이지 못한 까닭을 화면 가운데에 잠깐 보여 준다.
@@ -15947,7 +15987,7 @@ func _ensure_backpack_modal() -> void:
 	_backpack_popup_panel.name = "BackpackPopupPanel"
 	_backpack_popup_panel.custom_minimum_size = Vector2(maxf(960.0, float(m.get("backpack_width", BACKPACK_POPUP_WIDTH))), 0.0)
 	_backpack_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_backpack_popup_panel.add_theme_stylebox_override("panel", _create_navy_frame_style(Vector4(13.0, 9.0, 13.0, 13.0)))
+	_backpack_popup_panel.add_theme_stylebox_override("panel", _create_navy_frame_style(Vector4(BACKPACK_FRAME_PAD_LEFT, 9.0, 13.0, 13.0)))
 	_backpack_modal_layer.add_child(_backpack_popup_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
@@ -16304,6 +16344,12 @@ func _ensure_backpack_modal() -> void:
 	_backpack_modal_layer.sort_children.connect(func() -> void: # 화면이 높아 위가 남아도 독이 있던 아래쪽에 붙인다
 		if not _is_compact_layout():
 			_backpack_popup_panel.position.y = _backpack_modal_layer.size.y - _backpack_popup_panel.size.y
+			if style_b_clean_board_layout and not _last_responsive_metrics.is_empty():
+				var vp_w: float = float((_last_responsive_metrics["viewport_size"] as Vector2).x)
+				var margin: float = float(_last_responsive_metrics["margin"])
+				var clean_dock_w: float = minf(vp_w - margin * 2.0, 1500.0)
+				if absf(_backpack_popup_panel.size.x - clean_dock_w) <= 1.0:
+					_backpack_popup_panel.position.x = floorf(maxf(margin, (vp_w - clean_dock_w) * 0.5))
 	)
 	apply_responsive_layout()
 

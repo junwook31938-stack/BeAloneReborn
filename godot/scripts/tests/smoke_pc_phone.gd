@@ -218,7 +218,7 @@ func _test_shortcuts() -> void:
 	_press(KEY_I, {"keycode": KEY_UNKNOWN})
 	assert(not hud.is_backpack_modal_open(), "다시 누르면 닫혀야 함")
 
-	# 1~5와 키패드: 보이는 순서 그대로
+	# 1~9와 키패드: 보이는 순서 그대로
 	var cards: Array[Button] = keys.get_action_cards()
 	assert(cards.size() >= 3, "카드가 세 장 이상이어야 함: %d" % cards.size())
 	var lefts: Array = cards.map(func(card: Button) -> float: return card.global_position.x)
@@ -339,7 +339,7 @@ func _test_badges() -> void:
 			var cards: Array[Button] = hud._pc_shortcuts.get_action_cards()
 			for i: int in range(cards.size()):
 				var badge: Control = cards[i].get_node(PcShortcuts.BADGE_NAME)
-				assert(badge.visible == (i < 5) and (i >= 5 or (badge.get_child(0) as Label).text == str(i + 1)), "번호가 보이는 순서와 다름: %d" % i)
+				assert(badge.visible == (i < PcShortcuts.ACTION_COUNT) and (i >= PcShortcuts.ACTION_COUNT or (badge.get_child(0) as Label).text == str(i + 1)), "번호가 보이는 순서와 다름: %d" % i)
 				var row: Dictionary = hud._action_rows[hud._pc_shortcuts.get_action_id(cards[i])]
 				var info: Control = cards[i].get_node("ActionInfoButton").get_child(0)
 				for other: Control in [row["token"], info, row["name"]]:

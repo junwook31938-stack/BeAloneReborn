@@ -1,5 +1,5 @@
 extends Node
-## PC 단축키: I는 가방, 1~5는 하단 행동 카드를 보이는 순서대로 누른다. 버튼의 신호를 그대로 내므로 규칙은 버튼과 같다.
+## PC 단축키: I는 가방, 1~9는 하단 행동 카드를 보이는 순서대로 누른다. 버튼의 신호를 그대로 내므로 규칙은 버튼과 같다.
 ## E는 턴 종료이고 두 번 눌러야 끝난다. 전투 중에는 1~5가 전투 버튼(공격, 아이템, 도주, 집중, 다시 굴림)이 된다.
 ## HUD의 자식으로 붙고, 휴대폰에서는 키도 표식도 없다.
 
@@ -9,10 +9,10 @@ const BAG_SLOT: int = -1
 const NO_SLOT: int = -2
 const END_TURN_SLOT: int = -3
 const END_TURN_ARM_MSEC: int = 3000 # 행동력이 없을 때 E를 다시 눌러야 하는 시간
-const ACTION_COUNT: int = 5
+const ACTION_COUNT: int = 9
 const BADGE_NAME: String = "KeyBadge"
 const BADGE_FONT_SIZE: int = 18
-const CARD_BADGE_POS: Vector2 = Vector2(4.0, 20.0) # 왼쪽 위의 행동력 토큰 아래, 그림 왼쪽
+const CARD_BADGE_POS: Vector2 = Vector2(3.0, 20.0) # 왼쪽 위의 행동력 토큰 아래, 그림 왼쪽
 const BAG_BADGE_POS: Vector2 = Vector2(5.0, -7.0) # 가방은 토큰이 없으니 왼쪽 위 모서리
 
 var _hud: SurvivalHud = null
@@ -105,7 +105,10 @@ func _press_combat(slot: int) -> bool:
 	# 위에 다른 창이 떠 있으면 뒤의 전투 버튼을 누르지 않는다
 	if _hud.is_backpack_modal_open() or _hud.is_enemy_intel_open() or _hud.is_combat_guide_open() or _hud.is_combat_quick_items_open() or _hud.is_info_popover_open() or _hud.is_console_menu_open():
 		return false
-	var button: Button = get_combat_buttons()[slot]
+	var buttons: Array[Button] = get_combat_buttons()
+	if slot >= buttons.size():
+		return false
+	var button: Button = buttons[slot]
 	return button != null and _press_button(button)
 
 
@@ -188,7 +191,7 @@ static func _create_badge() -> PanelContainer:
 	var badge: PanelContainer = PanelContainer.new()
 	badge.name = BADGE_NAME
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var style: StyleBoxFlat = UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiThemeB.COLOR_WOOD_DARK, 1, 5, 6.0, 0.0)
+	var style: StyleBoxFlat = UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiThemeB.COLOR_WOOD_DARK, 1, 5, 5.0, 0.0)
 	style.border_width_bottom = 3
 	badge.add_theme_stylebox_override("panel", style)
 	var label: Label = Label.new()
