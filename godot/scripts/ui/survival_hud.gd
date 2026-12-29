@@ -6298,13 +6298,13 @@ func _layout_status_ribbon() -> void:
 		_top_unified_status_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_ribbon_gauge_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if is_compact else Control.SIZE_SHRINK_BEGIN
 	_ribbon_gauge_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER if is_compact else Control.SIZE_SHRINK_BEGIN
-	_ribbon_gauge_row.add_theme_constant_override("h_separation", int(5.0 * k) if is_compact else 4)
+	_ribbon_gauge_row.add_theme_constant_override("h_separation", int(5.0 * k) if is_compact else 10)
 	_ribbon_gauge_row.add_theme_constant_override("v_separation", 0)
 	_top_vitals_ribbon_panel.custom_minimum_size.y = (72.0 * k if is_compact else RIBBON_MODAL_HEIGHT) if modal_open else _get_ribbon_height()
 
-	var number_size: int = maxi(12, int(31.0 * k)) if is_compact else 22
-	var delta_size: int = maxi(9, int(17.0 * k)) if is_compact else 13
-	var icon_px: float = 40.0 * k if is_compact else 32.0
+	var number_size: int = maxi(12, int(31.0 * k)) if is_compact else 26
+	var delta_size: int = maxi(9, int(17.0 * k)) if is_compact else 15
+	var icon_px: float = 40.0 * k if is_compact else 38.0
 	var font: Font = _ribbon_ap_label.get_theme_font("font")
 	var number_w: float = ceilf(font.get_string_size(RIBBON_NUMBER_SAMPLE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
 	var temp_w: float = ceilf(font.get_string_size("36.5!", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
@@ -6312,23 +6312,31 @@ func _layout_status_ribbon() -> void:
 	for key: String in _ribbon_cells:
 		var cell: Dictionary = _ribbon_cells[key]
 		(cell["icon"] as Control).custom_minimum_size = Vector2(icon_px, icon_px)
-		(cell["label"] as Label).custom_minimum_size.x = temp_w if key == "body_temp" else number_w
+		var base_num_w: float = temp_w if key == "body_temp" else number_w
+		# 와이드 화면: 변화량(+4, +22 등)이 숫자 우측에 나오도록 우측 여유 폭을 함께 확보해 맵/가방 위치 흔들림을 없앤다
+		(cell["label"] as Label).custom_minimum_size.x = base_num_w if is_compact else (base_num_w + delta_w * 0.72)
 		(cell["label"] as Label).add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, number_size))
 		var delta_label: Label = cell["delta"] as Label
-		delta_label.add_theme_font_size_override("font_size", maxi(13, delta_size))
-		var number_box: float = (cell["label"] as Label).custom_minimum_size.x
+		delta_label.add_theme_font_size_override("font_size", maxi(14, delta_size))
 		var bar: Control = cell["bar"]
-		var bar_h: float = 5.0 if not is_compact else (RIBBON_BAR_HEIGHT * k)
-		bar.offset_right = number_box
-		bar.offset_top = -4.0 * k
+		var bar_h: float = 6.0 if not is_compact else (RIBBON_BAR_HEIGHT * k)
+		bar.offset_right = base_num_w
+		bar.offset_top = -6.0 * k
 		bar.offset_bottom = bar.offset_top + bar_h
-		# 왼쪽 아침/외기 카드(~64px)와 상하 높이를 맞춰 +4/+22 변화량이 아래에서 잘리지 않게 한다
-		(cell["holder"] as Control).custom_minimum_size.y = roundf(48.0 * k) if is_compact else 56.0
-		delta_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-		delta_label.offset_left = 0.0
-		delta_label.offset_right = maxf(0.0, delta_w - number_box)
-		delta_label.offset_top = bar.offset_bottom - 2.0
-		delta_label.offset_bottom = delta_label.offset_top + delta_size * 1.45
+		(cell["holder"] as Control).custom_minimum_size.y = roundf(48.0 * k) if is_compact else 52.0
+		if not is_compact:
+			delta_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+			delta_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			delta_label.offset_left = base_num_w + (3.0 if key == "body_temp" else -2.0)
+			delta_label.offset_top = -2.0
+			delta_label.offset_right = 0.0
+			delta_label.offset_bottom = -6.0
+		else:
+			delta_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+			delta_label.offset_left = 0.0
+			delta_label.offset_right = maxf(0.0, delta_w - base_num_w)
+			delta_label.offset_top = bar.offset_bottom - 2.0
+			delta_label.offset_bottom = delta_label.offset_top + delta_size * 1.45
 	var ap_size: int = maxi(12, int(30.0 * k)) if is_compact else 17
 	_ribbon_ap_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, ap_size))
 	_ribbon_ap_box.visible = _is_any_book_modal_open() # 지도에서는 하단 턴 종료 버튼이 보여 주고, 그 버튼이 가려지는 창에서만 위쪽 띠나 가방 왼쪽 탭 아래에 나온다
@@ -13983,26 +13991,28 @@ func _ensure_new_game_confirm_dialog() -> void:
 		card_vb.set_anchors_preset(Control.PRESET_FULL_RECT)
 		card_vb.offset_left = 12.0
 		card_vb.offset_right = -12.0
-		card_vb.offset_top = 10.0
-		card_vb.offset_bottom = -10.0
+		card_vb.offset_top = 28.0 if bool(meta.get("rec", false)) else 14.0
+		card_vb.offset_bottom = -8.0
 		card_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-		card_vb.add_theme_constant_override("separation", 5)
+		card_vb.add_theme_constant_override("separation", 4)
 		card_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		diff_btn.add_child(card_vb)
 
 		if bool(meta.get("rec", false)):
 			var rec_pill: PanelContainer = PanelContainer.new()
-			rec_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			rec_pill.set_anchors_preset(Control.PRESET_CENTER_TOP)
+			rec_pill.grow_horizontal = Control.GROW_DIRECTION_BOTH
+			rec_pill.offset_top = 4.0
 			rec_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			rec_pill.add_theme_stylebox_override("panel", UiV8Kit.create_title_plaque_style(&"gold", Vector4(16.0, 2.0, 16.0, 3.0)))
-			var rec_lbl: Label = _create_label("추천", 14, UiV8Kit.INK)
+			rec_pill.add_theme_stylebox_override("panel", UiV8Kit.create_title_plaque_style(&"gold", Vector4(14.0, 1.0, 14.0, 2.0)))
+			var rec_lbl: Label = _create_label("추천", 13, UiV8Kit.INK)
 			rec_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			rec_pill.add_child(rec_lbl)
-			card_vb.add_child(rec_pill)
+			diff_btn.add_child(rec_pill)
 
 		var emblem: TextureRect = TextureRect.new()
 		emblem.texture = UiV8Kit.get_difficulty_emblem(diff_id)
-		emblem.custom_minimum_size = Vector2(64.0, 64.0)
+		emblem.custom_minimum_size = Vector2(58.0, 58.0)
 		emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		emblem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		emblem.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
