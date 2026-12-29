@@ -5,7 +5,7 @@ extends Control
 
 const BRASS: Color = Color(0.722, 0.565, 0.302, 1.0)
 const BRASS_LIGHT: Color = Color(0.94, 0.80, 0.47, 1.0)
-const ICON_TEXTURES: Dictionary = { # 받은 그림을 쓰는 기호. 흰색 그림에 ink 색을 입힌다
+const ICON_TEXTURES: Dictionary = { # 받은 그림을 쓰는 기호. 색 그림이라 ink는 투명도만 따른다
 	&"tab_use": preload("res://art/ui/icons/tab_use.png"),
 	&"tab_craft": preload("res://art/ui/icons/tab_craft.png"),
 	&"tab_dismantle": preload("res://art/ui/icons/tab_dismantle.png"),
@@ -45,7 +45,7 @@ func _draw() -> void:
 		return
 	var side: float = minf(size.x, size.y)
 	if ICON_TEXTURES.has(kind):
-		draw_texture_rect(ICON_TEXTURES[kind], Rect2((size - Vector2(side, side)) * 0.5, Vector2(side, side)), false, ink)
+		draw_texture_rect(ICON_TEXTURES[kind], Rect2((size - Vector2(side, side)) * 0.5, Vector2(side, side)), false, Color(1, 1, 1, ink.a))
 		return
 	# 모든 기호는 24x24 격자에 그리고 실제 크기로 늘린다.
 	draw_set_transform((size - Vector2(side, side)) * 0.5, 0.0, Vector2.ONE * side / 24.0)
