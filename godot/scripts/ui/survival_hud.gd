@@ -673,6 +673,7 @@ var _backpack_empty_button: Button = null
 var _backpack_close_button: Button = null
 var _backpack_ap_guide_label: Label = null
 var _backpack_weight_label: Label = null
+var _backpack_weight_row: HBoxContainer = null
 var _backpack_equip_slot_buttons: Dictionary = {}
 var _backpack_active_tab: StringName = BACKPACK_TAB_USE
 var _backpack_selected_card_index: int = -1
@@ -5613,18 +5614,18 @@ func _style_new_game_dialog() -> void:
 		return
 	var vp_size: Vector2 = _last_responsive_metrics["viewport_size"] as Vector2
 	var k: float = _get_main_menu_scale(vp_size)
-	_new_game_confirm_panel.custom_minimum_size = Vector2(minf(820.0 * k, vp_size.x - 28.0), 0.0)
-	_new_game_confirm_panel.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(26.0, 22.0, 26.0, 20.0) * k, UiV8Kit.PARCHMENT, true))
+	_new_game_confirm_panel.custom_minimum_size = Vector2(minf(840.0 * k, vp_size.x - 28.0), 0.0)
+	_new_game_confirm_panel.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(26.0, 20.0, 26.0, 18.0) * k, UiV8Kit.PARCHMENT, true))
 	_new_game_confirm_title_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(22.0 * k)))
 	for label: Label in [_new_game_difficulty_desc_label, _new_game_confirm_body_label]:
-		label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(14.0 * k)))
+		label.add_theme_font_size_override("font_size", maxi(14, roundi(14.0 * k)))
 	_new_game_confirm_close_button.custom_minimum_size = CORNER_CLOSE_BUTTON_SIZE * maxf(1.0, k)
 	_new_game_confirm_close_button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(15.0 * maxf(1.0, k))))
 	UiV8Kit.apply_bevel_button(_new_game_confirm_yes_button, &"gold", Vector4(22.0, 8.0, 22.0, 10.0))
 	UiV8Kit.apply_bevel_button(_new_game_confirm_no_button, &"cream", Vector4(18.0, 8.0, 18.0, 10.0))
 	UiV8Kit.apply_bevel_button(_new_game_guide_button, &"cream", Vector4(14.0, 5.0, 14.0, 6.0))
 	for button: Button in [_new_game_guide_button, _new_game_confirm_yes_button, _new_game_confirm_no_button]:
-		button.custom_minimum_size = Vector2(0.0, 44.0 * k)
+		button.custom_minimum_size = Vector2(0.0, 42.0 * k)
 		button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(16.0 * k)))
 	_refresh_difficulty_card_visuals()
 
@@ -6268,9 +6269,11 @@ func _layout_status_ribbon() -> void:
 	var modal_open: bool = _is_ribbon_reduced()
 	var target_row: HBoxContainer = _ribbon_second_row if is_compact else _ribbon_top_row
 	for node: Control in [_ribbon_gauge_row, _ribbon_ap_box]:
-		var parent: Control = _backpack_rail if node == _ribbon_ap_box and is_backpack_modal_open() and not is_compact else target_row
+		var parent: Control = _backpack_weight_row if node == _ribbon_ap_box and is_backpack_modal_open() and not is_compact and _backpack_weight_row != null else target_row
 		if node.get_parent() != parent:
 			node.reparent(parent, false)
+		if node == _ribbon_ap_box and parent == _backpack_weight_row:
+			_backpack_weight_row.move_child(_ribbon_ap_box, -1)
 	_ribbon_top_row.visible = not (is_compact and modal_open)
 	_ribbon_top_row.alignment = BoxContainer.ALIGNMENT_CENTER if (modal_open and not is_compact) else BoxContainer.ALIGNMENT_BEGIN
 	_ribbon_second_row.visible = is_compact
@@ -13225,22 +13228,6 @@ func _ensure_main_menu_overlay() -> void:
 	)
 	_main_menu_layer.add_child(menu_frame_overlay)
 
-	# 좌측 하단 저작권 표기 (목업 01 하단 좌측)
-	var copy_label: Label = Label.new()
-	copy_label.name = "MainMenuCopyrightLabel"
-	copy_label.text = "© 2026 WildCamp Studios"
-	copy_label.anchor_left = 0.0
-	copy_label.anchor_top = 1.0
-	copy_label.anchor_right = 0.0
-	copy_label.anchor_bottom = 1.0
-	copy_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	copy_label.offset_left = 30.0
-	copy_label.offset_bottom = -26.0
-	copy_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	copy_label.add_theme_font_size_override("font_size", 14)
-	copy_label.add_theme_color_override("font_color", Color(UiV8Kit.INK_MUTED, 0.85))
-	_main_menu_layer.add_child(copy_label)
-
 	# 1) 우상단 동기화/세이브 상태 리본 배지 (v8 시안에는 없으므로 노드는 유지하되 화면에서 숨김)
 	var status_badge: PanelContainer = PanelContainer.new()
 	status_badge.name = "MainMenuStatusBadge"
@@ -13874,6 +13861,9 @@ func select_new_game_difficulty(id: StringName) -> void:
 
 
 func _refresh_difficulty_card_visuals() -> void:
+	var vp_size: Vector2 = _last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE) as Vector2
+	var k: float = _get_main_menu_scale(vp_size)
+	var card_h: float = clampf(256.0 * k, 236.0, 290.0)
 	var accent_map: Dictionary = {
 		&"easy": Color("#558247"),
 		&"normal": UiV8Kit.BRASS_GOLD,
@@ -13886,7 +13876,9 @@ func _refresh_difficulty_card_visuals() -> void:
 		var is_on: bool = key == _new_game_difficulty
 		var accent: Color = accent_map.get(key, UiV8Kit.BRASS_MID) as Color
 		btn.text = ""
-		var norm: StyleBoxFlat = UiThemeB.create_panel_style(Color("#FFFBF0") if is_on else UiV8Kit.PARCHMENT, accent if is_on else accent.lerp(UiV8Kit.WOOD_MID, 0.35), 4 if is_on else 2, 10, 12.0, 12.0)
+		btn.clip_contents = true
+		btn.custom_minimum_size = Vector2(205.0 * k, card_h)
+		var norm: StyleBoxFlat = UiThemeB.create_panel_style(Color("#FFFBF0") if is_on else UiV8Kit.PARCHMENT, accent if is_on else accent.lerp(UiV8Kit.WOOD_MID, 0.35), 4 if is_on else 2, 10, 10.0, 10.0)
 		norm.shadow_color = Color(0.18, 0.11, 0.05, 0.30 if is_on else 0.16)
 		norm.shadow_size = 9 if is_on else 4
 		norm.shadow_offset = Vector2(0.0, 4.0 if is_on else 2.0)
@@ -13997,14 +13989,14 @@ func _ensure_new_game_confirm_dialog() -> void:
 
 		var emblem: TextureRect = TextureRect.new()
 		emblem.texture = UiV8Kit.get_difficulty_emblem(diff_id)
-		emblem.custom_minimum_size = Vector2(78.0, 78.0)
+		emblem.custom_minimum_size = Vector2(64.0, 64.0)
 		emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		emblem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		emblem.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card_vb.add_child(emblem)
 
-		var name_lbl: Label = _create_label(str(preset["label"]), 22, meta["color"] as Color)
+		var name_lbl: Label = _create_label(str(preset["label"]), 20, meta["color"] as Color)
 		name_lbl.add_theme_font_override("font", _get_menu_title_font())
 		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -14016,7 +14008,7 @@ func _ensure_new_game_confirm_dialog() -> void:
 		sep1.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card_vb.add_child(sep1)
 
-		var bullets: Label = _create_label("• 목표 %d일\n• 하루 %d AP\n• %s" % [int(preset["target_days"]), int(preset["max_ap"]), str(meta["threat"])], 16, UiV8Kit.INK)
+		var bullets: Label = _create_label("• 목표 %d일\n• 하루 %d AP\n• %s" % [int(preset["target_days"]), int(preset["max_ap"]), str(meta["threat"])], 15, UiV8Kit.INK)
 		bullets.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		bullets.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card_vb.add_child(bullets)
@@ -14027,12 +14019,12 @@ func _ensure_new_game_confirm_dialog() -> void:
 		sep2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card_vb.add_child(sep2)
 
-		var tag_lbl: Label = _create_label(str(meta["tagline"]), 14, UiV8Kit.INK_MUTED)
+		var tag_lbl: Label = _create_label(str(meta["tagline"]), 13, UiV8Kit.INK_MUTED)
 		tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card_vb.add_child(tag_lbl)
 
-		var sel_lbl: Label = _create_label("✔ 선택됨", 14, meta["color"] as Color)
+		var sel_lbl: Label = _create_label("✔ 선택됨", 13, meta["color"] as Color)
 		sel_lbl.name = "SelectedBadge"
 		sel_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		sel_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -16354,9 +16346,12 @@ func _ensure_backpack_modal() -> void:
 		_backpack_filter_buttons[cat_id] = f_btn
 
 	var weight_row: HBoxContainer = HBoxContainer.new()
+	weight_row.name = "BackpackWeightAndApRow"
+	weight_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	weight_row.add_theme_constant_override("separation", 8)
 	weight_row.custom_minimum_size.y = 40.0
-	top_flow.add_child(weight_row)
+	right_col.add_child(weight_row)
+	_backpack_weight_row = weight_row
 	_backpack_weight_label = _create_kit_label("", 18, UiThemeB.COLOR_WOOD_DARK)
 	weight_row.add_child(_backpack_weight_label)
 	_backpack_warning_box = PanelContainer.new()
@@ -16365,6 +16360,10 @@ func _ensure_backpack_modal() -> void:
 	weight_row.add_child(_backpack_warning_box)
 	_backpack_warning_label = _create_kit_label("이동 가능", 18, COLOR_OK)
 	_backpack_warning_box.add_child(_backpack_warning_label)
+	var ap_spacer: Control = Control.new()
+	ap_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ap_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	weight_row.add_child(ap_spacer)
 
 	# 조합 탭 레시피 선택 행
 	_backpack_recipe_row = HBoxContainer.new()
@@ -20111,14 +20110,14 @@ func _ensure_manual_combat_modal() -> void:
 		label.add_theme_constant_override("outline_size", 6)
 		label.add_theme_color_override("font_outline_color", UiThemeB.COLOR_CREAM)
 
-	# 중앙 목재 + 황동 코너 주사위 트레이 (목업 05 핵심 요소!)
+	# 중앙 결과 영역: 주사위 굴릴 때와 동일하게 상자 틀 없이 육각 양피지 보드 위에 바로 표시한다
 	var dice_panel: PanelContainer = PanelContainer.new()
 	_combat_dice_panel = dice_panel
 	dice_panel.name = "CombatDiceBarPanel"
-	dice_panel.custom_minimum_size = Vector2(COMBAT_CENTER_WIDTH, 154.0)
+	dice_panel.custom_minimum_size = Vector2(COMBAT_CENTER_WIDTH, 0.0)
 	dice_panel.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
 	dice_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	dice_panel.add_theme_stylebox_override("panel", UiV8Kit.create_dice_tray_style(Vector4(18.0, 14.0, 18.0, 16.0)))
+	dice_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	arena_row.add_child(dice_panel)
 	var dice_vbox: VBoxContainer = VBoxContainer.new()
 	dice_vbox.add_theme_constant_override("separation", 4)

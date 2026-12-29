@@ -2109,7 +2109,14 @@ func _draw_bridge(center: Vector2, corners: PackedVector2Array, dir_index: int, 
 	var tint: Color = Color.WHITE if is_visible_tile else Color(0.68, 0.72, 0.78, 0.94)
 	var tex: Texture2D = get_overlay_texture(&"bridge", &"wood")
 	if tex != null:
-		_draw_overlay_polygon(corners, center, tex, deg_to_rad(60.0 * float(_dir_to_rotation_step(dir_index)) + OVERLAY_BASE_ROTATION_DEG), tint, &"bridge")
+		# 강 양안을 자연스럽게 잇는 크기(0.54배)로 축소하되 UV 반경도 함께 줄여 그림이 잘리지 않게 한다
+		var bridge_scale: float = 0.54
+		var bridge_corners: PackedVector2Array = PackedVector2Array()
+		for pt: Vector2 in corners:
+			bridge_corners.append(center + (pt - center) * bridge_scale)
+		var rot_rad: float = deg_to_rad(60.0 * float(_dir_to_rotation_step(dir_index)) + OVERLAY_BASE_ROTATION_DEG)
+		var uvs: PackedVector2Array = _build_rotated_overlay_uvs(bridge_corners, center, (hex_size + 0.75) * bridge_scale, tex.get_size(), rot_rad, &"bridge")
+		draw_polygon(bridge_corners, PackedColorArray([tint]), uvs, tex)
 		return
 	var along_raw: Vector2 = Vector2.from_angle(deg_to_rad(_dir_to_angle_deg(dir_index))) * hex_size
 	var side_raw: Vector2 = along_raw.orthogonal() * 0.21
