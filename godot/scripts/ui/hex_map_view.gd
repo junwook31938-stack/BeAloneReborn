@@ -18,6 +18,7 @@ signal status_mark_tapped(mark: StringName) # 상태 아이콘을 눌렀다. 이
 const BoardMotion := preload("res://scripts/ui/board_motion.gd")
 const GoldenGlint := preload("res://scripts/ui/golden_glint.gd")
 const ColdLook := preload("res://scripts/ui/cold_look.gd")
+const TileBlend := preload("res://scripts/ui/tile_blend.gd")
 const PAN_SEC: float = 0.35
 const PLAYER_PIECE_PATH: String = "res://art/enemies/piece_player.png"
 const PLAYER_RING_PATH: String = "res://art/pieces/base_ring_player.png"
@@ -71,6 +72,7 @@ const TERRAIN_SHORT_LABELS: Dictionary = {
 const COLOR_UNEXPLORED: Color = Color(0.94, 0.89, 0.79, 1.0)
 const COLOR_FOG_OVERLAY: Color = Color(0.82, 0.76, 0.65, 0.34)
 const COLOR_BORDER_DEFAULT: Color = Color(0.45, 0.36, 0.26, 0.44)
+const COLOR_BORDER_BLENDED: Color = Color(Color("#8A7055"), 0.55)
 const COLOR_BORDER_IMPASSABLE: Color = Color(0.36, 0.30, 0.24, 0.60)
 const COLOR_IMPASSABLE_HATCH: Color = Color(0.30, 0.24, 0.18, 0.28)
 const COLOR_MOVE_COST: Color = Color(1.0, 0.98, 0.92, 0.96)
@@ -207,7 +209,13 @@ const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 @export var show_tile_labels: bool = false
 @export var show_legend: bool = false
 @export var show_tabletop_backdrop: bool = true
+@export var blend_edges: bool = true:
+	set(value):
+		if value != blend_edges:
+			blend_edges = value
+			queue_redraw()
 var _backdrop_texture: Texture2D = null
+var last_draw_usec: int = 0
 
 var grid: HexGrid = null
 var _game_state: Node = null
@@ -1036,10 +1044,12 @@ func _draw_parchment_corner_ornaments(rect: Rect2) -> void:
 
 
 func _draw() -> void:
+	var draw_start_usec: int = Time.get_ticks_usec()
 	_golden_spots = []
 	_update_cold_look()
 	_draw_tabletop_board_backdrop()
 	if grid == null:
+		last_draw_usec = Time.get_ticks_usec() - draw_start_usec
 		return
 
 	var origin: Vector2 = get_map_origin()
@@ -1083,7 +1093,8 @@ func _draw() -> void:
 				draw_polygon(fill_corners, PackedColorArray([tex_tint]), _build_hex_uvs(fill_corners, center, fill_radius), tile_tex)
 
 		# 기본 헥스 선을 강/도로 아래에 먼저 가볍게 그려 강·도로가 타일 경계를 자연스럽게 통과하도록 한다.
-		draw_polyline(_close_polygon(grid_corners), COLOR_BORDER_DEFAULT, 1.1, true)
+		if not blend_edges:
+			draw_polyline(_close_polygon(grid_corners), COLOR_BORDER_DEFAULT, 1.1, true)
 		tile_cache.append({
 			"coord": coord,
 			"spec": spec,
@@ -1093,6 +1104,11 @@ func _draw() -> void:
 			"visibility": visibility,
 			"texture_key": texture_key,
 		})
+
+	if blend_edges:
+		TileBlend.draw(self, tile_cache, origin, fill_radius, VIEW_Y_SCALE, TILE_UV_SCALE)
+		for item: Dictionary in tile_cache:
+			draw_polyline(_close_polygon(item["grid_corners"] as PackedVector2Array), COLOR_BORDER_BLENDED, 1.1, true)
 
 	_draw_snow_cover(tile_cache)
 
@@ -1249,6 +1265,7 @@ func _draw() -> void:
 
 	if show_legend and font != null and is_inside_tree():
 		_draw_compact_legend(font)
+	last_draw_usec = Time.get_ticks_usec() - draw_start_usec
 
 
 ## 발치를 가리는 풀잎 몇 가닥
