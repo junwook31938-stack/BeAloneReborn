@@ -4583,18 +4583,28 @@ static func _create_v8_parchment_card_style(pad_x: float = 14.0, pad_y: float = 
 	return style
 
 
-## 우드 카드 네 모서리에 작은 황동 리벳 장식을 그린다.
+## 우드 카드 네 모서리에 작은 황동 코너 브래킷 + 리벳 장식을 그린다.
 static func _draw_v8_wood_rivets(canvas: Control, rect: Rect2) -> void:
-	var inset: float = 6.5
-	var corners: Array[Vector2] = [
-		rect.position + Vector2(inset, inset),
-		Vector2(rect.end.x - inset, rect.position.y + inset),
-		Vector2(rect.position.x + inset, rect.end.y - inset),
-		rect.end - Vector2(inset, inset),
+	var arm: float = 11.0
+	var thk: float = 4.0
+	var corners: Array = [
+		[rect.position, Vector2(1.0, 1.0)],
+		[Vector2(rect.end.x, rect.position.y), Vector2(-1.0, 1.0)],
+		[Vector2(rect.position.x, rect.end.y), Vector2(1.0, -1.0)],
+		[rect.end, Vector2(-1.0, -1.0)],
 	]
-	for pt: Vector2 in corners:
-		canvas.draw_circle(pt, 3.2, V8_WOOD_DARK)
-		canvas.draw_circle(pt, 2.2, V8_BRASS_GOLD)
+	for entry: Array in corners:
+		var o: Vector2 = entry[0] as Vector2
+		var d: Vector2 = entry[1] as Vector2
+		var h_r: Rect2 = Rect2(o.x if d.x > 0.0 else o.x - arm, o.y if d.y > 0.0 else o.y - thk, arm, thk)
+		var v_r: Rect2 = Rect2(o.x if d.x > 0.0 else o.x - thk, o.y if d.y > 0.0 else o.y - arm, thk, arm)
+		canvas.draw_rect(h_r, UiV8Kit.BRASS_MID, true)
+		canvas.draw_rect(v_r, UiV8Kit.BRASS_MID, true)
+		canvas.draw_rect(h_r, V8_WOOD_DARK, false, 1.0)
+		canvas.draw_rect(v_r, V8_WOOD_DARK, false, 1.0)
+		var pt: Vector2 = o + Vector2(6.0 * d.x, 6.0 * d.y)
+		canvas.draw_circle(pt, 3.0, V8_WOOD_DARK)
+		canvas.draw_circle(pt, 2.0, UiV8Kit.BRASS_BRIGHT)
 
 
 ## 하단 독은 배경 보드와 테두리 없이 투명하게 두고, 각 버튼이 맵 위에 깔끔히 떠 보이도록 한다.
@@ -5597,29 +5607,26 @@ func _apply_menu_slice_button(button: Button, is_highlighted: bool, fixed_scale:
 	button.add_theme_color_override("font_pressed_color", UiThemeB.COLOR_CREAM)
 
 
-## 난이도 선택 창도 메인 메뉴와 같은 배율·테두리·버튼을 쓴다.
+## 난이도 선택 창도 메인 메뉴와 같은 배율·우드/황동 프레임·3열 카드 스타일을 쓴다.
 func _style_new_game_dialog() -> void:
 	if _new_game_confirm_panel == null or not is_instance_valid(_new_game_confirm_panel):
 		return
 	var vp_size: Vector2 = _last_responsive_metrics["viewport_size"] as Vector2
 	var k: float = _get_main_menu_scale(vp_size)
-	_new_game_confirm_panel.custom_minimum_size = Vector2(minf(500.0 * k, vp_size.x - 24.0), 0.0)
-	var frame: StyleBoxTexture = _create_menu_slice_style("panel_record", 0.42 * k, 90.0, 90.0, Vector4(44.0, 38.0, 44.0, 38.0) * k)
-	if frame != null:
-		_new_game_confirm_panel.add_theme_stylebox_override("panel", frame)
-	_new_game_confirm_title_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(20.0 * k)))
+	_new_game_confirm_panel.custom_minimum_size = Vector2(minf(820.0 * k, vp_size.x - 28.0), 0.0)
+	_new_game_confirm_panel.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(26.0, 22.0, 26.0, 20.0) * k, UiV8Kit.PARCHMENT, true))
+	_new_game_confirm_title_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(22.0 * k)))
 	for label: Label in [_new_game_difficulty_desc_label, _new_game_confirm_body_label]:
-		label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(15.0 * k)))
-	for id: StringName in _new_game_difficulty_buttons:
-		_apply_menu_slice_button(_new_game_difficulty_buttons[id] as Button, id == _new_game_difficulty)
+		label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(14.0 * k)))
 	_new_game_confirm_close_button.custom_minimum_size = CORNER_CLOSE_BUTTON_SIZE * maxf(1.0, k)
-	_new_game_confirm_close_button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(14.0 * maxf(1.0, k))))
-	_apply_menu_slice_button(_new_game_confirm_yes_button, false)
-	_apply_menu_slice_button(_new_game_confirm_no_button, true)
-	_apply_menu_slice_button(_new_game_guide_button, false)
-	for button: Button in _new_game_difficulty_buttons.values() + [_new_game_guide_button, _new_game_confirm_yes_button, _new_game_confirm_no_button]:
+	_new_game_confirm_close_button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(15.0 * maxf(1.0, k))))
+	UiV8Kit.apply_bevel_button(_new_game_confirm_yes_button, &"gold", Vector4(22.0, 8.0, 22.0, 10.0))
+	UiV8Kit.apply_bevel_button(_new_game_confirm_no_button, &"cream", Vector4(18.0, 8.0, 18.0, 10.0))
+	UiV8Kit.apply_bevel_button(_new_game_guide_button, &"cream", Vector4(14.0, 5.0, 14.0, 6.0))
+	for button: Button in [_new_game_guide_button, _new_game_confirm_yes_button, _new_game_confirm_no_button]:
 		button.custom_minimum_size = Vector2(0.0, 44.0 * k)
 		button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(16.0 * k)))
+	_refresh_difficulty_card_visuals()
 
 
 func _get_menu_title_font() -> Font:
@@ -8900,44 +8907,46 @@ func _build_end_modal() -> void:
 	_game_over_box.name = "EndGameModalPanel"
 	_game_over_box.visible = false
 	_game_over_box.mouse_filter = Control.MOUSE_FILTER_STOP
-	_game_over_box.add_theme_stylebox_override("panel", _create_popup_style(COLOR_WARN))
+	_game_over_box.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(26.0, 22.0, 26.0, 22.0), UiV8Kit.PARCHMENT, true))
 	center.add_child(_game_over_box)
 
 	var game_over_vbox: VBoxContainer = VBoxContainer.new()
-	game_over_vbox.add_theme_constant_override("separation", 10)
+	game_over_vbox.add_theme_constant_override("separation", 12)
 	_game_over_box.add_child(game_over_vbox)
 
 	_game_over_columns = BoxContainer.new()
-	_game_over_columns.add_theme_constant_override("separation", 18)
+	_game_over_columns.add_theme_constant_override("separation", 20)
 	game_over_vbox.add_child(_game_over_columns)
 	_game_over_art_frame = _create_event_art_frame(_game_over_columns)
+	_game_over_art_frame.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(10.0, 10.0, 10.0, 10.0), UiV8Kit.WOOD_DARK, false))
 
 	var record_column: VBoxContainer = VBoxContainer.new()
 	record_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	record_column.alignment = BoxContainer.ALIGNMENT_CENTER
-	record_column.add_theme_constant_override("separation", 5)
+	record_column.add_theme_constant_override("separation", 7)
 	_game_over_columns.add_child(record_column)
 
-	_game_over_label = _create_label("게임 오버 · 체력 소진", 24, UiThemeB.COLOR_CREAM)
+	_game_over_label = _create_label("게임 오버 · 체력 소진", 24, UiV8Kit.PARCHMENT)
+	_game_over_label.add_theme_font_override("font", _get_menu_title_font())
 	_game_over_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_game_over_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_game_over_label.max_lines_visible = 2
 	_game_over_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	record_column.add_child(_game_over_label)
-	_game_over_last_combat_label = _create_label("", MIN_FONT_SIZE, COLOR_TEXT)
+	_game_over_last_combat_label = _create_label("", MIN_FONT_SIZE, UiV8Kit.INK)
 	_game_over_last_combat_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_game_over_last_combat_label.clip_text = true
 	_game_over_last_combat_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_game_over_last_combat_label.add_theme_stylebox_override("normal", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_SAND_DEEP, 1, 4, 10.0, 2.0))
+	_game_over_last_combat_label.add_theme_stylebox_override("normal", UiThemeB.create_panel_style(UiV8Kit.PARCHMENT_WARM, Color(UiV8Kit.BRASS_MID, 0.55), 1, 6, 10.0, 3.0))
 	record_column.add_child(_game_over_last_combat_label)
 
 	_game_over_badge_labels.clear()
 	var top_row: HBoxContainer = HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 6)
+	top_row.add_theme_constant_override("separation", 10)
 	record_column.add_child(top_row)
-	_add_end_badge(top_row, "days", _create_glyph_icon(&"sun"))
-	_add_end_badge(top_row, "cards", _create_icon_rect(_get_hud_icon("icon_bag"), END_BADGE_ICON_SIZE))
-	_add_end_badge(record_column, "counts", _create_icon_rect(_get_hud_icon("icon_forage"), END_BADGE_ICON_SIZE))
+	_add_end_badge(top_row, "days", _create_icon_rect(UiV8Kit.get_icon_texture(&"stat_tent", 48), END_BADGE_ICON_SIZE + 8.0), true)
+	_add_end_badge(top_row, "cards", _create_icon_rect(_get_hud_icon("icon_bag"), END_BADGE_ICON_SIZE + 8.0), true)
+	_add_end_badge(record_column, "counts", _create_icon_rect(UiV8Kit.get_icon_texture(&"stat_swords", 48), END_BADGE_ICON_SIZE))
 	_add_end_badge(record_column, "encounters", _create_icon_rect(_get_hud_icon("icon_search"), END_BADGE_ICON_SIZE))
 	_add_end_badge(record_column, "actions", _create_icon_rect(_get_hud_icon("icon_attack"), END_BADGE_ICON_SIZE))
 	_add_end_badge(record_column, "last_event", _create_icon_rect(_get_hud_icon("icon_noise"), END_BADGE_ICON_SIZE))
@@ -8946,13 +8955,11 @@ func _build_end_modal() -> void:
 	_add_end_badge(record_column, "save", save_icon)
 
 	_retry_button = _create_button(_tr("ui.end.retry", "다시 시작"), _on_retry_pressed)
-	_retry_button.add_theme_stylebox_override("normal", _create_accent_button_style(Color(0.68, 0.20, 0.18, 1.0)))
-	_retry_button.add_theme_stylebox_override("hover", _create_accent_button_style(Color(0.80, 0.26, 0.24, 1.0)))
-	_retry_button.add_theme_stylebox_override("pressed", _create_accent_button_style(Color(0.54, 0.15, 0.14, 1.0)))
-	_retry_button.add_theme_color_override("font_color", Color.WHITE)
-	_retry_button.custom_minimum_size = Vector2(0.0, 58.0)
+	UiV8Kit.apply_bevel_button(_retry_button, &"copper", Vector4(18.0, 8.0, 18.0, 10.0))
+	_retry_button.custom_minimum_size = Vector2(0.0, 56.0)
 	_end_main_menu_button = _create_button(_tr("ui.menu.to_main", "메인 화면으로"), func() -> void: open_main_menu())
-	_end_main_menu_button.custom_minimum_size = Vector2(0.0, 58.0)
+	UiV8Kit.apply_bevel_button(_end_main_menu_button, &"cream", Vector4(18.0, 8.0, 18.0, 10.0))
+	_end_main_menu_button.custom_minimum_size = Vector2(0.0, 56.0)
 	var button_row: HBoxContainer = HBoxContainer.new()
 	button_row.add_theme_constant_override("separation", 16)
 	button_row.add_child(_end_main_menu_button)
@@ -8964,17 +8971,35 @@ func _create_glyph_icon(kind: StringName) -> Control:
 	return UiGlyph.make(kind, END_BADGE_ICON_SIZE, UiThemeB.COLOR_GOLD_DARK)
 
 
-## 기록 배지 한 줄: 아이콘 + 한 줄 글. 길면 말줄임으로 자르고 창 높이는 늘리지 않는다.
-func _add_end_badge(parent: Control, key: String, icon: Control) -> void:
+## 기록 배지: 상단 요약 카드(is_stat_card=true)는 황동 코너 정사각 카드로, 하단 요약은 양피지 행으로 그린다.
+func _add_end_badge(parent: Control, key: String, icon: Control, is_stat_card: bool = false) -> void:
 	var badge: PanelContainer = PanelContainer.new()
 	badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	badge.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiThemeB.COLOR_SAND_DEEP, 1, 6, 8.0, 1.0))
+	if is_stat_card:
+		badge.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(10.0, 8.0, 10.0, 8.0), UiV8Kit.PARCHMENT, false))
+	else:
+		badge.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiV8Kit.PARCHMENT_WARM, Color(UiV8Kit.BRASS_MID, 0.45), 1, 6, 10.0, 3.0))
 	parent.add_child(badge)
+	if is_stat_card:
+		var col: VBoxContainer = VBoxContainer.new()
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		col.add_theme_constant_override("separation", 3)
+		badge.add_child(col)
+		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		col.add_child(icon)
+		var label: Label = _create_label("", MIN_FONT_SIZE, UiV8Kit.INK)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.clip_text = true
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		col.add_child(label)
+		_game_over_badge_labels[key] = label
+		return
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	badge.add_child(row)
 	row.add_child(icon)
-	var label: Label = _create_label("", MIN_FONT_SIZE, COLOR_TEXT)
+	var label: Label = _create_label("", MIN_FONT_SIZE, UiV8Kit.INK)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.clip_text = true
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -9010,8 +9035,10 @@ func _get_end_art(cause: StringName) -> Texture2D:
 
 
 func _refresh_end_window(run_summary: Dictionary, accent: Color) -> void:
-	_game_over_box.add_theme_stylebox_override("panel", _create_popup_style(accent))
-	_game_over_label.add_theme_stylebox_override("normal", UiThemeB.create_panel_style(accent, UiThemeB.COLOR_GOLD, 2, 6, 14.0, 3.0))
+	_game_over_box.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(26.0, 22.0, 26.0, 22.0), UiV8Kit.PARCHMENT, true))
+	var plaque_kind: StringName = &"gold" if _is_player_alive() else &"crimson"
+	_game_over_label.add_theme_stylebox_override("normal", UiV8Kit.create_title_plaque_style(plaque_kind, Vector4(24.0, 6.0, 24.0, 7.0)))
+	_game_over_label.add_theme_color_override("font_color", UiV8Kit.INK if _is_player_alive() else UiV8Kit.PARCHMENT)
 	(_game_over_art_frame.get_child(0) as TextureRect).texture = _get_end_art(_get_end_art_cause())
 	var items: Dictionary = _get_run_summary_items(run_summary)
 	_game_over_last_combat_label.text = "마지막 전투: %s" % str(run_summary.get("last_combat_summary", "없음"))
@@ -9119,10 +9146,14 @@ func _create_button(text: String, handler: Callable) -> Button:
 
 
 # ==============================================================================
-# 새 창 디자인 부품 (docs/ui_mockups): 네이비 틀 + 황동 테두리 + 양피지 바탕
+# v8 공용 창 디자인 부품: 우드+황동 코너 액자 + 양피지 바탕 + 갈색/양피지 리본 타이틀
 # ==============================================================================
 func _create_kit_page_style(pad_x: float, pad_y: float) -> StyleBoxFlat:
-	return UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, COLOR_BRASS, 2, 5, pad_x, pad_y)
+	var sb: StyleBoxFlat = UiThemeB.create_panel_style(UiV8Kit.PARCHMENT, Color(UiV8Kit.BRASS_MID, 0.78), 2, 8, pad_x, pad_y)
+	sb.shadow_color = Color(0.18, 0.11, 0.05, 0.12)
+	sb.shadow_size = 3
+	sb.shadow_offset = Vector2(0.0, 2.0)
+	return sb
 
 
 ## 공용 글자 확대를 타지 않는 고정 크기 글자. 칸이 좁은 새 창에서 쓴다.
@@ -9140,18 +9171,19 @@ func _create_kit_divider() -> UiGlyph:
 	return divider
 
 
-## 가운데 네이비 제목판. {root, label}을 돌려준다.
+## 가운데 v8 목재·황동 제목판. {root, label}을 돌려준다.
 func _create_kit_title_plate(glyph: StringName, font_size: int) -> Dictionary:
 	var plate: PanelContainer = PanelContainer.new()
 	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	plate.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(COLOR_NAVY, COLOR_BRASS, 2, 6, 20.0, 1.0))
+	plate.add_theme_stylebox_override("panel", UiV8Kit.create_title_plaque_style(&"brown", Vector4(28.0, 5.0, 28.0, 6.0)))
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	plate.add_child(row)
 	if glyph != &"":
-		row.add_child(UiGlyph.make(glyph, 34.0, UiGlyph.BRASS_LIGHT))
-	var label: Label = _create_kit_label("", font_size, COLOR_NAVY_TEXT)
+		row.add_child(UiGlyph.make(glyph, 28.0, UiV8Kit.BRASS_BRIGHT))
+	var label: Label = _create_kit_label("", font_size, UiV8Kit.PARCHMENT)
+	label.add_theme_font_override("font", _get_menu_title_font())
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	row.add_child(label)
 	return {"root": plate, "label": label}
@@ -9243,29 +9275,9 @@ func _apply_kit_switch(button: Button, is_on: bool) -> void:
 	mark.kind = &"switch_on" if is_on else &"switch_off"
 
 
-## 황동 채움 + 네이비 홈 + 둥근 황동 손잡이.
+## 황동 채움 + 나무 트랙 + 입체 황동 원형 손잡이 (목업 07).
 func _apply_kit_slider(slider: HSlider) -> void:
-	for spec: Array in [["slider", Color(0.45, 0.33, 0.22)], ["grabber_area", Color(0.82, 0.66, 0.36)], ["grabber_area_highlight", Color(0.88, 0.72, 0.42)]]:
-		var bar: StyleBoxFlat = StyleBoxFlat.new()
-		bar.bg_color = spec[1]
-		bar.border_color = Color(0.45, 0.33, 0.14)
-		bar.set_border_width_all(1)
-		bar.set_corner_radius_all(5)
-		bar.content_margin_top = 5.0
-		bar.content_margin_bottom = 5.0
-		slider.add_theme_stylebox_override(spec[0], bar)
-	var gradient: Gradient = Gradient.new()
-	gradient.offsets = PackedFloat32Array([0.0, 0.62, 0.72, 0.90, 0.99])
-	gradient.colors = PackedColorArray([UiGlyph.BRASS_LIGHT, Color(0.82, 0.66, 0.36), Color(0.45, 0.33, 0.14), Color(0.45, 0.33, 0.14), Color(0.45, 0.33, 0.14, 0.0)])
-	var knob: GradientTexture2D = GradientTexture2D.new()
-	knob.gradient = gradient
-	knob.width = 24
-	knob.height = 24
-	knob.fill = GradientTexture2D.FILL_RADIAL
-	knob.fill_from = Vector2(0.5, 0.5)
-	knob.fill_to = Vector2(1.0, 0.5)
-	for icon_name: String in ["grabber", "grabber_highlight", "grabber_disabled"]:
-		slider.add_theme_icon_override(icon_name, knob)
+	UiV8Kit.apply_v8_slider(slider)
 
 
 ## 창틀 오른쪽 위 모서리에 걸치는 둥근 닫기 버튼.
@@ -12807,39 +12819,55 @@ func _build_console_menu_modal() -> void:
 	_console_menu_modal_panel = PanelContainer.new()
 	_console_menu_modal_panel.name = "ConsoleMenuModalPanel"
 	_console_menu_modal_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_console_menu_modal_panel.add_theme_stylebox_override("panel", _create_navy_frame_style(Vector4(13.0, 10.0, 13.0, 13.0)))
+	_console_menu_modal_panel.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(26.0, 20.0, 26.0, 20.0), UiV8Kit.PARCHMENT, true))
 	center.add_child(_console_menu_modal_panel)
 
-	# 네이비 머리글 / 양피지 본문 / 네이비 발치
+	# v8 목업 07: 상단 양피지 리본 타이틀 / 중앙 2단(진행 및 기록 | 환경 설정) / 하단 3버튼
 	var frame: VBoxContainer = VBoxContainer.new()
-	frame.add_theme_constant_override("separation", 4)
+	frame.add_theme_constant_override("separation", 10)
 	_console_menu_modal_panel.add_child(frame)
-	var title: Dictionary = _create_kit_title_plate(&"", 18)
+	var title: Dictionary = _create_kit_title_plate(&"", 22)
+	var title_root: PanelContainer = title["root"] as PanelContainer
+	title_root.add_theme_stylebox_override("panel", UiV8Kit.create_title_plaque_style(&"cream", Vector4(36.0, 6.0, 36.0, 7.0)))
 	_console_menu_title_label = title["label"] as Label
-	frame.add_child(title["root"] as Control)
-	var page: PanelContainer = PanelContainer.new()
-	page.add_theme_stylebox_override("panel", _create_kit_page_style(14.0, 9.0))
-	frame.add_child(page)
-	var body: VBoxContainer = VBoxContainer.new()
-	body.add_theme_constant_override("separation", 3)
-	page.add_child(body)
+	_console_menu_title_label.add_theme_color_override("font_color", UiV8Kit.INK)
+	frame.add_child(title_root)
 
-	# 1) 저장과 진행 상태
-	body.add_child(_create_menu_section_title("ui.menu.section_save", "저장과 진행"))
+	var page: PanelContainer = PanelContainer.new()
+	page.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(UiV8Kit.PARCHMENT, 0.0), Color(0.0, 0.0, 0.0, 0.0), 0, 0, 6.0, 4.0))
+	frame.add_child(page)
+	var two_col: BoxContainer = BoxContainer.new()
+	two_col.name = "SettingsTwoColumnBody"
+	two_col.vertical = _is_compact_layout()
+	two_col.add_theme_constant_override("separation", 18)
+	page.add_child(two_col)
+
+	# 좌측 열: 진행 및 기록 (저장/로드 · 진행 상태 · 도감 · 엔딩 단서)
+	var left_col: VBoxContainer = VBoxContainer.new()
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_stretch_ratio = 0.92
+	left_col.add_theme_constant_override("separation", 8)
+	two_col.add_child(left_col)
+
+	left_col.add_child(_create_menu_section_title("ui.menu.section_save", "진행 및 기록"))
 	_save_button = _create_button("저장", _on_save_pressed)
 	_load_button = _create_button("로드", _on_load_pressed)
-	body.add_child(_create_kit_button_row([_save_button, _load_button], 5))
-	_apply_kit_button(_save_button, true, 46.0, 18, &"save")
-	_apply_kit_button(_load_button, true, 46.0, 18, &"folder")
-	_console_menu_progress_label = _create_kit_label("", MIN_FONT_SIZE, COLOR_TEXT)
+	left_col.add_child(_create_kit_button_row([_save_button, _load_button], 8))
+	_apply_kit_button(_save_button, false, 52.0, 18, &"save")
+	_apply_kit_button(_load_button, false, 52.0, 18, &"folder")
+	var prog_box: PanelContainer = PanelContainer.new()
+	prog_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiV8Kit.PARCHMENT_WARM, Color(UiV8Kit.BRASS_MID, 0.65), 1, 8, 10.0, 5.0))
+	left_col.add_child(prog_box)
+	var prog_v: VBoxContainer = VBoxContainer.new()
+	prog_v.add_theme_constant_override("separation", 4)
+	prog_box.add_child(prog_v)
+	_console_menu_progress_label = _create_kit_label("", MIN_FONT_SIZE, UiV8Kit.INK)
 	_console_menu_progress_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_console_menu_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prog_v.add_child(_console_menu_progress_label)
 	_save_mode_button = _create_button("모드: 일반", _on_save_mode_pressed)
 	_game_mode_button = _create_button("규칙: 50일", _on_game_mode_pressed)
-	var progress_row: HBoxContainer = _create_kit_button_row([_save_mode_button, _game_mode_button], 5)
-	progress_row.add_child(_console_menu_progress_label)
-	progress_row.move_child(_console_menu_progress_label, 0)
-	body.add_child(progress_row)
+	prog_v.add_child(_create_kit_button_row([_save_mode_button, _game_mode_button], 5))
 	_console_menu_save_load_button = _create_button("", func():
 		close_console_menu_modal()
 		open_save_load_modal()
@@ -12847,26 +12875,8 @@ func _build_console_menu_modal() -> void:
 	_console_menu_save_load_button.name = "ConsoleMenuSaveLoadButton"
 	_apply_kit_button(_console_menu_save_load_button, true, 46.0, 18, &"save")
 	_console_menu_save_load_button.visible = false # 저장 칸 관리는 기능만 남기고 버튼은 내지 않는다
-	body.add_child(_console_menu_save_load_button)
+	left_col.add_child(_console_menu_save_load_button)
 
-	# 2) 소리와 연출
-	var system_box: VBoxContainer = VBoxContainer.new()
-	system_box.add_theme_constant_override("separation", 5)
-	body.add_child(_create_menu_section_title("ui.menu.section_audio", "소리와 연출"))
-	_add_sound_and_motion_settings(body, system_box) # 개발자 버튼은 아래 화면과 시스템 칸으로 간다
-
-	# 3) 화면과 시스템
-	body.add_child(_create_menu_section_title("ui.menu.section_system", "화면과 시스템"))
-	_locale_button = _create_button(_format_locale_button_text(get_locale_code()), _on_locale_button_pressed)
-	_console_menu_toggle_log_button = _create_button("", func(): set_legacy_log_bar_visible(not _legacy_log_bar_user_visible))
-	_console_menu_toggle_inspector_button = _create_button("", func(): set_legacy_inspector_visible(not _legacy_inspector_user_visible))
-	system_box.add_child(_create_kit_button_row([_locale_button, _console_menu_toggle_log_button, _console_menu_toggle_inspector_button], 5))
-	system_box.move_child(system_box.get_child(-1), 0)
-	_apply_kit_button(_locale_button, false, 46.0, 18, &"globe")
-	body.add_child(system_box)
-
-	# 4) 도감과 기록
-	body.add_child(_create_menu_section_title("ui.menu.section_records", "도감과 기록"))
 	_console_menu_intel_button = _create_button("", func():
 		close_console_menu_modal()
 		open_enemy_intel_modal()
@@ -12875,20 +12885,48 @@ func _build_console_menu_modal() -> void:
 		close_console_menu_modal()
 		open_ending_panel()
 	)
-	body.add_child(_create_kit_button_row([_console_menu_intel_button, _console_menu_ending_button], 5))
-	_apply_kit_button(_console_menu_intel_button, false, 46.0, 18, &"skull")
-	_apply_kit_button(_console_menu_ending_button, false, 46.0, 18, &"map")
+	left_col.add_child(_console_menu_intel_button)
+	left_col.add_child(_console_menu_ending_button)
+	_apply_kit_button(_console_menu_intel_button, false, 48.0, 18, &"skull")
+	_apply_kit_button(_console_menu_ending_button, false, 48.0, 18, &"map")
 
-	# 5) 기본값 / 나가기 / 계속하기
+	# 중앙 세로 황동 구분선
+	var v_div: ColorRect = ColorRect.new()
+	v_div.custom_minimum_size = Vector2(2.0, 0.0)
+	v_div.color = Color(UiV8Kit.BRASS_MID, 0.48)
+	v_div.visible = not _is_compact_layout()
+	two_col.add_child(v_div)
+
+	# 우측 열: 환경 설정 (배경음/효과음 · 소리/연출 · 활동로그/타일상세창 · 언어 · UI크기 · 개발자모드)
+	var right_col: VBoxContainer = VBoxContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.size_flags_stretch_ratio = 1.08
+	right_col.add_theme_constant_override("separation", 6)
+	two_col.add_child(right_col)
+
+	var system_box: VBoxContainer = VBoxContainer.new()
+	system_box.add_theme_constant_override("separation", 6)
+	right_col.add_child(_create_menu_section_title("ui.menu.section_audio", "환경 설정"))
+	_add_sound_and_motion_settings(right_col, system_box)
+
+	_locale_button = _create_button(_format_locale_button_text(get_locale_code()), _on_locale_button_pressed)
+	_console_menu_toggle_log_button = _create_button("", func(): set_legacy_log_bar_visible(not _legacy_log_bar_user_visible))
+	_console_menu_toggle_inspector_button = _create_button("", func(): set_legacy_inspector_visible(not _legacy_inspector_user_visible))
+	system_box.add_child(_create_kit_button_row([_console_menu_toggle_log_button, _console_menu_toggle_inspector_button], 6))
+	system_box.move_child(system_box.get_child(-1), 0)
+	system_box.add_child(_locale_button)
+	system_box.move_child(_locale_button, 1)
+	_apply_kit_button(_locale_button, false, 44.0, 18, &"globe")
+	right_col.add_child(system_box)
+
+	# 5) 기본값 / 메인 화면으로 / 계속하기 (목업 07 하단 3버튼)
 	_console_menu_reset_button = _create_button("", reset_sound_and_motion_settings)
 	_console_menu_to_main_button = _create_button("", _on_console_main_menu_pressed)
 	_console_menu_close_button = _create_button("", close_console_menu_modal)
-	frame.add_child(_create_kit_button_row([_console_menu_reset_button, _console_menu_to_main_button, _console_menu_close_button], 8))
-	_apply_kit_button(_console_menu_reset_button, false, 46.0, 18, &"tune")
-	_apply_kit_button(_console_menu_to_main_button, false, 46.0, 18, &"back")
-	_apply_kit_button(_console_menu_close_button, true, 46.0, 18, &"arrow")
-	for quiet_button: Button in [_console_menu_reset_button, _console_menu_to_main_button]:
-		quiet_button.self_modulate = Color(0.88, 0.88, 0.90)
+	frame.add_child(_create_kit_button_row([_console_menu_reset_button, _console_menu_to_main_button, _console_menu_close_button], 10))
+	_apply_kit_button(_console_menu_reset_button, false, 48.0, 18, &"tune")
+	_apply_kit_button(_console_menu_to_main_button, false, 48.0, 18, &"back")
+	_apply_kit_button(_console_menu_close_button, true, 48.0, 18, &"arrow")
 	_add_round_close_button(_console_menu_modal_panel, close_console_menu_modal)
 	_refresh_console_menu_texts()
 
@@ -13142,6 +13180,66 @@ func _ensure_main_menu_overlay() -> void:
 		bg_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		bg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_main_menu_layer.add_child(bg_rect)
+
+	# v8 테이블탑 우드 외곽 액자 + 황동 코너 브래킷 + 보태니컬 필리그리 + 등고선 오버레이
+	var menu_frame_overlay: Control = Control.new()
+	menu_frame_overlay.name = "MainMenuV8FrameOverlay"
+	menu_frame_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_frame_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_frame_overlay.draw.connect(func() -> void:
+		var r: Rect2 = Rect2(Vector2.ZERO, menu_frame_overlay.size)
+		if r.size.x < 100.0 or r.size.y < 100.0:
+			return
+		UiV8Kit.draw_topographic_contours(menu_frame_overlay, r, Color(UiV8Kit.BRASS_MID, 0.13))
+		var bw: float = clampf(minf(r.size.x, r.size.y) * 0.018, 10.0, 18.0)
+		# 4변 우드 외곽 프레임
+		menu_frame_overlay.draw_rect(Rect2(0.0, 0.0, r.size.x, bw), UiV8Kit.WOOD_MID)
+		menu_frame_overlay.draw_rect(Rect2(0.0, r.size.y - bw, r.size.x, bw), UiV8Kit.WOOD_MID)
+		menu_frame_overlay.draw_rect(Rect2(0.0, 0.0, bw, r.size.y), UiV8Kit.WOOD_MID)
+		menu_frame_overlay.draw_rect(Rect2(r.size.x - bw, 0.0, bw, r.size.y), UiV8Kit.WOOD_MID)
+		menu_frame_overlay.draw_rect(Rect2(bw, bw, r.size.x - bw * 2.0, r.size.y - bw * 2.0), UiV8Kit.WOOD_INK, false, 2.0)
+		# 내부 황동 이중선 + 보태니컬 코너
+		var inner_r: Rect2 = Rect2(bw + 7.0, bw + 7.0, r.size.x - (bw + 7.0) * 2.0, r.size.y - (bw + 7.0) * 2.0)
+		menu_frame_overlay.draw_rect(inner_r, Color(UiV8Kit.BRASS_MID, 0.65), false, 1.5)
+		UiV8Kit.draw_botanical_corners(menu_frame_overlay, inner_r, Color(UiV8Kit.BRASS_MID, 0.68), 6.0, 26.0)
+		# 4모서리 황동 코너 브래킷 + 리벳
+		var blen: float = bw * 2.2
+		var bthick: float = bw * 0.85
+		for corner: Array in [
+			[Vector2(0, 0), Vector2(1, 1)],
+			[Vector2(r.size.x, 0), Vector2(-1, 1)],
+			[Vector2(0, r.size.y), Vector2(1, -1)],
+			[Vector2(r.size.x, r.size.y), Vector2(-1, -1)],
+		]:
+			var o: Vector2 = corner[0] as Vector2
+			var d: Vector2 = corner[1] as Vector2
+			var h_rect: Rect2 = Rect2(o.x if d.x > 0 else o.x - blen, o.y if d.y > 0 else o.y - bthick, blen, bthick)
+			var v_rect: Rect2 = Rect2(o.x if d.x > 0 else o.x - bthick, o.y if d.y > 0 else o.y - blen, bthick, blen)
+			menu_frame_overlay.draw_rect(h_rect, UiV8Kit.BRASS_MID)
+			menu_frame_overlay.draw_rect(v_rect, UiV8Kit.BRASS_MID)
+			menu_frame_overlay.draw_rect(h_rect, UiV8Kit.WOOD_INK, false, 1.5)
+			menu_frame_overlay.draw_rect(v_rect, UiV8Kit.WOOD_INK, false, 1.5)
+			var rivet_p: Vector2 = o + Vector2(bthick * 0.5 * d.x, bthick * 0.5 * d.y)
+			menu_frame_overlay.draw_circle(rivet_p, 3.2, UiV8Kit.WOOD_INK)
+			menu_frame_overlay.draw_circle(rivet_p, 2.2, UiV8Kit.BRASS_BRIGHT)
+	)
+	_main_menu_layer.add_child(menu_frame_overlay)
+
+	# 좌측 하단 저작권 표기 (목업 01 하단 좌측)
+	var copy_label: Label = Label.new()
+	copy_label.name = "MainMenuCopyrightLabel"
+	copy_label.text = "© 2026 WildCamp Studios"
+	copy_label.anchor_left = 0.0
+	copy_label.anchor_top = 1.0
+	copy_label.anchor_right = 0.0
+	copy_label.anchor_bottom = 1.0
+	copy_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	copy_label.offset_left = 30.0
+	copy_label.offset_bottom = -26.0
+	copy_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	copy_label.add_theme_font_size_override("font_size", 14)
+	copy_label.add_theme_color_override("font_color", Color(UiV8Kit.INK_MUTED, 0.85))
+	_main_menu_layer.add_child(copy_label)
 
 	# 1) 우상단 동기화/세이브 상태 리본 배지 (v8 시안에는 없으므로 노드는 유지하되 화면에서 숨김)
 	var status_badge: PanelContainer = PanelContainer.new()
@@ -13763,21 +13861,47 @@ func confirm_new_game_dialog() -> bool:
 func select_new_game_difficulty(id: StringName) -> void:
 	_new_game_difficulty = GameStateScript.normalize_difficulty(id)
 	var p: Dictionary = GameStateScript.get_difficulty_preset(_new_game_difficulty)
-	for key: StringName in _new_game_difficulty_buttons:
-		var btn: Button = _new_game_difficulty_buttons[key] as Button
-		var is_on: bool = key == _new_game_difficulty
-		btn.text = ("✔ " if is_on else "") + str(GameStateScript.get_difficulty_preset(key)["label"])
-		UiThemeB.apply_button_theme(btn, &"gold" if is_on else &"secondary")
-		_apply_menu_slice_button(btn, is_on)
-	_new_game_difficulty_desc_label.text = "목표 %d일 · 하루 행동력 %d\n허기·갈증 감소 x%.1f · 추위 x%.1f\n흔적 한도 %d%% · 적의 수 x%.1f\n적 체력 x%.2f · 적 공격 x%.2f\n장비 발견 x%.1f · 무기·방어구 효과 +%d\n행동력 0에서 전투 시 체력 -%d" % [
-		int(p["target_days"]), int(p["max_ap"]), int(p["vital_drain_pct"]) / 100.0, int(p["outdoor_drop_pct"]) / 100.0,
+	_refresh_difficulty_card_visuals()
+	_new_game_difficulty_desc_label.text = "허기·갈증 x%.1f · 추위 x%.1f · 흔적 한도 %d%% · 적 수 x%.1f · 적 체력 x%.2f · 적 공격 x%.2f · 장비 발견 x%.1f (+%d) · 0 AP 전투 HP -%d" % [
+		int(p["vital_drain_pct"]) / 100.0, int(p["outdoor_drop_pct"]) / 100.0,
 		int(p["traces_limit_pct"]), int(p["enemy_count_pct"]) / 100.0,
 		int(p["enemy_hp_pct"]) / 100.0, int(p["enemy_attack_pct"]) / 100.0,
 		int(p["gear_drop_pct"]) / 100.0, int(p["gear_bonus"]), int(p["zero_ap_hp_penalty"]),
 	]
 	for stage: Array in p["enemy_growth"]:
-		_new_game_difficulty_desc_label.text += "\n%d일차부터 적 체력·공격 x%.2f" % [int(stage[0]), int(stage[1]) / 100.0]
+		_new_game_difficulty_desc_label.text += " · %d일차+ x%.2f" % [int(stage[0]), int(stage[1]) / 100.0]
 	_refresh_new_game_guide_button()
+
+
+func _refresh_difficulty_card_visuals() -> void:
+	var accent_map: Dictionary = {
+		&"easy": Color("#558247"),
+		&"normal": UiV8Kit.BRASS_GOLD,
+		&"hardcore": UiV8Kit.CRIMSON,
+	}
+	for key: StringName in _new_game_difficulty_buttons:
+		var btn: Button = _new_game_difficulty_buttons[key] as Button
+		if btn == null or not is_instance_valid(btn):
+			continue
+		var is_on: bool = key == _new_game_difficulty
+		var accent: Color = accent_map.get(key, UiV8Kit.BRASS_MID) as Color
+		btn.text = ""
+		var norm: StyleBoxFlat = UiThemeB.create_panel_style(Color("#FFFBF0") if is_on else UiV8Kit.PARCHMENT, accent if is_on else accent.lerp(UiV8Kit.WOOD_MID, 0.35), 4 if is_on else 2, 10, 12.0, 12.0)
+		norm.shadow_color = Color(0.18, 0.11, 0.05, 0.30 if is_on else 0.16)
+		norm.shadow_size = 9 if is_on else 4
+		norm.shadow_offset = Vector2(0.0, 4.0 if is_on else 2.0)
+		var hov: StyleBoxFlat = norm.duplicate() as StyleBoxFlat
+		hov.bg_color = Color("#FFFDF5")
+		hov.border_color = accent
+		hov.set_border_width_all(3 if not is_on else 4)
+		btn.add_theme_stylebox_override("normal", norm)
+		btn.add_theme_stylebox_override("hover", hov)
+		btn.add_theme_stylebox_override("pressed", norm)
+		btn.add_theme_stylebox_override("focus", norm)
+		var sel_tag: Label = btn.get_node_or_null("CardVBox/SelectedBadge") as Label
+		if sel_tag != null:
+			sel_tag.visible = is_on
+		btn.queue_redraw()
 
 
 func _refresh_new_game_guide_button() -> void:
@@ -13804,7 +13928,7 @@ func _ensure_new_game_confirm_dialog() -> void:
 	_new_game_confirm_layer = ColorRect.new()
 	_new_game_confirm_layer.name = "NewGameConfirmModalLayer"
 	_new_game_confirm_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_new_game_confirm_layer.color = Color(UiThemeB.COLOR_SCRIM, 0.45)
+	_new_game_confirm_layer.color = Color(0.10, 0.08, 0.06, 0.62)
 	_new_game_confirm_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_new_game_confirm_layer.visible = false
 	_root_control.add_child(_new_game_confirm_layer)
@@ -13812,45 +13936,140 @@ func _ensure_new_game_confirm_dialog() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_new_game_confirm_layer.add_child(center)
 	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(minf(480.0, (_last_responsive_metrics["viewport_size"] as Vector2).x - 24.0), 0.0)
-	panel.add_theme_stylebox_override("panel", _create_popup_style(COLOR_CAUTION))
+	panel.custom_minimum_size = Vector2(minf(820.0, (_last_responsive_metrics["viewport_size"] as Vector2).x - 28.0), 0.0)
+	panel.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(26.0, 22.0, 26.0, 20.0), UiV8Kit.PARCHMENT, true))
 	center.add_child(panel)
 	_new_game_confirm_panel = panel
 	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.add_theme_constant_override("separation", 12)
 	panel.add_child(vbox)
-	var title: Label = _create_label("새 게임 · 난이도 선택", 15, UiThemeB.COLOR_INK)
+
+	# 상단 중앙 양피지 플래카드 타이틀 (목업 02: 새 게임 · 난이도 선택)
+	var title_plate: PanelContainer = PanelContainer.new()
+	title_plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	title_plate.add_theme_stylebox_override("panel", UiV8Kit.create_title_plaque_style(&"cream", Vector4(34.0, 7.0, 34.0, 8.0)))
+	vbox.add_child(title_plate)
+	var title: Label = _create_label("새 게임 · 난이도 선택", 22, UiV8Kit.INK)
 	title.add_theme_font_override("font", _get_menu_title_font())
 	_new_game_confirm_title_label = title
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(title)
+	title_plate.add_child(title)
+
+	# 3열 난이도 카드 (쉬움 / 보통(추천) / 하드코어)
 	var diff_row: HBoxContainer = HBoxContainer.new()
-	diff_row.add_theme_constant_override("separation", 8)
+	diff_row.add_theme_constant_override("separation", 14)
 	vbox.add_child(diff_row)
+	var diff_meta: Dictionary = {
+		&"easy": {"color": Color("#4C783E"), "threat": "위협 낮음", "tagline": "자원 풍부 · 생존 기초를\n익히기에 적합", "rec": false},
+		&"normal": {"color": Color("#6B4E23"), "threat": "위협 보통", "tagline": "표준 규칙 · 균형 잡힌\n야생 서바이벌", "rec": true},
+		&"hardcore": {"color": Color("#9E3327"), "threat": "위협 높음", "tagline": "가혹한 패널티 · 숙련된\n생존자용 도전", "rec": false},
+	}
 	for diff_id: StringName in GameStateScript.DIFFICULTY_IDS:
+		var preset: Dictionary = GameStateScript.get_difficulty_preset(diff_id)
+		var meta: Dictionary = diff_meta.get(diff_id, diff_meta[&"normal"]) as Dictionary
 		var diff_btn: Button = _create_button("", select_new_game_difficulty.bind(diff_id))
 		diff_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		diff_btn.custom_minimum_size = Vector2(210.0, 265.0)
 		diff_row.add_child(diff_btn)
 		_new_game_difficulty_buttons[diff_id] = diff_btn
-	_new_game_difficulty_desc_label = _create_label("", 12, COLOR_TEXT)
+
+		var card_vb: VBoxContainer = VBoxContainer.new()
+		card_vb.name = "CardVBox"
+		card_vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		card_vb.offset_left = 12.0
+		card_vb.offset_right = -12.0
+		card_vb.offset_top = 10.0
+		card_vb.offset_bottom = -10.0
+		card_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		card_vb.add_theme_constant_override("separation", 5)
+		card_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		diff_btn.add_child(card_vb)
+
+		if bool(meta.get("rec", false)):
+			var rec_pill: PanelContainer = PanelContainer.new()
+			rec_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			rec_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			rec_pill.add_theme_stylebox_override("panel", UiV8Kit.create_title_plaque_style(&"gold", Vector4(16.0, 2.0, 16.0, 3.0)))
+			var rec_lbl: Label = _create_label("추천", 14, UiV8Kit.INK)
+			rec_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			rec_pill.add_child(rec_lbl)
+			card_vb.add_child(rec_pill)
+
+		var emblem: TextureRect = TextureRect.new()
+		emblem.texture = UiV8Kit.get_difficulty_emblem(diff_id)
+		emblem.custom_minimum_size = Vector2(78.0, 78.0)
+		emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		emblem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		emblem.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_vb.add_child(emblem)
+
+		var name_lbl: Label = _create_label(str(preset["label"]), 22, meta["color"] as Color)
+		name_lbl.add_theme_font_override("font", _get_menu_title_font())
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_vb.add_child(name_lbl)
+
+		var sep1: ColorRect = ColorRect.new()
+		sep1.custom_minimum_size = Vector2(0.0, 1.5)
+		sep1.color = Color(UiV8Kit.BRASS_MID, 0.45)
+		sep1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_vb.add_child(sep1)
+
+		var bullets: Label = _create_label("• 목표 %d일\n• 하루 %d AP\n• %s" % [int(preset["target_days"]), int(preset["max_ap"]), str(meta["threat"])], 16, UiV8Kit.INK)
+		bullets.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		bullets.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_vb.add_child(bullets)
+
+		var sep2: ColorRect = ColorRect.new()
+		sep2.custom_minimum_size = Vector2(0.0, 1.0)
+		sep2.color = Color(UiV8Kit.BRASS_MID, 0.35)
+		sep2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_vb.add_child(sep2)
+
+		var tag_lbl: Label = _create_label(str(meta["tagline"]), 14, UiV8Kit.INK_MUTED)
+		tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_vb.add_child(tag_lbl)
+
+		var sel_lbl: Label = _create_label("✔ 선택됨", 14, meta["color"] as Color)
+		sel_lbl.name = "SelectedBadge"
+		sel_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sel_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_vb.add_child(sel_lbl)
+
+	# 상세 수치 스트립 (컴팩트 양피지 바)
+	var detail_strip: PanelContainer = PanelContainer.new()
+	detail_strip.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiV8Kit.PARCHMENT_WARM, Color(UiV8Kit.BRASS_MID, 0.65), 1, 6, 12.0, 6.0))
+	vbox.add_child(detail_strip)
+	_new_game_difficulty_desc_label = _create_label("", 14, UiV8Kit.INK_MUTED)
 	_new_game_difficulty_desc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_new_game_difficulty_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vbox.add_child(_new_game_difficulty_desc_label)
+	detail_strip.add_child(_new_game_difficulty_desc_label)
+
+	var opt_row: HBoxContainer = HBoxContainer.new()
+	opt_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	opt_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(opt_row)
 	_new_game_guide_button = _create_button("", toggle_first_guide_setting)
 	_new_game_guide_button.name = "NewGameGuideButton"
-	vbox.add_child(_new_game_guide_button)
-	_new_game_confirm_body_label = _create_label("", 12, COLOR_TEXT)
+	opt_row.add_child(_new_game_guide_button)
+
+	_new_game_confirm_body_label = _create_label("", 14, UiV8Kit.INK)
 	_new_game_confirm_body_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_new_game_confirm_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_new_game_confirm_body_label)
+
 	var btn_row: HBoxContainer = HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 10)
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 14)
 	vbox.add_child(btn_row)
-	_new_game_confirm_yes_button = _create_button("예", confirm_new_game_dialog)
-	_new_game_confirm_no_button = _create_button("아니오", cancel_new_game_dialog)
-	UiThemeB.apply_button_theme(_new_game_confirm_no_button, &"gold")
-	btn_row.add_child(_new_game_confirm_yes_button)
+	_new_game_confirm_no_button = _create_button("취소", cancel_new_game_dialog)
+	_new_game_confirm_yes_button = _create_button("이 난이도로 시작", confirm_new_game_dialog)
+	_new_game_confirm_no_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_new_game_confirm_yes_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn_row.add_child(_new_game_confirm_no_button)
+	btn_row.add_child(_new_game_confirm_yes_button)
 	_new_game_confirm_close_button = _add_corner_close_button(panel, cancel_new_game_dialog, "취소")
 	apply_responsive_layout()
 
@@ -14677,9 +14896,9 @@ func _add_sound_and_motion_settings(parent: Container, view_box: Container = nul
 	var is_kit: bool = view_box != null
 	var controls: Dictionary = {"is_kit": is_kit}
 	var slider_parent: Container = parent
-	if is_kit: # 넓은 새 메뉴에서는 두 음량을 나란히 둔다
-		slider_parent = HBoxContainer.new()
-		slider_parent.add_theme_constant_override("separation", 24)
+	if is_kit: # 2단 v8 설정창에서는 우측 열에 배경음/효과음 슬라이더를 세로로 쌓는다
+		slider_parent = VBoxContainer.new()
+		slider_parent.add_theme_constant_override("separation", 6)
 		parent.add_child(slider_parent)
 	for key: String in ["bgm_volume", "sfx_volume"]:
 		var row: HBoxContainer = HBoxContainer.new()
@@ -15987,18 +16206,15 @@ func _ensure_backpack_modal() -> void:
 	_backpack_popup_panel.name = "BackpackPopupPanel"
 	_backpack_popup_panel.custom_minimum_size = Vector2(maxf(960.0, float(m.get("backpack_width", BACKPACK_POPUP_WIDTH))), 0.0)
 	_backpack_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_backpack_popup_panel.add_theme_stylebox_override("panel", _create_navy_frame_style(Vector4(BACKPACK_FRAME_PAD_LEFT, 9.0, 13.0, 13.0)))
+	_backpack_popup_panel.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(BACKPACK_FRAME_PAD_LEFT + 6.0, 14.0, 18.0, 18.0), UiV8Kit.PARCHMENT_WARM, true))
 	_backpack_modal_layer.add_child(_backpack_popup_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 6)
 	_backpack_popup_panel.add_child(vbox)
 
-	var title_plate: Dictionary = _create_kit_title_plate(&"bag", 17)
+	var title_plate: Dictionary = _create_kit_title_plate(&"bag", 20)
 	_backpack_title_label = title_plate["label"] as Label
-	_backpack_title_label.add_theme_color_override("font_color", UiThemeB.COLOR_INK)
-	(title_plate["root"] as Control).add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiGlyph.BRASS_LIGHT.darkened(0.08), Color(0.45, 0.33, 0.14), 2, 6, 26.0, 3.0))
-	((title_plate["root"] as Control).find_children("*", "UiGlyph", true, false)[0] as UiGlyph).ink = UiThemeB.COLOR_INK
 	vbox.add_child(title_plate["root"] as Control)
 	_backpack_title_label.set_meta("plate", title_plate["root"])
 
@@ -16051,6 +16267,10 @@ func _ensure_backpack_modal() -> void:
 	stats_section.alignment = BoxContainer.ALIGNMENT_CENTER
 	stats_section.add_theme_constant_override("separation", 8)
 	se_vbox.add_child(stats_section)
+	var stats_hdr: Label = _create_kit_label("캐릭터 능력치", 18, UiV8Kit.WOOD_DARK)
+	stats_hdr.add_theme_font_override("font", _get_menu_title_font())
+	stats_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stats_section.add_child(stats_hdr)
 	var stat_grid: GridContainer = GridContainer.new()
 	stat_grid.name = "BackpackStatGrid"
 	stat_grid.columns = 2
@@ -16070,6 +16290,10 @@ func _ensure_backpack_modal() -> void:
 	for chip_key: String in ["attack", "defense", "luck", "flee"]:
 		derived_row.add_child(_create_backpack_derived_chip(chip_key))
 	se_vbox.add_child(_create_hairline())
+	var equip_hdr: Label = _create_kit_label("장착 장비", 18, UiV8Kit.WOOD_DARK)
+	equip_hdr.add_theme_font_override("font", _get_menu_title_font())
+	equip_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	se_vbox.add_child(equip_hdr)
 
 	# 하단 장비 3줄 (Main Hand / Clothing / Accessory)
 	var equip_row: BoxContainer = BoxContainer.new()
@@ -16190,6 +16414,28 @@ func _ensure_backpack_modal() -> void:
 	_backpack_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_backpack_grid.add_theme_constant_override("h_separation", 7)
 	_backpack_grid.add_theme_constant_override("v_separation", 7)
+	# 목업 04: 빈 카드 슬롯을 점선 배경으로 그려 보유 카드 수 계약(get_child_count)을 유지한다
+	_backpack_grid.draw.connect(func() -> void:
+		var cols: int = maxi(1, _backpack_grid.columns)
+		if cols <= 1 or _backpack_grid.size.x < 80.0:
+			return
+		var h_sep: float = 7.0
+		var v_sep: float = 7.0
+		var cell_w: float = (_backpack_grid.size.x - h_sep * float(cols - 1)) / float(cols)
+		var cell_h: float = 118.0
+		if _backpack_grid.get_child_count() > 0:
+			var first_c: Control = _backpack_grid.get_child(0) as Control
+			if first_c != null and first_c.size.y > 40.0:
+				cell_h = first_c.size.y
+		var rows: int = maxi(3, ceili(float(_backpack_grid.get_child_count()) / float(cols)))
+		var total_slots: int = rows * cols
+		for idx: int in range(_backpack_grid.get_child_count(), total_slots):
+			var c_i: int = idx % cols
+			var r_i: int = idx / cols
+			var slot_rect: Rect2 = Rect2(Vector2(float(c_i) * (cell_w + h_sep), float(r_i) * (cell_h + v_sep)), Vector2(cell_w, cell_h))
+			_backpack_grid.draw_rect(slot_rect, Color(UiV8Kit.PARCHMENT_DEEP, 0.36), true)
+			UiV8Kit.draw_dashed_rect(_backpack_grid, slot_rect.grow(-1.5), Color(UiV8Kit.BRASS_MID, 0.52), 6.0, 4.0, 1.5)
+	)
 	_backpack_scroll.add_child(_backpack_grid)
 
 	# 조합 탭: 고른 레시피의 재료 카드 줄
@@ -16231,10 +16477,10 @@ func _ensure_backpack_modal() -> void:
 	_backpack_preview_box.name = "BackpackItemDetailCard"
 	_backpack_preview_box.custom_minimum_size = Vector2(220.0, 0.0)
 	_backpack_preview_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_backpack_preview_box.add_theme_stylebox_override("panel", _create_navy_frame_style(Vector4(10.0, 10.0, 10.0, 10.0)))
+	_backpack_preview_box.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(12.0, 12.0, 12.0, 12.0), UiV8Kit.PARCHMENT, false))
 	detail_col.add_child(_backpack_preview_box)
 	var detail_page: PanelContainer = PanelContainer.new()
-	detail_page.add_theme_stylebox_override("panel", _create_kit_page_style(8.0, 8.0))
+	detail_page.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.0, 0.0, 0.0, 0.0), Color(0.0, 0.0, 0.0, 0.0), 0, 0, 4.0, 4.0))
 	_backpack_preview_box.add_child(detail_page)
 
 	var detail_vbox: VBoxContainer = VBoxContainer.new()
@@ -19373,11 +19619,13 @@ func _build_target_brackets() -> Control:
 		layer.add_child(frame)
 	else:
 		layer.draw.connect(func() -> void:
-			var arm: float = layer.size.x * 0.20
+			var arm: float = maxf(18.0, layer.size.x * 0.22)
 			for corner_pos: Vector2 in [Vector2.ZERO, Vector2(1, 0), Vector2(0, 1), Vector2.ONE]:
 				var at: Vector2 = corner_pos * layer.size
 				var inward: Vector2 = Vector2.ONE - corner_pos * 2.0
-				layer.draw_polyline(PackedVector2Array([at + Vector2(arm * inward.x, 0.0), at, at + Vector2(0.0, arm * inward.y)]), COLOR_WARN, 3.0, true)
+				var pts: PackedVector2Array = PackedVector2Array([at + Vector2(arm * inward.x, 0.0), at, at + Vector2(0.0, arm * inward.y)])
+				layer.draw_polyline(pts, UiV8Kit.WOOD_INK, 6.5, true)
+				layer.draw_polyline(pts, UiV8Kit.CRIMSON, 3.8, true)
 		)
 	return layer
 
@@ -19700,33 +19948,32 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_session_panel.name = "ManualCombatModalPanel"
 	_combat_session_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_combat_session_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var frame: StyleBox = _create_menu_slice_style("panel_record", 0.34, 90.0, 90.0, Vector4(22.0, 18.0, 22.0, 18.0))
-	_combat_session_panel.add_theme_stylebox_override("panel", frame if frame != null else UiThemeB.create_board_book_frame_style(14.0, 10.0))
+	_combat_session_panel.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(24.0, 20.0, 24.0, 20.0), UiV8Kit.PARCHMENT, true))
 	_combat_session_layer.add_child(_combat_session_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 6)
 	_combat_session_panel.add_child(vbox)
 
-	# 상단 밝은 우드 타이틀 리본 + AP 상태 + BAG / INTEL 바로가기
+	# 상단 v8 갈색 목재 리본 타이틀 + 우상단 크림 베벨 보조 버튼 4개 (목업 05)
 	var hdr_row: HBoxContainer = HBoxContainer.new()
 	hdr_row.add_theme_constant_override("separation", 8)
 	vbox.add_child(hdr_row)
 
 	var hdr_plaque: PanelContainer = PanelContainer.new()
 	hdr_plaque.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var plaque_style: StyleBox = _create_menu_slice_style("button_pressed", 0.19, 66.0, 66.0, Vector4(16.0, 4.0, 16.0, 4.0))
-	hdr_plaque.add_theme_stylebox_override("panel", plaque_style if plaque_style != null else UiThemeB.create_panel_style(UiThemeB.COLOR_SAND_DEEP, UiThemeB.COLOR_WOOD_DARK, 2, 8, 12.0, 3.0))
+	hdr_plaque.add_theme_stylebox_override("panel", UiV8Kit.create_title_plaque_style(&"brown", Vector4(24.0, 5.0, 24.0, 6.0)))
 	hdr_row.add_child(hdr_plaque)
 
 	_combat_header_label = Label.new()
 	_combat_header_label.text = ""
 	_combat_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_combat_header_label.add_theme_font_override("font", _get_menu_title_font())
 	_combat_header_label.add_theme_font_size_override("font_size", 23)
 	_combat_header_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_combat_header_label.add_theme_color_override("font_color", UiThemeB.COLOR_CREAM if plaque_style != null else Color(0.20, 0.12, 0.06, 1.0))
+	_combat_header_label.add_theme_color_override("font_color", UiV8Kit.PARCHMENT)
 	hdr_plaque.add_child(_combat_header_label)
-	_combat_turn_prompt_label = _create_kit_label("", 18, UiThemeB.COLOR_WOOD_DARK)
+	_combat_turn_prompt_label = _create_kit_label("", 18, UiV8Kit.WOOD_DARK)
 	_combat_turn_prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hdr_row.add_child(_combat_turn_prompt_label)
 
@@ -19735,14 +19982,14 @@ func _ensure_manual_combat_modal() -> void:
 	guide_button.name = "CombatGuideButton"
 	guide_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	guide_button.custom_minimum_size = Vector2(100.0, 44.0)
-	UiThemeB.apply_button_theme(guide_button, &"pill")
+	UiV8Kit.apply_bevel_button(guide_button, &"cream", Vector4(12.0, 4.0, 12.0, 6.0))
 
 	_combat_log_button = _create_button("", func() -> void: toggle_combat_log())
 	_bind_tr(_combat_log_button, "ui.combat.log", "전투 기록")
 	_combat_log_button.name = "CombatLogButton"
 	_combat_log_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_combat_log_button.custom_minimum_size = Vector2(100.0, 44.0)
-	UiThemeB.apply_button_theme(_combat_log_button, &"pill")
+	UiV8Kit.apply_bevel_button(_combat_log_button, &"cream", Vector4(12.0, 4.0, 12.0, 6.0))
 	hdr_row.add_child(_combat_log_button)
 
 	_combat_bag_shortcut_button = _create_button("", func(): open_backpack_modal(&"use"))
@@ -19750,7 +19997,7 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_bag_shortcut_button.name = "CombatBagButton"
 	_combat_bag_shortcut_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_combat_bag_shortcut_button.custom_minimum_size = Vector2(84.0, 44.0)
-	UiThemeB.apply_button_theme(_combat_bag_shortcut_button, &"pill")
+	UiV8Kit.apply_bevel_button(_combat_bag_shortcut_button, &"cream", Vector4(12.0, 4.0, 12.0, 6.0))
 	hdr_row.add_child(_combat_bag_shortcut_button)
 
 	_combat_intel_shortcut_button = _create_button("", _on_combat_intel_pressed)
@@ -19758,30 +20005,57 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_intel_shortcut_button.name = "CombatIntelButton"
 	_combat_intel_shortcut_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_combat_intel_shortcut_button.custom_minimum_size = Vector2(100.0, 44.0)
-	UiThemeB.apply_button_theme(_combat_intel_shortcut_button, &"pill")
+	UiV8Kit.apply_bevel_button(_combat_intel_shortcut_button, &"cream", Vector4(12.0, 4.0, 12.0, 6.0))
 	hdr_row.add_child(_combat_intel_shortcut_button)
 	hdr_row.add_child(guide_button)
 	# 전투 도중에는 닫을 수 없도록 종료 후에만 노출한다 (_refresh_manual_combat_ui에서 갱신)
 	_combat_corner_close_button = _add_corner_close_button(hdr_row, _on_combat_close_pressed, "전투 종료 확인")
 	_combat_corner_close_button.visible = false
 
-	# 전투 스테이지: 헥스 배경 위에 생존자 말 · 가운데 판정판 · 적 1~N명을 세운다
+	# 전투 스테이지: 따뜻한 양피지 육각 패턴 보드 위에 생존자 말 · 목재 주사위 트레이 · 적 1~N명을 세운다
 	var arena_panel: PanelContainer = PanelContainer.new()
 	arena_panel.name = "CombatArenaPanel"
 	arena_panel.clip_contents = true
 	arena_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	arena_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiThemeB.COLOR_WOOD_FRAME, 2, 6, 2.0, 2.0))
+	arena_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiV8Kit.PARCHMENT, Color(UiV8Kit.BRASS_MID, 0.78), 2, 8, 4.0, 4.0))
 	vbox.add_child(arena_panel)
 	var bg_tex: Texture2D = _get_combat_art("combat_hex_bg.png")
 	if bg_tex != null:
 		var bg_rect: TextureRect = TextureRect.new()
 		bg_rect.name = "CombatHexBackground"
 		bg_rect.texture = bg_tex
+		bg_rect.modulate = Color(1.0, 1.0, 1.0, 0.35)
 		bg_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		bg_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		bg_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		bg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		arena_panel.add_child(bg_rect)
+	# 은은한 양피지 육각 격자 패턴 (목업 05 전투 보드 질감)
+	var hex_grid_overlay: Control = Control.new()
+	hex_grid_overlay.name = "CombatHexPatternOverlay"
+	hex_grid_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hex_grid_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hex_grid_overlay.draw.connect(func() -> void:
+		var sz: Vector2 = hex_grid_overlay.size
+		if sz.x < 40.0 or sz.y < 40.0:
+			return
+		var hr: float = 34.0
+		var dx: float = hr * sqrt(3.0)
+		var dy: float = hr * 1.5
+		var line_col: Color = Color(UiV8Kit.BRASS_MID, 0.16)
+		var cols: int = ceili(sz.x / dx) + 2
+		var rows: int = ceili(sz.y / dy) + 2
+		for r_i: int in range(-1, rows):
+			for c_i: int in range(-1, cols):
+				var cx: float = float(c_i) * dx + (dx * 0.5 if (r_i & 1) == 1 else 0.0)
+				var cy: float = float(r_i) * dy
+				var pts: PackedVector2Array = PackedVector2Array()
+				for k: int in range(7):
+					var ang: float = deg_to_rad(60.0 * float(k) - 30.0)
+					pts.append(Vector2(cx + cos(ang) * hr, cy + sin(ang) * hr))
+				hex_grid_overlay.draw_polyline(pts, line_col, 1.1, true)
+	)
+	arena_panel.add_child(hex_grid_overlay)
 
 	var arena_vbox: VBoxContainer = VBoxContainer.new()
 	arena_vbox.add_theme_constant_override("separation", 4)
@@ -19837,14 +20111,14 @@ func _ensure_manual_combat_modal() -> void:
 		label.add_theme_constant_override("outline_size", 6)
 		label.add_theme_color_override("font_outline_color", UiThemeB.COLOR_CREAM)
 
-	# 중앙 결과판: 방금 굴린 주사위와 공격·방어의 결과만 둔다. 계산 내역은 전투 기록에서 본다
+	# 중앙 목재 + 황동 코너 주사위 트레이 (목업 05 핵심 요소!)
 	var dice_panel: PanelContainer = PanelContainer.new()
 	_combat_dice_panel = dice_panel
 	dice_panel.name = "CombatDiceBarPanel"
-	dice_panel.custom_minimum_size = Vector2(COMBAT_CENTER_WIDTH, 0.0)
+	dice_panel.custom_minimum_size = Vector2(COMBAT_CENTER_WIDTH, 154.0)
 	dice_panel.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
 	dice_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	dice_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(UiThemeB.COLOR_SAND, 0.94), UiThemeB.COLOR_WOOD_LIGHT, 1, 8, 12.0, 6.0))
+	dice_panel.add_theme_stylebox_override("panel", UiV8Kit.create_dice_tray_style(Vector4(18.0, 14.0, 18.0, 16.0)))
 	arena_row.add_child(dice_panel)
 	var dice_vbox: VBoxContainer = VBoxContainer.new()
 	dice_vbox.add_theme_constant_override("separation", 4)
@@ -19904,11 +20178,11 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_quick_item_flow.add_theme_constant_override("v_separation", 6)
 	quick_vbox.add_child(_combat_quick_item_flow)
 
-	# 하단 플레이어 턴 행동 카드 (PLAYER TURN — Select Target & Action)
+	# 하단 플레이어 턴 행동 카드 (목업 05: v8 크림/황금 베벨 카드 + 단축키 배지)
 	var action_deck: PanelContainer = PanelContainer.new()
 	_combat_action_deck = action_deck
 	action_deck.name = "CombatActionDeckPanel"
-	action_deck.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(UiThemeB.COLOR_PARCHMENT_BRIGHT, 0.75), UiThemeB.COLOR_WOOD_FRAME, 2, 6, 12.0, 4.0))
+	action_deck.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiV8Kit.PARCHMENT_WARM, Color(UiV8Kit.BRASS_MID, 0.72), 2, 8, 12.0, 8.0))
 	vbox.add_child(action_deck)
 
 	var deck_vbox: VBoxContainer = VBoxContainer.new()
@@ -19937,7 +20211,7 @@ func _ensure_manual_combat_modal() -> void:
 	_apply_button_icon(_combat_flee_button, "res://art/ui/icons/icon_flee.png")
 	for act_btn: Button in [_combat_attack_button, _combat_use_item_button, _combat_flee_button]:
 		act_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT # 하단 버튼처럼 왼쪽에 둬야 버튼 높이에 눌려 작아지지 않는다
-		_apply_menu_slice_button(act_btn, act_btn == _combat_attack_button, 1.0)
+		UiV8Kit.apply_bevel_button(act_btn, &"gold" if act_btn == _combat_attack_button else &"cream", Vector4(16.0, 8.0, 14.0, 10.0))
 	for act_btn: Button in [_combat_attack_button, _combat_use_item_button, _combat_flee_button]:
 		_combat_action_buttons_row.add_child(act_btn)
 

@@ -1013,11 +1013,30 @@ func _draw_tabletop_board_backdrop() -> void:
 		var source_size: Vector2 = paper_rect.size / maxf(paper_rect.size.x / tex_size.x, paper_rect.size.y / tex_size.y)
 		draw_texture_rect_region(_backdrop_texture, paper_rect, Rect2((tex_size - source_size) * 0.5, source_size), Color(1.0, 1.0, 1.0, 0.14))
 
-	# 외곽 우드 테두리 + 안쪽 얇은 황동 테두리 + 네 모서리 장식
+	# 외곽 우드 테두리 + 안쪽 얇은 황동 테두리 + 네 모서리 장식 + 황동 코너 브래킷
 	draw_rect(paper_rect, COLOR_TABLE_WOOD_DARK, false, 3.0)
 	var inner_rect: Rect2 = paper_rect.grow(-8.0)
 	draw_rect(inner_rect, Color(COLOR_PARCHMENT_BORDER_BRASS, 0.68), false, 1.5)
 	_draw_parchment_corner_ornaments(inner_rect)
+	var b_len: float = clampf(wood_margin * 2.1, 24.0, 42.0)
+	var b_thk: float = clampf(wood_margin * 0.78, 10.0, 16.0)
+	for bc: Array in [
+		[Vector2(0.0, 0.0), Vector2(1.0, 1.0)],
+		[Vector2(vp.x, 0.0), Vector2(-1.0, 1.0)],
+		[Vector2(0.0, vp.y), Vector2(1.0, -1.0)],
+		[Vector2(vp.x, vp.y), Vector2(-1.0, -1.0)],
+	]:
+		var bo: Vector2 = bc[0] as Vector2
+		var bd: Vector2 = bc[1] as Vector2
+		var h_bar: Rect2 = Rect2(bo.x if bd.x > 0.0 else bo.x - b_len, bo.y if bd.y > 0.0 else bo.y - b_thk, b_len, b_thk)
+		var v_bar: Rect2 = Rect2(bo.x if bd.x > 0.0 else bo.x - b_thk, bo.y if bd.y > 0.0 else bo.y - b_len, b_thk, b_len)
+		draw_rect(h_bar, Color("#B8904D"), true)
+		draw_rect(v_bar, Color("#B8904D"), true)
+		draw_rect(h_bar, COLOR_TABLE_WOOD_DARK, false, 1.5)
+		draw_rect(v_bar, COLOR_TABLE_WOOD_DARK, false, 1.5)
+		var rp: Vector2 = bo + Vector2(b_thk * 0.5 * bd.x, b_thk * 0.5 * bd.y)
+		draw_circle(rp, 3.0, COLOR_TABLE_WOOD_DARK)
+		draw_circle(rp, 2.0, Color("#ECD184"))
 
 
 func _draw_parchment_corner_ornaments(rect: Rect2) -> void:
