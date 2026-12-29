@@ -1137,12 +1137,49 @@ func get_effective_map_event_chance(
 	return clampf(base_chance + bonus, 0.0, 1.0)
 
 
-static func get_event_weights_for_day(day: int) -> Dictionary:
+## 지도에 마커로 보이지 않아도 이동·채집 중 랜덤으로 마주칠 수 있는 이벤트 기본 목록.
+## 건물·고정 시설 성격의 이벤트는 지도 마커 전용(allow_random=0)으로 분리하며, 관리자 화면에서 이벤트별로 바꿀 수 있다.
+const RANDOM_EVENT_IDS: Array[StringName] = [
+	&"supply_cache", &"noise_trap", &"radio_clue", &"hunting_trail",
+	&"signal_flare", &"quarantine_crate", &"wounded_stranger", &"lost_backpack",
+	&"raider_stash", &"stray_dog", &"minefield", &"cry_for_help", &"abandoned_bike",
+]
+
+## 이벤트별 기본 개연성 성장 스탯 (선택지에 직접 grow_stat이 없을 때 사용)
+const EVENT_DEFAULT_GROWTH_STAT: Dictionary = {
+	&"wounded_stranger": "medicine", &"ruined_pharmacy": "medicine", &"quarantine_crate": "medicine",
+	&"noise_trap": "finesse", &"minefield": "finesse", &"locked_safe": "finesse",
+	&"vending_machine": "finesse", &"abandoned_bike": "finesse", &"crashed_helicopter": "finesse", &"radio_clue": "finesse",
+	&"old_mine": "strength",
+	&"old_chapel": "willpower", &"shrine_camp": "willpower", &"well_spring": "willpower",
+	&"signal_flare": "willpower", &"cry_for_help": "willpower",
+	&"stray_dog": "agility",
+	&"supply_cache": "investigation", &"lost_backpack": "investigation", &"raider_stash": "investigation",
+	&"abandoned_car": "investigation", &"checkpoint": "investigation", &"guard_post": "investigation",
+	&"hunting_trail": "investigation", &"greenhouse": "investigation", &"sunken_boat": "investigation",
+	&"hunter_stand": "investigation", &"rain_barrel": "investigation", &"golden_chest": "investigation",
+}
+
+
+static func is_event_random_default(event_id: StringName) -> bool:
+	return RANDOM_EVENT_IDS.has(event_id)
+
+
+static func is_event_random_allowed(event_id: StringName) -> bool:
+	var ev: Dictionary = get_map_events().get(event_id, {}) as Dictionary
+	if ev.has("allow_random"):
+		return int(ev["allow_random"]) != 0
+	return is_event_random_default(event_id)
+
+
+static func get_event_weights_for_day(day: int, random_only: bool = false) -> Dictionary:
 	var scaling: Dictionary = get_day_scaling(day)
 	var trap_bonus: int = int(scaling.get("noise_trap_weight_bonus", 0))
 	var weights: Dictionary = {}
 	for key: Variant in get_map_events().keys():
 		var ev_id: StringName = StringName(key)
+		if random_only and not is_event_random_allowed(ev_id):
+			continue
 		var base_w: int = maxi(0, int((get_map_events()[key] as Dictionary).get("weight", 0)))
 		if ev_id == &"noise_trap":
 			base_w += trap_bonus
@@ -1297,7 +1334,7 @@ func forage_at(
 	var state: Node = _resolve_game_state(game_state_override)
 	var poi_type: StringName = _hex_grid.get_poi_type(coord) if _hex_grid.has_method("get_poi_type") else &""
 	var luck_pct: int = _get_scavenge_luck_pct(state)
-	var site_table: Array[Dictionary] = get_site_drop_table(coord)
+	var site_table: Array[Dictionary] = get_drop_table_for_coord(coord)
 	var rolled_card: Dictionary = _roll_drop_card(terrain, poi_type, luck_pct, site_table)
 	if rolled_card.is_empty():
 		forage_rejected.emit(coord, &"empty_drop_table")
@@ -1483,9 +1520,34 @@ func _gain_action_exp(state: Node, action: StringName) -> void:
 	_gain_stat_exp(state, str(spec["stat"]), int(spec["exp"]))
 
 
-func _gain_stat_exp(state: Node, stat_name: String, amount: int) -> void:
+func _gain_stat_exp(state: Node, stat_name: String, amount: int) -> int:
 	if state != null and state.has_method("gain_stat_exp"):
-		state.call("gain_stat_exp", stat_name, amount)
+		return int(state.call("gain_stat_exp", stat_name, amount))
+	return 0
+
+
+static func _infer_event_choice_growth(event_id: StringName, choice_key: StringName, meta: Dictionary) -> Dictionary:
+	var ck: String = String(choice_key).to_lower()
+	# 우회·회피·지나가기 선택지는 민첩 경험치 +1
+	if ck in ["avoid", "leave", "pass", "ignore", "retreat", "sneak", "quiet", "flee"]:
+		return {"stat": "agility", "exp": 1}
+	# 힘으로 밀거나 부수는 선택지는 근력 경험치 +2
+	if ck.contains("force") or ck.contains("break") or ck.contains("smash") or ck.contains("fight"):
+		return {"stat": "strength", "exp": 2}
+	# 치료·응급처치 선택지는 의술 경험치 +2
+	if ck.contains("heal") or ck.contains("treat") or ck.contains("bandage") or ck.contains("aid"):
+		return {"stat": "medicine", "exp": 2}
+	# 해제·수리·분해 선택지는 손재주 경험치 +2
+	if ck.contains("disarm") or ck.contains("repair") or ck.contains("pick") or ck.contains("dismantle") or ck.contains("hack"):
+		return {"stat": "finesse", "exp": 2}
+	# 휴식·기도·위로 선택지는 의지 경험치 +2
+	if ck.contains("pray") or ck.contains("rest") or ck.contains("calm") or ck.contains("help") or ck.contains("comfort"):
+		return {"stat": "willpower", "exp": 2}
+	# 그 외는 이벤트 자체의 개연성 스탯 사용
+	var default_stat: String = str(EVENT_DEFAULT_GROWTH_STAT.get(event_id, "investigation"))
+	if not default_stat.is_empty():
+		return {"stat": default_stat, "exp": 2}
+	return {}
 
 
 func get_poi_drop_table(poi_type: StringName) -> Array[Dictionary]:
@@ -1506,11 +1568,33 @@ func get_site_drop_table(coord: Vector2i) -> Array[Dictionary]:
 	return LootHint.apply(get_poi_drop_table(poi_type), LootHint.get_hint(poi_type, _hex_grid.map_seed, coord))
 
 
+static func merge_drop_tables(primary: Array[Dictionary], secondary: Array[Dictionary]) -> Array[Dictionary]:
+	var merged: Array[Dictionary] = []
+	var index_by_id: Dictionary = {}
+	for source_table: Array[Dictionary] in [primary, secondary]:
+		for entry: Dictionary in source_table:
+			var item_id: String = str(entry.get("id", ""))
+			if item_id.is_empty():
+				continue
+			if index_by_id.has(item_id):
+				var dst: Dictionary = merged[int(index_by_id[item_id])]
+				dst["weight"] = int(dst.get("weight", 0)) + maxi(0, int(entry.get("weight", 0)))
+				if dst.has("base_weight") or entry.has("base_weight"):
+					dst["base_weight"] = int(dst.get("base_weight", dst.get("weight", 0))) + maxi(0, int(entry.get("base_weight", entry.get("weight", 0))))
+			else:
+				index_by_id[item_id] = merged.size()
+				merged.append(entry.duplicate(true))
+	return merged
+
+
 func get_drop_table_for_coord(coord: Vector2i) -> Array[Dictionary]:
 	if _hex_grid == null or not _hex_grid.has_tile(coord):
 		return []
+	var terrain_table: Array[Dictionary] = get_drop_table(_hex_grid.get_terrain(coord))
 	var poi_table: Array[Dictionary] = get_site_drop_table(coord)
-	return poi_table if not poi_table.is_empty() else get_drop_table(_hex_grid.get_terrain(coord))
+	if poi_table.is_empty():
+		return terrain_table
+	return merge_drop_tables(poi_table, terrain_table)
 
 
 func _pick_weighted_drop(table: Array[Dictionary], total_weight: int) -> Dictionary:
@@ -3009,8 +3093,15 @@ func resolve_map_event(
 	var traces_before: int = traces
 	add_traces(int(effect.get("traces", 0)), coord)
 
-	if not str(meta.get("grow_stat", "")).is_empty():
-		_gain_stat_exp(state, str(meta["grow_stat"]), int(meta.get("grow_exp", StatGrowth.EXP_CHECK_FAIL)))
+	var growth_stat: String = str(meta.get("grow_stat", ""))
+	var growth_exp: int = int(meta.get("grow_exp", StatGrowth.EXP_CHECK_FAIL))
+	if growth_stat.is_empty() and not bool(meta.get("check", false)):
+		var inferred: Dictionary = _infer_event_choice_growth(event_id, choice_key, meta)
+		growth_stat = str(inferred.get("stat", ""))
+		growth_exp = int(inferred.get("exp", 0))
+	var growth_leveled: int = 0
+	if not growth_stat.is_empty() and growth_exp > 0:
+		growth_leveled = _gain_stat_exp(state, growth_stat, growth_exp)
 	var event_result: Dictionary = {
 		"triggered": true,
 		"ok": true,
@@ -3032,6 +3123,7 @@ func resolve_map_event(
 		"traces_delta": traces - traces_before,
 		"stress_delta": int(vital_deltas["stress"]),
 		"vital_deltas": vital_deltas,
+		"stat_growth": {"stat": growth_stat, "exp": growth_exp, "leveled_up": growth_leveled > 0} if not growth_stat.is_empty() and growth_exp > 0 else {},
 	}
 	if _hex_grid != null and _hex_grid.get_active_event_id(coord) == event_id:
 		_hex_grid.consume_tile_event(coord)
@@ -3070,10 +3162,14 @@ static func get_event_card_tags(card_id: String) -> Array:
 
 func _roll_map_event_id(day_override: int = -1) -> StringName:
 	var current_day: int = day_override if day_override > 0 else _resolve_current_day(null)
-	var weights: Dictionary = get_event_weights_for_day(current_day)
+	var weights: Dictionary = get_event_weights_for_day(current_day, true)
 	var total_weight: int = 0
 	for key: Variant in weights.keys():
 		total_weight += maxi(0, int(weights[key]))
+	if total_weight <= 0:
+		weights = get_event_weights_for_day(current_day, false)
+		for key: Variant in weights.keys():
+			total_weight += maxi(0, int(weights[key]))
 	if total_weight <= 0:
 		return &"supply_cache"
 

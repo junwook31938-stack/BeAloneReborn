@@ -138,6 +138,7 @@ func _build_event_tab() -> void:
 	_add_info(tr(str(def["description"])))
 	_add_info(_format_event_features(id, def))
 	_add_table_number(_t("ui.dev.event_weight", "나오는 비중"), "event", events, [id, "weight"])
+	_add_event_random_toggle(id)
 	if ForagingSystem.EVENT_CHECKS.has(id):
 		_add_item_counts(_t("ui.dev.roll_items", "판정에 더하는 물건"), "check/%s/items" % id, ForagingSystem.EVENT_CHECKS[id]["items"])
 	for choice: StringName in def["choices"]:
@@ -497,6 +498,22 @@ func _add_picker(names: Array) -> int:
 	row.add_child(option)
 	row.add_child(_create_button("▶", pick.bind(picked + 1)))
 	return picked
+
+
+func _add_event_random_toggle(event_id: StringName) -> void:
+	var path: String = "event/%s/allow_random" % String(event_id)
+	var default_val: int = 1 if ForagingSystem.is_event_random_default(event_id) else 0
+	var cur_val: int = int(_get_value(path, default_val))
+	var cur_on: bool = cur_val != 0
+	var row: HBoxContainer = _add_labeled_row(_t("ui.dev.event_allow_random", "지도 없이 랜덤 등장"), cur_val != default_val)
+	var btn: Button = _create_button(_t("ui.dev.event_random_on", "허용 (지도 + 랜덤)") if cur_on else _t("ui.dev.event_random_off", "지도 마커 전용"), func() -> void:
+		var next_val: int = 0 if cur_on else 1
+		_store(path, next_val, default_val)
+		_rebuild()
+	)
+	btn.name = "EventRandomToggle_%s" % String(event_id)
+	btn.custom_minimum_size = Vector2(210.0, 42.0)
+	row.add_child(btn)
 
 
 func _add_table_number(text: String, table: String, base: Dictionary, keys: Array, scale: float = 1.0, parent: Container = null, step: float = 1.0) -> void:

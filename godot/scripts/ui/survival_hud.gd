@@ -179,9 +179,9 @@ const COLLAPSED_LOG_SCROLL_HEIGHT: float = 76.0
 const EXPANDED_LOG_SCROLL_HEIGHT: float = 250.0
 const LOG_COLLAPSED_BG_ALPHA: float = 0.78
 const LOG_EXPANDED_BG_ALPHA: float = 0.78
-const CLEAN_RIBBON_HEIGHT: float = 62.0
+const CLEAN_RIBBON_HEIGHT: float = 68.0
 const COMPACT_RIBBON_HEIGHT: float = 186.0 # 세로 화면 2줄 리본 (폭 1152 기준, 폭에 비례)
-const RIBBON_MODAL_HEIGHT: float = 58.0
+const RIBBON_MODAL_HEIGHT: float = 68.0
 const BACKPACK_RAIL_WIDTH: float = 112.0
 const BACKPACK_FRAME_PAD_LEFT: float = 13.0 # 가방 창 바깥 틀의 왼쪽 여백 (독 가방 버튼 위치 정렬 공용)
 const BACKPACK_BODY_MAX_HEIGHT: float = 860.0
@@ -6277,10 +6277,10 @@ func _layout_status_ribbon() -> void:
 		if node == _ribbon_ap_box and parent == _backpack_weight_row:
 			_backpack_weight_row.move_child(_ribbon_ap_box, -1)
 	_ribbon_top_row.visible = not (is_compact and modal_open)
-	_ribbon_top_row.alignment = BoxContainer.ALIGNMENT_CENTER if (modal_open and not is_compact) else BoxContainer.ALIGNMENT_BEGIN
+	# 와이드 화면에서는 가방을 열거나 닫아도 설정·아침/외기·1x6 상태바 위치와 크기가 1픽셀도 흔들리지 않게 고정한다
+	_ribbon_top_row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_ribbon_top_row.add_theme_constant_override("separation", 16 if not is_compact else 6)
 	_ribbon_second_row.visible = is_compact
-	# 맵 화면에서도 1x6 가로 한 줄로 배치하고, [메뉴][아침/외기/흔적] 바로 옆에 [1x6 상태][효과 스탯]을 붙인다
 	_ribbon_gauge_row.columns = 6
 	if _ribbon_spacer != null and is_instance_valid(_ribbon_spacer):
 		_ribbon_spacer.visible = false
@@ -6288,19 +6288,23 @@ func _layout_status_ribbon() -> void:
 		var eff_parent: Control = _ribbon_top_row if (not is_compact and not modal_open) else _active_effects_container
 		if _effects_badge_panel.get_parent() != eff_parent:
 			_effects_badge_panel.reparent(eff_parent, false)
-		_effects_badge_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER if eff_parent == _ribbon_top_row else Control.SIZE_SHRINK_BEGIN
+		_effects_badge_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		_effects_badge_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if eff_parent == _ribbon_top_row else Control.SIZE_SHRINK_END
 		if eff_parent == _ribbon_top_row:
 			_ribbon_top_row.move_child(_effects_badge_panel, -1)
-	_ribbon_gauge_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if (is_compact or modal_open) else Control.SIZE_SHRINK_BEGIN
-	_ribbon_gauge_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_ribbon_gauge_row.add_theme_constant_override("h_separation", int(5.0 * k) if is_compact else (2 if modal_open else 4))
+	if _console_menu_button != null and is_instance_valid(_console_menu_button):
+		_console_menu_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	if _top_unified_status_box != null and is_instance_valid(_top_unified_status_box):
+		_top_unified_status_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_ribbon_gauge_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if is_compact else Control.SIZE_SHRINK_BEGIN
+	_ribbon_gauge_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER if is_compact else Control.SIZE_SHRINK_BEGIN
+	_ribbon_gauge_row.add_theme_constant_override("h_separation", int(5.0 * k) if is_compact else 4)
 	_ribbon_gauge_row.add_theme_constant_override("v_separation", 0)
 	_top_vitals_ribbon_panel.custom_minimum_size.y = (72.0 * k if is_compact else RIBBON_MODAL_HEIGHT) if modal_open else _get_ribbon_height()
 
-	var number_size: int = maxi(12, int(31.0 * k)) if is_compact else (22 if not modal_open else 24)
-	var delta_size: int = maxi(9, int(17.0 * k)) if is_compact else (15 if modal_open else 12)
-	var icon_px: float = 40.0 * k if is_compact else (32.0 if not modal_open else 36.0)
+	var number_size: int = maxi(12, int(31.0 * k)) if is_compact else 22
+	var delta_size: int = maxi(9, int(17.0 * k)) if is_compact else 13
+	var icon_px: float = 40.0 * k if is_compact else 32.0
 	var font: Font = _ribbon_ap_label.get_theme_font("font")
 	var number_w: float = ceilf(font.get_string_size(RIBBON_NUMBER_SAMPLE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
 	var temp_w: float = ceilf(font.get_string_size("36.5!", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
@@ -6311,27 +6315,20 @@ func _layout_status_ribbon() -> void:
 		(cell["label"] as Label).custom_minimum_size.x = temp_w if key == "body_temp" else number_w
 		(cell["label"] as Label).add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, number_size))
 		var delta_label: Label = cell["delta"] as Label
-		delta_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, delta_size))
+		delta_label.add_theme_font_size_override("font_size", maxi(13, delta_size))
 		var number_box: float = (cell["label"] as Label).custom_minimum_size.x
 		var bar: Control = cell["bar"]
 		var bar_h: float = 5.0 if not is_compact else (RIBBON_BAR_HEIGHT * k)
 		bar.offset_right = number_box
 		bar.offset_top = -4.0 * k
 		bar.offset_bottom = bar.offset_top + bar_h
-		(cell["holder"] as Control).custom_minimum_size.y = roundf(48.0 * k) if is_compact else 44.0
-		if modal_open and not is_compact: # 낮은 띠에서는 숫자 옆에, 지도에서는 숫자 아래에 둔다
-			(cell["label"] as Label).custom_minimum_size.x = number_box + delta_w
-			delta_label.set_anchors_preset(Control.PRESET_FULL_RECT)
-			delta_label.offset_left = number_box + (4.0 if key == "body_temp" else -6.0)
-			delta_label.offset_top = 0.0
-			delta_label.offset_right = 0.0
-			delta_label.offset_bottom = 0.0
-		else:
-			delta_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-			delta_label.offset_left = 0.0
-			delta_label.offset_right = maxf(0.0, delta_w - number_box)
-			delta_label.offset_top = bar.offset_bottom - 3.0
-			delta_label.offset_bottom = delta_label.offset_top + delta_size * 1.4
+		# 왼쪽 아침/외기 카드(~64px)와 상하 높이를 맞춰 +4/+22 변화량이 아래에서 잘리지 않게 한다
+		(cell["holder"] as Control).custom_minimum_size.y = roundf(48.0 * k) if is_compact else 56.0
+		delta_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		delta_label.offset_left = 0.0
+		delta_label.offset_right = maxf(0.0, delta_w - number_box)
+		delta_label.offset_top = bar.offset_bottom - 2.0
+		delta_label.offset_bottom = delta_label.offset_top + delta_size * 1.45
 	var ap_size: int = maxi(12, int(30.0 * k)) if is_compact else 17
 	_ribbon_ap_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, ap_size))
 	_ribbon_ap_box.visible = _is_any_book_modal_open() # 지도에서는 하단 턴 종료 버튼이 보여 주고, 그 버튼이 가려지는 창에서만 위쪽 띠나 가방 왼쪽 탭 아래에 나온다
@@ -6379,7 +6376,10 @@ static func _navy_ink(color: Color) -> Color:
 func _draw_vitals_wood_card_backdrop() -> void:
 	if _ribbon_gauge_row == null or _v8_wood_card_style == null:
 		return
-	var rect: Rect2 = Rect2(Vector2(-10.0, -4.0), _ribbon_gauge_row.size + Vector2(20.0, 8.0))
+	var target_h: float = _ribbon_gauge_row.size.y + 8.0
+	if _top_unified_status_box != null and is_instance_valid(_top_unified_status_box) and _top_unified_status_box.size.y > 40.0:
+		target_h = maxf(target_h, _top_unified_status_box.size.y)
+	var rect: Rect2 = Rect2(Vector2(-10.0, 0.0), Vector2(_ribbon_gauge_row.size.x + 20.0, target_h))
 	_v8_wood_card_style.draw(_ribbon_gauge_row.get_canvas_item(), rect)
 	_draw_v8_wood_rivets(_ribbon_gauge_row, rect)
 

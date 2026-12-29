@@ -63,6 +63,8 @@ static func get_default(path: String) -> Variant:
 		return [] if value == null else (value as Array).map(func(entry: Variant) -> String: return entry["id"] if entry is Dictionary else entry)
 	if not get_stat_options(path).is_empty():
 		return "" if value == null else value
+	if value == null and keys[-1] == "allow_random" and parts[0] == "event":
+		return 1 if ForagingSystem.is_event_random_default(StringName(keys[0])) else 0
 	if value == null and keys[-1] == "grow_exp":
 		return StatGrowth.EXP_CHECK_FAIL
 	if value == null and keys[-1] == "success_pct":
@@ -83,7 +85,12 @@ static func get_limits(path: String) -> Array:
 		["growth", 2]:
 			return [0, 50] if StatGrowth.ACTIONS.has(StringName(keys[0])) and last == "exp" else []
 		["event", 2]:
-			return [0, 200] if ForagingSystem.MAP_EVENTS.has(keys[0]) and last == "weight" else []
+			if ForagingSystem.MAP_EVENTS.has(keys[0]):
+				if last == "weight":
+					return [0, 200]
+				if last == "allow_random":
+					return [0, 1]
+			return []
 		["event", 4], ["event", 5]:
 			return _get_choice_limits(keys)
 		["check", 2]:
