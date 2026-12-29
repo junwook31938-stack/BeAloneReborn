@@ -179,7 +179,7 @@ const COLLAPSED_LOG_SCROLL_HEIGHT: float = 76.0
 const EXPANDED_LOG_SCROLL_HEIGHT: float = 250.0
 const LOG_COLLAPSED_BG_ALPHA: float = 0.78
 const LOG_EXPANDED_BG_ALPHA: float = 0.78
-const CLEAN_RIBBON_HEIGHT: float = 90.0
+const CLEAN_RIBBON_HEIGHT: float = 62.0
 const COMPACT_RIBBON_HEIGHT: float = 186.0 # 세로 화면 2줄 리본 (폭 1152 기준, 폭에 비례)
 const RIBBON_MODAL_HEIGHT: float = 58.0
 const BACKPACK_RAIL_WIDTH: float = 112.0
@@ -4670,20 +4670,22 @@ func _layout_clean_log_bar() -> void:
 	var right_edge: float = vp_size.x - margin
 	var width: float = right_edge - left_edge
 	if not is_compact:
-		var menu_w: float = _console_menu_button.get_combined_minimum_size().x if _console_menu_button != null else 48.0
-		var status_w: float = _top_unified_status_box.get_combined_minimum_size().x if _top_unified_status_box != null else 310.0
-		var vitals_w: float = (_ribbon_gauge_row.get_combined_minimum_size().x + 20.0) if _ribbon_gauge_row != null else 330.0
-		var tail_clearance: float = 24.0
-		left_edge = margin + 4.0 + menu_w + 6.0 + status_w + tail_clearance
-		right_edge = vp_size.x - margin - 10.0 - vitals_w - tail_clearance
-		if right_edge - left_edge < 160.0:
-			tail_clearance = 8.0
-			left_edge = margin + 4.0 + menu_w + 6.0 + status_w + tail_clearance
-			right_edge = vp_size.x - margin - 10.0 - vitals_w - tail_clearance
-		top = margin + 4.0
-		var avail_w: float = maxf(120.0, right_edge - left_edge)
+		var top_row_h: float = CLEAN_RIBBON_HEIGHT
+		if _ribbon_gauge_row != null and is_instance_valid(_ribbon_gauge_row):
+			top_row_h = maxf(top_row_h, _ribbon_gauge_row.get_combined_minimum_size().y + 12.0)
+		if _top_unified_status_box != null and is_instance_valid(_top_unified_status_box):
+			top_row_h = maxf(top_row_h, _top_unified_status_box.get_combined_minimum_size().y)
+		# 중앙이지만 1x6 상태 바 바로 밑에 배치한다
+		top = margin + 4.0 + top_row_h + 6.0
+		var left_panel_clear: float = margin + 270.0
+		left_edge = maxf(margin + 24.0, left_panel_clear)
+		right_edge = vp_size.x - margin - 24.0
+		var avail_w: float = maxf(240.0, right_edge - left_edge)
 		width = minf(avail_w, 560.0 if _log_expanded else 480.0)
 	var center: float = clampf(vp_size.x * 0.5, left_edge + width * 0.5, right_edge - width * 0.5)
+	if not is_compact and _ribbon_gauge_row != null and is_instance_valid(_ribbon_gauge_row) and _ribbon_gauge_row.size.x > 40.0:
+		var vitals_cx: float = _ribbon_gauge_row.get_global_rect().get_center().x
+		center = clampf(vitals_cx, left_edge + width * 0.5, right_edge - width * 0.5)
 	_top_bar_panel.anchor_left = 0.0
 	_top_bar_panel.anchor_right = 0.0
 	_top_bar_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -6276,19 +6278,29 @@ func _layout_status_ribbon() -> void:
 			_backpack_weight_row.move_child(_ribbon_ap_box, -1)
 	_ribbon_top_row.visible = not (is_compact and modal_open)
 	_ribbon_top_row.alignment = BoxContainer.ALIGNMENT_CENTER if (modal_open and not is_compact) else BoxContainer.ALIGNMENT_BEGIN
+	_ribbon_top_row.add_theme_constant_override("separation", 16 if not is_compact else 6)
 	_ribbon_second_row.visible = is_compact
-	var use_grid_3x2: bool = not is_compact and not modal_open
-	_ribbon_gauge_row.columns = 3 if use_grid_3x2 else 6
-	# 상태·효과 칸이 숨는 동안(책 모달)이나 둘째 줄에서는 수치 묶음을 가운데에 둔다
-	_ribbon_gauge_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if (is_compact or modal_open) else Control.SIZE_SHRINK_END
-	_ribbon_gauge_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if use_grid_3x2 else Control.SIZE_SHRINK_CENTER
-	_ribbon_gauge_row.add_theme_constant_override("h_separation", int(5.0 * k) if is_compact else (2 if modal_open else 8))
-	_ribbon_gauge_row.add_theme_constant_override("v_separation", 2 if use_grid_3x2 else 0)
+	# 맵 화면에서도 1x6 가로 한 줄로 배치하고, [메뉴][아침/외기/흔적] 바로 옆에 [1x6 상태][효과 스탯]을 붙인다
+	_ribbon_gauge_row.columns = 6
+	if _ribbon_spacer != null and is_instance_valid(_ribbon_spacer):
+		_ribbon_spacer.visible = false
+	if _effects_badge_panel != null and is_instance_valid(_effects_badge_panel):
+		var eff_parent: Control = _ribbon_top_row if (not is_compact and not modal_open) else _active_effects_container
+		if _effects_badge_panel.get_parent() != eff_parent:
+			_effects_badge_panel.reparent(eff_parent, false)
+		_effects_badge_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER if eff_parent == _ribbon_top_row else Control.SIZE_SHRINK_BEGIN
+		_effects_badge_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if eff_parent == _ribbon_top_row else Control.SIZE_SHRINK_END
+		if eff_parent == _ribbon_top_row:
+			_ribbon_top_row.move_child(_effects_badge_panel, -1)
+	_ribbon_gauge_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if (is_compact or modal_open) else Control.SIZE_SHRINK_BEGIN
+	_ribbon_gauge_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_ribbon_gauge_row.add_theme_constant_override("h_separation", int(5.0 * k) if is_compact else (2 if modal_open else 4))
+	_ribbon_gauge_row.add_theme_constant_override("v_separation", 0)
 	_top_vitals_ribbon_panel.custom_minimum_size.y = (72.0 * k if is_compact else RIBBON_MODAL_HEIGHT) if modal_open else _get_ribbon_height()
 
-	var number_size: int = maxi(12, int(31.0 * k)) if is_compact else 26
+	var number_size: int = maxi(12, int(31.0 * k)) if is_compact else (22 if not modal_open else 24)
 	var delta_size: int = maxi(9, int(17.0 * k)) if is_compact else (15 if modal_open else 12)
-	var icon_px: float = 40.0 * k if is_compact else 40.0
+	var icon_px: float = 40.0 * k if is_compact else (32.0 if not modal_open else 36.0)
 	var font: Font = _ribbon_ap_label.get_theme_font("font")
 	var number_w: float = ceilf(font.get_string_size(RIBBON_NUMBER_SAMPLE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
 	var temp_w: float = ceilf(font.get_string_size("36.5!", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
@@ -6302,11 +6314,11 @@ func _layout_status_ribbon() -> void:
 		delta_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, delta_size))
 		var number_box: float = (cell["label"] as Label).custom_minimum_size.x
 		var bar: Control = cell["bar"]
-		var bar_h: float = 5.0 if use_grid_3x2 else (RIBBON_BAR_HEIGHT * k)
+		var bar_h: float = 5.0 if not is_compact else (RIBBON_BAR_HEIGHT * k)
 		bar.offset_right = number_box
 		bar.offset_top = -4.0 * k
 		bar.offset_bottom = bar.offset_top + bar_h
-		(cell["holder"] as Control).custom_minimum_size.y = 40.0 if use_grid_3x2 else roundf(48.0 * k)
+		(cell["holder"] as Control).custom_minimum_size.y = roundf(48.0 * k) if is_compact else 44.0
 		if modal_open and not is_compact: # 낮은 띠에서는 숫자 옆에, 지도에서는 숫자 아래에 둔다
 			(cell["label"] as Label).custom_minimum_size.x = number_box + delta_w
 			delta_label.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -13817,8 +13829,9 @@ func request_new_game_from_menu() -> bool:
 	if has_save and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
 		var meta: Dictionary = _game_state.call("get_save_metadata", save_path) as Dictionary
 		if bool(meta.get("valid", false)):
-			save_line = _tr("ui.save.existing", "기존 저장: %s · %d일차 · 체력 %d · 배낭 %d장", [str(GameStateScript.get_difficulty_preset(StringName(meta.get("difficulty", &"normal")))["label"]), int(meta.get("day", 1)), int(meta.get("hp", 100)), int(meta.get("card_count", 0))]) + "\n"
-	_new_game_confirm_body_label.text = ("%s새 게임을 시작하면 다음 자동 저장 때 덮어씁니다.\n" % save_line if has_save else "") + "이 난이도로 새 게임을 시작할까요?"
+			save_line = "기존 저장(%s %d일차)은 다음 자동 저장 시 덮어씁니다." % [str(GameStateScript.get_difficulty_preset(StringName(meta.get("difficulty", &"normal")))["label"]), int(meta.get("day", 1))]
+	_new_game_confirm_body_label.text = save_line if not save_line.is_empty() else ("기존 저장은 다음 자동 저장 시 덮어씁니다." if has_save else "")
+	_new_game_confirm_body_label.visible = not _new_game_confirm_body_label.text.is_empty()
 	select_new_game_difficulty(&"easy" if _is_first_time_player(save_path) else &"normal")
 	_style_new_game_dialog()
 	_new_game_confirm_layer.move_to_front()
@@ -13863,7 +13876,7 @@ func select_new_game_difficulty(id: StringName) -> void:
 func _refresh_difficulty_card_visuals() -> void:
 	var vp_size: Vector2 = _last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE) as Vector2
 	var k: float = _get_main_menu_scale(vp_size)
-	var card_h: float = clampf(256.0 * k, 236.0, 290.0)
+	var card_h: float = clampf(315.0 * k, 290.0, 345.0)
 	var accent_map: Dictionary = {
 		&"easy": Color("#558247"),
 		&"normal": UiV8Kit.BRASS_GOLD,
@@ -14030,8 +14043,9 @@ func _ensure_new_game_confirm_dialog() -> void:
 		sel_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card_vb.add_child(sel_lbl)
 
-	# 상세 수치 스트립 (컴팩트 양피지 바)
+	# 상세 수치 스트립 (호환용 노드는 유지하되 화면에서는 숨겨 카드 공간을 넉넉히 확보)
 	var detail_strip: PanelContainer = PanelContainer.new()
+	detail_strip.visible = false
 	detail_strip.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiV8Kit.PARCHMENT_WARM, Color(UiV8Kit.BRASS_MID, 0.65), 1, 6, 12.0, 6.0))
 	vbox.add_child(detail_strip)
 	_new_game_difficulty_desc_label = _create_label("", 14, UiV8Kit.INK_MUTED)
@@ -14039,27 +14053,28 @@ func _ensure_new_game_confirm_dialog() -> void:
 	_new_game_difficulty_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail_strip.add_child(_new_game_difficulty_desc_label)
 
-	var opt_row: HBoxContainer = HBoxContainer.new()
-	opt_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	opt_row.add_theme_constant_override("separation", 12)
-	vbox.add_child(opt_row)
-	_new_game_guide_button = _create_button("", toggle_first_guide_setting)
-	_new_game_guide_button.name = "NewGameGuideButton"
-	opt_row.add_child(_new_game_guide_button)
-
-	_new_game_confirm_body_label = _create_label("", 14, UiV8Kit.INK)
+	_new_game_confirm_body_label = _create_label("", 14, UiV8Kit.INK_MUTED)
 	_new_game_confirm_body_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_new_game_confirm_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_new_game_confirm_body_label.clip_text = true
+	_new_game_confirm_body_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	vbox.add_child(_new_game_confirm_body_label)
 
 	var btn_row: HBoxContainer = HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_row.add_theme_constant_override("separation", 14)
+	btn_row.add_theme_constant_override("separation", 12)
 	vbox.add_child(btn_row)
+	_new_game_guide_button = _create_button("", toggle_first_guide_setting)
+	_new_game_guide_button.name = "NewGameGuideButton"
+	_new_game_guide_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_new_game_confirm_no_button = _create_button("취소", cancel_new_game_dialog)
 	_new_game_confirm_yes_button = _create_button("이 난이도로 시작", confirm_new_game_dialog)
 	_new_game_confirm_no_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_new_game_confirm_yes_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var btn_spacer: Control = Control.new()
+	btn_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn_row.add_child(_new_game_guide_button)
+	btn_row.add_child(btn_spacer)
 	btn_row.add_child(_new_game_confirm_no_button)
 	btn_row.add_child(_new_game_confirm_yes_button)
 	_new_game_confirm_close_button = _add_corner_close_button(panel, cancel_new_game_dialog, "취소")
@@ -16604,8 +16619,6 @@ func _place_bag_close_button() -> void:
 		return
 	_bag_close_button.size = _backpack_button.size
 	_bag_close_button.global_position = _backpack_button.global_position
-	if not _is_compact_layout(): # 왼쪽 탭 줄의 맨 아래 칸처럼 가운데를 맞춘다
-		_bag_close_button.global_position.x = _backpack_rail.get_global_rect().get_center().x - _bag_close_button.size.x * 0.5
 
 
 ## 가방·조합·분해가 함께 쓰는 카드 1장: 테두리 + 원본 그림 + 이름 + 보조 문구 + 수량 배지 + 선택 체크.
@@ -16764,7 +16777,9 @@ func _layout_backpack() -> void:
 	var k: float = _get_ribbon_width_scale() if is_compact else 1.0
 	var vp_size: Vector2 = _last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE)
 	_backpack_two_col.vertical = is_compact
-	_backpack_modal_layer.offset_top = (float(_last_responsive_metrics.get("margin", PANEL_MARGIN)) + 72.0 * k + 8.0) if is_compact else _get_clean_side_panel_top()
+	var margin: float = float(_last_responsive_metrics.get("margin", PANEL_MARGIN))
+	_backpack_modal_layer.offset_top = (margin + 72.0 * k + 8.0) if is_compact else (margin + RIBBON_MODAL_HEIGHT + 4.0)
+	_backpack_modal_layer.offset_bottom = -8.0
 	_backpack_body.vertical = is_compact
 	_backpack_rail.vertical = not is_compact
 	_backpack_rail.custom_minimum_size.x = 0.0 if is_compact else BACKPACK_RAIL_WIDTH
@@ -16776,8 +16791,9 @@ func _layout_backpack() -> void:
 	if not is_compact:
 		_backpack_grid.columns = maxi(_backpack_grid.columns, floori(grid_w / 140.0))
 	_backpack_card_width = roundf(134.0 * k) if is_compact else clampf(floorf(grid_w / _backpack_grid.columns) - 7.0, 116.0, 150.0)
-	# 가로 화면은 본문 높이를 고정해 왼쪽과 오른쪽 카드 칸이 같은 높이로 맞는다.
-	_backpack_two_col.custom_minimum_size.y = 0.0 if is_compact else clampf(vp_size.y - _backpack_modal_layer.offset_top - 38.0, 440.0, BACKPACK_BODY_MAX_HEIGHT)
+	# 가로 화면은 상하 우드 프레임 여백(32px) + 하단 마진(12px)을 확보해 하단 테두리가 잘리지 않게 수납한다.
+	var max_body_h: float = maxf(340.0, vp_size.y - _backpack_modal_layer.offset_top - 58.0)
+	_backpack_two_col.custom_minimum_size.y = 0.0 if is_compact else minf(max_body_h, BACKPACK_BODY_MAX_HEIGHT)
 	var area_h: float = maxf(300.0, vp_size.y * 0.40) if is_compact else 200.0
 	var materials_h: float = roundf(BACKPACK_MATERIAL_WIDTH * ITEM_CARD_ASPECT) + 34.0
 	_backpack_scroll.custom_minimum_size = Vector2(0.0, maxf(136.0, area_h - materials_h) if is_craft else area_h)
