@@ -186,7 +186,7 @@ const BACKPACK_RAIL_WIDTH: float = 112.0
 const BACKPACK_FRAME_PAD_LEFT: float = 13.0 # 가방 창 바깥 틀의 왼쪽 여백 (독 가방 버튼 위치 정렬 공용)
 const BACKPACK_BODY_MAX_HEIGHT: float = 860.0
 const BACKPACK_LEFT_WIDTH: float = 296.0
-const BACKPACK_DETAIL_WIDTH: float = 262.0
+const BACKPACK_DETAIL_WIDTH: float = 296.0
 const BACKPACK_MATERIAL_WIDTH: float = 116.0
 const RIBBON_NUMBER_SAMPLE: String = "100!" # 칸 폭은 항상 3자리 숫자 + 위험 표시 기준으로 고정한다
 const RIBBON_DELTA_SAMPLE: String = "▼100"
@@ -617,6 +617,7 @@ var _backpack_tab_reliquary_button: Button = null
 var _backpack_reliquary_box: PanelContainer = null
 var _backpack_reliquary_list_vbox: VBoxContainer = null
 var _backpack_detail_effect_label: Label = null
+var _backpack_detail_effect_flow: HFlowContainer = null
 var _backpack_derived_chips: Dictionary = {}
 var _backpack_stat_badges: Dictionary = {}
 var _backpack_detail_name_label: Label = null
@@ -6041,10 +6042,22 @@ func _add_ribbon_cell(spec: Dictionary) -> void:
 		label.add_theme_color_override("font_color", COLOR_NAVY_TEXT)
 		labels.append(label)
 	holder.add_child(labels[0])
-	# 변화량은 숫자 바로 아래에 겹쳐 둔다. 옆 칸을 차지하지 않는 만큼 아이콘과 숫자를 키운다.
+	# 변화량은 숫자 바로 아래 상자 아랫선에 걸치는 작은 배지로 띄운다. 레이아웃 폭을 차지하지 않는다.
 	labels[0].clip_text = false
-	labels[0].add_child(labels[1])
-	labels[1].set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	var delta_badge: PanelContainer = PanelContainer.new()
+	delta_badge.name = "DeltaBadge"
+	delta_badge.visible = false
+	delta_badge.z_index = 10
+	delta_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	delta_badge.clip_contents = false
+	delta_badge.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	labels[0].add_child(delta_badge)
+	delta_badge.add_child(labels[1])
+	labels[1].clip_text = false
+	labels[1].text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	labels[1].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	labels[1].size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	labels[1].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	labels[0].size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var bar: Panel = Panel.new() # 숫자 아래의 에너지 바
 	bar.name = "RibbonBar"
@@ -6063,7 +6076,7 @@ func _add_ribbon_cell(spec: Dictionary) -> void:
 	bar.add_child(fill)
 	holder.draw.connect(_draw_vital_aura.bind(key))
 	_ribbon_cells[key] = {
-		"holder": holder, "icon": icon, "label": labels[0], "delta": labels[1], "bar": bar, "fill": fill, "blink": null, "danger": 0, "pulse": 0.0,
+		"holder": holder, "icon": icon, "label": labels[0], "delta": labels[1], "delta_badge": delta_badge, "bar": bar, "fill": fill, "blink": null, "danger": 0, "pulse": 0.0,
 		"value": 0, "max": 100, "inverse": bool(spec["inverse"]), "show_change": bool(spec["show_change"]),
 	}
 
@@ -6234,19 +6247,77 @@ func _clear_ribbon_changes() -> void:
 		_refresh_ribbon_delta(key)
 
 
-## 숫자 옆 고정 칸: 적용 전 미리보기(+10)가 있으면 그것을, 없으면 최근 변화량(▲10)을 보인다.
+## 숫자 아래 배지: 적용 전 미리보기(+10)가 있으면 그것을, 없으면 최근 변화량(▲10)을 보인다.
 func _refresh_ribbon_delta(key: String) -> void:
 	var cell: Dictionary = _ribbon_cells[key]
 	var label: Label = cell["delta"] as Label
+	var badge: PanelContainer = cell.get("delta_badge", null) as PanelContainer
 	var preview: int = int(_get_display_delta(_active_vital_preview, key))
 	if preview != 0:
 		label.text = _format_signed(preview)
-		label.add_theme_color_override("font_color", _navy_ink(COLOR_WARN if (preview > 0) == bool(cell["inverse"]) else COLOR_OK))
+		var col: Color = _navy_ink(COLOR_WARN if (preview > 0) == bool(cell["inverse"]) else COLOR_OK)
+		label.add_theme_color_override("font_color", col)
+		if badge != null:
+			_style_ribbon_delta_badge(badge, col)
+			badge.visible = true
+			_place_ribbon_delta_badge(key)
 	elif _ribbon_change_text.has(key):
 		label.text = str(_ribbon_change_text[key][0])
-		label.add_theme_color_override("font_color", _navy_ink(_ribbon_change_text[key][1]))
+		var col: Color = _navy_ink(_ribbon_change_text[key][1])
+		label.add_theme_color_override("font_color", col)
+		if badge != null:
+			_style_ribbon_delta_badge(badge, col)
+			badge.visible = true
+			_place_ribbon_delta_badge(key)
 	else:
 		label.text = ""
+		if badge != null:
+			badge.visible = false
+
+
+func _style_ribbon_delta_badge(badge: PanelContainer, color: Color) -> void:
+	if _is_compact_layout():
+		badge.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		return
+	var sb: StyleBoxFlat = UiThemeB.create_panel_style(V8_PARCHMENT, color, 2, 6, 5.0, 0.0)
+	sb.shadow_color = Color(0.18, 0.11, 0.05, 0.25)
+	sb.shadow_size = 3
+	sb.shadow_offset = Vector2(0.0, 1.0)
+	badge.add_theme_stylebox_override("panel", sb)
+
+
+## 가로 배치에서 배지를 숫자 바로 아래, 수치 상자 아랫선에 걸치게 둔다.
+func _place_ribbon_delta_badge(key: String) -> void:
+	if _is_compact_layout():
+		return
+	var cell: Dictionary = _ribbon_cells[key]
+	var badge: PanelContainer = cell.get("delta_badge", null) as PanelContainer
+	var label: Label = cell["delta"] as Label
+	if badge == null or not badge.visible or label.text.is_empty():
+		return
+	var lbl: Label = cell["label"] as Label
+	var holder: Control = cell["holder"] as Control
+	var card_h: float = holder.custom_minimum_size.y
+	if card_h <= 0.0:
+		return
+	var badge_min: Vector2 = badge.get_combined_minimum_size()
+	var badge_w: float = ceilf(badge_min.x)
+	var badge_h: float = ceilf(badge_min.y)
+	var num_h: float = ceilf(lbl.get_combined_minimum_size().y)
+	var icon_px: float = (cell["icon"] as Control).custom_minimum_size.y
+	var num_bottom: float = (card_h + num_h) * 0.5
+	var icon_bottom: float = (card_h + icon_px) * 0.5
+	var target_top: float = maxf(card_h - 12.0, maxf(num_bottom + 1.0, icon_bottom + 1.0))
+	var top_offset: float = target_top - num_bottom
+	var center_x: float = lbl.custom_minimum_size.x * 0.5
+	badge.anchor_left = 0.0
+	badge.anchor_right = 0.0
+	badge.anchor_top = 1.0
+	badge.anchor_bottom = 1.0
+	badge.offset_left = roundf(center_x - badge_w * 0.5)
+	badge.offset_right = badge.offset_left + badge_w
+	badge.offset_top = roundf(top_offset)
+	badge.offset_bottom = badge.offset_top + badge_h
 
 
 func _is_compact_layout() -> bool:
@@ -6278,12 +6349,15 @@ func _layout_status_ribbon() -> void:
 			_backpack_weight_row.move_child(_ribbon_ap_box, -1)
 	_ribbon_top_row.visible = not (is_compact and modal_open)
 	# 와이드 화면에서는 가방을 열거나 닫아도 설정·아침/외기·1x6 상태바 위치와 크기가 1픽셀도 흔들리지 않게 고정한다
+	var top_sep: int = 18 if not is_compact else 6
+	var gauge_h_sep: int = int(5.0 * k) if is_compact else 12
 	_ribbon_top_row.alignment = BoxContainer.ALIGNMENT_BEGIN
-	_ribbon_top_row.add_theme_constant_override("separation", 10 if not is_compact else 6)
+	_ribbon_top_row.add_theme_constant_override("separation", top_sep)
 	_ribbon_second_row.visible = is_compact
 	_ribbon_gauge_row.columns = 6
 	if _ribbon_spacer != null and is_instance_valid(_ribbon_spacer):
 		_ribbon_spacer.visible = false
+	var eff_on_top: bool = false
 	if _effects_badge_panel != null and is_instance_valid(_effects_badge_panel):
 		var eff_parent: Control = _ribbon_top_row if (not is_compact and not modal_open) else _active_effects_container
 		if _effects_badge_panel.get_parent() != eff_parent:
@@ -6292,35 +6366,64 @@ func _layout_status_ribbon() -> void:
 		_effects_badge_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if eff_parent == _ribbon_top_row else Control.SIZE_SHRINK_END
 		if eff_parent == _ribbon_top_row:
 			_ribbon_top_row.move_child(_effects_badge_panel, -1)
+			# 가방에서는 효과 배지가 숨겨져도 지도와 간격·위치를 같게 계산한다.
+			eff_on_top = true
 	if _console_menu_button != null and is_instance_valid(_console_menu_button):
-		_console_menu_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		_console_menu_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if is_compact else Control.SIZE_SHRINK_CENTER
 	if _top_unified_status_box != null and is_instance_valid(_top_unified_status_box):
 		_top_unified_status_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_ribbon_gauge_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if is_compact else Control.SIZE_SHRINK_BEGIN
 	_ribbon_gauge_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER if is_compact else Control.SIZE_SHRINK_BEGIN
-	_ribbon_gauge_row.add_theme_constant_override("h_separation", int(5.0 * k) if is_compact else 6)
+	_ribbon_gauge_row.add_theme_constant_override("h_separation", gauge_h_sep)
 	_ribbon_gauge_row.add_theme_constant_override("v_separation", 0)
-	_top_vitals_ribbon_panel.custom_minimum_size.y = (72.0 * k if is_compact else RIBBON_MODAL_HEIGHT) if modal_open else _get_ribbon_height()
+
+	var card_h: float = 0.0
+	if not is_compact:
+		card_h = 60.0
+		for top_card: PanelContainer in [_top_unified_status_box, _effects_badge_panel]:
+			if top_card != null and is_instance_valid(top_card) and top_card.get_child_count() > 0:
+				var top_sb: StyleBox = top_card.get_theme_stylebox("panel")
+				var top_ch: Control = top_card.get_child(0) as Control
+				if top_ch != null:
+					card_h = maxf(card_h, top_ch.get_combined_minimum_size().y + top_sb.content_margin_top + top_sb.content_margin_bottom)
+		card_h = ceilf(card_h)
+	if _top_unified_status_box != null and is_instance_valid(_top_unified_status_box):
+		var want_status_h: float = 0.0 if is_compact else card_h
+		if not is_equal_approx(_top_unified_status_box.custom_minimum_size.y, want_status_h):
+			_top_unified_status_box.custom_minimum_size.y = want_status_h
+	if _effects_badge_panel != null and is_instance_valid(_effects_badge_panel):
+		var want_eff_h: float = 0.0 if is_compact else card_h
+		if not is_equal_approx(_effects_badge_panel.custom_minimum_size.y, want_eff_h):
+			_effects_badge_panel.custom_minimum_size.y = want_eff_h
+	var target_ribbon_h: float = (72.0 * k if is_compact else RIBBON_MODAL_HEIGHT) if modal_open else _get_ribbon_height()
+	if not is_compact:
+		target_ribbon_h = maxf(target_ribbon_h, card_h + 8.0)
+	_top_vitals_ribbon_panel.custom_minimum_size.y = target_ribbon_h
 
 	var number_size: int = maxi(12, int(31.0 * k)) if is_compact else 26
 	# 가방/모달에서 아이템 선택 시 변화 수치를 원래 숫자와 동일한 크기(26px)로 표시한다
 	var delta_size: int = maxi(9, int(17.0 * k)) if is_compact else number_size
 	var icon_px: float = 40.0 * k if is_compact else 36.0
 	var font: Font = _ribbon_ap_label.get_theme_font("font")
-	var number_w: float = ceilf(font.get_string_size("100", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
-	var temp_w: float = ceilf(font.get_string_size("36.5", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 2.0
-	var delta_w: float = ceilf(font.get_string_size("+30", HORIZONTAL_ALIGNMENT_LEFT, -1.0, delta_size).x) + 4.0
+	var number_w: float = ceilf(font.get_string_size("100", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 4.0
+	var temp_w: float = ceilf(font.get_string_size("36.5", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 4.0
+	var delta_w: float = ceilf(font.get_string_size("+99", HORIZONTAL_ALIGNMENT_LEFT, -1.0, delta_size).x) + 6.0
 	for key: String in _ribbon_cells:
 		var cell: Dictionary = _ribbon_cells[key]
 		(cell["icon"] as Control).custom_minimum_size = Vector2(icon_px, icon_px)
 		var base_num_w: float = temp_w if key == "body_temp" else number_w
 		var lbl: Label = cell["label"] as Label
-		# 맵 화면에서는 효과 배지까지 화면에 안 잘리게 컴팩트하게 두고, 가방(효과 숨김)에서는 우측 변화량(+30 등) 공간을 확보한다
-		lbl.custom_minimum_size.x = (base_num_w + delta_w) if (modal_open and not is_compact) else base_num_w
+		# 지도·가방 모두 변화량 폭을 예약하지 않고 숫자 폭으로 고정한다.
+		lbl.custom_minimum_size.x = base_num_w
+		lbl.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if is_compact else Control.SIZE_SHRINK_CENTER
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, number_size))
 		var delta_label: Label = cell["delta"] as Label
+		var delta_badge: PanelContainer = cell.get("delta_badge", null) as PanelContainer
 		delta_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, delta_size))
+		delta_label.clip_text = is_compact
+		delta_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if is_compact else TextServer.OVERRUN_NO_TRIMMING
+		delta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if is_compact else HORIZONTAL_ALIGNMENT_CENTER
 		var bar: Control = cell["bar"]
 		# 와이드 상단 HUD에서는 막대를 숨겨 숫자와 아이콘이 시원하고 깔끔하게 보이도록 한다
 		bar.visible = is_compact
@@ -6328,20 +6431,22 @@ func _layout_status_ribbon() -> void:
 			bar.offset_right = base_num_w
 			bar.offset_top = -4.0 * k
 			bar.offset_bottom = bar.offset_top + RIBBON_BAR_HEIGHT * k
-		(cell["holder"] as Control).custom_minimum_size.y = roundf(48.0 * k) if is_compact else 52.0
-		if not is_compact:
-			delta_label.set_anchors_preset(Control.PRESET_FULL_RECT)
-			delta_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			delta_label.offset_left = base_num_w + 2.0
-			delta_label.offset_top = 0.0
-			delta_label.offset_right = 0.0
-			delta_label.offset_bottom = 0.0
-		else:
-			delta_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-			delta_label.offset_left = 0.0
-			delta_label.offset_right = maxf(0.0, delta_w - base_num_w)
-			delta_label.offset_top = bar.offset_bottom - 2.0
-			delta_label.offset_bottom = delta_label.offset_top + delta_size * 1.45
+		(cell["holder"] as Control).custom_minimum_size.y = roundf(48.0 * k) if is_compact else card_h
+		if delta_badge != null:
+			if not is_compact:
+				delta_badge.z_index = 10
+				delta_badge.clip_contents = false
+				_style_ribbon_delta_badge(delta_badge, delta_label.get_theme_color("font_color"))
+				_place_ribbon_delta_badge(key)
+			else:
+				delta_badge.z_index = 0
+				delta_badge.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+				delta_badge.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+				delta_badge.offset_left = 0.0
+				delta_badge.offset_right = maxf(0.0, delta_w - base_num_w)
+				delta_badge.offset_top = bar.offset_bottom - 2.0
+				delta_badge.offset_bottom = delta_badge.offset_top + delta_size * 1.45
+	_ribbon_gauge_row.queue_redraw()
 	var ap_size: int = maxi(12, int(30.0 * k)) if is_compact else 17
 	_ribbon_ap_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, ap_size))
 	_ribbon_ap_box.visible = _is_any_book_modal_open() # 지도에서는 하단 턴 종료 버튼이 보여 주고, 그 버튼이 가려지는 창에서만 위쪽 띠나 가방 왼쪽 탭 아래에 나온다
@@ -6351,6 +6456,69 @@ func _layout_status_ribbon() -> void:
 		status_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, status_size + (1 if status_label == _day_phase_label else 0)))
 	_active_effects_toggle_button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, status_size))
 	_top_unified_status_box.custom_minimum_size.x = roundf(420.0 * k) if is_compact else 0.0
+	if not is_compact:
+		var vp_size: Vector2 = _last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE)
+		var margin: float = float(_last_responsive_metrics.get("margin", PANEL_MARGIN))
+		var ribbon_sb: StyleBox = _top_vitals_ribbon_panel.get_theme_stylebox("panel")
+		var avail_w: float = vp_size.x - margin * 2.0 - ribbon_sb.content_margin_left - ribbon_sb.content_margin_right
+		var gauge_content_w: float = 0.0
+		for key: String in _ribbon_cells:
+			gauge_content_w += icon_px + 3.0 + (temp_w if key == "body_temp" else number_w)
+		var visible_top_items: int = 1 # _ribbon_gauge_row
+		var fixed_w: float = gauge_content_w
+		if _console_menu_button != null and is_instance_valid(_console_menu_button) and _console_menu_button.visible:
+			visible_top_items += 1
+			fixed_w += _console_menu_button.get_combined_minimum_size().x
+		if _top_unified_status_box != null and is_instance_valid(_top_unified_status_box) and _top_unified_status_box.visible:
+			visible_top_items += 1
+			fixed_w += _top_unified_status_box.get_combined_minimum_size().x
+		if _ribbon_ap_box != null and is_instance_valid(_ribbon_ap_box) and _ribbon_ap_box.get_parent() == _ribbon_top_row and _ribbon_ap_box.visible:
+			visible_top_items += 1
+			fixed_w += _ribbon_ap_box.get_combined_minimum_size().x
+		var eff_w: float = 0.0
+		if eff_on_top:
+			_effects_badge_panel.clip_contents = false
+			_ribbon_effects_col.clip_contents = false
+			_active_effects_toggle_button.clip_text = false
+			_active_effects_toggle_button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+			visible_top_items += 1
+			eff_w = _effects_badge_panel.get_combined_minimum_size().x
+			fixed_w += eff_w
+		var top_gaps: int = maxi(0, visible_top_items - 1)
+		var gauge_gaps: int = maxi(0, _ribbon_cells.size() - 1)
+		var overflow: float = fixed_w + float(top_sep * top_gaps + gauge_h_sep * gauge_gaps) - avail_w
+		if overflow > 0.0 and top_gaps > 0:
+			var cut_top: int = mini(top_sep, ceili(overflow / float(top_gaps)))
+			top_sep -= cut_top
+			overflow -= float(cut_top * top_gaps)
+		if overflow > 0.0 and gauge_gaps > 0:
+			var cut_gauge: int = mini(gauge_h_sep, ceili(overflow / float(gauge_gaps)))
+			gauge_h_sep -= cut_gauge
+			overflow -= float(cut_gauge * gauge_gaps)
+		var cell_sep: int = 3
+		if overflow > 0.0 and not _ribbon_cells.is_empty():
+			var cut_cell: int = mini(cell_sep, ceili(overflow / float(_ribbon_cells.size())))
+			cell_sep -= cut_cell
+			overflow -= float(cut_cell * _ribbon_cells.size())
+		_ribbon_top_row.add_theme_constant_override("separation", top_sep)
+		_ribbon_gauge_row.add_theme_constant_override("h_separation", gauge_h_sep)
+		for key: String in _ribbon_cells:
+			(_ribbon_cells[key]["holder"] as HBoxContainer).add_theme_constant_override("separation", cell_sep)
+		if eff_on_top:
+			var eff_too_wide: bool = overflow > 0.0
+			_effects_badge_panel.clip_contents = eff_too_wide
+			_ribbon_effects_col.clip_contents = eff_too_wide
+			_active_effects_toggle_button.clip_text = eff_too_wide
+			_active_effects_toggle_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if eff_too_wide else TextServer.OVERRUN_NO_TRIMMING
+			_effects_badge_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL if eff_too_wide else Control.SIZE_SHRINK_BEGIN
+			_ribbon_effects_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL if eff_too_wide else Control.SIZE_SHRINK_BEGIN
+			_active_effects_toggle_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL if eff_too_wide else Control.SIZE_SHRINK_BEGIN
+	elif _effects_badge_panel != null and is_instance_valid(_effects_badge_panel):
+		_effects_badge_panel.clip_contents = false
+		_ribbon_effects_col.clip_contents = false
+		_active_effects_toggle_button.clip_text = false
+		_active_effects_toggle_button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		_active_effects_toggle_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	if _left_panel != null and is_instance_valid(_left_panel):
 		var inspector_top: float = _get_left_inspector_top()
 		_left_panel.offset_top = inspector_top
@@ -6385,13 +6553,18 @@ static func _navy_ink(color: Color) -> Color:
 	return color if color.get_luminance() < 0.5 else color.darkened(0.5)
 
 
-## 상단 우측 바이탈 3x2 카드 배경 (우드 액자 + 양피지 #FAF5E8 + 황동 리벳)
+## 상단 우측 바이탈 1x6 카드 배경 (우드 액자 + 양피지 #FAF5E8 + 황동 리벳)
 func _draw_vitals_wood_card_backdrop() -> void:
 	if _ribbon_gauge_row == null or _v8_wood_card_style == null:
 		return
-	var target_h: float = _ribbon_gauge_row.size.y + 8.0
-	if _top_unified_status_box != null and is_instance_valid(_top_unified_status_box) and _top_unified_status_box.size.y > 40.0:
-		target_h = maxf(target_h, _top_unified_status_box.size.y)
+	var target_h: float = _ribbon_gauge_row.size.y
+	if _is_compact_layout():
+		target_h += 8.0
+	else:
+		if _top_unified_status_box != null and is_instance_valid(_top_unified_status_box) and _top_unified_status_box.size.y > 40.0:
+			target_h = maxf(target_h, _top_unified_status_box.size.y)
+		if _effects_badge_panel != null and is_instance_valid(_effects_badge_panel) and _effects_badge_panel.visible and _effects_badge_panel.size.y > 40.0:
+			target_h = maxf(target_h, _effects_badge_panel.size.y)
 	var rect: Rect2 = Rect2(Vector2(-10.0, 0.0), Vector2(_ribbon_gauge_row.size.x + 20.0, target_h))
 	_v8_wood_card_style.draw(_ribbon_gauge_row.get_canvas_item(), rect)
 	_draw_v8_wood_rivets(_ribbon_gauge_row, rect)
@@ -6506,11 +6679,14 @@ func _compose_top_status_ribbon() -> void:
 	_effects_badge_panel.name = "TopRightEffectsBadgePanel"
 	_effects_badge_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_effects_badge_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_effects_badge_panel.add_theme_stylebox_override("panel", _create_v8_parchment_card_style(10.0, 2.0, 9))
+	var effects_style: StyleBoxFlat = _create_v8_parchment_card_style(10.0, 4.0, 8)
+	effects_style.set_border_width_all(3)
+	_effects_badge_panel.add_theme_stylebox_override("panel", effects_style)
 	_active_effects_container.add_child(_effects_badge_panel)
 	_active_effects_container.move_child(_effects_badge_panel, 1)
 	_ribbon_effects_col.reparent(_effects_badge_panel, false)
 	_ribbon_effects_col.custom_minimum_size = Vector2(0.0, 0.0)
+	_ribbon_effects_col.alignment = BoxContainer.ALIGNMENT_CENTER
 	_ribbon_effects_col.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_ribbon_effects_col.clip_contents = false
 	var toggle_row: HBoxContainer = _active_effects_toggle_button.get_parent() as HBoxContainer
@@ -6542,17 +6718,10 @@ func _compose_top_status_ribbon() -> void:
 	sun_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sun_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sun_badge.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(V8_PARCHMENT_WARM, V8_BRASS, 1, 6, 2.0, 2.0))
-	var sun_icon: Control = Control.new()
-	sun_icon.custom_minimum_size = Vector2(30.0, 30.0)
-	sun_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sun_icon.draw.connect(func() -> void:
-		var c: Vector2 = sun_icon.size * 0.5
-		sun_icon.draw_circle(c, 7.0, V8_BRASS_GOLD)
-		sun_icon.draw_arc(c, 7.0, 0.0, TAU, 20, V8_WOOD_DARK, 1.4, true)
-		for i: int in range(8):
-			var dir: Vector2 = Vector2.from_angle(TAU * float(i) / 8.0)
-			sun_icon.draw_line(c + dir * 9.0, c + dir * 13.0, V8_WOOD_FRAME, 1.8, true)
-	)
+	var sun_tex: Texture2D = _load_cached_item_texture("res://art/ui/v8/icon_phase_morning.png")
+	if sun_tex == null:
+		sun_tex = UiV8Kit.get_icon_texture(&"sun_morning", 64)
+	var sun_icon: TextureRect = _create_icon_rect(sun_tex, 30.0)
 	sun_badge.add_child(sun_icon)
 	status_wrap.add_child(sun_badge)
 	status_wrap.add_child(status_vbox)
@@ -6586,6 +6755,9 @@ func _compose_top_status_ribbon() -> void:
 		_root_control.move_child(_top_bar_panel, _active_effects_container.get_index() + 1)
 	_top_unified_status_box.minimum_size_changed.connect(_layout_clean_log_bar, CONNECT_DEFERRED)
 	_ribbon_gauge_row.minimum_size_changed.connect(_layout_clean_log_bar, CONNECT_DEFERRED)
+	_top_unified_status_box.resized.connect(_ribbon_gauge_row.queue_redraw)
+	_effects_badge_panel.resized.connect(_ribbon_gauge_row.queue_redraw)
+	_ribbon_gauge_row.resized.connect(_ribbon_gauge_row.queue_redraw)
 
 
 func _create_preview_overlay(bar: ProgressBar) -> ColorRect:
@@ -8373,21 +8545,11 @@ func _build_bottom_action_panel() -> void:
 	ap_pill_row.add_theme_constant_override("separation", 5)
 	ap_pill_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ap_diamond_pill.add_child(ap_pill_row)
-	var ap_diamond_glyph: Control = Control.new()
+	var ap_diamond_tex: Texture2D = _load_cached_item_texture("res://art/ui/v8/icon_ap_diamond.png")
+	if ap_diamond_tex == null:
+		ap_diamond_tex = UiV8Kit.get_icon_texture(&"ap_diamond", 48)
+	var ap_diamond_glyph: TextureRect = _create_icon_rect(ap_diamond_tex, 14.0)
 	ap_diamond_glyph.name = "ApDiamondGlyph"
-	ap_diamond_glyph.custom_minimum_size = Vector2(14.0, 14.0)
-	ap_diamond_glyph.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	ap_diamond_glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ap_diamond_glyph.draw.connect(func() -> void:
-		var c: Vector2 = ap_diamond_glyph.size * 0.5
-		var r: float = minf(c.x, c.y) - 0.5
-		var pts: PackedVector2Array = PackedVector2Array([
-			c + Vector2(0.0, -r), c + Vector2(r, 0.0), c + Vector2(0.0, r), c + Vector2(-r, 0.0),
-		])
-		ap_diamond_glyph.draw_colored_polygon(pts, V8_BRASS_GOLD)
-		ap_diamond_glyph.draw_colored_polygon(PackedVector2Array([c + Vector2(0.0, -r * 0.55), c + Vector2(r * 0.55, 0.0), c, c + Vector2(-r * 0.55, 0.0)]), Color("#FFF3B8"))
-		ap_diamond_glyph.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), V8_WOOD_DARK, 1.2, true)
-	)
 	ap_pill_row.add_child(ap_diamond_glyph)
 	_dock_ap_label = _create_label("4/4 AP", 18, V8_PARCHMENT)
 	_dock_ap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -8452,7 +8614,7 @@ func _build_bottom_action_panel() -> void:
 
 	_research_button = _add_action_row("research", _on_research_pressed, "res://art/items/mutation_sample.png")
 
-	_cross_button = _add_action_row("cross", _on_cross_pressed, "res://art/combat/quick_icons/rope_hook.png")
+	_cross_button = _add_action_row("cross", _on_cross_pressed, "res://art/ui/v8/icon_cross_river.png")
 	_refresh_action_row_texts()
 
 	_console_menu_panel = null
@@ -12856,8 +13018,10 @@ func _build_console_menu_modal() -> void:
 	_console_menu_modal_panel.add_child(frame)
 	var title: Dictionary = _create_kit_title_plate(&"", 22)
 	var title_root: PanelContainer = title["root"] as PanelContainer
-	title_root.add_theme_stylebox_override("panel", UiV8Kit.create_title_plaque_style(&"cream", Vector4(36.0, 6.0, 36.0, 7.0)))
+	title_root.custom_minimum_size.y = 64.0
+	title_root.add_theme_stylebox_override("panel", UiV8Kit.create_title_plaque_style(&"cream", Vector4(52.0, 14.0, 52.0, 20.0)))
 	_console_menu_title_label = title["label"] as Label
+	_console_menu_title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_console_menu_title_label.add_theme_color_override("font_color", UiV8Kit.INK)
 	frame.add_child(title_root)
 
@@ -13965,12 +14129,14 @@ func _ensure_new_game_confirm_dialog() -> void:
 	# 상단 중앙 양피지 플래카드 타이틀 (목업 02: 새 게임 · 난이도 선택)
 	var title_plate: PanelContainer = PanelContainer.new()
 	title_plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	title_plate.add_theme_stylebox_override("panel", UiV8Kit.create_title_plaque_style(&"cream", Vector4(34.0, 7.0, 34.0, 8.0)))
+	title_plate.custom_minimum_size.y = 64.0
+	title_plate.add_theme_stylebox_override("panel", UiV8Kit.create_title_plaque_style(&"cream", Vector4(52.0, 14.0, 52.0, 20.0)))
 	vbox.add_child(title_plate)
 	var title: Label = _create_label("새 게임 · 난이도 선택", 22, UiV8Kit.INK)
 	title.add_theme_font_override("font", _get_menu_title_font())
 	_new_game_confirm_title_label = title
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title_plate.add_child(title)
 
 	# 3열 난이도 카드 (쉬움 / 보통(추천) / 하드코어)
@@ -16443,28 +16609,7 @@ func _ensure_backpack_modal() -> void:
 	_backpack_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_backpack_grid.add_theme_constant_override("h_separation", 7)
 	_backpack_grid.add_theme_constant_override("v_separation", 7)
-	# 목업 04: 빈 카드 슬롯을 점선 배경으로 그려 보유 카드 수 계약(get_child_count)을 유지한다
-	_backpack_grid.draw.connect(func() -> void:
-		var cols: int = maxi(1, _backpack_grid.columns)
-		if cols <= 1 or _backpack_grid.size.x < 80.0:
-			return
-		var h_sep: float = 7.0
-		var v_sep: float = 7.0
-		var cell_w: float = (_backpack_grid.size.x - h_sep * float(cols - 1)) / float(cols)
-		var cell_h: float = 118.0
-		if _backpack_grid.get_child_count() > 0:
-			var first_c: Control = _backpack_grid.get_child(0) as Control
-			if first_c != null and first_c.size.y > 40.0:
-				cell_h = first_c.size.y
-		var rows: int = maxi(3, ceili(float(_backpack_grid.get_child_count()) / float(cols)))
-		var total_slots: int = rows * cols
-		for idx: int in range(_backpack_grid.get_child_count(), total_slots):
-			var c_i: int = idx % cols
-			var r_i: int = idx / cols
-			var slot_rect: Rect2 = Rect2(Vector2(float(c_i) * (cell_w + h_sep), float(r_i) * (cell_h + v_sep)), Vector2(cell_w, cell_h))
-			_backpack_grid.draw_rect(slot_rect, Color(UiV8Kit.PARCHMENT_DEEP, 0.36), true)
-			UiV8Kit.draw_dashed_rect(_backpack_grid, slot_rect.grow(-1.5), Color(UiV8Kit.BRASS_MID, 0.52), 6.0, 4.0, 1.5)
-	)
+	# 빈 칸 점선 테두리·채움은 표시하지 않고 실제 보유 카드만 그린다 (get_child_count() 계약 유지)
 	_backpack_scroll.add_child(_backpack_grid)
 
 	# 조합 탭: 고른 레시피의 재료 카드 줄
@@ -16497,23 +16642,23 @@ func _ensure_backpack_modal() -> void:
 	_backpack_reliquary_box.add_child(relic_scroll)
 	relic_scroll.add_child(_backpack_reliquary_list_vbox)
 
-	# 우측 끝: 네이비 틀 상세 카드 (이름 + 설명 + 큰 실행 버튼 + 작은 버리기) 와 돌아가기 버튼
+	# 우측 끝: 네이비 틀 상세 카드 (이름 + 회복/능력치 칩 + 설명 + 실행/버리기) 와 돌아가기 버튼
 	var detail_col: VBoxContainer = VBoxContainer.new()
 	detail_col.name = "BackpackDetailColumn"
-	detail_col.add_theme_constant_override("separation", 6)
+	detail_col.add_theme_constant_override("separation", 4)
 	right_split.add_child(detail_col)
 	_backpack_preview_box = PanelContainer.new()
 	_backpack_preview_box.name = "BackpackItemDetailCard"
-	_backpack_preview_box.custom_minimum_size = Vector2(220.0, 0.0)
+	_backpack_preview_box.custom_minimum_size = Vector2(BACKPACK_DETAIL_WIDTH, 0.0)
 	_backpack_preview_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_backpack_preview_box.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(12.0, 12.0, 12.0, 12.0), UiV8Kit.PARCHMENT, false))
+	_backpack_preview_box.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(18.0, 18.0, 18.0, 18.0), UiV8Kit.PARCHMENT, false))
 	detail_col.add_child(_backpack_preview_box)
 	var detail_page: PanelContainer = PanelContainer.new()
-	detail_page.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(0.0, 0.0, 0.0, 0.0), Color(0.0, 0.0, 0.0, 0.0), 0, 0, 4.0, 4.0))
+	detail_page.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	_backpack_preview_box.add_child(detail_page)
 
 	var detail_vbox: VBoxContainer = VBoxContainer.new()
-	detail_vbox.add_theme_constant_override("separation", 5)
+	detail_vbox.add_theme_constant_override("separation", 3)
 	detail_page.add_child(detail_vbox)
 
 	_backpack_detail_name_label = Label.new()
@@ -16522,13 +16667,22 @@ func _ensure_backpack_modal() -> void:
 	_backpack_detail_name_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_backpack_detail_name_label.add_theme_color_override("font_color", UiThemeB.COLOR_WOOD_DARK)
 	var name_plate: PanelContainer = PanelContainer.new()
-	name_plate.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, COLOR_BRASS, 1, 4, 6.0, 2.0))
+	name_plate.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, COLOR_BRASS, 1, 4, 6.0, 1.0))
 	detail_vbox.add_child(name_plate)
 	name_plate.add_child(_backpack_detail_name_label)
+
+	_backpack_detail_effect_flow = HFlowContainer.new()
+	_backpack_detail_effect_flow.name = "BackpackDetailEffectFlow"
+	_backpack_detail_effect_flow.alignment = FlowContainer.ALIGNMENT_CENTER
+	_backpack_detail_effect_flow.add_theme_constant_override("h_separation", 4)
+	_backpack_detail_effect_flow.add_theme_constant_override("v_separation", 3)
+	_backpack_detail_effect_flow.visible = false
+	detail_vbox.add_child(_backpack_detail_effect_flow)
 
 	_backpack_detail_cat_label = Label.new()
 	_backpack_detail_cat_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_backpack_detail_cat_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backpack_detail_cat_label.add_theme_constant_override("line_spacing", -2)
 	_backpack_detail_cat_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_backpack_detail_cat_label.add_theme_color_override("font_color", COLOR_MUTED)
 
@@ -16554,11 +16708,13 @@ func _ensure_backpack_modal() -> void:
 	_backpack_preview_body_label.text = _tr("ui.backpack.preview.empty", "대상 카드 또는 레시피를 선택하세요.")
 	_backpack_preview_body_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_backpack_preview_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_backpack_preview_body_label.add_theme_constant_override("line_spacing", -2)
 	_backpack_preview_body_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_backpack_preview_body_label.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	_backpack_preview_body_label.add_theme_color_override("font_color", COLOR_TEXT)
 	var preview_col: VBoxContainer = VBoxContainer.new()
 	preview_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_col.add_theme_constant_override("separation", 2)
 	preview_scroll.add_child(preview_col)
 	preview_col.add_child(_backpack_detail_effect_label)
 	preview_col.add_child(_backpack_detail_cat_label)
@@ -16579,7 +16735,7 @@ func _ensure_backpack_modal() -> void:
 	ap_guide_box.add_child(_backpack_ap_guide_label)
 
 	_backpack_action_button = _create_button("", _on_backpack_action_pressed)
-	_apply_kit_button(_backpack_action_button, true, 58.0, 21)
+	_apply_kit_button(_backpack_action_button, true, 48.0, 21)
 	detail_vbox.add_child(_backpack_action_button)
 
 	# 보조 액션(비우기) + 버리기 버튼은 가로 1줄에 함께 배치해 생수병 선택 시에도 창 높이가 늘어나지 않도록 고정한다
@@ -16591,11 +16747,12 @@ func _ensure_backpack_modal() -> void:
 	_backpack_empty_button = _create_button("비우기", _on_backpack_empty_pressed)
 	_backpack_empty_button.name = "BackpackEmptyButton"
 	_backpack_empty_button.visible = false
-	_apply_kit_button(_backpack_empty_button, false, 44.0, 18)
+	_apply_kit_button(_backpack_empty_button, false, 42.0, 18)
 	_backpack_discard_button = _create_button("", _on_backpack_discard_pressed)
 	_backpack_discard_button.name = "BackpackDiscardButton"
 	_backpack_discard_button.visible = false
-	_backpack_discard_button.set_meta("kit_size", Vector2(44.0, 18.0))
+	_backpack_discard_button.clip_text = true
+	_backpack_discard_button.set_meta("kit_size", Vector2(42.0, 18.0))
 	UiThemeB.apply_button_theme(_backpack_discard_button, &"danger")
 	secondary_action_row.add_child(_backpack_empty_button)
 	secondary_action_row.add_child(_backpack_discard_button)
@@ -16603,7 +16760,7 @@ func _ensure_backpack_modal() -> void:
 		small_button.custom_minimum_size.x = 1.0
 
 	_backpack_close_button = _create_button("", _on_backpack_close_pressed)
-	_apply_kit_button(_backpack_close_button, false, 44.0, 18, &"back")
+	_apply_kit_button(_backpack_close_button, false, 42.0, 18, &"back")
 	detail_col.add_child(_backpack_close_button)
 	_add_round_close_button(_backpack_popup_panel, _on_backpack_close_pressed)
 	# 지도에서 누른 자리를 그대로 다시 누르면 닫히도록 독의 가방 버튼과 같은 곳에 둔다
@@ -16800,7 +16957,7 @@ func _layout_backpack() -> void:
 	_backpack_rail.custom_minimum_size.x = 0.0 if is_compact else BACKPACK_RAIL_WIDTH
 	(_backpack_title_label.get_meta("plate") as Control).visible = is_compact # 가로 화면은 왼쪽 탭이 제목을 대신한다
 	var is_craft: bool = _backpack_active_tab == BACKPACK_TAB_CRAFT
-	_backpack_grid.columns = BACKPACK_CARD_COLUMNS_COMPACT if is_compact else (BACKPACK_CARD_COLUMNS_WIDE if vp_size.x >= 1300.0 else BACKPACK_CARD_COLUMNS_WIDE - 1)
+	_backpack_grid.columns = BACKPACK_CARD_COLUMNS_COMPACT if is_compact else (BACKPACK_CARD_COLUMNS_WIDE if vp_size.x >= 1340.0 else BACKPACK_CARD_COLUMNS_WIDE - 1)
 	# 가로 화면은 탭·왼쪽 쪽·상세 카드를 뺀 폭을 카드가 나눠 쓴다.
 	var grid_w: float = _backpack_popup_panel.custom_minimum_size.x - BACKPACK_RAIL_WIDTH - BACKPACK_LEFT_WIDTH - BACKPACK_DETAIL_WIDTH - 26.0 - 16.0 - 20.0 - 8.0 - 14.0
 	if not is_compact:
@@ -16822,6 +16979,13 @@ func _layout_backpack() -> void:
 			button.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(20.0 * k)))
 	for spec: Array in [[_backpack_detail_name_label, 23.0], [_backpack_detail_cat_label, 13.0], [_backpack_preview_body_label, 13.0], [_backpack_ap_guide_label, 11.0], [_backpack_materials_label, 12.0], [_backpack_weight_label, 14.0], [_backpack_detail_effect_label, 21.0]]:
 		(spec[0] as Label).add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, roundi(float(spec[1]) * text_k)))
+	if _backpack_detail_effect_label != null and is_instance_valid(_backpack_detail_effect_label) and _backpack_detail_effect_label.has_meta("chips_compact") and bool(_backpack_detail_effect_label.get_meta("chips_compact")) != is_compact:
+		_refresh_backpack_effect_chips(_backpack_detail_effect_label.text, bool(_backpack_detail_effect_label.get_meta("use_chips", false)))
+	elif _backpack_detail_effect_flow != null and is_instance_valid(_backpack_detail_effect_flow):
+		var chip_font_sz: int = maxi(MIN_FONT_SIZE, roundi(21.0 * text_k))
+		for chip_node: Node in _backpack_detail_effect_flow.get_children():
+			if chip_node.get_child_count() > 0 and chip_node.get_child(0) is Label:
+				(chip_node.get_child(0) as Label).add_theme_font_size_override("font_size", chip_font_sz)
 
 
 ## 필터 이름이 길면(영어) 잘리지 않게 그만큼 넓힌다.
@@ -17661,8 +17825,8 @@ func _refresh_backpack_preview_and_action() -> void:
 		var needs_water: bool = StringName(preview.get("use_recipe", &"")) == &"purify_water_tablet" and StringName(preview.get("reason", &"")) == &"missing_ingredients"
 		if needs_water:
 			_backpack_detail_effect_label.text = _tr("ui.backpack.need_polluted_water", "오염된 물이 있어야 정수할 수 있습니다")
-		_backpack_detail_effect_label.visible = not _backpack_detail_effect_label.text.is_empty()
 		_backpack_detail_effect_label.add_theme_color_override("font_color", COLOR_CAUTION if needs_water or _backpack_detail_effect_label.text.contains("-") else COLOR_OK) # 깎이는 수치가 섞이면 주의색
+		_refresh_backpack_effect_chips(_backpack_detail_effect_label.text, not needs_water)
 
 	var use_ap: int = int(preview.get("ap_cost", 0))
 	if _backpack_action_token != null:
@@ -17697,6 +17861,59 @@ func _refresh_backpack_preview_and_action() -> void:
 		set_vital_preview(preview_vital_deltas, preview_stat_deltas)
 	else:
 		clear_vital_preview()
+
+
+## 회복·능력치 수치를 가로 한 줄 칩(넘치면 줄바꿈)으로 표시한다. 긴 문장이거나 경고가 있을 때는 기존 라벨로 돌린다.
+func _refresh_backpack_effect_chips(effect_text: String, use_chips: bool) -> void:
+	if _backpack_detail_effect_flow == null or not is_instance_valid(_backpack_detail_effect_flow):
+		_backpack_detail_effect_label.visible = not effect_text.is_empty()
+		return
+	_clear_container_children(_backpack_detail_effect_flow)
+	var trimmed: String = effect_text.strip_edges()
+	if trimmed.is_empty():
+		_backpack_detail_effect_flow.visible = false
+		_backpack_detail_effect_label.visible = false
+		return
+	var is_compact: bool = _is_compact_layout()
+	_backpack_detail_effect_label.set_meta("use_chips", use_chips)
+	_backpack_detail_effect_label.set_meta("chips_compact", is_compact)
+	var k: float = _get_ribbon_width_scale() if is_compact else 1.0
+	var text_k: float = maxf(1.0, 1.6 * k) if is_compact else 1.0
+	var chip_font_size: int = maxi(MIN_FONT_SIZE, roundi(21.0 * text_k))
+	var lines: PackedStringArray = trimmed.split("\n", false)
+	var box_w: float = _backpack_preview_box.custom_minimum_size.x if _backpack_preview_box != null else BACKPACK_DETAIL_WIDTH
+	var max_chip_text_w: float = maxf(120.0, box_w - 36.0 - 12.0) # 상세 카드 좌우 여백 36px + 칩 좌우 패딩 12px
+	var font: Font = _backpack_detail_effect_label.get_theme_font("font")
+	var fits_as_chips: bool = use_chips and not lines.is_empty()
+	if fits_as_chips and font != null:
+		for raw_line: String in lines:
+			var part: String = raw_line.strip_edges()
+			if part.is_empty():
+				continue
+			if font.get_string_size(tr(part), HORIZONTAL_ALIGNMENT_LEFT, -1.0, chip_font_size).x > max_chip_text_w:
+				fits_as_chips = false
+				break
+	if not fits_as_chips:
+		_backpack_detail_effect_flow.visible = false
+		_backpack_detail_effect_label.visible = true
+		return
+	for raw_line: String in lines:
+		var part: String = raw_line.strip_edges()
+		if part.is_empty():
+			continue
+		var accent: Color = COLOR_CAUTION if part.contains("-") else COLOR_OK
+		var chip: PanelContainer = PanelContainer.new()
+		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(accent, 0.12), Color(accent, 0.45), 1, 6, 6.0, 1.0))
+		var lbl: Label = Label.new()
+		lbl.text = part
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl.add_theme_font_size_override("font_size", chip_font_size)
+		lbl.add_theme_color_override("font_color", accent)
+		chip.add_child(lbl)
+		_backpack_detail_effect_flow.add_child(chip)
+	_backpack_detail_effect_flow.visible = _backpack_detail_effect_flow.get_child_count() > 0
+	_backpack_detail_effect_label.visible = false
 
 
 func _refresh_backpack_stats_and_equipment() -> void:

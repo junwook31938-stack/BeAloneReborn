@@ -1,7 +1,21 @@
 class_name UiV8Kit
 extends RefCounted
 ## WildCamp v8 목업(Warm Watercolor Tabletop / Wood & Brass Frame / Cream Parchment)
-## 공용 프로시저럴 9-slice 텍스처, 코드 생성 아이콘/엠블럼, 장식 드로잉 유틸리티.
+## 공용 v8 PNG 9-slice·아이콘·엠블럼 로더, 프로시저럴 폴백 텍스처, 장식 드로잉 유틸리티.
+
+const V8_ART_DIR: String = "res://art/ui/v8/"
+const V8_ICON_FILES: Dictionary = {
+	&"sun_morning": "icon_phase_morning.png",
+	&"ap_diamond": "icon_ap_diamond.png",
+	&"stat_tent": "icon_stat_days.png",
+	&"slider_knob_brass": "slider_knob_brass.png",
+}
+const V8_BUTTON_FILES: Dictionary = {
+	&"gold": "button_gold.png",
+	&"cream": "button_cream.png",
+	&"copper": "button_copper.png",
+	&"danger": "button_copper.png",
+}
 
 const PARCHMENT: Color = Color("#FAF5E8")
 const PARCHMENT_WARM: Color = Color("#F3EAD4")
@@ -26,6 +40,37 @@ const FELT_EDGE: Color = Color("#B4AE8B")
 
 static var _tex_cache: Dictionary = {}
 static var _style_cache: Dictionary = {}
+
+
+static func _load_v8_texture(filename: String) -> Texture2D:
+	var key: String = "v8_raw_%s" % filename
+	if _tex_cache.has(key):
+		return _tex_cache[key] as Texture2D
+	var path: String = V8_ART_DIR + filename
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = load(path) as Texture2D
+	if tex == null and FileAccess.file_exists(path):
+		var img: Image = Image.load_from_file(ProjectSettings.globalize_path(path))
+		if img != null and not img.is_empty():
+			tex = ImageTexture.create_from_image(img)
+	_tex_cache[key] = tex
+	return tex
+
+
+static func _load_v8_resized_image_texture(filename: String, sz: int) -> ImageTexture:
+	var src: Texture2D = _load_v8_texture(filename)
+	if src == null:
+		return null
+	var img: Image = src.get_image()
+	if img == null or img.is_empty():
+		return null
+	if img.is_compressed():
+		img.decompress()
+	var target_sz: int = maxi(1, sz)
+	if img.get_width() != target_sz or img.get_height() != target_sz:
+		img.resize(target_sz, target_sz, Image.INTERPOLATE_LANCZOS)
+	return ImageTexture.create_from_image(img)
 
 
 static func _set_px_blend(img: Image, x: int, y: int, col: Color) -> void:
@@ -189,12 +234,21 @@ static func get_wood_modal_frame_texture(inner_bg: Color = PARCHMENT, thick_wood
 
 static func create_wood_modal_style(pad: Vector4 = Vector4(24.0, 20.0, 24.0, 20.0), inner_bg: Color = PARCHMENT, thick_wood: bool = true) -> StyleBoxTexture:
 	var sb: StyleBoxTexture = StyleBoxTexture.new()
-	sb.texture = get_wood_modal_frame_texture(inner_bg, thick_wood)
-	var m: float = 28.0 if thick_wood else 18.0
-	sb.texture_margin_left = m
-	sb.texture_margin_top = m
-	sb.texture_margin_right = m
-	sb.texture_margin_bottom = m
+	if thick_wood and inner_bg.is_equal_approx(PARCHMENT):
+		var panel_tex: Texture2D = _load_v8_texture("panel_wood_brass.png")
+		if panel_tex != null:
+			sb.texture = panel_tex
+			sb.texture_margin_left = 32.0
+			sb.texture_margin_top = 32.0
+			sb.texture_margin_right = 32.0
+			sb.texture_margin_bottom = 32.0
+	if sb.texture == null:
+		sb.texture = get_wood_modal_frame_texture(inner_bg, thick_wood)
+		var m: float = 28.0 if thick_wood else 18.0
+		sb.texture_margin_left = m
+		sb.texture_margin_top = m
+		sb.texture_margin_right = m
+		sb.texture_margin_bottom = m
 	sb.content_margin_left = pad.x
 	sb.content_margin_top = pad.y
 	sb.content_margin_right = pad.z
@@ -287,11 +341,29 @@ static func WOOD_FRAME_OR_DARK() -> Color:
 
 static func create_bevel_button_style(variant: StringName, state: StringName, pad: Vector4 = Vector4(14.0, 6.0, 14.0, 8.0)) -> StyleBoxTexture:
 	var sb: StyleBoxTexture = StyleBoxTexture.new()
-	sb.texture = get_bevel_button_texture(variant, state)
-	sb.texture_margin_left = 14.0
-	sb.texture_margin_top = 12.0
-	sb.texture_margin_right = 14.0
-	sb.texture_margin_bottom = 14.0
+	if V8_BUTTON_FILES.has(variant):
+		var btn_tex: Texture2D = _load_v8_texture(String(V8_BUTTON_FILES[variant]))
+		if btn_tex != null:
+			sb.texture = btn_tex
+			sb.texture_margin_left = 18.0
+			sb.texture_margin_top = 14.0
+			sb.texture_margin_right = 18.0
+			sb.texture_margin_bottom = 14.0
+			match state:
+				&"hover":
+					sb.modulate_color = Color(1.10, 1.10, 1.08, 1.0)
+				&"pressed":
+					sb.modulate_color = Color(0.84, 0.82, 0.80, 1.0)
+				&"disabled":
+					sb.modulate_color = Color(0.76, 0.74, 0.72, 0.58)
+				_:
+					sb.modulate_color = Color.WHITE
+	if sb.texture == null:
+		sb.texture = get_bevel_button_texture(variant, state)
+		sb.texture_margin_left = 14.0
+		sb.texture_margin_top = 12.0
+		sb.texture_margin_right = 14.0
+		sb.texture_margin_bottom = 14.0
 	sb.content_margin_left = pad.x
 	sb.content_margin_top = pad.y
 	sb.content_margin_right = pad.z
@@ -313,8 +385,22 @@ static func apply_bevel_button(button: Button, variant: StringName = &"cream", p
 	button.add_theme_color_override("font_disabled_color", Color(text_col, 0.55))
 
 
-## 상단 리본/플래카드 타이틀 스타일 (cream / brown / crimson / gold)
+## 상단 리본/플래카드 타이틀 스타일 (cream 은 v8 리본 PNG, brown / crimson / gold 는 프로시저럴)
 static func create_title_plaque_style(variant: StringName = &"brown", pad: Vector4 = Vector4(26.0, 6.0, 26.0, 7.0)) -> StyleBoxTexture:
+	if variant == &"cream":
+		var ribbon_tex: Texture2D = _load_v8_texture("ribbon_title_cream.png")
+		if ribbon_tex != null:
+			var cream_sb: StyleBoxTexture = StyleBoxTexture.new()
+			cream_sb.texture = ribbon_tex
+			cream_sb.texture_margin_left = 44.0
+			cream_sb.texture_margin_top = 16.0
+			cream_sb.texture_margin_right = 44.0
+			cream_sb.texture_margin_bottom = 16.0
+			cream_sb.content_margin_left = pad.x
+			cream_sb.content_margin_top = pad.y
+			cream_sb.content_margin_right = pad.z
+			cream_sb.content_margin_bottom = pad.w
+			return cream_sb
 	var key: String = "plaque_%s" % String(variant)
 	var tex: ImageTexture = _tex_cache.get(key) as ImageTexture
 	if tex == null:
@@ -430,7 +516,7 @@ static func create_dice_tray_style(pad: Vector4 = Vector4(18.0, 14.0, 18.0, 14.0
 	return sb
 
 
-## 코드 생성 난이도 엠블럼 3종 (128x128 수채화+잉크 스타일)
+## 난이도 엠블럼 3종 (res://art/ui/v8/ PNG를 128x128 ImageTexture로 리사이즈·캐시, 미존재 시 프로시저럴 폴백)
 ## - &"easy": 캠핑 수통 + 초록 잎 2장
 ## - &"normal": 황동 나침반 + 캠핑 랜턴
 ## - &"hardcore": 교차 양날 도끼 + 철제 방패 + 붉은 경고 삼각
@@ -439,6 +525,11 @@ static func get_difficulty_emblem(diff_id: StringName) -> ImageTexture:
 	if _tex_cache.has(key):
 		return _tex_cache[key] as ImageTexture
 	var sz: int = 128
+	var emblem_file: String = "emblem_diff_easy.png" if diff_id == &"easy" else ("emblem_diff_normal.png" if diff_id == &"normal" else "emblem_diff_hardcore.png")
+	var art_tex: ImageTexture = _load_v8_resized_image_texture(emblem_file, sz)
+	if art_tex != null:
+		_tex_cache[key] = art_tex
+		return art_tex
 	var img: Image = Image.create_empty(sz, sz, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.0, 0.0, 0.0, 0.0))
 
@@ -530,11 +621,16 @@ static func get_difficulty_emblem(diff_id: StringName) -> ImageTexture:
 	return tex
 
 
-## 코드 생성 보조 아이콘 (태양, 황금 다이아몬드 AP, 게임오버 스탯 아이콘 3종, 황동 슬라이더 노브)
+## 보조 아이콘 (sun_morning/ap_diamond/stat_tent/slider_knob_brass 는 v8 PNG 리사이즈·캐시, 나머지는 코드 생성)
 static func get_icon_texture(kind: StringName, sz: int = 48) -> ImageTexture:
 	var key: String = "v8_icon_%s_%d" % [String(kind), sz]
 	if _tex_cache.has(key):
 		return _tex_cache[key] as ImageTexture
+	if V8_ICON_FILES.has(kind):
+		var art_tex: ImageTexture = _load_v8_resized_image_texture(String(V8_ICON_FILES[kind]), sz)
+		if art_tex != null:
+			_tex_cache[key] = art_tex
+			return art_tex
 	var img: Image = Image.create_empty(sz, sz, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.0, 0.0, 0.0, 0.0))
 	var c: Vector2 = Vector2(sz * 0.5, sz * 0.5)

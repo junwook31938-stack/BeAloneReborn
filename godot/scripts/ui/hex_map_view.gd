@@ -123,10 +123,11 @@ const EVAC_TOKEN: String = "res://art/tokens/token_evac_point.png"
 const NEST_ART: StringName = &"nest"
 const CAMPFIRE_ART: StringName = &"campfire"
 const CAMP_ART: StringName = &"survivor_camp"
-# 그림이 여러 장인 시설: poi_{시설}_v4_01.png부터 이 수만큼. 색 힌트가 있는 집은 poi_{시설}_{힌트}_v4_01.png부터 같은 수만큼
+# v4 변형이 여러 장인 시설: poi_{시설}_v4_01.png부터 이 수만큼.
+# house는 food/tools 힌트만 poi_house_{힌트}_v4_01.png부터 쓰고, 힌트 없음·medicine 및 tent·campfire·windmill·supply_post는 기본 단일 파일(poi_<id>.png)을 쓴다.
 const POI_ART_VARIANTS: Dictionary = {
-	HexGrid.POI_HOUSE: 8, HexGrid.POI_TENT: 10, HexGrid.POI_SUPPLY_POST: 7, HexGrid.POI_WINDMILL: 10, HexGrid.POI_CAVE: 7, HexGrid.POI_LAB: 5,
-	NEST_ART: 10, CAMPFIRE_ART: 10, CAMP_ART: 10,
+	HexGrid.POI_HOUSE: 8, HexGrid.POI_CAVE: 7, HexGrid.POI_LAB: 5,
+	NEST_ART: 10, CAMP_ART: 10,
 }
 # 물가 없는 호수 그림. 이어진 호수는 이 그림 위에 뭍과 맞닿은 변에만 물가를 얹는다
 const LAKE_OPEN_KEY: StringName = &"lake_open"
@@ -1599,13 +1600,23 @@ func _get_evac_label() -> String:
 	return str(_game_state.call("t", "ui.ending.evac", "대피", []))
 
 
-## 시설 그림의 경로. 지도와 타일 정보창이 함께 쓴다. 여러 장이면 맵 시드와 칸으로 골라 이어해도 같은 그림이 나온다.
+## 시설 그림의 경로. 지도와 타일 정보창이 함께 쓴다.
+## house는 힌트 없음/medicine에 기본 단일 파일(poi_house.png, poi_house_medicine.png)을 쓰고,
+## food/tools 힌트 집과 cave·lab·nest·survivor_camp는 맵 시드와 칸으로 v4 변형을 골라 이어해도 같은 그림이 나온다.
 static func get_poi_art_path(poi_type: StringName, map_seed: int, coord: Vector2i) -> String:
 	var path: String = "res://art/miniatures/poi_%s" % poi_type
-	if POI_ART_VARIANTS.has(poi_type):
+	if poi_type == HexGrid.POI_HOUSE:
+		var house_hint: StringName = LootHint.get_hint(poi_type, map_seed, coord)
+		if house_hint == LootHint.NONE:
+			return path + ".png"
+		if house_hint == LootHint.MEDICINE:
+			return "%s_%s.png" % [path, house_hint]
+		path += "_%s" % house_hint
+	elif POI_ART_VARIANTS.has(poi_type):
 		var hint: StringName = LootHint.get_hint(poi_type, map_seed, coord)
 		if hint != LootHint.NONE:
 			path += "_%s" % hint
+	if POI_ART_VARIANTS.has(poi_type):
 		var roll: int = hash([map_seed, coord.x, coord.y, "poi_variant"])
 		path = TILE_VARIANT_FORMAT % [path, posmod(roll, int(POI_ART_VARIANTS[poi_type])) + 1]
 	return path + ".png"
