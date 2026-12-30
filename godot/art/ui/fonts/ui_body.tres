@@ -1,0 +1,10 @@
+[gd_resource type="FontVariation" format=3]
+
+[ext_resource type="FontFile" path="res://art/ui/fonts/ui_body_ko.ttf" id="1_ko"]
+[ext_resource type="FontFile" path="res://art/ui/fonts/menu_title_ja.ttf" id="2_ja"]
+[ext_resource type="FontFile" path="res://art/ui/fonts/ui_symbols.ttf" id="3_sym"]
+[ext_resource type="FontFile" path="res://art/ui/fonts/ui_emoji.ttf" id="4_emj"]
+
+[resource]
+base_font = ExtResource("1_ko")
+fallbacks = [ExtResource("2_ja"), ExtResource("3_sym"), ExtResource("4_emj")]

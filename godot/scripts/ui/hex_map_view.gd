@@ -238,6 +238,10 @@ var _is_dragging: bool = false
 var _drag_start_pos: Vector2 = Vector2.ZERO
 var _drag_last_pos: Vector2 = Vector2.ZERO
 var _active_touch_index: int = -1
+const MAX_TILE_TEXTURE_CACHE: int = 64
+const MAX_OVERLAY_TEXTURE_CACHE: int = 40
+const MAX_BOARD_PIECE_TEXTURE_CACHE: int = 64
+
 var _tile_texture_cache: Dictionary = {}
 var _tile_texture_path_cache: Dictionary = {}
 var _tile_variant_count_cache: Dictionary = {}
@@ -961,11 +965,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event is InputEventMouseMotion:
-		handle_pointer_move(to_local((event as InputEventMouseMotion).position))
+		var motion_event: InputEventMouseMotion = event as InputEventMouseMotion
+		if motion_event.device == InputEvent.DEVICE_ID_EMULATION or _active_touch_index != -1:
+			return
+		handle_pointer_move(to_local(motion_event.position))
 		return
 
 	if event is InputEventMouseButton:
 		var mouse_event: InputEventMouseButton = event as InputEventMouseButton
+		if mouse_event.device == InputEvent.DEVICE_ID_EMULATION or _active_touch_index != -1:
+			return
 		if mouse_event.button_index == MOUSE_BUTTON_LEFT:
 			if mouse_event.pressed:
 				handle_pointer_press(to_local(mouse_event.position))
@@ -1640,6 +1649,12 @@ static func get_site_art_path(hex_grid: HexGrid, coord: Vector2i, state: Node) -
 	return get_poi_art_path(CAMPFIRE_ART, hex_grid.map_seed, coord) if hex_grid.has_tile_campfire(coord) else ""
 
 
+func _put_bounded_cache(cache: Dictionary, key: Variant, value: Variant, max_size: int) -> void:
+	if max_size > 0 and cache.size() >= max_size and not cache.has(key):
+		cache.erase(cache.keys()[0])
+	cache[key] = value
+
+
 func _load_board_piece_texture(path: String) -> Texture2D:
 	if path.is_empty():
 		return null
@@ -1652,7 +1667,7 @@ func _load_board_piece_texture(path: String) -> Texture2D:
 		var img: Image = Image.load_from_file(ProjectSettings.globalize_path(path)) # 아직 가져오기 전인 이미지
 		if img != null and not img.is_empty():
 			tex = ImageTexture.create_from_image(img)
-	_board_piece_texture_cache[path] = tex
+	_put_bounded_cache(_board_piece_texture_cache, path, tex, MAX_BOARD_PIECE_TEXTURE_CACHE)
 	return tex
 
 
@@ -1886,7 +1901,7 @@ func _get_enemy_portrait(ent_type: String) -> Texture2D:
 		if image != null and not image.is_empty():
 			image.resize(96, 96, Image.INTERPOLATE_LANCZOS)
 			image.generate_mipmaps()
-		_board_piece_texture_cache[cache_key] = ImageTexture.create_from_image(image) if image != null and not image.is_empty() else null
+		_put_bounded_cache(_board_piece_texture_cache, cache_key, ImageTexture.create_from_image(image) if image != null and not image.is_empty() else null, MAX_BOARD_PIECE_TEXTURE_CACHE)
 	return _board_piece_texture_cache[cache_key] as Texture2D
 
 
@@ -2044,7 +2059,7 @@ func get_overlay_texture(kind: StringName, shape: StringName) -> Texture2D:
 			var img: Image = Image.load_from_file(ProjectSettings.globalize_path(path))
 			if img != null and not img.is_empty():
 				loaded = ImageTexture.create_from_image(img)
-	_overlay_texture_cache[key] = loaded
+	_put_bounded_cache(_overlay_texture_cache, key, loaded, MAX_OVERLAY_TEXTURE_CACHE)
 	return loaded
 
 
@@ -2859,7 +2874,7 @@ func get_tile_texture(terrain: StringName) -> Texture2D:
 			var img: Image = Image.load_from_file(ProjectSettings.globalize_path(path))
 			if img != null and not img.is_empty():
 				loaded = ImageTexture.create_from_image(img)
-	_tile_texture_cache[terrain] = loaded
+	_put_bounded_cache(_tile_texture_cache, terrain, loaded, MAX_TILE_TEXTURE_CACHE)
 	return loaded
 
 

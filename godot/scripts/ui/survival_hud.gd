@@ -680,7 +680,14 @@ var _backpack_active_tab: StringName = BACKPACK_TAB_USE
 var _backpack_selected_card_index: int = -1
 var _backpack_selected_recipe_id: StringName = &"spear"
 var _backpack_recipe_ids: Array[StringName] = []
+const MAX_ITEM_ICON_CACHE: int = 120
+const MAX_EVENT_VIGNETTE_CACHE: int = 4
+const MAX_SITE_ICON_CACHE: int = 48
+const MAX_BACKPACK_ATLAS_CACHE: int = 64
+const MAX_MENU_SLICE_CACHE: int = 32
+
 var _item_icon_cache: Dictionary = {}
+var _event_vignette_cache: Dictionary = {}
 
 # GDD v0.3.4 로드 확인 모달 ("최근 저장한 기록으로 로드하시겠습니까?")
 var _load_confirm_layer: ColorRect = null
@@ -5574,6 +5581,8 @@ func _get_menu_slice_texture(slice_name: String, slice_scale: float) -> Texture2
 			img.decompress()
 		img.resize(maxi(1, roundi(img.get_width() * slice_scale)), maxi(1, roundi(img.get_height() * slice_scale)), Image.INTERPOLATE_LANCZOS)
 		scaled = ImageTexture.create_from_image(img)
+	if _menu_slice_cache.size() >= MAX_MENU_SLICE_CACHE:
+		_menu_slice_cache.clear()
 	_menu_slice_cache[key] = scaled
 	return scaled
 
@@ -7749,6 +7758,8 @@ func _get_site_icon(coord: Vector2i) -> Texture2D:
 			icon = AtlasTexture.new()
 			icon.atlas = source
 			icon.region = Rect2(source.get_image().get_used_rect())
+		if _site_icon_cache.size() >= MAX_SITE_ICON_CACHE:
+			_site_icon_cache.erase(_site_icon_cache.keys()[0])
 		_site_icon_cache[path] = icon
 	return _site_icon_cache[path] if _site_icon_cache[path] != null else _get_hud_icon("icon_shelter")
 
@@ -16190,8 +16201,12 @@ func _create_item_art_atlas(tex: Texture2D) -> Texture2D:
 		var atlas: AtlasTexture = AtlasTexture.new()
 		atlas.atlas = tex
 		atlas.region = Rect2(crop_left, crop_top, crop_w, crop_bottom - crop_top)
+		if _backpack_item_atlas_cache.size() >= MAX_BACKPACK_ATLAS_CACHE:
+			_backpack_item_atlas_cache.erase(_backpack_item_atlas_cache.keys()[0])
 		_backpack_item_atlas_cache[rid_key] = atlas
 		return atlas
+	if _backpack_item_atlas_cache.size() >= MAX_BACKPACK_ATLAS_CACHE:
+		_backpack_item_atlas_cache.erase(_backpack_item_atlas_cache.keys()[0])
 	_backpack_item_atlas_cache[rid_key] = tex
 	return tex
 
@@ -17634,8 +17649,11 @@ func _load_cached_item_texture(asset_path: String) -> Texture2D:
 	var path: String = asset_path.strip_edges()
 	if path.is_empty():
 		return null
-	if _item_icon_cache.has(path):
-		return _item_icon_cache[path] as Texture2D
+	var is_event_art: bool = path.begins_with(EVENT_VIGNETTE_DIR)
+	var target_cache: Dictionary = _event_vignette_cache if is_event_art else _item_icon_cache
+	var max_entries: int = MAX_EVENT_VIGNETTE_CACHE if is_event_art else MAX_ITEM_ICON_CACHE
+	if target_cache.has(path):
+		return target_cache[path] as Texture2D
 
 	var loaded: Texture2D = null
 	if ResourceLoader.exists(path):
@@ -17646,7 +17664,9 @@ func _load_cached_item_texture(asset_path: String) -> Texture2D:
 		var img: Image = Image.load_from_file(ProjectSettings.globalize_path(path))
 		if img != null and not img.is_empty():
 			loaded = ImageTexture.create_from_image(img)
-	_item_icon_cache[path] = loaded
+	if target_cache.size() >= max_entries:
+		target_cache.erase(target_cache.keys()[0])
+	target_cache[path] = loaded
 	return loaded
 
 
