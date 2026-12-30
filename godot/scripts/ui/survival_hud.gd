@@ -15212,9 +15212,9 @@ func _refresh_sound_controls() -> void:
 # ==============================================================================
 # 개발자 모드: 타일 위험도 점과 관리자 화면. 기기 설정에만 저장하고 세이브에는 넣지 않는다.
 # ==============================================================================
-## 테스트용(디버그) 빌드와 편집기에서만 쓴다. 출시용(릴리스) 빌드에는 버튼도 나오지 않는다.
+## 테스트·릴리스 빌드 모두 설정 화면에서 개발자 설정 버튼을 표시한다.
 static func can_use_dev_tools() -> bool:
-	return OS.is_debug_build()
+	return true
 
 
 func is_dev_mode() -> bool:
@@ -19961,16 +19961,8 @@ func _get_enemy_portrait_texture(enemy_id: String) -> Texture2D:
 	return _get_enemy_piece_texture(enemy_id)
 
 
-func _get_base_ring_texture(threat_level: Variant) -> Texture2D:
-	var key: String = str(threat_level).strip_edges().to_lower()
-	var path: String = "res://art/pieces/base_ring_low.png"
-	if key == "player" or key == "survivor":
-		path = "res://art/pieces/base_ring_player.png"
-	elif key == "high" or key == "높음" or key == "boss":
-		path = "res://art/pieces/base_ring_high.png"
-	elif key == "medium" or key == "보통":
-		path = "res://art/pieces/base_ring_medium.png"
-	return _load_cached_item_texture(path)
+func _get_base_ring_texture(_threat_level: Variant) -> Texture2D:
+	return null
 
 
 func _build_miniature_piece_widget(piece_tex: Texture2D, ring_tex: Texture2D, widget_size: Vector2) -> Control:

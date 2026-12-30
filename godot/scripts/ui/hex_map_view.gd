@@ -21,7 +21,6 @@ const ColdLook := preload("res://scripts/ui/cold_look.gd")
 const TileBlend := preload("res://scripts/ui/tile_blend.gd")
 const PAN_SEC: float = 0.35
 const PLAYER_PIECE_PATH: String = "res://art/enemies/piece_player.png"
-const PLAYER_RING_PATH: String = "res://art/pieces/base_ring_player.png"
 const PLAYER_PIECE_SCALE: float = 1.76
 const COMPANION_PIECE_SCALE: float = 0.95
 const COMPANION_PIECES: Dictionary = { # [전용 그림, 그림이 올 때까지 빌려 쓰는 말]
@@ -1682,16 +1681,6 @@ func _resolve_enemy_board_piece_path(ent_type: String) -> String:
 	if key == "armored_stalker":
 		return "res://art/enemies/piece_seeker.png"
 	return "res://art/enemies/piece_zombie.png"
-
-
-func _resolve_enemy_board_ring_path(threat_label: String, ent_type: String) -> String:
-	var t: String = threat_label.strip_edges().to_lower()
-	var k: String = ent_type.strip_edges().to_lower()
-	if t.contains("높") or t.contains("위험") or t == "high" or k == "infected_brute" or k == "armored_stalker" or k == "pack_alpha":
-		return "res://art/pieces/base_ring_high.png"
-	if t.contains("보통") or t == "medium" or k == "raider" or k == "scavenger":
-		return "res://art/pieces/base_ring_medium.png"
-	return "res://art/pieces/base_ring_low.png"
 
 
 ## 함께 다니는 동료를 플레이어 말 옆에 작게 세운다. 전용 그림 파일이 없으면 다른 말을 빌려 쓴다.

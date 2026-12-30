@@ -20,7 +20,6 @@ const RULES: Array[Array] = [
 	["res://art/ui/dice/*.png", 512, "주사위"],
 	["res://art/miniatures/*.png", 512, "미니어처"],
 	["res://art/tokens/*.png", 512, "미니어처"],
-	["res://art/pieces/*.png", 512, "미니어처"],
 	["res://art/enemies/piece_*.png", 512, "미니어처"],
 	["res://art/enemies/*.png", 1024, "초상화·카드"],
 	["res://art/cards/*.png", 1024, "카드"],
