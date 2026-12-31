@@ -553,6 +553,7 @@ var _relic_draft_desc_label: Label = null
 var _relic_draft_cards_row: HBoxContainer = null
 var _relic_draft_skip_button: Button = null
 var _relic_draft_candidates: Array[Dictionary] = []
+var _queued_relic_drafts: Array[Dictionary] = [] # 주사위 연출·결과 창이 끝난 뒤 순서대로 띄울 유물 3택 드래프트
 var _relic_draft_opened_msec: int = 0
 
 # GDD v0.3: 전리품 [획득] / [취소] 다이얼로그 (40장 + 근력 보정 한도 제어) + 시안 B 루팅/보상 드래프트
@@ -565,6 +566,7 @@ var _trade_talk_label: Label = null
 var _trade_offer_list: VBoxContainer = null
 var _trade_status_label: Label = null
 var _trade_accept_button: Button = null
+var _trade_close_button: Button = null
 var _trade_want_buttons: Dictionary = {} # Vector2i(제안, 줄 물건) -> Button
 var _trade_selected: Vector2i = NO_TRADE # 고른 (제안, 줄 물건)
 var _trade_message: Dictionary = {} # 방금 한 교환 결과
@@ -1054,6 +1056,10 @@ var _dock_ap_tween: Tween = null
 var _test_combat_button: Button = null
 var _save_button: Button = null
 var _load_button: Button = null
+var _export_save_button: Button = null
+var _import_save_button: Button = null
+var _local_storage_note_label: Label = null
+var _web_import_callback: Variant = null
 var _save_mode_button: Button = null
 var _game_mode_button: Button = null
 var _save_meta_label: Label = null
@@ -1668,7 +1674,7 @@ func trigger_forage() -> Dictionary:
 	_append_relic_log(res.get("added_relic", {}))
 	var forage_draft: Array = res.get("relic_draft", []) as Array
 	if not forage_draft.is_empty():
-		present_relic_draft(forage_draft, _tr("ui.relic.draft_title", "유물 선택"))
+		queue_relic_draft(forage_draft, _tr("ui.relic.draft_title", "유물 선택"))
 	_append_log(
 		"채집",
 		"%s%s (AP-%d%s)" % [
@@ -2740,7 +2746,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 		_show_event_result_popup(ev, card_detail_labels, _format_event_deltas(deltas) + ("\n[!] %s" % parts[parts.size() - 1] if ev.has("approacher") else ""), COLOR_WARN if ev.has("approacher") else ev_color)
 	var event_draft: Array = ev.get("relic_draft", []) as Array
 	if not event_draft.is_empty():
-		present_relic_draft(event_draft, title)
+		queue_relic_draft(event_draft, title)
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"map_event")
 	return ev
@@ -3026,7 +3032,7 @@ func trigger_burn_nest() -> Dictionary:
 	_append_relic_log(res["added_relic"])
 	var deep_draft: Array = res.get("relic_draft", []) as Array
 	if not deep_draft.is_empty():
-		present_relic_draft(deep_draft, _tr("ui.relic.draft_title", "유물 선택"))
+		queue_relic_draft(deep_draft, _tr("ui.relic.draft_title", "유물 선택"))
 	present_loot_offer([{"id": res["reward"]}], "둥지 보급품")
 	_handle_ironman_autosave(&"burn_nest")
 	return res
@@ -3296,9 +3302,16 @@ func _ensure_trade_window() -> void:
 	_trade_accept_button.name = "TradeAcceptButton"
 	_bind_tr(_trade_accept_button, "ui.trade.accept", "교환하기")
 	_trade_accept_button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_trade_accept_button.custom_minimum_size = Vector2(240.0, 50.0)
+	_trade_accept_button.custom_minimum_size = Vector2(200.0, 50.0)
 	UiThemeB.apply_button_theme(_trade_accept_button, &"menu_gold")
 	footer.add_child(_trade_accept_button)
+	_trade_close_button = _create_button("", close_trade)
+	_trade_close_button.name = "TradeCloseButton"
+	_bind_tr(_trade_close_button, "ui.common.close", "닫기")
+	_trade_close_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_trade_close_button.custom_minimum_size = Vector2(130.0, 50.0)
+	UiThemeB.apply_button_theme(_trade_close_button, &"secondary")
+	footer.add_child(_trade_close_button)
 	apply_responsive_layout()
 
 
@@ -3542,7 +3555,7 @@ func trigger_deep_search(forced_die: int = 0) -> Dictionary:
 	_append_relic_log(res["added_relic"])
 	var deep_draft: Array = res.get("relic_draft", []) as Array
 	if not deep_draft.is_empty():
-		present_relic_draft(deep_draft, _tr("ui.relic.draft_title", "유물 선택"))
+		queue_relic_draft(deep_draft, _tr("ui.relic.draft_title", "유물 선택"))
 	refresh_from_state()
 	_sync_tile_info_from_map_view()
 	if bool(res["card_deferred"]):
@@ -12350,6 +12363,30 @@ func has_pending_relic_draft() -> bool:
 	return _relic_draft_layer != null and _relic_draft_layer.visible and not _relic_draft_candidates.is_empty()
 
 
+## 주사위 연출·이벤트 결과 창·전리품 창이 떠 있으면 닫힌 뒤에 유물 3택 드래프트를 띄운다.
+func queue_relic_draft(candidates: Array, source_title: String = "") -> bool:
+	if candidates.is_empty():
+		return false
+	_queued_relic_drafts.append({"candidates": candidates.duplicate(true), "title": source_title})
+	_flush_relic_draft()
+	return true
+
+
+func _is_relic_draft_blocked() -> bool:
+	if is_motion_locked() or has_pending_relic_draft() or is_manual_combat_active() or has_pending_map_event() or has_pending_loot_offer():
+		return true
+	if _combat_popup_layer != null and _combat_popup_layer.visible:
+		return true
+	return false
+
+
+func _flush_relic_draft() -> void:
+	if _queued_relic_drafts.is_empty() or _is_relic_draft_blocked():
+		return
+	var next: Dictionary = _queued_relic_drafts.pop_front() as Dictionary
+	present_relic_draft(next.get("candidates", []) as Array, str(next.get("title", "")))
+
+
 func _ensure_relic_draft_modal() -> void:
 	if _relic_draft_layer != null or _root_control == null:
 		return
@@ -12494,6 +12531,7 @@ func _close_relic_draft() -> void:
 	if _relic_draft_layer != null:
 		_relic_draft_layer.visible = false
 	_sync_map_interaction_lock()
+	_flush_relic_draft.call_deferred()
 
 
 func is_relic_fanfare_visible() -> bool:
@@ -13301,6 +13339,90 @@ func _on_load_pressed() -> void:
 	request_load_with_confirmation()
 
 
+## 현재 세이브를 JSON 문자열로 직렬화한다.
+func export_save_json() -> String:
+	var save_res: Dictionary = trigger_save(DEFAULT_SAVE_PATH)
+	if not bool(save_res.get("ok", false)) or not FileAccess.file_exists(DEFAULT_SAVE_PATH):
+		return ""
+	return FileAccess.get_file_as_string(DEFAULT_SAVE_PATH)
+
+
+## JSON 문자열을 검증한 뒤 로컬 세이브에 기록하고 현재 게임으로 즉시 복원한다.
+func import_save_json(json_text: String) -> Dictionary:
+	var cleaned: String = json_text.strip_edges()
+	if cleaned.is_empty():
+		return {"ok": false, "reason": &"empty_json"}
+	var parsed: Variant = JSON.parse_string(cleaned)
+	if not (parsed is Dictionary):
+		return {"ok": false, "reason": &"invalid_json"}
+	var data: Dictionary = parsed as Dictionary
+	if not data.has("day") and not data.has("vitals"):
+		return {"ok": false, "reason": &"invalid_save_schema"}
+	var f: FileAccess = FileAccess.open(DEFAULT_SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		return {"ok": false, "reason": &"write_failed"}
+	f.store_string(cleaned)
+	f.close()
+	return trigger_load(DEFAULT_SAVE_PATH)
+
+
+func _on_export_save_pressed() -> void:
+	var json_text: String = export_save_json()
+	if json_text.is_empty():
+		_show_action_result_feedback(_tr("ui.menu.export_save", "파일 백업"), false, _tr("ui.menu.import_fail", "올바른 세이브 파일(.json)이 아닙니다."))
+		return
+	var day_num: int = int(_game_state.get("day")) if _game_state != null and is_instance_valid(_game_state) else 1
+	if OS.has_feature("web") and Engine.has_singleton("JavaScriptBridge"):
+		JavaScriptBridge.download_buffer(json_text.to_utf8_buffer(), "wildcamp_save_day%d.json" % day_num, "application/json")
+	else:
+		DisplayServer.clipboard_set(json_text)
+		var f: FileAccess = FileAccess.open("user://wildcamp_backup_day%d.json" % day_num, FileAccess.WRITE)
+		if f != null:
+			f.store_string(json_text)
+			f.close()
+	_show_action_result_feedback(_tr("ui.menu.export_save", "파일 백업"), true, _tr("ui.menu.export_done", "세이브 파일(.json) 백업 완료"))
+
+
+func _on_import_save_pressed() -> void:
+	if OS.has_feature("web") and Engine.has_singleton("JavaScriptBridge"):
+		_web_import_callback = JavaScriptBridge.create_callback(_on_web_save_file_loaded)
+		var win: Variant = JavaScriptBridge.get_interface("window")
+		if win != null:
+			win.__wildcampImportCb = _web_import_callback
+		JavaScriptBridge.eval("""
+			(function() {
+				var inp = document.createElement('input');
+				inp.type = 'file';
+				inp.accept = '.json,application/json';
+				inp.onchange = function(e) {
+					var file = e.target.files && e.target.files[0];
+					if (!file) return;
+					var reader = new FileReader();
+					reader.onload = function(ev) {
+						if (window.__wildcampImportCb) window.__wildcampImportCb(String(ev.target.result || ''));
+					};
+					reader.readAsText(file);
+				};
+				inp.click();
+			})();
+		""", true)
+		return
+	var res: Dictionary = import_save_json(DisplayServer.clipboard_get())
+	var ok: bool = bool(res.get("ok", false))
+	if ok:
+		close_console_menu_modal()
+	_show_action_result_feedback(_tr("ui.menu.import_save", "파일 복원"), ok, _tr("ui.menu.import_done", "세이브 파일 복원 완료") if ok else _tr("ui.menu.import_fail", "올바른 세이브 파일(.json)이 아닙니다."))
+
+
+func _on_web_save_file_loaded(args: Array) -> void:
+	var text: String = str(args[0]) if not args.is_empty() else ""
+	var res: Dictionary = import_save_json(text)
+	var ok: bool = bool(res.get("ok", false))
+	if ok:
+		close_console_menu_modal()
+	_show_action_result_feedback(_tr("ui.menu.import_save", "파일 복원"), ok, _tr("ui.menu.import_done", "세이브 파일 복원 완료") if ok else _tr("ui.menu.import_fail", "올바른 세이브 파일(.json)이 아닙니다."))
+
+
 func _on_console_menu_pressed() -> void:
 	if is_console_menu_open():
 		close_console_menu_modal()
@@ -13373,6 +13495,17 @@ func _build_console_menu_modal() -> void:
 	left_col.add_child(_create_kit_button_row([_save_button, _load_button], 8))
 	_apply_kit_button(_save_button, false, 52.0, 18, &"save")
 	_apply_kit_button(_load_button, false, 52.0, 18, &"folder")
+	_export_save_button = _create_button("", _on_export_save_pressed)
+	_export_save_button.name = "ExportSaveFileButton"
+	_import_save_button = _create_button("", _on_import_save_pressed)
+	_import_save_button.name = "ImportSaveFileButton"
+	left_col.add_child(_create_kit_button_row([_export_save_button, _import_save_button], 8))
+	_apply_kit_button(_export_save_button, false, 44.0, 18, &"save")
+	_apply_kit_button(_import_save_button, false, 44.0, 18, &"folder")
+	_local_storage_note_label = _create_kit_label("", 13, COLOR_MUTED)
+	_local_storage_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_local_storage_note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	left_col.add_child(_local_storage_note_label)
 	var prog_box: PanelContainer = PanelContainer.new()
 	prog_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiV8Kit.PARCHMENT_WARM, Color(UiV8Kit.BRASS_MID, 0.65), 1, 8, 10.0, 5.0))
 	left_col.add_child(prog_box)
@@ -13478,6 +13611,12 @@ func _refresh_console_menu_texts() -> void:
 	_console_menu_title_label.text = _tr("ui.menu.title", "메뉴 · 설정")
 	_save_button.text = _tr("ui.menu.save", "저장")
 	_load_button.text = _tr("ui.menu.load", "로드")
+	if _export_save_button != null:
+		_export_save_button.text = _tr("ui.menu.export_save", "파일 백업")
+	if _import_save_button != null:
+		_import_save_button.text = _tr("ui.menu.import_save", "파일 복원")
+	if _local_storage_note_label != null:
+		_local_storage_note_label.text = _tr("ui.menu.local_storage_note", "저장 데이터는 서버로 전송되지 않고 현재 기기(브라우저)에만 보관됩니다.")
 	_console_menu_progress_label.text = _tr("ui.menu.progress", "지금 %d일째", [int(_game_state.get("day")) if _game_state != null and is_instance_valid(_game_state) else 1])
 	_console_menu_reset_button.text = _tr("ui.menu.reset", "기본값으로")
 	_console_menu_save_load_button.text = _tr("ui.menu.slots", "세이브 슬롯 관리")
@@ -13689,7 +13828,7 @@ func _ensure_main_menu_overlay() -> void:
 	if bg_tex == null:
 		bg_tex = _load_cached_item_texture("res://assets/ui/bg_main_menu_b.png")
 	if bg_tex != null:
-		_main_menu_layer.color = Color(0.0, 0.0, 0.0, 0.0)
+		_main_menu_layer.color = Color(0.94, 0.89, 0.79, 1.0)
 		var bg_rect: TextureRect = TextureRect.new()
 		bg_rect.name = "MainMenuBgArt"
 		bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -14839,6 +14978,8 @@ func _ensure_sleep_summary_modal() -> void:
 	_sleep_confirm_button.custom_minimum_size.x = 320.0
 	_apply_kit_button(_sleep_confirm_button, true, 50.0, 18, &"sun")
 	footer.add_child(_sleep_confirm_button)
+	if _pc_shortcuts != null:
+		_pc_shortcuts.refresh_badges()
 	_add_round_close_button(_sleep_modal_panel, close_sleep_summary_modal)
 	apply_responsive_layout()
 
@@ -15243,7 +15384,9 @@ func _on_load_confirm_cancel_pressed() -> void:
 
 func _on_combat_popup_close_pressed() -> void:
 	_hide_combat_popup()
-	_resume_tile_event()
+	_flush_relic_draft()
+	if not has_pending_relic_draft():
+		_resume_tile_event()
 
 
 func _on_event_choice_pressed(choice: StringName) -> void:
@@ -15355,6 +15498,7 @@ func _sync_map_interaction_lock() -> void:
 	if _is_notice_covered():
 		_hide_covered_notices()
 	elif _ui_built and _is_player_alive() and not _is_player_victory():
+		_flush_relic_draft.call_deferred()
 		check_and_show_death_warning() # 창이 떠 있는 동안 미뤄 둔 알림
 		_show_growth_notice.call_deferred() # 이어서 창이 열리면 닫힌 뒤로 미룬다
 		_show_relic_fanfare.call_deferred()
@@ -15900,6 +16044,8 @@ func _play_check_dice(check_res: Dictionary) -> void:
 		bonuses.append("%s %s" % [_tr("ui.event.check_infection", "감염"), _format_signed(int(parts["infection_penalty"]))])
 	if int(parts.get("relic_bonus", 0)) != 0:
 		bonuses.append("%s %s" % [_tr("ui.stat_source.relic", "유물"), _format_signed(int(parts["relic_bonus"]))])
+	if int(parts.get("focus_bonus", 0)) != 0:
+		bonuses.append("%s %s" % [_tr("ui.event.check_focus", "집중"), _format_signed(int(parts["focus_bonus"]))])
 	_play_sfx(&"sfx_dice_roll")
 	_last_check_spec = {
 		"dice": [{"face": check_res["die"], "caption": _tr("ui.dice.roll", "주사위 %d", [int(check_res["die"])])}],

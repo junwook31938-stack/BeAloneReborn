@@ -59,6 +59,10 @@ func press(slot: int) -> bool:
 	if slot == BAG_SLOT and _is_bag_on_top():
 		_hud._bag_close_button.pressed.emit()
 		return true
+	if slot == END_TURN_SLOT and _hud.is_sleep_summary_visible():
+		return _press_button(_hud._sleep_confirm_button)
+	if slot == END_TURN_SLOT and _hud.is_end_turn_confirm_visible():
+		return _press_button(_hud._end_turn_yes_button)
 	if _hud.is_manual_combat_active():
 		return slot >= 0 and _press_combat(slot)
 	if _hud.is_any_dialog_open() or _hud.has_pending_map_event():
@@ -120,7 +124,10 @@ func _press_button(button: Button) -> bool:
 
 
 func _is_typing() -> bool:
-	var focused: Control = get_viewport().gui_get_focus_owner()
+	var vp: Viewport = get_viewport()
+	if vp == null:
+		return false
+	var focused: Control = vp.gui_get_focus_owner()
 	return focused is LineEdit or focused is TextEdit
 
 
@@ -163,6 +170,8 @@ func refresh_badges() -> void:
 			_set_badge(bag, OS.get_keycode_string(BAG_KEY), BAG_BADGE_POS)
 	if _hud._dock_end_turn_button != null:
 		_set_badge(_hud._dock_end_turn_button, OS.get_keycode_string(END_TURN_KEY), BAG_BADGE_POS)
+	if _hud._sleep_confirm_button != null:
+		_set_badge(_hud._sleep_confirm_button, OS.get_keycode_string(END_TURN_KEY), BAG_BADGE_POS)
 	refresh_combat_badges()
 	var cards: Array[Button] = get_action_cards()
 	for i: int in range(cards.size()):

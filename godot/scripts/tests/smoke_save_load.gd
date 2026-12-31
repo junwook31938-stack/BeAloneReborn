@@ -9094,5 +9094,37 @@ func _test_horde_dir_and_scout_save(gs_script: GDScript, hud_script: GDScript) -
 	gs.day = 7 # 10일차 떼의 D-3 예고
 	hud._sync_horde_warning_arrow()
 	assert(int(hud._hex_map_view.get("horde_warning_dir")) >= 0, "D-3 예고 기간에 방향 경고 화살표가 켜져야 함")
+	# 유물 드래프트 지연 큐: 이벤트 결과 팝업이 떠 있는 동안은 대기했다가 닫은 뒤에 열려야 함
+	var q_draft: Array = gs.roll_relic_draft(3, "")
+	hud._ensure_combat_popup()
+	hud._combat_popup_layer.visible = true
+	assert(hud.queue_relic_draft(q_draft, "테스트") and not hud.has_pending_relic_draft(), "결과 창이 떠 있는 동안 유물 선택 모달이 먼저 덮으면 안 됨")
+	hud._on_combat_popup_close_pressed()
+	assert(hud.has_pending_relic_draft(), "결과 창을 닫은 뒤 대기 중이던 유물 선택 모달이 열려야 함")
+	hud.motion_enabled = false
+	hud.dismiss_relic_draft()
+	# 떠돌이 상인 닫기 버튼 확인
+	grid.traders[Vector2i.ZERO] = {"kind": TradeSystem.MERCHANT, "born": 1, "stock_day": 1, "visited": false, "offers": []}
+	assert(hud.open_trade(), "떠돌이 상인 창이 열려야 함")
+	assert(hud._trade_close_button != null and hud._trade_close_button.visible, "떠돌이 상인 창에 닫기 버튼이 있어야 함")
+	hud._trade_close_button.pressed.emit()
+	assert(not hud._trade_layer.visible, "상인 닫기 버튼을 누르면 창이 닫혀야 함")
+	# 다음날 시작 버튼 E 단축키 확인
+	DeviceKind.force(DeviceKind.Kind.PC)
+	hud.show_sleep_summary_on_rest = true
+	hud.trigger_next_day()
+	assert(hud.is_sleep_summary_visible(), "턴 종료 후 아침 정산 창이 열려야 함")
+	var sc = hud._pc_shortcuts if hud._pc_shortcuts != null else load("res://scripts/ui/pc_shortcuts.gd").new(hud)
+	assert(sc.press(sc.END_TURN_SLOT) and not hud.is_sleep_summary_visible(), "다음날 시작 창에서 E 키를 누르면 창이 닫혀야 함")
+	if sc != hud._pc_shortcuts:
+		sc.free()
+	DeviceKind.force(DeviceKind.Kind.AUTO)
+	# 로컬 세이브 파일(.json) 백업/복원 왕복 및 손상 JSON 방어 확인
+	gs.day = 9
+	var exported_json: String = hud.export_save_json()
+	assert(not exported_json.is_empty() and exported_json.contains("\"day\""), "세이브 JSON 내보내기가 동작해야 함")
+	assert(not bool(hud.import_save_json("{broken").get("ok", false)), "손상된 JSON 복원은 거절돼야 함")
+	gs.day = 1
+	assert(bool(hud.import_save_json(exported_json).get("ok", false)) and gs.day == 9, "세이브 JSON 복원으로 일차가 복구돼야 함")
 	_free_board(board)
 	print("[PASS] next_horde_dir·정찰 핀·scouted 세이브 왕복 및 구 세이브 폴백")
