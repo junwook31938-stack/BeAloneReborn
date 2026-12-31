@@ -8,9 +8,9 @@ const KEEP_DAYS: int = 3 # 이만큼 날이 지나면 잊는다
 
 static func get_visible_enemy_coords(grid: HexGrid) -> Array[Vector2i]:
 	var coords: Array[Vector2i] = []
-	for entry: Dictionary in grid.get_hostile_entities():
-		if grid.get_visibility(entry["coord"]) == HexGrid.VisibilityState.VISIBLE:
-			coords.append(entry["coord"])
+	for coord: Vector2i in grid._visible_coords.keys():
+		if grid.get_visibility(coord) == HexGrid.VisibilityState.VISIBLE and not grid.get_hostile_entity_at(coord).is_empty():
+			coords.append(coord)
 	return coords
 
 

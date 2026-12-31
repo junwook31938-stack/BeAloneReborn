@@ -2932,7 +2932,15 @@ func _pass_crisis_night(day: int) -> void:
 		_append_log("한파", "추위에 떨며 잤습니다. 체력 -%d" % frostbite, COLOR_WARN)
 	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
 	if grid != null:
-		grid.expire_player_campfires()
+		var keep_fire: Variant = null
+		if CrisisSystem.is_final_storm_active(_game_state, day - 1) and grid.has_tile_campfire(grid.player_coord) and TradeSystem.get_kind(grid, grid.player_coord) != TradeSystem.CAMP:
+			var used_fuel: String = CrisisSystem.consume_storm_campfire_fuel(_game_state)
+			if not used_fuel.is_empty():
+				keep_fire = grid.player_coord
+				_append_log("모닥불", _tr("ui.campfire.fuel_kept", "대폭풍 밤: %s 1개를 투입해 모닥불을 유지했습니다", [_get_item_display_name({"id": used_fuel}, false)]), COLOR_OK)
+			else:
+				_append_log("모닥불", _tr("ui.campfire.fuel_out", "연료가 없어 대폭풍 속에 모닥불이 꺼졌습니다"), COLOR_WARN)
+		grid.expire_player_campfires(keep_fire)
 	var before: Dictionary = CrisisSystem.get_crisis(_game_state, day - 1)
 	var crisis: Dictionary = CrisisSystem.get_crisis(_game_state, day)
 	var is_same: bool = not crisis.is_empty() and before.get("start", -1) == crisis["start"]
@@ -2940,6 +2948,7 @@ func _pass_crisis_night(day: int) -> void:
 		_finish_crisis(before, grid) # 떼가 물러가는 날 바로 한파 예고가 이어질 수 있다
 	if not crisis.is_empty() and bool(crisis["active"]):
 		var is_horde: bool = crisis["kind"] == CrisisSystem.HORDE
+		var is_storm: bool = bool(crisis.get("final_storm", false))
 		if not is_same or not bool(before.get("active", false)):
 			if is_horde and grid != null:
 				var wave: Array = CrisisSystem.get_horde_wave(_game_state.get("difficulty"), crisis["index"])
@@ -2948,7 +2957,14 @@ func _pass_crisis_night(day: int) -> void:
 				_game_state.set("next_horde_dir", -1)
 				_game_state.call("discover_trait", "horde")
 			_append_log("위기", _format_crisis_line(crisis), COLOR_WARN)
-		if is_horde:
+		if is_storm and grid != null:
+			var storm_spawned: Array[Vector2i] = CrisisSystem.spawn_final_storm_horde(grid, _game_state, day)
+			if not storm_spawned.is_empty():
+				_game_state.call("discover_trait", "horde")
+				_append_log("위기", _tr("ui.crisis.final_storm_wave", "최후의 대폭풍 속에서 좀비 떼가 사방에서 몰려옵니다!"), COLOR_WARN)
+			grid.update_visibility()
+			_guide_horde(false)
+		elif is_horde:
 			_guide_horde(false) # 낮 동안 예상 경로를 보여 준다. 실제 방향은 적 턴 직전에 다시 정한다
 		if _hex_map_view != null and is_instance_valid(_hex_map_view):
 			_hex_map_view.call("queue_redraw")
@@ -2985,6 +3001,14 @@ func _lead_trackers() -> void:
 
 
 func _finish_crisis(crisis: Dictionary, grid: HexGrid) -> void:
+	if bool(crisis.get("final_storm", false)):
+		if grid != null:
+			CrisisSystem.disperse_horde(grid)
+			grid.update_visibility()
+		_append_log("위기", _tr("ui.crisis.final_storm_end", "최후의 대폭풍이 걷히고 아침 해가 떠올랐습니다!"), COLOR_OK)
+		if _hex_map_view != null and is_instance_valid(_hex_map_view):
+			_hex_map_view.call("queue_redraw")
+		return
 	if crisis["kind"] == CrisisSystem.COLD_WAVE:
 		_append_log("위기", "한파가 물러갔습니다", COLOR_OK)
 		return
@@ -3676,6 +3700,10 @@ func _sync_horde_warning_arrow() -> void:
 
 
 func _format_crisis_line(crisis: Dictionary) -> String:
+	if bool(crisis.get("final_storm", false)):
+		if bool(crisis["active"]):
+			return _tr("ui.crisis.final_storm_active", "최후의 대폭풍 (%d밤 남음)", [int(crisis["days"])])
+		return _tr("ui.crisis.final_storm_warn", "%d일 뒤 최후의 대폭풍이 닥칩니다", [int(crisis["days"])])
 	var is_horde: bool = crisis["kind"] == CrisisSystem.HORDE
 	if bool(crisis["active"]):
 		return ("좀비 떼가 나타났습니다 (%d일 남음)" if is_horde else "한파가 닥쳤습니다 (%d일 남음)") % int(crisis["days"])

@@ -18,6 +18,29 @@ const COLD_POWER_PCT: int = 100 # 추위와 동상 피해의 세기
 const COLD_LAST_PCT: int = 130  # 목표일 전 마지막 한파는 여기에 이만큼 더 곱한다
 const COLD_RECOVERY_TEMP: float = 15.0 # 한파가 끝나고 다음 날 넘어갈 때 회복되는 기준 기온(℃)
 
+# 최후의 대폭풍(목표일 직전 마지막 4밤): 계단식 극한 한파 + 눈보라 시야 -1 + 야외 AP 체온 하락 1.5배 + 좀비 러시 동시 습격
+const FINAL_STORM_NIGHTS: int = 4
+const FINAL_STORM_WARN_DAYS: int = 3
+const FINAL_STORM_PCT: int = 100
+const FINAL_STORM_AP_CHILL_MULT: float = 1.5
+const FINAL_STORM_TEMPS: Dictionary = {
+	&"easy": [-10.0, -14.0, -18.0, -22.0],
+	&"normal": [-12.0, -18.0, -24.0, -30.0],
+	&"hardcore": [-14.0, -20.0, -26.0, -34.0],
+}
+const FINAL_STORM_FROSTBITE: Dictionary = {
+	&"easy": [5, 7, 9, 12],
+	&"normal": [8, 11, 14, 18],
+	&"hardcore": [10, 14, 18, 24],
+}
+const FINAL_STORM_HORDE_NIGHTS: Array[int] = [0, 2, 3] # D-4 선봉, D-2 중규모, D-1 최후의 밤 총공격
+const FINAL_STORM_WAVES: Dictionary = {
+	&"easy": [[3, 0, 0], [4, 0, 0], [4, 1, 1]], # [좀비, 약탈자, 정예]
+	&"normal": [[4, 0, 0], [5, 1, 0], [5, 1, 2]],
+	&"hardcore": [[4, 1, 0], [6, 1, 1], [6, 2, 2]],
+}
+const FUEL_CARD_IDS: Array[String] = ["branch", "cloth"] # 대폭풍 밤에 모닥불 유지를 위해 투입할 연료 우선순위
+
 # 한파: 외기가 drop만큼 더 내려가되 floor 밑으로는 가지 않는다. 체감 온도가 FROSTBITE_FELT_TEMP보다 낮은 밤마다 체력을 잃는다
 const FROSTBITE_FELT_TEMP: float = 4.0
 const COLD_WAVE_RULES: Dictionary = {
@@ -48,6 +71,55 @@ static func get_forecast(state: Node, day: int) -> Dictionary:
 	return _find_crisis(state, day, false)
 
 
+static func get_final_storm_start(state: Node) -> int:
+	if state == null or bool(state.call("is_endless_mode")):
+		return -1
+	var target: int = int(state.get("target_survival_days"))
+	if target <= FINAL_STORM_NIGHTS + 2:
+		return -1
+	var start: int = target - FINAL_STORM_NIGHTS
+	if start < int(state.get("crisis_from_day")):
+		return -1
+	return start
+
+
+static func is_final_storm_active(state: Node, day: int) -> bool:
+	var start: int = get_final_storm_start(state)
+	return start > 0 and day >= start and day < start + FINAL_STORM_NIGHTS
+
+
+static func get_final_storm_night_index(state: Node, day: int) -> int:
+	var start: int = get_final_storm_start(state)
+	if start <= 0 or day < start or day >= start + FINAL_STORM_NIGHTS:
+		return -1
+	return day - start
+
+
+static func is_final_storm_warning(state: Node, day: int) -> bool:
+	var start: int = get_final_storm_start(state)
+	return start > 0 and day >= start - FINAL_STORM_WARN_DAYS and day < start
+
+
+static func get_final_storm_horde_wave(state: Node, day: int) -> Array:
+	var night_idx: int = get_final_storm_night_index(state, day)
+	var wave_idx: int = FINAL_STORM_HORDE_NIGHTS.find(night_idx)
+	if wave_idx < 0:
+		return []
+	var diff: StringName = state.get("difficulty")
+	var waves: Array = FINAL_STORM_WAVES.get(diff, FINAL_STORM_WAVES[&"normal"])
+	return waves[clampi(wave_idx, 0, waves.size() - 1)]
+
+
+## 대폭풍 밤에 모닥불 유지를 위해 연료(나뭇가지 우선, 없으면 천 조각) 1개를 소모하고 사용한 카드 ID를 돌려준다. 없으면 빈 문자열.
+static func consume_storm_campfire_fuel(state: Node) -> String:
+	if state == null or not state.has_method("remove_card_by_id"):
+		return ""
+	for fuel_id: String in FUEL_CARD_IDS:
+		if bool(state.call("remove_card_by_id", fuel_id)):
+			return fuel_id
+	return ""
+
+
 static func _find_crisis(state: Node, day: int, include_active: bool) -> Dictionary:
 	var interval: int = maxi(WARNING_DAYS + HORDE_DAYS, int(state.call("get_balance", "crisis_interval")))
 	var upcoming: Dictionary = {}
@@ -55,22 +127,41 @@ static func _find_crisis(state: Node, day: int, include_active: bool) -> Diction
 	var first: int = cold["first"]
 	var gap: int = cold["gap"]
 	var nights: int = cold["nights"]
-	var spans: Array[Array] = [] # [종류, 순번, 시작, 끝난 다음 날]
+	var storm_start: int = get_final_storm_start(state)
+	var spans: Array[Array] = [] # [종류, 순번, 시작, 끝난 다음 날, 대폭풍 여부]
 	var nearest_wave: int = maxi(0, floori(float(day - first) / float(gap)))
 	for k: int in range(nearest_wave, nearest_wave + 2):
-		spans.append([COLD_WAVE, k + 1, first + k * gap, first + k * gap + nights])
+		var wave_start: int = first + k * gap
+		if storm_start > 0 and wave_start + nights >= storm_start:
+			continue # 대폭풍과 겹치거나 바로 맞닿는 일반 한파는 최후의 대폭풍으로 통합한다
+		spans.append([COLD_WAVE, k + 1, wave_start, wave_start + nights, false])
+	if storm_start > 0:
+		spans.append([COLD_WAVE, 99, storm_start, storm_start + FINAL_STORM_NIGHTS, true])
 	for index: int in range(maxi(1, day / interval - 2), day / interval + 2):
 		var start: int = get_horde_start(state, index, interval)
-		spans.append([HORDE, index, start, start + HORDE_DAYS])
+		if storm_start > 0 and start >= storm_start:
+			continue # 대폭풍 기간에는 대폭풍 전용 복합 웨이브가 몰려온다
+		spans.append([HORDE, index, start, start + HORDE_DAYS, false])
 	for span: Array in spans:
 		var start: int = span[2]
 		var end: int = span[3]
-		if day < start - WARNING_DAYS or day >= end or not _is_scheduled(state, start):
+		var is_storm: bool = bool(span[4])
+		var warn_days: int = FINAL_STORM_WARN_DAYS if is_storm else WARNING_DAYS
+		if day < start - warn_days or day >= end or not _is_scheduled(state, start):
 			continue
 		var is_active: bool = day >= start
 		if is_active and not include_active:
 			continue
-		var crisis: Dictionary = {"kind": span[0], "label": LABELS[span[0]], "index": span[1], "start": start, "end": end, "active": is_active, "days": end - day if is_active else start - day}
+		var crisis: Dictionary = {
+			"kind": span[0],
+			"label": "최후의 대폭풍" if is_storm else LABELS[span[0]],
+			"index": span[1],
+			"start": start,
+			"end": end,
+			"active": is_active,
+			"days": end - day if is_active else start - day,
+			"final_storm": is_storm,
+		}
 		if is_active:
 			return crisis # 한파가 먼저 담겨 있어 떼에 가려지지 않는다
 		if upcoming.is_empty() or start < int(upcoming["start"]):
@@ -100,8 +191,17 @@ static func get_horde_start(state: Node, index: int, interval: int) -> int:
 	return start
 
 
-## day에 진행 중인 한파의 {"drop", "floor", "hp_loss"}. 한파가 아니면 빈 Dictionary. 세기와 마지막 한파의 가중치를 곱한 값이다.
+## day에 진행 중인 한파(또는 최후의 대폭풍)의 {"drop", "floor", "hp_loss"}. 한파가 아니면 빈 Dictionary.
 static func get_cold_rules(state: Node, day: int) -> Dictionary:
+	if is_final_storm_active(state, day):
+		var idx: int = get_final_storm_night_index(state, day)
+		var diff: StringName = state.get("difficulty")
+		var temps: Array = FINAL_STORM_TEMPS.get(diff, FINAL_STORM_TEMPS[&"normal"])
+		var losses: Array = FINAL_STORM_FROSTBITE.get(diff, FINAL_STORM_FROSTBITE[&"normal"])
+		var scale: float = float(state.call("get_balance", "final_storm_pct")) / 100.0
+		var target_temp: float = snappedf(float(temps[idx]) * scale, 0.5)
+		var hp_loss: int = maxi(1, roundi(float(losses[idx]) * scale))
+		return {"drop": absf(target_temp), "floor": target_temp, "target_temp": target_temp, "hp_loss": hp_loss, "final_storm": true}
 	var crisis: Dictionary = get_crisis(state, day)
 	if crisis.is_empty() or not bool(crisis["active"]) or crisis["kind"] != COLD_WAVE:
 		return {}
@@ -129,6 +229,8 @@ static func get_outdoor_temp(state: Node, base_temp: float, day: int) -> float:
 	var rules: Dictionary = get_cold_rules(state, day)
 	if rules.is_empty():
 		return base_temp
+	if rules.has("target_temp"):
+		return minf(base_temp, float(rules["target_temp"]))
 	return minf(base_temp, maxf(base_temp - float(rules["drop"]), float(rules["floor"])))
 
 
@@ -183,12 +285,12 @@ static func count_horde(grid: HexGrid) -> int:
 
 
 ## 예고한 방향의 걸어올 수 있는 칸에 떼를 흩어 놓는다. 그쪽에 자리가 모자라면 가까운 방향부터 채운다. 놓은 칸을 돌려준다.
-## raiders명은 좀비 대신 약탈자다.
-static func spawn_horde(grid: HexGrid, size: int, direction: int, day: int, raiders: int = 0) -> Array[Vector2i]:
+## raiders명은 좀비 대신 약탈자, elites명은 정예(거구·장갑 추적자)다.
+static func spawn_horde(grid: HexGrid, size: int, direction: int, day: int, raiders: int = 0, elites: int = 0) -> Array[Vector2i]:
 	if grid.dynamic_expansion_enabled:
 		grid.expand_around(grid.player_coord, HORDE_DISTANCE.y + 1)
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = hash([grid.map_seed, day, "horde"])
+	rng.seed = hash([grid.map_seed, day, direction, "horde"])
 	var aim: Vector2 = HexGrid.axial_to_pixel(HexGrid.AXIAL_DIRECTIONS[direction], 1.0)
 	var candidates: Array[Array] = []
 	for coord: Vector2i in grid.get_walkable_within(grid.player_coord, HORDE_DISTANCE.y + 2):
@@ -204,12 +306,44 @@ static func spawn_horde(grid: HexGrid, size: int, direction: int, day: int, raid
 		candidates.append([bucket, sector, rng.randf(), coord])
 	candidates.sort() # 부채꼴·시야 밖 우선, 모자라면 같은 부채꼴 시야 안 → 다른 방위 순으로 폴백
 	var placed: Array[Vector2i] = []
+	var elite_start: int = maxi(0, size - elites)
+	var raider_start: int = maxi(0, elite_start - raiders)
 	for candidate: Array in candidates.slice(0, size):
-		var is_raider: bool = placed.size() >= size - raiders
-		var member: Dictionary = {"type": "raider", "label": "약탈꾼", "threat": "보통", "horde": true} if is_raider else {"type": "zombie", "label": "좀비", "threat": "낮음", "horde": true}
+		var idx_now: int = placed.size()
+		var member: Dictionary
+		if idx_now >= elite_start:
+			var is_brute: bool = ((idx_now - elite_start) % 2) == 0
+			member = {"type": "infected_brute", "label": "감염된 거구", "threat": "높음", "horde": true} if is_brute else {"type": "armored_stalker", "label": "장갑 추적자", "threat": "높음", "horde": true}
+		elif idx_now >= raider_start:
+			member = {"type": "raider", "label": "약탈꾼", "threat": "보통", "horde": true}
+		else:
+			member = {"type": "zombie", "label": "좀비", "threat": "낮음", "horde": true}
 		grid.set_tile_entity_members(candidate[3], [member] as Array[Dictionary])
 		placed.append(candidate[3])
 	return placed
+
+
+## 최후의 대폭풍 웨이브 스폰. 최후의 밤(D-1)에는 양쪽 방위에서 협공한다.
+static func spawn_final_storm_horde(grid: HexGrid, state: Node, day: int) -> Array[Vector2i]:
+	var wave: Array = get_final_storm_horde_wave(state, day)
+	if wave.is_empty():
+		return []
+	var night_idx: int = get_final_storm_night_index(state, day)
+	var base_dir: int = posmod(hash([int(state.get("world_seed")), day, "storm_dir"]), HexGrid.AXIAL_DIRECTIONS.size())
+	var zombies: int = int(wave[0])
+	var raiders: int = int(wave[1])
+	var elites: int = int(wave[2])
+	if night_idx == FINAL_STORM_NIGHTS - 1:
+		var half_z: int = zombies / 2
+		var half_e: int = elites / 2
+		var placed_a: Array[Vector2i] = spawn_horde(grid, half_z + raiders + half_e, base_dir, day, raiders, half_e)
+		var opp_dir: int = (base_dir + 3) % HexGrid.AXIAL_DIRECTIONS.size()
+		var rem_z: int = zombies - half_z
+		var rem_e: int = elites - half_e
+		var placed_b: Array[Vector2i] = spawn_horde(grid, rem_z + rem_e, opp_dir, day + 100, 0, rem_e)
+		placed_a.append_array(placed_b)
+		return placed_a
+	return spawn_horde(grid, zombies + raiders + elites, base_dir, day, raiders, elites)
 
 
 ## 밤마다 적이 움직이기 전에 부른다. 은엄폐하지 않았으면 떼가 플레이어가 있는 곳으로 방향을 잡는다.
@@ -246,6 +380,12 @@ static func disperse_horde(grid: HexGrid) -> int:
 # ==============================================================================
 ## 효과 칩에서 보여 줄 규칙과 대비 방법
 static func describe(state: Node, crisis: Dictionary) -> String:
+	if bool(crisis.get("final_storm", false)):
+		var diff: StringName = state.get("difficulty")
+		var scale: float = float(state.call("get_balance", "final_storm_pct")) / 100.0
+		var temps: Array = FINAL_STORM_TEMPS.get(diff, FINAL_STORM_TEMPS[&"normal"])
+		var min_t: int = roundi(float(temps[temps.size() - 1]) * scale)
+		return "목표일까지 마지막 %d밤 동안 기온이 최대 %d℃까지 급락하고 눈보라로 시야가 1칸 줄어듭니다. 사방에서 좀비 떼와 정예가 함께 몰려옵니다.\n야외 체온 하락이 1.5배가 되며, 밤에 모닥불을 유지하려면 연료(나뭇가지·천 조각) 1개가 소모됩니다." % [FINAL_STORM_NIGHTS, min_t]
 	if crisis["kind"] == COLD_WAVE:
 		var rules: Dictionary = _scale_cold_rules(state, int(crisis["start"]))
 		return "한파 동안 외기가 최대 %d℃ 더 내려가고, 체감 온도 %d℃ 미만으로 자면 체력 -%d. 모닥불, 따뜻한 옷, 거점이 추위를 막아 줍니다." % [int(rules["drop"]), int(FROSTBITE_FELT_TEMP), int(rules["hp_loss"])] + "\n" + "밖에서 행동력 1을 쓸 때마다 체온 -%.1f℃. 불 곁에서는 떨어지지 않고, 거점은 절반으로, 옷은 따뜻할수록 더 줄여 줍니다." % float(state.call("get_balance", "cold_ap_drop"))

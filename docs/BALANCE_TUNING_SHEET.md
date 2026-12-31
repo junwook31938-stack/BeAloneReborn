@@ -1455,6 +1455,7 @@
 | 한파 길이(일) | 4 | 4 | coldwave_nights |
 | 한파 세기(%) | 100 | 100 | coldwave_power_pct |
 | 마지막 한파 세기(%) | 130 | 130 | coldwave_last_pct |
+| 최후의 대폭풍 강도(%) | 100 | 100 | final_storm_pct |
 | 하루 기온 하강(℃) | 0.5 | 0.5 | daily_temp_drop |
 | 모닥불 옆 잠의 체온 회복(℃) | 0.5 | 0.5 | sleep_fire_temp |
 | 허기·갈증 0일 때 체력 감소 | 8 | 8 | starve_hp |

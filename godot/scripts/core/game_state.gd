@@ -109,6 +109,7 @@ const BALANCE_PARAMS: Dictionary = {
 	"coldwave_nights": {"default": CrisisSystem.COLD_NIGHTS, "min": 1, "max": 7, "step": 1, "tab": "survival"},
 	"coldwave_power_pct": {"default": CrisisSystem.COLD_POWER_PCT, "min": 0, "max": 200, "step": 5, "tab": "survival"},
 	"coldwave_last_pct": {"default": CrisisSystem.COLD_LAST_PCT, "min": 100, "max": 200, "step": 5, "tab": "survival"},
+	"final_storm_pct": {"default": CrisisSystem.FINAL_STORM_PCT, "min": 50, "max": 200, "step": 5, "tab": "survival"},
 	"daily_temp_drop": {"default": 0.5, "min": 0, "max": 2, "step": 0.1, "tab": "survival"},
 	"sleep_fire_temp": {"default": 0.5, "min": 0, "max": 2, "step": 0.1, "tab": "survival"},
 	"starve_hp": {"default": 8, "min": 0, "max": 50, "step": 1, "tab": "survival"}, # 허기나 갈증이 0인 밤에 각각 잃는 체력
@@ -458,6 +459,14 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.coldwave_nights": "한파 길이(일)",
 		"ui.dev.coldwave_power_pct": "한파 세기(%)",
 		"ui.dev.coldwave_last_pct": "마지막 한파 세기(%)",
+		"ui.dev.final_storm_pct": "최후의 대폭풍 강도(%)",
+		"ui.crisis.final_storm": "최후의 대폭풍",
+		"ui.crisis.final_storm_warn": "%d일 뒤 최후의 대폭풍이 닥칩니다",
+		"ui.crisis.final_storm_active": "최후의 대폭풍 (%d밤 남음)",
+		"ui.crisis.final_storm_wave": "최후의 대폭풍 속에서 좀비 떼가 사방에서 몰려옵니다!",
+		"ui.crisis.final_storm_end": "최후의 대폭풍이 걷히고 아침 해가 떠올랐습니다!",
+		"ui.campfire.fuel_kept": "대폭풍 밤: %s 1개를 투입해 모닥불을 유지했습니다",
+		"ui.campfire.fuel_out": "연료가 없어 대폭풍 속에 모닥불이 꺼졌습니다",
 		"ui.dev.daily_temp_drop": "하루 기온 하강(℃)",
 		"ui.dev.sleep_fire_temp": "모닥불 옆 잠의 체온 회복(℃)",
 		"ui.dev.starve_hp": "허기·갈증 0일 때 체력 감소",
@@ -1650,6 +1659,14 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.coldwave_nights": "Cold wave length (days)",
 		"ui.dev.coldwave_power_pct": "Cold wave strength (%)",
 		"ui.dev.coldwave_last_pct": "Last cold wave strength (%)",
+		"ui.dev.final_storm_pct": "Final Storm intensity (%)",
+		"ui.crisis.final_storm": "The Final Storm",
+		"ui.crisis.final_storm_warn": "The Final Storm arrives in %d days",
+		"ui.crisis.final_storm_active": "The Final Storm (%d nights left)",
+		"ui.crisis.final_storm_wave": "A horde surges through the Final Storm!",
+		"ui.crisis.final_storm_end": "The Final Storm breaks as the sun rises!",
+		"ui.campfire.fuel_kept": "Final Storm: fed 1 %s to keep the campfire burning",
+		"ui.campfire.fuel_out": "Out of fuel — your campfire went out in the storm",
 		"ui.dev.daily_temp_drop": "Daily temperature drop (℃)",
 		"ui.dev.sleep_fire_temp": "Body temp gained sleeping by a fire (℃)",
 		"ui.dev.starve_hp": "HP lost at 0 hunger or thirst",
@@ -2842,6 +2859,14 @@ const I18N_TABLE: Dictionary = {
 		"ui.dev.coldwave_nights": "寒波の長さ(日)",
 		"ui.dev.coldwave_power_pct": "寒波の強さ(%)",
 		"ui.dev.coldwave_last_pct": "最後の寒波の強さ(%)",
+		"ui.dev.final_storm_pct": "最終大嵐の強さ(%)",
+		"ui.crisis.final_storm": "最終大嵐",
+		"ui.crisis.final_storm_warn": "%d日後に最終大嵐が襲来します",
+		"ui.crisis.final_storm_active": "最終大嵐 (残り%d夜)",
+		"ui.crisis.final_storm_wave": "最終大嵐の中、ゾンビの群れが四方から押し寄せます！",
+		"ui.crisis.final_storm_end": "最終大嵐が晴れ、朝日が昇りました！",
+		"ui.campfire.fuel_kept": "最終大嵐: %sを1つ投入して焚き火を維持しました",
+		"ui.campfire.fuel_out": "燃料が足りず、嵐の中で焚き火が消えました",
 		"ui.dev.daily_temp_drop": "1日の気温低下(℃)",
 		"ui.dev.sleep_fire_temp": "焚き火横の睡眠の体温回復(℃)",
 		"ui.dev.starve_hp": "空腹・渇き0の時の体力減少",
@@ -4319,6 +4344,8 @@ func get_cold_ap_drop() -> float:
 	if by_fire or not is_cold_wave_active():
 		return 0.0
 	var drop: float = get_balance("cold_ap_drop")
+	if CrisisSystem.is_final_storm_active(self, day):
+		drop *= CrisisSystem.FINAL_STORM_AP_CHILL_MULT
 	drop *= lerpf(1.0, COLD_AP_SHELTERED_RATIO, clampf(float(get_equipment_effect("warmth")) / FULL_GEAR_WARMTH, 0.0, 1.0))
 	return drop * COLD_AP_SHELTERED_RATIO if has_shelter else drop
 
@@ -4593,15 +4620,15 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	return day
 
 
-## 목표일 전날부터 날씨가 풀린다. 아직 아니거나 무한 모드면 가장 낮은 기온을 돌려준다.
+## 목표일 아침 해돋이와 함께 기온이 풀린다. 최후의 대폭풍이 켜져 있으면 전날(49일차)은 해빙하지 않고 극한 한파를 유지한다.
 func _get_thaw_temp() -> float:
-	if is_endless_mode() or target_survival_days <= 0 or day < target_survival_days - 1:
+	if is_endless_mode() or target_survival_days <= 0 or day < target_survival_days:
 		return MIN_OUTDOOR_TEMP
-	return DEFAULT_OUTDOOR_TEMP if day >= target_survival_days else THAW_EVE_TEMP
+	return DEFAULT_OUTDOOR_TEMP
 
 
 func is_thaw_eve() -> bool:
-	return not is_endless_mode() and target_survival_days > 1 and day == target_survival_days - 1
+	return not is_endless_mode() and target_survival_days > 1 and day == target_survival_days - 1 and not CrisisSystem.is_final_storm_active(self, day)
 
 
 ## 전투에서 적이 한 체 늘 때마다 오르는 포위 보정의 한도

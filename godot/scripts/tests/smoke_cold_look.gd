@@ -25,13 +25,21 @@ func _test_phases() -> void:
 	gs.reset_state(false)
 	for row: Array in [[&"easy", 4], [&"normal", 4], [&"hardcore", 4]]:
 		gs.set_difficulty(row[0])
+		var storm_start: int = CrisisSystem.get_final_storm_start(gs)
+		var cold_starts: Array[int] = []
+		for start: int in [15, 30, 45, 60]:
+			if start >= gs.target_survival_days:
+				continue
+			if storm_start > 0 and start + int(row[1]) >= storm_start:
+				continue
+			cold_starts.append(start)
+		if storm_start > 0:
+			cold_starts.append(storm_start)
 		var starts: Array[int] = []
 		for day: int in range(1, gs.target_survival_days + 3):
 			gs.day = day
 			var expected: ColdLook.Phase = ColdLook.Phase.NONE
-			for start: int in [15, 30, 45, 60]:
-				if start >= gs.target_survival_days:
-					continue
+			for start: int in cold_starts:
 				if day == start:
 					starts.append(day)
 				if day == start - 1:
@@ -40,12 +48,36 @@ func _test_phases() -> void:
 					expected = ColdLook.Phase.ACTIVE
 				elif day == start + row[1]:
 					expected = ColdLook.Phase.THAW
-			assert(ColdLook.get_phase(gs) == expected, "%s %d일차 한파 모습 불일치: %d" % [row[0], day, ColdLook.get_phase(gs)])
+			assert(ColdLook.get_phase(gs) == expected, "%s %d일차 한파 모습 불일치: %d (기대 %d)" % [row[0], day, ColdLook.get_phase(gs), expected])
 			assert((ColdLook.get_phase(gs) == ColdLook.Phase.ACTIVE) == gs.is_cold_wave_active(), "눈 덮임은 한파 규칙이 적용되는 날과 같아야 함")
 			var loaded: Node = _gs_script.new()
 			assert(loaded.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict())), false) and ColdLook.get_phase(loaded) == expected, "%d일차를 불러와도 같은 모습이어야 함" % day)
 			loaded.free()
 		assert(not starts.is_empty(), "한파가 한 번은 있어야 함")
+	# 최후의 대폭풍: 보통 46~49일차 계단식 기온(-12/-18/-24/-30), AP 체온하락 1.5배, 눈보라 시야 -1, 연료 유지, 복합 좀비 러시
+	gs.crisis_from_day = 0
+	gs.set_difficulty(&"normal")
+	gs.reset_state(false)
+	gs.outdoor_temp = 10.0
+	var expected_storm_temps: Array[float] = [-12.0, -18.0, -24.0, -30.0]
+	for i: int in range(4):
+		gs.day = 46 + i
+		assert(CrisisSystem.is_final_storm_active(gs, gs.day), "보통 %d일차는 최후의 대폭풍 기간이어야 함" % gs.day)
+		assert(is_equal_approx(gs.get_outdoor_temp(), expected_storm_temps[i]), "대폭풍 %d밤차 기온 불일치: %.1f (기대 %.1f)" % [i + 1, gs.get_outdoor_temp(), expected_storm_temps[i]])
+	gs.day = 46
+	assert(is_equal_approx(gs.get_cold_ap_drop(), gs.get_balance("cold_ap_drop") * CrisisSystem.FINAL_STORM_AP_CHILL_MULT), "대폭풍 야외 AP 체온 하락은 1.5배여야 함")
+	var storm_grid: HexGrid = HexGrid.new(gs)
+	storm_grid.generate_demo_map(5, 2026)
+	var storm_vision: int = storm_grid.get_effective_vision_radius(storm_grid.player_coord)
+	gs.day = 10
+	var normal_vision: int = storm_grid.get_effective_vision_radius(storm_grid.player_coord)
+	assert(storm_vision == maxi(1, normal_vision - 1), "대폭풍 중 눈보라로 시야가 1칸 줄어야 함: %d vs %d" % [storm_vision, normal_vision])
+	gs.day = 49
+	var spawned_final: Array[Vector2i] = CrisisSystem.spawn_final_storm_horde(storm_grid, gs, 49)
+	assert(spawned_final.size() >= 6, "최후의 밤(49일차) 복합 좀비 떼가 스폰되어야 함: %d" % spawned_final.size())
+	gs.add_card({"id": "branch"}, true)
+	var fuel_used: String = CrisisSystem.consume_storm_campfire_fuel(gs)
+	assert(fuel_used == "branch", "대폭풍 모닥불 연료 투입은 나뭇가지를 소모해야 함")
 	gs.set_difficulty(&"normal")
 	gs.crisis_from_day = 20 # 위기가 없던 옛 저장에서 건너뛴 한파
 	for day: int in [14, 15, 17]:

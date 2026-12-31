@@ -80,7 +80,8 @@
 | 허기·갈증 0일 때 밤 체력 감소 | `starve_hp` | `8` | 0 ~ 50 | 각각 따로 차감 |
 | 안전한 잠 정신력 회복 / 죄책감 | `sleep_sanity`, `guilt_sanity` | `4` / `6` | 0 ~ 40 | 회복은 +, 죄책감은 - |
 | 첫 한파 시작일 / 간격 / 지속일 | `coldwave_first`, `coldwave_gap`, `coldwave_nights` | `15` / `15` / `4` | 3~40 / 9~40 / 1~7 | 보통 기준 15·30·45일 |
-| 한파 세기(%) / 막바지 세기(%) | `coldwave_power_pct`, `coldwave_last_pct` | `100` / `130` | 0~200 / 100~200 | 마지막 한파 증폭 |
+| 한파 세기(%) / 막바지 세기(%) | `coldwave_power_pct`, `coldwave_last_pct` | `100` / `130` | 0~200 / 100~200 | 일반/막바지 한파 배율 |
+| 최후의 대폭풍 강도(%) | `final_storm_pct` | `100` | 50 ~ 200 | 목표일 직전 마지막 4밤 기온·동상 배율 |
 | 하루 기온 하강 / 한파 AP 체온 하락 | `daily_temp_drop`, `cold_ap_drop` | `0.5` / `0.3` | 0 ~ 2 | ℃ 단위 |
 | 무리하기 체력 / 연달아 증가 / 한도 | `overtime_hp`, `overtime_hp_step`, `overtime_per_turn` | `20` / `10` / `2` | 0~90 / 0~50 / 0~5 | AP 0 초과 행동 |
 | 스탯 성장 필요 경험 (1/2/3단계) | `growth_step1`, `2`, `3` | `30` / `70` / `140` | 1 ~ 500 | `growth_daily_cap=6` |

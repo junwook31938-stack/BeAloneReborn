@@ -196,8 +196,11 @@ const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 
 @export var hex_size: float = 54.0:
 	set(value):
-		hex_size = maxf(8.0, value)
-		queue_redraw()
+		var next_size: float = maxf(8.0, value)
+		if not is_equal_approx(next_size, hex_size):
+			hex_size = next_size
+			_invalidate_render_caches()
+			queue_redraw()
 
 @export var map_radius: int = 3
 @export var map_seed: int = 2026
@@ -249,6 +252,13 @@ var _overlay_texture_cache: Dictionary = {}
 var _overlay_texture_path_cache: Dictionary = {}
 var _board_piece_texture_cache: Dictionary = {}
 var _pedestal_texture_cache: Dictionary = {}
+# 대형 맵 렌더링 최적화 캐시 (코너 오프셋·UV, 타일 스펙, 이동 범위)
+var _tile_draw_spec_cache: Dictionary = {}
+var _move_range_dirty: bool = true
+var _cached_geom_hex_size: float = -1.0
+var _cached_fill_offsets: PackedVector2Array = PackedVector2Array()
+var _cached_grid_offsets: PackedVector2Array = PackedVector2Array()
+var _cached_fill_uvs: PackedVector2Array = PackedVector2Array()
 # 화면이 없는 테스트에서는 연출 없이 바로 도착한다. '연출 줄이기'를 켜도 끈다.
 var motion_enabled: bool = DisplayServer.get_name() != "headless":
 	set(value):
@@ -311,10 +321,11 @@ func set_grid(new_grid: HexGrid) -> void:
 		grid.player_moved.connect(_on_grid_player_moved)
 	if not grid.move_rejected.is_connected(_on_grid_move_rejected):
 		grid.move_rejected.connect(_on_grid_move_rejected)
-	if not grid.visibility_changed.is_connected(queue_redraw):
-		grid.visibility_changed.connect(queue_redraw)
-	if not grid.grid_changed.is_connected(queue_redraw):
-		grid.grid_changed.connect(queue_redraw)
+	if not grid.visibility_changed.is_connected(_on_grid_state_changed):
+		grid.visibility_changed.connect(_on_grid_state_changed)
+	if not grid.grid_changed.is_connected(_on_grid_state_changed):
+		grid.grid_changed.connect(_on_grid_state_changed)
+	_invalidate_render_caches()
 
 	_has_selected_coord = grid.has_tile(grid.player_coord)
 	_selected_coord = grid.player_coord
@@ -493,10 +504,43 @@ func get_focused_tile_summary() -> Dictionary:
 	return {"valid": false}
 
 
+func _invalidate_render_caches() -> void:
+	_tile_draw_spec_cache.clear()
+	_move_range_dirty = true
+
+
+func _get_cached_tile_draw_spec(coord: Vector2i) -> Dictionary:
+	if _tile_draw_spec_cache.has(coord):
+		return _tile_draw_spec_cache[coord] as Dictionary
+	var spec: Dictionary = _get_tile_draw_spec(coord)
+	_tile_draw_spec_cache[coord] = spec
+	return spec
+
+
+func _ensure_hex_geom_cache() -> void:
+	if is_equal_approx(_cached_geom_hex_size, hex_size) and _cached_fill_offsets.size() == 6:
+		return
+	_cached_geom_hex_size = hex_size
+	var fill_radius: float = hex_size + 0.75
+	_cached_fill_offsets = get_view_hex_corners(Vector2.ZERO, fill_radius)
+	_cached_grid_offsets = get_view_hex_corners(Vector2.ZERO, hex_size)
+	_cached_fill_uvs = _build_hex_uvs(_cached_fill_offsets, Vector2.ZERO, fill_radius)
+
+
+static func _translate_offsets(center: Vector2, offsets: PackedVector2Array) -> PackedVector2Array:
+	var n: int = offsets.size()
+	var out: PackedVector2Array = PackedVector2Array()
+	out.resize(n)
+	for i: int in range(n):
+		out[i] = center + offsets[i]
+	return out
+
+
 func set_game_state(game_state: Node) -> void:
 	_bind_game_state(game_state)
 	if grid != null:
 		grid.set_game_state(_game_state)
+	_invalidate_render_caches()
 	queue_redraw()
 
 
@@ -563,6 +607,7 @@ func is_motion_playing() -> bool:
 func finish_motion() -> void:
 	if _motion != null and is_instance_valid(_motion):
 		_motion.finish()
+	_move_range_dirty = true
 
 
 ## 이번에 그린 황금 상자 자리에 빛기둥을 세운다. 연출을 줄이면 은은한 금빛 원만 남는다.
@@ -827,15 +872,33 @@ func get_view_hex_corners(center: Vector2, radius: float) -> PackedVector2Array:
 	return corners
 
 
-## 화면(여유 1칸 포함)에 걸치는 타일만 원래 그리기 순서대로 반환한다. 씬 트리 밖에서는 화면 크기를 알 수 없어 전체를 반환한다.
+## 화면(여유 1칸 포함)에 걸치는 타일만 Y→X 오름차순으로 반환한다 (O(화면 칸 수)). 씬 트리 밖에서는 전체를 반환한다.
 func get_visible_tile_coords() -> Array[Vector2i]:
 	if grid == null:
 		return []
-	var coords: Array[Vector2i] = grid.get_all_coords()
 	if not is_inside_tree():
-		return coords
+		return grid.get_all_coords()
 	var view_rect: Rect2 = get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()
-	return _filter_coords_in_view(coords, view_rect)
+	var margin_x: float = hex_size * VIEW_CULL_MARGIN_IN_HEX_SIZE
+	var margin_y: float = hex_size * VIEW_CULL_MARGIN_Y_IN_HEX_SIZE
+	var draw_rect_px: Rect2 = view_rect.grow_individual(margin_x, margin_y, margin_x, margin_y)
+	draw_rect_px.position -= get_map_origin()
+	var step_y: float = 1.5 * hex_size * VIEW_Y_SCALE
+	var step_x: float = hex_size * HexGrid.SQRT3
+	if step_y <= 0.001 or step_x <= 0.001:
+		return []
+	var r_min: int = floori(draw_rect_px.position.y / step_y) - 1
+	var r_max: int = ceili(draw_rect_px.end.y / step_y) + 1
+	var visible_coords: Array[Vector2i] = []
+	for r: int in range(r_min, r_max + 1):
+		var half_r: float = 0.5 * float(r)
+		var q_min: int = floori(draw_rect_px.position.x / step_x - half_r) - 1
+		var q_max: int = ceili(draw_rect_px.end.x / step_x - half_r) + 1
+		for q: int in range(q_min, q_max + 1):
+			var c := Vector2i(q, r)
+			if grid.has_tile(c) and draw_rect_px.has_point(axial_to_view_pixel(c, hex_size)):
+				visible_coords.append(c)
+	return visible_coords
 
 
 func _filter_coords_in_view(coords: Array[Vector2i], view_rect: Rect2) -> Array[Vector2i]:
@@ -1082,15 +1145,18 @@ func _draw() -> void:
 		return
 
 	var origin: Vector2 = get_map_origin()
-	var coords: Array[Vector2i] = get_visible_tile_coords().duplicate()
-	# 화면 Y 오름차순(동률 시 X 오름차순)으로 타일을 정렬해 30도 쿼터뷰 겹침을 자연스럽게 유지한다.
-	coords.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		var pa: Vector2 = axial_to_view_pixel(a, hex_size)
-		var pb: Vector2 = axial_to_view_pixel(b, hex_size)
-		if not is_equal_approx(pa.y, pb.y):
-			return pa.y < pb.y
-		return pa.x < pb.x
-	)
+	_ensure_hex_geom_cache()
+	var coords: Array[Vector2i] = get_visible_tile_coords()
+	# 씬 트리 안에서는 get_visible_tile_coords()가 r→q 순(화면 Y→X 오름차순)으로 반환하므로 정렬을 생략한다.
+	if not is_inside_tree():
+		coords = coords.duplicate()
+		coords.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			var pa: Vector2 = axial_to_view_pixel(a, hex_size)
+			var pb: Vector2 = axial_to_view_pixel(b, hex_size)
+			if not is_equal_approx(pa.y, pb.y):
+				return pa.y < pb.y
+			return pa.x < pb.x
+		)
 
 	var font: Font = ThemeDB.fallback_font
 	var font_size: int = maxi(10, int(roundf(hex_size * 0.24)))
@@ -1099,10 +1165,10 @@ func _draw() -> void:
 	# Pass 1: 빈틈없이 맞닿는 지형 베이스 타일 + 은은한 공용 헥스 경계선 (Y-Sort 오름차순)
 	var fill_radius: float = hex_size + 0.75
 	for coord: Vector2i in coords:
-		var spec: Dictionary = _get_tile_draw_spec(coord)
+		var spec: Dictionary = _get_cached_tile_draw_spec(coord)
 		var center: Vector2 = origin + axial_to_view_pixel(coord, hex_size)
-		var fill_corners: PackedVector2Array = get_view_hex_corners(center, fill_radius)
-		var grid_corners: PackedVector2Array = get_view_hex_corners(center, hex_size)
+		var fill_corners: PackedVector2Array = _translate_offsets(center, _cached_fill_offsets)
+		var grid_corners: PackedVector2Array = _translate_offsets(center, _cached_grid_offsets)
 		var visibility: HexGrid.VisibilityState = int(spec.get("visibility", HexGrid.VisibilityState.UNEXPLORED)) as HexGrid.VisibilityState
 		var fill_color: Color = Color(spec.get("fill_color", COLOR_UNEXPLORED))
 
@@ -1119,7 +1185,7 @@ func _draw() -> void:
 				_draw_connected_lake(coord, center, fill_radius, lake_mask, visibility == HexGrid.VisibilityState.VISIBLE)
 			elif tile_tex != null:
 				var tex_tint: Color = Color.WHITE if visibility == HexGrid.VisibilityState.VISIBLE else Color(0.84, 0.80, 0.73, 1.0)
-				draw_polygon(fill_corners, PackedColorArray([tex_tint]), _build_hex_uvs(fill_corners, center, fill_radius), tile_tex)
+				draw_polygon(fill_corners, PackedColorArray([tex_tint]), _cached_fill_uvs, tile_tex)
 
 		# 기본 헥스 선을 강/도로 아래에 먼저 가볍게 그려 강·도로가 타일 경계를 자연스럽게 통과하도록 한다.
 		if not blend_edges:
@@ -1168,8 +1234,12 @@ func _draw() -> void:
 		_draw_fog_continuation(center, int(spec["river_fog_mask"]), &"river")
 		_draw_fog_continuation(center, int(spec["road_fog_mask"]), &"road")
 
-	if not _is_dragging and (_focus_tween == null or not _focus_tween.is_running()):
-		_move_range = {} if is_motion_playing() else grid.get_move_range(_game_state)
+	if is_motion_playing():
+		_move_range = {}
+		_move_range_dirty = true
+	elif _move_range_dirty and not _is_dragging and (_focus_tween == null or not _focus_tween.is_running()):
+		_move_range = grid.get_move_range(_game_state)
+		_move_range_dirty = false
 
 	# Pass 3: Fog of War · 통행 불가 해치 · 특수 테두리 · 지면 경로/흔적/화살표
 	var y_sort_items: Array[Dictionary] = []
@@ -1184,16 +1254,7 @@ func _draw() -> void:
 		if visibility == HexGrid.VisibilityState.EXPLORED:
 			draw_colored_polygon(fill_corners, COLOR_FOG_OVERLAY)
 		elif visibility == HexGrid.VisibilityState.UNEXPLORED:
-			if font != null:
-				draw_string(
-					font,
-					center + Vector2(-hex_size * 0.35, font_size * 0.35),
-					"?",
-					HORIZONTAL_ALIGNMENT_CENTER,
-					hex_size * 0.7,
-					font_size,
-					Color(0.58, 0.50, 0.39, 0.22)
-				)
+			draw_circle(center, maxf(1.8, hex_size * 0.04), Color(0.58, 0.50, 0.39, 0.22))
 
 		# 통행 불가 지형 사선 해치 표시 (탐사/가시 상태에서만)
 		if bool(spec.get("show_impassable_hatch", false)):
@@ -3058,16 +3119,22 @@ func _unbind_grid_signals() -> void:
 		grid.player_moved.disconnect(_on_grid_player_moved)
 	if grid.move_rejected.is_connected(_on_grid_move_rejected):
 		grid.move_rejected.disconnect(_on_grid_move_rejected)
-	if grid.visibility_changed.is_connected(queue_redraw):
-		grid.visibility_changed.disconnect(queue_redraw)
-	if grid.grid_changed.is_connected(queue_redraw):
-		grid.grid_changed.disconnect(queue_redraw)
+	if grid.visibility_changed.is_connected(_on_grid_state_changed):
+		grid.visibility_changed.disconnect(_on_grid_state_changed)
+	if grid.grid_changed.is_connected(_on_grid_state_changed):
+		grid.grid_changed.disconnect(_on_grid_state_changed)
+
+
+func _on_grid_state_changed() -> void:
+	_invalidate_render_caches()
+	queue_redraw()
 
 
 func _on_grid_player_moved(coord: Vector2i) -> void:
 	_has_selected_coord = true
 	_selected_coord = coord
 	_visited_coords[coord] = true
+	_invalidate_render_caches()
 	if _move_from != null:
 		_animate_player_move(_move_from as Vector2i, coord)
 	player_moved.emit(coord)
@@ -3081,4 +3148,5 @@ func _on_grid_move_rejected(coord: Vector2i, reason: StringName) -> void:
 
 
 func _on_game_state_changed(_a: Variant = null, _b: Variant = null, _c: Variant = null) -> void:
+	_invalidate_render_caches()
 	queue_redraw()

@@ -6903,14 +6903,14 @@ func _test_threat_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.set_has_shelter(true)
 	assert(session_script.new({}, [{"preset": &"zombie"}], gs, 1).player["defense"] == open_defense + gs.SHELTER_DEFENSE, "거점의 방어 보너스가 전투에 들어가야 함")
 
-	# 마지막 날: 전날부터 날씨가 풀리고, 목표일에 살아남은 엔딩을 맞는다. 무한 모드에서는 풀리지 않는다
+	# 마지막 날: 전날(최후의 밤)은 최후의 대폭풍 극한 한파가 몰아치고, 목표일 아침에 해돋이와 함께 따뜻해지며 엔딩을 맞는다. 무한 모드에서는 풀리지 않는다
 	for difficulty: StringName in gs_script.DIFFICULTY_IDS:
 		gs.set_difficulty(difficulty)
 		gs.reset_state(false)
 		gs.day = gs.target_survival_days - 2
 		gs.outdoor_temp = -20.0
 		gs.advance_day(false)
-		assert(gs.is_thaw_eve() and is_equal_approx(gs.get_outdoor_temp(), gs.THAW_EVE_TEMP) and not gs.is_victory(), "%s 마지막 날 전날에는 날씨가 풀려야 함: %d일차 %s" % [difficulty, gs.day, gs.get_outdoor_temp()])
+		assert(CrisisSystem.is_final_storm_active(gs, gs.day) and gs.get_outdoor_temp() <= -20.0 and not gs.is_victory(), "%s 마지막 밤에는 최후의 대폭풍이 몰아쳐야 함: %d일차 %s" % [difficulty, gs.day, gs.get_outdoor_temp()])
 		gs.advance_day(false)
 		assert(gs.is_victory() and is_equal_approx(gs.get_outdoor_temp(), gs.DEFAULT_OUTDOOR_TEMP), "%s 마지막 날은 따뜻해지고 엔딩이 나와야 함" % difficulty)
 	gs.set_difficulty(&"normal")

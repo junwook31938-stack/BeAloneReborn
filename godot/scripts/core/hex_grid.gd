@@ -294,6 +294,7 @@ const RIVER_CROSS_TOOLS: Array[Dictionary] = [
 
 # key: Vector2i(q, r) -> value: {"coord", "terrain", "visibility", "visit_count", "poi_type", "drop_count", "depleted", ...}
 var _tiles: Dictionary = {}
+var _visible_coords: Dictionary = {} # 현재 VISIBLE 상태인 좌표 집합 (update_visibility_from O(R^2) 최적화)
 # GDD [UI-01]: 타일별 방문 횟수 기록 (방문 후 이탈 또는 재진입 시 "이미 지나간 타일")
 var _visit_counts: Dictionary = {}
 var _game_state: Node = null
@@ -332,6 +333,7 @@ func _resolve_game_state(override_state: Node) -> Node:
 # ==============================================================================
 func clear() -> void:
 	_tiles.clear()
+	_visible_coords.clear()
 	_visit_counts.clear()
 	sightings.clear()
 	player_coord = Vector2i.ZERO
@@ -383,6 +385,10 @@ func set_tile(
 		"special_day": 0,
 		"scouted": false,
 	}
+	if visibility == VisibilityState.VISIBLE:
+		_visible_coords[coord] = true
+	else:
+		_visible_coords.erase(coord)
 	return true
 
 
@@ -580,7 +586,8 @@ func get_effective_vision_radius(origin: Vector2i = player_coord, base_radius: i
 	var state: Node = get_game_state()
 	var relic_bonus: int = int(state.call("get_relic_effect", "vision_bonus")) if base_radius < 0 and state != null and state.has_method("get_relic_effect") else 0
 	var gear_bonus: int = int(state.call("get_equipment_effect", "vision_bonus")) if base_radius < 0 and state != null and state.has_method("get_equipment_effect") else 0
-	return maxi(1, effective_base - get_terrain_vision_penalty(origin) + get_terrain_vision_bonus(origin) + relic_bonus + gear_bonus)
+	var storm_penalty: int = 1 if base_radius < 0 and state != null and CrisisSystem.is_final_storm_active(state, int(state.get("day"))) else 0
+	return maxi(1, effective_base - get_terrain_vision_penalty(origin) + get_terrain_vision_bonus(origin) + relic_bonus + gear_bonus - storm_penalty)
 
 
 ## 농지처럼 트인 지형이면 시야 +1.
@@ -1341,9 +1348,11 @@ func _put_out_left_campfire(coord: Vector2i) -> bool:
 
 
 ## 하루가 지나면(수면 후 다음 날 아침) 직접 설치한 모닥불을 끄고 사라지게 한다. 생존자 캠프의 불은 유지된다.
-func expire_player_campfires() -> int:
+func expire_player_campfires(keep_coord: Variant = null) -> int:
 	var gone: int = 0
 	for coord: Vector2i in _tiles:
+		if keep_coord is Vector2i and coord == (keep_coord as Vector2i):
+			continue
 		if has_tile_campfire(coord) and TradeSystem.get_kind(self, coord) != TradeSystem.CAMP:
 			(_tiles[coord] as Dictionary)["has_campfire"] = false
 			gone += 1
@@ -3426,12 +3435,18 @@ func reveal_area(center: Vector2i, radius: int) -> int:
 	if dynamic_expansion_enabled:
 		expand_around(center, radius)
 	var revealed: int = 0
-	for key: Variant in _tiles.keys():
-		if hex_distance(center, key as Vector2i) <= radius:
-			var tile: Dictionary = _tiles[key] as Dictionary
+	for dq: int in range(-radius, radius + 1):
+		var dr_min: int = maxi(-radius, -dq - radius)
+		var dr_max: int = mini(radius, -dq + radius)
+		for dr: int in range(dr_min, dr_max + 1):
+			var coord := Vector2i(center.x + dq, center.y + dr)
+			if not _tiles.has(coord):
+				continue
+			var tile: Dictionary = _tiles[coord] as Dictionary
 			if int(tile.get("visibility", VisibilityState.UNEXPLORED)) == VisibilityState.UNEXPLORED:
 				revealed += 1
 			tile["visibility"] = VisibilityState.VISIBLE
+			_visible_coords[coord] = true
 	SightingSystem.refresh(self)
 	_discover_specials(get_game_state())
 	visibility_changed.emit()
@@ -3522,6 +3537,7 @@ func import_tile_progress(data: Dictionary) -> bool:
 	if tiles_variant is Dictionary and saved_player is Array and (saved_player as Array).size() >= 2 and (tiles_variant as Dictionary).has("%d,%d" % [int(saved_player[0]), int(saved_player[1])]):
 		# 불러오기 직전 맵의 타일이 섞이면 강·도로가 어긋나므로 온전한 세이브는 비우고 채운다
 		_tiles.clear()
+		_visible_coords.clear()
 		_visit_counts.clear()
 	if tiles_variant is Dictionary:
 		for raw_key: Variant in (tiles_variant as Dictionary).keys():
@@ -3689,20 +3705,26 @@ func update_visibility_from(origin: Vector2i, radius: int = -1) -> void:
 	var effective_radius: int = get_effective_vision_radius(origin, radius)
 	var seen_enemies: Array[Vector2i] = SightingSystem.get_visible_enemy_coords(self)
 
-	# 기존 visible 타일은 explored(Fog 유지)로 전환한다.
-	for key: Variant in _tiles.keys():
-		var tile: Dictionary = _tiles[key] as Dictionary
-		if int(tile.get("visibility", VisibilityState.UNEXPLORED)) == VisibilityState.VISIBLE:
-			tile["visibility"] = VisibilityState.EXPLORED
+	# 기존 visible 타일만 explored(Fog 유지)로 전환한다 (O(이전 시야 칸 수)).
+	for prev_coord: Vector2i in _visible_coords.keys():
+		if _tiles.has(prev_coord):
+			var prev_tile: Dictionary = _tiles[prev_coord] as Dictionary
+			if int(prev_tile.get("visibility", VisibilityState.UNEXPLORED)) == VisibilityState.VISIBLE:
+				prev_tile["visibility"] = VisibilityState.EXPLORED
+	_visible_coords.clear()
 
-	# 현재 시야 반경 내 시선이 통하는 타일을 visible로 갱신한다.
-	for key: Variant in _tiles.keys():
-		if not (key is Vector2i):
-			continue
-		var coord: Vector2i = key as Vector2i
-		if hex_distance(origin, coord) <= effective_radius and has_line_of_sight(origin, coord):
-			var visible_tile: Dictionary = _tiles[coord] as Dictionary
-			visible_tile["visibility"] = VisibilityState.VISIBLE
+	# 현재 시야 반경 내 시선이 통하는 타일만 axial 범위로 순회해 visible로 갱신한다 (O(R^2)).
+	for dq: int in range(-effective_radius, effective_radius + 1):
+		var dr_min: int = maxi(-effective_radius, -dq - effective_radius)
+		var dr_max: int = mini(effective_radius, -dq + effective_radius)
+		for dr: int in range(dr_min, dr_max + 1):
+			var coord := Vector2i(origin.x + dq, origin.y + dr)
+			if not _tiles.has(coord):
+				continue
+			if has_line_of_sight(origin, coord):
+				var visible_tile: Dictionary = _tiles[coord] as Dictionary
+				visible_tile["visibility"] = VisibilityState.VISIBLE
+				_visible_coords[coord] = true
 
 	for coord: Vector2i in seen_enemies:
 		if get_visibility(coord) != VisibilityState.VISIBLE:
