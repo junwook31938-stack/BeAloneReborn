@@ -1686,6 +1686,9 @@ func spawn_dynamic_enemies_for_day(day: int, traces_level: int = 0, spawn_seq: i
 	var cur_day: int = maxi(1, day)
 	var target_cap: int = get_current_enemy_cap(cur_day, traces_level)
 	var deficit: int = mini(int(_get_balance("enemy_spawn_per_turn", ENEMY_SPAWN_PER_TURN)), maxi(0, target_cap - get_hostile_count()))
+	var spawn_state: Node = get_game_state()
+	if deficit > 0 and spawn_state != null and CrisisSystem.is_lull_active(spawn_state, cur_day):
+		deficit = int(floor(float(deficit) * float(CrisisSystem.LULL_SPAWN_PCT) / 100.0))
 	if deficit <= 0:
 		return spawned
 

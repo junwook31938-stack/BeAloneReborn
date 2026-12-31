@@ -18,6 +18,11 @@ const COLD_POWER_PCT: int = 100 # 추위와 동상 피해의 세기
 const COLD_LAST_PCT: int = 130  # 목표일 전 마지막 한파는 여기에 이만큼 더 곱한다
 const COLD_RECOVERY_TEMP: float = 15.0 # 한파가 끝나고 다음 날 넘어갈 때 회복되는 기준 기온(℃)
 
+# 안정기(이완기): 1막·2막 봉우리 직후 4일간 적 스폰 50% 감소 + 수면 회복 +20%
+const LULL_DAYS: int = 4
+const LULL_SPAWN_PCT: int = 50
+const LULL_HEAL_BONUS_PCT: int = 120
+
 # 최후의 대폭풍(목표일 직전 마지막 4밤): 계단식 극한 한파 + 눈보라 시야 -1 + 야외 AP 체온 하락 1.5배 + 좀비 러시 동시 습격
 const FINAL_STORM_NIGHTS: int = 4
 const FINAL_STORM_WARN_DAYS: int = 3
@@ -120,28 +125,155 @@ static func consume_storm_campfire_fuel(state: Node) -> String:
 	return ""
 
 
-static func _find_crisis(state: Node, day: int, include_active: bool) -> Dictionary:
-	var interval: int = maxi(WARNING_DAYS + HORDE_DAYS, int(state.call("get_balance", "crisis_interval")))
-	var upcoming: Dictionary = {}
-	var cold: Dictionary = get_cold_schedule(state)
-	var first: int = cold["first"]
-	var gap: int = cold["gap"]
-	var nights: int = cold["nights"]
+## 3막 파도형 곡선(1차 봉우리 -> 1차 이완기 -> 2차 높은 봉우리 -> 2차 이완기 -> 최후의 대폭풍)을 쓸지 여부.
+## 무한 모드이거나 관리자 화면에서 주기/첫 한파를 직접 바꾼 경우 기존 주기 방식으로 동작한다.
+static func uses_three_act_curve(state: Node) -> bool:
+	if state == null or bool(state.call("is_endless_mode")):
+		return false
+	var target: int = int(state.get("target_survival_days"))
+	if target < 30:
+		return false
+	return int(state.call("get_balance", "crisis_interval")) == INTERVAL_DAYS \
+		and int(state.call("get_balance", "coldwave_first")) == COLD_FIRST_DAY \
+		and int(state.call("get_balance", "coldwave_gap")) == COLD_GAP_DAYS \
+		and int(state.call("get_balance", "coldwave_nights")) == COLD_NIGHTS
+
+
+## 3막 위기 스팬 목록: [kind, index, start, end, is_final_storm]. 봉우리 사이에 8~16일의 확실한 숨고르기 계곡을 확보한다.
+static func get_three_act_spans(state: Node) -> Array[Array]:
+	var target: int = int(state.get("target_survival_days"))
 	var storm_start: int = get_final_storm_start(state)
-	var spans: Array[Array] = [] # [종류, 순번, 시작, 끝난 다음 날, 대폭풍 여부]
-	var nearest_wave: int = maxi(0, floori(float(day - first) / float(gap)))
-	for k: int in range(nearest_wave, nearest_wave + 2):
-		var wave_start: int = first + k * gap
-		if storm_start > 0 and wave_start + nights >= storm_start:
-			continue # 대폭풍과 겹치거나 바로 맞닿는 일반 한파는 최후의 대폭풍으로 통합한다
-		spans.append([COLD_WAVE, k + 1, wave_start, wave_start + nights, false])
+	var spans: Array[Array] = []
+	# 1막 봉우리: 초반 생존 검증 (10일 1차 떼 + 15일 1차 한파)
+	spans.append([HORDE, 1, 10, 10 + HORDE_DAYS, false])
+	spans.append([COLD_WAVE, 1, 15, 15 + COLD_NIGHTS, false])
+	# 2막 봉우리: 1차 이완기(계곡) 이후 급상승하는 중간 보스 구간
+	if target <= 40:
+		# 쉬움(35일): 19~22 안정기 -> 23~26 2차 떼 -> 27~30 2차 이완기 -> 31~34 대폭풍
+		spans.append([HORDE, 2, 23, 23 + HORDE_DAYS, false])
+	elif target <= 58:
+		# 보통(50일): 19~26 1차 계곡 -> 27~35 2차 대위기(떼+강한 한파) -> 36~45 2차 계곡 -> 46~49 대폭풍
+		spans.append([HORDE, 2, 27, 27 + HORDE_DAYS, false])
+		spans.append([COLD_WAVE, 2, 32, 32 + COLD_NIGHTS, false])
+	else:
+		# 하드코어(70일): 19~37 1차 계곡 -> 38~51 2차 대위기(떼+강한 한파+추가 떼) -> 52~65 2차 계곡 -> 66~69 대폭풍
+		spans.append([HORDE, 2, 38, 38 + HORDE_DAYS, false])
+		spans.append([COLD_WAVE, 2, 43, 43 + COLD_NIGHTS, false])
+		spans.append([HORDE, 3, 48, 48 + HORDE_DAYS, false])
+	# 3막 정점: 최후의 대폭풍 (마지막 4밤)
 	if storm_start > 0:
 		spans.append([COLD_WAVE, 99, storm_start, storm_start + FINAL_STORM_NIGHTS, true])
-	for index: int in range(maxi(1, day / interval - 2), day / interval + 2):
-		var start: int = get_horde_start(state, index, interval)
-		if storm_start > 0 and start >= storm_start:
-			continue # 대폭풍 기간에는 대폭풍 전용 복합 웨이브가 몰려온다
-		spans.append([HORDE, index, start, start + HORDE_DAYS, false])
+	return spans
+
+
+## 1막·2막 봉우리가 끝난 직후 LULL_DAYS일 동안 열리는 안정기(계곡) 시작일 목록
+static func get_lull_starts(state: Node) -> Array[int]:
+	if not uses_three_act_curve(state):
+		return []
+	var target: int = int(state.get("target_survival_days"))
+	var starts: Array[int] = [19] # 1막 봉우리(15~18) 직후
+	if target <= 40:
+		starts.append(27) # 쉬움 2막(23~26) 직후
+	elif target <= 58:
+		starts.append(36) # 보통 2막(32~35) 직후
+	else:
+		starts.append(52) # 하드코어 2막(48~51) 직후
+	return starts
+
+
+static func get_lull_days_left(state: Node, day: int) -> int:
+	if state == null or not uses_three_act_curve(state):
+		return 0
+	var target: int = int(state.get("target_survival_days"))
+	if day >= target or day < int(state.get("crisis_from_day")):
+		return 0
+	var active_crisis: Dictionary = get_crisis(state, day)
+	if not active_crisis.is_empty() and bool(active_crisis["active"]):
+		return 0
+	for start: int in get_lull_starts(state):
+		if day >= start and day < start + LULL_DAYS:
+			return start + LULL_DAYS - day
+	return 0
+
+
+static func is_lull_active(state: Node, day: int) -> bool:
+	return get_lull_days_left(state, day) > 0
+
+
+## 앞으로 count일(기본 7일)의 기상·위기 예보 띠를 계산한다 (프로스트펑크식 타임라인 UI용).
+static func get_week_forecast(state: Node, from_day: int = -1, count: int = 7) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	if state == null:
+		return entries
+	var cur_day: int = maxi(1, int(state.get("day")))
+	var start_day: int = cur_day if from_day < 0 else maxi(1, from_day)
+	var is_endless: bool = bool(state.call("is_endless_mode"))
+	var target: int = int(state.get("target_survival_days"))
+	var daily_drop: float = float(state.call("get_balance", "daily_temp_drop")) * float(state.call("_get_difficulty_int", "outdoor_drop_pct")) / 100.0 if state.has_method("_get_difficulty_int") else 0.5
+	var sim_base: float = float(state.get("outdoor_temp"))
+	for offset: int in range(count):
+		var d: int = start_day + offset
+		if not is_endless and target > 0 and d > target:
+			break
+		if offset > 0:
+			var prev_c: Dictionary = get_crisis(state, d - 1)
+			var curr_c: Dictionary = get_crisis(state, d)
+			var cold_ended: bool = bool(prev_c.get("active", false)) and prev_c.get("kind") == COLD_WAVE and (curr_c.is_empty() or not bool(curr_c.get("active", false)) or curr_c.get("kind") != COLD_WAVE)
+			sim_base = clampf(sim_base - daily_drop, -20.0, 40.0)
+			if cold_ended:
+				sim_base = maxf(sim_base, COLD_RECOVERY_TEMP)
+			if not is_endless and target > 0 and d >= target:
+				sim_base = maxf(sim_base, 20.0)
+		var is_sunrise: bool = not is_endless and target > 0 and d == target
+		var temp: float = 20.0 if is_sunrise else get_outdoor_temp(state, sim_base, d)
+		var crisis: Dictionary = get_crisis(state, d)
+		var kind: StringName = &"calm"
+		var has_wave: bool = false
+		if is_sunrise:
+			kind = &"sunrise"
+		elif not crisis.is_empty() and bool(crisis["active"]):
+			if bool(crisis.get("final_storm", false)):
+				kind = &"final_storm"
+				has_wave = not get_final_storm_horde_wave(state, d).is_empty()
+			else:
+				kind = crisis["kind"]
+		elif is_lull_active(state, d):
+			kind = &"lull"
+		entries.append({
+			"day": d,
+			"temp": snappedf(temp, 0.5),
+			"kind": kind,
+			"has_wave": has_wave,
+			"is_sunrise": is_sunrise,
+		})
+	return entries
+
+
+static func _find_crisis(state: Node, day: int, include_active: bool) -> Dictionary:
+	var upcoming: Dictionary = {}
+	var spans: Array[Array] = [] # [종류, 순번, 시작, 끝난 다음 날, 대폭풍 여부]
+	if uses_three_act_curve(state):
+		spans = get_three_act_spans(state)
+	else:
+		var interval: int = maxi(WARNING_DAYS + HORDE_DAYS, int(state.call("get_balance", "crisis_interval")))
+		var cold: Dictionary = get_cold_schedule(state)
+		var first: int = cold["first"]
+		var gap: int = cold["gap"]
+		var nights: int = cold["nights"]
+		var storm_start: int = get_final_storm_start(state)
+		var nearest_wave: int = maxi(0, floori(float(day - first) / float(gap)))
+		for k: int in range(nearest_wave, nearest_wave + 2):
+			var wave_start: int = first + k * gap
+			if storm_start > 0 and wave_start + nights >= storm_start:
+				continue
+			spans.append([COLD_WAVE, k + 1, wave_start, wave_start + nights, false])
+		if storm_start > 0:
+			spans.append([COLD_WAVE, 99, storm_start, storm_start + FINAL_STORM_NIGHTS, true])
+		for index: int in range(maxi(1, day / interval - 2), day / interval + 2):
+			var start: int = get_horde_start(state, index, interval)
+			if storm_start > 0 and start >= storm_start:
+				continue
+			spans.append([HORDE, index, start, start + HORDE_DAYS, false])
 	for span: Array in spans:
 		var start: int = span[2]
 		var end: int = span[3]
@@ -211,9 +343,14 @@ static func get_cold_rules(state: Node, day: int) -> Dictionary:
 static func _scale_cold_rules(state: Node, start: int) -> Dictionary:
 	var rules: Dictionary = COLD_WAVE_RULES[state.get("difficulty")]
 	var scale: float = float(state.call("get_balance", "coldwave_power_pct")) / 100.0
-	var next_start: int = start + int(get_cold_schedule(state)["gap"])
-	if not bool(state.call("is_endless_mode")) and next_start >= int(state.get("target_survival_days")):
-		scale *= float(state.call("get_balance", "coldwave_last_pct")) / 100.0
+	if uses_three_act_curve(state):
+		# 3막 곡선: 1막 한파(15일)는 기본 세기(100%), 2막 한파(32/43일)는 한 단계 더 강한 세기(coldwave_last_pct, 130%)
+		if start > COLD_FIRST_DAY:
+			scale *= float(state.call("get_balance", "coldwave_last_pct")) / 100.0
+	else:
+		var next_start: int = start + int(get_cold_schedule(state)["gap"])
+		if not bool(state.call("is_endless_mode")) and next_start >= int(state.get("target_survival_days")):
+			scale *= float(state.call("get_balance", "coldwave_last_pct")) / 100.0
 	return {"drop": float(rules["drop"]) * scale, "floor": float(rules["floor"]), "hp_loss": roundi(float(rules["hp_loss"]) * scale)}
 
 

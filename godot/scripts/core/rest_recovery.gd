@@ -15,10 +15,11 @@ const FACTOR_PCT: Dictionary = {
 	&"critical": 0,       # 감염 100
 	&"high_stress": 75,   # 정신력 30 이하
 	&"food_poisoning": 50,
+	&"lull": 120,         # 안정기(이완기): 수면 체력 회복 +20%
 }
 const FACTOR_LABELS: Dictionary = {
 	&"hunger": "허기 부족", &"thirst": "갈증 부족", &"hypothermia": "저체온증", &"hyperthermia": "고열", &"frostbite": "한파",
-	&"infected": "감염", &"worse": "감염", &"severe": "감염", &"critical": "감염", &"high_stress": "극심한 불안", &"food_poisoning": "식중독", &"bleeding": "출혈",
+	&"infected": "감염", &"worse": "감염", &"severe": "감염", &"critical": "감염", &"high_stress": "극심한 불안", &"food_poisoning": "식중독", &"bleeding": "출혈", &"lull": "안정기",
 }
 
 ## 쓰면 그날 밤 출혈로 체력이 줄지 않는 의약품과 그 활성 효과 ID

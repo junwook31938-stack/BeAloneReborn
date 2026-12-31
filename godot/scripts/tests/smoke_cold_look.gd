@@ -25,16 +25,10 @@ func _test_phases() -> void:
 	gs.reset_state(false)
 	for row: Array in [[&"easy", 4], [&"normal", 4], [&"hardcore", 4]]:
 		gs.set_difficulty(row[0])
-		var storm_start: int = CrisisSystem.get_final_storm_start(gs)
 		var cold_starts: Array[int] = []
-		for start: int in [15, 30, 45, 60]:
-			if start >= gs.target_survival_days:
-				continue
-			if storm_start > 0 and start + int(row[1]) >= storm_start:
-				continue
-			cold_starts.append(start)
-		if storm_start > 0:
-			cold_starts.append(storm_start)
+		for span: Array in CrisisSystem.get_three_act_spans(gs):
+			if span[0] == CrisisSystem.COLD_WAVE:
+				cold_starts.append(int(span[2]))
 		var starts: Array[int] = []
 		for day: int in range(1, gs.target_survival_days + 3):
 			gs.day = day
@@ -54,6 +48,17 @@ func _test_phases() -> void:
 			assert(loaded.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict())), false) and ColdLook.get_phase(loaded) == expected, "%d일차를 불러와도 같은 모습이어야 함" % day)
 			loaded.free()
 		assert(not starts.is_empty(), "한파가 한 번은 있어야 함")
+	# 3막 파도형 곡선(안정기·적 성장 계단·7일 기상 예보) 검증
+	gs.crisis_from_day = 0
+	gs.set_difficulty(&"normal")
+	gs.reset_state(false)
+	assert(CrisisSystem.is_lull_active(gs, 19) and CrisisSystem.is_lull_active(gs, 22) and not CrisisSystem.is_lull_active(gs, 23), "보통 1막 봉우리 직후 19~22일은 안정기여야 함")
+	assert(CrisisSystem.is_lull_active(gs, 36) and CrisisSystem.is_lull_active(gs, 39) and not CrisisSystem.is_lull_active(gs, 40), "보통 2막 봉우리 직후 36~39일은 안정기여야 함")
+	assert(CrisisSystem.get_crisis(gs, 20).is_empty(), "1차 이완기(20일차)에는 불필요한 좀비 떼가 없어야 함")
+	assert(is_equal_approx(gs.get_enemy_stat_multiplier("enemy_hp_pct", 10), 1.06) and is_equal_approx(gs.get_enemy_stat_multiplier("enemy_hp_pct", 25), 1.15) and is_equal_approx(gs.get_enemy_stat_multiplier("enemy_hp_pct", 45), 1.25), "보통 난이도 2막(25일)·3막(45일) 적 성장 계단 불일치")
+	gs.day = 44
+	var week_fc: Array[Dictionary] = CrisisSystem.get_week_forecast(gs, 44, 7)
+	assert(week_fc.size() == 7 and week_fc[2]["kind"] == &"final_storm" and week_fc[6]["kind"] == &"sunrise", "7일 기상·위기 예보가 대폭풍과 50일 해돋이를 포함해야 함: %s" % [week_fc])
 	# 최후의 대폭풍: 보통 46~49일차 계단식 기온(-12/-18/-24/-30), AP 체온하락 1.5배, 눈보라 시야 -1, 연료 유지, 복합 좀비 러시
 	gs.crisis_from_day = 0
 	gs.set_difficulty(&"normal")

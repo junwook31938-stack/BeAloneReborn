@@ -5742,11 +5742,10 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 					starts[day] = crisis["kind"]
 			before_crisis = crisis
 		var expected: Dictionary = {}
-		# 한파와 겹치는 30일, 60일의 떼는 한파가 끝난 다음 날로 밀린다
-		for row: Array in [[10, "H"], [15, "C"], [20, "H"], [30, "C"], [35, "H"], [40, "H"], [45, "C"], [50, "H"], [60, "C"], [65, "H"]]:
-			if row[0] < gs.target_survival_days:
-				expected[row[0]] = CrisisSystem.HORDE if row[1] == "H" else CrisisSystem.COLD_WAVE
-		assert(starts == expected, "%s 위기 일정 불일치: %s" % [difficulty, starts])
+		# 3막 파도형 곡선 일정: 1막 봉우리 -> 1차 계곡(안정기) -> 2막 높은 봉우리 -> 2차 계곡(안정기) -> 최후의 대폭풍
+		for span: Array in CrisisSystem.get_three_act_spans(gs):
+			expected[int(span[2])] = span[0]
+		assert(starts == expected, "%s 위기 일정 불일치: %s (기대 %s)" % [difficulty, starts, expected])
 
 	# 한파: 낮에 보이는 외기와 밤의 체온이 함께 내려가고, 대비하지 않은 밤에만 체력을 잃는다. 끝나면 원래 외기로 돌아온다
 	for row: Array in [[&"easy", 4, 5], [&"normal", 4, 8], [&"hardcore", 4, 12]]:

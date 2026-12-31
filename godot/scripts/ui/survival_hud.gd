@@ -2975,6 +2975,8 @@ func _pass_crisis_night(day: int) -> void:
 	_sync_horde_warning_arrow()
 	if not forecast.is_empty() and before_forecast.get("start", -1) != forecast["start"]:
 		_append_log("위기 예고", _format_crisis_line(forecast), COLOR_CAUTION)
+	if CrisisSystem.is_lull_active(_game_state, day) and not CrisisSystem.is_lull_active(_game_state, day - 1):
+		_append_log("안정기", _tr("ui.crisis.lull_log", "안정기 시작: %d일간 적 등장이 줄고 수면 회복이 올라갑니다", [CrisisSystem.get_lull_days_left(_game_state, day)]), COLOR_OK)
 
 
 ## 적 턴 직전에 좀비 떼의 방향을 정한다. 이때 숨어 있으면 떼가 방향을 잃는다.
@@ -3848,16 +3850,52 @@ func _build_day_popover() -> Dictionary:
 	var stories: PackedStringArray = _format_story_threads()
 	if not stories.is_empty():
 		sections.push_front([_tr("ui.story.title", "이어지는 이야기"), "\n".join(stories)])
+	var forecast_sec: Array = _build_week_forecast_section()
+	if not forecast_sec.is_empty():
+		sections.push_front(forecast_sec)
 	var split: int = 0 # 동료까지 있으면 한 줄로는 화면을 넘으므로 동료와 이야기를 왼쪽, 엔딩을 오른쪽에 둔다
 	if not CompanionSystem.get_members(_game_state).is_empty():
 		sections.push_front([_tr("ui.companion.title"), _format_companions()])
-		split = 1 if stories.is_empty() else 2
+		split = 1 if stories.is_empty() and forecast_sec.is_empty() else 2
 	return {
 		"icon": _get_hud_icon("icon_menu"), "title": _tr("ui.day.survived", "지금까지 %d일 생존", [day]),
 		"value": "%s · %s · 난이도 %s" % [_tr("ui.day.no_target", "목표 일수 없음") if is_endless else _tr("ui.day.left", "목표 %d일까지 %d일 남음", [target, maxi(0, target - day)]), _day_phase_label.text, _get_difficulty_label()],
 		"desc": _tr("ui.day.endless", "%d일째부터는 거점에서 밤을 보내면 엔딩을 봅니다.", [target]) if is_endless else "목표 일수까지 살아남으면 엔딩을 봅니다. 시간대는 남은 행동력에 따라 바뀝니다.",
 		"width": TRACES_POPOVER_WIDTH if split == 0 else DAY_POPOVER_WIDE_WIDTH, "sections": sections, "split": split,
 	}
+
+
+func _build_week_forecast_section() -> Array:
+	if _game_state == null:
+		return []
+	var rows: Array[Dictionary] = CrisisSystem.get_week_forecast(_game_state, int(_game_state.get("day")), 7)
+	if rows.is_empty():
+		return []
+	var lines: PackedStringArray = PackedStringArray()
+	for r: Dictionary in rows:
+		var d: int = int(r["day"])
+		var temp: float = float(r["temp"])
+		var kind: StringName = StringName(r["kind"])
+		var icon: String = "☀"
+		var label: String = _tr("ui.forecast.calm", "평온")
+		match kind:
+			&"lull":
+				icon = "🌿"
+				label = _tr("ui.forecast.lull", "안정기")
+			&"cold_wave":
+				icon = "❄"
+				label = _tr("ui.forecast.cold", "한파")
+			&"horde":
+				icon = "☠"
+				label = _tr("ui.forecast.horde", "좀비 떼")
+			&"final_storm":
+				icon = "❄"
+				label = _tr("ui.forecast.storm_wave", "대폭풍 · 좀비 러시") if bool(r["has_wave"]) else _tr("ui.forecast.storm", "최후의 대폭풍")
+			&"sunrise":
+				icon = "🌅"
+				label = _tr("ui.forecast.sunrise", "해돋이 (생존 달성)")
+		lines.append("%2d일  %5.1f℃  %s %s" % [d, temp, icon, label])
+	return [_tr("ui.forecast.title", "향후 7일 기상·위기 예보"), "\n".join(lines)]
 
 
 ## 아직 끝나지 않은 이야기. 찾아갈 곳이 정해졌으면 방향과 거리를 붙인다.
@@ -7493,10 +7531,15 @@ func _register_status_popovers() -> void:
 	if not style_b_clean_board_layout:
 		return
 	_register_popover_target("status:day", _day_phase_badge_panel, _build_day_popover)
-	_register_popover_target("status:temp", _top_temp_label, func() -> Dictionary: return {
-		"icon": _load_cached_item_texture("res://art/ui/icons/icon_debuff_hypothermia.png"), "title": "외기", "value": _top_temp_label.text,
-		"desc": "외기는 날마다 내려갑니다. 밤마다 외기에 따라 체온이 오르내리며, 따뜻한 옷·모닥불·거점·동굴이 추위를 막아 줍니다.",
-	})
+	_register_popover_target("status:temp", _top_temp_label, func() -> Dictionary:
+		var fc_sec: Array = _build_week_forecast_section()
+		return {
+			"icon": _load_cached_item_texture("res://art/ui/icons/icon_debuff_hypothermia.png"), "title": "외기", "value": _top_temp_label.text,
+			"desc": "외기는 날마다 내려갑니다. 밤마다 외기에 따라 체온이 오르내리며, 따뜻한 옷·모닥불·거점·동굴이 추위를 막아 줍니다.",
+			"width": TRACES_POPOVER_WIDTH,
+			"sections": [] if fc_sec.is_empty() else [fc_sec],
+		}
+	)
 	_register_popover_target("status:traces", _traces_box, _build_traces_popover)
 	_register_popover_target("status:threat", _threat_box, func() -> Dictionary:
 		var fc: Dictionary = get_current_threat_forecast()

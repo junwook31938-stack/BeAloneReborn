@@ -49,7 +49,7 @@ const DIFFICULTY_PRESETS: Dictionary = {
 	&"easy": {
 		"label": "쉬움", "max_ap": 5, "target_days": 35,
 		"vital_drain_pct": 60, "outdoor_drop_pct": 70, "traces_limit_pct": 120, "zero_ap_hp_penalty": 10,
-		"enemy_hp_pct": 70, "enemy_attack_pct": 70, "enemy_count_pct": 70, "enemy_growth": [], "surround_max": 0,
+		"enemy_hp_pct": 70, "enemy_attack_pct": 70, "enemy_count_pct": 70, "enemy_growth": [[22, 85]], "surround_max": 0,
 		"gear_drop_pct": 200, "gear_bonus": 1, "trade_rate_pct": 80,
 		"growth_max": 3, "combat_growth_max": 3, "vaccine_medicine": 3, "trust_goal": 7,
 		"sleep_hp": 5, "sleep_hp_per_ap": 3, "sleep_bleed": 5,
@@ -57,7 +57,7 @@ const DIFFICULTY_PRESETS: Dictionary = {
 	&"normal": {
 		"label": "보통", "max_ap": DEFAULT_MAX_AP, "target_days": DEFAULT_TARGET_SURVIVAL_DAYS,
 		"vital_drain_pct": 106, "outdoor_drop_pct": 105, "traces_limit_pct": 100, "zero_ap_hp_penalty": COMBAT_ZERO_AP_HP_PENALTY,
-		"enemy_hp_pct": 106, "enemy_attack_pct": 105, "enemy_count_pct": 100, "enemy_growth": [], "surround_max": 1,
+		"enemy_hp_pct": 106, "enemy_attack_pct": 105, "enemy_count_pct": 100, "enemy_growth": [[25, 115], [45, 125]], "surround_max": 1,
 		"gear_drop_pct": 100, "gear_bonus": 0, "trade_rate_pct": 100,
 		"growth_max": 3, "combat_growth_max": 3, "vaccine_medicine": 4, "trust_goal": 10,
 		"sleep_hp": 3, "sleep_hp_per_ap": 2, "sleep_bleed": 6,
@@ -467,6 +467,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.crisis.final_storm_end": "최후의 대폭풍이 걷히고 아침 해가 떠올랐습니다!",
 		"ui.campfire.fuel_kept": "대폭풍 밤: %s 1개를 투입해 모닥불을 유지했습니다",
 		"ui.campfire.fuel_out": "연료가 없어 대폭풍 속에 모닥불이 꺼졌습니다",
+		"ui.crisis.lull": "안정기 (%d일 남음)",
+		"ui.crisis.lull_desc": "고비를 넘긴 정비 구간입니다. 야간 적 스폰이 절반으로 줄고 수면 체력 회복이 +20% 오릅니다.",
+		"ui.crisis.lull_log": "안정기 시작: %d일간 적 등장이 줄고 수면 회복이 올라갑니다",
+		"ui.forecast.title": "향후 7일 기상·위기 예보",
+		"ui.forecast.calm": "평온",
+		"ui.forecast.lull": "안정기",
+		"ui.forecast.cold": "한파",
+		"ui.forecast.horde": "좀비 떼",
+		"ui.forecast.storm": "최후의 대폭풍",
+		"ui.forecast.storm_wave": "대폭풍 · 좀비 러시",
+		"ui.forecast.sunrise": "해돋이 (생존 달성)",
 		"ui.dev.daily_temp_drop": "하루 기온 하강(℃)",
 		"ui.dev.sleep_fire_temp": "모닥불 옆 잠의 체온 회복(℃)",
 		"ui.dev.starve_hp": "허기·갈증 0일 때 체력 감소",
@@ -1667,6 +1678,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.crisis.final_storm_end": "The Final Storm breaks as the sun rises!",
 		"ui.campfire.fuel_kept": "Final Storm: fed 1 %s to keep the campfire burning",
 		"ui.campfire.fuel_out": "Out of fuel — your campfire went out in the storm",
+		"ui.crisis.lull": "Calm Spell (%dd left)",
+		"ui.crisis.lull_desc": "Recovery window after a major crisis. Night spawns are halved and sleep HP recovery rises by +20%.",
+		"ui.crisis.lull_log": "Calm spell begins: fewer enemy spawns and +20% sleep healing for %d days",
+		"ui.forecast.title": "7-Day Weather & Crisis Forecast",
+		"ui.forecast.calm": "Clear",
+		"ui.forecast.lull": "Calm Spell",
+		"ui.forecast.cold": "Cold Wave",
+		"ui.forecast.horde": "Horde",
+		"ui.forecast.storm": "Final Storm",
+		"ui.forecast.storm_wave": "Storm + Horde",
+		"ui.forecast.sunrise": "Sunrise (Survival Goal)",
 		"ui.dev.daily_temp_drop": "Daily temperature drop (℃)",
 		"ui.dev.sleep_fire_temp": "Body temp gained sleeping by a fire (℃)",
 		"ui.dev.starve_hp": "HP lost at 0 hunger or thirst",
@@ -2867,6 +2889,17 @@ const I18N_TABLE: Dictionary = {
 		"ui.crisis.final_storm_end": "最終大嵐が晴れ、朝日が昇りました！",
 		"ui.campfire.fuel_kept": "最終大嵐: %sを1つ投入して焚き火を維持しました",
 		"ui.campfire.fuel_out": "燃料が足りず、嵐の中で焚き火が消えました",
+		"ui.crisis.lull": "安定期 (残り%d日)",
+		"ui.crisis.lull_desc": "危機を越えた整備期間です。夜間の敵出現が半減し、睡眠時の体力回復が+20%上がります。",
+		"ui.crisis.lull_log": "安定期開始: %d日間、敵の出現が減り睡眠回復が上がります",
+		"ui.forecast.title": "今後7日間の気象・危機予報",
+		"ui.forecast.calm": "平穏",
+		"ui.forecast.lull": "安定期",
+		"ui.forecast.cold": "寒波",
+		"ui.forecast.horde": "ゾンビの群れ",
+		"ui.forecast.storm": "最終大嵐",
+		"ui.forecast.storm_wave": "大嵐・襲撃",
+		"ui.forecast.sunrise": "日の出 (生存達成)",
 		"ui.dev.daily_temp_drop": "1日の気温低下(℃)",
 		"ui.dev.sleep_fire_temp": "焚き火横の睡眠の体温回復(℃)",
 		"ui.dev.starve_hp": "空腹・渇き0の時の体力減少",
@@ -4480,7 +4513,7 @@ func get_vital_penalty(reason: StringName) -> int:
 
 
 ## 하룻밤의 체력 변화 내역. 값은 밤사이 변화가 끝난 뒤의 상태이고, 출혈만 잠들 때의 체력으로 정한다.
-func _build_rest_report(ap: int, start_hp: int, at_hunger: int, at_thirst: int, at_temp: float, at_infection: int, frostbite: int) -> Dictionary:
+func _build_rest_report(ap: int, start_hp: int, at_hunger: int, at_thirst: int, at_temp: float, at_infection: int, frostbite: int, night_day: int = -1) -> Dictionary:
 	var factors: Array[StringName] = []
 	var losses: Array[Dictionary] = []
 	for id: StringName in compute_vital_threshold_hp_loss(at_hunger, at_thirst, at_temp)["reasons"]:
@@ -4498,6 +4531,9 @@ func _build_rest_report(ap: int, start_hp: int, at_hunger: int, at_thirst: int, 
 		factors.append(&"high_stress")
 	if has_food_poisoning():
 		factors.append(&"food_poisoning")
+	var check_day: int = day if night_day < 0 else night_day
+	if CrisisSystem.is_lull_active(self, check_day):
+		factors.append(&"lull")
 	if is_bleeding(start_hp) and not _has_effect(RestRecovery.BLEEDING_STOPPED_ID):
 		losses.append({"id": &"bleeding", "amount": _get_difficulty_int("sleep_bleed")})
 	return RestRecovery.build_report(ap, _get_difficulty_int("sleep_hp"), _get_difficulty_int("sleep_hp_per_ap"), factors, losses)
@@ -4514,7 +4550,7 @@ func preview_rest(camp: Dictionary = {}) -> Dictionary:
 	var next_temp: float = clampf(body_temp + get_overnight_body_temp_shift(day), MIN_BODY_TEMP, MAX_BODY_TEMP)
 	var frostbite: int = CrisisSystem.get_frostbite_loss(self, get_felt_temp(day), day)
 	camp_context = prev_camp
-	var report: Dictionary = _build_rest_report(current_ap, hp, next_hunger, next_thirst, next_temp, next_infection, frostbite)
+	var report: Dictionary = _build_rest_report(current_ap, hp, next_hunger, next_thirst, next_temp, next_infection, frostbite, day)
 	report["hp_delta"] = RestRecovery.get_next_hp(hp, max_hp, report) - hp
 	return report
 
@@ -4602,7 +4638,7 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 			hp = maxi(MIN_VITAL, hp - infection_loss)
 			died_of_infection = hp <= MIN_VITAL
 			vitals_dirty = true
-		last_rest_report = _build_rest_report(rest_ap, hp_before_night, hunger, thirst, body_temp, infection, last_frostbite_loss)
+		last_rest_report = _build_rest_report(rest_ap, hp_before_night, hunger, thirst, body_temp, infection, last_frostbite_loss, day - 1)
 		if hp > MIN_VITAL:
 			hp = RestRecovery.get_next_hp(hp_before_night, max_hp, last_rest_report)
 			vitals_dirty = true
@@ -6698,6 +6734,15 @@ func get_active_effects(context: Dictionary = {}) -> Array[Dictionary]:
 			"category": EFFECT_CATEGORY_DEBUFF,
 			"remaining_turns": -1,
 			"detail": CrisisSystem.describe(self, crisis),
+		})
+	var lull_left: int = CrisisSystem.get_lull_days_left(self, day)
+	if lull_left > 0:
+		buffs.append({
+			"id": "crisis_lull",
+			"label": translate_key("ui.crisis.lull", locale) % [lull_left],
+			"category": EFFECT_CATEGORY_BUFF,
+			"remaining_turns": -1,
+			"detail": translate_key("ui.crisis.lull_desc", locale),
 		})
 	merged.append_array(buffs)
 	merged.append_array(passives)
