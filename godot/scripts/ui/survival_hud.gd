@@ -885,6 +885,8 @@ var _combat_quick_item_flow: HFlowContainer = null
 var _combat_quick_item_open: bool = false
 var _combat_action_buttons_row: HBoxContainer = null
 var _combat_attack_button: Button = null
+var _combat_defend_button: Button = null
+var _combat_defend_sub_label: Label = null
 var _combat_use_item_button: Button = null
 var _combat_chip_box: HBoxContainer = null
 var _combat_focus_button: Button = null
@@ -1002,6 +1004,7 @@ var _pending_relics: Array[Dictionary] = [] # 다른 창이나 움직임이 끝�
 var _shown_relic: Dictionary = {}
 var _relic_glow_tween: Tween = null
 var _bag_blink_tween: Tween = null
+var _bag_close_blink_tween: Tween = null
 var _bag_over_notice: PanelContainer = null # 가방이 넘쳐 이동하지 못할 때 잠깐 뜨는 이유
 var _bag_over_notice_label: Label = null
 var _bag_over_notice_tween: Tween = null
@@ -3776,9 +3779,11 @@ func _format_ending_progress(id: StringName) -> String:
 		EndingSystem.ENDING_RESCUE:
 			if bool(progress["flare_sent"]):
 				return _tr("ui.ending.rescue.go", "대피 지점으로 이동: %s", [_format_target_direction("evac_coord")])
-			if bool(progress["radio_clue"]):
-				return _tr("ui.ending.rescue.flare", "무전 단서 확보. 야외에서 조명탄을 쏘아 신호를 보내세요")
-			return _tr("ui.ending.rescue.hint", "비상 무전 신호를 찾아보세요")
+			if EndingSystem.has_enough_radio_clues(_game_state):
+				var f_sent: int = int(progress.get("flares_sent", 0))
+				return _tr("ui.ending.rescue.flare_count", "무전 단서 확보. 야외에서 조명탄 신호 발사 (%d/%d)", [f_sent, EndingSystem.RESCUE_FLARE_GOAL])
+			var r_cnt: int = int(progress.get("radio_clues", 0))
+			return _tr("ui.ending.rescue.hint_count", "비상 무전 단서 수집 (%d/%d)", [r_cnt, EndingSystem.RESCUE_RADIO_GOAL])
 		EndingSystem.ENDING_SURVIVORS:
 			return _tr("ui.ending.survivors.progress", "생존자 무리와의 신뢰도 %d/%d", [int(progress["trust"]), EndingSystem.get_trust_goal(_game_state)])
 		EndingSystem.ENDING_SETTLEMENT:
@@ -5384,7 +5389,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 		_backpack_discard_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 
 	# 전투 · 적 도감 모달 버튼들은 720p 책 프레임 비율에 맞춰 정돈된 크기로 유지
-	for c_btn: Button in [_combat_attack_button, _combat_use_item_button, _combat_flee_button]:
+	for c_btn: Button in [_combat_attack_button, _combat_defend_button, _combat_use_item_button, _combat_flee_button]:
 		if c_btn != null and is_instance_valid(c_btn):
 			c_btn.custom_minimum_size = Vector2(1.0, COMBAT_ACTION_HEIGHT)
 			c_btn.add_theme_font_size_override("font_size", 23)
@@ -9138,6 +9143,8 @@ func _refresh_action_info() -> void:
 func _get_action_variant(action_id: String) -> String:
 	if action_id == "trap" and _is_on_own_trap():
 		return "trap_pick"
+	if action_id == "campfire" and _is_on_campfire():
+		return "warm_up"
 	return action_id
 
 
@@ -9860,9 +9867,8 @@ func _refresh_action_states(action_interactive: bool) -> void:
 	var on_campfire: bool = _is_on_campfire()
 	var special: StringName = _get_current_special()
 	# 채집·채수·모닥불은 늘 나온다. 씻기(trigger_wash)는 규칙만 남겨 두고 내지 않는다
-	for action_id: String in ["forage", "collect_water"]:
+	for action_id: String in ["forage", "collect_water", "campfire"]:
 		_set_action_shown(action_id, true)
-	_set_action_shown("campfire", not on_campfire)
 	_set_action_shown("cross", not crossing.is_empty())
 	for action_id: String in CAMPFIRE_ACTIONS:
 		_set_action_shown(action_id, on_campfire)
@@ -11873,6 +11879,7 @@ func _update_inventory_display(card_count: int, max_cards: int, is_over_limit: b
 		if (card_count >= max_cards) != is_bag_highlighted():
 			_bag_blink_tween = _set_button_blink(_backpack_button, card_count >= max_cards, _bag_blink_tween)
 		_bag_count_label.add_theme_color_override("font_color", COLOR_WARN if card_count > max_cards else UiThemeB.COLOR_INK)
+	_sync_bag_close_warning(card_count, max_cards)
 	if can_move:
 		_cards_label.add_theme_color_override("font_color", COLOR_TEXT)
 		_move_warning_label.text = "이동 가능 (%d장 이하)" % max_cards
@@ -12132,6 +12139,22 @@ func _find_sibling_hex_map_view() -> Node:
 
 func is_bag_highlighted() -> bool:
 	return _bag_blink_tween != null or _backpack_button.self_modulate == AP_SPENT_TINT
+
+
+func is_bag_close_highlighted() -> bool:
+	return _bag_close_blink_tween != null or (_bag_close_button != null and _bag_close_button.self_modulate == AP_SPENT_TINT)
+
+
+## 가방 창을 열었을 때도 한도 도달·초과 시 맵 화면의 가방 버튼과 동일하게 번쩍이며 경고한다.
+func _sync_bag_close_warning(card_count: int, max_cards: int) -> void:
+	if _bag_close_button == null or not is_instance_valid(_bag_close_button):
+		return
+	var should_blink: bool = card_count >= max_cards
+	if should_blink != is_bag_close_highlighted():
+		_bag_close_blink_tween = _set_button_blink(_bag_close_button, should_blink, _bag_close_blink_tween)
+	if not _bag_close_labels.is_empty():
+		_bag_close_labels[0].text = "%d/%d" % [card_count, max_cards]
+		_bag_close_labels[0].add_theme_color_override("font_color", COLOR_WARN if card_count > max_cards else UiThemeB.COLOR_INK)
 
 
 func _bind_game_state(state: Node) -> void:
@@ -16091,7 +16114,7 @@ func _play_combat_dice(dice: Dictionary) -> float:
 ## 보정 하나를 "근력 +2"처럼 적는다.
 func _format_combat_mod(mod: Dictionary) -> String:
 	var fallbacks: Dictionary = {
-		"base": "기본", "strength": "근력", "agility": "민첩", "attack": "공격력", "high_ground": "언덕", "first_shot": "첫 사격", "focus": "집중",
+		"base": "기본", "strength": "근력", "agility": "민첩", "attack": "공격력", "high_ground": "언덕", "first_shot": "첫 사격", "focus": "집중", "counter": "반격",
 		"heavy_weapon": "무거운 무기", "guard": "방어 태세", "pack": "무리", "surround": "포위", "heavy_strike": "강타", "bite": "물어뜯기", "foe_speed": "상대 속도", "retreat": "달아나는 중", "relic": "유물", "disguise": "썩은 냄새",
 	}
 	var key: String = str(mod["key"])
@@ -16404,7 +16427,7 @@ func get_backpack_action_preview() -> Dictionary:
 			"would_exceed_limit": card_count > card_limit,
 		}
 	var predicted_after_use: int = maxi(0, card_count - 1)
-	var is_wasted: bool = int((use_entry.get("effect", {}).get("delta", {}) as Dictionary).get("ap", 0)) > 0 and _get_current_ap() >= int(_game_state.get("max_ap")) # 행동력이 가득이면 아껴 둔다
+	var is_wasted: bool = false # 에너지 음료 등 AP 회복 아이템은 최대치를 넘어(예: 4/4->5/4) 사용할 수 있다
 	return {
 		"tab": BACKPACK_TAB_USE,
 		"ok": true,
@@ -16869,6 +16892,7 @@ func _ensure_backpack_modal() -> void:
 	_backpack_popup_panel = PanelContainer.new()
 	_backpack_popup_panel.name = "BackpackPopupPanel"
 	_backpack_popup_panel.custom_minimum_size = Vector2(maxf(960.0, float(m.get("backpack_width", BACKPACK_POPUP_WIDTH))), 0.0)
+	_backpack_popup_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_backpack_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_backpack_popup_panel.add_theme_stylebox_override("panel", UiV8Kit.create_wood_modal_style(Vector4(BACKPACK_FRAME_PAD_LEFT + 6.0, 14.0, 18.0, 18.0), UiV8Kit.PARCHMENT_WARM, true))
 	_backpack_modal_layer.add_child(_backpack_popup_panel)
@@ -17439,12 +17463,13 @@ func _layout_backpack() -> void:
 	if not is_compact:
 		_backpack_grid.columns = maxi(_backpack_grid.columns, floori(grid_w / 140.0))
 	_backpack_card_width = roundf(134.0 * k) if is_compact else clampf(floorf(grid_w / _backpack_grid.columns) - 7.0, 116.0, 150.0)
-	# 가로 화면은 상하 우드 프레임 여백(32px) + 하단 마진(12px)을 확보해 하단 테두리가 잘리지 않게 수납한다.
-	var max_body_h: float = maxf(340.0, vp_size.y - _backpack_modal_layer.offset_top - 58.0)
-	_backpack_two_col.custom_minimum_size.y = 0.0 if is_compact else minf(max_body_h, BACKPACK_BODY_MAX_HEIGHT)
-	var area_h: float = maxf(300.0, vp_size.y * 0.40) if is_compact else 200.0
+	# 가로/정사각형 화면 모두 상단 상태바 바로 아래부터 화면 하단까지 자연스럽게 채운다
+	var max_body_h: float = maxf(340.0, vp_size.y - _backpack_modal_layer.offset_top - 52.0)
+	_backpack_two_col.custom_minimum_size.y = 0.0 if is_compact else max_body_h
+	var area_h: float = maxf(300.0, vp_size.y * 0.40) if is_compact else maxf(240.0, max_body_h - 140.0)
 	var materials_h: float = roundf(BACKPACK_MATERIAL_WIDTH * ITEM_CARD_ASPECT) + 34.0
 	_backpack_scroll.custom_minimum_size = Vector2(0.0, maxf(136.0, area_h - materials_h) if is_craft else area_h)
+	_backpack_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_backpack_reliquary_box.custom_minimum_size = Vector2(0.0, area_h)
 	_backpack_preview_box.custom_minimum_size.x = 330.0 * k if is_compact else BACKPACK_DETAIL_WIDTH
 	var text_k: float = maxf(1.0, 1.6 * k) if is_compact else 1.0
@@ -17479,6 +17504,10 @@ func _refresh_backpack_modal() -> void:
 	_bag_close_labels[0].text = _bag_count_label.text
 	_bag_close_labels[1].text = _tr("ui.backpack.bag_close", "닫기")
 	_bag_close_button.tooltip_text = _bag_close_labels[1].text
+	if _game_state != null and is_instance_valid(_game_state):
+		var bag_cnt: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
+		var bag_max: int = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40
+		_sync_bag_close_warning(bag_cnt, bag_max)
 	_place_bag_close_button.call_deferred()
 	_update_locale_buttons()
 	var relic_count: int = (_game_state.call("get_relics") as Array).size() if (_game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_relics")) else 0
@@ -19053,7 +19082,10 @@ func _on_collect_water_pressed() -> void:
 func _on_campfire_pressed() -> void:
 	var res: Dictionary = trigger_use_campfire()
 	if bool(res.get("ok", false)):
-		_show_action_result_feedback(_get_action_name("campfire"), true, _tr("ui.action.campfire_done", "체온 %.1f→%.1f℃ (AP-%d)", [float(res.get("body_temp_before", 36.5)), float(res.get("body_temp_after", 36.5)), int(res.get("ap_cost", 1))]))
+		if not bool(res.get("placed", true)):
+			_show_action_result_feedback(_get_action_name("campfire"), true, _tr("ui.action.warm_up_done", "불멍: 정신력 +%d (AP-%d)", [int(res.get("sanity_gained", 0)), int(res.get("ap_cost", 1))]))
+		else:
+			_show_action_result_feedback(_get_action_name("campfire"), true, _tr("ui.action.campfire_done", "체온 %.1f→%.1f℃ (AP-%d)", [float(res.get("body_temp_before", 36.5)), float(res.get("body_temp_after", 36.5)), int(res.get("ap_cost", 1))]))
 	else:
 		_show_action_result_feedback(_get_action_name("campfire"), false, _format_survival_block_reason(StringName(res.get("reason", &""))))
 
@@ -19930,12 +19962,19 @@ func execute_manual_combat_action(action: StringName, options: Dictionary = {}) 
 		_append_log("전투", _tr("ui.combat.log_reroll", "행동력을 써서 다시 굴림"), COLOR_CAUTION)
 	if int(dice_d.get("player_die", 0)) > 0:
 		_play_sfx(&"sfx_dice_roll")
-	elif StringName(report["action"]) == &"use_item":
+	elif StringName(report["action"]) == &"use_item" or StringName(report["action"]) == &"defend":
 		_play_sfx(&"sfx_card_use")
 	var dice_summary: String = str(dice_d.get("summary", ""))
 	if not dice_summary.is_empty():
 		var act_color: Color = COLOR_OK if bool(dice_d.get("hit", false)) else COLOR_CAUTION
 		_append_log("전투", dice_summary, act_color)
+	for ev_v: Variant in report.get("events", []) as Array:
+		if ev_v is Dictionary and bool((ev_v as Dictionary).get("interrupted", false)):
+			var ev_d: Dictionary = ev_v as Dictionary
+			var foe_lbl: String = str(_active_combat_session.call("get_enemy_display_name", int(ev_d.get("target_index", 0))))
+			var intent_key: StringName = StringName(ev_d.get("interrupted_intent", &"heavy_strike"))
+			var intent_lbl: String = _tr("ui.combat.mod_" + String(intent_key), "강타" if intent_key == &"heavy_strike" else "물어뜯기")
+			_append_log("전투", _tr("ui.combat.log_interrupt", "%s의 %s 예고를 저지했습니다!", [foe_lbl, intent_lbl]), COLOR_OK)
 
 	# 주사위를 굴린 행동은 연출이 끝난 뒤에 전투 창을 새로 그린다. 그전에 그리면 맞기도 전에 적이 쓰러져 보인다.
 	# 적의 선공에 쓰러지면 내 주사위는 없지만 맞는 연출은 있다.
@@ -20920,6 +20959,11 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_attack_button.name = "CombatAttackButton"
 	UiThemeB.apply_button_theme(_combat_attack_button, &"menu_gold")
 	_apply_button_icon(_combat_attack_button, "res://art/ui/icons/icon_attack.png")
+	_combat_defend_button = _create_button("", _on_manual_combat_defend_pressed)
+	_bind_tr(_combat_defend_button, "ui.combat.defend", "방어 (버티기)")
+	_combat_defend_button.name = "CombatDefendButton"
+	UiThemeB.apply_button_theme(_combat_defend_button, &"menu_card")
+	_apply_button_icon(_combat_defend_button, "res://art/ui/icons/slot_armor.png")
 	_combat_use_item_button = _create_button("", _on_manual_combat_use_item_pressed)
 	_combat_use_item_button.name = "CombatUseItemButton"
 	UiThemeB.apply_button_theme(_combat_use_item_button, &"menu_card")
@@ -20929,17 +20973,19 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_flee_button.name = "CombatFleeButton"
 	UiThemeB.apply_button_theme(_combat_flee_button, &"menu_card")
 	_apply_button_icon(_combat_flee_button, "res://art/ui/icons/icon_flee.png")
-	for act_btn: Button in [_combat_attack_button, _combat_use_item_button, _combat_flee_button]:
+	for act_btn: Button in [_combat_attack_button, _combat_defend_button, _combat_use_item_button, _combat_flee_button]:
 		act_btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT # 하단 버튼처럼 왼쪽에 둬야 버튼 높이에 눌려 작아지지 않는다
 		UiV8Kit.apply_bevel_button(act_btn, &"gold" if act_btn == _combat_attack_button else &"cream", Vector4(16.0, 8.0, 14.0, 10.0))
-	for act_btn: Button in [_combat_attack_button, _combat_use_item_button, _combat_flee_button]:
+	for act_btn: Button in [_combat_attack_button, _combat_defend_button, _combat_use_item_button, _combat_flee_button]:
 		_combat_action_buttons_row.add_child(act_btn)
 
 	_combat_expected_dmg_label = _create_combat_strip_label("", 20, UiThemeB.COLOR_INK)
 	_combat_hit_chance_label = _create_combat_strip_label("", 20, COLOR_OK)
+	_combat_defend_sub_label = _create_combat_strip_label("", 20, UiThemeB.COLOR_INK)
 	_combat_item_sub_label = _create_combat_strip_label("", 20, UiThemeB.COLOR_INK)
 	_combat_flee_sub_label = _create_combat_strip_label("", 20, UiThemeB.COLOR_INK)
 	_add_action_detail(_combat_attack_button, [_combat_expected_dmg_label, _combat_hit_chance_label])
+	_add_action_detail(_combat_defend_button, [_combat_defend_sub_label])
 	_add_action_detail(_combat_use_item_button, [_combat_item_sub_label])
 	_add_action_detail(_combat_flee_button, [_combat_flee_sub_label])
 
@@ -21118,7 +21164,11 @@ func _build_enemy_slot(index: int, e: Dictionary, is_target: bool, finished: boo
 	gauge.set_value(int(e.get("hp", 0)), int(e.get("max_hp", 14)))
 	slot.add_child(gauge)
 
-	var intent: Label = _create_combat_strip_label(_format_combat_intent_label(StringName(e.get("next_intent", &"strike"))) if is_alive and not finished else "", 11, COLOR_CAUTION)
+	var is_interrupted: bool = bool(e.get("interrupted", false))
+	var intent_text: String = ""
+	if is_alive and not finished:
+		intent_text = _tr("ui.combat.interrupted", "예고 저지됨") if is_interrupted else _format_combat_intent_label(StringName(e.get("next_intent", &"strike")))
+	var intent: Label = _create_combat_strip_label(intent_text, 11, COLOR_OK if is_interrupted else COLOR_CAUTION)
 	if is_compact:
 		intent.tooltip_text = intent.text
 		intent.text = intent.text.get_slice("(", 0).get_slice("（", 0).strip_edges() if is_alive else _tr("ui.combat.defeated", "처치됨")
@@ -21287,6 +21337,8 @@ func _format_combat_log_event(event: Dictionary) -> Dictionary:
 		if bool(event["escaped"]):
 			return {"text": _tr("ui.combat.log_flee_ok", "나: 도주 성공 (%d 대 %d)", rolls), "color": COLOR_OK}
 		return {"text": _tr("ui.combat.log_flee_fail", "나: 도주 실패 (%d 대 %d)", rolls), "color": COLOR_WARN}
+	if event["action"] == &"defend":
+		return {"text": _tr("ui.combat.log_defend", "나: 방어 태세 (피해 -50%, 다음 공격 명중+1·피해+2)"), "color": COLOR_OK}
 	if event["action"] == &"splash":
 		return {"text": _tr("ui.combat.log_splash", "산탄 → %s: 피해 %d", [enemy_name, int(event["damage"])]), "color": COLOR_OK}
 	if not event.has("hit_die"):
@@ -21300,7 +21352,10 @@ func _format_combat_log_event(event: Dictionary) -> Dictionary:
 		return {"text": _tr("ui.combat.log_foe_hit", "%s → 나: 피해 %d (%d 대 %d)", [enemy_name, int(event["damage"])] + totals), "color": COLOR_WARN}
 	if int(event["target_hp"]) <= 0:
 		return {"text": _tr("ui.combat.log_my_kill", "나 → %s: 피해 %d, 처치 (%d 대 %d)", [enemy_name, int(event["damage"])] + totals), "color": COLOR_OK}
-	return {"text": _tr("ui.combat.log_my_hit", "나 → %s: 피해 %d (%d 대 %d)", [enemy_name, int(event["damage"])] + totals), "color": COLOR_OK}
+	var hit_line: String = _tr("ui.combat.log_my_hit", "나 → %s: 피해 %d (%d 대 %d)", [enemy_name, int(event["damage"])] + totals)
+	if bool(event.get("interrupted", false)):
+		hit_line += " · " + _tr("ui.combat.interrupted_badge", "예고 저지!")
+	return {"text": hit_line, "color": COLOR_OK}
 
 
 ## 결과판 맨 아래 한 줄: 쓴 아이템의 이름이나, 산탄처럼 여럿을 맞혔을 때의 합계. 적을 것이 없으면 비운다.
@@ -21339,7 +21394,10 @@ func _fill_combat_result(report: Dictionary) -> Dictionary:
 	var foe_indices: Array = range(events.size()).filter(func(i: int) -> bool: return events[i]["actor"] == &"enemy")
 	for i: int in range(events.size()):
 		var event: Dictionary = events[i] as Dictionary
-		if event["actor"] == &"player" and event["action"] != &"splash":
+		if event["actor"] == &"player" and event["action"] == &"defend":
+			rows[i] = _create_combat_strip_label(_tr("ui.combat.defend_result", "방어 태세 · 피해 -50% · 다음 공격 반격"), 20, COLOR_OK)
+			_combat_result_box.add_child(rows[i])
+		elif event["actor"] == &"player" and event["action"] != &"splash":
 			rows[i] = _create_attack_result(event)
 			_combat_result_box.add_child(rows[i])
 	if foe_indices.is_empty():
@@ -21403,6 +21461,8 @@ func _create_attack_result(event: Dictionary) -> Control:
 	box.add_child(_create_combat_strip_label(text, 26, COLOR_OK if is_success else COLOR_CAUTION))
 	if is_success and not is_flee:
 		box.add_child(_create_combat_strip_label(_format_damage_detail(event), 18, COLOR_MUTED))
+		if bool(event.get("interrupted", false)):
+			box.add_child(_create_combat_strip_label(_tr("ui.combat.interrupted_badge", "예고 저지!"), 18, COLOR_OK))
 	return box
 
 
@@ -21576,6 +21636,10 @@ func _refresh_manual_combat_ui() -> void:
 	_combat_attack_button.text = _tr("ui.combat.attack", "공격 (주사위)")
 	if GameStateScript.is_firearm(str(held_weapon.get("id", ""))):
 		_combat_attack_button.text += " · " + _format_durability(held_weapon)
+	if _combat_defend_button != null:
+		_combat_defend_button.text = _tr("ui.combat.defend", "방어 (버티기)")
+	if _combat_defend_sub_label != null:
+		_combat_defend_sub_label.text = _tr("ui.combat.defend_sub", "피해 -50% · 반격 +1/+2")
 	if _combat_flee_sub_label != null:
 		_combat_flee_sub_label.text = _tr("ui.combat.flee_sub", "성공률 %d%% (옆 칸으로 후퇴)", [flee_pct])
 		if bool(_active_combat_session.call("has_robber")) and int(_game_state.call("get_card_count")) > 0:
@@ -21639,6 +21703,8 @@ func _refresh_manual_combat_ui() -> void:
 		var only: Dictionary = usable_entries[0]
 		_combat_item_sub_label.text = "%s · %s" % [_get_item_display_name(only["card"], false), _tr("ui.combat.flee_bonus", "도주 +%d%%", [int(only["flee_pct"])]) if only.has("flee_pct") else _format_quick_item_effect_hint(only["effect"])]
 	_combat_attack_button.disabled = finished
+	if _combat_defend_button != null:
+		_combat_defend_button.disabled = finished
 	_combat_use_item_button.disabled = finished or (usable_count <= 0)
 	_combat_flee_button.disabled = finished
 	_refresh_combat_item_chips(finished)
@@ -21664,6 +21730,11 @@ func _refresh_manual_combat_ui() -> void:
 func _on_manual_combat_attack_pressed() -> void:
 	_combat_quick_item_open = false
 	execute_manual_combat_action(&"attack")
+
+
+func _on_manual_combat_defend_pressed() -> void:
+	_combat_quick_item_open = false
+	execute_manual_combat_action(&"defend")
 
 
 func _on_manual_combat_use_item_pressed() -> void:

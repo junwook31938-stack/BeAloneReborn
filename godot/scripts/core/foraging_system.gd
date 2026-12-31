@@ -109,6 +109,7 @@ static var _item_translations_registered: bool = false
 
 # 표면 오염도 상승 경로 (강가 '씻기'로 제거)
 const GameStateScript: GDScript = preload("res://scripts/core/game_state.gd")
+const CAMPFIRE_MIND_REST_SANITY: int = 12 # 모닥불 '불멍' 1회당 회복하는 정신력
 const PUMP_ITEM: String = "hand_pump"
 const WATER_COLLECT_INFECTION: int = 3
 const POI_FORAGE_INFECTION: Dictionary = {
@@ -2640,9 +2641,7 @@ func use_card_at(index: int, game_state_override: Node = null) -> Dictionary:
 	effect["delta"] = get_adjusted_delta(target_card, effect, state)
 	var delta: Dictionary = effect["delta"] as Dictionary
 	if int(delta.get("ap", 0)) > 0:
-		if int(state.get("current_ap")) >= int(state.get("max_ap")):
-			return {"ok": false, "reason": &"ap_full", "card": target_card, "effect": {}}
-		state.call("restore_ap", int(delta["ap"]))
+		state.call("restore_ap", int(delta["ap"]), true) # AP가 가득 차 있어도 초과 회복 허용 (예: 4/4 -> 5/4)
 	if int(delta.get("hp", 0)) > 0 and get_item_category(target_card) == ITEM_CATEGORY_MEDICINE and state.has_method("get_relic_effect"):
 		delta["hp"] = int(delta["hp"]) + int(state.call("get_relic_effect", "medicine_heal")) # 유물(구급대원 배지)
 	state.call(
@@ -3826,8 +3825,8 @@ func get_campfire_block_reason(game_state_override: Node = null, warm_ap_cost: i
 	var plan: Dictionary = get_campfire_plan(state, warm_ap_cost)
 	if str(plan["source"]).is_empty():
 		return &"missing_campfire"
-	if plan["source"] == "warm" and float(state.get("body_temp")) >= GameStateScript.CAMPFIRE_MAX_BODY_TEMP:
-		return &"body_warm"
+	if plan["source"] == "warm" and state.has_method("get_sanity") and int(state.call("get_sanity")) >= 100:
+		return &"sanity_full"
 	return &"" if bool(state.call("can_consume_ap", int(plan["ap_cost"]))) else &"insufficient_ap"
 
 
@@ -3856,6 +3855,7 @@ func use_campfire(
 	var plan: Dictionary = get_campfire_plan(state, warm_ap_cost)
 	var is_placing: bool = plan["source"] != "warm"
 	var warm_res: Dictionary = {}
+	var sanity_before: int = int(state.call("get_sanity")) if state.has_method("get_sanity") else 100
 	if not StringName(plan["recipe"]).is_empty():
 		var lit: Dictionary = craft_deterministic(plan["recipe"], state)
 		if not bool(lit["ok"]):
@@ -3868,14 +3868,22 @@ func use_campfire(
 			state.call("remove_card_by_id", "campfire")
 			warm_res = _light_campfire(state, temp_gain)
 		else:
-			warm_res = state.call("warm_body_temp", maxf(0.0, temp_gain)) as Dictionary
+			# 모닥불 '불멍': 체온 정상 유지 + 정신력 회복
+			var missing_t: float = maxf(0.0, GameStateScript.DEFAULT_BODY_TEMP - float(state.get("body_temp")))
+			warm_res = state.call("warm_body_temp", missing_t) as Dictionary
+			if state.has_method("apply_vital_deltas"):
+				state.call("apply_vital_deltas", 0, -CAMPFIRE_MIND_REST_SANITY, 0, 0)
+	var sanity_after: int = int(state.call("get_sanity")) if state.has_method("get_sanity") else sanity_before
 	return {
 		"placed": is_placing,
 		"source": plan["source"],
-		"ok": bool(warm_res.get("ok", false)),
+		"ok": bool(warm_res.get("ok", false)) or not is_placing,
 		"reason": &"",
 		"ap_cost": int(plan["ap_cost"]),
 		"body_temp_before": float(warm_res.get("body_temp_before", 36.5)),
 		"body_temp_after": float(warm_res.get("body_temp_after", 36.5)),
 		"temp_gained": float(warm_res.get("temp_gained", 0.0)),
+		"sanity_before": sanity_before,
+		"sanity_after": sanity_after,
+		"sanity_gained": maxi(0, sanity_after - sanity_before),
 	}

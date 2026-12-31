@@ -1296,6 +1296,7 @@ func _draw() -> void:
 		_draw_compact_legend(font)
 	_draw_horde_warning_arrow(origin)
 	_draw_compass_pins(origin)
+	_draw_quest_markers(origin, font)
 	last_draw_usec = Time.get_ticks_usec() - draw_start_usec
 
 
@@ -1345,6 +1346,66 @@ func _draw_compass_pins(origin: Vector2) -> void:
 		draw_colored_polygon(poly, brass_fill)
 		draw_polyline(_close_polygon(poly), brass_edge, 1.4, true)
 		draw_circle(base - dir_vec * 2.0, 3.0, brass_fill)
+
+
+## 퀘스트(이어지는 이야기·엔딩 단서·정찰 나침반 핀)로 알려준 목표 타일 좌표를 중복 없이 돌려준다.
+func get_quest_marker_coords() -> Array[Vector2i]:
+	var coords: Array[Vector2i] = []
+	if grid == null:
+		return coords
+	if _game_state != null and is_instance_valid(_game_state):
+		if _game_state.get("event_story") is Dictionary:
+			for thread: Dictionary in EventStory.get_threads(_game_state):
+				var tc: Variant = EventStory.get_thread_coord(thread)
+				if tc is Vector2i and not grid.get_active_event_id(tc as Vector2i).is_empty() and not coords.has(tc):
+					coords.append(tc as Vector2i)
+		var evac: Variant = EndingSystem.get_target_coord(_game_state, "evac_coord")
+		if evac is Vector2i and not coords.has(evac):
+			coords.append(evac as Vector2i)
+		var lab: Variant = EndingSystem.get_target_coord(_game_state, "lab_coord")
+		if lab is Vector2i and not coords.has(lab):
+			var lab_c: Vector2i = lab as Vector2i
+			if not grid.has_tile(lab_c) or grid.get_visit_count(lab_c) <= 0:
+				coords.append(lab_c)
+	if grid.has_method("get_compass_pins"):
+		for pin_v: Variant in grid.get_compass_pins():
+			if pin_v is Dictionary and (pin_v as Dictionary).get("coord", null) is Vector2i:
+				var pc: Vector2i = (pin_v as Dictionary)["coord"] as Vector2i
+				if not coords.has(pc):
+					coords.append(pc)
+	return coords
+
+
+## 퀘스트로 알려준 위치 위에 다가갈 때도 헷갈리지 않도록 황금 '?' 마커를 지속적으로 그린다.
+func _draw_quest_markers(origin: Vector2, font: Font) -> void:
+	var coords: Array[Vector2i] = get_quest_marker_coords()
+	if coords.is_empty():
+		return
+	var ring_col: Color = Color(0.96, 0.78, 0.24, 0.78)
+	var badge_bg: Color = Color(0.95, 0.74, 0.22, 0.96)
+	var badge_edge: Color = Color(0.24, 0.14, 0.06, 0.96)
+	var q_color: Color = Color(0.18, 0.10, 0.04, 1.0)
+	var badge_r: float = clampf(hex_size * 0.24, 11.0, 18.0)
+	var q_size: int = maxi(14, int(roundf(badge_r * 1.45)))
+	for coord: Vector2i in coords:
+		var center: Vector2 = origin + axial_to_view_pixel(coord, hex_size)
+		# 타일 위 은은한 황금 원형 강조 링
+		draw_arc(center, hex_size * 0.42, 0.0, TAU, 24, ring_col, 2.2, true)
+		# 타일 상단에 떠 있는 황금 '?' 핀 배지
+		var pin_center: Vector2 = center + Vector2(0.0, -hex_size * 0.48)
+		var tail: PackedVector2Array = PackedVector2Array([
+			pin_center + Vector2(-badge_r * 0.42, badge_r * 0.65),
+			pin_center + Vector2(badge_r * 0.42, badge_r * 0.65),
+			pin_center + Vector2(0.0, badge_r * 1.35),
+		])
+		draw_colored_polygon(tail, badge_bg)
+		draw_polyline(_close_polygon(tail), badge_edge, 1.5, true)
+		draw_circle(pin_center, badge_r, badge_bg)
+		draw_arc(pin_center, badge_r, 0.0, TAU, 24, badge_edge, 2.0, true)
+		if font != null:
+			var t_size: Vector2 = font.get_string_size("?", HORIZONTAL_ALIGNMENT_LEFT, -1.0, q_size)
+			var baseline: Vector2 = pin_center + Vector2(-t_size.x * 0.5, font.get_ascent(q_size) * 0.36)
+			draw_string(font, baseline, "?", HORIZONTAL_ALIGNMENT_LEFT, -1.0, q_size, q_color)
 
 
 ## 발치를 가리는 풀잎 몇 가닥

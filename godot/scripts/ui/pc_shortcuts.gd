@@ -102,7 +102,7 @@ func _press_end_turn() -> bool:
 
 ## 전투 버튼. 지금 보이지 않는 버튼이 있어도 번호는 바뀌지 않는다.
 func get_combat_buttons() -> Array[Button]:
-	return [_hud._combat_attack_button, _hud._combat_use_item_button, _hud._combat_flee_button, _hud._combat_focus_button, _hud._combat_reroll_button]
+	return [_hud._combat_attack_button, _hud._combat_defend_button, _hud._combat_use_item_button, _hud._combat_flee_button, _hud._combat_focus_button, _hud._combat_reroll_button]
 
 
 func _press_combat(slot: int) -> bool:

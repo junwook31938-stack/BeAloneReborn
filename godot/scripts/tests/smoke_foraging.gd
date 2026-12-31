@@ -291,11 +291,14 @@ func _initialize() -> void:
     assert(river_sys.use_campfire(gs)["source"] == "card" and gs.current_ap == 3 and gs.count_cards_by_id("campfire") == 0 and river_grid.has_tile_campfire(Vector2i.ZERO), "모닥불 카드는 AP 1로 설치해야 함")
     gs.set_body_temp(36.0)
 
-    # 카드가 없어도 불이 있는 칸이면 몸을 데운다. 충분히 따뜻하면 막는다
+    # 카드가 없어도 불이 있는 칸이면 불멍으로 정신력을 회복한다. 정신력이 가득하면 막는다
     gs.set_has_shelter(true)
+    gs.apply_vital_deltas(0, 30, 0, 0) # 정신력 70으로 낮춤
+    var sanity_before_fire: int = gs.get_sanity()
     var warm_res: Dictionary = river_sys.use_campfire(gs, 1, 1.5)
-    assert(bool(warm_res["ok"]) and not bool(warm_res["placed"]) and gs.current_ap == 2 and is_equal_approx(gs.body_temp, 37.0), "불이 있는 칸에서는 카드 없이 몸을 데워야 함")
-    assert(river_sys.use_campfire(gs, 1, 1.5)["reason"] == &"body_warm" and gs.current_ap == 2, "따뜻하면 AP를 쓰지 않아야 함")
+    assert(bool(warm_res["ok"]) and not bool(warm_res["placed"]) and gs.current_ap == 2 and gs.get_sanity() == sanity_before_fire + forage_script.CAMPFIRE_MIND_REST_SANITY, "불이 있는 칸에서는 불멍으로 정신력이 회복돼야 함")
+    gs.apply_vital_deltas(0, -100, 0, 0) # 정신력 100
+    assert(river_sys.use_campfire(gs, 1, 1.5)["reason"] == &"sanity_full" and gs.current_ap == 2, "정신력이 가득하면 AP를 쓰지 않아야 함")
 
     # 불은 머무는 동안 계속 타고, 저장해도 이어지고, 떠나면 꺼진다. 예전 세이브의 떠난 칸 불도 꺼진다
     river_grid.set_tile(Vector2i(-1, 0), &"plain", grid_script.VisibilityState.VISIBLE)

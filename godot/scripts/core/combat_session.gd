@@ -27,6 +27,8 @@ const ENTRY_AP_COST: int = 1
 const ACTION_AP_COST: int = 0
 const FOCUS_AP_COST: int = 1
 const FOCUS_BONUS: int = 2 # 공격이면 명중과 피해에, 도주면 도주 판정에 더한다
+const DEFEND_COUNTER_HIT_BONUS: int = 1 # 방어 후 다음 공격 1회 명중 보너스
+const DEFEND_COUNTER_DAMAGE_BONUS: int = 2 # 방어 후 다음 공격 1회 피해 보너스
 const REROLL_AP_COST: int = 1
 const ZERO_AP_HP_PENALTY: int = 20
 const DIE_SIDES: int = 6
@@ -314,8 +316,7 @@ static func get_enemy_intel_catalog(encountered_map: Dictionary = {}) -> Array[D
 
 
 static func get_available_actions() -> Array[StringName]:
-	# 시안 B 전투 UI 규격: DEFEND 제외, 3버튼만 노출
-	return [ACTION_ATTACK, ACTION_USE_ITEM, ACTION_FLEE]
+	return [ACTION_ATTACK, ACTION_DEFEND, ACTION_USE_ITEM, ACTION_FLEE]
 
 
 func set_forced_rolls(rolls: Array) -> void:
@@ -378,6 +379,14 @@ static func _get_win_rate(my_bonus: int, foe_bonus: int) -> float:
 
 func get_focus_bonus() -> int:
 	return int(player.get("focus_bonus", 0))
+
+
+func get_counter_hit_bonus() -> int:
+	return int(player.get("counter_hit_bonus", 0))
+
+
+func get_counter_damage_bonus() -> int:
+	return int(player.get("counter_damage_bonus", 0))
 
 
 ## 집중을 쓰면 얻는 보정
@@ -449,10 +458,12 @@ func get_attack_spec(target: Dictionary, weapon_bonus: int = -1) -> Dictionary:
 	var base_attack: int = int(player["attack"])
 	var strength: int = clampi(int(_game_state.call("get_effective_stat", "strength")), 0, base_attack) if _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_effective_stat") else base_attack - 1
 	var hit_penalty: int = int(player.get("hit_penalty", 0))
+	var counter_hit: int = get_counter_hit_bonus()
+	var counter_dmg_extra: int = maxi(0, get_counter_damage_bonus() - counter_hit)
 	var mods: Array[Dictionary] = _make_mods([
 		[&"base", base_attack - strength], [&"strength", strength], [&"weapon", weapon_value],
 		[&"high_ground", int(player.get("first_attack_bonus", 0))], [&"first_shot", int(player.get("first_shot_bonus", 0))],
-		[&"focus", get_focus_bonus()], [&"relic", get_relic_attack()], [&"heavy_weapon", -hit_penalty],
+		[&"focus", get_focus_bonus()], [&"counter", counter_hit], [&"relic", get_relic_attack()], [&"heavy_weapon", -hit_penalty],
 	])
 	for mod: Dictionary in mods:
 		if mod["key"] == &"weapon" and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_combat_weapon"):
@@ -460,7 +471,7 @@ func get_attack_spec(target: Dictionary, weapon_bonus: int = -1) -> Dictionary:
 	return {
 		"mods": mods,
 		"foe_mods": _make_mods([[&"agility", int(target["agility"])], [&"guard", 1 if is_guarding else 0]]),
-		"power": _sum_mods(mods) + hit_penalty, # 무거운 무기는 명중만 깎고 피해는 깎지 않는다
+		"power": _sum_mods(mods) + hit_penalty + counter_dmg_extra, # 무거운 무기는 명중만 깎고 피해는 깎지 않는다
 		"defense": int(target["defense"]) + (2 if is_guarding else 0),
 		"weapon_bonus": weapon_value,
 		"splash_pct": int(player.get("splash_pct", 0)),
@@ -474,7 +485,7 @@ func compute_hit_chance(target_index: int = -1) -> Dictionary:
 		return {"percent": 0, "attack_power": 0, "target_evade": 0, "weapon_bonus": 0, "hit_penalty": 0}
 	var target: Dictionary = enemies[idx]
 	var weapon_bonus: int = int(player.get("weapon_bonus", 0))
-	var attack_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + int(player.get("first_shot_bonus", 0)) + get_focus_bonus() + get_relic_attack() + weapon_bonus
+	var attack_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + int(player.get("first_shot_bonus", 0)) + get_focus_bonus() + get_counter_hit_bonus() + get_relic_attack() + weapon_bonus
 	var hit_penalty: int = int(player.get("hit_penalty", 0))
 	var guarding_bonus: int = 1 if StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD else 0
 	var target_evade: int = int(target.get("agility", 1)) + guarding_bonus
@@ -488,6 +499,7 @@ func compute_hit_chance(target_index: int = -1) -> Dictionary:
 		"first_attack_bonus": int(player.get("first_attack_bonus", 0)),
 		"first_shot_bonus": int(player.get("first_shot_bonus", 0)),
 		"focus_bonus": get_focus_bonus(),
+		"counter_hit_bonus": get_counter_hit_bonus(),
 		"target_index": idx,
 	}
 
@@ -523,13 +535,15 @@ func compute_expected_damage(target_index: int = -1) -> Dictionary:
 	var guarding: bool = StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE)) == DiceCombat.INTENT_GUARD
 	var weapon_bonus: int = int(player.get("weapon_bonus", 0))
 	var atk_power: int = int(player.get("attack", 3)) + int(player.get("first_attack_bonus", 0)) + int(player.get("first_shot_bonus", 0)) + get_focus_bonus() + get_relic_attack() + weapon_bonus
+	var dmg_power: int = atk_power + get_counter_damage_bonus()
+	var hit_power: int = atk_power + get_counter_hit_bonus()
 	var t_def: int = int(target.get("defense", 1)) + (2 if guarding else 0)
-	var min_dmg: int = maxi(1, 1 + atk_power - t_def)
-	var max_dmg: int = maxi(1, DIE_SIDES + atk_power - t_def)
+	var min_dmg: int = maxi(1, 1 + dmg_power - t_def)
+	var max_dmg: int = maxi(1, DIE_SIDES + dmg_power - t_def)
 	var avg_dmg: int = int(roundf(float(min_dmg + max_dmg) * 0.5))
 	var t_eva: int = int(target.get("agility", 1)) + (1 if guarding else 0)
 	# 적 평균 주사위(3.5 -> 4) 기준 명중 필요 눈금 힌트
-	var need_die: int = clampi(4 + t_eva - atk_power + int(player.get("hit_penalty", 0)), 1, DIE_SIDES)
+	var need_die: int = clampi(4 + t_eva - hit_power + int(player.get("hit_penalty", 0)), 1, DIE_SIDES)
 	return {
 		"min_dmg": min_dmg,
 		"max_dmg": max_dmg,
@@ -652,20 +666,12 @@ func execute_action(action: StringName, options: Dictionary = {}) -> Dictionary:
 			"turn": turn_count,
 		}
 
-	if norm_action == ACTION_DEFEND:
-		return {
-			"ok": false,
-			"reason": &"defend_disabled",
-			"outcome": outcome,
-			"turn": turn_count,
-		}
-
 	if norm_action == ACTION_FOCUS:
 		return _execute_focus_action()
 	if norm_action == ACTION_REROLL:
 		return _execute_reroll_action()
 
-	if norm_action != ACTION_ATTACK and norm_action != ACTION_USE_ITEM and norm_action != ACTION_FLEE:
+	if norm_action != ACTION_ATTACK and norm_action != ACTION_DEFEND and norm_action != ACTION_USE_ITEM and norm_action != ACTION_FLEE:
 		return {
 			"ok": false,
 			"reason": &"invalid_action",
@@ -703,6 +709,8 @@ func execute_action(action: StringName, options: Dictionary = {}) -> Dictionary:
 
 	if norm_action == ACTION_FLEE:
 		dice_snap = _resolve_flee(target, events)
+	elif norm_action == ACTION_DEFEND:
+		dice_snap = _resolve_defend_turn(events)
 	else:
 		var weapon_bonus: int = maxi(0, int(options.get("weapon_bonus", player.get("weapon_bonus", 0))))
 		dice_snap = _resolve_attack_turn(target, weapon_bonus, events)
@@ -714,6 +722,7 @@ func execute_action(action: StringName, options: Dictionary = {}) -> Dictionary:
 		for e: Dictionary in enemies:
 			if bool(e.get("alive", false)):
 				e["next_intent"] = _pick_enemy_intent(StringName(e.get("id", "")))
+				e.erase("interrupted")
 		_retarget_if_dead()
 
 	last_dice_snapshot = dice_snap.duplicate(true)
@@ -949,16 +958,41 @@ func _consume_action_ap_or_hp() -> Dictionary:
 	return {"ap_spent": ap_spent, "hp_penalty": hp_penalty}
 
 
+func _resolve_defend_turn(events: Array[Dictionary]) -> Dictionary:
+	player["guarding"] = true
+	events.append({
+		"actor": &"player",
+		"action": ACTION_DEFEND,
+		"damage_cut_pct": 50,
+		"counter_hit": DEFEND_COUNTER_HIT_BONUS,
+		"counter_damage": DEFEND_COUNTER_DAMAGE_BONUS,
+	})
+	_resolve_alive_enemies_counter(events)
+	player["guarding"] = false
+	if int(player["hp"]) > 0:
+		player["counter_hit_bonus"] = DEFEND_COUNTER_HIT_BONUS
+		player["counter_damage_bonus"] = DEFEND_COUNTER_DAMAGE_BONUS
+	return {
+		"action": ACTION_DEFEND,
+		"hit": true,
+		"player_die": 0,
+		"enemy_die": 0,
+		"damage_die": 0,
+		"damage": 0,
+		"summary": "방어 태세: 이번 턴 피해 -50%%, 다음 공격 명중+%d·피해+%d" % [DEFEND_COUNTER_HIT_BONUS, DEFEND_COUNTER_DAMAGE_BONUS],
+	}
+
+
 func _resolve_attack_turn(target: Dictionary, weapon_bonus: int, events: Array[Dictionary]) -> Dictionary:
 	var player_first: bool = int(player.get("agility", 2)) >= int(target.get("agility", 1))
 	var p_snap: Dictionary = {}
 	if player_first:
-		p_snap = _do_player_attack(target, weapon_bonus, events)
+		p_snap = _do_player_attack(target, weapon_bonus, events, true)
 		_resolve_alive_enemies_counter(events)
 	else:
 		_resolve_alive_enemies_counter(events)
 		if int(player["hp"]) > 0:
-			p_snap = _do_player_attack(target, weapon_bonus, events)
+			p_snap = _do_player_attack(target, weapon_bonus, events, false)
 		else:
 			p_snap = {
 				"action": ACTION_ATTACK,
@@ -972,13 +1006,15 @@ func _resolve_attack_turn(target: Dictionary, weapon_bonus: int, events: Array[D
 	return p_snap
 
 
-func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dictionary]) -> Dictionary:
+func _do_player_attack(target: Dictionary, weapon_bonus: int, events: Array[Dictionary], can_interrupt: bool = true) -> Dictionary:
 	var spec: Dictionary = get_attack_spec(target, weapon_bonus)
 	player["first_shot_bonus"] = 0
 	player["first_attack_bonus"] = 0 # 언덕을 먼저 차지한 이점은 첫 공격 한 번뿐이다
 	player["focus_bonus"] = 0
+	player["counter_hit_bonus"] = 0
+	player["counter_damage_bonus"] = 0
 	var target_index: int = selected_target_index
-	var snap: Dictionary = _roll_player_attack(target, target_index, spec, events)
+	var snap: Dictionary = _roll_player_attack(target, target_index, spec, events, false, can_interrupt)
 	_resolve_companions(target_index, events)
 	if not bool(snap["hit"]) and int(target["hp"]) > 0: # 동료가 쓰러뜨렸으면 다시 굴릴 것이 없다
 		_failed_roll = {"action": ACTION_ATTACK, "target_index": target_index, "spec": spec}
@@ -998,7 +1034,7 @@ func _resolve_companions(target_index: int, events: Array[Dictionary]) -> void:
 		events.append({"actor": &"companion", "action": &"assist", "companion": hit["id"], "target_index": index, "target_name": str(target.get("name", "적")), "hit": true, "damage": int(hit["damage"]), "target_hp": int(target["hp"])})
 
 
-func _roll_player_attack(target: Dictionary, target_index: int, spec: Dictionary, events: Array[Dictionary], is_reroll: bool = false) -> Dictionary:
+func _roll_player_attack(target: Dictionary, target_index: int, spec: Dictionary, events: Array[Dictionary], is_reroll: bool = false, can_interrupt: bool = true) -> Dictionary:
 	var hit_die: int = _roll_die()
 	var evade_die: int = _roll_die()
 	var hit_power: int = _sum_mods(spec["mods"])
@@ -1008,12 +1044,21 @@ func _roll_player_attack(target: Dictionary, target_index: int, spec: Dictionary
 	var hit: bool = atk_total >= eva_total
 	var dmg_die: int = 0
 	var dmg: int = 0
+	var interrupted: bool = false
+	var interrupted_intent: StringName = &""
 	if hit:
 		dmg_die = _roll_die()
 		dmg = maxi(1, dmg_die + int(spec["power"]) - int(spec["defense"]))
 		target["hp"] = maxi(0, int(target["hp"]) - dmg)
 		if int(target["hp"]) <= 0:
 			target["alive"] = false
+		elif can_interrupt:
+			var prev_intent: StringName = StringName(target.get("next_intent", DiceCombat.INTENT_STRIKE))
+			if prev_intent == DiceCombat.INTENT_HEAVY_STRIKE or prev_intent == DiceCombat.INTENT_BITE:
+				target["next_intent"] = DiceCombat.INTENT_STRIKE
+				target["interrupted"] = true
+				interrupted = true
+				interrupted_intent = prev_intent
 
 	var ev: Dictionary = {
 		"actor": &"player",
@@ -1032,6 +1077,8 @@ func _roll_player_attack(target: Dictionary, target_index: int, spec: Dictionary
 		"foe_mods": spec["foe_mods"],
 		"power": int(spec["power"]),
 		"defense": int(spec["defense"]),
+		"interrupted": interrupted,
+		"interrupted_intent": interrupted_intent,
 	}
 	events.append(ev)
 
@@ -1194,9 +1241,12 @@ func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int 
 		var hit: bool = atk_total >= eva_total
 		var dmg_die: int = 0
 		var dmg: int = 0
+		var is_guarded: bool = bool(player.get("guarding", false))
 		if hit:
 			dmg_die = _roll_die()
 			dmg = maxi(1, dmg_die + foe_attack + dmg_bonus - int(player["defense"]))
+			if is_guarded:
+				dmg = maxi(1, dmg / 2)
 			player["hp"] = maxi(0, int(player["hp"]) - dmg)
 			_vital_deltas["stress"] = int(_vital_deltas["stress"]) + int(e.get("stress_on_hit", 5)) + str_bonus
 			_wear_gear(&"wear_armor")
@@ -1209,6 +1259,7 @@ func _resolve_alive_enemies_counter(events: Array[Dictionary], extra_evade: int 
 			"enemy_name": str(e.get("name", "적")),
 			"action": intent,
 			"hit": hit,
+			"guarded": is_guarded,
 			"hit_die": hit_die,
 			"evade_die": eva_die,
 			"attack_total": atk_total,

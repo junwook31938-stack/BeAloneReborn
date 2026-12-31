@@ -1601,13 +1601,14 @@ func _initialize() -> void:
 	assert(bool(fail_res.get("ok", false)) and bool(fail_res.get("check_failed", false)) and bool(fail_res.get("combat_transitioned", false)), "이벤트 판정 실패 시 수동 전투로 전환되어야 함")
 	assert(hud_b2.is_manual_combat_active() and hud_b2._combat_session_layer.visible, "이벤트 실패 후 수동 전투 모달이 활성화되어야 함")
 
-	# 2) 수동 전투 UI: DEFEND 제외 3버튼, 적 말 타겟팅, 명중률·주사위 바, AP 1 / AP 0 HP -20
+	# 2) 수동 전투 UI: 4버튼(공격/방어/아이템/도주), 적 말 타겟팅, 명중률·주사위 바, AP 1 / AP 0 HP -20
 	assert(
-		hud_b2._combat_action_buttons_row.get_child_count() == 3
+		hud_b2._combat_action_buttons_row.get_child_count() == 4
 		and hud_b2._combat_attack_button.text.begins_with("공격")
+		and hud_b2._combat_defend_button.text.begins_with("방어")
 		and hud_b2._combat_use_item_button.text.begins_with("아이템 사용")
 		and hud_b2._combat_flee_button.text.begins_with("도주"),
-		"수동 전투 UI는 DEFEND 제외 ATTACK / USE ITEM / FLEE 3버튼만 제공해야 함"
+		"수동 전투 UI는 ATTACK / DEFEND / USE ITEM / FLEE 4버튼을 제공해야 함"
 	)
 	assert(hud_b2._combat_target_buttons.size() == 2 and hud_b2.select_combat_target(1), "적 말 2체 타겟팅 및 #1 전환 실패")
 	assert(hud_b2._combat_target_buttons[1].text.begins_with("▶") and hud_b2._combat_hit_chance_label.text.contains("%"), "선택 타겟 강조 및 명중률 표기 불일치")
@@ -1875,7 +1876,7 @@ func _initialize() -> void:
 		{"preset": &"zombie", "hp": 12, "max_hp": 12, "apply_day_scaling": false},
 		{"preset": &"raider", "hp": 14, "max_hp": 14, "apply_day_scaling": false},
 	], false, "3단계 아레나 테스트", 303), "3단계 수동 전투 시작 실패")
-	assert(hud_b3._combat_action_buttons_row.get_child_count() == 3, "3단계에서도 전투 3버튼 규격(DEFEND 제외)이 유지되어야 함")
+	assert(hud_b3._combat_action_buttons_row.get_child_count() == 4, "전투 4버튼(공격/방어/아이템/도주) 규격이 유지되어야 함")
 	assert(hud_b3._combat_hp_value_label.text == "65/100" and is_equal_approx(hud_b3._combat_hp_gauge.get_ratio(), 0.65) and hud_b3._combat_ap_value_label.text.ends_with("/%d" % gs_b3.max_ap), "아레나 좌측 생존자의 체력 막대와 행동력 표시 누락")
 	assert(hud_b3._combat_attack_button.is_ancestor_of(hud_b3._combat_expected_dmg_label) and hud_b3._combat_expected_dmg_label.text.begins_with("예상 피해") and hud_b3._combat_attack_button.is_ancestor_of(hud_b3._combat_hit_chance_label) and hud_b3._combat_use_item_button.is_ancestor_of(hud_b3._combat_item_sub_label) and hud_b3._combat_flee_button.is_ancestor_of(hud_b3._combat_flee_sub_label), "행동 내용은 각 버튼 안에 보여야 함")
 	assert(hud_b3._combat_turn_order_label != null and hud_b3._combat_turn_order_label.text.contains("턴 순서:"), "최하단 턴 순서 바 표시 누락")
@@ -2091,7 +2092,7 @@ func _initialize() -> void:
 	var cf_use_res: Dictionary = hud_loop.trigger_use_campfire()
 	assert(bool(cf_use_res.get("ok", false)) and grid_loop.has_tile_campfire(Vector2i.ZERO), "모닥불 사용 시 현재 타일에 has_campfire=true가 설치되어야 함")
 	assert(gs_loop.count_cards_by_id("campfire") == 0 , "설치하면 카드가 없어져야 함")
-	assert(not hud_loop.is_action_shown("campfire") and hud_loop._cook_meat_button.visible and hud_loop._cook_meat_button.disabled, "불이 있는 칸에서는 불쬐기가 숨겨지고 요리 행동이 나와야 함")
+	assert(hud_loop._get_action_name("campfire") == "불멍" and hud_loop._cook_meat_button.visible and hud_loop._cook_meat_button.disabled, "불이 있는 칸에서는 불멍과 요리 행동이 나와야 함")
 	gs_loop.add_card({"id": "raw_meat"})
 	gs_loop.set_body_temp(37.0)
 	hud_loop.refresh_from_state()
@@ -4372,12 +4373,17 @@ func _test_endings(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.add_card({"id": "signal_flare"})
 	hud.trigger_use_card(0)
 	assert(not gs.ending_progress["flare_sent"], "무전 단서 없이 쏜 조명탄은 구조 신호가 아니어야 함")
-	gs.add_card({"id": "radio_clue"})
-	gs.remove_card_at(0)
+	for _rc: int in range(ending.RESCUE_RADIO_GOAL):
+		gs.add_card({"id": "radio_clue"})
+		gs.remove_card_at(gs.get_card_count() - 1)
+	assert(ending.has_enough_radio_clues(gs), "무전 단서 3장을 모으면 구조 신호 단계가 열려야 함")
+	gs.add_card({"id": "signal_flare"})
+	hud.trigger_use_card(0)
+	assert(not gs.ending_progress["flare_sent"] and int(gs.ending_progress["flares_sent"]) == 1, "조명탄 1회차로는 아직 대피 지점이 열리지 않아야 함")
 	gs.add_card({"id": "signal_flare"})
 	hud.trigger_use_card(0)
 	var evac: Variant = ending.get_target_coord(gs, "evac_coord")
-	assert(gs.ending_progress["flare_sent"] and evac is Vector2i and grid.is_passable(evac), "단서가 있으면 조명탄으로 대피 지점이 정해져야 함")
+	assert(gs.ending_progress["flare_sent"] and evac is Vector2i and grid.is_passable(evac), "무전 단서 3장 + 조명탄 2회 발사 시 대피 지점이 정해져야 함")
 	assert(ending.evaluate(gs, Vector2i.ZERO) == &"", "대피 지점에 닿기 전에는 엔딩이 아니어야 함")
 	var saved: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
 	var copy = gs_script.new()
@@ -7839,7 +7845,7 @@ func _test_day_popover(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.day = 12
 	gs.target_survival_days = 40
 	hud.refresh_from_state()
-	assert(EndingSystem.get_clue_progress(gs, &"rescue") == Vector2i(0, 2) and EndingSystem.get_clue_progress(gs, &"survivors") == Vector2i(0, EndingSystem.get_trust_goal(gs)), "처음에는 단서가 없어야 함")
+	assert(EndingSystem.get_clue_progress(gs, &"rescue") == Vector2i(0, EndingSystem.RESCUE_RADIO_GOAL + EndingSystem.RESCUE_FLARE_GOAL) and EndingSystem.get_clue_progress(gs, &"survivors") == Vector2i(0, EndingSystem.get_trust_goal(gs)), "처음에는 단서가 없어야 함")
 	var vaccine_need: int = 1 + EndingSystem.LAB_ITEMS.size() + int(gs.get_vaccine_medicine_kinds())
 	assert(EndingSystem.get_clue_progress(gs, &"vaccine") == Vector2i(0, vaccine_need), "백신 단서의 수는 실제 재료 조건과 같아야 함")
 	gs.ending_progress["radio_clue"] = true
@@ -7854,7 +7860,7 @@ func _test_day_popover(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud.toggle_info_popover("status:day"), "날짜를 누르면 설명창이 열려야 함")
 	assert(hud._popover_title_label.text == "지금까지 12일 생존" and hud._popover_value_label.text.contains("목표 40일까지 28일 남음"), "생존 일수와 남은 일수 불일치: %s" % hud._popover_value_label.text)
 	var shown: String = _get_label_texts(hud._popover_layer)
-	for expected: String in ["군인 구출 · 단서 1/2", "생존자 팀 합류 · 단서 3/10", "백신 개발 · 단서 3/%d" % vaccine_need]:
+	for expected: String in ["군인 구출 · 단서 3/5", "생존자 팀 합류 · 단서 3/10", "백신 개발 · 단서 3/%d" % vaccine_need]:
 		assert(shown.contains(expected), "단서가 보여야 함: %s / %s" % [expected, shown])
 	hud.close_info_popover()
 	assert(hud.open_ending_panel(), "메뉴의 엔딩 단서 창이 열려야 함")
@@ -8034,21 +8040,20 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud.select_backpack_card(1) and hud._backpack_action_button.text == "모닥불 설치" and hud._backpack_action_token == null and not hud._backpack_action_button.disabled, "가방의 성냥으로도 피울 수 있어야 함: %s" % hud._backpack_action_button.text)
 	assert(bool(hud.trigger_backpack_primary_action()["ok"]) and grid.has_tile_campfire(grid.player_coord) and gs.get_card_count() == 0, "성냥과 나뭇가지를 쓰고 불을 피워야 함")
 
-	# 에너지 음료: AP가 가득이면 막고, 아니면 1 회복. 펌프: AP 없이 물을 뜨고 세 번 쓰면 없어진다
+	# 에너지 음료: AP가 가득 차 있어도 초과 회복(4/4 -> 5/4) 가능. 펌프: 깨끗한 생수 획득 후 세 번 쓰면 없어진다
 	gs.reset_state(false)
 	gs.add_card({"id": "energy_drink"}, true)
-	assert(forage.use_card_at(0, gs)["reason"] == &"ap_full" and gs.get_card_count() == 1, "가득 찼을 때 버리지 않아야 함")
-	assert(hud.select_backpack_card(0) and hud._backpack_action_button.disabled and hud._backpack_preview_body_label.text.contains("행동력이 가득함"), "가방에서 이유를 보여야 함")
-	gs.current_ap = 0
-	assert(bool(forage.use_card_at(0, gs)["ok"]) and gs.current_ap == 1 and gs.get_card_count() == 0, "행동력 1을 되찾아야 함")
+	var ap_before_drink: int = gs.current_ap
+	assert(hud.select_backpack_card(0) and not hud._backpack_action_button.disabled, "AP가 가득해도 가방에서 에너지 음료를 쓸 수 있어야 함")
+	assert(bool(forage.use_card_at(0, gs)["ok"]) and gs.current_ap == ap_before_drink + 1 and gs.get_card_count() == 0, "AP가 가득 차 있어도 초과 회복(4/4->5/4)돼야 함")
 	hud.close_backpack_modal()
 	grid.set_tile(Vector2i(1, 0), &"river", 1)
 	gs.current_ap = 0
 	gs.add_card({"id": "hand_pump", "durability": 3}, true)
 	for i: int in range(3):
 		gs.add_card({"id": "empty_bottle"}, true)
-		assert(hud._get_action_ap_cost("collect_water") == 0 and bool(forage.collect_polluted_water(grid.player_coord, gs)["ok"]), "펌프로 AP 없이 떠야 함")
-	assert(gs.count_cards_by_id("hand_pump") == 0 and gs.count_cards_by_id("polluted_water") == 3 and hud._get_action_ap_cost("collect_water") == 1, "세 번 쓰면 망가져야 함")
+		assert(hud._get_action_ap_cost("collect_water") == 0 and bool(forage.collect_polluted_water(grid.player_coord, gs)["ok"]), "펌프로 AP 없이 생수를 떠야 함")
+	assert(gs.count_cards_by_id("hand_pump") == 0 and gs.count_cards_by_id("water_bottle") == 3 and hud._get_action_ap_cost("collect_water") == 0, "세 번 쓰면 망가지고 기본 채수도 AP 0이어야 함")
 
 	# 행동력을 주는 이벤트. 최대치를 넘지 않는다
 	gs.current_ap = 1
@@ -9126,5 +9131,21 @@ func _test_horde_dir_and_scout_save(gs_script: GDScript, hud_script: GDScript) -
 	assert(not bool(hud.import_save_json("{broken").get("ok", false)), "손상된 JSON 복원은 거절돼야 함")
 	gs.day = 1
 	assert(bool(hud.import_save_json(exported_json).get("ok", false)) and gs.day == 9, "세이브 JSON 복원으로 일차가 복구돼야 함")
+	# 퀘스트 위치 '?' 지속 마커 수집 확인 (정찰 핀 + 이어지는 이야기 + 대피 지점)
+	var q_coords: Array[Vector2i] = hud._hex_map_view.get_quest_marker_coords()
+	assert(q_coords.has(Vector2i(5, 0)), "정찰 핀 좌표가 퀘스트 '?' 마커에 포함돼야 함")
+	grid.set_tile(Vector2i(2, 1), &"plain", HexGrid.VisibilityState.EXPLORED)
+	grid.set_tile_event(Vector2i(2, 1), &"stranger_hideout")
+	gs.event_story["threads"].append({"next": "stranger_hideout", "day": 1, "coord": [2, 1]})
+	assert(hud._hex_map_view.get_quest_marker_coords().has(Vector2i(2, 1)), "이어지는 이야기 좌표가 퀘스트 '?' 마커에 포함돼야 함")
+	# 가방 창 열었을 때도 한도 초과 시 가방 닫기 버튼 번쩍임·경고색 동기화 확인
+	hud.open_backpack_modal()
+	hud.fill_to_over_limit()
+	assert(hud.is_bag_highlighted() and hud.is_bag_close_highlighted(), "가방 창이 열려 있을 때도 한도 초과 시 가방 버튼이 번쩍여야 함")
+	assert(hud._bag_close_labels[0].get_theme_color("font_color") == hud.COLOR_WARN, "한도 초과 시 가방 창 숫자도 빨간 경고색이어야 함")
+	gs.clear_cards()
+	hud.refresh_from_state()
+	assert(not hud.is_bag_highlighted() and not hud.is_bag_close_highlighted(), "가방 정리 후에는 번쩍임이 꺼져야 함")
+	hud.close_backpack_modal()
 	_free_board(board)
 	print("[PASS] next_horde_dir·정찰 핀·scouted 세이브 왕복 및 구 세이브 폴백")

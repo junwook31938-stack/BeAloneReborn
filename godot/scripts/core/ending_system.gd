@@ -22,6 +22,8 @@ const ENDING_TITLES: Dictionary = {
 const HIDDEN_ENDINGS: Array[StringName] = [ENDING_HULK]
 const HIDDEN_HINT_ITEM: String = "mutation_sample" # 숨은 엔딩의 힌트를 여는 아이템. 여기만 바꾸면 획득 판정과 저장이 함께 바뀐다
 const RESCUE_STEPS: Array[String] = ["radio_clue", "flare_sent"] # 대피 지점에 가기 전에 마쳐야 하는 일
+const RESCUE_RADIO_GOAL: int = 3 # 군인 구출: 무전 단서 3장 수집 필요
+const RESCUE_FLARE_GOAL: int = 2 # 무전 단서 확보 후 조명탄 신호 2회 발사 시 대피 지점 확정
 
 # 생존자 팀 합류의 난이도. 필요한 신뢰도는 GameState.DIFFICULTY_PRESETS의 trust_goal이고, 모두 관리자 화면에서 바꿀 수 있다.
 # 보통(50일)에서 만날 때마다 함께 수색하면 40일 무렵, 식량만 나누면 목표 기간이 끝날 무렵에 채워지도록 맞췄다.
@@ -68,7 +70,7 @@ const STORY_EVENTS: Dictionary = {
 
 static func make_default_progress() -> Dictionary:
 	var progress: Dictionary = {
-		"radio_clue": false, "flare_sent": false, "evac_coord": [],
+		"radio_clue": false, "radio_clues": 0, "flare_sent": false, "flares_sent": 0, "evac_coord": [],
 		"trust": 0, "survivor_day": 0,
 		"lab_clue": false, "lab_coord": [], "vaccine_made": false,
 		"mutations": 0,
@@ -82,15 +84,43 @@ static func normalize_progress(raw: Variant) -> Dictionary:
 	var progress: Dictionary = make_default_progress()
 	if not (raw is Dictionary):
 		return progress
+	var src: Dictionary = raw as Dictionary
 	for key: String in progress:
-		var value: Variant = (raw as Dictionary).get(key, null)
+		var value: Variant = src.get(key, null)
 		if progress[key] is bool and value is bool:
 			progress[key] = value
 		elif progress[key] is int and (value is int or value is float):
 			progress[key] = maxi(0, int(value))
 		elif progress[key] is Array and value is Array and (value as Array).size() == 2:
 			progress[key] = [int(value[0]), int(value[1])]
+	# 구버전 세이브 하위 호환: bool만 있던 세이브는 해당 단계 완료로 환산한다
+	if not src.has("radio_clues") and bool(progress["radio_clue"]):
+		progress["radio_clues"] = RESCUE_RADIO_GOAL
+	if not src.has("flares_sent") and bool(progress["flare_sent"]):
+		progress["flares_sent"] = RESCUE_FLARE_GOAL
+	if int(progress["radio_clues"]) >= RESCUE_RADIO_GOAL:
+		progress["radio_clue"] = true
+	if int(progress["flares_sent"]) >= RESCUE_FLARE_GOAL:
+		progress["flare_sent"] = true
 	return progress
+
+
+## 무전 단서를 얻을 때마다 진행도를 올린다. 3장을 모으면 조명탄 구조 신호 단계가 열린다.
+static func record_radio_clue(state: Node) -> int:
+	if state == null or not (state.get("ending_progress") is Dictionary):
+		return 0
+	var progress: Dictionary = state.get("ending_progress")
+	progress["radio_clues"] = mini(RESCUE_RADIO_GOAL, int(progress.get("radio_clues", 0)) + 1)
+	if int(progress["radio_clues"]) >= RESCUE_RADIO_GOAL:
+		progress["radio_clue"] = true
+	return int(progress["radio_clues"])
+
+
+static func has_enough_radio_clues(state: Node) -> bool:
+	if state == null or not (state.get("ending_progress") is Dictionary):
+		return false
+	var progress: Dictionary = state.get("ending_progress")
+	return bool(progress.get("radio_clue", false)) or int(progress.get("radio_clues", 0)) >= RESCUE_RADIO_GOAL
 
 
 static func get_trust_goal(state: Node) -> int:
@@ -152,7 +182,9 @@ static func get_clue_progress(state: Node, id: StringName) -> Vector2i:
 	var progress: Dictionary = state.get("ending_progress")
 	match id:
 		ENDING_RESCUE:
-			return Vector2i(RESCUE_STEPS.filter(func(step: String) -> bool: return bool(progress[step])).size(), RESCUE_STEPS.size())
+			var r_cnt: int = RESCUE_RADIO_GOAL if bool(progress.get("radio_clue", false)) else mini(RESCUE_RADIO_GOAL, int(progress.get("radio_clues", 0)))
+			var f_cnt: int = RESCUE_FLARE_GOAL if bool(progress.get("flare_sent", false)) else mini(RESCUE_FLARE_GOAL, int(progress.get("flares_sent", 0)))
+			return Vector2i(r_cnt + f_cnt, RESCUE_RADIO_GOAL + RESCUE_FLARE_GOAL)
 		ENDING_SURVIVORS:
 			var goal: int = get_trust_goal(state)
 			return Vector2i(mini(int(progress["trust"]), goal), goal)
@@ -166,10 +198,15 @@ static func get_clue_progress(state: Node, id: StringName) -> Vector2i:
 	return Vector2i.ZERO
 
 
-## 무전 단서를 얻은 뒤 야외에서 조명탄을 쏘면 대피 지점이 정해진다. 성공하면 좌표, 아니면 null.
+## 무전 단서 3장을 모두 모은 뒤 야외에서 조명탄 신호를 2회 보내면 대피 지점이 확정된다.
+## 대피 지점이 확정되면 좌표(Vector2i), 아직 1회차 신호이거나 조건 미달이면 null.
 static func send_rescue_signal(state: Node, grid: HexGrid) -> Variant:
 	var progress: Dictionary = state.get("ending_progress")
-	if not bool(progress["radio_clue"]) or bool(progress["flare_sent"]):
+	if not has_enough_radio_clues(state) or bool(progress["flare_sent"]):
+		return null
+	var sent: int = int(progress.get("flares_sent", 0)) + 1
+	progress["flares_sent"] = mini(RESCUE_FLARE_GOAL, sent)
+	if sent < RESCUE_FLARE_GOAL:
 		return null
 	var target: Variant = grid.find_walkable_target(grid.player_coord, EVAC_DISTANCE.x, EVAC_DISTANCE.y, "evac")
 	if target is Vector2i:

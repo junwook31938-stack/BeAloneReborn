@@ -336,12 +336,12 @@ func _initialize() -> void:
 	assert(session_script != null, "combat_session.gd 로드 실패")
 	var avail_acts: Array = session_script.get_available_actions()
 	assert(
-		avail_acts.size() == 3
+		avail_acts.size() == 4
 		and avail_acts.has(&"attack")
+		and avail_acts.has(&"defend")
 		and avail_acts.has(&"use_item")
-		and avail_acts.has(&"flee")
-		and not avail_acts.has(&"defend"),
-		"CombatSession 가용 액션은 ATTACK / USE ITEM / FLEE 3종만 제공하며 DEFEND는 제외되어야 함"
+		and avail_acts.has(&"flee"),
+		"CombatSession 가용 액션은 ATTACK / DEFEND / USE ITEM / FLEE 4종이어야 함"
 	)
 
 	gs.reset_state(false)
@@ -356,9 +356,31 @@ func _initialize() -> void:
 		gs,
 		2026
 	)
-	# DEFEND 시도 거절 확인
-	var def_rej: Dictionary = sess.execute_action(&"defend")
-	assert(not bool(def_rej.get("ok", true)) and def_rej.get("reason", &"") == &"defend_disabled", "CombatSession.execute_action(&'defend')는 defend_disabled로 거절되어야 함")
+	# DEFEND(방어/버티기): 받는 피해 50% 감소 + 다음 공격 반격 보너스(명중+1, 피해+2)
+	var def_sess = session_script.new(
+		{"hp": 80, "max_hp": 80, "attack": 4, "defense": 0, "agility": 4, "weapon_bonus": 0},
+		[{"preset": &"zombie", "hp": 25, "max_hp": 25, "attack": 6, "defense": 0, "agility": 1, "apply_day_scaling": false}],
+		null,
+		2027
+	)
+	def_sess.enemies[0]["next_intent"] = &"heavy_strike"
+	def_sess.set_forced_rolls([6, 1, 6]) # 적 명중(6+6-1 vs 1+4), 피해 주사위 6 -> 원피해 6+6+2=14 -> 방어 50% = 7
+	var def_rep: Dictionary = def_sess.execute_action(&"defend")
+	assert(bool(def_rep.get("ok", false)) and int(def_sess.player["hp"]) == 73, "방어 시 받는 피해가 50%% 감소해야 함 (기대 HP 73, 실제 %d)" % int(def_sess.player["hp"]))
+	assert(def_sess.get_counter_hit_bonus() == 1 and def_sess.get_counter_damage_bonus() == 2, "방어 후 다음 공격 반격 보너스(명중+1, 피해+2) 부여 누락")
+	var exp_with_counter: Dictionary = def_sess.compute_expected_damage(0)
+	assert(int(exp_with_counter["min_dmg"]) == 7 and int(exp_with_counter["max_dmg"]) == 12, "예상 피해에 반격 +2가 반영되어야 함: %s" % [exp_with_counter])
+
+	# 예고 저지: 선공 명중 시 강타/물어뜯기 예고 취소(일반 공격으로 하향)
+	def_sess.enemies[0]["next_intent"] = &"heavy_strike"
+	def_sess.set_forced_rolls([6, 1, 2, 1, 6]) # 플레이어 명중(강타 저지) -> 적 반격 빗나감
+	var int_rep: Dictionary = def_sess.execute_action(&"attack")
+	assert(bool(int_rep.get("ok", false)), "예고 저지 공격 실패")
+	var p_evs: Array = (int_rep["events"] as Array).filter(func(e: Dictionary) -> bool: return e["actor"] == &"player")
+	var e_evs: Array = (int_rep["events"] as Array).filter(func(e: Dictionary) -> bool: return e["actor"] == &"enemy")
+	assert(not p_evs.is_empty() and bool(p_evs[0].get("interrupted", false)) and p_evs[0].get("interrupted_intent", &"") == &"heavy_strike", "강타 예고 중인 적 명중 시 저지 플래그가 기록되어야 함")
+	assert(not e_evs.is_empty() and e_evs[0].get("action", &"") == &"strike", "저지된 적은 이번 턴에 강타 대신 일반 공격으로 행동해야 함: %s" % [e_evs])
+	assert(def_sess.get_counter_hit_bonus() == 0 and def_sess.get_counter_damage_bonus() == 0, "공격 후 반격 보너스가 소비되어야 함")
 
 	# 다중 적 말 타겟팅 & 2d6 명중률·예상 피해·턴 순서 확인 (좀비 민첩1 vs 약탈자 민첩3)
 	var hit_z: int = int(sess.compute_hit_chance(0).get("percent", -1))
