@@ -637,6 +637,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.deep_search": "심층 수색",
 		"ui.action.scout": "정찰",
 		"ui.action.scout_done": "%s 방향 약 %d칸에서 %s 발견",
+		"ui.action.scout_forest_done": "숲 정찰 완료: 이 칸에서 시야 2칸 확보 (AP-%d)",
 		"ui.action.deep_search_done": "카드 %d장 발견 (AP-%d)",
 		"ui.action.radio": "통신탑 가동",
 		"ui.action.radio_done": "주변이 보입니다 (AP-%d)",
@@ -1411,7 +1412,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.overtime": "체력을 내고 행동력 1을 더 얻습니다. 행동력이 남아 있어도 쓸 수 있습니다. 이어서 쓸수록 체력이 더 많이 듭니다.",
 		"ui.action.desc.trade": "이 칸에 있는 사람과 물건을 바꿉니다.",
 		"ui.action.desc.deep_search": "건물 안을 샅샅이 뒤져 물건을 많이 얻습니다. 한 곳에서 한 번만 할 수 있고 소리가 납니다.",
-		"ui.action.desc.scout": "언덕이나 전망대에서 반경 4~12칸 안의 미발견 주요 지점 방향을 찾아 나침반에 표시합니다. 한 칸에서 한 번만 할 수 있습니다.",
+		"ui.action.desc.scout": "언덕·전망대에서 주요 지점 방향을 찾거나, 숲에서 정찰해 현재 타일의 시야를 2칸으로 넓힙니다.",
 		"ui.action.desc.radio": "통신탑을 켜 멀리까지 지도를 밝힙니다. 한 번만 쓸 수 있고 소리가 납니다.",
 		"ui.action.desc.research": "연구소에서 백신을 만듭니다. 재료가 모자라도 눌러서 무엇이 필요한지 볼 수 있습니다.",
 		"ui.action.desc.research.pc": "연구소에서 백신을 만듭니다. 재료가 모자라도 클릭해서 무엇이 필요한지 볼 수 있습니다.",
@@ -1810,6 +1811,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.deep_search": "Deep Search",
 		"ui.action.scout": "Scout",
 		"ui.action.scout_done": "To the %s, about %d tiles: %s",
+		"ui.action.scout_forest_done": "Forest scouted: vision extended to 2 tiles here (AP-%d)",
 		"ui.action.deep_search_done": "Found %d cards (AP-%d)",
 		"ui.action.radio": "Use Radio Tower",
 		"ui.action.radio_done": "The area is revealed (AP-%d)",
@@ -2584,7 +2586,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.overtime": "Spend HP to gain 1 extra AP, even if you still have AP left. Each use in a row costs more HP.",
 		"ui.action.desc.trade": "Swap items with the people on this tile.",
 		"ui.action.desc.deep_search": "Search the whole building for many items. It works once per place and makes noise.",
-		"ui.action.desc.scout": "From a hill or lookout, pinpoint an undiscovered landmark 4-12 tiles away on your compass. Once per tile.",
+		"ui.action.desc.scout": "Pinpoint a landmark from a hill or lookout, or scout a forest tile to extend vision to 2 tiles while here.",
 		"ui.action.desc.radio": "Switch on the tower to reveal a wide area of the map. It works once and makes noise.",
 		"ui.action.desc.research": "Work on a vaccine in the lab. You can open it to see what is missing even without the materials.",
 		"ui.action.desc.research.pc": "Work on a vaccine in the lab. Click to see what is missing even without the materials.",
@@ -2983,6 +2985,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.deep_search": "徹底捜索",
 		"ui.action.scout": "偵察",
 		"ui.action.scout_done": "%sへ約%dマスに%sを確認",
+		"ui.action.scout_forest_done": "森を偵察完了：このマスで視界2マスを確保（AP-%d）",
 		"ui.action.deep_search_done": "カード%d枚を発見 (AP-%d)",
 		"ui.action.radio": "通信塔を起動",
 		"ui.action.radio_done": "周囲が見えます (AP-%d)",
@@ -3757,7 +3760,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.overtime": "体力を払って行動力を1増やします。行動力が残っていても使えます。続けて使うほど消費体力が増えます。",
 		"ui.action.desc.trade": "このマスにいる人と物を交換します。",
 		"ui.action.desc.deep_search": "建物の中をくまなく探して多くの物資を得ます。一か所で一度だけでき、音が出ます。",
-		"ui.action.desc.scout": "丘や展望台から半径4〜12マス以内の未発見の重要地点の方角を探し、コンパスに表示します。1マスにつき1回のみ可能です。",
+		"ui.action.desc.scout": "丘や展望台で重要地点の方角を探すか、森を偵察してこのマスでの視界を2マスに広げます。",
 		"ui.action.desc.radio": "通信塔を起動して地図を広く明かします。一度だけ使え、音が出ます。",
 		"ui.action.desc.research": "研究所でワクチンを作ります。材料が足りなくても、開いて何が必要か確かめられます。",
 		"ui.action.desc.research.pc": "研究所でワクチンを作ります。材料が足りなくても、開いて何が必要か確かめられます。",
@@ -4477,6 +4480,11 @@ func advance_day(emit_ap_on_day_start: bool = true) -> int:
 	last_frostbite_loss = CrisisSystem.get_frostbite_loss(self, get_felt_temp(day - 1), day - 1)
 	camp_context = {} # 잠자리 정보는 그 밤에만 쓴다
 	var next_outdoor: float = clampf(outdoor_temp - get_balance("daily_temp_drop") * float(_get_difficulty_int("outdoor_drop_pct")) / 100.0, MIN_OUTDOOR_TEMP, MAX_OUTDOOR_TEMP)
+	var prev_crisis_for_temp: Dictionary = CrisisSystem.get_crisis(self, day - 1)
+	var curr_crisis_for_temp: Dictionary = CrisisSystem.get_crisis(self, day)
+	var cold_just_ended: bool = bool(prev_crisis_for_temp.get("active", false)) and prev_crisis_for_temp.get("kind") == CrisisSystem.COLD_WAVE and (curr_crisis_for_temp.is_empty() or not bool(curr_crisis_for_temp.get("active", false)) or curr_crisis_for_temp.get("kind") != CrisisSystem.COLD_WAVE)
+	if cold_just_ended:
+		next_outdoor = maxf(next_outdoor, CrisisSystem.COLD_RECOVERY_TEMP)
 	next_outdoor = maxf(next_outdoor, _get_thaw_temp())
 	if not is_equal_approx(next_outdoor, outdoor_temp):
 		outdoor_temp = next_outdoor
@@ -4570,9 +4578,9 @@ func get_felt_temp(at_day: int = day) -> float:
 
 
 func get_overnight_body_temp_shift(at_day: int = day) -> float:
-	# 모닥불 옆에서 자면 추위와 상관없이 체온이 오른다. 적어도 한파에 행동력 1로 잃는 만큼은 채운다
-	if bool(camp_context.get("campfire", false)) and body_temp <= DEFAULT_BODY_TEMP:
-		return minf(maxf(get_balance("sleep_fire_temp"), get_balance("cold_ap_drop")), DEFAULT_BODY_TEMP - body_temp)
+	# 모닥불 옆에서 자면 추위와 상관없이 밤새 체온이 감소하지 않는다.
+	if bool(camp_context.get("campfire", false)):
+		return maxf(0.0, DEFAULT_BODY_TEMP - body_temp)
 	var felt: float = get_felt_temp(at_day)
 	for row: Array in BODY_TEMP_DROP_TABLE:
 		if felt < float(row[0]):

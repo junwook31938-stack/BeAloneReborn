@@ -52,6 +52,16 @@ func _test_phases() -> void:
 		gs.day = day
 		assert(ColdLook.get_phase(gs) == ColdLook.Phase.NONE, "건너뛴 한파에는 눈이 오지 않아야 함")
 	assert(ColdLook.get_phase(null) == ColdLook.Phase.NONE, "상태가 없으면 평소 모습이어야 함")
+	# 한파 종료 다음 날 기온 15℃ 회복 및 세이브 왕복 확인
+	gs.crisis_from_day = 0
+	gs.set_difficulty(&"normal")
+	gs.day = 18 # 한파 마지막 날(15~18)
+	gs.outdoor_temp = 2.0
+	gs.advance_day() # 19일차: 한파 종료
+	assert(is_equal_approx(gs.outdoor_temp, CrisisSystem.COLD_RECOVERY_TEMP), "한파 종료 다음 날 기준 기온은 15℃로 회복돼야 함: %.1f" % gs.outdoor_temp)
+	var saved_temp: Node = _gs_script.new()
+	assert(saved_temp.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict())), false) and is_equal_approx(saved_temp.outdoor_temp, CrisisSystem.COLD_RECOVERY_TEMP), "회복된 기온 15℃가 세이브 왕복 후에도 유지돼야 함")
+	saved_temp.free()
 	gs.free()
 	print("[PASS] 한파 단계 계산과 저장 왕복")
 

@@ -16,6 +16,7 @@ const COLD_GAP_DAYS: int = 15
 const COLD_NIGHTS: int = 4
 const COLD_POWER_PCT: int = 100 # 추위와 동상 피해의 세기
 const COLD_LAST_PCT: int = 130  # 목표일 전 마지막 한파는 여기에 이만큼 더 곱한다
+const COLD_RECOVERY_TEMP: float = 15.0 # 한파가 끝나고 다음 날 넘어갈 때 회복되는 기준 기온(℃)
 
 # 한파: 외기가 drop만큼 더 내려가되 floor 밑으로는 가지 않는다. 체감 온도가 FROSTBITE_FELT_TEMP보다 낮은 밤마다 체력을 잃는다
 const FROSTBITE_FELT_TEMP: float = 4.0

@@ -239,6 +239,7 @@ const SCOUT_MIN_RADIUS: int = 4
 const SCOUT_MAX_RADIUS: int = 12
 const SCOUT_PIN_LIMIT: int = 2
 var compass_pins: Array[Dictionary] = [] # 원거리 정찰 나침반 단서 (최대 2개): {"coord", "kind", "label", "direction", "distance", "dir_index"}
+var forest_scout_coord: Variant = null # 현재 정찰해 시야 페널티가 해제된 숲 타일 좌표 (이동하면 해제)
 var nests: Dictionary = {} # 좀비 둥지: 칸 -> 생긴 날 (NestSystem 참고)
 var traders: Dictionary = {} # 떠돌이 상인과 생존자 캠프: 칸 -> 상태 (TradeSystem 참고)
 var last_special_visit: Dictionary = {} # 마지막 이동에서 특수 타일이 준 효과 (SpecialTiles.enter_tile 참고)
@@ -339,6 +340,7 @@ func clear() -> void:
 	nests.clear()
 	traders.clear()
 	compass_pins.clear()
+	forest_scout_coord = null
 	_new_discoveries.clear()
 	smoke = {}
 	noise_alert.clear()
@@ -567,6 +569,8 @@ func is_in_smoke(coord: Vector2i) -> bool:
 func get_terrain_vision_penalty(coord: Vector2i) -> int:
 	var terrain: StringName = get_terrain(coord)
 	if terrain.is_empty() or not TERRAIN_TABLE.has(terrain):
+		return 0
+	if terrain == TERRAIN_FOREST and forest_scout_coord != null and forest_scout_coord == coord:
 		return 0
 	return maxi(0, int((TERRAIN_TABLE[terrain] as Dictionary).get("vision_penalty", 0)))
 
@@ -1328,10 +1332,25 @@ func set_tile_campfire(coord: Vector2i, enabled: bool = true) -> bool:
 
 ## 플레이어가 떠난 칸의 불을 끈다. 생존자 캠프의 불은 남는다. 껐으면 true.
 func _put_out_left_campfire(coord: Vector2i) -> bool:
+	if forest_scout_coord != null and player_coord != forest_scout_coord:
+		forest_scout_coord = null
 	if coord == player_coord or not has_tile_campfire(coord) or TradeSystem.get_kind(self, coord) == TradeSystem.CAMP:
 		return false
 	(_tiles[coord] as Dictionary)["has_campfire"] = false
 	return true
+
+
+## 하루가 지나면(수면 후 다음 날 아침) 직접 설치한 모닥불을 끄고 사라지게 한다. 생존자 캠프의 불은 유지된다.
+func expire_player_campfires() -> int:
+	var gone: int = 0
+	for coord: Vector2i in _tiles:
+		if has_tile_campfire(coord) and TradeSystem.get_kind(self, coord) != TradeSystem.CAMP:
+			(_tiles[coord] as Dictionary)["has_campfire"] = false
+			gone += 1
+	if gone > 0:
+		_sync_fire_state(_resolve_game_state(null))
+		grid_changed.emit()
+	return gone
 
 
 func has_tile_campfire(coord: Vector2i) -> bool:
@@ -2013,10 +2032,17 @@ func is_shelter_tile(coord: Vector2i) -> bool:
 
 
 ## 플레이어가 서 있는 타일 기준으로 GameState의 거점 플래그를 맞춘다 (진입 시 확보, 이탈 시 해제).
-## 불이 타는 칸과 온천에서는 한파 때 행동력을 써도 체온이 내려가지 않는다
+## 불이 타는 칸과 온천에서는 한파 때 행동력을 써도 체온이 내려가지 않으며, 모닥불 칸에서는 체온이 정상 만충으로 즉시 회복된다.
 func _sync_fire_state(state: Node) -> void:
-	if state != null:
-		state.set("by_fire", has_tile_campfire(player_coord) or get_special_type(player_coord) == SpecialTiles.HOT_SPRING)
+	if state == null:
+		return
+	var on_fire: bool = has_tile_campfire(player_coord)
+	state.set("by_fire", on_fire or get_special_type(player_coord) == SpecialTiles.HOT_SPRING)
+	if on_fire and state.has_method("warm_body_temp"):
+		var target_temp: float = float(state.get("DEFAULT_BODY_TEMP")) if state.get("DEFAULT_BODY_TEMP") != null else 36.5
+		var cur_temp: float = float(state.get("body_temp"))
+		if cur_temp < target_temp:
+			state.call("warm_body_temp", target_temp - cur_temp)
 
 
 func sync_shelter_state(game_state_override: Node = null) -> bool:
@@ -2111,9 +2137,9 @@ func _discover_specials(state: Node) -> void:
 	prune_visible_compass_pins()
 
 
-## 언덕(hill) 또는 전망대(cliff_lookout)인지 판별한다.
+## 언덕(hill), 전망대(cliff_lookout), 또는 숲(forest)인지 판별한다.
 func is_scout_tile(coord: Vector2i) -> bool:
-	return has_tile(coord) and (get_terrain(coord) == TERRAIN_HILL or get_special_type(coord) == SpecialTiles.LOOKOUT)
+	return has_tile(coord) and (get_terrain(coord) == TERRAIN_HILL or get_special_type(coord) == SpecialTiles.LOOKOUT or get_terrain(coord) == TERRAIN_FOREST)
 
 
 func is_tile_scouted(coord: Vector2i) -> bool:
@@ -2138,10 +2164,33 @@ func get_scout_block_reason(coord: Vector2i, game_state_override: Node = null) -
 	return &""
 
 
+## 숲 타일 정찰 (AP 1): 현재 숲 타일에 머무는 동안 시야 페널티를 해제해 2칸(+장비/유물 보정)이 보이도록 한다.
+func scout_forest_tile(game_state_override: Node = null) -> Dictionary:
+	var coord: Vector2i = player_coord
+	if not has_tile(coord):
+		return {"ok": false, "reason": &"invalid_tile", "coord": coord}
+	if get_terrain(coord) != TERRAIN_FOREST:
+		return {"ok": false, "reason": &"not_scout_terrain", "coord": coord}
+	if is_tile_scouted(coord) or (forest_scout_coord != null and forest_scout_coord == coord):
+		return {"ok": false, "reason": &"already_scouted", "coord": coord}
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return {"ok": false, "reason": &"missing_game_state", "coord": coord}
+	if not bool(state.call("consume_ap", SCOUT_AP_COST)):
+		return {"ok": false, "reason": &"insufficient_ap", "coord": coord}
+	(_tiles[coord] as Dictionary)["scouted"] = true
+	forest_scout_coord = coord
+	update_visibility()
+	grid_changed.emit()
+	return {"ok": true, "reason": &"", "coord": coord, "ap_cost": SCOUT_AP_COST, "mode": &"forest", "vision_radius": get_effective_vision_radius(coord)}
+
+
 ## 반경 4~12칸 안의 미발견 주요 지점을 찾아 나침반 단서로 저장한다(최대 2개).
 ## 우선순위 1: 연구소·생존자 캠프·떠돌이 상인·좀비 둥지 / 우선순위 2: 기타 특수 타일·보급소.
 ## 목표가 없으면 AP를 소모하지 않고 {"ok": false, "reason": &"no_scout_target"} 반환.
 func scout_from_current_tile(game_state_override: Node = null) -> Dictionary:
+	if get_terrain(player_coord) == TERRAIN_FOREST and get_special_type(player_coord) != SpecialTiles.LOOKOUT:
+		return scout_forest_tile(game_state_override)
 	var coord: Vector2i = player_coord
 	var reason: StringName = get_scout_block_reason(coord, game_state_override)
 	if not reason.is_empty():
@@ -2664,6 +2713,7 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	nests.clear()
 	traders.clear()
 	compass_pins.clear()
+	forest_scout_coord = null
 	_new_discoveries.clear()
 	noise_alert.clear()
 	road_bonus_ready = false
@@ -3438,6 +3488,7 @@ func export_tile_progress() -> Dictionary:
 		"traders": TradeSystem.export_traders(self),
 		"sightings": SightingSystem.export_sightings(self),
 		"compass_pins": _export_compass_pins(),
+		"forest_scout_coord": [forest_scout_coord.x, forest_scout_coord.y] if forest_scout_coord is Vector2i else [],
 		"tiles": tiles_payload,
 	}
 
@@ -3561,6 +3612,10 @@ func import_tile_progress(data: Dictionary) -> bool:
 		_put_out_left_campfire(coord)
 	SightingSystem.import_sightings(self, data.get("sightings", null))
 	_import_compass_pins(data.get("compass_pins", null))
+	var raw_fs: Variant = data.get("forest_scout_coord", null)
+	forest_scout_coord = Vector2i(int((raw_fs as Array)[0]), int((raw_fs as Array)[1])) if raw_fs is Array and (raw_fs as Array).size() >= 2 else null
+	if forest_scout_coord != null and forest_scout_coord != player_coord:
+		forest_scout_coord = null
 	update_visibility()
 	grid_changed.emit()
 	return true
@@ -3586,6 +3641,7 @@ func _export_compass_pins() -> Array:
 
 func _import_compass_pins(raw: Variant) -> void:
 	compass_pins.clear()
+	forest_scout_coord = null
 	if not (raw is Array):
 		return
 	for entry: Variant in (raw as Array):

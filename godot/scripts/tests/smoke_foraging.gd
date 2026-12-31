@@ -273,7 +273,7 @@ func _initialize() -> void:
     gs.add_card({"id": "branch", "tags": ["재료"]}, true)
     var camp_craft: Dictionary = river_sys.craft_deterministic(&"campfire", gs)
     assert(bool(camp_craft.get("ok", false)) and bool(camp_craft.get("deterministic", false)), "나뭇가지 모닥불 조합은 확정 성공해야 함")
-    assert(gs.current_ap == 3 and gs.get_card_count() == 0 and is_equal_approx(gs.body_temp, 36.0), "나뭇가지 2개와 AP 1로 바로 불을 피우고 몸을 데워야 함(34.5->36.0)")
+    assert(gs.current_ap == 3 and gs.get_card_count() == 0 and is_equal_approx(gs.body_temp, 36.5), "나뭇가지 2개와 AP 1로 바로 불을 피우고 체온을 만충(34.5->36.5)시켜야 함")
     assert(river_grid.has_tile_campfire(Vector2i.ZERO) and river_sys.preview_craft_deterministic(&"campfire", gs)["reason"] != &"", "칸에 불이 남아야 함")
     # 성냥이 있으면 나뭇가지 1개와 함께 AP 없이 피운다. AP가 0이어도 된다
     river_grid.set_tile_campfire(Vector2i.ZERO, false)
@@ -282,7 +282,7 @@ func _initialize() -> void:
     gs.current_ap = 0
     gs.set_body_temp(34.5)
     var camp_use: Dictionary = river_sys.use_campfire(gs)
-    assert(bool(camp_use["placed"]) and camp_use["source"] == "matches" and gs.current_ap == 0 and is_equal_approx(gs.body_temp, 36.0), "성냥은 AP 없이 불을 피워야 함")
+    assert(bool(camp_use["placed"]) and camp_use["source"] == "matches" and gs.current_ap == 0 and is_equal_approx(gs.body_temp, 36.5), "성냥은 AP 없이 불을 피우고 체온을 만충시켜야 함")
     assert(gs.count_cards_by_id("branch") == 1 and gs.count_cards_by_id("matches") == 0 and gs.count_cards_by_id("campfire") == 1, "성냥 1개와 나뭇가지 1개만 써야 함")
     # 예전 저장에 남은 모닥불 카드도 쓸 수 있고, AP가 없으면 막힌다
     river_grid.set_tile_campfire(Vector2i.ZERO, false)
@@ -858,6 +858,38 @@ func _initialize() -> void:
     assert(EventChoices.find_lacks({"effect": {"ap": -1}}, gs, 1).size() == 1, "기본 AP 1 + 집중 AP 1 부족이 감지돼야 함")
     assert(EventChoices.find_lacks({"effect": {"ap": 0}}, gs, 1).is_empty(), "AP 1이면 기본 AP 0 + 집중 AP 1은 가능해야 함")
     print("[PASS] 20. 이벤트 집중(+2) 보정·고정 확률 미적용·대성공 기준·AP 검사 확인")
+
+    # 21. 채수 AP 0 & 휴대용 펌프(생수 3회), 모닥불 체온 풀회복·수면 보호·1일 후 자동 소멸(캠프 유지)
+    gs.reset_state(false)
+    gs.clear_cards()
+    gs.current_ap = 2
+    var w_grid = grid_script.new(gs)
+    w_grid.set_tile(Vector2i.ZERO, &"plain", grid_script.VisibilityState.VISIBLE)
+    w_grid.set_tile(Vector2i(1, 0), &"river", grid_script.VisibilityState.VISIBLE)
+    w_grid.player_coord = Vector2i.ZERO
+    var w_sys = forage_script.new(w_grid, gs, 7)
+    gs.add_card({"id": "empty_bottle"})
+    var w_free: Dictionary = w_sys.collect_polluted_water(Vector2i.ZERO, gs)
+    assert(bool(w_free["ok"]) and int(w_free["ap_cost"]) == 0 and gs.current_ap == 2 and str(w_free["card"]["id"]) == "polluted_water", "기본 채수는 AP 0이어야 함")
+    gs.clear_cards()
+    gs.add_card({"id": "empty_bottle"})
+    gs.add_card({"id": "hand_pump", "durability": 3})
+    var w_pump: Dictionary = w_sys.collect_polluted_water(Vector2i.ZERO, gs)
+    assert(bool(w_pump["ok"]) and int(w_pump["ap_cost"]) == 0 and str(w_pump["card"]["id"]) == "water_bottle" and int(w_pump["infection_added"]) == 0, "휴대용 펌프 채수는 깨끗한 생수를 얻고 감염이 없어야 함")
+    var pump_cards: Array = gs.get_cards().filter(func(c: Dictionary) -> bool: return str(c.get("id", "")) == "hand_pump")
+    assert(pump_cards.size() == 1 and int(pump_cards[0].get("durability", 0)) == 2, "휴대용 펌프 내구도가 1 차감돼야 함")
+    # 모닥불: 체온 풀회복, 수면 시 체온 미감소, 하루 지나면 직접 설치한 모닥불만 소멸(캠프 유지)
+    gs.body_temp = 33.5
+    w_sys._light_campfire(gs, 0.0)
+    assert(is_equal_approx(gs.body_temp, gs.DEFAULT_BODY_TEMP), "모닥불 설치 시 체온이 정상 만충으로 회복돼야 함")
+    gs.camp_context = {"campfire": true}
+    gs.body_temp = 35.0
+    assert(gs.get_overnight_body_temp_shift(15) >= 0.0 and is_equal_approx(gs.body_temp + gs.get_overnight_body_temp_shift(15), gs.DEFAULT_BODY_TEMP), "모닥불 수면 시 밤새 체온이 감소하지 않아야 함")
+    w_grid.set_tile(Vector2i(2, 0), &"plain", grid_script.VisibilityState.VISIBLE)
+    w_grid.set_tile_campfire(Vector2i(2, 0), true)
+    w_grid.traders[Vector2i(2, 0)] = {"kind": TradeSystem.CAMP, "born": 1, "stock_day": 1, "visited": false, "offers": []}
+    assert(w_grid.expire_player_campfires() == 1 and not w_grid.has_tile_campfire(Vector2i.ZERO) and w_grid.has_tile_campfire(Vector2i(2, 0)), "직접 설치한 모닥불은 1일 후 소멸하고 캠프 모닥불은 유지돼야 함")
+    print("[PASS] 21. 채수 AP 0·휴대용 펌프 생수·모닥불 체온 풀회복/수면 보호/1일 소멸 확인")
 
     gs.free()
     quit(0)

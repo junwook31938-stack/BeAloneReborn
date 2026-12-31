@@ -654,7 +654,7 @@ func _initialize() -> void:
 	var hud_wash_res: Dictionary = hud_s3.trigger_wash()
 	assert(bool(hud_wash_res.get("ok", false)) and gs_s3.infection == 15, "HUD 씻기 실행 시 감염이 10 줄어야 함(25->15)")
 	var hud_camp_res: Dictionary = hud_s3.trigger_use_campfire()
-	assert(bool(hud_camp_res.get("ok", false)) and is_equal_approx(gs_s3.body_temp, 36.3), "HUD 모닥불 실행 시 AP 1 소모 및 체온 회복(34.8->36.3)되어야 함")
+	assert(bool(hud_camp_res.get("ok", false)) and is_equal_approx(gs_s3.body_temp, 36.5), "HUD 모닥불 실행 시 AP 1 소모 및 체온 만충(34.8->36.5)되어야 함")
 
 	# 이벤트 발생 시 모달 강제 노출 및 이동/채집/전투/일차 버튼 잠금 확인
 	var s3_ev: Dictionary = forage_s3.roll_map_event_offer(Vector2i(1, 0), &"move", &"radio_clue", 1.0)
@@ -2091,7 +2091,7 @@ func _initialize() -> void:
 	var cf_use_res: Dictionary = hud_loop.trigger_use_campfire()
 	assert(bool(cf_use_res.get("ok", false)) and grid_loop.has_tile_campfire(Vector2i.ZERO), "모닥불 사용 시 현재 타일에 has_campfire=true가 설치되어야 함")
 	assert(gs_loop.count_cards_by_id("campfire") == 0 , "설치하면 카드가 없어져야 함")
-	assert(hud_loop._get_action_name("campfire") == "몸 데우기" and hud_loop._cook_meat_button.visible and hud_loop._cook_meat_button.disabled, "불이 있는 칸에서는 몸 데우기와 요리 행동이 나와야 함")
+	assert(not hud_loop.is_action_shown("campfire") and hud_loop._cook_meat_button.visible and hud_loop._cook_meat_button.disabled, "불이 있는 칸에서는 불쬐기가 숨겨지고 요리 행동이 나와야 함")
 	gs_loop.add_card({"id": "raw_meat"})
 	gs_loop.set_body_temp(37.0)
 	hud_loop.refresh_from_state()
@@ -2102,7 +2102,7 @@ func _initialize() -> void:
 	# 29-b. 적 0체 상태에서 END TURN(trigger_next_day) 시 동적 적 스폰 발생
 	assert(grid_loop.get_hostile_entities().is_empty(), "턴 종료 전 적은 0체여야 함")
 	assert(hud_loop.trigger_next_day() == 2, "동적 스폰 턴 종료 실패")
-	assert(grid_loop.has_tile_campfire(Vector2i.ZERO), "머무는 동안은 밤이 지나도 불이 타야 함")
+	assert(not grid_loop.has_tile_campfire(Vector2i.ZERO), "직접 설치한 모닥불은 하루가 지나면 자동으로 꺼지고 사라져야 함")
 	assert(grid_loop.get_hostile_entities().size() >= 1, "적 0체 상태에서 턴 종료 시 새 적이 동적 스폰되어야 함")
 	var sleep_dyn_sum: Dictionary = hud_loop.get_last_sleep_summary()
 	assert(int(sleep_dyn_sum.get("enemies_spawned_count", 0)) >= 1, "수면 결과 요약에 신규 스폰 적 수가 기록되어야 함")
@@ -3356,15 +3356,16 @@ func _test_audio(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(is_equal_approx((hud._sound_controls[1]["bgm_volume"]["slider"] as HSlider).value, 0.5) and AudioServer.is_bus_mute(AudioServer.get_bus_index(&"BGM")), "음량·음소거가 바로 적용되어야 함")
 	var saved: Dictionary = load("res://scripts/ui/user_settings.gd").load_all(TEST_SETTINGS_PATH)
 	assert(is_equal_approx(float(saved["bgm_volume"]), 0.5) and bool(saved["muted"]), "소리 설정이 저장되어야 함")
-	# 크기: 기본 50%는 원본 진폭의 10%, 100%는 20%다. 기준이 바뀌기 전 파일은 두 음량만 기본값으로 돌아간다
+	# 크기: BGM 기본 10%는 원본 진폭의 2%, SFX 기본 50%는 10%, 100%는 20%다.
 	var settings_script: GDScript = load("res://scripts/ui/user_settings.gd")
-	for row: Array in [[settings_script.DEFAULTS, 0.1], [settings_script.DEFAULTS.merged({"bgm_volume": 1.0, "sfx_volume": 1.0}, true), 0.2]]:
+	for row: Array in [[settings_script.DEFAULTS, 0.02, 0.1], [settings_script.DEFAULTS.merged({"bgm_volume": 1.0, "sfx_volume": 1.0}, true), 0.2, 0.2]]:
 		audio.apply_settings(row[0])
-		for bus: StringName in [&"BGM", &"SFX"]:
-			var bus_index: int = AudioServer.get_bus_index(bus)
-			assert(absf(db_to_linear(AudioServer.get_bus_volume_db(bus_index)) - float(row[1])) < 0.001 and not AudioServer.is_bus_mute(bus_index), "실제 음량이 어긋남: %s %s" % [bus, row[1]])
+		var bgm_idx: int = AudioServer.get_bus_index(&"BGM")
+		var sfx_idx: int = AudioServer.get_bus_index(&"SFX")
+		assert(absf(db_to_linear(AudioServer.get_bus_volume_db(bgm_idx)) - float(row[1])) < 0.001 and not AudioServer.is_bus_mute(bgm_idx), "실제 BGM 음량이 어긋남: %s" % row[1])
+		assert(absf(db_to_linear(AudioServer.get_bus_volume_db(sfx_idx)) - float(row[2])) < 0.001 and not AudioServer.is_bus_mute(sfx_idx), "실제 SFX 음량이 어긋남: %s" % row[2])
 	var migrated: Dictionary = {}
-	for old_version: int in [0, 1]: # 0은 버전을 적지 않던 때의 파일
+	for old_version: int in [0, 1, 2]: # 0은 버전을 적지 않던 때의 파일, 2는 BGM 기본값 변경 전
 		var old_config: ConfigFile = ConfigFile.new()
 		for pair: Array in [["bgm_volume", 0.7], ["sfx_volume", 0.3], ["reduce_motion", true], ["ui_scale", 150]]:
 			old_config.set_value("options", pair[0], pair[1])
@@ -3372,7 +3373,8 @@ func _test_audio(gs_script: GDScript, hud_script: GDScript) -> void:
 			old_config.set_value("options", "volume_version", old_version)
 		old_config.save(TEST_SETTINGS_PATH)
 		migrated = settings_script.load_all(TEST_SETTINGS_PATH)
-		assert(is_equal_approx(float(migrated["bgm_volume"]), 0.5) and is_equal_approx(float(migrated["sfx_volume"]), 0.5) and bool(migrated["reduce_motion"]) and int(migrated["ui_scale"]) == 150, "예전 설정은 두 음량만 기본값으로 돌아가야 함: 버전 %d %s" % [old_version, migrated])
+		var expected_sfx: float = 0.5 if old_version < 2 else 0.3
+		assert(is_equal_approx(float(migrated["bgm_volume"]), 0.1) and is_equal_approx(float(migrated["sfx_volume"]), expected_sfx) and bool(migrated["reduce_motion"]) and int(migrated["ui_scale"]) == 150, "예전 설정 마이그레이션 오류: 버전 %d %s" % [old_version, migrated])
 	migrated["bgm_volume"] = 0.3
 	migrated["sfx_volume"] = 0.9
 	settings_script.save_all(migrated, TEST_SETTINGS_PATH)

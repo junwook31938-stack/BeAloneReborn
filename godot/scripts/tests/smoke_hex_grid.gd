@@ -57,6 +57,32 @@ func _initialize() -> void:
     sc_gs.free()
     print("[PASS] 언덕 정찰(AP·재정찰·핀 제거) 및 좀비 떼 방위 스폰 일치 확인")
 
+    # 숲 타일 정찰: 기본 시야 1칸 -> 정찰(AP 1) 후 2칸 확장 -> 이동 시 해제(explored 유지)
+    var fg_gs = gs_script.new()
+    fg_gs.reset_state(false)
+    fg_gs.current_ap = 3
+    var fg_grid = hex_script.new(fg_gs)
+    fg_grid.dynamic_expansion_enabled = false
+    for dq: int in range(-4, 5):
+        for dr: int in range(-4, 5):
+            fg_grid.set_tile(Vector2i(dq, dr), &"plain", hex_script.VisibilityState.UNEXPLORED)
+    fg_grid.set_tile(Vector2i.ZERO, &"forest", hex_script.VisibilityState.VISIBLE)
+    fg_grid.player_coord = Vector2i.ZERO
+    fg_grid.update_visibility()
+    assert(fg_grid.get_effective_vision_radius(Vector2i.ZERO) == 1, "숲 기본 시야는 1칸이어야 함")
+    assert(fg_grid.get_visibility(Vector2i(2, 0)) == hex_script.VisibilityState.UNEXPLORED, "정찰 전에는 2칸 밖이 안 보여야 함")
+    var f_scout: Dictionary = fg_grid.scout_forest_tile(fg_gs)
+    assert(bool(f_scout["ok"]) and fg_gs.current_ap == 2 and fg_grid.get_effective_vision_radius(Vector2i.ZERO) == 2, "숲 정찰(AP 1) 후 시야가 2칸이어야 함")
+    assert(fg_grid.get_visibility(Vector2i(2, 0)) == hex_script.VisibilityState.VISIBLE, "정찰 후 2칸 거리가 보여야 함")
+    var f_rescout: Dictionary = fg_grid.scout_forest_tile(fg_gs)
+    assert(not bool(f_rescout["ok"]) and f_rescout["reason"] == &"already_scouted" and fg_gs.current_ap == 2, "이미 정찰한 숲에서 중복 정찰은 막혀야 함")
+    fg_grid.player_coord = Vector2i(1, 0)
+    fg_grid._put_out_left_campfire(Vector2i.ZERO)
+    fg_grid.update_visibility()
+    assert(fg_grid.forest_scout_coord == null and fg_grid.get_effective_vision_radius(Vector2i.ZERO) == 1, "다른 타일로 이동하면 숲 정찰 보너스가 해제돼야 함")
+    fg_gs.free()
+    print("[PASS] 숲 타일 정찰(시야 1→2칸·AP 1·이동 시 해제) 확인")
+
     # 지형·위험도·채집 가능·Fog of War 타일 요약 및 HexMapView 연동 회귀 확인
     var gs = gs_script.new()
     gs.reset_state(false)
@@ -244,13 +270,13 @@ func _initialize() -> void:
         assert(ux_view.get_tile_variant_count(sheet_terrain) == sheet_count, "%s 그림은 %d장이어야 함" % [sheet_terrain, sheet_count])
         for sheet_index: int in range(1, sheet_count + 1):
             assert(ux_view.get_tile_texture(StringName("%s_v4_%02d" % [sheet_terrain, sheet_index])) != null, "%s 그림 %d번이 불러와져야 함" % [sheet_terrain, sheet_index])
-    # 폐가 그림 8장에 힌트 없음과 색 힌트 셋: 모두 쓰이고 파일이 있으며, 같은 칸은 다시 불러도 같아야 함
+    # 폐가 그림: 힌트 없음(1장) + 약 힌트(1장) + 식량·도구 힌트(각 8장) = 총 18장 (v2.57 기준)
     var house_paths: Dictionary = {}
     for house_q: int in range(1200):
         var house_path: String = ux_view.get_poi_art_path(&"house", 7, Vector2i(house_q, -3))
         assert(house_path == ux_view.get_poi_art_path(&"house", 7, Vector2i(house_q, -3)) and ResourceLoader.exists(house_path), "폐가 그림은 칸마다 정해져 있고 파일이 있어야 함: %s" % house_path)
         house_paths[house_path] = true
-    assert(house_paths.size() == 32 and ux_view.get_poi_art_path(&"hospital", 7, Vector2i.ZERO) == "res://art/miniatures/poi_hospital.png", "폐가 그림 32장이 모두 쓰이고 특수 건물은 한 장이어야 함: %d" % house_paths.size())
+    assert(house_paths.size() == 18 and ux_view.get_poi_art_path(&"hospital", 7, Vector2i.ZERO) == "res://art/miniatures/poi_hospital.png", "폐가 그림 18장이 모두 쓰이고 특수 건물은 한 장이어야 함: %d" % house_paths.size())
     for art_name: StringName in ux_view.POI_ART_VARIANTS:
         for art_index: int in range(1, int(ux_view.POI_ART_VARIANTS[art_name]) + 1):
             assert(ResourceLoader.exists("res://art/miniatures/poi_%s_v4_%02d.png" % [art_name, art_index]), "시설 그림이 없음: %s %d" % [art_name, art_index])

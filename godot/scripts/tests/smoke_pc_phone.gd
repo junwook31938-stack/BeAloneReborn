@@ -65,7 +65,7 @@ func _test_settings() -> void:
 		for percent: int in [50, 100, 190, 200]: # 표시가 없던 때의 파일
 			_write_old_settings(percent)
 			var values: Dictionary = UserSettings.load_all(SETTINGS_PATH)
-			assert(values["ui_scale"] == (row[1] if percent == 200 else percent) and is_equal_approx(values["bgm_volume"], 0.3), "예전 기본값만 바뀌어야 함: %s %d %s" % [row, percent, values])
+			assert(values["ui_scale"] == (row[1] if percent == 200 else percent) and is_equal_approx(values["bgm_volume"], 0.1), "예전 기본값만 바뀌어야 함: %s %d %s" % [row, percent, values])
 			values["ui_scale"] = 200 # 플레이어가 직접 고른 200
 			UserSettings.save_all(values, SETTINGS_PATH)
 			assert(UserSettings.load_all(SETTINGS_PATH)["ui_scale"] == 200, "바꾼 뒤에 고른 값은 지켜야 함")

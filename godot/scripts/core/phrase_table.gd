@@ -1323,7 +1323,7 @@ const PHRASES: Dictionary = {
 	"휴대용 펌프": ["Hand Pump", "携帯ポンプ"],
 	"에너지 음료": ["Energy Drink", "エナジードリンク"],
 	"나뭇가지 1개와 함께 쓰면 행동력 없이 모닥불을 피웁니다.": ["Use with 1 branch to light a campfire for no AP.", "小枝1本と一緒に使うと、行動力なしで焚き火をおこせます。"],
-	"가지고 있으면 행동력 없이 물을 뜹니다. 세 번 쓰면 망가집니다.": ["Collect water for no AP while you carry it. Breaks after three uses.", "持っていれば行動力なしで水をくめます。3回使うと壊れます。"],
+	"채수 시 오염수 대신 깨끗한 생수를 얻습니다. 세 번 쓰면 망가집니다.": ["Collect clean water instead of dirty water. Breaks after three uses.", "採水時に汚染水の代わりにきれいな水を得ます。3回使うと壊れます。"],
 	"행동력 1을 되찾습니다. 심장이 두근거려 정신력이 조금 떨어집니다.": ["Restores 1 AP. Your racing heart costs a little Sanity.", "行動力を1回復します。動悸で精神力が少し下がります。"],
 	"황금 상자": ["Golden Chest", "黄金の箱"],
 	"흙더미 사이에서 금빛 상자가 반짝입니다. 자물쇠도 함정도 없습니다. 운이 아주 좋은 날입니다.": ["A golden chest gleams in the dirt. No lock, no trap. This is a very lucky day.", "土の山の間で金色の箱が輝いています。鍵も罠もありません。とても運のいい日です。"],

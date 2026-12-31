@@ -2922,6 +2922,8 @@ func _pass_crisis_night(day: int) -> void:
 	if frostbite > 0:
 		_append_log("한파", "추위에 떨며 잤습니다. 체력 -%d" % frostbite, COLOR_WARN)
 	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid != null:
+		grid.expire_player_campfires()
 	var before: Dictionary = CrisisSystem.get_crisis(_game_state, day - 1)
 	var crisis: Dictionary = CrisisSystem.get_crisis(_game_state, day)
 	var is_same: bool = not crisis.is_empty() and before.get("start", -1) == crisis["start"]
@@ -3563,8 +3565,7 @@ func trigger_scout() -> Dictionary:
 	var res: Dictionary = grid.scout_from_current_tile(_game_state)
 	if not bool(res.get("ok", false)):
 		return res
-	var pin: Dictionary = res["pin"] as Dictionary
-	var msg: String = _tr("ui.action.scout_done", "%s 방향 약 %d칸에서 %s 발견", [tr(str(pin["direction"])), int(pin["distance"]), tr(str(pin["label"]))])
+	var msg: String = _tr("ui.action.scout_forest_done", "숲 정찰 완료: 이 칸에서 시야 2칸 확보 (AP-%d)", [int(res.get("ap_cost", 1))]) if res.get("mode", &"") == &"forest" else _tr("ui.action.scout_done", "%s 방향 약 %d칸에서 %s 발견", [tr(str(res["pin"]["direction"])), int(res["pin"]["distance"]), tr(str(res["pin"]["label"]))])
 	_append_log("정찰", msg, COLOR_OK)
 	refresh_from_state()
 	if _hex_map_view != null and is_instance_valid(_hex_map_view):
@@ -3576,8 +3577,14 @@ func trigger_scout() -> Dictionary:
 func _on_scout_pressed() -> void:
 	var res: Dictionary = trigger_scout()
 	var is_ok: bool = bool(res.get("ok", false))
-	var pin: Dictionary = res.get("pin", {}) as Dictionary
-	var msg: String = _tr("ui.action.scout_done", "%s 방향 약 %d칸에서 %s 발견", [tr(str(pin.get("direction", ""))), int(pin.get("distance", 0)), tr(str(pin.get("label", "")))]) if is_ok else _format_survival_block_reason(res.get("reason", &""))
+	var msg: String = ""
+	if not is_ok:
+		msg = _format_survival_block_reason(res.get("reason", &""))
+	elif res.get("mode", &"") == &"forest":
+		msg = _tr("ui.action.scout_forest_done", "숲 정찰 완료: 이 칸에서 시야 2칸 확보 (AP-%d)", [int(res.get("ap_cost", 1))])
+	else:
+		var pin: Dictionary = res.get("pin", {}) as Dictionary
+		msg = _tr("ui.action.scout_done", "%s 방향 약 %d칸에서 %s 발견", [tr(str(pin.get("direction", ""))), int(pin.get("distance", 0)), tr(str(pin.get("label", "")))])
 	_show_action_result_feedback(_get_action_name("scout"), is_ok, msg)
 
 
@@ -9118,8 +9125,6 @@ func _refresh_action_info() -> void:
 func _get_action_variant(action_id: String) -> String:
 	if action_id == "trap" and _is_on_own_trap():
 		return "trap_pick"
-	if action_id == "campfire" and _is_on_campfire():
-		return "warm_up"
 	return action_id
 
 
@@ -9842,8 +9847,9 @@ func _refresh_action_states(action_interactive: bool) -> void:
 	var on_campfire: bool = _is_on_campfire()
 	var special: StringName = _get_current_special()
 	# 채집·채수·모닥불은 늘 나온다. 씻기(trigger_wash)는 규칙만 남겨 두고 내지 않는다
-	for action_id: String in ["forage", "collect_water", "campfire"]:
+	for action_id: String in ["forage", "collect_water"]:
 		_set_action_shown(action_id, true)
+	_set_action_shown("campfire", not on_campfire)
 	_set_action_shown("cross", not crossing.is_empty())
 	for action_id: String in CAMPFIRE_ACTIONS:
 		_set_action_shown(action_id, on_campfire)

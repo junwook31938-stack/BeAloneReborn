@@ -458,7 +458,7 @@
       "desc_key": "ITEM_HAND_PUMP_DESC",
       "korean_name": "휴대용 펌프",
       "label": "휴대용 펌프",
-      "description": "가지고 있으면 행동력 없이 물을 뜹니다. 세 번 쓰면 망가집니다.",
+      "description": "채수 시 오염수 대신 깨끗한 생수를 얻습니다. 세 번 쓰면 망가집니다.",
       "category": "tool",
       "kind": "tool",
       "card_path": "res://art/items/hand_pump.png",

@@ -2781,9 +2781,9 @@ func get_collect_water_block_reason(
 	return &""
 
 
-## 휴대용 펌프가 있으면 물을 뜨는 데 행동력이 들지 않는다. 뜰 때마다 펌프가 한 번 닳는다
-static func get_collect_water_cost(state: Node, base_cost: int = 1) -> int:
-	return 0 if int(state.call("count_cards_by_id", PUMP_ITEM)) > 0 else maxi(0, base_cost)
+## 채수는 기본 AP 0이다. 휴대용 펌프가 있으면 오염수 대신 깨끗한 생수를 얻고 펌프가 1회 닳는다.
+static func get_collect_water_cost(_state: Node, _base_cost: int = 0) -> int:
+	return 0
 
 
 ## 가진 것 가운데 가장 닳은 하나를 한 번 쓴다. 다 닳으면 없어진다.
@@ -2817,27 +2817,30 @@ func can_collect_water_at(
 	return get_collect_water_block_reason(coord, game_state_override, ap_cost, require_empty_bottle) == &""
 
 
-## GDD v0.3.6: 강/물가 인접 타일·습지·우물에서 오염된 물을 채수한다 (빈 물병 empty_bottle 보유 필수, 미보유 시 안내 후 AP 미소모).
-func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, ap_cost: int = 1) -> Dictionary:
+## GDD v0.3.6: 강/물가 인접 타일·습지·우물에서 물을 채수한다 (기본 AP 0, 빈 물병 보유 필수).
+## 휴대용 펌프 보유 시 오염수 대신 깨끗한 생수를 얻고 펌프 내구도가 1 차감된다.
+func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, ap_cost: int = 0) -> Dictionary:
 	var reason: StringName = get_collect_water_block_reason(coord, game_state_override, ap_cost, true)
 	if not reason.is_empty():
 		var msg: String = "채수하려면 빈 물병이 필요합니다." if reason == &"missing_empty_bottle" else ""
 		return {"ok": false, "reason": reason, "message": msg, "coord": coord}
 	var state: Node = _resolve_game_state(game_state_override)
 	var cost: int = get_collect_water_cost(state, ap_cost)
-	var uses_pump: bool = cost < ap_cost
+	var is_clean: bool = is_clean_water_tile(coord)
+	var has_pump: bool = state.has_method("count_cards_by_id") and int(state.call("count_cards_by_id", PUMP_ITEM)) > 0
+	var uses_pump: bool = has_pump and not is_clean
+	var get_clean: bool = is_clean or uses_pump
 	if cost > 0:
 		if not state.has_method("consume_ap") or not bool(state.call("consume_ap", cost)):
 			return {"ok": false, "reason": &"insufficient_ap", "coord": coord}
-	var is_clean: bool = is_clean_water_tile(coord)
-	var dirty_card: Dictionary = _build_item_card("water_bottle", ["수분", "용기"]) if is_clean else _build_item_card("polluted_water", ["수분", "오염", "용기"])
+	var water_card: Dictionary = _build_item_card("water_bottle", ["수분", "용기"]) if get_clean else _build_item_card("polluted_water", ["수분", "오염", "용기"])
 	var used_empty_bottle: bool = false
 	var filled: int = 0
 	if state.has_method("get_cards") and state.has_method("update_card_at"):
 		var cards: Array = state.call("get_cards") as Array
 		for i: int in range(cards.size()):
 			if cards[i] is Dictionary and str((cards[i] as Dictionary).get("id", "")) == "empty_bottle":
-				if bool(state.call("update_card_at", i, dirty_card)):
+				if bool(state.call("update_card_at", i, water_card)):
 					used_empty_bottle = true
 					filled += 1
 					if not is_clean: # 폭포에서는 가진 빈 물병을 한 번에 모두 채운다
@@ -2848,7 +2851,7 @@ func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, a
 		return {"ok": false, "reason": &"missing_empty_bottle", "message": "채수하려면 빈 물병이 필요합니다.", "coord": coord}
 	if uses_pump:
 		wear_card(state, PUMP_ITEM)
-	var infection_gain: int = 0 if is_clean else WATER_COLLECT_INFECTION
+	var infection_gain: int = 0 if get_clean else WATER_COLLECT_INFECTION
 	infection_gain = _add_infection(state, infection_gain)
 	return {
 		"ok": true,
@@ -2856,9 +2859,10 @@ func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, a
 		"coord": coord,
 		"ap_cost": cost,
 		"used_empty_bottle": used_empty_bottle,
+		"used_pump": uses_pump,
 		"infection_added": infection_gain,
 		"filled": filled,
-		"card": dirty_card,
+		"card": water_card,
 	}
 
 
@@ -3821,10 +3825,11 @@ func can_use_campfire(game_state_override: Node = null, warm_ap_cost: int = 1) -
 	return get_campfire_block_reason(game_state_override, warm_ap_cost) == &""
 
 
-func _light_campfire(state: Node, temp_gain: float) -> Dictionary:
+func _light_campfire(state: Node, _temp_gain: float) -> Dictionary:
 	_hex_grid.set_tile_campfire(_hex_grid.player_coord, true)
 	state.set("by_fire", true)
-	return state.call("warm_body_temp", maxf(0.0, temp_gain)) as Dictionary
+	var missing_temp: float = maxf(0.0, GameStateScript.DEFAULT_BODY_TEMP - float(state.get("body_temp")))
+	return state.call("warm_body_temp", missing_temp) as Dictionary
 
 
 ## 결과의 placed가 true면 이번에 불을 새로 피운 것이고, source는 무엇을 썼는지다 (get_campfire_plan).
