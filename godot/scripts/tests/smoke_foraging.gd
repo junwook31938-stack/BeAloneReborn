@@ -862,25 +862,38 @@ func _initialize() -> void:
     assert(EventChoices.find_lacks({"effect": {"ap": 0}}, gs, 1).is_empty(), "AP 1이면 기본 AP 0 + 집중 AP 1은 가능해야 함")
     print("[PASS] 20. 이벤트 집중(+2) 보정·고정 확률 미적용·대성공 기준·AP 검사 확인")
 
-    # 21. 채수 AP 0 & 휴대용 펌프(생수 3회), 모닥불 체온 풀회복·수면 보호·1일 후 자동 소멸(캠프 유지)
+    # 21. 채수 AP 1(빈 물병 전부 3/3 충전) & 휴대용 펌프(생수 3/3 일괄), 모닥불 고기 일괄 굽기(AP 1), 체온 풀회복·수면 보호·1일 후 자동 소멸
     gs.reset_state(false)
     gs.clear_cards()
-    gs.current_ap = 2
+    gs.current_ap = 4
     var w_grid = grid_script.new(gs)
     w_grid.set_tile(Vector2i.ZERO, &"plain", grid_script.VisibilityState.VISIBLE)
     w_grid.set_tile(Vector2i(1, 0), &"river", grid_script.VisibilityState.VISIBLE)
     w_grid.player_coord = Vector2i.ZERO
     var w_sys = forage_script.new(w_grid, gs, 7)
     gs.add_card({"id": "empty_bottle"})
-    var w_free: Dictionary = w_sys.collect_polluted_water(Vector2i.ZERO, gs)
-    assert(bool(w_free["ok"]) and int(w_free["ap_cost"]) == 0 and gs.current_ap == 2 and str(w_free["card"]["id"]) == "polluted_water", "기본 채수는 AP 0이어야 함")
+    gs.add_card({"id": "empty_bottle"})
+    var w_collect: Dictionary = w_sys.collect_polluted_water(Vector2i.ZERO, gs)
+    assert(bool(w_collect["ok"]) and int(w_collect["ap_cost"]) == 1 and gs.current_ap == 3 and int(w_collect["filled"]) == 2 and gs.count_cards_by_id("polluted_water") == 2, "채수는 AP 1로 모든 빈 물병을 채워야 함")
+    for pc: Dictionary in gs.get_cards():
+        assert(int(pc.get("charges", 0)) == 3 and int(pc.get("max_charges", 0)) == 3, "채수한 오염수는 3/3까지 차야 함: %s" % [pc])
     gs.clear_cards()
+    gs.add_card({"id": "empty_bottle"})
     gs.add_card({"id": "empty_bottle"})
     gs.add_card({"id": "hand_pump", "durability": 3})
     var w_pump: Dictionary = w_sys.collect_polluted_water(Vector2i.ZERO, gs)
-    assert(bool(w_pump["ok"]) and int(w_pump["ap_cost"]) == 0 and str(w_pump["card"]["id"]) == "water_bottle" and int(w_pump["infection_added"]) == 0, "휴대용 펌프 채수는 깨끗한 생수를 얻고 감염이 없어야 함")
+    assert(bool(w_pump["ok"]) and int(w_pump["ap_cost"]) == 1 and gs.current_ap == 2 and int(w_pump["filled"]) == 2 and gs.count_cards_by_id("water_bottle") == 2 and int(w_pump["infection_added"]) == 0, "휴대용 펌프 채수는 AP 1로 모든 빈 물병을 깨끗한 생수로 채워야 함")
     var pump_cards: Array = gs.get_cards().filter(func(c: Dictionary) -> bool: return str(c.get("id", "")) == "hand_pump")
     assert(pump_cards.size() == 1 and int(pump_cards[0].get("durability", 0)) == 2, "휴대용 펌프 내구도가 1 차감돼야 함")
+    # 모닥불 고기 굽기: AP 1로 보유한 생고기 전체 일괄 조리
+    gs.clear_cards()
+    gs.current_ap = 2
+    w_grid.set_tile_campfire(Vector2i.ZERO, true)
+    gs.add_card({"id": "raw_meat"})
+    gs.add_card({"id": "raw_meat"})
+    gs.add_card({"id": "raw_meat"})
+    var cook_all: Dictionary = w_sys.craft_deterministic(&"cook_meat", gs)
+    assert(bool(cook_all["ok"]) and int(cook_all["ap_cost"]) == 1 and gs.current_ap == 1 and int(cook_all["output_count"]) == 3 and gs.count_cards_by_id("raw_meat") == 0 and gs.count_cards_by_id("cooked_meat") == 3, "모닥불 고기 굽기는 AP 1로 모든 생고기를 구워야 함")
     # 모닥불: 체온 풀회복, 수면 시 체온 미감소, 하루 지나면 직접 설치한 모닥불만 소멸(캠프 유지)
     gs.body_temp = 33.5
     w_sys._light_campfire(gs, 0.0)
@@ -892,7 +905,7 @@ func _initialize() -> void:
     w_grid.set_tile_campfire(Vector2i(2, 0), true)
     w_grid.traders[Vector2i(2, 0)] = {"kind": TradeSystem.CAMP, "born": 1, "stock_day": 1, "visited": false, "offers": []}
     assert(w_grid.expire_player_campfires() == 1 and not w_grid.has_tile_campfire(Vector2i.ZERO) and w_grid.has_tile_campfire(Vector2i(2, 0)), "직접 설치한 모닥불은 1일 후 소멸하고 캠프 모닥불은 유지돼야 함")
-    print("[PASS] 21. 채수 AP 0·휴대용 펌프 생수·모닥불 체온 풀회복/수면 보호/1일 소멸 확인")
+    print("[PASS] 21. 채수 AP 1 일괄 3/3·고기 일괄 굽기(AP 1)·모닥불 체온 풀회복/수면 보호/1일 소멸 확인")
 
     # 22. 지형 + 미니어처(평지+오두막) 동시 드롭 확인
     gs.reset_state(false)

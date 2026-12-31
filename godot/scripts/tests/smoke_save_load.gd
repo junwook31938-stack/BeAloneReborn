@@ -2094,11 +2094,12 @@ func _initialize() -> void:
 	assert(gs_loop.count_cards_by_id("campfire") == 0 , "설치하면 카드가 없어져야 함")
 	assert(hud_loop._get_action_name("campfire") == "불멍" and hud_loop._cook_meat_button.visible and hud_loop._cook_meat_button.disabled, "불이 있는 칸에서는 불멍과 요리 행동이 나와야 함")
 	gs_loop.add_card({"id": "raw_meat"})
+	gs_loop.add_card({"id": "raw_meat"})
 	gs_loop.set_body_temp(37.0)
 	hud_loop.refresh_from_state()
 	assert(not hud_loop._cook_meat_button.disabled and hud_loop._campfire_button.disabled, "고기가 있으면 구울 수 있고, 몸이 따뜻하면 데우기는 잠겨야 함")
 	var ap_cook: int = gs_loop.current_ap
-	assert(bool(hud_loop.trigger_campfire_recipe(&"cook_meat")["ok"]) and gs_loop.current_ap == ap_cook and gs_loop.count_cards_by_id("cooked_meat") == 1, "불이 있는 칸에서 행동 없이 고기를 구워야 함")
+	assert(bool(hud_loop.trigger_campfire_recipe(&"cook_meat")["ok"]) and gs_loop.current_ap == ap_cook - 1 and gs_loop.count_cards_by_id("cooked_meat") == 2 and gs_loop.count_cards_by_id("raw_meat") == 0, "불이 있는 칸에서 AP 1로 모든 고기를 한 번에 구워야 함")
 
 	# 29-b. 적 0체 상태에서 END TURN(trigger_next_day) 시 동적 적 스폰 발생
 	assert(grid_loop.get_hostile_entities().is_empty(), "턴 종료 전 적은 0체여야 함")
@@ -8047,12 +8048,12 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(bool(forage.use_card_at(0, gs)["ok"]) and gs.current_ap == ap_before_drink + 1 and gs.get_card_count() == 0, "AP가 가득 차 있어도 초과 회복(4/4->5/4)돼야 함")
 	hud.close_backpack_modal()
 	grid.set_tile(Vector2i(1, 0), &"river", 1)
-	gs.current_ap = 0
+	gs.current_ap = 3
 	gs.add_card({"id": "hand_pump", "durability": 3}, true)
 	for i: int in range(3):
 		gs.add_card({"id": "empty_bottle"}, true)
-		assert(hud._get_action_ap_cost("collect_water") == 0 and bool(forage.collect_polluted_water(grid.player_coord, gs)["ok"]), "펌프로 AP 없이 생수를 떠야 함")
-	assert(gs.count_cards_by_id("hand_pump") == 0 and gs.count_cards_by_id("water_bottle") == 3 and hud._get_action_ap_cost("collect_water") == 0, "세 번 쓰면 망가지고 기본 채수도 AP 0이어야 함")
+		assert(hud._get_action_ap_cost("collect_water") == 1 and bool(forage.collect_polluted_water(grid.player_coord, gs)["ok"]), "펌프로 AP 1을 써서 생수를 떠야 함")
+	assert(gs.count_cards_by_id("hand_pump") == 0 and gs.count_cards_by_id("water_bottle") == 3 and gs.current_ap == 0 and hud._get_action_ap_cost("collect_water") == 1, "세 번 쓰면 망가지고 기본 채수도 AP 1이어야 함")
 
 	# 행동력을 주는 이벤트. 최대치를 넘지 않는다
 	gs.current_ap = 1

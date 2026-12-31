@@ -2329,7 +2329,11 @@ func trigger_campfire_recipe(recipe_id: StringName) -> Dictionary:
 	refresh_from_state()
 	if bool(res["ok"]):
 		_play_sfx(&"sfx_craft_ok")
-		_append_log("모닥불", "%s 확정 제작" % _get_item_display_name(res["output_card"], true), COLOR_OK)
+		var out_cnt: int = int(res.get("output_count", 1))
+		var out_lbl: String = _get_item_display_name(res["output_card"], true)
+		if out_cnt > 1:
+			out_lbl = "%s ×%d" % [out_lbl, out_cnt]
+		_append_log("모닥불", "%s 확정 제작" % out_lbl, COLOR_OK)
 		_handle_ironman_autosave(&"craft")
 	return res
 
@@ -2342,7 +2346,14 @@ func _get_campfire_recipe_block_reason(action_id: String) -> StringName:
 func _on_campfire_recipe_pressed(action_id: String) -> void:
 	var res: Dictionary = trigger_campfire_recipe(CAMPFIRE_ACTIONS[action_id])
 	var is_ok: bool = bool(res["ok"])
-	_show_action_result_feedback(_get_action_name(action_id), is_ok, _tr("ui.action.made", "%s 완성", [_get_item_display_name(res["output_card"], true)]) if is_ok else _format_survival_block_reason(res["reason"]))
+	var done_text: String = ""
+	if is_ok:
+		var out_cnt: int = int(res.get("output_count", 1))
+		var out_name: String = _get_item_display_name(res["output_card"], true)
+		if out_cnt > 1:
+			out_name = "%s ×%d" % [out_name, out_cnt]
+		done_text = _tr("ui.action.made", "%s 완성", [out_name])
+	_show_action_result_feedback(_get_action_name(action_id), is_ok, done_text if is_ok else _format_survival_block_reason(res["reason"]))
 
 
 func get_place_trap_block_reason() -> StringName:
@@ -5345,7 +5356,8 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	if _loot_popup_panel != null and is_instance_valid(_loot_popup_panel):
 		_loot_popup_panel.custom_minimum_size = Vector2(book_mid_w, 0.0)
 		_loot_columns.vertical = is_compact
-		_loot_items_scroll.custom_minimum_size.y = 220.0
+		_loot_items_scroll.custom_minimum_size.y = minf(220.0, maxf(120.0, vp_size.y * 0.26))
+		_fit_loot_dialog_size()
 
 	for entry: Dictionary in _responsive_labels:
 		if is_instance_valid(entry["label"]): # 창을 다시 그리며 지운 글자는 건너뛴다
@@ -9237,8 +9249,10 @@ func _refresh_action_row_texts() -> void:
 func _get_action_ap_cost(action_id: String) -> int:
 	if action_id == "forage" and _foraging_system != null and _foraging_system.has_method("get_forage_cost"):
 		return maxi(1, int(_foraging_system.call("get_forage_cost", _get_current_player_coord())))
-	if (action_id == "trap" and _is_on_own_trap()) or CAMPFIRE_ACTIONS.has(action_id):
+	if action_id == "trap" and _is_on_own_trap():
 		return 0
+	if CAMPFIRE_ACTIONS.has(action_id):
+		return int(ForagingSystem._get_recipe_ap_cost(ForagingSystem.get_craft_recipe(CAMPFIRE_ACTIONS[action_id]), _game_state))
 	if action_id == "campfire":
 		return int(_get_campfire_plan()["ap_cost"])
 	if action_id == "collect_water" and _game_state != null and is_instance_valid(_game_state):
@@ -19426,6 +19440,8 @@ func _ensure_loot_dialog() -> void:
 	_loot_popup_panel = PanelContainer.new()
 	_loot_popup_panel.name = "LootDialogPanel"
 	_loot_popup_panel.custom_minimum_size = Vector2(maxf(940.0, float(m.get("backpack_width", BACKPACK_POPUP_WIDTH)) * 0.94), 0.0)
+	_loot_popup_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_loot_popup_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_loot_popup_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(12.0, 8.0))
 	_loot_modal_layer.add_child(_loot_popup_panel)
@@ -19823,6 +19839,16 @@ func _refresh_loot_dialog() -> void:
 			var picked: String = _tr("ui.maintenance.tap", "정비를 하나 고르세요") if get_selected_maintenance().is_empty() else _tr("ui.loot.selected_name", "선택: %s", [_get_maintenance_name(get_selected_maintenance())])
 			_loot_capacity_label.text = "%s  |  %s" % [picked, _loot_capacity_label.text]
 		_loot_capacity_label.add_theme_color_override("font_color", COLOR_OK)
+	_fit_loot_dialog_size()
+	_fit_loot_dialog_size.call_deferred()
+
+
+func _fit_loot_dialog_size() -> void:
+	if _loot_popup_panel == null or not is_instance_valid(_loot_popup_panel):
+		return
+	_loot_popup_panel.reset_size()
+	if _loot_modal_layer != null and is_instance_valid(_loot_modal_layer):
+		_loot_modal_layer.queue_sort()
 
 
 func _on_loot_accept_pressed() -> void:

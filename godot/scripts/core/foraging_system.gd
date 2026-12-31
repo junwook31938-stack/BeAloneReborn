@@ -195,6 +195,8 @@ const DETERMINISTIC_CRAFT_RECIPES: Dictionary = {
 		"label": "고기 굽기 (모닥불)",
 		"ingredients": ["raw_meat"],
 		"needs_campfire": true,
+		"ap_cost": 1,
+		"batch_all": true,
 		"tags": ["식량", "일회용"],
 	},
 	&"leather_vest": {
@@ -357,8 +359,8 @@ const ITEM_EFFECTS: Dictionary = {
 		"category": &"food",
 		"kind": &"consumable",
 		"label": "오염된 물",
-		"description": "강가에서 채수한 비정수 물. 모닥불·정수 알약으로 정화할 수 있습니다.",
-		"max_charges": 1,
+		"description": "강가에서 채수한 비정수 물(최대 3회). 모닥불·정수 알약으로 정화할 수 있습니다.",
+		"max_charges": 3,
 		"empty_id": "empty_bottle",
 		"delta": {"hp": -5, "stress": 4, "hunger": 0, "thirst": 15, "infection": 10},
 	},
@@ -2790,9 +2792,9 @@ func get_collect_water_block_reason(
 	return &""
 
 
-## 채수는 기본 AP 0이다. 휴대용 펌프가 있으면 오염수 대신 깨끗한 생수를 얻고 펌프가 1회 닳는다.
-static func get_collect_water_cost(_state: Node, _base_cost: int = 0) -> int:
-	return 0
+## 채수는 AP 1로 가방의 모든 빈 물병을 3/3까지 한 번에 채운다. 휴대용 펌프가 있으면 깨끗한 생수를 얻고 펌프가 1회 닳는다.
+static func get_collect_water_cost(_state: Node, base_cost: int = 1) -> int:
+	return maxi(0, base_cost)
 
 
 ## 가진 것 가운데 가장 닳은 하나를 한 번 쓴다. 다 닳으면 없어진다.
@@ -2826,9 +2828,9 @@ func can_collect_water_at(
 	return get_collect_water_block_reason(coord, game_state_override, ap_cost, require_empty_bottle) == &""
 
 
-## GDD v0.3.6: 강/물가 인접 타일·습지·우물에서 물을 채수한다 (기본 AP 0, 빈 물병 보유 필수).
+## 강/물가 인접 타일·습지·우물에서 물을 채수한다 (기본 AP 1, 빈 물병 전부 한 번에 3/3 충전).
 ## 휴대용 펌프 보유 시 오염수 대신 깨끗한 생수를 얻고 펌프 내구도가 1 차감된다.
-func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, ap_cost: int = 0) -> Dictionary:
+func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, ap_cost: int = 1) -> Dictionary:
 	var reason: StringName = get_collect_water_block_reason(coord, game_state_override, ap_cost, true)
 	if not reason.is_empty():
 		var msg: String = "채수하려면 빈 물병이 필요합니다." if reason == &"missing_empty_bottle" else ""
@@ -2843,17 +2845,17 @@ func collect_polluted_water(coord: Vector2i, game_state_override: Node = null, a
 		if not state.has_method("consume_ap") or not bool(state.call("consume_ap", cost)):
 			return {"ok": false, "reason": &"insufficient_ap", "coord": coord}
 	var water_card: Dictionary = _build_item_card("water_bottle", ["수분", "용기"]) if get_clean else _build_item_card("polluted_water", ["수분", "오염", "용기"])
+	water_card["charges"] = 3
+	water_card["max_charges"] = 3
 	var used_empty_bottle: bool = false
 	var filled: int = 0
 	if state.has_method("get_cards") and state.has_method("update_card_at"):
 		var cards: Array = state.call("get_cards") as Array
 		for i: int in range(cards.size()):
 			if cards[i] is Dictionary and str((cards[i] as Dictionary).get("id", "")) == "empty_bottle":
-				if bool(state.call("update_card_at", i, water_card)):
+				if bool(state.call("update_card_at", i, water_card.duplicate(true))):
 					used_empty_bottle = true
 					filled += 1
-					if not is_clean: # 폭포에서는 가진 빈 물병을 한 번에 모두 채운다
-						break
 	if not used_empty_bottle:
 		if cost > 0 and state.has_method("restore_ap"):
 			state.call("restore_ap", cost, true)
@@ -3700,8 +3702,16 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 			return {"ok": false, "reason": &"insufficient_ap", "recipe_id": recipe_id}
 
 	var backup: Array = state.call("get_cards") as Array
-	for raw_id: Variant in ingredients:
-		state.call("remove_card_by_id", str(raw_id))
+	var is_batch_all: bool = bool(recipe.get("batch_all", false)) and ingredients.size() == 1
+	var batch_count: int = 1
+	if is_batch_all:
+		var batch_ing: String = str(ingredients[0])
+		batch_count = 0
+		while bool(state.call("remove_card_by_id", batch_ing)):
+			batch_count += 1
+	else:
+		for raw_id: Variant in ingredients:
+			state.call("remove_card_by_id", str(raw_id))
 
 	var out_id: String = str(recipe.get("id", String(recipe_id)))
 	var output_card: Dictionary = _build_item_card(out_id, (recipe.get("tags", []) as Array).duplicate())
@@ -3717,11 +3727,13 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		output_card = state.call("repair_gear", int(recipe["repair_amount"])) as Dictionary
 	elif is_reload:
 		output_card = state.call("reload_firearm") as Dictionary
-	elif not bool(state.call("add_card", output_card, true)):
-		state.call("restore_cards", backup)
-		if cost > 0:
-			state.call("restore_ap", cost, true)
-		return {"ok": false, "reason": &"add_card_failed", "recipe_id": recipe_id}
+	else:
+		for _b: int in range(maxi(1, batch_count)):
+			if not bool(state.call("add_card", output_card.duplicate(true), true)):
+				state.call("restore_cards", backup)
+				if cost > 0:
+					state.call("restore_ap", cost, true)
+				return {"ok": false, "reason": &"add_card_failed", "recipe_id": recipe_id}
 	_gain_action_exp(state, &"craft")
 	return {
 		"ok": true,
@@ -3733,6 +3745,7 @@ func craft_deterministic(recipe_id: StringName, game_state_override: Node = null
 		"repaired": is_repair,
 		"reloaded": is_reload,
 		"ap_cost": cost,
+		"output_count": maxi(1, batch_count),
 		"output_card": output_card.duplicate(true),
 	}
 
