@@ -13917,10 +13917,10 @@ func _ensure_main_menu_overlay() -> void:
 	_main_menu_layer.visible = false
 	_root_control.add_child(_main_menu_layer)
 
-	# 풀스크린 일러스트 배경 (WildCamp 시안 main_menu_bg.png 우선, 이전 bg_main_menu_b.png 폴백)
-	var bg_tex: Texture2D = _load_cached_item_texture("res://art/ui/main_menu_bg.png")
+	# 풀스크린 일러스트 배경 (WildCamp 시안 main_bg.png 우선, 이전 main_menu_bg.png 폴백)
+	var bg_tex: Texture2D = _load_cached_item_texture("res://art/ui/main_bg.png")
 	if bg_tex == null:
-		bg_tex = _load_cached_item_texture("res://assets/ui/bg_main_menu_b.png")
+		bg_tex = _load_cached_item_texture("res://art/ui/main_menu_bg.png")
 	if bg_tex != null:
 		_main_menu_layer.color = Color(0.94, 0.89, 0.79, 1.0)
 		var bg_rect: TextureRect = TextureRect.new()
