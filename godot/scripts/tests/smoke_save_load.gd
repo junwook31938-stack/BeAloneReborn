@@ -1471,7 +1471,7 @@ func _initialize() -> void:
 		and hud_b1._dock_end_turn_label.text == "턴 종료",
 		"톱니바퀴 메뉴와 하단 버튼 불일치"
 	)
-	assert(hud_b1._action_rows.size() == 14 and hud_b1.get_action_order() == (["forage", "collect_water", "campfire", "cross"] as Array[String]) and hud_b1._forage_button.visible and hud_b1._collect_water_button.visible and hud_b1._campfire_button.visible, "강 옆에서는 채집·채수·모닥불·강 건너기만 나오고, 나머지는 상황이 될 때만 나와야 함: %s" % [hud_b1.get_action_order()])
+	assert(hud_b1._action_rows.size() == 15 and hud_b1.get_action_order() == (["forage", "collect_water", "campfire", "cross"] as Array[String]) and hud_b1._forage_button.visible and hud_b1._collect_water_button.visible and hud_b1._campfire_button.visible, "강 옆에서는 채집·채수·모닥불·강 건너기만 나오고, 나머지는 상황이 될 때만 나와야 함: %s" % [hud_b1.get_action_order()])
 	hud_b1._on_forage_pressed()
 	assert(hud_b1._action_result_banner.visible, "행동 뒤에는 결과 배너가 표시되어야 함")
 	hud_b1._action_result_timer.timeout.emit()
@@ -2545,6 +2545,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	_test_item_kinds(gs_script, hud_script)
 	_test_item_guide(gs_script, hud_script)
 	_test_relic_draft_and_event_focus(gs_script, hud_script)
+	_test_horde_dir_and_scout_save(gs_script, hud_script)
 	_test_menu_button_after_event(gs_script, hud_script)
 
 
@@ -9057,3 +9058,39 @@ func _test_relic_draft_and_event_focus(gs_script: GDScript, hud_script: GDScript
 	assert(bool(ev_res.get("ok", false)) and gs.current_ap == 1, "집중 ON으로 주사위 판정을 확정하면 AP 1을 추가 차감해야 함")
 	_free_board(board)
 	print("[PASS] 유물 드래프트 모달·이벤트 집중(+2) UI·기존 세이브 호환")
+
+
+func _test_horde_dir_and_scout_save(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var hud = board["hud"]
+	# next_horde_dir 세이브 왕복 + 구 세이브 폴백
+	gs.next_horde_dir = 2
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
+	assert(int(saved.get("next_horde_dir", -1)) == 2, "next_horde_dir이 세이브에 저장돼야 함")
+	gs.next_horde_dir = -1
+	assert(gs.from_save_dict(saved, false) and gs.next_horde_dir == 2, "next_horde_dir이 복원돼야 함")
+	var legacy: Dictionary = saved.duplicate(true)
+	legacy.erase("next_horde_dir")
+	assert(gs.from_save_dict(legacy, false) and gs.next_horde_dir == -1, "구 세이브(필드 누락)는 -1 폴백이어야 함")
+	var fallback_dir: int = CrisisSystem.get_horde_direction(gs, 1)
+	assert(fallback_dir >= 0 and fallback_dir < HexGrid.AXIAL_DIRECTIONS.size(), "폴백 방위가 유효 범위여야 함")
+	# 정찰 핀 및 타일 scouted 상태 세이브 왕복
+	grid.set_tile(Vector2i.ZERO, &"hill", HexGrid.VisibilityState.VISIBLE)
+	grid.set_tile(Vector2i(5, 0), &"plain", HexGrid.VisibilityState.UNEXPLORED)
+	grid.set_tile_poi(Vector2i(5, 0), &"lab")
+	gs.current_ap = 4
+	var scout_res: Dictionary = grid.scout_from_current_tile(gs)
+	assert(bool(scout_res["ok"]) and grid.is_tile_scouted(Vector2i.ZERO) and grid.get_compass_pins().size() == 1, "정찰 성공 및 핀 저장")
+	var exported: Dictionary = JSON.parse_string(JSON.stringify(grid.export_tile_progress()))
+	var loaded_grid = load("res://scripts/core/hex_grid.gd").new(gs)
+	assert(loaded_grid.import_tile_progress(exported), "지도 세이브 로드 성공")
+	assert(loaded_grid.is_tile_scouted(Vector2i.ZERO) and loaded_grid.get_compass_pins().size() == 1, "scouted와 compass_pins가 복원돼야 함")
+	assert(loaded_grid.get_compass_pins()[0]["coord"] == Vector2i(5, 0), "나침반 핀 좌표가 일치해야 함")
+	# 예고 기간 경고 화살표 & 정찰 액션 표시 확인
+	gs.day = 7 # 10일차 떼의 D-3 예고
+	hud._sync_horde_warning_arrow()
+	assert(int(hud._hex_map_view.get("horde_warning_dir")) >= 0, "D-3 예고 기간에 방향 경고 화살표가 켜져야 함")
+	_free_board(board)
+	print("[PASS] next_horde_dir·정찰 핀·scouted 세이브 왕복 및 구 세이브 폴백")

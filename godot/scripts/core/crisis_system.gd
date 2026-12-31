@@ -153,9 +153,21 @@ static func get_horde_size(difficulty: StringName, index: int) -> int:
 	return int(wave[0]) + int(wave[1])
 
 
-## 떼가 오는 방향(HexGrid.AXIAL_DIRECTIONS의 순번). 예고와 실제가 같다.
+## 떼가 오는 방향(HexGrid.AXIAL_DIRECTIONS의 순번). 예고 시점에 정한 next_horde_dir이 있으면 그대로 쓰고, 없으면 월드 시드로 정한다.
 static func get_horde_direction(state: Node, index: int) -> int:
+	if state != null:
+		var saved: Variant = state.get("next_horde_dir")
+		if saved != null and int(saved) >= 0 and int(saved) < HexGrid.AXIAL_DIRECTIONS.size():
+			return int(saved)
 	return posmod(hash([int(state.get("world_seed")), index, "horde_dir"]), HexGrid.AXIAL_DIRECTIONS.size())
+
+
+## 예고 시점에 next_horde_dir가 아직 정해지지 않았으면 월드 시드로 결정해 state에 보관한다.
+static func ensure_horde_direction(state: Node, index: int) -> int:
+	var dir: int = get_horde_direction(state, index)
+	if state != null and state.get("next_horde_dir") != null and int(state.get("next_horde_dir")) != dir:
+		state.set("next_horde_dir", dir)
+	return dir
 
 
 static func is_horde_member(member: Dictionary) -> bool:
@@ -185,14 +197,17 @@ static func spawn_horde(grid: HexGrid, size: int, direction: int, day: int, raid
 		if not grid.get_tile_entity(coord).is_empty() or grid.is_spawn_blocked(coord):
 			continue
 		var angle: float = absf(aim.angle_to(HexGrid.axial_to_pixel(coord - grid.player_coord, 1.0)))
-		candidates.append([floori(angle / (PI / 6.0)), rng.randf(), coord])
-	candidates.sort() # 각도가 가까운 묶음부터, 묶음 안에서는 무작위
+		var sector: int = floori(angle / (PI / 6.0)) # 0=정방위, 1=인접 ±1 방위
+		var out_of_sight: bool = grid.get_visibility(coord) != HexGrid.VisibilityState.VISIBLE
+		var bucket: int = 0 if (sector <= 1 and out_of_sight) else (1 if sector <= 1 else 2)
+		candidates.append([bucket, sector, rng.randf(), coord])
+	candidates.sort() # 부채꼴·시야 밖 우선, 모자라면 같은 부채꼴 시야 안 → 다른 방위 순으로 폴백
 	var placed: Array[Vector2i] = []
 	for candidate: Array in candidates.slice(0, size):
 		var is_raider: bool = placed.size() >= size - raiders
 		var member: Dictionary = {"type": "raider", "label": "약탈꾼", "threat": "보통", "horde": true} if is_raider else {"type": "zombie", "label": "좀비", "threat": "낮음", "horde": true}
-		grid.set_tile_entity_members(candidate[2], [member] as Array[Dictionary])
-		placed.append(candidate[2])
+		grid.set_tile_entity_members(candidate[3], [member] as Array[Dictionary])
+		placed.append(candidate[3])
 	return placed
 
 

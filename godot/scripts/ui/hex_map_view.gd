@@ -216,6 +216,7 @@ const TERRAIN_TEXTURE_FALLBACKS: Dictionary = {
 			queue_redraw()
 var _backdrop_texture: Texture2D = null
 var last_draw_usec: int = 0
+var horde_warning_dir: int = -1 # 좀비 떼 예고 기간(D-3~D-1) 방향 경고 화살표 (HexGrid.AXIAL_DIRECTIONS 순번, -1이면 숨김)
 
 var grid: HexGrid = null
 var _game_state: Node = null
@@ -1293,7 +1294,57 @@ func _draw() -> void:
 
 	if show_legend and font != null and is_inside_tree():
 		_draw_compact_legend(font)
+	_draw_horde_warning_arrow(origin)
+	_draw_compass_pins(origin)
 	last_draw_usec = Time.get_ticks_usec() - draw_start_usec
+
+
+## 좀비 떼 예고 기간(D-3 ~ D-1) 동안 플레이어 기준 해당 방위 외곽에 은은한 경고 화살표를 그린다.
+func _draw_horde_warning_arrow(origin: Vector2) -> void:
+	if grid == null or horde_warning_dir < 0 or horde_warning_dir >= HexGrid.AXIAL_DIRECTIONS.size():
+		return
+	var p_center: Vector2 = origin + axial_to_view_pixel(grid.player_coord, hex_size)
+	var dir_vec: Vector2 = axial_to_view_pixel(HexGrid.AXIAL_DIRECTIONS[horde_warning_dir], 1.0).normalized()
+	var dist: float = hex_size * 2.65
+	var tip: Vector2 = p_center + dir_vec * (dist + 16.0)
+	var base: Vector2 = p_center + dir_vec * (dist - 10.0)
+	var side: Vector2 = Vector2(-dir_vec.y, dir_vec.x)
+	var col: Color = Color(0.84, 0.24, 0.16, 0.62)
+	var edge: Color = Color(0.98, 0.86, 0.72, 0.72)
+	var poly: PackedVector2Array = PackedVector2Array([tip, base + side * 12.0, base + dir_vec * 5.0, base - side * 12.0])
+	draw_colored_polygon(poly, col)
+	draw_polyline(_close_polygon(poly), edge, 1.5, true)
+
+
+## 원거리 정찰로 얻은 나침반 단서(최대 2개)를 시야 외곽 방향에 작은 황동 화살표 핀으로 표시한다.
+func _draw_compass_pins(origin: Vector2) -> void:
+	if grid == null or not grid.has_method("get_compass_pins"):
+		return
+	var pins: Array = grid.get_compass_pins()
+	if pins.is_empty():
+		return
+	var p_center: Vector2 = origin + axial_to_view_pixel(grid.player_coord, hex_size)
+	var dist: float = hex_size * 2.25
+	var brass_fill: Color = Color(0.82, 0.65, 0.28, 0.86)
+	var brass_edge: Color = Color(0.28, 0.19, 0.08, 0.92)
+	for pin_v: Variant in pins:
+		if not (pin_v is Dictionary):
+			continue
+		var pin: Dictionary = pin_v as Dictionary
+		var target_v: Variant = pin.get("coord", null)
+		if not (target_v is Vector2i):
+			continue
+		var target_vec: Vector2 = axial_to_view_pixel((target_v as Vector2i) - grid.player_coord, 1.0)
+		if target_vec.length_squared() < 0.001:
+			continue
+		var dir_vec: Vector2 = target_vec.normalized()
+		var tip: Vector2 = p_center + dir_vec * (dist + 11.0)
+		var base: Vector2 = p_center + dir_vec * (dist - 7.0)
+		var side: Vector2 = Vector2(-dir_vec.y, dir_vec.x)
+		var poly: PackedVector2Array = PackedVector2Array([tip, base + side * 7.5, base - side * 7.5])
+		draw_colored_polygon(poly, brass_fill)
+		draw_polyline(_close_polygon(poly), brass_edge, 1.4, true)
+		draw_circle(base - dir_vec * 2.0, 3.0, brass_fill)
 
 
 ## 발치를 가리는 풀잎 몇 가닥

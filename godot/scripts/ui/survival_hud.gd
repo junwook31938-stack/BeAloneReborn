@@ -1037,6 +1037,7 @@ var _overtime_button: Button = null
 var _burn_nest_button: Button = null
 var _trade_button: Button = null
 var _deep_search_button: Button = null
+var _scout_button: Button = null
 var _radio_button: Button = null
 var _research_button: Button = null
 var _cook_meat_button: Button = null # 물 끓이기와 함께 불이 타는 칸에서만 나온다
@@ -2931,7 +2932,9 @@ func _pass_crisis_night(day: int) -> void:
 		if not is_same or not bool(before.get("active", false)):
 			if is_horde and grid != null:
 				var wave: Array = CrisisSystem.get_horde_wave(_game_state.get("difficulty"), crisis["index"])
-				CrisisSystem.spawn_horde(grid, int(wave[0]) + int(wave[1]), CrisisSystem.get_horde_direction(_game_state, crisis["index"]), day, int(wave[1]))
+				var horde_dir: int = CrisisSystem.ensure_horde_direction(_game_state, crisis["index"])
+				CrisisSystem.spawn_horde(grid, int(wave[0]) + int(wave[1]), horde_dir, day, int(wave[1]))
+				_game_state.set("next_horde_dir", -1)
 				_game_state.call("discover_trait", "horde")
 			_append_log("위기", _format_crisis_line(crisis), COLOR_WARN)
 		if is_horde:
@@ -2940,6 +2943,9 @@ func _pass_crisis_night(day: int) -> void:
 			_hex_map_view.call("queue_redraw")
 	var forecast: Dictionary = CrisisSystem.get_forecast(_game_state, day)
 	var before_forecast: Dictionary = CrisisSystem.get_forecast(_game_state, day - 1)
+	if not forecast.is_empty() and forecast["kind"] == CrisisSystem.HORDE:
+		CrisisSystem.ensure_horde_direction(_game_state, forecast["index"])
+	_sync_horde_warning_arrow()
 	if not forecast.is_empty() and before_forecast.get("start", -1) != forecast["start"]:
 		_append_log("위기 예고", _format_crisis_line(forecast), COLOR_CAUTION)
 
@@ -3550,6 +3556,31 @@ func _on_deep_search_pressed() -> void:
 	_show_action_result_feedback(_get_action_name("deep_search"), is_ok, _tr("ui.action.deep_search_done", "카드 %d장 발견 (AP-%d)", [(res["cards"] as Array).size(), int(res["ap_cost"])]) if is_ok else _format_survival_block_reason(res["reason"]))
 
 
+func trigger_scout() -> Dictionary:
+	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	if grid == null or _game_state == null:
+		return {"ok": false, "reason": &"missing_hex_grid"}
+	var res: Dictionary = grid.scout_from_current_tile(_game_state)
+	if not bool(res.get("ok", false)):
+		return res
+	var pin: Dictionary = res["pin"] as Dictionary
+	var msg: String = _tr("ui.action.scout_done", "%s 방향 약 %d칸에서 %s 발견", [tr(str(pin["direction"])), int(pin["distance"]), tr(str(pin["label"]))])
+	_append_log("정찰", msg, COLOR_OK)
+	refresh_from_state()
+	if _hex_map_view != null and is_instance_valid(_hex_map_view):
+		_hex_map_view.call("queue_redraw")
+	_handle_ironman_autosave(&"scout")
+	return res
+
+
+func _on_scout_pressed() -> void:
+	var res: Dictionary = trigger_scout()
+	var is_ok: bool = bool(res.get("ok", false))
+	var pin: Dictionary = res.get("pin", {}) as Dictionary
+	var msg: String = _tr("ui.action.scout_done", "%s 방향 약 %d칸에서 %s 발견", [tr(str(pin.get("direction", ""))), int(pin.get("distance", 0)), tr(str(pin.get("label", "")))]) if is_ok else _format_survival_block_reason(res.get("reason", &""))
+	_show_action_result_feedback(_get_action_name("scout"), is_ok, msg)
+
+
 ## 통신탑을 가동해 주변을 보고, 연구소와 군부대의 방향을 듣는다.
 func trigger_radio() -> Dictionary:
 	var grid: HexGrid = _resolve_active_hex_grid() as HexGrid
@@ -3609,13 +3640,25 @@ func _describe_surround() -> String:
 	return "\n" + _tr("ui.combat.guide_surround", "", [limit]) if limit > 0 else ""
 
 
+func _sync_horde_warning_arrow() -> void:
+	if _hex_map_view == null or not is_instance_valid(_hex_map_view) or _game_state == null:
+		return
+	var forecast: Dictionary = CrisisSystem.get_forecast(_game_state, int(_game_state.get("day")))
+	var warn_dir: int = -1
+	if not forecast.is_empty() and forecast["kind"] == CrisisSystem.HORDE:
+		warn_dir = CrisisSystem.ensure_horde_direction(_game_state, forecast["index"])
+	if int(_hex_map_view.get("horde_warning_dir")) != warn_dir:
+		_hex_map_view.set("horde_warning_dir", warn_dir)
+		_hex_map_view.call("queue_redraw")
+
+
 func _format_crisis_line(crisis: Dictionary) -> String:
 	var is_horde: bool = crisis["kind"] == CrisisSystem.HORDE
 	if bool(crisis["active"]):
 		return ("좀비 떼가 나타났습니다 (%d일 남음)" if is_horde else "한파가 닥쳤습니다 (%d일 남음)") % int(crisis["days"])
 	if not is_horde:
 		return "%d일 뒤 한파가 옵니다" % int(crisis["days"])
-	var direction: Vector2i = HexGrid.AXIAL_DIRECTIONS[CrisisSystem.get_horde_direction(_game_state, crisis["index"])]
+	var direction: Vector2i = HexGrid.AXIAL_DIRECTIONS[CrisisSystem.ensure_horde_direction(_game_state, crisis["index"])]
 	return "%d일 뒤 %s에서 좀비 떼가 옵니다" % [int(crisis["days"]), _get_direction_label(Vector2i.ZERO, direction)]
 
 
@@ -8726,6 +8769,7 @@ func _build_bottom_action_panel() -> void:
 	_trade_button = _add_action_row("trade", _on_trade_pressed, TradeSystem.ART_PATHS[TradeSystem.MERCHANT])
 
 	_deep_search_button = _add_action_row("deep_search", _on_deep_search_pressed, "res://art/items/crowbar.png")
+	_scout_button = _add_action_row("scout", _on_scout_pressed, "res://art/ui/icons/icon_search.png")
 
 	_radio_button = _add_action_row("radio", _on_radio_pressed, "res://art/items/radio_clue.png")
 
@@ -8937,7 +8981,7 @@ func is_action_shown(action_id: String) -> bool:
 
 ## 행동 카드의 자리는 고정이다. 할 수 없는 행동도 제자리에서 회색으로만 바뀐다.
 ## 늘 나오는 채집·채수·모닥불이 앞의 세 자리라 1~3번 키는 바뀌지 않고, 재료를 쓰는 모닥불 요리는 뒤에 둔다.
-const ACTION_ORDER: Array[String] = ["forage", "collect_water", "campfire", "cross", "trade", "deep_search", "radio", "research", "burn_nest", "trap", "cook_meat", "boil_water", "wash"]
+const ACTION_ORDER: Array[String] = ["forage", "collect_water", "campfire", "cross", "trade", "deep_search", "scout", "radio", "research", "burn_nest", "trap", "cook_meat", "boil_water", "wash"]
 
 
 func get_action_order() -> Array[String]:
@@ -9792,6 +9836,7 @@ func _refresh_survival_action_buttons(action_interactive: bool) -> void:
 func _refresh_action_states(action_interactive: bool) -> void:
 	_refresh_action_row_texts()
 	_refresh_menu_button()
+	_sync_horde_warning_arrow()
 	var crossing: Dictionary = _get_cross_target()["crossing"]
 	var on_trap: bool = _is_on_own_trap()
 	var on_campfire: bool = _is_on_campfire()
@@ -9806,6 +9851,8 @@ func _refresh_action_states(action_interactive: bool) -> void:
 	_set_action_shown("overtime", _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("use_overtime"))
 	_set_action_shown("trade", not _get_current_trader().is_empty())
 	_set_action_shown("deep_search", SpecialTiles.can_deep_search(special))
+	var scout_grid: HexGrid = _resolve_active_hex_grid() as HexGrid
+	_set_action_shown("scout", scout_grid != null and scout_grid.is_scout_tile(_get_current_player_coord()))
 	_set_action_shown("radio", special == SpecialTiles.RADIO)
 	_set_action_shown("research", special == SpecialTiles.LAB)
 	_set_action_shown("trap", _game_state != null and is_instance_valid(_game_state) and (on_trap or int(_game_state.call("count_cards_by_id", TRAP_ITEM_ID)) > 0))
@@ -9868,6 +9915,8 @@ func _refresh_action_states(action_interactive: bool) -> void:
 		_set_action_row_state("trade", &"")
 	if is_action_shown("deep_search") and foraging != null:
 		_set_action_row_state("deep_search", foraging.call("get_deep_search_block_reason", coord, _game_state))
+	if is_action_shown("scout") and scout_grid != null:
+		_set_action_row_state("scout", scout_grid.get_scout_block_reason(coord, _game_state))
 	if is_action_shown("radio"):
 		_set_action_row_state("radio", SpecialTiles.get_radio_block_reason(_resolve_active_hex_grid(), _game_state))
 	if is_action_shown("research"): # 재료가 모자라도 눌러서 무엇이 필요한지 볼 수 있다

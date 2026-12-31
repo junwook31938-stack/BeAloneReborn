@@ -21,6 +21,42 @@ func _initialize() -> void:
     assert(not moved_no_gs, "GameState 없을 때 이동은 false여야 함")
     print("[PASS] Autoload 부재 방어 확인")
 
+    # 언덕·전망대 1회 정찰(AP 1 차감, 재정찰 차단, 미발견 목표 없을 때 AP 미차감), 목표 발견 시 핀 제거, 좀비 떼 방위 스폰 방향 일치
+    var sc_gs = gs_script.new()
+    sc_gs.reset_state(false)
+    sc_gs.current_ap = 4
+    var sc_grid = hex_script.new(sc_gs)
+    sc_grid.dynamic_expansion_enabled = false
+    for dq: int in range(-8, 9):
+        for dr: int in range(-8, 9):
+            sc_grid.set_tile(Vector2i(dq, dr), &"plain", hex_script.VisibilityState.UNEXPLORED)
+    sc_grid.player_coord = Vector2i.ZERO
+    sc_grid.set_tile(Vector2i.ZERO, &"hill", hex_script.VisibilityState.VISIBLE)
+    var no_target: Dictionary = sc_grid.scout_from_current_tile(sc_gs)
+    assert(not bool(no_target["ok"]) and no_target["reason"] == &"no_scout_target" and sc_gs.current_ap == 4, "미발견 목표가 없으면 AP를 소모하지 않고 실패해야 함")
+    sc_grid.set_tile_poi(Vector2i(6, 0), &"lab")
+    sc_grid.set_tile_poi(Vector2i(4, 0), &"house")
+    var scout_ok: Dictionary = sc_grid.scout_from_current_tile(sc_gs)
+    assert(bool(scout_ok["ok"]) and sc_gs.current_ap == 3 and sc_grid.is_tile_scouted(Vector2i.ZERO), "언덕 정찰은 AP 1을 차감하고 scouted를 true로 만들어야 함")
+    assert(scout_ok["pin"]["coord"] == Vector2i(6, 0), "주요 지점(연구소)이 가까운 보급소보다 우선 선택돼야 함")
+    assert(sc_grid.get_compass_pins().size() == 1, "나침반 핀이 1개 저장돼야 함")
+    var rescout: Dictionary = sc_grid.scout_from_current_tile(sc_gs)
+    assert(not bool(rescout["ok"]) and rescout["reason"] == &"already_scouted" and sc_gs.current_ap == 3, "같은 언덕에서 재정찰은 차단돼야 함")
+    sc_grid.set_tile(Vector2i(6, 0), &"plain", hex_script.VisibilityState.VISIBLE)
+    assert(sc_grid.prune_visible_compass_pins() == 1 and sc_grid.get_compass_pins().is_empty(), "목표 타일이 시야에 들어오면 나침반 핀이 자동 제거돼야 함")
+    # 좀비 떼 방위 스폰 방향 일치 확인
+    sc_gs.next_horde_dir = 0 # 동쪽
+    var dir_idx: int = CrisisSystem.get_horde_direction(sc_gs, 1)
+    assert(dir_idx == 0, "next_horde_dir이 설정되어 있으면 그 방위를 써야 함")
+    var aim: Vector2 = hex_script.axial_to_pixel(hex_script.AXIAL_DIRECTIONS[dir_idx], 1.0)
+    var spawned_horde: Array[Vector2i] = CrisisSystem.spawn_horde(sc_grid, 3, dir_idx, 10, 0)
+    assert(spawned_horde.size() == 3, "좀비 떼 3체가 스폰돼야 함")
+    for hc: Vector2i in spawned_horde:
+        var angle: float = absf(aim.angle_to(hex_script.axial_to_pixel(hc, 1.0)))
+        assert(angle <= PI / 3.0 + 0.01, "충분한 칸이 있으면 예고 방위 부채꼴(±1 방위) 안에 스폰돼야 함: %s" % hc)
+    sc_gs.free()
+    print("[PASS] 언덕 정찰(AP·재정찰·핀 제거) 및 좀비 떼 방위 스폰 일치 확인")
+
     # 지형·위험도·채집 가능·Fog of War 타일 요약 및 HexMapView 연동 회귀 확인
     var gs = gs_script.new()
     gs.reset_state(false)

@@ -234,6 +234,11 @@ var last_move_left_fire: bool = false # 마지막 이동으로 떠난 칸의 모
 var last_player_coord: Vector2i = Vector2i.ZERO
 var animal_trail: Dictionary = {} # 토끼·사슴 발자국 한 줄기 (HuntingSystem 참고)
 var next_trail_day: int = 0 # 이 날부터 새 발자국을 찾을 수 있다
+const SCOUT_AP_COST: int = 1
+const SCOUT_MIN_RADIUS: int = 4
+const SCOUT_MAX_RADIUS: int = 12
+const SCOUT_PIN_LIMIT: int = 2
+var compass_pins: Array[Dictionary] = [] # 원거리 정찰 나침반 단서 (최대 2개): {"coord", "kind", "label", "direction", "distance", "dir_index"}
 var nests: Dictionary = {} # 좀비 둥지: 칸 -> 생긴 날 (NestSystem 참고)
 var traders: Dictionary = {} # 떠돌이 상인과 생존자 캠프: 칸 -> 상태 (TradeSystem 참고)
 var last_special_visit: Dictionary = {} # 마지막 이동에서 특수 타일이 준 효과 (SpecialTiles.enter_tile 참고)
@@ -333,6 +338,7 @@ func clear() -> void:
 	next_trail_day = 0
 	nests.clear()
 	traders.clear()
+	compass_pins.clear()
 	_new_discoveries.clear()
 	smoke = {}
 	noise_alert.clear()
@@ -373,6 +379,7 @@ func set_tile(
 		"deep_searched": false,
 		"special_used": false,
 		"special_day": 0,
+		"scouted": false,
 	}
 	return true
 
@@ -2098,9 +2105,150 @@ static func get_direction_label(from_coord: Vector2i, to_coord: Vector2i) -> Str
 	return ["동쪽", "남동쪽", "남쪽", "남서쪽", "서쪽", "북서쪽", "북쪽", "북동쪽"][posmod(roundi(angle / (PI / 4.0)), 8)]
 
 
-## 시야에 처음 들어온 특수 타일을 발견 처리한다. 화면에 알릴 것은 take_discoveries()로 꺼낸다.
+## 시야에 처음 들어온 특수 타일을 발견 처리하고, 시야에 들어온 나침반 단서를 자동 제거한다. 화면에 알릴 것은 take_discoveries()로 꺼낸다.
 func _discover_specials(state: Node) -> void:
 	_new_discoveries.append_array(SpecialTiles.discover_visible(self, state))
+	prune_visible_compass_pins()
+
+
+## 언덕(hill) 또는 전망대(cliff_lookout)인지 판별한다.
+func is_scout_tile(coord: Vector2i) -> bool:
+	return has_tile(coord) and (get_terrain(coord) == TERRAIN_HILL or get_special_type(coord) == SpecialTiles.LOOKOUT)
+
+
+func is_tile_scouted(coord: Vector2i) -> bool:
+	return has_tile(coord) and bool((_tiles[coord] as Dictionary).get("scouted", false))
+
+
+## 현재 타일에서 원거리 정찰을 할 수 없는 이유. 비어 있으면 실행 가능하다.
+func get_scout_block_reason(coord: Vector2i, game_state_override: Node = null) -> StringName:
+	if not has_tile(coord):
+		return &"invalid_tile"
+	if coord != player_coord:
+		return &"not_on_tile"
+	if not is_scout_tile(coord):
+		return &"not_scout_terrain"
+	if is_tile_scouted(coord):
+		return &"already_scouted"
+	var state: Node = _resolve_game_state(game_state_override)
+	if state == null:
+		return &"missing_game_state"
+	if not bool(state.call("can_consume_ap", SCOUT_AP_COST)):
+		return &"insufficient_ap"
+	return &""
+
+
+## 반경 4~12칸 안의 미발견 주요 지점을 찾아 나침반 단서로 저장한다(최대 2개).
+## 우선순위 1: 연구소·생존자 캠프·떠돌이 상인·좀비 둥지 / 우선순위 2: 기타 특수 타일·보급소.
+## 목표가 없으면 AP를 소모하지 않고 {"ok": false, "reason": &"no_scout_target"} 반환.
+func scout_from_current_tile(game_state_override: Node = null) -> Dictionary:
+	var coord: Vector2i = player_coord
+	var reason: StringName = get_scout_block_reason(coord, game_state_override)
+	if not reason.is_empty():
+		return {"ok": false, "reason": reason, "coord": coord}
+	var best_coord: Vector2i = Vector2i.ZERO
+	var best_priority: int = 99
+	var best_distance: int = 999
+	var best_kind: StringName = &""
+	var best_label: String = ""
+	var found: bool = false
+	for candidate: Vector2i in _tiles:
+		if candidate == coord:
+			continue
+		var dist: int = hex_distance(coord, candidate)
+		if dist < SCOUT_MIN_RADIUS or dist > SCOUT_MAX_RADIUS:
+			continue
+		if get_visibility(candidate) == VisibilityState.VISIBLE:
+			continue
+		var priority: int = 99
+		var kind: StringName = &""
+		var label: String = ""
+		var poi: StringName = get_poi_type(candidate)
+		var special: StringName = get_special_type(candidate)
+		if poi == SpecialTiles.LAB_POI or special == SpecialTiles.LAB:
+			priority = 1
+			kind = &"lab"
+			label = get_poi_label(candidate) if poi != POI_NONE else str(SpecialTiles.TYPES[SpecialTiles.LAB]["label"])
+		elif traders.has(candidate):
+			var t_kind: StringName = TradeSystem.get_kind(self, candidate)
+			priority = 1
+			kind = t_kind if not t_kind.is_empty() else &"trader"
+			label = str(TradeSystem.LABELS.get(t_kind, "상인"))
+		elif nests.has(candidate):
+			priority = 1
+			kind = &"nest"
+			label = "좀비 둥지"
+		elif special != &"" and not bool((_tiles[candidate] as Dictionary).get("discovered", false)):
+			priority = 2
+			kind = special
+			label = str(SpecialTiles.TYPES[special]["label"]) if SpecialTiles.TYPES.has(special) else get_poi_label(candidate)
+		elif poi != POI_NONE and not bool((_tiles[candidate] as Dictionary).get("depleted", false)):
+			priority = 2
+			kind = poi
+			label = get_poi_label(candidate)
+		if priority >= 99:
+			continue
+		if not found or priority < best_priority or (priority == best_priority and dist < best_distance):
+			found = true
+			best_coord = candidate
+			best_priority = priority
+			best_distance = dist
+			best_kind = kind
+			best_label = label
+	if not found:
+		return {"ok": false, "reason": &"no_scout_target", "coord": coord}
+	var state: Node = _resolve_game_state(game_state_override)
+	if not bool(state.call("consume_ap", SCOUT_AP_COST)):
+		return {"ok": false, "reason": &"insufficient_ap", "coord": coord}
+	(_tiles[coord] as Dictionary)["scouted"] = true
+	var dir_label: String = get_direction_label(coord, best_coord)
+	var dir_index: int = _get_hex_dir_index(coord, best_coord)
+	var pin: Dictionary = {
+		"coord": best_coord,
+		"kind": best_kind,
+		"label": best_label,
+		"direction": dir_label,
+		"distance": best_distance,
+		"dir_index": dir_index,
+	}
+	# 동일 좌표 기존 핀은 갱신하고 최대 SCOUT_PIN_LIMIT(2)개만 유지
+	compass_pins = compass_pins.filter(func(p: Dictionary) -> bool: return p.get("coord") != best_coord)
+	compass_pins.append(pin)
+	while compass_pins.size() > SCOUT_PIN_LIMIT:
+		compass_pins.remove_at(0)
+	grid_changed.emit()
+	return {"ok": true, "reason": &"", "coord": coord, "ap_cost": SCOUT_AP_COST, "pin": pin.duplicate(true)}
+
+
+## 시야에 들어온 나침반 단서를 자동 제거한다.
+func prune_visible_compass_pins() -> int:
+	if compass_pins.is_empty():
+		return 0
+	var before: int = compass_pins.size()
+	compass_pins = compass_pins.filter(func(p: Dictionary) -> bool:
+		var pc: Variant = p.get("coord", null)
+		return pc is Vector2i and get_visibility(pc as Vector2i) != VisibilityState.VISIBLE
+	)
+	return before - compass_pins.size()
+
+
+func get_compass_pins() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for p: Dictionary in compass_pins:
+		out.append(p.duplicate(true))
+	return out
+
+
+static func _get_hex_dir_index(from_coord: Vector2i, to_coord: Vector2i) -> int:
+	var aim: Vector2 = axial_to_pixel(to_coord - from_coord, 1.0)
+	var best_idx: int = 0
+	var best_angle: float = INF
+	for i: int in range(AXIAL_DIRECTIONS.size()):
+		var a: float = absf(aim.angle_to(axial_to_pixel(AXIAL_DIRECTIONS[i], 1.0)))
+		if a < best_angle:
+			best_angle = a
+			best_idx = i
+	return best_idx
 
 
 func take_discoveries() -> Array[Dictionary]:
@@ -2409,6 +2557,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 			"deep_searched": false,
 			"special_used": false,
 			"special_day": 0,
+			"scouted": false,
 			"animal": {},
 			"river_mask": 0,
 			"road_mask": 0,
@@ -2491,6 +2640,7 @@ func get_tile_summary(coord: Vector2i, game_state_override: Node = null) -> Dict
 		"deep_searched": tile["deep_searched"],
 		"special_used": tile["special_used"],
 		"special_day": tile["special_day"],
+		"scouted": bool(tile.get("scouted", false)),
 		"animal": HuntingSystem.get_tile_info(self, coord, _get_current_day()),
 		"river_mask": get_river_connection_mask(coord),
 		"road_mask": get_road_connection_mask(coord),
@@ -2513,6 +2663,7 @@ func generate_demo_map(map_radius: int = 3, seed_value: int = 2026) -> void:
 	next_trail_day = 0
 	nests.clear()
 	traders.clear()
+	compass_pins.clear()
 	_new_discoveries.clear()
 	noise_alert.clear()
 	road_bonus_ready = false
@@ -3270,6 +3421,7 @@ func export_tile_progress() -> Dictionary:
 			"has_bridge": bool(tile.get("has_bridge", false)),
 			"has_campfire": bool(tile.get("has_campfire", false)),
 			"trap": int(tile.get("trap", 0)),
+			"scouted": bool(tile.get("scouted", false)),
 			"entity": ent_export,
 		}
 		(tiles_payload[coord_key] as Dictionary).merge(SpecialTiles.export_tile(tile))
@@ -3285,6 +3437,7 @@ func export_tile_progress() -> Dictionary:
 		"nests": NestSystem.export_nests(self),
 		"traders": TradeSystem.export_traders(self),
 		"sightings": SightingSystem.export_sightings(self),
+		"compass_pins": _export_compass_pins(),
 		"tiles": tiles_payload,
 	}
 
@@ -3357,6 +3510,7 @@ func import_tile_progress(data: Dictionary) -> bool:
 			if bool(t_dict.get("has_campfire", false)):
 				set_tile_campfire(coord, true)
 			(_tiles[coord] as Dictionary)["trap"] = maxi(0, int(t_dict.get("trap", 0))) # 구버전 세이브에는 없다
+			(_tiles[coord] as Dictionary)["scouted"] = bool(t_dict.get("scouted", false)) # 구버전 세이브에는 없다
 			var ent_v: Variant = t_dict.get("entity", null)
 			if ent_v is Dictionary and not (ent_v as Dictionary).is_empty():
 				var ed: Dictionary = ent_v as Dictionary
@@ -3406,9 +3560,51 @@ func import_tile_progress(data: Dictionary) -> bool:
 	for coord: Vector2i in _tiles: # 구버전 세이브에는 떠난 칸에도 불이 남아 있다
 		_put_out_left_campfire(coord)
 	SightingSystem.import_sightings(self, data.get("sightings", null))
+	_import_compass_pins(data.get("compass_pins", null))
 	update_visibility()
 	grid_changed.emit()
 	return true
+
+
+func _export_compass_pins() -> Array:
+	var out: Array = []
+	for p: Dictionary in compass_pins:
+		var pc: Variant = p.get("coord", null)
+		if not (pc is Vector2i):
+			continue
+		var c: Vector2i = pc as Vector2i
+		out.append({
+			"coord": [c.x, c.y],
+			"kind": String(p.get("kind", &"")),
+			"label": str(p.get("label", "")),
+			"direction": str(p.get("direction", "")),
+			"distance": int(p.get("distance", 0)),
+			"dir_index": int(p.get("dir_index", 0)),
+		})
+	return out
+
+
+func _import_compass_pins(raw: Variant) -> void:
+	compass_pins.clear()
+	if not (raw is Array):
+		return
+	for entry: Variant in (raw as Array):
+		if not (entry is Dictionary):
+			continue
+		var d: Dictionary = entry as Dictionary
+		var rc: Variant = d.get("coord", null)
+		if not (rc is Array) or (rc as Array).size() < 2:
+			continue
+		compass_pins.append({
+			"coord": Vector2i(int((rc as Array)[0]), int((rc as Array)[1])),
+			"kind": StringName(str(d.get("kind", ""))),
+			"label": str(d.get("label", "")),
+			"direction": str(d.get("direction", "")),
+			"distance": int(d.get("distance", 0)),
+			"dir_index": posmod(int(d.get("dir_index", 0)), AXIAL_DIRECTIONS.size()),
+		})
+	while compass_pins.size() > SCOUT_PIN_LIMIT:
+		compass_pins.remove_at(0)
 
 
 # ==============================================================================
