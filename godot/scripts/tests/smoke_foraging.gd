@@ -891,5 +891,19 @@ func _initialize() -> void:
     assert(w_grid.expire_player_campfires() == 1 and not w_grid.has_tile_campfire(Vector2i.ZERO) and w_grid.has_tile_campfire(Vector2i(2, 0)), "직접 설치한 모닥불은 1일 후 소멸하고 캠프 모닥불은 유지돼야 함")
     print("[PASS] 21. 채수 AP 0·휴대용 펌프 생수·모닥불 체온 풀회복/수면 보호/1일 소멸 확인")
 
+    # 22. 지형 + 미니어처(평지+오두막) 동시 드롭 확인
+    gs.reset_state(false)
+    gs.clear_cards()
+    gs.current_ap = 4
+    var dual_grid = grid_script.new(gs)
+    dual_grid.set_tile(Vector2i.ZERO, &"plain", grid_script.VisibilityState.VISIBLE)
+    dual_grid.set_tile_poi(Vector2i.ZERO, &"house", 2)
+    dual_grid.player_coord = Vector2i.ZERO
+    var dual_sys = forage_script.new(dual_grid, gs, 99)
+    var dual_res: Dictionary = dual_sys.forage_at(Vector2i.ZERO, true, true, gs)
+    assert(bool(dual_res["ok"]) and not (dual_res["card"] as Dictionary).is_empty(), "평지+오두막 채집이 성공해야 함")
+    assert((dual_res["bonus_cards"] as Array).size() >= 1 and gs.get_card_count() >= 2, "평지+오두막 채집 시 미니어처와 지형 각각에서 최소 1장씩(총 2장 이상) 나와야 함: %d" % gs.get_card_count())
+    print("[PASS] 22. 지형+미니어처(평지+오두막) 각각 계산 후 합산 드롭 확인")
+
     gs.free()
     quit(0)

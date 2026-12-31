@@ -1336,7 +1336,10 @@ func forage_at(
 	var state: Node = _resolve_game_state(game_state_override)
 	var poi_type: StringName = _hex_grid.get_poi_type(coord) if _hex_grid.has_method("get_poi_type") else &""
 	var luck_pct: int = _get_scavenge_luck_pct(state)
-	var site_table: Array[Dictionary] = get_drop_table_for_coord(coord)
+	var terrain_table: Array[Dictionary] = get_drop_table(terrain)
+	var poi_table: Array[Dictionary] = get_site_drop_table(coord)
+	var has_both_tables: bool = not terrain_table.is_empty() and not poi_table.is_empty()
+	var site_table: Array[Dictionary] = poi_table if has_both_tables else get_drop_table_for_coord(coord)
 	var rolled_card: Dictionary = _roll_drop_card(terrain, poi_type, luck_pct, site_table)
 	if rolled_card.is_empty():
 		forage_rejected.emit(coord, &"empty_drop_table")
@@ -1393,6 +1396,13 @@ func forage_at(
 	for copy: Dictionary in _expand_drop(rolled_card, loot_source).slice(1):
 		if defer_card_add or bool(state.call("add_card", copy, allow_overflow)):
 			bonus_cards.append(copy)
+	# 지형과 미니어처(POI/시설)가 둘 다 있으면 각각 따로 뽑아 합쳐서 준다 (예: 평지 + 오두막)
+	if has_both_tables:
+		var terrain_card: Dictionary = _roll_drop_card(terrain, &"", luck_pct, terrain_table)
+		if not terrain_card.is_empty():
+			for copy: Dictionary in _expand_drop(terrain_card, _get_loot_source(terrain, &"")):
+				if defer_card_add or bool(state.call("add_card", copy, allow_overflow)):
+					bonus_cards.append(copy)
 	if is_quiet_search and (special == SpecialTiles.GROVE or _rng.randf() < SpecialTiles.SEARCH_EXTRA_CHANCE):
 		var second: Dictionary = _roll_drop_card(terrain, poi_type, luck_pct, site_table)
 		for copy: Dictionary in _expand_drop(second, loot_source):
