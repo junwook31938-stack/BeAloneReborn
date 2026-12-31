@@ -2544,6 +2544,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	_test_tuning_code(gs_script, hud_script)
 	_test_item_kinds(gs_script, hud_script)
 	_test_item_guide(gs_script, hud_script)
+	_test_relic_draft_and_event_focus(gs_script, hud_script)
 	_test_menu_button_after_event(gs_script, hud_script)
 
 
@@ -9001,3 +9002,58 @@ func _test_item_guide(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(hud._tile_guide_panel.visible and not hud._item_guide_panel.visible, "타일로 바꾸면 아이템 설명은 닫혀야 함")
 	_free_board(board)
 	print("[PASS] 도감의 아이템 쪽")
+
+
+func _test_relic_draft_and_event_focus(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var hud = board["hud"]
+	assert(gs_script.SAVE_SCHEMA_VERSION == 1, "세이브 스키마 버전은 1이어야 함")
+	# 기존 세이브 호환 유지
+	var saved_raw: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict()))
+	assert(bool(gs.from_save_dict(saved_raw, false)), "기존 세이브 로드가 유지돼야 함")
+
+	# 유물 드래프트 모달 (선택/넘기기/ARRIVAL_SEC 잠금)
+	var draft: Array = gs.roll_relic_draft(3, "")
+	assert(draft.size() == 3 and hud.present_relic_draft(draft, "테스트"), "유물 드래프트 모달이 열려야 함")
+	assert(hud.has_pending_relic_draft() and hud.is_any_dialog_open(), "드래프트 모달이 열린 동안 잠금 상태여야 함")
+	hud.motion_enabled = false
+	hud.dismiss_relic_draft()
+	assert(not hud.has_pending_relic_draft() and gs.get_relics().is_empty(), "넘기기를 누르면 유물을 받지 않아야 함")
+	assert(hud.present_relic_draft(draft, "테스트"), "드래프트 모달 재오픈")
+	var chosen: Dictionary = hud.select_relic_draft(0)
+	assert(not chosen.is_empty() and gs.has_relic(str(chosen["id"])) and not hud.has_pending_relic_draft(), "드래프트 카드를 고르면 해당 유물을 받아야 함")
+
+	# 이벤트 집중(+2) 토글 UI & AP 차감 확인
+	gs.base_stats["finesse"] = 2
+	gs.current_ap = 2
+	var offer: Dictionary = {
+		"triggered": true,
+		"event_id": &"abandoned_car",
+		"coord": Vector2i.ZERO,
+		"source": &"move",
+		"title": "버려진 차량",
+		"desc": "테스트",
+		"check_type": &"event",
+		"check_options": {"label": "버려진 차량", "stat": "finesse", "stat_label": "손재주", "dc": 7, "bonus_items": {}, "success_pct": -1},
+		"choices": {
+			&"safe": {"label": "그냥 지나간다", "effect": {"ap": 0}},
+			&"risky": {"label": "차 문을 딴다", "check": true, "effect": {"ap": 0}, "reward": {"cards": ["bandage"]}},
+		},
+	}
+	assert(hud.present_map_event(offer), "이벤트 창이 열려야 함")
+	assert(not hud.is_event_focus_enabled() and hud._event_focus_button.visible, "주사위 판정 이벤트에서는 집중 버튼이 기본 OFF로 보여야 함")
+	var pct_off: int = hud._get_event_success_pct(hud._pending_map_event, &"risky")
+	assert(hud.set_event_focus_enabled(true), "AP 1 이상이면 집중 토글 ON 가능해야 함")
+	var pct_on: int = hud._get_event_success_pct(hud._pending_map_event, &"risky")
+	assert(pct_on > pct_off, "집중 ON 시 미리보기 확률이 즉시 올라야 함")
+	assert(hud._format_event_check_preview(hud._pending_map_event, &"risky").contains("집중"), "계산식 팝업에 집중(+2)이 표시돼야 함")
+	# 판정 없는 선택지를 고르면 추가 AP를 차감하지 않음
+	hud.trigger_resolve_map_event(&"safe")
+	assert(gs.current_ap == 2, "판정 없는 선택지를 고르면 집중 AP를 차감하면 안 됨")
+	# 주사위 판정 선택지를 집중 ON으로 확정하면 AP 1 차감
+	assert(hud.present_map_event(offer) and hud.set_event_focus_enabled(true), "재오픈 후 집중 ON")
+	var ev_res: Dictionary = hud.trigger_resolve_map_event(&"risky")
+	assert(bool(ev_res.get("ok", false)) and gs.current_ap == 1, "집중 ON으로 주사위 판정을 확정하면 AP 1을 추가 차감해야 함")
+	_free_board(board)
+	print("[PASS] 유물 드래프트 모달·이벤트 집중(+2) UI·기존 세이브 호환")

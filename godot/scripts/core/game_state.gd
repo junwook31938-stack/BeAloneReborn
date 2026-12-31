@@ -968,6 +968,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.need_polluted_water": "오염된 물이 있어야 정수할 수 있습니다",
 		"ui.backpack.relic_hint": "유물은 가지고만 있어도 효과가 계속 적용됩니다.",
 		"ui.relic.gained": "%s 유물 획득!",
+		"ui.relic.draft_title": "유물 선택",
+		"ui.relic.draft_desc": "보유하지 않은 유물 중 하나를 선택하세요. (넘기기 가능)",
+		"ui.relic.draft_skip": "넘기기",
+		"ui.relic.draft_skipped": "유물 선택을 넘겼습니다.",
 		"ui.relic.tier.common": "일반",
 		"ui.relic.tier.rare": "희귀",
 		"ui.relic.tier.legendary": "전설",
@@ -1151,6 +1155,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.walk.ap_left": "남은 AP %d",
 		"ui.tile.climb_button": "넘기 (%dAP)",
 		"ui.event.check_formula": "주사위 + %s(%s)%s / 목표 %d",
+		"ui.event.check_focus": "집중",
+		"ui.event.focus_toggle": "집중 +%d (AP %d)",
+		"ui.event.focus_toggle_on": "집중 +%d 적용 중 (AP %d)",
+		"ui.event.focus_hint": "주사위 판정이 있는 선택지에만 적용 · 대성공(원눈 6) 기준 유지",
 		"ui.event.check_infection": "감염",
 		"ui.event.check_success": "판정 성공",
 		"ui.event.check_fail": "판정 실패",
@@ -2126,6 +2134,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.need_polluted_water": "You need polluted water to purify",
 		"ui.backpack.relic_hint": "Relics work all the time just by owning them.",
 		"ui.relic.gained": "%s relic found!",
+		"ui.relic.draft_title": "Choose a Relic",
+		"ui.relic.draft_desc": "Pick one unowned relic, or skip it.",
+		"ui.relic.draft_skip": "Skip",
+		"ui.relic.draft_skipped": "Skipped the relic choice.",
 		"ui.relic.tier.common": "Common",
 		"ui.relic.tier.rare": "Rare",
 		"ui.relic.tier.legendary": "Legendary",
@@ -2309,6 +2321,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.walk.ap_left": "%d AP left",
 		"ui.tile.climb_button": "Climb (%dAP)",
 		"ui.event.check_formula": "Die + %s (%s)%s / Target %d",
+		"ui.event.check_focus": "Focus",
+		"ui.event.focus_toggle": "Focus +%d (AP %d)",
+		"ui.event.focus_toggle_on": "Focus +%d active (AP %d)",
+		"ui.event.focus_hint": "Applies only to dice-check choices · Great success still requires a natural 6",
 		"ui.event.check_infection": "Infection",
 		"ui.event.check_success": "Check passed",
 		"ui.event.check_fail": "Check failed",
@@ -3284,6 +3300,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.need_polluted_water": "浄化には汚染された水が必要です",
 		"ui.backpack.relic_hint": "遺物は持っているだけで効果が続きます。",
 		"ui.relic.gained": "%s遺物を獲得！",
+		"ui.relic.draft_title": "遺物選択",
+		"ui.relic.draft_desc": "未所持の遺物から1つ選んでください。（スキップ可能）",
+		"ui.relic.draft_skip": "スキップ",
+		"ui.relic.draft_skipped": "遺物の選択をスキップしました。",
 		"ui.relic.tier.common": "一般",
 		"ui.relic.tier.rare": "希少",
 		"ui.relic.tier.legendary": "伝説",
@@ -3467,6 +3487,10 @@ const I18N_TABLE: Dictionary = {
 		"ui.walk.ap_left": "残りAP %d",
 		"ui.tile.climb_button": "越える (%dAP)",
 		"ui.event.check_formula": "ダイス + %s(%s)%s / 目標 %d",
+		"ui.event.check_focus": "集中",
+		"ui.event.focus_toggle": "集中 +%d (AP %d)",
+		"ui.event.focus_toggle_on": "集中 +%d 適用中 (AP %d)",
+		"ui.event.focus_hint": "ダイス判定のある選択肢にのみ適用・大成功（素の6）基準は維持",
 		"ui.event.check_infection": "感染",
 		"ui.event.check_success": "判定成功",
 		"ui.event.check_fail": "判定失敗",
@@ -7267,6 +7291,39 @@ func grant_relic(relic_id: String) -> Dictionary:
 		if str(relic["id"]) == relic_id and add_relic(relic):
 			return relic.duplicate(true)
 	return {}
+
+
+## 미보유 유물 풀에서 등급 가중치(RELIC_TIERS)를 적용해 중복 없이 최대 count장을 추출한다.
+## min_tier가 비어 있으면 "common"을 기준으로 하며, "rare" 이상이 주어지면 해당 등급 이상만 추출한다.
+## 미보유(또는 조건에 맞는) 유물이 count장 미만이면 남은 수만큼, 0장이면 빈 배열을 반환한다.
+func roll_relic_draft(count: int = 3, min_tier: String = "", rng: RandomNumberGenerator = null) -> Array:
+	if count <= 0:
+		return []
+	var unowned: Array[Dictionary] = RELIC_POOL.filter(func(relic: Dictionary) -> bool: return not has_relic(str(relic["id"])))
+	if unowned.is_empty():
+		return []
+	var tier_key: StringName = &"common" if min_tier.strip_edges().is_empty() else StringName(min_tier.strip_edges().to_lower())
+	var tiers: Array = RELIC_TIERS.keys()
+	var min_idx: int = maxi(0, tiers.find(tier_key))
+	var remaining: Array[Dictionary] = unowned.filter(func(relic: Dictionary) -> bool: return tiers.find(relic["tier"]) >= min_idx)
+	if remaining.is_empty():
+		return []
+	var picked: Array = []
+	var target_count: int = mini(count, remaining.size())
+	while picked.size() < target_count and not remaining.is_empty():
+		var total: int = 0
+		for relic: Dictionary in remaining:
+			total += int(RELIC_TIERS[relic["tier"]]["weight"])
+		var roll: int = rng.randi_range(1, total) if rng != null else randi_range(1, total)
+		var chosen_idx: int = remaining.size() - 1
+		for i: int in range(remaining.size()):
+			roll -= int(RELIC_TIERS[remaining[i]["tier"]]["weight"])
+			if roll <= 0:
+				chosen_idx = i
+				break
+		picked.append(remaining[chosen_idx].duplicate(true))
+		remaining.remove_at(chosen_idx)
+	return picked
 
 
 ## 확률 판정에 성공하면 미보유 유물 1개를 RELIC_POOL에서 뽑아 획득한다. 미획득 시 빈 Dictionary를 반환한다.

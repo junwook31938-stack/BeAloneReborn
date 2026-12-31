@@ -540,8 +540,20 @@ var _event_hint_row: HBoxContainer = null # 조사로 짐작한 물건의 종류
 var _event_hint_icon: TextureRect = null
 var _event_hint_label: Label = null
 var _event_trap_label: Label = null # 함정이 있을 수 있다는 귀띔
+var _event_focus_button: Button = null # 필드 이벤트 집중(+2, AP 1) 토글
+var _event_focus_on: bool = false
 var _event_choice_list: VBoxContainer = null
 var _event_choice_views: Dictionary = {} # 선택지 이름 -> {root, button, costs, detail, chance(확률로 갈릴 때만)}
+
+# 유물 3택 드래프트 모달 (+ 넘기기)
+var _relic_draft_layer: ColorRect = null
+var _relic_draft_panel: PanelContainer = null
+var _relic_draft_title_label: Label = null
+var _relic_draft_desc_label: Label = null
+var _relic_draft_cards_row: HBoxContainer = null
+var _relic_draft_skip_button: Button = null
+var _relic_draft_candidates: Array[Dictionary] = []
+var _relic_draft_opened_msec: int = 0
 
 # GDD v0.3: 전리품 [획득] / [취소] 다이얼로그 (40장 + 근력 보정 한도 제어) + 시안 B 루팅/보상 드래프트
 var _pending_loot_offer: Dictionary = {}
@@ -1601,7 +1613,7 @@ func trigger_forage() -> Dictionary:
 
 	_action_spawned_enemy = false
 	_encounter_deferred = true
-	var res_variant: Variant = foraging.call("forage_current_tile", true, _game_state, use_loot_confirm_dialog)
+	var res_variant: Variant = foraging.call("forage_current_tile", true, _game_state, use_loot_confirm_dialog, true)
 	_encounter_deferred = false
 	if not (res_variant is Dictionary):
 		return {"ok": false, "reason": &"invalid_forage_result"}
@@ -1653,6 +1665,9 @@ func trigger_forage() -> Dictionary:
 	if not bonus_cards.is_empty():
 		card_display = _format_found_cards([card_dict] + bonus_cards)
 	_append_relic_log(res.get("added_relic", {}))
+	var forage_draft: Array = res.get("relic_draft", []) as Array
+	if not forage_draft.is_empty():
+		present_relic_draft(forage_draft, _tr("ui.relic.draft_title", "유물 선택"))
 	_append_log(
 		"채집",
 		"%s%s (AP-%d%s)" % [
@@ -2554,6 +2569,7 @@ func present_map_event(event_offer: Dictionary) -> bool:
 		return false
 
 	_pending_map_event = event_offer.duplicate(true)
+	_event_focus_on = false
 	_refresh_event_choice_ui()
 	refresh_from_state()
 	var title: String = str(_pending_map_event.get("title", "맵 이벤트"))
@@ -2584,8 +2600,13 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 
 	var pending: Dictionary = _pending_map_event.duplicate(true)
 	choice = EventChoices.normalize(pending["choices"], choice)
+	var is_dice_choice: bool = EventChoices.is_dice_check(pending, choice)
+	var used_focus: bool = _event_focus_on and is_dice_choice
 	if bool((pending["choices"][choice] as Dictionary).get("disabled", false)):
 		return {"ok": false, "reason": &"missing_materials"}
+	if used_focus and not EventChoices.find_lacks(pending["choices"][choice] as Dictionary, _game_state, EventChoices.EVENT_FOCUS_AP_COST).is_empty():
+		return {"ok": false, "reason": &"insufficient_ap"}
+	_event_focus_on = false
 	_clear_pending_map_event()
 	if StringName(pending.get("event_id", &"")) in [ForagingSystem.TRACKER_EVENT_ID, ForagingSystem.NOISE_EVENT_ID]:
 		return _resolve_pending_encounter(choice, pending, foraging)
@@ -2594,7 +2615,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 		_resume_tile_event()
 		return {"ok": true, "event_id": ForagingSystem.MOVE_NOISE_EVENT_ID, "choice": choice, "combat_triggered": false}
 	if EndingSystem.is_story_event(StringName(pending.get("event_id", &""))) or CompanionSystem.is_event(StringName(pending.get("event_id", &""))) or StringName(pending.get("event_id", &"")) == HuntingSystem.EVENT_HUNT:
-		return _resolve_pending_story_event(choice, pending, foraging)
+		return _resolve_pending_story_event(choice, pending, foraging, used_focus)
 
 	var event_id: StringName = StringName(pending.get("event_id", &""))
 	var coord: Vector2i = pending.get("coord", Vector2i.ZERO) as Vector2i
@@ -2606,7 +2627,10 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	var check_res: Dictionary = {}
 	var pending_check_type: StringName = StringName(pending.get("check_type", &""))
 	if bool((pending["choices"][choice] as Dictionary).get("check", false)) and not is_trapped:
-		var check_opts: Dictionary = EventChoices.get_check_options(pending, choice)
+		var applied_focus: int = EventChoices.EVENT_FOCUS_BONUS if used_focus else 0
+		if used_focus and _game_state.has_method("consume_ap"):
+			_game_state.call("consume_ap", EventChoices.EVENT_FOCUS_AP_COST, false)
+		var check_opts: Dictionary = EventChoices.get_check_options(pending, choice, applied_focus)
 		var chk_v: Variant = foraging.call("roll_check", pending_check_type, check_opts, _game_state)
 		if chk_v is Dictionary:
 			check_res = chk_v as Dictionary
@@ -2620,7 +2644,7 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 
 	_action_spawned_enemy = false
 	_encounter_deferred = true
-	var res_variant: Variant = foraging.call("resolve_map_event", event_id, choice, coord, source, _game_state, true, not check_failed, is_trapped, bool(check_res.get("is_great", false)))
+	var res_variant: Variant = foraging.call("resolve_map_event", event_id, choice, coord, source, _game_state, true, not check_failed, is_trapped, bool(check_res.get("is_great", false)), true)
 	_encounter_deferred = false
 	if not (res_variant is Dictionary):
 		return {"ok": false, "reason": &"invalid_event_result"}
@@ -2713,6 +2737,9 @@ func trigger_resolve_map_event(choice: StringName) -> Dictionary:
 	else:
 		# 적이 다가오는 이벤트가 함께 발동했으면 결과창을 닫은 뒤 _resume_tile_event()가 이어서 띄운다
 		_show_event_result_popup(ev, card_detail_labels, _format_event_deltas(deltas) + ("\n[!] %s" % parts[parts.size() - 1] if ev.has("approacher") else ""), COLOR_WARN if ev.has("approacher") else ev_color)
+	var event_draft: Array = ev.get("relic_draft", []) as Array
+	if not event_draft.is_empty():
+		present_relic_draft(event_draft, title)
 	_record_run_end_if_dead()
 	_handle_ironman_autosave(&"map_event")
 	return ev
@@ -2785,12 +2812,16 @@ func _try_story_event(coord: Vector2i, just_moved: bool) -> bool:
 	return not event_id.is_empty() and present_map_event(EndingSystem.build_offer(event_id, _game_state, coord))
 
 
-func _resolve_pending_story_event(choice: StringName, pending: Dictionary, foraging: RefCounted) -> Dictionary:
+func _resolve_pending_story_event(choice: StringName, pending: Dictionary, foraging: RefCounted, used_focus: bool = false) -> Dictionary:
 	var event_id: StringName = pending["event_id"]
 	var coord: Vector2i = pending["coord"]
 	var check_res: Dictionary = {}
 	if bool((pending["choices"][choice] as Dictionary).get("check", false)):
-		check_res = foraging.call("roll_check", event_id, pending["check_options"], _game_state)
+		var applied_focus: int = EventChoices.EVENT_FOCUS_BONUS if used_focus else 0
+		if used_focus and _game_state.has_method("consume_ap"):
+			_game_state.call("consume_ap", EventChoices.EVENT_FOCUS_AP_COST, false)
+		var story_opts: Dictionary = EventChoices.get_check_options(pending, choice, applied_focus)
+		check_res = foraging.call("roll_check", event_id, story_opts, _game_state)
 		check_res["is_great"] = EventChoices.is_great(pending["choices"][choice], check_res)
 		check_res["summary_line"] = _format_event_check_result(check_res)
 		log_check_result(check_res)
@@ -2985,6 +3016,9 @@ func trigger_burn_nest() -> Dictionary:
 		_hex_map_view.call("queue_redraw")
 	_sync_tile_info_from_map_view()
 	_append_relic_log(res["added_relic"])
+	var deep_draft: Array = res.get("relic_draft", []) as Array
+	if not deep_draft.is_empty():
+		present_relic_draft(deep_draft, _tr("ui.relic.draft_title", "유물 선택"))
 	present_loot_offer([{"id": res["reward"]}], "둥지 보급품")
 	_handle_ironman_autosave(&"burn_nest")
 	return res
@@ -3478,7 +3512,7 @@ func trigger_deep_search(forced_die: int = 0) -> Dictionary:
 		return {"ok": false, "reason": &"action_blocked"}
 	_action_spawned_enemy = false
 	_encounter_deferred = true
-	var res: Dictionary = foraging.call("deep_search_tile", _get_current_player_coord(), _game_state, forced_die, use_loot_confirm_dialog)
+	var res: Dictionary = foraging.call("deep_search_tile", _get_current_player_coord(), _game_state, forced_die, use_loot_confirm_dialog, true)
 	_encounter_deferred = false
 	if not bool(res["ok"]):
 		return res
@@ -3498,6 +3532,9 @@ func trigger_deep_search(forced_die: int = 0) -> Dictionary:
 	if not (res["spawned"] as Array).is_empty():
 		_append_log("위협 출현", "소리를 듣고 적 %d무리가 2~3칸 밖에 나타났습니다" % (res["spawned"] as Array).size(), COLOR_WARN)
 	_append_relic_log(res["added_relic"])
+	var deep_draft: Array = res.get("relic_draft", []) as Array
+	if not deep_draft.is_empty():
+		present_relic_draft(deep_draft, _tr("ui.relic.draft_title", "유물 선택"))
 	refresh_from_state()
 	_sync_tile_info_from_map_view()
 	if bool(res["card_deferred"]):
@@ -7915,6 +7952,15 @@ func _build_right_control_panel() -> void:
 	_event_trap_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_event_trap_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	event_vbox.add_child(_event_trap_label)
+	_event_focus_button = Button.new()
+	_event_focus_button.name = "EventFocusToggleButton"
+	_event_focus_button.toggle_mode = true
+	_event_focus_button.visible = false
+	_event_focus_button.custom_minimum_size = Vector2(0.0, 40.0)
+	_event_focus_button.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
+	UiThemeB.apply_button_theme(_event_focus_button, &"secondary")
+	_event_focus_button.toggled.connect(_on_event_focus_toggled)
+	event_vbox.add_child(_event_focus_button)
 	_event_choice_list = VBoxContainer.new()
 	_event_choice_list.add_theme_constant_override("separation", 10)
 	event_vbox.add_child(_event_choice_list)
@@ -7968,7 +8014,7 @@ func _add_event_choice(choice: StringName, meta: Dictionary) -> void:
 	var flow: HFlowContainer = _create_event_flow(14)
 	flow.alignment = FlowContainer.ALIGNMENT_END # 비용이 많아 넘친 조각도 오른쪽에 모은다
 	column.add_child(flow)
-	var is_disabled: bool = bool(meta.get("disabled", false))
+	var is_disabled: bool = bool(meta.get("disabled", false)) or _is_event_choice_blocked_by_focus(_pending_map_event, choice)
 	var name_label: Label = _create_kit_label(str(meta.get("label", choice)), 21, COLOR_MUTED if is_disabled else COLOR_TEXT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	flow.add_child(name_label)
@@ -8245,7 +8291,57 @@ func get_event_choice_button(choice: StringName) -> Button:
 func _refresh_event_choice_buttons(can_choose: bool) -> void:
 	for choice: StringName in _event_choice_views:
 		var meta: Dictionary = (_pending_map_event.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
-		get_event_choice_button(choice).disabled = not can_choose or bool(meta.get("disabled", false))
+		var blocked_focus: bool = _is_event_choice_blocked_by_focus(_pending_map_event, choice)
+		get_event_choice_button(choice).disabled = not can_choose or bool(meta.get("disabled", false)) or blocked_focus
+
+
+func _is_event_choice_blocked_by_focus(event_offer: Dictionary, choice: StringName) -> bool:
+	if not _event_focus_on or _game_state == null or not EventChoices.is_dice_check(event_offer, choice):
+		return false
+	var meta: Dictionary = (event_offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
+	return not EventChoices.find_lacks(meta, _game_state, EventChoices.EVENT_FOCUS_AP_COST).is_empty()
+
+
+func _refresh_event_focus_button() -> void:
+	if _event_focus_button == null:
+		return
+	var show_focus: bool = not _pending_map_event.is_empty() and EventChoices.has_dice_check(_pending_map_event)
+	_event_focus_button.visible = show_focus
+	if not show_focus:
+		return
+	var has_ap: bool = _game_state != null and int(_game_state.get("current_ap")) >= EventChoices.EVENT_FOCUS_AP_COST
+	_event_focus_button.disabled = not has_ap and not _event_focus_on
+	_event_focus_button.set_pressed_no_signal(_event_focus_on)
+	_event_focus_button.text = _tr("ui.event.focus_toggle_on" if _event_focus_on else "ui.event.focus_toggle", "집중 +%d 적용 중 (AP %d)" if _event_focus_on else "집중 +%d (AP %d)", [EventChoices.EVENT_FOCUS_BONUS, EventChoices.EVENT_FOCUS_AP_COST])
+	_event_focus_button.tooltip_text = _tr("ui.event.focus_hint", "주사위 판정이 있는 선택지에만 적용 · 대성공(원눈 6) 기준 유지")
+	var bg: Color = UiThemeB.COLOR_GOLD_SOFT if _event_focus_on else UiThemeB.COLOR_CREAM
+	var border: Color = UiThemeB.COLOR_GOLD_DARK if _event_focus_on else UiThemeB.COLOR_WOOD_FRAME
+	_event_focus_button.add_theme_stylebox_override("normal", UiThemeB.create_panel_style(bg, border, 2, 8, 12.0, 6.0))
+	_event_focus_button.add_theme_stylebox_override("pressed", UiThemeB.create_panel_style(UiThemeB.COLOR_GOLD_SOFT, UiThemeB.COLOR_GOLD_DARK, 2, 8, 12.0, 6.0))
+
+
+func _on_event_focus_toggled(toggled_on: bool) -> void:
+	set_event_focus_enabled(toggled_on)
+
+
+func set_event_focus_enabled(enabled: bool) -> bool:
+	if enabled and (_pending_map_event.is_empty() or not EventChoices.has_dice_check(_pending_map_event)):
+		_event_focus_on = false
+		_refresh_event_focus_button()
+		return false
+	if enabled and (_game_state == null or int(_game_state.get("current_ap")) < EventChoices.EVENT_FOCUS_AP_COST):
+		_event_focus_on = false
+		_refresh_event_focus_button()
+		return false
+	_event_focus_on = enabled
+	if _popover_key.begins_with("event_chance:"):
+		close_info_popover()
+	_refresh_event_choice_ui()
+	return _event_focus_on
+
+
+func is_event_focus_enabled() -> bool:
+	return _event_focus_on
 
 
 ## 제목 밑 힌트: 조사가 높으면 이 이벤트에 들어 있을 물건의 종류를 모아 알려 준다.
@@ -8257,16 +8353,25 @@ func _refresh_event_sense_hint(choices: Dictionary) -> void:
 
 
 ## 선택지의 성공 확률(%). 주사위 판정은 여섯 눈을 실제 판정(roll_check)에 하나씩 넣어 센다. 확률이 없으면 -1.
-func _get_event_success_pct(event_offer: Dictionary, choice: StringName) -> int:
+func _get_event_success_pct(event_offer: Dictionary, choice: StringName, focus_bonus: int = -1) -> int:
 	var meta: Dictionary = (event_offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
 	if meta.has("chance"):
 		return roundi(float(meta["chance"]) * 100.0)
-	var options: Dictionary = EventChoices.get_check_options(event_offer, choice)
+	var applied_focus: int = _resolve_event_focus_bonus(event_offer, choice, focus_bonus)
+	var options: Dictionary = EventChoices.get_check_options(event_offer, choice, applied_focus)
 	if not bool(meta.get("check", false)) or options.is_empty() or _foraging_system == null:
 		return -1
 	if EventRolls.is_fixed(options):
 		return int(options["success_pct"])
-	return roundi(_get_event_winning_dice(event_offer, choice).size() * 100.0 / 6.0)
+	return roundi(_get_event_winning_dice(event_offer, choice, applied_focus).size() * 100.0 / 6.0)
+
+
+func _resolve_event_focus_bonus(event_offer: Dictionary, choice: StringName, focus_bonus: int = -1) -> int:
+	if not EventChoices.is_dice_check(event_offer, choice):
+		return 0
+	if focus_bonus >= 0:
+		return focus_bonus
+	return EventChoices.EVENT_FOCUS_BONUS if _event_focus_on else 0
 
 
 ## 대성공 확률(%). 대성공이 없는 선택지이거나 가장 높은 눈으로도 성공할 수 없으면 0이다.
@@ -8277,9 +8382,10 @@ func _get_event_great_pct(event_offer: Dictionary, choice: StringName) -> int:
 
 
 ## 판정에 성공하는 주사위 눈의 목록
-func _get_event_winning_dice(event_offer: Dictionary, choice: StringName) -> PackedStringArray:
+func _get_event_winning_dice(event_offer: Dictionary, choice: StringName, focus_bonus: int = -1) -> PackedStringArray:
 	var wins: PackedStringArray = PackedStringArray()
-	var options: Dictionary = EventChoices.get_check_options(event_offer, choice)
+	var applied_focus: int = _resolve_event_focus_bonus(event_offer, choice, focus_bonus)
+	var options: Dictionary = EventChoices.get_check_options(event_offer, choice, applied_focus)
 	if not event_offer.has("check_type") or _foraging_system == null or EventRolls.is_fixed(options):
 		return wins
 	for die: int in range(1, 7):
@@ -11248,6 +11354,7 @@ func _refresh_event_choice_ui() -> void:
 	_event_desc_text = desc
 	_refresh_event_sense_hint(choices)
 	_event_trap_label.text = "드물게 함정이 있을 수 있습니다." if EventChoices.has_trap(choices) else ""
+	_refresh_event_focus_button()
 	for old: Node in _event_choice_list.get_children():
 		_event_choice_list.remove_child(old)
 		old.queue_free() # 방금 누른 버튼의 신호가 끝난 뒤에 지운다
@@ -11278,6 +11385,8 @@ func _format_check_bonus_parts(check_res: Dictionary) -> String:
 		text += " + %s(%s)" % [_tr("ui.event.check_infection", "감염"), _format_signed(int(bd["infection_penalty"]))]
 	if int(bd.get("relic_bonus", 0)) != 0:
 		text += " + %s(%s)" % [_tr("ui.stat_source.relic", "유물"), _format_signed(int(bd["relic_bonus"]))]
+	if int(bd.get("focus_bonus", 0)) != 0:
+		text += " + %s(%s)" % [_tr("ui.event.check_focus", "집중"), _format_signed(int(bd["focus_bonus"]))]
 	return text
 
 
@@ -11286,8 +11395,9 @@ func _get_stat_label(stat: String) -> String:
 
 
 ## 선택지에 적는 판정 구성. 실제 굴림과 같은 계산(roll_check)을 쓴다.
-func _format_event_check_preview(event_offer: Dictionary, choice: StringName) -> String:
-	var options: Dictionary = EventChoices.get_check_options(event_offer, choice)
+func _format_event_check_preview(event_offer: Dictionary, choice: StringName, focus_bonus: int = -1) -> String:
+	var applied_focus: int = _resolve_event_focus_bonus(event_offer, choice, focus_bonus)
+	var options: Dictionary = EventChoices.get_check_options(event_offer, choice, applied_focus)
 	if not options.has("bonus_items") or EventRolls.is_fixed(options) or _foraging_system == null:
 		return ""
 	options["forced_die"] = 1
@@ -12179,6 +12289,156 @@ func _hide_covered_notices() -> void:
 func _on_relic_added(relic: Dictionary) -> void:
 	_pending_relics.append(relic)
 	_show_relic_fanfare.call_deferred()
+
+
+func has_pending_relic_draft() -> bool:
+	return _relic_draft_layer != null and _relic_draft_layer.visible and not _relic_draft_candidates.is_empty()
+
+
+func _ensure_relic_draft_modal() -> void:
+	if _relic_draft_layer != null or _root_control == null:
+		return
+	_relic_draft_layer = ColorRect.new()
+	_relic_draft_layer.name = "RelicDraftModalLayer"
+	_relic_draft_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_relic_draft_layer.color = Color(UiThemeB.COLOR_SCRIM, 0.42)
+	_relic_draft_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_relic_draft_layer.visible = false
+	_root_control.add_child(_relic_draft_layer)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_relic_draft_layer.add_child(center)
+
+	_relic_draft_panel = PanelContainer.new()
+	_relic_draft_panel.custom_minimum_size = Vector2(680.0, 0.0)
+	_relic_draft_panel.add_theme_stylebox_override("panel", _create_parchment_style(Vector4(24.0, 20.0, 24.0, 20.0)))
+	center.add_child(_relic_draft_panel)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	_relic_draft_panel.add_child(vbox)
+
+	_relic_draft_title_label = _create_kit_label(_tr("ui.relic.draft_title", "유물 선택"), 24, UiThemeB.COLOR_GOLD_DARK)
+	_relic_draft_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(_relic_draft_title_label)
+
+	_relic_draft_desc_label = _create_kit_label(_tr("ui.relic.draft_desc", "보유하지 않은 유물 중 하나를 선택하세요. (넘기기 가능)"), MIN_FONT_SIZE, COLOR_MUTED)
+	_relic_draft_desc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_relic_draft_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_relic_draft_desc_label)
+
+	_relic_draft_cards_row = HBoxContainer.new()
+	_relic_draft_cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_relic_draft_cards_row.add_theme_constant_override("separation", 14)
+	vbox.add_child(_relic_draft_cards_row)
+
+	var skip_row: HBoxContainer = HBoxContainer.new()
+	skip_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(skip_row)
+
+	_relic_draft_skip_button = Button.new()
+	_relic_draft_skip_button.name = "RelicDraftSkipButton"
+	_relic_draft_skip_button.custom_minimum_size = Vector2(160.0, 44.0)
+	_relic_draft_skip_button.text = _tr("ui.relic.draft_skip", "넘기기")
+	UiThemeB.apply_button_theme(_relic_draft_skip_button, &"secondary")
+	_relic_draft_skip_button.pressed.connect(dismiss_relic_draft)
+	skip_row.add_child(_relic_draft_skip_button)
+
+
+## 유물 3택 드래프트 모달을 연다. 후보가 비어 있으면 false.
+func present_relic_draft(candidates: Array, source_title: String = "") -> bool:
+	if candidates.is_empty():
+		return false
+	_relic_draft_candidates.clear()
+	for entry: Variant in candidates:
+		if entry is Dictionary and not (entry as Dictionary).is_empty():
+			_relic_draft_candidates.append((entry as Dictionary).duplicate(true))
+	if _relic_draft_candidates.is_empty():
+		return false
+	_ensure_relic_draft_modal()
+	if _relic_draft_layer == null:
+		return false
+	_relic_draft_title_label.text = _tr("ui.relic.draft_title", "유물 선택") if source_title.is_empty() else "%s · %s" % [source_title, _tr("ui.relic.draft_title", "유물 선택")]
+	_relic_draft_desc_label.text = _tr("ui.relic.draft_desc", "보유하지 않은 유물 중 하나를 선택하세요. (넘기기 가능)")
+	_relic_draft_skip_button.text = _tr("ui.relic.draft_skip", "넘기기")
+	for old: Node in _relic_draft_cards_row.get_children():
+		_relic_draft_cards_row.remove_child(old)
+		old.queue_free()
+	for i: int in range(_relic_draft_candidates.size()):
+		var relic: Dictionary = _relic_draft_candidates[i]
+		var rid: String = str(relic.get("id", ""))
+		var tier_color: Color = _get_relic_tier_color(rid)
+		var card_btn: Button = Button.new()
+		card_btn.name = "RelicDraftCard_%d" % i
+		card_btn.custom_minimum_size = Vector2(204.0, 232.0)
+		card_btn.add_theme_stylebox_override("normal", UiThemeB.create_panel_style(UiThemeB.COLOR_CREAM, tier_color, 3, 10, 12.0, 12.0))
+		card_btn.add_theme_stylebox_override("hover", UiThemeB.create_panel_style(UiThemeB.COLOR_GOLD_SOFT, tier_color.lightened(0.1), 3, 10, 12.0, 12.0))
+		card_btn.add_theme_stylebox_override("pressed", UiThemeB.create_panel_style(UiThemeB.COLOR_GOLD_SOFT.darkened(0.06), tier_color, 3, 10, 12.0, 12.0))
+		card_btn.pressed.connect(select_relic_draft.bind(i))
+		var col: VBoxContainer = VBoxContainer.new()
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.set_anchors_preset(Control.PRESET_FULL_RECT)
+		col.offset_left = 10.0
+		col.offset_right = -10.0
+		col.offset_top = 12.0
+		col.offset_bottom = -12.0
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		col.add_theme_constant_override("separation", 6)
+		card_btn.add_child(col)
+		var tier_lbl: Label = _create_kit_label(_get_relic_tier_text(rid), MIN_FONT_SIZE, tier_color)
+		tier_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(tier_lbl)
+		var icon_tex: Texture2D = _load_cached_item_texture(RELIC_ICON_DIR + rid + ".png")
+		var icon_rect: TextureRect = _create_icon_rect(icon_tex if icon_tex != null else _load_cached_item_texture("res://art/ui/icons/slot_accessory.png"), 64.0)
+		icon_rect.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		col.add_child(icon_rect)
+		var name_lbl: Label = _create_kit_label(_tr("ui.relic.%s.name" % rid, str(relic.get("name", rid))), 20, UiThemeB.COLOR_WOOD_DARK)
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(name_lbl)
+		var desc_lbl: Label = _create_kit_label(_tr("ui.relic.%s.desc" % rid, str(relic.get("desc", ""))), MIN_FONT_SIZE, COLOR_TEXT)
+		desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(desc_lbl)
+		_relic_draft_cards_row.add_child(card_btn)
+	_relic_draft_opened_msec = Time.get_ticks_msec()
+	_relic_draft_layer.visible = true
+	_sync_map_interaction_lock()
+	return true
+
+
+func _is_relic_draft_input_locked() -> bool:
+	return motion_enabled and Time.get_ticks_msec() - _relic_draft_opened_msec < int(ARRIVAL_SEC * 1000.0)
+
+
+func select_relic_draft(index: int) -> Dictionary:
+	if not has_pending_relic_draft() or _is_relic_draft_input_locked():
+		return {}
+	if index < 0 or index >= _relic_draft_candidates.size():
+		return {}
+	var chosen: Dictionary = _relic_draft_candidates[index].duplicate(true)
+	_close_relic_draft()
+	if _game_state != null and _game_state.has_method("add_relic") and bool(_game_state.call("add_relic", chosen)):
+		_append_relic_log(chosen)
+		refresh_from_state()
+		return chosen
+	return {}
+
+
+func dismiss_relic_draft() -> void:
+	if not has_pending_relic_draft() or _is_relic_draft_input_locked():
+		return
+	_close_relic_draft()
+	_append_log("유물", _tr("ui.relic.draft_skipped", "유물 선택을 넘겼습니다."), COLOR_MUTED)
+
+
+func _close_relic_draft() -> void:
+	_relic_draft_candidates.clear()
+	if _relic_draft_layer != null:
+		_relic_draft_layer.visible = false
+	_sync_map_interaction_lock()
 
 
 func is_relic_fanfare_visible() -> bool:

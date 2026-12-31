@@ -1299,12 +1299,13 @@ static func _apply_luck_to_success_chance(base_chance: float, luck_pct: int) -> 
 func forage_current_tile(
 	allow_overflow: bool = true,
 	game_state_override: Node = null,
-	defer_card_add: bool = false
+	defer_card_add: bool = false,
+	defer_relic_draft: bool = false
 ) -> Dictionary:
 	if _hex_grid == null:
 		forage_rejected.emit(Vector2i.ZERO, &"missing_hex_grid")
 		return _make_result(false, &"missing_hex_grid", Vector2i.ZERO, &"", -1, {}, 0)
-	return forage_at(_hex_grid.player_coord, allow_overflow, true, game_state_override, defer_card_add)
+	return forage_at(_hex_grid.player_coord, allow_overflow, true, game_state_override, defer_card_add, defer_relic_draft)
 
 
 func forage_at(
@@ -1312,7 +1313,8 @@ func forage_at(
 	allow_overflow: bool = true,
 	require_player_on_tile: bool = true,
 	game_state_override: Node = null,
-	defer_card_add: bool = false
+	defer_card_add: bool = false,
+	defer_relic_draft: bool = false
 ) -> Dictionary:
 	var terrain: StringName = _hex_grid.get_terrain(coord) if (_hex_grid != null and _hex_grid.has_tile(coord)) else &""
 	var ap_cost: int = get_forage_cost(coord)
@@ -1396,10 +1398,14 @@ func forage_at(
 		for copy: Dictionary in _expand_drop(second, loot_source):
 			if defer_card_add or bool(state.call("add_card", copy, allow_overflow)):
 				bonus_cards.append(copy)
+	var relic_draft: Array = []
 	if is_quiet_search and special == SpecialTiles.GROVE and _rng.randf() < SpecialTiles.GROVE_RELIC_CHANCE and state.has_method("grant_relic"):
 		found_relic = state.call("grant_relic", SpecialTiles.GROVE_RELIC)
 		if found_relic.is_empty():
-			found_relic = state.call("try_grant_random_relic", 1.0, _rng)
+			if defer_relic_draft and state.has_method("roll_relic_draft"):
+				relic_draft = state.call("roll_relic_draft", 3, "", _rng) as Array
+			else:
+				found_relic = state.call("try_grant_random_relic", 1.0, _rng)
 
 	_gain_action_exp(state, &"forage")
 	infection_gain = _add_infection(state, infection_gain)
@@ -1420,6 +1426,7 @@ func forage_at(
 	result["extra_card"] = extra_card
 	result["bonus_cards"] = bonus_cards
 	result["added_relic"] = found_relic
+	result["relic_draft"] = relic_draft
 	result["lab_coord"] = EndingSystem.roll_lab_clue(state, _hex_grid, terrain, _rng.randf()) if EndingSystem.LAB_CLUE_CHANCE.has(terrain) and state.get("ending_progress") != null else null
 	result["infection_added"] = infection_gain
 	result["day"] = current_day
@@ -1455,7 +1462,7 @@ func get_deep_search_check_options(coord: Vector2i, game_state_override: Node = 
 
 ## 성공하면 희귀 표에서 4~6장과 유물 기회, 실패하면 평소 표에서 1장. 성공이든 실패든 소리가 나고, 병원·군부대·마을에서는 적이 나타난다.
 ## defer_card_add면 카드를 가방에 넣지 않고 cards로만 돌려준다.
-func deep_search_tile(coord: Vector2i, game_state_override: Node = null, forced_die: int = 0, defer_card_add: bool = false) -> Dictionary:
+func deep_search_tile(coord: Vector2i, game_state_override: Node = null, forced_die: int = 0, defer_card_add: bool = false, defer_relic_draft: bool = false) -> Dictionary:
 	var state: Node = _resolve_game_state(game_state_override)
 	var reason: StringName = get_deep_search_block_reason(coord, state)
 	if reason.is_empty() and not bool(state.call("consume_ap", SpecialTiles.DEEP_AP)):
@@ -1488,8 +1495,14 @@ func deep_search_tile(coord: Vector2i, game_state_override: Node = null, forced_
 		for card: Dictionary in cards:
 			state.call("add_card", card, true)
 	var relic: Dictionary = {}
-	if is_success and state.has_method("try_grant_random_relic"):
-		relic = state.call("try_grant_random_relic", SpecialTiles.DEEP_RELIC_PER_TIER * int(_hex_grid.get_special_tile(coord)["loot_tier"]), _rng)
+	var relic_draft: Array = []
+	if is_success:
+		var deep_relic_chance: float = SpecialTiles.DEEP_RELIC_PER_TIER * int(_hex_grid.get_special_tile(coord)["loot_tier"])
+		if defer_relic_draft and state.has_method("roll_relic_draft"):
+			if deep_relic_chance > 0.0 and _rng.randf() < deep_relic_chance:
+				relic_draft = state.call("roll_relic_draft", 3, "", _rng) as Array
+		elif state.has_method("try_grant_random_relic"):
+			relic = state.call("try_grant_random_relic", deep_relic_chance, _rng)
 
 	var infection_gain: int = int(SpecialTiles.SEARCH_INFECTION.get(type, 0))
 	infection_gain = _add_infection(state, infection_gain)
@@ -1502,7 +1515,7 @@ func deep_search_tile(coord: Vector2i, game_state_override: Node = null, forced_
 	_hex_grid.grid_changed.emit()
 	return {
 		"ok": true, "reason": &"", "coord": coord, "special_type": type, "success": is_success, "check": check,
-		"cards": cards, "card_deferred": defer_card_add, "added_relic": relic, "ap_cost": SpecialTiles.DEEP_AP,
+		"cards": cards, "card_deferred": defer_card_add, "added_relic": relic, "relic_draft": relic_draft, "ap_cost": SpecialTiles.DEEP_AP,
 		"noise": noise, "traces_added": SpecialTiles.SEARCH_TRACES, "infection_added": infection_gain, "spawned": spawned, "worn_tool": worn_tool,
 	}
 
@@ -3028,7 +3041,8 @@ func resolve_map_event(
 	allow_overflow: bool = true,
 	check_success: bool = true,
 	is_trapped: bool = false,
-	is_great: bool = false
+	is_great: bool = false,
+	defer_relic_draft: bool = false
 ) -> Dictionary:
 	var state: Node = _resolve_game_state(game_state_override)
 	if state == null:
@@ -3074,10 +3088,16 @@ func resolve_map_event(
 		vital_deltas["ap"] = int(effect["ap"])
 
 	var added_relic: Dictionary = {}
+	var relic_draft: Array = []
 	var relic_chance: float = minf(1.0, float(meta.get("relic", 0.0)) * (EventChoices.GREAT_RELIC_MULT if is_great else 1.0))
 	var survived: bool = not state.has_method("is_alive") or bool(state.call("is_alive"))
-	if relic_chance > 0.0 and survived and extra.is_empty() and state.has_method("try_grant_random_relic"):
-		added_relic = state.call("try_grant_random_relic", relic_chance, _rng, StringName(meta.get("relic_tier", &"common"))) as Dictionary
+	if relic_chance > 0.0 and survived and extra.is_empty():
+		var min_tier_sn: StringName = StringName(meta.get("relic_tier", &"common"))
+		if defer_relic_draft and state.has_method("roll_relic_draft"):
+			if _rng.randf() < relic_chance:
+				relic_draft = state.call("roll_relic_draft", 3, String(min_tier_sn), _rng) as Array
+		elif state.has_method("try_grant_random_relic"):
+			added_relic = state.call("try_grant_random_relic", relic_chance, _rng, min_tier_sn) as Dictionary
 
 	var added_cards: Array[Dictionary] = []
 	var skipped_cards: Array[Dictionary] = []
@@ -3116,6 +3136,7 @@ func resolve_map_event(
 		"added_cards": added_cards.duplicate(true),
 		"skipped_cards": skipped_cards.duplicate(true),
 		"added_relic": added_relic,
+		"relic_draft": relic_draft,
 		"used_items": used_items,
 		"trap_text": str(trap.get("text", "")),
 		"is_over_card_limit": state.has_method("is_over_card_limit") and bool(state.call("is_over_card_limit")),

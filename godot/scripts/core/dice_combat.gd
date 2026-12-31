@@ -830,16 +830,17 @@ func roll_check(
 		infection_penalty = int(state.call("get_infection_penalty"))
 
 	var relic_bonus: int = int(state.call("get_relic_check_bonus", str(options.get("relic_check", "")))) if state != null and state.has_method("get_relic_check_bonus") else 0
-
-	var total: int = die_val + stat_bonus + tool_bonus + item_bonus + infection_penalty + relic_bonus
-	var success: bool = total >= dc
 	var fixed_pct: int = int(options.get("success_pct", -1))
+	var focus_bonus: int = 0 if fixed_pct >= 0 else int(options.get("focus_bonus", 0))
+
+	var total: int = die_val + stat_bonus + tool_bonus + item_bonus + infection_penalty + relic_bonus + focus_bonus
+	var success: bool = total >= dc
 	if fixed_pct >= 0: # 관리자 화면에서 정한 확률. 눈은 대성공(6)을 가리는 데만 쓰고 화면에 내지 않는다
 		var roll: int = int(options.get("forced_pct", _rng.randi_range(1, 100)))
 		success = roll <= fixed_pct
 		die_val = 6 if roll <= mini(fixed_pct, GREAT_PCT) else 1
 		total = die_val + stat_bonus + tool_bonus + item_bonus + infection_penalty + relic_bonus
-	var summary_line: String = "%s [%s] %d/%d (주사위 %d + %s %d + 도구 %d + 아이템 %d%s%s)" % [
+	var summary_line: String = "%s [%s] %d/%d (주사위 %d + %s %d + 도구 %d + 아이템 %d%s%s%s)" % [
 		label,
 		"성공" if success else "실패",
 		total,
@@ -851,6 +852,7 @@ func roll_check(
 		item_bonus,
 		(" + 감염 %d" % infection_penalty) if infection_penalty != 0 else "",
 		(" + 유물 %d" % relic_bonus) if relic_bonus != 0 else "",
+		(" + 집중 %d" % focus_bonus) if focus_bonus != 0 else "",
 	]
 
 	return {
@@ -866,6 +868,7 @@ func roll_check(
 		"item_bonus": item_bonus,
 		"infection_penalty": infection_penalty,
 		"relic_bonus": relic_bonus,
+		"focus_bonus": focus_bonus,
 		"total": total,
 		"success": success,
 		"success_pct": fixed_pct,
@@ -880,6 +883,7 @@ func roll_check(
 			"item_source": item_source,
 			"infection_penalty": infection_penalty,
 			"relic_bonus": relic_bonus,
+			"focus_bonus": focus_bonus,
 		},
 		"summary_line": summary_line,
 	}

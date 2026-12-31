@@ -22,6 +22,8 @@ const NOISE_LEVEL_MAX: int = 3 # 소음은 1단계(작은 소리)부터 3단계(
 const ALIASES: Dictionary = {&"choice_a": &"safe", &"choice_b": &"risky"} # 예전 이름
 const GREAT_DIE: int = 6 # 이 눈으로 성공하면 대성공이다
 const GREAT_RELIC_MULT: float = 2.0
+const EVENT_FOCUS_AP_COST: int = 1
+const EVENT_FOCUS_BONUS: int = 2
 const SENSE_STAT: String = "investigation"
 const SENSE_MIN: int = 3 # 조사가 이 값 이상이면 무엇이 들어 있을지 종류를 짐작한다
 
@@ -40,7 +42,8 @@ static func normalize(choices: Dictionary, choice: StringName) -> StringName:
 
 
 ## 이 선택지에서 굴릴 판정 설정. 선택지에 목표값이 따로 있으면 그것을 쓴다.
-static func get_check_options(offer: Dictionary, choice: StringName) -> Dictionary:
+## focus_bonus > 0이면 고정 확률 판정이 아닌 주사위 판정에만 집중 보정을 더한다.
+static func get_check_options(offer: Dictionary, choice: StringName, focus_bonus: int = 0) -> Dictionary:
 	var options: Dictionary = (offer.get("check_options", {}) as Dictionary).duplicate(true) # 선택지마다 스탯과 물건 보정이 다를 수 있다
 	var meta: Dictionary = (offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
 	if meta.has("dc"):
@@ -50,7 +53,27 @@ static func get_check_options(offer: Dictionary, choice: StringName) -> Dictiona
 	if choice == &"gamble": # 판정 목표를 따로 갖는 선택지라 고정 확률도 따로 갖는다
 		options["relic_check"] = "gamble_check"
 		options["success_pct"] = int(meta.get("success_pct", EventRolls.NO_FIXED_PCT))
+	if focus_bonus > 0 and not EventRolls.is_fixed(options):
+		options["focus_bonus"] = focus_bonus
 	return options
+
+
+## 주사위를 굴려 성패를 정하는 선택지인지 (고정 확률이나 판정 없음 제외).
+static func is_dice_check(offer: Dictionary, choice: StringName) -> bool:
+	var meta: Dictionary = (offer.get("choices", {}) as Dictionary).get(choice, {}) as Dictionary
+	if not bool(meta.get("check", false)):
+		return false
+	var options: Dictionary = get_check_options(offer, choice)
+	return not options.is_empty() and not EventRolls.is_fixed(options)
+
+
+## 이벤트 안에 주사위 판정 선택지가 하나 이상 있는지.
+static func has_dice_check(offer: Dictionary) -> bool:
+	var choices: Dictionary = offer.get("choices", {}) as Dictionary
+	for choice: StringName in choices:
+		if is_dice_check(offer, choice):
+			return true
+	return false
 
 
 ## 대성공이 있는 선택지인지. 주사위로 정하고, 더 얻을 물건이나 유물이 있어야 한다.
@@ -179,7 +202,8 @@ static func _get_gap(costs: Array) -> int:
 
 
 ## 모자란 것 [{"key" 또는 "id", "label", "have", "need"}]. 비어 있으면 고를 수 있다.
-static func find_lacks(meta: Dictionary, state: Node) -> Array[Dictionary]:
+## extra_ap_cost가 있으면 (기본 AP 비용 + extra_ap_cost) 기준으로 행동력 부족을 검사한다.
+static func find_lacks(meta: Dictionary, state: Node, extra_ap_cost: int = 0) -> Array[Dictionary]:
 	var lacks: Array[Dictionary] = []
 	if bool(meta.get("forced", false)) or state == null:
 		return lacks
@@ -191,6 +215,8 @@ static func find_lacks(meta: Dictionary, state: Node) -> Array[Dictionary]:
 	}
 	for key: String in pools:
 		var need: int = -get_shown_amount(key, int(effect.get(key, 0)))
+		if key == "ap" and extra_ap_cost > 0:
+			need += extra_ap_cost
 		if need > maxi(0, int(pools[key])):
 			var margin: int = 1 if key == "hp" else 0
 			lacks.append({"key": key, "label": EFFECT_LABELS[key], "have": int(pools[key]) + margin, "need": need + margin})

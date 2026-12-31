@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_test_map_and_trade()
 	_test_save()
 	_test_tiers()
+	_test_relic_draft()
 	_test_hud()
 	print("[DONE] smoke_relics")
 	quit(0)
@@ -398,3 +399,40 @@ func _test_hud() -> void:
 	_gs.free()
 	_gs = null
 	print("[PASS] 10. 자석 접시와 유물함")
+
+
+func _test_relic_draft() -> void:
+	_fresh()
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 2026
+	var draft: Array = _gs.roll_relic_draft(3, "", rng)
+	assert(draft.size() == 3, "유물 드래프트는 기본 3장이어야 함")
+	var seen: Dictionary = {}
+	for relic: Dictionary in draft:
+		var rid: String = str(relic["id"])
+		assert(not seen.has(rid) and not _gs.has_relic(rid), "드래프트는 미보유 유물에서 중복 없이 뽑아야 함: %s" % rid)
+		seen[rid] = true
+	for _i: int in range(50):
+		var rare_draft: Array = _gs.roll_relic_draft(3, "rare", rng)
+		assert(rare_draft.size() == 3, "희귀 이상 유물이 충분하면 3장이어야 함")
+		var rare_seen: Dictionary = {}
+		for relic: Dictionary in rare_draft:
+			var rid: String = str(relic["id"])
+			assert(GameStateScript.get_relic_tier(rid) != &"common" and not rare_seen.has(rid), "황금 상자 드래프트는 희귀 이상만 중복 없이 뽑아야 함: %s" % rid)
+			rare_seen[rid] = true
+	# 희귀 이상을 모두 보유하면 rare 필터는 빈 배열
+	for relic: Dictionary in GameStateScript.RELIC_POOL:
+		if relic["tier"] != &"common":
+			_give(relic["id"])
+	assert(_gs.roll_relic_draft(3, "rare", rng).is_empty(), "희귀 이상이 없으면 rare 드래프트는 빈 배열이어야 함")
+	# 미보유 2장만 남김 -> 2장 반환
+	var unowned_now: Array = GameStateScript.RELIC_POOL.filter(func(r: Dictionary) -> bool: return not _gs.has_relic(str(r["id"])))
+	for i: int in range(unowned_now.size() - 2):
+		_give(str(unowned_now[i]["id"]))
+	var short_draft: Array = _gs.roll_relic_draft(3, "", rng)
+	assert(short_draft.size() == 2 and short_draft[0]["id"] != short_draft[1]["id"], "미보유가 3장 미만이면 남은 수만큼 반환해야 함")
+	# 모두 보유 -> 0장 빈 배열
+	for relic: Dictionary in short_draft:
+		_give(str(relic["id"]))
+	assert(_gs.roll_relic_draft(3, "", rng).is_empty(), "미보유가 0장이면 빈 배열이어야 함")
+	print("[PASS] 11. 유물 3택 드래프트(중복 없음, rare 필터, 미만/0장 방어)")

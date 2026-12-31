@@ -815,5 +815,49 @@ func _initialize() -> void:
     assert(fall_sys.craft_deterministic(&"reload", gs)["reason"] == &"nothing_to_reload" and gs.count_cards_by_id("ammo_box") == 1, "가득 찬 총에는 상자를 쓰지 않아야 함")
     print("[PASS] 19. 조용히 훑기·심층 수색 1회·소음과 적 출현·폭포·탄약 상자 재장전 확인")
 
+    # 20. 이벤트 집중(+2): 미리보기/실제 판정 일치, 고정 확률 미적용, 대성공 원눈 6 유지, AP 검사
+    gs.reset_state(false)
+    gs.clear_cards()
+    gs.base_stats["finesse"] = 2
+    gs.current_ap = 1
+    var focus_offer: Dictionary = {
+        "check_type": &"event",
+        "check_options": {"label": "집중 테스트", "stat": "finesse", "stat_label": "손재주", "dc": 7, "bonus_items": {}, "success_pct": -1},
+        "choices": {
+            &"risky": {"label": "주사위 시도", "check": true, "effect": {"ap": 0}, "reward": {"cards": ["bandage"]}},
+            &"gamble": {"label": "고정 확률 시도", "check": true, "success_pct": 50, "effect": {"ap": 0}},
+            &"safe": {"label": "확정 선택", "effect": {"ap": 0}},
+        },
+    }
+    var base_opts: Dictionary = EventChoices.get_check_options(focus_offer, &"risky", 0)
+    var focus_opts: Dictionary = EventChoices.get_check_options(focus_offer, &"risky", EventChoices.EVENT_FOCUS_BONUS)
+    assert(EventChoices.is_dice_check(focus_offer, &"risky") and not EventChoices.is_dice_check(focus_offer, &"gamble") and not EventChoices.is_dice_check(focus_offer, &"safe"), "주사위 판정 판별이 어긋남")
+    assert(int(focus_opts.get("focus_bonus", 0)) == 2, "주사위 판정에 집중 보정이 들어가야 함")
+    assert(not EventChoices.get_check_options(focus_offer, &"gamble", 2).has("focus_bonus"), "고정 확률 선택지에는 집중 보정이 들어가면 안 됨")
+    var wins_base: int = 0
+    var wins_focus: int = 0
+    for d: int in range(1, 7):
+        var ob: Dictionary = base_opts.duplicate(true)
+        ob["forced_die"] = d
+        if bool(fall_sys.roll_check(&"event", ob, gs)["success"]):
+            wins_base += 1
+        var of: Dictionary = focus_opts.duplicate(true)
+        of["forced_die"] = d
+        if bool(fall_sys.roll_check(&"event", of, gs)["success"]):
+            wins_focus += 1
+    assert(wins_focus > wins_base, "집중(+2) 시 성공하는 주사위 눈 수가 늘어야 함")
+    var die5_focus: Dictionary = focus_opts.duplicate(true)
+    die5_focus["forced_die"] = 5
+    var res5: Dictionary = fall_sys.roll_check(&"event", die5_focus, gs)
+    assert(bool(res5["success"]) and int(res5["focus_bonus"]) == 2 and not EventChoices.is_great(focus_offer["choices"][&"risky"], res5), "원눈 5 + 집중 2는 성공하지만 대성공은 아니어야 함")
+    var fixed_opts: Dictionary = EventChoices.get_check_options(focus_offer, &"gamble", 2)
+    fixed_opts["focus_bonus"] = 2
+    fixed_opts["forced_pct"] = 99
+    var res_fixed: Dictionary = fall_sys.roll_check(&"event", fixed_opts, gs)
+    assert(not bool(res_fixed["success"]) and int(res_fixed["focus_bonus"]) == 0, "고정 확률 판정은 집중 보정을 무시해야 함")
+    assert(EventChoices.find_lacks({"effect": {"ap": -1}}, gs, 1).size() == 1, "기본 AP 1 + 집중 AP 1 부족이 감지돼야 함")
+    assert(EventChoices.find_lacks({"effect": {"ap": 0}}, gs, 1).is_empty(), "AP 1이면 기본 AP 0 + 집중 AP 1은 가능해야 함")
+    print("[PASS] 20. 이벤트 집중(+2) 보정·고정 확률 미적용·대성공 기준·AP 검사 확인")
+
     gs.free()
     quit(0)
