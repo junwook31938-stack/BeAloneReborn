@@ -3942,6 +3942,15 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.cancel_end_turn_dialog()
 	gs.consume_ap(gs.current_ap)
 	assert(hud.is_end_turn_highlighted() and hud._dock_ap_label.text == "0/4 AP" and hud._dock_end_turn_label.text == "다음 날로", "행동력 0이면 하단 버튼이 강조되어야 함")
+	# 추위가 위험한 밤은 행동력이 0이어도 확인 창과 예상 체온을 보여 준다
+	gs.set_outdoor_temp(-5.0)
+	gs.set_body_temp(35.0)
+	hud._dock_end_turn_button.pressed.emit()
+	assert(hud.is_end_turn_confirm_visible() and gs.day == 1 and hud._end_turn_confirm_body_label.text.contains("예상 체온 35.0 → "), "추운 밤에는 행동력 0이어도 확인 창이 떠야 함")
+	hud.cancel_end_turn_dialog()
+	gs.set_outdoor_temp(20.0)
+	gs.set_body_temp(36.5)
+	hud.refresh_from_state()
 	await process_frame
 	var map_ribbon_height: float = hud._top_vitals_ribbon_panel.custom_minimum_size.y
 	hud.open_backpack_modal()

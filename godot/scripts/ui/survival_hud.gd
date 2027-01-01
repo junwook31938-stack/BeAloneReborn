@@ -1657,12 +1657,16 @@ func trigger_forage() -> Dictionary:
 				_append_log("채집", "고갈된 시설 — 추가 파밍 불가", COLOR_WARN)
 			&"nothing_found":
 				_append_log("채집", "재방문 수색: 소득 없음 (AP-%d)" % int(res.get("ap_cost", 0)), COLOR_CAUTION)
+				_append_log("채집", _tr("ui.forage.picked_clean"), COLOR_CAUTION)
 				_flush_encounter()
 				_handle_ironman_autosave(&"forage")
 			_:
 				_append_log("채집", "거절: %s" % String(reason), COLOR_MUTED)
 		return res
 
+	# 방금 두 번째로 뒤진 칸은 다음부터 절반 남짓만 나오므로 한 번 알려 준다
+	if int(res.get("visit_count", 0)) == 2:
+		_append_log("채집", _tr("ui.forage.picked_clean"), COLOR_CAUTION)
 	if int(res.get("infection_added", 0)) > 0:
 		_append_log("감염", "시설 수색으로 감염 +%d" % int(res["infection_added"]), COLOR_CAUTION)
 	if not (res.get("extra_card", {}) as Dictionary).is_empty():
@@ -10216,7 +10220,7 @@ func _refresh_end_turn_prompt(current_ap: int = _get_current_ap()) -> void:
 	var is_spent: bool = has_state and current_ap <= 0 and _is_player_alive() and not _is_player_victory()
 	_dock_end_turn_label.text = _tr("ui.end_turn.float", "다음 날로") if is_spent else _tr("ui.end_turn.badge", "턴 종료")
 	if is_end_turn_confirm_visible():
-		if current_ap <= 0 or _dock_end_turn_button.disabled or is_main_menu_open() or _is_any_book_modal_open() or has_pending_map_event():
+		if (current_ap <= 0 and not _is_cold_night(_preview_night())) or _dock_end_turn_button.disabled or is_main_menu_open() or _is_any_book_modal_open() or has_pending_map_event():
 			_end_turn_confirm_layer.visible = false # 남은 행동력이 없거나 다른 창이 열리면 팝업은 할 일이 끝났다
 		else:
 			_refresh_end_turn_confirm(current_ap)
@@ -13411,7 +13415,10 @@ func _on_forage_pressed() -> void:
 		var card_d: Dictionary = res.get("card", {}) as Dictionary
 		_show_action_result_feedback(_get_action_name("forage"), true, _tr("ui.action.gained", "%s 획득 (AP-%d)", [_format_found_cards([card_d] + (res.get("bonus_cards", []) as Array)), int(res.get("ap_cost", 1))]))
 	else:
-		_show_action_result_feedback(_get_action_name("forage"), false, _format_survival_block_reason(StringName(res.get("reason", &""))))
+		var why: String = _format_survival_block_reason(StringName(res.get("reason", &"")))
+		if StringName(res.get("reason", &"")) == &"nothing_found":
+			why += "\n" + _tr("ui.forage.picked_clean")
+		_show_action_result_feedback(_get_action_name("forage"), false, why)
 
 
 func _on_next_day_pressed() -> void:
@@ -13962,13 +13969,32 @@ func _ensure_end_turn_confirm_dialog() -> void:
 	vbox.add_child(_end_turn_yes_button)
 
 
+## 지금 턴을 끝냈을 때의 밤 예상 (GameState.preview_rest)
+func _preview_night() -> Dictionary:
+	if not _game_state.has_method("preview_rest"):
+		return {}
+	var bed: Dictionary = _get_known_sleep_summary()
+	bed["tent"] = bool(bed.get("tent", false)) and _can_tent_help(bed)
+	return _game_state.call("preview_rest", _get_camp_context(bed))
+
+
+## 이대로 자면 저체온이 되거나 한파 피해를 입는가. 이때는 행동력이 없어도 확인 창을 띄운다.
+func _is_cold_night(night: Dictionary) -> bool:
+	return not night.is_empty() and (float(night["body_temp"]) <= GameStateScript.BODY_TEMP_HP_LOSS_LOW or int(night["frostbite"]) > 0)
+
+
 func _refresh_end_turn_confirm(remaining_ap: int) -> void:
-	_end_turn_confirm_title_label.text = _tr("ui.turn_end.title", "오늘은 여기까지?")
-	_end_turn_confirm_body_label.text = _tr("ui.turn_end.warning", "행동력(AP) %d이 남았습니다.\n남긴 만큼 푹 쉬어 체력을 더 회복합니다.", [remaining_ap])
-	if _game_state.has_method("preview_rest"):
-		var bed: Dictionary = _get_known_sleep_summary()
-		bed["tent"] = bool(bed.get("tent", false)) and _can_tent_help(bed)
-		_end_turn_confirm_body_label.text += "\n" + tr(_format_rest_report(_game_state.call("preview_rest", _get_camp_context(bed))))
+	var night: Dictionary = _preview_night()
+	var is_cold: bool = _is_cold_night(night)
+	_end_turn_confirm_title_label.text = _tr("ui.turn_end.cold_title", "오늘 밤은 추위가 위험합니다") if is_cold else _tr("ui.turn_end.title", "오늘은 여기까지?")
+	var lines: PackedStringArray = PackedStringArray()
+	if is_cold:
+		lines.append(_tr("ui.turn_end.cold_temp", "예상 체온 %.1f → %.1f℃", [float(_game_state.get("body_temp")), float(night["body_temp"])]))
+	if remaining_ap > 0:
+		lines.append(_tr("ui.turn_end.warning", "행동력(AP) %d이 남았습니다.\n남긴 만큼 푹 쉬어 체력을 더 회복합니다.", [remaining_ap]))
+	if not night.is_empty():
+		lines.append(tr(_format_rest_report(night)))
+	_end_turn_confirm_body_label.text = "\n".join(lines)
 	_end_turn_yes_button.text = _tr("ui.end_turn.badge", "턴 종료")
 	for old: Node in _end_turn_token_row.get_children():
 		old.free()
@@ -14029,7 +14055,7 @@ func is_end_turn_confirm_visible() -> bool:
 	return _end_turn_confirm_layer != null and is_instance_valid(_end_turn_confirm_layer) and _end_turn_confirm_layer.visible
 
 
-## 잔여 AP가 남아 있으면 행동 팝업과 같은 자리에 턴 종료 팝업을 띄우고, AP 0이면 즉시 턴을 종료한다.
+## 잔여 AP가 남아 있거나 밤 추위가 위험하면 행동 팝업과 같은 자리에 턴 종료 팝업을 띄우고, 아니면 즉시 턴을 종료한다.
 func request_next_day_with_confirmation() -> Dictionary:
 	if _game_state == null or not is_instance_valid(_game_state):
 		_append_log("일차", "GameState 없음", COLOR_WARN)
@@ -14045,7 +14071,7 @@ func request_next_day_with_confirmation() -> Dictionary:
 		return {"ok": false, "needs_confirm": false, "advanced": false, "reason": &"pending_map_event"}
 
 	var remaining_ap: int = _get_current_ap()
-	if remaining_ap > 0 and _ui_built and _root_control != null:
+	if _ui_built and _root_control != null and (remaining_ap > 0 or _is_cold_night(_preview_night())):
 		_ensure_end_turn_confirm_dialog()
 		if _end_turn_confirm_layer != null:
 			_clear_action_result_feedback() # 같은 자리를 쓰므로 하나만 띄운다

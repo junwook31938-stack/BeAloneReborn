@@ -686,8 +686,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.first_guide.move.desc": "주황 테두리 안의 칸을 누르면 갈 길이 보이고, 같은 칸을 한 번 더 누르면 그곳으로 갑니다. 이동하면 행동력(AP)이 줄어듭니다.",
 		"ui.first_guide.move.desc.pc": "주황 테두리 안의 칸을 클릭하면 갈 길이 보이고, 같은 칸을 한 번 더 클릭하면 그곳으로 갑니다. 이동하면 행동력(AP)이 줄어듭니다.",
 		"ui.first_guide.forage": "채집",
-		"ui.first_guide.forage.desc": "아래의 '채집'을 누르면 지금 있는 칸에서 물건을 찾습니다. 행동력이 들고, 폐허와 도시에서는 흔적도 남습니다. 느낌표를 누르면 설명이 나옵니다.",
-		"ui.first_guide.forage.desc.pc": "아래의 '채집'을 클릭하면 지금 있는 칸에서 물건을 찾습니다. 행동력이 들고, 폐허와 도시에서는 흔적도 남습니다. 느낌표를 클릭하면 설명이 나옵니다. 단축키: 행동 1~9, 가방 I",
+		"ui.first_guide.forage.desc": "아래의 '채집'을 누르면 지금 있는 칸에서 물건을 찾습니다. 행동력이 들고, 폐허와 도시에서는 흔적도 남습니다. 같은 칸을 다시 뒤지면 점점 덜 나옵니다. 느낌표를 누르면 설명이 나옵니다.",
+		"ui.first_guide.forage.desc.pc": "아래의 '채집'을 클릭하면 지금 있는 칸에서 물건을 찾습니다. 행동력이 들고, 폐허와 도시에서는 흔적도 남습니다. 같은 칸을 다시 뒤지면 점점 덜 나옵니다. 느낌표를 클릭하면 설명이 나옵니다. 단축키: 행동 1~9, 가방 I",
 		"ui.first_guide.items": "물건 바로 쓰기",
 		"ui.first_guide.items.desc": "위쪽의 체력이나 갈증 같은 수치를 누르면, 그 수치를 회복하는 가방 속 물건이 나옵니다. 물건을 누르면 가방을 열지 않고 바로 씁니다.",
 		"ui.first_guide.items.desc.pc": "위쪽의 체력이나 갈증 같은 수치를 클릭하면, 그 수치를 회복하는 가방 속 물건이 나옵니다. 물건을 클릭하면 가방을 열지 않고 바로 씁니다.",
@@ -1057,6 +1057,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.common.cancel": "취소",
 		"ui.turn_end.title": "오늘은 여기까지?",
 		"ui.turn_end.warning": "행동력(AP) %d이 남았습니다.\n남긴 만큼 푹 쉬어 체력을 더 회복합니다.",
+		"ui.turn_end.cold_title": "오늘 밤은 추위가 위험합니다",
+		"ui.turn_end.cold_temp": "예상 체온 %.1f → %.1f℃",
+		"ui.forage.picked_clean": "이 칸은 거의 뒤졌습니다. 처음 가는 칸에서는 반드시 찾습니다.",
 		"ui.ending.dist": "%s %d칸",
 		"ui.ending.panel": "엔딩 단서",
 		"ui.ending.evac": "대피",
@@ -1914,8 +1917,8 @@ const I18N_TABLE: Dictionary = {
 		"ui.first_guide.move.desc": "Tap a tile inside the orange border to see the path, then tap it again to go there. Moving uses action points (AP).",
 		"ui.first_guide.move.desc.pc": "Click a tile inside the orange border to see the path, then click it again to go there. Moving uses action points (AP).",
 		"ui.first_guide.forage": "Foraging",
-		"ui.first_guide.forage.desc": "Tap 'Forage' at the bottom to look for items on your tile. It costs AP, and you leave traces in ruins and cities. Tap the ! for details.",
-		"ui.first_guide.forage.desc.pc": "Click 'Forage' at the bottom to look for items on your tile. It costs AP, and you leave traces in ruins and cities. Click the ! for details. Keys: actions 1-9, bag I.",
+		"ui.first_guide.forage.desc": "Tap 'Forage' at the bottom to look for items on your tile. It costs AP, and you leave traces in ruins and cities. Searching the same tile again finds less and less. Tap the ! for details.",
+		"ui.first_guide.forage.desc.pc": "Click 'Forage' at the bottom to look for items on your tile. It costs AP, and you leave traces in ruins and cities. Searching the same tile again finds less and less. Click the ! for details. Keys: actions 1-9, bag I.",
 		"ui.first_guide.items": "Quick item use",
 		"ui.first_guide.items.desc": "Tap a stat at the top, such as HP or Thirst, to see items in your bag that restore it. Tap an item to use it right away without opening the bag.",
 		"ui.first_guide.items.desc.pc": "Click a stat at the top, such as HP or Thirst, to see items in your bag that restore it. Click an item to use it right away without opening the bag.",
@@ -2285,6 +2288,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.common.cancel": "Cancel",
 		"ui.turn_end.title": "Rest for the day?",
 		"ui.turn_end.warning": "You still have %d AP.\nUnused AP becomes extra rest and restores more HP.",
+		"ui.turn_end.cold_title": "The cold is dangerous tonight",
+		"ui.turn_end.cold_temp": "Expected body temp %.1f → %.1f℃",
+		"ui.forage.picked_clean": "This tile is nearly picked clean. A tile you have never visited always yields something.",
 		"ui.ending.dist": "%s, %d tiles",
 		"ui.ending.panel": "Endings",
 		"ui.ending.evac": "EVAC",
@@ -3513,6 +3519,9 @@ const I18N_TABLE: Dictionary = {
 		"ui.common.cancel": "取消",
 		"ui.turn_end.title": "今日はここまで？",
 		"ui.turn_end.warning": "行動力(AP)が%d残っています。\n残した分だけよく休み、体力が多く回復します。",
+		"ui.turn_end.cold_title": "今夜は寒さが危険です",
+		"ui.turn_end.cold_temp": "予想体温 %.1f → %.1f℃",
+		"ui.forage.picked_clean": "このマスはほぼ探し尽くしました。初めて行くマスでは必ず見つかります。",
 		"ui.ending.dist": "%s %dマス",
 		"ui.ending.panel": "エンディングの手がかり",
 		"ui.ending.evac": "避難",
@@ -4605,6 +4614,8 @@ func preview_rest(camp: Dictionary = {}) -> Dictionary:
 	var frostbite: int = CrisisSystem.get_frostbite_loss(self, get_felt_temp(day), day)
 	camp_context = prev_camp
 	var report: Dictionary = _build_rest_report(current_ap, hp, next_hunger, next_thirst, next_temp, next_infection, frostbite, day)
+	report["body_temp"] = next_temp
+	report["frostbite"] = frostbite
 	report["hp_delta"] = RestRecovery.get_next_hp(hp, max_hp, report) - hp
 	return report
 
