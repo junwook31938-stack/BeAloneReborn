@@ -30,6 +30,7 @@ signal relic_added(relic: Dictionary)
 # 상수
 # ==============================================================================
 ## 옛 세이브에 남아 있는 아이템 id와 지금 쓰는 id
+const StackLimits := preload("res://scripts/core/stack_limits.gd")
 const LEGACY_ITEM_IDS: Dictionary = {"scrap_cloth": "cloth", "med_kit": "medkit", "wood_log": "branch"}
 const DEFAULT_START_DAY: int = 1
 const DEFAULT_TARGET_SURVIVAL_DAYS: int = 50 # 보통 난이도의 목표 일수. 한 판 30분 정도를 겨냥한다
@@ -141,10 +142,10 @@ const VITAL_THRESHOLD_HP_PENALTY: int = 4    # v0.3.6: 임계치 위반 항목�
 const SHELTER_DEFENSE: int = 2               # 거점 안에서 싸울 때 더하는 방어
 const COMBAT_ENTRY_AP_COST: int = 1          # 전투 진입/반영 시 AP 1 강제 소모
 const COMBAT_ZERO_AP_HP_PENALTY: int = 20    # AP 0 이하 상태에서 전투 시 HP 20 차감
-const MAX_CARDS: int = 40                    # GDD [T-02] 확정: 이동 시 40장 이하 필수
-const CARD_LIMIT_PER_STRENGTH: int = 2       # GDD [STAT-02]: 근력 1당 카드 한도 ±2 보정
-const MIN_CARD_LIMIT: int = 20               # 음수/과소 한도 방어 하한
-const MAX_CARD_LIMIT_CAP: int = 60           # 과도 상한 방어 상한
+const MAX_CARDS: int = 20                    # 기본 가방 칸 수. 겹친 카드는 한 칸이다 (StackLimits). 이동하려면 이 칸 수 이하여야 한다
+const CARD_LIMIT_PER_STRENGTH: int = 1       # GDD [STAT-02]: 근력 1당 가방 칸 ±1 보정
+const MIN_CARD_LIMIT: int = 10               # 음수/과소 한도 방어 하한
+const MAX_CARD_LIMIT_CAP: int = 30           # 과도 상한 방어 상한
 const SAVE_SCHEMA_VERSION: int = 1
 const DEFAULT_SAVE_PATH: String = "user://save_mvp.json"
 const MANUAL_SAVE_SLOT_COUNT: int = 3
@@ -235,7 +236,7 @@ const RELIC_POOL: Array[Dictionary] = [
 	{"id": "hunters_compass", "tier": &"rare", "name": "사냥꾼의 나침반", "desc": "채집 행운 +15% · 도주율 +5%", "scavenge_bonus_pct": 15, "flee_bonus_pct": 5},
 	{"id": "lucky_coin", "tier": &"common", "name": "행운의 동전", "desc": "채집 행운 +10%", "scavenge_bonus_pct": 10},
 	{"id": "runner_charm", "tier": &"common", "name": "주자의 부적", "desc": "도주율 +10%", "flee_bonus_pct": 10},
-	{"id": "climber_harness", "tier": &"common", "name": "등반가의 하네스", "desc": "근력 +1 (카드 한도 +2)", "strength_bonus": 1},
+	{"id": "climber_harness", "tier": &"common", "name": "등반가의 하네스", "desc": "근력 +1 (가방 +1칸)", "strength_bonus": 1},
 	{"id": "worn_dancing_shoes", "tier": &"common", "name": "낡은 무용화", "desc": "민첩 +1 (소음·도주 보정)", "agility_bonus": 1},
 	# F-2: *_bonus는 스탯·전투, 나머지 키는 get_relic_effect()로 각 규칙에서 읽는다
 	{"id": "hiking_backpack", "tier": &"rare", "name": "낡은 등산 배낭", "desc": "채집에 성공하면 15% 확률로 1장 더", "forage_extra_pct": 15},
@@ -261,7 +262,7 @@ const RELIC_POOL: Array[Dictionary] = [
 	{"id": "tin_lunchbox", "tier": &"common", "name": "양철 도시락", "desc": "음식의 허기 회복 +5", "food_hunger": 5},
 	{"id": "pine_broom", "tier": &"common", "name": "솔가지 빗자루", "desc": "턴이 끝날 때 흔적 1 더 지움", "traces_decay": 1},
 	{"id": "access_card", "tier": &"common", "name": "보안 출입증", "desc": "심층 수색 판정 +2", "deep_search_check": 2},
-	{"id": "trekking_pole", "tier": &"rare", "name": "경량 등산 스틱", "desc": "가방 20장 이하면 하루 첫 이동의 AP 1 돌려받음", "light_move": 1},
+	{"id": "trekking_pole", "tier": &"rare", "name": "경량 등산 스틱", "desc": "가방 10칸 이하면 하루 첫 이동의 AP 1 돌려받음", "light_move": 1},
 	{"id": "dealer_ledger", "tier": &"rare", "name": "고물상 장부", "desc": "유물 3개마다 교환 값 -5% (최대 -30%)", "trade_cut_per_3": 5},
 	{"id": "joker_card", "tier": &"common", "name": "접힌 조커 카드", "desc": "이벤트 도박 판정 +2", "gamble_check": 2},
 	{"id": "tool_belt", "tier": &"legendary", "name": "덜컹거리는 공구 벨트", "desc": "하루 AP +1 · 턴이 끝날 때 흔적이 1 덜 지워짐", "max_ap_bonus": 1, "traces_decay": -1},
@@ -279,7 +280,7 @@ const RELIC_TIERS: Dictionary = {
 	&"legendary": {"weight": 2, "label": "전설"},
 }
 const RELIC_TRADE_CUT_MAX_PCT: int = 30
-const LIGHT_MOVE_MAX_CARDS: int = 20
+const LIGHT_MOVE_MAX_CARDS: int = 10
 const RELIC_DROP_CHANCE_BY_THREAT: Dictionary = {
 	&"low": 0.0,
 	&"medium": 0.10,
@@ -371,7 +372,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.guide.no_drops": "없음",
 		"ui.guide.items": "아이템",
 		"ui.guide.item_count": "아이템 %d종",
-		"ui.guide.stack": "한 카드에",
+		"ui.guide.stack": "가방 한 칸에",
 		"ui.guide.stack_value": "최대 %d개",
 		"ui.guide.ammo": "탄약",
 		"ui.guide.charges": "쓰는 횟수",
@@ -407,7 +408,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.growth.check": "%s 판정: 성공 +%d · 실패 +%d",
 		"ui.growth.title": "행동으로 스탯이 올랐습니다",
 		"ui.stat_source.base": "기본 %d · 보정 %s",
-		"ui.stat_use.strength": "근력은 공격력과 카드 한도를 올립니다.",
+		"ui.stat_use.strength": "근력은 공격력과 가방 칸을 올립니다.",
 		"ui.stat_use.agility": "민첩은 선공, 회피, 도주에 쓰입니다.",
 		"ui.stat_use.investigation": "조사는 탐색 운과 수색 판정을 올립니다.",
 		"ui.stat_use.medicine": "의술은 의료 이벤트 판정에 쓰입니다.",
@@ -831,12 +832,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.loot.capacity": "가방",
 		"ui.loot.skip": "건너뛰기",
 		"ui.loot.take_all": "🎒  모두 가방에 담기",
-		"ui.loot.cards": "%d / %d장",
+		"ui.loot.cards": "%d / %d칸",
 		"ui.loot.selected": "선택됨",
 		"ui.loot.title": "전리품 · %s",
 		"ui.loot.selected_name": "선택: %s",
-		"ui.loot.after": "가방: %d → %d / %d장",
-		"ui.loot.over": "[!] 한도 초과 (%d + %d > %d장) · 모두 담기지만 줄일 때까지 이동 불가",
+		"ui.loot.after": "가방: %d → %d / %d칸",
+		"ui.loot.over": "[!] 한도 초과 (%d → %d / %d칸) · 모두 담기지만 줄일 때까지 이동 불가",
 		"ui.maintenance.title": "전투 후 정비 (택 1 · AP 0)",
 		"ui.maintenance.sub": "가방 칸을 쓰지 않고 바로 적용됩니다",
 		"ui.maintenance.choose": "선택",
@@ -958,7 +959,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.tab.relic": "유물함 (%d)",
 		"ui.backpack.recipe": "레시피:",
 		"ui.backpack.can_move": "이동 가능",
-		"ui.backpack.over_limit": "한도 초과 +%d장 · 이동 차단",
+		"ui.backpack.over_limit": "한도 초과 +%d칸 · 이동 차단",
 		"ui.backpack.pick_title": "아이템 선택",
 		"ui.backpack.pick_hint": "왼쪽 카드를 눌러 고르세요",
 		"ui.backpack.pick_hint.pc": "왼쪽 카드를 클릭해 고르세요",
@@ -968,7 +969,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.ap_combat": "[전투 중 공유 인벤토리] 아이템·장비·공격·도주 AP 0 (주사위 판정)",
 		"ui.backpack.ap_event": "[이벤트 대기] 인벤토리 확인 가능 · 이벤트 선택 후 사용 가능",
 		"ui.backpack.ap_guide": "전투: 돌입 AP 1 · 행동 AP 0\n캠프: 조합·분해 AP 0",
-		"ui.backpack.capacity": "카드 %d / %d장",
+		"ui.backpack.capacity": "가방 %d / %d칸",
 		"ui.backpack.no_effects": "✔ 상태 이상 없음",
 		"ui.derived.attack_short": "공격력",
 		"ui.derived.attack": "공격력",
@@ -994,7 +995,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.gear.flee": "도주 확률 +%d%%",
 		"ui.gear.warmth": "체감 온도 +%d℃",
 		"ui.gear.stat": "%s %+d",
-		"ui.backpack.info.stack": "한 카드에 최대 %d",
+		"ui.backpack.info.stack": "한 칸에 최대 %d",
 		"ui.backpack.execute.purify": "오염된 물 정수",
 		"ui.backpack.need_polluted_water": "오염된 물이 있어야 정수할 수 있습니다",
 		"ui.backpack.relic_hint": "유물은 가지고만 있어도 효과가 계속 적용됩니다.",
@@ -1006,7 +1007,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.tier.common": "일반",
 		"ui.relic.tier.rare": "희귀",
 		"ui.relic.tier.legendary": "전설",
-		"ui.move.bag_over": "가방 초과 +%d장 · 줄여야 이동할 수 있습니다",
+		"ui.move.bag_over": "가방 초과 +%d칸 · 줄여야 이동할 수 있습니다",
 		"ui.stat.willpower_short": "의지",
 		"ui.category.all": "전체",
 		"ui.category.general": "일반",
@@ -1126,7 +1127,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.runner_charm.name": "주자의 부적",
 		"ui.relic.runner_charm.desc": "도주율 +10%",
 		"ui.relic.climber_harness.name": "등반가의 하네스",
-		"ui.relic.climber_harness.desc": "근력 +1 (카드 한도 +2)",
+		"ui.relic.climber_harness.desc": "근력 +1 (가방 +1칸)",
 		"ui.relic.worn_dancing_shoes.name": "낡은 무용화",
 		"ui.relic.worn_dancing_shoes.desc": "민첩 +1 (소음 실수·도주 보정)",
 		"ui.relic.hiking_backpack.name": "낡은 등산 배낭",
@@ -1174,7 +1175,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.access_card.name": "보안 출입증",
 		"ui.relic.access_card.desc": "심층 수색 판정 +2",
 		"ui.relic.trekking_pole.name": "경량 등산 스틱",
-		"ui.relic.trekking_pole.desc": "가방 20장 이하면 하루 첫 이동의 AP 1 돌려받음",
+		"ui.relic.trekking_pole.desc": "가방 10칸 이하면 하루 첫 이동의 AP 1 돌려받음",
 		"ui.relic.dealer_ledger.name": "고물상 장부",
 		"ui.relic.dealer_ledger.desc": "유물 3개마다 교환 값 -5% (최대 -30%)",
 		"ui.relic.joker_card.name": "접힌 조커 카드",
@@ -1562,7 +1563,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.header": "결과 미리보기 (확정)",
 		"ui.backpack.preview.empty": "대상 카드 또는 레시피를 선택하세요.",
 		"ui.backpack.preview.durability_inherit": "핵심 재료 내구도 상속: %d",
-		"ui.backpack.preview.limit_warn": "[!] 완료 후 %d/%d장 (이동 차단)",
+		"ui.backpack.preview.limit_warn": "[!] 완료 후 %d/%d칸 (이동 차단)",
 	},
 	"en": {
 		"ui.guide.locked": "not experienced yet",
@@ -1593,7 +1594,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.guide.no_drops": "None",
 		"ui.guide.items": "Items",
 		"ui.guide.item_count": "%d items",
-		"ui.guide.stack": "Per card",
+		"ui.guide.stack": "Per bag slot",
 		"ui.guide.stack_value": "up to %d",
 		"ui.guide.ammo": "Ammo",
 		"ui.guide.charges": "Uses",
@@ -1629,7 +1630,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.growth.check": "%s check: pass +%d · fail +%d",
 		"ui.growth.title": "Your actions made you better",
 		"ui.stat_source.base": "Base %d · Modifier %s",
-		"ui.stat_use.strength": "Strength raises attack and card limit.",
+		"ui.stat_use.strength": "Strength raises attack and bag slots.",
 		"ui.stat_use.agility": "Agility affects initiative, dodging and fleeing.",
 		"ui.stat_use.investigation": "Investigation raises scavenge luck and search checks.",
 		"ui.stat_use.medicine": "Medicine is used in medical event checks.",
@@ -2053,12 +2054,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.loot.capacity": "Bag",
 		"ui.loot.skip": "Skip",
 		"ui.loot.take_all": "🎒  Take all",
-		"ui.loot.cards": "%d / %d cards",
+		"ui.loot.cards": "%d / %d slots",
 		"ui.loot.selected": "Selected",
 		"ui.loot.title": "Loot · %s",
 		"ui.loot.selected_name": "Selected: %s",
-		"ui.loot.after": "Bag: %d → %d / %d",
-		"ui.loot.over": "[!] Over the limit (%d + %d > %d). You can take it all, but cannot move until you drop some.",
+		"ui.loot.after": "Bag: %d → %d / %d slots",
+		"ui.loot.over": "[!] Over the limit (%d → %d / %d slots). You can take it all, but cannot move until you drop some.",
 		"ui.maintenance.title": "After-fight care (pick 1 · 0 AP)",
 		"ui.maintenance.sub": "Applied at once. Takes no bag space.",
 		"ui.maintenance.choose": "Choose",
@@ -2180,7 +2181,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.tab.relic": "Relics (%d)",
 		"ui.backpack.recipe": "Recipe:",
 		"ui.backpack.can_move": "Can move",
-		"ui.backpack.over_limit": "Over limit +%d · cannot move",
+		"ui.backpack.over_limit": "Over limit +%d slots · cannot move",
 		"ui.backpack.pick_title": "Pick an item",
 		"ui.backpack.pick_hint": "Tap a card on the left",
 		"ui.backpack.pick_hint.pc": "Click a card on the left",
@@ -2190,7 +2191,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.ap_combat": "[In combat] Items, gear, attack and flee cost 0 AP (dice check)",
 		"ui.backpack.ap_event": "[Event] You can look now; use items after choosing",
 		"ui.backpack.ap_guide": "Combat: enter 1 · act 0 AP\nCamp: craft, dismantle 0 AP",
-		"ui.backpack.capacity": "Cards %d / %d",
+		"ui.backpack.capacity": "Slots %d / %d",
 		"ui.backpack.no_effects": "✔ No active effects",
 		"ui.derived.attack_short": "Attack",
 		"ui.derived.attack": "Attack",
@@ -2216,7 +2217,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.gear.flee": "Flee chance +%d%%",
 		"ui.gear.warmth": "Warmth +%d℃",
 		"ui.gear.stat": "%s %+d",
-		"ui.backpack.info.stack": "Up to %d per card",
+		"ui.backpack.info.stack": "Up to %d per slot",
 		"ui.backpack.execute.purify": "Purify water",
 		"ui.backpack.need_polluted_water": "You need polluted water to purify",
 		"ui.backpack.relic_hint": "Relics work all the time just by owning them.",
@@ -2228,7 +2229,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.tier.common": "Common",
 		"ui.relic.tier.rare": "Rare",
 		"ui.relic.tier.legendary": "Legendary",
-		"ui.move.bag_over": "Bag over by %d · Drop some to move",
+		"ui.move.bag_over": "Bag over by %d slots · Drop some to move",
 		"ui.stat.willpower_short": "Will",
 		"ui.category.all": "All",
 		"ui.category.general": "General",
@@ -2348,7 +2349,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.runner_charm.name": "Runner's Charm",
 		"ui.relic.runner_charm.desc": "Flee +10%",
 		"ui.relic.climber_harness.name": "Climber's Harness",
-		"ui.relic.climber_harness.desc": "Strength +1 (card limit +2)",
+		"ui.relic.climber_harness.desc": "Strength +1 (bag +1 slot)",
 		"ui.relic.worn_dancing_shoes.name": "Worn Dancing Shoes",
 		"ui.relic.worn_dancing_shoes.desc": "Agility +1 (less noise, flee bonus)",
 		"ui.relic.hiking_backpack.name": "Old Hiking Backpack",
@@ -2396,7 +2397,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.access_card.name": "Security Pass",
 		"ui.relic.access_card.desc": "Deep search checks +2",
 		"ui.relic.trekking_pole.name": "Light Trekking Pole",
-		"ui.relic.trekking_pole.desc": "First move each day refunds 1 AP with 20 cards or fewer",
+		"ui.relic.trekking_pole.desc": "First move each day refunds 1 AP with 10 slots or fewer used",
 		"ui.relic.dealer_ledger.name": "Junk Dealer's Ledger",
 		"ui.relic.dealer_ledger.desc": "Trade prices -5% per 3 relics (max -30%)",
 		"ui.relic.joker_card.name": "Folded Joker",
@@ -2784,7 +2785,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.header": "Result Preview (Guaranteed)",
 		"ui.backpack.preview.empty": "Select a card or recipe.",
 		"ui.backpack.preview.durability_inherit": "Core durability inherited: %d",
-		"ui.backpack.preview.limit_warn": "[!] After: %d/%d (Move blocked)",
+		"ui.backpack.preview.limit_warn": "[!] After: %d/%d slots (Move blocked)",
 	},
 	"ja": {
 		"ui.guide.locked": "まだ体験していない特徴",
@@ -2815,7 +2816,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.guide.no_drops": "なし",
 		"ui.guide.items": "アイテム",
 		"ui.guide.item_count": "アイテム %d種",
-		"ui.guide.stack": "1枚に",
+		"ui.guide.stack": "1枠に",
 		"ui.guide.stack_value": "最大%d個",
 		"ui.guide.ammo": "弾薬",
 		"ui.guide.charges": "使える回数",
@@ -3275,12 +3276,12 @@ const I18N_TABLE: Dictionary = {
 		"ui.loot.capacity": "バッグ",
 		"ui.loot.skip": "スキップ",
 		"ui.loot.take_all": "🎒  すべてバッグへ",
-		"ui.loot.cards": "%d / %d枚",
+		"ui.loot.cards": "%d / %d枠",
 		"ui.loot.selected": "選択中",
 		"ui.loot.title": "戦利品・%s",
 		"ui.loot.selected_name": "選択: %s",
-		"ui.loot.after": "バッグ: %d → %d / %d枚",
-		"ui.loot.over": "[!] 上限超過 (%d + %d > %d枚)・すべて入りますが、減らすまで移動できません",
+		"ui.loot.after": "バッグ: %d → %d / %d枠",
+		"ui.loot.over": "[!] 上限超過 (%d → %d / %d枠)・すべて入りますが、減らすまで移動できません",
 		"ui.maintenance.title": "戦闘後の整備 (1つ選択・AP 0)",
 		"ui.maintenance.sub": "バッグの枠を使わず、すぐに反映されます",
 		"ui.maintenance.choose": "選択",
@@ -3402,7 +3403,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.tab.relic": "遺物 (%d)",
 		"ui.backpack.recipe": "レシピ:",
 		"ui.backpack.can_move": "移動可能",
-		"ui.backpack.over_limit": "上限超過 +%d枚・移動不可",
+		"ui.backpack.over_limit": "上限超過 +%d枠・移動不可",
 		"ui.backpack.pick_title": "アイテム選択",
 		"ui.backpack.pick_hint": "左のカードを選んでください",
 		"ui.backpack.pick_hint.pc": "左のカードを選んでください",
@@ -3412,7 +3413,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.ap_combat": "[戦闘中] アイテム・装備・攻撃・逃走はAP 0（ダイス判定）",
 		"ui.backpack.ap_event": "[イベント中] 確認のみ可能・選択後に使用できます",
 		"ui.backpack.ap_guide": "戦闘: 突入AP 1・行動AP 0\nキャンプ: クラフト・分解AP 0",
-		"ui.backpack.capacity": "カード %d / %d枚",
+		"ui.backpack.capacity": "バッグ %d / %d枠",
 		"ui.backpack.no_effects": "✔ 状態異常なし",
 		"ui.derived.attack_short": "攻撃力",
 		"ui.derived.attack": "攻撃力",
@@ -3438,7 +3439,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.gear.flee": "逃走率 +%d%%",
 		"ui.gear.warmth": "体感温度 +%d℃",
 		"ui.gear.stat": "%s %+d",
-		"ui.backpack.info.stack": "1枚に最大%d個",
+		"ui.backpack.info.stack": "1枠に最大%d個",
 		"ui.backpack.execute.purify": "汚染水を浄化",
 		"ui.backpack.need_polluted_water": "浄化には汚染された水が必要です",
 		"ui.backpack.relic_hint": "遺物は持っているだけで効果が続きます。",
@@ -3450,7 +3451,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.tier.common": "一般",
 		"ui.relic.tier.rare": "希少",
 		"ui.relic.tier.legendary": "伝説",
-		"ui.move.bag_over": "バッグ超過 +%d枚・減らすと移動できます",
+		"ui.move.bag_over": "バッグ超過 +%d枠・減らすと移動できます",
 		"ui.stat.willpower_short": "意志",
 		"ui.category.all": "全て",
 		"ui.category.general": "一般",
@@ -3618,7 +3619,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.access_card.name": "保安通行証",
 		"ui.relic.access_card.desc": "徹底捜索の判定 +2",
 		"ui.relic.trekking_pole.name": "軽量トレッキングポール",
-		"ui.relic.trekking_pole.desc": "バッグ20枚以下なら1日の最初の移動でAP 1が戻る",
+		"ui.relic.trekking_pole.desc": "バッグ10枠以下なら1日の最初の移動でAP 1が戻る",
 		"ui.relic.dealer_ledger.name": "古物商の帳簿",
 		"ui.relic.dealer_ledger.desc": "遺物3個ごとに交換の値段 -5%（最大 -30%）",
 		"ui.relic.joker_card.name": "折ったジョーカー",
@@ -4006,7 +4007,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.backpack.preview.header": "結果プレビュー (確定)",
 		"ui.backpack.preview.empty": "対象カードまたはレシピを選択してください。",
 		"ui.backpack.preview.durability_inherit": "コア素材の耐久継承: %d",
-		"ui.backpack.preview.limit_warn": "[!] 完了後 %d/%d枚 (移動不可)",
+		"ui.backpack.preview.limit_warn": "[!] 完了後 %d/%d枠 (移動不可)",
 	},
 }
 
@@ -4781,10 +4782,23 @@ func _try_trigger_day_goal_ending() -> bool:
 	return trigger_ending_victory("%s (%d일 생존 달성)" % [ending_name, target_survival_days])
 
 # ==============================================================================
-# 인벤토리 카드 관리 (MAX_CARDS = 40)
+# 인벤토리 카드 관리 (MAX_CARDS = 20칸)
 # ==============================================================================
 func get_card_count() -> int:
 	return _cards.size()
+
+## 가방에서 차지하는 칸 수. 한도는 낱개 수(get_card_count)가 아니라 이 값으로 따진다.
+func get_slot_count() -> int:
+	return StackLimits.count_slots(_cards)
+
+## removed_indices의 카드를 빼고 added 카드를 넣었을 때의 칸 수. 가방은 바꾸지 않는다.
+func get_slot_count_after(removed_indices: Array, added: Array) -> int:
+	var after: Array = []
+	for i: int in range(_cards.size()):
+		if not removed_indices.has(i):
+			after.append(_cards[i])
+	after.append_array(added)
+	return StackLimits.count_slots(after)
 
 func get_strength_card_limit_bonus() -> int:
 	var eff_str: int = get_effective_stat("strength")
@@ -4792,23 +4806,23 @@ func get_strength_card_limit_bonus() -> int:
 	return (eff_str - default_str) * CARD_LIMIT_PER_STRENGTH
 
 func get_card_limit() -> int:
-	# GDD [T-02][STAT-02]: 기본 MAX_CARDS(40) + 근력 보정 (하한 20 ~ 상한 60 안전 클램프)
+	# 기본 MAX_CARDS(20칸) + 근력 보정 (하한 10 ~ 상한 30 안전 클램프)
 	var adjusted: int = MAX_CARDS + get_strength_card_limit_bonus()
 	return clampi(adjusted, MIN_CARD_LIMIT, MAX_CARD_LIMIT_CAP)
 
 func get_remaining_card_capacity() -> int:
-	return maxi(0, get_card_limit() - _cards.size())
+	return maxi(0, get_card_limit() - get_slot_count())
 
 func has_card_capacity(count: int = 1) -> bool:
 	if count < 0:
 		return false
-	return _cards.size() + count <= get_card_limit()
+	return get_slot_count() + count <= get_card_limit() # count는 새로 쓰는 칸 수
 
 func is_over_card_limit() -> bool:
-	return _cards.size() > get_card_limit()
+	return get_slot_count() > get_card_limit()
 
 func can_move_with_inventory() -> bool:
-	# GDD [T-02] 확정: 정지 시 40장 초과 가능, 이동 시 40장 이하 필수
+	# 정지 시에는 한도를 넘길 수 있지만, 이동하려면 한도 칸 수 이하여야 한다
 	return not is_over_card_limit()
 
 func get_cards() -> Array[Dictionary]:
@@ -4887,18 +4901,6 @@ func has_required_cards(required_ids: Array) -> Dictionary:
 	}
 
 
-func can_apply_card_delta(net_delta: int) -> Dictionary:
-	var cur_count: int = _cards.size()
-	var limit: int = get_card_limit()
-	var predicted: int = maxi(0, cur_count + net_delta)
-	return {
-		"current_count": cur_count,
-		"predicted_count": predicted,
-		"card_limit": limit,
-		"within_limit": predicted <= limit,
-		"excess": maxi(0, predicted - limit),
-	}
-
 func add_card(card: Dictionary, allow_overflow: bool = true) -> bool:
 	if card.is_empty():
 		push_warning("GameState.add_card: 빈 카드 Dictionary는 추가할 수 없습니다.")
@@ -4910,7 +4912,7 @@ func add_card(card: Dictionary, allow_overflow: bool = true) -> bool:
 	if card.has("durability") and int(card.get("durability", 0)) < 0:
 		push_warning("GameState.add_card: 음수 내구도(%s)는 허용되지 않습니다." % str(card.get("durability")))
 		return false
-	if not allow_overflow and not has_card_capacity(1):
+	if not allow_overflow and get_slot_count_after([], [card]) > get_card_limit():
 		return false
 	var normalized: Dictionary = card.duplicate(true)
 	normalized["id"] = card_id
@@ -4948,7 +4950,7 @@ func clear_cards() -> void:
 	_emit_inventory_changed()
 
 func _emit_inventory_changed() -> void:
-	inventory_changed.emit(_cards.size(), get_card_limit(), is_over_card_limit())
+	inventory_changed.emit(get_slot_count(), get_card_limit(), is_over_card_limit())
 
 
 # ==============================================================================
@@ -5305,7 +5307,7 @@ func get_run_status_snapshot() -> Dictionary:
 		"end_reason": get_end_reason(),
 		"day": day,
 		"target_survival_days": target_survival_days,
-		"card_count": get_card_count(),
+		"card_count": get_slot_count(), # 가방 칸 수
 		"card_limit": get_card_limit(),
 		"vitals": get_vitals(),
 	}
@@ -7396,6 +7398,29 @@ func preview_equip_stat_deltas(card: Dictionary) -> Dictionary:
 	return deltas
 
 
+## 장비를 끼면 바뀌는 파생 수치(공격력·방어·탐색 운·도주 확률). 식은 get_derived_combat_stats()와 같다.
+func preview_equip_derived_deltas(card: Dictionary) -> Dictionary:
+	var slot_key: String = infer_equipment_slot(card)
+	if slot_key.is_empty():
+		return {}
+	var stats: Dictionary = preview_equip_stat_deltas(card)
+	var before: Dictionary = get_derived_combat_stats()
+	var prev_item: Variant = _equipped_items[slot_key]
+	_equipped_items[slot_key] = card
+	var after: Dictionary = get_derived_combat_stats() # 장비 보너스는 바로 반영되고, 능력치 몫은 아래에서 더한다
+	_equipped_items[slot_key] = prev_item
+	var changes: Dictionary = {
+		"attack": int(after["attack_min"]) - int(before["attack_min"]) + int(stats.get("strength", 0)),
+		"defense": int(after["defense_cover"]) - int(before["defense_cover"]),
+		"luck": int(after["scavenge_luck_pct"]) - int(before["scavenge_luck_pct"]) + int(stats.get("investigation", 0)) * 5 + int(stats.get("finesse", 0)) * 3,
+		"flee": int(after["speed_flee_pct"]) - int(before["speed_flee_pct"]) + int(stats.get("agility", 0)) * 6,
+	}
+	for key: String in changes.keys():
+		if int(changes[key]) == 0:
+			changes.erase(key)
+	return changes
+
+
 func equip_card_at(card_index: int, slot_override: String = "") -> Dictionary:
 	if card_index < 0 or card_index >= _cards.size():
 		return {"ok": false, "reason": &"card_not_found"}
@@ -7616,7 +7641,7 @@ func get_relic_check_bonus(check_key: String = "") -> int:
 ## 짐이 가벼우면 하루 첫 이동의 행동력을 조금 돌려준다. 돌려준 양을 반환한다.
 func refund_light_move() -> int:
 	var refund: int = get_relic_effect("light_move")
-	if refund <= 0 or light_move_day == day or get_card_count() > LIGHT_MOVE_MAX_CARDS:
+	if refund <= 0 or light_move_day == day or get_slot_count() > LIGHT_MOVE_MAX_CARDS:
 		return 0
 	light_move_day = day
 	restore_ap(refund, true)

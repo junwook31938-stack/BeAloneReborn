@@ -3446,7 +3446,7 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 			"inherited_durability": inherited_durability,
 			"net_card_delta": output_count - ingredients.size(),
 			"predicted_card_count": 0,
-			"card_limit": 40,
+			"card_limit": GameStateScript.MAX_CARDS,
 			"would_exceed_limit": false,
 		}
 
@@ -3502,14 +3502,6 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 		block_reason = &"nothing_to_reload"
 
 	var net_delta: int = output_count - ingredients.size()
-	var card_count: int = int(state.call("get_card_count")) if state.has_method("get_card_count") else cards.size()
-	var card_limit: int = int(state.call("get_card_limit")) if state.has_method("get_card_limit") else 40
-	var predicted_count: int = maxi(0, card_count + net_delta)
-	if state.has_method("can_apply_card_delta"):
-		var delta_info: Dictionary = state.call("can_apply_card_delta", net_delta) as Dictionary
-		predicted_count = int(delta_info.get("predicted_count", predicted_count))
-		card_limit = int(delta_info.get("card_limit", card_limit))
-
 	var output_card: Dictionary = preview_out.duplicate(true)
 	if recipe.has("default_durability") or not inherit_from.is_empty():
 		output_card["durability"] = inherited_durability
@@ -3519,6 +3511,23 @@ func preview_craft_deterministic(recipe_id: StringName, game_state_override: Nod
 	if not reload_target.is_empty():
 		output_card = (reload_target["card"] as Dictionary).duplicate(true)
 		output_card["durability"] = int(reload_target["loaded"])
+	# 예상 칸 수: 실제 조합처럼 재료는 앞에 있는 카드부터 뺀다
+	var used: Array[int] = []
+	var batch_all: bool = bool(recipe.get("batch_all", false)) and ingredients.size() == 1
+	var batches: int = 0
+	for raw_id: Variant in ingredients:
+		for i: int in range(cards.size()):
+			if not used.has(i) and str((cards[i] as Dictionary).get("id", "")) == str(raw_id):
+				used.append(i)
+				batches += 1
+				if not batch_all:
+					break
+	var added: Array = []
+	if not (recipe.has("install_campfire") or recipe.has("repair_amount") or recipe.has("reload")):
+		for _b: int in range(maxi(1, batches if batch_all else 1)):
+			added.append(output_card)
+	var predicted_count: int = int(state.call("get_slot_count_after", used, added)) if state.has_method("get_slot_count_after") else cards.size()
+	var card_limit: int = int(state.call("get_card_limit")) if state.has_method("get_card_limit") else GameStateScript.MAX_CARDS
 	return {
 		"ok": true,
 		"can_craft": block_reason.is_empty(),
@@ -3583,8 +3592,8 @@ func preview_dismantle_deterministic(card_index_or_id: Variant, game_state_overr
 			"inherits_durability": false,
 			"inherited_durability": -1,
 			"net_card_delta": 0,
-			"predicted_card_count": cards.size(),
-			"card_limit": int(state.call("get_card_limit")) if state.has_method("get_card_limit") else 40,
+			"predicted_card_count": int(state.call("get_slot_count")) if state.has_method("get_slot_count") else cards.size(),
+			"card_limit": int(state.call("get_card_limit")) if state.has_method("get_card_limit") else GameStateScript.MAX_CARDS,
 			"would_exceed_limit": false,
 		}
 
@@ -3615,13 +3624,8 @@ func preview_dismantle_deterministic(card_index_or_id: Variant, game_state_overr
 		block_reason = &"already_victory"
 
 	var net_delta: int = preview_outputs.size() - 1
-	var card_count: int = int(state.call("get_card_count")) if state.has_method("get_card_count") else cards.size()
-	var card_limit: int = int(state.call("get_card_limit")) if state.has_method("get_card_limit") else 40
-	var predicted_count: int = maxi(0, card_count + net_delta)
-	if state.has_method("can_apply_card_delta"):
-		var delta_info: Dictionary = state.call("can_apply_card_delta", net_delta) as Dictionary
-		predicted_count = int(delta_info.get("predicted_count", predicted_count))
-		card_limit = int(delta_info.get("card_limit", card_limit))
+	var predicted_count: int = int(state.call("get_slot_count_after", [target_index], preview_outputs)) if state.has_method("get_slot_count_after") else cards.size() + net_delta
+	var card_limit: int = int(state.call("get_card_limit")) if state.has_method("get_card_limit") else GameStateScript.MAX_CARDS
 
 	return {
 		"ok": true,

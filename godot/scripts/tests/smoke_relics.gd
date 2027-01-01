@@ -310,10 +310,10 @@ func _test_map_and_trade() -> void:
 	assert(grid.try_move_to(Vector2i(1, 0), _gs) and _gs.current_ap == ap, "하루 첫 이동은 AP 1을 돌려받아야 함: %d" % _gs.current_ap)
 	assert(grid.try_move_to(Vector2i(2, 0), _gs) and _gs.current_ap < ap, "두 번째 이동은 AP가 들어야 함")
 	_gs.advance_day(false)
-	for i: int in range(21):
-		_gs.add_card({"id": "wood_plank"}, true)
+	for i: int in range(11): # 겹치지 않는 물건 11가지 = 11칸
+		_gs.add_card({"id": "plank_%d" % i}, true)
 	_gs.current_ap = ap
-	assert(_gs.get_card_count() > 20 and _gs.refund_light_move() == 0, "가방이 20장을 넘으면 돌려받지 못함")
+	assert(_gs.get_slot_count() > 10 and _gs.refund_light_move() == 0, "가방이 10칸을 넘으면 돌려받지 못함")
 
 	_fresh(["dealer_ledger"])
 	var rate: int = _gs.get_trade_rate_pct()

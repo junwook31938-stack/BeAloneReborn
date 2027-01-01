@@ -185,6 +185,8 @@ const RIBBON_MODAL_HEIGHT: float = 68.0
 const BACKPACK_RAIL_WIDTH: float = 112.0
 const BACKPACK_FRAME_PAD_LEFT: float = 13.0 # 가방 창 바깥 틀의 왼쪽 여백 (독 가방 버튼 위치 정렬 공용)
 const BACKPACK_BODY_MAX_HEIGHT: float = 860.0
+const RIBBON_DELTA_GAP: float = 4.0 # 상단 수치와 그 옆 변화량 사이
+const RIBBON_NARROW_WIDTH: float = 1300.0 # 이보다 좁은 가로 화면은 상단 수치를 작게 쓴다
 const BACKPACK_LEFT_WIDTH: float = 296.0
 const BACKPACK_DETAIL_WIDTH: float = 296.0
 const BACKPACK_MATERIAL_WIDTH: float = 116.0
@@ -1216,7 +1218,7 @@ func refresh_from_state() -> void:
 			_body_temp_label.text = "체온 -.-℃"
 		if _outdoor_temp_label != null:
 			_outdoor_temp_label.text = "외기 -.-℃"
-		_cards_label.text = "배낭 - / 40"
+		_cards_label.text = "배낭 - / %d" % GameStateScript.MAX_CARDS
 		_move_warning_label.text = "[!] 상태 미연결"
 		_move_warning_label.add_theme_color_override("font_color", COLOR_WARN)
 		_move_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_WARN))
@@ -1243,11 +1245,11 @@ func refresh_from_state() -> void:
 		if vitals is Dictionary:
 			_update_vitals_display(vitals as Dictionary)
 
-	var card_count: int = 0
-	var max_cards: int = 40
+	var card_count: int = 0 # 가방 칸 수
+	var max_cards: int = GameStateScript.MAX_CARDS
 	var is_over_limit: bool = false
-	if _game_state.has_method("get_card_count"):
-		card_count = int(_game_state.call("get_card_count"))
+	if _game_state.has_method("get_slot_count"):
+		card_count = int(_game_state.call("get_slot_count")) # 가방 칸 수
 	if _game_state.has_method("get_card_limit"):
 		max_cards = int(_game_state.call("get_card_limit"))
 	if _game_state.has_method("can_move_with_inventory"):
@@ -1309,16 +1311,17 @@ func fill_to_over_limit() -> int:
 		_append_log("카드", "GameState 없음", COLOR_WARN)
 		return 0
 
-	var current_count: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
-	var card_limit: int = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40
-	var needed: int = (card_limit + 1) - current_count
-	if needed <= 0:
+	var current_count: int = int(_game_state.call("get_slot_count"))
+	var card_limit: int = int(_game_state.call("get_card_limit"))
+	if current_count > card_limit:
 		_append_log("카드", "이미 %d/%d 초과 상태" % [current_count, card_limit], COLOR_WARN)
 		return 0
 
-	var added_count: int = add_test_cards(needed, true, false)
+	var added_count: int = 0 # 겹치는 물건은 여러 장이 한 칸이라 넘칠 때까지 하나씩 넣는다
+	while not bool(_game_state.call("is_over_card_limit")) and add_test_card(true, false):
+		added_count += 1
 	if added_count > 0:
-		_append_log("카드", "%d/%d 초과 테스트 (이동 차단)" % [current_count + added_count, card_limit], COLOR_WARN)
+		_append_log("카드", "%d/%d 초과 테스트 (이동 차단)" % [int(_game_state.call("get_slot_count")), card_limit], COLOR_WARN)
 	return added_count
 
 
@@ -3490,12 +3493,17 @@ func _refresh_trade_status(grid: HexGrid, offers: Array) -> void:
 		var reason: StringName = TradeSystem.get_block_reason(grid, _game_state, _trade_selected.x, _trade_selected.y)
 		_trade_accept_button.disabled = not reason.is_empty()
 		if reason.is_empty():
-			var count: int = int(_game_state.call("get_card_count"))
+			var count: int = int(_game_state.call("get_slot_count"))
+			var given: Array = []
+			if not bool(offer["relic"]):
+				for _i: int in range(int(offer["count"])):
+					given.append(TradeSystem.make_card(offer["give"]))
+			var after: int = int(_game_state.call("get_slot_count_after", TradeSystem.get_payable_indices(_game_state, want["id"]).slice(0, int(want["count"])), given))
 			_trade_status_label.text = "%s → %s\n%s" % [
 				tr(_format_trade_item(want["id"], int(want["count"]))), tr(_format_trade_item(offer["give"], int(offer["count"]), bool(offer["relic"]))),
-				_tr("ui.loot.after", "가방: %d → %d / %d장", [count, count + TradeSystem.get_card_delta(offer, want), int(_game_state.call("get_card_limit"))]),
+				_tr("ui.loot.after", "가방: %d → %d / %d칸", [count, after, int(_game_state.call("get_card_limit"))]),
 			]
-			color = COLOR_TEXT if count + TradeSystem.get_card_delta(offer, want) <= int(_game_state.call("get_card_limit")) else COLOR_WARN
+			color = COLOR_TEXT if after <= int(_game_state.call("get_card_limit")) else COLOR_WARN
 		else:
 			_trade_status_label.text = _format_survival_block_reason(reason)
 			color = COLOR_WARN
@@ -4461,7 +4469,7 @@ func get_run_summary() -> Dictionary:
 	var current_day: int = 1
 	var target_days: int = _get_target_survival_days()
 	var card_count: int = 0
-	var card_limit: int = 40
+	var card_limit: int = GameStateScript.MAX_CARDS
 
 	if _game_state != null and is_instance_valid(_game_state):
 		if _game_state.has_method("get_run_status_snapshot"):
@@ -4473,11 +4481,11 @@ func get_run_summary() -> Dictionary:
 				current_day = int(snap.get("day", 1))
 				target_days = int(snap.get("target_survival_days", target_days))
 				card_count = int(snap.get("card_count", 0))
-				card_limit = int(snap.get("card_limit", 40))
+				card_limit = int(snap.get("card_limit", GameStateScript.MAX_CARDS))
 		else:
 			current_day = int(_game_state.get("day"))
-			if _game_state.has_method("get_card_count"):
-				card_count = int(_game_state.call("get_card_count"))
+			if _game_state.has_method("get_slot_count"):
+				card_count = int(_game_state.call("get_slot_count"))
 			if _game_state.has_method("get_card_limit"):
 				card_limit = int(_game_state.call("get_card_limit"))
 			if not _is_player_alive():
@@ -4611,7 +4619,7 @@ func _get_run_summary_items(summary: Dictionary) -> Dictionary:
 			int(rec.get("food_consumed", 0)),
 			int(rec.get("water_consumed", 0)),
 		]),
-		"cards": "남은 카드: %d / %d장" % [int(summary.get("card_count", 0)), int(summary.get("card_limit", 40))],
+		"cards": "남은 가방: %d / %d칸" % [int(summary.get("card_count", 0)), int(summary.get("card_limit", GameStateScript.MAX_CARDS))],
 	}
 
 
@@ -4871,6 +4879,8 @@ func _layout_clean_log_bar() -> void:
 			top_row_h = maxf(top_row_h, _top_unified_status_box.get_combined_minimum_size().y)
 		# 중앙이지만 1x6 상태 바 바로 밑에 배치한다
 		top = margin + 4.0 + top_row_h + 6.0
+		if _effects_badge_panel != null and is_instance_valid(_effects_badge_panel) and _effects_badge_panel.get_parent() == _active_effects_container and _effects_badge_panel.visible:
+			top += _effects_badge_panel.get_combined_minimum_size().y + 4.0 # 효과 칸이 아래로 내려왔으면 알림 리본은 그 밑에
 		var left_panel_clear: float = margin + 270.0
 		left_edge = maxf(margin + 24.0, left_panel_clear)
 		right_edge = vp_size.x - margin - 24.0
@@ -6238,7 +6248,7 @@ func _add_ribbon_cell(spec: Dictionary) -> void:
 		label.add_theme_color_override("font_color", COLOR_NAVY_TEXT)
 		labels.append(label)
 	holder.add_child(labels[0])
-	# 변화량은 숫자 바로 아래 상자 아랫선에 걸치는 작은 배지로 띄운다. 레이아웃 폭을 차지하지 않는다.
+	# 변화량은 가로 화면에서는 숫자 오른쪽, 세로 화면에서는 숫자 아래에 적는다.
 	labels[0].clip_text = false
 	var delta_badge: PanelContainer = PanelContainer.new()
 	delta_badge.name = "DeltaBadge"
@@ -6454,7 +6464,6 @@ func _refresh_ribbon_delta(key: String) -> void:
 		var col: Color = _navy_ink(COLOR_WARN if (preview > 0) == bool(cell["inverse"]) else COLOR_OK)
 		label.add_theme_color_override("font_color", col)
 		if badge != null:
-			_style_ribbon_delta_badge(badge, col)
 			badge.visible = true
 			_place_ribbon_delta_badge(key)
 	elif _ribbon_change_text.has(key):
@@ -6462,7 +6471,6 @@ func _refresh_ribbon_delta(key: String) -> void:
 		var col: Color = _navy_ink(_ribbon_change_text[key][1])
 		label.add_theme_color_override("font_color", col)
 		if badge != null:
-			_style_ribbon_delta_badge(badge, col)
 			badge.visible = true
 			_place_ribbon_delta_badge(key)
 	else:
@@ -6471,18 +6479,7 @@ func _refresh_ribbon_delta(key: String) -> void:
 			badge.visible = false
 
 
-func _style_ribbon_delta_badge(badge: PanelContainer, color: Color) -> void:
-	if _is_compact_layout():
-		badge.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-		return
-	var sb: StyleBoxFlat = UiThemeB.create_panel_style(V8_PARCHMENT, color, 2, 6, 5.0, 0.0)
-	sb.shadow_color = Color(0.18, 0.11, 0.05, 0.25)
-	sb.shadow_size = 3
-	sb.shadow_offset = Vector2(0.0, 1.0)
-	badge.add_theme_stylebox_override("panel", sb)
-
-
-## 가로 배치에서 배지를 숫자 바로 아래, 수치 상자 아랫선에 걸치게 둔다.
+## 가로 배치에서는 변화량을 상자 없이 숫자 바로 오른쪽에 적는다. 자리는 _layout_status_ribbon()이 숫자 칸에 미리 비워 둔다.
 func _place_ribbon_delta_badge(key: String) -> void:
 	if _is_compact_layout():
 		return
@@ -6492,28 +6489,16 @@ func _place_ribbon_delta_badge(key: String) -> void:
 	if badge == null or not badge.visible or label.text.is_empty():
 		return
 	var lbl: Label = cell["label"] as Label
-	var holder: Control = cell["holder"] as Control
-	var card_h: float = holder.custom_minimum_size.y
-	if card_h <= 0.0:
-		return
+	var number_px: float = lbl.get_theme_font("font").get_string_size(lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, lbl.get_theme_font_size("font_size")).x
 	var badge_min: Vector2 = badge.get_combined_minimum_size()
-	var badge_w: float = ceilf(badge_min.x)
-	var badge_h: float = ceilf(badge_min.y)
-	var num_h: float = ceilf(lbl.get_combined_minimum_size().y)
-	var icon_px: float = (cell["icon"] as Control).custom_minimum_size.y
-	var num_bottom: float = (card_h + num_h) * 0.5
-	var icon_bottom: float = (card_h + icon_px) * 0.5
-	var target_top: float = maxf(card_h - 12.0, maxf(num_bottom + 1.0, icon_bottom + 1.0))
-	var top_offset: float = target_top - num_bottom
-	var center_x: float = lbl.custom_minimum_size.x * 0.5
 	badge.anchor_left = 0.0
 	badge.anchor_right = 0.0
-	badge.anchor_top = 1.0
-	badge.anchor_bottom = 1.0
-	badge.offset_left = roundf(center_x - badge_w * 0.5)
-	badge.offset_right = badge.offset_left + badge_w
-	badge.offset_top = roundf(top_offset)
-	badge.offset_bottom = badge.offset_top + badge_h
+	badge.anchor_top = 0.5
+	badge.anchor_bottom = 0.5
+	badge.offset_left = ceilf(number_px) + RIBBON_DELTA_GAP
+	badge.offset_right = badge.offset_left + ceilf(badge_min.x)
+	badge.offset_top = -ceilf(badge_min.y) * 0.5
+	badge.offset_bottom = badge.offset_top + ceilf(badge_min.y)
 
 
 func _is_compact_layout() -> bool:
@@ -6596,10 +6581,10 @@ func _layout_status_ribbon() -> void:
 		target_ribbon_h = maxf(target_ribbon_h, card_h + 8.0)
 	_top_vitals_ribbon_panel.custom_minimum_size.y = target_ribbon_h
 
-	var number_size: int = maxi(12, int(31.0 * k)) if is_compact else 26
-	# 가방/모달에서 아이템 선택 시 변화 수치를 원래 숫자와 동일한 크기(26px)로 표시한다
-	var delta_size: int = maxi(9, int(17.0 * k)) if is_compact else number_size
-	var icon_px: float = 40.0 * k if is_compact else 36.0
+	var narrow: bool = not is_compact and (_last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE) as Vector2).x < RIBBON_NARROW_WIDTH # 좁으면 글자와 그림을 줄여 한 줄을 지킨다
+	var number_size: int = maxi(12, int(31.0 * k)) if is_compact else (22 if narrow else 26)
+	var delta_size: int = maxi(9, int(17.0 * k)) if is_compact else (18 if narrow else 22)
+	var icon_px: float = 40.0 * k if is_compact else (28.0 if narrow else 36.0)
 	var font: Font = _ribbon_ap_label.get_theme_font("font")
 	var number_w: float = ceilf(font.get_string_size("100", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 4.0
 	var temp_w: float = ceilf(font.get_string_size("36.5", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 4.0
@@ -6609,8 +6594,8 @@ func _layout_status_ribbon() -> void:
 		(cell["icon"] as Control).custom_minimum_size = Vector2(icon_px, icon_px)
 		var base_num_w: float = temp_w if key == "body_temp" else number_w
 		var lbl: Label = cell["label"] as Label
-		# 지도·가방 모두 변화량 폭을 예약하지 않고 숫자 폭으로 고정한다.
-		lbl.custom_minimum_size.x = base_num_w
+		# 지도·가방 모두 변화량 자리를 늘 비워 두어, 수치가 바뀌거나 물건을 골라도 상태 칸이 움직이지 않게 한다.
+		lbl.custom_minimum_size.x = base_num_w if is_compact else base_num_w + RIBBON_DELTA_GAP + delta_w
 		lbl.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if is_compact else Control.SIZE_SHRINK_CENTER
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, number_size))
@@ -6632,7 +6617,7 @@ func _layout_status_ribbon() -> void:
 			if not is_compact:
 				delta_badge.z_index = 10
 				delta_badge.clip_contents = false
-				_style_ribbon_delta_badge(delta_badge, delta_label.get_theme_color("font_color"))
+				delta_badge.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 				_place_ribbon_delta_badge(key)
 			else:
 				delta_badge.z_index = 0
@@ -6659,7 +6644,7 @@ func _layout_status_ribbon() -> void:
 		var avail_w: float = vp_size.x - margin * 2.0 - ribbon_sb.content_margin_left - ribbon_sb.content_margin_right
 		var gauge_content_w: float = 0.0
 		for key: String in _ribbon_cells:
-			gauge_content_w += icon_px + 3.0 + (temp_w if key == "body_temp" else number_w)
+			gauge_content_w += icon_px + 3.0 + (temp_w if key == "body_temp" else number_w) + RIBBON_DELTA_GAP + delta_w
 		var visible_top_items: int = 1 # _ribbon_gauge_row
 		var fixed_w: float = gauge_content_w
 		if _console_menu_button != null and is_instance_valid(_console_menu_button) and _console_menu_button.visible:
@@ -6671,15 +6656,18 @@ func _layout_status_ribbon() -> void:
 		if _ribbon_ap_box != null and is_instance_valid(_ribbon_ap_box) and _ribbon_ap_box.get_parent() == _ribbon_top_row and _ribbon_ap_box.visible:
 			visible_top_items += 1
 			fixed_w += _ribbon_ap_box.get_combined_minimum_size().x
-		var eff_w: float = 0.0
-		if eff_on_top:
-			_effects_badge_panel.clip_contents = false
-			_ribbon_effects_col.clip_contents = false
-			_active_effects_toggle_button.clip_text = false
-			_active_effects_toggle_button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-			visible_top_items += 1
-			eff_w = _effects_badge_panel.get_combined_minimum_size().x
-			fixed_w += eff_w
+		if _effects_badge_panel != null and is_instance_valid(_effects_badge_panel):
+			# 효과 칸까지 한 줄에 못 들어가면 상태 칸 아래로 내린다. 가방에서는 숨지만 같은 식으로 계산해 상태 칸이 그대로 있게 한다.
+			var need_w: float = fixed_w + _effects_badge_panel.get_combined_minimum_size().x + float(top_sep * visible_top_items + gauge_h_sep * maxi(0, _ribbon_cells.size() - 1))
+			var fits: bool = need_w <= avail_w
+			if eff_on_top and fits:
+				visible_top_items += 1
+				fixed_w += _effects_badge_panel.get_combined_minimum_size().x
+			elif eff_on_top:
+				eff_on_top = false
+				_effects_badge_panel.reparent(_active_effects_container, false)
+				_active_effects_container.move_child(_effects_badge_panel, 1)
+				_effects_badge_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 		var top_gaps: int = maxi(0, visible_top_items - 1)
 		var gauge_gaps: int = maxi(0, _ribbon_cells.size() - 1)
 		var overflow: float = fixed_w + float(top_sep * top_gaps + gauge_h_sep * gauge_gaps) - avail_w
@@ -6700,21 +6688,6 @@ func _layout_status_ribbon() -> void:
 		_ribbon_gauge_row.add_theme_constant_override("h_separation", gauge_h_sep)
 		for key: String in _ribbon_cells:
 			(_ribbon_cells[key]["holder"] as HBoxContainer).add_theme_constant_override("separation", cell_sep)
-		if eff_on_top:
-			var eff_too_wide: bool = overflow > 0.0
-			_effects_badge_panel.clip_contents = eff_too_wide
-			_ribbon_effects_col.clip_contents = eff_too_wide
-			_active_effects_toggle_button.clip_text = eff_too_wide
-			_active_effects_toggle_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if eff_too_wide else TextServer.OVERRUN_NO_TRIMMING
-			_effects_badge_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL if eff_too_wide else Control.SIZE_SHRINK_BEGIN
-			_ribbon_effects_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL if eff_too_wide else Control.SIZE_SHRINK_BEGIN
-			_active_effects_toggle_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL if eff_too_wide else Control.SIZE_SHRINK_BEGIN
-	elif _effects_badge_panel != null and is_instance_valid(_effects_badge_panel):
-		_effects_badge_panel.clip_contents = false
-		_ribbon_effects_col.clip_contents = false
-		_active_effects_toggle_button.clip_text = false
-		_active_effects_toggle_button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-		_active_effects_toggle_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	if _left_panel != null and is_instance_valid(_left_panel):
 		var inspector_top: float = _get_left_inspector_top()
 		_left_panel.offset_top = inspector_top
@@ -6759,7 +6732,7 @@ func _draw_vitals_wood_card_backdrop() -> void:
 	else:
 		if _top_unified_status_box != null and is_instance_valid(_top_unified_status_box) and _top_unified_status_box.size.y > 40.0:
 			target_h = maxf(target_h, _top_unified_status_box.size.y)
-		if _effects_badge_panel != null and is_instance_valid(_effects_badge_panel) and _effects_badge_panel.visible and _effects_badge_panel.size.y > 40.0:
+		if _effects_badge_panel != null and is_instance_valid(_effects_badge_panel) and _effects_badge_panel.visible and _effects_badge_panel.size.y > 40.0 and _effects_badge_panel.get_parent() == _ribbon_top_row:
 			target_h = maxf(target_h, _effects_badge_panel.size.y)
 	var rect: Rect2 = Rect2(Vector2(-10.0, 0.0), Vector2(_ribbon_gauge_row.size.x + 20.0, target_h))
 	_v8_wood_card_style.draw(_ribbon_gauge_row.get_canvas_item(), rect)
@@ -6953,6 +6926,7 @@ func _compose_top_status_ribbon() -> void:
 	_ribbon_gauge_row.minimum_size_changed.connect(_layout_clean_log_bar, CONNECT_DEFERRED)
 	_top_unified_status_box.resized.connect(_ribbon_gauge_row.queue_redraw)
 	_effects_badge_panel.resized.connect(_ribbon_gauge_row.queue_redraw)
+	_effects_badge_panel.minimum_size_changed.connect(_layout_status_ribbon, CONNECT_DEFERRED) # 효과가 늘면 한 줄에 들어가는지 다시 본다
 	_ribbon_gauge_row.resized.connect(_ribbon_gauge_row.queue_redraw)
 
 
@@ -8743,7 +8717,7 @@ func _build_bottom_action_panel() -> void:
 	_ap_label = _create_label("행동력 4 / 4", 13, COLOR_OK)
 	info_row.add_child(_ap_label)
 
-	_cards_label = _create_label("배낭 0 / 40", 12, COLOR_TEXT)
+	_cards_label = _create_label("배낭 0 / %d" % GameStateScript.MAX_CARDS, 12, COLOR_TEXT)
 	info_row.add_child(_cards_label)
 
 	_move_warning_box = PanelContainer.new()
@@ -8751,7 +8725,7 @@ func _build_bottom_action_panel() -> void:
 	_move_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
 	info_row.add_child(_move_warning_box)
 
-	_move_warning_label = _create_label("이동 가능 (40장 이하)", 11, COLOR_OK)
+	_move_warning_label = _create_label("이동 가능 (%d칸 이하)" % GameStateScript.MAX_CARDS, 11, COLOR_OK)
 	_move_warning_label.clip_text = true
 	_move_warning_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_move_warning_box.add_child(_move_warning_label)
@@ -9041,6 +9015,7 @@ func _add_action_row(action_id: String, callback: Callable, icon_path: String) -
 	token.name = "ApToken"
 	token.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(token)
+	token.minimum_size_changed.connect(token.reset_size, CONNECT_DEFERRED) # 컨테이너 밖이라 글자가 작아져도 저절로 줄지 않는다
 	var ap_label: Label = _create_kit_label("", MIN_FONT_SIZE, UiThemeB.COLOR_PARCHMENT_BRIGHT)
 	ap_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	token.add_child(ap_label)
@@ -11249,7 +11224,7 @@ func _display_combat_summary(
 		"소모: %s" % (", ".join(consumed_ids) if not consumed_ids.is_empty() else "없음"),
 	])
 	if not skipped_labels.is_empty():
-		popup_loot_parts.append("40장 상한 보류: %s" % ", ".join(skipped_labels))
+		popup_loot_parts.append("가방 한도 보류: %s" % ", ".join(skipped_labels))
 	if traces_before >= 0 and traces_after >= 0 and traces_before != traces_after:
 		popup_loot_parts.append("흔적 사라짐" if traces_after == 0 else "흔적 남음")
 	var popup_loot_line: String = "\n".join(popup_loot_parts)
@@ -11467,7 +11442,7 @@ func _show_combat_popup(
 			int(run_summary.get("combat_count", 0)),
 			int(run_summary.get("combat_wins", 0)),
 			int(run_summary.get("card_count", 0)),
-			int(run_summary.get("card_limit", 40)),
+			int(run_summary.get("card_limit", GameStateScript.MAX_CARDS)),
 		]
 
 	_popup_rolls_title_label.visible = true
@@ -11768,7 +11743,7 @@ func _show_event_result_popup(
 	var skipped_count: int = (skipped_variant as Array).size() if skipped_variant is Array else 0
 	var loot_msg: String = "획득 카드: %s" % (", ".join(card_ids) if not card_ids.is_empty() else "없음")
 	if skipped_count > 0:
-		loot_msg += " (40장 상한 보류 %d장)" % skipped_count
+		loot_msg += " (가방 한도 보류 %d장)" % skipped_count
 	var used_items: Array = ev.get("used_items", []) as Array
 	if not used_items.is_empty():
 		loot_msg += "\n사용한 물건: %s" % ", ".join(used_items.map(func(item_id: String) -> String: return _get_item_display_name(item_id, false)))
@@ -11786,7 +11761,7 @@ func _show_event_result_popup(
 			int(run_summary.get("combat_count", 0)),
 			int(run_summary.get("combat_wins", 0)),
 			int(run_summary.get("card_count", 0)),
-			int(run_summary.get("card_limit", 40)),
+			int(run_summary.get("card_limit", GameStateScript.MAX_CARDS)),
 		]
 
 	_popup_rolls_title_label.visible = true
@@ -11977,13 +11952,13 @@ func _update_inventory_display(card_count: int, max_cards: int, is_over_limit: b
 	_sync_bag_close_warning(card_count, max_cards)
 	if can_move:
 		_cards_label.add_theme_color_override("font_color", COLOR_TEXT)
-		_move_warning_label.text = "이동 가능 (%d장 이하)" % max_cards
+		_move_warning_label.text = "이동 가능 (%d칸 이하)" % max_cards
 		_move_warning_label.add_theme_color_override("font_color", COLOR_OK)
 		_move_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_OK))
 	else:
 		var excess: int = maxi(1, card_count - max_cards)
 		_cards_label.add_theme_color_override("font_color", COLOR_WARN)
-		_move_warning_label.text = "[!] 이동 차단: %d장 초과 (-%d장 정리)" % [max_cards, excess]
+		_move_warning_label.text = "[!] 이동 차단: %d칸 초과 (-%d칸 정리)" % [max_cards, excess]
 		_move_warning_label.add_theme_color_override("font_color", COLOR_WARN)
 		_move_warning_box.add_theme_stylebox_override("panel", _create_banner_style(COLOR_WARN))
 
@@ -13185,7 +13160,7 @@ func _show_bag_over_notice() -> void:
 
 
 func _get_bag_over_text() -> String:
-	return _tr("ui.move.bag_over", "가방 초과 +%d장 · 줄여야 이동할 수 있습니다", [int(_game_state.call("get_card_count")) - int(_game_state.call("get_card_limit"))])
+	return _tr("ui.move.bag_over", "가방 초과 +%d칸 · 줄여야 이동할 수 있습니다", [int(_game_state.call("get_slot_count")) - int(_game_state.call("get_card_limit"))])
 
 
 func _is_bag_over_limit() -> bool:
@@ -16592,8 +16567,8 @@ func _resolve_backpack_foraging() -> RefCounted:
 
 func get_backpack_action_preview() -> Dictionary:
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
-	var card_count: int = int(_game_state.call("get_card_count")) if (has_state and _game_state.has_method("get_card_count")) else 0
-	var card_limit: int = int(_game_state.call("get_card_limit")) if (has_state and _game_state.has_method("get_card_limit")) else 40
+	var card_count: int = int(_game_state.call("get_slot_count")) if (has_state and _game_state.has_method("get_slot_count")) else 0 # 가방 칸 수
+	var card_limit: int = int(_game_state.call("get_card_limit")) if (has_state and _game_state.has_method("get_card_limit")) else GameStateScript.MAX_CARDS
 	var run_interactive: bool = has_state and _is_player_alive() and not _is_player_victory() and not has_pending_map_event()
 
 	if _backpack_active_tab == BACKPACK_TAB_CRAFT:
@@ -16635,9 +16610,10 @@ func get_backpack_action_preview() -> Dictionary:
 	# [사용] 탭
 	var worn_item: Dictionary = _get_selected_equipped_item()
 	if not worn_item.is_empty():
+		var after_unequip: int = int(_game_state.call("get_slot_count_after", [], [worn_item]))
 		return {
 			"tab": BACKPACK_TAB_USE, "ok": true, "is_unequip": true, "can_use": false, "can_execute": run_interactive, "deterministic": true, "reason": &"",
-			"card": worn_item, "effect": {}, "ap_cost": 0, "predicted_card_count": card_count + 1, "card_limit": card_limit, "would_exceed_limit": card_count + 1 > card_limit,
+			"card": worn_item, "effect": {}, "ap_cost": 0, "predicted_card_count": after_unequip, "card_limit": card_limit, "would_exceed_limit": after_unequip > card_limit,
 		}
 	var selected_card: Dictionary = _game_state.call("get_card_at", _backpack_selected_card_index) as Dictionary if has_state and _backpack_selected_card_index >= 0 else {}
 	if str(selected_card.get("id", "")) == TRAP_ITEM_ID:
@@ -16645,14 +16621,14 @@ func get_backpack_action_preview() -> Dictionary:
 		return {
 			"tab": BACKPACK_TAB_USE, "ok": true, "is_trap": true, "can_use": trap_reason.is_empty(), "can_execute": run_interactive and trap_reason.is_empty(),
 			"deterministic": true, "reason": trap_reason, "card_index": _backpack_selected_card_index, "card": selected_card.duplicate(true), "effect": {},
-			"ap_cost": 1, "predicted_card_count": card_count - 1, "card_limit": card_limit, "would_exceed_limit": card_count - 1 > card_limit,
+			"ap_cost": 1, "predicted_card_count": int(_game_state.call("get_slot_count_after", [_backpack_selected_card_index], [])), "card_limit": card_limit, "would_exceed_limit": false,
 		}
 	if str(selected_card.get("id", "")) == "campfire":
 		var fire_reason: StringName = &"fire_present" if _is_on_campfire() else (&"in_combat" if is_manual_combat_active() else StringName(_resolve_backpack_foraging().call("get_campfire_block_reason", _game_state)))
 		return {
 			"tab": BACKPACK_TAB_USE, "ok": true, "is_campfire": true, "can_use": fire_reason.is_empty(), "can_execute": run_interactive and fire_reason.is_empty(),
 			"deterministic": true, "reason": fire_reason, "card_index": _backpack_selected_card_index, "card": selected_card.duplicate(true), "effect": {},
-			"ap_cost": int(_get_campfire_plan()["ap_cost"]), "predicted_card_count": card_count - 1, "card_limit": card_limit, "would_exceed_limit": card_count - 1 > card_limit,
+			"ap_cost": int(_get_campfire_plan()["ap_cost"]), "predicted_card_count": int(_game_state.call("get_slot_count_after", [_backpack_selected_card_index], [])), "card_limit": card_limit, "would_exceed_limit": false,
 		}
 	var recipe_id: StringName = USE_TAB_RECIPES.get(str(selected_card.get("id", "")), &"")
 	if not recipe_id.is_empty() and _resolve_backpack_foraging() != null:
@@ -16666,7 +16642,8 @@ func get_backpack_action_preview() -> Dictionary:
 	var equip_slot: String = _get_selected_card_equip_slot()
 	if use_entry.is_empty() and not equip_slot.is_empty():
 		var is_slot_empty: bool = (_game_state.call("get_equipped_item", equip_slot) as Dictionary).is_empty()
-		var count_after_equip: int = card_count - (1 if is_slot_empty else 0) # 끼고 있던 장비는 가방으로 돌아온다
+		var returned: Array = [] if is_slot_empty else [_game_state.call("get_equipped_item", equip_slot)] # 끼고 있던 장비는 가방으로 돌아온다
+		var count_after_equip: int = int(_game_state.call("get_slot_count_after", [_backpack_selected_card_index], returned))
 		return {
 			"tab": BACKPACK_TAB_USE, "ok": true, "is_equip": true, "can_use": true, "can_execute": run_interactive,
 			"deterministic": true, "reason": &"", "card_index": _backpack_selected_card_index, "card": selected_card.duplicate(true), "effect": {},
@@ -16685,7 +16662,11 @@ func get_backpack_action_preview() -> Dictionary:
 			"card_limit": card_limit,
 			"would_exceed_limit": card_count > card_limit,
 		}
-	var predicted_after_use: int = maxi(0, card_count - 1)
+	var predicted_after_use: int = card_count # 충전이 남는 물병은 가방에 그대로 있다
+	var used_card: Dictionary = use_entry.get("card", {}) as Dictionary
+	if int(used_card.get("charges", 1)) <= 1:
+		var empty_id: String = str(ForagingSystem.get_item_definition(str(used_card.get("id", ""))).get("empty_id", ""))
+		predicted_after_use = int(_game_state.call("get_slot_count_after", [int(use_entry.get("index", -1))], [] if empty_id.is_empty() else [{"id": empty_id}]))
 	var is_wasted: bool = false # 에너지 음료 등 AP 회복 아이템은 최대치를 넘어(예: 4/4->5/4) 사용할 수 있다
 	return {
 		"tab": BACKPACK_TAB_USE,
@@ -16996,10 +16977,10 @@ func _create_backpack_stat_badge(stat_key: String) -> Control:
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.clip_text = true
 	row.add_child(name_label)
-	var delta_label: Label = _create_kit_label("", 18, COLOR_OK)
-	row.add_child(delta_label)
 	var value_label: Label = _create_kit_label("", 20, COLOR_TEXT)
 	row.add_child(value_label)
+	var delta_label: Label = _create_kit_label("", 20, COLOR_OK)
+	row.add_child(delta_label)
 	_register_popover_target("bag:stat:%s" % stat_key, plate, _build_stat_popover.bind(stat_key))
 	_backpack_stat_badges[stat_key] = {"plate": plate, "name": name_label, "value": value_label, "delta": delta_label}
 	return plate
@@ -17018,11 +16999,12 @@ func _create_backpack_derived_chip(key: String) -> Control:
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.clip_text = true
 	var label: Label = _create_kit_label("", 18, UiThemeB.COLOR_WOOD_DARK)
-	for part: Label in [name_label, label]:
+	var delta_label: Label = _create_kit_label("", 18, COLOR_OK)
+	for part: Label in [name_label, label, delta_label]:
 		row.add_child(part)
 		part.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_register_popover_target("bag:derived:%s" % key, chip, _build_derived_popover.bind(key))
-	_backpack_derived_chips[key] = {"chip": chip, "name": name_label, "label": label}
+	_backpack_derived_chips[key] = {"chip": chip, "name": name_label, "label": label, "delta": delta_label}
 	return chip
 
 
@@ -17764,8 +17746,8 @@ func _refresh_backpack_modal() -> void:
 	_bag_close_labels[1].text = _tr("ui.backpack.bag_close", "닫기")
 	_bag_close_button.tooltip_text = _bag_close_labels[1].text
 	if _game_state != null and is_instance_valid(_game_state):
-		var bag_cnt: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
-		var bag_max: int = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40
+		var bag_cnt: int = int(_game_state.call("get_slot_count")) if _game_state.has_method("get_slot_count") else 0
+		var bag_max: int = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else GameStateScript.MAX_CARDS
 		_sync_bag_close_warning(bag_cnt, bag_max)
 	_place_bag_close_button.call_deferred()
 	_update_locale_buttons()
@@ -17815,15 +17797,15 @@ func _refresh_backpack_modal() -> void:
 
 	var cards: Array = []
 	var card_count: int = 0
-	var card_limit: int = 40
+	var card_limit: int = GameStateScript.MAX_CARDS
 	var can_move: bool = true
 	if _game_state != null and is_instance_valid(_game_state):
 		if _game_state.has_method("get_cards"):
 			var raw_cards: Variant = _game_state.call("get_cards")
 			if raw_cards is Array:
 				cards = raw_cards as Array
-		card_count = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else cards.size()
-		card_limit = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40
+		card_count = int(_game_state.call("get_slot_count")) if _game_state.has_method("get_slot_count") else cards.size() # 가방 칸 수
+		card_limit = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else GameStateScript.MAX_CARDS
 		can_move = bool(_game_state.call("can_move_with_inventory")) if _game_state.has_method("can_move_with_inventory") else (card_count <= card_limit)
 
 	if _backpack_selected_card_index >= cards.size():
@@ -17832,7 +17814,7 @@ func _refresh_backpack_modal() -> void:
 	var limit_color: Color = COLOR_OK if can_move else COLOR_WARN
 	_backpack_warning_box.add_theme_stylebox_override("panel", _create_banner_style(limit_color))
 	_backpack_warning_label.add_theme_color_override("font_color", limit_color)
-	_backpack_warning_label.text = _tr("ui.backpack.can_move", "이동 가능") if can_move else _tr("ui.backpack.over_limit", "한도 초과 +%d장 · 이동 차단", [maxi(1, card_count - card_limit)])
+	_backpack_warning_label.text = _tr("ui.backpack.can_move", "이동 가능") if can_move else _tr("ui.backpack.over_limit", "한도 초과 +%d칸 · 이동 차단", [maxi(1, card_count - card_limit)])
 	_backpack_popup_panel.self_modulate = Color.WHITE if can_move else Color(1.0, 0.62, 0.55)
 
 	_refresh_backpack_stats_and_equipment()
@@ -17871,12 +17853,13 @@ func _fill_inventory_cards(is_inventory_empty: bool, card_limit: int) -> void:
 	var is_selection_listed: bool = entries.any(func(entry: Dictionary) -> bool: return (entry["indices"] as Array).has(_backpack_selected_card_index))
 	if _backpack_selected_card_index < 0 or (is_dismantle and not is_selection_listed):
 		_backpack_selected_card_index = int(entries[0]["primary_index"])
+	var over_limit: Dictionary = StackLimits.over_limit_indices(_game_state.call("get_cards") as Array, card_limit)
 	for entry: Dictionary in entries:
 		var index: int = int(entry["primary_index"])
 		var card: Dictionary = entry["card"] as Dictionary
 		var tile: Control = _create_item_card({
 			"name": "UnifiedCardSlot_%d" % index, "card": card, "badge": "x%d" % int(entry["count"]) if int(entry["count"]) > 1 else "",
-			"selected": _selected_equip_slot.is_empty() and (entry["indices"] as Array).has(_backpack_selected_card_index), "warn": index >= card_limit, "ap": 0 if is_dismantle else _get_card_use_ap(card),
+			"selected": _selected_equip_slot.is_empty() and (entry["indices"] as Array).has(_backpack_selected_card_index), "warn": (entry["indices"] as Array).any(func(i: int) -> bool: return over_limit.has(i)), "ap": 0 if is_dismantle else _get_card_use_ap(card),
 		})
 		_connect_list_tap(tile, _on_backpack_tile_tapped.bind(index))
 		_backpack_grid.add_child(tile)
@@ -18551,14 +18534,14 @@ func _refresh_backpack_preview_and_action() -> void:
 		var owned: Dictionary = worn_item if not worn_item.is_empty() else _game_state.call("get_card_at", _backpack_selected_card_index) as Dictionary
 		if not owned.is_empty():
 			if worn_item.is_empty():
-				lines.append("%s · %s" % [_tr("ui.backpack.info.count", "수량: %d장", [int(_game_state.call("count_cards_by_id", str(owned["id"])))]), _tr("ui.backpack.info.stack", "한 카드에 최대 %d", [StackLimits.get_limit(str(owned["id"]))])])
+				lines.append("%s · %s" % [_tr("ui.backpack.info.count", "수량: %d장", [int(_game_state.call("count_cards_by_id", str(owned["id"])))]), _tr("ui.backpack.info.stack", "한 칸에 최대 %d", [StackLimits.get_limit(str(owned["id"]))])])
 			if owned.has("durability"):
 				lines.append(_format_durability(owned) if GameStateScript.is_firearm(str(owned["id"])) else _tr("ui.backpack.info.durability", "내구도: %d", [int(owned["durability"])]))
 
 	if bool(preview.get("would_exceed_limit", false)):
-		lines.append(_tr("ui.backpack.preview.limit_warn", "[!] 완료 후 %d/%d장 (이동 차단)", [
+		lines.append(_tr("ui.backpack.preview.limit_warn", "[!] 완료 후 %d/%d칸 (이동 차단)", [
 			int(preview.get("predicted_card_count", 0)),
-			int(preview.get("card_limit", 40)),
+			int(preview.get("card_limit", GameStateScript.MAX_CARDS)),
 		]))
 
 	_backpack_preview_body_label.text = "\n".join(lines)
@@ -18701,12 +18684,13 @@ func _refresh_backpack_stats_and_equipment() -> void:
 			_backpack_ap_guide_label.add_theme_color_override("font_color", UiThemeB.COLOR_GOLD_DARK)
 
 	if _backpack_weight_label != null:
-		var cur_c: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
-		var max_c: int = maxi(1, int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40)
-		_backpack_weight_label.text = _tr("ui.backpack.capacity", "카드 %d / %d장", [cur_c, max_c])
+		var cur_c: int = int(_game_state.call("get_slot_count")) if _game_state.has_method("get_slot_count") else 0
+		var max_c: int = maxi(1, int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else GameStateScript.MAX_CARDS)
+		_backpack_weight_label.text = _tr("ui.backpack.capacity", "가방 %d / %d칸", [cur_c, max_c])
 		_backpack_weight_label.add_theme_color_override("font_color", COLOR_WARN if cur_c > max_c else UiThemeB.COLOR_WOOD_DARK)
 
 	var ds: Dictionary = _game_state.call("get_derived_combat_stats") as Dictionary if _game_state.has_method("get_derived_combat_stats") else {}
+	var derived_preview: Dictionary = _get_selected_equip_derived_deltas()
 	for chip_spec: Array in [
 		["attack", "%d-%d" % [int(ds.get("attack_min", 4)), int(ds.get("attack_max", 9))], "ui.derived.attack", "공격력"],
 		["defense", str(int(ds.get("defense_cover", 1))), "ui.derived.defense", "방어"],
@@ -18715,7 +18699,10 @@ func _refresh_backpack_stats_and_equipment() -> void:
 	]:
 		var chip: Dictionary = _backpack_derived_chips[chip_spec[0]] as Dictionary
 		(chip["name"] as Label).text = _tr("%s_short" % chip_spec[2], chip_spec[3])
+		var change: int = int(derived_preview.get(chip_spec[0], 0))
 		(chip["label"] as Label).text = chip_spec[1]
+		(chip["delta"] as Label).text = _format_signed(change) if change != 0 else ""
+		(chip["delta"] as Label).add_theme_color_override("font_color", COLOR_OK if change > 0 else COLOR_WARN)
 		(chip["chip"] as Control).tooltip_text = "%s %s" % [_tr(chip_spec[2], chip_spec[3]), chip_spec[1]]
 	_refresh_backpack_stats_summary()
 
@@ -18749,6 +18736,13 @@ func _refresh_backpack_stats_and_equipment() -> void:
 					btn.add_theme_constant_override("icon_max_width", int(KIT_ICON_SIZE))
 				else:
 					_apply_button_icon(btn, str(slot_empty_icons.get(sk, "")))
+
+
+## 가방에서 고른 장비를 끼면 바뀌는 공격력·방어·탐색 운·도주 확률
+func _get_selected_equip_derived_deltas() -> Dictionary:
+	if _backpack_active_tab != BACKPACK_TAB_USE or _get_selected_card_equip_slot().is_empty() or not _selected_equip_slot.is_empty():
+		return {}
+	return _game_state.call("preview_equip_derived_deltas", _game_state.call("get_card_at", _backpack_selected_card_index)) as Dictionary
 
 
 ## 배낭 스탯 배지: 보정 중인 스탯은 ▲/▼와 색으로, 적용 전 예상 변화는 +n으로 표시한다.
@@ -19077,9 +19071,7 @@ func get_stacked_backpack_cards(category_override: StringName = &"", splits_by_l
 		var idx: int = int(entry.get("index", 0))
 		var card: Dictionary = entry.get("card", {}) as Dictionary
 		var cid: String = str(card.get("id", "?")).strip_edges()
-		var stack_key: String = cid
-		if card.has("durability"):
-			stack_key += "|d:%d" % int(card.get("durability", 0))
+		var stack_key: String = StackLimits.stack_key(card)
 		if key_to_pos.has(stack_key) and (not splits_by_limit or int(stacked[key_to_pos[stack_key]]["count"]) < StackLimits.get_limit(cid)):
 			var pos: int = int(key_to_pos[stack_key])
 			var existing: Dictionary = stacked[pos]
@@ -19535,8 +19527,8 @@ func accept_loot_offer(allow_overflow: bool = true) -> Dictionary:
 			rejected.append(card)
 
 	if added.is_empty() and not rejected.is_empty():
-		var card_limit: int = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40
-		_append_log("전리품", "획득 보류: 카드 한도(%d장) 초과 — 정리 후 획득 또는 건너뛰기" % card_limit, COLOR_WARN)
+		var card_limit: int = int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else GameStateScript.MAX_CARDS
+		_append_log("전리품", "획득 보류: 가방 한도(%d칸) 초과 — 정리 후 획득 또는 건너뛰기" % card_limit, COLOR_WARN)
 		_refresh_loot_dialog()
 		return {
 			"ok": false,
@@ -19892,11 +19884,11 @@ func _refresh_loot_dialog() -> void:
 	_loot_note_label.text = str(_pending_loot_offer.get("note", ""))
 	_loot_note_label.visible = not _loot_note_label.text.is_empty()
 	if _loot_weight_label != null and _loot_weight_bar != null and _game_state != null and is_instance_valid(_game_state):
-		var cur_lc: int = int(_game_state.call("get_card_count")) if _game_state.has_method("get_card_count") else 0
-		var max_lc: int = maxi(1, int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else 40)
+		var cur_lc: int = int(_game_state.call("get_slot_count")) if _game_state.has_method("get_slot_count") else 0
+		var max_lc: int = maxi(1, int(_game_state.call("get_card_limit")) if _game_state.has_method("get_card_limit") else GameStateScript.MAX_CARDS)
 		var l_ratio: float = float(cur_lc) / float(max_lc)
 		var l_color: Color = COLOR_WARN if cur_lc > max_lc else (COLOR_CAUTION if l_ratio >= 0.75 else COLOR_OK)
-		_loot_weight_label.text = _tr("ui.loot.cards", "%d / %d장", [cur_lc, max_lc])
+		_loot_weight_label.text = _tr("ui.loot.cards", "%d / %d칸", [cur_lc, max_lc])
 		_loot_weight_label.add_theme_color_override("font_color", l_color)
 		_loot_weight_bar.max_value = float(max_lc)
 		_loot_weight_bar.value = clampf(float(cur_lc), 0.0, float(max_lc))
@@ -19994,21 +19986,23 @@ func _refresh_loot_dialog() -> void:
 		_maintenance_buttons.append(btn)
 
 	var gives_material: bool = get_selected_maintenance() == MAINTENANCE_SALVAGE and (_game_state.call("get_repair_target") as Dictionary).is_empty()
-	var cur_count: int = int(_game_state.call("get_card_count")) if (_game_state != null and _game_state.has_method("get_card_count")) else 0
-	var card_limit: int = int(_game_state.call("get_card_limit")) if (_game_state != null and _game_state.has_method("get_card_limit")) else 40
-	var add_total: int = selected_item_count + (1 if gives_material else 0)
-	var after_count: int = cur_count + add_total
+	var cur_count: int = int(_game_state.call("get_slot_count")) if (_game_state != null and _game_state.has_method("get_slot_count")) else 0
+	var card_limit: int = int(_game_state.call("get_card_limit")) if (_game_state != null and _game_state.has_method("get_card_limit")) else GameStateScript.MAX_CARDS
+	var incoming: Array = cards_arr.filter(func(item: Variant) -> bool: return item is Dictionary and is_loot_item_selected(str((item as Dictionary).get("id", ""))))
+	if gives_material:
+		incoming.append({"id": MAINTENANCE_MATERIAL_ID})
+	var after_count: int = int(_game_state.call("get_slot_count_after", [], incoming)) if _game_state != null and _game_state.has_method("get_slot_count_after") else cur_count
 	var would_exceed: bool = after_count > card_limit
 
 	_loot_title_label.text = _tr("ui.loot.title", "전리품 · %s", [source_label])
 	_loot_body_label.text = " · ".join(lines)
 	if would_exceed:
 		_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(COLOR_WARN))
-		_loot_capacity_label.text = _tr("ui.loot.over", "[!] 한도 초과 (%d + %d > %d장) · 모두 담기지만 줄일 때까지 이동 불가", [cur_count, add_total, card_limit])
+		_loot_capacity_label.text = _tr("ui.loot.over", "[!] 한도 초과 (%d → %d / %d칸) · 모두 담기지만 줄일 때까지 이동 불가", [cur_count, after_count, card_limit])
 		_loot_capacity_label.add_theme_color_override("font_color", COLOR_WARN)
 	else:
 		_loot_popup_panel.add_theme_stylebox_override("panel", UiThemeB.create_board_book_frame_style(12.0, 8.0))
-		_loot_capacity_label.text = _tr("ui.loot.after", "가방: %d → %d / %d장", [cur_count, after_count, card_limit])
+		_loot_capacity_label.text = _tr("ui.loot.after", "가방: %d → %d / %d칸", [cur_count, after_count, card_limit])
 		if has_maintenance:
 			var picked: String = _tr("ui.maintenance.tap", "정비를 하나 고르세요") if get_selected_maintenance().is_empty() else _tr("ui.loot.selected_name", "선택: %s", [_get_maintenance_name(get_selected_maintenance())])
 			_loot_capacity_label.text = "%s  |  %s" % [picked, _loot_capacity_label.text]
@@ -22788,7 +22782,7 @@ func _fill_item_guide(id: String) -> void:
 	_item_guide_art.texture = _get_item_art_texture({"id": id})
 	_clear_container_children(_item_guide_facts_grid)
 	_add_guide_fact(_tr("ui.guide.category", "분류"), _get_category_display_label(ForagingSystem.get_item_category(id)), _item_guide_facts_grid)
-	_add_guide_fact(_tr("ui.guide.stack", "한 카드에"), _tr("ui.guide.stack_value", "최대 %d개", [StackLimits.get_limit(id)]), _item_guide_facts_grid)
+	_add_guide_fact(_tr("ui.guide.stack", "가방 한 칸에"), _tr("ui.guide.stack_value", "최대 %d개", [StackLimits.get_limit(id)]), _item_guide_facts_grid)
 	var uses: int = maxi(int(definition.get("max_charges", 0)), GameStateScript.get_max_durability(id))
 	if uses > 0:
 		var title: String = _tr("ui.guide.ammo", "탄약") if GameStateScript.is_firearm(id) else (_tr("ui.guide.charges", "쓰는 횟수") if definition.has("max_charges") else _tr("ui.guide.durability", "내구도"))

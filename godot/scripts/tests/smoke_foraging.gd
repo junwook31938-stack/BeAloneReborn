@@ -41,15 +41,15 @@ func _initialize() -> void:
     assert(gs.get_card_count() >= 1, "채집 시 카드가 최소 1장 추가되어야 함")
     print("[PASS] 2. 정상 채집: ap=", gs.current_ap, " cards=", gs.get_card_count())
 
-    # 3) 40장 초과 적재 후 이동 제한 연동 확인
+    # 3) 20장 초과 적재 후 이동 제한 연동 확인
     gs.reset_state(false)
-    for i in range(40):
+    for i in range(20):
         gs.add_card({"id": "scrap_%d" % i}, true)
-    assert(gs.can_move_with_inventory(), "40장에서는 이동 가능해야 함")
+    assert(gs.can_move_with_inventory(), "20장에서는 이동 가능해야 함")
     var _overflow_res = sys.forage_at(forage_coord, false, true)
-    if gs.get_card_count() > 40:
-        assert(not gs.can_move_with_inventory(), "40장 초과 시 can_move_with_inventory()는 false여야 함")
-    print("[PASS] 3. 40장 제한 연동: cards=", gs.get_card_count(), " can_move=", gs.can_move_with_inventory())
+    if gs.get_card_count() > 20:
+        assert(not gs.can_move_with_inventory(), "20장 초과 시 can_move_with_inventory()는 false여야 함")
+    print("[PASS] 3. 20장 제한 연동: cards=", gs.get_card_count(), " can_move=", gs.can_move_with_inventory())
 
     # 4) 이동 불가 지형 차단 (AP 불변)
     gs.reset_state(false)
@@ -163,13 +163,13 @@ func _initialize() -> void:
     var fixed: Dictionary = sys.resolve_map_event(&"radio_clue", &"repair", forage_coord, &"move", gs)
     assert(fixed["used_items"] == (["duct_tape"] as Array[String]) and gs.count_cards_by_id("duct_tape") == 0 and int(fixed["noise"]["level"]) == 1, "드는 물건은 실제로 줄어야 함")
 
-    # 40장 상한(allow_overflow = false) 시 맵 이벤트 3장 보상 안전 처리(1장 추가 + 2장 skipped_cards)
+    # 20장 상한(allow_overflow = false) 시 맵 이벤트 3장 보상 안전 처리(1장 추가 + 2장 skipped_cards)
     gs.reset_state(false)
     sys.reset_traces()
-    for fill_idx: int in range(39):
+    for fill_idx: int in range(19):
         gs.add_card({"id": "fill_%d" % fill_idx, "tags": ["재료"]}, false)
     var cap_ev: Dictionary = sys.resolve_map_event(&"supply_cache", &"risky", forage_coord, &"move", gs, false)
-    assert(bool(cap_ev.get("ok", false)) and gs.get_card_count() == 40 and gs.can_move_with_inventory(), "엄격 40장 상한에서는 40장을 넘지 않아야 함")
+    assert(bool(cap_ev.get("ok", false)) and gs.get_card_count() == 20 and gs.can_move_with_inventory(), "엄격 20장 상한에서는 20장을 넘지 않아야 함")
     assert((cap_ev.get("added_cards", []) as Array).size() == 1 and (cap_ev.get("skipped_cards", []) as Array).size() == 2, "상한 초과 보상 2장은 skipped_cards로 안전 보류되어야 함")
     print("[PASS] 7. 맵 이벤트 선택지(비용·함정·물건·40장 상한) 확인")
 
