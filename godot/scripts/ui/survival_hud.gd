@@ -13932,8 +13932,11 @@ func _ensure_main_menu_overlay() -> void:
 	_root_control.add_child(_main_menu_layer)
 
 	# 풀스크린 일러스트 배경 (WildCamp 시안 main_bg.png 우선, 이전 main_menu_bg.png 폴백)
+	var has_embedded_logo_bg: bool = false
 	var bg_tex: Texture2D = _load_cached_item_texture("res://art/ui/main_bg.png")
-	if bg_tex == null:
+	if bg_tex != null:
+		has_embedded_logo_bg = true
+	else:
 		bg_tex = _load_cached_item_texture("res://art/ui/main_menu_bg.png")
 	if bg_tex != null:
 		_main_menu_layer.color = Color(0.94, 0.89, 0.79, 1.0)
@@ -14036,6 +14039,7 @@ func _ensure_main_menu_overlay() -> void:
 	title_anchor.alignment = BoxContainer.ALIGNMENT_CENTER
 	title_anchor.add_theme_constant_override("separation", 6)
 	title_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_anchor.visible = not has_embedded_logo_bg # main_bg.png 배경에 로고가 이미 포함되어 있으므로 중복 표시 방지
 	_main_menu_layer.add_child(title_anchor)
 	_main_menu_title_anchor = title_anchor
 
