@@ -860,6 +860,24 @@ func _initialize() -> void:
     var cues: Array[Dictionary] = cue_grid.get_approaching_enemy_cues(4)
     var cue_coords: Array = cues.map(func(c: Dictionary) -> Vector2i: return c["coord"])
     assert(cues.size() == 2 and cue_coords.has(Vector2i(3, 0)) and cue_coords.has(Vector2i(4, 0)) and not cue_coords.has(Vector2i(1, 0)) and not cue_coords.has(Vector2i(-5, 0)), "시야 밖 접근 적 소리 파동 타일 불일치: %s" % [cues])
+    # 캐릭터 상태별 외형 전환 경로 검증 (정상 / 배고픔·갈증 / 오염 / 저체온증 우선순위)
+    var map_view_script = load("res://scripts/ui/hex_map_view.gd")
+    var p_gs = load("res://scripts/core/game_state.gd").new()
+    p_gs.body_temp = 36.5
+    p_gs.infection = 0
+    p_gs.hunger = 80
+    p_gs.thirst = 80
+    assert(map_view_script.get_player_piece_path(p_gs) == map_view_script.PLAYER_PIECE_PATH, "정상 상태는 기본 캐릭터 말이어야 함")
+    p_gs.hunger = 25
+    assert(map_view_script.get_player_piece_path(p_gs) == map_view_script.PLAYER_PIECE_HUNGRY_PATH, "배고픔 25 이하는 배고픔/갈증 외형이어야 함")
+    p_gs.hunger = 80
+    p_gs.thirst = 20
+    assert(map_view_script.get_player_piece_path(p_gs) == map_view_script.PLAYER_PIECE_HUNGRY_PATH, "갈증 25 이하는 배고픔/갈증 외형이어야 함")
+    p_gs.infection = 30
+    assert(map_view_script.get_player_piece_path(p_gs) == map_view_script.PLAYER_PIECE_INFECTED_PATH, "감염 30 이상은 배고픔보다 우선해 오염 외형이어야 함")
+    p_gs.body_temp = 35.0
+    assert(map_view_script.get_player_piece_path(p_gs) == map_view_script.PLAYER_PIECE_COLD_PATH, "저체온 35.0 이하가 최우선 저체온증 외형이어야 함")
+    p_gs.free()
     print("[PASS] 시설·이벤트 지형 적합성 확인: %s" % [site_counts])
     print("[PASS] 특수 타일 11종 배치·발견 정신력·방향 힌트 확인")
     print("[PASS] 캠프파이어 타일 직렬화 및 일차·흔적 기반 동적 적 스폰 확인")

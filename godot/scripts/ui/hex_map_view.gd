@@ -21,6 +21,12 @@ const ColdLook := preload("res://scripts/ui/cold_look.gd")
 const TileBlend := preload("res://scripts/ui/tile_blend.gd")
 const PAN_SEC: float = 0.35
 const PLAYER_PIECE_PATH: String = "res://art/enemies/piece_player.png"
+const PLAYER_PIECE_HUNGRY_PATH: String = "res://art/enemies/piece_player_hungry.png"
+const PLAYER_PIECE_INFECTED_PATH: String = "res://art/enemies/piece_player_infected.png"
+const PLAYER_PIECE_COLD_PATH: String = "res://art/enemies/piece_player_cold.png"
+const PLAYER_PIECE_HUNGER_THIRST_THRESHOLD: int = 25
+const PLAYER_PIECE_INFECTION_THRESHOLD: int = 30
+const PLAYER_PIECE_COLD_THRESHOLD: float = 35.0
 const PLAYER_PIECE_SCALE: float = 1.76
 const COMPANION_PIECE_SCALE: float = 0.95
 const COMPANION_PIECES: Dictionary = { # [전용 그림, 그림이 올 때까지 빌려 쓰는 말]
@@ -712,13 +718,30 @@ func _get_motion() -> BoardMotion:
 	return _motion
 
 
+## 생존 수치(저체온증 → 오염/감염 → 배고픔/갈증)에 따라 생존자 말 스프라이트 경로를 고른다.
+static func get_player_piece_path(state: Node) -> String:
+	if state == null or not is_instance_valid(state):
+		return PLAYER_PIECE_PATH
+	var body_temp_v: Variant = state.get("body_temp")
+	if body_temp_v != null and float(body_temp_v) <= PLAYER_PIECE_COLD_THRESHOLD:
+		return PLAYER_PIECE_COLD_PATH
+	var infection_v: Variant = state.get("infection")
+	if infection_v != null and int(infection_v) >= PLAYER_PIECE_INFECTION_THRESHOLD:
+		return PLAYER_PIECE_INFECTED_PATH
+	var hunger_v: Variant = state.get("hunger")
+	var thirst_v: Variant = state.get("thirst")
+	if (hunger_v != null and int(hunger_v) <= PLAYER_PIECE_HUNGER_THIRST_THRESHOLD) or (thirst_v != null and int(thirst_v) <= PLAYER_PIECE_HUNGER_THIRST_THRESHOLD):
+		return PLAYER_PIECE_HUNGRY_PATH
+	return PLAYER_PIECE_PATH
+
+
 func _animate_player_move(from: Vector2i, to: Vector2i) -> void:
 	if not motion_enabled:
 		return
 	if _is_walking and _motion != null and _motion.extend_player_move(to):
 		return
 	finish_motion()
-	_get_motion().add_piece(from, to, _load_board_piece_texture(PLAYER_PIECE_PATH), null, hex_size * PLAYER_PIECE_SCALE, true)
+	_get_motion().add_piece(from, to, _load_board_piece_texture(get_player_piece_path(_game_state)), null, hex_size * PLAYER_PIECE_SCALE, true)
 	_announce_motion()
 
 
@@ -1323,7 +1346,7 @@ func _draw() -> void:
 			"y": player_pos.y,
 			"order": 35,
 			"draw": func() -> void:
-				var p_piece_tex: Texture2D = _load_board_piece_texture(PLAYER_PIECE_PATH)
+				var p_piece_tex: Texture2D = _load_board_piece_texture(get_player_piece_path(_game_state))
 				if p_piece_tex != null:
 					_draw_board_miniature_piece(player_pos, p_piece_tex, null, hex_size * PLAYER_PIECE_SCALE, HIDDEN_PIECE_ALPHA if is_hidden else 1.0, true, true)
 				else:

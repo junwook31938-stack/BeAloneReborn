@@ -2792,8 +2792,11 @@ func get_collect_water_block_reason(
 	return &""
 
 
-## 채수는 AP 1로 가방의 모든 빈 물병을 3/3까지 한 번에 채운다. 휴대용 펌프가 있으면 깨끗한 생수를 얻고 펌프가 1회 닳는다.
-static func get_collect_water_cost(_state: Node, base_cost: int = 1) -> int:
+## 채수는 기본 AP 1로 가방의 모든 빈 물병을 3/3까지 한 번에 채운다.
+## 휴대용 펌프가 있으면 AP 0으로 깨끗한 생수를 얻고 펌프가 1회 닳는다.
+static func get_collect_water_cost(state: Node, base_cost: int = 1) -> int:
+	if state != null and state.has_method("count_cards_by_id") and int(state.call("count_cards_by_id", PUMP_ITEM)) > 0:
+		return 0
 	return maxi(0, base_cost)
 
 

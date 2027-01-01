@@ -966,6 +966,8 @@ var _enemy_intel_card_slot: CenterContainer = null
 var _enemy_intel_close_button: Button = null
 var _console_menu_ending_button: Button = null
 var _console_menu_intel_button: Button = null
+var _console_menu_play_guide_button: Button = null
+var _play_guide_layer: ColorRect = null
 var _console_menu_save_load_button: Button = null
 
 # 시안 B Phase 3: 세이브/로드 통합 모달 (단일 화면/탭 없음, 최상단 AUTO-SAVE + 수동 슬롯 3칸 + WORLD SEED + RANDOM)
@@ -4118,6 +4120,7 @@ func trigger_reset_retry(grant_starter_kit: bool = false, randomize_seed: bool =
 		close_sleep_summary_modal()
 		close_manual_combat(true)
 		close_enemy_intel_modal()
+		close_play_guide_modal()
 		close_save_load_modal()
 		cancel_load_dialog()
 		cancel_end_turn_dialog()
@@ -4409,6 +4412,7 @@ func trigger_load(path: String = "") -> Dictionary:
 	close_sleep_summary_modal()
 	close_manual_combat(false)
 	close_enemy_intel_modal()
+	close_play_guide_modal()
 	close_save_load_modal()
 	clear_vital_preview()
 	_death_warning_acks.clear()
@@ -7532,6 +7536,10 @@ func _input(event: InputEvent) -> void:
 		close_combat_guide()
 		get_viewport().set_input_as_handled()
 		return
+	if is_play_guide_open() and event.is_action_pressed(&"ui_cancel"):
+		close_play_guide_modal()
+		get_viewport().set_input_as_handled()
+		return
 	if is_info_popover_open() and event.is_action_pressed(&"ui_cancel"):
 		close_info_popover()
 		if is_inside_tree():
@@ -10350,6 +10358,8 @@ func _update_vitals_display(vitals: Dictionary) -> void:
 		_top_snow_icon.visible = is_cold_wave
 	if _hex_map_view != null and is_instance_valid(_hex_map_view) and "is_freezing" in _hex_map_view:
 		_hex_map_view.set("is_freezing", body_temp_val <= CRITICAL_BODY_TEMP_LOW)
+		_hex_map_view.queue_redraw()
+	_refresh_combat_player_piece_texture()
 
 	var has_state: bool = _game_state != null and is_instance_valid(_game_state)
 	var alive: bool = _is_player_alive() if has_state else true
@@ -13644,10 +13654,16 @@ func _build_console_menu_modal() -> void:
 		close_console_menu_modal()
 		open_ending_panel()
 	)
-	left_col.add_child(_console_menu_intel_button)
-	left_col.add_child(_console_menu_ending_button)
+	_console_menu_play_guide_button = _create_button("", func() -> void:
+		close_console_menu_modal()
+		open_play_guide_modal()
+	)
+	_console_menu_play_guide_button.name = "ConsoleMenuPlayGuideButton"
+	left_col.add_child(_create_kit_button_row([_console_menu_intel_button, _console_menu_ending_button], 6))
+	left_col.add_child(_console_menu_play_guide_button)
 	_apply_kit_button(_console_menu_intel_button, false, 48.0, 18, &"skull")
 	_apply_kit_button(_console_menu_ending_button, false, 48.0, 18, &"map")
+	_apply_kit_button(_console_menu_play_guide_button, false, 48.0, 18, &"map")
 
 	# 중앙 세로 황동 구분선
 	var v_div: ColorRect = ColorRect.new()
@@ -13734,6 +13750,8 @@ func _refresh_console_menu_texts() -> void:
 	_apply_kit_button(_console_menu_toggle_inspector_button, false, 46.0, 18, &"box_on" if _legacy_inspector_user_visible else &"box_off")
 	_console_menu_intel_button.text = _tr("ui.menu.intel", "도감")
 	_console_menu_ending_button.text = _tr("ui.ending.panel", "엔딩 단서")
+	if _console_menu_play_guide_button != null:
+		_console_menu_play_guide_button.text = _tr("ui.menu.play_guide", "플레이 안내")
 	_console_menu_to_main_button.text = _tr("ui.menu.to_main", "메인 화면으로")
 	_console_menu_close_button.text = _tr("ui.menu.resume", "계속하기")
 
@@ -13759,6 +13777,158 @@ func open_console_menu_modal() -> bool:
 func close_console_menu_modal() -> void:
 	if _console_menu_modal_layer != null and is_instance_valid(_console_menu_modal_layer):
 		_console_menu_modal_layer.visible = false
+
+
+func is_play_guide_open() -> bool:
+	return _play_guide_layer != null and is_instance_valid(_play_guide_layer) and _play_guide_layer.visible
+
+
+func close_play_guide_modal() -> void:
+	if _play_guide_layer != null and is_instance_valid(_play_guide_layer):
+		_play_guide_layer.queue_free()
+	_play_guide_layer = null
+
+
+## 지도 소음 파동, 빨간/노란 화살표, 생존 상태 외형 변화를 한눈에 설명하는 플레이 안내 창을 연다.
+func open_play_guide_modal() -> bool:
+	if not _ui_built or _root_control == null:
+		return false
+	close_play_guide_modal()
+	_play_guide_layer = ColorRect.new()
+	_play_guide_layer.name = "PlayGuideModalLayer"
+	_play_guide_layer.color = COLOR_KIT_SCRIM
+	_play_guide_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_play_guide_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_play_guide_layer.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed:
+			close_play_guide_modal()
+	)
+	_root_control.add_child(_play_guide_layer)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play_guide_layer.add_child(center)
+
+	var is_compact: bool = _is_compact_layout()
+	var basis: Vector2 = _get_window_basis()
+	var panel_w: float = minf(900.0, maxf(320.0, basis.x - 40.0))
+	var panel: PanelContainer = PanelContainer.new()
+	panel.name = "PlayGuidePanel"
+	panel.custom_minimum_size = Vector2(panel_w, 0.0)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.add_theme_stylebox_override("panel", UiThemeB.create_popup_style(UiThemeB.COLOR_WOOD_FRAME))
+	center.add_child(panel)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	panel.add_child(vbox)
+
+	var header: HBoxContainer = HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	vbox.add_child(header)
+	var title_lbl: Label = _create_combat_strip_label(_tr("ui.play_guide.title", "플레이 안내 · 지도 표식"), 24 if not is_compact else 20, UiThemeB.COLOR_INK)
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	header.add_child(title_lbl)
+	_add_corner_close_button(header, close_play_guide_modal)
+
+	var sub_lbl: Label = _create_combat_strip_label(_tr("ui.play_guide.subtitle", "지도에 나타나는 소음 파동, 화살표, 캐릭터 외형 변화를 한눈에 확인하세요."), 15, UiThemeB.COLOR_WOOD_DARK)
+	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(sub_lbl)
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0.0, minf(420.0, maxf(200.0, basis.y - 220.0)))
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_child(scroll)
+
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 1 if is_compact else 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 10)
+	scroll.add_child(grid)
+
+	var entries: Array[Dictionary] = [
+		{
+			"badge": "(((",
+			"badge_color": Color(0.84, 0.22, 0.16, 1.0),
+			"title": _tr("ui.play_guide.sound_title", "붉은 소음 파동  ((("),
+			"desc": _tr("ui.play_guide.sound_desc", "시야 밖 안개 칸에 붉은 파동이 울리면 그 칸이나 바로 옆에서 다가오는 적이 있다는 신호입니다. 소리가 들리는 쪽으로 갈 때는 전투에 대비하세요."),
+		},
+		{
+			"badge": "➜",
+			"badge_color": Color(0.84, 0.22, 0.16, 1.0),
+			"title": _tr("ui.play_guide.red_arrow_title", "빨간색 화살표"),
+			"desc": _tr("ui.play_guide.red_arrow_desc", "적 옆의 빨간 점선 화살표는 적이 다음 턴에 이동할 칸입니다. 지도 외곽의 큰 빨간 화살표는 며칠 뒤 좀비 떼가 밀려올 방향을 미리 예고합니다."),
+		},
+		{
+			"badge": "➜ ?",
+			"badge_color": Color(0.76, 0.56, 0.12, 1.0),
+			"title": _tr("ui.play_guide.yellow_arrow_title", "노란색 화살표 · 황금 ?"),
+			"desc": _tr("ui.play_guide.yellow_arrow_desc", "언덕이나 전망대에서 정찰하면 미발견 주요 시설의 방향이 노란색(황동) 화살표로 표시됩니다. 퀘스트와 엔딩 단서로 알아낸 위치는 황금 ? 표식으로 유지됩니다."),
+		},
+		{
+			"badge": "",
+			"badge_color": Color(0.32, 0.54, 0.72, 1.0),
+			"title": _tr("ui.play_guide.status_title", "생존 상태 · 캐릭터 외형"),
+			"desc": _tr("ui.play_guide.status_desc", "저체온증(35.0℃ 이하), 오염·감염(30 이상), 배고픔·갈증(25 이하) 상태가 되면 지도와 전투 화면의 캐릭터 외형이 즉시 변해 위험을 알립니다."),
+			"pieces": [HexMapView.PLAYER_PIECE_HUNGRY_PATH, HexMapView.PLAYER_PIECE_INFECTED_PATH, HexMapView.PLAYER_PIECE_COLD_PATH],
+		},
+	]
+	for entry: Dictionary in entries:
+		var card: PanelContainer = PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_PARCHMENT_BRIGHT, UiThemeB.COLOR_WOOD_LIGHT, 1, 8, 12.0, 10.0))
+		grid.add_child(card)
+
+		var card_box: VBoxContainer = VBoxContainer.new()
+		card_box.add_theme_constant_override("separation", 6)
+		card.add_child(card_box)
+
+		var head_row: HBoxContainer = HBoxContainer.new()
+		head_row.add_theme_constant_override("separation", 8)
+		card_box.add_child(head_row)
+
+		var badge_text: String = str(entry.get("badge", ""))
+		if not badge_text.is_empty():
+			var badge_panel: PanelContainer = PanelContainer.new()
+			badge_panel.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(Color(entry["badge_color"], 0.14), entry["badge_color"] as Color, 1, 6, 8.0, 2.0))
+			var badge_lbl: Label = _create_combat_strip_label(badge_text, 16, entry["badge_color"] as Color)
+			badge_lbl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			badge_panel.add_child(badge_lbl)
+			head_row.add_child(badge_panel)
+
+		var item_title: Label = _create_combat_strip_label(str(entry["title"]), 18, UiThemeB.COLOR_GOLD_DARK)
+		item_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		head_row.add_child(item_title)
+
+		if entry.has("pieces"):
+			var piece_row: HBoxContainer = HBoxContainer.new()
+			piece_row.add_theme_constant_override("separation", 8)
+			card_box.add_child(piece_row)
+			for p_path: String in (entry["pieces"] as Array):
+				var p_tex: Texture2D = _load_cached_item_texture(p_path)
+				if p_tex != null:
+					piece_row.add_child(_create_icon_rect(p_tex, 42.0))
+
+		var body_lbl: Label = _create_combat_strip_label(str(entry["desc"]), 16, UiThemeB.COLOR_INK)
+		body_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		card_box.add_child(body_lbl)
+
+	var footer: HBoxContainer = HBoxContainer.new()
+	footer.alignment = BoxContainer.ALIGNMENT_END
+	vbox.add_child(footer)
+	var close_btn: Button = _create_button(_tr("ui.common.close", "닫기"), close_play_guide_modal)
+	close_btn.name = "PlayGuideCloseButton"
+	close_btn.custom_minimum_size = Vector2(140.0, 44.0)
+	_apply_kit_button(close_btn, true, 44.0, 18)
+	footer.add_child(close_btn)
+	_play_guide_layer.move_to_front()
+	return true
 
 
 func _ensure_end_turn_confirm_dialog() -> void:
@@ -20531,7 +20701,7 @@ func _get_enemy_piece_texture(enemy_id: String) -> Texture2D:
 	var eid: String = enemy_id.strip_edges().to_lower()
 	var path: String = "res://art/enemies/piece_zombie.png"
 	if eid == "player" or eid == "survivor":
-		path = "res://art/enemies/piece_player.png"
+		path = HexMapView.get_player_piece_path(_game_state)
 	elif eid == "raider" or eid == "scavenger" or eid.contains("bandit") or eid.contains("raider"):
 		path = "res://art/enemies/piece_raider.png"
 	elif eid == "feral_dog" or eid == "pack_alpha" or eid.contains("wolf") or eid.contains("dog") or eid.contains("hound"):
@@ -20588,6 +20758,7 @@ func _build_miniature_piece_widget(piece_tex: Texture2D, ring_tex: Texture2D, wi
 
 	if piece_tex != null:
 		var piece_rect: TextureRect = TextureRect.new()
+		piece_rect.name = "PieceTextureRect"
 		piece_rect.texture = piece_tex
 		piece_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		piece_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -21650,9 +21821,18 @@ func _get_guilt_line() -> String:
 	return _tr("ui.combat.guilt", "", [int(guilt["sanity"]), int(guilt["people"])]) if int(guilt["sanity"]) > 0 else _tr("ui.combat.guilt_none")
 
 
+func _refresh_combat_player_piece_texture() -> void:
+	if _combat_player_mini == null or not is_instance_valid(_combat_player_mini):
+		return
+	var piece_rect: TextureRect = _combat_player_mini.get_node_or_null("PieceTextureRect") as TextureRect
+	if piece_rect != null:
+		piece_rect.texture = _get_enemy_piece_texture("player")
+
+
 func _refresh_manual_combat_ui() -> void:
 	if not _ui_built or _combat_session_panel == null or _active_combat_session == null or _is_combat_motion:
 		return
+	_refresh_combat_player_piece_texture()
 	var finished: bool = bool(_active_combat_session.call("is_finished"))
 	var turn_num: int = int(_active_combat_session.get("turn_count"))
 	var src_lbl: String = str(_active_combat_session.get("source_label"))

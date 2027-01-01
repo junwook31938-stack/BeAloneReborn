@@ -8048,12 +8048,15 @@ func _test_cold_ap_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(bool(forage.use_card_at(0, gs)["ok"]) and gs.current_ap == ap_before_drink + 1 and gs.get_card_count() == 0, "AP가 가득 차 있어도 초과 회복(4/4->5/4)돼야 함")
 	hud.close_backpack_modal()
 	grid.set_tile(Vector2i(1, 0), &"river", 1)
-	gs.current_ap = 3
+	gs.current_ap = 1
 	gs.add_card({"id": "hand_pump", "durability": 3}, true)
 	for i: int in range(3):
 		gs.add_card({"id": "empty_bottle"}, true)
-		assert(hud._get_action_ap_cost("collect_water") == 1 and bool(forage.collect_polluted_water(grid.player_coord, gs)["ok"]), "펌프로 AP 1을 써서 생수를 떠야 함")
-	assert(gs.count_cards_by_id("hand_pump") == 0 and gs.count_cards_by_id("water_bottle") == 3 and gs.current_ap == 0 and hud._get_action_ap_cost("collect_water") == 1, "세 번 쓰면 망가지고 기본 채수도 AP 1이어야 함")
+		assert(hud._get_action_ap_cost("collect_water") == 0 and bool(forage.collect_polluted_water(grid.player_coord, gs)["ok"]), "펌프로 AP 0으로 생수를 떠야 함")
+	assert(gs.count_cards_by_id("hand_pump") == 0 and gs.count_cards_by_id("water_bottle") == 3 and gs.current_ap == 1 and hud._get_action_ap_cost("collect_water") == 1, "세 번 쓰면 망가지고 기본 채수는 AP 1로 돌아와야 함")
+	assert(hud.open_play_guide_modal() and hud.is_play_guide_open() and hud.is_any_dialog_open(), "플레이 안내 모달이 열리고 다이얼로그로 인식돼야 함")
+	hud.close_play_guide_modal()
+	assert(not hud.is_play_guide_open(), "플레이 안내 모달이 정상적으로 닫혀야 함")
 
 	# 행동력을 주는 이벤트. 최대치를 넘지 않는다
 	gs.current_ap = 1

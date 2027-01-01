@@ -882,7 +882,7 @@ func _initialize() -> void:
     gs.add_card({"id": "empty_bottle"})
     gs.add_card({"id": "hand_pump", "durability": 3})
     var w_pump: Dictionary = w_sys.collect_polluted_water(Vector2i.ZERO, gs)
-    assert(bool(w_pump["ok"]) and int(w_pump["ap_cost"]) == 1 and gs.current_ap == 2 and int(w_pump["filled"]) == 2 and gs.count_cards_by_id("water_bottle") == 2 and int(w_pump["infection_added"]) == 0, "휴대용 펌프 채수는 AP 1로 모든 빈 물병을 깨끗한 생수로 채워야 함")
+    assert(bool(w_pump["ok"]) and int(w_pump["ap_cost"]) == 0 and gs.current_ap == 3 and int(w_pump["filled"]) == 2 and gs.count_cards_by_id("water_bottle") == 2 and int(w_pump["infection_added"]) == 0, "휴대용 펌프 채수는 AP 0으로 모든 빈 물병을 깨끗한 생수로 채워야 함")
     var pump_cards: Array = gs.get_cards().filter(func(c: Dictionary) -> bool: return str(c.get("id", "")) == "hand_pump")
     assert(pump_cards.size() == 1 and int(pump_cards[0].get("durability", 0)) == 2, "휴대용 펌프 내구도가 1 차감돼야 함")
     # 모닥불 고기 굽기: AP 1로 보유한 생고기 전체 일괄 조리
