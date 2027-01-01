@@ -273,7 +273,7 @@ func _initialize() -> void:
     gs.add_card({"id": "branch", "tags": ["재료"]}, true)
     var camp_craft: Dictionary = river_sys.craft_deterministic(&"campfire", gs)
     assert(bool(camp_craft.get("ok", false)) and bool(camp_craft.get("deterministic", false)), "나뭇가지 모닥불 조합은 확정 성공해야 함")
-    assert(gs.current_ap == 3 and gs.get_card_count() == 0 and is_equal_approx(gs.body_temp, 36.5), "나뭇가지 2개와 AP 1로 바로 불을 피우고 체온을 만충(34.5->36.5)시켜야 함")
+    assert(gs.current_ap == 3 and gs.get_card_count() == 0 and is_equal_approx(gs.body_temp, 35.5), "나뭇가지 2개와 AP 1로 바로 불을 피우고 체온을 1℃ 올려야 함(34.5->35.5)")
     assert(river_grid.has_tile_campfire(Vector2i.ZERO) and river_sys.preview_craft_deterministic(&"campfire", gs)["reason"] != &"", "칸에 불이 남아야 함")
     # 성냥이 있으면 나뭇가지 1개와 함께 AP 없이 피운다. AP가 0이어도 된다
     river_grid.set_tile_campfire(Vector2i.ZERO, false)
@@ -282,7 +282,7 @@ func _initialize() -> void:
     gs.current_ap = 0
     gs.set_body_temp(34.5)
     var camp_use: Dictionary = river_sys.use_campfire(gs)
-    assert(bool(camp_use["placed"]) and camp_use["source"] == "matches" and gs.current_ap == 0 and is_equal_approx(gs.body_temp, 36.5), "성냥은 AP 없이 불을 피우고 체온을 만충시켜야 함")
+    assert(bool(camp_use["placed"]) and camp_use["source"] == "matches" and gs.current_ap == 0 and is_equal_approx(gs.body_temp, 35.5), "성냥은 AP 없이 불을 피우고 체온을 1℃ 올려야 함")
     assert(gs.count_cards_by_id("branch") == 1 and gs.count_cards_by_id("matches") == 0 and gs.count_cards_by_id("campfire") == 1, "성냥 1개와 나뭇가지 1개만 써야 함")
     # 예전 저장에 남은 모닥불 카드도 쓸 수 있고, AP가 없으면 막힌다
     river_grid.set_tile_campfire(Vector2i.ZERO, false)
@@ -297,6 +297,9 @@ func _initialize() -> void:
     var sanity_before_fire: int = gs.get_sanity()
     var warm_res: Dictionary = river_sys.use_campfire(gs, 1, 1.5)
     assert(bool(warm_res["ok"]) and not bool(warm_res["placed"]) and gs.current_ap == 2 and gs.get_sanity() == sanity_before_fire + forage_script.CAMPFIRE_MIND_REST_SANITY, "불이 있는 칸에서는 불멍으로 정신력이 회복돼야 함")
+    assert(is_equal_approx(gs.body_temp, 36.5), "불멍은 체온을 올리되 정상 체온을 넘지 않아야 함: %f" % gs.body_temp)
+    assert(river_sys.use_campfire(gs, 1, 1.5)["reason"] == &"fire_rested" and gs.current_ap == 2, "불멍은 하루 한 번이어야 함")
+    gs.fire_rest_day = 0
     gs.apply_vital_deltas(0, -100, 0, 0) # 정신력 100
     assert(river_sys.use_campfire(gs, 1, 1.5)["reason"] == &"sanity_full" and gs.current_ap == 2, "정신력이 가득하면 AP를 쓰지 않아야 함")
 
@@ -894,13 +897,13 @@ func _initialize() -> void:
     gs.add_card({"id": "raw_meat"})
     var cook_all: Dictionary = w_sys.craft_deterministic(&"cook_meat", gs)
     assert(bool(cook_all["ok"]) and int(cook_all["ap_cost"]) == 1 and gs.current_ap == 1 and int(cook_all["output_count"]) == 3 and gs.count_cards_by_id("raw_meat") == 0 and gs.count_cards_by_id("cooked_meat") == 3, "모닥불 고기 굽기는 AP 1로 모든 생고기를 구워야 함")
-    # 모닥불: 체온 풀회복, 수면 시 체온 미감소, 하루 지나면 직접 설치한 모닥불만 소멸(캠프 유지)
+    # 모닥불: 체온 1℃ 회복, 수면 시 체온 미감소, 하루 지나면 직접 설치한 모닥불만 소멸(캠프 유지)
     gs.body_temp = 33.5
-    w_sys._light_campfire(gs, 0.0)
-    assert(is_equal_approx(gs.body_temp, gs.DEFAULT_BODY_TEMP), "모닥불 설치 시 체온이 정상 만충으로 회복돼야 함")
+    w_sys._light_campfire(gs, gs.DEFAULT_CAMPFIRE_TEMP_GAIN)
+    assert(is_equal_approx(gs.body_temp, 34.5), "모닥불 설치 시 체온이 1℃ 올라야 함")
     gs.camp_context = {"campfire": true}
     gs.body_temp = 35.0
-    assert(gs.get_overnight_body_temp_shift(15) >= 0.0 and is_equal_approx(gs.body_temp + gs.get_overnight_body_temp_shift(15), gs.DEFAULT_BODY_TEMP), "모닥불 수면 시 밤새 체온이 감소하지 않아야 함")
+    assert(is_equal_approx(gs.get_overnight_body_temp_shift(15), 1.0), "모닥불 옆에서 자면 밤새 체온이 1℃ 올라야 함")
     w_grid.set_tile(Vector2i(2, 0), &"plain", grid_script.VisibilityState.VISIBLE)
     w_grid.set_tile_campfire(Vector2i(2, 0), true)
     w_grid.traders[Vector2i(2, 0)] = {"kind": TradeSystem.CAMP, "born": 1, "stock_day": 1, "visited": false, "offers": []}

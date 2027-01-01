@@ -31,7 +31,7 @@ const COMBAT_QUICK_ICONS: Dictionary = {
 const COMBAT_CENTER_WIDTH: float = 360.0 # 전투 화면 가운데 판정판
 const COMBAT_SIDE_WIDTH: float = 280.0 # 생존자 칸과 창 테두리, 칸 사이 여백
 const COMBAT_PIECE_PX: float = 168.0 # 생존자 말의 기본 크기
-const COMBAT_FIXED_HEIGHT: float = 440.0 # 전투 화면에서 말을 뺀 나머지(머리줄, 이름과 막대, 행동 창)의 높이
+const COMBAT_FIXED_HEIGHT: float = 460.0 # 전투 화면에서 말을 뺀 나머지(머리줄, 이름과 막대, 행동 창)의 높이
 const COMBAT_UNIT_GROW: float = 1.35
 const COMBAT_COMPANION_SCALE: float = 0.54 # 생존자 말에 대한 동료 말의 크기
 const COMBAT_COMPANION_SPOTS: Dictionary = {"dog": [Vector2(-0.27, 0.20)], "person": [Vector2(-0.34, -0.12), Vector2(0.36, -0.04), Vector2(0.22, -0.24)]} # 생존자 말의 가운데에서 떨어진 거리(말 크기에 대한 비율)
@@ -19341,7 +19341,7 @@ func _on_campfire_pressed() -> void:
 	var res: Dictionary = trigger_use_campfire()
 	if bool(res.get("ok", false)):
 		if not bool(res.get("placed", true)):
-			_show_action_result_feedback(_get_action_name("campfire"), true, _tr("ui.action.warm_up_done", "불멍: 정신력 +%d (AP-%d)", [int(res.get("sanity_gained", 0)), int(res.get("ap_cost", 1))]))
+			_show_action_result_feedback(_get_action_name("campfire"), true, _tr("ui.action.warm_up_done", "불멍: 정신력 +%d · 체온 %.1f℃ (AP-%d)", [int(res.get("sanity_gained", 0)), float(res.get("body_temp_after", 36.5)), int(res.get("ap_cost", 1))]))
 		else:
 			_show_action_result_feedback(_get_action_name("campfire"), true, _tr("ui.action.campfire_done", "체온 %.1f→%.1f℃ (AP-%d)", [float(res.get("body_temp_before", 36.5)), float(res.get("body_temp_after", 36.5)), int(res.get("ap_cost", 1))]))
 	else:
@@ -20984,7 +20984,7 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_session_layer.add_child(_combat_session_panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
+	vbox.add_theme_constant_override("separation", 4)
 	_combat_session_panel.add_child(vbox)
 
 	# 상단 v8 갈색 목재 리본 타이틀 + 우상단 크림 베벨 보조 버튼 4개 (목업 05)
@@ -21214,7 +21214,7 @@ func _ensure_manual_combat_modal() -> void:
 	var action_deck: PanelContainer = PanelContainer.new()
 	_combat_action_deck = action_deck
 	action_deck.name = "CombatActionDeckPanel"
-	action_deck.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiV8Kit.PARCHMENT_WARM, Color(UiV8Kit.BRASS_MID, 0.72), 2, 8, 12.0, 8.0))
+	action_deck.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiV8Kit.PARCHMENT_WARM, Color(UiV8Kit.BRASS_MID, 0.72), 2, 8, 12.0, 6.0))
 	vbox.add_child(action_deck)
 
 	var deck_vbox: VBoxContainer = VBoxContainer.new()
@@ -21474,7 +21474,7 @@ func _refresh_combat_item_chips(finished: bool) -> void:
 		btn.icon = _get_item_art_texture(chip["card"] as Dictionary)
 		btn.expand_icon = true
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size = Vector2(1.0, 54.0)
+		btn.custom_minimum_size = Vector2(1.0, 46.0)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.clip_text = true
 		btn.disabled = is_used

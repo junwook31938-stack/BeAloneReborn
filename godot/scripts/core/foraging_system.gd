@@ -109,7 +109,7 @@ static var _item_translations_registered: bool = false
 
 # 표면 오염도 상승 경로 (강가 '씻기'로 제거)
 const GameStateScript: GDScript = preload("res://scripts/core/game_state.gd")
-const CAMPFIRE_MIND_REST_SANITY: int = 12 # 모닥불 '불멍' 1회당 회복하는 정신력
+const CAMPFIRE_MIND_REST_SANITY: int = 6 # 모닥불 '불멍'(하루 한 번)으로 회복하는 정신력
 const PUMP_ITEM: String = "hand_pump"
 const WATER_COLLECT_INFECTION: int = 3
 const POI_FORAGE_INFECTION: Dictionary = {
@@ -3812,7 +3812,7 @@ func dismantle_deterministic(card_id: String, game_state_override: Node = null) 
 
 
 # ==============================================================================
-# 모닥불: 불이 없는 칸이면 재료로 바로 피우고, 불이 타는 칸이면 AP 1로 몸을 데운다. 피울 때도 바로 몸이 데워진다.
+# 모닥불: 불이 없는 칸이면 재료로 바로 피우고, 불이 타는 칸이면 하루 한 번 AP 1로 불멍을 한다. 피울 때와 불멍 때 체온이 조금 오른다.
 # ==============================================================================
 ## 지금 칸에서 모닥불 행동을 하면 무엇을 쓰는지. source: "warm"(이미 있는 불) / "matches" / "card"(예전 저장의 모닥불 카드) / "branches" / ""(재료 없음)
 ## 행동력이 덜 드는 쪽을 먼저 쓴다.
@@ -3848,8 +3848,11 @@ func get_campfire_block_reason(game_state_override: Node = null, warm_ap_cost: i
 	var plan: Dictionary = get_campfire_plan(state, warm_ap_cost)
 	if str(plan["source"]).is_empty():
 		return &"missing_campfire"
-	if plan["source"] == "warm" and state.has_method("get_sanity") and int(state.call("get_sanity")) >= 100:
-		return &"sanity_full"
+	if plan["source"] == "warm":
+		if int(state.get("fire_rest_day")) == int(state.get("day")):
+			return &"fire_rested"
+		if int(state.call("get_sanity")) >= 100 and float(state.get("body_temp")) >= GameStateScript.DEFAULT_BODY_TEMP:
+			return &"sanity_full"
 	return &"" if bool(state.call("can_consume_ap", int(plan["ap_cost"]))) else &"insufficient_ap"
 
 
@@ -3857,11 +3860,16 @@ func can_use_campfire(game_state_override: Node = null, warm_ap_cost: int = 1) -
 	return get_campfire_block_reason(game_state_override, warm_ap_cost) == &""
 
 
-func _light_campfire(state: Node, _temp_gain: float) -> Dictionary:
+func _light_campfire(state: Node, temp_gain: float) -> Dictionary:
 	_hex_grid.set_tile_campfire(_hex_grid.player_coord, true)
 	state.set("by_fire", true)
+	return _warm_by_fire(state, temp_gain)
+
+
+## 정상 체온을 넘지 않게 데운다
+func _warm_by_fire(state: Node, temp_gain: float) -> Dictionary:
 	var missing_temp: float = maxf(0.0, GameStateScript.DEFAULT_BODY_TEMP - float(state.get("body_temp")))
-	return state.call("warm_body_temp", missing_temp) as Dictionary
+	return state.call("warm_body_temp", minf(temp_gain, missing_temp)) as Dictionary
 
 
 ## 결과의 placed가 true면 이번에 불을 새로 피운 것이고, source는 무엇을 썼는지다 (get_campfire_plan).
@@ -3891,9 +3899,9 @@ func use_campfire(
 			state.call("remove_card_by_id", "campfire")
 			warm_res = _light_campfire(state, temp_gain)
 		else:
-			# 모닥불 '불멍': 체온 정상 유지 + 정신력 회복
-			var missing_t: float = maxf(0.0, GameStateScript.DEFAULT_BODY_TEMP - float(state.get("body_temp")))
-			warm_res = state.call("warm_body_temp", missing_t) as Dictionary
+			# 모닥불 '불멍': 체온과 정신력 회복, 하루 한 번
+			state.set("fire_rest_day", int(state.get("day")))
+			warm_res = _warm_by_fire(state, temp_gain)
 			if state.has_method("apply_vital_deltas"):
 				state.call("apply_vital_deltas", 0, -CAMPFIRE_MIND_REST_SANITY, 0, 0)
 	var sanity_after: int = int(state.call("get_sanity")) if state.has_method("get_sanity") else sanity_before

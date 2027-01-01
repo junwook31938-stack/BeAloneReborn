@@ -49,11 +49,11 @@ const DIFFICULTY_IDS: Array[StringName] = [&"easy", &"normal", &"hardcore"]
 const DIFFICULTY_PRESETS: Dictionary = {
 	&"easy": {
 		"label": "쉬움", "max_ap": 5, "target_days": 35,
-		"vital_drain_pct": 60, "outdoor_drop_pct": 70, "traces_limit_pct": 120, "zero_ap_hp_penalty": 10,
-		"enemy_hp_pct": 70, "enemy_attack_pct": 70, "enemy_count_pct": 70, "enemy_growth": [[22, 85]], "surround_max": 0,
-		"gear_drop_pct": 200, "gear_bonus": 1, "trade_rate_pct": 80,
+		"vital_drain_pct": 83, "outdoor_drop_pct": 85, "traces_limit_pct": 120, "zero_ap_hp_penalty": 10,
+		"enemy_hp_pct": 87, "enemy_attack_pct": 86, "enemy_count_pct": 83, "enemy_growth": [[22, 85]], "surround_max": 0,
+		"gear_drop_pct": 150, "gear_bonus": 1, "trade_rate_pct": 80,
 		"growth_max": 3, "combat_growth_max": 3, "vaccine_medicine": 3, "trust_goal": 7,
-		"sleep_hp": 5, "sleep_hp_per_ap": 3, "sleep_bleed": 5,
+		"sleep_hp": 4, "sleep_hp_per_ap": 3, "sleep_bleed": 5,
 	},
 	&"normal": {
 		"label": "보통", "max_ap": DEFAULT_MAX_AP, "target_days": DEFAULT_TARGET_SURVIVAL_DAYS,
@@ -66,7 +66,7 @@ const DIFFICULTY_PRESETS: Dictionary = {
 	&"hardcore": {
 		"label": "하드코어", "max_ap": 4, "target_days": 70,
 		"vital_drain_pct": 107, "outdoor_drop_pct": 110, "traces_limit_pct": 95, "zero_ap_hp_penalty": 22,
-		"enemy_hp_pct": 108, "enemy_attack_pct": 108, "enemy_count_pct": 105, "enemy_growth": [[30,118],[55,130]], "surround_max": 2,
+		"enemy_hp_pct": 112, "enemy_attack_pct": 112, "enemy_count_pct": 105, "enemy_growth": [[25,120],[50,135]], "surround_max": 2,
 		"gear_drop_pct": 95, "gear_bonus": 0, "trade_rate_pct": 105,
 		"growth_max": 2, "combat_growth_max": 2, "vaccine_medicine": 5, "trust_goal": 14,
 		"sleep_hp": 2, "sleep_hp_per_ap": 2, "sleep_bleed": 6,
@@ -112,7 +112,7 @@ const BALANCE_PARAMS: Dictionary = {
 	"coldwave_last_pct": {"default": CrisisSystem.COLD_LAST_PCT, "min": 100, "max": 200, "step": 5, "tab": "survival"},
 	"final_storm_pct": {"default": CrisisSystem.FINAL_STORM_PCT, "min": 50, "max": 200, "step": 5, "tab": "survival"},
 	"daily_temp_drop": {"default": 0.5, "min": 0, "max": 2, "step": 0.1, "tab": "survival"},
-	"sleep_fire_temp": {"default": 0.5, "min": 0, "max": 2, "step": 0.1, "tab": "survival"},
+	"sleep_fire_temp": {"default": 1.0, "min": 0, "max": 2, "step": 0.1, "tab": "survival"},
 	"starve_hp": {"default": 8, "min": 0, "max": 50, "step": 1, "tab": "survival"}, # 허기나 갈증이 0인 밤에 각각 잃는 체력
 	"growth_step1": {"default": StatGrowth.EXP_STEPS[0], "min": 1, "max": 500, "step": 1, "tab": "survival"},
 	"growth_step2": {"default": StatGrowth.EXP_STEPS[1], "min": 1, "max": 500, "step": 1, "tab": "survival"},
@@ -1456,7 +1456,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.forage": "지금 있는 칸에서 물건을 찾습니다. 뒤질수록 남은 물건이 줄어들고, 폐허와 도시에서는 흔적이 남습니다.",
 		"ui.action.desc.collect_water": "강이나 우물 가까이에서 빈 물병에 물을 담습니다. 강물은 끓이거나 정수한 뒤 마시는 편이 안전합니다.",
 		"ui.action.desc.campfire": "나뭇가지로 불을 피워 몸을 데웁니다. 불 곁에서 자면 덜 춥고, 고기를 굽거나 물을 끓일 수 있습니다.",
-		"ui.action.desc.warm_up": "타고 있는 모닥불을 바라보며 마음을 진정시켜 정신력을 회복합니다.",
+		"ui.action.desc.warm_up": "하루 한 번 모닥불을 바라보며 정신력과 체온을 조금 회복합니다.",
 		"ui.action.desc.cook_meat": "생고기를 불에 구워 안전한 음식으로 만듭니다.",
 		"ui.action.desc.boil_water": "오염된 물을 끓여 마실 수 있는 물로 만듭니다.",
 		"ui.action.desc.trap": "지금 있는 칸에 덫을 놓습니다. 밟은 적이 다칩니다. 덫을 알아보는 적은 피해 갑니다.",
@@ -1483,7 +1483,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.campfire_matches": "모닥불 설치 (성냥)",
 		"ui.action.overtime_done": "행동력 +1 (체력 -%d)",
 		"ui.action.warm_up": "불멍",
-		"ui.action.warm_up_done": "불멍: 정신력 +%d (AP-%d)",
+		"ui.action.warm_up_done": "불멍: 정신력 +%d · 체온 %.1f℃ (AP-%d)",
 		"ui.action.cook_meat": "고기 굽기",
 		"ui.action.boil_water": "물 끓이기",
 		"ui.action.made": "%s 완성",
@@ -1517,6 +1517,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.already_scouted": "이미 정찰한 위치",
 		"ui.reason.no_scout_target": "반경 내 미발견 목표 없음",
 		"ui.reason.sanity_full": "정신력이 이미 가득 참",
+		"ui.reason.fire_rested": "불멍은 하루 한 번",
 		"ui.reason.nothing_found": "아무것도 못 찾음",
 		"ui.reason.not_on_tile": "현재 칸 아님",
 		"ui.reason.out_of_bounds": "맵 밖",
@@ -2683,7 +2684,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.forage": "Look for supplies on this tile. Each search leaves less to find, and you leave traces in ruins and cities.",
 		"ui.action.desc.collect_water": "Fill an empty bottle near a river or well. River water is safer after boiling or purifying.",
 		"ui.action.desc.campfire": "Light a fire with branches and warm up. Sleeping beside it is less cold, and you can cook meat or boil water there.",
-		"ui.action.desc.warm_up": "Watch the burning campfire to calm your mind and restore Sanity.",
+		"ui.action.desc.warm_up": "Once a day, watch the fire to restore a little Sanity and warmth.",
 		"ui.action.desc.cook_meat": "Cook raw meat over the fire so it is safe to eat.",
 		"ui.action.desc.boil_water": "Boil dirty water to make it safe to drink.",
 		"ui.action.desc.trap": "Set a trap on this tile. An enemy that steps on it is hurt. Some enemies notice traps and go around.",
@@ -2710,7 +2711,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.campfire_matches": "Set Campfire (matches)",
 		"ui.action.overtime_done": "+1 AP (HP -%d)",
 		"ui.action.warm_up": "Stare at Fire",
-		"ui.action.warm_up_done": "Fire rest: Sanity +%d (AP-%d)",
+		"ui.action.warm_up_done": "Fire rest: Sanity +%d · body %.1f℃ (AP-%d)",
 		"ui.action.cook_meat": "Cook Meat",
 		"ui.action.boil_water": "Boil Water",
 		"ui.action.made": "Made %s",
@@ -2744,6 +2745,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.already_scouted": "Already scouted here",
 		"ui.reason.no_scout_target": "No undiscovered target in range",
 		"ui.reason.sanity_full": "Sanity is already full",
+		"ui.reason.fire_rested": "Fire rest is once a day",
 		"ui.reason.nothing_found": "Found nothing",
 		"ui.reason.not_on_tile": "Not on this tile",
 		"ui.reason.out_of_bounds": "Out of bounds",
@@ -3910,7 +3912,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.desc.forage": "今いるマスで物資を探します。探すほど残りが減り、廃墟と都市では痕跡が残ります。",
 		"ui.action.desc.collect_water": "川や井戸の近くで空のボトルに水を入れます。川の水は沸かすか浄化してから飲むほうが安全です。",
 		"ui.action.desc.campfire": "小枝で火をおこして体を温めます。火のそばで眠ると寒さが和らぎ、肉を焼いたり水を沸かしたりできます。",
-		"ui.action.desc.warm_up": "燃える焚き火を眺めて心を落ち着け、精神力を回復します。",
+		"ui.action.desc.warm_up": "一日一回、焚き火を眺めて精神力と体温を少し回復します。",
 		"ui.action.desc.cook_meat": "生肉を火で焼いて安全な食べ物にします。",
 		"ui.action.desc.boil_water": "汚れた水を沸かして飲める水にします。",
 		"ui.action.desc.trap": "今いるマスに罠を置きます。踏んだ敵が傷つきます。罠に気づく敵は避けて通ります。",
@@ -3937,7 +3939,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.action.campfire_matches": "焚き火を設置 (マッチ)",
 		"ui.action.overtime_done": "行動力 +1 (体力 -%d)",
 		"ui.action.warm_up": "焚き火で一息",
-		"ui.action.warm_up_done": "焚き火休憩：精神力 +%d（AP-%d）",
+		"ui.action.warm_up_done": "焚き火休憩：精神力 +%d・体温 %.1f℃（AP-%d）",
 		"ui.action.cook_meat": "肉を焼く",
 		"ui.action.boil_water": "水を沸かす",
 		"ui.action.made": "%s 完成",
@@ -3971,6 +3973,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.already_scouted": "ここは偵察済み",
 		"ui.reason.no_scout_target": "範囲内に未発見の目標なし",
 		"ui.reason.sanity_full": "精神力はすでに最大です",
+		"ui.reason.fire_rested": "焚き火休憩は一日一回です",
 		"ui.reason.nothing_found": "何も見つからない",
 		"ui.reason.not_on_tile": "現在のマスではない",
 		"ui.reason.out_of_bounds": "マップ外",
@@ -4110,7 +4113,7 @@ const INFECTION_CRITICAL_HP_LOSS: int = 10
 const INFECTION_SUPPRESS_DAYS: int = 2 # 약을 먹은 뒤 자연 증가가 멈추는 날 수
 const WASH_INFECTION_REDUCTION: int = 10
 const INFECTION_STAGE_LABELS: Dictionary = {&"latent": "잠복", &"infected": "진행", &"worse": "악화", &"severe": "중증", &"critical": "위독"}
-const DEFAULT_CAMPFIRE_TEMP_GAIN: float = 1.5
+const DEFAULT_CAMPFIRE_TEMP_GAIN: float = 1.0 # 불 피우기와 불멍이 각각 올리는 체온
 const CAMPFIRE_MAX_BODY_TEMP: float = 37.0
 
 # ==============================================================================
@@ -4147,6 +4150,7 @@ var infection: int = DEFAULT_START_INFECTION
 var infection_suppressed_days: int = 0
 var died_of_infection: bool = false
 var by_fire: bool = false # 지금 불이 타는 칸(온천 포함)에 있는지. HexGrid.sync_shelter_state가 맞춘다. 저장하지 않는다
+var fire_rest_day: int = 0 # 마지막으로 불멍한 날 (하루 한 번)
 var overtime_day: int = 0 # 마지막으로 무리한 날
 var overtime_used: int = 0 # 그날 무리한 횟수
 var overtime_streak: int = 0 # 이어서 무리한 횟수
@@ -4274,6 +4278,7 @@ func reset_state(emit_signals: bool = true, grant_starter_kit: bool = false) -> 
 	at_camp = false
 	by_fire = false
 	overtime_day = 0
+	fire_rest_day = 0
 	overtime_used = 0
 	overtime_streak = 0
 	crisis_from_day = 0
@@ -4744,9 +4749,9 @@ func get_felt_temp(at_day: int = day) -> float:
 
 
 func get_overnight_body_temp_shift(at_day: int = day) -> float:
-	# 모닥불 옆에서 자면 추위와 상관없이 밤새 체온이 감소하지 않는다.
+	# 모닥불 옆에서 자면 추위와 상관없이 체온이 감소하지 않고, 정상 체온까지 sleep_fire_temp만큼 돌아온다.
 	if bool(camp_context.get("campfire", false)):
-		return maxf(0.0, DEFAULT_BODY_TEMP - body_temp)
+		return clampf(DEFAULT_BODY_TEMP - body_temp, 0.0, get_balance("sleep_fire_temp"))
 	var felt: float = get_felt_temp(at_day)
 	for row: Array in BODY_TEMP_DROP_TABLE:
 		if felt < float(row[0]):
@@ -5915,6 +5920,7 @@ func to_save_dict(extra: Dictionary = {}) -> Dictionary:
 		"move_spawn_day": move_spawn_day,
 		"light_move_day": light_move_day,
 		"overtime": [overtime_day, overtime_used, overtime_streak],
+		"fire_rest_day": fire_rest_day,
 		"has_shelter": has_shelter,
 		"crisis_from_day": crisis_from_day,
 		"next_horde_dir": next_horde_dir,
@@ -6172,6 +6178,7 @@ func from_save_dict(data: Dictionary, emit_signals: bool = true) -> bool:
 	by_fire = false
 	at_camp = false
 	overtime_day = maxi(0, int(saved_overtime[0]))
+	fire_rest_day = maxi(0, int(data.get("fire_rest_day", 0)))
 	overtime_used = maxi(0, int(saved_overtime[1]))
 	overtime_streak = maxi(0, int(saved_overtime[2]))
 	crisis_from_day = maxi(0, int(data.get("crisis_from_day", day + CrisisSystem.WARNING_DAYS)))

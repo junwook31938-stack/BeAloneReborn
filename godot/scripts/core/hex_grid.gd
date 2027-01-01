@@ -2044,17 +2044,12 @@ func is_shelter_tile(coord: Vector2i) -> bool:
 
 
 ## 플레이어가 서 있는 타일 기준으로 GameState의 거점 플래그를 맞춘다 (진입 시 확보, 이탈 시 해제).
-## 불이 타는 칸과 온천에서는 한파 때 행동력을 써도 체온이 내려가지 않으며, 모닥불 칸에서는 체온이 정상 만충으로 즉시 회복된다.
+## 불이 타는 칸과 온천에서는 한파 때 행동력을 써도 체온이 내려가지 않는다. 체온을 올리는 것은 불 피우기, 불멍, 불 곁의 잠이다.
 func _sync_fire_state(state: Node) -> void:
 	if state == null:
 		return
 	var on_fire: bool = has_tile_campfire(player_coord)
 	state.set("by_fire", on_fire or get_special_type(player_coord) == SpecialTiles.HOT_SPRING)
-	if on_fire and state.has_method("warm_body_temp"):
-		var target_temp: float = float(state.get("DEFAULT_BODY_TEMP")) if state.get("DEFAULT_BODY_TEMP") != null else 36.5
-		var cur_temp: float = float(state.get("body_temp"))
-		if cur_temp < target_temp:
-			state.call("warm_body_temp", target_temp - cur_temp)
 
 
 func sync_shelter_state(game_state_override: Node = null) -> bool:

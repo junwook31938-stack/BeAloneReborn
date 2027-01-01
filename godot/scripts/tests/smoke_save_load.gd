@@ -654,7 +654,7 @@ func _initialize() -> void:
 	var hud_wash_res: Dictionary = hud_s3.trigger_wash()
 	assert(bool(hud_wash_res.get("ok", false)) and gs_s3.infection == 15, "HUD 씻기 실행 시 감염이 10 줄어야 함(25->15)")
 	var hud_camp_res: Dictionary = hud_s3.trigger_use_campfire()
-	assert(bool(hud_camp_res.get("ok", false)) and is_equal_approx(gs_s3.body_temp, 36.5), "HUD 모닥불 실행 시 AP 1 소모 및 체온 만충(34.8->36.5)되어야 함")
+	assert(bool(hud_camp_res.get("ok", false)) and is_equal_approx(gs_s3.body_temp, 35.8), "HUD 모닥불 실행 시 AP 1 소모 및 체온 1℃ 회복(34.8->35.8)되어야 함")
 
 	# 이벤트 발생 시 모달 강제 노출 및 이동/채집/전투/일차 버튼 잠금 확인
 	var s3_ev: Dictionary = forage_s3.roll_map_event_offer(Vector2i(1, 0), &"move", &"radio_clue", 1.0)
@@ -2429,7 +2429,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	# 36) V2-11: 난이도 프리셋 수치·팝업 연동·세이브 왕복·구버전 폴백
 	assert(gs.get_difficulty() == &"normal" and gs.max_ap == 4 and gs.target_survival_days == 50 and forage.traces_limit == 6, "기본 난이도는 보통이어야 함")
 	# [난이도, AP, 목표, 임계치, AP 0 패널티, AP 10 소모 시 허기·갈증, 외기 하강, 5일차 적 상한, 기준 적(체력 20·공격 5)]
-	for row: Array in [[&"easy", 5, 35, 7, 10, 6, 18, 0.35, 7, 14, 4], [&"normal", 4, 50, 6, 20, 10, 31, 0.525, 10, 21, 5], [&"hardcore", 4, 70, 6, 22, 10, 32, 0.55, 11, 22, 5]]: # 하드코어의 후반 배율은 69번에서 본다
+	for row: Array in [[&"easy", 5, 35, 7, 10, 8, 24, 0.425, 8, 17, 4], [&"normal", 4, 50, 6, 20, 10, 31, 0.525, 10, 21, 5], [&"hardcore", 4, 70, 6, 22, 10, 32, 0.55, 11, 22, 6]]: # 하드코어의 후반 배율은 69번에서 본다
 		hud2.open_main_menu(TEST_SAVE_PATH)
 		hud2.request_new_game_from_menu()
 		assert(hud2._new_game_difficulty == &"normal", "팝업 기본 선택은 보통이어야 함")
@@ -5405,7 +5405,7 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 	var dice_script: GDScript = load("res://scripts/core/dice_combat.gd")
 
 	# 적의 체력·공격은 난이도와 날짜를 따르고, 지도에서 세는 최대 체력도 같다
-	for row: Array in [[&"easy", 5, 0.7, 0.7], [&"normal", 99, 1.25, 1.25], [&"hardcore", 29, 1.08, 1.08], [&"hardcore", 30, 1.18, 1.18], [&"hardcore", 55, 1.3, 1.3]]: # [난이도, 일차, 체력 배율, 공격 배율]
+	for row: Array in [[&"easy", 5, 0.87, 0.86], [&"normal", 99, 1.25, 1.25], [&"hardcore", 24, 1.12, 1.12], [&"hardcore", 25, 1.2, 1.2], [&"hardcore", 50, 1.35, 1.35]]: # [난이도, 일차, 체력 배율, 공격 배율]
 		gs.set_difficulty(row[0])
 		gs.day = row[1]
 		assert(is_equal_approx(gs.get_enemy_stat_multiplier("enemy_hp_pct"), row[2]) and is_equal_approx(gs.get_enemy_stat_multiplier("enemy_attack_pct"), row[3]), "%s %d일차 배율 불일치" % [row[0], row[1]])
@@ -5413,7 +5413,7 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 		assert(foe["max_hp"] == roundi(30.0 * row[2]) and foe["attack"] == roundi(6.0 * row[3]) and dice_script.get_enemy_max_hp(&"raider", row[1], gs) == foe["max_hp"], "%s %d일차 적 능력치 불일치" % [row[0], row[1]])
 
 	# 난이도별로 텐트에서 단검이 나오는 비율과 무기·방어구 효과
-	for row: Array in [[&"easy", 0.355, 3, 2], [&"normal", 0.2155, 2, 1], [&"hardcore", 0.210, 2, 1]]:
+	for row: Array in [[&"easy", 0.268, 3, 2], [&"normal", 0.2155, 2, 1], [&"hardcore", 0.210, 2, 1]]:
 		gs.set_difficulty(row[0])
 		var knives: int = 0
 		for i: int in range(3000):
@@ -6386,7 +6386,7 @@ func _test_rest_recovery(gs_script: GDScript, hud_script: GDScript) -> void:
 	var gs = gs_script.new()
 	# [난이도, 남은 행동력, 바꿀 상태, 기대하는 체력 변화]
 	for row: Array in [
-		[&"easy", 0, {}, 5], [&"easy", 5, {}, 20], [&"normal", 0, {}, 3], [&"normal", 4, {}, 11], [&"hardcore", 0, {}, 2], [&"hardcore", 4, {}, 10],
+		[&"easy", 0, {}, 4], [&"easy", 5, {}, 19], [&"normal", 0, {}, 3], [&"normal", 4, {}, 11], [&"hardcore", 0, {}, 2], [&"hardcore", 4, {}, 10],
 		[&"normal", 0, {"hp": 25}, -3], [&"normal", 4, {"hp": 25}, 5], [&"hardcore", 4, {"hp": 25}, 4], [&"normal", 0, {"hp": 2}, -1],
 		[&"normal", 4, {"hunger": 0}, -8], [&"normal", 4, {"hunger": 0, "thirst": 0}, -16], [&"normal", 4, {"body_temp": 34.0}, -4],
 		[&"normal", 4, {"infection": 30}, 8], [&"normal", 4, {"infection": 50}, 6], [&"normal", 4, {"infection": 70}, -5], [&"normal", 4, {"stress": 70}, 8],
