@@ -858,7 +858,8 @@ func _initialize() -> void:
     cue_grid.set_entity_target(Vector2i(4, 0), Vector2i.ZERO) # 같은 동쪽 추적 중 -> 동쪽 count 합산(2)
     cue_grid.set_tile_entity(Vector2i(-5, 0), &"zombie", "좀비", "낮음") # 거리 5 -> 제외
     var cues: Array[Dictionary] = cue_grid.get_approaching_enemy_cues(4)
-    assert(cues.size() == 1 and int(cues[0]["count"]) == 2 and int(cues[0]["min_dist"]) == 3 and bool(cues[0]["is_urgent"]), "시야 밖 접근 적 기척 방위·합산 불일치: %s" % [cues])
+    var cue_coords: Array = cues.map(func(c: Dictionary) -> Vector2i: return c["coord"])
+    assert(cues.size() == 2 and cue_coords.has(Vector2i(3, 0)) and cue_coords.has(Vector2i(4, 0)) and not cue_coords.has(Vector2i(1, 0)) and not cue_coords.has(Vector2i(-5, 0)), "시야 밖 접근 적 소리 파동 타일 불일치: %s" % [cues])
     print("[PASS] 시설·이벤트 지형 적합성 확인: %s" % [site_counts])
     print("[PASS] 특수 타일 11종 배치·발견 정신력·방향 힌트 확인")
     print("[PASS] 캠프파이어 타일 직렬화 및 일차·흔적 기반 동적 적 스폰 확인")

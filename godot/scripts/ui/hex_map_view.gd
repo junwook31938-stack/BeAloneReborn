@@ -1355,15 +1355,15 @@ func _draw() -> void:
 
 	if show_legend and font != null and is_inside_tree():
 		_draw_compact_legend(font)
-	_draw_approaching_enemy_cues(origin, font)
+	_draw_approaching_enemy_cues(origin)
 	_draw_horde_warning_arrow(origin)
 	_draw_compass_pins(origin)
 	_draw_quest_markers(origin, font)
 	last_draw_usec = Time.get_ticks_usec() - draw_start_usec
 
 
-## 시야 밖에서 다가오거나 근접 잠복 중인 적의 기척 방향을 시야 외곽에 붉은 음파 호·쐐기로 표시한다.
-func _draw_approaching_enemy_cues(origin: Vector2, font: Font) -> void:
+## 시야 밖(안개 속) 타일에서 플레이어 쪽으로 울려 퍼지는 적의 소리 파동(((을 그린다. 숫자·배지는 표시하지 않는다.
+func _draw_approaching_enemy_cues(origin: Vector2) -> void:
 	if grid == null or not grid.has_method("get_approaching_enemy_cues"):
 		return
 	var cues: Array = grid.get_approaching_enemy_cues(4)
@@ -1374,40 +1374,30 @@ func _draw_approaching_enemy_cues(origin: Vector2, font: Font) -> void:
 		if not (cue_v is Dictionary):
 			continue
 		var cue: Dictionary = cue_v as Dictionary
-		var dir_idx: int = int(cue.get("dir_index", -1))
-		if dir_idx < 0 or dir_idx >= HexGrid.AXIAL_DIRECTIONS.size():
+		var coord_v: Variant = cue.get("coord", null)
+		if not (coord_v is Vector2i):
 			continue
-		var count: int = maxi(1, int(cue.get("count", 1)))
-		var min_dist: int = int(cue.get("min_dist", 3))
-		var is_urgent: bool = bool(cue.get("is_urgent", false))
-		var dir_vec: Vector2 = axial_to_view_pixel(HexGrid.AXIAL_DIRECTIONS[dir_idx], 1.0).normalized()
-		var side: Vector2 = Vector2(-dir_vec.y, dir_vec.x)
-		var base_dist: float = hex_size * (1.48 if min_dist <= 2 else 1.82)
-		var col: Color = Color(0.88, 0.20, 0.14, 0.86) if is_urgent else Color(0.85, 0.42, 0.16, 0.66)
-		var edge: Color = Color(0.99, 0.92, 0.84, 0.82) if is_urgent else Color(0.98, 0.88, 0.76, 0.62)
+		var tile_center: Vector2 = origin + axial_to_view_pixel(coord_v as Vector2i, hex_size)
+		var to_player: Vector2 = p_center - tile_center
+		if to_player.length_squared() < 0.001:
+			continue
+		var dir_vec: Vector2 = to_player.normalized()
 		var ang: float = dir_vec.angle()
-		# 방향 음파 호 (안개 너머 기척 표현)
-		draw_arc(p_center, base_dist, ang - 0.30, ang + 0.30, 12, col, 3.0 if is_urgent else 2.2, true)
-		if is_urgent:
-			draw_arc(p_center, base_dist + 6.5, ang - 0.22, ang + 0.22, 10, Color(col.r, col.g, col.b, 0.52), 1.8, true)
-		# 플레이어 쪽을 향하는 접근 쐐기(Chevron) — 긴박하면 이중 쐐기
-		var chev_count: int = 2 if min_dist <= 2 else 1
-		for c_i: int in range(chev_count):
-			var c_dist: float = base_dist + 8.0 + float(c_i) * 8.0
-			var tip: Vector2 = p_center + dir_vec * (c_dist - 7.0)
-			var tail: Vector2 = p_center + dir_vec * (c_dist + 4.0)
-			var chev: PackedVector2Array = PackedVector2Array([tail + side * 8.5, tip, tail - side * 8.5])
-			draw_polyline(chev, edge, 3.8, true)
-			draw_polyline(chev, col, 2.2, true)
-		# 2체 이상이거나 임박 위협이면 바깥쪽에 작은 배지(! 또는 ×N) 표시
-		if font != null and (count > 1 or is_urgent):
-			var badge_text: String = "×%d" % count if count > 1 else "!"
-			var badge_pos: Vector2 = p_center + dir_vec * (base_dist + (25.0 if min_dist <= 2 else 18.0))
-			var b_size: int = 13
-			var t_sz: Vector2 = font.get_string_size(badge_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, b_size)
-			draw_circle(badge_pos, maxf(9.0, t_sz.x * 0.55 + 3.0), Color(0.24, 0.08, 0.06, 0.84))
-			draw_arc(badge_pos, maxf(9.0, t_sz.x * 0.55 + 3.0), 0.0, TAU, 16, col, 1.5, true)
-			draw_string(font, badge_pos + Vector2(-t_sz.x * 0.5, font.get_ascent(b_size) * 0.36), badge_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, b_size, Color(1.0, 0.94, 0.86, 0.98))
+		var is_urgent: bool = bool(cue.get("is_urgent", false))
+		var src: Vector2 = tile_center - dir_vec * (hex_size * 0.22)
+		var base_col: Color = Color(0.88, 0.16, 0.12, 1.0) if is_urgent else Color(0.84, 0.24, 0.16, 1.0)
+		var waves: Array = [
+			[hex_size * 0.14, 0.62, 2.4, 0.92 if is_urgent else 0.78],
+			[hex_size * 0.29, 0.68, 2.2, 0.80 if is_urgent else 0.66],
+			[hex_size * 0.44, 0.72, 2.0, 0.64 if is_urgent else 0.50],
+		]
+		for w: Array in waves:
+			var r: float = float(w[0])
+			var half_span: float = float(w[1])
+			var width: float = float(w[2])
+			var alpha: float = float(w[3])
+			draw_arc(src, r, ang - half_span, ang + half_span, 14, Color(0.98, 0.93, 0.84, alpha * 0.55), width + 1.8, true)
+			draw_arc(src, r, ang - half_span, ang + half_span, 14, Color(base_col.r, base_col.g, base_col.b, alpha), width, true)
 
 
 ## 좀비 떼 예고 기간(D-3 ~ D-1) 동안 플레이어 기준 해당 방위 외곽에 은은한 경고 화살표를 그린다.
