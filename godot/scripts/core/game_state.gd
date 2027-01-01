@@ -49,11 +49,11 @@ const DIFFICULTY_IDS: Array[StringName] = [&"easy", &"normal", &"hardcore"]
 const DIFFICULTY_PRESETS: Dictionary = {
 	&"easy": {
 		"label": "쉬움", "max_ap": 5, "target_days": 35,
-		"vital_drain_pct": 83, "outdoor_drop_pct": 85, "traces_limit_pct": 120, "zero_ap_hp_penalty": 10,
-		"enemy_hp_pct": 87, "enemy_attack_pct": 86, "enemy_count_pct": 83, "enemy_growth": [[22, 85]], "surround_max": 0,
-		"gear_drop_pct": 150, "gear_bonus": 1, "trade_rate_pct": 80,
-		"growth_max": 3, "combat_growth_max": 3, "vaccine_medicine": 3, "trust_goal": 7,
-		"sleep_hp": 4, "sleep_hp_per_ap": 3, "sleep_bleed": 5,
+		"vital_drain_pct": 101, "outdoor_drop_pct": 97, "traces_limit_pct": 108, "zero_ap_hp_penalty": 16,
+		"enemy_hp_pct": 100, "enemy_attack_pct": 99, "enemy_count_pct": 93, "enemy_growth": [], "surround_max": 0,
+		"gear_drop_pct": 114, "gear_bonus": 0, "trade_rate_pct": 92,
+		"growth_max": 3, "combat_growth_max": 3, "vaccine_medicine": 3, "trust_goal": 9,
+		"sleep_hp": 4, "sleep_hp_per_ap": 2, "sleep_bleed": 5,
 	},
 	&"normal": {
 		"label": "보통", "max_ap": DEFAULT_MAX_AP, "target_days": DEFAULT_TARGET_SURVIVAL_DAYS,
