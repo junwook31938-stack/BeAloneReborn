@@ -143,8 +143,8 @@ static func draw(
 			var nb_vis: HexGrid.VisibilityState = int(nb_entry["visibility"]) as HexGrid.VisibilityState
 			var tint: Color = EXPLORED_TINT if nb_vis == HexGrid.VisibilityState.EXPLORED else Color.WHITE
 
-			var tex_rid: RID = nb_textures[i].get_rid()
-			var batch: Dictionary = _get_or_create_batch(layer_batches[layer], tex_rid)
+			var nb_tex_ref: Texture2D = nb_textures[i]
+			var batch: Dictionary = _get_or_create_batch(layer_batches[layer], nb_tex_ref)
 			_append_edge_ribbon(
 				batch,
 				corners,
@@ -400,7 +400,8 @@ static func _get_cached_texture(view: Node2D, tex_cache: Dictionary, key: String
 	return tex
 
 
-static func _get_or_create_batch(batches: Dictionary, tex_rid: RID) -> Dictionary:
+static func _get_or_create_batch(batches: Dictionary, tex: Texture2D) -> Dictionary:
+	var tex_rid: RID = tex.get_rid()
 	var key: int = tex_rid.get_id()
 	if batches.has(key):
 		return batches[key] as Dictionary
@@ -410,6 +411,7 @@ static func _get_or_create_batch(batches: Dictionary, tex_rid: RID) -> Dictionar
 	var indices: Array[int] = []
 	var batch: Dictionary = {
 		"rid": tex_rid,
+		"texture": tex, # 캐시 수명 동안 GPU RID가 해제되지 않도록 강한 참조를 유지한다
 		"points": points,
 		"uvs": uvs,
 		"colors": colors,

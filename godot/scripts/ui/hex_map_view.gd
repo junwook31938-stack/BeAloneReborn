@@ -247,9 +247,10 @@ var _is_dragging: bool = false
 var _drag_start_pos: Vector2 = Vector2.ZERO
 var _drag_last_pos: Vector2 = Vector2.ZERO
 var _active_touch_index: int = -1
-const MAX_TILE_TEXTURE_CACHE: int = 64
-const MAX_OVERLAY_TEXTURE_CACHE: int = 40
-const MAX_BOARD_PIECE_TEXTURE_CACHE: int = 64
+# 타일(117)·오버레이(61)·보드 말/아이템(원본+축소) 전체 에셋을 수용해 _draw() 도중 텍스처가 해제되어 하얗게 깨지지 않게 유지한다
+const MAX_TILE_TEXTURE_CACHE: int = 256
+const MAX_OVERLAY_TEXTURE_CACHE: int = 128
+const MAX_BOARD_PIECE_TEXTURE_CACHE: int = 512
 
 var _tile_texture_cache: Dictionary = {}
 var _tile_texture_path_cache: Dictionary = {}
@@ -2627,6 +2628,11 @@ func _draw_move_path(origin: Vector2) -> void:
 	var points: PackedVector2Array = PackedVector2Array([foot + axial_to_view_pixel(grid.player_coord, hex_size)])
 	for coord: Vector2i in _move_range[_selected_coord]["path"]:
 		points.append(foot + axial_to_view_pixel(coord, hex_size))
+	var crossing: Dictionary = grid.get_river_crossing(_selected_coord, _game_state)
+	if not crossing.is_empty() and bool(crossing.get("has_route", false)):
+		var landing: Vector2i = crossing["landing"] as Vector2i
+		if landing != _selected_coord:
+			points.append(foot + axial_to_view_pixel(landing, hex_size))
 	draw_polyline(points, Color.WHITE, maxf(6.0, hex_size * 0.13), true)
 	draw_polyline(points, COLOR_BORDER_MOVABLE, maxf(3.5, hex_size * 0.07), true)
 	draw_circle(points[-1], hex_size * 0.14, Color.WHITE)
