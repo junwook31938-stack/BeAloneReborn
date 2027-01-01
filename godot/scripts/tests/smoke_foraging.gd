@@ -921,5 +921,22 @@ func _initialize() -> void:
     assert((dual_res["bonus_cards"] as Array).size() >= 1 and gs.get_card_count() >= 2, "평지+오두막 채집 시 미니어처와 지형 각각에서 최소 1장씩(총 2장 이상) 나와야 함: %d" % gs.get_card_count())
     print("[PASS] 22. 지형+미니어처(평지+오두막) 각각 계산 후 합산 드롭 확인")
 
+    # 23. B1 밸런스: 일반 타일 연속 채집 시 visit_count 증가(확률 감쇠) 및 B1 기본 수치 확인
+    gs.reset_state(false)
+    gs.clear_cards()
+    gs.current_ap = 4
+    var decay_grid = grid_script.new(gs)
+    decay_grid.set_tile(Vector2i.ZERO, &"farmland", grid_script.VisibilityState.VISIBLE)
+    decay_grid.set_visit_count(Vector2i.ZERO, 1)
+    decay_grid.player_coord = Vector2i.ZERO
+    var decay_sys = forage_script.new(decay_grid, gs, 77)
+    var p_before: float = decay_sys.get_forage_success_chance(Vector2i.ZERO)
+    var first_farm: Dictionary = decay_sys.forage_at(Vector2i.ZERO, true, true, gs)
+    assert(bool(first_farm["ok"]) and decay_grid.get_visit_count(Vector2i.ZERO) == 2, "일반 타일 채집 성공 후 visit_count가 1→2로 증가해야 함")
+    assert(decay_sys.get_forage_success_chance(Vector2i.ZERO) < p_before, "일반 타일 연속 채집 시 다음 성공 확률이 감소해야 함")
+    assert(gs.AP_HUNGER_DRAIN_PER_AP == 1 and gs.TURN_END_HUNGER_DRAIN == 6 and is_equal_approx(forage_script.MOVE_SPAWN_BASE_CHANCE, 0.25), "B1 기본 수치(허기/이동 스폰) 일치 확인")
+    assert(int(HuntingSystem.SPECIES[&"rabbit"]["dc"]) == 6 and int(HuntingSystem.SPECIES[&"deer"]["dc"]) == 8, "B1 사냥 DC(토끼 6/사슴 8) 일치 확인")
+    print("[PASS] 23. B1 밸런스(일반 타일 연속 채집 감쇠·허기/이동 스폰/사냥 DC) 확인")
+
     gs.free()
     quit(0)

@@ -442,7 +442,7 @@ const ITEM_EFFECTS: Dictionary = {
 # - gamble은 큰 도박이다. 판정 목표(dc)와 실패 손해(fail)를 따로 갖고, 비용과 보상이 모두 크다. 실패하면 싸우는 적은 그 이벤트의 EVENT_CHECKS와 같아야 한다.
 # - 상자를 여는 선택지에는 아주 드물게 함정(trap)이 있다. 확률은 화면에 적지 않는다.
 # V2-20 이동 중 스폰
-const MOVE_SPAWN_BASE_CHANCE: float = 0.30
+const MOVE_SPAWN_BASE_CHANCE: float = 0.25
 const MOVE_SPAWN_ROAD_BONUS: float = 0.05
 const MOVE_SPAWN_TRACES_BONUS: float = 0.05 # 흔적이 한도의 절반 이상일 때
 const MOVE_SPAWN_FIRST_DAY: int = 2
@@ -747,7 +747,7 @@ const FORAGE_TABLE: Dictionary = {
 			{"id": "branch", "weight": 10, "tags": ["재료"]},
 			{"id": "wild_herb", "weight": 30, "tags": ["식량", "의약품"]},
 			{"id": "cloth", "weight": 15, "tags": ["재료"]},
-			{"id": "wild_berry", "weight": 10, "tags": ["식량", "일회용"]},
+			{"id": "wild_berry", "weight": 18, "tags": ["식량", "일회용"]},
 		],
 	},
 	&"forest": {
@@ -756,7 +756,7 @@ const FORAGE_TABLE: Dictionary = {
 		"traces": 0,
 		"drops": [
 			{"id": "branch", "weight": 65, "tags": ["재료"]},
-			{"id": "wild_berry", "weight": 20, "tags": ["식량", "일회용"]},
+			{"id": "wild_berry", "weight": 30, "tags": ["식량", "일회용"]},
 			{"id": "rope", "weight": 15, "tags": ["재료"]},
 		],
 	},
@@ -792,7 +792,7 @@ const FORAGE_TABLE: Dictionary = {
 			{"id": "cloth", "weight": 25, "tags": ["재료"]},
 			{"id": "rope", "weight": 15, "tags": ["재료"]},
 			{"id": "duct_tape", "weight": 10, "tags": ["재료"]},
-			{"id": "canned_food", "weight": 8, "tags": ["식량", "일회용"]},
+			{"id": "canned_food", "weight": 16, "tags": ["식량", "일회용"]},
 			{"id": "bandage", "weight": 7, "tags": ["의약품", "일회용"]},
 			{"id": "matches", "weight": 8, "tags": ["도구"]},
 			{"id": "axe", "weight": 5, "tags": ["무기", "장비"]},
@@ -815,7 +815,7 @@ const FORAGE_TABLE: Dictionary = {
 		"traces": 2,
 		"drops": [
 			{"id": "bandage", "weight": 16, "tags": ["의약품", "일회용"]},
-			{"id": "canned_food", "weight": 14, "tags": ["식량", "일회용"]},
+			{"id": "canned_food", "weight": 22, "tags": ["식량", "일회용"]},
 			{"id": "syringe", "weight": 8, "tags": ["의약품", "일회용"]},
 			{"id": "antibiotics", "weight": 7, "tags": ["의약품", "일회용"]},
 			{"id": "medkit", "weight": 5, "tags": ["의약품", "일회용"]},
@@ -1429,6 +1429,9 @@ func forage_at(
 		if drop_state is Dictionary:
 			remaining_drops = int((drop_state as Dictionary).get("remaining_drops", -1))
 			tile_depleted = bool((drop_state as Dictionary).get("depleted", false))
+	# 일반 타일(POI·특수 타일 없음)에서 같은 칸에 머물러 연속 채집하면 방문 횟수를 늘려 성공률을 감쇠시킨다
+	if poi_type == HexGrid.POI_NONE and special.is_empty() and _hex_grid.has_method("increment_visit_count"):
+		_hex_grid.call("increment_visit_count", coord)
 
 	var marks: Dictionary = _leave_search_marks(coord, traces_gain, state)
 

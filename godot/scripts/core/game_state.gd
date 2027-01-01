@@ -71,10 +71,10 @@ const DIFFICULTY_PRESETS: Dictionary = {
 		"sleep_hp": 2, "sleep_hp_per_ap": 2, "sleep_bleed": 6,
 	},
 }
-const AP_HUNGER_DRAIN_PER_AP: int = 2        # AP 1 소모당 시간 경과 허기 소폭 감소
+const AP_HUNGER_DRAIN_PER_AP: int = 1        # AP 1 소모당 시간 경과 허기 소폭 감소
 const AP_THIRST_DRAIN_PER_AP: int = 3        # AP 1 소모당 시간 경과 갈증 소폭 감소
 const TURN_END_HP_DRAIN: int = 0             # v0.3.6: 정상 상태 턴 종료 시 기본 HP 감소 없음 (임계치 이하 시에만 연동)
-const TURN_END_HUNGER_DRAIN: int = 8         # 하룻밤 자는 동안 줄어드는 허기
+const TURN_END_HUNGER_DRAIN: int = 6         # 하룻밤 자는 동안 줄어드는 허기
 const TURN_END_THIRST_DRAIN: int = 10        # 하룻밤 자는 동안 줄어드는 갈증
 # 관리자 화면(개발자 모드)에 나오는 수치. 항목을 더하면 tab에 적은 화면에 저절로 나온다. 이름은 ui.dev.<key>
 # 이벤트의 선택지, 채집 표, 적의 능력치처럼 표에 있는 값은 Tuning이 따로 덮어쓴다
@@ -94,7 +94,7 @@ const BALANCE_PARAMS: Dictionary = {
 	"enemy_cap_min": {"default": 8, "min": 1, "max": 20, "step": 1, "tab": "enemy"}, # HexGrid.ENEMY_CAP_MIN
 	"enemy_cap_max": {"default": 20, "min": 1, "max": 30, "step": 1, "tab": "enemy"}, # HexGrid.ENEMY_CAP_MAX
 	"enemy_spawn_per_turn": {"default": 6, "min": 0, "max": 10, "step": 1, "tab": "enemy"},
-	"move_spawn_pct": {"default": 30, "min": 0, "max": 100, "step": 5, "tab": "enemy"}, # ForagingSystem.MOVE_SPAWN_BASE_CHANCE
+	"move_spawn_pct": {"default": 25, "min": 0, "max": 100, "step": 5, "tab": "enemy"}, # ForagingSystem.MOVE_SPAWN_BASE_CHANCE
 	"wander_spawn_pct": {"default": 15, "min": 0, "max": 50, "step": 1, "tab": "enemy"},
 	"track_pct": {"default": 50, "min": 0, "max": 100, "step": 5, "tab": "survival"}, # HuntingSystem.TRACK_CHANCE
 	"cold_ap_drop": {"default": COLD_AP_BODY_TEMP_DROP, "min": 0, "max": 2, "step": 0.1, "tab": "survival"},

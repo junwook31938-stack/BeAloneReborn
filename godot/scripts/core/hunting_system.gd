@@ -13,8 +13,8 @@ const HUNT_TRACES: int = 1
 const HUNT_STAT: String = "agility"
 ## items: 판정에 더하는 물건. 총은 장착하고 탄약이 있을 때만 돕고, 쏘면 탄약 1발과 총소리가 든다.
 const SPECIES: Dictionary = {
-	&"rabbit": {"label": "토끼", "steps": Vector2i(2, 3), "dc": 7, "items": {"spear": 2, "knife": 1, "scrap_knife": 1, "machete": 1, "pistol": 3, "hunting_rifle": 5, "shotgun": 6}, "trap_chance": 0.40, "cards": ["raw_meat", "hide"]},
-	&"deer": {"label": "사슴", "steps": Vector2i(3, 4), "dc": 10, "items": {"spear": 2, "knife": 1, "scrap_knife": 1, "machete": 1, "pistol": 3, "shotgun": 5, "hunting_rifle": 6}, "trap_chance": 0.20, "cards": ["raw_meat", "raw_meat", "raw_meat", "hide", "hide"]},
+	&"rabbit": {"label": "토끼", "steps": Vector2i(2, 3), "dc": 6, "items": {"spear": 2, "knife": 1, "scrap_knife": 1, "machete": 1, "pistol": 3, "hunting_rifle": 5, "shotgun": 6}, "trap_chance": 0.40, "cards": ["raw_meat", "hide"]},
+	&"deer": {"label": "사슴", "steps": Vector2i(3, 4), "dc": 8, "items": {"spear": 2, "knife": 1, "scrap_knife": 1, "machete": 1, "pistol": 3, "shotgun": 5, "hunting_rifle": 6}, "trap_chance": 0.20, "cards": ["raw_meat", "raw_meat", "raw_meat", "hide", "hide"]},
 }
 
 

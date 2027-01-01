@@ -2429,7 +2429,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	# 36) V2-11: 난이도 프리셋 수치·팝업 연동·세이브 왕복·구버전 폴백
 	assert(gs.get_difficulty() == &"normal" and gs.max_ap == 4 and gs.target_survival_days == 50 and forage.traces_limit == 6, "기본 난이도는 보통이어야 함")
 	# [난이도, AP, 목표, 임계치, AP 0 패널티, AP 10 소모 시 허기·갈증, 외기 하강, 5일차 적 상한, 기준 적(체력 20·공격 5)]
-	for row: Array in [[&"easy", 5, 35, 7, 10, 12, 18, 0.35, 7, 14, 4], [&"normal", 4, 50, 6, 20, 21, 31, 0.525, 10, 21, 5], [&"hardcore", 4, 70, 6, 22, 21, 32, 0.55, 11, 22, 5]]: # 하드코어의 후반 배율은 69번에서 본다
+	for row: Array in [[&"easy", 5, 35, 7, 10, 6, 18, 0.35, 7, 14, 4], [&"normal", 4, 50, 6, 20, 10, 31, 0.525, 10, 21, 5], [&"hardcore", 4, 70, 6, 22, 10, 32, 0.55, 11, 22, 5]]: # 하드코어의 후반 배율은 69번에서 본다
 		hud2.open_main_menu(TEST_SAVE_PATH)
 		hud2.request_new_game_from_menu()
 		assert(hud2._new_game_difficulty == &"normal", "팝업 기본 선택은 보통이어야 함")
@@ -3903,13 +3903,13 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	_check_admin_panel(hud, gs)
 	hud.set_dev_mode(false)
 	assert(ForagingSystem.get_map_events() == ForagingSystem.MAP_EVENTS and DiceCombat.get_enemy_preset(&"zombie")["attack"] == DiceCombat.ENEMY_PRESETS[&"zombie"]["attack"], "끄면 표 값도 기본으로 돌아가야 함")
-	assert(not map.show_risk_markers and not hud.is_dev_panel_open() and gs.get_balance("sleep_hunger") == 8.0, "끄면 기본값으로 돌아가야 함")
+	assert(not map.show_risk_markers and not hud.is_dev_panel_open() and gs.get_balance("sleep_hunger") == 6.0, "끄면 기본값으로 돌아가야 함")
 
 	# B-2: 기본 소모량
 	gs.set_hunger(80)
 	gs.set_thirst(80)
 	gs.advance_day(false)
-	assert(gs.hunger == 72 and gs.thirst == 70, "하룻밤에 허기 8, 갈증 10이 줄어야 함: %d/%d" % [gs.hunger, gs.thirst])
+	assert(gs.hunger == 74 and gs.thirst == 70, "하룻밤에 허기 6, 갈증 10이 줄어야 함: %d/%d" % [gs.hunger, gs.thirst])
 
 	# B-3: 추울수록 많이 떨어지고 방한복·모닥불·동굴·거점이 막아 준다
 	var shifts: Array = []
