@@ -3724,7 +3724,7 @@ func _format_crisis_line(crisis: Dictionary) -> String:
 		return ("좀비 떼가 나타났습니다 (%d일 남음)" if is_horde else "한파가 닥쳤습니다 (%d일 남음)") % int(crisis["days"])
 	if not is_horde:
 		return "%d일 뒤 한파가 옵니다" % int(crisis["days"])
-	var direction: Vector2i = HexGrid.AXIAL_DIRECTIONS[CrisisSystem.ensure_horde_direction(_game_state, crisis["index"])]
+	var direction: Vector2i = HexGrid.AXIAL_DIRECTIONS[CrisisSystem.get_horde_direction(_game_state, crisis["index"]) if bool(crisis.get("active", false)) else CrisisSystem.ensure_horde_direction(_game_state, crisis["index"])]
 	return "%d일 뒤 %s에서 좀비 떼가 옵니다" % [int(crisis["days"]), _get_direction_label(Vector2i.ZERO, direction)]
 
 
@@ -3865,11 +3865,12 @@ func _build_day_popover() -> Dictionary:
 		sections.push_front([_tr("ui.story.title", "이어지는 이야기"), "\n".join(stories)])
 	var forecast_sec: Array = _build_week_forecast_section()
 	if not forecast_sec.is_empty():
-		sections.push_front(forecast_sec)
-	var split: int = 0 # 동료까지 있으면 한 줄로는 화면을 넘으므로 동료와 이야기를 왼쪽, 엔딩을 오른쪽에 둔다
+		sections.insert(0 if stories.is_empty() else 1, forecast_sec)
+	# 한 줄로는 화면을 넘으므로 동료, 이야기, 예보를 왼쪽에, 엔딩을 오른쪽에 둔다
+	var split: int = (0 if stories.is_empty() else 1) + (0 if forecast_sec.is_empty() else 1)
 	if not CompanionSystem.get_members(_game_state).is_empty():
 		sections.push_front([_tr("ui.companion.title"), _format_companions()])
-		split = 1 if stories.is_empty() and forecast_sec.is_empty() else 2
+		split += 1
 	return {
 		"icon": _get_hud_icon("icon_menu"), "title": _tr("ui.day.survived", "지금까지 %d일 생존", [day]),
 		"value": "%s · %s · 난이도 %s" % [_tr("ui.day.no_target", "목표 일수 없음") if is_endless else _tr("ui.day.left", "목표 %d일까지 %d일 남음", [target, maxi(0, target - day)]), _day_phase_label.text, _get_difficulty_label()],
@@ -3907,7 +3908,7 @@ func _build_week_forecast_section() -> Array:
 			&"sunrise":
 				icon = "🌅"
 				label = _tr("ui.forecast.sunrise", "해돋이 (생존 달성)")
-		lines.append("%2d일  %5.1f℃  %s %s" % [d, temp, icon, label])
+		lines.append("%s  %5.1f℃  %s %s" % [_tr("ui.forecast.day", "%d일", [d]), temp, icon, label])
 	return [_tr("ui.forecast.title", "향후 7일 기상·위기 예보"), "\n".join(lines)]
 
 
@@ -12658,6 +12659,11 @@ func is_relic_fanfare_visible() -> bool:
 
 func _clear_relic_fanfare() -> void:
 	_pending_relics.clear()
+	# 새 게임이나 불러오기로 넘어가면 앞 판의 유물 선택창은 버린다
+	_queued_relic_drafts.clear()
+	_relic_draft_candidates.clear()
+	if _relic_draft_layer != null:
+		_relic_draft_layer.visible = false
 	if _relic_fanfare != null:
 		_relic_fanfare.stop()
 	if _swarm_alert != null:
@@ -13659,8 +13665,9 @@ func _build_console_menu_modal() -> void:
 		open_play_guide_modal()
 	)
 	_console_menu_play_guide_button.name = "ConsoleMenuPlayGuideButton"
-	left_col.add_child(_create_kit_button_row([_console_menu_intel_button, _console_menu_ending_button], 6))
-	left_col.add_child(_console_menu_play_guide_button)
+	# 일본어의 엔딩 단서 글은 반 칸에서 잘리므로 한 줄을 다 쓴다
+	left_col.add_child(_create_kit_button_row([_console_menu_intel_button, _console_menu_play_guide_button], 6))
+	left_col.add_child(_console_menu_ending_button)
 	_apply_kit_button(_console_menu_intel_button, false, 48.0, 18, &"skull")
 	_apply_kit_button(_console_menu_ending_button, false, 48.0, 18, &"map")
 	_apply_kit_button(_console_menu_play_guide_button, false, 48.0, 18, &"map")
@@ -14753,8 +14760,8 @@ func request_new_game_from_menu() -> bool:
 	if has_save and _game_state != null and is_instance_valid(_game_state) and _game_state.has_method("get_save_metadata"):
 		var meta: Dictionary = _game_state.call("get_save_metadata", save_path) as Dictionary
 		if bool(meta.get("valid", false)):
-			save_line = "기존 저장(%s %d일차)은 다음 자동 저장 시 덮어씁니다." % [str(GameStateScript.get_difficulty_preset(StringName(meta.get("difficulty", &"normal")))["label"]), int(meta.get("day", 1))]
-	_new_game_confirm_body_label.text = save_line if not save_line.is_empty() else ("기존 저장은 다음 자동 저장 시 덮어씁니다." if has_save else "")
+			save_line = _tr("ui.newgame.overwrite", "기존 저장(%s %d일차)은 다음 자동 저장 시 덮어씁니다.", [tr(str(GameStateScript.get_difficulty_preset(StringName(meta.get("difficulty", &"normal")))["label"])), int(meta.get("day", 1))])
+	_new_game_confirm_body_label.text = save_line if not save_line.is_empty() else (_tr("ui.newgame.overwrite_plain", "기존 저장은 다음 자동 저장 시 덮어씁니다.") if has_save else "")
 	_new_game_confirm_body_label.visible = not _new_game_confirm_body_label.text.is_empty()
 	select_new_game_difficulty(&"easy" if _is_first_time_player(save_path) else &"normal")
 	_style_new_game_dialog()
@@ -14786,14 +14793,14 @@ func select_new_game_difficulty(id: StringName) -> void:
 	_new_game_difficulty = GameStateScript.normalize_difficulty(id)
 	var p: Dictionary = GameStateScript.get_difficulty_preset(_new_game_difficulty)
 	_refresh_difficulty_card_visuals()
-	_new_game_difficulty_desc_label.text = "허기·갈증 x%.1f · 추위 x%.1f · 흔적 한도 %d%% · 적 수 x%.1f · 적 체력 x%.2f · 적 공격 x%.2f · 장비 발견 x%.1f (+%d) · 0 AP 전투 HP -%d" % [
+	_new_game_difficulty_desc_label.text = _tr("ui.newgame.difficulty_desc", "허기·갈증 x%.1f · 추위 x%.1f · 흔적 한도 %d%% · 적 수 x%.1f · 적 체력 x%.2f · 적 공격 x%.2f · 장비 발견 x%.1f (+%d) · 0 AP 전투 HP -%d", [
 		int(p["vital_drain_pct"]) / 100.0, int(p["outdoor_drop_pct"]) / 100.0,
 		int(p["traces_limit_pct"]), int(p["enemy_count_pct"]) / 100.0,
 		int(p["enemy_hp_pct"]) / 100.0, int(p["enemy_attack_pct"]) / 100.0,
 		int(p["gear_drop_pct"]) / 100.0, int(p["gear_bonus"]), int(p["zero_ap_hp_penalty"]),
-	]
+	])
 	for stage: Array in p["enemy_growth"]:
-		_new_game_difficulty_desc_label.text += " · %d일차+ x%.2f" % [int(stage[0]), int(stage[1]) / 100.0]
+		_new_game_difficulty_desc_label.text += _tr("ui.newgame.growth", " · %d일차+ x%.2f", [int(stage[0]), int(stage[1]) / 100.0])
 	_refresh_new_game_guide_button()
 
 

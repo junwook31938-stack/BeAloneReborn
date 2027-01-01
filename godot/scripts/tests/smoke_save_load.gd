@@ -2968,22 +2968,22 @@ func _test_spawn_pressure(gs_script: GDScript, hud_script: GDScript, forage_scri
 	var here: Vector2i = Vector2i.ZERO
 
 	# 확률: 기본 30%, 도로 +5%p, 흔적 절반 이상 +5%p, 난이도 배율
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.30), "기본 확률은 30%여야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.25), "기본 확률은 25%여야 함")
 	grid.set_tile_road(here, true)
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.35), "도로는 +5%p여야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.30), "도로는 +5%p여야 함")
 	foraging.traces = 2
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.35), "흔적이 절반 미만이면 그대로여야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.30), "흔적이 절반 미만이면 그대로여야 함")
 	foraging.traces = 3
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.40), "흔적이 절반 이상이면 +5%p여야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.35), "흔적이 절반 이상이면 +5%p여야 함")
 	gs.set_difficulty(&"hardcore")
-	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.40 * 1.05), "난이도 위협 배율을 곱해야 함")
+	assert(is_equal_approx(foraging.get_move_spawn_chance(here, gs), 0.35 * 1.05), "난이도 위협 배율을 곱해야 함")
 	gs.set_difficulty(&"normal")
 
 	# 1일차 금지, 경계값, 하루 1체, 다음 날 다시 가능
 	assert(foraging.try_move_spawn(here, gs, 0.0).is_empty(), "1일차에는 나타나면 안 됨")
 	gs.day = 2
-	assert(foraging.try_move_spawn(here, gs, 0.40).is_empty(), "확률 경계값과 같으면 나타나면 안 됨")
-	var first: Dictionary = foraging.try_move_spawn(here, gs, 0.3999)
+	assert(foraging.try_move_spawn(here, gs, 0.35).is_empty(), "확률 경계값과 같으면 나타나면 안 됨")
+	var first: Dictionary = foraging.try_move_spawn(here, gs, 0.3499)
 	assert(not first.is_empty() and grid.get_hostile_entities().size() == 1, "경계값 바로 아래면 1체가 나타나야 함")
 	var first_dist: int = hex_script.hex_distance(here, first["coord"])
 	assert(first_dist >= 2 and first_dist <= 4 and grid.get_visibility(first["coord"]) != hex_script.VisibilityState.VISIBLE and grid.get_terrain(first["coord"]) == &"forest", "2~4칸 밖 보이지 않는 숲에 나타나야 함")
@@ -4532,9 +4532,9 @@ func _test_record_day_text(gs_script: GDScript, hud_script: GDScript) -> void:
 	assert(gs.save_to_file(TEST_SAVE_PATH)["ok"], "시험 저장 실패")
 	var save_time: String = str(gs.get_save_metadata(TEST_SAVE_PATH)["saved_at"]).substr(11, 8)
 	var windows: Dictionary = {
-		"ko": ["생존 일수: 3 / 70일", "3일차 · 적 보통", "기존 저장: 보통 · 3일차 · 체력 100 · 배낭 0장", "대상 기록: 3일차 · 카드 0장 · " + save_time],
-		"en": ["Days survived: 3 / 70", "Day 3 · Enemies: Medium", "Existing save: Medium · Day 3 · HP 100 · 0 cards", "Save: Day 3 · 0 cards · " + save_time],
-		"ja": ["生存日数: 3 / 70日", "3日目 · 敵 普通", "既存の保存: 普通 · 3日目 · 体力 100 · リュック 0枚", "対象の記録: 3日目 · カード 0枚 · " + save_time],
+		"ko": ["생존 일수: 3 / 70일", "3일차 · 적 보통", "기존 저장(보통 3일차)은 다음 자동 저장 시 덮어씁니다.", "대상 기록: 3일차 · 카드 0장 · " + save_time],
+		"en": ["Days survived: 3 / 70", "Day 3 · Enemies: Medium", "Your save (Medium, day 3) will be overwritten by the next autosave.", "Save: Day 3 · 0 cards · " + save_time],
+		"ja": ["生存日数: 3 / 70日", "3日目 · 敵 普通", "既存のセーブ(普通 3日目)は次の自動セーブで上書きされます。", "対象の記録: 3日目 · カード 0枚 · " + save_time],
 	}
 	for locale: String in windows:
 		hud.set_locale_code(locale)
@@ -5401,7 +5401,7 @@ func _test_gear_balance(gs_script: GDScript, hud_script: GDScript) -> void:
 	var dice_script: GDScript = load("res://scripts/core/dice_combat.gd")
 
 	# 적의 체력·공격은 난이도와 날짜를 따르고, 지도에서 세는 최대 체력도 같다
-	for row: Array in [[&"easy", 5, 0.7, 0.7], [&"normal", 99, 1.06, 1.05], [&"hardcore", 29, 1.08, 1.08], [&"hardcore", 30, 1.18, 1.18], [&"hardcore", 55, 1.3, 1.3]]: # [난이도, 일차, 체력 배율, 공격 배율]
+	for row: Array in [[&"easy", 5, 0.7, 0.7], [&"normal", 99, 1.25, 1.25], [&"hardcore", 29, 1.08, 1.08], [&"hardcore", 30, 1.18, 1.18], [&"hardcore", 55, 1.3, 1.3]]: # [난이도, 일차, 체력 배율, 공격 배율]
 		gs.set_difficulty(row[0])
 		gs.day = row[1]
 		assert(is_equal_approx(gs.get_enemy_stat_multiplier("enemy_hp_pct"), row[2]) and is_equal_approx(gs.get_enemy_stat_multiplier("enemy_attack_pct"), row[3]), "%s %d일차 배율 불일치" % [row[0], row[1]])
@@ -6916,7 +6916,7 @@ func _test_threat_rules(gs_script: GDScript, hud_script: GDScript) -> void:
 	gs.set_difficulty(&"normal")
 	gs.reset_state(false)
 	gs.set_game_mode(gs_script.GAME_MODE_ENDLESS_ENDING)
-	gs.day = 48
+	gs.day = 46
 	gs.outdoor_temp = -20.0
 	gs.advance_day(false)
 	assert(not gs.is_thaw_eve() and gs.outdoor_temp < 0.0, "무한 모드에서는 날씨가 풀리지 않아야 함")

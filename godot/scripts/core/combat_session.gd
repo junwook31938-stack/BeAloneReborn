@@ -798,7 +798,7 @@ func _execute_reroll_action() -> Dictionary:
 	if failed["action"] == ACTION_FLEE:
 		dice_snap = _roll_flee(target_index, failed["spec"], events)
 	else:
-		dice_snap = _roll_player_attack(target, target_index, failed["spec"], events, true)
+		dice_snap = _roll_player_attack(target, target_index, failed["spec"], events, true, false) # 적이 이미 움직였으므로 다음 예고는 저지하지 않는다
 	events[0]["is_reroll"] = true
 	_evaluate_end_state()
 	if not is_finished():
