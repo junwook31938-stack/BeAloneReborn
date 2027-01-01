@@ -183,9 +183,9 @@ func _initialize() -> void:
 	assert(preset_ids.has(&"armored_stalker") and preset_ids.has(&"pack_alpha"), "고위협 적 2종이 등록되어야 함")
 
 	gs.reset_state(false)
-	for filler_i: int in range(39):
+	for filler_i: int in range(19):
 		gs.add_card({"id": "scrap_%d" % filler_i, "tags": ["재료"]}, false)
-	assert(gs.get_card_count() == 39, "39장 세팅 확인")
+	assert(gs.get_card_count() == 19, "19장 세팅 확인")
 
 	var stalker_combat = combat_script.new(
 		{"attack": 33, "defense": 2, "agility": 6},
@@ -206,10 +206,10 @@ func _initialize() -> void:
 	var item_script: GDScript = load("res://scripts/core/foraging_system.gd")
 	assert(stalker_rewards[0]["id"] == "canned_food" and item_script.get_card_effect(stalker_rewards[0]) == item_script.get_item_effect_by_id("canned_food"), "전리품의 회복량은 같은 아이템과 같아야 함")
 
-	# allow_overflow = false(엄격 40장 상한): 39장 -> 1장 추가(40장), 나머지 보상은 skipped_cards로 안전 보류
+	# allow_overflow = false(엄격 20장 상한): 19장 -> 1장 추가(20장), 나머지 보상은 skipped_cards로 안전 보류
 	var stalker_apply: Dictionary = stalker_combat.apply_to_game_state(gs, false)
-	assert(bool(stalker_apply.get("ok", false)), "40장 경계 반영은 크래시 없이 성공해야 함")
-	assert(gs.get_card_count() == 40 and gs.can_move_with_inventory(), "엄격 상한에서는 40장을 넘지 않아야 함")
+	assert(bool(stalker_apply.get("ok", false)), "20장 경계 반영은 크래시 없이 성공해야 함")
+	assert(gs.get_card_count() == 20 and gs.can_move_with_inventory(), "엄격 상한에서는 20장을 넘지 않아야 함")
 	assert((stalker_apply.get("added_cards", []) as Array).size() == 1, "1장은 추가되어야 함")
 	assert((stalker_apply.get("skipped_cards", []) as Array).size() == 3, "상한 초과 보상 3장은 skipped_cards에 기록되어야 함")
 	var stalker_dup: Dictionary = stalker_combat.apply_to_game_state(gs, false)

@@ -34,6 +34,8 @@ func _initialize() -> void:
 	await _test_rules_are_shared()
 	await _test_shortcuts()
 	await _test_badges()
+	await _test_resize_tokens()
+	_test_stack_slots()
 	await _test_effects()
 	_test_first_window()
 	await _test_windows_fit()
@@ -359,6 +361,48 @@ func _test_badges() -> void:
 	_free_board(board)
 	root.size = old_size
 	print("[PASS] 단축키 표식의 순서와 자리")
+
+
+## 창을 좁혔다가 되돌려도 행동력 토큰이 처음 크기로 돌아와야 한다
+func _test_resize_tokens() -> void:
+	var old_size: Vector2i = root.size
+	root.size = Vector2i(1600, 900)
+	var board: Dictionary = _make_board(PC)
+	var hud: SurvivalHud = board["hud"]
+	var sizes: Callable = func() -> Array:
+		return ["forage", "collect_water", "campfire", "overtime"].map(func(id: String) -> Vector2: return (hud._action_rows[id]["token"] as Control).size)
+	for i: int in 3:
+		await process_frame
+	var before: Array = sizes.call()
+	for size: Vector2i in [Vector2i(700, 1300), Vector2i(2560, 1440), Vector2i(600, 900), Vector2i(1600, 900)]:
+		root.size = size
+		for i: int in 4:
+			await process_frame
+	var after: Array = sizes.call()
+	assert(before == after, "창 크기를 바꿨다가 되돌리면 행동력 토큰 크기가 달라짐: %s -> %s" % [before, after])
+	_free_board(board)
+	root.size = old_size
+	print("[PASS] 창 크기를 되돌린 뒤의 행동력 토큰")
+
+
+## 겹친 카드는 가방 한 칸이다
+func _test_stack_slots() -> void:
+	var gs: Node = load("res://scripts/core/game_state.gd").new()
+	gs.reset_state(false)
+	for i: int in 5:
+		gs.add_card({"id": "wild_herb"}, true)
+	assert(gs.get_card_count() == 5 and gs.get_slot_count() == 1, "야생 약초 5장은 1칸")
+	gs.add_card({"id": "wild_herb"}, true)
+	assert(gs.get_slot_count() == 2, "한도를 넘은 1장은 새 칸")
+	for i: int in 18:
+		gs.add_card({"id": "filler_%d" % i}, true)
+	assert(gs.get_slot_count() == 20 and gs.can_move_with_inventory(), "20칸까지는 이동 가능")
+	assert(gs.add_card({"id": "wild_herb"}, false) and gs.get_slot_count() == 20, "겹칠 수 있으면 가득 차도 담긴다")
+	assert(not gs.add_card({"id": "bandage"}, false), "새 칸이 필요하면 담기지 않는다")
+	gs.add_card({"id": "bandage"}, true)
+	assert(gs.is_over_card_limit() and gs.get_slot_count_after([gs.get_card_count() - 1], []) == 20, "빼면 20칸")
+	gs.free()
+	print("[PASS] 겹친 카드는 한 칸")
 
 
 func _test_effects() -> void:

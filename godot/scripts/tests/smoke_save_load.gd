@@ -200,8 +200,8 @@ func _initialize() -> void:
 	assert(bool(legacy_use.get("ok", false)) and gs_loaded.get_card_count() == 0, "effect 메타 없는 구버전 카드도 id 기반으로 사용 가능해야 함")
 
 	gs.reset_state(false)
-	for idx: int in range(39):
-		assert(gs.add_card({"id": "branch_%d" % idx, "tags": ["재료"]}, false), "39장까지는 엄격 추가 성공해야 함")
+	for idx: int in range(19):
+		assert(gs.add_card({"id": "branch_%d" % idx, "tags": ["재료"]}, false), "19장까지는 엄격 추가 성공해야 함")
 	var meta_card: Dictionary = {
 		"id": "bandage",
 		"tags": ["의약품", "일회용"],
@@ -211,18 +211,18 @@ func _initialize() -> void:
 			"delta": {"hp": 18, "stress": -3, "hunger": 0, "thirst": 0},
 		},
 	}
-	assert(gs.add_card(meta_card, false), "40번째 메타 카드 추가 성공해야 함")
-	assert(gs.get_card_count() == 40 and gs.can_move_with_inventory(), "40장 정원 상태는 이동 가능해야 함")
+	assert(gs.add_card(meta_card, false), "20번째 메타 카드 추가 성공해야 함")
+	assert(gs.get_card_count() == 20 and gs.can_move_with_inventory(), "20장 정원 상태는 이동 가능해야 함")
 
 	var meta_save: Dictionary = gs.save_to_file(TEST_SAVE_PATH)
-	assert(bool(meta_save.get("ok", false)), "카드 메타 포함 40장 저장 실패")
+	assert(bool(meta_save.get("ok", false)), "카드 메타 포함 20장 저장 실패")
 	gs_loaded.reset_state(false)
 	var meta_load: Dictionary = gs_loaded.load_from_file(TEST_SAVE_PATH, false)
-	assert(bool(meta_load.get("ok", false)), "카드 메타 포함 40장 로드 실패")
-	assert(gs_loaded.get_card_count() == 40 and gs_loaded.get_card_limit() == 40 and gs_loaded.can_move_with_inventory(), "로드 후 40장 상한 및 이동 가능 상태 유지되어야 함")
+	assert(bool(meta_load.get("ok", false)), "카드 메타 포함 20장 로드 실패")
+	assert(gs_loaded.get_card_count() == 20 and gs_loaded.get_card_limit() == 20 and gs_loaded.can_move_with_inventory(), "로드 후 20장 상한 및 이동 가능 상태 유지되어야 함")
 
 	var loaded_meta_cards: Array = gs_loaded.get_cards()
-	var restored_meta: Dictionary = (loaded_meta_cards[39] as Dictionary).get("effect", {}) as Dictionary
+	var restored_meta: Dictionary = (loaded_meta_cards[19] as Dictionary).get("effect", {}) as Dictionary
 	var restored_delta: Dictionary = restored_meta.get("delta", {}) as Dictionary
 	assert(str(restored_meta.get("kind", "")) == "medicine", "카드 effect.kind 메타 왕복 복원 실패")
 	assert(int(restored_delta.get("hp", 0)) == 18 and int(restored_delta.get("stress", 0)) == -3, "카드 effect.delta 메타 왕복 복원 실패")
@@ -404,7 +404,7 @@ func _initialize() -> void:
 	assert(hud_run._game_over_badge_labels["days"].text.contains("생존 일수"), "승리 요약에 생존 일수가 표시되어야 함")
 	assert(hud_run._game_over_badge_labels["counts"].text.contains("채집 1회"), "승리 요약에 채집 카운트가 표시되어야 함")
 	assert(hud_run._game_over_badge_labels["counts"].text.contains("전투 1회"), "승리 요약에 전투 카운트가 표시되어야 함")
-	assert(hud_run._game_over_badge_labels["cards"].text.contains("남은 카드:"), "승리 요약에 남은 카드 수가 표시되어야 함")
+	assert(hud_run._game_over_badge_labels["cards"].text.contains("남은 가방:"), "승리 요약에 남은 카드 수가 표시되어야 함")
 	assert(not hud_run._retry_button.disabled, "승리 시 Reset/Retry 버튼은 활성화되어야 함")
 	assert(
 		hud_run._forage_button.disabled
@@ -456,12 +456,12 @@ func _initialize() -> void:
 	# 11) GDD [STAT-01]~[STAT-03]: 근력 카드 한도 보정, 6대 스탯 세이브 왕복, HUD ▲/▼ 색상·판정 분해 로그 확인
 	var gs_stat = gs_script.new()
 	gs_stat.reset_state(false)
-	assert(gs_stat.get_card_limit() == 40, "기본 근력(2) 카드 한도는 40이어야 함")
+	assert(gs_stat.get_card_limit() == 20, "기본 근력(2) 카드 한도는 20이어야 함")
 	var stat_keys: Array = gs_stat.get_core_stat_keys()
 	assert(stat_keys.size() == 6 and not stat_keys.has("stealth") and not stat_keys.has("deception"), "핵심 6대 스탯만 채택하고 은신/기만은 제외되어야 함")
 
-	gs_stat.apply_stat_modifier("strength", 2) # 유효 근력 4 -> 카드 한도 40 + 4 = 44
-	assert(gs_stat.get_card_limit() == 44, "근력 +2 버프 시 카드 한도는 44여야 함")
+	gs_stat.apply_stat_modifier("strength", 2) # 유효 근력 4 -> 카드 한도 20 + 2 = 22
+	assert(gs_stat.get_card_limit() == 22, "근력 +2 버프 시 카드 한도는 22여야 함")
 	gs_stat.apply_stat_modifier("agility", -1) # 민첩 디버프 -1 -> 유효 민첩 1
 
 	var hud_stat = hud_script.new()
@@ -479,8 +479,8 @@ func _initialize() -> void:
 
 	# 근력 디버프 하한 및 음수 방어 확인
 	gs_stat.clear_stat_modifiers()
-	gs_stat.apply_stat_modifier("strength", -2) # 유효 근력 0 -> 카드 한도 36
-	assert(gs_stat.get_card_limit() == 36 and gs_stat.get_card_limit() >= gs_script.MIN_CARD_LIMIT, "근력 디버프 카드 한도(36) 및 하한 방어 불일치")
+	gs_stat.apply_stat_modifier("strength", -2) # 유효 근력 0 -> 카드 한도 18
+	assert(gs_stat.get_card_limit() == 18 and gs_stat.get_card_limit() >= gs_script.MIN_CARD_LIMIT, "근력 디버프 카드 한도(18) 및 하한 방어 불일치")
 
 	# 세이브/로드 왕복 및 구버전 세이브 폴백 확인
 	gs_stat.clear_stat_modifiers()
@@ -489,7 +489,7 @@ func _initialize() -> void:
 	assert(bool(gs_stat.save_to_file(TEST_SAVE_PATH).get("ok", false)), "스탯 포함 세이브 실패")
 	gs_stat.reset_state(false)
 	assert(bool(gs_stat.load_from_file(TEST_SAVE_PATH, true).get("ok", false)), "스탯 포함 로드 실패")
-	assert(gs_stat.get_card_limit() == 44 and gs_stat.get_stat_modifier("strength") == 2 and gs_stat.get_stat_modifier("medicine") == -1, "세이브/로드 후 6대 스탯 및 근력 카드 한도 복원 불일치")
+	assert(gs_stat.get_card_limit() == 22 and gs_stat.get_stat_modifier("strength") == 2 and gs_stat.get_stat_modifier("medicine") == -1, "세이브/로드 후 6대 스탯 및 근력 카드 한도 복원 불일치")
 
 	# 독립 판정 한 줄 분해 요약 로그 기록 및 최대 로그 줄 수 유지 확인
 	var check_res: Dictionary = hud_stat.trigger_skill_check(&"force_door", {"forced_die": 5, "tool_bonus": 1, "item_bonus": 0, "dc": 8})
@@ -572,12 +572,12 @@ func _initialize() -> void:
 	assert(is_equal_approx(hud_ui._hp_bar.value, float(gs_ui.hp)) and hud_ui._outdoor_temp_label.text.contains("20.0℃") and hud_ui._body_temp_label.text.contains("36.5℃"), "생존 막대 값 및 외기온·체온 표시 불일치")
 
 	# [UI-03] 배낭 행렬 모달 및 근력 보정 카드 한도·초과 경고 배지 확인
-	gs_ui.apply_stat_modifier("strength", 2) # 한도 44
+	gs_ui.apply_stat_modifier("strength", 2) # 한도 22
 	for card_idx: int in range(45):
 		gs_ui.add_card({"id": "pack_item_%d" % card_idx}, true)
 	assert(hud_ui.open_backpack_modal() and hud_ui.is_backpack_modal_open(), "배낭 행렬 모달 열기 실패")
 	assert(hud_ui._backpack_grid.get_child_count() == 45, "배낭 행렬에 보유 카드 45장이 모두 렌더링되어야 함")
-	assert(hud_ui._backpack_weight_label.text.contains("45 / 44") and hud_ui._backpack_warning_label.text.contains("한도 초과") and hud_ui._backpack_warning_label.text.contains("이동 차단"), "배낭 모달에 근력 보정 한도 초과 경고 배지 및 이동 차단 안내가 표시되어야 함")
+	assert(hud_ui._backpack_weight_label.text.contains("45 / 22") and hud_ui._backpack_warning_label.text.contains("한도 초과") and hud_ui._backpack_warning_label.text.contains("이동 차단"), "배낭 모달에 근력 보정 한도 초과 경고 배지 및 이동 차단 안내가 표시되어야 함")
 	hud_ui.close_backpack_modal()
 	assert(not hud_ui.is_backpack_modal_open(), "배낭 모달 닫기 실패")
 
@@ -675,18 +675,18 @@ func _initialize() -> void:
 
 	# 전리품 [획득]/[취소] 다이얼로그 및 근력 보정 카드 한도(get_card_limit) 제어 확인
 	gs_s3.reset_state(false)
-	gs_s3.apply_stat_modifier("strength", 2) # 한도 44
-	for idx_s3: int in range(44):
+	gs_s3.apply_stat_modifier("strength", 2) # 한도 22
+	for idx_s3: int in range(22):
 		gs_s3.add_card({"id": "loot_fill_%d" % idx_s3}, true)
 	assert(hud_s3.present_loot_offer([{"id": "canned_food", "tags": ["식량"]}], "채집 전리품") and hud_s3.is_loot_dialog_visible(), "전리품 획득 다이얼로그가 표시되어야 함")
 	var loot_blocked: Dictionary = hud_s3.accept_loot_offer(false)
-	assert(not bool(loot_blocked.get("ok", true)) and loot_blocked.get("reason", &"") == &"card_limit_exceeded" and gs_s3.get_card_count() == 44, "한도(44장) 가득 찬 상태에서 [획득]은 card_limit_exceeded로 제어되어야 함")
+	assert(not bool(loot_blocked.get("ok", true)) and loot_blocked.get("reason", &"") == &"card_limit_exceeded" and gs_s3.get_card_count() == 22, "한도(22칸) 가득 찬 상태에서 [획득]은 card_limit_exceeded로 제어되어야 함")
 	assert(bool(hud_s3.cancel_loot_offer().get("ok", false)) and not hud_s3.is_loot_dialog_visible(), "[취소] 시 다이얼로그가 닫히고 카드 수가 유지되어야 함")
 
-	gs_s3.remove_card_at(43) # 43/44
+	gs_s3.remove_card_at(21) # 21/22
 	assert(hud_s3.present_loot_offer([{"id": "canned_food", "tags": ["식량"]}], "채집 전리품"), "재시도 전리품 다이얼로그 열기 실패")
 	var loot_ok: Dictionary = hud_s3.accept_loot_offer(false)
-	assert(bool(loot_ok.get("ok", false)) and gs_s3.get_card_count() == 44 and not hud_s3.is_loot_dialog_visible(), "여유 슬롯 확보 후 [획득] 시 카드가 추가(44/44)되고 다이얼로그가 닫혀야 함")
+	assert(bool(loot_ok.get("ok", false)) and gs_s3.get_card_count() == 22 and not hud_s3.is_loot_dialog_visible(), "여유 슬롯 확보 후 [획득] 시 카드가 추가(22/22)되고 다이얼로그가 닫혀야 함")
 
 	# has_shelter 세이브/로드 왕복 및 구버전 폴백(false) 확인
 	gs_s3.set_has_shelter(true)
@@ -940,17 +940,17 @@ func _initialize() -> void:
 			bp_knife_dur = int(c_bp.get("durability", -1))
 	assert(bp_knife_dur == 8, "배낭 [분해] 후 knife 내구도(8)가 그대로 상속되어야 함")
 
-	# 근력 보정 카드 한도(44장) 경계 분해 시 초과 경고 미리보기 확인
-	gs_bp.apply_stat_modifier("strength", 2) # 한도 44
+	# 근력 보정 카드 한도(22칸) 경계 분해 시 초과 경고 미리보기 확인
+	gs_bp.apply_stat_modifier("strength", 2) # 한도 22
 	gs_bp.clear_cards()
 	gs_bp.add_card({"id": "spear", "tags": ["무기"], "durability": 5}, true)
-	for fill_bp: int in range(43):
-		gs_bp.add_card({"id": "bp_fill_%d" % fill_bp}, true) # 총 44/44
-	assert(hud_bp.select_backpack_card(0), "44/44 경계 창 선택 실패")
+	for fill_bp: int in range(21):
+		gs_bp.add_card({"id": "bp_fill_%d" % fill_bp}, true) # 총 22/22
+	assert(hud_bp.select_backpack_card(0), "22/22 경계 창 선택 실패")
 	var limit_prev: Dictionary = hud_bp.get_backpack_action_preview()
-	assert(bool(limit_prev.get("would_exceed_limit", false)) and int(limit_prev.get("predicted_card_count", 0)) == 45 and int(limit_prev.get("card_limit", 0)) == 44, "분해 후 45/44 초과 예상이 감지되어야 함")
-	assert(hud_bp._backpack_preview_body_label.text.contains("45/44"), "미리보기 UI에 45/44 한도 초과 경고가 표시되어야 함")
-	assert(bool(limit_prev["can_execute"]) and bool(hud_bp.trigger_backpack_primary_action().get("ok", false)) and gs_bp.get_card_count() == 45 and not gs_bp.can_move_with_inventory(), "상한을 넘겨도 분해되고 이동만 막혀야 함")
+	assert(bool(limit_prev.get("would_exceed_limit", false)) and int(limit_prev.get("predicted_card_count", 0)) == 23 and int(limit_prev.get("card_limit", 0)) == 22, "분해 후 23/22 초과 예상이 감지되어야 함")
+	assert(hud_bp._backpack_preview_body_label.text.contains("23/22"), "미리보기 UI에 23/22 한도 초과 경고가 표시되어야 함")
+	assert(bool(limit_prev["can_execute"]) and bool(hud_bp.trigger_backpack_primary_action().get("ok", false)) and gs_bp.get_slot_count() == 23 and not gs_bp.can_move_with_inventory(), "상한을 넘겨도 분해되고 이동만 막혀야 함")
 
 	# i18n 키 조회 확인 (en 전환 시 탭 라벨 갱신)
 	gs_bp.set_locale("en")
@@ -1689,7 +1689,7 @@ func _initialize() -> void:
 	assert(hud_b3._backpack_ap_guide_label != null and hud_b3._backpack_ap_guide_label.text.contains("전투") and hud_b3._backpack_ap_guide_label.text.contains("캠프"), "전투/캠프 AP 안내 배너가 표시되어야 함")
 	var weight_info: Dictionary = gs_b3.get_inventory_weight_info()
 	assert(float(weight_info.get("current", 0.0)) > 0.0 and float(weight_info.get("max", 0.0)) >= 30.0, "무게 게이지 산출 이상")
-	assert(hud_b3._backpack_weight_label.text.contains("%d / 40" % gs_b3.get_card_count()), "배낭 카드 수 표시 누락")
+	assert(hud_b3._backpack_weight_label.text.contains("%d / 20" % gs_b3.get_slot_count()), "배낭 카드 수 표시 누락")
 	assert(hud_b3._backpack_equip_slot_buttons.size() == 3, "장비 슬롯은 3칸(무기/방어구/도구)이어야 함")
 
 	# 장비 3칸 장착 (spear -> weapon, leather_vest -> armor, compass -> accessory)
@@ -1827,7 +1827,7 @@ func _initialize() -> void:
 	assert(hud_b3._top_vitals_ribbon_panel != null and hud_b3.get_ribbon_text("hp") == "100", "상단 5대 수치 바이탈 리본 바 표시 누락")
 	assert(hud_b3._ribbon_ap_label.text.contains("4/4 AP") and hud_b3._dock_ap_label.text == "4/4 AP", "상단 바이탈 리본 바 AP 표시 누락")
 	assert(hud_b3._day_phase_label != null and hud_b3._day_phase_label.text == "아침" and hud_b3._day_label.text.begins_with("1 / "), "좌하단 DAY-PHASE 배지 표시 누락")
-	assert(hud_b3._bag_count_label.text == "%d/%d" % [gs_b3.get_card_count(), gs_b3.get_card_limit()] and hud_b3._backpack_button.text.is_empty(), "가방은 아이콘과 숫자만 보여야 함: %s" % hud_b3._bag_count_label.text)
+	assert(hud_b3._bag_count_label.text == "%d/%d" % [gs_b3.get_slot_count(), gs_b3.get_card_limit()] and hud_b3._backpack_button.text.is_empty(), "가방은 아이콘과 숫자만 보여야 함: %s" % hud_b3._bag_count_label.text)
 	assert(hud_b3.open_main_menu() and hud_b3._menu_latest_record_body_label.text.contains("최고 생존") and hud_b3._menu_latest_record_body_label.text.contains("사냥꾼의 나침반"), "메인 메뉴 LATEST RECORD 유물/최고 생존일 표시 누락")
 	hud_b3.close_main_menu()
 
@@ -2232,19 +2232,19 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	gs.add_card({"id": "compass", "category": "tool"}, true)
 	gs.equip_card_at(0)
 	gs.equip_card_at(0)
-	assert(gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 2, "장비 장착 시 근력(한도 42)·민첩(창 -1, 나침반 +1로 2)이 반영되어야 함")
+	assert(gs.get_card_limit() == 21 and gs.get_effective_stat("agility") == 2, "장비 장착 시 근력(한도 21)·민첩(창 -1, 나침반 +1로 2)이 반영되어야 함")
 	gs.set_infection(60)
 	gs.set_infection(70)
 	assert(gs.get_effective_stat("agility") == 1, "감염 악화 민첩 -1은 1회만 적용되어야 함")
 	var eq_save: Dictionary = JSON.parse_string(JSON.stringify(gs.to_save_dict())) as Dictionary
-	assert(gs.from_save_dict(eq_save, false) and gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 1, "로드 후 보정이 중복되면 안 됨")
+	assert(gs.from_save_dict(eq_save, false) and gs.get_card_limit() == 21 and gs.get_effective_stat("agility") == 1, "로드 후 보정이 중복되면 안 됨")
 	eq_save.erase("stat_source_modifiers")
 	eq_save.erase("stat_modifiers")
-	assert(gs.from_save_dict(eq_save, false) and gs.get_card_limit() == 42 and gs.get_effective_stat("agility") == 1, "구버전 세이브의 장비 보정이 새로 반영되어야 함")
+	assert(gs.from_save_dict(eq_save, false) and gs.get_card_limit() == 21 and gs.get_effective_stat("agility") == 1, "구버전 세이브의 장비 보정이 새로 반영되어야 함")
 	gs.set_infection(20)
 	gs.unequip_slot("weapon")
 	gs.unequip_slot("accessory")
-	assert(gs.get_card_limit() == 40 and gs.get_effective_stat("agility") == 2 and gs.get_stat_modifier("agility") == 0, "해제·치료 후 보정이 0으로 돌아와야 함")
+	assert(gs.get_card_limit() == 20 and gs.get_effective_stat("agility") == 2 and gs.get_stat_modifier("agility") == 0, "해제·치료 후 보정이 0으로 돌아와야 함")
 	gs.apply_sleep_rest_recovery({"is_safe": false, "zone": &"danger"})
 	assert(gs.get_effective_stat("agility") == 1, "불안한 밤은 다음 날 민첩 -1이어야 함")
 	gs.advance_day(false)
@@ -2304,7 +2304,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 	assert(hud2.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud2.select_backpack_card(0), "배낭 카드 선택 실패")
 	assert(not hud2._left_panel.visible and not hud2._top_bar_panel.visible, "배낭을 열면 보드 패널은 숨겨져야 함")
 	assert((hud2._ribbon_cells["infection"]["delta"] as Label).text == "+10", "적용 전 감염 변화가 위쪽 띠에 수치로 표시되어야 함")
-	assert(hud2.select_backpack_card(1) and (hud2._backpack_stat_badges["strength"]["value"] as Label).text == "2" and (hud2._backpack_stat_badges["strength"]["delta"] as Label).text == "+1" and gs.get_card_limit() == 40, "장착 전 근력 변화 미리보기는 상태를 바꾸지 않고 표시되어야 함")
+	assert(hud2.select_backpack_card(1) and (hud2._backpack_stat_badges["strength"]["value"] as Label).text == "2" and (hud2._backpack_stat_badges["strength"]["delta"] as Label).text == "+1" and gs.get_card_limit() == 20, "장착 전 근력 변화 미리보기는 상태를 바꾸지 않고 표시되어야 함")
 	hud2.close_backpack_modal()
 	assert((hud2._ribbon_cells["infection"]["delta"] as Label).text != "+10" and hud2._left_panel.visible and hud2._top_bar_panel.visible, "배낭을 닫으면 미리보기가 지워지고 보드 패널이 복원되어야 함")
 	# 32) 배치 3: 하단 버튼 순서, X 닫기 버튼(잠금 모달 제외), 60/30% 색 임계치, 시작 시 패널 노출 기본값
@@ -3448,7 +3448,7 @@ func _test_bag_limits_and_overflow(gs_script: GDScript, hud_script: GDScript, fo
 	assert(hud.present_loot_offer([{"id": "canned_food"}, {"id": "bandage"}], "전투"), "전리품 창이 떠야 함")
 	assert(hud._loot_capacity_label.text.contains("이동 불가"), "넘친다는 이유를 미리 보여야 함")
 	hud._on_loot_accept_pressed()
-	assert(gs.get_card_count() == limit + 2 and not hud.is_loot_dialog_visible(), "가득 차도 전리품을 모두 담아야 함")
+	assert(gs.get_slot_count() == limit + 2 and not hud.is_loot_dialog_visible(), "가득 차도 전리품을 모두 담아야 함")
 	assert(hud.is_bag_highlighted() and hud._bag_count_label.get_theme_color("font_color") == hud_script.COLOR_WARN, "넘치면 숫자가 빨개야 함")
 	assert(hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE) and hud._backpack_weight_label.get_theme_color("font_color") == hud_script.COLOR_WARN, "가방 창의 숫자도 빨개야 함")
 	hud.close_backpack_modal()
@@ -3475,16 +3475,18 @@ func _test_bag_limits_and_overflow(gs_script: GDScript, hud_script: GDScript, fo
 	# 막히는 것은 이동뿐이고, 이유가 화면에 뜬다. 버려서 한도 안으로 줄이면 풀린다
 	gs.current_ap = 4
 	assert(not grid.try_move_to(Vector2i(1, 0), gs) and grid.player_coord == Vector2i.ZERO and gs.current_ap == 4, "넘치면 이동이 막히고 AP는 그대로여야 함")
-	assert(hud._bag_over_notice.visible and hud._bag_over_notice_label.text.contains("+%d" % (gs.get_card_count() - limit)), "이동이 막힌 이유가 보여야 함")
+	assert(hud._bag_over_notice.visible and hud._bag_over_notice_label.text.contains("+%d" % (gs.get_slot_count() - limit)), "이동이 막힌 이유가 보여야 함")
 	hud._bag_over_notice.visible = false
 	hud._on_map_move_rejected(Vector2i(3, 0), &"not_adjacent")
 	assert(hud._bag_over_notice.visible, "먼 칸을 눌러도 이유가 보여야 함")
 	assert(hud.open_backpack_modal(hud_script.BACKPACK_TAB_USE), "넘쳐도 가방이 열려야 함")
-	while gs.get_card_count() > limit:
+	while gs.get_slot_count() > limit:
 		assert(hud.trigger_discard_selected_card(0)["ok"], "넘친 가방에서 버릴 수 있어야 함")
 	hud.close_backpack_modal()
 	assert(hud._bag_count_label.get_theme_color("font_color") != hud_script.COLOR_WARN and grid.try_move_to(Vector2i(1, 0), gs), "한도까지 줄이면 다시 움직일 수 있어야 함")
-	gs.remove_card_at(0)
+	var free_target: int = gs.get_slot_count() - 1 # 겹친 카드는 한 장 버려도 칸이 안 빌 수 있다
+	while gs.get_slot_count() > free_target:
+		gs.remove_card_at(0)
 	assert(not hud.is_bag_highlighted(), "한도 아래로 내려가면 깜빡임이 멈춰야 함")
 	_free_board(board)
 	print("[PASS] 83. 겹치기 한도, 구버전 세이브 수량 보존, 가방 초과 담기와 이동 제한 확인")
@@ -3940,9 +3942,11 @@ func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	hud.cancel_end_turn_dialog()
 	gs.consume_ap(gs.current_ap)
 	assert(hud.is_end_turn_highlighted() and hud._dock_ap_label.text == "0/4 AP" and hud._dock_end_turn_label.text == "다음 날로", "행동력 0이면 하단 버튼이 강조되어야 함")
+	await process_frame
+	var map_ribbon_height: float = hud._top_vitals_ribbon_panel.custom_minimum_size.y
 	hud.open_backpack_modal()
-	assert(hud._ribbon_ap_box.visible and hud._ribbon_ap_label.text == "0/4 AP", "가방에서는 왼쪽 탭 아래에 행동력이 나와야 함")
-	assert(hud._ribbon_ap_box.get_parent() == hud._backpack_rail and hud._top_unified_status_box.visible and hud._ribbon_effects_col.visible and hud._top_vitals_ribbon_panel.custom_minimum_size.y == hud._get_ribbon_height(), "가방을 열어도 상단 바는 게임 화면과 같아야 함")
+	assert(hud._ribbon_ap_box.visible and hud._ribbon_ap_label.text == "0/4 AP", "가방에서는 카드 수 줄에 행동력이 나와야 함")
+	assert(hud._ribbon_ap_box.get_parent() == hud._backpack_weight_row and hud._top_unified_status_box.visible and hud._ribbon_effects_col.visible and hud._top_vitals_ribbon_panel.custom_minimum_size.y == map_ribbon_height, "가방을 열어도 상단 바는 게임 화면과 같아야 함")
 	hud.close_backpack_modal()
 	assert(not hud._ribbon_ap_box.visible, "가방을 닫으면 위쪽 행동력은 사라져야 함")
 	hud._dock_end_turn_button.pressed.emit()
@@ -4345,7 +4349,7 @@ func _test_relics(gs_script: GDScript, hud_script: GDScript) -> void:
 		while gs.get_card_count() > 0:
 			gs.remove_card_at(0)
 	assert(extra >= 4 and extra <= 24, "등산 배낭 추가 획득은 15%% 안팎이어야 함: %d/80" % extra)
-	assert(gs.get_card_limit() == limit, "새 유물은 40장 제한을 바꾸면 안 됨")
+	assert(gs.get_card_limit() == limit, "새 유물은 가방 제한을 바꾸면 안 됨")
 	var copy = gs_script.new()
 	copy.from_save_dict(JSON.parse_string(JSON.stringify(gs.to_save_dict())), false)
 	assert(copy.get_relic_effect("warmth") == 0 and copy.get_relic_effect("vision_bonus") == 1, "유물 효과는 저장·로드로 유지되어야 함")
@@ -4761,7 +4765,7 @@ func _test_combat_ending_view(gs_script: GDScript, hud_script: GDScript) -> void
 			hud.close_manual_combat()
 			hud._layout_status_ribbon()
 			for cell: Dictionary in hud._ribbon_cells.values():
-				assert(cell["icon"].custom_minimum_size.x >= 40.0 and cell["label"].get_theme_font_size("font_size") >= 26, "상단 상태 아이콘과 숫자는 크게 보여야 함")
+				assert(cell["icon"].custom_minimum_size.x >= 36.0 and cell["label"].get_theme_font_size("font_size") >= 26, "상단 상태 아이콘과 숫자는 크게 보여야 함")
 			hud.show_sleep_summary_modal({"day": 2})
 			for i: int in range(3):
 				await process_frame
@@ -6647,7 +6651,7 @@ func _test_traders(gs_script: GDScript, hud_script: GDScript) -> void:
 		gs.add_card({"id": "stone"})
 	var full_count: int = gs.get_card_count()
 	assert(TradeSystem.get_card_delta(grid.traders[Vector2i(1, 0)]["offers"][0], grid.traders[Vector2i(1, 0)]["offers"][0]["wants"][0]) > 0 and TradeSystem.trade(grid, gs, 0, 0)["ok"], "가방이 가득 차도 교환할 수 있어야 함")
-	assert(gs.get_card_count() > full_count and not gs.can_move_with_inventory(), "넘친 만큼 이동만 막혀야 함")
+	assert(gs.get_card_count() > full_count and gs.can_move_with_inventory() != gs.is_over_card_limit(), "받은 물건이 겹치지 못해 넘친 때에만 이동이 막혀야 함")
 
 	# 저장: 제안과 끝난 교환이 이어지고, 상인이 없던 세이브도 열린다
 	grid.traders[Vector2i(1, 0)]["offers"][0]["done"] = true

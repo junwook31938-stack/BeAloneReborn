@@ -1,6 +1,6 @@
 extends RefCounted
-## 가방에서 같은 물건을 한 카드(xN)에 겹쳐 담는 한도. 넘으면 새 카드로 나뉜다.
-## 겹치기는 화면에서 묶어 보여 주는 규칙이다. 저장에는 물건이 한 개씩 따로 들어 있어 수량은 바뀌지 않는다.
+## 가방에서 같은 물건을 한 칸(xN)에 겹쳐 담는 한도. 넘으면 새 칸을 쓴다.
+## 가방 한도는 칸 수로 센다. 저장에는 물건이 한 개씩 따로 들어 있어 수량은 바뀌지 않는다.
 ## 작고 가벼운 것은 많이, 부피가 크거나 손에 드는 장비는 적게 겹친다.
 
 const DEFAULT_LIMIT: int = 5
@@ -29,3 +29,49 @@ const LIMITS: Dictionary = {
 
 static func get_limit(item_id: String) -> int:
 	return int(LIMITS.get(item_id.strip_edges().to_lower(), DEFAULT_LIMIT))
+
+
+## 같은 키인 카드끼리만 겹친다. 남은 내구도가 다르면 따로 둔다.
+static func stack_key(card: Dictionary) -> String:
+	var key: String = str(card.get("id", "?")).strip_edges()
+	if card.has("durability"):
+		key += "|d:%d" % int(card.get("durability", 0))
+	return key
+
+
+## 이 카드들이 차지하는 가방 칸 수
+static func count_slots(cards: Array) -> int:
+	return cards.size() - _find_stacked(cards).size()
+
+
+## 한도를 넘는 칸에 들어 있는 카드의 위치(먼저 얻은 것부터 칸을 채운다). 위치를 키로 돌려준다.
+static func over_limit_indices(cards: Array, slot_limit: int) -> Dictionary:
+	var over: Dictionary = {}
+	var slot_of: Dictionary = {} # 키 -> [채우는 중인 칸 번호, 담은 수]
+	var used: int = 0
+	for i: int in range(cards.size()):
+		var key: String = stack_key(cards[i])
+		var slot: Array = slot_of.get(key, [])
+		if slot.is_empty() or int(slot[1]) >= get_limit(str(cards[i].get("id", ""))):
+			slot = [used, 0]
+			slot_of[key] = slot
+			used += 1
+		slot[1] = int(slot[1]) + 1
+		if int(slot[0]) >= slot_limit:
+			over[i] = true
+	return over
+
+
+## 이미 있는 칸에 겹쳐 들어가 칸을 새로 쓰지 않는 카드의 위치
+static func _find_stacked(cards: Array) -> Array[int]:
+	var stacked: Array[int] = []
+	var filled: Dictionary = {} # 키 -> 마지막 칸에 담은 수
+	for i: int in range(cards.size()):
+		var key: String = stack_key(cards[i])
+		var count: int = int(filled.get(key, 0))
+		if count > 0 and count < get_limit(str(cards[i].get("id", ""))):
+			stacked.append(i)
+			filled[key] = count + 1
+		else:
+			filled[key] = 1
+	return stacked
