@@ -1666,7 +1666,7 @@ func trigger_forage() -> Dictionary:
 
 	# 방금 두 번째로 뒤진 칸은 다음부터 절반 남짓만 나오므로 한 번 알려 준다
 	if int(res.get("visit_count", 0)) == 2:
-		_append_log("채집", _tr("ui.forage.picked_clean"), COLOR_CAUTION)
+		_append_log("채집", _tr("ui.forage.running_low"), COLOR_CAUTION)
 	if int(res.get("infection_added", 0)) > 0:
 		_append_log("감염", "시설 수색으로 감염 +%d" % int(res["infection_added"]), COLOR_CAUTION)
 	if not (res.get("extra_card", {}) as Dictionary).is_empty():
