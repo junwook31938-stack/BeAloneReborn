@@ -2300,6 +2300,50 @@ func get_compass_pins() -> Array[Dictionary]:
 	return out
 
 
+## 시야 밖(안개 속)에서 플레이어 주변으로 다가오거나 근접 잠복 중인 맵 적의 방위별 기척을 돌려준다 (O(R^2)).
+## 이미 시야에 보이는 적과 이벤트 전용 적은 제외하며, 같은 6방위의 적은 하나로 합산한다.
+func get_approaching_enemy_cues(max_range: int = 4) -> Array[Dictionary]:
+	var by_dir: Dictionary = {}
+	for dq: int in range(-max_range, max_range + 1):
+		var dr_min: int = maxi(-max_range, -dq - max_range)
+		var dr_max: int = mini(max_range, -dq + max_range)
+		for dr: int in range(dr_min, dr_max + 1):
+			if dq == 0 and dr == 0:
+				continue
+			var coord := Vector2i(player_coord.x + dq, player_coord.y + dr)
+			if not _tiles.has(coord) or get_visibility(coord) == VisibilityState.VISIBLE:
+				continue
+			var ent: Dictionary = get_hostile_entity_at(coord)
+			if ent.is_empty():
+				continue
+			var dist: int = hex_distance(player_coord, coord)
+			var members: Array[Dictionary] = get_entity_members(ent)
+			var is_chasing: bool = ent.get("last_seen_coord") == player_coord \
+				or members.any(func(m: Dictionary) -> bool: return bool(m.get("horde", false)) or bool(m.get("hunting", false)))
+			if not is_chasing and dist > 3:
+				continue
+			var dir_idx: int = _get_hex_dir_index(player_coord, coord)
+			if not by_dir.has(dir_idx):
+				by_dir[dir_idx] = {
+					"dir_index": dir_idx,
+					"count": 0,
+					"min_dist": dist,
+					"is_chasing": false,
+					"is_urgent": false,
+				}
+			var cue: Dictionary = by_dir[dir_idx] as Dictionary
+			cue["count"] = int(cue["count"]) + maxi(1, members.size())
+			cue["min_dist"] = mini(int(cue["min_dist"]), dist)
+			cue["is_chasing"] = bool(cue["is_chasing"]) or is_chasing
+			cue["is_urgent"] = bool(cue["is_urgent"]) or dist <= 2 or is_chasing
+	var keys: Array = by_dir.keys()
+	keys.sort()
+	var out: Array[Dictionary] = []
+	for k: Variant in keys:
+		out.append(by_dir[k] as Dictionary)
+	return out
+
+
 static func _get_hex_dir_index(from_coord: Vector2i, to_coord: Vector2i) -> int:
 	var aim: Vector2 = axial_to_pixel(to_coord - from_coord, 1.0)
 	var best_idx: int = 0

@@ -844,6 +844,21 @@ func _initialize() -> void:
         assert(near_sites >= 3 and has_water and has_lab, "시작 지점 둘레가 비어 있음: 시드 %d 들를 곳 %d 물 %s 연구소 %s" % [spread_seed, near_sites, has_water, has_lab])
     assert(spread_sites * 100 > spread_tiles * 14 and spread_sites * 100 < spread_tiles * 25, "시설·이벤트 밀도 오류: %d/%d" % [spread_sites, spread_tiles])
     spread_gs.free()
+    # 시야 밖 다가오는 적 방향 기척(get_approaching_enemy_cues) 검증
+    var cue_grid = hex_script.new()
+    for dq: int in range(-5, 6):
+        for dr: int in range(-5, 6):
+            if hex_script.hex_distance(Vector2i.ZERO, Vector2i(dq, dr)) <= 5:
+                cue_grid.set_tile(Vector2i(dq, dr), &"plain", hex_script.VisibilityState.EXPLORED)
+    cue_grid.player_coord = Vector2i.ZERO
+    cue_grid.update_visibility(2)
+    cue_grid.set_tile_entity(Vector2i(1, 0), &"zombie", "좀비", "낮음") # 시야 안 -> 제외
+    cue_grid.set_tile_entity(Vector2i(3, 0), &"zombie", "좀비", "낮음") # 시야 밖 거리 3 동쪽 -> 포함
+    cue_grid.set_tile_entity(Vector2i(4, 0), &"zombie", "좀비", "낮음")
+    cue_grid.set_entity_target(Vector2i(4, 0), Vector2i.ZERO) # 같은 동쪽 추적 중 -> 동쪽 count 합산(2)
+    cue_grid.set_tile_entity(Vector2i(-5, 0), &"zombie", "좀비", "낮음") # 거리 5 -> 제외
+    var cues: Array[Dictionary] = cue_grid.get_approaching_enemy_cues(4)
+    assert(cues.size() == 1 and int(cues[0]["count"]) == 2 and int(cues[0]["min_dist"]) == 3 and bool(cues[0]["is_urgent"]), "시야 밖 접근 적 기척 방위·합산 불일치: %s" % [cues])
     print("[PASS] 시설·이벤트 지형 적합성 확인: %s" % [site_counts])
     print("[PASS] 특수 타일 11종 배치·발견 정신력·방향 힌트 확인")
     print("[PASS] 캠프파이어 타일 직렬화 및 일차·흔적 기반 동적 적 스폰 확인")
