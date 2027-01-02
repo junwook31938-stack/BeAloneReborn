@@ -148,6 +148,7 @@ const EVENT_ART_WIDTH_RATIO: float = 0.5 # 이벤트 창 그림의 화면 대비
 const EVENT_ART_HEIGHT_RATIO: float = 0.5
 const EVENT_ART_LONG_TEXT_CUT: float = 0.06 # 설명에 사정이 한 줄 더 붙으면 그림을 조금 줄여 자리를 낸다
 const EVENT_ART_MANY_RATIO: float = 0.33 # 선택지가 넷 이상이면 그림을 줄여 선택지 칸을 넓힌다
+const EVENT_ART_MIN_WIDTH: float = 240.0 # 선택지가 넘칠 때 그림을 줄이는 한계
 const EVENT_CHOICE_MIN_HEIGHT: float = 50.0
 const EVENT_DISABLED_ALPHA: float = 0.45
 const EVENT_RESULT_ITEM_ICON: float = 56.0
@@ -537,6 +538,8 @@ var _event_hint_text: String = ""
 var _event_art_frame: PanelContainer = null
 var _event_body: BoxContainer = null
 var _event_text_column: VBoxContainer = null
+var _event_desc_scroll: ScrollContainer = null # 설명이 길면 여기만 밀어 본다
+var _event_choice_scroll: ScrollContainer = null # 선택지가 화면보다 많을 때만 밀린다
 var _popup_body: BoxContainer = null
 var _popup_art_frame: PanelContainer = null
 var _popup_text_column: VBoxContainer = null
@@ -8101,17 +8104,31 @@ func _build_right_control_panel() -> void:
 	var event_vbox: VBoxContainer = VBoxContainer.new()
 	event_vbox.add_theme_constant_override("separation", 8)
 	event_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_event_body.add_child(event_vbox)
+	event_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_event_choice_scroll = _create_event_scroll(_event_body)
+	_event_choice_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_event_choice_scroll.add_child(event_vbox)
 	_event_text_column = event_vbox
+	event_vbox.alignment = BoxContainer.ALIGNMENT_END # 귀띔이 없어도 선택지는 맨 아래에 둔다
 
 	_event_title_label = _create_label("[이벤트] 선택 대기", 15, UiThemeB.COLOR_GOLD_DARK)
 	_event_title_label.clip_text = true
 	_event_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	event_left.add_child(_event_title_label)
 	event_left.add_child(HSeparator.new())
+	# 조사 힌트와 설명은 길어도 창을 화면 밖으로 밀지 않게 남은 높이 안에서 밀어 본다
+	_event_desc_scroll = _create_event_scroll(event_left)
+	var story: VBoxContainer = VBoxContainer.new()
+	story.add_theme_constant_override("separation", 8)
+	story.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_event_desc_scroll.add_child(story)
 	_event_hint_row = HBoxContainer.new()
 	_event_hint_row.add_theme_constant_override("separation", 8)
-	event_left.add_child(_event_hint_row)
+	# 함정 귀띔은 선택지 자리를 쓰지 않도록 설명 맨 위에 둔다
+	_event_trap_label = _create_kit_label("", MIN_FONT_SIZE, COLOR_MUTED)
+	_event_trap_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	story.add_child(_event_trap_label)
+	story.add_child(_event_hint_row)
 	_event_hint_icon = _create_icon_rect(_load_cached_item_texture("res://art/ui/icons/icon_search.png"), KIT_ICON_SIZE)
 	_event_hint_row.add_child(_event_hint_icon)
 	_event_hint_label = _create_kit_label("", MIN_FONT_SIZE, COLOR_OK)
@@ -8123,15 +8140,9 @@ func _build_right_control_panel() -> void:
 	_event_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for label: Label in [_event_desc_label, _event_hint_label]: # 번역한 글을 어절에 맞춰 나눠 넣는다 (_wrap_event_text)
 		label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	event_left.add_child(_event_desc_label)
+	story.add_child(_event_desc_label)
 
-	# 오른쪽: 위쪽 빈자리에 귀띔, 맨 아래에 선택지 버튼
-	_event_trap_label = _create_kit_label("", MIN_FONT_SIZE, COLOR_MUTED)
-	_event_trap_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_event_trap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_event_trap_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_event_trap_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	event_vbox.add_child(_event_trap_label)
+	# 오른쪽: 맨 아래에 선택지 버튼
 	_event_focus_button = Button.new()
 	_event_focus_button.name = "EventFocusToggleButton"
 	_event_focus_button.toggle_mode = true
@@ -8144,6 +8155,16 @@ func _build_right_control_panel() -> void:
 	_event_choice_list = VBoxContainer.new()
 	_event_choice_list.add_theme_constant_override("separation", 10)
 	event_vbox.add_child(_event_choice_list)
+
+
+## 이벤트 창 안에서 세로로만 밀리는 칸
+func _create_event_scroll(parent: Control) -> ScrollContainer:
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.scroll_deadzone = LIST_DRAG_DEADZONE
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(scroll)
+	return scroll
 
 
 ## 이벤트 그림 액자. 판정 주사위가 이 위에서 구른다.
@@ -8175,6 +8196,7 @@ func _add_event_choice(choice: StringName, meta: Dictionary) -> void:
 			style.shadow_size = 2
 			style.shadow_offset = Vector2(0.0, 2.0)
 		button.add_theme_stylebox_override(spec[0], style)
+	button.mouse_filter = Control.MOUSE_FILTER_PASS # 선택지 위에서 끌어도 목록이 움직인다
 	button.pressed.connect(_on_event_choice_pressed.bind(choice))
 	stack.add_child(button)
 	var pad: MarginContainer = MarginContainer.new()
@@ -11533,6 +11555,7 @@ func _refresh_event_choice_ui() -> void:
 	_event_desc_text = desc
 	_refresh_event_sense_hint(choices)
 	_event_trap_label.text = "드물게 함정이 있을 수 있습니다." if EventChoices.has_trap(choices) else ""
+	_event_trap_label.visible = not _event_trap_label.text.is_empty()
 	_refresh_event_focus_button()
 	for old: Node in _event_choice_list.get_children():
 		_event_choice_list.remove_child(old)
@@ -11675,7 +11698,7 @@ func _get_event_one_line_width() -> float:
 
 ## 그림 폭에 맞춰 설명과 힌트의 줄을 나눈다.
 func _refresh_event_text_wrap() -> void:
-	var width: float = _event_art_frame.custom_minimum_size.x
+	var width: float = _event_art_frame.custom_minimum_size.x - 12.0 # 세로 스크롤 막대 자리
 	_event_desc_label.text = _wrap_event_text(_event_desc_label, tr(_event_desc_text), width, _event_desc_label.get_theme_font_size("font_size"))
 	_event_hint_label.text = _wrap_event_text(_event_hint_label, _event_hint_text, width - _event_hint_icon.custom_minimum_size.x - 8.0, _event_hint_label.get_theme_font_size("font_size"))
 
@@ -11692,6 +11715,11 @@ func _layout_event_choice_box() -> void:
 		art_ratio -= EVENT_ART_LONG_TEXT_CUT
 	_layout_event_window(_event_choice_box, _event_body, _event_art_frame, _event_text_column, art_ratio)
 	_refresh_event_text_wrap()
+	# 좁은 화면(위아래 배치)에서는 창이 내용 높이를 그대로 따라야 해서 스크롤을 끈다
+	var scroll_mode: ScrollContainer.ScrollMode = ScrollContainer.SCROLL_MODE_DISABLED if _event_body.vertical else ScrollContainer.SCROLL_MODE_AUTO
+	_event_desc_scroll.vertical_scroll_mode = scroll_mode
+	_event_choice_scroll.vertical_scroll_mode = scroll_mode
+	_event_desc_scroll.scroll_vertical = 0
 	if _event_body.vertical:
 		return
 	# 선택지 글과 비용 아이콘이 길어 옆으로 넘치면 넘친 만큼 그림을 줄인다. 결과가 한 줄에 들어오도록 그림을 조금 더 줄이기도 한다
@@ -11703,22 +11731,32 @@ func _layout_event_choice_box() -> void:
 		var art_w: float = _event_art_frame.custom_minimum_size.x - ceilf(over)
 		_event_art_frame.custom_minimum_size = Vector2(art_w, roundf(art_w * 9.0 / 16.0))
 		_refresh_event_text_wrap()
-	# 그림 밑 설명이 길면 창이 화면 밖으로 밀려나지 않을 때까지 글자를 줄인다
-	var room: float = _event_choice_box.custom_minimum_size.y - _event_choice_box.get_theme_stylebox("panel").get_minimum_size().y - _event_art_frame.custom_minimum_size.y
-	for label: Control in [_event_title_label, _event_hint_row]:
-		room -= label.get_combined_minimum_size().y + 8.0 if label.visible else 0.0
-	room -= 24.0 # 구분선과 칸 사이
-	var font: Font = _event_desc_label.get_theme_font("font")
-	var width: float = _event_art_frame.custom_minimum_size.x
-	while body_size > MIN_FONT_SIZE and font.get_multiline_string_size(_wrap_event_text(_event_desc_label, tr(_event_desc_text), width, body_size), HORIZONTAL_ALIGNMENT_LEFT, width, body_size).y > room:
-		body_size -= 1
-	_event_desc_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size))
-	_refresh_event_text_wrap()
-	# 휴대폰처럼 낮은 화면에서 선택지가 몇 픽셀 넘치면 선택지 사이를 좁혀 창을 화면 안에 둔다
+	_fit_event_choices()
+	if is_inside_tree() and not get_tree().process_frame.is_connected(_fit_event_choices): # 줄바꿈 높이는 한 프레임 뒤에야 정확하다
+		get_tree().process_frame.connect(_fit_event_choices, CONNECT_ONE_SHOT)
+
+
+## 휴대폰처럼 낮은 화면에서 선택지가 조금 넘치면 간격과 집중 버튼을 줄여 스크롤 없이 담는다
+func _fit_event_choices() -> void:
+	if _event_choice_box == null or _event_body.vertical:
+		return
+	var room: float = _event_choice_box.custom_minimum_size.y - _event_choice_box.get_theme_stylebox("panel").get_minimum_size().y
 	var separation: int = _event_choice_list.get_theme_constant("separation")
-	while separation > 2 and _event_choice_box.get_combined_minimum_size().y > _event_choice_box.custom_minimum_size.y:
+	_event_text_column.add_theme_constant_override("separation", 8)
+	_event_focus_button.custom_minimum_size.y = 40.0
+	if _event_text_column.get_combined_minimum_size().y <= room:
+		return
+	_event_text_column.add_theme_constant_override("separation", 3)
+	_event_focus_button.custom_minimum_size.y = 32.0
+	while separation > 2 and _event_text_column.get_combined_minimum_size().y > room:
 		separation -= 1
 		_event_choice_list.add_theme_constant_override("separation", separation)
+	# 그래도 넘치면 그림을 더 줄여 선택지 칸을 넓힌다. 비용 줄이 두 줄로 접히지 않으면 높이가 준다
+	var art_w: float = _event_art_frame.custom_minimum_size.x
+	if art_w > EVENT_ART_MIN_WIDTH and _event_text_column.get_combined_minimum_size().y > room:
+		_event_text_column.custom_minimum_size.x += art_w - EVENT_ART_MIN_WIDTH
+		_event_art_frame.custom_minimum_size = Vector2(EVENT_ART_MIN_WIDTH, roundf(EVENT_ART_MIN_WIDTH * 9.0 / 16.0))
+		_refresh_event_text_wrap()
 
 
 ## 이벤트 결과창 전용 한글 표기

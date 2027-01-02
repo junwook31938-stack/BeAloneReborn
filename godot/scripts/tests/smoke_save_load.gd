@@ -7446,19 +7446,21 @@ func _test_event_window(gs_script: GDScript, hud_script: GDScript) -> void:
 				var box: Rect2 = hud._event_choice_box.get_global_rect()
 				assert(view.encloses(box) and (hud.get_ui_scale() < 1.0 or box.end.y > view.end.y - 30.0), "이벤트 창은 화면 안에서 (줄이지 않았으면) 맨 아래까지 닿아야 함: %s %s" % [where, box])
 				assert(not hud._bottom_action_panel.visible, "이벤트 중에는 행동칸이 가려져야 함: %s" % where)
+				# 휴대폰(가로 1404)에서는 선택지가 한 화면에 다 보여야 한다. 더 좁은 화면은 조금 밀어서 볼 수 있다
+				var scrolls: bool = hud._event_text_column.size.y > hud._event_choice_scroll.size.y + 0.5
+				assert(screen.x < 1404 or not scrolls, "휴대폰에서 선택지가 밀림: %s" % where)
 				var last_end: float = 0.0
 				for key: StringName in hud._event_choice_views:
 					var card: Dictionary = hud._event_choice_views[key]
 					var button_rect: Rect2 = card["button"].get_global_rect()
-					assert(box.encloses(card["root"].get_global_rect()) and button_rect.encloses(card["costs"].get_global_rect()) and button_rect.position.y >= last_end and button_rect.position.x > hud._event_art_frame.get_global_rect().end.x, "선택지가 창이나 버튼을 벗어남: %s %s" % [where, key])
+					assert((box.encloses(card["root"].get_global_rect()) or scrolls) and button_rect.encloses(card["costs"].get_global_rect()) and button_rect.position.y >= last_end and button_rect.position.x > hud._event_art_frame.get_global_rect().end.x, "선택지가 창이나 버튼을 벗어남: %s %s" % [where, key])
 					last_end = card["root"].get_global_rect().end.y
 				assert(box.end.y - last_end < 40.0, "선택지는 오른쪽 맨 아래에 있어야 함: %s" % where)
 				for label: Node in hud._event_choice_box.find_children("*", "Label", true, false):
 					assert(label.get_theme_font_size("font_size") >= 18, "글자가 너무 작음: %s %s" % [where, label.text])
 				for icon: Node in hud._event_choice_list.find_children("*", "TextureRect", true, false):
 					assert(icon.custom_minimum_size.x >= 34.0, "아이콘이 너무 작음: %s" % where)
-				for label: Node in [hud._event_desc_label, hud._event_hint_label]:
-					assert(not label.is_visible_in_tree() or box.encloses(label.get_global_rect()), "설명이 창을 벗어남: %s" % where)
+				assert(box.encloses(hud._event_desc_scroll.get_global_rect()), "설명 칸이 창을 벗어남: %s" % where) # 긴 설명은 이 칸 안에서 밀어 본다
 				if locale == "ko": # 띄어쓰기에서만 줄이 바뀌고, 나눈 줄이 다시 접히지 않는다
 					assert(hud._event_desc_label.text.replace("\n", " ") == tr(hud._event_desc_text).replace("\n", " ") and hud._event_desc_label.get_line_count() == hud._event_desc_label.text.count("\n") + 1, "설명이 어절 중간에서 끊김: %s" % where)
 					assert(not hud._event_hint_row.visible or hud._event_hint_label.get_line_count() == hud._event_hint_label.text.count("\n") + 1, "힌트가 어절 중간에서 끊김: %s" % where)
