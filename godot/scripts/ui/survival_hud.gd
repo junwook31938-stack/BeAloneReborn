@@ -2976,6 +2976,10 @@ func _pass_crisis_night(day: int) -> void:
 				CrisisSystem.spawn_horde(grid, int(wave[0]) + int(wave[1]), horde_dir, day, int(wave[1]))
 				_game_state.set("next_horde_dir", -1)
 				_game_state.call("discover_trait", "horde")
+			elif crisis["kind"] == CrisisSystem.RAID and grid != null: # 떼와 같은 방식으로 움직이되 모두 약탈자다
+				var raiders: int = CrisisSystem.get_raid_size(_game_state.get("difficulty"))
+				CrisisSystem.spawn_horde(grid, raiders, CrisisSystem.ensure_horde_direction(_game_state, crisis["index"]), day, raiders)
+				_game_state.set("next_horde_dir", -1)
 			_append_log("위기", _format_crisis_line(crisis), COLOR_WARN)
 		if is_storm and grid != null:
 			var storm_spawned: Array[Vector2i] = CrisisSystem.spawn_final_storm_horde(grid, _game_state, day)
@@ -2984,13 +2988,13 @@ func _pass_crisis_night(day: int) -> void:
 				_append_log("위기", _tr("ui.crisis.final_storm_wave", "최후의 대폭풍 속에서 좀비 떼가 사방에서 몰려옵니다!"), COLOR_WARN)
 			grid.update_visibility()
 			_guide_horde(false)
-		elif is_horde:
+		elif is_horde or crisis["kind"] == CrisisSystem.RAID:
 			_guide_horde(false) # 낮 동안 예상 경로를 보여 준다. 실제 방향은 적 턴 직전에 다시 정한다
 		if _hex_map_view != null and is_instance_valid(_hex_map_view):
 			_hex_map_view.call("queue_redraw")
 	var forecast: Dictionary = CrisisSystem.get_forecast(_game_state, day)
 	var before_forecast: Dictionary = CrisisSystem.get_forecast(_game_state, day - 1)
-	if not forecast.is_empty() and forecast["kind"] == CrisisSystem.HORDE:
+	if not forecast.is_empty() and forecast["kind"] != CrisisSystem.COLD_WAVE and not bool(forecast.get("final_storm", false)):
 		CrisisSystem.ensure_horde_direction(_game_state, forecast["index"])
 	_sync_horde_warning_arrow()
 	if not forecast.is_empty() and before_forecast.get("start", -1) != forecast["start"]:
@@ -3007,7 +3011,9 @@ func _guide_horde(is_logged: bool = true) -> void:
 	var is_chasing: bool = CrisisSystem.guide_horde(grid, int(_foraging_system.call("get_traces")) if _foraging_system != null else 0)
 	if not is_logged:
 		return
-	if is_chasing:
+	if _game_state.call("get_crisis").get("kind") == CrisisSystem.RAID:
+		_append_log("약탈자 습격", "약탈자들이 이쪽으로 다가옵니다" if is_chasing else "숨어 있어서 약탈자들이 방향을 잃었습니다", COLOR_WARN if is_chasing else COLOR_OK)
+	elif is_chasing:
 		_append_log("좀비 떼", "좀비 떼가 이쪽으로 다가옵니다", COLOR_WARN)
 	else:
 		_append_log("좀비 떼", "숨어 있어서 좀비 떼가 방향을 잃었습니다", COLOR_OK)
@@ -3038,7 +3044,7 @@ func _finish_crisis(crisis: Dictionary, grid: HexGrid) -> void:
 	if gone > 0:
 		_append_log("위기", "남은 적 %d체가 흩어졌습니다" % gone, COLOR_OK)
 	else:
-		_append_log("위기", "좀비 떼를 모두 물리쳤습니다", COLOR_OK)
+		_append_log("위기", "약탈자를 모두 물리쳤습니다" if crisis["kind"] == CrisisSystem.RAID else "좀비 떼를 모두 물리쳤습니다", COLOR_OK)
 	if _hex_map_view != null and is_instance_valid(_hex_map_view):
 		_hex_map_view.call("queue_redraw")
 
@@ -3719,7 +3725,7 @@ func _sync_horde_warning_arrow() -> void:
 		return
 	var forecast: Dictionary = CrisisSystem.get_forecast(_game_state, int(_game_state.get("day")))
 	var warn_dir: int = -1
-	if not forecast.is_empty() and forecast["kind"] == CrisisSystem.HORDE:
+	if not forecast.is_empty() and (forecast["kind"] == CrisisSystem.HORDE or forecast["kind"] == CrisisSystem.RAID):
 		warn_dir = CrisisSystem.ensure_horde_direction(_game_state, forecast["index"])
 	if int(_hex_map_view.get("horde_warning_dir")) != warn_dir:
 		_hex_map_view.set("horde_warning_dir", warn_dir)
@@ -3732,6 +3738,11 @@ func _format_crisis_line(crisis: Dictionary) -> String:
 			return _tr("ui.crisis.final_storm_active", "최후의 대폭풍 (%d밤 남음)", [int(crisis["days"])])
 		return _tr("ui.crisis.final_storm_warn", "%d일 뒤 최후의 대폭풍이 닥칩니다", [int(crisis["days"])])
 	var is_horde: bool = crisis["kind"] == CrisisSystem.HORDE
+	if crisis["kind"] == CrisisSystem.RAID:
+		if bool(crisis["active"]):
+			return "약탈자가 습격해 왔습니다 (%d일 남음)" % int(crisis["days"])
+		var from: Vector2i = HexGrid.AXIAL_DIRECTIONS[CrisisSystem.ensure_horde_direction(_game_state, crisis["index"])]
+		return "%d일 뒤 %s에서 약탈자가 습격해 옵니다" % [int(crisis["days"]), _get_direction_label(Vector2i.ZERO, from)]
 	if bool(crisis["active"]):
 		return ("좀비 떼가 나타났습니다 (%d일 남음)" if is_horde else "한파가 닥쳤습니다 (%d일 남음)") % int(crisis["days"])
 	if not is_horde:
@@ -3914,6 +3925,9 @@ func _build_week_forecast_section() -> Array:
 			&"horde":
 				icon = "☠"
 				label = _tr("ui.forecast.horde", "좀비 떼")
+			&"raid":
+				icon = "⚔"
+				label = _tr("ui.forecast.raid", "약탈자 습격")
 			&"final_storm":
 				icon = "❄"
 				label = _tr("ui.forecast.storm_wave", "대폭풍 · 좀비 러시") if bool(r["has_wave"]) else _tr("ui.forecast.storm", "최후의 대폭풍")

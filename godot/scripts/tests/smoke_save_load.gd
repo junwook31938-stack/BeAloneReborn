@@ -2180,6 +2180,7 @@ func _initialize() -> void:
 	await _test_morning_save(gs_script, hud_script)
 	await _test_swarm_ambush(gs_script, hud_script)
 	await _test_crisis_notice(gs_script, hud_script)
+	_test_raid(gs_script, hud_script)
 	await _test_smoke_escape(gs_script, hud_script)
 	await _test_sightings(gs_script, hud_script)
 	await _test_ui_scale_and_alarms(gs_script, hud_script)
@@ -5868,7 +5869,7 @@ func _test_crisis(gs_script: GDScript, hud_script: GDScript) -> void:
 		hud._log_entries.clear()
 		var texts: Array[String] = [str(load("res://scripts/core/combat_session.gd").ENEMY_TRAITS[&"zombie"][-1][1])]
 		for kind: StringName in CrisisSystem.LABELS:
-			for day: int in ([6, 9] if kind == CrisisSystem.HORDE else [13, 14]):
+			for day: int in {CrisisSystem.HORDE: [6, 9], CrisisSystem.RAID: [39, 40]}.get(kind, [13, 14]):
 				_start_crisis_run(board, &"normal", kind, day)
 				gs.last_frostbite_loss = 8
 				gs.day += 1
@@ -7145,6 +7146,35 @@ func _test_crisis_notice(gs_script: GDScript, hud_script: GDScript) -> void:
 		assert(logged == (noticed.values() as Array), "%s 예고 기록은 처음 알리는 날 한 번씩이어야 함: %s / %s" % [difficulty, logged, noticed])
 	_free_board(board)
 	print("[PASS] 위기 3일 전 예고 확인")
+
+
+# 후반 약탈자 습격: 보통과 하드코어에만 한 번 오고, 모두 약탈자이며, 끝나면 흩어진다
+func _test_raid(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script, 8)
+	var gs = board["gs"]
+	var grid = board["grid"]
+	var hud = board["hud"]
+	grid.dynamic_expansion_enabled = false
+	gs.set_difficulty(&"easy")
+	gs.reset_state(false)
+	for day: int in range(1, gs.target_survival_days):
+		assert(CrisisSystem.get_crisis(gs, day).get("kind") != CrisisSystem.RAID, "쉬움에는 약탈자 습격이 없어야 함")
+	for difficulty: StringName in CrisisSystem.RAID_RULES:
+		var start: int = int(CrisisSystem.RAID_RULES[difficulty]["day"])
+		_start_crisis_run(board, difficulty, CrisisSystem.RAID, start - 1)
+		assert(hud._format_crisis_line(CrisisSystem.get_forecast(gs, start - 1)).contains("약탈자"), "전날에는 약탈자 습격을 예고해야 함")
+		gs.day = start
+		hud._pass_crisis_night(start)
+		var members: Array = []
+		for entry: Dictionary in grid.get_hostile_entities():
+			members.append_array(HexGrid.get_entity_members(entry["entity"]))
+		assert(members.size() == CrisisSystem.get_raid_size(difficulty) and members.all(func(m: Dictionary) -> bool: return m["type"] == "raider" and CrisisSystem.is_horde_member(m)), "%s 습격 인원 불일치: %s" % [difficulty, members])
+		assert(gs.get_active_effects().any(func(e: Dictionary) -> bool: return e["id"] == "crisis_raid"), "습격 중 효과 칩이 있어야 함")
+		gs.day = start + CrisisSystem.HORDE_DAYS
+		hud._pass_crisis_night(gs.day)
+		assert(CrisisSystem.count_horde(grid) == 0, "습격이 끝나면 남은 약탈자는 흩어져야 함")
+	_free_board(board)
+	print("[PASS] 후반 약탈자 습격 확인")
 
 
 # 연막탄을 쓰면 그 턴에 그 칸에 있는 동안 아무도 찾지 못한다. 칸을 벗어나거나 날이 바뀌면 끝난다
