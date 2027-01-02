@@ -2139,6 +2139,7 @@ func _initialize() -> void:
 	_test_relics(gs_script, hud_script)
 	_test_endings(gs_script, hud_script)
 	_test_record_day_text(gs_script, hud_script)
+	_test_forage_miss_empties(gs_script, hud_script)
 	await _test_mockup_windows(gs_script, hud_script)
 	await _test_dice_roll(gs_script, hud_script)
 	await _test_screen_language(gs_script, hud_script)
@@ -3885,6 +3886,24 @@ func _check_admin_panel(hud: Node, gs: Node) -> void:
 
 
 # 49) Batch B: 개발자 모드, 수면 소모, 체온, 턴 종료, 가방 설명, 적 아이콘
+func _test_forage_miss_empties(gs_script: GDScript, hud_script: GDScript) -> void:
+	var board: Dictionary = _make_board(gs_script, hud_script)
+	var gs = board["gs"]
+	var grid = board["map"].grid
+	var forage = load("res://scripts/core/foraging_system.gd").new(grid, gs, 7)
+	var spot: Vector2i = grid.player_coord
+	var res: Dictionary = {}
+	for i in 40:
+		gs.restore_ap(gs.max_ap, true)
+		grid.set_visit_count(spot, 9)
+		res = forage.forage_at(spot, true, true, gs)
+		if res.get("reason", &"") == &"nothing_found":
+			break
+	assert(res.get("reason", &"") == &"nothing_found" and bool(res["depleted"]), "재방문 채집은 실패할 수 있어야 함: %s" % [res])
+	assert(forage.get_forage_block_reason(spot, true, true, gs) == &"tile_depleted" and forage.get_forage_success_chance(spot) == 0.0, "실패한 칸은 다시 뒤질 수 없어야 함")
+	print("[PASS] 채집에 실패한 칸은 비는지 확인")
+
+
 func _test_batch_b(gs_script: GDScript, hud_script: GDScript) -> void:
 	var board: Dictionary = _make_board(gs_script, hud_script)
 	var hud = board["hud"]

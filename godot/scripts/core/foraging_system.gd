@@ -1360,11 +1360,13 @@ func forage_at(
 	var traces_gain: int = get_tile_forage_traces(coord)
 	var infection_gain: int = int(POI_FORAGE_INFECTION.get(poi_type, SpecialTiles.SEARCH_INFECTION.get(special, 0)))
 
-	# 재방문 타일 채집 확률 판정 실패 시 AP와 흔적은 그대로 들지만 드롭 없음
+	# 재방문 타일 채집 확률 판정 실패 시 AP와 흔적은 그대로 들지만 드롭 없음. 그 칸은 비어 다시 뒤질 수 없다
 	if success_chance < 1.0 and _rng.randf() > success_chance:
 		_gain_action_exp(state, &"forage")
 		infection_gain = _add_infection(state, infection_gain)
 		var miss_marks: Dictionary = _leave_search_marks(coord, traces_gain, state)
+		if _hex_grid.has_method("empty_tile"):
+			_hex_grid.call("empty_tile", coord)
 		var miss_result: Dictionary = _make_result(false, &"nothing_found", coord, terrain, ap_cost, {}, traces_gain)
 		miss_result.merge(miss_marks, true)
 		miss_result["card_deferred"] = false
@@ -1373,7 +1375,7 @@ func forage_at(
 		miss_result["visit_count"] = visit_count
 		miss_result["success_chance"] = success_chance
 		miss_result["remaining_drops"] = int(_hex_grid.call("get_remaining_drop_count", coord)) if _hex_grid.has_method("get_remaining_drop_count") else -1
-		miss_result["depleted"] = false
+		miss_result["depleted"] = true
 		forage_rejected.emit(coord, &"nothing_found")
 		return miss_result
 
