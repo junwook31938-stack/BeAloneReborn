@@ -421,7 +421,7 @@ const PHRASES: Dictionary = {
 	"가방 10칸 이하면 하루 첫 이동의 AP 1 돌려받음": ["First move each day refunds 1 AP with 10 slots or fewer used", "バッグ10枠以下なら1日の最初の移動でAP 1が戻る"],
 	"유물 3개마다 교환 값 -5%% (최대 -30%%)": ["Trade prices -5%% per 3 relics (max -30%%)", "遺物3個ごとに交換の値段 -5%%（最大 -30%%）"],
 	"이벤트 도박 판정 +2": ["Gamble checks in events +2", "イベントの賭け判定 +2"],
-	"하루 AP +1 · 턴이 끝날 때 흔적이 1 덜 지워짐": ["Daily AP +1 · clears 1 less Trace each turn", "1日のAP +1 · ターン終了時に消える痕跡 -1"],
+	"하루 AP +1 · 무리하기 불가 · 턴이 끝날 때 흔적이 1 덜 지워짐": ["Daily AP +1 · can't push on · clears 1 less Trace each turn", "1日のAP +1 · 無理できない · ターン終了時に消える痕跡 -1"],
 	"무기로 근접 공격 +2 · 무기가 두 배로 닳음": ["Melee attack with a weapon +2 · weapons wear twice as fast", "武器の近接攻撃 +2 · 武器の消耗が2倍"],
 	"좀비의 공격 -2 · 밤마다 감염 +2 (29까지)": ["Zombie attack -2 · infection +2 each night (up to 29)", "ゾンビの攻撃 -2 · 毎晩感染 +2（29まで）"],
 	"방어 +2 · 민첩 -1": ["Defense +2 · Agility -1", "防御 +2 · 敏捷 -1"],

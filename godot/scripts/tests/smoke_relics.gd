@@ -272,6 +272,7 @@ func _test_survival() -> void:
 	var ap: Array = [_gs.current_ap, _gs.max_ap]
 	_give("tool_belt")
 	assert(_gs.max_ap == ap[1] + 1 and _gs.current_ap == ap[0] + 1 and ForagingSystem.get_turn_traces_decay(_gs) == 2, "공구 벨트는 AP +1, 흔적 -1")
+	assert(_gs.get_overtime_block_reason() == &"overtime_tool_belt" and not bool(_gs.use_overtime()["ok"]), "공구 벨트를 차면 무리하기 불가")
 	print("[PASS] 5. 감염, 음식, 물, 흔적, 행동력")
 
 

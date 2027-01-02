@@ -265,7 +265,7 @@ const RELIC_POOL: Array[Dictionary] = [
 	{"id": "trekking_pole", "tier": &"rare", "name": "경량 등산 스틱", "desc": "가방 10칸 이하면 하루 첫 이동의 AP 1 돌려받음", "light_move": 1},
 	{"id": "dealer_ledger", "tier": &"rare", "name": "고물상 장부", "desc": "유물 3개마다 교환 값 -5% (최대 -30%)", "trade_cut_per_3": 5},
 	{"id": "joker_card", "tier": &"common", "name": "접힌 조커 카드", "desc": "이벤트 도박 판정 +2", "gamble_check": 2},
-	{"id": "tool_belt", "tier": &"legendary", "name": "덜컹거리는 공구 벨트", "desc": "하루 AP +1 · 턴이 끝날 때 흔적이 1 덜 지워짐", "max_ap_bonus": 1, "traces_decay": -1},
+	{"id": "tool_belt", "tier": &"legendary", "name": "덜컹거리는 공구 벨트", "desc": "하루 AP +1 · 무리하기 불가 · 턴이 끝날 때 흔적이 1 덜 지워짐", "max_ap_bonus": 1, "traces_decay": -1, "no_overtime": 1},
 	{"id": "wire_gloves", "tier": &"rare", "name": "철사 감은 장갑", "desc": "무기로 근접 공격 +2 · 무기가 두 배로 닳음", "melee_attack": 2, "extra_wear": 1},
 	{"id": "rot_vial", "tier": &"legendary", "name": "부패액 병", "desc": "좀비의 공격 -2 · 밤마다 감염 +2 (29까지)", "zombie_attack_cut": 2, "night_infection": 2},
 	# 사람을 이긴 뒤의 죄책감을 줄이는 유물
@@ -1190,7 +1190,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.joker_card.name": "접힌 조커 카드",
 		"ui.relic.joker_card.desc": "이벤트 도박 판정 +2",
 		"ui.relic.tool_belt.name": "덜컹거리는 공구 벨트",
-		"ui.relic.tool_belt.desc": "하루 AP +1 · 턴이 끝날 때 흔적이 1 덜 지워짐",
+		"ui.relic.tool_belt.desc": "하루 AP +1 · 무리하기 불가 · 턴이 끝날 때 흔적이 1 덜 지워짐",
 		"ui.relic.wire_gloves.name": "철사 감은 장갑",
 		"ui.relic.wire_gloves.desc": "무기로 근접 공격 +2 · 무기가 두 배로 닳음",
 		"ui.relic.rot_vial.name": "부패액 병",
@@ -1506,6 +1506,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.missing_campfire": "나뭇가지 2개 또는 성냥+나뭇가지",
 		"ui.reason.ap_full": "행동력이 가득함",
 		"ui.reason.overtime_used": "이번 턴에는 더 무리할 수 없음",
+		"ui.reason.overtime_tool_belt": "공구 벨트를 차고는 무리할 수 없음",
 		"ui.reason.overtime_low_hp": "체력 부족",
 		"ui.reason.insufficient_ap": "AP 부족",
 		"ui.reason.missing_hex_grid": "맵 미연결",
@@ -2422,7 +2423,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.joker_card.name": "Folded Joker",
 		"ui.relic.joker_card.desc": "Event gambling checks +2",
 		"ui.relic.tool_belt.name": "Rattling Tool Belt",
-		"ui.relic.tool_belt.desc": "Daily AP +1 · clears 1 less Trace each turn",
+		"ui.relic.tool_belt.desc": "Daily AP +1 · can't push on · clears 1 less Trace each turn",
 		"ui.relic.wire_gloves.name": "Wire-Wrapped Gloves",
 		"ui.relic.wire_gloves.desc": "Melee attack with a weapon +2 · weapons wear twice as fast",
 		"ui.relic.rot_vial.name": "Vial of Rot",
@@ -2738,6 +2739,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.missing_campfire": "2 branches, or matches + branch",
 		"ui.reason.ap_full": "AP is full",
 		"ui.reason.overtime_used": "Can't push on again this turn",
+		"ui.reason.overtime_tool_belt": "Can't push on while wearing the tool belt",
 		"ui.reason.overtime_low_hp": "Not enough HP",
 		"ui.reason.insufficient_ap": "Not enough AP",
 		"ui.reason.missing_hex_grid": "No map",
@@ -3654,7 +3656,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.relic.joker_card.name": "折ったジョーカー",
 		"ui.relic.joker_card.desc": "イベントの賭け判定 +2",
 		"ui.relic.tool_belt.name": "ガタつく工具ベルト",
-		"ui.relic.tool_belt.desc": "1日のAP +1 · ターン終了時に消える痕跡 -1",
+		"ui.relic.tool_belt.desc": "1日のAP +1 · 無理できない · ターン終了時に消える痕跡 -1",
 		"ui.relic.wire_gloves.name": "針金を巻いた手袋",
 		"ui.relic.wire_gloves.desc": "武器の近接攻撃 +2 · 武器の消耗が2倍",
 		"ui.relic.rot_vial.name": "腐敗液の瓶",
@@ -3970,6 +3972,7 @@ const I18N_TABLE: Dictionary = {
 		"ui.reason.missing_campfire": "小枝2本、またはマッチ+小枝",
 		"ui.reason.ap_full": "行動力が満タン",
 		"ui.reason.overtime_used": "このターンはもう無理できない",
+		"ui.reason.overtime_tool_belt": "工具ベルトを着けていると無理できない",
 		"ui.reason.overtime_low_hp": "体力不足",
 		"ui.reason.insufficient_ap": "AP不足",
 		"ui.reason.missing_hex_grid": "マップ未接続",
@@ -4476,6 +4479,8 @@ func get_overtime_block_reason() -> StringName:
 		return &"player_dead"
 	if is_victory():
 		return &"already_victory"
+	if get_relic_effect("no_overtime") > 0:
+		return &"overtime_tool_belt"
 	if get_overtime_used_today() >= int(get_balance("overtime_per_turn")):
 		return &"overtime_used"
 	return &"" if hp > get_overtime_hp_cost() else &"overtime_low_hp"
