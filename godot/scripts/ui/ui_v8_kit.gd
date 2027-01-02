@@ -10,11 +10,13 @@ const V8_ICON_FILES: Dictionary = {
 	&"stat_tent": "icon_stat_days.png",
 	&"slider_knob_brass": "slider_knob_brass.png",
 }
-const V8_BUTTON_FILES: Dictionary = {
-	&"gold": "button_gold.png",
-	&"cream": "button_cream.png",
-	&"copper": "button_copper.png",
-	&"danger": "button_copper.png",
+const BUTTON_ART_DIR: String = "res://art/ui/buttons/"
+const SHEET_BUTTON_COLORS: Dictionary = { # 버튼 종류 → 시안 색 (tools/art/button_sheet.py)
+	&"gold": "gold",
+	&"cream": "cream",
+	&"copper": "orange",
+	&"danger": "red",
+	&"ok": "green",
 }
 
 const PARCHMENT: Color = Color("#FAF5E8")
@@ -340,30 +342,54 @@ static func WOOD_FRAME_OR_DARK() -> Color:
 
 
 static func create_bevel_button_style(variant: StringName, state: StringName, pad: Vector4 = Vector4(14.0, 6.0, 14.0, 8.0)) -> StyleBoxTexture:
+	if SHEET_BUTTON_COLORS.has(variant):
+		var sheet_sb: StyleBoxTexture = sheet_button_style(variant, state, pad)
+		if sheet_sb != null:
+			return sheet_sb
 	var sb: StyleBoxTexture = StyleBoxTexture.new()
-	if V8_BUTTON_FILES.has(variant):
-		var btn_tex: Texture2D = _load_v8_texture(String(V8_BUTTON_FILES[variant]))
-		if btn_tex != null:
-			sb.texture = btn_tex
-			sb.texture_margin_left = 18.0
-			sb.texture_margin_top = 14.0
-			sb.texture_margin_right = 18.0
-			sb.texture_margin_bottom = 14.0
-			match state:
-				&"hover":
-					sb.modulate_color = Color(1.10, 1.10, 1.08, 1.0)
-				&"pressed":
-					sb.modulate_color = Color(0.84, 0.82, 0.80, 1.0)
-				&"disabled":
-					sb.modulate_color = Color(0.76, 0.74, 0.72, 0.58)
-				_:
-					sb.modulate_color = Color.WHITE
-	if sb.texture == null:
-		sb.texture = get_bevel_button_texture(variant, state)
-		sb.texture_margin_left = 14.0
-		sb.texture_margin_top = 12.0
-		sb.texture_margin_right = 14.0
-		sb.texture_margin_bottom = 14.0
+	sb.texture = get_bevel_button_texture(variant, state)
+	sb.texture_margin_left = 14.0
+	sb.texture_margin_top = 12.0
+	sb.texture_margin_right = 14.0
+	sb.texture_margin_bottom = 14.0
+	sb.content_margin_left = pad.x
+	sb.content_margin_top = pad.y
+	sb.content_margin_right = pad.z
+	sb.content_margin_bottom = pad.w
+	return sb
+
+
+## 버튼 시안 조각(9-slice). 그림은 2배 크기라 절반 크기로 알려야 휴대폰의 큰 UI에서도 흐리지 않다.
+static func sheet_button_style(variant: StringName, state: StringName, pad: Vector4) -> StyleBoxTexture:
+	var color: String = SHEET_BUTTON_COLORS.get(variant, "cream")
+	var key: String = "sheet_" + color
+	var tex: ImageTexture = _tex_cache.get(key) as ImageTexture
+	if tex == null:
+		var path: String = BUTTON_ART_DIR + "button_%s.png" % color
+		if not ResourceLoader.exists(path):
+			return null
+		var image: Image = (load(path) as Texture2D).get_image()
+		if image.is_compressed():
+			image.decompress()
+		image.convert(Image.FORMAT_RGBA8)
+		var half: Vector2i = image.get_size() / 2
+		image.generate_mipmaps()
+		tex = ImageTexture.create_from_image(image)
+		tex.set_size_override(half)
+		_tex_cache[key] = tex
+	var sb: StyleBoxTexture = StyleBoxTexture.new()
+	sb.texture = tex
+	sb.texture_margin_left = 22.0
+	sb.texture_margin_top = 17.0
+	sb.texture_margin_right = 22.0
+	sb.texture_margin_bottom = 17.0
+	match state:
+		&"hover":
+			sb.modulate_color = Color(1.07, 1.07, 1.05)
+		&"pressed":
+			sb.modulate_color = Color(0.84, 0.81, 0.78)
+		&"disabled":
+			sb.modulate_color = Color(0.80, 0.80, 0.82, 0.62)
 	sb.content_margin_left = pad.x
 	sb.content_margin_top = pad.y
 	sb.content_margin_right = pad.z
@@ -376,7 +402,7 @@ static func apply_bevel_button(button: Button, variant: StringName = &"cream", p
 		return
 	for state: StringName in [&"normal", &"hover", &"pressed", &"disabled"]:
 		button.add_theme_stylebox_override(String(state), create_bevel_button_style(variant, state, pad))
-	var is_dark_bg: bool = variant == &"copper" or variant == &"danger" or variant == &"wood_tab"
+	var is_dark_bg: bool = variant == &"danger" or variant == &"ok" or variant == &"wood_tab"
 	var text_col: Color = PARCHMENT if is_dark_bg else INK
 	button.add_theme_color_override("font_color", text_col)
 	button.add_theme_color_override("font_hover_color", text_col)

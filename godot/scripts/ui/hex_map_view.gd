@@ -1910,7 +1910,9 @@ func _resolve_enemy_board_piece_path(ent_type: String) -> String:
 	var key: String = ent_type.strip_edges().to_lower()
 	if key == "raider" or key == "scavenger":
 		return "res://art/enemies/piece_raider.png"
-	if key == "feral_dog" or key == "pack_alpha":
+	if key == "pack_alpha":
+		return "res://art/enemies/piece_alpha.png"
+	if key == "feral_dog":
 		return "res://art/enemies/piece_hound.png"
 	if key == "infected_brute":
 		return "res://art/enemies/piece_horde.png"

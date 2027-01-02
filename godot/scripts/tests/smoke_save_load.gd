@@ -2505,7 +2505,7 @@ func _run_core_defect_regressions(gs_script: Variant, forage_script: Variant, hu
 		assert(hud2.toggle_info_popover(popover_key) and hud2._popover_key == popover_key and not hud2._popover_title_label.text.is_empty() and not hud2._popover_desc_label.text.is_empty(), "%s 설명 누락" % popover_key)
 	hud2._foraging_system.traces = 2
 	hud2.toggle_info_popover("status:traces")
-	assert(hud2._popover_value_label.text.contains("2 / %d" % hud2._foraging_system.traces_limit) and hud2._popover_sections_box.get_child_count() == 8, "흔적 설명은 현재 수치와 네 묶음의 설명을 보여야 함")
+	assert(hud2._popover_value_label.text.contains("2 / %d" % hud2._foraging_system.traces_limit) and hud2._popover_sections_box.find_children("*", "Label", true, false).size() == 8, "흔적 설명은 현재 수치와 네 묶음의 설명을 보여야 함")
 	hud2._foraging_system.traces = 0
 	hud2.toggle_info_popover("tile:threat")
 	assert(not hud2._popover_sections_box.visible, "다른 설명에는 흔적 묶음이 남지 않아야 함")

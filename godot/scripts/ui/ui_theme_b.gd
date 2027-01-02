@@ -104,93 +104,27 @@ static func create_button_style(
 	return create_panel_style(bg_color, border_color, border_width, corner_radius, pad_x, pad_y)
 
 
+## 모든 버튼은 버튼 시안 조각을 쓴다. 황금은 강조, 크림은 보통, 빨강은 위험, 초록은 확정.
 static func apply_button_theme(button: Button, variant: StringName = &"secondary") -> void:
 	if button == null:
 		return
+	var color: StringName = &"cream"
+	var pad: Vector4 = Vector4(14.0, 8.0, 14.0, 8.0)
 	match variant:
 		&"primary", &"gold":
-			button.add_theme_stylebox_override("normal", create_button_style(COLOR_GOLD, COLOR_GOLD_DARK, 1, 6))
-			button.add_theme_stylebox_override("hover", create_button_style(COLOR_GOLD.lightened(0.10), COLOR_GOLD_DARK, 1, 6))
-			button.add_theme_stylebox_override("pressed", create_button_style(COLOR_GOLD_DARK, COLOR_GOLD_DARK, 1, 6))
-			button.add_theme_stylebox_override("disabled", create_button_style(COLOR_SAND_DEEP, Color(0.68, 0.62, 0.54, 0.65), 1, 6))
-			button.add_theme_color_override("font_color", COLOR_INK)
-			button.add_theme_color_override("font_hover_color", COLOR_INK)
-			button.add_theme_color_override("font_pressed_color", COLOR_CREAM)
-			button.add_theme_color_override("font_disabled_color", COLOR_INK_MUTED)
+			color = &"gold"
 		&"danger":
-			button.add_theme_stylebox_override("normal", create_button_style(COLOR_WARN, COLOR_WARN.darkened(0.25), 1, 6))
-			button.add_theme_stylebox_override("hover", create_button_style(COLOR_WARN.lightened(0.10), COLOR_WARN.darkened(0.25), 1, 6))
-			button.add_theme_stylebox_override("pressed", create_button_style(COLOR_WARN.darkened(0.15), COLOR_WARN.darkened(0.35), 1, 6))
-			button.add_theme_stylebox_override("disabled", create_button_style(COLOR_SAND_DEEP, Color(0.68, 0.62, 0.54, 0.65), 1, 6))
-			button.add_theme_color_override("font_color", COLOR_CREAM)
-			button.add_theme_color_override("font_hover_color", COLOR_CREAM)
-			button.add_theme_color_override("font_pressed_color", COLOR_CREAM)
-			button.add_theme_color_override("font_disabled_color", COLOR_INK_MUTED)
+			color = &"danger"
 		&"ok":
-			button.add_theme_stylebox_override("normal", create_button_style(COLOR_OK, COLOR_OK.darkened(0.25), 1, 6))
-			button.add_theme_stylebox_override("hover", create_button_style(COLOR_OK.lightened(0.10), COLOR_OK.darkened(0.25), 1, 6))
-			button.add_theme_stylebox_override("pressed", create_button_style(COLOR_OK.darkened(0.15), COLOR_OK.darkened(0.35), 1, 6))
-			button.add_theme_stylebox_override("disabled", create_button_style(COLOR_SAND_DEEP, Color(0.68, 0.62, 0.54, 0.65), 1, 6))
-			button.add_theme_color_override("font_color", COLOR_CREAM)
-			button.add_theme_color_override("font_hover_color", COLOR_CREAM)
-			button.add_theme_color_override("font_pressed_color", COLOR_CREAM)
-			button.add_theme_color_override("font_disabled_color", COLOR_INK_MUTED)
+			color = &"ok"
 		&"pill":
-			button.add_theme_stylebox_override("normal", create_button_style(COLOR_CREAM, COLOR_GOLD, 1, 12, 10.0, 4.0))
-			button.add_theme_stylebox_override("hover", create_button_style(COLOR_GOLD_SOFT, COLOR_GOLD_DARK, 1, 12, 10.0, 4.0))
-			button.add_theme_stylebox_override("pressed", create_button_style(COLOR_SAND_DEEP, COLOR_GOLD_DARK, 1, 12, 10.0, 4.0))
-			button.add_theme_stylebox_override("disabled", create_button_style(COLOR_SAND, Color(0.68, 0.62, 0.54, 0.55), 1, 12, 10.0, 4.0))
-			button.add_theme_color_override("font_color", COLOR_INK)
-			button.add_theme_color_override("font_hover_color", COLOR_INK)
-			button.add_theme_color_override("font_pressed_color", COLOR_INK)
-			button.add_theme_color_override("font_disabled_color", COLOR_INK_MUTED)
+			pad = Vector4(10.0, 4.0, 10.0, 4.0)
 		&"menu_card":
-			var mc_norm: StyleBoxFlat = create_button_style(COLOR_CREAM, COLOR_WOOD_FRAME, 3, 10, 18.0, 10.0)
-			mc_norm.shadow_color = Color(0.22, 0.15, 0.08, 0.28)
-			mc_norm.shadow_size = 6
-			mc_norm.shadow_offset = Vector2(0.0, 3.0)
-			var mc_hov: StyleBoxFlat = create_button_style(COLOR_GOLD_SOFT, COLOR_WOOD_DARK, 3, 10, 18.0, 10.0)
-			mc_hov.shadow_color = Color(0.22, 0.15, 0.08, 0.32)
-			mc_hov.shadow_size = 8
-			mc_hov.shadow_offset = Vector2(0.0, 4.0)
-			var mc_prs: StyleBoxFlat = create_button_style(COLOR_SAND_DEEP, COLOR_WOOD_DARK, 3, 10, 18.0, 10.0)
-			var mc_dis: StyleBoxFlat = create_button_style(Color(0.93, 0.90, 0.85, 0.82), Color(0.65, 0.58, 0.49, 0.65), 2, 10, 18.0, 10.0)
-			button.add_theme_stylebox_override("normal", mc_norm)
-			button.add_theme_stylebox_override("hover", mc_hov)
-			button.add_theme_stylebox_override("pressed", mc_prs)
-			button.add_theme_stylebox_override("disabled", mc_dis)
-			button.add_theme_color_override("font_color", COLOR_WOOD_DARK)
-			button.add_theme_color_override("font_hover_color", COLOR_INK)
-			button.add_theme_color_override("font_pressed_color", COLOR_INK)
-			button.add_theme_color_override("font_disabled_color", COLOR_INK_MUTED)
+			pad = Vector4(18.0, 10.0, 18.0, 10.0)
 		&"menu_gold":
-			var mg_norm: StyleBoxFlat = create_button_style(Color(0.91, 0.83, 0.62, 0.98), COLOR_GOLD_DARK, 3, 10, 18.0, 10.0)
-			mg_norm.shadow_color = Color(0.24, 0.16, 0.08, 0.32)
-			mg_norm.shadow_size = 8
-			mg_norm.shadow_offset = Vector2(0.0, 4.0)
-			var mg_hov: StyleBoxFlat = create_button_style(Color(0.94, 0.87, 0.68, 1.0), COLOR_WOOD_DARK, 3, 10, 18.0, 10.0)
-			mg_hov.shadow_color = Color(0.24, 0.16, 0.08, 0.36)
-			mg_hov.shadow_size = 10
-			mg_hov.shadow_offset = Vector2(0.0, 5.0)
-			var mg_prs: StyleBoxFlat = create_button_style(COLOR_GOLD, COLOR_WOOD_DARK, 3, 10, 18.0, 10.0)
-			var mg_dis: StyleBoxFlat = create_button_style(Color(0.92, 0.88, 0.80, 0.82), Color(0.68, 0.60, 0.48, 0.65), 2, 10, 18.0, 10.0)
-			button.add_theme_stylebox_override("normal", mg_norm)
-			button.add_theme_stylebox_override("hover", mg_hov)
-			button.add_theme_stylebox_override("pressed", mg_prs)
-			button.add_theme_stylebox_override("disabled", mg_dis)
-			button.add_theme_color_override("font_color", COLOR_WOOD_DARK)
-			button.add_theme_color_override("font_hover_color", COLOR_INK)
-			button.add_theme_color_override("font_pressed_color", COLOR_INK)
-			button.add_theme_color_override("font_disabled_color", COLOR_INK_MUTED)
-		_:
-			button.add_theme_stylebox_override("normal", create_button_style(COLOR_SAND, COLOR_GOLD, 1, 6))
-			button.add_theme_stylebox_override("hover", create_button_style(COLOR_GOLD_SOFT, COLOR_GOLD_DARK, 1, 6))
-			button.add_theme_stylebox_override("pressed", create_button_style(COLOR_SAND_DEEP, COLOR_GOLD_DARK, 1, 6))
-			button.add_theme_stylebox_override("disabled", create_button_style(Color(0.92, 0.89, 0.84, 0.82), Color(0.72, 0.66, 0.58, 0.65), 1, 6))
-			button.add_theme_color_override("font_color", COLOR_INK)
-			button.add_theme_color_override("font_hover_color", COLOR_INK)
-			button.add_theme_color_override("font_pressed_color", COLOR_INK)
-			button.add_theme_color_override("font_disabled_color", COLOR_INK_MUTED)
+			color = &"gold"
+			pad = Vector4(18.0, 10.0, 18.0, 10.0)
+	UiV8Kit.apply_bevel_button(button, color, pad)
 
 
 static func create_bar_bg_style() -> StyleBoxFlat:

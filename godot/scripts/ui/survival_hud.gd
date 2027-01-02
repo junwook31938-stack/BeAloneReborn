@@ -135,6 +135,7 @@ const LIST_DRAG_DEADZONE: int = 8 # 이보다 많이 움직이면 누른 것이 
 const TRACES_POPOVER_WIDTH: float = 640.0
 const DAY_POPOVER_WIDE_WIDTH: float = 1040.0 # 동료가 있을 때 두 단으로 나눈 날짜 창
 const SLEEP_POPOVER_WIDTH: float = 470.0
+const POPOVER_SPLIT_HEIGHT: float = 800.0 # 이보다 낮으면 휴대폰 화면: 긴 설명창은 두 단으로, 전리품 정비 카드는 낮게
 const SITE_POPOVER_WIDTH: float = 420.0
 const TILE_SITE_MIN_HEIGHT: float = 52.0 # 설명 두 줄
 const SANITY_POPOVER_WIDTH: float = 520.0
@@ -186,8 +187,10 @@ const BACKPACK_RAIL_WIDTH: float = 112.0
 const BACKPACK_FRAME_PAD_LEFT: float = 13.0 # 가방 창 바깥 틀의 왼쪽 여백 (독 가방 버튼 위치 정렬 공용)
 const BACKPACK_BODY_MAX_HEIGHT: float = 860.0
 const RIBBON_DELTA_GAP: float = 4.0 # 상단 수치와 그 옆 변화량 사이
+const RIBBON_FLOAT_DELTA_WIDTH: float = 1700.0 # 이보다 좁은 가로 화면(휴대폰)은 변화량을 숫자 밑에 띄워 상태 띠를 줄이고 효과 칸을 같은 줄에 둔다
 const RIBBON_NARROW_WIDTH: float = 1300.0 # 이보다 좁은 가로 화면은 상단 수치를 작게 쓴다
 const BACKPACK_LEFT_WIDTH: float = 296.0
+const BACKPACK_EQUIP_HEIGHT: float = 52.0 # 장착 장비 한 칸. 세 칸이 휴대폰 화면에 다 보이는 높이
 const BACKPACK_DETAIL_WIDTH: float = 296.0
 const BACKPACK_MATERIAL_WIDTH: float = 116.0
 const RIBBON_NUMBER_SAMPLE: String = "100!" # 칸 폭은 항상 3자리 숫자 + 위험 표시 기준으로 고정한다
@@ -677,6 +680,7 @@ var _backpack_materials_box: VBoxContainer = null
 var _backpack_materials_label: Label = null
 var _backpack_materials_flow: HFlowContainer = null
 var _backpack_two_col: BoxContainer = null
+var _backpack_left_scroll: ScrollContainer = null
 var _backpack_card_width: float = 92.0
 var _card_region_cache: Dictionary = {}
 var _backpack_scroll: ScrollContainer = null
@@ -5493,7 +5497,7 @@ func apply_responsive_layout(viewport_size_override: Vector2 = Vector2.ZERO) -> 
 	for eq_btn_v: Variant in _backpack_equip_slot_buttons.values():
 		var eq_btn: Button = eq_btn_v as Button
 		if eq_btn != null and is_instance_valid(eq_btn):
-			eq_btn.custom_minimum_size = Vector2(eq_btn.custom_minimum_size.x, 64.0)
+			eq_btn.custom_minimum_size = Vector2(eq_btn.custom_minimum_size.x, BACKPACK_EQUIP_HEIGHT)
 			eq_btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 	if _backpack_discard_button != null and is_instance_valid(_backpack_discard_button):
 		_backpack_discard_button.custom_minimum_size.y = 34.0
@@ -5805,6 +5809,10 @@ func _get_menu_slice_texture(slice_name: String, slice_scale: float) -> Texture2
 
 ## 9-slice 스타일. margin_x/y는 원본 조각의 모서리 크기(px), content는 안쪽 여백(왼·위·오른·아래).
 func _create_menu_slice_style(slice_name: String, slice_scale: float, margin_x: float, margin_y: float, content: Vector4) -> StyleBoxTexture:
+	var piece: String = slice_name.trim_prefix("hud/")
+	if piece.begins_with("button_"): # 예전 조각 이름은 버튼 시안의 색으로 잇는다
+		var colors: Dictionary = {"button_normal": &"cream", "button_hover": &"gold", "button_pressed": &"copper"}
+		return UiV8Kit.sheet_button_style(colors[piece], &"normal", content)
 	var tex: Texture2D = _get_menu_slice_texture(slice_name, slice_scale)
 	if tex == null:
 		return null
@@ -6514,10 +6522,15 @@ func _place_ribbon_delta_badge(key: String) -> void:
 	badge.anchor_right = 0.0
 	badge.anchor_top = 0.5
 	badge.anchor_bottom = 0.5
-	badge.offset_left = ceilf(number_px) + RIBBON_DELTA_GAP
+	var below: bool = _is_ribbon_delta_floating()
+	badge.offset_left = 0.0 if below else ceilf(number_px) + RIBBON_DELTA_GAP
 	badge.offset_right = badge.offset_left + ceilf(badge_min.x)
-	badge.offset_top = -ceilf(badge_min.y) * 0.5
+	badge.offset_top = float(lbl.get_theme_font_size("font_size")) * 0.45 if below else -ceilf(badge_min.y) * 0.5
 	badge.offset_bottom = badge.offset_top + ceilf(badge_min.y)
+
+
+func _is_ribbon_delta_floating() -> bool:
+	return not _is_compact_layout() and (_last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE) as Vector2).x < RIBBON_FLOAT_DELTA_WIDTH
 
 
 func _is_compact_layout() -> bool:
@@ -6608,13 +6621,14 @@ func _layout_status_ribbon() -> void:
 	var number_w: float = ceilf(font.get_string_size("100", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 4.0
 	var temp_w: float = ceilf(font.get_string_size("36.5", HORIZONTAL_ALIGNMENT_LEFT, -1.0, number_size).x) + 4.0
 	var delta_w: float = ceilf(font.get_string_size("+99", HORIZONTAL_ALIGNMENT_LEFT, -1.0, delta_size).x) + 6.0
+	var side_delta_w: float = 0.0 if _is_ribbon_delta_floating() else RIBBON_DELTA_GAP + delta_w # 상태 칸에서 변화량이 옆에 차지하는 자리
 	for key: String in _ribbon_cells:
 		var cell: Dictionary = _ribbon_cells[key]
 		(cell["icon"] as Control).custom_minimum_size = Vector2(icon_px, icon_px)
 		var base_num_w: float = temp_w if key == "body_temp" else number_w
 		var lbl: Label = cell["label"] as Label
 		# 지도·가방 모두 변화량 자리를 늘 비워 두어, 수치가 바뀌거나 물건을 골라도 상태 칸이 움직이지 않게 한다.
-		lbl.custom_minimum_size.x = base_num_w if is_compact else base_num_w + RIBBON_DELTA_GAP + delta_w
+		lbl.custom_minimum_size.x = base_num_w if is_compact else base_num_w + side_delta_w
 		lbl.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if is_compact else Control.SIZE_SHRINK_CENTER
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, number_size))
@@ -6663,7 +6677,7 @@ func _layout_status_ribbon() -> void:
 		var avail_w: float = vp_size.x - margin * 2.0 - ribbon_sb.content_margin_left - ribbon_sb.content_margin_right
 		var gauge_content_w: float = 0.0
 		for key: String in _ribbon_cells:
-			gauge_content_w += icon_px + 3.0 + (temp_w if key == "body_temp" else number_w) + RIBBON_DELTA_GAP + delta_w
+			gauge_content_w += icon_px + 3.0 + (temp_w if key == "body_temp" else number_w) + side_delta_w
 		var visible_top_items: int = 1 # _ribbon_gauge_row
 		var fixed_w: float = gauge_content_w
 		if _console_menu_button != null and is_instance_valid(_console_menu_button) and _console_menu_button.visible:
@@ -6703,6 +6717,8 @@ func _layout_status_ribbon() -> void:
 			var cut_cell: int = mini(cell_sep, ceili(overflow / float(_ribbon_cells.size())))
 			cell_sep -= cut_cell
 			overflow -= float(cut_cell * _ribbon_cells.size())
+		if overflow < 0.0 and gauge_gaps > 0 and _is_ribbon_delta_floating(): # 남는 폭은 수치 사이를 벌리는 데 쓴다
+			gauge_h_sep += mini(18, int(-overflow / float(gauge_gaps)))
 		_ribbon_top_row.add_theme_constant_override("separation", top_sep)
 		_ribbon_gauge_row.add_theme_constant_override("h_separation", gauge_h_sep)
 		for key: String in _ribbon_cells:
@@ -7230,6 +7246,9 @@ func _build_traces_popover() -> Dictionary:
 	data["value"] = _tr("ui.traces.now", "지금 %d / %d · %s", [foraging.traces, limit, _tr("ui.traces.level.%s" % foraging.get_traces_level())])
 	data["desc"] = _tr("ui.traces.effects.limit", "", [limit])
 	data["width"] = TRACES_POPOVER_WIDTH
+	if (_last_responsive_metrics["viewport_size"] as Vector2).y < POPOVER_SPLIT_HEIGHT: # 휴대폰은 한 단이면 아래가 잘린다
+		data["width"] = DAY_POPOVER_WIDE_WIDTH
+		data["split"] = 3 # 흔적 설명 세 묶음은 왼쪽, 긴 소음 설명은 오른쪽
 	data["sections"] = [
 		[_tr("ui.traces.causes"), forage_line + "\n" + _tr("ui.traces.causes.other", "", [SpecialTiles.SEARCH_TRACES, ForagingSystem.ROAD_TRACES, HuntingSystem.HUNT_TRACES])],
 		[_tr("ui.traces.effects"), _tr("ui.traces.effects.follow", "", [HexGrid.TRACES_FOLLOW_MIN, HexGrid.TRACES_FOLLOW_RANGE]) + "\n" + _tr("ui.traces.effects.half", "", [ceili(limit * 0.5)])],
@@ -7343,7 +7362,16 @@ func _build_vital_popover(key: String) -> Dictionary:
 		data["item_rows"] = SANITY_POPOVER_ITEM_ROWS
 		data["value"] += " · " + _get_sanity_tier_name(SanityEffects.get_tier(int(_game_state.call("get_sanity"))))
 		data["sections"] = [_build_sanity_section()]
+	elif key == "body_temp" and _game_state != null:
+		data["sections"] = [_build_warmth_section()]
 	return data
+
+
+## 체온 설명창의 방한 수치. 장비와 유물이 늘 더해 주는 체감 온도만 센다(동굴·거점·모닥불은 서 있는 곳에 따라 다르다).
+func _build_warmth_section() -> Array:
+	var gear: int = roundi(float(_game_state.call("get_equipment_effect", "warmth")))
+	var relic: int = roundi(float(_game_state.call("get_relic_effect", "warmth")))
+	return [_tr("ui.popover.warmth", "방한 +%d℃", [gear + relic]), _tr("ui.popover.warmth_detail", "옷·장비 +%d℃ · 유물 +%d℃", [gear, relic])]
 
 
 ## 정신력 설명창에 붙는 단계표 [제목, 본문]. 지금 단계에는 ▶를 붙인다.
@@ -8831,8 +8859,6 @@ func _build_bottom_action_panel() -> void:
 	end_turn_col.add_child(_dock_end_turn_label)
 	_dock_end_turn_button.draw.connect(func() -> void:
 		end_turn_col.modulate.a = 0.55 if _dock_end_turn_button.disabled else 1.0
-		var inner_r: Rect2 = Rect2(Vector2.ZERO, _dock_end_turn_button.size).grow(-5.0)
-		_dock_end_turn_button.draw_rect(inner_r, Color("#FFF4C2", 0.55), false, 1.4)
 	)
 	var sleep_info: Button = _create_alert_mark_button()
 	sleep_info.name = "SleepInfoButton"
@@ -10265,17 +10291,7 @@ func _layout_dock_end_turn_button(height: float, font_size: int) -> void:
 	_dock_end_turn_button.custom_minimum_size.y = height
 	_dock_ap_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_size))
 	_dock_end_turn_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, font_size + 2))
-	for state: Array in [
-		["normal", V8_BRASS_GOLD, V8_WOOD_DARK],
-		["hover", Color("#E4C452"), V8_WOOD_DARK],
-		["pressed", V8_BRASS, V8_WOOD_DARK],
-		["disabled", Color("#BDAE8E"), Color("#6E5F48")],
-	]:
-		var sb: StyleBoxFlat = UiThemeB.create_panel_style(state[1], state[2], 4, 10, 10.0, 4.0)
-		sb.shadow_color = Color(0.16, 0.09, 0.04, 0.34)
-		sb.shadow_size = 6
-		sb.shadow_offset = Vector2(0.0, 3.0)
-		_dock_end_turn_button.add_theme_stylebox_override(state[0], sb)
+	UiV8Kit.apply_bevel_button(_dock_end_turn_button, &"gold", Vector4(10.0, 4.0, 10.0, 4.0))
 	_dock_end_turn_button.add_theme_color_override("font_color", V8_INK)
 	_dock_end_turn_button.add_theme_color_override("font_hover_color", V8_INK)
 	_dock_end_turn_button.add_theme_color_override("font_pressed_color", V8_INK)
@@ -11698,6 +11714,11 @@ func _layout_event_choice_box() -> void:
 		body_size -= 1
 	_event_desc_label.add_theme_font_size_override("font_size", maxi(MIN_FONT_SIZE, body_size))
 	_refresh_event_text_wrap()
+	# 휴대폰처럼 낮은 화면에서 선택지가 몇 픽셀 넘치면 선택지 사이를 좁혀 창을 화면 안에 둔다
+	var separation: int = _event_choice_list.get_theme_constant("separation")
+	while separation > 2 and _event_choice_box.get_combined_minimum_size().y > _event_choice_box.custom_minimum_size.y:
+		separation -= 1
+		_event_choice_list.add_theme_constant_override("separation", separation)
 
 
 ## 이벤트 결과창 전용 한글 표기
@@ -17016,7 +17037,7 @@ func _create_backpack_stat_badge(stat_key: String) -> Control:
 	var plate: PanelContainer = PanelContainer.new()
 	plate.name = "StatBadge_%s" % stat_key
 	plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	plate.add_theme_stylebox_override("panel", _create_flat_style(Color(UiThemeB.COLOR_SAND, 0.75), 7, Vector2(9.0, 5.0)))
+	plate.add_theme_stylebox_override("panel", _create_flat_style(Color(UiThemeB.COLOR_SAND, 0.75), 7, Vector2(9.0, 3.0)))
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 5)
 	plate.add_child(row)
@@ -17230,10 +17251,16 @@ func _ensure_backpack_modal() -> void:
 	status_equip_card.add_theme_stylebox_override("panel", _create_kit_page_style(10.0, 8.0))
 	two_col_hbox.add_child(status_equip_card)
 
+	# 휴대폰처럼 낮은 화면에서 장비 칸이 창을 화면 밖으로 밀어내지 않게 이 쪽만 스크롤한다
+	_backpack_left_scroll = _create_scroll()
+	_backpack_left_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	status_equip_card.add_child(_backpack_left_scroll)
 	var se_vbox: VBoxContainer = VBoxContainer.new()
 	se_vbox.name = "BackpackLeftSections"
-	se_vbox.add_theme_constant_override("separation", 6)
-	status_equip_card.add_child(se_vbox)
+	se_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	se_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	se_vbox.add_theme_constant_override("separation", 4)
+	_backpack_left_scroll.add_child(se_vbox)
 
 	# 스탯창: 6대 스탯과 파생 수치를 2열로 (생명 수치는 위쪽 띠가 보여 준다)
 	var stats_section: VBoxContainer = VBoxContainer.new()
@@ -17241,7 +17268,7 @@ func _ensure_backpack_modal() -> void:
 	stats_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stats_section.size_flags_stretch_ratio = 3.0
 	stats_section.alignment = BoxContainer.ALIGNMENT_CENTER
-	stats_section.add_theme_constant_override("separation", 8)
+	stats_section.add_theme_constant_override("separation", 4)
 	se_vbox.add_child(stats_section)
 	var stats_hdr: Label = _create_kit_label("캐릭터 능력치", 18, UiV8Kit.WOOD_DARK)
 	stats_hdr.add_theme_font_override("font", _get_menu_title_font())
@@ -17251,7 +17278,7 @@ func _ensure_backpack_modal() -> void:
 	stat_grid.name = "BackpackStatGrid"
 	stat_grid.columns = 2
 	stat_grid.add_theme_constant_override("h_separation", 6)
-	stat_grid.add_theme_constant_override("v_separation", 6)
+	stat_grid.add_theme_constant_override("v_separation", 4)
 	stats_section.add_child(stat_grid)
 	_backpack_stat_badges.clear()
 	for stat_spec: Dictionary in STAT_DISPLAY_ORDER:
@@ -17260,7 +17287,7 @@ func _ensure_backpack_modal() -> void:
 	var derived_row: GridContainer = GridContainer.new()
 	derived_row.columns = 2
 	derived_row.add_theme_constant_override("h_separation", 6)
-	derived_row.add_theme_constant_override("v_separation", 6)
+	derived_row.add_theme_constant_override("v_separation", 4)
 	stats_section.add_child(derived_row)
 	_backpack_derived_chips.clear()
 	for chip_key: String in ["attack", "defense", "luck", "flee"]:
@@ -17275,7 +17302,7 @@ func _ensure_backpack_modal() -> void:
 	var equip_row: BoxContainer = BoxContainer.new()
 	equip_row.vertical = true
 	equip_row.name = "BackpackEquipmentSlotsRow"
-	equip_row.add_theme_constant_override("separation", 6)
+	equip_row.add_theme_constant_override("separation", 4)
 	equip_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	equip_row.size_flags_stretch_ratio = 2.4
 	se_vbox.add_child(equip_row)
@@ -17737,6 +17764,7 @@ func _layout_backpack() -> void:
 	var k: float = _get_ribbon_width_scale() if is_compact else 1.0
 	var vp_size: Vector2 = _last_responsive_metrics.get("viewport_size", REFERENCE_VIEWPORT_SIZE)
 	_backpack_two_col.vertical = is_compact
+	_backpack_left_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED if is_compact else ScrollContainer.SCROLL_MODE_AUTO
 	var margin: float = float(_last_responsive_metrics.get("margin", PANEL_MARGIN))
 	_backpack_modal_layer.offset_top = (margin + 72.0 * k + 8.0) if is_compact else (margin + RIBBON_MODAL_HEIGHT + 4.0)
 	_backpack_modal_layer.offset_bottom = -8.0
@@ -19953,7 +19981,8 @@ func _refresh_loot_dialog() -> void:
 
 		var d_card: PanelContainer = PanelContainer.new()
 		d_card.name = "MaintenanceCard_%d" % idx
-		d_card.custom_minimum_size = Vector2(204.0, 262.0)
+		var low_screen: bool = _root_control.size.y < POPOVER_SPLIT_HEIGHT # 휴대폰은 정비 카드를 낮춰 아래 버튼이 화면 안에 남게 한다
+		d_card.custom_minimum_size = Vector2(204.0, 216.0 if low_screen else 262.0)
 		d_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		d_card.add_theme_stylebox_override(
 			"panel",
@@ -19975,7 +20004,7 @@ func _refresh_loot_dialog() -> void:
 
 		var dv: VBoxContainer = VBoxContainer.new()
 		dv.alignment = BoxContainer.ALIGNMENT_CENTER
-		dv.add_theme_constant_override("separation", 3)
+		dv.add_theme_constant_override("separation", 1 if low_screen else 3)
 		dv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		d_card.add_child(dv)
 
@@ -19988,7 +20017,7 @@ func _refresh_loot_dialog() -> void:
 		dv.add_child(tag_l)
 
 		var dart_box: PanelContainer = PanelContainer.new()
-		dart_box.custom_minimum_size = Vector2(0.0, 84.0)
+		dart_box.custom_minimum_size = Vector2(0.0, 44.0 if low_screen else 84.0)
 		dart_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		dart_box.add_theme_stylebox_override("panel", UiThemeB.create_panel_style(UiThemeB.COLOR_SAND, UiThemeB.COLOR_GOLD if is_sel else UiThemeB.COLOR_SAND_DEEP, 1, 6, 4.0, 4.0))
 		dv.add_child(dart_box)
@@ -20025,7 +20054,7 @@ func _refresh_loot_dialog() -> void:
 		var btn: Button = Button.new()
 		btn.name = "MaintenanceButton_%d" % idx
 		btn.text = "✓ " + _tr("ui.loot.selected", "선택됨") if is_sel else _tr("ui.maintenance.choose", "선택")
-		btn.custom_minimum_size = Vector2(0.0, 44.0)
+		btn.custom_minimum_size = Vector2(0.0, 40.0 if low_screen else 44.0)
 		btn.add_theme_font_size_override("font_size", MIN_FONT_SIZE)
 		UiThemeB.apply_button_theme(btn, &"gold" if is_sel else &"secondary")
 		btn.pressed.connect(func(): select_maintenance(captured_idx))
@@ -20745,7 +20774,9 @@ func _get_enemy_piece_texture(enemy_id: String) -> Texture2D:
 		path = HexMapView.get_player_piece_path(_game_state)
 	elif eid == "raider" or eid == "scavenger" or eid.contains("bandit") or eid.contains("raider"):
 		path = "res://art/enemies/piece_raider.png"
-	elif eid == "feral_dog" or eid == "pack_alpha" or eid.contains("wolf") or eid.contains("dog") or eid.contains("hound"):
+	elif eid == "pack_alpha":
+		path = "res://art/enemies/piece_alpha.png"
+	elif eid == "feral_dog" or eid.contains("wolf") or eid.contains("dog") or eid.contains("hound"):
 		path = "res://art/enemies/piece_hound.png"
 	elif eid == "infected_brute" or eid.contains("brute") or eid.contains("horde"):
 		path = "res://art/enemies/piece_horde.png"
@@ -20761,7 +20792,9 @@ func _get_enemy_portrait_texture(enemy_id: String) -> Texture2D:
 		path = "res://art/enemies/portrait_player.png"
 	elif eid == "raider" or eid == "scavenger" or eid.contains("bandit") or eid.contains("raider"):
 		path = "res://art/enemies/portrait_raider.png"
-	elif eid == "feral_dog" or eid == "pack_alpha" or eid.contains("wolf") or eid.contains("dog") or eid.contains("hound"):
+	elif eid == "pack_alpha":
+		path = "res://art/enemies/portrait_alpha.png"
+	elif eid == "feral_dog" or eid.contains("wolf") or eid.contains("dog") or eid.contains("hound"):
 		path = "res://art/enemies/portrait_hound.png"
 	elif eid == "infected_brute" or eid.contains("brute") or eid.contains("horde"):
 		path = "res://art/enemies/portrait_horde.png"
@@ -21011,7 +21044,7 @@ func _ensure_manual_combat_modal() -> void:
 	_combat_session_layer = ColorRect.new()
 	_combat_session_layer.name = "ManualCombatModalLayer"
 	_combat_session_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_combat_session_layer.color = Color(0.24, 0.16, 0.08, 0.08)
+	_combat_session_layer.color = UiV8Kit.WOOD_DARK # 틀 그림의 투명한 끝줄로 아래 지도가 비치지 않게
 	_combat_session_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_combat_session_layer.visible = false
 	_root_control.add_child(_combat_session_layer)

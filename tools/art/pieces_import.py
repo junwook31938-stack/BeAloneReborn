@@ -19,13 +19,14 @@ BACKGROUND_TOLERANCE = 20.0
 # 팔 안쪽처럼 선으로 막힌 배경. 바지나 갑옷과 색이 비슷해 자동으로 고르지 않고 원본 위치를 적는다
 POCKETS = {
     "horde": [(730, 600), (720, 722)],
+    "alpha": [(1289, 1156), (1090, 1144)],  # 다리 사이와 받침 위
     "companion_stranger": [(659, 705), (632, 821), (707, 819)],  # 등잔 손잡이와 틀 사이
     "companion_pilot": [(439, 790), (421, 791)],  # 턱끈 고리
 }
 # 말마다 (최대 높이, 최대 폭)
 FIT = {
     "player": (850, 900), "zombie": (840, 900), "raider": (850, 900), "seeker": (885, 900),
-    "horde": (830, 930), "hound": (720, 920), "deer": (850, 900), "merchant": (880, 920), "rabbit": (780, 900),
+    "horde": (830, 930), "hound": (720, 920), "alpha": (780, 940), "deer": (850, 900), "merchant": (880, 920), "rabbit": (780, 900),
     "companion_dog": (600, 900), "companion_stranger": (850, 940), "companion_pilot": (850, 900), "companion_family": (850, 900),
 }
 # 한 장에 모인 말: 이름마다 (파일, 왼쪽, 오른쪽)
@@ -73,11 +74,11 @@ def cut_out(image: Image.Image, name: str) -> np.ndarray:
 def place(cut: np.ndarray, name: str) -> Image.Image:
     alpha = cut[..., 3] > 40
     rows, columns = np.where(alpha.any(1))[0], np.where(alpha.any(0))[0]
-    top, bottom, left, right = rows[0], rows[-1] + 1, columns[0], columns[-1] + 1
+    top, bottom, left, right = int(rows[0]), int(rows[-1]) + 1, int(columns[0]), int(columns[-1]) + 1
     height, width = FIT[name]
     scale = min(height / (bottom - top), width / (right - left))
     feet = np.where(alpha[bottom - int((bottom - top) * 0.10):bottom].any(0))[0]
-    foot_x = (feet[0] + feet[-1]) / 2
+    foot_x = float(feet[0] + feet[-1]) / 2
     figure = Image.fromarray(cut).crop((left, top, right, bottom))
     figure = figure.resize((round((right - left) * scale), round((bottom - top) * scale)), Image.Resampling.LANCZOS)
     x = round(SIZE / 2 - (foot_x - left) * scale)
