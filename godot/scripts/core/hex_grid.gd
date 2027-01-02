@@ -2352,6 +2352,16 @@ func get_remaining_drop_count(coord: Vector2i) -> int:
 	return int((_tiles[coord] as Dictionary).get("drop_count", -1))
 
 
+## 채집에 실패한 칸은 남은 횟수까지 비운다. "depleted"는 저장된다.
+func empty_tile(coord: Vector2i) -> void:
+	if not _tiles.has(coord):
+		return
+	var tile: Dictionary = _tiles[coord] as Dictionary
+	tile["depleted"] = true
+	if int(tile.get("drop_count", -1)) > 0:
+		tile["drop_count"] = 0
+
+
 func is_tile_depleted(coord: Vector2i) -> bool:
 	if not _tiles.has(coord):
 		return false

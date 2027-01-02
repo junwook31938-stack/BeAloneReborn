@@ -1640,7 +1640,7 @@ func trigger_forage() -> Dictionary:
 		_run_forage_count += 1
 		_play_sfx(&"sfx_forage")
 	refresh_from_state()
-	if bool(res.get("ok", false)) and StringName(foraging.call("get_forage_block_reason", _get_current_player_coord(), true, true, _game_state)) == &"tile_depleted":
+	if (bool(res.get("ok", false)) or StringName(res.get("reason", &"")) == &"nothing_found") and StringName(foraging.call("get_forage_block_reason", _get_current_player_coord(), true, true, _game_state)) == &"tile_depleted":
 		# 채집을 연달아 누르던 손이 옆 행동을 누르지 않게 잠깐 막는다
 		_action_repeat_locked_until = maxi(_action_repeat_locked_until, Time.get_ticks_msec() + FORAGE_END_LOCK_MSEC)
 
@@ -1654,7 +1654,7 @@ func trigger_forage() -> Dictionary:
 			&"camp_tile":
 				_append_log("채집", _tr("ui.reason.camp_tile"), COLOR_WARN)
 			&"tile_depleted":
-				_append_log("채집", "고갈된 시설 — 추가 파밍 불가", COLOR_WARN)
+				_append_log("채집", _tr("ui.forage.picked_clean"), COLOR_WARN)
 			&"nothing_found":
 				_append_log("채집", "재방문 수색: 소득 없음 (AP-%d)" % int(res.get("ap_cost", 0)), COLOR_CAUTION)
 				_append_log("채집", _tr("ui.forage.picked_clean"), COLOR_CAUTION)
@@ -10893,7 +10893,7 @@ func update_tile_info(summary: Dictionary) -> void:
 		visit_parts.append(passed_text if not passed_text.is_empty() else "이미 지나간 타일")
 	elif visit_count <= 0 and passable:
 		visit_parts.append("미방문")
-	if visit_count >= 2:
+	if visit_count >= 2 and not depleted:
 		var pct: int = 100
 		var foraging_script: Variant = load(FORAGING_SYSTEM_SCRIPT_PATH)
 		if foraging_script != null and foraging_script.has_method("get_forage_success_chance_for_visits"):
